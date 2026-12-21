@@ -1,0 +1,138 @@
+id = "python-pydantic-validation"
+order = 2
+techniques = ["model-for-every-payload", "tag-field-for-message-unions", "defaults-keep-old-clients-working", "forbid-unknown-fields-on-input"]
+topic = "backend"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#1c1c1c"
+shirt = "#5b3f8c"
+pants = "#2e2e3e"
+hat = "#c0c0c8"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-dataclasses-and-enums", "python-type-hints-and-mypy"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro_modelo.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters.files]]
+name = "entrada_ruim.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "campos.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters.files]]
+name = "estrito.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters.files]]
+name = "incidente_coercao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "uniao.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters.files]]
+name = "etiquetas.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters.files]]
+name = "incidente_etiqueta.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "extras.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters.files]]
+name = "padroes.py"
+role = "example"
+lang = "python"
+deps = ["pydantic"]
+
+[[chapters.files]]
+name = "armadilha_campo_novo.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_campo_perdido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "corpo.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "resposta.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]

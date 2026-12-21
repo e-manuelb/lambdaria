@@ -288,7 +288,9 @@ fn track_without_project_has_none() {
 
     // Without projects the stored outline is exactly the outline: no
     // `projects` key, so the document is what it was before (ADR 029).
-    let stored = bundle.stored_outline(Lang::Pt).unwrap();
+    // (This fixture has on-call incidents, which `incidents.rs` tests.)
+    let mut stored = bundle.stored_outline(Lang::Pt).unwrap();
+    stored.project_incidents.clear();
     let json = serde_json::to_value(&stored).unwrap();
     assert_eq!(json, serde_json::to_value(&stored.outline).unwrap());
 

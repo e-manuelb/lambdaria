@@ -13,6 +13,7 @@ use lambdaria_shared::content::{Lang, Track, is_kebab_case};
 use serde::Deserialize;
 
 use crate::error::{ContentError, ErrorKind};
+use crate::incident;
 use crate::lesson::{
     self, Chapter, ChapterMeta, CodeBlock, ContentTree, FileMeta, FileRole, IdeFile, Island,
     Lesson, Master, MetaRole, PanelContent, track_for_lang,
@@ -144,6 +145,7 @@ pub fn lessons(tree: &ContentTree, i18n: &I18nStatus) -> Report {
         }
     }
     check_projects(tree, &mut report);
+    incident::check(tree, &mut report);
     report
 }
 

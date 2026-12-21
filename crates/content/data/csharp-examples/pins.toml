@@ -1,0 +1,11 @@
+# The pin names a C# example may list in `files.deps`, and the NuGet package
+# ids each pin allows in `#:package` directives. Versions live in
+# Directory.Packages.props. Owned by the Dev (ADR 034, "C# (C6 Task 1)").
+[pins]
+npgsql = ["Npgsql"]
+dapper = ["Dapper"]
+efcore = ["Npgsql.EntityFrameworkCore.PostgreSQL", "Microsoft.EntityFrameworkCore"]
+testhost = ["Microsoft.AspNetCore.TestHost"]
+xunit = ["xunit.v3"]
+fake-time = ["Microsoft.Extensions.TimeProvider.Testing"]
+resilience = ["Microsoft.Extensions.Http.Resilience"]

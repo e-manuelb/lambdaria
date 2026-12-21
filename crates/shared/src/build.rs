@@ -12,6 +12,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::content::{IslandRef, Track};
+use crate::url::percent_encode;
 
 /// The last stage of a track project; stages run from 0 to 8.
 pub const MAX_STAGE: u8 = 8;
@@ -159,14 +160,52 @@ pub struct StageView {
     pub guide: Option<String>,
 }
 
+/// The name of the check run that proves incident `id` is fixed, such as
+/// `"lambdaria / incident-slow-database"`.
+pub fn incident_check_name(id: &str) -> String {
+    format!("lambdaria / incident-{id}")
+}
+
+/// What every incident label starts with; the incident's id follows.
+pub const INCIDENT_LABEL_PREFIX: &str = "lambdaria-incident:";
+
+/// The label that ties a GitHub issue to incident `id`, such as
+/// `"lambdaria-incident:slow-database"`.
+pub fn incident_label(id: &str) -> String {
+    format!("{INCIDENT_LABEL_PREFIX}{id}")
+}
+
+/// GitHub's new-issue page of `repo`, filled in with this title, body and
+/// label. Only the player submits it: the game never writes to GitHub.
+// Book ch. 8 (strings): a query is `name=value` pairs joined by `&`, so a
+// `&`, `#` or line break inside a value must be percent-encoded. The names
+// are ours and safe; every value goes through `percent_encode`, which
+// appends to the same growing `String`.
+pub fn new_issue_url(repo: &RepoRef, title: &str, body: &str, label: &str) -> String {
+    let mut url = String::from("https://github.com/");
+    percent_encode(&repo.owner, &mut url);
+    url.push('/');
+    percent_encode(&repo.name, &mut url);
+    url.push_str("/issues/new?title=");
+    percent_encode(title, &mut url);
+    url.push_str("&body=");
+    percent_encode(body, &mut url);
+    url.push_str("&labels=");
+    percent_encode(label, &mut url);
+    url
+}
+
 /// Where an incident stands (spec §9).
+// Book ch. 6 (enums): only an open incident has an issue to show, so only
+// `Open` carries its number: `{"kind":"open","issue":12}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IncidentState {
     /// Offered by the game; the player has not opened the issue yet.
     Offered,
-    /// The issue is open on GitHub.
-    Open,
+    /// Issue number `issue` exists, and the fix is not proven yet: the
+    /// issue is still open, or its check run has not passed.
+    Open { issue: u32 },
     /// The issue is closed and the incident's check run passed.
     Closed,
 }
@@ -258,6 +297,41 @@ impl fmt::Display for LinkRefused {
 }
 
 impl std::error::Error for LinkRefused {}
+
+/// Why the server refused to offer an incident (spec §9). Nothing was
+/// stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OfferRefused {
+    /// The catalog has no such incident.
+    NoIncident,
+    /// The project has not passed stage `needs_stage` yet (or that stage
+    /// still waits for its island).
+    StageNotPassed { needs_stage: u8 },
+    /// The player already fixed this incident in this project.
+    AlreadyClosed,
+}
+
+impl fmt::Display for OfferRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OfferRefused::NoIncident => f.write_str("no such incident"),
+            OfferRefused::StageNotPassed { needs_stage } => {
+                write!(f, "stage {needs_stage} has not passed yet")
+            }
+            OfferRefused::AlreadyClosed => f.write_str("the incident is already fixed"),
+        }
+    }
+}
+
+impl std::error::Error for OfferRefused {}
+
+/// The answer to an accepted offer: the page to open, from
+/// [`new_issue_url`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncidentOffer {
+    pub url: String,
+}
 
 /// Why the server refused to read CI now (spec §5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

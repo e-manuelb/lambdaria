@@ -28,6 +28,11 @@
 //! `crates/content/data/go-examples/go.mod` first on `PATH` and need the Go
 //! module proxy (or a warm module cache), and the PostgreSQL one also
 //! `DATABASE_URL` and `psql`; the workflow runs them in its `go-examples`
+//! job. The C# ones (named `csharp_...`) run the examples of
+//! `fixtures/csharp-content` with the pinned .NET SDK of
+//! `crates/content/data/csharp-examples/global.json` on `PATH` and need
+//! nuget.org (or a warm package cache), and the PostgreSQL one also
+//! `DATABASE_URL` and `psql`; the workflow runs them in its `csharp-examples`
 //! job. The shell ones (named `shell_...`) run the examples of
 //! `fixtures/shell-content` with bash 5.2 in the sandbox (Linux, `unshare`,
 //! started as root with `LAMBDARIA_SHELL_USER` naming an unprivileged user);
@@ -41,8 +46,9 @@ use std::process::Command;
 use common::{copy_dir, edit, fresh_dir};
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PythonRunner, Runner,
-    RunnerKind, RustRunner, ShellRunner, Verdict, go, js_ts, kotlin, python, rust, shell,
+    self, CSharpRunner, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PythonRunner,
+    Runner, RunnerKind, RustRunner, ShellRunner, Verdict, csharp, go, js_ts, kotlin, python, rust,
+    shell,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -1546,6 +1552,219 @@ fn golang_run_examples_on_the_fixture_passes() {
     }
 }
 
+fn csharp_fixture() -> PathBuf {
+    common::fixtures().join("csharp-content")
+}
+
+/// The PT C# examples of the C# fixture whose master key starts with
+/// `master` and whose file name is one of `files` (all when empty).
+fn csharp_examples(master: &str, files: &[&str]) -> Vec<Example> {
+    let tree = lesson::load_tree(&csharp_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .filter(|example| example.kind == RunnerKind::Track(Track::CSharp))
+        .filter(|example| example.master.starts_with(master))
+        .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
+        .collect()
+}
+
+fn csharp_runners() -> Vec<Box<dyn Runner>> {
+    vec![Box::new(CSharpRunner::new(
+        PathBuf::from("dotnet"),
+        csharp::cache_dir(),
+    ))]
+}
+
+/// Runs C# examples with the `dotnet` on `PATH` (the pinned SDK) and
+/// returns `(file name, verdict)`.
+fn run_csharp(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
+    run_examples(&mut csharp_runners(), examples, name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// Asserts that each of `files` in `master` matches its recorded output.
+fn csharp_matches(master: &str, files: &[&str], name: &str) {
+    let examples = csharp_examples(master, files);
+    let expected: Vec<(&str, Verdict)> = files.iter().map(|file| (*file, Verdict::Match)).collect();
+    assert_eq!(run_csharp(&examples, name), named(&expected));
+}
+
+const CS_HELLO: &str = "csharp/csharp-fundamentals/01";
+const CS_CHECKS: &str = "csharp/csharp-tooling/01";
+const CS_DATABASE: &str = "csharp/csharp-tooling/02";
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_example_runs_and_matches() {
+    csharp_matches(CS_HELLO, &["Ola.cs"], "csharp-runs");
+    // A wrong recorded output is a mismatch.
+    let mut examples = csharp_examples(CS_HELLO, &["Ola.cs"]);
+    examples[0].expected.insert(0, '!');
+    let verdicts = run_csharp(&examples, "csharp-wrong-output");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_unhandled_exception_matches() {
+    // stdout, then the exception and its stack, with exit code 134.
+    csharp_matches(CS_HELLO, &["Pane.cs"], "csharp-unhandled");
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_compile_error_matches() {
+    csharp_matches(CS_HELLO, &["Erro.cs"], "csharp-compile-error");
+    // Fixed code builds, so it is no longer a compile error.
+    let mut fixed = csharp_examples(CS_HELLO, &["Erro.cs"]);
+    fixed[0].code = "Console.WriteLine(1);\n".to_string();
+    let verdicts = run_csharp(&fixed, "csharp-compile-fixed");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_build_warning_matches_but_fails_in_run_mode() {
+    csharp_matches(CS_CHECKS, &["Nulo.cs"], "csharp-warning");
+    // The same file as a run example fails: outside csharp-fundamentals every
+    // example builds with no warning.
+    let mut examples = csharp_examples(CS_CHECKS, &["Nulo.cs"]);
+    examples[0].command = Some("dotnet run Nulo.cs".to_string());
+    examples[0].expected = "0".to_string();
+    let verdicts = run_csharp(&examples, "csharp-warning-run-mode");
+    match &verdicts[0].1 {
+        Verdict::Mismatch { actual, stderr, .. } => {
+            assert!(actual.contains("warning CS8602"), "{actual}");
+            assert!(stderr.contains("no warning"), "{stderr}");
+        }
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_unformatted_file_fails() {
+    let mut examples = csharp_examples(CS_CHECKS, &["SomaTests.cs"]);
+    examples[0].code = examples[0].code.replace("2 + 3", "2+3");
+    let verdicts = run_csharp(&examples, "csharp-unformatted");
+    match &verdicts[0].1 {
+        Verdict::Mismatch { actual, stderr, .. } => {
+            assert!(actual.starts_with("SomaTests.cs("), "{actual}");
+            assert!(actual.contains("WHITESPACE"), "{actual}");
+            assert!(stderr.contains("dotnet format"), "{stderr}");
+        }
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK; the content workflow runs it"]
+fn csharp_undeclared_package_fails() {
+    // Without the `npgsql` pin, `#:package Npgsql` stops the run before
+    // anything is restored.
+    let mut examples = csharp_examples(CS_DATABASE, &["Herois.cs"]);
+    examples[0].deps.clear();
+    let dir = fresh_dir("csharp-undeclared");
+    let result = run::run(
+        &mut csharp_runners(),
+        &examples,
+        &dir.join("work"),
+        |_, _| {},
+    );
+    let message = result.expect_err("the run stops").to_string();
+    assert!(message.contains("#:package Npgsql"), "{message}");
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_culture_formatting_matches() {
+    // Explicit cultures: the same text on every machine, whatever its
+    // default culture.
+    csharp_matches(CS_HELLO, &["Formato.cs"], "csharp-culture");
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_test_mode_matches() {
+    // One run with every test passing (a Fact and a Theory), one with a
+    // failure and exit code 1.
+    csharp_matches(
+        CS_CHECKS,
+        &["SomaTests.cs", "PrecoTests.cs"],
+        "csharp-tests",
+    );
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_test_report_is_stable() {
+    // The same failing report 20 times, in one prepare.
+    let example = csharp_examples(CS_CHECKS, &["PrecoTests.cs"]).remove(0);
+    let examples = vec![example; 20];
+    let verdicts = run_csharp(&examples, "csharp-test-stable");
+    assert_eq!(verdicts.len(), 20);
+    for (file, verdict) in verdicts {
+        assert_eq!(verdict, Verdict::Match, "{file}");
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK, nuget.org, psql and DATABASE_URL; the content workflow runs it"]
+fn csharp_npgsql_example_gets_a_fresh_database() {
+    // Twice: `CREATE TABLE` would fail on the database of the first run.
+    for round in ["csharp-database", "csharp-database-again"] {
+        csharp_matches(CS_DATABASE, &["Herois.cs"], round);
+        // Dropped afterwards.
+        assert!(!database_exists(&run::database_name(0)));
+    }
+}
+
+/// The `content` workflow's C# job runs the C# tests and both languages
+/// with the pinned SDK, its caches are keyed on the pin files, and the other
+/// jobs skip the C# tests.
+#[test]
+fn workflow_runs_the_dotnet_job() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "csharp-examples:",
+        "needs.scope.outputs.csharp == 'true'",
+        "actions/setup-dotnet@",
+        "global-json-file: crates/content/data/csharp-examples/global.json",
+        "working-directory: crates/content/data/csharp-examples",
+        "dotnet restore pins.csproj --locked-mode",
+        csharp::CACHE_VAR,
+        "--ignored csharp_",
+        "--track csharp --lang pt",
+        "--track csharp --lang en",
+        "--skip golang_ --skip csharp_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
+    assert!(!csharp::PREPARE_LIMIT.is_zero());
+}
+
+/// `run-examples --track csharp` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs the pinned .NET SDK, nuget.org, psql and DATABASE_URL; the content workflow runs it"]
+fn csharp_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(csharp_fixture())
+            .args(["--track", "csharp", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+        assert!(stdout.contains("9 examples, 9 match"), "{lang}: {stdout}");
+    }
+}
+
 fn shell_fixture() -> PathBuf {
     common::fixtures().join("shell-content")
 }
@@ -1743,7 +1962,7 @@ fn workflow_runs_the_shell_examples_in_the_sandbox() {
         "--track shell --lang en",
         shell::SANDBOX_USER_VAR,
         // Every other job leaves the shell tests to this one.
-        "--skip golang_ --skip shell_",
+        "--skip golang_ --skip csharp_ --skip shell_",
         "--ignored golang_ --skip shell_",
     ] {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");

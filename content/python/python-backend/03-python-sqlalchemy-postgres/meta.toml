@@ -1,0 +1,140 @@
+id = "python-sqlalchemy-postgres"
+order = 3
+techniques = ["bind-never-format-sql", "one-transaction-per-use-case", "selectinload-against-n-plus-one"]
+topic = "backend"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#8a8a8a"
+shirt = "#2f4f6f"
+pants = "#3b3b2f"
+hat = "#6b4423"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["relational-sql", "python-context-managers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conexao.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "vinculo.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "armadilha_formato_sql.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tabelas.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "juncoes.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters]]
+index = 3
+prerequisites = ["transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desfazer.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "caso_de_uso.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "incidente_compra_pela_metade.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["orm-jpa-n1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "orm_modelos.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "um_mais_n.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "incidente_cem_e_uma_consultas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pool.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "pool_libera.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]
+
+[[chapters.files]]
+name = "incidente_fila_de_conexoes.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
