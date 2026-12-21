@@ -1,0 +1,156 @@
+id = "kotlin-inline-reified-sequences"
+order = 3
+techniques = ["inline-for-lambda-heavy-helpers", "reified-instead-of-class-argument", "sequences-for-long-chains", "primitive-arrays-instead-of-boxed"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#a8714f"
+hair = "#2c2a33"
+shirt = "#8a5a2b"
+pants = "#34405a"
+hat = "#4f8f6a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-lambdas-and-collection-operations", "kotlin-generics-and-variance"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "copia.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc copia.kt -d out && javap -c -p -cp out CopiaKt'
+
+[[chapters.files]]
+name = "chamada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc chamada.kt -d out && javap -c -p -cp out ChamadaKt'
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saida.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc saida.kt -d out && java -cp out SaidaKt'
+
+[[chapters.files]]
+name = "escapa.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc escapa.kt'
+
+[[chapters.files]]
+name = "guarda.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc guarda.kt -d out && java -cp out GuardaKt'
+
+[[chapters.files]]
+name = "armadilha-retorno.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apagado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc apagado.kt'
+
+[[chapters.files]]
+name = "comclasse.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc comclasse.kt -d out && java -cp out ComclasseKt'
+
+[[chapters.files]]
+name = "reificado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc reificado.kt -d out && java -cp out ReificadoKt'
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ansiosa.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc ansiosa.kt -d out && java -cp out AnsiosaKt'
+
+[[chapters.files]]
+name = "preguicosa.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc preguicosa.kt -d out && java -cp out PreguicosaKt'
+
+[[chapters.files]]
+name = "semfim.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc semfim.kt -d out && java -cp out SemfimKt'
+
+[[chapters.files]]
+name = "incidente-copias.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caixas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc caixas.kt -d out && javap -c -p -cp out CaixasKt'
+
+[[chapters.files]]
+name = "arranjos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc arranjos.kt -d out && java -cp out ArranjosKt'
+
+[[chapters.files]]
+name = "incidente-amostras.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-conversao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
