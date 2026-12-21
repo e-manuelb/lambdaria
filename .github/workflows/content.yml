@@ -10,6 +10,8 @@ name: content
 # and TypeScript examples on the pinned Node.js, with the pinned npm
 # packages of crates/content/data/js-ts-examples; Go examples on the pinned
 # Go toolchain, with the pinned modules of crates/content/data/go-examples;
+# C# examples on the pinned .NET SDK, with the pinned NuGet packages of
+# crates/content/data/csharp-examples;
 # shell (bash) examples on Ubuntu 24.04's bash 5.2, in a sandbox (an
 # unprivileged user, no network, a throwaway folder).
 # Each language has its own job, and they run in parallel. It is slow, so it
@@ -78,6 +80,8 @@ jobs:
       js-ts_masters: ${{ steps.scope.outputs.js-ts_masters }}
       go: ${{ steps.scope.outputs.go }}
       go_masters: ${{ steps.scope.outputs.go_masters }}
+      csharp: ${{ steps.scope.outputs.csharp }}
+      csharp_masters: ${{ steps.scope.outputs.csharp_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,7 +147,7 @@ jobs:
       # js-ts-examples job, the Go ones (`golang_...`) in the go-examples
       # job, the shell ones (`shell_...`) in the shell-examples job.
       - name: Run tests (with Java)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -235,7 +239,7 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -324,7 +328,7 @@ jobs:
 
       # The Kotlin runner's tests, against the synthetic fixtures.
       - name: Run tests (with Kotlin)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -419,7 +423,7 @@ jobs:
 
       # The Python runner's tests, against the synthetic fixtures.
       - name: Run tests (with Python)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_ --skip js_ts_ --skip golang_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -505,7 +509,7 @@ jobs:
 
       # The JS/TS runner's tests, against the synthetic fixtures.
       - name: Run tests (with Node.js)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_ --skip golang_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -621,6 +625,93 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track go --lang en "${args[@]}"
+
+  # The C# examples (ADR 034, "C#"). Pinned to Ubuntu 24.04: its ICU (libicu74)
+  # decides culture-sensitive output, and the .NET SDK comes from
+  # global.json (`rollForward` is `disable`), so a different SDK fails.
+  csharp-examples:
+    name: csharp-examples
+    needs: scope
+    if: needs.scope.outputs.csharp == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    # PostgreSQL for the examples with a database pin (`npgsql`, `dapper`,
+    # `efcore`): the runner creates a fresh database `ex_<index>` for each
+    # one, gives it to the program as ConnectionStrings__Default and drops it
+    # afterwards. Same image and throwaway password as the go-examples job.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.csharp_masters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The SDK of global.json, first on PATH.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: crates/content/data/csharp-examples/global.json
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The NuGet packages the examples restore from. The key holds the pin
+      # files, so the cache changes only when a package does; the runner's
+      # locked restore fills the folder when it is empty.
+      - name: Name the package cache
+        run: echo "LAMBDARIA_CSHARP_EXAMPLES_CACHE=$HOME/csharp-examples-cache" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/csharp-examples-cache/packages
+          key: csharp-examples-${{ hashFiles('crates/content/data/csharp-examples/packages.lock.json', 'crates/content/data/csharp-examples/Directory.Packages.props') }}
+
+      # The installed SDK is the pinned one and every package matches the
+      # committed lock.
+      - name: Check the SDK and the pins
+        working-directory: crates/content/data/csharp-examples
+        run: |
+          test "$(dotnet --version)" = "$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' global.json)"
+          dotnet restore pins.csproj --locked-mode
+
+      - name: SDK, ICU and psql versions
+        run: |
+          dotnet --info
+          dpkg -s libicu74 | grep -E '^(Package|Version)'
+          psql --version
+
+      # The C# runner's tests, against the synthetic fixtures.
+      - name: Run tests (with .NET)
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored csharp_ --skip shell_
+
+      - name: Run the PT examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track csharp --lang pt "${args[@]}"
+
+      - name: Run the EN examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track csharp --lang en "${args[@]}"
 
   # The shell (bash) examples (ADR 034, "Shell"). They are few and quick, so
   # this job always runs the full set, with no scope. Pinned to Ubuntu
