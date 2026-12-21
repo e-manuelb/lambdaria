@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use lambdaria_content::bundle::{Assessment, BossAssessment, MasterAssessment, StoredOutline};
+use lambdaria_content::incident::IncidentStory;
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::content::{Lang, MasterId, TechniqueId, Track};
 use lambdaria_shared::lesson::{LessonView, Outline, TechniqueView};
@@ -31,6 +32,8 @@ pub struct Catalog {
     /// Portuguese outline (M4.5 build mode). A track without a project
     /// file is not here.
     projects: BTreeMap<Track, TrackProject>,
+    /// The on-call incidents of each language, by id (M4.5 build mode).
+    incidents: HashMap<Lang, Vec<IncidentStory>>,
     lessons: HashMap<(MasterId, Lang), Bytes>,
     /// Every master's techniques per language, built at load time from the
     /// lessons, for the backpack.
@@ -86,6 +89,13 @@ impl Catalog {
     /// The project of `track`, if its content has a `project.toml`.
     pub fn project(&self, track: Track) -> Option<&TrackProject> {
         self.projects.get(&track)
+    }
+
+    /// The on-call incident `id` in `lang`, or in Portuguese when `lang`
+    /// has none; `None` for an incident that is not in this version.
+    pub fn incident(&self, id: &str, lang: Lang) -> Option<&IncidentStory> {
+        let find = |lang| self.incidents.get(&lang)?.iter().find(|i| i.id == id);
+        find(lang).or_else(|| find(Lang::Pt))
     }
 
     /// One master's lesson in `lang`, parsed, or in Portuguese when `lang`
@@ -184,19 +194,24 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
         .collect();
     // The Portuguese document gives both the outline the rules read and
     // the project part (the import refuses a bundle whose languages carry
-    // different ones, `import::check_projects_agree`); a document stored
-    // before the project part existed reads as no projects.
-    let (rules, projects) = match outlines.get(&Lang::Pt) {
-        Some(json) => {
-            let stored =
-                serde_json::from_slice::<StoredOutline>(json).map_err(|error| LoadError::Json {
-                    what: format!("content_outline ({}) of version {version}", Lang::Pt),
-                    error,
-                })?;
-            (Some(stored.outline), stored.projects)
+    // different ones, `import::check_projects_agree`); each document gives
+    // the incidents in its own language. A document stored before either
+    // existed reads as none.
+    let mut rules = None;
+    let mut projects = BTreeMap::new();
+    let mut incidents = HashMap::new();
+    for (&lang, json) in &outlines {
+        let stored =
+            serde_json::from_slice::<StoredOutline>(json).map_err(|error| LoadError::Json {
+                what: format!("content_outline ({lang}) of version {version}"),
+                error,
+            })?;
+        incidents.insert(lang, stored.project_incidents);
+        if lang == Lang::Pt {
+            rules = Some(stored.outline);
+            projects = stored.projects;
         }
-        None => (None, BTreeMap::new()),
-    };
+    }
 
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT master_id, lang, view::text FROM content_lessons WHERE version_id = $1",
@@ -247,6 +262,7 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
         outlines,
         rules,
         projects,
+        incidents,
         lessons,
         techniques,
         assessment,

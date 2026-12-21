@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::check::{self, I18nStatus};
 use crate::cross::{self, Baselines, QuizOnly};
 use crate::error::{ContentError, ErrorKind};
+use crate::incident::{self, Incident, IncidentStory};
 use crate::lesson::{self, ContentTree};
 use crate::project::{self, TrackProject};
 use crate::quiz::{
@@ -43,6 +44,8 @@ pub struct Bundle {
     /// The project part: each track's checked `project.toml`. A track
     /// without the file is not in the map (M4.5 build mode).
     pub projects: BTreeMap<Track, TrackProject>,
+    /// The on-call incidents, by id, in both languages (M4.5 build mode).
+    pub incidents: Vec<Incident>,
     /// The quiz masters and bosses left out because `content/` does not
     /// have them yet, one warning each. Always empty with
     /// [`QuizOnly::Error`].
@@ -73,7 +76,8 @@ pub struct LessonEntry {
 /// these documents).
 ///
 /// The projects are public data, like the outline: the template name, the
-/// stage-to-island map and the guide paths, all from `content/`.
+/// stage-to-island map and the guide paths, all from `content/`. So are
+/// the on-call incidents, which come in the document's language only.
 // Book ch. 10 (serde attributes): `flatten` writes the outline's own keys
 // at the top level, so the document still reads as a plain `Outline` and a
 // server or a client that does not know `projects` ignores it. `default`
@@ -86,6 +90,10 @@ pub struct StoredOutline {
     pub outline: Outline,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub projects: BTreeMap<Track, TrackProject>,
+    /// Not the quiz's incidents, which are private: these are the stories
+    /// the game puts in a player's GitHub issue.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project_incidents: Vec<IncidentStory>,
 }
 
 /// What the import log reports for each language: counts only (ADR 015).
@@ -113,6 +121,7 @@ impl Bundle {
         Some(StoredOutline {
             outline: views.outline.clone(),
             projects: self.projects.clone(),
+            project_incidents: incident::stories(&self.incidents, lang),
         })
     }
 
@@ -520,6 +529,7 @@ pub fn build(
         views,
         assessment: quiz_tree.as_ref().map(assessment),
         projects: project::projects(&tree),
+        incidents: tree.incidents,
         skipped,
     })
 }

@@ -21,6 +21,13 @@ Rejected: the game writing to the repository (needs a write scope, see ADR 042).
 - The workflow uses only the smallest permissions (`contents: read`, `issues: read`, `checks: write`).
 - With the optional GitHub App, the game could open the issue itself; the flow stays the same.
 
+## Note, 2026-12-21: the catalog and the on-call routes (M4.5 Task 18)
+
+- **Catalog.** The titles and stories live in `content/project/incidents/<id>/`, one list for every track, and reach the server inside the stored outline of each language (`BUNDLE_FORMAT_VERSION` 6, no migration). The dormant suites stay in the templates. A story has at most 400 words, so the prefilled link stays short enough for GitHub.
+- **Offer.** `POST /me/build/incident/offer` records `offered` with its time and answers the link; it makes no call to GitHub. The needed stage must show as passed, with its island won. Offering again an incident that is offered or open answers the same link and changes nothing; a fixed one is refused.
+- **Close rule.** "Newer than the issue" is judged by time: the latest `lambdaria / incident-<id>` run from `lambdaria.yml` on the default branch's head must have started after the issue was created. The issue must carry the exact label and be created after the first offer. With several such issues, one closed issue that the run proves is enough. Until then the incident shows as open, even if its issue is already closed. A fixed incident stays fixed and is no longer read.
+- **Issues call.** A check reads the issues only while an incident is offered or open. It then holds four calls instead of three up front, so with too little budget the whole check is refused rather than cut short. If GitHub does not give the issues, the stage results are saved and the incidents keep their state. One page of 100 is read, only what changed since the oldest offer, the latest changed first.
+
 ## Links
 
 - [build mode spec](../superpowers/specs/2026-12-13-build-mode-design.md), section 9.

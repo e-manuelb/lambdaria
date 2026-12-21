@@ -99,18 +99,3 @@ impl HttpClient {
         })
     }
 }
-
-/// Writes `text` percent-encoded into `out`: every byte that is not a plain
-/// letter, digit or one of `-._~` becomes `%XX`. Used for form bodies,
-/// query strings and URL path segments.
-pub fn percent_encode(text: &str, out: &mut String) {
-    // Book ch. 8 (bytes of a string): `bytes()` walks the UTF-8 bytes, so a
-    // character such as `é` becomes two `%XX` groups, as the format asks.
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-}

@@ -1,0 +1,3 @@
+# An invented incident for the tests: it needs a stage the tests never pass.
+id = "retry-storm"
+needs_stage = 3

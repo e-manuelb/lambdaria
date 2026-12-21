@@ -1,0 +1,3 @@
+# An invented incident for the tests.
+id = "slow-database"
+needs_stage = 0

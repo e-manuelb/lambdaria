@@ -7,8 +7,8 @@
 //! - a reserve of [`RESERVE`] calls per hour is never spent; a call that
 //!   would spend it is refused with [`GitHubError::GitHubBusy`], naming the
 //!   end of GitHub's hour;
-//! - a check (up to [`CALLS_PER_CHECK`] calls) holds all its calls up
-//!   front in a [`Permit`], so it never stops halfway;
+//! - a check ([`CALLS_PER_CHECK`] calls, or [`CALLS_WITH_ISSUES`] while an
+//!   incident waits for its issue) holds all its calls up front in a [`Permit`], so it never stops halfway;
 //! - one check per account every [`CHECK_INTERVAL`] ([`GitHubError::TooSoon`]);
 //! - an ETag cache: a repeated request sends `If-None-Match`, and a `304`
 //!   reuses the body kept from the last `200`.
@@ -32,21 +32,25 @@ use axum::body::Bytes;
 use axum::http::{HeaderMap, Request, header};
 use http_body_util::Full;
 use lambdaria_shared::build::CheckRun;
+use lambdaria_shared::url::percent_encode;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::time::Instant;
 
 use crate::clock::Clock;
-use crate::http_client::{HttpClient, HttpError, percent_encode};
+use crate::http_client::{HttpClient, HttpError};
 
 /// GitHub's hourly limit for unauthenticated calls from one IP.
 pub const HOURLY_LIMIT: u32 = 60;
 /// Calls per hour the guard never spends, kept for whatever else shares
 /// the IP and for GitHub's own counting drifting from ours.
 pub const RESERVE: u32 = 10;
-/// The most calls one check makes: the repository, its check runs and the
-/// workflow runs of the head commit.
+/// The most calls a check of the stages makes: the repository, its check
+/// runs and the workflow runs of the head commit.
 pub const CALLS_PER_CHECK: u32 = 3;
+/// The same with the issues, read only while the project has an incident
+/// offered or open (spec §9).
+pub const CALLS_WITH_ISSUES: u32 = CALLS_PER_CHECK + 1;
 /// The shortest time between two checks by the same account.
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(120);
 /// The most URLs the ETag cache keeps.
@@ -71,8 +75,8 @@ pub enum GitHubError {
     /// This account checked less than [`CHECK_INTERVAL`] ago; it may again
     /// at `retry_at` (Unix seconds).
     TooSoon { retry_at: u64 },
-    /// The permit's calls are all spent (a bug in the caller: a check asks
-    /// for at most [`CALLS_PER_CHECK`]).
+    /// The permit's calls are all spent (a bug in the caller: it held
+    /// fewer calls than it makes).
     NoCallsLeft,
     /// GitHub answered `404`: no such repository, or it is private.
     NotFound,
@@ -345,8 +349,8 @@ impl RateGuard {
     }
 
     /// Starts a check for `account`: at most one per [`CHECK_INTERVAL`],
-    /// and only with the budget for all its calls.
-    fn begin_check(&mut self, account: i64) -> Result<(), GitHubError> {
+    /// and only with the budget for all its `calls`.
+    fn begin_check(&mut self, account: i64, calls: u32) -> Result<(), GitHubError> {
         let now = Instant::now();
         self.last_check
             .retain(|_, began| now.duration_since(*began) < CHECK_INTERVAL);
@@ -359,7 +363,7 @@ impl RateGuard {
                 retry_at: self.clock.now_secs() + wait_secs,
             });
         }
-        self.reserve(CALLS_PER_CHECK)?;
+        self.reserve(calls)?;
         self.last_check.insert(account, now);
         Ok(())
     }
@@ -468,6 +472,8 @@ pub struct Issue {
     pub open: bool,
     /// Only the labels with the prefix, such as `lambdaria-incident:slow-db`.
     pub labels: Vec<String>,
+    /// When it was opened (RFC 3339, UTC).
+    pub created_at: String,
     /// When it was closed (RFC 3339, UTC), if it is.
     pub closed_at: Option<String>,
 }
@@ -521,6 +527,7 @@ struct IssueJson {
     number: u64,
     state: String,
     labels: Vec<LabelJson>,
+    created_at: String,
     closed_at: Option<String>,
     /// Present only on pull requests, which this endpoint lists too.
     #[serde(default)]
@@ -574,10 +581,11 @@ impl<R: GitHubReader> GitHubClient<R> {
     /// Starts a check for `account`: refused with
     /// [`GitHubError::TooSoon`] within [`CHECK_INTERVAL`] of its last one,
     /// and with [`GitHubError::GitHubBusy`] unless the budget above the
-    /// reserve covers all [`CALLS_PER_CHECK`] calls.
-    pub fn begin_check(&self, account: i64) -> Result<Permit, GitHubError> {
-        lock(&self.guard).begin_check(account)?;
-        Ok(self.permit(CALLS_PER_CHECK))
+    /// reserve covers all `calls` ([`CALLS_PER_CHECK`] or
+    /// [`CALLS_WITH_ISSUES`]).
+    pub fn begin_check(&self, account: i64, calls: u32) -> Result<Permit, GitHubError> {
+        lock(&self.guard).begin_check(account, calls)?;
+        Ok(self.permit(calls))
     }
 
     fn permit(&self, calls: u32) -> Permit {
@@ -687,17 +695,28 @@ impl<R: GitHubReader> GitHubClient<R> {
         Ok(runs.workflow_runs)
     }
 
-    /// Open and closed issues (first 100, pull requests left out) with at
-    /// least one label starting with `label_prefix`.
+    /// Open and closed issues with at least one label starting with
+    /// `label_prefix`, pull requests left out.
+    ///
+    /// Only what changed at or after `since` (RFC 3339, UTC) is read, one
+    /// page of 100, the latest changed first. An issue created after
+    /// `since` also changed after it, so none is missed unless 100 other
+    /// issues and pull requests changed later still; closing the issue puts
+    /// it back on top.
     pub async fn issues(
         &self,
         permit: &mut Permit,
         owner: &str,
         name: &str,
         label_prefix: &str,
+        since: &str,
     ) -> Result<Vec<Issue>, GitHubError> {
         let mut path = repo_path(owner, name);
-        path.push_str("/issues?state=all&per_page=100");
+        // GitHub sorts in descending order unless told otherwise. `since`
+        // is a time of ours (digits, `-`, `:`, `T`, `Z`): safe in a query.
+        path.push_str("/issues?state=all&sort=updated&since=");
+        path.push_str(since);
+        path.push_str("&per_page=100");
         let body = self.fetch(permit, &path).await?;
         let issues: Vec<IssueJson> = parse(&body)?;
         Ok(issues
@@ -714,6 +733,7 @@ impl<R: GitHubReader> GitHubClient<R> {
                     number: issue.number,
                     open: issue.state == "open",
                     labels,
+                    created_at: issue.created_at,
                     closed_at: issue.closed_at,
                 })
             })
