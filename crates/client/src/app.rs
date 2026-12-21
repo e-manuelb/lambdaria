@@ -371,6 +371,21 @@ fn take_login_notice() -> Option<Notice> {
 }
 
 /// The page's address without its `#fragment`.
+/// `?arena=` (debug builds only) draws a made-up progress in the arena.
+#[cfg(debug_assertions)]
+fn forced_arena_progress(outline: &Outline, island: &IslandRef) -> Option<Progress> {
+    let query = window().location().search().unwrap_or_default();
+    crate::debug::arena_progress(&query, outline, island)
+}
+
+/// Release builds have no `debug` module: the arena always shows your
+/// real progress. A function (not a `let forced = None;`) keeps clippy's
+/// `unnecessary_literal_unwrap` quiet at the call site.
+#[cfg(not(debug_assertions))]
+fn forced_arena_progress(_outline: &Outline, _island: &IslandRef) -> Option<Progress> {
+    None
+}
+
 fn url_without_hash() -> String {
     let location = window().location();
     format!(
@@ -2331,15 +2346,7 @@ pub fn App() -> impl IntoView {
             return None;
         };
         let guest = account.with(Option::is_none);
-        // `?arena=` (debug builds only) draws a made-up progress.
-        #[cfg(debug_assertions)]
-        let forced = crate::debug::arena_progress(
-            &window().location().search().unwrap_or_default(),
-            &o,
-            &island,
-        );
-        #[cfg(not(debug_assertions))]
-        let forced: Option<Progress> = None;
+        let forced = forced_arena_progress(&o, &island);
         let visitor = if guest && forced.is_none() {
             Visitor::Guest
         } else {
