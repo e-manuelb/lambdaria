@@ -14,3 +14,8 @@ atlas-snapshot.json
 crates/content/data/js-ts-examples/node_modules/
 crates/content/data/csharp-examples/obj/
 crates/content/data/csharp-examples/bin/
+
+# Workshop runtimes fetched by tools/runtimes/fetch-pyodide.sh (ADR 043);
+# the empty folder stays so Trunk's copy-dir works before a fetch
+crates/client/runtimes/*
+!crates/client/runtimes/.gitkeep

@@ -198,10 +198,28 @@ jobs:
           rm trunk.tar.gz
           trunk --version
 
+      # The workshop's Pyodide runtime (ADR 043), copied into dist/ by
+      # Trunk. A checksum mismatch fails here, before the build.
+      - name: Fetch the Pyodide runtime
+        if: steps.scope.outputs.full == 'true'
+        run: tools/runtimes/fetch-pyodide.sh
+
+      # The size check and the checksum check must each refuse a bad input
+      # (a sparse file over 25 MiB, a changed byte); a few seconds.
+      - name: Test the runtime scripts
+        if: steps.scope.outputs.full == 'true'
+        run: tools/runtimes/selftest.sh
+
       - name: Build client (release)
         if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
         run: trunk build --release
+
+      # `wrangler deploy` refuses a file over the Workers Static Assets
+      # per-file limit; catch it here, on the pull request.
+      - name: Check asset sizes
+        if: steps.scope.outputs.full == 'true'
+        run: tools/runtimes/check-sizes.sh crates/client/dist
 
       - name: Report .wasm size
         if: steps.scope.outputs.full == 'true'
