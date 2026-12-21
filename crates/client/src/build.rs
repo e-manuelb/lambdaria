@@ -282,7 +282,9 @@ pub fn unix_seconds(utc: &str) -> Option<i64> {
 }
 
 /// A moment in seconds since 1970-01-01 UTC as a server time, the
-/// other way round from [`unix_seconds`].
+/// other way round from [`unix_seconds`]. Only the debug views and the
+/// tests make server times, so release builds leave it out.
+#[cfg(any(test, debug_assertions))]
 pub fn utc_text(unix: i64) -> String {
     let (days, of_day) = (unix.div_euclid(86_400), unix.rem_euclid(86_400));
     let (year, month, day) = civil_from_days(days);
