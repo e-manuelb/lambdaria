@@ -71,6 +71,10 @@ async fn guest_gets_401(pool: PgPool) {
         ("/me/build/check", json!({"track": "rust"})),
         ("/me/build/unlink", json!({"track": "rust"})),
         (
+            "/me/build/incident/offer",
+            json!({"track": "rust", "id": "slow-database"}),
+        ),
+        (
             "/me/build/visibility",
             json!({"track": "rust", "show": true}),
         ),

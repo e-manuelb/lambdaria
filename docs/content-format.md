@@ -132,8 +132,14 @@ content/
 │           ├── meta.toml        neutral master data
 │           ├── pt.md            the lesson, Portuguese
 │           └── en.md            the lesson, English
-└── java/
-    └── ...                      same shape
+├── java/
+│   └── ...                      same shape
+└── project/
+    └── incidents/               on-call incidents of build mode (optional)
+        └── slow-database/
+            ├── meta.toml        id and needed stage
+            ├── pt.md            title and story, Portuguese
+            └── en.md            title and story, English
 ```
 
 - `<track>` is a track id: `core`, `java`, `kotlin`, `python`, `js-ts`,
@@ -850,6 +856,21 @@ optional `caption`, plus the fields of its kind. Non-text fields (`kind`,
 | `flow` | `fluxo` | `steps`: list of strings, or a list of lists for parallel steps |
 | `table` | `tabela` | `header`: list of strings; `rows`: list of lists |
 | `bars` | `barras` | `unit`, `stacked` (bool), `items`: list of `{ label, value, color, text }` |
+
+### `content/project/incidents/<id>/`
+
+The on-call incidents of build mode (ADR 044), the same list for every
+track's project. The folder may be missing: then there are no incidents.
+
+```toml
+# meta.toml
+id = "slow-database"  # the folder's name
+needs_stage = 3       # the stage the project must have passed, 0 to 8
+```
+
+`pt.md` and `en.md` are both required. The first line is `# Title`; the rest
+is the story in Markdown, at most 400 words, because it travels inside a
+link to GitHub's new-issue page. The stories are public.
 
 ## The assessment tree (private, `lambdaria-quiz`)
 

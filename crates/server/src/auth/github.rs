@@ -17,11 +17,12 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use axum::http::{Request, header};
 use http_body_util::Full;
+use lambdaria_shared::url::percent_encode;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::{AuthError, IdentityProvider, Provider, ProviderUser};
-use crate::http_client::{HttpClient, HttpError, percent_encode};
+use crate::http_client::{HttpClient, HttpError};
 
 /// GitHub's real endpoints, the defaults of [`GitHubSettings::new`].
 pub const AUTHORIZE_URL: &str = "https://github.com/login/oauth/authorize";

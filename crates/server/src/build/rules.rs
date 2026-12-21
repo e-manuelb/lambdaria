@@ -9,15 +9,18 @@ use std::collections::{BTreeSet, HashMap};
 
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::build::{
-    BuildProfile, CheckRun, Insignia, LinkRefused, MAX_STAGE, RepoRef, StageMap, StageState,
-    StageView, earned, passing_stages, project_xp, stage_check_name,
+    BuildProfile, CheckRun, IncidentState, Insignia, LinkRefused, MAX_STAGE, RepoRef, StageMap,
+    StageState, StageView, earned, incident_check_name, incident_label, passing_stages, project_xp,
+    stage_check_name,
 };
 use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::Progress;
 
-use super::github::Repo;
-use super::store::{NewResult, ProfileProject, ResultKind, STATUS_PASSED, StoredResult};
+use super::github::{Issue, Repo};
+use super::store::{
+    NewResult, ProfileProject, ResultKind, STATUS_FIXED, STATUS_OPEN, STATUS_PASSED, StoredResult,
+};
 
 /// The workflow file every stage check run must come from; a run with a
 /// stage's name from any other file does not count.
@@ -110,6 +113,103 @@ pub(crate) fn stage_results(runs: &[CheckRun], accepted_suites: &BTreeSet<u64>) 
             })
         })
         .collect()
+}
+
+/// An incident offered and not fixed yet: a check must read its issue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WaitingIncident<'a> {
+    pub(crate) id: &'a str,
+    /// When it was first offered (RFC 3339, UTC, whole seconds).
+    pub(crate) offered_at: &'a str,
+}
+
+/// The incidents among `results` that are offered or open. While there is
+/// none, a check does not ask GitHub for issues.
+// Book ch. 13 (iterators): a chain that filters, then borrows the two
+// fields the rule needs; nothing is copied.
+pub(crate) fn waiting_incidents(results: &[StoredResult]) -> Vec<WaitingIncident<'_>> {
+    results
+        .iter()
+        .filter(|result| result.kind == ResultKind::Incident && result.status != STATUS_FIXED)
+        .filter_map(|result| {
+            Some(WaitingIncident {
+                id: &result.item,
+                offered_at: result.offered_at.as_deref()?,
+            })
+        })
+        .collect()
+}
+
+/// What a check saves for the waiting incidents (the close rule, spec §9).
+///
+/// An incident's issues are those with its exact label, created after the
+/// offer. It is fixed when one of them is closed and the latest accepted
+/// run of its check, on the default branch's head, passed and started after
+/// that issue was created. With an issue but no such proof it is open. With
+/// no issue it gets nothing, so its saved state stays.
+pub(crate) fn incident_results(
+    waiting: &[WaitingIncident<'_>],
+    issues: &[Issue],
+    runs: &[CheckRun],
+    accepted_suites: &BTreeSet<u64>,
+) -> Vec<NewResult> {
+    waiting
+        .iter()
+        .filter_map(|incident| {
+            let label = incident_label(incident.id);
+            // RFC 3339 times in UTC sort as text in time order. An issue
+            // number too big for the column pairs with nothing.
+            let mine: Vec<(i32, &Issue)> = issues
+                .iter()
+                .filter(|issue| {
+                    issue.labels.contains(&label) && issue.created_at.as_str() > incident.offered_at
+                })
+                .filter_map(|issue| Some((i32::try_from(issue.number).ok()?, issue)))
+                .collect();
+            let name = incident_check_name(incident.id);
+            let green_run = runs
+                .iter()
+                .filter(|run| run.name == name && accepted_suites.contains(&run.check_suite_id))
+                .max_by_key(|run| run.started_at.as_str())
+                .filter(|run| run.conclusion.as_deref() == Some("success"));
+            // Book ch. 13 (closures): the inner closure borrows `mine` and
+            // looks for an issue that this run proves fixed.
+            let proof = green_run.and_then(|run| {
+                mine.iter()
+                    .find(|(_, issue)| !issue.open && run.started_at > issue.created_at)
+                    .map(|(number, _)| (*number, run))
+            });
+            let (status, number, commit_sha) = match proof {
+                Some((number, run)) => (STATUS_FIXED, number, Some(run.head_sha.clone())),
+                None => {
+                    // Several issues: show one still open, else the newest.
+                    // Book ch. 3 (tuples) compare field by field.
+                    let (number, _) = mine.iter().max_by_key(|(n, issue)| (issue.open, *n))?;
+                    (STATUS_OPEN, *number, None)
+                }
+            };
+            Some(NewResult {
+                kind: ResultKind::Incident,
+                item: incident.id.to_string(),
+                status: status.to_string(),
+                commit_sha,
+                issue_number: Some(number),
+                offered_at_now: false,
+            })
+        })
+        .collect()
+}
+
+/// Where a saved incident stands, as the screen shows it.
+pub(crate) fn incident_state(result: &StoredResult) -> IncidentState {
+    let issue = result.issue_number.and_then(|n| u32::try_from(n).ok());
+    // Book ch. 6 (match): an open incident always has its issue's number;
+    // without one there is no issue to show, so it is still only offered.
+    match (result.status.as_str(), issue) {
+        (STATUS_FIXED, _) => IncidentState::Closed,
+        (STATUS_OPEN, Some(issue)) => IncidentState::Open { issue },
+        _ => IncidentState::Offered,
+    }
 }
 
 /// Every stage of `project`, as the screen shows it: the saved results,
@@ -342,6 +442,86 @@ mod tests {
                 .iter()
                 .all(|result| result.commit_sha.as_deref() == Some("abc"))
         );
+    }
+
+    fn issue(number: u64, open: bool, created_at: &str) -> Issue {
+        Issue {
+            number,
+            open,
+            labels: vec!["lambdaria-incident:slow-db".to_string()],
+            created_at: created_at.to_string(),
+            closed_at: None,
+        }
+    }
+
+    /// The saved status and issue of one incident offered at midnight of
+    /// 2027-01-01; `None` when the check saves nothing.
+    fn judge(issues: &[Issue], runs: &[CheckRun]) -> Option<(String, Option<i32>)> {
+        let waiting = [WaitingIncident {
+            id: "slow-db",
+            offered_at: "2027-01-01T00:00:00Z",
+        }];
+        incident_results(&waiting, issues, runs, &BTreeSet::from([1]))
+            .pop()
+            .map(|result| (result.status, result.issue_number))
+    }
+
+    #[test]
+    fn several_issues_of_one_incident() {
+        let green = [run(
+            "lambdaria / incident-slow-db",
+            Some("success"),
+            1,
+            "2027-01-03T00:00:00Z",
+        )];
+        let (early, late) = ("2027-01-02T00:00:00Z", "2027-01-04T00:00:00Z");
+        let fixed = |n| Some((STATUS_FIXED.to_string(), Some(n)));
+        let open = |n| Some((STATUS_OPEN.to_string(), Some(n)));
+
+        // One closed issue the run proves is enough, whatever the others.
+        let issues = [issue(9, true, late), issue(5, false, early)];
+        assert_eq!(judge(&issues, &green), fixed(5));
+        // No proof: the open one shows, even if it is not the newest.
+        let issues = [issue(9, false, late), issue(5, true, early)];
+        assert_eq!(judge(&issues, &green), open(5));
+        // All closed after the run: the newest shows.
+        let issues = [issue(9, false, late), issue(8, false, late)];
+        assert_eq!(judge(&issues, &green), open(9));
+        assert_eq!(judge(&[], &green), None);
+    }
+
+    #[test]
+    fn the_latest_incident_run_decides() {
+        let name = "lambdaria / incident-slow-db";
+        let closed = [issue(5, false, "2027-01-02T00:00:00Z")];
+        let green = run(name, Some("success"), 1, "2027-01-03T00:00:00Z");
+        // A later run failed, or is still going.
+        for conclusion in [Some("failure"), None] {
+            let later = run(name, conclusion, 1, "2027-01-04T00:00:00Z");
+            assert_eq!(
+                judge(&closed, &[green.clone(), later]),
+                Some((STATUS_OPEN.to_string(), Some(5)))
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_incident_earns_its_insignia_and_xp() {
+        let project = ProfileProject {
+            track: Track::Rust,
+            repo: None,
+            stages_passed: BTreeSet::new(),
+            incidents_fixed: vec!["slow-db".to_string()],
+        };
+        let profile = profile(&[project], &BTreeSet::new(), |_| None);
+        assert_eq!(
+            profile.insignias,
+            [Insignia::Incident {
+                track: Track::Rust,
+                id: "slow-db".to_string()
+            }]
+        );
+        assert_eq!(profile.project_xp, 50);
     }
 
     #[test]

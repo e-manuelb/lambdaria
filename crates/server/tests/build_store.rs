@@ -197,6 +197,19 @@ async fn results_upsert_by_item(pool: PgPool) {
         .await
         .unwrap();
 
+    // A check that began before the fix and ends after it does not undo it.
+    let stale = NewResult {
+        kind: ResultKind::Incident,
+        item: "0".to_string(),
+        status: "open".to_string(),
+        commit_sha: None,
+        issue_number: Some(13),
+        offered_at_now: false,
+    };
+    store::save_results(&pool, project.id, &[stale])
+        .await
+        .unwrap();
+
     let results = store::results(&pool, project.id).await.unwrap();
     assert_eq!(results.len(), 2, "{results:?}");
     let stage_row = results

@@ -8,6 +8,9 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
+use lambdaria_content::bundle;
+use lambdaria_content::cross::QuizOnly;
+use lambdaria_content::lesson;
 use lambdaria_server::auth::session::{self, COOKIE_NAME};
 use lambdaria_server::clock::Clock;
 use lambdaria_server::content::import;
@@ -31,17 +34,25 @@ pub const LAMBDARIA_WORKFLOW: &str = ".github/workflows/lambdaria.yml";
 
 /// The project fixture (core, Rust with a `project.toml`, and Java,
 /// Kotlin, Python and JS/TS without one) with the quiz fixture, whose
-/// boss `lag-wraith` guards the island stage 0 follows.
+/// boss `lag-wraith` guards the island stage 0 follows, and the incidents
+/// of the `content` fixture: `slow-database` (stage 0) and `retry-storm`
+/// (stage 3).
 pub async fn catalog(pool: &PgPool) -> Arc<Catalog> {
     let fixtures = super::content::fixtures();
-    import::run(
-        pool,
+    let quiz = fixtures.join("quiz");
+    let mut bundle = bundle::build(
         &fixtures.join("rust-project"),
-        Some(&fixtures.join("quiz")),
+        Some(&quiz),
         None,
+        QuizOnly::Skip,
     )
-    .await
-    .expect("the project fixture imports");
+    .expect("the project fixture builds");
+    bundle.incidents = lesson::load_tree(&fixtures.join("content"))
+        .expect("the content fixture loads")
+        .incidents;
+    import::import(pool, &bundle)
+        .await
+        .expect("the project fixture imports");
     ContentStore::load_active(pool)
         .await
         .expect("the catalog loads")
@@ -155,6 +166,9 @@ pub struct Run<'a> {
     pub suite: u64,
 }
 
+/// When every check run of [`serve_ci`] started.
+pub const RUNS_STARTED_AT: &str = "2027-01-15T07:00:00Z";
+
 /// Serves the CI of `main`'s head, commit `sha`: these check runs, and
 /// the workflow runs that tell which file each suite comes from.
 pub fn serve_ci(
@@ -174,7 +188,7 @@ pub fn serve_ci(
                 "name": run.name,
                 "conclusion": run.conclusion,
                 "head_sha": sha,
-                "started_at": "2027-01-15T07:00:00Z",
+                "started_at": RUNS_STARTED_AT,
                 "check_suite": {"id": run.suite},
             })
         })

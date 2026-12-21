@@ -28,8 +28,8 @@ later tasks, Task 23).
 The build routes (`crates/server/src/build/routes.rs`), all behind a
 session: `GET /me/build` (the project screen), `POST /me/build/link`,
 `POST /me/build/check`, `POST /me/build/unlink`,
-`POST /me/build/visibility`, and `GET /build/profile/{handle}` (the public
-build profile of an account).
+`POST /me/build/visibility`, `POST /me/build/incident/offer`, and
+`GET /build/profile/{handle}` (the public build profile of an account).
 
 See also [`m4-world-map-tracks.md`](m4-world-map-tracks.md),
 [`m3-lessons.md`](m3-lessons.md), [`m2-accounts-chat.md`](m2-accounts-chat.md),
@@ -64,9 +64,10 @@ imported. Alice's cookie is used for the `curl` calls below
 
 - [ ] **A1.3 Every write route needs a session.**
   - Steps: without a cookie, `POST` to `/me/build/link`, `/me/build/check`,
-    `/me/build/unlink` and `/me/build/visibility` with `{}`; and
+    `/me/build/unlink`, `/me/build/visibility` and
+    `/me/build/incident/offer` with `{}`; and
     `GET /build/profile/<Alice's handle>`.
-  - Expected: `401` on the four `POST`s. The profile route is public (no
+  - Expected: `401` on the five `POST`s. The profile route is public (no
     session needed): `200` for Alice while she is online, with no project
     and no repository link; `404` for Guest's handle and for an unknown
     handle (the same answer, so a handle tells nothing more).

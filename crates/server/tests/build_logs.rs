@@ -75,6 +75,15 @@ async fn logs_hold_no_names(pool: PgPool) {
         }],
         &[(7, LAMBDARIA_WORKFLOW)],
     );
+    // An incident waits, and the fake has no issues page: the check logs
+    // that failure too.
+    sqlx::query(
+        "INSERT INTO build_results (project_id, kind, item, status, offered_at)
+         SELECT id, 'incident', 'slow-database', 'offered', now() FROM build_projects",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let check = || {
         post(
             &app,
@@ -88,11 +97,19 @@ async fn logs_hold_no_names(pool: PgPool) {
     // A refused check logs its line too.
     let (status, _) = check().await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, _) = post(
+        &app,
+        Some(&cookie),
+        "/me/build/incident/offer",
+        json!({"track": "rust", "id": "slow-database"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 
     let logs = captured.text();
     let check_lines: Vec<&str> = logs
         .lines()
-        .filter(|line| line.contains("build check"))
+        .filter(|line| line.contains("build check") && line.contains("outcome="))
         .collect();
     assert_eq!(check_lines.len(), 2, "one line per check:\n{logs}");
     assert!(check_lines[0].contains("outcome=\"checked\""), "{logs}");
@@ -101,6 +118,14 @@ async fn logs_hold_no_names(pool: PgPool) {
         check_lines.iter().all(|line| line.contains("budget=")),
         "{logs}"
     );
+    assert!(
+        logs.contains("issues not read: GitHub answered 404"),
+        "{logs}"
+    );
+    let offers = logs
+        .lines()
+        .filter(|line| line.contains("build incident offer"));
+    assert_eq!(offers.count(), 1, "one line per offer:\n{logs}");
     for secret in [
         ACCOUNT_ID.to_string(),
         GITHUB_ID.to_string(),
