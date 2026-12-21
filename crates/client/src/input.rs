@@ -586,6 +586,9 @@ pub enum KeyIntent {
     OpenLessons,
     /// B: open the backpack (M3 Task 18), as its button's hint says.
     OpenBackpack,
+    /// P: open build mode's project screen (M4.5 Task 10), for an account
+    /// that has the Project button.
+    OpenProject,
     /// Esc in a text field: leave it, back to walking.
     LeaveField,
     Nothing,
@@ -611,6 +614,9 @@ pub fn key_intent(key: &str, code: &str, typing: bool) -> KeyIntent {
     }
     if key.eq_ignore_ascii_case("b") || code == "KeyB" {
         return KeyIntent::OpenBackpack;
+    }
+    if key.eq_ignore_ascii_case("p") || code == "KeyP" {
+        return KeyIntent::OpenProject;
     }
     // Book ch. 13 (closures): `or_else` calls its closure only when the
     // first lookup found nothing.
@@ -1246,6 +1252,9 @@ mod tests {
         assert_eq!(key_intent("д", "KeyL", false), KeyIntent::OpenLessons);
         assert_eq!(key_intent("b", "KeyB", false), KeyIntent::OpenBackpack);
         assert_eq!(key_intent("и", "KeyB", false), KeyIntent::OpenBackpack);
+        assert_eq!(key_intent("P", "KeyP", false), KeyIntent::OpenProject);
+        assert_eq!(key_intent("з", "KeyP", false), KeyIntent::OpenProject);
+        assert_eq!(key_intent("p", "KeyP", true), KeyIntent::Nothing);
         assert_eq!(key_intent("b", "KeyB", true), KeyIntent::Nothing);
         assert_eq!(key_intent("l", "KeyL", true), KeyIntent::Nothing);
         assert_eq!(key_intent("w", "KeyW", false), KeyIntent::Walk(Dir::Up));

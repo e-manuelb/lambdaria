@@ -3139,6 +3139,7 @@ pub fn start(
                 KeyIntent::OpenChat
                 | KeyIntent::OpenLessons
                 | KeyIntent::OpenBackpack
+                | KeyIntent::OpenProject
                 | KeyIntent::LeaveField
                 | KeyIntent::Nothing => {}
             }
