@@ -1,0 +1,143 @@
+id = "python-fastapi-websockets-and-middleware"
+order = 4
+techniques = ["remove-socket-on-disconnect", "no-secrets-in-request-logs", "token-bucket-rate-limit"]
+topic = "backend"
+
+[npc_look]
+skin = "#c68642"
+hair = "#2b1b17"
+shirt = "#7a3b5e"
+pants = "#2f3b4f"
+hat = "#d4a017"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-asyncio-cancellation-and-timeouts", "python-fastapi-routing"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "eco.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "desconexao.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sala.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "vazamento.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "incidente_sockets_mortos.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "id_requisicao.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "log_seguro.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "armadilha_log_autorizacao.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_token_no_log.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "balde.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "limite_tamanho.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "incidente_enxurrada.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ciclo_de_vida.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "cliente_lento.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_cliente_lento.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
