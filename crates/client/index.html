@@ -18,6 +18,11 @@
     <link data-trunk rel="copy-file" href="favicon.svg" />
     <link data-trunk rel="copy-file" href="_headers" />
     <link data-trunk rel="copy-file" href=".assetsignore" />
+    <!-- The workshop runtimes (ADR 043), served from our own origin at
+         /runtimes/pyodide/<version>/. The folder is git-ignored and filled
+         by tools/runtimes/fetch-pyodide.sh; only a placeholder is committed,
+         so the build also works before a fetch. Never part of the .wasm. -->
+    <link data-trunk rel="copy-dir" href="runtimes" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       html,

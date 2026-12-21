@@ -12,3 +12,8 @@ atlas-snapshot.json
 # npm install of the JS/TS example pins (ADR 034); the lock is committed, the
 # packages are not
 crates/content/data/js-ts-examples/node_modules/
+
+# Workshop runtimes fetched by tools/runtimes/fetch-pyodide.sh (ADR 043);
+# the empty folder stays so Trunk's copy-dir works before a fetch
+crates/client/runtimes/*
+!crates/client/runtimes/.gitkeep
