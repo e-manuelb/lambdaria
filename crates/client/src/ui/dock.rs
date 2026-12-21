@@ -202,8 +202,9 @@ pub enum IslandState {
     },
     /// A guest beyond the first island of a track: sign in to go.
     SignIn,
-    /// Open to this player, but this build has no map for it yet (every
-    /// island but JVM until M4 Task 17): "Coming soon", no sailing.
+    /// Open to this player, but this build has no map for it: "Coming
+    /// soon", no sailing. Since the generic island (M4 Task 17) every
+    /// island of the outline has one, so it is only a fallback.
     Soon,
 }
 
@@ -407,6 +408,9 @@ pub struct DockWatch {
     /// The front tile the panel last opened on (or the player landed on),
     /// while the player stays there.
     seen: Option<TilePos>,
+    /// The tile the server put the player on, until the player walks
+    /// off it: no boat hint over someone who has just landed.
+    landed_on: Option<TilePos>,
 }
 
 impl DockWatch {
@@ -414,11 +418,21 @@ impl DockWatch {
     /// not open the panel until the player walks off and back.
     pub fn landed(&mut self, at: Option<TilePos>) {
         self.seen = at;
+        self.landed_on = at;
+    }
+
+    /// Whether the boat's hint may show: not before the player's first
+    /// walk after landing.
+    pub fn hint_shown(&self) -> bool {
+        self.landed_on.is_none()
     }
 
     /// The player heads to `dest`, and has `arrived` there or not.
     /// Returns whether the panel opens now.
     pub fn arrive(&mut self, map: &Map, dest: TilePos, arrived: bool) -> bool {
+        if self.landed_on != Some(dest) {
+            self.landed_on = None;
+        }
         if map.sailing_point_at(dest).is_none() {
             self.seen = None;
             return false;
@@ -477,7 +491,7 @@ fn swatch(track: Track) -> [&'static str; 3] {
         Track::CCpp => ["#8a9286", SAND, "#5a5a66"],
         Track::CSharp => ["#5e9a7a", SAND, "#4a6a8a"],
         Track::Php => ["#33603e", SAND, "#3a3a4a"],
-        Track::Swift => ["#7e9a5a", SAND, "#9a5a3a"],
+        Track::Ruby => ["#b4623e", "#ecc8a0", "#7a2e3e"],
     }
 }
 

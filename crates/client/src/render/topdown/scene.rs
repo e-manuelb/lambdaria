@@ -14,7 +14,7 @@ use lambdaria_shared::map::{Map, Object, ObjectKind};
 
 use super::art::{Light, Pixels};
 use super::objects::{self, Layers, Look};
-use super::palette::{NIGHT_PLAZA, NIGHT_ROOM};
+use super::palette::{NIGHT_PLAZA, NIGHT_ROOM, Tint};
 use super::{floors, night, tile_to_world};
 use crate::render::life::top;
 use crate::render::order::DepthKey;
@@ -143,23 +143,45 @@ fn union(a: Rect, b: Rect) -> Rect {
     }
 }
 
-/// Lays out `map` (a room if `interior`) by day or by night.
-pub fn stage(map: &Map, interior: bool, night: bool) -> Stage {
+/// Lays out `map` (a room if `interior`) by day or by night, in the
+/// colours of `biome` when it is the generic island or arena of a track
+/// (M4 Task 17): its swaps recolour the floor and every picture, and its
+/// `variant=biome` buildings take its roof.
+pub fn stage(map: &Map, interior: bool, night: bool, biome: Option<Tint>) -> Stage {
     let tint = if interior { NIGHT_ROOM } else { NIGHT_PLAZA };
+    let swaps = biome.map(|b| b.swaps()).unwrap_or_default();
     // Each object's look, and every picture it is shown in (one, or one
     // per frame of the layer of life); the look itself is the still one.
-    let looks: Vec<Look> = map.objects().iter().map(|o| Look::of(map, o)).collect();
+    let looks: Vec<Look> = map
+        .objects()
+        .iter()
+        .map(|o| {
+            let mut look = Look::of(map, o);
+            if look.is_biome() {
+                look.tint = biome;
+            }
+            look
+        })
+        .collect();
     let frames: Vec<Vec<Look>> = looks.iter().map(Look::frames).collect();
     // Each look is drawn once, however many objects share it.
     let mut drawn: HashMap<&Look, Layers> = HashMap::new();
     for look in looks.iter().chain(frames.iter().flatten()) {
         // Book ch. 13 (closures): `or_insert_with` runs the closure, and so
         // draws the look, only the first time it is met.
-        drawn
-            .entry(look)
-            .or_insert_with(|| objects::render(look, night));
+        drawn.entry(look).or_insert_with(|| {
+            let mut layers = objects::render(look, night);
+            layers.under.swap(&swaps);
+            if let Some(upper) = layers.upper.as_mut() {
+                upper.swap(&swaps);
+            }
+            layers
+        });
     }
+    // The floor is tinted before the objects lie on it, so their shadows
+    // fall on the tinted ground (as in the reference).
     let mut floor = floors::draw_floor(map, interior);
+    floor.swap(&swaps);
     // 1. What lies flat: porches, mats, the rug, the soft shadows.
     for (o, look) in map.objects().iter().zip(&looks) {
         let (x, y) = origin_px(o);
@@ -270,13 +292,14 @@ pub fn stage(map: &Map, interior: bool, night: bool) -> Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::color::Rgba;
     use crate::render::topdown::TILE;
     use lambdaria_shared::map::{ObjectKind, STUDY_ROOM, maps, plaza};
 
     #[test]
     fn each_look_is_drawn_once() {
         let map = plaza();
-        let s = stage(map, false, false);
+        let s = stage(map, false, false, None);
         // 132 trees in two looks, 30 fence pieces in three, and so on: far
         // fewer pictures than objects (the dock's boat adds its 4 frames).
         assert!(s.pictures.len() < 46, "{}", s.pictures.len());
@@ -293,10 +316,45 @@ mod tests {
         assert_eq!(s.floor.w, 40 * TILE);
     }
 
+    /// The generic island in Rust's tint (M4 Task 17): no base grass is
+    /// left on its floor, Rust's grass is there, and a `variant=biome`
+    /// house wears Rust's roof, unlike the same house untinted.
+    #[test]
+    fn generic_island_takes_its_tint() {
+        use crate::render::topdown::palette::{GRASS, tint};
+        use lambdaria_shared::content::Track;
+        use lambdaria_shared::map::ISLAND_GENERIC;
+
+        let map = maps().get(ISLAND_GENERIC).expect("the generic island");
+        let rust = tint(Track::Rust);
+        let s = stage(map, false, false, Some(rust));
+        let colours = |px: &Pixels| -> Vec<Rgba> {
+            (0..px.h)
+                .flat_map(|y| (0..px.w).map(move |x| (x, y)))
+                .map(|(x, y)| px.get_buf(x, y))
+                .collect()
+        };
+        let floor = colours(&s.floor);
+        assert!(!floor.contains(&GRASS), "base grass left");
+        assert!(floor.contains(&rust.grass[0]));
+        let house = map
+            .objects()
+            .iter()
+            .position(|o| o.kind == ObjectKind::HouseSmall)
+            .expect("a house");
+        let picture = |s: &Stage| {
+            let p = s.placed.iter().find(|p| p.object == house).unwrap();
+            colours(&s.pictures[p.frames[0].picture])
+        };
+        assert!(picture(&s).contains(&rust.roof));
+        let plain = stage(map, false, false, None);
+        assert!(!picture(&plain).contains(&rust.roof));
+    }
+
     #[test]
     fn flat_things_go_into_the_floor() {
         let room = maps().get(STUDY_ROOM).expect("the study room");
-        let s = stage(room, true, true);
+        let s = stage(room, true, true, None);
         let kinds: Vec<ObjectKind> = s
             .placed
             .iter()

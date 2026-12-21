@@ -136,6 +136,16 @@ Alternatives that lost:
   `reviews` (per finished master: id, ladder step, when the next review
   is due, the "needs review" flag, when the last review was). The table
   (`reviews`, migration 0013) cascades from `accounts` like the progress.
+- **Build mode (2026-12-20, M4.5 Task 5, ADR 041).** The export gains
+  `build_projects` (per linked project: track, the repository's GitHub id
+  and full name, default branch, whether its link shows on the profile,
+  link date) and `build_results` (per stage or incident: the project's
+  track and repository, kind, item, status, commit SHA, issue number,
+  when the incident was offered, when the result was read), read in the
+  same read-only transaction. `build_projects` (migration 0016) cascades
+  from `accounts`, and `build_results` cascades from `build_projects`, so
+  deleting the account removes both with no new code, and unlinking a
+  project removes its results. No code is stored.
 - The code: `crates/server/src/privacy.rs` (`export`, `delete`,
   `PrivacyError`), `crates/server/src/auth/routes.rs` (`export`,
   `delete`), `crates/server/src/rooms.rs` (`close_account`,

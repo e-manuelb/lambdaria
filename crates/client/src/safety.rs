@@ -228,6 +228,7 @@ mod tests {
                 text: "oi".to_string(),
                 at: 0,
             }),
+            repo: None,
         });
         form.also_mute = also_mute;
         form

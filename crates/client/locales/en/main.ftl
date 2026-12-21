@@ -49,7 +49,7 @@ track-rust = Rust
 track-c-cpp = C · C++
 track-csharp = C#
 track-php = PHP
-track-swift = Swift
+track-ruby = Ruby
 
 # The entry screen (M2 Task 14): the 16+ box, the two ways in and the
 # language choice. Language names are written in their own language.
@@ -448,6 +448,7 @@ battle-coffee-none = No coffee
 battle-canvas-aria = { $boss }, boss of the { $island } island
 battle-boss-uses = { $boss } uses { $attack }!
 battle-boss-asks = { $boss } asks a question.
+battle-attack-of = Attack { $i } of { $n }
 battle-boss-hit = { $boss } lost 1 life.
 battle-wrong-cost = −25
 battle-come-back = This one will come back.
@@ -508,6 +509,7 @@ battle-key-enter = Enter
 # content.
 place-island = { $island } Island
 place-track = { $track } track
+place-arena = Arena · { $place }
 wm-visited = Visited
 wm-planned = Coming soon
 dock-hint-tap = Tap the boat to travel
@@ -560,3 +562,80 @@ dock-open-map = See the whole map
 # M4 Task 12: the boat crossing (reference `m4-world-islands`).
 crossing-to = Heading to { $place }
 crossing-route-aria = Crossing: { $pct } %
+
+# M4.5 Task 10: build mode's project screen (reference `m4-5-build-mode`,
+# keys.md). The Workshop and On call tabs show only their opening line
+# until their own tasks.
+hud-build = Project
+hud-build-label = Build mode (key P)
+build-title = Build mode
+build-tab-project = Project
+build-tab-workshop = Workshop
+build-tab-oncall = On call
+build-track = { $track } track
+build-external = { $label } (opens GitHub in a new tab)
+build-intro = Your project is a repository of your own on GitHub, made from the track template. Tests run on your GitHub Actions; Lambdaria only reads the result and never runs your code.
+build-step-create = Create your project
+build-step-create-hint = Opens GitHub on the { $template } template. Pick a name and keep the repository public.
+build-create-button = Create my project on GitHub
+build-step-link = Paste the address and link it
+build-link-label = Repository address
+build-link-placeholder = https://github.com/you/your-repo
+build-link-button = Link
+build-linking = Linking…
+build-refused-bad-url = That does not look like a repository address. Use the form https://github.com/you/your-repo.
+build-refused-not-found = We could not find that repository. Check the address and that it was created.
+build-refused-private = That repository is private. Make it public in its settings on GitHub and try again.
+build-refused-not-yours = That repository is not yours. The project must be in your own GitHub account (@{ $login }).
+build-refused-wrong-template = That repository was not made from { $template }. Create a new one from the template with the “Use this template” button.
+build-refused-already-linked = You already have a { $track } project linked. Unlink it before linking another one.
+build-refused-no-project = The { $track } track has no project to link yet.
+build-dormant = This track’s project has not opened yet. Meanwhile, practise in the Workshop.
+build-open-workshop = Open the Workshop
+build-branch = branch { $branch }
+build-linked-on = linked on { $date }
+build-stages-title = Stages
+build-stages-count = { $done } of { $n } with insignia
+build-stage-n = Stage { $n }
+build-stage-passed = Passed
+build-stage-failed = Failed
+build-stage-not-checked = Not checked
+build-stage-waiting = Waiting for the island
+build-next-title = Next stage
+build-open-guide = Open the guide ({ $path })
+build-check-button = Check my CI
+build-checking = Checking…
+build-last-check = Last check: today at { $time }
+build-xp = Project XP: { $xp } · off rankings
+build-too-soon = You checked a moment ago. Try again at { $time }.
+build-busy = GitHub is busy right now. Try again at { $time }.
+build-relink = We could not find the { $branch } branch. Link it again.
+build-relink-button = Link again
+build-show-repo = Show the repository link on my profile
+build-show-repo-off = Off: only you see the link.
+build-show-repo-on = On: anyone who opens your profile sees the link.
+build-unlink = Unlink
+build-unlink-title = Unlink { $repo }?
+build-unlink-body = This removes the link and the stage results from Lambdaria. The repository on GitHub is not changed.
+build-unlink-loss = Your insignias and the project XP for this track go away.
+build-cancel = Cancel
+build-complete-title = Portfolio complete
+build-complete-body = All { $n } stages passed. This project earned the portfolio insignia.
+workshop-intro = Short { $track } exercises that run here in your browser. Nothing goes to the server.
+oncall-intro = Practice incidents in your own project. Each one becomes an issue in your repository; you fix it and close it with a commit.
+oncall-no-project = Link your project in the Project tab to get incidents.
+oncall-go-project = Open the Project tab
+# Build mode on the profile (M4.5 Task 11): the insignias and the project
+# XP in the account menu and on a player card.
+insignia-stage = Stage { $n } insignia: { $title }
+insignia-portfolio = { $track } portfolio insignia
+insignia-incident = Incident insignia: { $title }
+insignia-unearned = { $name } (not earned yet)
+profile-build-title = Build mode
+profile-build-xp = Project XP: { $xp } (separate from lesson XP)
+profile-build-xp-short = Project XP: { $xp }
+profile-build-insignias = { $n ->
+    [one] 1 insignia
+   *[other] { $n } insignias
+}
+profile-build-repo-hidden = The repository link is hidden.

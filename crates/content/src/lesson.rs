@@ -13,6 +13,7 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 
 use crate::error::{ContentError, ErrorKind};
+use crate::project::{self, ProjectFile};
 use crate::reading::PublisherAllowlist;
 
 /// Keys that only the assessment half uses. None of them may appear in
@@ -39,6 +40,9 @@ pub struct TrackContent {
     /// Name and intro per language; English may be missing.
     pub texts: BTreeMap<Lang, NameText>,
     pub islands: Vec<Island>,
+    /// `project.toml` as written, if the track has one (M4.5 build mode).
+    /// Checked by `check::lessons`, not here.
+    pub project: Option<ProjectFile>,
 }
 
 /// The `name` and `intro` of a track or island in one language.
@@ -499,7 +503,7 @@ pub fn track_for_lang(lang: &str) -> Option<Track> {
         "c" | "cpp" | "c++" => Track::CCpp,
         "csharp" | "cs" => Track::CSharp,
         "php" => Track::Php,
-        "swift" => Track::Swift,
+        "ruby" | "rb" => Track::Ruby,
         _ => return None,
     };
     Some(track)
@@ -759,11 +763,18 @@ fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Optio
         .iter()
         .filter_map(|island| load_island(island, track, errors))
         .collect();
+    // The project file is optional: a track without one has no project.
+    let project = if dir.join(project::FILE_NAME).exists() {
+        read_toml(dir, project::FILE_NAME, errors)
+    } else {
+        None
+    };
     Some(TrackContent {
         dir: dir.to_path_buf(),
         track,
         texts,
         islands,
+        project,
     })
 }
 
@@ -1319,5 +1330,18 @@ fn parse_panel(
             problem(format!("panel: {}", toml_message(&err, None)));
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rb_info_string_is_ruby() {
+        assert_eq!(track_for_lang("ruby"), Some(Track::Ruby));
+        assert_eq!(track_for_lang("rb"), Some(Track::Ruby));
+        // Swift left the launch: a `swift` block is no track's variant.
+        assert_eq!(track_for_lang("swift"), None);
     }
 }

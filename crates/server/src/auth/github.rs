@@ -13,31 +13,23 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::{Request, header};
-use http_body_util::{BodyExt, Full, Limited};
-use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::TokioExecutor;
+use http_body_util::Full;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::{AuthError, IdentityProvider, Provider, ProviderUser};
+use crate::http_client::{HttpClient, HttpError, percent_encode};
 
 /// GitHub's real endpoints, the defaults of [`GitHubSettings::new`].
 pub const AUTHORIZE_URL: &str = "https://github.com/login/oauth/authorize";
 pub const TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 pub const USER_URL: &str = "https://api.github.com/user";
 
-/// How long one call to GitHub may take, connection included.
-const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest answer read from GitHub; both answers are a few hundred bytes.
 const MAX_ANSWER_BYTES: usize = 64 * 1024;
-/// GitHub's API refuses requests without a `User-Agent`.
-const USER_AGENT: &str = "lambdaria-server";
 
 /// The OAuth app's credentials and GitHub's endpoints.
 ///
@@ -84,7 +76,7 @@ impl fmt::Debug for GitHubSettings {
 /// no request data, so printing one can never leak a code or a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderError {
-    /// No answer within [`CALL_TIMEOUT`].
+    /// No answer within [`crate::http_client::CALL_TIMEOUT`].
     Timeout,
     /// The connection or the TLS handshake failed.
     Network,
@@ -107,8 +99,15 @@ impl fmt::Display for ProviderError {
 
 impl std::error::Error for ProviderError {}
 
-/// The HTTPS client: TLS with the compiled-in Mozilla roots, HTTP/1.1.
-type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+impl From<HttpError> for ProviderError {
+    fn from(error: HttpError) -> Self {
+        match error {
+            HttpError::Timeout => ProviderError::Timeout,
+            HttpError::Network => ProviderError::Network,
+            HttpError::BadAnswer => ProviderError::BadAnswer,
+        }
+    }
+}
 
 /// GitHub as an [`IdentityProvider`].
 // Book ch. 16 (Arc): the settings are shared, not copied, by every clone
@@ -116,7 +115,7 @@ type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 #[derive(Clone)]
 pub struct GitHubProvider {
     settings: Arc<GitHubSettings>,
-    client: HttpsClient,
+    client: HttpClient,
 }
 
 impl fmt::Debug for GitHubProvider {
@@ -145,16 +144,9 @@ struct UserAnswer {
 
 impl GitHubProvider {
     pub fn new(settings: GitHubSettings) -> GitHubProvider {
-        let connector = HttpsConnectorBuilder::new()
-            .with_webpki_roots()
-            // Plain `http://` stays possible for the tests' local mock; the
-            // real endpoints above are all `https://`.
-            .https_or_http()
-            .enable_http1()
-            .build();
         GitHubProvider {
             settings: Arc::new(settings),
-            client: Client::builder(TokioExecutor::new()).build(connector),
+            client: HttpClient::new(MAX_ANSWER_BYTES),
         }
     }
 
@@ -165,27 +157,13 @@ impl GitHubProvider {
         &self,
         request: Request<Full<Bytes>>,
     ) -> Result<T, ProviderError> {
-        // Book ch. 17 (async): `client.request` returns a future; awaiting
-        // it inside `timeout` gives up after `CALL_TIMEOUT` while Tokio
-        // serves other connections meanwhile.
-        let response = tokio::time::timeout(CALL_TIMEOUT, self.client.request(request))
-            .await
-            .map_err(|_| ProviderError::Timeout)?
-            .map_err(|_| ProviderError::Network)?;
-        if !response.status().is_success() {
-            return Err(ProviderError::Status(response.status().as_u16()));
+        // The shared client adds the timeout, the size limit and the
+        // `User-Agent` (`crate::http_client`).
+        let answer = self.client.send(request).await?;
+        if !answer.status.is_success() {
+            return Err(ProviderError::Status(answer.status.as_u16()));
         }
-        // The body arrives in pieces; `collect` awaits them all, and
-        // `Limited` stops a huge answer before it fills the memory.
-        let body = tokio::time::timeout(
-            CALL_TIMEOUT,
-            Limited::new(response.into_body(), MAX_ANSWER_BYTES).collect(),
-        )
-        .await
-        .map_err(|_| ProviderError::Timeout)?
-        .map_err(|_| ProviderError::BadAnswer)?
-        .to_bytes();
-        serde_json::from_slice(&body).map_err(|_| ProviderError::BadAnswer)
+        serde_json::from_slice(&answer.body).map_err(|_| ProviderError::BadAnswer)
     }
 
     /// Exchanges the code for an access token. `Ok(None)`: GitHub refused
@@ -199,7 +177,6 @@ impl GitHubProvider {
         let request = Request::post(&self.settings.token_url)
             .header(header::ACCEPT, "application/json")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .header(header::USER_AGENT, USER_AGENT)
             .body(Full::new(Bytes::from(body)))
             .map_err(|_| ProviderError::BadAnswer)?;
         let answer: TokenAnswer = self.call(request).await?;
@@ -211,7 +188,6 @@ impl GitHubProvider {
         let request = Request::get(&self.settings.user_url)
             .header(header::ACCEPT, "application/vnd.github+json")
             .header(header::AUTHORIZATION, format!("Bearer {access_token}"))
-            .header(header::USER_AGENT, USER_AGENT)
             .body(Full::new(Bytes::new()))
             .map_err(|_| ProviderError::BadAnswer)?;
         let user: UserAnswer = self.call(request).await?;
@@ -277,18 +253,6 @@ fn form_body(pairs: &[(&str, &str)]) -> String {
         percent_encode(value, &mut out);
     }
     out
-}
-
-fn percent_encode(text: &str, out: &mut String) {
-    // Book ch. 8 (bytes of a string): `bytes()` walks the UTF-8 bytes, so a
-    // character such as `é` becomes two `%XX` groups, as the format asks.
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
 }
 
 #[cfg(test)]

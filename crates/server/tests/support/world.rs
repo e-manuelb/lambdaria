@@ -1,5 +1,6 @@
 //! Helpers for the world tests (M4 Task 7, ADR 040): a plaza with a dock
-//! next to the built-in JVM island and arena, the Java fixtures imported,
+//! next to the built-in islands and arenas (JVM's and the generic ones of
+//! M4 Task 17), the Java fixtures imported,
 //! and players that walk, sail and go through doors over the WebSocket.
 
 use std::io::{Read, Write};
@@ -13,7 +14,7 @@ use lambdaria_server::Settings;
 use lambdaria_server::content::import;
 use lambdaria_server::content::store::{Catalog, ContentStore};
 use lambdaria_shared::content::IslandRef;
-use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, MapSet, PLAZA};
+use lambdaria_shared::map::{ARENA_GENERIC, ARENA_JVM, ISLAND_GENERIC, ISLAND_JVM, MapSet, PLAZA};
 use lambdaria_shared::path::walk_ms;
 use lambdaria_shared::protocol::{ClientMsg, Pick, RoomName, ServerMsg, TilePos};
 use lambdaria_shared::world::Place;
@@ -43,8 +44,8 @@ pub const JVM_MASTER: &str = "java-code-to-jvm";
 const JVM_MASTER_RIGHT: &str = "Bytecode";
 
 /// The maps of the world tests: the fixture plaza with a dock, and the
-/// built-in JVM island and arena, checked together as the game checks its
-/// own.
+/// built-in islands and arenas (JVM's and the generic ones), checked
+/// together as the game checks its own.
 pub fn world_maps() -> &'static MapSet {
     // Book ch. 16 (shared state): `OnceLock` builds the set once for every
     // test of the binary and hands out a `&'static` reference, which is
@@ -60,6 +61,14 @@ pub fn world_maps() -> &'static MapSet {
             (
                 ARENA_JVM,
                 include_str!("../../../shared/maps/arena_jvm.map"),
+            ),
+            (
+                ISLAND_GENERIC,
+                include_str!("../../../shared/maps/island_generic.map"),
+            ),
+            (
+                ARENA_GENERIC,
+                include_str!("../../../shared/maps/arena_generic.map"),
             ),
         ])
         .expect("the world fixtures load")
@@ -95,9 +104,7 @@ pub async fn java_catalog(pool: &PgPool) -> Arc<Catalog> {
 /// [`java_catalog`] with the two Java islands swapped: `java/spring`
 /// first, `java/jvm` second. JVM is then locked until Spring's bosses are
 /// beaten (it has none, so it stays locked), and guests may not go there.
-/// The only island with a map is then one guests may not play, which is
-/// how a test reaches `SignInToPlay` and `Locked` before the generic maps
-/// of M4 Task 17.
+/// It is how a test reaches `SignInToPlay` and `Locked` on JVM itself.
 pub async fn locked_catalog(pool: &PgPool) -> Arc<Catalog> {
     import_java(pool, true).await
 }

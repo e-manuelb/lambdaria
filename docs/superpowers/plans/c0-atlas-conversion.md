@@ -260,7 +260,7 @@ The island order and the Java island split depend on open questions 3 and 4.
 
 **Interfaces:**
 - `shared::content`:
-  - `pub enum Track { Core, Java, Kotlin, Python, JsTs, Go, Rust, CCpp, CSharp, Php, Swift }`;
+  - `pub enum Track { Core, Java, Kotlin, Python, JsTs, Go, Rust, CCpp, CSharp, Php, Swift }` (the enum as built; Swift moved to after v1, 2026-12-14);
   - `pub enum Lang { Pt, En }`;
   - `pub struct MasterId(String)`, with validated kebab-case;
   - `pub struct ChapterRef { master: MasterId, index: u8 }`;

@@ -1,0 +1,11 @@
+id = "js-ts-hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.js"
+role = "example"
+lang = "javascript"

@@ -33,6 +33,9 @@ pub struct ReportTarget {
     pub name: String,
     /// `None` when the report is about the player (from their card).
     pub msg: Option<Quoted>,
+    /// The repository link their card shows (M4.5 Task 11), so the report
+    /// covers it too: it goes first in the details the moderators read.
+    pub repo: Option<String>,
 }
 
 /// The dialog's fields.
@@ -69,7 +72,15 @@ impl ReportForm {
     /// The report to send: the details cleaned as the server will clean
     /// them, or none when blank.
     pub fn message(&self) -> ClientMsg {
-        let details = ReportDetails::parse(&self.details)
+        // Book ch. 6 (match on `Option`): with a repository, its link
+        // leads the details; the whole stays within the server's limit,
+        // so what the player typed is cut first, never the link.
+        let raw = match &self.target.repo {
+            Some(url) => format!("{url} {}", self.details),
+            None => self.details.clone(),
+        };
+        let raw: String = raw.chars().take(MAX_REPORT_DETAILS_CHARS).collect();
+        let details = ReportDetails::parse(&raw)
             .ok()
             .flatten()
             .map(|d| d.as_str().to_string());
@@ -232,6 +243,7 @@ mod tests {
                 text: "dica: leiam o porquê".to_string(),
                 at: 1_000,
             }),
+            repo: None,
         }
     }
 
@@ -291,6 +303,34 @@ mod tests {
             form.message(),
             ClientMsg::Report { msg: None, .. }
         ));
+    }
+
+    #[test]
+    fn a_report_covers_the_repo_link() {
+        let mut form = ReportForm::new(ReportTarget {
+            msg: None,
+            repo: Some("https://github.com/enzo-rs/tickets-rust".into()),
+            ..target()
+        });
+        let details = |form: &ReportForm| match form.message() {
+            ClientMsg::Report { details, .. } => details,
+            _ => None,
+        };
+        // Nothing typed: the link alone.
+        assert_eq!(
+            details(&form).as_deref(),
+            Some("https://github.com/enzo-rs/tickets-rust")
+        );
+        form.set_details("rude words in the README");
+        assert_eq!(
+            details(&form).as_deref(),
+            Some("https://github.com/enzo-rs/tickets-rust rude words in the README")
+        );
+        // A full field is cut to fit, and the link stays whole.
+        form.set_details(&"é".repeat(MAX_REPORT_DETAILS_CHARS));
+        let full = details(&form).expect("details");
+        assert_eq!(full.chars().count(), MAX_REPORT_DETAILS_CHARS);
+        assert!(full.starts_with("https://github.com/enzo-rs/tickets-rust é"));
     }
 
     #[test]

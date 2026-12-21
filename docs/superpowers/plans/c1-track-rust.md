@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates code and tooling tasks to the Dev bot and content tasks to the Conteúdo bot (the content author). The QA bot validates every task. The Designer bot reviews only the one visual task (Task 68).
 
-> **Status:** Approved provisionally by the Tech Lead on 2026-12-07; owner review pending.
+> **Status:** Approved by the Tech Lead on 2026-12-07; confirmed by the owner on 2026-12-14.
 
 **Goal:** the Rust track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code. The 95 core masters also get their Rust variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Rust track sees Rust everywhere it exists.
 
@@ -38,8 +38,8 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031 and 033.
 - **Real outputs:** every output shown comes from really running the code.
 - **Originality:** the content is original. Nothing is copied from books, courses or the Rust Book text. Lessons cite chapters only, as "see Rust Book ch. N" (PT: "veja o Rust Book, cap. N").
 - **Pacing:** at most 2 fronts in parallel (code and content), because QA is the bottleneck.
-- **Track order:** Rust first, then Kotlin, Python, JS/TS, Go, C#, C/C++, PHP and Swift.
-  - This differs from spec 13 and from roadmap row 7, which say Rust, Go, Python, JS/TS, Kotlin, C#, C/C++, PHP, Swift.
+- **Track order:** Rust first, then Kotlin, Python, JS/TS, Go, C#, C/C++, PHP and Swift (Swift moved to after v1, 2026-12-14).
+  - This differs from spec 13 and from roadmap row 7, which say Rust, Go, Python, JS/TS, Kotlin, C#, C/C++, PHP, Swift (historical list; Swift moved to after v1, 2026-12-14).
   - The docs PR that commits this plan also updates both lines, citing this decision.
 - **Boss art (M3, open question 6):** Rust bosses use the generic figure. No Designer work.
 

@@ -1,0 +1,30 @@
+# The ticket service you build, stage by stage, in Lambdaria's Rust track.
+#
+# Book ch. 14.3 (Cargo workspaces): this folder is a workspace of its own,
+# with one Cargo.lock and one target/ shared by two packages:
+# - `ticket-service` (this file's package, code in src/): your service;
+# - `stage-tests`: the helpers the official stage suites use to start your
+#   service and talk to it over HTTP.
+[workspace]
+resolver = "3"
+members = [".", "stage-tests"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[package]
+name = "ticket-service"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The web framework: routing, handlers and JSON answers.
+axum = "0.8"
+# Builds the JSON bodies (`json!`); axum already depends on it.
+serde_json = "1"
+# The async runtime axum runs on: `#[tokio::main]`, the TCP listener and
+# Ctrl-C for a clean shutdown.
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }

@@ -284,6 +284,7 @@ pub fn ChatPanel(
             | KeyIntent::Talk
             | KeyIntent::OpenLessons
             | KeyIntent::OpenBackpack
+            | KeyIntent::OpenProject
             | KeyIntent::Nothing => {}
         }
     });

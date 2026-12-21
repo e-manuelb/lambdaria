@@ -1,0 +1,131 @@
+id = "go-structs-and-methods"
+order = 2
+techniques = ["keyed-literal-over-positional", "pointer-receiver-when-mutating", "never-copy-a-struct-with-a-lock"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c68642"
+hair = "#2b1d14"
+shirt = "#2e8b6f"
+pants = "#3a3a4a"
+hat = "#d9b44a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-values-and-pointers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "literais.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "nao_comparavel.go"
+role = "example"
+lang = "go"
+command = "go build nao_comparavel.go"
+
+[[chapters.files]]
+name = "incidente_posicional.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "receptores.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "conjunto_de_metodos.go"
+role = "example"
+lang = "go"
+command = "go build conjunto_de_metodos.go"
+
+[[chapters.files]]
+name = "armadilha_receptores.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "embutir.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "choque.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_metodo_escondido.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "zero_pronto.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "lock_copiado.go"
+role = "example"
+lang = "go"
+command = "go vet lock_copiado.go"
+
+[[chapters.files]]
+name = "incidente_lock_copiado.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tags.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "preenchimento.go"
+role = "example"
+lang = "go"

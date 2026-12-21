@@ -1,6 +1,6 @@
 # M4.5 · Build Mode Implementation Plan
 
-> **Status:** Approved provisionally by the Tech Lead on 2026-12-14 (owner's delegation for that night); spec decisions D1–D4 in build-mode-design.md §12. The owner may change it.
+> **Status:** Approved by the Tech Lead on 2026-12-14 and confirmed by the owner on 2026-12-14; spec decisions D1–D4 in build-mode-design.md §12.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev, Designer and Conteúdo bots; the QA bot validates code, the QA Conteúdo bot validates content PRs, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
@@ -52,7 +52,7 @@
   - **Visual tasks** (marked "Visual" below) also need **"Designer approved the PR head"**, on the same SHA as QA's approval. The PR carries screenshots (desktop 1000×800, phones 360×800 and 390×844, PT and EN, and night where the reference has it) next to the matching shots of the reference;
   - content tasks (owner Conteúdo) are validated by QA Conteúdo, never by QA Lambdaria;
   - lean review (owner, 2026-12-07) applies only to fixes that fit its rule; no task below fits it;
-  - the Designer task is done when the reference is approved by the owner (or provisionally by the Tech Lead under a delegation in force).
+  - the Designer task is done when the reference is approved by the owner (or by the Tech Lead under a delegation in force).
 - **ADRs in the same PR as the decision.** Task 1 adds ADRs 041–045 (renumbered if M4 took any of those numbers) with their decisions from the spec; the tasks that implement them add a dated note with what was measured or built (Task 6 to 042, Task 13 to 043, Task 18 to 044, Task 7 to 045).
 
 ## Review Focus
@@ -76,9 +76,9 @@
 
 **Files:**
 - Create `docs/superpowers/specs/2026-12-13-build-mode-design.md` (the approved build mode spec, now committed here, unchanged except the destination line); `docs/superpowers/plans/m4-5-build-mode.md` (this plan).
-- Create `docs/adr/041-build-mode-never-runs-player-code.md`, `042-track-projects-template-repos-no-write-scope.md`, `043-workshop-runtimes-self-hosted-on-demand.md`, `044-incidents-as-labeled-issues.md`, `045-build-results-never-competitive.md`; add five rows to `docs/adr/README.md` (status "Accepted (approved provisionally by the Tech Lead 2026-12-14; the owner may change it)").
+- Create `docs/adr/041-build-mode-never-runs-player-code.md`, `042-track-projects-template-repos-no-write-scope.md`, `043-workshop-runtimes-self-hosted-on-demand.md`, `044-incidents-as-labeled-issues.md`, `045-build-results-never-competitive.md`; add five rows to `docs/adr/README.md` (status "Accepted (approved by the Tech Lead 2026-12-14; confirmed by the owner on 2026-12-14)").
 - Modify `docs/superpowers/plans/2026-12-03-roadmap.md`: a row after M4 (order 6):
-  `| 7d/8a | M4.5 · Build mode: track projects, workshop, on call | [`m4-5-build-mode.md`](m4-5-build-mode.md) | M4 | approved provisionally by the Tech Lead 2026-12-14 |`
+  `| 7d/8a | M4.5 · Build mode: track projects, workshop, on call | [`m4-5-build-mode.md`](m4-5-build-mode.md) | M4 | approved (owner confirmed 2026-12-14) |`
 - Modify `docs/superpowers/specs/2026-12-03-lambdaria-design.md`: one line in §3 goals ("**Build mode:** real practice on real code, never run on Lambdaria machines; see `2026-12-13-build-mode-design.md`") and one row in the §13 code table (`| M4.5 | Build mode | track project linked and read from public CI (Rust template); Python workshop in the browser; on call incidents; see 2026-12-13-build-mode-design.md |`).
 
 **Behavior:**
@@ -109,7 +109,7 @@
 - A key table (`keys.md`) with every new Fluent key, PT and EN; shots for every state at desktop 1000×800 and phones 360×800 and 390×844, PT and EN; the Designer's own list of defects.
 
 - [ ] **Step 1: Draw the screens, shots and key table.**
-- [ ] **Step 2: The Tech Lead takes it to the owner (or approves provisionally under a delegation in force), one decision at a time; revise until approved.**
+- [ ] **Step 2: The Tech Lead takes it to the owner (or approves under a delegation in force), one decision at a time; revise until approved.**
 
 **Done when:** the reference is approved, and its folder holds the HTML, the shots, the key table and the defect list.
 
@@ -300,11 +300,11 @@
 - Create `crates/client/src/ui/build.rs` (screen) and `crates/client/src/build.rs` (pure view model, host-tested); modify `crates/client/src/api.rs` (the five routes), `crates/client/src/ui/mod.rs`, the entry point chosen in Task 2 (`ui/account_menu.rs` or `hud.rs`), both `main.ftl`; commit the reference to `docs/superpowers/specs/assets/m4-5-build-mode/` and `docs/images/m4-5/`.
 
 **Behavior:**
-- Hidden for guests. Lists only tracks whose project file exists (`available_tracks`); with none, the entry point is hidden (build mode is dormant on staging until Task 22).
+- Hidden for guests. The "Projeto" (Project) entry shows for a track or island when it has a project file (`available_tracks`) or workshop exercises (the Workshop tab, Task 17); with neither, the entry point is hidden (build mode is dormant on staging until Task 22). A workshop-only track shows the Workshop tab and no project stages.
 - "Create my project" opens `https://github.com/<template>/generate` in a new tab; paste and Link; every `LinkRefused` and `CheckRefused` shown as in the reference, with `retry_at` in the player's local time.
 - Stages with their state, the next stage's guide and README link, Check my CI, Unlink (with a confirmation), visibility switch.
 
-- [ ] **Step 1: Failing tests (host).** `view_model_hides_for_guest`, `next_stage_is_first_not_passed`, `refusal_maps_to_key`, `retry_time_formats_local`.
+- [ ] **Step 1: Failing tests (host).** `view_model_hides_for_guest`, `project_entry_shows_with_workshop_only`, `next_stage_is_first_not_passed`, `refusal_maps_to_key`, `retry_time_formats_local`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Visual check.** Every state of the reference, desktop and phones, PT and EN.
 - [ ] **Step 4: Commit.** `feat(client): the track project screen`

@@ -188,7 +188,7 @@ pub struct IslandPalette {
     pub dark: &'static str,
 }
 
-const fn palette(base: &'static str, light: &'static str, dark: &'static str) -> IslandPalette {
+pub const fn palette(base: &'static str, light: &'static str, dark: &'static str) -> IslandPalette {
     IslandPalette { base, light, dark }
 }
 
@@ -481,6 +481,41 @@ pub fn battle_end(won: bool, scale: u32) -> String {
     }
 }
 
+/// Build mode's HUD icon (M4.5 Task 10): a mallet over a pair of code
+/// brackets, 12×12 (shown at 2×, as the book and the backpack), from the
+/// approved reference `m4-5-build-mode`.
+const HAMMER_ROWS: [&str; 12] = [
+    "..oooooooo..",
+    ".oLLLLLLLDo.",
+    ".oFFFFFFFDo.",
+    ".oBBBBBBBDo.",
+    "..oooHhooo..",
+    "....oHho....",
+    "..WWoHhoWW..",
+    ".WWsoHho.WWs",
+    "WWs.oHho..WW",
+    ".WWsoHho.WWs",
+    "..WWoHhoWWs.",
+    "...soooo.s..",
+];
+
+const HAMMER_PALETTE: Palette<'static> = &[
+    ('o', "#3a2a10"),
+    ('L', "#ffeaa0"),
+    ('F', "#ffd75e"),
+    ('B', "#d8a93a"),
+    ('D', "#a8822a"),
+    ('H', "#d39a5e"),
+    ('h', "#8a5a2e"),
+    ('W', "#bfe6ff"),
+    ('s', "#2c5a80"),
+];
+
+/// The build mode hammer at `scale`.
+pub fn hammer(scale: u32) -> String {
+    pix(&HAMMER_ROWS, HAMMER_PALETTE, scale)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -494,5 +529,12 @@ mod tests {
         // The same id always gets the same palette.
         assert_eq!(island_palette("jvm").base, "#a8743a");
         assert_eq!(island_palette("golang"), island_palette("golang"));
+    }
+
+    #[test]
+    fn hammer_is_a_whole_pixel_picture() {
+        // The hammer is 12×12 at 2×; the insignias live in
+        // `render::insignia`.
+        assert!(hammer(2).contains(r#"width="24" height="24" viewBox="0 0 12 12""#));
     }
 }

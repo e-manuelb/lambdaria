@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java TopLentos.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "toplentos.rs"
+command = "cargo run --bin toplentos"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -40,6 +45,11 @@ name = "MedianFinder.java"
 role = "example"
 lang = "java"
 command = "java MedianFinder.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "medianfinder.rs"
+command = "cargo run --bin medianfinder"
 
 [[chapters.files]]
 name = "incidente-percentil.log"
@@ -61,6 +71,11 @@ role = "example"
 lang = "java"
 command = "java Bananas.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "bananas.rs"
+command = "cargo run --bin bananas"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -80,6 +95,11 @@ name = "Troco.java"
 role = "example"
 lang = "java"
 command = "java Troco.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "troco.rs"
+command = "cargo run --bin troco"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -107,3 +127,8 @@ name = "Circulo.java"
 role = "example"
 lang = "java"
 command = "java Circulo.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "circulo.rs"
+command = "cargo run --bin circulo"

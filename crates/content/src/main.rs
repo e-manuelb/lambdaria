@@ -1013,6 +1013,8 @@ mod tests {
         assert!(parse_args(&args(&["run-examples", "content", "--masters"])).is_err());
         // Only tracks with a runner.
         assert!(parse_args(&args(&["run-examples", "content", "--track", "swift"])).is_err());
+        // Ruby is a track but has no runner yet (C9 Task 1 adds it).
+        assert!(parse_args(&args(&["run-examples", "content", "--track", "ruby"])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--track", "cobol"])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--lang", "de"])).is_err());
         assert!(parse_args(&args(&[])).is_err());

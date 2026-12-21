@@ -11,14 +11,16 @@
 
 use std::rc::Rc;
 
-use lambdaria_shared::protocol::{Look, RoomKind};
+use lambdaria_shared::build::BuildProfile;
+use lambdaria_shared::protocol::Look;
 use leptos::html::{Canvas, Div};
 use leptos::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::app::minimap_title;
+use crate::build_profile::Whose;
 use crate::i18n::{Lang, t, t_text};
 use crate::safety::{Ask, Standing};
+use crate::ui::build_profile::build_section;
 use crate::ui::{Anchor, Picked, place_beside};
 
 /// One action of the card or of the message menu.
@@ -189,28 +191,37 @@ pub fn place_pop(node: NodeRef<Div>, anchor: Anchor, wide: bool) {
         return;
     }
     Effect::new(move |_| {
-        let Some(el) = node.get() else {
-            return;
-        };
-        // After the browser laid it out, so its size is real.
-        request_animation_frame(move || {
-            let size = (f64::from(el.offset_width()), f64::from(el.offset_height()));
-            let view = (
-                window()
-                    .inner_width()
-                    .ok()
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0),
-                window()
-                    .inner_height()
-                    .ok()
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0),
-            );
-            let (x, y) = place_beside(anchor, size, view);
-            let _ = el.set_attribute("style", &format!("left:{x}px;top:{y}px"));
-        });
+        if let Some(el) = node.get() {
+            place_at(el, anchor);
+        }
     });
+}
+
+/// Moves the card or menu `el` beside `anchor`, once the browser laid it
+/// out (so its size is real).
+fn place_at(el: web_sys::HtmlDivElement, anchor: Anchor) {
+    request_animation_frame(move || {
+        let size = (f64::from(el.offset_width()), f64::from(el.offset_height()));
+        let view = (
+            window()
+                .inner_width()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0),
+            window()
+                .inner_height()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0),
+        );
+        let (x, y) = place_beside(anchor, size, view);
+        let _ = el.set_attribute("style", &format!("left:{x}px;top:{y}px"));
+    });
+}
+
+/// "At JVM Island": where the card says you both are.
+pub fn card_where(lang: Lang, place: &str) -> String {
+    t_text(lang, "card-where", &[("place", place)])
 }
 
 /// The player card.
@@ -218,8 +229,9 @@ pub fn place_pop(node: NodeRef<Div>, anchor: Anchor, wide: bool) {
 pub fn PlayerCard(
     lang: RwSignal<Lang>,
     picked: Picked,
-    /// The room you are both in, for "At Lambda Plaza".
-    room: ReadSignal<RoomKind>,
+    /// The place you are both in, as the minimap names it ("JVM Island"),
+    /// for "At JVM Island".
+    place: Signal<String>,
     /// What it offers, as you see the player now.
     model: Signal<CardModel>,
     wide: bool,
@@ -227,10 +239,25 @@ pub fn PlayerCard(
     on_action: Callback<Action>,
     on_sign_in: Callback<()>,
     on_close: Callback<()>,
+    /// The player's build-mode profile (M4.5 Task 11), from
+    /// `GET /build/profile/{handle}`; `None` for a guest, while it loads,
+    /// or when there is none.
+    profile: Signal<Option<BuildProfile>>,
 ) -> impl IntoView {
     let node = NodeRef::<Div>::new();
     let canvas = NodeRef::<Canvas>::new();
     place_pop(node, picked.anchor, wide);
+    // The profile arrives after the card opened and makes it taller, so
+    // the card is placed again to stay on screen.
+    let anchor = picked.anchor;
+    if wide {
+        Effect::new(move |_| {
+            profile.track();
+            if let Some(el) = node.get_untracked() {
+                place_at(el, anchor);
+            }
+        });
+    }
     let look = picked.look;
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
@@ -238,10 +265,9 @@ pub fn PlayerCard(
         }
     });
     let name = picked.name;
-    let where_ = move || {
-        let place = t(lang.get(), minimap_title(room.get()));
-        t_text(lang.get(), "card-where", &[("place", &place)])
-    };
+    // Book ch. 13 (closures): `with` reads the label in place, so the
+    // card follows the place after any trip or door.
+    let where_ = move || place.with(|p| card_where(lang.get(), p));
     // Book ch. 6 (match on the model): a blocked player's card has its own
     // layout; the others list their actions, plus Sign in for a guest.
     let body = {
@@ -300,6 +326,11 @@ pub fn PlayerCard(
                     <Icon paths=CLOSE_ICON />
                 </button>
             </div>
+            // A blocked player's card shows nothing of theirs but the name.
+            {move || {
+                let profile = profile.get().filter(|_| !blocked());
+                build_section(lang.get(), profile.as_ref(), Whose::Other)
+            }}
             {body}
         </div>
     }
@@ -308,6 +339,21 @@ pub fn PlayerCard(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{minimap_room, place_label};
+    use lambdaria_shared::protocol::RoomKind;
+
+    // Book ch. 11 (tests): the card names the place the minimap names,
+    // not the scene's map kind (on an island the scene draws a "plaza").
+    #[test]
+    fn card_names_the_island_you_are_both_on() {
+        let island = minimap_room(RoomKind::Plaza, true, true);
+        let place = place_label(Lang::En, island, Some("JVM"));
+        assert_eq!(card_where(Lang::En, &place), "At JVM Island");
+        let place = place_label(Lang::Pt, island, Some("JVM"));
+        assert_eq!(card_where(Lang::Pt, &place), "Na Ilha JVM");
+        let plaza = place_label(Lang::En, RoomKind::Plaza, None);
+        assert_eq!(card_where(Lang::En, &plaza), "At Lambda Plaza");
+    }
 
     #[test]
     fn guest_card_has_mute_only() {

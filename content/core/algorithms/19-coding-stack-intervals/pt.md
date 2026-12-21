@@ -103,6 +103,47 @@ operações de pilha: 14 (n = 8, máx. 2n = 16)
 14 = "Por isso a pilha guarda índice: a resposta é uma distância."
 ```
 
+```rust name=temperaturas.rs
+// dias ate esquentar: a pilha guarda quem espera
+fn esperar_mais_quente(t: &[i32], ops: &mut usize) -> Vec<usize> {
+    let mut resposta = vec![0; t.len()];
+    let mut pilha: Vec<usize> = Vec::new();
+    for i in 0..t.len() {
+        while let Some(&j) = pilha.last()
+            && t[j] < t[i]
+        {
+            pilha.pop();
+            resposta[j] = i - j;
+            *ops += 1;
+        }
+        pilha.push(i);
+        *ops += 1;
+    }
+    resposta
+}
+
+fn main() {
+    let t = [73, 74, 75, 71, 69, 72, 76, 73];
+    let mut ops = 0; // pushes + pops
+    println!("{:?}", esperar_mais_quente(&t, &mut ops));
+    println!(
+        "operacoes na pilha: {ops} (n = {}, max 2n = {})",
+        t.len(),
+        2 * t.len()
+    );
+}
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+operacoes na pilha: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+4 = "Um `Vec` é a pilha: `push` e `pop` no fim são O(1)."
+10 = "Por isso a pilha guarda o índice: a resposta é uma distância."
+```
+
 ```panel
 kind = "list"
 title = "A conta"
@@ -190,6 +231,44 @@ public class Histograma {
 ```notes
 9 = "i == n vale altura 0: derruba todo mundo que sobrou."
 13 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
+```
+
+```rust name=histograma.rs
+fn maior_retangulo(h: &[usize]) -> usize {
+    let mut pilha: Vec<usize> = Vec::new();
+    let mut melhor = 0;
+    for i in 0..=h.len() {
+        // i == n conta como altura 0: esvazia a pilha
+        let atual = if i == h.len() { 0 } else { h[i] };
+        while let Some(&topo) = pilha.last()
+            && h[topo] >= atual
+        {
+            pilha.pop();
+            let esq = pilha.last().map_or(-1, |&l| l as isize);
+            let largura = (i as isize - esq - 1) as usize;
+            melhor = melhor.max(h[topo] * largura);
+        }
+        pilha.push(i);
+    }
+    melhor
+}
+
+fn main() {
+    println!("{}", maior_retangulo(&[2, 1, 5, 6, 2, 3]));
+    println!("{}", maior_retangulo(&[2, 4]));
+    println!("{}", maior_retangulo(&[3, 3, 3]));
+}
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+5 = "i == n conta como altura 0: derruba quem sobrou."
+11 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
 ```
 
 ## armadilha.java
@@ -283,6 +362,43 @@ entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 6 = "Arrays.sort reordena o array de quem chamou. Ordene uma cópia."
 8 = "comparingInt compara sem subtrair. O atalho a[0] - b[0] passa do limite do int com valores grandes de sinais opostos."
 13 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
+```
+
+```rust name=manutencao.rs
+// faixas [inicio, fim]
+fn mesclar(intervalos: &[[i32; 2]]) -> Vec<[i32; 2]> {
+    let mut a = intervalos.to_vec();
+    a.sort_by_key(|x| x[0]);
+    let mut saida: Vec<[i32; 2]> = Vec::new();
+    for iv in a {
+        match saida.last_mut() {
+            Some(ult) if iv[0] <= ult[1] => ult[1] = ult[1].max(iv[1]),
+            _ => saida.push(iv),
+        }
+    }
+    saida
+}
+
+fn main() {
+    let entrada = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]];
+    println!("{:?}", mesclar(&entrada));
+    println!("encostando {:?}", mesclar(&[[1, 4], [4, 5]]));
+    println!("contido {:?}", mesclar(&[[1, 10], [2, 3]]));
+    println!("entrada: {:?}", entrada);
+}
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+encostando [[1, 5]]
+contido [[1, 10]]
+entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+3 = "`sort_by_key` exige `&mut`: ordene uma cópia."
+4 = "Compara as chaves com `Ord`: não existe `a[0] - b[0]` para estourar."
+8 = "<= junta os que encostam; com < ficam separados: é decisão de negócio, pergunte."
 ```
 
 ```panel
@@ -393,6 +509,62 @@ dois arrays: 2
 30 = "Não importa qual reunião terminou em fim[j], só que alguma terminou."
 ```
 
+```rust name=tatames.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+// heap com o fim de cada aula em andamento
+fn tatames(aulas: &[[i32; 2]]) -> usize {
+    let mut a = aulas.to_vec();
+    a.sort_by_key(|x| x[0]);
+    let mut fins = BinaryHeap::new();
+    for [inicio, fim] in a {
+        if let Some(&Reverse(primeiro)) = fins.peek()
+            && primeiro <= inicio
+        {
+            fins.pop(); // quem libera primeiro ja liberou
+        }
+        fins.push(Reverse(fim));
+    }
+    fins.len()
+}
+
+// sem heap: inicios e fins em arrays ordenados
+fn min_salas_dois_arrays(iv: &[[i32; 2]]) -> usize {
+    let mut inicios: Vec<i32> = iv.iter().map(|x| x[0]).collect();
+    let mut fins: Vec<i32> = iv.iter().map(|x| x[1]).collect();
+    inicios.sort();
+    fins.sort();
+    let (mut salas, mut j) = (0, 0);
+    for s in inicios {
+        if s >= fins[j] {
+            j += 1;
+        } else {
+            salas += 1;
+        }
+    }
+    salas
+}
+
+fn main() {
+    let aulas = [[0, 30], [5, 10], [15, 20], [10, 15]];
+    println!("tatames: {}", tatames(&aulas));
+    println!("encostando: {}", tatames(&[[1, 5], [5, 9]]));
+    println!("dois arrays: {}", min_salas_dois_arrays(&aulas));
+}
+```
+
+```output
+tatames: 2
+encostando: 1
+dois arrays: 2
+```
+
+```notes
+8 = "`BinaryHeap` é um max-heap: `Reverse` o transforma em min-heap."
+13 = "A sala que libera primeiro já liberou: reaproveite."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -462,6 +634,66 @@ circular: [2, -1, 2]
 27 = "Os dias que ele cobria também são cobertos pelo novo."
 ```
 
+```rust name=span.rs
+fn proximo_maior_circular(nums: &[i32]) -> Vec<i32> {
+    let n = nums.len();
+    let mut resposta = vec![-1; n];
+    let mut pilha: Vec<usize> = Vec::new();
+    for i in 0..2 * n {
+        let v = nums[i % n];
+        while let Some(&topo) = pilha.last()
+            && nums[topo] < v
+        {
+            pilha.pop();
+            resposta[topo] = v;
+        }
+        if i < n {
+            pilha.push(i);
+        }
+    }
+    resposta
+}
+
+struct Vao {
+    pilha: Vec<(i32, i32)>, // (preco, vao)
+}
+
+impl Vao {
+    fn proximo(&mut self, preco: i32) -> i32 {
+        let mut vao = 1;
+        while let Some(&(p, s)) = self.pilha.last()
+            && p <= preco
+        {
+            vao += s;
+            self.pilha.pop();
+        }
+        self.pilha.push((preco, vao));
+        vao
+    }
+}
+
+fn main() {
+    let mut v = Vao { pilha: Vec::new() };
+    let mut linha = String::from("vaos:");
+    for p in [100, 80, 60, 70, 60, 75, 85] {
+        linha += &format!(" {}", v.proximo(p));
+    }
+    println!("{linha}");
+    println!("circular: {:?}", proximo_maior_circular(&[1, 2, 1]));
+}
+```
+
+```output
+vaos: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+13 = "Só a 1ª volta empilha: cada índice ainda entra uma vez."
+28 = "Aqui <= é de propósito: o vão conta os dias menores OU IGUAIS."
+30 = "Os dias que ele cobria também ficam cobertos pelo novo."
+```
+
 ## ideia.md
 
 ```md
@@ -527,6 +759,48 @@ public class Agenda {
 reservou 10-11
 conflito 10:30-11:30
 reservou 11-12
+```
+
+```rust name=agenda.rs
+use std::collections::BTreeMap;
+
+// uma sala: inicio -> fim, em minutos
+fn reservar(sala: &mut BTreeMap<i32, i32>, i: i32, f: i32) -> bool {
+    if let Some((_, &fim)) = sala.range(..=i).next_back()
+        && fim > i
+    {
+        return false;
+    }
+    if let Some((&inicio, _)) = sala.range(i..).next()
+        && inicio < f
+    {
+        return false;
+    }
+    sala.insert(i, f);
+    true
+}
+
+fn hm(m: i32) -> String {
+    if m % 60 == 0 {
+        format!("{}", m / 60)
+    } else {
+        format!("{}:{}", m / 60, m % 60)
+    }
+}
+
+fn main() {
+    let mut sala = BTreeMap::new();
+    for [i, f] in [[600, 660], [630, 690], [660, 720]] {
+        let palavra = if reservar(&mut sala, i, f) { "reservado" } else { "conflito" };
+        println!("{palavra} {}-{}", hm(i), hm(f));
+    }
+}
+```
+
+```output
+reservado 10-11
+conflito 10:30-11:30
+reservado 11-12
 ```
 
 ```panel

@@ -69,7 +69,7 @@ pub fn stage(night: bool) -> SeaStage {
     // The water alone, so the floor has no waterline baked in and can
     // scroll; the ferry's pictures are drawn on their own.
     let water_map = sea_map(false);
-    let water = top_scene::stage(&water_map, false, night);
+    let water = top_scene::stage(&water_map, false, night, None);
     let map = sea_map(true);
     let boat = map
         .objects()

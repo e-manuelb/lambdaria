@@ -841,8 +841,8 @@ function lineHits(ax, ay, bx2, by2, okSet) { // land pixels (island indexes) a s
   for (let k = 0; k <= L; k++) { const x = Math.round(ax + (bx2 - ax) * k / L), y = Math.round(ay + (by2 - ay) * k / L); if (x < 0 || y < 0 || x >= WMW || y >= WMH) continue; const o = own[y * WMW + x]; if (o !== -1 && !okSet.has(o)) hit.add(o); }
   return hit;
 }
-// Santorini (the shared core) around the plaza: Nea Kameni is the plaza, the caldera rim (Thira, Thirasia, Aspronisi) is cut into 11
-// islands where the boat routes leave and, if needed, across its longest pieces (short wooden bridges join them)
+// Santorini (the shared core) around the plaza: Nea Kameni is the plaza, the caldera rim (Thira, Thirasia, Aspronisi) is cut into one
+// piece per core island (12 since core Linux Task 2), clockwise from the piece nearest the plaza, where the boat routes leave and, if needed, across its longest pieces (short wooden bridges join them)
 const CS = 6.8; // px per km
 function santorini() {
   const all = GEO.santorini.isl.map(([n, pts]) => ({ n, pts, c: polyCen(pts) })), nk = all[3];
@@ -871,7 +871,8 @@ function buildWorld() {
     const D = Math.hypot(J.x - PLAZA[0], J.y - PLAZA[1]); let r1 = D; while (r1 > r0 && J.land(Math.round(PLAZA[0] + ux * r1), Math.round(PLAZA[1] + uy * r1))) r1 -= 0.5;
     ROUTES[t.id] = [PLAZA[0] + ux * (r0 + 3), PLAZA[1] + uy * (r0 + 3), PLAZA[0] + ux * (r1 - 1), PLAZA[1] + uy * (r1 - 1)];
   }
-  // 3. the caldera rim: the real outline, with a water gap where each route leaves, cut into 11 pieces
+  // 3. the caldera rim: the real outline, with a water gap where each route leaves, cut into one piece per core island (NCORE = 12)
+  const NCORE = core.islands.length;
   const rim = new Uint8Array(NPX);
   for (const s of SA.rim) { const [x0, y0, x1, y1] = s.box; for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(WMH - 1, y1); y++) for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(WMW - 1, x1); x++) if (s.F(x + 0.5, y + 0.5) < 0) rim[y * WMW + x] = 1; }
   const segD = (x, y, ax, ay, bx2, by2) => { const dx = bx2 - ax, dy = by2 - ay, L2 = dx * dx + dy * dy || 1, t = clamp(((x - ax) * dx + (y - ay) * dy) / L2, 0, 1); return Math.hypot(x - ax - dx * t, y - ay - dy * t); };
@@ -886,13 +887,13 @@ function buildWorld() {
   const comps = () => { const seen = new Uint8Array(NPX), out = []; for (let i = 0; i < NPX; i++) { if (!rim[i] || seen[i]) continue; const c = [i], st = [i]; seen[i] = 1; while (st.length) { const p = st.pop(), x = p % WMW, y = (p / WMW) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const n = (y + dy) * WMW + x + dx; if (x + dx < 0 || x + dx >= WMW || y + dy < 0 || y + dy >= WMH || !rim[n] || seen[n]) continue; seen[n] = 1; c.push(n); st.push(n); } } out.push(c); } return out.sort((p, q2) => q2.length - p.length); };
   const angOf = p => Math.atan2(((p / WMW) | 0) + 0.5 - PLAZA[1], p % WMW + 0.5 - PLAZA[0]);
   let cs = comps();
-  for (let guard = 0; (cs.filter(c => c.length >= 45).length < 11 || cs[0].length > P0.area * 0.6) && guard < 20; guard++) { // split the longest piece across the rim, at its middle, until 11 pieces and none near the plaza's size
+  for (let guard = 0; (cs.filter(c => c.length >= 45).length < NCORE || cs[0].length > P0.area * 0.6) && guard < 20; guard++) { // split the longest piece across the rim, at its middle, until NCORE pieces and none near the plaza's size
     const c = cs[0], a0 = angOf(c[0]), rel = c.map(p => { let d = angOf(p) - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }).sort((p, q2) => p - q2);
     const am = a0 + (rel[0] + rel[rel.length - 1]) / 2, ux = Math.cos(am), uy = Math.sin(am);
     for (const p of c) { const dx = p % WMW + 0.5 - PLAZA[0], dy = ((p / WMW) | 0) + 0.5 - PLAZA[1]; if (dx * ux + dy * uy > 0 && Math.abs(-dx * uy + dy * ux) < 1.6) rim[p] = 0; }
     cs = comps();
   }
-  const pieces = cs.filter(c => c.length >= 45).slice(0, 11), crumbs = cs.filter(c => !pieces.includes(c)); // slivers and any extra pieces stay as unlinked rocks
+  const pieces = cs.filter(c => c.length >= 45).slice(0, NCORE), crumbs = cs.filter(c => !pieces.includes(c)); // slivers and any extra pieces stay as unlinked rocks
   const cen = c => { let x = 0, y = 0; for (const p of c) { x += p % WMW; y += (p / WMW) | 0; } return [x / c.length, y / c.length]; };
   const near = c => Math.min(...c.map(p => Math.hypot(p % WMW - PLAZA[0], ((p / WMW) | 0) - PLAZA[1])));
   const start = pieces.reduce((p, q2) => near(q2) < near(p) ? q2 : p), aS = Math.atan2(cen(start)[1] - PLAZA[1], cen(start)[0] - PLAZA[0]);
