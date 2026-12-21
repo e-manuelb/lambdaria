@@ -109,8 +109,8 @@ nomes: [Ana, Bruno], tamanho 2
 
 ```notes
 5 = "Membros estáticos se alcançam pelo nome da classe."
-8 = "`getDayOfWeek()` é a propriedade `dayOfWeek`."
-11 = "`ArrayList` é chamada como uma função, sem `new`."
+9 = "`getDayOfWeek()` é a propriedade `dayOfWeek`."
+12 = "`ArrayList` é chamada como uma função, sem `new`."
 ```
 
 # Tipos de plataforma
@@ -567,3 +567,11 @@ agrupadas: {4=[mapa], 5=[corda], 7=[bussola], 8=[lanterna]}
 16 = "`IntStream` é um stream Java de ints primitivos."
 19 = "`groupingBy` também recebe uma lambda."
 ```
+
+## incidente-cupom.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-lista.log
+
+{{quiz:c5-incident-2}}

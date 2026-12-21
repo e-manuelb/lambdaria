@@ -417,10 +417,10 @@ public final class DescribeKt {
 
 ```md
 # Lambdas and the standard library
-- In current Kotlin, a lambda that is not inlined compiles to an `invokedynamic`: the JVM builds the function object when the line first runs. The body becomes a private static method of the file's class, here `addBonus$lambda$0`, and a captured value such as `bonus` is passed to it.
-- The flag `-Xlambdas=class` asks for the older shape: a generated class, here `LambdaclassKt$addBonus$1`, with a constructor that takes the captured value. The second example uses it to compare.
+- In current Kotlin, a lambda that is not inlined compiles to an `invokedynamic`: the JVM links the call site on the first run. A capturing lambda then gets a new function object on every run; others are reused. The body becomes a private static method of the file's class, here `addBonus$lambda$0`, and a captured value such as `bonus` is passed to it.
+- The flag `-Xlambdas=class` asks for the older shape, shown in the second example: a generated class, here `LambdaclassKt$addBonus$1`, whose constructor takes the captured value.
 - The Kotlin standard library is not part of the JVM. It is a jar, `kotlin-stdlib`, and the program needs it on the classpath at run time. The third example prints the version and the jar it found.
-- A fat jar that carries the library is the usual way to ship. Carry one copy: with two, the jar grows and the loader has more to open and choose from.
+- Ship a fat jar with one copy of it: two make the jar bigger.
 - See the Kotlin docs, "Get started with Kotlin/JVM".
 ```
 
@@ -709,3 +709,11 @@ total items: 3
 1 = "Nothing here names a JVM class, so the same file could be compiled for another target."
 2 = "`buildString` and `sumOf` belong to the common standard library."
 ```
+
+## incident-branch.log
+
+{{quiz:c5-incident-1}}
+
+## incident-latency.log
+
+{{quiz:c5-incident-2}}

@@ -90,6 +90,10 @@ false
 7 = "O nome antigo sumiu."
 ```
 
+## incidente-fachada.log
+
+{{quiz:c1-incident-1}}
+
 # Companions e objetos
 
 - Um `companion object` é um objeto de verdade dentro da classe.
@@ -173,6 +177,10 @@ nome: private static final
 6 = "Um `const` é um campo estático público."
 7 = "Um método estático, como o Java o vê."
 ```
+
+## incidente-simbolo.log
+
+{{quiz:c2-incident-1}}
 
 # Padrões e campos
 
@@ -264,8 +272,8 @@ cru: public final
 - O Kotlin não tem exceções verificadas, então o Java não vê `throws`. Um `catch` Java de uma exceção verificada que o método não declara é erro de compilação.
 - `@Throws(IOException::class)` escreve a cláusula `throws` no bytecode. Nada muda em tempo de execução nem para quem chama do Kotlin.
 - Um parâmetro não nulo, como `String`, é conferido no início de uma função pública: um nulo vindo do Java para ali, com uma mensagem que nomeia o parâmetro.
-- Um parâmetro `String?` é um `String` Java comum, sem checagem. O Java não vê o ponto de interrogação.
-- `javap -c -p` imprime uma classe compilada. Procure nela o `throws` e a chamada de checagem.
+- No Java, um parâmetro `String?` é um `String` comum. O `?` só sobrevive como a anotação `@Nullable` (`String` ganha `@NotNull`), e o javac não cria checagem a partir dela.
+- `javap -c -p` mostra o `throws` e a chamada de checagem. `javap -v -p` também mostra as anotações.
 ```
 
 ## Portao.kt
@@ -349,6 +357,49 @@ Parameter specified as non-null is null: method Portao.abrir, parameter nome
 14 = "A checagem de entrada nomeia o parâmetro."
 ```
 
+## marcas.kt
+
+```kotlin
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.util.spi.ToolProvider
+
+class Porta {
+    fun bater(nome: String?): String? = nome
+    fun entrar(nome: String): Int = nome.length
+}
+
+fun main() {
+    val classes = Porta::class.java.protectionDomain.codeSource.location.path
+    val texto = StringWriter()
+    val saida = PrintWriter(texto)
+    val javap = ToolProvider.findFirst("javap").get()
+    javap.run(saida, saida, "-v", "-p", "-cp", classes, "Porta")
+    texto.toString().lines().map { it.trim() }
+        .dropWhile { !it.startsWith("public final java.lang.String") }
+        .takeWhile { !it.startsWith("RuntimeVisibleAnnotations") }
+        .filter { line -> listOf("public ", "Runtime", "parameter ", "org.").any { line.startsWith(it) } }
+        .forEach { println(it) }
+}
+```
+
+```output
+public final java.lang.String bater(java.lang.String);
+RuntimeInvisibleAnnotations:
+org.jetbrains.annotations.Nullable
+RuntimeInvisibleParameterAnnotations:
+parameter 0:
+org.jetbrains.annotations.Nullable
+public final int entrar(java.lang.String);
+RuntimeInvisibleParameterAnnotations:
+parameter 0:
+org.jetbrains.annotations.NotNull
+```
+
+```notes
+15 = "`-v` imprime as anotações; só `-c -p` as omite."
+```
+
 ## incidente-build.log
 
 {{quiz:c4-incident-1}}
@@ -363,7 +414,7 @@ Parameter specified as non-null is null: method Portao.abrir, parameter nome
 
 ```md
 # Extra: nomes internal e choques
-- A JVM não tem `internal`. O método é público no bytecode, com o nome do módulo somado a ele, como em `auditar$main`. O Java consegue chamá-lo, mas o nome estranho avisa que não deveria.
+- A JVM não tem `internal`. Um método de classe marcado `internal` é público no bytecode, com o nome do módulo somado a ele, como em `auditar$main`. Uma função de topo mantém o nome. O Java chama os dois.
 - Duas funções que diferem só por um argumento genérico, `List<Int>` e `List<String>`, têm a mesma assinatura JVM, então o Kotlin recusa as duas.
 - `@JvmName("totalDeTextos")` dá a uma delas outro nome JVM. Quem chama do Kotlin mantém o nome original.
 ```

@@ -32,6 +32,12 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc -cp "libs/*" Tabela.kt -d out && java -cp "out:libs/*" Tabela'
 
+[[chapters.files]]
+name = "incidente-fachada.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -51,6 +57,12 @@ name = "objetos.kt"
 role = "example"
 lang = "kotlin"
 command = 'kotlinc objetos.kt -include-runtime -d objetos.jar && java -jar objetos.jar'
+
+[[chapters.files]]
+name = "incidente-simbolo.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
 
 [[chapters]]
 index = 3
@@ -97,6 +109,12 @@ name = "contrato.kt"
 role = "example"
 lang = "kotlin"
 command = 'kotlinc contrato.kt -include-runtime -d contrato.jar && java -jar contrato.jar'
+
+[[chapters.files]]
+name = "marcas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc marcas.kt -include-runtime -d marcas.jar && java -jar marcas.jar'
 
 [[chapters.files]]
 name = "incidente-build.log"

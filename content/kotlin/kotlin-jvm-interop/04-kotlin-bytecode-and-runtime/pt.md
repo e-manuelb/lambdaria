@@ -417,10 +417,10 @@ public final class DescricaoKt {
 
 ```md
 # Lambdas e a biblioteca padrão
-- No Kotlin atual, uma lambda que não é embutida compila para um `invokedynamic`: a JVM cria o objeto de função quando a linha roda pela primeira vez. O corpo vira um método estático privado da classe do arquivo, aqui `somarBonus$lambda$0`, e um valor capturado como `bonus` chega a ele.
-- A opção `-Xlambdas=class` pede a forma mais antiga: uma classe gerada, aqui `LambdaclasseKt$somarBonus$1`, com um construtor que recebe o valor capturado. O segundo exemplo a usa para comparar.
+- No Kotlin atual, uma lambda que não é embutida compila para um `invokedynamic`: a JVM liga o ponto de chamada na primeira execução. Depois, uma lambda que captura ganha um objeto de função novo a cada execução; as outras são reaproveitadas. O corpo vira um método estático privado da classe do arquivo, aqui `somarBonus$lambda$0`, e um valor capturado como `bonus` chega a ele.
+- A opção `-Xlambdas=class`, usada no segundo exemplo, pede a forma antiga: uma classe gerada, aqui `LambdaclasseKt$somarBonus$1`, cujo construtor recebe o valor capturado.
 - A biblioteca padrão do Kotlin não faz parte da JVM. Ela é um jar, `kotlin-stdlib`, e o programa a precisa no classpath em tempo de execução. O terceiro exemplo imprime a versão e o jar que achou.
-- Um fat jar que carrega a biblioteca é o jeito usual de entregar. Leve uma cópia: com duas, o jar cresce e o carregador tem mais a abrir e a escolher.
+- Entregue um fat jar com uma cópia dela: duas só o engordam.
 - Veja a documentação do Kotlin, "Get started with Kotlin/JVM".
 ```
 
@@ -709,3 +709,11 @@ total de itens: 3
 1 = "Nada aqui cita uma classe da JVM, então o mesmo arquivo poderia ser compilado para outro alvo."
 2 = "`buildString` e `sumOf` fazem parte da biblioteca padrão comum."
 ```
+
+## incidente-ramo.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-latencia.log
+
+{{quiz:c5-incident-2}}

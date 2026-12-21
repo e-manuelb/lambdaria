@@ -131,3 +131,15 @@ name = "comum.kt"
 role = "example"
 lang = "kotlin"
 command = 'kotlinc comum.kt -d out && java -cp out ComumKt'
+
+[[chapters.files]]
+name = "incidente-ramo.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-latencia.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

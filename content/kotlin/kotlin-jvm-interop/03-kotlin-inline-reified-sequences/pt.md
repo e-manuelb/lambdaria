@@ -9,7 +9,7 @@ after = "Muito bem. Você sabe o que o compilador copia, que tipo sobrevive até
 
 [techniques.inline-for-lambda-heavy-helpers]
 name = "Use `inline` nos auxiliares cheios de lambdas"
-desc = "Um auxiliar pequeno que recebe lambdas, chamado num ponto quente, paga uma chamada e um objeto por lambda. `inline` copia o auxiliar e a lambda para dentro de quem chama, e uma lambda inline ainda pode dar `return` na função de fora."
+desc = "Um auxiliar pequeno que recebe lambdas, chamado num ponto quente, paga uma chamada e um objeto de função por lambda (uma que captura é nova a cada execução). `inline` copia o auxiliar e a lambda para dentro de quem chama, e uma lambda inline ainda pode dar `return` na função de fora."
 
 [techniques.reified-instead-of-class-argument]
 name = "Use `reified` em vez de passar uma `Class`"
@@ -173,7 +173,7 @@ public final class ChamadaKt {
 - A lambda que você passa a uma função `inline` é copiada para quem chama, então um `return` simples dentro dela retorna de quem chama. Isso é um retorno não local.
 - `forEach`, `map` e `let` da stdlib são inline, e por isso permitem. Em `primeiroNegativo`, o `return` encerra a função inteira assim que acha um número negativo.
 - `return@forEach` sai só da volta atual da lambda, como um `continue` num laço.
-- Uma lambda que não roda no lugar, porque é guardada ou roda em outra thread, poderia retornar depois que quem chama já foi embora. `crossinline` marca esse parâmetro, e um `return` dentro dele é recusado pelo compilador.
+- Uma lambda que não roda no lugar, como uma chamada dentro de um `Runnable` em outra thread, poderia retornar depois que quem chama já foi embora. `crossinline` marca esse parâmetro, e um `return` dentro dele é recusado pelo compilador.
 - `noinline` marca um parâmetro lambda que não é copiado. Ele continua um objeto de verdade, que dá para guardar ou repassar, enquanto os outros parâmetros lambda seguem embutidos.
 - Antes de escrever `return` numa lambda, pergunte de qual função ele sai.
 - Veja a documentação do Kotlin, "Inline functions" e "Returns and jumps".
@@ -615,3 +615,11 @@ java.lang.Integer
 5 = "Um `Int?` pode guardar nulo, então é um `java.lang.Integer`."
 8 = "Um elemento lido de uma lista também é encaixotado."
 ```
+
+## incidente-amostras.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-conversao.log
+
+{{quiz:c5-incident-2}}

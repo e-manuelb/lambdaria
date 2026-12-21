@@ -142,3 +142,15 @@ name = "arranjos.kt"
 role = "example"
 lang = "kotlin"
 command = 'kotlinc arranjos.kt -d out && java -cp out ArranjosKt'
+
+[[chapters.files]]
+name = "incidente-amostras.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-conversao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

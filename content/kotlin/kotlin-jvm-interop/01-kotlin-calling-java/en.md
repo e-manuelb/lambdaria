@@ -109,8 +109,8 @@ names: [Ana, Bruno], size 2
 
 ```notes
 5 = "Static members are reached through the class name."
-8 = "`getDayOfWeek()` is the property `dayOfWeek`."
-11 = "`ArrayList` is called like a function, with no `new`."
+9 = "`getDayOfWeek()` is the property `dayOfWeek`."
+12 = "`ArrayList` is called like a function, with no `new`."
 ```
 
 # Platform types
@@ -567,3 +567,11 @@ grouped: {3=[map], 4=[rope], 7=[lantern, compass]}
 16 = "`IntStream` is a Java stream of primitive ints."
 19 = "`groupingBy` takes a lambda too."
 ```
+
+## incident-coupon.log
+
+{{quiz:c5-incident-1}}
+
+## incident-list.log
+
+{{quiz:c5-incident-2}}

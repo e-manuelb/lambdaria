@@ -90,6 +90,10 @@ false
 7 = "The old name is gone."
 ```
 
+## incident-facade.log
+
+{{quiz:c1-incident-1}}
+
 # Companions and objects
 
 - A `companion object` is a real object inside the class.
@@ -173,6 +177,10 @@ name: private static final
 6 = "A `const` is a public static field."
 7 = "A static method, as Java sees it."
 ```
+
+## incident-symbol.log
+
+{{quiz:c2-incident-1}}
 
 # Defaults and fields
 
@@ -264,8 +272,8 @@ raw: public final
 - Kotlin has no checked exceptions, so Java sees no `throws`. A Java `catch` of a checked exception that the method does not declare is a compile error.
 - `@Throws(IOException::class)` writes the `throws` clause into the bytecode. Nothing changes at run time or for Kotlin callers.
 - A non-null parameter, like `String`, is checked at the start of a public function: a null from Java stops there, with a message that names the parameter.
-- A `String?` parameter is a plain Java `String`, with no check. Java does not see the question mark.
-- `javap -c -p` prints a compiled class. Look in it for `throws` and for the check call.
+- In Java, a `String?` parameter is a plain `String`. The `?` survives only as a `@Nullable` annotation (`String` gets `@NotNull`), and javac adds no check for it.
+- `javap -c -p` shows `throws` and the check call. `javap -v -p` also shows the annotations.
 ```
 
 ## Gate.kt
@@ -349,6 +357,49 @@ Parameter specified as non-null is null: method Gate.open, parameter name
 14 = "The entry check names the parameter."
 ```
 
+## marks.kt
+
+```kotlin
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.util.spi.ToolProvider
+
+class Door {
+    fun knock(name: String?): String? = name
+    fun enter(name: String): Int = name.length
+}
+
+fun main() {
+    val classes = Door::class.java.protectionDomain.codeSource.location.path
+    val text = StringWriter()
+    val out = PrintWriter(text)
+    val javap = ToolProvider.findFirst("javap").get()
+    javap.run(out, out, "-v", "-p", "-cp", classes, "Door")
+    text.toString().lines().map { it.trim() }
+        .dropWhile { !it.startsWith("public final java.lang.String") }
+        .takeWhile { !it.startsWith("RuntimeVisibleAnnotations") }
+        .filter { line -> listOf("public ", "Runtime", "parameter ", "org.").any { line.startsWith(it) } }
+        .forEach { println(it) }
+}
+```
+
+```output
+public final java.lang.String knock(java.lang.String);
+RuntimeInvisibleAnnotations:
+org.jetbrains.annotations.Nullable
+RuntimeInvisibleParameterAnnotations:
+parameter 0:
+org.jetbrains.annotations.Nullable
+public final int enter(java.lang.String);
+RuntimeInvisibleParameterAnnotations:
+parameter 0:
+org.jetbrains.annotations.NotNull
+```
+
+```notes
+15 = "`-v` prints the annotations; `-c -p` alone leaves them out."
+```
+
 ## incident-build.log
 
 {{quiz:c4-incident-1}}
@@ -363,7 +414,7 @@ Parameter specified as non-null is null: method Gate.open, parameter name
 
 ```md
 # Extra: internal names and clashes
-- The JVM has no `internal`. The method is public in the bytecode, with the module name added to it, as in `audit$main`. Java can call it, but the odd name says it should not.
+- The JVM has no `internal`. A method of a class marked `internal` is public in the bytecode, with the module name added to it, as in `audit$main`. A top-level one keeps its name. Java can call both.
 - Two functions that differ only by a generic argument, `List<Int>` and `List<String>`, have the same JVM signature, so Kotlin refuses both.
 - `@JvmName("totalOfText")` gives one of them another JVM name. Kotlin callers keep the original name.
 ```

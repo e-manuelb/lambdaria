@@ -9,7 +9,7 @@ after = "Well done. You know what the compiler copies, which type survives until
 
 [techniques.inline-for-lambda-heavy-helpers]
 name = "Inline the lambda-heavy helpers"
-desc = "A small helper that takes lambdas and is called in a hot place pays for a call and an object per lambda. `inline` copies the helper and the lambda into the caller, and an inline lambda can still `return` from the outer function."
+desc = "A small helper that takes lambdas and is called in a hot place pays for a call and a function object per lambda (a capturing one is new on each run). `inline` copies the helper and the lambda into the caller, and an inline lambda can still `return` from the outer function."
 
 [techniques.reified-instead-of-class-argument]
 name = "Use `reified` instead of passing a `Class`"
@@ -173,7 +173,7 @@ public final class CallKt {
 - The lambda you pass to an `inline` function is copied into the caller, so a plain `return` inside it returns from the caller. That is a non-local return.
 - The stdlib's `forEach`, `map` and `let` are inline, so they allow it. In `firstNegative`, the `return` ends the whole function as soon as it finds a negative number.
 - `return@forEach` leaves only the current turn of the lambda, like `continue` in a loop.
-- A lambda that does not run in place, because it is stored or runs on another thread, could return after the caller is gone. `crossinline` marks such a parameter, and a `return` inside it is refused by the compiler.
+- A lambda that does not run in place, such as one called inside a `Runnable` on another thread, could return after the caller is gone. `crossinline` marks such a parameter, and a `return` inside it is refused by the compiler.
 - `noinline` marks a lambda parameter that is not copied. It stays a real object that you can store or pass on, while the other lambda parameters are still inlined.
 - Before you write `return` in a lambda, ask which function it leaves.
 - See the Kotlin docs, "Inline functions" and "Returns and jumps".
@@ -615,3 +615,11 @@ java.lang.Integer
 5 = "An `Int?` can hold null, so it is a `java.lang.Integer`."
 8 = "An element read from a list is boxed too."
 ```
+
+## incident-samples.log
+
+{{quiz:c5-incident-1}}
+
+## incident-cast.log
+
+{{quiz:c5-incident-2}}

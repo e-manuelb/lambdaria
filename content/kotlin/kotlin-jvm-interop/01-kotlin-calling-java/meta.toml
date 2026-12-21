@@ -144,3 +144,15 @@ name = "fluxos.kt"
 role = "example"
 lang = "kotlin"
 command = 'kotlinc fluxos.kt -include-runtime -d fluxos.jar && java -jar fluxos.jar'
+
+[[chapters.files]]
+name = "incidente-cupom.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-lista.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
