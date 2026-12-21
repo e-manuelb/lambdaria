@@ -232,9 +232,13 @@ pub struct LocalTime {
 /// reads it from the browser (`Date.getTimezoneOffset`, whose sign is the
 /// other way round).
 pub fn local_time(utc: &str, offset_minutes: i32) -> Option<LocalTime> {
-    // Minutes since 1970-01-01 00:00 UTC, moved by the offset, then back
-    // to a calendar date and a time of day.
-    let minutes = unix_seconds(utc)?.div_euclid(60) + i64::from(offset_minutes);
+    local_at(unix_seconds(utc)?.div_euclid(60), offset_minutes)
+}
+
+/// Minutes since 1970-01-01 00:00 UTC, moved by the offset, back to a
+/// calendar date and a time of day.
+fn local_at(utc_minutes: i64, offset_minutes: i32) -> Option<LocalTime> {
+    let minutes = utc_minutes + i64::from(offset_minutes);
     let (days, of_day) = (minutes.div_euclid(1440), minutes.rem_euclid(1440));
     let (year, month, day) = civil_from_days(days);
     Some(LocalTime {
@@ -294,6 +298,17 @@ pub fn utc_text(unix: i64) -> String {
 /// "Last check" show it.
 pub fn local_hhmm(utc: &str, offset_minutes: i32) -> Option<String> {
     let at = local_time(utc, offset_minutes)?;
+    Some(format!("{:02}:{:02}", at.hour, at.minute))
+}
+
+/// A "try again at" time as `HH:MM` in the player's clock, rounded up to
+/// the next minute when it has seconds: the server refuses until that
+/// second, so the minute shown must not come before it.
+pub fn retry_hhmm(utc: &str, offset_minutes: i32) -> Option<String> {
+    // `div_euclid` rounds down; adding 59 seconds first makes it round up,
+    // and an exact minute stays where it is.
+    let minutes = (unix_seconds(utc)? + 59).div_euclid(60);
+    let at = local_at(minutes, offset_minutes)?;
     Some(format!("{:02}:{:02}", at.hour, at.minute))
 }
 
@@ -653,6 +668,39 @@ mod tests {
         assert_eq!(local_hhmm("soon", 0), None);
         assert_eq!(local_hhmm("2026-13-01T00:00:00Z", 0), None);
         assert_eq!(local_hhmm("", 0), None);
+    }
+
+    #[test]
+    fn retry_time_rounds_up_to_next_minute() {
+        // An exact minute stays; any second past it is the next minute,
+        // so a click at the time shown is never refused again.
+        assert_eq!(
+            retry_hhmm("2026-12-21T14:32:00Z", 0).as_deref(),
+            Some("14:32")
+        );
+        assert_eq!(
+            retry_hhmm("2026-12-21T14:32:01Z", 0).as_deref(),
+            Some("14:33")
+        );
+        assert_eq!(
+            retry_hhmm("2026-12-21T14:32:59Z", 0).as_deref(),
+            Some("14:33")
+        );
+        // Into the next day, and in the player's clock.
+        assert_eq!(
+            retry_hhmm("2026-12-21T23:59:30Z", 0).as_deref(),
+            Some("00:00")
+        );
+        assert_eq!(
+            retry_hhmm("2026-12-21T17:34:05Z", -180).as_deref(),
+            Some("14:35")
+        );
+        assert_eq!(retry_hhmm("soon", 0), None);
+        // "Last check" keeps the minute it happened in.
+        assert_eq!(
+            local_hhmm("2026-12-21T14:32:01Z", 0).as_deref(),
+            Some("14:32")
+        );
     }
 
     #[test]

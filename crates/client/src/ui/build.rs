@@ -17,8 +17,8 @@ use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
     Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_url,
     is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track, project_tab,
-    project_xp, repo_url, stages_done, template, tracks, unix_seconds, with_checked, with_linked,
-    with_shown, with_unlinked,
+    project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds, with_checked,
+    with_linked, with_shown, with_unlinked,
 };
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
@@ -355,7 +355,7 @@ fn no_project_view(l: Lang, track_name: &str) -> impl IntoView {
 fn later_banner(ctx: Ctx, refused: &CheckRefused) -> AnyView {
     let l = ctx.lang;
     let time = check_retry_at(refused)
-        .and_then(|at| local_hhmm(at, ctx.offset))
+        .and_then(|at| retry_hhmm(at, ctx.offset))
         .unwrap_or_default();
     let text = t_args(l, check_refusal_key(refused), &[("time", Arg::Text(&time))]);
     match refused {
