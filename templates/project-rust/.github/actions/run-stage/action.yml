@@ -1,6 +1,6 @@
 name: Run a Lambdaria stage
 description: >-
-  Installs Rust, starts Postgres, fetches the official stage suites and
+  Installs Rust, starts Postgres and Toxiproxy, fetches the official stage suites and
   runs one stage's suite against this project's service. Used by every
   stage job of .github/workflows/lambdaria.yml.
 
@@ -27,15 +27,16 @@ runs:
 
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-    # Postgres from docker-compose.yml, for every stage: from stage 3 your
-    # service keeps its data there, and the suites of earlier stages must
-    # keep passing against it. `--wait` returns once the healthcheck
-    # passes. The stage helpers give each test a fresh database on this
-    # server (see stage-tests/src/lib.rs).
-    - name: Start Postgres
+    # Postgres and Toxiproxy from docker-compose.yml, for every stage: from
+    # stage 3 your service keeps its data in Postgres, and the suites of
+    # earlier stages must keep passing against it; from stage 6 the suite
+    # puts Toxiproxy between the two to inject faults. `--wait` returns
+    # once Postgres's healthcheck passes. The stage helpers give each test
+    # a fresh database on this server (see stage-tests/src/lib.rs).
+    - name: Start Postgres and Toxiproxy
       shell: bash
       run: |
-        docker compose up -d --wait postgres
+        docker compose up -d --wait postgres toxiproxy
         # The throwaway credentials of docker-compose.yml.
         echo "DATABASE_URL=postgres://tickets:tickets-local@localhost:5432/tickets" >> "$GITHUB_ENV"
 

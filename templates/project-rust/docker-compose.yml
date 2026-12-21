@@ -32,6 +32,12 @@ services:
       - "8474:8474"
       # The proxied Postgres: connect here instead of 5432 to go through it.
       - "15432:15432"
+    # Lets the proxy reach a Postgres on your own machine (not this file's)
+    # as host.docker.internal: set TOXIPROXY_UPSTREAM=host.docker.internal:5432
+    # for the suite and start only this service with
+    # `docker compose up -d --no-deps toxiproxy`.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
