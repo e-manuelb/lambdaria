@@ -308,6 +308,14 @@ Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are
 never published ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
 
+## Island maps
+
+Islands, arenas and the plaza are text maps in `crates/shared/maps/`. To add
+a master spot or a new island map, follow [docs/maps.md](docs/maps.md): it
+lists the map format, the checks that run and the messages they print. A
+content pull request that adds masters to an island may need more spots; the
+check `spots_cover_every_island_masters` says so.
+
 ## Art
 
 All art is pixel art drawn by code. Do not add third-party game art, names

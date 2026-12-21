@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 
 use crate::error::RunError;
 
+use super::kill_group;
 use super::{Example, Outcome, POLL, Reading, Runner, RunnerKind, Verdict, judge, normalize};
 
 /// The bash release the outputs are recorded with (Ubuntu 24.04's).
@@ -350,17 +351,6 @@ pub fn run_in_group(
         stdout: text,
         stderr: String::new(),
     })
-}
-
-/// Kills every process of the group `group` with `SIGKILL`. A group with
-/// nobody left is fine: `kill` then fails, and that is ignored.
-fn kill_group(group: u32) {
-    let _ = Command::new("kill")
-        .args(["-s", "KILL", "--", &format!("-{group}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
 }
 
 /// The trimmed stdout of `program args`, or why it failed.

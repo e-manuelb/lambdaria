@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    What every example shares, and what a reader's own project would get by
+    default. The runner adds nothing that changes what a program prints.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <!--
+      A file-based app builds with PublishAot=true by default, which makes
+      every restore fetch the native AOT compiler and runtime packs (large,
+      per operating system, outside the lock file) and turns on the AOT
+      analyzers. A project made with `dotnet new console` has neither, and
+      no lesson publishes native AOT, so it is off here.
+    -->
+    <PublishAot>false</PublishAot>
+  </PropertyGroup>
+</Project>

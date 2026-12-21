@@ -1,0 +1,146 @@
+# The generic island (M4, open question 12): every island without its own map uses it, tinted by its track's biome
+# (the core counts as one biome). 48 x 36 tiles, the same outline and dock as island_jvm. M4 design reference
+# (briefs/m4-world-islands, world.html?screen=island-overview&map=generic&markers=1).
+# 29 master spots, numbered from the dock up to the arena: an island with n masters fills the first n.
+# A content PR that adds a master past the last spot fails CI and calls for the island's own map.
+# Format: as island_jvm.map (ADR 009/019 + the M4 grammar). variant=biome: the client tints roofs, banners and grass by the
+# island's biome; no logos.
+legend
+. grass
+, path
+: cobble
+s sand
+~ water
+= planks
+@ sand spawn
+map
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~ssssssssssssssssssss~~~~~~~~~~~~~~
+~~~~~~~~sssssss..................ssssss~~~~~~~~~
+~~~~~ssss.............................ssss~~~~~~
+~~~sss...................................ssss~~~
+~~~s........................................s~~~
+~~~s........................................s~~~
+~~~s........................................s~~~
+~~~s...................,,.................sss~~~
+~~~s...................,,.................s~~~~~
+~~~s...................,,.................s~~~~~
+~~~s...................,,.................s~~~~~
+~~~s...................,,.................s~~~~~
+~~~s..,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,sss~~~
+~~~s................::::::::................s~~~
+~~~s................::::::::................s~~~
+~~~sss..............::::::::................s~~~
+~~~~~s..............::::::::................s~~~
+~~~~~s..............::::::::................s~~~
+~~~~~s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,..s~~~
+~~~~~s.................,,...................s~~~
+~~~sss.................,,...................s~~~
+~~~s...................,,...................s~~~
+~~~s...................,,...................s~~~
+~~~s.......,....,......,,.......,....,......s~~~
+~~~ss...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,...ss~~~
+~~~~ss.................,,.................ss~~~~
+~~~~~sss...............,,...............sss~~~~~
+~~~~~~~ssss............,,............ssss~~~~~~~
+~~~~~~~~~~sssssssssssss@ssssssssssssss~~~~~~~~~~
+~~~~~~~~~~~~~~~ssssssss==ssssssss~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+objects
+# buildings: variant=biome takes the island's biome tint (roof, banners, grass) on the client
+building_arena 20,3 8x6 h=4 solid variant=biome porch=8 door=23,8 front=23,9 to=arena_generic:5,7
+building_study_room 31,9 5x5 h=14 solid variant=biome porch=13 door=33,13 front=33,14
+house_small 10,21 3x4 h=14 solid variant=biome porch=24 door=11,24 front=11,25
+house_small 15,21 3x4 h=14 solid variant=biome porch=24 door=16,24 front=16,25
+house_small 31,21 3x4 h=14 solid variant=biome porch=24 door=32,24 front=32,25
+house_small 36,21 3x4 h=14 solid variant=biome porch=24 door=37,24 front=37,25
+# the dock
+boat 25,33 4x2 h=38 solid variant=ferry front=24,33 to=dock
+port_sign 25,30 1x1 h=19 solid
+barrel 21,30 1x1 h=0 solid
+barrel 22,31 1x1 h=0 solid
+# the square
+fountain 23,16 2x2 h=4 solid
+bench 21,15 1x1 h=6 seat facing=sw seats=21,15:sw
+bench 26,15 1x1 h=6 seat facing=sw seats=26,15:sw
+flower_bed 21,18 1x1 h=0 solid
+flower_bed 26,18 1x1 h=0 solid
+notice_board 27,12 1x1 h=0 solid facing=sw
+signpost 25,28 1x1 h=0 solid
+lamp_post 19,17 1x1 h=37 solid
+lamp_post 28,17 1x1 h=37 solid
+lamp_post 22,12 1x1 h=37 solid
+lamp_post 25,12 1x1 h=37 solid
+lamp_post 22,27 1x1 h=37 solid
+lamp_post 25,27 1x1 h=37 solid
+lamp_post 5,20 1x1 h=37 solid
+lamp_post 42,20 1x1 h=37 solid
+lamp_post 9,15 1x1 h=37 solid
+lamp_post 38,15 1x1 h=37 solid
+flower_bed 19,21 1x1 h=0 solid
+flower_bed 28,21 1x1 h=0 solid
+flower_bed 12,28 1x1 h=0 solid
+flower_bed 35,28 1x1 h=0 solid
+tree 5,4 1x1 h=23 solid variant=pine
+tree 9,4 1x1 h=15 solid variant=round
+tree 13,6 1x1 h=15 solid variant=round
+tree 16,4 1x1 h=23 solid variant=pine
+tree 6,8 1x1 h=15 solid variant=round
+tree 10,7 1x1 h=23 solid variant=pine
+tree 15,9 1x1 h=15 solid variant=round
+tree 8,11 1x1 h=23 solid variant=pine
+tree 12,11 1x1 h=15 solid variant=round
+tree 17,11 1x1 h=23 solid variant=pine
+tree 29,5 1x1 h=15 solid variant=round
+tree 32,4 1x1 h=23 solid variant=pine
+tree 36,5 1x1 h=15 solid variant=round
+tree 40,6 1x1 h=23 solid variant=pine
+tree 30,7 1x1 h=23 solid variant=pine
+tree 38,8 1x1 h=15 solid variant=round
+tree 41,9 1x1 h=23 solid variant=pine
+tree 4,16 1x1 h=15 solid variant=round
+tree 42,17 1x1 h=15 solid variant=round
+tree 5,23 1x1 h=23 solid variant=pine
+tree 6,26 1x1 h=15 solid variant=round
+tree 42,23 1x1 h=23 solid variant=pine
+tree 41,26 1x1 h=15 solid variant=round
+tree 36,29 1x1 h=15 solid variant=round
+tree 30,30 1x1 h=23 solid variant=pine
+tree 16,30 1x1 h=23 solid variant=pine
+tree 4,10 1x1 h=23 solid variant=pine
+tree 18,7 1x1 h=15 solid variant=round
+# NPC spots: masters in content order, from the dock up to the arena (Algorithms has 25)
+npc master 19,28 facing=down
+npc master 28,28 facing=down
+npc master 14,28 facing=down
+npc master 33,28 facing=down
+npc master 21,25 facing=down
+npc master 26,25 facing=down
+npc master 18,25 facing=down
+npc master 29,25 facing=down
+npc master 13,25 facing=down
+npc master 34,25 facing=down
+npc master 9,25 facing=down
+npc master 39,25 facing=down
+npc master 20,19 facing=down
+npc master 27,19 facing=down
+npc master 16,19 facing=down
+npc master 31,19 facing=down
+npc master 12,19 facing=down
+npc master 35,19 facing=down
+npc master 8,19 facing=down
+npc master 39,19 facing=down
+npc master 19,13 facing=down
+npc master 28,13 facing=down
+npc master 15,13 facing=down
+npc master 38,13 facing=down
+npc master 11,13 facing=down
+npc master 7,13 facing=down
+npc master 41,13 facing=down
+npc master 21,10 facing=down
+npc master 26,10 facing=down
+npc ferryman 23,33 facing=right

@@ -82,7 +82,7 @@ use crate::render::palette::Palette;
 use crate::render::rect::Rect;
 use crate::render::topdown::cache::{MiniArt, TopDownState, to_canvas};
 use crate::render::topdown::minimap::{self, TopMinimap};
-use crate::render::topdown::palette::VOID;
+use crate::render::topdown::palette::{self, Tint, VOID};
 use crate::render::topdown::sprite::{
     self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
 };
@@ -389,9 +389,16 @@ pub fn parse_map(query: &str) -> Option<&'static str> {
         .trim_start_matches('?')
         .split('&')
         .find_map(|pair| pair.strip_prefix("map="))?;
-    [map::PLAZA, map::STUDY_ROOM, map::ISLAND_JVM, map::ARENA_JVM]
-        .into_iter()
-        .find(|id| *id == value)
+    [
+        map::PLAZA,
+        map::STUDY_ROOM,
+        map::ISLAND_JVM,
+        map::ARENA_JVM,
+        map::ISLAND_GENERIC,
+        map::ARENA_GENERIC,
+    ]
+    .into_iter()
+    .find(|id| *id == value)
 }
 
 /// The map forced for looking at its drawing. Only debug builds honour
@@ -593,6 +600,12 @@ impl Scene {
 
     /// The island of the room you are in: the last `Welcome`'s, or, on a
     /// map forced by `?map=` (debug builds, no server), the dais's.
+    /// The biome tint of the map shown: the track's of the island you are
+    /// on, when it is played on the generic island or arena (M4 Task 17).
+    fn biome(&self) -> Option<Tint> {
+        palette::biome_of(self.map_id.get(), self.island_here().as_ref())
+    }
+
     fn island_here(&self) -> Option<IslandRef> {
         let welcomed = self.island.borrow().clone();
         welcomed.or_else(|| {
@@ -852,6 +865,18 @@ impl Scene {
                 self.pending_sit.set(None);
                 self.walk_to(path, now);
             }
+            self.request_frame();
+            return;
+        }
+        // A tap on the door you already stand on asks for it again, as
+        // stepping off and back on would; the walk plan alone would stay.
+        let over = now >= self.world.borrow().your_walk_end();
+        let island = self.island_here();
+        if self.forced_map.is_none()
+            && let Some(room) = door::door_on_tap(self.map.get(), to, dest, over, island.as_ref())
+        {
+            self.door_tried.set(Some(dest));
+            self.start_door(room, now);
             self.request_frame();
             return;
         }
@@ -1598,8 +1623,12 @@ impl Scene {
             return;
         };
         let interior = map.spawn().is_none();
+        let island = match to {
+            Place::Island(island) | Place::Arena(island) => Some(island),
+            Place::Plaza => None,
+        };
         let mut td = self.topdown.borrow_mut();
-        td.refresh(id, map, interior, fade);
+        td.refresh(id, map, interior, palette::biome_of(id, island), fade);
         td.life(id, map, interior, life_seed);
     }
 
@@ -1651,10 +1680,11 @@ impl Scene {
         self.camera.set(Some(cam));
 
         let fade = Fade::at(self.hour(now));
+        let biome = self.biome();
         let mut td = self.topdown.borrow_mut();
         // How the cache is checked: in a debug build, the console shows one
         // line per rebuild, so a session by day shows exactly one.
-        if let Some(pictures) = td.refresh(self.map_id.get(), map, interior, fade)
+        if let Some(pictures) = td.refresh(self.map_id.get(), map, interior, biome, fade)
             && cfg!(debug_assertions)
         {
             let line = format!(
@@ -1736,8 +1766,10 @@ impl Scene {
                 &mut players,
             );
         });
+        // Not right after landing by the boat: only once you walk there.
+        let hint_shown = !self.door_busy() && self.dock_watch.get().hint_shown();
         self.boat_hint
-            .set(boat_hint(map, &world, &cam, dpr, now).filter(|_| !self.door_busy()));
+            .set(boat_hint(map, &world, &cam, dpr, now).filter(|_| hint_shown));
         let island = self.island_here();
         self.door_plate
             .set(door_plate(map, island.as_ref(), &world, &cam, dpr, now));
@@ -1962,8 +1994,9 @@ impl Scene {
         self.draw_name_layer(ctx, world, &tags, style, dpr, now);
     }
 
-    /// Paints the minimap: its still picture, drawn once per map and panel
-    /// size, and the players' dots. Nothing while it is collapsed.
+    /// Paints the minimap: its still picture, drawn once per map, panel
+    /// size and time of day, the masters and the players' dots. Nothing
+    /// while it is collapsed.
     fn draw_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
         // A collapsed minimap hides its canvas (`display: none`), which then
         // has no width.
@@ -1971,14 +2004,14 @@ impl Scene {
             return;
         }
         let wide = minimap::is_wide(self.canvas.client_width());
-        let key = (self.map_id.get(), wide);
+        let key = (self.map_id.get(), wide, self.is_night(now), self.biome());
         let mut td = self.topdown.borrow_mut();
         if td.mini.as_ref().is_none_or(|m| m.key != key) {
             let layout = TopMinimap::new((map.width(), map.height()), wide);
             let Some((canvas, ctx)) = offscreen(layout.w as u32, layout.h as u32) else {
                 return;
             };
-            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette);
+            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette, key.2, key.3);
             td.mini = Some(MiniArt {
                 key,
                 layout,
@@ -1999,8 +2032,18 @@ impl Scene {
         };
         ctx.clear_rect(0.0, 0.0, w.into(), h.into());
         let _ = ctx.draw_image_with_html_canvas_element(&base.canvas, 0.0, 0.0);
-        if self.forced_map.is_some() {
-            return;
+        let mut paint = FramePaint::new(&ctx);
+        // The island's masters, once they stand on this map.
+        {
+            let crew = self.masters.borrow();
+            if crew.map == Some(self.map_id.get()) {
+                let spots = crew
+                    .placement
+                    .placed
+                    .iter()
+                    .map(|p| (p.at, p.master.marker));
+                layout.draw_masters(&mut paint, spots, &self.palette);
+            }
         }
         let you = world.you();
         let others = players
@@ -2008,7 +2051,7 @@ impl Scene {
             .filter(|p| Some(p.id) != you && !is_npc(p.id))
             .map(|p| (p.pos.x, p.pos.y));
         let mine = world.your_pos(now).map(|p| (p.x, p.y));
-        layout.draw_dots(&mut FramePaint::new(&ctx), others, mine, &self.palette);
+        layout.draw_dots(&mut paint, others, mine, &self.palette);
     }
 
     /// The door veil over the whole scene (the HUD stays above it, in the
@@ -2199,9 +2242,18 @@ impl Scene {
             .filter(|pill| !hud.iter().any(|h| h.intersects(&pill.rect)))
             .collect();
         // The boat's hint (set this frame by `boat_hint`) rises above any
-        // pill it would cover, so no name hides under it on a phone.
+        // pill it would cover, and above your own body (hair to feet), so
+        // neither a name nor you hides under it on a phone.
+        // Book ch. 13 (iterators): `chain` adds your body, if any, to the
+        // pills.
+        let you = tags.iter().find(|(_, p)| p.you).map(|(tag, _)| Rect {
+            x: tag.x - body,
+            y: tag.head_top - 2,
+            w: 2 * body,
+            h: tag.ground - tag.head_top + 4,
+        });
         if let Some((x, y)) = self.boat_hint.get() {
-            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).collect();
+            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).chain(you).collect();
             let tip = names::hint_clear_of((x, y), view_w, &rects);
             self.boat_hint.set(Some((x, tip)));
         }
@@ -3087,6 +3139,7 @@ pub fn start(
                 KeyIntent::OpenChat
                 | KeyIntent::OpenLessons
                 | KeyIntent::OpenBackpack
+                | KeyIntent::OpenProject
                 | KeyIntent::LeaveField
                 | KeyIntent::Nothing => {}
             }

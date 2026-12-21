@@ -29,7 +29,11 @@ Se você entra com o GitHub, guardamos:
 
 Se você joga como convidado, não temos nada para guardar: o seu progresso fica no seu próprio navegador.
 
-## 3. Por que usamos os seus dados
+## 3. Modo construção e GitHub
+
+O modo construção é só para contas; convidados não o veem. O repositório do projeto é seu: ele é público, fica na sua própria conta do GitHub e segue os termos do GitHub, não os nossos. Se você vincular um repositório de projeto no modo construção, lemos esse repositório no GitHub: apenas informação pública do repositório que você vincular, ou seja, os metadados, as execuções de verificação (check runs), as execuções de workflow e as issues. Lemos para mostrar os resultados das suas etapas e conceder as suas insígnias. Guardamos o id e o nome do repositório, a trilha, a data em que você o vinculou, o status de cada etapa e de cada incidente, e o SHA do commit e as datas desses resultados. Não guardamos o seu código. Guardamos isso até você desvincular o repositório ou excluir a sua conta, e esses dados entram em "Baixar meus dados". Para desvincular, abra o botão "Projeto" (ou aperte P), escolha a aba "Projeto", aperte "Desvincular" e confirme; isso remove o vínculo e os resultados do Lambdaria, e o repositório no GitHub não é alterado. O link do repositório só aparece no seu perfil se você ligar essa opção, que vem desligada por padrão.
+
+## 4. Por que usamos os seus dados
 
 - Para você jogar e manter o seu progresso.
 - Para o chat funcionar.
@@ -38,30 +42,30 @@ Se você joga como convidado, não temos nada para guardar: o seu progresso fica
 
 Não vendemos os seus dados e não os usamos para publicidade.
 
-## 4. Por quanto tempo guardamos
+## 5. Por quanto tempo guardamos
 
 - **Mensagens de chat:** 30 dias; depois são apagadas automaticamente. Guardamos por esse tempo para a moderação.
 - **Dados da conta:** até você apagar a sua conta.
 - **Sessões:** uma sessão termina em no máximo 30 dias.
 - **Backups:** fazemos um backup diário do banco de dados e guardamos cada um por 30 dias. Depois que você apaga a conta, os seus dados ainda podem existir nos backups até eles serem substituídos, em no máximo 30 dias.
 
-## 5. Denúncias
+## 6. Denúncias
 
 Quando você denuncia uma mensagem, quem modera vê essa mensagem e até 20 mensagens enviadas antes dela na mesma sala, nos 30 minutos anteriores. Copiamos essas mensagens para dentro da denúncia, para que a moderação tenha o contexto mesmo que a autoria apague a conta.
 
 As denúncias e as mensagens copiadas são apagadas após 30 dias. Se a pessoa denunciada apagar a conta, a cópia continua, sem ligação com a conta, até esse limite de 30 dias.
 
-## 6. Cookies
+## 7. Cookies
 
 Usamos um cookie de sessão. Ele é necessário para manter você conectado. Um cookie de curta duração também é usado durante o próprio login com o GitHub, para protegê-lo.
 
 Não usamos rastreamento, anúncios nem cookies de análise.
 
-## 7. Onde ficam os seus dados
+## 8. Onde ficam os seus dados
 
 O servidor do jogo e o banco de dados ficam em São Paulo, no Brasil. Os backups ficam no Cloudflare R2.
 
-## 8. Os seus direitos
+## 9. Os seus direitos
 
 Pela LGPD brasileira e pelo GDPR europeu, você pode, em palavras simples: saber o que guardamos sobre você, receber uma cópia, corrigir, pedir a exclusão e se opor ao uso. Você também pode reclamar à autoridade de proteção de dados do seu país.
 
@@ -69,10 +73,10 @@ Pela LGPD brasileira e pelo GDPR europeu, você pode, em palavras simples: saber
 - **Apagar a sua conta:** menu da conta, "Excluir minha conta". Isso remove a sua conta e tudo o que ela possui, inclusive as suas mensagens.
 - **Qualquer outro pedido:** fale com o controlador, veja a seção 1.
 
-## 9. Idade
+## 10. Idade
 
 O Lambdaria é para quem tem 16 anos ou mais. Se você for mais jovem, por favor não use o jogo.
 
-## 10. Mudanças nesta política
+## 11. Mudanças nesta política
 
 Podemos mudar esta política. Quando isso acontecer, a nova versão aparece nesta página. Se a mudança for importante, avisaremos no jogo e podemos pedir que você aceite os termos de novo.

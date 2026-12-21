@@ -1,0 +1,140 @@
+id = "python-fastapi-routing"
+order = 1
+techniques = ["test-routes-with-testclient", "type-hints-validate-parameters", "httpexception-for-client-errors", "depends-for-shared-request-logic", "no-blocking-calls-in-async-def"]
+topic = "backend"
+
+[npc_look]
+skin = "#c68642"
+hair = "#4a2c17"
+shirt = "#2a6f4f"
+pants = "#34344a"
+hat = "#d9a441"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-type-hints-and-mypy", "http-rest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "app_ola.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "metodos.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "parametros.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "consulta.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "incidente_conversao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nao_achou.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "tratador.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "armadilha_tratador_200.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["python-closures-and-decorators"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "compartilhado.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "roteador.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "incidente_rota_aberta.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["python-asyncio-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pool_threads.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "bloqueio.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "incidente_bloqueio.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

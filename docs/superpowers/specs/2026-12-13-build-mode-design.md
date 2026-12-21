@@ -1,6 +1,6 @@
 # Lambdaria: build mode (real practice)
 
-Date: 2026-12-13 · Status: **approved** (the idea by the owner on 2026-12-13, D1 and D2 by the owner on 2026-12-13; D3, D4 and the whole spec by the Tech Lead on 2026-12-14, under the owner's delegation of that night; the owner may still change any of them)
+Date: 2026-12-13 · Status: **approved** (the idea by the owner on 2026-12-13, D1 and D2 by the owner on 2026-12-13; D3, D4 and the whole spec by the Tech Lead on 2026-12-14, under the owner's delegation of that night; all confirmed by the owner on 2026-12-14)
 
 This spec lives here, in `docs/superpowers/specs/`; the main spec ([§3 goals and §13 deliveries](2026-12-03-lambdaria-design.md)) points to it. Plan: [`m4-5-build-mode.md`](../plans/m4-5-build-mode.md).
 
@@ -104,7 +104,7 @@ The player owns the repository: they can edit the tests or the workflow and turn
 
 - **What:** short exercises: a statement, a starting function, visible tests. The player edits in the existing in-game IDE and presses Run; tests run in the browser.
 - **Languages with an official runtime [proposal]:** Python (Pyodide), Ruby (ruby.wasm), PHP (php-wasm), JavaScript (the browser itself), TypeScript (types stripped in the browser by a small transpiler [builder: pick the lightest, e.g. Sucrase or esbuild-wasm]).
-- **Heavy languages stay with the project:** Rust, Java, Kotlin, C#, Go, C/C++, Swift.
+- **Heavy languages stay with the project:** Rust, Java, Kotlin, C#, Go, C/C++ (Swift moved to after v1, 2026-12-14).
 - **No competitive score.** "Exercise done" is reported by the client and saved only as personal progress, never trusted for anything else (§7 list).
 - **Exercises live in public content** (`content/<track>/workshop/`, CC BY-SA 4.0): they are practice, not assessment, so tests and solutions may be public. They never reuse quiz questions from `lambdaria-quiz`.
 - **Safety in the player's browser:** runs in a Web Worker, stopped after a time limit (5 s [proposal]), the worker's page has a strict Content Security Policy with no network access beyond our static assets.

@@ -1,16 +1,19 @@
 //! Code shared by the Lambdaria server and client: today the protocol, the
 //! languages, the account and chat rules, the maps, path finding, the
 //! content ids, the lesson views, the progress rules, the review ladder,
-//! the study protocol's pieces, the solo boss battle, and the places of
-//! the world with who may enter them; more game rules come later. It must stay free of runtime-specific dependencies.
+//! the study protocol's pieces, the solo boss battle, the places of the
+//! world with who may enter them, build mode's shapes and rules, the
+//! workshop's run outcome, and URL encoding; more game rules come later. It
+//! must stay free of runtime-specific dependencies.
 
 // Book ch. 7 (modules): declares the modules that live in `src/account.rs`,
-// `src/battle.rs`, `src/chat.rs`, `src/content.rs`, `src/lang.rs`,
-// `src/lesson.rs`, `src/map.rs`, `src/path.rs`, `src/progress.rs`,
+// `src/battle.rs`, `src/build.rs`, `src/chat.rs`, `src/content.rs`,
+// `src/lang.rs`, `src/lesson.rs`, `src/map.rs`, `src/path.rs`, `src/progress.rs`,
 // `src/protocol.rs`, `src/report.rs`, `src/review.rs`, `src/study.rs`,
-// `src/text.rs`, `src/walk.rs` and `src/world.rs`.
+// `src/text.rs`, `src/url.rs`, `src/walk.rs`, `src/workshop.rs` and `src/world.rs`.
 pub mod account;
 pub mod battle;
+pub mod build;
 pub mod chat;
 pub mod content;
 pub mod lang;
@@ -23,7 +26,9 @@ pub mod report;
 pub mod review;
 pub mod study;
 pub mod text;
+pub mod url;
 pub mod walk;
+pub mod workshop;
 pub mod world;
 
 // Book ch. 7 (re-exports): `pub use` makes `lambdaria_shared::Lang` a

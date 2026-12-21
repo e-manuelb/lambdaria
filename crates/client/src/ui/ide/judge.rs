@@ -84,8 +84,8 @@ pub fn fill_slot(file: &mut FileData, view: &SlotView) {
     }
 }
 
-/// A banner: an icon, a bold lead and a text (`class` is `err`, `ok` or
-/// `info`).
+/// A banner: an icon, a bold lead and a text with its `code` styled
+/// (`class` is `err`, `ok` or `info`).
 pub fn banner(out: &mut String, class: &str, paths: &str, lead: &str, text: &str) {
     out.push_str("<div class=\"banner ");
     out.push_str(class);
@@ -97,7 +97,7 @@ pub fn banner(out: &mut String, class: &str, paths: &str, lead: &str, text: &str
         html::text(out, lead);
         out.push_str("</b> ");
     }
-    html::text(out, text);
+    html::rich(out, text);
     out.push_str("</span></div>");
 }
 
@@ -281,7 +281,13 @@ fn options_html(
         out.push_str("><span class=\"lt\">");
         out.push(letter);
         out.push_str("</span>");
-        html::span(out, "ot", option);
+        // A `complete` question's options are code, where a backtick is
+        // code too; any other option styles its `code` like a lesson.
+        if kind_code {
+            html::span(out, "ot", option);
+        } else {
+            html::rich_in(out, "span", "ot", option);
+        }
         match picked {
             Some(v) if v.right => icon_in(out, "om", CHECK_CIRCLE_ICON),
             Some(_) => icon_in(out, "om", X_CIRCLE_ICON),
@@ -625,7 +631,7 @@ mod tests {
         let mut out = String::new();
         quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
         assert!(out.contains("opt wrong"));
-        assert!(out.contains("Not yet.</b> Why: Because"));
+        assert!(out.contains("Not yet.</b> <span class=\"\">Why: Because</span>"));
         assert!(out.contains("data-act=\"again\""));
 
         // The server asks it again; "Answer again" shows it, marked "Try
@@ -658,6 +664,26 @@ mod tests {
         quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
         assert!(out.contains("opt right"));
         assert!(!out.contains("Try again"));
+    }
+
+    #[test]
+    fn quiz_options_and_why_show_inline_code() {
+        let options = vec!["Use `fmt` here".to_string()];
+        let mut out = String::new();
+        options_html(&mut out, &options, None, true, false);
+        assert!(out.contains("<span class=\"mc\">fmt</span>"));
+        assert!(!out.contains('`'), "no literal backticks");
+
+        // A `complete` question's options are code: a backtick is code too.
+        let mut out = String::new();
+        options_html(&mut out, &options, None, true, true);
+        assert!(out.contains("Use `fmt` here"));
+
+        let why = verdict(Pick::Option(0), true, "`main` starts it", None);
+        let mut out = String::new();
+        result_banner(&mut out, Lang::En, &why, "ide-why");
+        assert!(out.contains("<span class=\"mc\">main</span>"));
+        assert!(!out.contains('`'));
     }
 
     #[test]

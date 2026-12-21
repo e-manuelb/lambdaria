@@ -13,6 +13,8 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 
 use crate::error::{ContentError, ErrorKind};
+use crate::incident::{self, Incident};
+use crate::project::{self, ProjectFile};
 use crate::reading::PublisherAllowlist;
 
 /// Keys that only the assessment half uses. None of them may appear in
@@ -29,6 +31,9 @@ pub struct ContentTree {
     /// `publisher-allowlist.txt`: the domains a further reading
     /// `publisher_url` may point at. Empty when the file is missing.
     pub publisher_allowlist: PublisherAllowlist,
+    /// `project/incidents/`: the on-call incidents, by id. Empty when the
+    /// folder is missing (M4.5 build mode).
+    pub incidents: Vec<Incident>,
 }
 
 /// A track folder, such as `content/core/`.
@@ -39,6 +44,9 @@ pub struct TrackContent {
     /// Name and intro per language; English may be missing.
     pub texts: BTreeMap<Lang, NameText>,
     pub islands: Vec<Island>,
+    /// `project.toml` as written, if the track has one (M4.5 build mode).
+    /// Checked by `check::lessons`, not here.
+    pub project: Option<ProjectFile>,
 }
 
 /// The `name` and `intro` of a track or island in one language.
@@ -499,7 +507,7 @@ pub fn track_for_lang(lang: &str) -> Option<Track> {
         "c" | "cpp" | "c++" => Track::CCpp,
         "csharp" | "cs" => Track::CSharp,
         "php" => Track::Php,
-        "swift" => Track::Swift,
+        "ruby" | "rb" => Track::Ruby,
         _ => return None,
     };
     Some(track)
@@ -519,8 +527,14 @@ pub fn track_for_lang(lang: &str) -> Option<Track> {
 pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
     let mut errors = Vec::new();
     let mut tracks = Vec::new();
+    let mut incidents = Vec::new();
     for dir in subdirs(root, &mut errors) {
         let name = folder_name(&dir);
+        // The one folder here that is not a track: it serves all of them.
+        if name == incident::PROJECT_DIR {
+            incidents = incident::load(&dir, &mut errors);
+            continue;
+        }
         match Track::from_id(&name) {
             Some(track) => {
                 if let Some(content) = load_track(&dir, track, &mut errors) {
@@ -543,6 +557,7 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
             root: root.to_path_buf(),
             tracks,
             publisher_allowlist,
+            incidents,
         })
     } else {
         Err(errors)
@@ -588,7 +603,7 @@ pub(crate) fn read_file(path: &Path, errors: &mut Vec<ContentError>) -> Option<S
 }
 
 /// Reads and parses the required TOML file `dir/name`.
-fn read_toml<T: DeserializeOwned>(
+pub(crate) fn read_toml<T: DeserializeOwned>(
     dir: &Path,
     name: &'static str,
     errors: &mut Vec<ContentError>,
@@ -759,11 +774,18 @@ fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Optio
         .iter()
         .filter_map(|island| load_island(island, track, errors))
         .collect();
+    // The project file is optional: a track without one has no project.
+    let project = if dir.join(project::FILE_NAME).exists() {
+        read_toml(dir, project::FILE_NAME, errors)
+    } else {
+        None
+    };
     Some(TrackContent {
         dir: dir.to_path_buf(),
         track,
         texts,
         islands,
+        project,
     })
 }
 
@@ -1319,5 +1341,18 @@ fn parse_panel(
             problem(format!("panel: {}", toml_message(&err, None)));
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rb_info_string_is_ruby() {
+        assert_eq!(track_for_lang("ruby"), Some(Track::Ruby));
+        assert_eq!(track_for_lang("rb"), Some(Track::Ruby));
+        // Swift left the launch: a `swift` block is no track's variant.
+        assert_eq!(track_for_lang("swift"), None);
     }
 }

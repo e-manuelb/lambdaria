@@ -2,3 +2,5 @@
 # file into dist/ (see index.html); Wrangler reads it from the assets folder.
 # Trunk's build lock file:
 .trunk-lock
+# The placeholder that keeps the runtimes folder in git:
+runtimes/.gitkeep

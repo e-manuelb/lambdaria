@@ -27,7 +27,12 @@ use crate::quiz::Boss;
 /// (ADR 029); this number is folded into the content digest
 /// (`bundle::content_digest`), so a release that only changes code still
 /// writes fresh views instead of keeping JSONB built by the old code.
-pub const BUNDLE_FORMAT_VERSION: u32 = 4;
+///
+/// 5 (M4.5 Task 4): the bundle carries each track's project part, stored
+/// next to the outline (`bundle::StoredOutline`).
+///
+/// 6 (M4.5 Task 18): the on-call incidents are stored there too.
+pub const BUNDLE_FORMAT_VERSION: u32 = 6;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).

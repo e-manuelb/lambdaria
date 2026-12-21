@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Temperaturas.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "temperaturas.rs"
+command = "cargo run --bin temperaturas"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -44,6 +49,11 @@ name = "Histograma.java"
 role = "example"
 lang = "java"
 command = "java Histograma.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "histograma.rs"
+command = "cargo run --bin histograma"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -71,6 +81,11 @@ role = "example"
 lang = "java"
 command = "java Manutencao.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "manutencao.rs"
+command = "cargo run --bin manutencao"
+
 [[chapters]]
 index = 4
 
@@ -84,6 +99,11 @@ name = "Tatames.java"
 role = "example"
 lang = "java"
 command = "java Tatames.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "tatames.rs"
+command = "cargo run --bin tatames"
 
 [[chapters.files]]
 name = "incidente-reserva.log"
@@ -101,6 +121,11 @@ role = "example"
 lang = "java"
 command = "java Span.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "span.rs"
+command = "cargo run --bin span"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -111,3 +136,8 @@ name = "Agenda.java"
 role = "example"
 lang = "java"
 command = "java Agenda.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "agenda.rs"
+command = "cargo run --bin agenda"

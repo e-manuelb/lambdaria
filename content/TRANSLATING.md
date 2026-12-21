@@ -210,6 +210,28 @@ apply, plus these:
   message quotes the EN identifiers: re-run it, never translate it. The
   English text of the message stays English in PT too, as Node prints it.
 
+### C# code
+
+The C# track (C6) follows the Go rules (code written for the lesson, both
+copies together, ASCII identifiers in PT, same line count), plus these:
+
+- **Casing is part of the meaning.** Types and public members stay
+  PascalCase, locals and parameters camelCase, in both languages.
+- **File names are ASCII, translated with the code,** ending in `.cs`, and
+  must be valid assembly names (letters, digits and `_`, starting with a
+  letter): `Ola.cs` in PT, `Hello.cs` in EN. Test files end in `Tests.cs`
+  (`SomaTests.cs`, `SumTests.cs`), and the test class is not named like its
+  file. The `##` heading carries the name; the shown command follows it.
+- **Compiler messages are English in both languages** (the runner forces
+  it). They quote the code, so re-run the EN or PT copy, never translate.
+- **Name the culture** wherever numbers, dates or currency are formatted
+  (`CultureInfo.GetCultureInfo("pt-BR")` in PT, `"en-US"` in EN):
+  the default culture is the machine's.
+- **Pins only** (`crates/content/data/csharp-examples/`): `files.deps`
+  names pins, and `#:package` lines carry no version.
+- **Formatted with `dotnet format whitespace`** (4 spaces, braces on their
+  own line); a file that is not fails the run.
+
 ### Go code
 
 The Go track (C5) also writes its code for the lesson. The same rules

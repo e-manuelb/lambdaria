@@ -154,10 +154,17 @@ pub fn track_index(track: Track) -> usize {
     Track::ALL.iter().position(|t| *t == track).unwrap_or(0)
 }
 
-/// How many islands the map draws for a track: the core's rim has 11, each
-/// language track's curriculum 8 (spec 6.1).
+/// How many islands the map draws for a track: one per piece of the core's
+/// rim (12), 8 for each language track's curriculum (spec 6.1).
 pub fn island_count(track: Track) -> usize {
-    if track == Track::Core { 11 } else { 8 }
+    // Book ch. 3 (constants): `CORE_PIECES` is a `const` the bake writes
+    // next to the outlines, so a new rim piece is one re-bake, not a hunt
+    // for literals.
+    if track == Track::Core {
+        baked::CORE_PIECES
+    } else {
+        8
+    }
 }
 
 /// The map's island for island `i` (from 0) of `track`, as an index into
@@ -168,12 +175,16 @@ pub fn island_index(track: Track, i: usize) -> Option<usize> {
     }
     match track_index(track) {
         0 => Some(1 + i),
-        t => Some(12 + 8 * (t - 1) + i),
+        // The plaza, then the core's pieces, then 8 per language track.
+        t => Some(1 + baked::CORE_PIECES + 8 * (t - 1) + i),
     }
 }
 
 /// A track's colour on the map: its shallows' frame and its banner.
 pub fn tint(track: Track) -> Rgba {
+    // Book ch. 6 (match): no `_` arm, so when Ruby took Swift's variant
+    // this table, like every other keyed by track, did not compile until
+    // it answered for Ruby.
     Rgba::hex(match track {
         Track::Core => 0xe8dcb8,
         Track::Java => 0xc8865a,
@@ -185,7 +196,7 @@ pub fn tint(track: Track) -> Rgba {
         Track::CCpp => 0xaeb4c2,
         Track::CSharp => 0x5ad8e8,
         Track::Php => 0x6f86f0,
-        Track::Swift => 0xf0849a,
+        Track::Ruby => 0xe0407e,
     })
 }
 
@@ -202,6 +213,8 @@ pub enum Detail {
     Crystal,
     Coffee,
     Lilac,
+    /// A steaming hot-spring pool (Ruby).
+    Spring,
 }
 
 /// A track's biome (spec 6.1), drawn by rule with no logo: the ground,
@@ -218,6 +231,11 @@ pub struct Biome {
     pub details: &'static [Detail],
     pub wide_beach: bool,
     pub cliff: bool,
+    /// The cliffs' dark and light tones, if not the shared brown ones.
+    pub cliff_colors: Option<[Rgba; 2]>,
+    /// A shield island's upland (terrace, two rock tones, top), if not
+    /// the shared green and browns.
+    pub upland: Option<[Rgba; 4]>,
 }
 
 /// The biome rule: one per track, the core included.
@@ -233,6 +251,8 @@ pub fn biome(track: Track) -> Biome {
         details,
         wide_beach: false,
         cliff: false,
+        cliff_colors: None,
+        upland: None,
     };
     // Book ch. 6 (match): every track has an arm, so a new track would not
     // compile until it has a biome.
@@ -257,16 +277,51 @@ pub fn biome(track: Track) -> Biome {
             shore: Some(Rgba::hex(0x8e8c84)),
             ..base(0x33603e, 0x264a30, 0x3a3a4a, &[House, House, Tree, House])
         },
-        Track::Swift => Biome {
-            shore: Some(Rgba::hex(0x8a7a68)),
+        // Red sandstone and hot springs (spec 6.1), on Swift's old shapes:
+        // the south cliffs stay, in red, and the big island's upland too.
+        Track::Ruby => Biome {
+            sand: Rgba::hex(0xecc8a0),
             cliff: true,
-            ..base(0x7e9a5a, 0x687e48, 0x9a5a3a, &[House, Tree])
+            cliff_colors: Some([Rgba::hex(0x5e2620), Rgba::hex(0x84402e)]),
+            upland: Some([
+                Rgba::hex(0xc87a52),
+                Rgba::hex(0xa4553a),
+                Rgba::hex(0x8a4030),
+                Rgba::hex(0x5e2a22),
+            ]),
+            ..base(0xb4623e, 0x984c30, 0x7a2e3e, &[Spring, House, Spring])
         },
     }
 }
 
 /// What stands on the plaza's island.
 const PLAZA_DETAILS: &[Detail] = &[Detail::House, Detail::Tree, Detail::House, Detail::House];
+
+/// The cliffs' shared tones (dark, light), for biomes with none of their own.
+const CLIFF: [Rgba; 2] = [Rgba::hex(0x5a4a3a), Rgba::hex(0x7a6a58)];
+
+/// A shield island's shared upland tones: terrace, two rocks, top.
+const UPLAND: [Rgba; 4] = [
+    Rgba::hex(0x5e8a3a),
+    Rgba::hex(0x8a7458),
+    Rgba::hex(0x7a6448),
+    Rgba::hex(0x5a4a3a),
+];
+
+/// The spots of Ruby's big island. The bake placed two there, one per
+/// Swift detail; Ruby has three, and the reference's prototype puts the
+/// third at (45, 147). Kept here as data, so the baked outlines need no
+/// new bake (ADR 040, "Ruby takes Swift's slot").
+const RUBY_BIG_ISLAND_SPOTS: &[(i32, i32)] = &[(38, 148), (42, 139), (45, 147)];
+
+/// Where the details of baked island `k` stand.
+pub fn island_spots(k: usize) -> &'static [(i32, i32)] {
+    if island_index(Track::Ruby, 0) == Some(k) {
+        RUBY_BIG_ISLAND_SPOTS
+    } else {
+        baked::ISLANDS[k].spots
+    }
+}
 
 // --- States ---
 
@@ -956,6 +1011,28 @@ fn detail(px: &mut Pixels, kind: Detail, x: i32, y: i32, b: &Biome, night: bool)
                 px.rect(x + 2, y + 2, 1, 1, c(0xc8322a));
             }
         }
+        Detail::Spring => {
+            // A stone rim lit from the top left, milky water, and static
+            // steam (the map does not animate).
+            let (rim, rim_d) = (c(0xe2c8a8), c(0xb89a7a));
+            px.rect(x, y, 5, 5, INK);
+            px.rect(x - 1, y + 1, 7, 3, INK);
+            px.rect(x, y + 1, 5, 3, rim);
+            px.rect(x + 4, y + 2, 1, 2, rim_d);
+            px.rect(x + 1, y + 3, 4, 1, rim_d);
+            let (water, glint) = if night {
+                (c(0x4aa8b0), c(0x8ad8dc))
+            } else {
+                (c(0x6cd4cc), c(0xc8f4ee))
+            };
+            px.rect(x + 1, y + 1, 3, 2, water);
+            px.rect(x + 1, y + 1, 1, 1, glint);
+            let steam = c(0xf4efe8);
+            for (dx, dy) in [(1, -1), (2, -2), (3, -1), (4, -2)] {
+                px.rect(x + dx, y + dy, 1, 1, steam.alpha(217));
+            }
+            px.rect(x + 1, y - 3, 1, 1, steam.alpha(140));
+        }
     }
 }
 
@@ -1063,18 +1140,15 @@ fn draw_island(
                 }
                 match island.relief {
                     Relief::Shield => {
+                        let up = b.upland.unwrap_or(UPLAND);
                         if hr > 0.5 && ((x + y) % 2 == 1 || hr > 0.62) {
-                            col = c(0x5e8a3a);
+                            col = up[0];
                         }
                         if hr > 0.78 {
-                            col = if hash(mx, my, 8) < 0.5 {
-                                c(0x8a7458)
-                            } else {
-                                c(0x7a6448)
-                            };
+                            col = if hash(mx, my, 8) < 0.5 { up[1] } else { up[2] };
                         }
                         if hr > 0.94 {
-                            col = c(0x5a4a3a);
+                            col = up[3];
                         }
                     }
                     Relief::Cone => {
@@ -1098,13 +1172,11 @@ fn draw_island(
                     _ => {}
                 }
             }
-            // Cliffs: Swift's south faces, and the rim's side facing the plaza.
+            // Cliffs: Ruby's south faces (Swift's shapes), and the rim's side
+            // facing the plaza.
             if b.cliff && v <= 3.0 && (!l(x, y + 1) || !l(x, y + 2)) {
-                col = if !l(x, y + 1) {
-                    c(0x5a4a3a)
-                } else {
-                    c(0x7a6a58)
-                };
+                let [dark, light] = b.cliff_colors.unwrap_or(CLIFF);
+                col = if !l(x, y + 1) { dark } else { light };
             }
             if island.relief == Relief::Rim && v <= 2.6 {
                 let (dx, dy) = ((PLAZA.0 - mx) as f32, (PLAZA.1 - my) as f32);
@@ -1114,7 +1186,7 @@ fn draw_island(
                     js_round(y as f32 + dy / dl * 2.5),
                 );
                 if !l(ix, iy) {
-                    col = if v <= 1.0 { c(0x5a4a3a) } else { c(0x7a6a58) };
+                    col = if v <= 1.0 { CLIFF[0] } else { CLIFF[1] };
                 }
             }
             px.rect(x, y, 1, 1, col);
@@ -1492,7 +1564,7 @@ pub fn paint(view: &MapView) -> Pixels {
         draw_link(&mut px, link, pts, look);
     }
     for (k, (island, g)) in baked::ISLANDS.iter().zip(&geo.islands).enumerate() {
-        let pic = draw_island(g, island, view.look(k), island.spots, view.night);
+        let pic = draw_island(g, island, view.look(k), island_spots(k), view.night);
         px.draw(&pic, g.x0, g.y0);
     }
     for marker in markers(view) {

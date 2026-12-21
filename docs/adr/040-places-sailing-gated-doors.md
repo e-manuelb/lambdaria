@@ -166,6 +166,32 @@ and the protocol additions) and the server side (M4 Task 7, section
   through `Settings::maps`, the map set the rooms are built on. Production
   keeps the built-in set; the real plaza gets its boat in Task 10.
 
+## Ruby takes Swift's slot (C9 Task 0, 2026-12-17)
+
+- **What changed.** Swift left the launch on 2026-12-14 (it returns after
+  v1). Ruby (C9) replaces it **in place**: `Track::Swift` became
+  `Track::Ruby` in both `Track` enums (`crates/shared`), in the same, last,
+  position of `Track::ALL`. The world map's archipelago that was Swift's
+  (the Madeira shapes) is now Ruby's, painted in the approved Ruby biome
+  (red sandstone and hot springs, spec 6.1; tint `#e0407e`, a new
+  `Detail::Spring`, red cliffs and upland as optional per-biome colours
+  that leave every other track's pixels as they were).
+- **Why in place.** The client's baked world-map tables
+  (`crates/client/src/render/worldmap_outlines.rs`: islands, islets,
+  shallows, routes, banners) are keyed by a track's index in
+  `Track::ALL`. Keeping the index means only the `Track` names in Swift's
+  entries change: the shapes stay, and the map needs no new bake. The one
+  thing the bake could not give is a third detail spot on the big island
+  (the bake placed one per Swift detail, two; Ruby has three): it is kept
+  as data in `worldmap.rs` (`island_spots`), at the place the reference's
+  prototype puts it.
+- **Swift after v1** comes back as a **new** variant with its own slot on
+  the map and its own bake, not by taking a slot back.
+- **Ids are never reused** (ADR 029): `ruby` is a new id, and `swift` stays
+  reserved for Swift. Today `Track::from_id("swift")` is `None`; migration
+  `0015_swift_track_cleared.sql` sets the stored track of any account that
+  had picked `swift` to NULL, which every server reads as "no track".
+
 ## Alternatives that lost
 
 - **A separate door kind per island** on the plaza's map: every new

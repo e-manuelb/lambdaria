@@ -1,0 +1,128 @@
+id = "go-closures-and-function-values"
+order = 2
+techniques = ["compare-with-cmp-in-sortfunc", "capture-a-per-iteration-copy", "use-functional-options"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#8a8a8a"
+shirt = "#2d5f8a"
+pants = "#4a3b2a"
+hat = "#7a2f2f"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-functions-and-multiple-returns"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "regras_de_preco.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "ordenar_jogadores.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contador.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "captura_variavel.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_mudanca_tardia.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "uma_por_volta.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "variavel_compartilhada.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_trabalhadores.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "opcoes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "valor_de_metodo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_construtor.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "uma_vez.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "fica_vivo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

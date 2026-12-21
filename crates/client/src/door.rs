@@ -74,6 +74,24 @@ pub fn door_to(map: &Map, at: TilePos, island: Option<&IslandRef>) -> Option<Roo
     }
 }
 
+/// The room to ask for when a tap lands on `tapped` while you stand on
+/// `dest`, your walk `over`: only a tap on the door under your feet (one
+/// already tried, refused, or where the server put you) asks again, as
+/// stepping off it and back on would. A tap on a door you are not on is a
+/// plain walk there, and the walk's end asks for it (QA, PR #256).
+pub fn door_on_tap(
+    map: &Map,
+    tapped: Option<TilePos>,
+    dest: TilePos,
+    over: bool,
+    island: Option<&IslandRef>,
+) -> Option<RoomKind> {
+    if tapped != Some(dest) || !over {
+        return None;
+    }
+    door_to(map, dest, island)
+}
+
 /// How the server answered the door request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
@@ -259,6 +277,39 @@ mod tests {
         );
         // Without its island, an island's door leads nowhere.
         assert_eq!(door_to(island, tile(23, 8), None), None);
+    }
+
+    #[test]
+    fn a_tap_on_the_door_you_stand_on_asks_again() {
+        let jvm = IslandRef::new(Track::Java, "jvm").unwrap();
+        let island = maps().get(ISLAND_JVM).unwrap();
+        let door = tile(23, 8);
+        // Standing on the arena door after a refused try: the walk plan has
+        // nothing to do there (`Click::Stay`), so the tap asks for the door.
+        assert_eq!(
+            crate::input::plan_tap(island, door, door, Some(door), &[], None),
+            crate::input::Click::Stay
+        );
+        assert_eq!(
+            door_on_tap(island, Some(door), door, true, Some(&jvm)),
+            Some(RoomKind::Arena)
+        );
+        // Still walking there: the walk's end asks for it, not the tap.
+        assert_eq!(
+            door_on_tap(island, Some(door), door, false, Some(&jvm)),
+            None
+        );
+        // A tap on the door from elsewhere is a plain walk there.
+        assert_eq!(
+            door_on_tap(island, Some(door), tile(23, 9), true, Some(&jvm)),
+            None
+        );
+        // Standing on a tile with no door, or tapping off the map.
+        assert_eq!(
+            door_on_tap(island, Some(tile(23, 9)), tile(23, 9), true, Some(&jvm)),
+            None
+        );
+        assert_eq!(door_on_tap(island, None, door, true, Some(&jvm)), None);
     }
 
     #[test]

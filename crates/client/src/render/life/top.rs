@@ -464,7 +464,7 @@ mod tests {
         let map = plaza();
         let pond = water_tiles(map, false);
         assert!(!pond.is_empty(), "the plaza has a lake");
-        let s = stage(map, false, false);
+        let s = stage(map, false, false, None);
         assert!(!s.smoke.is_empty(), "the houses have chimneys");
         let mut life = Life::new(map, 4);
         let view = whole_plaza();

@@ -95,13 +95,18 @@
 //!   19 to happen for real). Nothing is sent to the server.
 //!
 //! - `?map=<id>` (M4 Task 9): draws any built-in map (`plaza`,
-//!   `study_room`, `island_jvm`, `arena_jvm`) around a player of the
+//!   `study_room`, `island_jvm`, `arena_jvm`, `island_generic`,
+//!   `arena_generic`) around a player of the
 //!   client's own, standing at the map's spawn or, in a room, in front of
 //!   its door (`map_welcome`). No server is needed: the server's room
 //!   messages are ignored. `&at=x,y` puts you on that tile instead (to
 //!   frame a shot as the reference does). With `?hour=H` for the night, and `?zoom=N` to
 //!   force the zoom (`?zoom=1` in a 1536 × 1152 window shows the whole JVM
 //!   island).
+//!   `&others=x,y;x,y` (M4 Task 16) adds other players standing on those
+//!   tiles, so the minimap shows their white dots. On `island_generic`
+//!   and `arena_generic` (M4 Task 17), `&isl=<track>/<island>` picks the
+//!   island shown (default `core/networking`): its masters and its tint.
 //! - `?masters=new,done,review,none` (M4 Task 13): the island masters
 //!   wear these markers, in that order and again from the start, whatever
 //!   the progress says. With `?map=island_jvm` the island's masters stand
@@ -111,6 +116,31 @@
 //!   art (`draw_art_sheet`): every new object kind alone, the boat's,
 //!   braziers' and roaster smoke's frames, the four drying floors and the
 //!   four building variants. With `?hour=22` it is drawn by night.
+//!
+//! - `?build=<state>` (M4.5 Task 10): after the plaza's `Welcome`, the
+//!   player is a made-up account (as `?social&account`) with a made-up
+//!   build-mode screen, and the panel opens in that state: `none`,
+//!   `none-filled`, `linking`, a refused link (`bad-url`, `not-found`,
+//!   `private`, `not-yours`, `wrong-template`, `already-linked`,
+//!   `no-project-for-track`), `linked`, `checking`, `too-soon`, `busy`,
+//!   `relink`, `unlink-confirm`, `visible-on`, `complete`, `workshop-only`
+//!   (a Python player) or `oncall`; `no-project-java` is a Java player
+//!   while only Rust has a project file. `hud` shows the HUD with the Project button and no panel;
+//!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
+//!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
+//!   account menu no, one or every build insignia, with no panel open.
+//!
+//! - `?cardBuild=0|some|all` (M4.5 Task 11): with `?social&card=<name>`, the
+//!   build profile the player card shows, instead of asking the server.
+//!
+//! - `?insigniaSheet` (M4.5 Task 11): instead of the game, a page with every
+//!   insignia, earned and not earned, at both sizes.
+//!
+//! - `?workshop` (M4.5 Task 14): instead of the game, an empty page with
+//!   `window.lambdariaWorkshop(code, tests)`, which runs Python through the
+//!   workshop runner (`crate::workshop::run_python`) and resolves with the
+//!   `RunOutcome` as JSON, for checking the runner by hand or from a
+//!   DevTools script before the workshop panel exists (Task 17).
 //!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
@@ -274,12 +304,40 @@ fn marker_named(name: &str) -> Option<Marker> {
 }
 
 /// `?map=island_jvm` (M4 Task 13): the island whose map is forced, so its
-/// masters stand on it.
+/// masters stand on it. On the generic maps (M4 Task 17), `&isl=rust/ownership`
+/// says which island they show (the core's first one when it is left out),
+/// so its masters stand there and the map takes its track's tint.
 pub fn forced_island(query: &str) -> Option<IslandRef> {
     let id = crate::scene::parse_map(query)?;
-    (id == map::ISLAND_JVM || id == map::ARENA_JVM)
-        .then(|| IslandRef::new(Track::Java, "jvm").ok())
-        .flatten()
+    if id == map::ISLAND_JVM || id == map::ARENA_JVM {
+        return IslandRef::new(Track::Java, "jvm").ok();
+    }
+    if id == map::ISLAND_GENERIC || id == map::ARENA_GENERIC {
+        let key = param(query, "isl").unwrap_or("core/networking");
+        return IslandRef::try_from(key.to_string()).ok();
+    }
+    None
+}
+
+/// The room of a forced map's made-up `Welcome`: the plaza's name, but an
+/// island or arena with its island on the generic maps, so the scene
+/// knows the island and draws it in its tint (M4 Task 17).
+fn forced_room(query: &str) -> RoomName {
+    let generic = match crate::scene::parse_map(query) {
+        Some(map::ISLAND_GENERIC) => Some(RoomKind::Island),
+        Some(map::ARENA_GENERIC) => Some(RoomKind::Arena),
+        _ => None,
+    };
+    let (key, place) = match generic {
+        Some(key) => (key, forced_island(query)),
+        None => (RoomKind::Plaza, None),
+    };
+    RoomName {
+        key,
+        n: 1,
+        lang: Lang::Pt,
+        place,
+    }
 }
 
 /// `?arena=shut|open|1|2|done` (M4 Task 14): a made-up progress on
@@ -352,21 +410,35 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
         .or(door_front)
         .unwrap_or_else(|| spawn_of(map));
     let you = PlayerId(FIRST_ID);
+    // `&others=x,y;x,y` (M4 Task 16): other players standing on those
+    // tiles, for the minimap's white dots.
+    let names = ["Ana", "Caio", "Duda", "Enzo", "Gabi", "Kai"];
+    let others = param(query, "others")
+        .into_iter()
+        .flat_map(|list| list.split(';'))
+        .filter_map(|pair| parse_at(&format!("at={pair}")))
+        .filter(|p| map.is_walkable(*p))
+        .zip(names.iter().cycle())
+        .enumerate()
+        .map(|(n, (pos, name))| PlayerView {
+            id: PlayerId(FIRST_ID + 100 + n as u32),
+            name: (*name).to_string(),
+            look: look(2, 1, 4, 3, NONE),
+            pos,
+            seat: None,
+        });
+    let mut players = vec![PlayerView {
+        id: you,
+        name: ACCOUNT_NAME.to_string(),
+        look: look(1, 1, 2, 3, NONE),
+        pos: at,
+        seat: None,
+    }];
+    players.extend(others);
     ServerMsg::Welcome {
         you,
-        room: RoomName {
-            key: RoomKind::Plaza,
-            n: 1,
-            lang: Lang::Pt,
-            place: None,
-        },
-        players: vec![PlayerView {
-            id: you,
-            name: ACCOUNT_NAME.to_string(),
-            look: look(1, 1, 2, 3, NONE),
-            pos: at,
-            seat: None,
-        }],
+        room: forced_room(query),
+        players,
     }
 }
 
@@ -1539,6 +1611,391 @@ pub fn sample_notices(query: &str, lang: Lang) -> Vec<crate::ui::notices::Notice
             })
         })
         .collect()
+}
+
+/// Whether the URL asks for a `?build=` view: the real screen is then not
+/// fetched, so it cannot replace the made-up one.
+pub fn has_build_demo(query: &str) -> bool {
+    param(query, "build").is_some()
+}
+
+/// The `?build=` view (M4.5 Task 10): the screen, the workshop tracks and
+/// how the panel opens (`None`: it stays closed). `now` is the browser's
+/// clock in unix seconds, for the "try again at" times. `None` without
+/// `?build=`, and for `guest`, which changes nothing.
+pub fn build_demo(
+    query: &str,
+    now: i64,
+) -> Option<(
+    lambdaria_shared::build::BuildScreen,
+    Vec<Track>,
+    Option<crate::ui::build::Start>,
+)> {
+    use crate::build::utc_text;
+    use crate::ui::build::{BuildTab, CheckPhase, LinkPhase, Start};
+    use lambdaria_shared::build::{
+        BuildScreen, CheckRefused, LinkRefused, ProjectView, RepoRef, StageState, StageView,
+    };
+
+    let state = param(query, "build")?;
+    if state == "guest" {
+        return None;
+    }
+    let sha = || "4f2c9e1".to_string();
+    // Stage n of the linked project: 0 and 1 passed, 2 failed, 3 passed
+    // but waiting for its island, the rest not checked yet; with
+    // `complete`, every one passed. The guides of the islands won.
+    let stage = |n: u8, complete: bool| StageView {
+        n,
+        state: match n {
+            _ if complete => StageState::Passed { sha: sha() },
+            0 | 1 => StageState::Passed { sha: sha() },
+            2 => StageState::Failed { sha: sha() },
+            3 => StageState::WaitingForIsland { sha: sha() },
+            _ => StageState::NotChecked,
+        },
+        guide: (complete || n <= 2).then(|| format!("stages/{n}/README.md")),
+    };
+    let project = |complete: bool, shown: bool| ProjectView {
+        track: Track::Rust,
+        repo: RepoRef {
+            owner: ACCOUNT_LOGIN.to_string(),
+            name: "tickets-rust".to_string(),
+        },
+        default_branch: "main".to_string(),
+        linked_at: "2026-12-12T13:05:00Z".to_string(),
+        show_on_profile: shown,
+        stages: (0..=8).map(|n| stage(n, complete)).collect(),
+        incidents: Vec::new(),
+        last_check: Some(utc_text(now - 60)),
+    };
+    let not_linked = BuildScreen {
+        available_tracks: vec![Track::Rust],
+        ..BuildScreen::default()
+    };
+    let linked = |complete: bool, shown: bool| BuildScreen {
+        projects: vec![project(complete, shown)],
+        ..BuildScreen::default()
+    };
+    let typed = |url: &str, link: LinkPhase| Start {
+        url: url.to_string(),
+        link,
+        ..Start::default()
+    };
+    let refused = |url: &str, why: LinkRefused| typed(url, LinkPhase::Refused(why));
+    let mine = "https://github.com/lia-dev/tickets-rust";
+    let checking = |check: CheckPhase| Start {
+        check,
+        ..Start::default()
+    };
+    let (screen, workshop, start) = match state {
+        "hud" => (not_linked, Vec::new(), None),
+        "none" => (not_linked, Vec::new(), Some(Start::default())),
+        "none-filled" => (not_linked, Vec::new(), Some(typed(mine, LinkPhase::Idle))),
+        "linking" => (
+            not_linked,
+            Vec::new(),
+            Some(typed(mine, LinkPhase::Linking)),
+        ),
+        "bad-url" => (
+            not_linked,
+            Vec::new(),
+            Some(refused("github.com/lia-dev", LinkRefused::BadUrl)),
+        ),
+        "not-found" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(
+                "https://github.com/lia-dev/tickets-rsut",
+                LinkRefused::NotFound,
+            )),
+        ),
+        "private" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(mine, LinkRefused::Private)),
+        ),
+        "not-yours" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(
+                "https://github.com/rafa-dev/tickets-rust",
+                LinkRefused::NotYours,
+            )),
+        ),
+        "wrong-template" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(
+                "https://github.com/lia-dev/my-api",
+                LinkRefused::WrongTemplate {
+                    expected: crate::build::template(Track::Rust),
+                },
+            )),
+        ),
+        "already-linked" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(mine, LinkRefused::AlreadyLinked)),
+        ),
+        "no-project-for-track" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(mine, LinkRefused::NoProjectForTrack)),
+        ),
+        "linked" => (linked(false, false), Vec::new(), Some(Start::default())),
+        "checking" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Checking)),
+        ),
+        "too-soon" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Refused(CheckRefused::TooSoon {
+                retry_at: utc_text(now + 120),
+            }))),
+        ),
+        "busy" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Refused(CheckRefused::GitHubBusy {
+                retry_at: utc_text(now + 1800),
+            }))),
+        ),
+        "relink" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Refused(CheckRefused::Relink))),
+        ),
+        "unlink-confirm" => (
+            linked(false, false),
+            Vec::new(),
+            Some(Start {
+                confirm: true,
+                ..Start::default()
+            }),
+        ),
+        "visible-on" => (linked(false, true), Vec::new(), Some(Start::default())),
+        "complete" => (linked(true, false), Vec::new(), Some(Start::default())),
+        // The player's Java track has no project file; only Rust has one.
+        "no-project-java" => (not_linked, Vec::new(), Some(Start::default())),
+        "workshop-only" => (
+            BuildScreen::default(),
+            vec![Track::Python],
+            Some(Start::default()),
+        ),
+        "oncall" => (
+            linked(false, false),
+            Vec::new(),
+            Some(Start {
+                tab: BuildTab::OnCall,
+                ..Start::default()
+            }),
+        ),
+        // The account menu's build section (M4.5 Task 11), with
+        // `&social&account` to open the menu: no insignia yet, one (the
+        // link hidden), or all eleven (the link shown).
+        "profile-0" => (profile_screen(0, false, false), Vec::new(), None),
+        "profile-1" => (profile_screen(1, false, false), Vec::new(), None),
+        "profile-all" => (profile_screen(9, true, true), Vec::new(), None),
+        _ => return None,
+    };
+    Some((screen, workshop, start))
+}
+
+/// The account's track in a `?build=` view: Java for `no-project-java`
+/// (a track without a project file), Python for `workshop-only` (the track
+/// with the exercises); `None` keeps the account's own track, or Rust.
+pub fn build_demo_track(query: &str) -> Option<Track> {
+    match param(query, "build")? {
+        "no-project-java" => Some(Track::Java),
+        "workshop-only" => Some(Track::Python),
+        _ => None,
+    }
+}
+
+/// A linked Rust project with its first `passed` stages passed, its
+/// link shown or not, and one fixed incident when `fixed`.
+fn profile_screen(passed: u8, shown: bool, fixed: bool) -> lambdaria_shared::build::BuildScreen {
+    use lambdaria_shared::build::{
+        BuildScreen, IncidentState, IncidentView, ProjectView, RepoRef, StageState, StageView,
+    };
+    let stages = (0..=8)
+        .map(|n| StageView {
+            n,
+            state: if n < passed {
+                StageState::Passed {
+                    sha: "4f2c9e1".to_string(),
+                }
+            } else {
+                StageState::NotChecked
+            },
+            guide: None,
+        })
+        .collect();
+    let incidents = if fixed {
+        vec![IncidentView {
+            id: "slow-query".to_string(),
+            needs_stage: 3,
+            state: IncidentState::Closed,
+        }]
+    } else {
+        Vec::new()
+    };
+    BuildScreen {
+        projects: vec![ProjectView {
+            track: Track::Rust,
+            repo: RepoRef {
+                owner: ACCOUNT_LOGIN.to_string(),
+                name: "tickets-rust".to_string(),
+            },
+            default_branch: "main".to_string(),
+            linked_at: "2026-12-12T13:05:00Z".to_string(),
+            show_on_profile: shown,
+            stages,
+            incidents,
+            last_check: None,
+        }],
+        ..BuildScreen::default()
+    }
+}
+
+/// `?cardBuild=<n>` (M4.5 Task 11): the build profile a player card shows
+/// instead of asking the server, with `?social&card=<name>`: `0` (none
+/// yet), `some` (stages 0 to 3, the link shown) or `all` (every stage, the
+/// portfolio and an incident, the link hidden).
+pub fn card_build(query: &str) -> Option<lambdaria_shared::build::BuildProfile> {
+    use lambdaria_shared::build::{BuildProfile, Insignia, RepoRef, project_xp};
+    let stages = |n: u8| {
+        (0..n).map(|n| Insignia::Stage {
+            track: Track::Rust,
+            n,
+        })
+    };
+    let (insignias, repo): (Vec<Insignia>, _) = match param(query, "cardBuild")? {
+        "0" => (Vec::new(), None),
+        "some" => (
+            stages(4).collect(),
+            Some(RepoRef {
+                owner: "enzo-rs".to_string(),
+                name: "tickets-rust".to_string(),
+            }),
+        ),
+        "all" => (
+            stages(9)
+                .chain([
+                    Insignia::Portfolio { track: Track::Rust },
+                    Insignia::Incident {
+                        track: Track::Rust,
+                        id: "slow-query".to_string(),
+                    },
+                ])
+                .collect(),
+            None,
+        ),
+        _ => return None,
+    };
+    Some(BuildProfile {
+        project_xp: project_xp(&insignias),
+        insignias,
+        repo,
+    })
+}
+
+/// Whether the page asks for `?insigniaSheet` (M4.5 Task 11).
+pub fn insignia_sheet_asked(query: &str) -> bool {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| pair == "insigniaSheet")
+}
+
+/// Whether the page asks for `?workshop` (M4.5 Task 14).
+pub fn workshop_asked(query: &str) -> bool {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| pair == "workshop")
+}
+
+/// `?workshop` (M4.5 Task 14): puts `window.lambdariaWorkshop(code, tests)`
+/// on the page. It returns a promise of the run's `RunOutcome` as JSON.
+pub fn install_workshop_hook() {
+    use wasm_bindgen::JsValue;
+    use wasm_bindgen::prelude::Closure;
+    use wasm_bindgen_futures::future_to_promise;
+    use wasm_bindgen_futures::js_sys::{Promise, Reflect};
+
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let hook = Closure::<dyn Fn(String, String) -> Promise>::new(|code: String, tests: String| {
+        future_to_promise(async move {
+            let outcome = crate::workshop::run_python(&code, &tests).await;
+            let json = serde_json::to_string(&outcome).unwrap_or_default();
+            Ok(JsValue::from_str(&json))
+        })
+    });
+    // The hook lives as long as the page, so its closure is handed to JS
+    // for good (`into_js_value`) instead of being kept in Rust.
+    let _ = Reflect::set(&window, &"lambdariaWorkshop".into(), &hook.into_js_value());
+}
+
+/// `?insigniaSheet` (M4.5 Task 11): instead of the game, every insignia
+/// on one page, as the reference's insignia sheet lays it out. One row
+/// per track (Rust, then Python) with a cell per stage 0 to 8; then the
+/// portfolio of Rust, of Python, the incident, and a 4× detail. Each
+/// cell holds earned at 2× and 1×, then not earned at 2× and 1× (the
+/// Python portfolio: earned and not, at 2×). No captions: the screenshot
+/// notes name the cells.
+#[leptos::component]
+pub fn InsigniaSheet() -> impl leptos::IntoView {
+    use crate::render::insignia::{incident_insignia, portfolio_insignia, stage_insignia};
+    use lambdaria_shared::content::Track as ContentTrack;
+    use leptos::prelude::*;
+    let cell = |svgs: Vec<String>| {
+        let html = svgs.concat();
+        view! {
+            <div style="display:flex;align-items:flex-end;gap:6px;padding:10px;background:#1c1826;\
+                box-shadow:inset 0 0 0 2px #120f18" inner_html=html></div>
+        }
+    };
+    let four =
+        |f: &dyn Fn(bool, u32) -> String| vec![f(true, 2), f(true, 1), f(false, 2), f(false, 1)];
+    let track_row = move |track: ContentTrack| {
+        let cells: Vec<_> = (0..=8)
+            .map(|n| {
+                cell(four(&|earned, scale| {
+                    stage_insignia(track, n, earned, scale)
+                }))
+            })
+            .collect();
+        view! { <div style="display:flex;flex-wrap:wrap;gap:8px">{cells}</div> }
+    };
+    let last = vec![
+        cell(four(&|earned, scale| {
+            portfolio_insignia(ContentTrack::Rust, earned, scale)
+        })),
+        cell(vec![
+            portfolio_insignia(ContentTrack::Python, true, 2),
+            portfolio_insignia(ContentTrack::Python, false, 2),
+        ]),
+        cell(four(&incident_insignia)),
+        cell(vec![
+            stage_insignia(ContentTrack::Rust, 3, true, 4),
+            portfolio_insignia(ContentTrack::Rust, true, 4),
+            incident_insignia(true, 4),
+        ]),
+    ];
+    view! {
+        <main style="min-height:100vh;box-sizing:border-box;padding:16px;background:#2a2433;\
+            display:flex;flex-direction:column;gap:12px">
+            {track_row(ContentTrack::Rust)}
+            {track_row(ContentTrack::Python)}
+            <div style="display:flex;flex-wrap:wrap;gap:8px">{last}</div>
+        </main>
+    }
 }
 
 #[cfg(test)]

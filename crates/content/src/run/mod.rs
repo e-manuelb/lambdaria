@@ -19,6 +19,10 @@
 //! - `go.rs`: the pinned Go toolchain (`GOTOOLCHAIN=local`), with one
 //!   `go mod download` of the pinned modules of `data/go-examples/` per run,
 //!   then offline, and one batch `gofmt` and `go vet` over the examples;
+//! - `csharp.rs`: the pinned .NET SDK (`global.json`), with one locked
+//!   restore of the pinned packages of `data/csharp-examples/` per run, one
+//!   `dotnet format whitespace` check and one parallel `dotnet build` per
+//!   example, then `dotnet run --no-build`;
 //! - `shell.rs`: `bash <file>` on the pinned bash 5.2, in a throwaway folder,
 //!   as an unprivileged user and, in CI, with no network.
 //!
@@ -38,6 +42,7 @@
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
+pub mod csharp;
 pub mod go;
 pub mod java;
 pub mod js_ts;
@@ -48,6 +53,7 @@ pub mod shell;
 
 use std::fmt;
 use std::fs::{self, File};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -61,6 +67,7 @@ use crate::view::shown_command;
 
 // The Java names the command line uses, re-exported so `run::JAVA_SOURCE`
 // keeps working.
+pub use csharp::CSharpRunner;
 pub use go::GoRunner;
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
 pub use js_ts::JsTsRunner;
@@ -75,7 +82,7 @@ pub use shell::ShellRunner;
 /// `gofmt`/`go vet` do not count: they have their own limits
 /// (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
 /// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`,
-/// `go::PREPARE_LIMIT`).
+/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -112,7 +119,7 @@ impl fmt::Display for RunnerKind {
 /// Runs the examples of one kind: one language track, or the shell.
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
-// `JsTsRunner`, `GoRunner`, `ShellRunner`) and the loop
+// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `ShellRunner`) and the loop
 // in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
@@ -151,6 +158,12 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
         Box::new(PythonRunner::new(PathBuf::from("uv"), python::cache_dir())),
         Box::new(JsTsRunner::new(PathBuf::from("node"), PathBuf::from("npm"))),
         Box::new(GoRunner::new(PathBuf::from("go"), go::cache_dir())),
+        // Book ch. 18 (trait objects): the C# runner is one more
+        // `Box<dyn Runner>` in the same list.
+        Box::new(CSharpRunner::new(
+            PathBuf::from("dotnet"),
+            csharp::cache_dir(),
+        )),
         // Book ch. 18 (trait objects): the shell runner is one more
         // `Box<dyn Runner>`; nothing in the loop of `run` changes for it.
         Box::new(ShellRunner::default()),
@@ -432,10 +445,56 @@ fn collect_file(
 /// program runs (a full pipe would block it), so a simple wait loop on this
 /// one thread is enough.
 pub fn run_with_timeout(
+    command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+) -> Result<Outcome, RunError> {
+    wait_with_timeout(command, stdout, stderr, timeout, Stop::Child)
+}
+
+/// `run_with_timeout` for a command that starts the program as a child of its
+/// own (`dotnet run` does): the command gets a process group of its own, and
+/// a timeout kills the whole group.
+pub fn run_group_with_timeout(
     mut command: Command,
     stdout: &Path,
     stderr: &Path,
     timeout: Duration,
+) -> Result<Outcome, RunError> {
+    // Book ch. 10 (traits): `process_group` comes from the `CommandExt`
+    // trait, so the method exists only where the trait is imported.
+    command.process_group(0);
+    wait_with_timeout(command, stdout, stderr, timeout, Stop::Group)
+}
+
+/// What a timeout kills.
+// Book ch. 6 (enums): a named choice reads better at the call than a `bool`.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// Only the program that was started.
+    Child,
+    /// Its whole process group.
+    Group,
+}
+
+/// Kills every process of the group `group` with `SIGKILL`. A group with
+/// nobody left is fine: `kill` then fails, and that is ignored.
+fn kill_group(group: u32) {
+    let _ = Command::new("kill")
+        .args(["-s", "KILL", "--", &format!("-{group}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn wait_with_timeout(
+    mut command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+    stop: Stop,
 ) -> Result<Outcome, RunError> {
     let out_file = File::create(stdout).map_err(|err| RunError::io(stdout, &err))?;
     let err_file = File::create(stderr).map_err(|err| RunError::io(stderr, &err))?;
@@ -463,7 +522,12 @@ pub fn run_with_timeout(
         if started.elapsed() >= timeout {
             // Ignoring these results is deliberate: the program may have
             // ended between the check and the kill, which is fine.
-            let _ = child.kill();
+            match stop {
+                Stop::Child => {
+                    let _ = child.kill();
+                }
+                Stop::Group => kill_group(child.id()),
+            }
             let _ = child.wait();
             return Ok(Outcome::TimedOut);
         }
@@ -651,6 +715,7 @@ mod tests {
                 RunnerKind::Track(Track::Python),
                 RunnerKind::Track(Track::JsTs),
                 RunnerKind::Track(Track::Go),
+                RunnerKind::Track(Track::CSharp),
                 RunnerKind::Shell,
             ]
         );
@@ -661,6 +726,7 @@ mod tests {
             Track::Python,
             Track::JsTs,
             Track::Go,
+            Track::CSharp,
         ] {
             assert!(has_runner(RunnerKind::Track(track)));
         }

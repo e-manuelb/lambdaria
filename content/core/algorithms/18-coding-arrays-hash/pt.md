@@ -97,6 +97,44 @@ null
 23 = "int[] como chave não funciona: array não sobrescreve equals/hashCode."
 ```
 
+```rust name=anagramas.rs
+use std::collections::HashMap;
+
+fn agrupar(ps: &[&str]) -> Vec<Vec<String>> {
+    let mut indice: HashMap<[u8; 26], usize> = HashMap::new();
+    let mut grupos: Vec<Vec<String>> = Vec::new();
+    for p in ps {
+        let mut cont = [0u8; 26];
+        for b in p.bytes() {
+            cont[(b - b'a') as usize] += 1;
+        }
+        let pos = *indice.entry(cont).or_insert_with(|| {
+            grupos.push(Vec::new());
+            grupos.len() - 1
+        });
+        grupos[pos].push(p.to_string());
+    }
+    grupos
+}
+
+fn main() {
+    println!("{:?}", agrupar(&["eat", "tea", "tan", "ate", "nat", "bat"]));
+    let mut m: HashMap<[i32; 2], &str> = HashMap::new();
+    m.insert([1, 0], "a");
+    println!("{:?}", m.get(&[1, 0]));
+}
+```
+
+```output
+[["eat", "tea", "ate"], ["tan", "nat"], ["bat"]]
+Some("a")
+```
+
+```notes
+9 = "O índice é a conta: sem hash nem boxing."
+24 = "Em Rust, array é valor: `[i32; 2]` serve de chave."
+```
+
 ```panel
 kind = "table"
 title = "Contar letras"
@@ -197,6 +235,55 @@ janela:         2 trechos
 20 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
 ```
 
+```rust name=soma_k.rs
+use std::collections::HashMap;
+
+fn prefixo(a: &[i32], k: i64) -> usize {
+    let mut m: HashMap<i64, usize> = HashMap::new();
+    m.insert(0, 1); // prefixo vazio
+    let (mut p, mut total) = (0i64, 0);
+    for &x in a {
+        p += x as i64;
+        total += m.get(&(p - k)).copied().unwrap_or(0);
+        *m.entry(p).or_insert(0) += 1;
+    }
+    total
+}
+
+fn janela(a: &[i32], k: i64) -> usize {
+    let (mut ini, mut soma, mut total) = (0, 0i64, 0);
+    for fim in 0..a.len() {
+        soma += a[fim] as i64;
+        while soma > k && ini <= fim {
+            soma -= a[ini] as i64;
+            ini += 1;
+        }
+        if soma == k && ini <= fim {
+            total += 1;
+        }
+    }
+    total
+}
+
+fn main() {
+    let golpes = [3, 4, -7, 1, 3, 3, 1, -4];
+    println!("prefixo + mapa: {} subarrays", prefixo(&golpes, 7));
+    println!("janela:         {} subarrays", janela(&golpes, 7));
+}
+```
+
+```output
+prefixo + mapa: 4 subarrays
+janela:         2 subarrays
+```
+
+```notes
+5 = "O prefixo vazio."
+8 = "Com 10⁵ valores de até 10⁹, use `i64`: `i32` dá pânico no debug e dá a volta no release."
+9 = "Consulte ANTES de registrar."
+19 = "A premissa: tirar do começo diminui a soma. O −7 quebra isso."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -285,6 +372,47 @@ public class SemRepetir {
 ```notes
 12 = "A correção da armadilha: repetição fora da janela não move o início."
 17 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
+```
+
+```rust name=sem_repetir.rs
+use std::collections::HashMap;
+
+fn maior(s: &str) -> (usize, usize) {
+    let mut ultimo: HashMap<char, usize> = HashMap::new();
+    let (mut ini, mut melhor, mut passos) = (0, 0, 0);
+    for (fim, c) in s.chars().enumerate() {
+        if let Some(&v) = ultimo.get(&c)
+            && v >= ini
+        {
+            passos += v + 1 - ini;
+            ini = v + 1;
+        }
+        ultimo.insert(c, fim);
+        melhor = melhor.max(fim - ini + 1);
+    }
+    (melhor, passos)
+}
+
+fn main() {
+    for s in ["abcabcbb", "abba", ""] {
+        let (r, passos) = maior(s);
+        println!(
+            "\"{s}\" -> {r} (n={}, inicio andou {passos})",
+            s.chars().count()
+        );
+    }
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, inicio andou 7)
+"abba" -> 2 (n=4, inicio andou 2)
+"" -> 0 (n=0, inicio andou 0)
+```
+
+```notes
+8 = "A correção da armadilha: repetição fora da janela não move o início."
+14 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que deixa o laço O(n)."
 ```
 
 ```panel
@@ -397,6 +525,75 @@ public class TresSoma {
 29 = "Depois do acerto, os dois while passam por cima dos repetidos."
 ```
 
+```rust name=tres_soma.rs
+use std::cmp::Ordering;
+
+fn dois_ordenado(a: &[i32], alvo: i32) -> Vec<usize> {
+    let (mut esq, mut dir) = (0, a.len().saturating_sub(1));
+    while esq < dir {
+        let soma = a[esq] + a[dir];
+        if soma == alvo {
+            return vec![esq + 1, dir + 1];
+        }
+        if soma < alvo {
+            esq += 1;
+        } else {
+            dir -= 1;
+        }
+    }
+    vec![]
+}
+
+fn tres_soma(nums: &[i32]) -> Vec<Vec<i32>> {
+    let mut a = nums.to_vec(); // preserva o original
+    a.sort();
+    let mut saida = Vec::new();
+    for i in 0..a.len().saturating_sub(2) {
+        if i > 0 && a[i] == a[i - 1] {
+            continue;
+        }
+        let (mut esq, mut dir) = (i + 1, a.len() - 1);
+        while esq < dir {
+            match (a[i] + a[esq] + a[dir]).cmp(&0) {
+                Ordering::Less => esq += 1,
+                Ordering::Greater => dir -= 1,
+                Ordering::Equal => {
+                    saida.push(vec![a[i], a[esq], a[dir]]);
+                    while esq < dir && a[esq] == a[esq + 1] {
+                        esq += 1;
+                    }
+                    while esq < dir && a[dir] == a[dir - 1] {
+                        dir -= 1;
+                    }
+                    esq += 1;
+                    dir -= 1;
+                }
+            }
+        }
+    }
+    saida
+}
+
+fn main() {
+    println!("{:?}", dois_ordenado(&[2, 7, 11, 15], 9));
+    println!("{:?}", tres_soma(&[-1, 0, 1, 2, -1, -4]));
+    println!("{:?}", tres_soma(&[0, 0, 0, 0]));
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+10 = "Cada passo descarta um índice para sempre."
+20 = "Copie antes de ordenar: um `&[i32]` não pode ser ordenado no lugar, e o compilador já protege os dados de quem chamou."
+24 = "Mesmo primeiro número, mesmas triplas."
+34 = "Depois de um acerto, os dois whiles pulam as repetições."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Maior trecho com soma k: o mapa guarda a primeira posição (putIfAbsent) e começa em {0: -1}.
@@ -483,4 +680,53 @@ floorMod: 7
 ```notes
 6 = "O prefixo vazio fica \"antes\" do índice 0."
 24 = "Em Java, % segue o sinal do dividendo: -3 % 5 dá -3, não 2. O resto negativo vira outra chave: 4 em vez de 7."
+```
+
+```rust name=variacoes.rs
+use std::collections::HashMap;
+
+fn maior_subarray(nums: &[i32], k: i64) -> isize {
+    let mut primeiro: HashMap<i64, isize> = HashMap::new();
+    primeiro.insert(0, -1);
+    let (mut p, mut melhor) = (0i64, 0);
+    for (i, &x) in nums.iter().enumerate() {
+        p += x as i64;
+        if let Some(&ini) = primeiro.get(&(p - k)) {
+            melhor = melhor.max(i as isize - ini);
+        }
+        primeiro.entry(p).or_insert(i as isize);
+    }
+    melhor
+}
+
+fn divisiveis(nums: &[i32], k: i32, euclid: bool) -> i32 {
+    let mut restos: HashMap<i32, i32> = HashMap::new();
+    restos.insert(0, 1);
+    let (mut p, mut total) = (0, 0);
+    for &x in nums {
+        p = if euclid { (p + x).rem_euclid(k) } else { (p + x) % k };
+        total += restos.get(&p).copied().unwrap_or(0);
+        *restos.entry(p).or_insert(0) += 1;
+    }
+    total
+}
+
+fn main() {
+    println!("maior: {}", maior_subarray(&[1, -1, 5, -2, 3], 3));
+    let a = [4, 5, 0, -2, -3, 1];
+    println!("rem_euclid: {}", divisiveis(&a, 5, true));
+    println!("%:          {}", divisiveis(&a, 5, false));
+}
+```
+
+```output
+maior: 4
+rem_euclid: 7
+%:          4
+```
+
+```notes
+5 = "O prefixo vazio fica \"antes\" do índice 0."
+12 = "`or_insert` é o putIfAbsent da API de entry: a primeira posição vale."
+22 = "Em Rust, `%` é o resto e segue o sinal do dividendo: -3 % 5 dá -3. O resto negativo vira outra chave: 4 em vez de 7."
 ```

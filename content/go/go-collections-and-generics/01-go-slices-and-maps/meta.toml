@@ -1,0 +1,123 @@
+id = "go-slices-and-maps"
+order = 1
+techniques = ["copy-before-handing-out-a-subslice", "initialize-map-before-writing", "never-trust-map-order"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#c68642"
+hair = "#5a2d0c"
+shirt = "#2f8f6b"
+pants = "#343a40"
+hat = "#d9a441"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-values-and-pointers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanho_capacidade.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "copia_array_e_slice.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "append_compartilhado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "clone_e_copy.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_dois_primeiros.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "basico_de_map.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "map_nil.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente_inicio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordenar_e_buscar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "clonar_map.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "memoria_do_map.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

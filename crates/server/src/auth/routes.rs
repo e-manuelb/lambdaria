@@ -52,7 +52,8 @@ pub(crate) struct MeView {
     name: Option<String>,
     lang: Option<String>,
     track: Option<String>,
-    /// The first-login profile is not done yet (`POST /me/profile`).
+    /// The first-login screen is due: no profile yet, or a track that is
+    /// no track any more (`POST /me/profile`).
     needs_profile: bool,
     /// Whether the GitHub login works on this server.
     login_available: bool,
@@ -61,13 +62,16 @@ pub(crate) struct MeView {
 impl MeView {
     /// The view of `account`; `login_available` as in [`AppState`].
     pub(crate) fn new(account: Account, login_available: bool) -> MeView {
+        // Book ch. 4 (ownership): asked before the fields below move out
+        // of `account`.
+        let needs_profile = account.needs_profile();
         MeView {
             id: account.id,
             login: account.login,
             name: account.display_name,
             lang: account.lang,
             track: account.track,
-            needs_profile: !account.profile_done,
+            needs_profile,
             login_available,
         }
     }

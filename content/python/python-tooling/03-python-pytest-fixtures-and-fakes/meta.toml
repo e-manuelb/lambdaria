@@ -1,0 +1,149 @@
+id = "python-pytest-fixtures-and-fakes"
+order = 3
+techniques = ["yield-fixtures-clean-up", "parametrize-instead-of-copy-paste", "fakes-behind-an-injected-dependency", "autospec-on-every-mock"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c68642"
+hair = "#2b1b12"
+shirt = "#8b5a2b"
+pants = "#33332f"
+hat = "#d8a13a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-pytest-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_limpeza.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_limpeza.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "test_escopo.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_escopo.py"
+deps = ["pytest"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_preco.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -v test_preco.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "test_grade.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -v test_grade.py"
+deps = ["pytest"]
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_relogio.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_relogio.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "test_molde.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_molde.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "armadilha_mock_solto.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_patch.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["python-asyncio-basics", "python-fastapi-routing"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_assincrono.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_assincrono.py"
+deps = ["pytest", "fastapi"]
+
+[[chapters.files]]
+name = "test_rota.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_rota.py"
+deps = ["pytest", "fastapi"]
+
+[[chapters.files]]
+name = "incidente_rota.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_estado.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_estado.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "test_limpo.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_limpo.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "incidente_ordem.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

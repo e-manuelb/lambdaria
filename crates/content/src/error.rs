@@ -99,6 +99,8 @@ pub enum ErrorKind {
         entry: usize,
         problem: ReadingProblem,
     },
+    /// A track's `project.toml` breaks a rule (M4.5 build mode).
+    Project(ProjectProblem),
 }
 
 /// What is wrong with one `[[further_reading]]` entry.
@@ -125,6 +127,60 @@ impl fmt::Display for ReadingProblem {
             ReadingProblem::HostNotAllowed(host) => write!(
                 f,
                 "`publisher_url` host `{host}` is not in publisher-allowlist.txt (official publisher sites only)"
+            ),
+        }
+    }
+}
+
+/// What is wrong with a track's `project.toml`.
+// Book ch. 9 (errors with own types): one variant per rule, with the stage
+// or island it is about, so a test matches the exact problem and `Display`
+// words it once.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectProblem {
+    /// `template` is not the track's template repository.
+    WrongTemplate { expected: String },
+    /// `template_version` is not `v` followed by digits, such as `"v1"`.
+    BadTemplateVersion { track: Track, value: String },
+    /// A stage from 0 to 8 is not in the file.
+    MissingStage(u8),
+    /// The same stage number twice.
+    DuplicateStage(u8),
+    /// A stage number past the last stage.
+    StageOutOfRange(u8),
+    /// `island` is not an island of the content tree.
+    UnknownIsland(String),
+    /// `island` belongs to a track other than this one and the core.
+    IslandOfOtherTrack(String),
+    /// `guide` is not a relative path inside the template repository.
+    GuideNotRelative { stage: u8 },
+}
+
+impl fmt::Display for ProjectProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProjectProblem::WrongTemplate { expected } => {
+                write!(f, "`template` must be \"{expected}\"")
+            }
+            ProjectProblem::BadTemplateVersion { track, value } => write!(
+                f,
+                "track {track}: `template_version` is \"{value}\"; it must be `v` followed by digits, such as \"v1\""
+            ),
+            ProjectProblem::MissingStage(n) => {
+                write!(f, "stage {n} is missing (stages run 0 to 8)")
+            }
+            ProjectProblem::DuplicateStage(n) => write!(f, "stage {n} appears more than once"),
+            ProjectProblem::StageOutOfRange(n) => {
+                write!(f, "stage {n} is out of range (stages run 0 to 8)")
+            }
+            ProjectProblem::UnknownIsland(key) => write!(f, "`{key}` is not an island"),
+            ProjectProblem::IslandOfOtherTrack(key) => write!(
+                f,
+                "`{key}` belongs to another track; a stage follows an island of its own track or of the core"
+            ),
+            ProjectProblem::GuideNotRelative { stage } => write!(
+                f,
+                "stage {stage}: `guide` must be a relative path inside the template (no leading `/`, no `..`, not a URL)"
             ),
         }
     }
@@ -206,6 +262,7 @@ impl fmt::Display for ErrorKind {
                 f,
                 "master `{master}`, further reading entry {entry}: {problem}"
             ),
+            ErrorKind::Project(problem) => write!(f, "project: {problem}"),
         }
     }
 }
@@ -420,6 +477,27 @@ pub enum RunError {
     Go(String),
     /// The preparation of the Go examples went past its limit.
     GoPrepareTimedOut,
+    /// A bundled file of `data/csharp-examples/` that cannot be read, or
+    /// whose pins disagree.
+    CSharpPinFile(String),
+    /// A C# example's `deps` names a pin that is not in `pins.toml`.
+    UnknownCSharpPin { name: String, example: String },
+    /// A C# example's command is not one of the shapes the runner runs, or
+    /// its file is not the heading's; with why.
+    BadCSharpCommand { command: String, reason: String },
+    /// A C# example's file name that the runner cannot use; with why.
+    BadCSharpFile { file: String, reason: String },
+    /// A `#:` directive (or `#!` line) at the top of a C# example that the
+    /// runner does not allow; with why.
+    BadCSharpDirective {
+        example: String,
+        line: String,
+        reason: String,
+    },
+    /// A `dotnet` step of the preparation failed; its output.
+    CSharp(String),
+    /// The preparation of the C# examples went past its limit.
+    CSharpPrepareTimedOut,
     /// The shell runner will not run here: as root without the CI opt-in,
     /// the opt-in without root, or a sandbox that cannot be set up; with
     /// why.
@@ -596,6 +674,31 @@ impl fmt::Display for RunError {
                 f,
                 "`go mod download` and the batch `gofmt` and `go vet` of the Go examples took longer than {:?}",
                 crate::run::go::PREPARE_LIMIT
+            ),
+            RunError::CSharpPinFile(message) => {
+                write!(f, "crates/content/data/csharp-examples: {message}")
+            }
+            RunError::UnknownCSharpPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the C# pin table (crates/content/data/csharp-examples/pins.toml); adding a package is a Dev PR"
+            ),
+            RunError::BadCSharpCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see docs/content-format.md, \"Real outputs\", for the C# command shapes"
+            ),
+            RunError::BadCSharpFile { file, reason } => {
+                write!(f, "file `{file}` is not a C# example file: {reason}")
+            }
+            RunError::BadCSharpDirective {
+                example,
+                line,
+                reason,
+            } => write!(f, "{example}: `{line}`: {reason}"),
+            RunError::CSharp(message) => write!(f, "dotnet: {message}"),
+            RunError::CSharpPrepareTimedOut => write!(
+                f,
+                "the restore, the format check and the builds of the C# examples took longer than {:?}",
+                crate::run::csharp::PREPARE_LIMIT
             ),
             RunError::ShellSandbox(message) => {
                 write!(f, "the shell examples cannot run here: {message}")

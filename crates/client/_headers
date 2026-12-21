@@ -11,3 +11,25 @@
   Cache-Control: no-cache
 /index.html
   Cache-Control: no-cache
+
+# The workshop runtimes (ADR 043). The version is in the path, so a new
+# version gets new names and the old files can be kept forever. The policy
+# applies when a file is run as a document or a worker script: scripts and
+# wasm only from our origin, fetches only from our origin, nothing else.
+# `'wasm-unsafe-eval'` lets WebAssembly compile; `'unsafe-eval'` is not
+# needed (checked in ADR 043). No other rule matches these paths, so no
+# header is joined with another one.
+/runtimes/*
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
+
+# The workshop's Python runner (M4.5 Task 14). A worker's policy comes from
+# its own script's response, so this one runs player code under the same
+# policy as the runtimes above. `'unsafe-eval'` is not needed here either:
+# Task 14 ran standard-library exercises in this worker under this policy
+# with no violation, and a JavaScript `eval` reached from Python is refused.
+# Its name has no version, so it is always checked, and a deploy reaches
+# new runs right away.
+/workshop/*
+  Cache-Control: no-cache
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
