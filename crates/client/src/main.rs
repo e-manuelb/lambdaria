@@ -15,6 +15,7 @@ mod debug;
 mod door;
 mod hud;
 mod i18n;
+mod incidents;
 mod input;
 mod masters;
 mod net;

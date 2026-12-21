@@ -31,6 +31,7 @@ const ISSUE_AT: &str = "2027-01-15T06:30:00Z";
 const LATE: &str = "2027-01-15T07:30:00Z";
 
 const INCIDENT: &str = "slow-database";
+const TITLE_EN: &str = "Tickets & orders: the list takes 9 seconds";
 const INCIDENT_CHECK: &str = "lambdaria / incident-slow-database";
 
 /// A player with a linked project whose stage 0 passed.
@@ -97,6 +98,13 @@ impl Player {
             json!({"track": "rust", "id": id}),
         )
         .await
+    }
+
+    /// The linked project as `GET /me/build` answers it.
+    async fn project(&self) -> Value {
+        let (status, mut screen) = get(&self.app, Some(&self.cookie), "/me/build").await;
+        assert_eq!(status, StatusCode::OK, "{screen}");
+        screen["projects"][0].take()
     }
 
     /// "Check my CI", which must go through.
@@ -279,9 +287,13 @@ async fn offer_builds_prefilled_url(pool: PgPool) {
     // Nothing was asked of GitHub, and the offer is on the screen.
     assert_eq!(player.fake.call_count(), before);
     let (_, screen) = get(&player.app, Some(&player.cookie), "/me/build").await;
+    // The screen carries the same page, so a reload keeps its link.
     assert_eq!(
         screen["projects"][0]["incidents"],
-        json!([{"id": INCIDENT, "needs_stage": 0, "state": {"kind": "offered"}}])
+        json!([{
+            "id": INCIDENT, "needs_stage": 0, "state": {"kind": "offered"},
+            "title": TITLE_EN, "link": url
+        }])
     );
     let stamped: (bool,) =
         sqlx::query_as("SELECT offered_at IS NOT NULL FROM build_results WHERE kind = 'incident'")
@@ -306,6 +318,72 @@ async fn offer_speaks_the_players_language(pool: PgPool) {
         "Ingressos & pedidos: a lista leva 9 segundos"
     );
     assert!(url.contains("S%C3%A3o%203%20da%20manh%C3%A3"), "{url}");
+}
+
+/// The incidents not offered yet come with their titles in the player's
+/// language, locked ones included, and leave the list when offered.
+#[sqlx::test]
+async fn screen_lists_incidents_not_offered(pool: PgPool) {
+    let player = ready(&pool, 60).await;
+    let retry_storm =
+        json!({"id": "retry-storm", "title": "Every client retries at once", "needs_stage": 3});
+    let project = player.project().await;
+    assert_eq!(
+        project["not_offered"],
+        json!([
+            retry_storm,
+            {"id": INCIDENT, "title": TITLE_EN, "needs_stage": 0}
+        ])
+    );
+    assert!(project.get("incidents").is_none());
+
+    player.offer(INCIDENT).await;
+    let project = player.project().await;
+    assert_eq!(project["not_offered"], json!([retry_storm]));
+    assert_eq!(project["incidents"][0]["id"], INCIDENT);
+
+    sqlx::query("UPDATE accounts SET lang = 'pt' WHERE id = $1")
+        .bind(player.account)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let project = player.project().await;
+    assert_eq!(
+        project["not_offered"][0]["title"],
+        "Todos os clientes tentam de novo ao mesmo tempo"
+    );
+    let offered = &project["incidents"][0];
+    assert_eq!(
+        offered["title"],
+        "Ingressos & pedidos: a lista leva 9 segundos"
+    );
+    let link = offered["link"].as_str().unwrap();
+    assert_eq!(query_value(link, "title"), offered["title"]);
+    // "Check my CI" answers the same lists, in the same language.
+    player.serve_runs("success", LAMBDARIA_WORKFLOW);
+    player.serve_issues(&[]);
+    let checked = player.check().await;
+    assert_eq!(checked["not_offered"], project["not_offered"]);
+    assert_eq!(checked["incidents"], project["incidents"]);
+}
+
+/// An incident offered once and then taken out of the catalog is in
+/// neither list.
+#[sqlx::test]
+async fn incident_out_of_the_catalog_is_not_shown(pool: PgPool) {
+    let player = ready(&pool, 60).await;
+    sqlx::query(
+        "INSERT INTO build_results (project_id, kind, item, status, offered_at)
+         SELECT id, 'incident', 'long-gone', 'offered', $1::timestamptz FROM build_projects",
+    )
+    .bind(OFFERED_AT)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let project = player.project().await;
+    assert!(project.get("incidents").is_none(), "{project}");
+    assert!(!project.to_string().contains("long-gone"));
+    assert_eq!(project["not_offered"].as_array().unwrap().len(), 2);
 }
 
 #[sqlx::test]
@@ -437,7 +515,10 @@ async fn open_issue_marks_open(pool: PgPool) {
     let project = player.check().await;
     assert_eq!(
         project["incidents"],
-        json!([{"id": INCIDENT, "needs_stage": 0, "state": {"kind": "open", "issue": 12}}])
+        json!([{
+            "id": INCIDENT, "needs_stage": 0, "state": {"kind": "open", "issue": 12},
+            "title": TITLE_EN
+        }])
     );
     assert_eq!(row(&pool).await, ("open".to_string(), None, Some(12)));
 }
@@ -448,7 +529,14 @@ async fn closed_issue_and_green_check_closes(pool: PgPool) {
     player.serve_runs("success", LAMBDARIA_WORKFLOW);
     player.serve_issues(&[issue(12, INCIDENT, "closed", ISSUE_AT)]);
     let project = player.check().await;
-    assert_eq!(project["incidents"][0]["state"], json!({"kind": "closed"}));
+    // Fixed: no page to open any more, and the issue it was fixed in.
+    assert_eq!(
+        project["incidents"],
+        json!([{
+            "id": INCIDENT, "needs_stage": 0, "state": {"kind": "closed"},
+            "title": TITLE_EN, "closed_issue": 12
+        }])
+    );
     assert_eq!(stage(&project, 0)["state"]["kind"], "passed");
     assert_eq!(
         row(&pool).await,

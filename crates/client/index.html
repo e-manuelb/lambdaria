@@ -4774,6 +4774,99 @@
         min-height: 0;
         padding: 40px 12px 24px;
       }
+      .bm .cat-b > .banner {
+        max-width: 680px;
+      }
+      .bm .gme {
+        margin: 0 0 12px;
+      }
+      .bm .gme .btn {
+        width: auto;
+        display: inline-flex;
+      }
+      .bm .ilist {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: 680px;
+      }
+      .bm .irow {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 10px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 2px solid var(--line);
+      }
+      .bm .irow.open {
+        border-color: #8a3a34;
+        background: rgba(217, 83, 79, 0.07);
+      }
+      .bm .irow.offered {
+        border-color: #4f6f8f;
+        background: rgba(127, 200, 255, 0.06);
+      }
+      .bm .irow.locked {
+        border-style: dashed;
+        background: rgba(0, 0, 0, 0.12);
+      }
+      .bm .irow .ins {
+        margin-top: 2px;
+      }
+      .bm .it {
+        flex: 1;
+        min-width: 0;
+      }
+      .bm .it b {
+        display: block;
+        font: 700 14px/1.3 system-ui, sans-serif;
+        color: var(--ink);
+        overflow-wrap: anywhere;
+      }
+      .bm .it .sey {
+        margin-top: 5px;
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      .bm .iact {
+        margin-top: 6px;
+      }
+      .bm .iact .btn {
+        display: inline-flex;
+        box-shadow: 0 2px 0 #8a6d1c;
+      }
+      .bm .how {
+        margin: 16px 0 0;
+        max-width: 680px;
+        padding: 12px 14px;
+        background: rgba(0, 0, 0, 0.2);
+        border: 2px dashed var(--line);
+        border-radius: 10px;
+      }
+      .bm .how .sec-h svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+      }
+      .bm .how ol {
+        margin: 8px 0 0;
+        padding-left: 20px;
+        font: 13px/1.5 system-ui, sans-serif;
+        color: var(--ink);
+      }
+      .bm .how li {
+        margin: 0 0 4px;
+        overflow-wrap: anywhere;
+      }
+      .bm .how code {
+        font: 12px var(--mono);
+        color: #8fd0ff;
+        background: #2a2335;
+        padding: 1px 4px;
+      }
       .bm .plk {
         display: grid;
         grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
@@ -5237,6 +5330,17 @@
           justify-self: start;
           max-width: none;
           text-align: left;
+        }
+        .bm .irow {
+          flex-wrap: wrap;
+        }
+        .bm .irow .smark {
+          margin-left: auto;
+          max-width: none;
+        }
+        .bm .irow .it {
+          flex-basis: 100%;
+          order: 2;
         }
         .bm .cfm {
           top: auto;
