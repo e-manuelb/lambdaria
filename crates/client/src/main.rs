@@ -5,6 +5,7 @@ mod api;
 mod app;
 mod arena;
 mod build;
+mod build_profile;
 mod chat_log;
 mod content;
 mod crossing;
@@ -29,6 +30,17 @@ mod visited;
 mod world;
 
 fn main() {
+    // `?insigniaSheet` (debug.rs): every insignia on one page, not the game.
+    #[cfg(debug_assertions)]
+    {
+        let query = web_sys::window()
+            .and_then(|w| w.location().search().ok())
+            .unwrap_or_default();
+        if debug::insignia_sheet_asked(&query) {
+            leptos::mount::mount_to_body(debug::InsigniaSheet);
+            return;
+        }
+    }
     // Replaces the empty `<body>` of `index.html` with the app.
     leptos::mount::mount_to_body(app::App);
 }

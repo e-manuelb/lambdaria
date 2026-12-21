@@ -16,16 +16,17 @@ use leptos::task::spawn_local;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{HtmlElement, KeyboardEvent};
 
-use lambdaria_shared::build::BuildScreen;
+use lambdaria_shared::build::{BuildProfile, BuildScreen};
 use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTrack};
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::progress::{self as rules, Progress};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, SailRefusal, ServerMsg};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, PlayerId, RoomKind, SailRefusal, ServerMsg};
 use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
 use crate::build::entry_visible;
+use crate::build_profile::{own_profile, reported_repo};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
@@ -144,6 +145,15 @@ pub fn bottom_inset(layout: SheetLayout, wide: bool) -> f64 {
 }
 
 /// Whether the window is a computer's (`WIDE_PX` or wider) right now.
+/// The open card's build profile, when the one loaded is for player `id`
+/// (a late answer for a card already closed is for someone else).
+fn card_profile(loaded: &Option<(PlayerId, BuildProfile)>, id: PlayerId) -> Option<&BuildProfile> {
+    loaded
+        .as_ref()
+        .filter(|(of, _)| *of == id)
+        .map(|(_, profile)| profile)
+}
+
 fn wide_now() -> bool {
     window()
         .inner_width()
@@ -432,6 +442,38 @@ pub fn App() -> impl IntoView {
     // the Project button only when one of them has something to show.
     let build = RwSignal::new(None::<BuildScreen>);
     let workshop = RwSignal::new(Vec::<ContentTrack>::new());
+    // Build mode on the profile (M4.5 Task 11): the account's own, read
+    // from its project screen, and the open card's, from
+    // `GET /build/profile/{handle}` with the id it is for.
+    let own_build = Memo::new(move |_| build.with(|b| b.as_ref().map(own_profile)));
+    let card_build = RwSignal::new(None::<(PlayerId, BuildProfile)>);
+    // Each time a card opens, an account asks for that player's profile;
+    // a guest sees none (the server keeps build mode to accounts).
+    Effect::new(move |_| {
+        let Some(Pop::Card(picked)) = pop.get() else {
+            return;
+        };
+        card_build.set(None);
+        if account.with_untracked(Option::is_none) {
+            return;
+        }
+        let id = picked.id;
+        // `?social&cardBuild=` (debug.rs): a made-up profile instead.
+        #[cfg(debug_assertions)]
+        {
+            let query = window().location().search().unwrap_or_default();
+            if let Some(profile) = crate::debug::card_build(&query) {
+                card_build.set(Some((id, profile)));
+                return;
+            }
+        }
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            if let Ok(Some(profile)) = api::get_build_profile(&base, id.0).await {
+                card_build.set(Some((id, profile)));
+            }
+        });
+    });
     let build_entry = Memo::new(move |_| {
         let guest = account.with(Option::is_none);
         build.with(|b| workshop.with(|w| entry_visible(guest, b.as_ref(), w)))
@@ -1178,6 +1220,7 @@ pub fn App() -> impl IntoView {
                         id: p.id,
                         name: p.name.clone(),
                         msg,
+                        repo: None,
                     })));
                 }
                 let gabi = || {
@@ -1260,7 +1303,9 @@ pub fn App() -> impl IntoView {
                         login: crate::debug::ACCOUNT_LOGIN.to_string(),
                     }));
                 }
-                if track.get_untracked().is_none() {
+                if let Some(mine) = crate::debug::build_demo_track(&query) {
+                    track.set(Some(mine));
+                } else if track.get_untracked().is_none() {
                     track.set(Some(ContentTrack::Rust));
                 }
                 build.set(Some(screen));
@@ -1603,6 +1648,8 @@ pub fn App() -> impl IntoView {
             Pop::Card(picked) => (picked.id, picked.name, None),
             Pop::Menu(line) => (line.id, line.name, Some(line.quote)),
         };
+        // The repository link the card showed, so the report covers it.
+        let repo = card_build.with_untracked(|c| reported_repo(card_profile(c, id)));
         match action.ask() {
             Some(ask) => {
                 let is_guest = guest.get_untracked();
@@ -1616,6 +1663,7 @@ pub fn App() -> impl IntoView {
                 id,
                 name,
                 msg: quote,
+                repo,
             }))),
         }
     };
@@ -2022,10 +2070,12 @@ pub fn App() -> impl IntoView {
                 let model = Signal::derive(move || {
                     card_model(guest.get(), safety.with(|s| s.standing(id)))
                 });
+                let profile =
+                    Signal::derive(move || card_build.with(|c| card_profile(c, id).cloned()));
                 view! {
                     <PlayerCard lang=lang picked=picked place=minimap_place model=model wide=wide
                         portrait=portrait on_action=on_action on_sign_in=on_sign_in
-                        on_close=Callback::new(move |()| pop.set(None)) />
+                        on_close=Callback::new(move |()| pop.set(None)) profile=profile />
                 }
                 .into_any()
             }
@@ -2070,7 +2120,8 @@ pub fn App() -> impl IntoView {
             });
             view! {
                 <AccountMenu lang=lang account=account state=menu_state wide=is_wide()
-                    on_close=close_menu on_leave=on_leave on_toast=on_undone />
+                    on_close=close_menu on_leave=on_leave on_toast=on_undone
+                    profile=Signal::from(own_build) />
             }
         })
     };

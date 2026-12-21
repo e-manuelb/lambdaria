@@ -622,3 +622,17 @@ workshop-intro = Exercícios curtos de { $track } que rodam aqui no seu navegado
 oncall-intro = Incidentes de treino no seu próprio projeto. Cada um vira uma issue no seu repositório; você conserta e fecha com um commit.
 oncall-no-project = Vincule seu projeto na aba Projeto para receber incidentes.
 oncall-go-project = Abrir a aba Projeto
+# Build mode on the profile (M4.5 Task 11): the insignias and the project
+# XP in the account menu and on a player card.
+insignia-stage = Insígnia da etapa { $n }: { $title }
+insignia-portfolio = Insígnia de portfólio de { $track }
+insignia-incident = Insígnia de incidente: { $title }
+insignia-unearned = { $name } (ainda não ganha)
+profile-build-title = Modo construção
+profile-build-xp = XP de projeto: { $xp } (separado do XP de lições)
+profile-build-xp-short = XP de projeto: { $xp }
+profile-build-insignias = { $n ->
+    [one] 1 insígnia
+   *[other] { $n } insígnias
+}
+profile-build-repo-hidden = O link do repositório está escondido.

@@ -11,13 +11,16 @@
 
 use std::rc::Rc;
 
+use lambdaria_shared::build::BuildProfile;
 use lambdaria_shared::protocol::Look;
 use leptos::html::{Canvas, Div};
 use leptos::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+use crate::build_profile::Whose;
 use crate::i18n::{Lang, t, t_text};
 use crate::safety::{Ask, Standing};
+use crate::ui::build_profile::build_section;
 use crate::ui::{Anchor, Picked, place_beside};
 
 /// One action of the card or of the message menu.
@@ -188,27 +191,31 @@ pub fn place_pop(node: NodeRef<Div>, anchor: Anchor, wide: bool) {
         return;
     }
     Effect::new(move |_| {
-        let Some(el) = node.get() else {
-            return;
-        };
-        // After the browser laid it out, so its size is real.
-        request_animation_frame(move || {
-            let size = (f64::from(el.offset_width()), f64::from(el.offset_height()));
-            let view = (
-                window()
-                    .inner_width()
-                    .ok()
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0),
-                window()
-                    .inner_height()
-                    .ok()
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0),
-            );
-            let (x, y) = place_beside(anchor, size, view);
-            let _ = el.set_attribute("style", &format!("left:{x}px;top:{y}px"));
-        });
+        if let Some(el) = node.get() {
+            place_at(el, anchor);
+        }
+    });
+}
+
+/// Moves the card or menu `el` beside `anchor`, once the browser laid it
+/// out (so its size is real).
+fn place_at(el: web_sys::HtmlDivElement, anchor: Anchor) {
+    request_animation_frame(move || {
+        let size = (f64::from(el.offset_width()), f64::from(el.offset_height()));
+        let view = (
+            window()
+                .inner_width()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0),
+            window()
+                .inner_height()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0),
+        );
+        let (x, y) = place_beside(anchor, size, view);
+        let _ = el.set_attribute("style", &format!("left:{x}px;top:{y}px"));
     });
 }
 
@@ -232,10 +239,25 @@ pub fn PlayerCard(
     on_action: Callback<Action>,
     on_sign_in: Callback<()>,
     on_close: Callback<()>,
+    /// The player's build-mode profile (M4.5 Task 11), from
+    /// `GET /build/profile/{handle}`; `None` for a guest, while it loads,
+    /// or when there is none.
+    profile: Signal<Option<BuildProfile>>,
 ) -> impl IntoView {
     let node = NodeRef::<Div>::new();
     let canvas = NodeRef::<Canvas>::new();
     place_pop(node, picked.anchor, wide);
+    // The profile arrives after the card opened and makes it taller, so
+    // the card is placed again to stay on screen.
+    let anchor = picked.anchor;
+    if wide {
+        Effect::new(move |_| {
+            profile.track();
+            if let Some(el) = node.get_untracked() {
+                place_at(el, anchor);
+            }
+        });
+    }
     let look = picked.look;
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
@@ -304,6 +326,11 @@ pub fn PlayerCard(
                     <Icon paths=CLOSE_ICON />
                 </button>
             </div>
+            // A blocked player's card shows nothing of theirs but the name.
+            {move || {
+                let profile = profile.get().filter(|_| !blocked());
+                build_section(lang.get(), profile.as_ref(), Whose::Other)
+            }}
             {body}
         </div>
     }

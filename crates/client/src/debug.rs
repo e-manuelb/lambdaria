@@ -124,8 +124,17 @@
 //!   `private`, `not-yours`, `wrong-template`, `already-linked`,
 //!   `no-project-for-track`), `linked`, `checking`, `too-soon`, `busy`,
 //!   `relink`, `unlink-confirm`, `visible-on`, `complete`, `workshop-only`
-//!   or `oncall`. `hud` shows the HUD with the Project button and no panel;
+//!   (a Python player) or `oncall`; `no-project-java` is a Java player
+//!   while only Rust has a project file. `hud` shows the HUD with the Project button and no panel;
 //!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
+//!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
+//!   account menu no, one or every build insignia, with no panel open.
+//!
+//! - `?cardBuild=0|some|all` (M4.5 Task 11): with `?social&card=<name>`, the
+//!   build profile the player card shows, instead of asking the server.
+//!
+//! - `?insigniaSheet` (M4.5 Task 11): instead of the game, a page with every
+//!   insignia, earned and not earned, at both sizes.
 //!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
@@ -1763,6 +1772,8 @@ pub fn build_demo(
         ),
         "visible-on" => (linked(false, true), Vec::new(), Some(Start::default())),
         "complete" => (linked(true, false), Vec::new(), Some(Start::default())),
+        // The player's Java track has no project file; only Rust has one.
+        "no-project-java" => (not_linked, Vec::new(), Some(Start::default())),
         "workshop-only" => (
             BuildScreen::default(),
             vec![Track::Python],
@@ -1776,9 +1787,178 @@ pub fn build_demo(
                 ..Start::default()
             }),
         ),
+        // The account menu's build section (M4.5 Task 11), with
+        // `&social&account` to open the menu: no insignia yet, one (the
+        // link hidden), or all eleven (the link shown).
+        "profile-0" => (profile_screen(0, false, false), Vec::new(), None),
+        "profile-1" => (profile_screen(1, false, false), Vec::new(), None),
+        "profile-all" => (profile_screen(9, true, true), Vec::new(), None),
         _ => return None,
     };
     Some((screen, workshop, start))
+}
+
+/// The account's track in a `?build=` view: Java for `no-project-java`
+/// (a track without a project file), Python for `workshop-only` (the track
+/// with the exercises); `None` keeps the account's own track, or Rust.
+pub fn build_demo_track(query: &str) -> Option<Track> {
+    match param(query, "build")? {
+        "no-project-java" => Some(Track::Java),
+        "workshop-only" => Some(Track::Python),
+        _ => None,
+    }
+}
+
+/// A linked Rust project with its first `passed` stages passed, its
+/// link shown or not, and one fixed incident when `fixed`.
+fn profile_screen(passed: u8, shown: bool, fixed: bool) -> lambdaria_shared::build::BuildScreen {
+    use lambdaria_shared::build::{
+        BuildScreen, IncidentState, IncidentView, ProjectView, RepoRef, StageState, StageView,
+    };
+    let stages = (0..=8)
+        .map(|n| StageView {
+            n,
+            state: if n < passed {
+                StageState::Passed {
+                    sha: "4f2c9e1".to_string(),
+                }
+            } else {
+                StageState::NotChecked
+            },
+            guide: None,
+        })
+        .collect();
+    let incidents = if fixed {
+        vec![IncidentView {
+            id: "slow-query".to_string(),
+            needs_stage: 3,
+            state: IncidentState::Closed,
+        }]
+    } else {
+        Vec::new()
+    };
+    BuildScreen {
+        projects: vec![ProjectView {
+            track: Track::Rust,
+            repo: RepoRef {
+                owner: ACCOUNT_LOGIN.to_string(),
+                name: "tickets-rust".to_string(),
+            },
+            default_branch: "main".to_string(),
+            linked_at: "2026-12-12T13:05:00Z".to_string(),
+            show_on_profile: shown,
+            stages,
+            incidents,
+            last_check: None,
+        }],
+        ..BuildScreen::default()
+    }
+}
+
+/// `?cardBuild=<n>` (M4.5 Task 11): the build profile a player card shows
+/// instead of asking the server, with `?social&card=<name>`: `0` (none
+/// yet), `some` (stages 0 to 3, the link shown) or `all` (every stage, the
+/// portfolio and an incident, the link hidden).
+pub fn card_build(query: &str) -> Option<lambdaria_shared::build::BuildProfile> {
+    use lambdaria_shared::build::{BuildProfile, Insignia, RepoRef, project_xp};
+    let stages = |n: u8| {
+        (0..n).map(|n| Insignia::Stage {
+            track: Track::Rust,
+            n,
+        })
+    };
+    let (insignias, repo): (Vec<Insignia>, _) = match param(query, "cardBuild")? {
+        "0" => (Vec::new(), None),
+        "some" => (
+            stages(4).collect(),
+            Some(RepoRef {
+                owner: "enzo-rs".to_string(),
+                name: "tickets-rust".to_string(),
+            }),
+        ),
+        "all" => (
+            stages(9)
+                .chain([
+                    Insignia::Portfolio { track: Track::Rust },
+                    Insignia::Incident {
+                        track: Track::Rust,
+                        id: "slow-query".to_string(),
+                    },
+                ])
+                .collect(),
+            None,
+        ),
+        _ => return None,
+    };
+    Some(BuildProfile {
+        project_xp: project_xp(&insignias),
+        insignias,
+        repo,
+    })
+}
+
+/// Whether the page asks for `?insigniaSheet` (M4.5 Task 11).
+pub fn insignia_sheet_asked(query: &str) -> bool {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| pair == "insigniaSheet")
+}
+
+/// `?insigniaSheet` (M4.5 Task 11): instead of the game, every insignia
+/// on one page, as the reference's insignia sheet lays it out. One row
+/// per track (Rust, then Python) with a cell per stage 0 to 8; then the
+/// portfolio of Rust, of Python, the incident, and a 4× detail. Each
+/// cell holds earned at 2× and 1×, then not earned at 2× and 1× (the
+/// Python portfolio: earned and not, at 2×). No captions: the screenshot
+/// notes name the cells.
+#[leptos::component]
+pub fn InsigniaSheet() -> impl leptos::IntoView {
+    use crate::render::insignia::{incident_insignia, portfolio_insignia, stage_insignia};
+    use lambdaria_shared::content::Track as ContentTrack;
+    use leptos::prelude::*;
+    let cell = |svgs: Vec<String>| {
+        let html = svgs.concat();
+        view! {
+            <div style="display:flex;align-items:flex-end;gap:6px;padding:10px;background:#1c1826;\
+                box-shadow:inset 0 0 0 2px #120f18" inner_html=html></div>
+        }
+    };
+    let four =
+        |f: &dyn Fn(bool, u32) -> String| vec![f(true, 2), f(true, 1), f(false, 2), f(false, 1)];
+    let track_row = move |track: ContentTrack| {
+        let cells: Vec<_> = (0..=8)
+            .map(|n| {
+                cell(four(&|earned, scale| {
+                    stage_insignia(track, n, earned, scale)
+                }))
+            })
+            .collect();
+        view! { <div style="display:flex;flex-wrap:wrap;gap:8px">{cells}</div> }
+    };
+    let last = vec![
+        cell(four(&|earned, scale| {
+            portfolio_insignia(ContentTrack::Rust, earned, scale)
+        })),
+        cell(vec![
+            portfolio_insignia(ContentTrack::Python, true, 2),
+            portfolio_insignia(ContentTrack::Python, false, 2),
+        ]),
+        cell(four(&incident_insignia)),
+        cell(vec![
+            stage_insignia(ContentTrack::Rust, 3, true, 4),
+            portfolio_insignia(ContentTrack::Rust, true, 4),
+            incident_insignia(true, 4),
+        ]),
+    ];
+    view! {
+        <main style="min-height:100vh;box-sizing:border-box;padding:16px;background:#2a2433;\
+            display:flex;flex-direction:column;gap:12px">
+            {track_row(ContentTrack::Rust)}
+            {track_row(ContentTrack::Python)}
+            <div style="display:flex;flex-wrap:wrap;gap:8px">{last}</div>
+        </main>
+    }
 }
 
 #[cfg(test)]

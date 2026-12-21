@@ -18,7 +18,7 @@ use lambdaria_shared::Lang;
 use lambdaria_shared::account::{
     MAX_DISPLAY_NAME_CHARS, MIN_DISPLAY_NAME_CHARS, NameError, TERMS_VERSION, Track,
 };
-use lambdaria_shared::build::{BuildScreen, CheckRefused, LinkRefused, ProjectView};
+use lambdaria_shared::build::{BuildProfile, BuildScreen, CheckRefused, LinkRefused, ProjectView};
 use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
@@ -321,6 +321,19 @@ pub fn build_answer(status: u16, body: &str) -> Result<BuildScreen, ApiError> {
     }
 }
 
+/// Reads the answer of `GET /build/profile/{handle}`: another player's
+/// build-mode profile, or `None` when they have none to show (404: a
+/// guest, or nobody online with that handle any more).
+pub fn build_profile_answer(status: u16, body: &str) -> Result<Option<BuildProfile>, ApiError> {
+    match status {
+        200 => serde_json::from_str(body)
+            .map(Some)
+            .map_err(|_| ApiError::BadBody),
+        404 => Ok(None),
+        other => Err(ApiError::Status(other)),
+    }
+}
+
 /// Why a link or a "Check my CI" gave no project view.
 // Book ch. 6 (enums with data): the server's two refusal types and the
 // plain failures are one type, so the screen has a single `match`.
@@ -381,8 +394,8 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    build_post, build_project, claim_progress, delete_account, get_blocks, get_build, get_me,
-    get_public, remove_block, save_profile, sign_out,
+    build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
+    get_build_profile, get_me, get_public, remove_block, save_profile, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -393,9 +406,9 @@ mod browser {
     use web_sys::{Request, RequestCredentials, RequestInit, Response};
 
     use super::{
-        ApiError, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow, Me, MeAnswer,
-        ProfileRefusal, ProjectView, blocks_answer, build_answer, claim_answer, done, me_answer,
-        profile_refusal, project_answer,
+        ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow, Me,
+        MeAnswer, ProfileRefusal, ProjectView, blocks_answer, build_answer, build_profile_answer,
+        claim_answer, done, me_answer, profile_refusal, project_answer,
     };
 
     /// `GET {base}/me`.
@@ -452,6 +465,17 @@ mod browser {
     pub async fn get_build(base: &str) -> Result<BuildScreen, ApiError> {
         let (status, body) = request("GET", &format!("{base}/me/build"), None).await?;
         build_answer(status, &body)
+    }
+
+    /// `GET {base}/build/profile/{handle}`: the build-mode profile of the
+    /// player whose card shows `handle` (their player id, ADR 027).
+    pub async fn get_build_profile(
+        base: &str,
+        handle: u32,
+    ) -> Result<Option<BuildProfile>, ApiError> {
+        let url = format!("{base}/build/profile/{handle}");
+        let (status, body) = request("GET", &url, None).await?;
+        build_profile_answer(status, &body)
     }
 
     /// `POST {base}/me/build/{route}` (`"link"` or `"check"`) with `body`:
@@ -755,5 +779,27 @@ mod tests {
         let body: serde_json::Value =
             serde_json::from_str(&track_body(ContentTrack::Python)).unwrap();
         assert_eq!(body, serde_json::json!({ "track": "python" }));
+    }
+
+    #[test]
+    fn build_profile_answers() {
+        // No insignia yet: the server leaves the list and the repo out.
+        assert_eq!(
+            build_profile_answer(200, r#"{"project_xp":0}"#),
+            Ok(Some(BuildProfile::default()))
+        );
+        let some = build_profile_answer(
+            200,
+            r#"{"insignias":[{"kind":"stage","track":"rust","n":0}],"project_xp":100,
+               "repo":{"owner":"enzo-rs","name":"tickets-rust"}}"#,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(some.project_xp, 100);
+        assert_eq!(some.repo.map(|r| r.owner).as_deref(), Some("enzo-rs"));
+        // A guest or a handle nobody has now: nothing to show.
+        assert_eq!(build_profile_answer(404, ""), Ok(None));
+        assert_eq!(build_profile_answer(500, ""), Err(ApiError::Status(500)));
+        assert_eq!(build_profile_answer(200, "nope"), Err(ApiError::BadBody));
     }
 }

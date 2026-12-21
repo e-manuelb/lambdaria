@@ -17,11 +17,12 @@ use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
     Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_url,
     is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track, project_tab,
-    project_xp, repo_url, stages_done, template, tracks, unix_seconds, with_checked, with_linked,
-    with_shown, with_unlinked,
+    project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds, with_checked,
+    with_linked, with_shown, with_unlinked,
 };
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
+use crate::render::insignia;
 use crate::ui::legal::date_text;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
@@ -107,6 +108,10 @@ struct Ctx {
     /// The browser's clock, in minutes ahead of UTC.
     offset: i32,
     login: StoredValue<String>,
+    /// The account's own track.
+    mine: Option<Track>,
+    /// The tracks with workshop exercises.
+    workshop: StoredValue<Vec<Track>>,
 }
 
 /// Minutes the player's clock is ahead of UTC (Brazil: -180).
@@ -130,7 +135,7 @@ fn when_time_comes(utc: &str, then: impl FnOnce() + 'static) {
 }
 
 /// A link to GitHub that opens in a new tab, read out as such.
-fn gh_link(lang: Lang, text: String, href: String, class: &'static str) -> impl IntoView {
+pub fn gh_link(lang: Lang, text: String, href: String, class: &'static str) -> impl IntoView {
     let label = t_args(lang, "build-external", &[("label", Arg::Text(&text))]);
     view! {
         <a class=class href=href target="_blank" rel="noopener" aria-label=label>
@@ -159,8 +164,9 @@ pub fn Build(
 ) -> impl IntoView {
     let first = screen.with_untracked(|s| {
         s.as_ref()
-            .and_then(|s| pick_track(&tracks(s, &workshop), mine))
+            .and_then(|s| pick_track(&tracks(s, &workshop, mine), mine))
     });
+    let workshop = StoredValue::new(workshop);
     let ctx = Ctx {
         lang,
         screen,
@@ -172,14 +178,15 @@ pub fn Build(
         confirm: RwSignal::new(start.confirm),
         offset: utc_offset_minutes(),
         login: StoredValue::new(login),
+        mine,
+        workshop,
     };
     let l = lang;
     // The tracks the chips offer, in the catalog's order.
-    let workshop = StoredValue::new(workshop);
     let all = Memo::new(move |_| {
         screen.with(|s| {
             s.as_ref()
-                .map(|s| workshop.with_value(|w| tracks(s, w)))
+                .map(|s| workshop.with_value(|w| tracks(s, w, mine)))
                 .unwrap_or_default()
         })
     });
@@ -226,7 +233,7 @@ pub fn Build(
 /// has several tracks to pick from.
 fn track_chip(ctx: Ctx, track: Track, several: bool) -> AnyView {
     let l = ctx.lang;
-    let band = pixel::track_band(track);
+    let band = insignia::track_band(track);
     let style = format!(
         "background:{};box-shadow:inset 1px 1px 0 {},inset -1px -1px 0 {}",
         band.base, band.light, band.dark
@@ -275,11 +282,12 @@ fn body(ctx: Ctx) -> AnyView {
     {
         let name = t(l, &format!("track-{}", track.id()));
         match tab {
-            BuildTab::Project => match project_tab(screen, track) {
+            BuildTab::Project => match tab_of(ctx, screen, track) {
                 ProjectTab::Linked(project) => linked_view(ctx, project).into_any(),
                 ProjectTab::NotLinked => {
                     not_linked_view(ctx, track, &name, screen.retry_at.as_deref()).into_any()
                 }
+                ProjectTab::NoProject => no_project_view(l, &name).into_any(),
                 ProjectTab::Dormant => view! {
                     <div class="empty dorm">
                         <span class="ins" inner_html=pixel::hammer(4)></span>
@@ -301,7 +309,7 @@ fn body(ctx: Ctx) -> AnyView {
             .into_any(),
             // Task 20 lists the incidents; for now only what the tab is.
             BuildTab::OnCall => {
-                if matches!(project_tab(screen, track), ProjectTab::Linked(_)) {
+                if matches!(tab_of(ctx, screen, track), ProjectTab::Linked(_)) {
                     view! { <p class="intro">{t(l, "oncall-intro")}</p> }.into_any()
                 } else {
                     view! {
@@ -320,11 +328,34 @@ fn body(ctx: Ctx) -> AnyView {
     }
 }
 
+/// The Project tab of `track` for this panel's account.
+fn tab_of(ctx: Ctx, screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
+    ctx.workshop
+        .with_value(|w| project_tab(screen, track, ctx.mine, w))
+}
+
+/// The account's own track has no project yet: what build mode is and
+/// that this track has nothing to link, with no template to create from.
+fn no_project_view(l: Lang, track_name: &str) -> impl IntoView {
+    let text = t_args(
+        l,
+        "build-refused-no-project",
+        &[("track", Arg::Text(track_name))],
+    );
+    view! {
+        <p class="intro">{t(l, "build-intro")}</p>
+        <p class="ferr" role="alert">
+            <Icon paths=FAILED_ICON />
+            <span>{text}</span>
+        </p>
+    }
+}
+
 /// The "try again at" banner (too soon: blue; GitHub busy: amber).
 fn later_banner(ctx: Ctx, refused: &CheckRefused) -> AnyView {
     let l = ctx.lang;
     let time = check_retry_at(refused)
-        .and_then(|at| local_hhmm(at, ctx.offset))
+        .and_then(|at| retry_hhmm(at, ctx.offset))
         .unwrap_or_default();
     let text = t_args(l, check_refusal_key(refused), &[("time", Arg::Text(&time))]);
     match refused {
@@ -597,7 +628,7 @@ fn linked_view(ctx: Ctx, project: &ProjectView) -> impl IntoView {
     let head = view! {
         <section class="rcard" class:done=complete>
             {if complete {
-                view! { <span class="pfw ins" inner_html=pixel::portfolio_insignia(track, 2)></span> }
+                view! { <span class="pfw ins" inner_html=insignia::portfolio_insignia(track, true, 2)></span> }
                     .into_any()
             } else {
                 view! { <span class="rico"><Icon paths=REPO_ICON /></span> }.into_any()
@@ -777,7 +808,7 @@ fn stage_row(lang: Lang, track: Track, stage: &StageView) -> impl IntoView {
     let mark_class = format!("smark {}", mark.class());
     view! {
         <li class=class>
-            <span class="ins" inner_html=pixel::stage_insignia(track, stage.n, earned, 2)></span>
+            <span class="ins" inner_html=insignia::stage_insignia(track, stage.n, earned, 2)></span>
             <div class="st">
                 <b>{t_args(lang, "build-stage-n", &[("n", Arg::Num(i64::from(stage.n)))])}</b>
             </div>
