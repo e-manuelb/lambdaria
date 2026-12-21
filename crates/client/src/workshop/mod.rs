@@ -21,7 +21,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_futures::js_sys::{Function, Promise};
-use web_sys::{ErrorEvent, MessageEvent, Window, Worker, WorkerOptions, WorkerType};
+use web_sys::{ErrorEvent, Event, MessageEvent, Window, Worker, WorkerOptions, WorkerType};
 
 use outcome::{READY_MESSAGE, parse_outcome};
 
@@ -67,7 +67,13 @@ pub async fn run_python(code: &str, tests: &str) -> RunOutcome {
                 // error it is dropped (terminated) instead, so a worker the
                 // code may have broken never takes another job.
                 let worker = worker.keep();
-                IDLE_WORKER.with(|slot| *slot.borrow_mut() = Some(worker));
+                // Two runs at once each had a worker, and only one is kept.
+                // Dropping a JS handle does not stop its worker, so the
+                // one replaced here is terminated.
+                let replaced = IDLE_WORKER.with(|slot| slot.replace(Some(worker)));
+                if let Some(replaced) = replaced {
+                    replaced.terminate();
+                }
             }
             outcome
         }
@@ -184,10 +190,18 @@ impl Running {
         };
         let on_error = {
             let settle = Rc::clone(&settle);
-            Closure::<dyn FnMut(ErrorEvent)>::new(move |event: ErrorEvent| {
+            Closure::<dyn FnMut(Event)>::new(move |event: Event| {
                 // The worker's own error stays in the worker.
                 event.prevent_default();
-                settle(Answer::Failed(event.message()));
+                // A script that threw sends an `ErrorEvent`, with a message.
+                // One that could not be loaded (a 404) sends a plain
+                // `Event`, without one. `dyn_ref` checks the JS type and
+                // answers `None` for the plain one (Book ch. 6, Option).
+                let message = event.dyn_ref::<ErrorEvent>().map_or_else(
+                    || "worker script did not load".to_string(),
+                    ErrorEvent::message,
+                );
+                settle(Answer::Failed(message));
             })
         };
         let on_timeout = {
@@ -248,7 +262,7 @@ struct Listeners {
     window: Window,
     timer: Option<i32>,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
-    _on_error: Closure<dyn FnMut(ErrorEvent)>,
+    _on_error: Closure<dyn FnMut(Event)>,
     _on_timeout: Closure<dyn FnMut()>,
 }
 

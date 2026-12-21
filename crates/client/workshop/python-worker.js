@@ -23,9 +23,12 @@ const INDEX_URL = "/runtimes/pyodide/314.0.8/";
 
 // Runs the player's code, then the visible tests, each in a fresh
 // namespace per job, and answers the outcome as a JSON string. The tests
-// are `test_*` functions using `assert`, run in the order they are
-// defined; the first failing one is reported.
+// are the top-level `test_*` functions of the tests' own source, using
+// `assert`, run in the order they are defined; the first failing one is
+// reported. Their names are read from that source, not from the namespace,
+// so a `test_*` in the player's code neither hides a test nor runs as one.
 const HARNESS = `
+import ast
 import json
 import traceback
 
@@ -49,15 +52,16 @@ def lambdaria_run(code, tests):
     namespace = {"__name__": "__main__"}
     try:
         exec(compile(code, "main.py", "exec"), namespace)
-        before = set(namespace)
-        exec(compile(tests, "tests.py", "exec"), namespace)
+        tree = ast.parse(tests, "tests.py")
+        exec(compile(tree, "tests.py", "exec"), namespace)
     except BaseException as exc:
         return _error(exc)
-    names = [
-        name
-        for name in namespace
-        if name not in before and name.startswith("test_") and callable(namespace[name])
-    ]
+    # A dict keeps the order and drops a name defined twice.
+    names = dict.fromkeys(
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    )
     for name in names:
         try:
             namespace[name]()
