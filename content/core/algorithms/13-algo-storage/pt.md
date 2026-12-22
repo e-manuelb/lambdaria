@@ -196,7 +196,7 @@ compactado: {"b": "2", "c": "1", "d": "1"}
 from collections import deque
 from types import MappingProxyType
 
-TOMBSTONE = "<tombstone>"
+TUMBA = "<tumba>"
 
 
 class Lsm:
@@ -218,13 +218,13 @@ class Lsm:
             if v is not None:
                 break
             v = tabela.get(k)
-        return None if v == TOMBSTONE else v
+        return None if v == TUMBA else v
 
 
 lsm = Lsm()
 lsm.put("a", "1"); lsm.put("b", "1")
 lsm.put("b", "2"); lsm.put("c", "1")
-lsm.put("a", TOMBSTONE); lsm.put("d", "1")  # apaga a
+lsm.put("a", TUMBA); lsm.put("d", "1")  # apaga a
 print("SSTables:", len(lsm.sstables))
 for k in ["a", "b", "c"]:
     print(f"{k} = {lsm.get(k)}")
@@ -233,7 +233,7 @@ print("b antigo ainda no disco:", lsm.sstables[-1].get("b"))
 junto = {}
 for tabela in reversed(lsm.sstables):
     junto |= tabela
-junto = {k: v for k, v in sorted(junto.items()) if v != TOMBSTONE}
+junto = {k: v for k, v in sorted(junto.items()) if v != TUMBA}
 print("compactado:", junto)
 ```
 
@@ -249,7 +249,7 @@ compactado: {'b': '2', 'c': '1', 'd': '1'}
 ```notes
 17 = "**Flush**: `MappingProxyType` é uma visão somente leitura de uma cópia que só ela tem. Daqui em diante, ninguém altera essa SSTable."
 22 = "Da mais nova para a mais velha; a primeira que tiver a chave decide. Um Bloom filter por arquivo pula as que com certeza não a têm."
-32 = "Apagar não remove nada: grava um tombstone. O próximo capítulo explica por quê."
+32 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
 ```
 
 # Apagar é escrever uma tumba
@@ -675,11 +675,11 @@ from threading import Lock
 # pontos -> jogador, e os pontos em ordem
 placar = {}
 ordem = []
-lock = Lock()
+trava = Lock()
 
 
 def jogar(nome, pontos):
-    with lock:
+    with trava:
         placar[pontos] = nome
         insort(ordem, pontos)
 

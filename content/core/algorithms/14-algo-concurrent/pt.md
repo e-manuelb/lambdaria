@@ -296,7 +296,7 @@ Os processadores fazem isso numa instrução; em Python, um método `comparar_e_
 ```
 
 ```notes
-3 = "A versão free-threaded do CPython não tem GIL nenhum: a trava também é necessária lá."
+3 = "A versão free-threaded do CPython pode rodar com o GIL desligado: a trava também é necessária lá."
 ```
 
 ```panel
@@ -545,7 +545,7 @@ IDs distintos: 4000 de 4000
 
 ```md
 # Quando uma trava engasga
-Todo `with lock:` no mesmo contador faz as threads se revezarem.
+Todo `with trava:` no mesmo contador faz as threads se revezarem.
 **Células**: cada thread ganha sua própria lista de um número, guardada em `threading.local`.
 A lista das células é compartilhada, então registrar uma nova usa a trava. Somar depois, não.
 `somar()` percorre as células: barato, mas não é uma foto atômica enquanto há escritas.
@@ -622,7 +622,7 @@ IDs distintos: 4000 de 4000
 ```
 
 ```notes
-35 = "O ID é pego dentro da trava: cada thread recebe um número diferente. Uma célula não consegue distribuir um."
+35 = "O ID é pego dentro da trava: os IDs nunca se repetem. Uma célula não consegue fazer isso."
 44 = "Exato aqui porque as threads já terminaram. Durante as escritas, não seria."
 ```
 

@@ -296,7 +296,7 @@ Processors have it as one instruction; in Python, a `compare_and_set` method hol
 ```
 
 ```notes
-3 = "A free-threaded build of CPython has no GIL at all: the lock is needed there too."
+3 = "A free-threaded build of CPython can run with the GIL off: the lock is needed there too."
 ```
 
 ```panel
