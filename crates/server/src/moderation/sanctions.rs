@@ -133,7 +133,7 @@ pub async fn standing(db: impl PgExecutor<'_>, account: i64) -> Result<Standing,
 /// A sanction to give.
 // Book ch. 5 (structs): named fields keep the two account ids apart, which
 // two `i64` arguments in a row would not.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct NewSanction {
     /// The account to sanction.
     pub target: i64,
@@ -146,6 +146,17 @@ pub struct NewSanction {
     /// The account that gives it.
     pub actor: i64,
     pub actor_role: Role,
+}
+
+// Written by hand, where a derived one would print the ids and the message:
+// they must not reach a log, not even by mistake.
+impl fmt::Debug for NewSanction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewSanction")
+            .field("kind", &self.kind)
+            .field("length", &self.length)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why a sanction was not given.
@@ -200,7 +211,7 @@ impl std::error::Error for SanctionError {
 /// any.
 ///
 /// This is only the store. **Not checked here**, and up to the caller (the
-/// panel's decision route, M9 Task 7): that the actor has the role it
+/// panel's decision, `reports::decide`): that the actor has the role it
 /// claims, that `may_sanction` allows the length, and that the target is
 /// not the actor, the owner or, for a moderator, another moderator.
 ///
@@ -308,7 +319,7 @@ pub async fn apply(tx: &mut PgTransaction<'_>, new: &NewSanction) -> Result<i64,
 /// not exist.
 ///
 /// It writes no history: the caller adds the `lifted` row, in the same
-/// transaction, and checks who may lift it (M9 Task 7).
+/// transaction, and checks who may lift it (`routes::lift`).
 pub async fn lift(tx: &mut PgTransaction<'_>, id: i64) -> Result<bool, sqlx::Error> {
     // `clock_timestamp()`, as in `apply`: `now()` could be before the
     // sanction's own start, if it was given after this transaction began.

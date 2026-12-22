@@ -182,7 +182,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - [ ] "Choose a new name" after a reset, and "The terms changed".
 - [ ] The "report this question" button in a lesson.
 
-**Rules for the drawing:** states never depend on colour alone; every control has a label and works by keyboard; a long name and a 200-character message fit at 360 px; the panel shows no more personal data than Task 7 returns.
+**Rules for the drawing:** states never depend on colour alone; every control has a label and works by keyboard; a long name and a 200-character message fit at 360 px; the panel shows no more personal data than Task 7A returns.
 
 **Done when:** the owner approves the reference.
 
@@ -203,7 +203,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - `ModMessage`: 1 to 300 characters, cleaned by `text::clean_line`, like `ReportDetails`.
 - `Decision { Dismiss, ResetName { message }, Sanction { kind, length, rule, message } }`.
 - `ReportPlace { Room { name }, Other }`, read from the stored `room` key; a key it does not know is `Other`, never an error.
-- `ReportSummary`, `ReportDetail`, `ContextLineView`, `SanctionView`, `OwnSanction`, `HistoryEntry`: only the fields Task 7 lists.
+- `ReportSummary`, `ReportDetail`, `ContextLineView`, `SanctionView`, `OwnSanction`, `HistoryEntry`: only the fields Task 7A lists.
 
 **Behavior:** `lengths` is the single source for both the panel's buttons and the server's check, so they cannot disagree.
 
@@ -259,7 +259,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Behavior:**
 - `chat::store` inserts only when no active mute or ban exists, in the same statement (`INSERT ... SELECT ... WHERE NOT EXISTS`, from one shared constant, `sanctions::MAY_WRITE_SQL`). No row back means refused. So a lost notice, a second tab or a race cannot let a message through.
-- After `Welcome`, a muted account gets `ChatAccess::Muted`. The access opens by itself when the mute ends, with the timer the waiting period already uses, and at once when a moderator lifts it.
+- After `Welcome`, a muted account gets `ChatAccess::Muted`. The access opens by itself when the mute ends, with the timer the waiting period already uses (since Task 7A, once the database confirms that nothing else holds), and at once when a moderator lifts it.
 - A mute outranks `NewAccount` and `NeedsLesson` on screen; when it ends, those still apply.
 - The typing indicator of a muted player is not sent. Walking, gestures, lessons, reporting and blocking still work.
 - **A tab from before this deploy** cannot read the new variant and drops the frame; its messages are refused without a text until it reloads. The server refuses anyway. A test documents it.
@@ -281,8 +281,8 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 **Interfaces:** `AuthError::Banned` (403, `{"reason":"banned"}`); `signed_in` (refuses a ban); `signed_in_even_banned`; `Ended::Banned` (close 4001, reason `banned`, which older clients treat as "stop and reload"); `MeView` gains `ban: Option<OwnSanction>` and `mute: Option<OwnSanction>`.
 
 **Behavior:**
-- The account load reads the active ban in the same query. Every route uses `signed_in` and is refused, except `GET /me`, `GET /me/export`, `POST /me/delete`, `POST /auth/logout`, and the appeal route of Task 13. A test walks the router's `/me`, `/me/build` and `/mod` routes, so a new one is closed by default.
-- A banned player can still sign in, or there would be no way to export or delete. The session gives access to those routes only.
+- The account load reads the active ban in the same query. Every route uses `signed_in` and is refused, except `GET /me`, `GET /me/export`, `POST /me/delete`, `POST /auth/logout`, `POST /me/build/visibility` with `show: false` (hide the build page), `POST /me/build/unlink`, and the appeal route of Task 13. A test holds a table of every route the server registers, with what a banned account gets from it, and fails naming a route that is missing.
+- A banned player can still sign in, or there would be no way to export or delete, nor to take the build page down. The session gives access to those routes only.
 - `/ws` with a banned account joins as a guest, as an unfinished profile does today.
 - When a ban is stored, the account's live connection ends. **Race:** a connection that read the account just before the ban may take the seat just after; so the connection reads the ban once more after `Rooms::take_seat`, and ends itself.
 - When the ban ends, the next request or connection simply works. Progress is untouched.
@@ -295,15 +295,17 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Rust Book:** ch. 6, ch. 9 (one error type, one more variant), ch. 16 (races and shared state).
 
-### Task 7: The panel's routes: queue, report, decision, history (server)
+### Task 7A: The panel's routes: queue, report, decision, history (server)
 
-**Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `chat.rs`.
+**Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `ws.rs`.
 
 **Two PRs:** 7A has everything below except hold and release, and does not touch `docs/legal/`. 7B has hold and release, the purge that skips a held report, and the policy's line; it starts after Task 21A.
 
 **Held reports (7B), decided by the owner on 2026-12-22:** a held report stays until the owner releases it, even if an account in it is deleted. Its content is encrypted, with the key outside the database and the repository, and it loses the link to the deleted account. Only the owner opens it. 7B records this in an ADR, which closes the gap in ADR 048.
 
-**Files:** create `crates/server/src/moderation/{reports,routes}.rs`, `crates/server/tests/it/moderation.rs`, `crates/server/tests/logs/moderation_logs.rs`; modify `lib.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
+**Files (7A):** create `crates/server/src/moderation/{history,reports,routes}.rs`, `crates/server/tests/it/moderation.rs`, `crates/server/tests/logs/moderation_logs.rs`; modify `lib.rs`, `ws.rs`, `build/routes.rs`.
+
+**Files (7B):** modify `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
 
 **Merge:** 7B touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
@@ -311,7 +313,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 | Route | Does |
 |---|---|
-| `GET /mod/reports?state=open&before=<id>` | 30 at a time. Child safety first, then the oldest. No message text. |
+| `GET /mod/reports?state=open&after=<id>` | 30 at a time, the oldest first; `after` is the last id the reader has. No message text. The category is `None`, and child safety does not come first, until Task 9 stores a category. |
 | `GET /mod/reports/{id}` | One report with its context. Writes `viewed` to the history, once per moderator and report. |
 | `POST /mod/reports/{id}/decide` | A `Decision`. |
 | `POST /mod/sanctions/{id}/lift` | The moderator who gave it, or the owner. |
@@ -322,14 +324,19 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Behavior:**
 - A decision is one transaction: `UPDATE reports ... WHERE id = $1 AND status = 'open'`, the sanction, the history row. The second moderator gets 409 `already_decided`.
-- The server checks `may_sanction`, that the target is not the actor, the owner or (for a moderator) another moderator, and that the account still exists (else only `Dismiss`, reason `account_gone`). One exception: the owner may `Dismiss` a report about the owner.
-- After the commit, and only then, the live connection is told (`Notice::Sanctions` or `Ended::Banned`).
+- A decision and a lift lock the accounts of the actor and the target, the smaller id first, and read the actor's ban and role again under the locks. One lost since the request came in gets the same 403 as at the door (`banned` or `no_role`), and nothing is stored.
+- Nobody lifts their own sanction, not even an owner who got it before becoming one: 403 `own_account`.
+- The server checks `may_sanction`, that the target is not the actor, the owner or (for a moderator) another moderator, and that the account still exists (else only `Dismiss`, reason `account_gone`). One exception: the owner may `Dismiss` a report about the owner. A moderator may not even `Dismiss` a report about another moderator (ADR 046).
+- A ban on a moderator removes the role in the same transaction, with its own `moderator_removed` row in the history. Lifting the ban does not give the role back.
+- After the commit, and only then, the live connection is told (`Notice::Sanctions`; under a ban it then ends with `Ended::Banned`).
 - A moderator does not see reports about themself, in the queue or by id (404). The owner sees them. Only the owner sees a report about the owner, and can only dismiss it.
 - Moderators may also report a player and then decide that report; both steps are in the history. This is how a moderator acts on something they saw, with its context saved.
+- A lift by a moderator who did not give the sanction answers 403 for every id, known or not, so the answer reveals nothing. Only the owner gets 404.
+- A notice can be lost, so each account's open connection also reads its sanctions again every 30 seconds, and when a mute or a new account's wait ends. These reads run beside the connection and never hold it up; until the answer comes, the chat stays closed.
 - `ResetName` is accepted from Task 15 on; before that it answers 400.
 - Statuses: `open`, `dismissed`, `acted`. Rows from before M9 are `open`.
 
-- [ ] **Step 1: Failing tests.** `player_and_guest_get_403_and_401`, `removed_moderator_is_refused_at_once`, `queue_order_and_pages`, `detail_has_no_login_or_account_id`, `viewing_is_recorded_once`, `two_moderators_one_decision`, `cannot_act_on_self_owner_or_moderator`, `moderator_cannot_exceed_their_lengths`, `reported_moderator_cannot_see_it`, `report_about_the_owner_only_dismissed_by_the_owner`, `deleted_target_only_dismiss`, `lift_only_own_or_owner`, `held_report_is_not_purged`, `other_origin_refused`, and in the log test `no_text_name_or_id_in_logs`.
+- [ ] **Step 1: Failing tests.** `player_and_guest_get_403_and_401`, `removed_moderator_is_refused_at_once`, `queue_order_and_pages`, `detail_has_no_login_or_account_id`, `viewing_is_recorded_once`, `two_moderators_one_decision`, `cannot_act_on_self_owner_or_moderator`, `moderator_cannot_exceed_their_lengths`, `reported_moderator_cannot_see_it`, `report_about_the_owner_only_dismissed_by_the_owner`, `deleted_target_only_dismiss`, `lift_only_own_or_owner`, `other_origin_refused`, and in the log test `no_text_name_or_id_in_logs`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): moderation routes`
 
@@ -337,15 +344,35 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Rust Book:** ch. 9, ch. 13 (iterators over rows), ch. 17, ch. 18 (an extractor as a trait implementation).
 
+### Task 7B: Holding a report (server, policy)
+
+**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. No other task waits for it.
+
+**Open gap:** a held report when the reporter deletes their account (ADR 048). The owner must settle it before this task.
+
+**Files:** modify `crates/server/src/moderation/{reports,routes}.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`; tests in `tests/it/moderation.rs`.
+
+**Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
+
+**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so.
+
+- [ ] **Step 1: Failing tests.** `held_report_is_not_purged`, `only_the_owner_holds_and_releases`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): hold a report`
+
+**Done when:** the tests pass and the owner has approved the policy sentence.
+
+**Rust Book:** ch. 9.
+
 ### Task 8: Appointing moderators (server)
 
-**Not visual:** QA only. Starts after Task 7; can run in parallel with Tasks 9 and 10.
+**Not visual:** QA only. Starts after Task 7A; can run in parallel with Tasks 9 and 10.
 
 **Files:** modify `moderation/{mod,routes}.rs`; tests in `tests/it/moderation.rs`.
 
-**Behavior:** owner only. `GET /mod/moderators` lists names and dates. `POST /mod/moderators` takes a GitHub login, matches it without case against `auth_identities`, and answers with the display name first; the row is written only with `confirm: true`. The account must exist, have a finished profile and no active ban. `POST /mod/moderators/{handle}/remove` uses a random handle, as mutes and blocks do. Banning a moderator removes the role in the same transaction.
+**Behavior:** owner only. `GET /mod/moderators` lists names and dates. `POST /mod/moderators` takes a GitHub login, matches it without case against `auth_identities`, and answers with the display name first; the row is written only with `confirm: true`. The account must exist, have a finished profile and no active ban. `POST /mod/moderators/{handle}/remove` uses a random handle, as mutes and blocks do. Banning a moderator already removes the role in the same transaction (Task 7A). Appointing locks the account first, as that decision does, so a ban given at the same moment cannot leave a banned moderator. Removing takes the same lock on the account (`FOR NO KEY UPDATE`) before it deletes the row, so a decision or a lift by that moderator is either stored before the removal or refused.
 
-- [ ] **Step 1: Failing tests.** `only_the_owner_appoints`, `unknown_login_is_a_clear_refusal`, `confirm_is_required`, `removal_works_on_the_next_request`, `banning_a_moderator_removes_the_role`.
+- [ ] **Step 1: Failing tests.** `only_the_owner_appoints`, `unknown_login_is_a_clear_refusal`, `confirm_is_required`, `removal_works_on_the_next_request`, `removal_races_a_decision`, `appointing_races_a_ban`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): appoint and remove moderators`
 
@@ -399,7 +426,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 11: The panel: queue, report and decision (client)
 
-**Visual:** QA and Designer. Starts after Tasks 2, 7 and 9. **Conflict risk:** `account_menu.rs`, `main.ftl`.
+**Visual:** QA and Designer. Starts after Tasks 2, 7A and 9. **Conflict risk:** `account_menu.rs`, `main.ftl`.
 
 **Files:** create `crates/client/src/ui/moderation/{mod,queue,report}.rs`; modify `client/src/api.rs`, `ui/{account_menu,mod}.rs`, both `main.ftl`. On the server, `MeView` gains `role: Option<Role>`.
 
@@ -436,7 +463,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 13: Appeals and the reporter's answer (server)
 
-**Not visual:** QA only. Starts after Task 7; can run in parallel with Tasks 9 to 12. **Conflict risk:** migration, `auth/routes.rs`, `privacy.rs`.
+**Not visual:** QA only. Starts after Task 7A; can run in parallel with Tasks 9 to 12. **Conflict risk:** migration, `auth/routes.rs`, `privacy.rs`.
 
 **Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `tests/it/appeals.rs`; modify `routes.rs`, `auth/routes.rs`, `privacy.rs`.
 
@@ -510,7 +537,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 17: Deletion with a sanction, and the ban mark (server)
 
-**Not visual:** QA only. Starts after Task 7. Can run in parallel with slice (b). **Conflict risk:** `privacy.rs`, `auth/routes.rs`.
+**Not visual:** QA only. Starts after Task 7A. Can run in parallel with slice (b). **Conflict risk:** `privacy.rs`, `auth/routes.rs`.
 
 **Files:** create `crates/server/src/moderation/ban_mark.rs`; modify `privacy.rs`, `auth/{mod,routes}.rs`, `receipt.rs` (only to share the key loader); tests in `tests/it/{ban,privacy,auth}.rs`.
 
@@ -646,7 +673,7 @@ It names no button of the build mode, so the interface can rename them.
 
 ### Task 22: What the question report needs from the content (docs)
 
-**Not visual:** QA only. Starts after Task 7.
+**Not visual:** QA only. Starts after Task 7A.
 
 - [ ] Write in ADR 050 which id the client holds for a question in a chapter, a review and a boss (`QuestionId` is unique only inside its master; variants share it) and what the content team needs to find it. Confirm with the Conteúdo and QA Conteúdo bots.
 - [ ] **Commit.** `docs(adr): what a question report stores`
@@ -723,10 +750,10 @@ It names no button of the build mode, so the interface can rename them.
 ## Order and parallel work
 
 - **Start:** 1. Task 2 comes after the M4.6 reference; the server line does not wait for it.
-- **Server line:** 3 → 4 → 5 → 6 → 7. Here 7 means 7A. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17. 7B comes after 21A.
-- **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7 and 9) → 12 → 14 → 15 → 16.
+- **Server line:** 3 → 4 → 5 → 6 → 7A. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17. 7B comes after 21A.
+- **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7A and 9) → 12 → 14 → 15 → 16.
 - **Privacy line:** 17 → 18 → 20; 19 after 10; 21A right after 8 and before 7B; 21B at the end, after 20. The owner merges 7B, 18, 21A and 21B.
-- **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7 is merged; Task 23 also needs 18 (the retention job).
+- **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7A is merged; Task 23 also needs 18 (the retention job).
 - **Last:** 25.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
 - **With M5:** nothing in M9 needs M5. Both change the profile, the account menu and `protocol.rs`; see the table in Global Constraints. For M5's direct messages, see "Room for direct messages": whichever merges second adds the missing line.

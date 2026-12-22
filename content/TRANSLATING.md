@@ -407,6 +407,11 @@ Atlas text itself. They are recorded in `checks/length-baseline.toml` in
 - The baseline only shrinks: a new finding is fixed in the text, and an entry
   whose chapter now fits is removed (a stale entry fails the check).
 
+**Length bias.** The right option must not stand out by its length. Per island
+and language, `check-quiz` fails when it is the longest, or the shortest, in
+more than 45% of the items (islands with 20 or more). Details and the
+baseline: `docs/content-format.md`.
+
 ## Parity checks
 
 Run them from the root of this repository, with `lambdaria-quiz` checked out
