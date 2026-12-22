@@ -390,6 +390,10 @@ error: could not compile `from_duplo` (bin "from_duplo") due to 1 previous error
 9 = "Um segundo `#[from]` para o mesmo tipo pede um segundo `From<ParseIntError>`, e os dois conflitam."
 ```
 
+## incidente-causa-repetida.log
+
+{{quiz:c3-incident-1}}
+
 # `anyhow` com contexto para aplicações
 
 - `anyhow::Result` guarda qualquer erro, com a sua corrente, para código que só relata.
@@ -654,3 +658,7 @@ log: banco inacessivel em banco.interno:5432
 ## armadilha.rs
 
 {{quiz:c5-trap-1}}
+
+## incidente-um-erro-por-vez.log
+
+{{quiz:c5-incident-1}}

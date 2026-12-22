@@ -1,0 +1,129 @@
+id = "python-profiling-and-optimization"
+order = 3
+techniques = ["profile-before-optimizing", "sets-for-membership", "join-instead-of-plus-equals"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#8b1e1e"
+shirt = "#276749"
+pants = "#3a3550"
+hat = "#d4af37"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-built-in-collections", "python-iterators-and-generators"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "placar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_otimizacao_errada.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "girar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "amostragem.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "contar_chamadas.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comparacoes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "montar_texto.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_estoque_lento.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_endpoint_quadratico.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "repetir.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "guardar_resultado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_cache.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_benchmark_frio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "modulos_nativos.py"
+role = "example"
+lang = "python"

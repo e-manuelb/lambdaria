@@ -1,0 +1,63 @@
+"""The workshop's test harness: runs the player's code, then the visible tests.
+
+Two programs load this one file, so they cannot disagree about what passes:
+the browser's worker (`python-worker.js`) and the content job, which checks
+each exercise's solution and start (`crates/content/src/run/workshop.rs`).
+It uses the standard library only and returns its answer as a JSON string.
+"""
+
+import ast
+import json
+import traceback
+
+
+def _error(exc):
+    # Python's own last line, such as "NameError: name 'x' is not defined".
+    text = "".join(traceback.format_exception_only(type(exc), exc)).strip()
+    return json.dumps({"outcome": "error", "message": text})
+
+
+def _assert_line(exc, tests):
+    # The failing `assert` line of the tests, for an assert with no message.
+    lines = tests.splitlines()
+    for frame in reversed(traceback.extract_tb(exc.__traceback__)):
+        if frame.filename == "tests.py" and 0 < frame.lineno <= len(lines):
+            return lines[frame.lineno - 1].strip()
+    return "assert"
+
+
+def lambdaria_run(code, tests):
+    """Runs `code`, then `tests`, in one fresh namespace.
+
+    The tests are the `test_*` functions defined directly in the tests' own
+    source (`def`, at the top level), run in the order they are defined; the
+    first one that does not pass is reported. Their names are read from that
+    source, not from the namespace, so a `test_*` in the player's code
+    neither hides a test nor runs as one. Tests without any such function
+    are an error: "nothing failed" must not read as a pass.
+    """
+    namespace = {"__name__": "__main__"}
+    try:
+        exec(compile(code, "main.py", "exec"), namespace)
+        tree = ast.parse(tests, "tests.py")
+        exec(compile(tree, "tests.py", "exec"), namespace)
+    except BaseException as exc:
+        return _error(exc)
+    # A dict keeps the order and drops a name defined twice.
+    names = dict.fromkeys(
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    )
+    if not names:
+        message = "no top-level test function (def test_...) in the tests"
+        return json.dumps({"outcome": "error", "message": message})
+    for name in names:
+        try:
+            namespace[name]()
+        except AssertionError as exc:
+            message = str(exc) or _assert_line(exc, tests)
+            return json.dumps({"outcome": "fail", "test": name, "message": message})
+        except BaseException as exc:
+            return _error(exc)
+    return json.dumps({"outcome": "pass"})
