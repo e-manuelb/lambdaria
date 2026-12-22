@@ -358,6 +358,8 @@ fn touch_first() -> bool {
 /// event for it, so the caller has to keep the new text itself.
 fn type_edit(field: &HtmlTextAreaElement, edit: &Edit) -> bool {
     let (start, end) = (edit.range.start as u32, edit.range.end as u32);
+    // A selection made upwards (Shift+Up) keeps growing upwards.
+    let direction = field.selection_direction().ok().flatten();
     let _ = field.set_selection_range(start, end);
     // Setting `value` would empty the browser's undo list. `execCommand` is
     // old, but it is the only way to change a field as typing does: Ctrl+Z
@@ -375,7 +377,11 @@ fn type_edit(field: &HtmlTextAreaElement, edit: &Edit) -> bool {
         let _ = field.set_range_text_with_start_and_end(&edit.text, start, end);
     }
     let Edit { selection, .. } = edit;
-    let _ = field.set_selection_range(selection.start as u32, selection.end as u32);
+    let _ = field.set_selection_range_with_direction(
+        selection.start as u32,
+        selection.end as u32,
+        direction.as_deref().unwrap_or("none"),
+    );
     typed
 }
 

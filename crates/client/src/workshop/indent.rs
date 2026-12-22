@@ -84,9 +84,22 @@ fn shift_lines(code: &str, first: usize, selected: Range<usize>, key: EditKey) -
         }
         at += line.len();
     }
+    if text == old {
+        return None;
+    }
+    // The end that stays the same is not part of the edit: undo selects
+    // what was replaced, and the next key would write over it.
+    let same: usize = old
+        .chars()
+        .rev()
+        .zip(text.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    text.truncate(text.len() - same);
     let from = units(&code[..first]);
-    (text != old).then(|| Edit {
-        range: from..from + units(old),
+    Some(Edit {
+        range: from..from + units(&old[..old.len() - same]),
         text,
         selection,
     })
@@ -210,6 +223,26 @@ mod tests {
         check(EditKey::ShiftTab, "[    a\n]    b", "[a\n]    b");
         check(EditKey::ShiftTab, "    [ab]", "[ab]");
         check(EditKey::ShiftTab, "  [  a\n  ]  b", "[a\n]b");
+    }
+
+    /// Undo selects what an edit replaced, so an edit replaces no more than
+    /// it has to.
+    #[test]
+    fn an_edit_leaves_out_the_end_that_stays() {
+        let shift = |code: &str, selection| {
+            let edit = edit(code, selection, EditKey::ShiftTab).unwrap();
+            (edit.range, edit.text)
+        };
+        assert_eq!(shift("x = 1\n    abc = 2", 14..14), (6..10, String::new()));
+        assert_eq!(shift("      a", 6..6), (0..4, String::new()));
+        assert_eq!(shift("    ", 4..4), (0..4, String::new()));
+        // "é🐍" is 3 units; the last line's text stays out of the edit.
+        assert_eq!(
+            shift("é🐍\n    ã🐍\n    ç🐍", 4..19),
+            (4..16, "ã🐍\n".to_string())
+        );
+        let tab = edit("ã\n🐍 é", 0..5, EditKey::Tab).unwrap();
+        assert_eq!((tab.range, tab.text), (0..2, "    ã\n    ".to_string()));
     }
 
     #[test]

@@ -70,11 +70,11 @@ web-sys = { version = "0.3", features = [
   "RequestInit",
   "Response",
   "Headers",
-  # The first-login form's submit event (src/ui/first_login.rs).
   # The caret's line in the workshop's code field, kept in view
   # (src/ui/ide/workshop.rs).
   "ScrollIntoViewOptions",
   "ScrollLogicalPosition",
+  # The first-login form's submit event (src/ui/first_login.rs).
   # A guest's signed receipts kept in `localStorage` (src/storage.rs).
   "Storage",
   "SubmitEvent",
