@@ -82,7 +82,7 @@ const NEW = [
   ['workshop-download-failed-title', 'O download falhou', 'The download failed', 'download card after a failure'],
   ['workshop-download-failed-body', 'Confira a conexão e tente de novo.', 'Check your connection and try again.', 'download card after a failure'],
   ['workshop-retry', 'Tentar de novo', 'Try again', 'download card after a failure'],
-  ['workshop-mark-not-kept', 'Este navegador não deixou guardar a marca: ela some ao recarregar.', 'This browser did not let us keep the mark: it goes away on reload.', 'note under the list when localStorage is blocked'],
+  ['workshop-mark-not-kept', 'Este navegador não deixou guardar a marca: ela some ao recarregar.', 'This browser did not let us keep the mark: it goes away on reload.', 'IDE terminal, under a pass just marked, when localStorage is blocked'],
   ['workshop-downloading', 'Baixando { $track }…', 'Downloading { $track }…', 'download progress'],
   ['workshop-progress', '{ $got } de { $size } MB', '{ $got } of { $size } MB', 'download progress'],
   ['workshop-ide-title', 'Oficina · { $title }', 'Workshop · { $title }', 'IDE title bar'],

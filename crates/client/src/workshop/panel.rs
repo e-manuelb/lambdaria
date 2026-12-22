@@ -37,9 +37,10 @@ pub fn megabytes(bytes: u64, lang: Lang) -> String {
     }
 }
 
-/// How long a loading worker may stay silent after `loaded` bytes. While
-/// it downloads it reports every 100 kB; once it has every file it starts
-/// Python in silence, which takes a slow phone a while.
+/// How long a loading worker may stay silent after `loaded` bytes. It
+/// reports while bytes arrive, and the full size only when it has every
+/// file; then it starts Python in silence, which takes a slow phone a
+/// while.
 pub fn stall_limit(loaded: u64) -> Duration {
     if loaded < RUNTIME_BYTES {
         Duration::from_secs(20)
@@ -144,6 +145,8 @@ fn read_done(store: &impl Store) -> Result<Vec<String>, StorageError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shelf {
     Loading,
+    /// It failed, and the player asked for it again.
+    Retrying,
     Failed(ContentError),
     Ready(Vec<ExerciseView>),
 }
@@ -151,11 +154,12 @@ pub enum Shelf {
 impl Shelf {
     /// Whether the track gets a place in the panel. A list that failed to
     /// load has one too: hiding it would read as "no exercises", and the
-    /// "Try again" button is there.
+    /// "Try again" button is there. It keeps the place while it is tried
+    /// again, so nothing disappears under the player's finger.
     pub fn has_place(&self) -> bool {
         match self {
             Shelf::Loading => false,
-            Shelf::Failed(_) => true,
+            Shelf::Retrying | Shelf::Failed(_) => true,
             Shelf::Ready(list) => !list.is_empty(),
         }
     }
@@ -318,6 +322,7 @@ mod tests {
     fn a_failed_list_keeps_its_place_and_an_empty_one_has_none() {
         assert!(!Shelf::Loading.has_place());
         assert!(Shelf::Failed(ContentError::Network).has_place());
+        assert!(Shelf::Retrying.has_place());
         assert!(!Shelf::Ready(Vec::new()).has_place());
     }
 

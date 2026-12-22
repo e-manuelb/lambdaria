@@ -10,11 +10,31 @@ import ast
 import json
 import traceback
 
+# The longest message, in characters. The player's code words it, and a page
+# that has to show 50 MB of it freezes.
+MESSAGE_LIMIT = 2000
+
+
+def _cut(text):
+    # A Python string counts whole characters, so none is cut in half. The
+    # mark is not a word: the page is shown in more than one language.
+    if len(text) <= MESSAGE_LIMIT:
+        return text
+    return text[:MESSAGE_LIMIT] + " […]"
+
 
 def _error(exc):
     # Python's own last line, such as "NameError: name 'x' is not defined".
     text = "".join(traceback.format_exception_only(type(exc), exc)).strip()
-    return json.dumps({"outcome": "error", "message": text})
+    return json.dumps({"outcome": "error", "message": _cut(text)})
+
+
+def _words(exc):
+    # The player's own exception class may have a `__str__` that raises.
+    try:
+        return str(exc)
+    except BaseException:
+        return ""
 
 
 def _assert_line(exc, tests):
@@ -63,7 +83,7 @@ def lambdaria_run(code, tests):
                 # The first test that does not pass decides the outcome.
                 if not isinstance(exc, AssertionError):
                     return _error(exc)
-                message = str(exc) or _assert_line(exc, tests)
+                message = _cut(_words(exc) or _assert_line(exc, tests))
                 first = {"outcome": "fail", "test": name, "message": message}
             failed += 1
     if first is None:

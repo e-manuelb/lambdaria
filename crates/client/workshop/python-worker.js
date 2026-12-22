@@ -5,7 +5,8 @@
 // it when a run takes longer than 5 seconds.
 //
 // Protocol (all messages are strings):
-//   worker -> page  {"loaded": bytes} while the runtime downloads;
+//   worker -> page  {"loaded": bytes} while the runtime downloads, and
+//                   once with the full size when every file is in;
 //   worker -> page  "ready" once Pyodide has loaded, or
 //                   {"load_failed": "..."} when it could not;
 //   page -> worker  a job as JSON, {"code": "...", "tests": "..."};
@@ -41,17 +42,26 @@ const FILES = {
 // same file, so an exercise it accepted behaves the same here.
 const HARNESS_URL = "/workshop/harness.py";
 
-// Progress is posted once per this many bytes, not once per chunk.
-const PROGRESS_STEP = 100_000;
+const TOTAL = Object.values(FILES).reduce((a, b) => a + b, 0);
+
+// While bytes arrive, progress is posted this often, not once per chunk.
+// The page gives up on a worker that is silent for long, so every post
+// counts, even one that repeats the number before it.
+const PROGRESS_MS = 100;
 
 const loaded = {};
-let posted = 0;
+let shown = 0;
+let postedAt = 0;
 function report(name, bytes) {
   loaded[name] = bytes;
   const sum = Object.values(loaded).reduce((a, b) => a + b, 0);
-  if (sum - posted >= PROGRESS_STEP) {
-    posted = sum;
-    self.postMessage(JSON.stringify({ loaded: sum }));
+  // A file read a second time starts from zero: the number waits there
+  // instead of going back. The full size is only posted at the end, once
+  // every file is checked, because the page then waits for Python.
+  shown = Math.max(shown, Math.min(sum, TOTAL - 1));
+  if (performance.now() - postedAt >= PROGRESS_MS) {
+    postedAt = performance.now();
+    self.postMessage(JSON.stringify({ loaded: shown }));
   }
 }
 
@@ -105,6 +115,7 @@ const runner = (async () => {
     fetchHarness(),
     ...Object.keys(FILES).map(download),
   ]);
+  self.postMessage(JSON.stringify({ loaded: TOTAL }));
   // Pyodide fetches its files by itself: while it loads, `fetch` answers
   // with the bytes checked above. (The two `.mjs` files are imported, not
   // fetched, and come from the browser cache.)
@@ -144,6 +155,15 @@ runner.then(
   (e) => self.postMessage(JSON.stringify({ load_failed: String(e) })),
 );
 
+// The harness cuts the messages it answers with. This is for an error of
+// the harness itself, which the player's code can cause and word: the page
+// would freeze on a huge text. Half of a two-unit character is not kept.
+const ERROR_LIMIT = 2000;
+function cut(text) {
+  if (text.length <= ERROR_LIMIT) return text;
+  return text.slice(0, ERROR_LIMIT).replace(/[\uD800-\uDBFF]$/, "") + " […]";
+}
+
 // The page sends a job only after "ready".
 self.onmessage = async (event) => {
   try {
@@ -151,6 +171,6 @@ self.onmessage = async (event) => {
     const job = JSON.parse(event.data);
     self.postMessage(run(String(job.code), String(job.tests)));
   } catch (e) {
-    self.postMessage(JSON.stringify({ outcome: "error", message: String(e) }));
+    self.postMessage(JSON.stringify({ outcome: "error", message: cut(String(e)) }));
   }
 };

@@ -135,7 +135,16 @@ impl Workshop {
         if known {
             return;
         }
-        self.set_shelf(track, lang, Shelf::Loading);
+        self.load(track, lang, Shelf::Loading);
+    }
+
+    fn fetch_again(self, track: Track, lang: Lang) {
+        self.load(track, lang, Shelf::Retrying);
+    }
+
+    /// Fetches the list of `track`; `meanwhile` stands for it until then.
+    fn load(self, track: Track, lang: Lang, meanwhile: Shelf) {
+        self.set_shelf(track, lang, meanwhile);
         spawn_local(async move {
             let base = api::api_base(SERVER_URL);
             let shelf = match fetch_workshop(&base, track, lang).await {
@@ -144,13 +153,6 @@ impl Workshop {
             };
             self.set_shelf(track, lang, shelf);
         });
-    }
-
-    fn fetch_again(self, track: Track, lang: Lang) {
-        self.shelves.update(|s| {
-            s.retain(|s| s.0 != track || s.1 != lang);
-        });
-        self.fetch(track, lang);
     }
 
     pub fn set_shelf(self, track: Track, lang: Lang, shelf: Shelf) {
@@ -348,7 +350,7 @@ fn log_load_failure(why: &str) {
 /// The Workshop tab for `track`.
 pub(super) fn workshop_view(ws: Workshop, lang: Lang, track: Track) -> AnyView {
     let list = match ws.shelf(track, lang) {
-        Shelf::Loading => {
+        Shelf::Loading | Shelf::Retrying => {
             return view! { <p class="cat-msg" role="status">{t(lang, "lessons-loading")}</p> }
                 .into_any();
         }

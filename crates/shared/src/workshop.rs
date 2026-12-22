@@ -18,6 +18,7 @@ use crate::content::IslandRef;
 /// message) or internal ones (the runtime did not load, the tests have no
 /// test function); the client wraps them in a translated sentence, so no
 /// interface text lives here.
+/// The harness cuts a long one, and ends it with `[…]`.
 // Book ch. 6 (enums): each variant carries only the data that case needs;
 // `Timeout` carries none. serde's `tag = "outcome"` writes the variant's
 // name as a field next to the variant's data.

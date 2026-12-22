@@ -1206,6 +1206,50 @@ mod python_workshop {
         );
     }
 
+    /// The player's code words the messages, so the harness cuts a long
+    /// one, always between two characters, and marks the cut.
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn long_messages_are_cut() {
+        const LIMIT: usize = 2000;
+        let runner = runner("long-messages");
+        let failed = |assertion: &str| {
+            let tests = format!("def test_a():\n    {assertion}\n");
+            match runner.run_tests("", &tests).unwrap() {
+                RunOutcome::Fail { message, .. } => message,
+                outcome => panic!("{assertion}: {outcome:?}"),
+            }
+        };
+        // Book ch. 8 (strings): "é" is 2 bytes and "😀" is 4 (and two units
+        // in JavaScript), but each is one character to Python and `chars`.
+        let at_limit = "é😀".repeat(LIMIT / 2);
+        assert_eq!(failed("assert False, 'é😀' * 1000"), at_limit);
+        let one_over = failed("assert False, 'é😀' * 1000 + 'x'");
+        assert_eq!(one_over, format!("{at_limit} […]"));
+
+        // An exception, with its name before the text; 5 MB of it.
+        let code = "raise ValueError('é😀' * 1_000_000)\n";
+        let RunOutcome::Error { message } = runner.run_tests(code, "").unwrap() else {
+            panic!("an exception is an error");
+        };
+        assert!(message.starts_with("ValueError: é😀"));
+        assert!(message.ends_with(" […]"));
+        assert_eq!(message.chars().count(), LIMIT + 4);
+
+        // An exception whose text cannot be made still has an answer.
+        let broken = "class E(AssertionError):\n    def __str__(self): raise KeyError\n";
+        let tests = "def test_a():\n    raise E()\n";
+        assert_eq!(
+            runner.run_tests(broken, tests).unwrap(),
+            RunOutcome::Fail {
+                test: "test_a".to_string(),
+                message: "raise E()".to_string(),
+                failed: 1,
+                total: 1,
+            }
+        );
+    }
+
     /// The harness the browser worker runs, on the table that the Rust
     /// check answers in `tests/workshop.rs`.
     #[test]

@@ -3,6 +3,7 @@
 //! state and the runs are in `ui/workshop.rs`.
 
 use lambdaria_shared::workshop::RunOutcome;
+use leptos::attr::custom::custom_attribute;
 use leptos::prelude::*;
 
 use super::highlight::{Code, Highlighter};
@@ -189,6 +190,7 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                 <div aria-hidden="true" inner_html=move || code.with(|code| code_html(code))></div>
                 <textarea aria-label=CODE_FILE spellcheck="false" autocomplete="off"
                     autocapitalize="off"
+                    {..custom_attribute("autocorrect", "off")}
                     prop:value=code.get_untracked() on:input=on_input></textarea>
             </div>
         }
