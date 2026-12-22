@@ -1100,11 +1100,11 @@ error: TimeoutError
 ```panel
 kind = "table"
 title = "The two deadlines"
-caption = "`/slow` takes 3 s; the 1 s read timeout frees the thread in 1 s."
+caption = "`/slow` takes 3 s; the 1 s read timeout gives up in 1 s."
 header = ["Deadline", "Without it"]
 rows = [
-  ["connect", "the operating system gives up after ~2 min, resending the SYN (synchronize)"],
-  ["read", "the thread stays stuck forever"],
+  ["connect", "the OS gives up after ~2 min, resending SYN (synchronize); Node fetch: ~10 s"],
+  ["read", "it waits minutes, or forever"],
 ]
 ```
 

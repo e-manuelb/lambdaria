@@ -43,6 +43,11 @@ track = "go"
 name = "busca_binaria.go"
 command = "go run busca_binaria.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "busca-binaria.ts"
+command = "node busca-binaria.ts"
+
 [[chapters.files]]
 name = "incidente-busca-cliente.log"
 role = "incident"
@@ -77,6 +82,11 @@ command = "python3 ordenar_compensa.py"
 track = "go"
 name = "ordenar_compensa.go"
 command = "go run ordenar_compensa.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ordenar-compensa.ts"
+command = "node ordenar-compensa.ts"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -182,6 +192,32 @@ name = "primeira_ocorrencia.go"
 role = "example"
 lang = "go"
 command = "go run primeira_ocorrencia.go"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-5"
+
+[[chapters.variants.files]]
+name = "meio-sem-estouro.ts"
+role = "example"
+lang = "typescript"
+command = "node meio-sem-estouro.ts"
+
+[[chapters.variants.files]]
+name = "primeira-ocorrencia.ts"
+role = "example"
+lang = "typescript"
+command = "node primeira-ocorrencia.ts"
 
 [[chapters]]
 index = 4

@@ -42,6 +42,11 @@ track = "go"
 name = "contar_passos.go"
 command = "go run contar_passos.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "contar-passos.ts"
+command = "node contar-passos.ts"
+
 [[chapters]]
 index = 2
 
@@ -70,6 +75,11 @@ command = "python3 estimar.py"
 track = "go"
 name = "estimar.go"
 command = "go run estimar.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "estimar.ts"
+command = "node estimar.ts"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -111,6 +121,11 @@ command = "python3 interseccao.py"
 track = "go"
 name = "interseccao.go"
 command = "go run interseccao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "interseccao.ts"
+command = "node interseccao.ts"
 
 [[chapters]]
 index = 4

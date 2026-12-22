@@ -243,6 +243,46 @@ list: 1 arrow, 2 hops to bread
 23 = "The new node points to the old first one: nobody moves."
 ```
 
+```typescript name=slots.ts
+type ListNode = { item: string; next: ListNode | null };
+
+// array: inserting at the start shifts everyone
+const arr = ["coffee", "bread", "eggs", ""];
+let shifts = 0;
+for (let i = 2; i >= 0; i--) {
+  arr[i + 1] = arr[i]!;
+  shifts++;
+}
+arr[0] = "milk";
+console.log(`array: ${shifts} shifts, arr[2] = ${arr[2]}`);
+
+// list: inserting at the start changes 1 arrow
+let head: ListNode = {
+  item: "coffee",
+  next: { item: "bread", next: { item: "eggs", next: null } },
+};
+head = { item: "milk", next: head };
+
+// read position 2: follow the arrows
+let current = head;
+let hops = 0;
+for (let i = 0; i < 2; i++) {
+  current = current.next!;
+  hops++;
+}
+console.log(`list: 1 arrow, ${hops} hops to ${current.item}`);
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+7 = "Back to front, or an item overwrites its neighbor."
+18 = "The new node points to the old first one: nobody moves."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -635,6 +675,90 @@ rows = [
 
 {{quiz:c2-incident-4}}
 
+# Inside the array {track=js-ts}
+
+- A full array moves to a bigger block; growth is proportional, so push is amortized O(1).
+- shift and unshift renumber every item: draining a long queue with shift can turn O(n²). Keep a head index.
+- new Array(n) makes holes, not values.
+- Items side by side are kind to the cache.
+
+## ideia.md
+
+```md
+# Inside the array
+- An array has a `length` and, in V8, a block of slots that can be larger.
+- Full? V8 gets a block about **1.5×** bigger and copies: **amortized O(1)**.
+- The language promises neither the factor nor a way to read the capacity.
+- `new Array(n)` has `n` **holes**: `0 in a` is false, and `map` skips them.
+- `unshift` and `shift` renumber every item; `push` and `pop` touch only the end.
+- A queue: read with a **head index** and drop the used part now and then.
+```
+
+```notes
+3 = "A factor of this V8 version, not a promise."
+```
+
+```panel
+kind = "flow"
+title = "A queue with a head index"
+steps = [
+  "`queue.push(x)`",
+  "`queue[head++]`",
+  "half already read",
+  "`queue = queue.slice(head); head = 0`",
+]
+```
+
+## growth.ts
+
+```typescript
+const N = 1_000_000;
+
+// items copied until N fit, for a given growth rule
+function copies(grow: (cap: number) => number): number {
+  let total = 0;
+  for (let cap = 10; cap < N; cap = grow(cap)) total += cap;
+  return total;
+}
+
+const show = (value: number) => value.toLocaleString("en-US");
+console.log(`x1.5: ${show(copies((cap) => cap + (cap >> 1)))} copies`);
+console.log(`+10: ${show(copies((cap) => cap + 10))} copies`);
+
+const sized = new Array<string>(3);
+console.log("new Array(3):", sized.length, "0 in it:", 0 in sized);
+sized[0] = "a";
+console.log(sized);
+```
+
+```output
+x1.5: 2,430,972 copies
++10: 49,999,500,000 copies
+new Array(3): 3 0 in it: false
+[ 'a', <2 empty items> ]
+```
+
+```notes
+6 = "`cap` is the slot count: each time it fills, everything is copied."
+14 = "Three holes: a length, and no items."
+17 = "Only index 0 exists; the rest prints as empty items."
+```
+
+```panel
+kind = "table"
+title = "1,000,000 items, counting copies"
+caption = "Proportional: a few times n. Fixed step: n²/20."
+header = ["Growth", "Copies", "Per push"]
+rows = [
+  ["×1.5 step", "~2.4 million", "2.4"],
+  ["+10 step", "~50 billion", "~50 thousand"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-5}}
+
 # Moving the arrows
 
 - Reversing a list is one pass with three references: I save the next one, turn the arrow back to the previous one and move both forward. O(n) time, O(1) memory.
@@ -993,6 +1117,63 @@ cycle? true
 33 = "Comparing pointers asks whether it is the same node."
 ```
 
+```typescript name=arrows.ts
+type ListNode = { item: string; next: ListNode | null };
+
+function reverse(head: ListNode | null): ListNode | null {
+  let prev: ListNode | null = null;
+  let current = head;
+  while (current !== null) {
+    const next: ListNode | null = current.next;
+    current.next = prev;
+    prev = current;
+    current = next;
+  }
+  return prev;
+}
+
+function walk(head: ListNode) {
+  let slow = head;
+  let fast: ListNode | null = head;
+  let cycle = false;
+  while (fast !== null && fast.next !== null && !cycle) {
+    slow = slow.next!;
+    fast = fast.next.next;
+    cycle = slow === fast;
+  }
+  return { slow, cycle };
+}
+
+let list: ListNode | null = null;
+for (const item of ["juice", "milk", "eggs", "bread", "coffee"]) {
+  list = { item, next: list };
+}
+const head = reverse(list)!;
+const items: string[] = [];
+for (let n: ListNode | null = head; n !== null; n = n.next) items.push(n.item);
+console.log([...items, "∅"].join(" → "));
+console.log(`middle: ${walk(head).slow.item}`);
+console.log(`cycle? ${walk(head).cycle}`);
+
+let last = head;
+while (last.next !== null) last = last.next;
+last.next = head.next; // coffee → milk
+console.log(`cycle? ${walk(head).cycle}`);
+```
+
+```output
+juice → milk → eggs → bread → coffee → ∅
+middle: eggs
+cycle? false
+cycle? true
+```
+
+```notes
+7 = "Save the next node before turning the arrow."
+21 = "The fast one takes two steps for each step of the slow one."
+22 = "`===` asks whether it is the same node, not equal content."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1227,6 +1408,66 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-4}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```
+
+# Going deeper: the price of each step and where the cycle starts {track=js-ts}
+
+- Inserting in the middle is O(n) in both: splice moves the slots after the point; a linked list walks node by node, with a likely cache miss per hop.
+- In 64-bit Node 26, a node with two fields takes 40 bytes; an array slot takes 8.
+- After Floyd's meeting, I move one pointer back to the head and walk both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each step.
+- Inserting in the middle is O(n) in both.
+- `splice` shifts slots that sit side by side, work the CPU does fast.
+- A linked list walks node by node, and each hop can be a **cache miss**: a trip to main memory.
+- JavaScript has no built-in linked list: each node is your own object, with a header before its fields.
+- More objects, more work for the **garbage collector**.
+```
+
+```panel
+kind = "table"
+title = "Per stored item"
+caption = "The value itself is not counted. Node 26, 64-bit."
+header = ["", "array", "linked nodes"]
+rows = [
+  ["memory", "8 B (slot)", "40 B (node with two fields)"],
+  ["extra", "spare slots", "1 object per item"],
+  ["read position i", "O(1)", "O(n)"],
+  ["insert in the middle", "O(n), block move", "O(n), one hop per node"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-5}}
 
 ## ciclo.md
 
