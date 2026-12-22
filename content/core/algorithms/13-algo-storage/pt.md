@@ -395,7 +395,7 @@ aleatória 1462 folhas,  68% cheias, 723 tocadas
 ```
 
 ```notes
-18 = "Folhas tocadas no fim."
+18 = "Folhas tocadas no fim: as páginas que precisam estar na memória."
 21 = "Split na ponta direita: a folha cheia fica cheia e a nova começa só com a chave nova. Sequência não deixa folha meio vazia."
 24 = "Split no meio: duas folhas pela metade, no índice todo."
 45 = "Semente fixa para repetir a saída; faz o papel do `UUID.randomUUID()`."
@@ -464,7 +464,7 @@ aleatoria 1462 folhas,  68% cheias, 723 tocadas
 ```
 
 ```notes
-32 = "Folhas tocadas no fim."
+32 = "Folhas tocadas no fim: as páginas que precisam estar na memória."
 37 = "Split na ponta: a folha cheia fica cheia e a nova começa só com a chave nova. Sem folha meio vazia."
 38 = "Split no meio: duas folhas pela metade, no índice todo."
 51 = "Semente fixa, para repetir a saída; faz o papel de um UUID v4."

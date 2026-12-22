@@ -395,7 +395,7 @@ random    1462 leaves,  68% full, 723 touched
 ```
 
 ```notes
-18 = "Leaves touched at the end."
+18 = "Leaves touched at the end: the pages that need to be in memory."
 21 = "Edge split: the full leaf stays full and the new one starts with only the new key. A sequence leaves no half-empty leaf."
 24 = "Middle split: two half leaves, all over the index."
 45 = "Fixed seed, to repeat the output; stands for `UUID.randomUUID()`."
@@ -464,7 +464,7 @@ random    1462 leaves,  68% full, 723 touched
 ```
 
 ```notes
-32 = "Leaves touched at the end."
+32 = "Leaves touched at the end: the pages that need to be in memory."
 37 = "Edge split: the full leaf stays full and the new one starts with only the new key. A sequence leaves no half-empty leaf."
 38 = "Middle split: two half leaves, all over the index."
 51 = "Fixed seed, to repeat the output; stands for a UUID v4."
