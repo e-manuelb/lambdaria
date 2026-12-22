@@ -311,8 +311,11 @@ pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), Rep
     let mut tx = pool.begin().await?;
     // Locks the reporter's account row until the commit, so two tabs of
     // one account count and insert one after the other and cannot both
-    // pass the limit.
-    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+    // pass the limit. `NO KEY`: storing a report also takes a key-share lock
+    // on the reported account, for its foreign key. A plain `FOR UPDATE`
+    // would hold that up, and two players who report each other at once
+    // would each wait for the other (a deadlock).
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
         .bind(new.reporter)
         .execute(&mut *tx)
         .await?;
@@ -441,6 +444,8 @@ impl Watchers {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[tokio::test]
@@ -493,5 +498,99 @@ mod tests {
         drop(watchers.watch(1));
         watchers.changed(1);
         assert!(watchers.by_account.lock().unwrap().is_empty());
+    }
+
+    async fn new_account(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    /// `reporter` reports `reported`, with no message and no details.
+    async fn plain_report(pool: &PgPool, reporter: i64, reported: i64) -> Result<(), ReportError> {
+        let new = NewReport {
+            reporter,
+            reported,
+            room: "r",
+            msg: None,
+            details: None,
+        };
+        report(pool, &new).await
+    }
+
+    async fn reports_stored(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM reports")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    /// Runs two reports, each given as (reporter, reported), that certainly
+    /// overlap. `reports` can be read but not written until both wait for a
+    /// lock: for that table, with the count of the hour already read, or for
+    /// the other report to end.
+    async fn report_at_once(
+        pool: &PgPool,
+        first: (i64, i64),
+        second: (i64, i64),
+    ) -> [Result<(), ReportError>; 2] {
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE reports IN SHARE MODE")
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        let release = async {
+            let both_wait = async {
+                while sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )
+                .fetch_one(pool)
+                .await
+                .unwrap()
+                    < 2
+                {}
+            };
+            tokio::time::timeout(Duration::from_secs(20), both_wait)
+                .await
+                .expect("both reports reach a lock");
+            held.rollback().await.unwrap();
+        };
+        // Book ch. 17 (join!): the three run together, and the results come
+        // back once all of them are over.
+        let (first, second, ()) = tokio::join!(
+            plain_report(pool, first.0, first.1),
+            plain_report(pool, second.0, second.1),
+            release,
+        );
+        [first, second]
+    }
+
+    #[sqlx::test]
+    async fn two_players_who_report_each_other_at_once_are_both_heard(pool: PgPool) {
+        let (ana, bia) = (new_account(&pool).await, new_account(&pool).await);
+        let both = report_at_once(&pool, (ana, bia), (bia, ana)).await;
+        assert!(matches!(both, [Ok(()), Ok(())]), "{both:?}");
+        assert_eq!(reports_stored(&pool).await, 2);
+    }
+
+    #[sqlx::test]
+    async fn two_tabs_at_once_do_not_pass_the_hourly_limit(pool: PgPool) {
+        let (ana, bia) = (new_account(&pool).await, new_account(&pool).await);
+        // One report is left in the hour, and both tabs want it.
+        for _ in 1..REPORTS_PER_HOUR {
+            plain_report(&pool, ana, bia).await.unwrap();
+        }
+        let both = report_at_once(&pool, (ana, bia), (ana, bia)).await;
+        assert!(
+            matches!(
+                both,
+                [Ok(()), Err(ReportError::OverLimit { .. })]
+                    | [Err(ReportError::OverLimit { .. }), Ok(())]
+            ),
+            "{both:?}"
+        );
+        assert_eq!(reports_stored(&pool).await, REPORTS_PER_HOUR);
     }
 }
