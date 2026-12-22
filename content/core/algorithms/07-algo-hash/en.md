@@ -407,7 +407,7 @@ func main() {
 
 ## armadilha.go
 
-{{quiz:c2-trap-3}}
+{{quiz:c2-trap-4}}
 
 # hashCode picks the slot, equals decides
 
@@ -673,7 +673,7 @@ recovered: runtime error: hash of unhashable type []string
 
 ## incidente-cache.log
 
-{{quiz:c3-incident-3}}
+{{quiz:c3-incident-4}}
 
 # Seen it, count and cache
 

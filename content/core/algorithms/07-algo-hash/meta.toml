@@ -88,7 +88,7 @@ command = "go run crescimento.go"
 name = "armadilha.go"
 role = "trap"
 lang = "go"
-slot = "c2-trap-3"
+slot = "c2-trap-4"
 
 [[chapters]]
 index = 3
@@ -149,7 +149,7 @@ command = "go run contrato.go"
 name = "incidente-cache.log"
 role = "incident"
 lang = "log"
-slot = "c3-incident-3"
+slot = "c3-incident-4"
 
 [[chapters]]
 index = 4

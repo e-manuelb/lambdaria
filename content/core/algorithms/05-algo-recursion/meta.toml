@@ -94,7 +94,7 @@ lang = "md"
 name = "incidente-categoria.log"
 role = "incident"
 lang = "log"
-slot = "c2-incident-3"
+slot = "c2-incident-4"
 
 [[chapters.variants.files]]
 name = "soma_aninhada.go"
