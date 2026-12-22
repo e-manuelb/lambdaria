@@ -100,7 +100,7 @@ GitHub OAuth app, and the login must be testable without the network.
   type's `Debug` prints `<redacted>`, and sign-in logs only "signed in".
   Neither are the client secret, the OAuth code, the access token or the
   state: `GitHubSettings`' `Debug` hides the secret, provider errors carry
-  no text from GitHub, and `tests/login_logs.rs` runs the flow at `TRACE`
+  no text from GitHub, and `tests/logs/login_logs.rs` runs the flow at `TRACE`
   and checks the captured logs.
 - GitHub's root certificates come with `webpki-roots` updates
   (`cargo update`), not from the image.
@@ -118,7 +118,7 @@ GitHub OAuth app, and the login must be testable without the network.
   `github.rs`, `oauth_state.rs`, `routes.rs`, `mod.rs`), `client_origin`,
   `login_allowlist` and the GitHub credentials in
   `crates/server/src/config.rs` and `Settings`, `ws::upgrade`,
-  `crates/server/tests/auth.rs`, `login_logs.rs` and `support/`,
+  `crates/server/tests/it/auth.rs`, `tests/logs/login_logs.rs` and `tests/support/`,
   `deploy/staging/compose.yml` and the CI and deploy steps that check
   `/auth/dev`.
 

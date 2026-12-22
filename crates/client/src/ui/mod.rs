@@ -34,6 +34,7 @@ pub mod replaced;
 pub mod report;
 pub mod review;
 pub mod toast;
+pub mod workshop;
 
 use lambdaria_shared::protocol::{Look, PlayerId};
 use leptos::prelude::*;

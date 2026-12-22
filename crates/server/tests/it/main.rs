@@ -19,6 +19,7 @@ mod build_github;
 mod build_incidents;
 mod build_store;
 mod chat;
+mod chat_mute;
 mod content;
 mod db;
 mod health;

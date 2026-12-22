@@ -86,7 +86,7 @@ jobs:
       # the head of main), with a fake `git`: no network, a second or two.
       # Runs on the light path too, so it can never be skipped.
       - name: Test the deploy guard script
-        run: .github/scripts/deploy-is-head-test.sh
+        run: .github/scripts/deploy-gate-test.sh
 
       # Installs the toolchain set in rust-toolchain.toml, with rustfmt,
       # clippy and the wasm32-unknown-unknown target.

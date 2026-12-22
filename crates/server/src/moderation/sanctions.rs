@@ -6,6 +6,7 @@
 //! history: there is no `lifted` row for it, since nobody lifted it.
 
 use std::fmt;
+use std::time::Duration;
 
 use lambdaria_shared::moderation::{
     ModAction, ModMessage, OwnSanction, ReportCategory, Role, SanctionKind, SanctionLength,
@@ -55,6 +56,60 @@ pub async fn active(db: impl PgExecutor<'_>, account: i64) -> Result<ActiveSanct
         }
     }
     Ok(active)
+}
+
+/// The SQL condition for "this account may write in the chat": no chat mute
+/// and no ban is active on it, with "active" as in [`active`]. `$1` must be
+/// the account's id in the query that uses it.
+///
+/// `chat::store` puts it in the `WHERE` of its insert, so the check and the
+/// write are one statement. Whatever a connection believes, a message from a
+/// sanctioned account is not stored.
+pub const MAY_WRITE_SQL: &str = "NOT EXISTS (
+    SELECT 1 FROM sanctions
+    WHERE account_id = $1 AND kind IN ('chat_mute', 'ban')
+      AND lifted_at IS NULL AND ends_at > now()
+)";
+
+/// What keeps an account from writing in the chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatHold {
+    /// When it ends (unix seconds), rounded up, so the player is never shown
+    /// a time before the real one.
+    pub until: u64,
+    /// How long that is from now, not rounded: for a timer.
+    pub left: Duration,
+}
+
+/// Whether a sanction keeps `account` from writing in the chat, and until
+/// when: `None` exactly when [`MAY_WRITE_SQL`] holds.
+///
+/// A ban counts too, so under a ban and a mute this is the later of the two
+/// ends: the moment the account may really write again.
+// Book ch. 6 (Option): "no sanction" is `None`, not a time in the past that
+// every caller would have to compare with the clock.
+pub async fn chat_state(
+    db: impl PgExecutor<'_>,
+    account: i64,
+) -> Result<Option<ChatHold>, sqlx::Error> {
+    // Both numbers from the database clock, so the server's clock does not
+    // need to agree with it.
+    let row: Option<(i64, f64)> = sqlx::query_as(
+        "SELECT ceil(extract(epoch FROM ends_at))::bigint,
+                extract(epoch FROM ends_at - now())::float8
+         FROM sanctions
+         WHERE account_id = $1 AND kind IN ('chat_mute', 'ban')
+           AND lifted_at IS NULL AND ends_at > now()
+         ORDER BY ends_at DESC LIMIT 1",
+    )
+    .bind(account)
+    .fetch_optional(db)
+    .await?;
+    // Both are positive: the end is in the future.
+    Ok(row.map(|(until, left)| ChatHold {
+        until: until.unsigned_abs(),
+        left: Duration::from_secs_f64(left),
+    }))
 }
 
 /// A sanction to give.

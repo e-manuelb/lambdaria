@@ -1,0 +1,20 @@
+id = "checks"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "finding.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpstan analyse --level 8 finding.php"
+deps = ["phpstan"]
+
+[[chapters.files]]
+name = "PriceTest.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpunit PriceTest.php"
+deps = ["phpunit"]

@@ -11,7 +11,9 @@ name: content
 # packages of crates/content/data/js-ts-examples; Go examples on the pinned
 # Go toolchain, with the pinned modules of crates/content/data/go-examples;
 # C# examples on the pinned .NET SDK, with the pinned NuGet packages of
-# crates/content/data/csharp-examples;
+# crates/content/data/csharp-examples; PHP examples on the pinned php image,
+# with the pinned Composer and the locked packages of
+# crates/content/data/php-examples;
 # shell (bash) examples on Ubuntu 24.04's bash 5.2, in a sandbox (an
 # unprivileged user, no network, a throwaway folder).
 # Each language has its own job, and they run in parallel. It is slow, so it
@@ -86,6 +88,8 @@ jobs:
       go_masters: ${{ steps.scope.outputs.go_masters }}
       csharp: ${{ steps.scope.outputs.csharp }}
       csharp_masters: ${{ steps.scope.outputs.csharp_masters }}
+      php: ${{ steps.scope.outputs.php }}
+      php_masters: ${{ steps.scope.outputs.php_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,11 +153,12 @@ jobs:
       # kotlin-examples job, the Python ones (`python_...`) in the
       # python-examples job, the JS/TS ones (`js_ts_...`) in the
       # js-ts-examples job, the Go ones (`golang_...`) in the go-examples
-      # job, the shell ones (`shell_...`) in the shell-examples job.
+      # job, the shell ones (`shell_...`) in the shell-examples job, the PHP
+      # ones (`php_...`) in the php-examples job.
       - name: Run tests (with Java)
         # A block, because YAML reads ": " in a plain value as a new key.
         run: |
-          cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+          cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -245,7 +250,7 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::rust_ run::sqlx_ run::run_examples_on_the_rust_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::rust_ run::sqlx_ run::run_examples_on_the_rust_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
 
       - name: Run the PT examples
         run: |
@@ -334,7 +339,7 @@ jobs:
 
       # The Kotlin runner's tests, against the synthetic fixtures.
       - name: Run tests (with Kotlin)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
 
       - name: Run the PT examples
         run: |
@@ -429,7 +434,7 @@ jobs:
 
       # The Python runner's tests, against the synthetic fixtures.
       - name: Run tests (with Python)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
 
       - name: Run the PT examples
         run: |
@@ -515,7 +520,7 @@ jobs:
 
       # The JS/TS runner's tests, against the synthetic fixtures.
       - name: Run tests (with Node.js)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
 
       - name: Run the PT examples
         run: |
@@ -618,7 +623,7 @@ jobs:
 
       # The Go runner's tests, against the synthetic fixtures.
       - name: Run tests (with Go)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_ --skip shell_ --skip php_
 
       - name: Run the PT examples
         run: |
@@ -705,7 +710,7 @@ jobs:
 
       # The C# runner's tests, against the synthetic fixtures.
       - name: Run tests (with .NET)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::csharp_ --skip shell_ --skip php_
 
       - name: Run the PT examples
         run: |
@@ -718,6 +723,128 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track csharp --lang en "${args[@]}"
+
+  # The PHP examples (ADR 034, "PHP"). The job runs inside the official php
+  # image of php-version.toml, pinned by digest, so the PHP release and its
+  # libraries are the ones the outputs are recorded with.
+  php-examples:
+    name: php-examples
+    needs: scope
+    if: needs.scope.outputs.php == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: php:8.5.14-cli-trixie@sha256:190ab2c0f358e58b04db4878a65d9364368bf8af51ee4ba456e2da1d4c1610a4
+    timeout-minutes: 20
+    # PostgreSQL for the examples with the `pdo-pgsql` pin: the runner creates
+    # a fresh database `ex_<index>` for each one and drops it afterwards. Same
+    # image and throwaway password as the go-examples job. The job runs in a
+    # container, so the service is reached by its name.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@postgres:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.php_masters }}
+    steps:
+      # What the image does not have: git and unzip for Composer and the
+      # checkout, psql, a C linker for Rust, and the headers of the two
+      # extensions that need them.
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git unzip curl ca-certificates gcc libc6-dev libpq-dev libicu-dev postgresql-client
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The `built` extensions of php-version.toml. Compiling them is the
+      # slowest step, so the libraries are kept between runs; the key holds
+      # the pin file, so a new PHP image or extension list builds them again.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: php-extensions
+        with:
+          path: /usr/local/lib/php/extensions
+          key: php-extensions-${{ hashFiles('crates/content/data/php-examples/php-version.toml') }}
+
+      - name: Build the PHP extensions
+        if: steps.php-extensions.outputs.cache-hit != 'true'
+        run: docker-php-ext-install pdo_pgsql pcntl bcmath intl
+
+      # The Composer of php-version.toml, accepted only with its SHA-256.
+      - name: Install Composer
+        working-directory: crates/content/data/php-examples
+        run: |
+          pin() { sed -n "s/^$1 = \"\(.*\)\"$/\1/p" php-version.toml; }
+          curl -fsSL -o /usr/local/bin/composer "https://getcomposer.org/download/$(pin composer)/composer.phar"
+          echo "$(pin composer_sha256)  /usr/local/bin/composer" | sha256sum -c -
+          chmod +x /usr/local/bin/composer
+
+      # The image is the pinned release, composer.json matches the lock, and
+      # the lock can be installed on this PHP. `--no-check-all` leaves out the
+      # warning about exact versions, which the pins use on purpose.
+      - name: Check PHP and the pins
+        working-directory: crates/content/data/php-examples
+        env:
+          COMPOSER_ALLOW_SUPERUSER: "1"
+        run: |
+          test "$(php -n -r 'echo PHP_VERSION;')" = "$(sed -n 's/^php = "\(.*\)"$/\1/p' php-version.toml)"
+          php -n -c php.ini -m
+          composer validate --strict --no-check-all
+          composer install --dry-run --no-scripts --no-plugins
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Composer's download cache. The key holds the pin files, so it changes
+      # only when a package or PHP does.
+      - name: Name the package cache
+        run: echo "LAMBDARIA_PHP_EXAMPLES_CACHE=$HOME/php-examples-cache" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/php-examples-cache/composer
+          key: php-examples-${{ hashFiles('crates/content/data/php-examples/composer.lock', 'crates/content/data/php-examples/php-version.toml') }}
+          restore-keys: php-examples-
+
+      - name: PHP, Composer and psql versions
+        run: |
+          php -v
+          composer --version --no-ansi || true
+          psql --version
+
+      # The PHP runner's tests, against the synthetic fixtures.
+      - name: Run tests (with PHP)
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::php_ --skip shell_ --skip golang_
+
+      # A debug build, which the tests above already compiled: the tool only
+      # starts PHP, so a release build would cost more than it saves.
+      - name: Run the PT examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --locked -- run-examples content --track php --lang pt "${args[@]}"
+
+      - name: Run the EN examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --locked -- run-examples content --track php --lang en "${args[@]}"
 
   # The shell (bash) examples (ADR 034, "Shell"). They are few and quick, so
   # this job always runs the full set, with no scope. Pinned to Ubuntu

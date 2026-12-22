@@ -12,27 +12,35 @@ use crate::content::IslandRef;
 
 /// How a workshop run ended. The Python worker
 /// (`crates/client/workshop/python-worker.js`) posts this shape as JSON,
-/// for example `{"outcome":"fail","test":"test_add","message":"..."}`.
+/// for example `{"outcome":"pass","total":4}`.
 ///
 /// The messages are Python's own words (an exception or an `assert`
 /// message) or internal ones (the runtime did not load, the tests have no
 /// test function); the client wraps them in a translated sentence, so no
 /// interface text lives here.
+/// The harness cuts a long one, and ends it with `[…]`.
 // Book ch. 6 (enums): each variant carries only the data that case needs;
-// `Pass` and `Timeout` carry none. serde's `tag = "outcome"` writes the
-// variant's name as a field next to the variant's data.
+// `Timeout` carries none. serde's `tag = "outcome"` writes the variant's
+// name as a field next to the variant's data.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum RunOutcome {
-    /// The player's code ran and every visible test passed.
-    Pass,
+    /// The player's code ran and every visible test (`total` of them)
+    /// passed.
+    Pass { total: u32 },
     /// The player's code ran, but a test's `assert` failed: the first
     /// failing test's name and the assertion's message (the `assert` line
-    /// itself when the assertion has no message).
-    Fail { test: String, message: String },
-    /// The code raised an exception (or did not compile), or the runtime
-    /// could not start: Python's message, such as `"NameError: name 'x' is
-    /// not defined"`.
+    /// itself when the assertion has no message), and how many of the
+    /// `total` tests did not pass.
+    Fail {
+        test: String,
+        message: String,
+        failed: u32,
+        total: u32,
+    },
+    /// The code raised an exception before any test failed (or did not
+    /// compile), or the runtime could not start: Python's message, such as
+    /// `"NameError: name 'x' is not defined"`.
     Error { message: String },
     /// The run did not answer within the time limit and was stopped.
     Timeout,
@@ -88,14 +96,16 @@ mod tests {
         let fail = RunOutcome::Fail {
             test: "test_add".into(),
             message: "boom".into(),
+            failed: 1,
+            total: 4,
         };
         assert_eq!(
             serde_json::to_string(&fail).unwrap(),
-            r#"{"outcome":"fail","test":"test_add","message":"boom"}"#
+            r#"{"outcome":"fail","test":"test_add","message":"boom","failed":1,"total":4}"#
         );
         assert_eq!(
-            serde_json::to_string(&RunOutcome::Pass).unwrap(),
-            r#"{"outcome":"pass"}"#
+            serde_json::to_string(&RunOutcome::Pass { total: 4 }).unwrap(),
+            r#"{"outcome":"pass","total":4}"#
         );
         assert_eq!(
             serde_json::to_string(&RunOutcome::Timeout).unwrap(),

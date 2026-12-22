@@ -23,6 +23,9 @@
 //!   restore of the pinned packages of `data/csharp-examples/` per run, one
 //!   `dotnet format whitespace` check and one parallel `dotnet build` per
 //!   example, then `dotnet run --no-build`;
+//! - `php.rs`: the pinned PHP release with the committed `php.ini`, one
+//!   `composer install` of `data/php-examples/` per run, a batch `php -l`,
+//!   one PHPStan per example, and a cleared environment;
 //! - `shell.rs`: `bash <file>` on the pinned bash 5.2, in a throwaway folder,
 //!   as an unprivileged user and, in CI, with no network.
 //!
@@ -50,6 +53,7 @@ pub mod go;
 pub mod java;
 pub mod js_ts;
 pub mod kotlin;
+pub mod php;
 pub mod python;
 pub mod rust;
 pub mod shell;
@@ -64,6 +68,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::{Lang, Track};
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process_group};
 
 use crate::error::RunError;
 use crate::lesson::{ContentTree, FileMeta, FileRole, IdeFile, Lesson, track_for_lang};
@@ -76,6 +82,7 @@ pub use go::GoRunner;
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
 pub use js_ts::JsTsRunner;
 pub use kotlin::KotlinRunner;
+pub use php::PhpRunner;
 pub use python::PythonRunner;
 pub use rust::RustRunner;
 pub use shell::ShellRunner;
@@ -86,7 +93,7 @@ pub use shell::ShellRunner;
 /// `gofmt`/`go vet` do not count: they have their own limits
 /// (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
 /// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`,
-/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`).
+/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`, `php::PREPARE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -123,7 +130,7 @@ impl fmt::Display for RunnerKind {
 /// Runs the examples of one kind: one language track, or the shell.
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
-// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `ShellRunner`) and the loop
+// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `PhpRunner`, `ShellRunner`) and the loop
 // in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
@@ -153,7 +160,7 @@ pub trait Runner {
 }
 
 /// Every runner `run-examples` has: one per track (Java, Rust, Kotlin,
-/// Python, JavaScript/TypeScript and Go), then the shell.
+/// Python, JavaScript/TypeScript, Go, C# and PHP), then the shell.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
@@ -168,6 +175,9 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
             PathBuf::from("dotnet"),
             csharp::cache_dir(),
         )),
+        // Book ch. 18 (trait objects): the PHP runner is one more
+        // `Box<dyn Runner>` too.
+        Box::new(PhpRunner::new(PathBuf::from("php"), php::cache_dir())),
         // Book ch. 18 (trait objects): the shell runner is one more
         // `Box<dyn Runner>`; nothing in the loop of `run` changes for it.
         Box::new(ShellRunner::default()),
@@ -472,6 +482,18 @@ pub fn run_group_with_timeout(
     wait_with_timeout(command, stdout, stderr, timeout, Stop::Group)
 }
 
+/// `run_group_with_timeout` that also kills the group when the program ends
+/// by itself, so nothing it started outlives it.
+pub fn run_contained_with_timeout(
+    mut command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+) -> Result<Outcome, RunError> {
+    command.process_group(0);
+    wait_with_timeout(command, stdout, stderr, timeout, Stop::GroupAlways)
+}
+
 /// What a timeout kills.
 // Book ch. 6 (enums): a named choice reads better at the call than a `bool`.
 #[derive(Debug, Clone, Copy)]
@@ -480,17 +502,28 @@ enum Stop {
     Child,
     /// Its whole process group.
     Group,
+    /// Its whole process group, and again whatever is left of it when the
+    /// program ends by itself.
+    GroupAlways,
 }
 
 /// Kills every process of the group `group` with `SIGKILL`. A group with
-/// nobody left is fine: `kill` then fails, and that is ignored.
-fn kill_group(group: u32) {
-    let _ = Command::new("kill")
-        .args(["-s", "KILL", "--", &format!("-{group}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// nobody left is fine. It is a system call, so no `kill` program is needed.
+// Book ch. 9 (error handling): a kill that fails is returned, not ignored,
+// because the processes it was meant to stop may still be running.
+fn kill_group(group: u32) -> Result<(), RunError> {
+    let failed = |message: String| RunError::KillGroup { group, message };
+    let pid = i32::try_from(group)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or_else(|| failed("not a process id".to_string()))?;
+    match kill_process_group(pid, Signal::KILL) {
+        Ok(()) | Err(Errno::SRCH) => Ok(()),
+        // macOS answers `EPERM` for a group where only dead, not yet
+        // collected processes are left.
+        Err(Errno::PERM) if cfg!(target_os = "macos") => Ok(()),
+        Err(err) => Err(failed(err.to_string())),
+    }
 }
 
 fn wait_with_timeout(
@@ -524,15 +557,16 @@ fn wait_with_timeout(
             break status;
         }
         if started.elapsed() >= timeout {
-            // Ignoring these results is deliberate: the program may have
-            // ended between the check and the kill, which is fine.
-            match stop {
-                Stop::Child => {
-                    let _ = child.kill();
-                }
-                Stop::Group => kill_group(child.id()),
-            }
+            let killed = match stop {
+                Stop::Child => Ok(()),
+                Stop::Group | Stop::GroupAlways => kill_group(child.id()),
+            };
+            // Also kill the program itself, so `wait` cannot block when the
+            // group kill failed. Ignoring these results is deliberate: it
+            // may have ended already, which is fine.
+            let _ = child.kill();
             let _ = child.wait();
+            killed?;
             return Ok(Outcome::TimedOut);
         }
         // Book ch. 16 (threads): `thread::sleep` pauses only the current
@@ -542,6 +576,10 @@ fn wait_with_timeout(
         // process anyway, so polling every few milliseconds is simpler.
         thread::sleep(POLL);
     };
+    // Before reading, so a process left behind cannot write any more.
+    if let Stop::GroupAlways = stop {
+        kill_group(child.id())?;
+    }
     let read = |path: &Path| {
         fs::read(path)
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
@@ -720,6 +758,7 @@ mod tests {
                 RunnerKind::Track(Track::JsTs),
                 RunnerKind::Track(Track::Go),
                 RunnerKind::Track(Track::CSharp),
+                RunnerKind::Track(Track::Php),
                 RunnerKind::Shell,
             ]
         );
@@ -731,6 +770,7 @@ mod tests {
             Track::JsTs,
             Track::Go,
             Track::CSharp,
+            Track::Php,
         ] {
             assert!(has_runner(RunnerKind::Track(track)));
         }

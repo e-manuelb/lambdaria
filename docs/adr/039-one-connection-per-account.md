@@ -100,7 +100,7 @@ Alternatives that lost:
   `crates/shared/src/protocol.rs` (the close constants),
   `crates/client/src/net.rs` (`ConnStatus::Replaced`, `on_close`,
   `play_here`), `crates/client/src/ui/replaced.rs`, tests in
-  `crates/server/tests/takeover.rs`.
+  `crates/server/tests/it/takeover.rs`.
 
 ## Links
 

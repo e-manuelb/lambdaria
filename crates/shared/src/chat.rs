@@ -108,6 +108,10 @@ pub enum ChatAccess {
     // none of the others, so frames an older client already reads stay
     // the same. An older client cannot read this one and drops the frame.
     NeedsLesson,
+    /// A moderator's sanction keeps the account from writing until `until`
+    /// (unix seconds; M9 Task 5). It covers the other states without
+    /// ending them: afterwards the server sends the one that then holds.
+    Muted { until: u64 },
 }
 
 impl ChatAccess {
@@ -123,6 +127,7 @@ impl ChatAccess {
             // show.
             ChatAccess::NewAccount { opens_at, .. } => Some(ChatRefusal::NewAccount { opens_at }),
             ChatAccess::NeedsLesson => Some(ChatRefusal::NeedsLesson),
+            ChatAccess::Muted { until } => Some(ChatRefusal::Muted { until }),
         }
     }
 }
@@ -141,6 +146,8 @@ pub enum ChatRefusal {
     Invalid,
     /// The account has not finished a chapter yet (M3 Task 13).
     NeedsLesson,
+    /// A moderator's sanction runs until `until` (unix seconds; M9 Task 5).
+    Muted { until: u64 },
 }
 
 #[cfg(test)]
@@ -225,6 +232,10 @@ mod tests {
         assert_eq!(
             ChatAccess::NeedsLesson.refusal(),
             Some(ChatRefusal::NeedsLesson)
+        );
+        assert_eq!(
+            ChatAccess::Muted { until: 9 }.refusal(),
+            Some(ChatRefusal::Muted { until: 9 })
         );
     }
 }

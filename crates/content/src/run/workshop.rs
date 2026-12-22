@@ -76,8 +76,10 @@ impl fmt::Display for ExerciseProblem {
             ExerciseProblem::SolutionDoesNotPass(outcome) => {
                 write!(f, "solution.py does not pass tests.py: ")?;
                 match outcome {
-                    RunOutcome::Pass => write!(f, "it passed"),
-                    RunOutcome::Fail { test, message } => write!(f, "{test} failed: {message}"),
+                    RunOutcome::Pass { .. } => write!(f, "it passed"),
+                    RunOutcome::Fail { test, message, .. } => {
+                        write!(f, "{test} failed: {message}")
+                    }
                     RunOutcome::Error { message } => write!(f, "{message}"),
                     RunOutcome::Timeout => write!(f, "no answer within {TIMEOUT:?}"),
                 }
@@ -149,7 +151,7 @@ impl WorkshopRunner {
     pub fn check(&self, exercise: &Exercise) -> Result<Vec<ExerciseProblem>, RunError> {
         let mut problems = Vec::new();
         match self.run(&exercise.solution, &exercise.tests)? {
-            Run::Ended(RunOutcome::Pass) => {}
+            Run::Ended(RunOutcome::Pass { .. }) => {}
             Run::Ended(outcome) => problems.push(ExerciseProblem::SolutionDoesNotPass(outcome)),
             // The start would end the same way and prove nothing.
             Run::TestsDoNotCompile(message) => {
@@ -161,7 +163,7 @@ impl WorkshopRunner {
             }),
         }
         match self.run(&exercise.start, &exercise.tests)? {
-            Run::Ended(RunOutcome::Pass) => problems.push(ExerciseProblem::StartPasses),
+            Run::Ended(RunOutcome::Pass { .. }) => problems.push(ExerciseProblem::StartPasses),
             // A failed test, an exception or an endless loop: not solved.
             Run::Ended(_) => {}
             Run::TestsDoNotCompile(message) => {
