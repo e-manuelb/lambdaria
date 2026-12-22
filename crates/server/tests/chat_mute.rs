@@ -300,3 +300,173 @@ async fn muted_player_can_still_report(pool: PgPool) {
     send(&mut a, ClientMsg::Block { id: b.id }).await;
     assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
 }
+
+/// Settings whose connections read their sanctions again very often.
+fn checking_often() -> Settings {
+    Settings {
+        sanctions_check: Duration::from_millis(200),
+        ..settings()
+    }
+}
+
+/// Settings whose connections never do, within a test: what they are told
+/// comes from the timer of the mute alone.
+fn never_checking() -> Settings {
+    Settings {
+        sanctions_check: Duration::from_secs(3_600),
+        ..settings()
+    }
+}
+
+/// Moves the end of a sanction to `secs` from now, shorter than any real
+/// length, and returns the end the client is told.
+async fn cut_to(pool: &PgPool, sanction: i64, secs: i32) -> u64 {
+    let (until,): (i64,) = sqlx::query_as(
+        "UPDATE sanctions SET ends_at = clock_timestamp() + make_interval(secs => $2)
+         WHERE id = $1 RETURNING ceil(extract(epoch FROM ends_at))::bigint",
+    )
+    .bind(sanction)
+    .bind(f64::from(secs))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    until.unsigned_abs()
+}
+
+/// No notice and no message: the connection finds the mute by itself, and
+/// from then on "typing" is not passed on either.
+#[sqlx::test]
+async fn lost_notice_of_a_mute_still_silences_typing(pool: PgPool) {
+    let addr = spawn_server(checking_often(), Some(pool.clone())).await;
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    assert_eq!(a.access, ChatAccess::Open);
+
+    mute(&pool, ana_id, SanctionLength::Hour1).await;
+    let until = held_until(&pool, ana_id).await;
+    assert_eq!(
+        next_told(&mut a.client).await,
+        access(ChatAccess::Muted { until })
+    );
+    send(&mut a, ClientMsg::ChatTyping).await;
+    assert_no_chat_pending(&mut a).await;
+    assert_nothing_from(&mut b, a.id).await;
+}
+
+/// The lift's notice is lost: the chat opens with no reconnect.
+#[sqlx::test]
+async fn lost_notice_of_a_lift_still_opens_the_chat(pool: PgPool) {
+    let addr = spawn_server(checking_often(), Some(pool.clone())).await;
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let id = mute(&pool, ana_id, SanctionLength::Days7).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    assert!(matches!(a.access, ChatAccess::Muted { .. }));
+
+    lift_now(&pool, id).await;
+    assert_eq!(next_told(&mut a.client).await, access(ChatAccess::Open));
+    assert_may_say(&mut a, "oi").await;
+}
+
+/// The check says nothing while nothing changes, and a busy connection does
+/// not put it off: the next chat frame is the mute, although Ana never stops
+/// sending.
+#[sqlx::test]
+async fn a_busy_connection_still_checks_and_repeats_nothing(pool: PgPool) {
+    let addr = spawn_server(checking_often(), Some(pool.clone())).await;
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+
+    let mut until = None;
+    // One message every 20 ms, ten times within one period.
+    let mut beat = tokio::time::interval(Duration::from_millis(20));
+    let told = async {
+        for turn in 0.. {
+            beat.tick().await;
+            if turn == 50 {
+                // Several checks later, with nothing to tell.
+                mute(&pool, ana_id, SanctionLength::Hour1).await;
+                until = Some(held_until(&pool, ana_id).await);
+            }
+            send(&mut a, ClientMsg::Ping { nonce: turn }).await;
+            loop {
+                match next_msg(&mut a.client).await {
+                    ServerMsg::Pong { .. } => break,
+                    ServerMsg::ChatAccess { access } => return access,
+                    _ => {}
+                }
+            }
+        }
+        unreachable!("the loop has no end")
+    };
+    let told = tokio::time::timeout(Duration::from_secs(20), told)
+        .await
+        .expect("told of the mute");
+    let until = until.expect("told before the mute");
+    assert_eq!(told, ChatAccess::Muted { until });
+}
+
+/// The database fails for a while: the player keeps playing, hears nothing
+/// of it, and the check goes on afterwards.
+#[sqlx::test]
+async fn a_failed_check_keeps_the_player_and_tries_again(pool: PgPool) {
+    let addr = spawn_server(checking_often(), Some(pool.clone())).await;
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    mute(&pool, ana_id, SanctionLength::Hour1).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let until = held_until(&pool, ana_id).await;
+    assert_eq!(a.access, ChatAccess::Muted { until });
+
+    let rename = async |from: &str, to: &str| {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {from} RENAME TO {to}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    rename("sanctions", "sanctions_gone").await;
+    // About ten periods of failed reads. The wait is only for them to
+    // happen: a slow machine makes fewer, and the test still passes.
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        send(&mut a, ClientMsg::Ping { nonce: 0 }).await;
+        loop {
+            match next_msg(&mut a.client).await {
+                ServerMsg::Pong { .. } => break,
+                msg @ (ServerMsg::ChatAccess { .. } | ServerMsg::Error { .. }) => {
+                    panic!("told of a failed check: {msg:?}")
+                }
+                _ => {}
+            }
+        }
+    }
+    rename("sanctions_gone", "sanctions").await;
+
+    mute(&pool, ana_id, SanctionLength::Hours24).await;
+    let longer = held_until(&pool, ana_id).await;
+    assert_eq!(
+        next_told(&mut a.client).await,
+        access(ChatAccess::Muted { until: longer })
+    );
+}
+
+/// A short mute was replaced by a longer one and the notice was lost: when
+/// the short one ends, the client is told the new end, and never `Open`.
+#[sqlx::test]
+async fn a_mute_that_goes_on_never_shows_as_open(pool: PgPool) {
+    let addr = spawn_server(never_checking(), Some(pool.clone())).await;
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let id = mute(&pool, ana_id, SanctionLength::Hour1).await;
+    let until = cut_to(&pool, id, 10).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    assert_eq!(a.access, ChatAccess::Muted { until });
+
+    mute(&pool, ana_id, SanctionLength::Hours24).await;
+    let longer = held_until(&pool, ana_id).await;
+    assert_eq!(
+        next_told(&mut a.client).await,
+        access(ChatAccess::Muted { until: longer })
+    );
+}

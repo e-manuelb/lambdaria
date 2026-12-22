@@ -3,9 +3,9 @@
 //! connection ends; and once the ban is over it plays on as before.
 //!
 //! The tests store the sanctions themselves and send the notice the panel's
-//! routes send (`tests/moderation.rs` tests those). They need a PostgreSQL through
-//! `DATABASE_URL`, as in `tests/chat.rs`; each gets a fresh database with
-//! the migrations applied.
+//! routes send (`tests/moderation.rs` tests those). They need a PostgreSQL
+//! through `DATABASE_URL`, as in `tests/chat.rs`; each gets a fresh database
+//! with the migrations applied.
 
 use std::path::Path;
 use std::time::Duration;
@@ -14,15 +14,15 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use axum::response::Response;
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::config::Allowlist;
 use lambdaria_server::moderation::sanctions::{Standing, standing};
 use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::moderation::SanctionLength;
 use lambdaria_shared::protocol::{
-    CLOSE_NO_RECONNECT, ChatAccess, ClientMsg, ErrorCode, Lang, PlayerId, ServerMsg, TilePos,
-    decode,
+    BossId, CLOSE_NO_RECONNECT, ChatAccess, ClientMsg, ErrorCode, Gesture, Lang, MasterId,
+    PlayerId, ServerMsg, TilePos, decode, encode,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -248,6 +248,119 @@ async fn ban_with_a_lost_notice_ends_at_the_next_message(pool: PgPool) {
     );
     assert_nothing_from(&mut b, a.id).await;
     assert_eq!(stored(&pool).await, 0);
+}
+
+/// No notice, and the player says nothing: the connection finds the ban by
+/// itself, so nobody walks and studies on under one.
+#[sqlx::test]
+async fn ban_with_a_lost_notice_ends_a_silent_connection(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let settings = Settings {
+        sanctions_check: Duration::from_millis(200),
+        ..settings()
+    };
+    let addr = spawn_server(settings, Some(pool.clone())).await;
+    let mut a = join_as_account(addr, &ana).await;
+    ban(&pool, ana_id, SanctionLength::Days7).await;
+    assert_closed_by_ban(&mut a.client).await;
+}
+
+/// Everything a banned player could still do on an open connection ends with
+/// it, one period later: gestures, lessons, bosses, reports and blocks. The
+/// second tab, which joined as a guest beside it, is the only one left.
+#[sqlx::test]
+async fn a_lost_ban_leaves_only_the_guest_of_the_second_tab(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let settings = Settings {
+        sanctions_check: Duration::from_secs(1),
+        ..settings()
+    };
+    let addr = spawn_server(settings, Some(pool.clone())).await;
+    let mut a = join_as_account(addr, &ana).await;
+    let mut b = join_as_account(addr, &bia).await;
+    ban(&pool, ana_id, SanctionLength::Days7).await;
+    let mut tab = join(addr, Some(&ana), Lang::Pt).await;
+    assert_eq!(tab.access, ChatAccess::Guest);
+
+    assert_closed_by_ban(&mut a.client).await;
+    wait_for_left(&mut b, a.id).await;
+    // What the closed tab still sends is not played.
+    for msg in [
+        ClientMsg::Gesture {
+            gesture: Gesture::Wave,
+        },
+        ClientMsg::StartChapter {
+            master: MasterId::new("dns").unwrap(),
+            chapter: 1,
+        },
+        ClientMsg::StartBoss {
+            boss: BossId::new("networking-boss").unwrap(),
+        },
+        ClientMsg::Report {
+            id: b.id,
+            msg: None,
+            details: None,
+            also_mute: false,
+        },
+        ClientMsg::Block { id: b.id },
+    ] {
+        // The connection may refuse the frame already.
+        let _ = a.client.send(Message::text(encode(&msg))).await;
+    }
+    assert_nothing_from(&mut b, a.id).await;
+    let (stored,): (i64,) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM reports) + (SELECT count(*) FROM blocks)")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+
+    // Who is in the plaza, as a newcomer is told.
+    let mut newcomer = connect(addr, None, Lang::Pt).await;
+    let players = loop {
+        if let ServerMsg::Welcome { players, .. } = next_msg(&mut newcomer).await {
+            break players;
+        }
+    };
+    let there: Vec<_> = players.iter().map(|player| player.id).collect();
+    assert!(!there.contains(&a.id), "{players:?}");
+    assert!(there.contains(&tab.id) && there.contains(&b.id));
+    assert!(!players.iter().any(|player| player.name == "Ana"));
+    // The guest plays on, and is still a guest after further checks.
+    let _ = heard(&mut tab).await;
+}
+
+/// A longer ban under a short mute, and its notice lost: the end of the mute
+/// ends the connection instead of opening the chat. The periodic check is
+/// out of the way, so only the mute's own timer can do it.
+#[sqlx::test]
+async fn ban_under_a_short_mute_never_shows_as_open(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let settings = Settings {
+        sanctions_check: Duration::from_secs(3_600),
+        ..settings()
+    };
+    let addr = spawn_server(settings, Some(pool.clone())).await;
+    let id = mute(&pool, ana_id, SanctionLength::Hour1).await;
+    sqlx::query(
+        "UPDATE sanctions SET ends_at = clock_timestamp() + interval '10 seconds' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut a = join_as_account(addr, &ana).await;
+    assert!(matches!(a.access, ChatAccess::Muted { .. }));
+
+    ban(&pool, ana_id, SanctionLength::Days7).await;
+    let before = assert_closed_by_ban(&mut a.client).await;
+    assert!(
+        !before
+            .iter()
+            .any(|msg| matches!(msg, ServerMsg::ChatAccess { .. })),
+        "{before:?}"
+    );
 }
 
 #[sqlx::test]

@@ -77,6 +77,8 @@ async fn cast(pool: &PgPool) -> Cast {
     appoint(pool, other.id).await;
     let settings = Settings {
         owners: [github_id(pool, owner.id).await].into_iter().collect(),
+        // No connection reads again by itself here: only a notice can tell.
+        sanctions_check: Duration::from_secs(3_600),
         ..settings()
     };
     Cast {

@@ -96,6 +96,10 @@ pub struct Settings {
     /// The owners in moderation (`LAMBDARIA_OWNERS`); nobody by default.
     /// The panel's routes read it (`moderation::role_of`).
     pub owners: Owners,
+    /// How often the open connection of an account reads its sanctions
+    /// again, in case the notice of a change was lost (ADR 047). Only the
+    /// tests change it.
+    pub sanctions_check: Duration,
     /// How long a session lasts.
     pub session_ttl: Duration,
     /// The GitHub OAuth app (`LAMBDARIA_GITHUB_CLIENT_ID` and
@@ -152,6 +156,7 @@ impl Default for Settings {
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
             owners: Owners::default(),
+            sanctions_check: Duration::from_secs(30),
             session_ttl: auth::session::SESSION_TTL,
             github: None,
             new_account_chat_wait: config::DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
