@@ -149,11 +149,18 @@ pub async fn purge(pool: &PgPool, retention: Duration) -> Result<Purged, sqlx::E
             .bind(secs)
             .execute(pool)
             .await?;
-    let reports =
-        sqlx::query("DELETE FROM reports WHERE created_at < now() - make_interval(secs => $1)")
-            .bind(secs)
-            .execute(pool)
-            .await?;
+    // Locked by id first, as `privacy::delete` does. A plain `DELETE` locks
+    // the rows as it finds them: with two reports about one account, each
+    // side could have one of them and wait for the other.
+    let reports = sqlx::query(
+        "WITH old AS MATERIALIZED (
+             SELECT id FROM reports WHERE created_at < now() - make_interval(secs => $1)
+             ORDER BY id FOR UPDATE)
+         DELETE FROM reports WHERE id IN (SELECT id FROM old)",
+    )
+    .bind(secs)
+    .execute(pool)
+    .await?;
     Ok(Purged {
         messages: messages.rows_affected(),
         reports: reports.rows_affected(),

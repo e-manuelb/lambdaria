@@ -11,6 +11,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod appeals;
 mod auth;
 mod ban;
 mod blocks;

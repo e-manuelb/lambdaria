@@ -11,6 +11,8 @@
 //!   account's own mutes and blocks (Task 17b).
 //! - `claim`: `POST /me/progress/claim`, a guest's receipts becoming the
 //!   account's progress (M3 Task 11, ADR 031).
+//! - `moderation`: `POST /me/appeal`, `GET /me/reports` and
+//!   `POST /me/reports/seen`, the player's side of moderation (M9 Task 13).
 //! - `routes`: `GET /me`, `GET /me/export`, `POST /me/delete` (ADR 028),
 //!   `POST /auth/logout`, the GitHub login routes,
 //!   `/auth/dev` (with the `dev-login` feature only), the `Origin` check
@@ -19,6 +21,7 @@
 mod blocks;
 mod claim;
 pub mod github;
+mod moderation;
 pub mod oauth_state;
 mod profile;
 pub mod provider;
@@ -287,9 +290,9 @@ pub(crate) async fn signed_in(
 
 /// [`signed_in`], but a banned account passes too. Only for what a ban does
 /// not take away: seeing one's own account and ban (`GET /me`), its data
-/// (`GET /me/export`), deleting it (`POST /me/delete`), and taking the build
-/// page off the public profile (`POST /me/build/unlink`, and
-/// `POST /me/build/visibility` to hide it).
+/// (`GET /me/export`), appealing (`POST /me/appeal`), deleting the account
+/// (`POST /me/delete`), and taking the build page off the public profile
+/// (`POST /me/build/unlink`, and `POST /me/build/visibility` to hide it).
 /// `tests/it/ban.rs` has every route of the source in a table, and fails for
 /// any other one that lets a ban through.
 pub(crate) async fn signed_in_even_banned(
