@@ -201,6 +201,69 @@ t=4000s  203.0.113.20  asked [.br, authoritative]
 15 = "Each level is cached on its own, with its own TTL: at t=61 only the A record has expired."
 ```
 
+```go name=resolver.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type answer struct {
+	value     string
+	expiresAt int64
+}
+
+// whom it asks, what it stores, the answer and the TTL (s)
+var tree = []struct {
+	who, key, value string
+	ttl             int64
+}{
+	{"root", "NS of br.", "a.dns.br", 172800},
+	{".br", "NS of example", "ns1.prov", 3600},
+	{"authoritative", "A api", "203.0.113.20", 60},
+}
+
+var cache = map[string]answer{}
+
+func resolve(now int64) string {
+	var asked []string
+	var value string
+	for _, level := range tree {
+		r, ok := cache[level.key]
+		if !ok || now >= r.expiresAt {
+			asked = append(asked, level.who)
+			r = answer{level.value, now + level.ttl}
+			cache[level.key] = r
+		}
+		value = r.value
+	}
+	who := "nobody (cache)"
+	if len(asked) > 0 {
+		who = "[" + strings.Join(asked, ", ") + "]"
+	}
+	return value + "  asked " + who
+}
+
+func main() {
+	for _, t := range []int64{0, 30, 61, 4000} {
+		fmt.Printf("t=%4ds  %s\n", t, resolve(t))
+	}
+}
+```
+
+```output
+t=   0s  203.0.113.20  asked [root, .br, authoritative]
+t=  30s  203.0.113.20  asked nobody (cache)
+t=  61s  203.0.113.20  asked [authoritative]
+t=4000s  203.0.113.20  asked [.br, authoritative]
+```
+
+```notes
+18 = "Each line is a referral. The resolver stores even the referrals."
+19 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -543,6 +606,120 @@ Worst case: 300 s
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-3}}
+
+# DNS cache in Go {track=go}
+
+- Go's `net` package keeps no DNS cache.
+- A pooled connection doesn't look the name up again.
+- If you cache, cap the time and let the old entry die.
+
+## ideia.md
+
+```md
+# Who keeps the old IP in a Go service
+- `net.Resolver`'s `LookupHost` asks on every call: no **DNS cache**, no visible **TTL**.
+- The operating system and the recursive resolver may cache, and they respect the TTL.
+- The process only has the cache you bring.
+- `http.Transport` keeps connections, not names: DNS is only asked when it dials.
+```
+
+```notes
+2 = "The **TTL** (Time To Live) says how long an answer may be kept."
+5 = "`http.DefaultTransport` drops connections idle for 90 s."
+```
+
+```panel
+kind = "list"
+title = "Where to set it"
+items = [
+  "`http.Transport`: `IdleConnTimeout`, `CloseIdleConnections`.",
+  "`net.Resolver`: `PreferGo` and `Dial` pick the DNS server.",
+]
+```
+
+## dns_cache.go
+
+```go
+package main
+
+import "fmt"
+
+const (
+	recordTTL = 300 // set by the owner
+	maxTTL    = 60  // our own cap, the record may say more
+)
+
+type entry struct {
+	ip        string
+	expiresAt int
+}
+
+type dns struct {
+	authoritative string
+	resolver, app entry
+}
+
+func (d *dns) resolve(t int) (string, string) {
+	if t < d.app.expiresAt {
+		return d.app.ip, fmt.Sprintf("app cache, %d s left",
+			d.app.expiresAt-t)
+	}
+	source := "asked the authoritative"
+	if t < d.resolver.expiresAt {
+		source = fmt.Sprintf("resolver cache, %d s left",
+			d.resolver.expiresAt-t)
+	} else {
+		d.resolver = entry{d.authoritative, t + recordTTL}
+	}
+	// keep what is left of the TTL, up to the cap
+	left := min(d.resolver.expiresAt-t, maxTTL)
+	d.app = entry{d.resolver.ip, t + left}
+	return d.app.ip, source
+}
+
+func main() {
+	d := &dns{authoritative: "203.0.113.10"}
+	seen := -1
+	for _, t := range []int{0, 20, 40, 100, 295, 310, 330} {
+		if t == 100 {
+			d.authoritative = "198.51.100.20"
+			fmt.Println("--- IP changed ---")
+		}
+		ip, source := d.resolve(t)
+		if seen < 0 && ip == "198.51.100.20" {
+			seen = t
+		}
+		fmt.Printf("t=%3ds  %s <- %s\n", t, ip, source)
+	}
+	fmt.Printf("New IP at t=%ds\n", seen)
+	fmt.Printf("Worst case: %d s\n", recordTTL)
+}
+```
+
+```output
+t=  0s  203.0.113.10 <- asked the authoritative
+t= 20s  203.0.113.10 <- app cache, 40 s left
+t= 40s  203.0.113.10 <- app cache, 20 s left
+--- IP changed ---
+t=100s  203.0.113.10 <- resolver cache, 200 s left
+t=295s  203.0.113.10 <- resolver cache, 5 s left
+t=310s  198.51.100.20 <- asked the authoritative
+t=330s  198.51.100.20 <- app cache, 40 s left
+New IP at t=310s
+Worst case: 300 s
+```
+
+```notes
+33 = "Keeps only the TTL left."
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-4}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-4}}
 
 # Records and a migration without surprises
 

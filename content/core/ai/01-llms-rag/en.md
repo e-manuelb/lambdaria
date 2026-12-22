@@ -179,6 +179,53 @@ T=2 confirmed 30.2%, banana 1.36%
 10 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
 ```
 
+```go name=temperature.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+// 0 confirmed ... 6 banana
+var score = []float64{3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3}
+
+func prob(t float64) []float64 {
+	p := make([]float64, len(score))
+	if t == 0 { // T = 0: take the highest
+		p[0] = 1
+		return p
+	}
+	sum := 0.0
+	for i, s := range score {
+		p[i] = math.Exp(s / t)
+		sum += p[i]
+	}
+	for i := range p {
+		p[i] /= sum
+	}
+	return p
+}
+
+func main() {
+	for _, t := range []float64{0, 1, 2} {
+		p := prob(t)
+		fmt.Printf("T=%.0f confirmed %.1f%%, banana %.2f%%\n",
+			t, 100*p[0], 100*p[6])
+	}
+}
+```
+
+```output
+T=0 confirmed 100.0%, banana 0.00%
+T=1 confirmed 44.0%, banana 0.09%
+T=2 confirmed 30.2%, banana 1.36%
+```
+
+```notes
+19 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probability of each token at T = 1"
@@ -415,6 +462,79 @@ question: do you sell fridges?
 30 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
 ```
 
+```go name=rag.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type chunk struct {
+	id  string
+	vec []float64 // [card, return, delivery]
+}
+
+// a slice keeps the order; ranging over a map does not
+var base = []chunk{
+	{"help-03", []float64{2, 1, 0}},
+	{"help-05", []float64{0, 0, 3}},
+	{"help-08", []float64{0, 1, 0}},
+}
+
+func cos(a, b []float64) float64 {
+	var dot, na, nb float64
+	for i := range a {
+		dot += a[i] * b[i]
+		na += a[i] * a[i]
+		nb += b[i] * b[i]
+	}
+	if na == 0 || nb == 0 {
+		return 0
+	}
+	return dot / math.Sqrt(na*nb)
+}
+
+func search(q string, v ...float64) {
+	fmt.Println("question:", q)
+	found := 0
+	for _, c := range base {
+		s := cos(v, c.vec)
+		verdict := "stays out"
+		if s >= 0.3 { // threshold
+			verdict = "goes to the prompt"
+			found++
+		}
+		fmt.Printf("  %s %.3f %s\n", c.id, s, verdict)
+	}
+	if found == 0 {
+		fmt.Println("  no context: say you don't know")
+	}
+}
+
+func main() {
+	search("invoice refund", 1, 1, 0)
+	search("do you sell fridges?", 0, 0, 0)
+}
+```
+
+```output
+question: invoice refund
+  help-03 0.949 goes to the prompt
+  help-05 0.000 stays out
+  help-08 0.707 goes to the prompt
+question: do you sell fridges?
+  help-03 0.000 stays out
+  help-05 0.000 stays out
+  help-08 0.000 stays out
+  no context: say you don't know
+```
+
+```notes
+39 = "The 0.3 belongs to the toy: there is no universal threshold. You calibrate it per model, with questions whose answer you know."
+51 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -604,6 +724,63 @@ recall@3 = 0.80
 ```notes
 15 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
 23 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
+```
+
+```go name=recall_k.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// question, right chunk, search ranking
+type testCase struct {
+	question, right string
+	ranking         []string
+}
+
+var golden = []testCase{
+	{"money back", "help-03",
+		[]string{"help-04", "help-03", "help-08"}},
+	{"boleto deadline", "help-02",
+		[]string{"help-02", "help-01", "help-05"}},
+	{"change size", "help-08",
+		[]string{"help-08", "help-06", "help-03"}},
+	{"cancel order", "help-06",
+		[]string{"help-06", "help-08", "help-05"}},
+	{"error E-1042 on boleto", "help-09",
+		[]string{"help-02", "help-01", "help-05"}},
+}
+
+func recall(k int) {
+	ok := 0
+	for _, c := range golden {
+		if slices.Contains(c.ranking[:k], c.right) {
+			ok++
+		} else if k == 3 {
+			fmt.Println("failed:", c.question)
+		}
+	}
+	fmt.Printf("recall@%d = %.2f\n",
+		k, float64(ok)/float64(len(golden)))
+}
+
+func main() {
+	recall(1)
+	recall(3)
+}
+```
+
+```output
+recall@1 = 0.60
+failed: error E-1042 on boleto
+recall@3 = 0.80
+```
+
+```notes
+23 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
+36 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
 ```
 
 ## incidente-embedding.log
@@ -849,6 +1026,85 @@ I couldn't find that order.
 42 = "With no cap, a model that keeps asking for a tool becomes an expensive loop."
 ```
 
+```go name=tool_loop.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type message interface{ isMessage() }
+type ask struct{ id string }
+type reply struct{ json string }
+type say struct{ text string }
+
+func (ask) isMessage()   {}
+func (reply) isMessage() {}
+func (say) isMessage()   {}
+
+type order struct {
+	customer int
+	status   string
+}
+
+var orders = map[string]order{
+	"4512": {77, "in transit"},
+	"9001": {12, "delivered"},
+}
+
+// fake model: asks for the tool, then speaks
+func model(chat []message, id string) message {
+	if len(chat) == 0 {
+		return ask{id}
+	}
+	r := chat[len(chat)-1].(reply)
+	if strings.HasPrefix(r.json, "error") {
+		return say{"I couldn't find that order."}
+	}
+	return say{"Your order: " + r.json}
+}
+
+func lookup(id string, loggedIn int) string {
+	o, ok := orders[id]
+	if !ok || o.customer != loggedIn {
+		return "error: not found"
+	}
+	return o.status
+}
+
+func serve(id string, loggedIn int) {
+	var chat []message
+	for range 5 {
+		out := model(chat, id)
+		chat = append(chat, out)
+		switch m := out.(type) {
+		case say:
+			fmt.Println(m.text)
+			return
+		case ask:
+			chat = append(chat, reply{lookup(m.id, loggedIn)})
+		}
+	}
+}
+
+func main() {
+	serve("4512", 77)
+	serve("9001", 77)
+}
+```
+
+```output
+Your order: in transit
+I couldn't find that order.
+```
+
+```notes
+42 = "Not found, not forbidden: the order's existence stays hidden."
+47 = "`loggedIn` comes from the session. The model's id is untrusted."
+49 = "No cap, and a looping model gets expensive."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -966,6 +1222,56 @@ not converted: Field required ('summary',)
 ```notes
 10 = "To have the provider enforce the schema, send `model_json_schema()` in the call. Without support, it goes in the prompt, and pydantic still checks the shape."
 15 = "Valid JSON can still be wrong: urgency 9 converted without an error. What stops it is your validation."
+```
+
+```go name=triage.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+type ticket struct {
+	Category string `json:"category"`
+	Urgency  int    `json:"urgency"` // 1..5, checked by hand
+	Summary  string `json:"summary"`
+}
+
+func convert(reply string) (t ticket, err error) {
+	d := json.NewDecoder(strings.NewReader(reply))
+	d.DisallowUnknownFields()
+	err = d.Decode(&t)
+	return t, err
+}
+
+func main() {
+	t, err := convert(`{"category": "PAYMENT", "urgency": 9,
+		"summary": "boleto paid and not cleared"}`)
+	fmt.Printf("converted: %+v %v\n", t, err)
+	if t.Urgency < 1 || t.Urgency > 5 {
+		fmt.Println("rejected: outside 1..5")
+	}
+
+	t, err = convert(`{"category": "PAYMENT", "urgency": 2}`)
+	fmt.Printf("missing field: summary=%q %v\n", t.Summary, err)
+
+	_, err = convert(`{"priority": "high"}`)
+	fmt.Println("unknown field:", err)
+}
+```
+
+```output
+converted: {Category:PAYMENT Urgency:9 Summary:boleto paid and not cleared} <nil>
+rejected: outside 1..5
+missing field: summary="" <nil>
+unknown field: json: unknown field "priority"
+```
+
+```notes
+26 = "Urgency 9 converts fine: validate it yourself."
+30 = "A missing field stays zero, no error: check it."
 ```
 
 # Going deeper: what the interviewer digs into
