@@ -482,7 +482,7 @@ direta, ok
 
 # O campo de provas: testar sem modelo
 
-- Um `ChatModel` falso que responde de um roteiro e guarda cada `Prompt` deixa o teste rápido e igual toda vez.
+- Um `ChatModel` falso que responde seguindo um roteiro e guarda cada `Prompt` deixa o teste rápido e igual toda vez.
 - Ele prova o seu código: o prompt que ele monta, como lê respostas, o que faz com uma ruim.
 - Conte as chamadas: um retry ou um laço aparece como prompts a mais.
 
@@ -490,7 +490,7 @@ direta, ok
 
 ```md
 # O roteiro e o registro
-- Um `ChatModel` falso faz duas coisas: responde de um roteiro e guarda cada `Prompt` que recebeu.
+- Um `ChatModel` falso faz duas coisas: responde seguindo um roteiro e guarda cada `Prompt` que recebeu.
 - Confira o prompt (mensagem de sistema, texto do usuário, opções) e o número de chamadas. Foi isso que o seu código decidiu.
 - Roteirize também as respostas ruins: texto que não é JSON, resposta vazia. O fallback é um caminho próprio.
 - Um teste que confere só a resposta roteirizada confere só o roteiro.
@@ -578,7 +578,7 @@ public class ModeloRoteirizado {
 
         var quebrado = new Roteirizado("isto não é json");
         var reserva = new Avaliacoes(quebrado).resumir("Mais ou menos");
-        conferir("resposta ruim cai no reserva", reserva.estrelas() == 0);
+        conferir("resposta ruim cai no fallback", reserva.estrelas() == 0);
 
         conferir("uma chamada por resumo", quebrado.prompts.size() == 1);
     }
@@ -589,12 +589,12 @@ public class ModeloRoteirizado {
 OK mensagem de sistema
 OK texto do usuário tem a avaliação
 OK resposta lida
-OK resposta ruim cai no reserva
+OK resposta ruim cai no fallback
 OK uma chamada por resumo
 ```
 
 ```notes
-20 = "Uma chamada a mais falha alto, em vez de inventar uma resposta."
+20 = "Uma chamada a mais dá erro na hora, em vez de inventar uma resposta."
 39 = "O fallback em que o teste abaixo entra."
 63 = "Um retry apareceria aqui."
 ```
@@ -605,14 +605,14 @@ OK uma chamada por resumo
 
 # Mais fundo: o que o client acrescenta por você
 
-- `entity(...)` acrescenta o esquema JSON e instruções à sua mensagem do usuário: uma linha sua virou 21.
+- `entity(...)` acrescenta o esquema JSON e instruções à sua mensagem do usuário: uma linha sua virou 21 linhas.
 - Um método `@Tool` pega os nomes dos parâmetros da classe compilada: sem `-parameters`, `arg0`.
 
 ## schemas.md
 
 ```md
 # O que o client acrescenta por você
-- `entity(Class)` acrescenta instruções de formato e o esquema **JSON** (JavaScript Object Notation) do tipo à mensagem do usuário. Uma linha minha virou 21, e toda chamada paga por elas em tokens.
+- `entity(Class)` acrescenta instruções de formato e o esquema **JSON** (JavaScript Object Notation) do tipo à mensagem do usuário. Uma linha minha virou 21 linhas, e toda chamada paga por elas em tokens.
 - Um método `@Tool` pega os nomes dos parâmetros da classe compilada. Compilado sem `-parameters`, o esquema diz `arg0`, e a descrição é tudo o que o modelo tem.
 - O parent Maven e o plugin Gradle do Spring Boot ligam o `-parameters`. Um launcher de código-fonte ou um build feito à mão não. Os componentes de um record mantêm os nomes nos dois casos, mas um record passado como parâmetro de método continua sendo `arg0` sem `-parameters`.
 - Olho o esquema que a minha ferramenta realmente envia antes de confiar nele.
