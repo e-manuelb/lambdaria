@@ -121,7 +121,7 @@ impl Drop for PausedClock {
 
 /// Keeps Tokio's paused clock from moving on its own while the test waits
 /// for the network or the database, so only `tokio::time::advance` moves
-/// it (as in `tests/plaza.rs`). It gives up after 10 real seconds.
+/// it (as in `tests/it/plaza.rs`). It gives up after 10 real seconds.
 pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
     let (release, held) = std::sync::mpsc::channel::<()>();
     tokio::task::spawn_blocking(move || {

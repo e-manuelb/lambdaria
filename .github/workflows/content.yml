@@ -151,7 +151,7 @@ jobs:
       # js-ts-examples job, the Go ones (`golang_...`) in the go-examples
       # job, the shell ones (`shell_...`) in the shell-examples job.
       - name: Run tests (with Java)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -243,7 +243,7 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::rust_ run::sqlx_ run::run_examples_on_the_rust_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -332,7 +332,7 @@ jobs:
 
       # The Kotlin runner's tests, against the synthetic fixtures.
       - name: Run tests (with Kotlin)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -427,7 +427,7 @@ jobs:
 
       # The Python runner's tests, against the synthetic fixtures.
       - name: Run tests (with Python)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -513,7 +513,7 @@ jobs:
 
       # The JS/TS runner's tests, against the synthetic fixtures.
       - name: Run tests (with Node.js)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -616,7 +616,7 @@ jobs:
 
       # The Go runner's tests, against the synthetic fixtures.
       - name: Run tests (with Go)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored golang_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -703,7 +703,7 @@ jobs:
 
       # The C# runner's tests, against the synthetic fixtures.
       - name: Run tests (with .NET)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored csharp_ --skip shell_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::csharp_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -772,7 +772,7 @@ jobs:
       - name: Build the content tool and its tests
         run: |
           cargo build -p lambdaria-content --release --locked
-          cargo test -p lambdaria-content --locked --test run --no-run
+          cargo test -p lambdaria-content --locked --test it --no-run
 
       # Without the opt-in, root is refused before anything runs.
       - name: Root without the opt-in is refused
@@ -791,7 +791,7 @@ jobs:
               "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" "CARGO_TERM_COLOR=always" \
               LAMBDARIA_SHELL_USER=dev "$@"
           }
-          as_root cargo test -p lambdaria-content --locked --test run -- --ignored shell_
+          as_root cargo test -p lambdaria-content --locked --test it -- --ignored run::shell_
 
       - name: Run the PT examples
         run: |

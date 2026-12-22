@@ -1,0 +1,39 @@
+//! The server's integration tests that do not read the logs, built as one
+//! test binary (the ones that do are in `tests/logs/`).
+//!
+// Book ch. 11 (test organization): a folder with a `main.rs` is one test
+// crate, and its other files are modules, so the dependencies are linked
+// once. Each file directly in `tests/` would be a crate of its own, linked
+// again, which fills `target/`.
+
+// Book ch. 7 (modules): `#[path]` names the file of a module that is not
+// where Rust would look, here the helpers both test binaries share.
+#[path = "../support/mod.rs"]
+mod support;
+
+mod auth;
+mod blocks;
+mod boss;
+mod build;
+mod build_github;
+mod build_incidents;
+mod build_store;
+mod chat;
+mod content;
+mod db;
+mod health;
+mod plaza;
+mod privacy;
+mod profile;
+mod progress;
+mod receipts;
+mod report;
+mod review;
+mod safety;
+mod study;
+mod study_refusals;
+mod study_variants;
+mod takeover;
+mod typing;
+mod world;
+mod ws;

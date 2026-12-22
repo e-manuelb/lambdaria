@@ -258,7 +258,7 @@ trait (unchanged). Its data is in `crates/content/data/kotlin-examples/`.
   the same SHA-256, or the run stops and names it. The lock holds what the
   compiler, each pin alone and all pins together resolve to; it is
   generated, never edited by hand
-  (`LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test run -- --ignored kotlin_lock`),
+  (`LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test it -- --ignored run::kotlin_lock`),
   and the `kotlin_lock_matches_the_pin_table` test fails when it is stale.
   A combination of pins can in principle resolve a version that no pin
   alone and not all pins together give (Maven's nearest-wins rule); the

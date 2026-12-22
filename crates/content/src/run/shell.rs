@@ -20,7 +20,7 @@
 //! numeric ids and the host name are replaced by fixed values (`Identity`).
 //!
 //! The pure helpers are unit-tested below; the runs are covered by the
-//! `shell_...` tests of `tests/run.rs`, which need Linux, bash 5.2 and
+//! `shell_...` tests of `tests/it/run.rs`, which need Linux, bash 5.2 and
 //! `unshare`.
 
 use std::collections::BTreeMap;
