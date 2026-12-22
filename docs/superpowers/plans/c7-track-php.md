@@ -1027,7 +1027,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. testing a PSR-15 handler in-process, and a repository against SQLite in memory with the real SQL;
   5. extra: contract tests that run the fake and the real implementation through the same test.
 - **Traps:** a mock that asserts on every internal call. **Incidents:** a test suite that broke on every refactor because of mocks; a test that failed only around midnight.
-- **See it in:** no Lambdaria link. Compare: the fakes and test helpers in `crates/server/tests/ws.rs`.
+- **See it in:** no Lambdaria link. Compare: the fakes and test helpers in `crates/server/tests/it/ws.rs`.
 - **Reference:** PHPUnit manual "Test Doubles"; PSR-20, Clock.
 - **Prerequisites:** Tasks 27 and 33.
 

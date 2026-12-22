@@ -146,7 +146,7 @@
 **Not visual** (shared protocol and server): QA only.
 
 **Files:**
-- Modify `crates/shared/src/protocol.rs`, the server's room code and `crates/server/tests/ws.rs`.
+- Modify `crates/shared/src/protocol.rs`, the server's room code and `crates/server/tests/it/ws.rs`.
 - Create `docs/adr/020-interiors-as-rooms.md`; update `docs/adr/README.md`.
 
 **Behavior:**

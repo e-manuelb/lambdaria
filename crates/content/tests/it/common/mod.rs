@@ -1,12 +1,12 @@
 //! Helpers shared by the integration tests of this crate.
 //!
 // Book ch. 11 (test organization): files directly in `tests/` are each
-// compiled as their own test crate. A helper module lives in
-// `tests/common/mod.rs` instead, so Cargo does not run it as a test crate,
-// and each test file that needs it says `mod common;`.
+// compiled as their own test crate. This crate keeps one, `tests/it/`: its
+// `main.rs` declares `mod common;` next to the test modules, and each module
+// that needs a helper imports it with `use crate::common`.
 //
-// Each test crate uses only some of these helpers; without this `allow`, the
-// unused ones would be dead-code warnings in that crate.
+// Not every helper is used by every test; this `allow` keeps an unused one
+// from being a dead-code warning.
 #![allow(dead_code)]
 
 use std::fs;
