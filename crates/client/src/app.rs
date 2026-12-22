@@ -128,8 +128,8 @@ pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> R
 }
 
 /// The phone's gesture buttons, from the screen's bottom in CSS pixels:
-/// 52 px squares 12 px above the edge (`.gest` in `index.html`), plus a
-/// gap.
+/// 52 px squares 12 px above the edge (`.gest` in `styles/hud.css`), plus
+/// a gap.
 pub const GESTURE_STRIP: f64 = 72.0;
 
 /// How much of the screen's bottom the camera keeps the map out of: the
@@ -187,7 +187,7 @@ struct ArenaView {
 ///
 /// `title` is the place's name under the map (`place_label`); a long one
 /// wraps to two lines at the panel's width and stops there with an
-/// ellipsis (`index.html`).
+/// ellipsis (`styles/hud.css`).
 #[component]
 fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
@@ -203,8 +203,8 @@ fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>)
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            // A long name is cut to two lines (`index.html`); `title`
-            // keeps it whole for a hover and for assistive technology.
+            // A long name is cut to two lines (`styles/hud.css`);
+            // `title` keeps it whole for a hover and for assistive technology.
             <span class="mt" title=move || title.get()>{move || title.get()}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
             <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -2339,7 +2339,7 @@ pub fn App() -> impl IntoView {
     // The plate is centred on the boat but kept inside the screen: about
     // 124 px is half its width plus a margin (`names::HINT_HALF_W`), so a
     // phone never cuts it. `--x` is the mast, where the arrow stays
-    // (index.html); the scene lifts `y` over the name tags.
+    // (styles/dock.css); the scene lifts `y` over the name tags.
     let hint_style = move || {
         hint_at.get().map_or_else(String::new, |(x, y)| {
             format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px")
@@ -2591,7 +2591,7 @@ pub fn App() -> impl IntoView {
             <Minimap lang=lang title=minimap_place canvas=minimap />
             <Gestures lang=lang hud=hud scene=scene_slot />
             // The notice of a refused door, above the buttons; it fades in
-            // and out with CSS (index.html).
+            // and out with CSS (styles/hud.css).
             <div class="toast" class:show=move || hud.get().door_refused role="status"
                 aria-live="polite">
                 // Book ch. 6 (`Option`): the refusal's reason while it is

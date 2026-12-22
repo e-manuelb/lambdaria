@@ -1,0 +1,366 @@
+/* M2 Task 18: the account button, the account menu, the delete
+   window and the legal pages, as the approved reference
+   `m2-accounts-extra` draws them (`extra.js`: `#acct`, `.acc`,
+   `.dlist`, `.warnline`, `.legal`); the sizes and colours are its
+   own. */
+/* The account button: a 44 x 44 round button with the player's
+   initial on a coral disc, just below the status panel, top left.
+   The scene keeps bubbles and names off it (`hud_panels`). */
+.acct {
+  position: fixed;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  left: 8px;
+  z-index: 4;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid #3a3346;
+  border-radius: 50%;
+  background: rgba(29, 26, 36, 0.75);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.acct[aria-expanded="true"] {
+  border-color: #ffd75e;
+}
+.acct:focus {
+  outline: none;
+}
+.acct:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+}
+main.front .acct {
+  display: none;
+}
+.av {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #d9534f;
+  color: #fff;
+  font: 800 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.av svg {
+  width: 18px;
+  height: 18px;
+}
+.av.big {
+  width: 40px;
+  height: 40px;
+  font-size: 19px;
+  border: 2px solid #1d1a24;
+  box-shadow: 0 0 0 2px #d9534f;
+}
+/* The undo notices show over the menu's veil. */
+.toast.safety {
+  z-index: 11;
+}
+/* The menu: hung under the button on a wide screen (`anchored`),
+   a sheet at the bottom on a phone (`sheetpop`). */
+.dlg.acc {
+  width: auto;
+  padding: 6px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.dlg.acc.anchored {
+  left: 8px;
+  top: calc(112px + env(safe-area-inset-top, 0px));
+  transform: none;
+  width: 340px;
+  /* Capped to the screen and scrolled inside (`overflow: auto` from
+     `.dlg`), so a long list and the insignias never push "Sign
+     out" and "Delete my account" off it. `dvh` is the height you
+     can see while a phone's browser bars show; `vh` stays as the
+     fallback for browsers without it. */
+  max-height: calc(100vh - 124px - env(safe-area-inset-top, 0px));
+  max-height: calc(100dvh - 124px - env(safe-area-inset-top, 0px));
+  padding: 8px;
+  overscroll-behavior: contain;
+}
+.dlg.acc.sheetpop {
+  max-height: 90vh;
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+}
+/* A thin scrollbar that stays on screen while the menu overflows,
+   so "Sign out" and "Delete my account" below the fold are not a
+   secret. Styling `::-webkit-scrollbar` turns off the auto-hiding
+   overlay bar; the standard properties would switch these rules
+   off in newer Chrome, so only other engines get them. */
+.dlg.acc::-webkit-scrollbar {
+  width: 6px;
+}
+.dlg.acc::-webkit-scrollbar-track {
+  margin: 10px 0; /* clear of the rounded corners */
+  border-radius: 3px;
+  background: #3a3346;
+}
+.dlg.acc::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: #9d95ad;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .dlg.acc {
+    scrollbar-width: thin;
+    scrollbar-color: #9d95ad #3a3346;
+  }
+}
+.acc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 8px 6px;
+  border-bottom: 1px solid #3a3346;
+}
+.acc-head .who {
+  flex: 1;
+  min-width: 0;
+}
+.acc-head h3 {
+  margin: 0;
+  font: 800 15px/1.2 system-ui, sans-serif;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acc-head p {
+  margin: 2px 0 0;
+  font: 12px/1.3 system-ui, sans-serif;
+  color: #cfc8dc;
+  overflow-wrap: anywhere;
+}
+.acc-head .icon-btn {
+  align-self: flex-start;
+}
+.acc h4 {
+  margin: 10px 6px 2px;
+  font: 700 12px/1.3 system-ui, sans-serif;
+  color: #cfc8dc;
+}
+.acc .empty {
+  margin: 4px 6px 6px;
+  font: 12.5px/1.4 system-ui, sans-serif;
+  color: #cfc8dc;
+}
+.acc .banner {
+  margin: 6px 0;
+}
+.blist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.blist li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 2px 0 2px 6px;
+}
+.blist .nm {
+  flex: 1;
+  min-width: 0;
+  font: 700 14px/1.2 system-ui, sans-serif;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ptag {
+  flex: none;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: #3a3346;
+  color: #cfc8dc;
+  font: 700 11px/1 system-ui, sans-serif;
+}
+.ptag.blocked {
+  background: #5a2b33;
+  color: #ffb3a8;
+}
+.blist .btn.small {
+  flex: none;
+  width: auto;
+  min-width: 128px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-color: #5a5168;
+  background: transparent;
+  color: #f4efe4;
+  font-size: 14px;
+}
+.sep {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid #3a3346;
+}
+.acts a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #f4efe4;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  text-decoration: none;
+}
+.acts a svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.acts a:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.acts a:focus {
+  outline: none;
+}
+.acts a:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+}
+/* Build insignias and project XP on the account menu and the card. */
+.bsec {
+  padding: 2px 6px 4px;
+}
+.bsec h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 8px;
+  font: 700 12px/1.3 system-ui, sans-serif;
+  color: #cfc8dc;
+}
+.bsec h4 .cnt {
+  margin-left: auto;
+  font-weight: 600;
+}
+.bsec .bk,
+.bsec .ins {
+  display: flex;
+  flex: none;
+}
+.bsec svg.pxi,
+.bsec .ins svg {
+  image-rendering: pixelated;
+}
+.insr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 2px 0 #120f18, inset 2px 0 0 #120f18,
+    inset -2px 0 0 #2e2838, inset 0 -2px 0 #2e2838;
+}
+.bxp {
+  margin: 8px 0 2px;
+  font: 700 12.5px/1.3 system-ui, sans-serif;
+  color: #ffe7a3;
+}
+.bhid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+  font: 12.5px/1.35 system-ui, sans-serif;
+  color: #cfc8dc;
+}
+.bhid svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.bsec .acts {
+  margin: 2px -6px 0;
+}
+.bsec .acts a.xlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 6px;
+  margin-left: 0;
+  border-radius: 8px;
+  color: #ffd75e;
+  font: 700 14px/1.25 system-ui, sans-serif;
+}
+.bsec .acts a.xlink.repo {
+  font: 700 14.5px/1.25 ui-monospace, Menlo, Consolas, monospace;
+}
+.bsec .acts a.xlink span {
+  overflow-wrap: anywhere;
+}
+.bsec .acts a.xlink svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.bsec .acts a.xlink:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.acts .xhint {
+  margin: -6px 0 4px;
+  padding: 0 10px 0 40px;
+  font: 12px/1.35 system-ui, sans-serif;
+  color: #cfc8dc;
+}
+.acts button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+/* The delete window: what is deleted, the red "cannot be undone"
+   strip, the box, and the delete button, off and dimmed until the
+   box is ticked. */
+.dlist {
+  margin: 6px 0 0;
+  padding: 0 0 0 22px;
+  font: 13.5px/1.45 system-ui, sans-serif;
+  color: #f4efe4;
+}
+.dlist li {
+  margin: 2px 0;
+}
+.warnline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(217, 83, 79, 0.14);
+  color: #ffc2b8;
+  font: 700 13.5px/1.3 system-ui, sans-serif;
+}
+/* The quiet line under the strip: backups keep a copy for up to
+   30 days, as the privacy policy says. */
+.delnote {
+  margin: 8px 0 0;
+  font: 12px/1.35 system-ui, sans-serif;
+  color: #cfc8dc;
+}
+.warnline svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: #ff8a6a;
+}
+.row-btns.del .btn.ghost {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 18px;
+}
+.row-btns.del .btn.danger {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
