@@ -1,4 +1,4 @@
 id = "go-runtime"
 order = 8
 atlas_regions = []
-bosses = []
+bosses = ["go-heap-escapee"]

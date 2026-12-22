@@ -1,0 +1,113 @@
+id = "go-garbage-collector"
+order = 3
+techniques = ["set-gomemlimit-in-containers", "cache-with-weak-pointers", "prefer-addcleanup-over-finalizers"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#c9c4bc"
+shirt = "#3f6b57"
+pants = "#2f2a35"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-escape-analysis-and-allocations"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ciclo.go"
+role = "example"
+lang = "go"
+command = "go run ciclo.go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "alvo.go"
+role = "example"
+lang = "go"
+command = "GOGC=200 go run alvo.go"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite.go"
+role = "example"
+lang = "go"
+command = "GOMEMLIMIT=64MiB go run limite.go"
+
+[[chapters.files]]
+name = "incidente_oom.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fraco.go"
+role = "example"
+lang = "go"
+command = "go run fraco.go"
+
+[[chapters.files]]
+name = "limpeza.go"
+role = "example"
+lang = "go"
+command = "go run limpeza.go"
+
+[[chapters.files]]
+name = "incidente_cache.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trecho.go"
+role = "example"
+lang = "go"
+command = "go run trecho.go"
+
+[[chapters.files]]
+name = "armadilha_titulo.go"
+role = "trap"
+lang = "go"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente_limpeza.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -1,0 +1,119 @@
+id = "go-scheduler-and-goroutine-stacks"
+order = 1
+techniques = ["read-the-goroutine-dump-by-state", "leave-gomaxprocs-to-the-runtime", "bound-recursion-depth"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#1f1a17"
+shirt = "#2f6f8f"
+pants = "#2b2f36"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-channels-and-select"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "repartir.go"
+role = "example"
+lang = "go"
+command = "go run repartir.go"
+
+[[chapters.files]]
+name = "incidente_estrangulado.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "armadilha_procs.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fundo.go"
+role = "example"
+lang = "go"
+command = "go run fundo.go"
+
+[[chapters.files]]
+name = "limite_pilha.go"
+role = "example"
+lang = "go"
+command = "go run limite_pilha.go"
+
+[[chapters.files]]
+name = "incidente_pilha.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "travado.go"
+role = "example"
+lang = "go"
+command = "GOTRACEBACK=all go run travado.go"
+
+[[chapters.files]]
+name = "incidente_envio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vez.go"
+role = "example"
+lang = "go"
+command = "GOMAXPROCS=1 go run vez.go"
+
+[[chapters.files]]
+name = "muitas.go"
+role = "example"
+lang = "go"
+command = "go run muitas.go"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "gravador.go"
+role = "example"
+lang = "go"
+command = "go run gravador.go"
