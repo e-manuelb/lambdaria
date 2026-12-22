@@ -174,6 +174,56 @@ dobrou n, trabalho x4
 5 = "Roda inteiro mesmo com a lista já em ordem: a seleção não percebe."
 ```
 
+```go name=selecao.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+var comparacoes int
+
+func selecao(a []int) {
+	for i := range len(a) - 1 {
+		menor := i
+		for j := i + 1; j < len(a); j++ {
+			comparacoes++
+			if a[j] < a[menor] {
+				menor = j
+			}
+		}
+		a[i], a[menor] = a[menor], a[i]
+	}
+}
+
+func contar(n int) int {
+	a := make([]int, n)
+	for i := range a {
+		a[i] = i
+	}
+	comparacoes = 0
+	selecao(a) // lista JA em ordem
+	return comparacoes
+}
+
+func main() {
+	mil, dois := contar(1000), contar(2000)
+	fmt.Println("n = 1000:", mil)
+	fmt.Println("n = 2000:", dois)
+	fmt.Printf("dobrou n, trabalho x%.0f\n", math.Round(float64(dois)/float64(mil)))
+}
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+dobrou n, trabalho x4
+```
+
+```notes
+14 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
+```
 
 # O pivô decide
 
@@ -422,6 +472,94 @@ pivô sorteado:   659 comparações, pilha 13
 26 = "O sorteado vai para o começo."
 ```
 
+```go name=pivo_sorteado.go
+package main
+
+import "fmt"
+
+// mesma receita do java.util.Random, com semente fixa
+type sorteio struct{ estado uint64 }
+
+const mascara = 1<<48 - 1
+
+func novoSorteio(semente uint64) *sorteio {
+	return &sorteio{(semente ^ 0x5DEECE66D) & mascara}
+}
+
+func (s *sorteio) proximo() int32 {
+	s.estado = (s.estado*0x5DEECE66D + 0xB) & mascara
+	return int32(s.estado >> 17)
+}
+
+// sorteia de 0 a limite - 1
+func (s *sorteio) ate(limite int32) int32 {
+	if limite&(limite-1) == 0 {
+		return int32(int64(limite) * int64(s.proximo()) >> 31)
+	}
+	for {
+		bits := s.proximo()
+		resto := bits % limite
+		if bits-resto+(limite-1) >= 0 {
+			return resto
+		}
+	}
+}
+
+type contagem struct {
+	comparacoes, pilhaMax int
+	sorteio               *sorteio
+}
+
+func quick(a []int, sortear bool, nivel int, c *contagem) {
+	c.pilhaMax = max(c.pilhaMax, nivel)
+	if len(a) <= 1 {
+		return
+	}
+	if sortear {
+		p := c.sorteio.ate(int32(len(a)))
+		a[0], a[p] = a[p], a[0]
+	}
+	pivo, i := a[0], 0
+	for j := 1; j < len(a); j++ {
+		c.comparacoes++
+		if a[j] < pivo {
+			i++
+			a[i], a[j] = a[j], a[i]
+		}
+	}
+	a[0], a[i] = a[i], a[0]
+	quick(a[:i], sortear, nivel+1, c)
+	quick(a[i+1:], sortear, nivel+1, c)
+}
+
+func rodar(sortear bool) string {
+	a := make([]int, 100)
+	for i := range a {
+		a[i] = i // JA ordenada
+	}
+	c := &contagem{sorteio: novoSorteio(42)}
+	quick(a, sortear, 1, c)
+	return fmt.Sprintf("%d comparacoes, pilha %d", c.comparacoes, c.pilhaMax)
+}
+
+func main() {
+	fmt.Println("100 itens ja em ordem")
+	fmt.Println("pivo = primeiro:", rodar(false))
+	fmt.Println("pivo sorteado:  ", rodar(true))
+}
+```
+
+```output
+100 itens ja em ordem
+pivo = primeiro: 4950 comparacoes, pilha 100
+pivo sorteado:   659 comparacoes, pilha 13
+```
+
+```notes
+38 = "Em produção, uso `slices.Sort`, não um quicksort feito à mão."
+39 = "Cada chamada dentro de outra soma um nível. Com o pivô ruim, são 100 chamadas esperando ao mesmo tempo."
+45 = "Leva o sorteado para o começo; o resto do código não muda."
+```
 
 ## incidente-pilha.log
 
@@ -763,6 +901,130 @@ quicksort:  28672 escritas
 38 = "No empate, sai o da esquerda, que veio antes: o merge sort fica estável."
 ```
 
+```go name=merge_sort.go
+package main
+
+import "fmt"
+
+// mesma receita do java.util.Random, com semente fixa
+type sorteio struct{ estado uint64 }
+
+const mascara = 1<<48 - 1
+
+func novoSorteio(semente uint64) *sorteio {
+	return &sorteio{(semente ^ 0x5DEECE66D) & mascara}
+}
+
+func (s *sorteio) proximo() int32 {
+	s.estado = (s.estado*0x5DEECE66D + 0xB) & mascara
+	return int32(s.estado >> 17)
+}
+
+// sorteia de 0 a limite - 1
+func (s *sorteio) ate(limite int32) int32 {
+	if limite&(limite-1) == 0 {
+		return int32(int64(limite) * int64(s.proximo()) >> 31)
+	}
+	for {
+		bits := s.proximo()
+		resto := bits % limite
+		if bits-resto+(limite-1) >= 0 {
+			return resto
+		}
+	}
+}
+
+var escritas int
+
+func mergeSort(a, mesa []int) {
+	if len(a) <= 1 {
+		return // 1 item
+	}
+	meio := len(a) / 2
+	mergeSort(a[:meio], mesa[:meio])
+	mergeSort(a[meio:], mesa[meio:])
+	intercala(a, mesa, meio)
+}
+
+func intercala(a, mesa []int, meio int) {
+	escritas += copy(mesa, a) // copia para a mesa
+	i, j := 0, meio
+	for k := range a {
+		escritas++
+		switch {
+		case i == meio:
+			a[k] = mesa[j]
+			j++
+		case j == len(a):
+			a[k] = mesa[i]
+			i++
+		case mesa[j] < mesa[i]:
+			a[k] = mesa[j]
+			j++
+		default:
+			a[k] = mesa[i] // empate: esquerda
+			i++
+		}
+	}
+}
+
+func troca(a []int, x, y int) {
+	a[x], a[y] = a[y], a[x]
+	escritas += 2
+}
+
+func quick(a []int, s *sorteio) {
+	if len(a) <= 1 {
+		return
+	}
+	troca(a, 0, int(s.ate(int32(len(a)))))
+	pivo, i := a[0], 0
+	for j := 1; j < len(a); j++ {
+		if a[j] < pivo {
+			i++
+			troca(a, i, j)
+		}
+	}
+	troca(a, 0, i)
+	quick(a[:i], s)
+	quick(a[i+1:], s)
+}
+
+func main() {
+	oito := []int{38, 27, 43, 3, 9, 82, 10, 3}
+	mergeSort(oito, make([]int, 8))
+	fmt.Println(oito)
+
+	m := make([]int, 2000)
+	for i := range m {
+		m[i] = i
+	}
+	r := novoSorteio(7)
+	for i := len(m) - 1; i > 0; i-- {
+		troca(m, i, int(r.ate(int32(i+1))))
+	}
+	q := append([]int(nil), m...)
+
+	escritas = 0
+	mergeSort(m, make([]int, len(m)))
+	fmt.Println("merge sort:", escritas, "escritas")
+	escritas = 0
+	quick(q, novoSorteio(42))
+	fmt.Println("quicksort: ", escritas, "escritas")
+}
+```
+
+```output
+[3 3 9 10 27 38 43 82]
+merge sort: 43904 escritas
+quicksort:  28672 escritas
+```
+
+```notes
+46 = "Cada nível copia n itens para a mesa e de volta: é aqui que mora o custo fixo."
+60 = "É isso que faz o merge sort estável: no empate, o da esquerda, que veio antes, sai primeiro."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas na mesma lista de 2.000 embaralhada"
@@ -1013,6 +1275,91 @@ Caio dia 1
 4 = "Gera as comparações, campo a campo, na ordem da declaração."
 24 = "A tupla põe os `None` no fim e os números do maior para o menor."
 ```
+# Ordenar no backend Go {track=go}
+
+- O Go não tem TimSort: o sort estável é o `slices.SortStableFunc`.
+- ORDER BY pede desempate único, senão páginas repetem itens.
+- Sort além do work_mem vai ao disco; LIMIT permite top-N heapsort.
+
+## ideia.md
+
+```md
+# Duas famílias em `slices`
+- **`slices.Sort`, `slices.SortFunc`**: **pdqsort** (pattern-defeating quicksort, quicksort que vence padrões), no lugar, **instável**.
+- **`slices.SortStableFunc`**: **estável**, empates mantêm a ordem.
+- Duas passadas: critério **secundário** antes, **principal** depois.
+- `cmp.Compare` devolve negativo, zero ou positivo; `cmp.Or` encadeia chaves.
+```
+
+```panel
+kind = "table"
+title = "Qual sort"
+header = ["Chamada", "Estável?"]
+rows = [
+  ["`slices.Sort`", "não"],
+  ["`slices.SortFunc`", "não"],
+  ["`slices.SortStableFunc`", "sim"],
+]
+```
+
+## pedidos.go
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type pedido struct {
+	cliente string
+	dia     int
+}
+
+func main() {
+	pedidos := []pedido{
+		{"Bia", 12},
+		{"Ana", 9},
+		{"Bia", 3},
+		{"Ana", 15},
+		{"Caio", 1},
+	}
+
+	slices.SortFunc(pedidos, func(a, b pedido) int {
+		return cmp.Or(
+			cmp.Compare(a.cliente, b.cliente),
+			cmp.Compare(a.dia, b.dia),
+		)
+	})
+
+	for _, p := range pedidos {
+		fmt.Println(p.cliente, "dia", p.dia)
+	}
+}
+```
+
+```output
+Ana dia 9
+Ana dia 15
+Bia dia 3
+Bia dia 12
+Caio dia 1
+```
+
+```notes
+23 = "Instável: a segunda chave ordena os empates."
+24 = "Vale o primeiro resultado diferente de 0."
+```
+
+## incidente-busca.log
+
+{{quiz:c4-incident-3}}
+
+## incidente-relatorio.log
+
+{{quiz:c4-incident-4}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -1155,6 +1502,67 @@ print(f"{len(saida)} itens passaram pelo heap de {len(corridas)}")
 ```notes
 6 = "O heap tem só k itens: cada passo custa log k, não log N. `heapq.merge` faz isso pronto."
 10 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
+```
+
+```go name=merge_k.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+)
+
+type topo struct{ valor, corrida int }
+
+// container/heap deixa no topo quem o Less poe primeiro
+type topos []topo
+
+func (t topos) Len() int           { return len(t) }
+func (t topos) Less(i, j int) bool { return t[i].valor < t[j].valor }
+func (t topos) Swap(i, j int)      { t[i], t[j] = t[j], t[i] }
+func (t *topos) Push(x any)        { *t = append(*t, x.(topo)) }
+func (t *topos) Pop() any {
+	antes := *t
+	ultimo := antes[len(antes)-1]
+	*t = antes[:len(antes)-1]
+	return ultimo
+}
+
+func main() {
+	corridas := [][]int{ // ja no disco
+		{3, 17, 40}, {1, 8, 22, 50},
+		{5, 9}, {2, 30, 31},
+	}
+	prox := make([]int, len(corridas))
+	h := &topos{}
+	for c, corrida := range corridas {
+		heap.Push(h, topo{corrida[0], c})
+		prox[c] = 1
+	}
+
+	var saida []int
+	for h.Len() > 0 {
+		menor := heap.Pop(h).(topo)
+		saida = append(saida, menor.valor)
+		c := menor.corrida
+		if prox[c] < len(corridas[c]) {
+			heap.Push(h, topo{corridas[c][prox[c]], c})
+			prox[c]++
+		}
+	}
+	fmt.Println(saida)
+	fmt.Println(len(saida), "itens passaram pelo heap de", len(corridas))
+}
+```
+
+```output
+[1 2 3 5 8 9 17 22 30 31 40 50]
+12 itens passaram pelo heap de 4
+```
+
+```notes
+32 = "O heap tem só k itens: cada passagem custa log k, não log N."
+38 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
 ```
 
 ```panel

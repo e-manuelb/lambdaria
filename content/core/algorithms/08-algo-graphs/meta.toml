@@ -37,6 +37,11 @@ track = "python"
 name = "vendedor.py"
 command = "python3 vendedor.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "vendedor.go"
+command = "go run vendedor.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -73,6 +78,11 @@ track = "python"
 name = "dijkstra.py"
 command = "python3 dijkstra.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "dijkstra.go"
+command = "go run dijkstra.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -103,6 +113,11 @@ track = "python"
 name = "kahn.py"
 command = "python3 kahn.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "kahn.go"
+command = "go run kahn.go"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -128,6 +143,11 @@ command = "cargo run --bin ciclo"
 track = "python"
 name = "ciclo.py"
 command = "python3 ciclo.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ciclo.go"
+command = "go run ciclo.go"
 
 [[chapters.files]]
 name = "incidente-subida.log"

@@ -35,6 +35,11 @@ track = "python"
 name = "pilha.py"
 command = "python3 pilha.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "pilha.go"
+command = "go run pilha.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -102,6 +107,26 @@ role = "example"
 lang = "python"
 command = "python3 soma_aninhada.py"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-categoria.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
+
+[[chapters.variants.files]]
+name = "soma_aninhada.go"
+role = "example"
+lang = "go"
+command = "go run soma_aninhada.go"
+
 [[chapters]]
 index = 3
 
@@ -125,6 +150,11 @@ command = "cargo run --bin fibonacci"
 track = "python"
 name = "fibonacci.py"
 command = "python3 fibonacci.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fibonacci.go"
+command = "go run fibonacci.go"
 
 [[chapters]]
 index = 4

@@ -174,6 +174,56 @@ n doubled, work x4
 5 = "Runs in full even if the list is already in order: selection doesn't notice."
 ```
 
+```go name=selection.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+var comparisons int
+
+func selection(a []int) {
+	for i := range len(a) - 1 {
+		smallest := i
+		for j := i + 1; j < len(a); j++ {
+			comparisons++
+			if a[j] < a[smallest] {
+				smallest = j
+			}
+		}
+		a[i], a[smallest] = a[smallest], a[i]
+	}
+}
+
+func count(n int) int {
+	a := make([]int, n)
+	for i := range a {
+		a[i] = i
+	}
+	comparisons = 0
+	selection(a) // list ALREADY in order
+	return comparisons
+}
+
+func main() {
+	thousand, twoK := count(1000), count(2000)
+	fmt.Println("n = 1000:", thousand)
+	fmt.Println("n = 2000:", twoK)
+	fmt.Printf("n doubled, work x%.0f\n", math.Round(float64(twoK)/float64(thousand)))
+}
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+n doubled, work x4
+```
+
+```notes
+14 = "Runs in full even if the list is already in order: selection doesn't notice."
+```
 
 # The pivot decides
 
@@ -422,6 +472,94 @@ random pivot:  659 comparisons, stack 13
 26 = "The drawn one goes to the start."
 ```
 
+```go name=random_pivot.go
+package main
+
+import "fmt"
+
+// same recipe as java.util.Random, with a fixed seed
+type draw struct{ state uint64 }
+
+const mask = 1<<48 - 1
+
+func newDraw(seed uint64) *draw {
+	return &draw{(seed ^ 0x5DEECE66D) & mask}
+}
+
+func (d *draw) next() int32 {
+	d.state = (d.state*0x5DEECE66D + 0xB) & mask
+	return int32(d.state >> 17)
+}
+
+// draws from 0 to bound - 1
+func (d *draw) below(bound int32) int32 {
+	if bound&(bound-1) == 0 {
+		return int32(int64(bound) * int64(d.next()) >> 31)
+	}
+	for {
+		bits := d.next()
+		rest := bits % bound
+		if bits-rest+(bound-1) >= 0 {
+			return rest
+		}
+	}
+}
+
+type count struct {
+	comparisons, maxStack int
+	draw                  *draw
+}
+
+func quick(a []int, randomize bool, level int, c *count) {
+	c.maxStack = max(c.maxStack, level)
+	if len(a) <= 1 {
+		return
+	}
+	if randomize {
+		p := c.draw.below(int32(len(a)))
+		a[0], a[p] = a[p], a[0]
+	}
+	pivot, i := a[0], 0
+	for j := 1; j < len(a); j++ {
+		c.comparisons++
+		if a[j] < pivot {
+			i++
+			a[i], a[j] = a[j], a[i]
+		}
+	}
+	a[0], a[i] = a[i], a[0]
+	quick(a[:i], randomize, level+1, c)
+	quick(a[i+1:], randomize, level+1, c)
+}
+
+func run(randomize bool) string {
+	a := make([]int, 100)
+	for i := range a {
+		a[i] = i // ALREADY sorted
+	}
+	c := &count{draw: newDraw(42)}
+	quick(a, randomize, 1, c)
+	return fmt.Sprintf("%d comparisons, stack %d", c.comparisons, c.maxStack)
+}
+
+func main() {
+	fmt.Println("100 items already in order")
+	fmt.Println("pivot = first:", run(false))
+	fmt.Println("random pivot: ", run(true))
+}
+```
+
+```output
+100 items already in order
+pivot = first: 4950 comparisons, stack 100
+random pivot:  659 comparisons, stack 13
+```
+
+```notes
+38 = "In production: `slices.Sort`, not a hand-made quicksort."
+39 = "Each nested call adds a level. With the bad pivot, 100 calls wait at once."
+45 = "Moves the drawn one to the start; the rest of the code doesn't change."
+```
 
 ## incidente-pilha.log
 
@@ -763,6 +901,130 @@ quicksort:  28672 writes
 38 = "On a tie, the left one, which came first, goes out first: merge sort stays stable."
 ```
 
+```go name=merge_sort.go
+package main
+
+import "fmt"
+
+// same recipe as java.util.Random, with a fixed seed
+type draw struct{ state uint64 }
+
+const mask = 1<<48 - 1
+
+func newDraw(seed uint64) *draw {
+	return &draw{(seed ^ 0x5DEECE66D) & mask}
+}
+
+func (d *draw) next() int32 {
+	d.state = (d.state*0x5DEECE66D + 0xB) & mask
+	return int32(d.state >> 17)
+}
+
+// draws from 0 to bound - 1
+func (d *draw) below(bound int32) int32 {
+	if bound&(bound-1) == 0 {
+		return int32(int64(bound) * int64(d.next()) >> 31)
+	}
+	for {
+		bits := d.next()
+		rest := bits % bound
+		if bits-rest+(bound-1) >= 0 {
+			return rest
+		}
+	}
+}
+
+var writes int
+
+func mergeSort(a, desk []int) {
+	if len(a) <= 1 {
+		return // 1 item
+	}
+	mid := len(a) / 2
+	mergeSort(a[:mid], desk[:mid])
+	mergeSort(a[mid:], desk[mid:])
+	merge(a, desk, mid)
+}
+
+func merge(a, desk []int, mid int) {
+	writes += copy(desk, a) // copy to the desk
+	i, j := 0, mid
+	for k := range a {
+		writes++
+		switch {
+		case i == mid:
+			a[k] = desk[j]
+			j++
+		case j == len(a):
+			a[k] = desk[i]
+			i++
+		case desk[j] < desk[i]:
+			a[k] = desk[j]
+			j++
+		default:
+			a[k] = desk[i] // tie: left
+			i++
+		}
+	}
+}
+
+func swap(a []int, x, y int) {
+	a[x], a[y] = a[y], a[x]
+	writes += 2
+}
+
+func quick(a []int, d *draw) {
+	if len(a) <= 1 {
+		return
+	}
+	swap(a, 0, int(d.below(int32(len(a)))))
+	pivot, i := a[0], 0
+	for j := 1; j < len(a); j++ {
+		if a[j] < pivot {
+			i++
+			swap(a, i, j)
+		}
+	}
+	swap(a, 0, i)
+	quick(a[:i], d)
+	quick(a[i+1:], d)
+}
+
+func main() {
+	eight := []int{38, 27, 43, 3, 9, 82, 10, 3}
+	mergeSort(eight, make([]int, 8))
+	fmt.Println(eight)
+
+	m := make([]int, 2000)
+	for i := range m {
+		m[i] = i
+	}
+	r := newDraw(7)
+	for i := len(m) - 1; i > 0; i-- {
+		swap(m, i, int(r.below(int32(i+1))))
+	}
+	q := append([]int(nil), m...)
+
+	writes = 0
+	mergeSort(m, make([]int, len(m)))
+	fmt.Println("merge sort:", writes, "writes")
+	writes = 0
+	quick(q, newDraw(42))
+	fmt.Println("quicksort: ", writes, "writes")
+}
+```
+
+```output
+[3 3 9 10 27 38 43 82]
+merge sort: 43904 writes
+quicksort:  28672 writes
+```
+
+```notes
+46 = "Each level copies n items to the desk and back: this is where the fixed cost lives."
+60 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
+```
+
 ```panel
 kind = "bars"
 title = "Writes on the same shuffled list of 2,000"
@@ -1013,6 +1275,91 @@ Caio day 1
 4 = "Generates the comparisons, field by field, in declaration order."
 24 = "The tuple puts the `None`s last and the numbers from largest to smallest."
 ```
+# Sorting in the Go backend {track=go}
+
+- Go has no TimSort: `slices.SortStableFunc` is its stable sort.
+- ORDER BY needs a unique tiebreaker, or pages repeat items.
+- A sort over work_mem goes to disk; LIMIT allows a top-N heapsort.
+
+## ideia.md
+
+```md
+# Two families in `slices`
+- **`slices.Sort`, `slices.SortFunc`**: **pdqsort** (pattern-defeating quicksort), in place, **unstable**.
+- **`slices.SortStableFunc`**: **stable**, ties keep their order.
+- Two passes: **secondary** key first, **primary** after.
+- `cmp.Compare` returns negative, zero or positive; `cmp.Or` chains keys.
+```
+
+```panel
+kind = "table"
+title = "Which sort"
+header = ["Call", "Stable?"]
+rows = [
+  ["`slices.Sort`", "no"],
+  ["`slices.SortFunc`", "no"],
+  ["`slices.SortStableFunc`", "yes"],
+]
+```
+
+## orders.go
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type order struct {
+	customer string
+	day      int
+}
+
+func main() {
+	orders := []order{
+		{"Bia", 12},
+		{"Ana", 9},
+		{"Bia", 3},
+		{"Ana", 15},
+		{"Caio", 1},
+	}
+
+	slices.SortFunc(orders, func(a, b order) int {
+		return cmp.Or(
+			cmp.Compare(a.customer, b.customer),
+			cmp.Compare(a.day, b.day),
+		)
+	})
+
+	for _, o := range orders {
+		fmt.Println(o.customer, "day", o.day)
+	}
+}
+```
+
+```output
+Ana day 9
+Ana day 15
+Bia day 3
+Bia day 12
+Caio day 1
+```
+
+```notes
+23 = "Unstable: the second key orders the ties."
+24 = "First non-zero result wins."
+```
+
+## incidente-busca.log
+
+{{quiz:c4-incident-3}}
+
+## incidente-relatorio.log
+
+{{quiz:c4-incident-4}}
 
 # Going deeper: what the interviewer digs into
 
@@ -1155,6 +1502,67 @@ print(f"{len(out)} items went through a heap of {len(runs)}")
 ```notes
 6 = "The heap holds only k items: each pass costs log k, not log N. `heapq.merge` does this for you."
 10 = "Takes the smallest; below, puts back the next one from the same run."
+```
+
+```go name=merge_k.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+)
+
+type head struct{ value, run int }
+
+// container/heap keeps on top whoever Less puts first
+type heads []head
+
+func (h heads) Len() int           { return len(h) }
+func (h heads) Less(i, j int) bool { return h[i].value < h[j].value }
+func (h heads) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *heads) Push(x any)        { *h = append(*h, x.(head)) }
+func (h *heads) Pop() any {
+	old := *h
+	last := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return last
+}
+
+func main() {
+	runs := [][]int{ // already on disk
+		{3, 17, 40}, {1, 8, 22, 50},
+		{5, 9}, {2, 30, 31},
+	}
+	next := make([]int, len(runs))
+	h := &heads{}
+	for c, run := range runs {
+		heap.Push(h, head{run[0], c})
+		next[c] = 1
+	}
+
+	var out []int
+	for h.Len() > 0 {
+		top := heap.Pop(h).(head)
+		out = append(out, top.value)
+		c := top.run
+		if next[c] < len(runs[c]) {
+			heap.Push(h, head{runs[c][next[c]], c})
+			next[c]++
+		}
+	}
+	fmt.Println(out)
+	fmt.Println(len(out), "items went through a heap of", len(runs))
+}
+```
+
+```output
+[1 2 3 5 8 9 17 22 30 31 40 50]
+12 items went through a heap of 4
+```
+
+```notes
+32 = "The heap holds only k items: each pass costs log k, not log N."
+38 = "Takes the smallest; below, puts back the next one from the same run."
 ```
 
 ```panel
