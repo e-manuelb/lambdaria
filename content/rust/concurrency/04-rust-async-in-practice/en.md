@@ -501,3 +501,11 @@ beat 3
 6 = "A timer that fires every 40 ms."
 9 = "The first tick comes at once, and the next ones follow the beat."
 ```
+
+## incidente-pedidos.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-parada.log
+
+{{quiz:c5-incident-2}}

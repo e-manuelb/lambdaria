@@ -138,3 +138,15 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin pulso_firme"
 deps = ["tokio"]
+
+[[chapters.files]]
+name = "incidente-pedidos.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-parada.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

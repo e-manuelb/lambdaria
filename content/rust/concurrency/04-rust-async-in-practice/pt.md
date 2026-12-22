@@ -501,3 +501,11 @@ pulso 3
 6 = "Um timer que dispara a cada 40 ms."
 9 = "O primeiro tique vem na hora, e os seguintes seguem o ritmo."
 ```
+
+## incidente-pedidos.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-parada.log
+
+{{quiz:c5-incident-2}}

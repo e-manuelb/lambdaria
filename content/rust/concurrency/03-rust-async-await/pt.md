@@ -110,6 +110,10 @@ error: could not compile `sem_await` (bin "sem_await") due to 1 previous error
 7 = "`pesar(4)` é um future, não um `u32`. O compilador sugere `.await`."
 ```
 
+## incidente-lembretes.log
+
+{{quiz:c1-incident-1}}
+
 # Um runtime, `#[tokio::main]` e `.await`
 
 - Um future precisa de um runtime para conduzi-lo, e o runtime é uma biblioteca, não parte da linguagem.
@@ -189,6 +193,10 @@ error: could not compile `await_fora` (bin "await_fora") due to 1 previous error
 ```notes
 6 = "`main` é uma função comum, então `.await` é um erro aqui."
 ```
+
+## incidente-fotos.log
+
+{{quiz:c2-incident-1}}
 
 # `join!`, `spawn` e `select!`
 

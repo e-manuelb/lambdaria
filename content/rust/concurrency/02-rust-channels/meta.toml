@@ -78,6 +78,12 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin consumidor_lento"
 
+[[chapters.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 prerequisites = ["rust-threads-send-sync#3"]
@@ -136,3 +142,9 @@ name = "incidente-memoria.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-consulta.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

@@ -34,6 +34,12 @@ lang = "rust"
 command = "cargo build --bin sem_await"
 deps = ["tokio"]
 
+[[chapters.files]]
+name = "incidente-lembretes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 prerequisites = ["rust-channels#4"]
@@ -55,6 +61,12 @@ name = "await_fora.rs"
 role = "example"
 lang = "rust"
 command = "cargo build --bin await_fora"
+
+[[chapters.files]]
+name = "incidente-fotos.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
 
 [[chapters]]
 index = 3
