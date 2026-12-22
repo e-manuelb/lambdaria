@@ -103,6 +103,26 @@ expected:    44
 9 = "Written over: t1's increment vanished. Each call is atomic; the load-then-store pair is not."
 ```
 
+```python name=scoreboard.py
+# count++ is read, add, write
+scoreboard = 42
+t1 = scoreboard  # t1 reads 42
+t2 = scoreboard  # t2 reads 42
+scoreboard = t1 + 1  # t1 writes 43
+scoreboard = t2 + 1  # t2 writes 43
+print("unprotected:", scoreboard)
+print("expected:    44")
+```
+
+```output
+unprotected: 43
+expected:    44
+```
+
+```notes
+6 = "Written over: t1's increment vanished. The simulation shows the order that threads can fall into."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -257,6 +277,97 @@ Mutex: 4000 of 4000
 ```notes
 10 = "Err(43): the value is already 43, not the 42 that t2 read. Nothing was written."
 26 = "The Err carries the current value: no new load needed. The weak version may fail even when equal; inside a loop that is harmless."
+```
+
+# Lock, or compare and set {track=python}
+
+- A Lock lines the threads up: correct, but whoever waits is stuck.
+- Compare-and-set writes only if the value is still what I read. Python's stdlib has no atomic type with it: you build one with a tiny lock.
+- A failed compare-and-set writes nothing: the loop reads again and retries. The slow part of the work stays outside the lock.
+
+## ideia.md
+
+```md
+# Lock or compare and set
+**Lock** (`threading.Lock`): only whoever holds it goes on. Correct, but the others stand still in line.
+The **GIL** (Global Interpreter Lock) does not make `count += 1` one step: a thread switch can fall in the middle.
+**CAS** (Compare-And-Swap): "it was 42, I'll put 43". If it changed, I get `False` and read again.
+Processors have it as one instruction; in Python, a `compare_and_set` method holds a lock only for the comparison and the write.
+```
+
+```notes
+3 = "A free-threaded build of CPython can run with the GIL off: the lock is needed there too."
+```
+
+```panel
+kind = "flow"
+title = "The compare_and_set loop"
+steps = [
+  "read the value",
+  "compute the new one",
+  "False: read again",
+  "True: done",
+]
+```
+
+## cas_loop.py
+
+```python
+from threading import Lock, Thread
+
+
+class Cell:
+    def __init__(self, value):
+        self.value = value
+        self._lock = Lock()  # plays the part of the CPU's CAS
+
+    def compare_and_set(self, expected, new):
+        with self._lock:
+            if self.value != expected:
+                return False
+            self.value = new
+            return True
+
+
+# CAS: writes only if it is still what was read
+at = Cell(42)
+l1, l2 = at.value, at.value
+print("t1:", at.compare_and_set(l1, l1 + 1))
+print("t2:", at.compare_and_set(l2, l2 + 1))
+l2 = at.value  # read again and retry
+print("t2:", at.compare_and_set(l2, l2 + 1))
+print("with CAS:", at.value)
+
+# 4 threads add 1000 times each with a CAS loop
+total = Cell(0)
+
+
+def add_many():
+    for _ in range(1000):
+        seen = total.value
+        while not total.compare_and_set(seen, seen + 1):
+            seen = total.value  # someone wrote first
+
+
+threads = [Thread(target=add_many) for _ in range(4)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+print(f"CAS loop: {total.value} of 4000")
+```
+
+```output
+t1: True
+t2: False
+t2: True
+with CAS: 44
+CAS loop: 4000 of 4000
+```
+
+```notes
+21 = "False: the value is already 43, not the 42 that t2 read. Nothing was written."
+34 = "Read again after a failure: the next attempt expects the value that is there now."
 ```
 
 # AtomicLong or LongAdder
@@ -423,6 +534,101 @@ Distinct IDs: 4000 of 4000
 ## incidente-ids.log
 
 {{quiz:c3-incident-2}}
+
+# One counter, or one per thread {track=python}
+
+- One lock for a counter that every thread writes: they all queue on it, and the queue costs more than the addition.
+- One cell per thread (threading.local plus a list of the cells): each thread adds into its own and only the read walks them. The sum is not an atomic snapshot.
+- A metric that is written a lot and read little: cells. A unique ID: one counter under a lock, or a database sequence.
+
+## ideia.md
+
+```md
+# When one lock chokes
+Every `with lock:` on the same counter makes the threads take turns.
+**Cells**: each thread gets its own list of one number, kept in `threading.local`.
+The list of cells is shared, so registering a new one takes the lock. Adding afterwards does not.
+`sum()` walks the cells: cheap, but not an atomic snapshot while writes are going on.
+For an exact number at this moment, keep a single counter and read it under the same lock that writes it.
+```
+
+```notes
+3 = "`threading.local` gives each thread its own attributes under the same object name."
+```
+
+```panel
+kind = "table"
+title = "Which counter"
+header = ["Need", "Use"]
+rows = [
+  ["a metric that is written a lot, read at each collection", "one cell per thread, summed on read"],
+  ["next unique ID (Identifier)", "one counter under a lock, or a database sequence"],
+]
+```
+
+## counters.py
+
+```python
+import threading
+
+
+class CellCounter:
+    def __init__(self):
+        self._local = threading.local()
+        self._cells = []
+        self._lock = threading.Lock()  # for the list of cells
+
+    def increment(self):
+        cell = getattr(self._local, "cell", None)
+        if cell is None:  # first time in this thread
+            cell = self._local.cell = [0]
+            with self._lock:
+                self._cells.append(cell)
+        cell[0] += 1
+
+    def sum(self):
+        with self._lock:
+            return sum(cell[0] for cell in self._cells)
+
+
+hits = CellCounter()  # metric
+next_id = 0  # ID generator
+id_lock = threading.Lock()
+ids = []
+
+
+def work():
+    global next_id
+    for _ in range(1000):
+        hits.increment()
+        with id_lock:
+            next_id += 1
+            mine = next_id
+        ids.append(mine)
+
+
+threads = [threading.Thread(target=work) for _ in range(4)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+print(f"Cells: {hits.sum()} of 4000")
+print(f"Distinct IDs: {len(set(ids))} of 4000")
+```
+
+```output
+Cells: 4000 of 4000
+Distinct IDs: 4000 of 4000
+```
+
+```notes
+35 = "Taken inside the lock: IDs never repeat. A cell cannot do that."
+44 = "Exact here because the threads already ended. During the writes, it would not be."
+```
+
+## incidente-stats.log
+
+{{quiz:c3-incident-3}}
 
 # ConcurrentHashMap: lock the slot
 
@@ -630,6 +836,97 @@ sharded: 800000 of 800000
 46 = "8 threads x 100,000 over 1,000 keys: no count is lost."
 ```
 
+# A dict shared between threads {track=python}
+
+- The stdlib has no concurrent map: a plain dict plus a Lock that you take around every compound step.
+- One method call on a dict may be safe on its own; "look, then write" is two calls, and another thread fits between them.
+- Check and write go under one `with`: releasing the lock between the two has the same race as count += 1.
+
+## ideia.md
+
+```md
+# Lock the whole step
+A steel filing cabinet with one key. Whoever looks for a folder and files a new one must keep the key for both.
+The stdlib has no concurrent map: share a `dict` and a `threading.Lock`.
+`if key not in cache:` and `cache[key] = value` are two steps: they need the **same** `with` block.
+`Counter` is a dict too: `count[key] += 1` reads and writes, so it goes under the lock.
+```
+
+```notes
+3 = "Taking the lock in one `with` and writing in another protects each line, not the pair."
+```
+
+```panel
+kind = "table"
+title = "Compound steps on a shared dict"
+header = ["Step", "Under one lock"]
+rows = [
+  ["load if missing", "check, load and store"],
+  ["count one more", "read, add and store"],
+]
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-3}}
+
+## one_fetch.py
+
+```python
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+
+fetches = []
+
+
+def fetch(currency):
+    fetches.append(currency)
+    time.sleep(0.05)  # slow API
+    return 545
+
+
+cache = {}
+cache_lock = Lock()
+
+
+def rate(currency):
+    with cache_lock:  # check and write, one step
+        if currency not in cache:
+            cache[currency] = fetch(currency)
+        return cache[currency]
+
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    list(pool.map(rate, ["EUR"] * 8))
+print(f"API fetches: {len(fetches)} of 8 requests")
+
+count = Counter()
+count_lock = Lock()
+
+
+def tally(_):
+    for i in range(10_000):
+        with count_lock:
+            count[i % 100] += 1
+
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    list(pool.map(tally, range(8)))
+print(f"tally: {count.total():,} of 80,000")
+```
+
+```output
+API fetches: 1 of 8 requests
+tally: 80,000 of 80,000
+```
+
+```notes
+20 = "The other 7 threads wait for the 1st load and find the value already there."
+36 = "8 threads × 10,000 over 100 keys: no count is lost."
+```
+
 # Deeper: what the interviewer digs into
 
 - The computeIfAbsent function holds the slot: a slow load blocks other keys; the way out is a CompletableFuture per key or Caffeine's AsyncCache.
@@ -700,5 +997,40 @@ rows = [
   ["a shared map", "`Mutex<HashMap>`, sharded when it contends"],
   ["a shared sorted map", "`Mutex<BTreeMap>`"],
   ["a value computed once and read by all", "`OnceLock`"],
+]
+```
+
+# Deeper: slow loads, caches and versions {track=python}
+
+- A slow load inside the one lock makes every other key wait. The way out: the lock only finds or creates a Future for the key, and the load runs outside it.
+- A dict as a cache removes nothing: it needs a size limit and expiry. `functools.lru_cache` limits the size and has no expiry.
+- A compare-and-set checks the value, not the history: in ABA the value goes back to A and it passes; the fix is a version number beside the value.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-3}}
+
+## versions.md
+
+```md
+# ABA: compare and set checks the value, not the history
+T1 reads **A**. T2 swaps A for B and then B back for A. T1's `compare_and_set` sees A and passes.
+On a counter it is harmless: 5 is 5.
+On a free list whose slots are reused, "the head is still slot 7" does not say what slot 7 points to now.
+Fix: keep `(value, version)` together and add one to the version on every write; compare both.
+```
+
+```notes
+4 = "A Future is a box for a result that is not there yet: whoever arrives later waits on it."
+```
+
+```panel
+kind = "table"
+title = "Pick the tool"
+header = ["Need", "Use"]
+rows = [
+  ["a shared map", "`dict` and one `Lock`"],
+  ["a value loaded once and awaited by many", "one `Future` per key"],
+  ["a bounded memo of a pure function", "`functools.lru_cache`"],
 ]
 ```

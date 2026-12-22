@@ -41,7 +41,13 @@
 //! (named `shell_...`) run the examples of
 //! `fixtures/shell-content` with bash 5.2 in the sandbox (Linux, `unshare`,
 //! started as root with `LAMBDARIA_SHELL_USER` naming an unprivileged user);
-//! the workflow runs them in its `shell-examples` job.
+//! the workflow runs them in its `shell-examples` job. The C and C++ ones
+//! (named `ccpp_...`) run the examples of `fixtures/c-cpp-content` with the
+//! LLVM release of `crates/content/data/c-cpp-examples/toolchain.toml` on
+//! `PATH`, Valgrind, libpq and x86-64 Linux, and need the network for the
+//! pinned headers (or a warm cache), and the PostgreSQL one also
+//! `DATABASE_URL` and `psql`; the workflow runs them in its `c-cpp-examples`
+//! job.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -52,9 +58,9 @@ use crate::common::{Harness, copy_dir, edit, fresh_dir};
 use lambdaria_content::error::RunError;
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, CSharpRunner, Example, Exit, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PhpRunner,
-    PythonRunner, Runner, RunnerKind, RustRunner, ShellRunner, Verdict, csharp, go, js_ts, kotlin,
-    php, python, rust, shell,
+    self, CCppRunner, CSharpRunner, Example, Exit, GoRunner, JavaRunner, JsTsRunner, KotlinRunner,
+    PhpRunner, PythonRunner, Runner, RunnerKind, RustRunner, ShellRunner, Verdict, c_cpp, csharp,
+    go, js_ts, kotlin, php, python, rust, shell,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -2732,5 +2738,331 @@ fn alive(pid: i32) -> bool {
             .is_some_and(|(_, rest)| rest.starts_with('Z')),
         // macOS has no `/proc`: signal 0 only asks whether it exists.
         Err(_) => Pid::from_raw(pid).is_some_and(|pid| test_kill_process(pid).is_ok()),
+    }
+}
+
+fn ccpp_fixture() -> PathBuf {
+    common::fixtures().join("c-cpp-content")
+}
+
+/// The C and C++ fixture example of `file`, in English.
+fn ccpp_example(file: &str) -> Example {
+    let tree = lesson::load_tree(&ccpp_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::En, None)
+        .into_iter()
+        .find(|example| example.kind == RunnerKind::Track(Track::CCpp) && example.file_name == file)
+        .unwrap_or_else(|| panic!("no example {file}"))
+}
+
+fn run_ccpp(examples: &[Example], name: &str) -> Vec<Verdict> {
+    let mut runners: Vec<Box<dyn Runner>> = vec![Box::new(CCppRunner::new(
+        PathBuf::from("clang"),
+        c_cpp::cache_dir(),
+    ))];
+    run_examples(&mut runners, examples, name)
+        .into_iter()
+        .map(|(_, verdict)| verdict)
+        .collect()
+}
+
+/// Every one of `files` prints its recorded output.
+fn ccpp_matches(files: &[&str], name: &str) {
+    let examples: Vec<Example> = files.iter().map(|file| ccpp_example(file)).collect();
+    assert_eq!(
+        run_ccpp(&examples, name),
+        vec![Verdict::Match; files.len()],
+        "{files:?}"
+    );
+}
+
+/// The verdict of one example, which must be a mismatch: its actual output
+/// and the reason shown with it.
+fn ccpp_mismatch(example: Example, name: &str) -> (String, String) {
+    match run_ccpp(&[example], name).remove(0) {
+        Verdict::Mismatch { actual, stderr, .. } => (actual, stderr),
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_c_example_runs_and_matches() {
+    ccpp_matches(&["hello.c"], "ccpp-c");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_cpp_example_runs_and_matches() {
+    ccpp_matches(&["vector.cpp", "total.cpp"], "ccpp-cpp");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_asan_heap_use_after_free_matches() {
+    ccpp_matches(&["uaf.c"], "ccpp-uaf");
+}
+
+/// Reading one past the end of an array: the report matches, and one changed
+/// character of the recorded output does not.
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_asan_read_past_the_end_matches_only_as_recorded() {
+    ccpp_matches(&["past.c"], "ccpp-past");
+    let mut example = ccpp_example("past.c");
+    let changed = example
+        .expected
+        .replacen("READ of size 4", "READ of size 8", 1);
+    assert_ne!(changed, example.expected);
+    example.expected = changed;
+    ccpp_mismatch(example, "ccpp-past-changed");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_ubsan_signed_overflow_matches() {
+    ccpp_matches(&["overflow.c"], "ccpp-ubsan");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_leak_report_matches() {
+    ccpp_matches(&["leak.c"], "ccpp-leak");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_compile_error_matches() {
+    ccpp_matches(&["undeclared.c"], "ccpp-compile-error");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_link_error_matches() {
+    ccpp_matches(&["link.c"], "ccpp-link-error");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_wrong_output_is_a_mismatch() {
+    let mut example = ccpp_example("hello.c");
+    example.expected = "Hello from D".to_string();
+    assert_eq!(ccpp_mismatch(example, "ccpp-wrong").0, "Hello from C");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_unformatted_file_fails() {
+    let mut example = ccpp_example("hello.c");
+    example.code = example
+        .code
+        .replace("int main(void) {", "int main(void)  {");
+    let (_, why) = ccpp_mismatch(example, "ccpp-format");
+    assert!(why.contains("clang-format"), "{why}");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_warning_in_run_mode_fails() {
+    let mut example = ccpp_example("speed.c");
+    example.code = example
+        .code
+        .replace("long sum = 0;", "long sum = 0;\n    int unused = 0;");
+    let (actual, why) = ccpp_mismatch(example, "ccpp-warning");
+    assert!(why.contains("warnings"), "{why}");
+    assert!(actual.contains("unused variable"), "{actual}");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_undeclared_pin_include_fails() {
+    let mut example = ccpp_example("json.cpp");
+    // The same program without the pin: the header is not in its folder.
+    example.deps.clear();
+    let (actual, why) = ccpp_mismatch(example, "ccpp-undeclared-pin");
+    assert!(why.contains("build failed"), "{why}");
+    assert!(actual.contains("json.hpp' file not found"), "{actual}");
+}
+
+/// A variable of the process that runs the tool does not reach an example.
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_example_does_not_see_the_tools_variables() {
+    // Cargo sets `CARGO_MANIFEST_DIR` for this test process.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let mut example = ccpp_example("hello.c");
+    example.code = "#include <stdio.h>\n#include <stdlib.h>\n\n\
+                    int main(void) {\n    \
+                    char* value = getenv(\"CARGO_MANIFEST_DIR\");\n    \
+                    puts(value ? \"leaked\" : \"clean\");\n}\n"
+        .to_string();
+    example.expected = "clean".to_string();
+    assert_eq!(run_ccpp(&[example], "ccpp-environment"), [Verdict::Match]);
+}
+
+/// A sanitized C++ example with `code` instead of the fixture's.
+fn ccpp_written(code: &str, expected: &str) -> Example {
+    let mut example = ccpp_example("vector.cpp");
+    example.code = code.to_string();
+    example.expected = expected.to_string();
+    example
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_endless_program_times_out() {
+    let example = ccpp_written("int main() {\n    for (;;) {\n    }\n}\n", "");
+    let dir = fresh_dir("ccpp-timeout");
+    let mut runner = CCppRunner::new(PathBuf::from("clang"), c_cpp::cache_dir());
+    runner
+        .prepare(&[(0, &example)], &dir.join("work"))
+        .expect("the example builds");
+    // The runner is called directly to give the run a short limit: the
+    // program never ends, so waiting the full `run::TIMEOUT` proves no more.
+    let verdict = runner.run(0, &example, &dir, Duration::from_secs(2));
+    assert_eq!(verdict, Ok(Verdict::TimedOut));
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_output_flood_is_stopped() {
+    let example = ccpp_written(
+        "#include <cstdio>\n\nint main() {\n    for (;;) {\n        \
+         std::puts(\"flood flood flood flood flood flood flood flood\");\n    }\n}\n",
+        "",
+    );
+    assert_eq!(run_ccpp(&[example], "ccpp-flood"), [Verdict::TooMuchOutput]);
+}
+
+/// A process the example leaves behind is killed with its group.
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_surviving_grandchild_is_killed() {
+    let mut example = ccpp_written(
+        "#include <cstdio>\n#include <unistd.h>\n\nint main() {\n    \
+         const pid_t child = fork();\n    if (child == 0) {\n        sleep(300);\n        \
+         return 0;\n    }\n    std::printf(\"%d\\n\", static_cast<int>(child));\n}\n",
+        "",
+    );
+    let (actual, _) = ccpp_mismatch(example.clone(), "ccpp-grandchild");
+    example.expected = actual;
+    let pid = example.expected.trim();
+    assert!(
+        pid.parse::<i32>().is_ok(),
+        "the pid of the grandchild: {pid}"
+    );
+    assert_dead(pid);
+}
+
+/// The warnings saved with a build fail it again when the cache is warm.
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_saved_warnings_fail_on_a_warm_cache() {
+    // Outside the first C island, where warnings fail an example.
+    let mut example = ccpp_example("speed.c");
+    example.code = "#include <stdio.h>\n\nint main(void) {\n    int unused = 0;\n    \
+                    puts(\"done\");\n}\n"
+        .to_string();
+    for name in ["ccpp-warning-cold", "ccpp-warning-warm"] {
+        let (actual, why) = ccpp_mismatch(example.clone(), name);
+        assert!(why.contains("warnings"), "{name}: {why}");
+        assert!(actual.contains("unused variable"), "{name}: {actual}");
+    }
+}
+
+/// The stability gate of a mode: the same program twenty times.
+fn ccpp_is_stable(file: &str, name: &str) {
+    let examples = vec![ccpp_example(file); 20];
+    assert_eq!(run_ccpp(&examples, name), vec![Verdict::Match; 20]);
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_optimized_mode_is_stable() {
+    ccpp_is_stable("speed.c", "ccpp-optimized");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_race_mode_is_stable() {
+    ccpp_is_stable("race.c", "ccpp-race");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM and Valgrind; the content workflow runs it"]
+fn ccpp_valgrind_mode_matches() {
+    ccpp_matches(&["memcheck.c"], "ccpp-valgrind");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_tidy_mode_matches() {
+    ccpp_matches(&["moved.cpp"], "ccpp-tidy");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM and the network; the content workflow runs it"]
+fn ccpp_doctest_mode_matches() {
+    ccpp_matches(&["pass.cpp", "fail.cpp"], "ccpp-doctest");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_segfault_signal_line_matches() {
+    ccpp_matches(&["crash.c"], "ccpp-segfault");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM and the network; the content workflow runs it"]
+fn ccpp_httplib_loopback_example_matches() {
+    ccpp_matches(&["http.cpp", "json.cpp"], "ccpp-libraries");
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM, psql and DATABASE_URL; the content workflow runs it"]
+fn ccpp_libpq_example_gets_a_fresh_database() {
+    // Run twice: a table left from the first run would fail the second.
+    ccpp_matches(&["store.c", "store.c"], "ccpp-libpq");
+    assert!(!database_exists("ex_0"));
+}
+
+/// `run-examples --track c-cpp` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs the pinned LLVM, psql and DATABASE_URL; the content workflow runs it"]
+fn ccpp_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(ccpp_fixture())
+            .args(["--track", "c-cpp", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+    }
+}
+
+#[test]
+fn workflow_runs_the_ccpp_job() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "c-cpp-examples:",
+        "needs.scope.outputs.c-cpp == 'true'",
+        "runs-on: ubuntu-24.04",
+        "crates/content/data/c-cpp-examples/toolchain.toml",
+        "crates/content/data/c-cpp-examples/pins.toml",
+        "crates/content/data/c-cpp-examples/.clang-format",
+        "sha256sum -c",
+        // The LLVM cache key covers the extraction list, which is here.
+        "hashFiles('crates/content/data/c-cpp-examples/toolchain.toml', '.github/workflows/content.yml')",
+        c_cpp::CACHE_VAR,
+        "--ignored run::ccpp_",
+        "--track c-cpp --lang pt",
+        "--track c-cpp --lang en",
+        "--skip ccpp_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
 }
