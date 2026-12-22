@@ -1,0 +1,123 @@
+id = "js-event-loop-and-tasks"
+order = 1
+techniques = ["predict-order-sync-micro-task", "use-async-apis-in-servers", "yield-with-setimmediate"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#c99a76"
+hair = "#d7d2c4"
+shirt = "#7a4b8a"
+pants = "#3f4a5a"
+hat = "#c8a24a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-async-errors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pilha.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "ate_o_fim.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "entre_timers.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_recibo.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "proximo_tick.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "depois_do_io.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_tick.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "laco_bloqueia.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_rota.ts"
+role = "trap"
+lang = "typescript"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_corpo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "faminto.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "em_pedacos.ts"
+role = "example"
+lang = "typescript"
