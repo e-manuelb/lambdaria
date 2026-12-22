@@ -17,9 +17,8 @@
 
 ## Open questions for the owner
 
-1. **When does the interface change between Light and Night?** The brief proposes: it follows the world, and the profile can fix one of the two. Recommendation: **yes**. The world already uses the player's own clock, so the interface would turn to Night at 19:00 and to Light at 06:00, together with the sky. The choice (Automatic, Light, Night) is kept in that browser.
-2. **Should a question need a confirmation before it counts?** In the mockup the player picks an option and then presses "Responder". Today the first tap already answers. Recommendation: **yes, in lessons and reviews**, so that a slip of the finger is not an answer. Right, wrong and "try again" stay the same. Tapping the line with a bug, and the boss battle, stay as they are.
-3. **The mockup shows things the game does not have.** Recommendation: **leave them out of M4.6** and show what exists.
+1. **Should a question need a confirmation before it counts?** In the mockup the player picks an option and then presses "Responder". Today the first tap already answers. Recommendation: **yes, in lessons and reviews**, so that a slip of the finger is not an answer. Right, wrong and "try again" stay the same. Tapping the line with a bug, and the boss battle, stay as they are.
+2. **The mockup shows things the game does not have.** Recommendation: **leave them out of M4.6** and show what exists.
 
    | In the mockup | Today | M4.6 shows |
    |---|---|---|
@@ -30,12 +29,13 @@
    | the other player's track on their card | the client does not receive it | nothing |
    | a ticket "esperando você · os testes falharam" | the server sends only "open", with no reason (`IncidentState::Open`) | "esperando você" and the link to the issue |
 
-4. **Third-party fonts.** The roadmap says "No third-party game art, names or assets, ever". The three chosen fonts are third-party, free and open (SIL Open Font License 1.1). Recommendation: **accept fonts as the only exception**, and write it in the roadmap's rule (Task 3).
+3. **Third-party fonts.** The roadmap says "No third-party game art, names or assets, ever". The three chosen fonts are third-party, free and open (SIL Open Font License 1.1). Recommendation: **accept fonts as the only exception**, and write it in the roadmap's rule (Task 3).
 
 ## Decisions
 
 | # | Decision | Why |
 |---|---|---|
+| U0 | The interface follows the world's time: Night from 19:00, Light from 06:00, in the player's own clock. The profile's Appearance tab can fix Light or Night. | Confirmed by the Tech Lead on 2026-12-22, under the owner's delegation. The world already uses that clock. |
 | U1 | Colours are CSS custom properties. `data-theme="light"` or `"night"` on `<html>` picks the set. A component never names a colour. | One place to change; the switch needs no redraw in Leptos. ADR in Task 3. |
 | U2 | Rust decides the theme from the scene's own rule (`Fade::at(hour).night >= 0.5`), never a second copy of the hours. | Sky and interface cannot disagree. ADR in Task 3. |
 | U3 | The choice lives in `localStorage` (`lambdaria.theme.v1`), not in the account. | No server work, no new personal data. A blocked storage means Automatic. |
@@ -78,6 +78,14 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 - **From Task 2 to Task 4**, no other PR changes client styles. These three are short and go one after the other.
 - **While M4.6 runs, Dev 2 has the server tasks of M9** (3 to 8, 13, 17, 18), which do not meet these files.
 
+**Suggested order with Dev 2 (M9), who shares the client files:**
+1. Dev 2 does the server tasks of M9 while Tasks 2 to 4 run. The client parts of M9 Tasks 9 and 15 (`report.rs`, `first_login.rs`) wait for the task in the table below.
+2. After Task 4, the Dev does Tasks 5, 6, 7 and 10 first. They free the client files both share most.
+3. Then Dev 2 starts the client tasks of M9 in the new style, while the Dev goes on. The two meet again only at the question card (Task 14) and the entry and legal pages (Task 20).
+4. In `main.ftl` each PR edits only the block of its own screen, and new keys go at the end of that block.
+
+**The server tasks of M5** (1, 4, 5, 6, 8 and 10) do not wait for M4.6. They follow the M5 plan's own order.
+
 **What unblocks the other milestones:**
 
 | Waiting task | Needs from M4.6 |
@@ -92,6 +100,26 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 | M9 Tasks 11, 12 and 14 (moderation panel, appeals) | Tasks 4 and 10 |
 | M9 Tasks 15, 19 and 21 (new name, new terms, legal texts) | Task 20 |
 | M9 Task 24 (report a question) | Task 14 |
+
+## Tests and documents that name today's texts
+
+Changing a Fluent key or its text can break these. Each is updated in the PR of its screen, and an assertion is rewritten, never deleted.
+
+| Where | What it holds | Task |
+|---|---|---|
+| `src/app.rs`: `status_texts_in_portuguese`, `minimap_texts_in_both_languages`, `gesture_and_door_texts_in_both_languages`, `place_label_for_each_place` | HUD and minimap texts | 5, 8 |
+| `src/ui/{notices,toast,replaced}.rs`: the tests of the texts in both languages | notices | 5 |
+| `src/ui/chat.rs`: `wait_text_for_each_access`, `field_texts_fill_their_numbers`, `room_texts_in_both_languages`; `src/chat_log.rs` | the chat's waits and lines | 6 |
+| `src/ui/player_card.rs`, `src/ui/build_profile.rs`, `src/build_profile.rs` | card and insignias | 7 |
+| `src/ui/account_menu.rs`: `menu_labels_match_the_privacy_policy` | the policy and the terms quote "Baixar meus dados" and "Excluir minha conta" ("Download my data", "Delete my account"): **these labels do not change** | 10 |
+| `src/ui/{dialogue,review,backpack}.rs`, `src/ui/ide/judge.rs` | dialogue, question, review and backpack | 12, 14, 15 |
+| `src/ui/battle.rs`, `src/arena.rs` | battle and arena door | 5, 16 |
+| `src/ui/{entry,legal}.rs` | entry and legal pages | 20 |
+| `src/i18n.rs`: the `KEYS` list, `every_new_key_in_pt_and_en`, `room_names`, `lesson_plurals_and_mixed_args` | any key renamed or removed | every task |
+| `docs/legal/privacy.{pt,en}.md`, section 3 | tells the player to open the "Project" button and tab in "build mode" | 18 |
+| `docs/manual-tests/*.md` | steps that quote old labels | each task fixes its lines; 22 reads them all |
+
+`locales_have_same_keys` stays green in every PR. It does not see a key that no code uses; Task 21 adds that check.
 
 ## Task order
 
@@ -133,7 +161,7 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 **Files:** `~/OpenBot/Shared/lambdaria-design/briefs/ui-refresh/final/`; the approved version is committed to `docs/superpowers/specs/assets/ui-refresh/` and `docs/images/ui-refresh/` in Task 3.
 
 - [ ] **Colour table** for Light and Night: background, text, muted text, title, outline, line, main button, label, right, wrong, warning, field, code, syntax colours and focus ring. Each pair has its measured contrast.
-- [ ] Fix the Light colours that miss the target. Measured on the mockup: the field's edge has 1.54:1 and an option's edge 1.55:1. The teal already used for labels (`#1f8f83`) has 3.83:1 and would serve. The amber outline (2.43:1) is decoration and may stay. Title (4.64:1) and muted text (4.59:1) pass on the panel's background only, not on a darker one.
+- [ ] The Light edges that missed 3:1 in the mockup are fixed (a field's edge had 1.54:1, an option's 1.55:1). The draft in `final/CONTRASTE.md` already measures both themes and passes.
 - [ ] **Parts, in every state** (rest, hover, pressed, focus, disabled, selected, loading): panel, sheet, button, main button, danger button, icon button, tab, chip, field, check box, switch, progress bar, option, list row, notice, tooltip.
 - [ ] **Icons:** the full set, as 12 × 12 grids of characters that Task 4 can copy. At least: book, backpack, diagonal hammer (16 × 16, metal head and wooden handle, never the "T" shape the owner refused), waving hand, notes, muted speaker, block, flag, padlock, bell, hourglass, lightning, magnifier, download arrow, external link, close, back, check, expand, settings, chat, send, map, person.
 - [ ] **Every screen of Tasks 5 to 20** on desktop and on a phone. The mockup has no phone view and lacks the battle, the editor, the backpack, the dock, the entry, the legal pages, the dialogs and the notices.
@@ -164,7 +192,7 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 
 **Visual.** Starts after Tasks 1 and 2. **Conflict risk:** `index.html`, `app.rs`.
 
-**Files:** create `crates/client/src/theme.rs`, `crates/client/styles/tokens.css`, `crates/client/fonts/` (three `.woff2`, their three licence texts and a short `README.md`), `tools/fonts/subset.sh`, two ADRs; modify `src/{app,scene,main}.rs`, `styles/base.css`, `index.html`, `_headers`, the roadmap's asset rule (question 4).
+**Files:** create `crates/client/src/theme.rs`, `crates/client/styles/tokens.css`, `crates/client/fonts/` (three `.woff2`, their three licence texts and a short `README.md`), `tools/fonts/subset.sh`, two ADRs; modify `src/{app,scene,main}.rs`, `styles/base.css`, `index.html`, `_headers`, the roadmap's asset rule (question 3).
 
 - [ ] `theme.rs`, plain Rust tested on the host: `Choice { Auto, Light, Night }`, `Theme { Light, Night }`, `theme_for(choice, is_night) -> Theme`, and reading and writing the choice through `storage::Store`. An unknown stored value counts as `Auto`.
 - [ ] The scene tells the page when `is_night` changes, as it does with `Hud`; the page sets `data-theme` on `<html>`. `?hour=H` in a debug build changes both. Screens without the world (entry, legal pages) follow the same clock.
@@ -369,12 +397,12 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 
 ### Task 14: Questions and exercises
 
-**Visual.** Starts after Task 13, and after the answer to question 2.
+**Visual.** Starts after Task 13, and after the answer to question 1.
 
 **Files:** modify `src/ui/ide/{judge,mod}.rs`, `src/ui/review.rs` where it shares the question card, `styles/ide.css`, both `main.ftl`.
 
 - [ ] The question card: portrait and master, "pergunta 3 de 5", code, options A to D and "Errar não tira vida: o mestre explica o porquê." That line shows in lessons and reviews only: in the battle a mistake does cost health.
-- [ ] If question 2 is "yes": choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
+- [ ] If question 1 is "yes": choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
 - [ ] Right and wrong with icon and words, never colour alone. The explanation is announced to screen readers, as today.
 - [ ] Traps (tap the line) and incidents keep their way of answering.
 - [ ] The page never holds the right answer before the server's verdict, as today.
@@ -434,12 +462,12 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 
 **Visual.** Starts after Task 4.
 
-**Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`.
+**Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`, `docs/legal/privacy.{pt,en}.md` (names only).
 
 - [ ] "Modo construção" becomes **Oficina** everywhere, with three tabs: **Seu projeto**, **Bancada** (today's "Oficina" tab) and **Plantão**. EN: Workshop, with Your project, Bench and On call.
 - [ ] The texts lose the jargon: "Verificar meu CI" becomes "Conferir meus testes", and "Falhou" says that the tests failed. The name of GitHub's own button ("Use this template") and commands stay as the player will see them there.
 - [ ] Every refusal, the busy and the "too soon" answers keep their meaning and their time.
-- [ ] The legal texts keep their own words. If they name the old "build mode", list it in the PR for M9 Task 21.
+- [ ] Section 3 of the privacy policy explains how to unlink with the old names ("Project" button, "Project" tab, "build mode"). Change only those names, in PT and EN, in this same PR, so that the policy never gives a wrong instruction. What is collected, why and for how long is not touched, so no version is raised. Tell Dev 2, whose M9 Task 21 edits the same files.
 
 **Done when:** today's tests pass; no project, each refusal, a linked project and a complete portfolio were seen.
 
@@ -452,7 +480,7 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 **Files:** modify `src/ui/{incidents,workshop}.rs`, `src/incidents.rs`, `styles/build.css`, both `main.ftl`.
 
 - [ ] Incidents become **chamados**: "Quero um chamado", "novo", "esperando você", "resolvido". EN: "ticket", "Give me a ticket".
-- [ ] An open ticket says "esperando você" and offers "Ver a issue #15". The mockup's "os testes falharam" and "Ver o que falhou" are left out: `IncidentState::Open` covers both an issue not solved yet and a test run that has not passed, and the client cannot tell them apart (question 3).
+- [ ] An open ticket says "esperando você" and offers "Ver a issue #15". The mockup's "os testes falharam" and "Ver o que falhou" are left out: `IncidentState::Open` covers both an issue not solved yet and a test run that has not passed, and the client cannot tell them apart (question 2).
 - [ ] The label `lambdaria-incident:<id>` and the "Fixes #n" rule do not change: GitHub and the server read them (ADR 044).
 - [ ] The bench (Python exercises) uses Task 13's editor: download prompt with the size, run, pass, fail, error and time limit.
 
