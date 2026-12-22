@@ -584,7 +584,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 23: Question reports (server)
 
-**Not visual:** QA only. Starts after Task 22. **Conflict risk:** migration, `privacy.rs`.
+**Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `privacy.rs`.
 
 **Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `tests/question_reports.rs`; modify `routes.rs`, `privacy.rs`, `retention.rs`.
 
@@ -655,7 +655,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - **Server line:** 3 → 4 → 5 → 6 → 7. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17.
 - **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7 and 9) → 12 → 14 → 15 → 16.
 - **Privacy line:** 17 → 18 → 20; 19 after 10; 21 waits for the owner's answer to question 1.
-- **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7 is merged.
+- **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7 is merged; Task 23 also needs 18 (the retention job).
 - **Last:** 25.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
 - **With M5:** nothing in M9 needs M5. Both change the profile, the account menu and `protocol.rs`; see the table in Global Constraints. M5's direct messages, if approved, come after Task 5 or add the mute check themselves.
