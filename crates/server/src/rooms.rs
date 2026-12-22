@@ -46,10 +46,11 @@ pub struct Rooms {
     check_turns: Arc<Semaphore>,
 }
 
-/// How many periodic checks of sanctions (`Settings::sanctions_check`) read
-/// the database at the same time, over the whole server. Far fewer than the
-/// pool has connections (`db.rs`), so however slow the checks are, the rest
-/// stays free for messages and joins.
+/// How many checks of sanctions read the database at the same time, over the
+/// whole server: the periodic ones (`Settings::sanctions_check`) and those at
+/// the end of a mute or of a new account's wait. Far fewer than the pool has
+/// connections (`db.rs`), so however slow the checks are, the rest stays free
+/// for messages and joins.
 pub(crate) const CHECKS_AT_ONCE: usize = 2;
 
 /// How long after an account's last connection ended a new one counts as
@@ -222,7 +223,7 @@ impl Rooms {
         }
     }
 
-    /// The turns of the periodic sanctions checks: one permit each.
+    /// The turns of the sanctions checks: one permit each.
     pub(crate) fn check_turns(&self) -> Arc<Semaphore> {
         Arc::clone(&self.check_turns)
     }

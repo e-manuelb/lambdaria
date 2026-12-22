@@ -105,12 +105,13 @@ enum Player {
 struct Writer {
     account: i64,
     pool: PgPool,
-    /// A moderator's mute (M9 Task 5); `None` without one, or once it is
-    /// over. Read by `handle` once the connection holds the account's
-    /// seat. Only what the player is told: `chat::store` asks the database
-    /// again for every message.
+    /// A moderator's mute (M9 Task 5); `None` without one, or once a read of
+    /// the sanctions says that it is over. Read by `handle` once the
+    /// connection holds the account's seat. Only what the player is told:
+    /// `chat::store` asks the database again for every message.
     mute: Option<Wait>,
-    /// The rest of a new account's wait; `None` once it is over.
+    /// The rest of a new account's wait; `None` once it is over and a read
+    /// of the sanctions found nothing in its place.
     wait: Option<Wait>,
     /// The account has not finished a chapter yet, and must before it may
     /// chat (M3 Task 13). Read when the connection opens and cleared when a
@@ -132,9 +133,17 @@ struct Wait {
 // database said into what the connection keeps.
 impl From<ChatHold> for Wait {
     fn from(hold: ChatHold) -> Self {
+        Wait::read_at(tokio::time::Instant::now(), hold)
+    }
+}
+
+impl Wait {
+    /// `hold`, as the database gave it at `at`: its time left counts from
+    /// then, however long the answer took to be used.
+    fn read_at(at: tokio::time::Instant, hold: ChatHold) -> Wait {
         Wait {
             opens_at: hold.until,
-            until: tokio::time::Instant::now() + hold.left.max(SHORTEST_HOLD),
+            until: at + hold.left.max(SHORTEST_HOLD),
         }
     }
 }
@@ -145,8 +154,8 @@ impl From<ChatHold> for Wait {
 /// in a tight loop.
 const SHORTEST_HOLD: Duration = Duration::from_millis(50);
 
-/// What the periodic check of an account's sanctions needs: nothing of the
-/// session, so a check never keeps a player in the room.
+/// What one check of an account's sanctions needs: nothing of the session, so
+/// a check never keeps a player in the room.
 #[derive(Debug, Clone)]
 struct Checker {
     pool: PgPool,
@@ -155,40 +164,119 @@ struct Checker {
     turns: Arc<Semaphore>,
 }
 
-/// Reads the sanctions of an account once per `period` and returns what it
-/// finds, as the notice of a change can be lost (ADR 047). A read that fails
-/// changes nothing for the player and is tried again a period later: closing
-/// would drop every player at once on a short database fault, and going on
-/// gives nobody more than they had. For a guest, who has no sanctions, it
-/// never completes.
+/// What a check found, and when.
+#[derive(Debug, Clone, Copy)]
+struct Found {
+    standing: Standing,
+    at: tokio::time::Instant,
+}
+
+/// Reads the sanctions of an account beside the loop of its connection: once
+/// per `period`, as the notice of a change can be lost (ADR 047), and when a
+/// mute or a new account's wait ends, before the client hears that it may
+/// write.
 ///
 /// `handle` polls this only while nothing else in its loop is going on, so
 /// neither a turn to read nor a connection to the database may be in its
 /// hands: it would keep it, or its place in the queue, for as long as a
 /// handler is busy, and that handler may be waiting for a connection too. So
 /// a task of its own does the read ([`take_turn`]), and this only waits for
-/// the answer.
-// Each wait starts when the check before it is over, so a player has one
-// check going on at most, never a row of late ones. If the player leaves, a
-// read already begun still ends by itself, a few seconds later at most.
-async fn next_standing(checker: Option<Checker>, period: Duration) -> Standing {
-    let Some(checker) = checker else {
-        return std::future::pending().await;
-    };
-    loop {
-        tokio::time::sleep(period).await;
-        // Book ch. 17 (tasks): a spawned task runs whether or not anyone
-        // waits for it. It learns that nobody does from its half of the
-        // channel, `answer`: that one closes when `answered` is dropped.
-        let (answer, answered) = oneshot::channel();
-        tokio::spawn(take_turn(checker.clone(), answer));
-        match answered.await {
-            Ok(Ok(standing)) => return standing,
-            // The outer error is a task that ended without an answer: it
-            // panicked or was cancelled. A fixed text, with no detail of the
-            // account.
-            Ok(Err(_)) | Err(_) => {
-                tracing::warn!("checking a player's sanctions failed, trying again later")
+/// the answer. The loop, in turn, never waits for a check.
+struct Check {
+    /// `None` for a guest, who has no sanctions.
+    checker: Option<Checker>,
+    period: Duration,
+    /// When to ask next, if no wait ends before.
+    due: tokio::time::Instant,
+    /// When it last asked. That question already covers every wait that was
+    /// over by then.
+    asked_at: Option<tokio::time::Instant>,
+    /// The question on its way: one at most for a player, never a row of
+    /// late ones.
+    asking: Option<Asking>,
+}
+
+/// A question on its way to the database.
+struct Asking {
+    answer: oneshot::Receiver<Result<Found, sqlx::Error>>,
+    /// The connection read the sanctions by itself meanwhile, so this answer
+    /// may be older than what it knows.
+    outdated: bool,
+}
+
+impl Check {
+    fn new(checker: Option<Checker>, period: Duration) -> Check {
+        Check {
+            checker,
+            period,
+            due: tokio::time::Instant::now() + period,
+            asked_at: None,
+            asking: None,
+        }
+    }
+
+    /// The connection just read the sanctions itself, after a notice or a
+    /// refused message: the answer still on its way may not undo that.
+    fn outdate(&mut self) {
+        if let Some(asking) = &mut self.asking {
+            asking.outdated = true;
+        }
+    }
+
+    /// When to ask next, if the chat's own timer runs out at `wait_end`. A
+    /// wait already asked about does not count: if that read failed, it is
+    /// tried again when the next check is due, not in a tight loop.
+    fn next_ask(&self, wait_end: Option<tokio::time::Instant>) -> tokio::time::Instant {
+        match wait_end {
+            Some(end) if self.asked_at.is_none_or(|asked| asked < end) => self.due.min(end),
+            _ => self.due,
+        }
+    }
+
+    /// Completes with the next answer. A read that fails changes nothing for
+    /// the player and is tried again a period later: closing would drop every
+    /// player at once on a short database fault, and going on gives nobody
+    /// more than they had. For a guest it never completes.
+    // Book ch. 17 (async): `select!` drops this future whenever another
+    // branch wins, and the next turn of the loop calls it again. Nothing is
+    // lost, as all it must remember is in `self`: the times are moments, not
+    // waits that would start over, and the question stays on its way.
+    async fn next(&mut self, wait_end: Option<tokio::time::Instant>) -> Found {
+        let Some(checker) = &self.checker else {
+            return std::future::pending().await;
+        };
+        loop {
+            if self.asking.is_none() {
+                tokio::time::sleep_until(self.next_ask(wait_end)).await;
+                self.asked_at = Some(tokio::time::Instant::now());
+                // Book ch. 17 (tasks): a spawned task runs whether or not
+                // anyone waits for it. It learns that nobody does from its
+                // half of the channel, `sender`: that one closes when
+                // `answer` is dropped, with the connection.
+                let (sender, answer) = oneshot::channel();
+                tokio::spawn(take_turn(checker.clone(), sender));
+                self.asking = Some(Asking {
+                    answer,
+                    outdated: false,
+                });
+            }
+            let Some(asking) = &mut self.asking else {
+                continue;
+            };
+            let answer = (&mut asking.answer).await;
+            let outdated = asking.outdated;
+            self.asking = None;
+            self.due = tokio::time::Instant::now() + self.period;
+            match answer {
+                Ok(Ok(found)) if !outdated => return found,
+                // Which of the two is newer is not known: ask again now.
+                Ok(Ok(_)) => self.due = tokio::time::Instant::now(),
+                // The outer error is a task that ended without an answer: it
+                // panicked or was cancelled. A fixed text, with no detail of
+                // the account.
+                Ok(Err(_)) | Err(_) => {
+                    tracing::warn!("checking a player's sanctions failed, trying again later")
+                }
             }
         }
     }
@@ -202,14 +290,19 @@ async fn next_standing(checker: Option<Checker>, period: Duration) -> Standing {
 /// and it is kept until the read is over. Nothing cuts this task short once it
 /// reads: a query dropped halfway goes on in PostgreSQL, and its turn would
 /// already be someone else's.
-async fn take_turn(checker: Checker, mut answer: oneshot::Sender<Result<Standing, sqlx::Error>>) {
+async fn take_turn(checker: Checker, mut answer: oneshot::Sender<Result<Found, sqlx::Error>>) {
     let turn = tokio::select! {
         // In this order: with both ready, the player is gone.
         biased;
         () = answer.closed() => return,
         turn = checker.turns.acquire_owned() => turn,
     };
-    let found = check_standing(&checker.pool, checker.account).await;
+    let found = check_standing(&checker.pool, checker.account)
+        .await
+        .map(|standing| Found {
+            standing,
+            at: tokio::time::Instant::now(),
+        });
     // Book ch. 15 (Drop): dropping the permit gives the turn back, also when
     // the read panics and this line is never reached.
     drop(turn);
@@ -234,8 +327,8 @@ const CHECK_TIMEOUT_SQL: &str = "SET LOCAL statement_timeout = '2s'";
 /// their own, such as the same lock.
 const CHECK_LIMIT: Duration = Duration::from_secs(6);
 
-/// [`sanctions::standing`] for the periodic check, in a transaction that
-/// limits how long it may take.
+/// [`sanctions::standing`] for a check, in a transaction that limits how long
+/// it may take.
 async fn check_standing(pool: &PgPool, account: i64) -> Result<Standing, sqlx::Error> {
     // This wait has the pool's own limit.
     let mut conn = pool.acquire().await?;
@@ -362,6 +455,8 @@ struct Session {
     socket: WebSocket,
     rooms: Arc<Rooms>,
     member: Membership,
+    /// Reads the account's sanctions again, beside the loop.
+    check: Check,
     /// Moves, doors and seats.
     limit: RateLimit,
     gesture_limit: RateLimit,
@@ -761,8 +856,10 @@ impl ChatCounts {
 }
 
 impl Chat {
-    /// Whether this connection may write now.
-    fn access(&self, now: tokio::time::Instant) -> ChatAccess {
+    /// Whether this connection may write now. No clock opens the chat: a mute
+    /// or a wait holds until a read of the sanctions ends it (see
+    /// [`Self::learn`]), as something longer may have replaced it.
+    fn access(&self) -> ChatAccess {
         // Book ch. 6 (match): the arms are tried in order, so a mute covers
         // the wait, and the wait, which carries the lesson flag along,
         // comes before the lesson alone. Nothing is lost underneath: once
@@ -771,14 +868,14 @@ impl Chat {
             None => ChatAccess::Guest,
             Some(Writer {
                 mute: Some(mute), ..
-            }) if now < mute.until => ChatAccess::Muted {
+            }) => ChatAccess::Muted {
                 until: mute.opens_at,
             },
             Some(Writer {
                 wait: Some(wait),
                 needs_lesson,
                 ..
-            }) if now < wait.until => ChatAccess::NewAccount {
+            }) => ChatAccess::NewAccount {
                 opens_at: wait.opens_at,
                 needs_lesson: *needs_lesson,
             },
@@ -802,9 +899,10 @@ impl Chat {
         }
     }
 
-    /// When the access next changes by itself: at the end of the mute, or
-    /// with none, at the end of a new account's wait. A wait that ends under
-    /// a mute changes nothing the client is told.
+    /// When the access may next change by itself, which the database is then
+    /// asked about: at the end of the mute, or with none, at the end of a new
+    /// account's wait. A wait that ends under a mute changes nothing the
+    /// client is told.
     fn wait_until(&self) -> Option<tokio::time::Instant> {
         let writer = self.writer.as_ref()?;
         // Book ch. 6 (Option): `or` takes the second only when the first is
@@ -812,26 +910,14 @@ impl Chat {
         writer.mute.or(writer.wait).map(|wait| wait.until)
     }
 
-    /// Forgets the mute and the wait that are over at `now`, and only those,
-    /// so the timer does not fire for them again.
-    fn forget_ended(&mut self, now: tokio::time::Instant) {
+    /// Takes in what a read of the sanctions said at `at`: `mute` is the one
+    /// that holds, if any, and a new account's wait over by then is forgotten.
+    fn learn(&mut self, mute: Option<Wait>, at: tokio::time::Instant) {
         if let Some(writer) = &mut self.writer {
+            writer.mute = mute;
             // Book ch. 6 (Option): `take_if` empties the option when the
             // closure says so.
-            writer.mute.take_if(|mute| mute.until <= now);
-            writer.wait.take_if(|wait| wait.until <= now);
-        }
-    }
-
-    /// Keeps closed until `until` what the timer says is over, when the
-    /// database could not confirm it.
-    fn hold_until(&mut self, until: tokio::time::Instant) {
-        if let Some(writer) = &mut self.writer {
-            // Book ch. 6 (Option): `as_mut` lends what is inside, to change
-            // it in place. The mute covers the wait, as in `wait_until`.
-            if let Some(hold) = writer.mute.as_mut().or(writer.wait.as_mut()) {
-                hold.until = until;
-            }
+            writer.wait.take_if(|wait| wait.until <= at);
         }
     }
 
@@ -843,7 +929,7 @@ impl Chat {
         raw: &str,
         now: tokio::time::Instant,
     ) -> Result<(&Writer, ChatText), ChatRefusal> {
-        if let Some(refusal) = self.access(now).refusal() {
+        if let Some(refusal) = self.access().refusal() {
             return Err(refusal);
         }
         // `access` is `Open` only with a writer.
@@ -888,14 +974,6 @@ fn slow_down(wait: Duration) -> ChatRefusal {
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     ChatRefusal::SlowDown {
         retry_after_secs: u32::try_from(secs).unwrap_or(u32::MAX),
-    }
-}
-
-/// Completes when `until` comes, or never for `None`.
-async fn wait_ends(until: Option<tokio::time::Instant>) {
-    match until {
-        Some(until) => tokio::time::sleep_until(until).await,
-        None => std::future::pending().await,
     }
 }
 
@@ -1029,6 +1107,7 @@ async fn handle(
     let mut session = Session {
         socket,
         member,
+        check: Check::new(checker, settings.sanctions_check),
         limit: RateLimit::new(
             settings.moves_per_second,
             settings.over_limit_close_after,
@@ -1077,12 +1156,6 @@ async fn handle(
     // the loop, so it must stay in one place in memory; `pin!` fixes it there.
     let idle = tokio::time::sleep(settings.idle_timeout);
     tokio::pin!(idle);
-    // Pinned for the same reason, and one more: whatever else happens in the
-    // loop, this future goes on from where it was, its wait or its read, so a
-    // busy room does not put the check off. It stands still while a branch
-    // below is at work, which is why the read itself runs in another task.
-    // `Box::pin` keeps it in place too, and lets it be dropped by hand.
-    let mut check = Box::pin(next_standing(checker.clone(), settings.sanctions_check));
 
     loop {
         // Book ch. 17 (select!): wait for whichever comes first, a frame
@@ -1099,16 +1172,12 @@ async fn handle(
                 // broken connection or a frame over the size limit.
                 None | Some(Err(_)) => Next::Close,
             },
-            // A mute or a new account's wait ends while connected: say so
-            // at once. Book ch. 17 (async): `select!` drops the futures that
-            // lost, and the next turn asks for the time again, so a mute
-            // replaced meanwhile sets a new timer.
-            () = wait_ends(session.chat.wait_until()) => session.wait_over().await,
-            standing = &mut check => {
-                // A finished future cannot be polled again: `set` puts a new
-                // one in its place.
-                check.set(next_standing(checker.clone(), settings.sanctions_check));
-                session.on_check(standing).await
+            // What the account's sanctions are now: after each period, and at
+            // once when a mute or a new account's wait ends. The time of that
+            // end is asked for on every turn, so a mute replaced meanwhile
+            // sets a new timer. A busy room does not put the check off.
+            found = session.check.next(session.chat.wait_until()) => {
+                session.on_check(found).await
             }
             // This account's mutes or blocks changed, maybe on another tab.
             () = next_change(&mut session.hides.changes) => {
@@ -1138,9 +1207,6 @@ async fn handle(
             break;
         }
     }
-    // A check that still waits for its turn ends now, not after the wait for
-    // the client below.
-    drop(check);
     session.chat.counts.log();
     session.study.counts.log();
     session.world.log();
@@ -1149,9 +1215,13 @@ async fn handle(
     let Session {
         mut socket,
         member,
+        check,
         closing,
         ..
     } = session;
+    // A check that still waits for its turn ends now, not after the wait for
+    // the client below.
+    drop(check);
     // Dropping the membership tells the room this guest left, and frees
     // the account's seat, before any wait for the client below.
     drop(member);
@@ -1502,7 +1572,7 @@ impl Session {
     /// anything else is ignored with no answer. Nothing is stored or
     /// logged: there is no text.
     fn on_typing(&self) {
-        if self.chat.access(tokio::time::Instant::now()) == ChatAccess::Open {
+        if self.chat.access() == ChatAccess::Open {
             self.member.send(Command::Typing { id: self.member.id });
         }
     }
@@ -1662,7 +1732,7 @@ impl Session {
         if let Next::Close = self.reload_sanctions().await {
             return Next::Close;
         }
-        let access = self.chat.access(tokio::time::Instant::now());
+        let access = self.chat.access();
         let Some(reason) = access.refusal() else {
             // The sanction ended in the meantime, but the message was not
             // stored: the sender may try again in a second, and the database
@@ -1679,19 +1749,29 @@ impl Session {
         self.tell_access(access).await
     }
 
-    /// Reads the account's sanctions again: keeps its mute, or ends the
-    /// connection under a ban. A failed read changes nothing, and the caller
-    /// decides what it means.
+    /// Reads the account's sanctions again, here in the loop, and applies
+    /// them. A failed read changes nothing, and the caller decides what it
+    /// means.
     async fn read_sanctions(&mut self) -> Result<Next, sqlx::Error> {
-        let Some(writer) = &mut self.chat.writer else {
+        let Some(writer) = &self.chat.writer else {
             return Ok(Next::Continue);
         };
-        match sanctions::standing(&writer.pool, writer.account).await? {
+        let standing = sanctions::standing(&writer.pool, writer.account).await?;
+        self.check.outdate();
+        let at = tokio::time::Instant::now();
+        Ok(self.apply(Found { standing, at }).await)
+    }
+
+    /// Keeps the mute that was found, if any, or ends the connection under a
+    /// ban.
+    async fn apply(&mut self, found: Found) -> Next {
+        match found.standing {
             Standing::Allowed { mute } => {
-                writer.mute = mute.map(Wait::from);
-                Ok(Next::Continue)
+                let mute = mute.map(|hold| Wait::read_at(found.at, hold));
+                self.chat.learn(mute, found.at);
+                Next::Continue
             }
-            Standing::Banned => Ok(self.end(Ended::Banned).await),
+            Standing::Banned => self.end(Ended::Banned).await,
         }
     }
 
@@ -1713,27 +1793,14 @@ impl Session {
         }
     }
 
-    /// What the periodic check found (see [`next_standing`]). It ran beside
-    /// the loop, so a notice may have brought something newer meanwhile: a
-    /// difference is only a reason to read again, here.
-    async fn on_check(&mut self, found: Standing) -> Next {
-        let Some(writer) = &self.chat.writer else {
-            return Next::Continue;
-        };
-        let held = writer.mute.map(|mute| mute.opens_at);
-        if let Standing::Allowed { mute } = found
-            && mute.map(|hold| hold.until) == held
-        {
-            return Next::Continue;
-        }
-        match self.read_sanctions().await {
-            Ok(Next::Continue) => self.tell_new_access().await,
-            Ok(Next::Close) => Next::Close,
-            // As in `next_standing`: nothing changes until the next check.
-            Err(_) => {
-                tracing::warn!("reading a changed sanction failed, trying again later");
-                Next::Continue
-            }
+    /// What a check found (see [`Check`]), which never gives an answer older
+    /// than what a notice brought. The client is told only what changed: a
+    /// mute that began, or that it may write, or something the mute covered
+    /// and that still applies, the rest of the wait or the first chapter.
+    async fn on_check(&mut self, found: Found) -> Next {
+        match self.apply(found).await {
+            Next::Continue => self.tell_new_access().await,
+            Next::Close => Next::Close,
         }
     }
 
@@ -2073,7 +2140,7 @@ impl Session {
         }
         if lesson_done {
             // The client must not stay locked until it reconnects.
-            let access = self.chat.access(tokio::time::Instant::now());
+            let access = self.chat.access();
             return self.tell_access(access).await;
         }
         Next::Continue
@@ -2362,7 +2429,7 @@ impl Session {
                 if let Next::Close = self.reload_sanctions().await {
                     return Next::Close;
                 }
-                let access = self.chat.access(tokio::time::Instant::now());
+                let access = self.chat.access();
                 self.tell_access(access).await
             }
         }
@@ -2417,7 +2484,7 @@ impl Session {
             return Next::Close;
         }
         if let ServerMsg::Welcome { .. } = msg {
-            let access = self.chat.access(tokio::time::Instant::now());
+            let access = self.chat.access();
             if let Next::Close = self.tell_access(access).await {
                 return Next::Close;
             }
@@ -2433,29 +2500,6 @@ impl Session {
         Next::Continue
     }
 
-    /// A mute or a new account's wait is over by this server's clock: tell
-    /// the client what holds now. It may write, or something the mute covered
-    /// still applies: the rest of the wait, or the first chapter.
-    ///
-    /// The sanctions are read again first, as a longer mute or a ban may have
-    /// replaced the one known here, with its notice lost. If that fails, the
-    /// chat stays closed and is tried again a check later.
-    async fn wait_over(&mut self) -> Next {
-        match self.read_sanctions().await {
-            Ok(Next::Continue) => {
-                self.chat.forget_ended(tokio::time::Instant::now());
-                self.tell_new_access().await
-            }
-            Ok(Next::Close) => Next::Close,
-            Err(_) => {
-                tracing::warn!("reading sanctions at the end of a wait failed, trying again later");
-                let retry = self.rooms.settings().sanctions_check;
-                self.chat.hold_until(tokio::time::Instant::now() + retry);
-                Next::Continue
-            }
-        }
-    }
-
     /// Tells the client whether it may write.
     async fn tell_access(&mut self, access: ChatAccess) -> Next {
         self.chat.told = Some(access);
@@ -2465,7 +2509,7 @@ impl Session {
     /// [`Self::tell_access`], only when it is not what the client was told
     /// last.
     async fn tell_new_access(&mut self) -> Next {
-        let access = self.chat.access(tokio::time::Instant::now());
+        let access = self.chat.access();
         if self.chat.told == Some(access) {
             return Next::Continue;
         }
@@ -2627,6 +2671,7 @@ mod tests {
         Session {
             socket,
             member,
+            check: Check::new(None, settings.sanctions_check),
             limit: RateLimit::new(
                 settings.moves_per_second,
                 settings.over_limit_close_after,
@@ -2920,8 +2965,8 @@ mod tests {
     fn timeline(chat: &mut Chat, now: tokio::time::Instant) -> Vec<(u64, ChatAccess)> {
         let mut told = Vec::new();
         while let Some(until) = chat.wait_until() {
-            chat.forget_ended(until);
-            told.push(((until - now).as_secs(), chat.access(until)));
+            chat.learn(None, until);
+            told.push(((until - now).as_secs(), chat.access()));
             assert!(told.len() < 5, "the timer never stops: {told:?}");
         }
         told
@@ -2940,7 +2985,7 @@ mod tests {
 
         // The mute ends first: the rest of the wait shows again.
         let mut chat = chat_of(now, Some(10), Some(30));
-        assert_eq!(chat.access(now), ChatAccess::Muted { until: 10 });
+        assert_eq!(chat.access(), ChatAccess::Muted { until: 10 });
         assert_eq!(
             timeline(&mut chat, now),
             vec![(10, waiting(30)), (30, lesson)]
@@ -2948,16 +2993,13 @@ mod tests {
         // The wait ends first, or both at once: one change, at the end.
         for wait in [5, 10] {
             let mut chat = chat_of(now, Some(10), Some(wait));
-            assert_eq!(
-                chat.access(now + SECOND * 9),
-                ChatAccess::Muted { until: 10 }
-            );
+            assert_eq!(chat.access(), ChatAccess::Muted { until: 10 });
             assert_eq!(timeline(&mut chat, now), vec![(10, lesson)]);
         }
         // Lifted: at once, with nothing left of the mute.
         let mut chat = chat_of(now, Some(10), Some(30));
         chat.writer.as_mut().unwrap().mute = None;
-        assert_eq!(chat.access(now), waiting(30));
+        assert_eq!(chat.access(), waiting(30));
         assert_eq!(timeline(&mut chat, now), vec![(30, lesson)]);
     }
 
@@ -3015,10 +3057,20 @@ mod tests {
             session.chat = chat_of(tokio::time::Instant::now(), mute, wait);
             session.chat.writer.as_mut().unwrap().needs_lesson = false;
 
-            assert!(matches!(session.wait_over().await, Next::Continue));
-            let now = tokio::time::Instant::now();
-            assert_ne!(session.chat.access(now), ChatAccess::Open);
-            let again = session.chat.wait_until().unwrap() - now;
+            session.check = Check::new(Some(checker(&broken_pool())), 60 * SECOND);
+            let failed = async {
+                while session.check.asked_at.is_none() || session.check.asking.is_some() {
+                    let next = session.check.next(session.chat.wait_until());
+                    let found = tokio::time::timeout(Duration::from_millis(10), next).await;
+                    assert!(found.is_err(), "{found:?}");
+                }
+            };
+            tokio::time::timeout(LIMIT, failed)
+                .await
+                .expect("the end of the wait asks");
+            assert_ne!(session.chat.access(), ChatAccess::Open);
+            let again = session.check.next_ask(session.chat.wait_until());
+            let again = again - tokio::time::Instant::now();
             assert!(again > SECOND, "a tight loop: {again:?}");
             // The next frame is one sent after it, so nothing was told.
             session.reply_error(ErrorCode::BadMessage).await;
@@ -3028,42 +3080,82 @@ mod tests {
     }
 
     /// A check reads beside the loop, so its answer may be older than what a
-    /// notice brought. It never undoes that: here the account is muted, and
-    /// the late answers say that it is not, or that it is banned.
+    /// notice brought. It never undoes that, and asks again at once: here it
+    /// says that there is no mute when the notice brought one, and that the
+    /// account is banned when the notice says that this is over.
     #[sqlx::test]
     async fn an_old_answer_of_the_check_changes_nothing(pool: PgPool) {
-        let (ana,): (i64,) = sqlx::query_as("INSERT INTO accounts DEFAULT VALUES RETURNING id")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        sqlx::query(
-            "INSERT INTO sanctions (account_id, kind, rule, message, starts_at, ends_at)
-             VALUES ($1, 'chat_mute', 'spam', 'Please stop.', now(), now() + interval '1 hour')",
-        )
-        .bind(ana)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let rooms = Arc::new(Rooms::new(Settings::default()));
-        let (socket, _client) = socket_pair().await;
-        let member = rooms.join(Lang::Pt);
-        let mut session = session(socket, Arc::clone(&rooms), member);
-        session.chat = chat_of(tokio::time::Instant::now(), None, None);
-        let writer = session.chat.writer.as_mut().unwrap();
-        writer.account = ana;
-        writer.pool = pool;
-        assert!(matches!(
-            session.on_notice(Notice::Sanctions).await,
-            Next::Continue
-        ));
-        let muted = session.chat.told;
-        assert!(matches!(muted, Some(ChatAccess::Muted { .. })), "{muted:?}");
+        for banned_before in [false, true] {
+            let ana: i64 = sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            if banned_before {
+                sanction(&pool, ana, "ban").await;
+            }
+            let rooms = Arc::new(Rooms::new(Settings::default()));
+            let (socket, _client) = socket_pair().await;
+            let member = rooms.join(Lang::Pt);
+            let mut session = session(socket, Arc::clone(&rooms), member);
+            session.chat = chat_of(tokio::time::Instant::now(), None, None);
+            let writer = session.chat.writer.as_mut().unwrap();
+            writer.account = ana;
+            writer.pool = pool.clone();
+            let mut checker = checker(&pool);
+            checker.account = ana;
+            let turns = Arc::clone(&checker.turns);
+            session.check = Check::new(Some(checker), 3_600 * SECOND);
 
-        for old in [Standing::Allowed { mute: None }, Standing::Banned] {
-            assert!(matches!(session.on_check(old).await, Next::Continue));
-            let now = tokio::time::Instant::now();
-            assert_eq!(Some(session.chat.access(now)), muted);
+            // It asks, and the answer arrives while the loop is busy. The
+            // task that reads has a pointer to `turns` until it is done.
+            let idle = Arc::strong_count(&turns);
+            let now = Some(tokio::time::Instant::now());
+            let asked = async {
+                while session.check.asking.is_none() {
+                    // Polled once at a time, so it cannot take the answer yet.
+                    tokio::select! {
+                        biased;
+                        found = session.check.next(now) => panic!("{found:?}"),
+                        () = std::future::ready(()) => {}
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::time::timeout(LIMIT, asked)
+                .await
+                .expect("the check asks");
+            let answered = async {
+                while Arc::strong_count(&turns) > idle || turns.available_permits() < CHECKS_AT_ONCE
+                {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            tokio::time::timeout(LIMIT, answered)
+                .await
+                .expect("the check reads");
+
+            sqlx::query("UPDATE sanctions SET lifted_at = now() WHERE account_id = $1")
+                .bind(ana)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sanction(&pool, ana, "chat_mute").await;
+            assert!(matches!(
+                session.on_notice(Notice::Sanctions).await,
+                Next::Continue
+            ));
+            let muted = session.chat.told;
+            assert!(matches!(muted, Some(ChatAccess::Muted { .. })), "{muted:?}");
+
+            // The next answer to come out is a new one, long before the
+            // period is over.
+            let found = tokio::time::timeout(LIMIT, session.check.next(None))
+                .await
+                .expect("it asks again at once");
+            assert!(matches!(session.on_check(found).await, Next::Continue));
+            assert_eq!(Some(session.chat.access()), muted);
             assert_eq!(session.chat.told, muted);
+            assert!(!session.closing);
         }
     }
 
@@ -3103,6 +3195,11 @@ mod tests {
 
     /// Far above any wait in these tests.
     const LIMIT: Duration = Duration::from_secs(20);
+
+    /// What the first check that works finds, with no wait that ends.
+    async fn next_standing(checker: Option<Checker>, period: Duration) -> Standing {
+        Check::new(checker, period).next(None).await.standing
+    }
 
     /// The checker of an account with no sanction, on a server of its own.
     fn checker(pool: &PgPool) -> Checker {
@@ -3167,6 +3264,16 @@ mod tests {
         rooms: &Arc<Rooms>,
         buckets: &Arc<ChatBuckets>,
     ) -> (i64, Client, tokio::task::JoinHandle<()>) {
+        connect_waiting(small, rooms, buckets, None).await
+    }
+
+    /// [`connect_player`], for an account that may still have to `wait`.
+    async fn connect_waiting(
+        small: &PgPool,
+        rooms: &Arc<Rooms>,
+        buckets: &Arc<ChatBuckets>,
+        wait: Option<Wait>,
+    ) -> (i64, Client, tokio::task::JoinHandle<()>) {
         let account: i64 = sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
             .fetch_one(small)
             .await
@@ -3181,7 +3288,7 @@ mod tests {
                 account,
                 pool: small.clone(),
                 mute: None,
-                wait: None,
+                wait,
                 needs_lesson: false,
             },
         };
@@ -3365,6 +3472,355 @@ mod tests {
         assert!(matches!(access, Ok(ChatAccess::Muted { .. })), "{access:?}");
         drop(muted);
         muted_task.await.unwrap();
+        small.close().await;
+    }
+
+    /// The next change of the chat access that is not `known` already.
+    async fn next_access(client: &mut Client, known: ChatAccess) -> ChatAccess {
+        let told = async {
+            loop {
+                if let ServerMsg::ChatAccess { access } = next_msg(client).await
+                    && access != known
+                {
+                    return access;
+                }
+            }
+        };
+        tokio::time::timeout(LIMIT, told)
+            .await
+            .expect("told what holds")
+    }
+
+    /// Sends `msg` and a ping, and returns what came before the answer to
+    /// the ping. The loop of a connection that waits for the database does
+    /// not answer.
+    async fn heard_after(client: &mut Client, msg: Option<ClientMsg>) -> Vec<ServerMsg> {
+        for msg in msg.into_iter().chain([ClientMsg::Ping { nonce: 9 }]) {
+            let frame = tungstenite::Message::text(encode(&msg));
+            futures_util::SinkExt::send(client, frame).await.unwrap();
+        }
+        let heard = async {
+            let mut heard = Vec::new();
+            loop {
+                match next_msg(client).await {
+                    ServerMsg::Pong { .. } => return heard,
+                    msg => heard.push(msg),
+                }
+            }
+        };
+        tokio::time::timeout(LIMIT, heard)
+            .await
+            .expect("the connection answers")
+    }
+
+    /// Gives `account` a sanction of an hour, with no notice.
+    async fn sanction(db: impl sqlx::PgExecutor<'_>, account: i64, kind: &str) {
+        sqlx::query(
+            "INSERT INTO sanctions (account_id, kind, rule, message, starts_at, ends_at)
+             VALUES ($1, $2, 'spam', 'Stop.', now(), now() + interval '1 hour')",
+        )
+        .bind(account)
+        .bind(kind)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+
+    /// The waits of several players end together while nobody can read the
+    /// sanctions: their mutes, or their waits as new accounts. Every
+    /// connection goes on answering with its chat closed, and only as many
+    /// reads as may run at once wait in the database. Once the lock is free,
+    /// each player is told the truth.
+    async fn waits_end_under_a_lock(pool: &PgPool, muted: bool) {
+        const LEFT: Duration = Duration::from_secs(6);
+        let small = pool_of(pool, 10);
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: SECOND,
+            ..Settings::default()
+        }));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        let mut end = tokio::time::Instant::now() + LEFT;
+        let wait = (!muted).then_some(Wait {
+            opens_at: 10,
+            until: end,
+        });
+        let mut players = Vec::new();
+        for _ in 0..5 {
+            players.push(connect_waiting(&small, &rooms, &buckets, wait).await);
+        }
+        let mut known = ChatAccess::NewAccount {
+            opens_at: 10,
+            needs_lesson: false,
+        };
+        if muted {
+            let until: i64 = sqlx::query_scalar(
+                "WITH ending AS (SELECT clock_timestamp() + make_interval(secs => $1) AS at)
+                 INSERT INTO sanctions (account_id, kind, rule, message, starts_at, ends_at)
+                 SELECT id, 'chat_mute', 'spam', 'Stop.', now(), ending.at FROM accounts, ending
+                 RETURNING ceil(extract(epoch FROM ends_at))::bigint",
+            )
+            .bind(LEFT.as_secs_f64())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            // Not before the mutes end, which is all this is used for.
+            end = tokio::time::Instant::now() + LEFT;
+            known = ChatAccess::Muted {
+                until: until.unsigned_abs(),
+            };
+            for (account, client, _) in &mut players {
+                assert!(rooms.notify(*account, Notice::Sanctions));
+                assert_eq!(next_access(client, ChatAccess::Open).await, known);
+            }
+        }
+
+        let mut held = hold_sanctions(pool).await;
+        // A second to spare: nobody was told of an end before the lock.
+        assert!(
+            tokio::time::Instant::now() + SECOND < end,
+            "this machine is too slow for the test"
+        );
+        tokio::time::sleep_until(end).await;
+        // Each query that waits counts once: two rounds of them.
+        let mut seen = HashSet::new();
+        let rounds = async {
+            while seen.len() < 2 * CHECKS_AT_ONCE {
+                let waiting: Vec<String> = sqlx::query_scalar(
+                    "SELECT pid || ' ' || query_start FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )
+                .fetch_all(pool)
+                .await
+                .unwrap();
+                assert!(waiting.len() <= CHECKS_AT_ONCE, "{} wait", waiting.len());
+                seen.extend(waiting);
+                for (_, client, _) in &mut players {
+                    for msg in heard_after(client, None).await {
+                        if let ServerMsg::ChatAccess { access } = msg {
+                            assert_eq!(access, known, "told without an answer");
+                        }
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(LIMIT, rounds)
+            .await
+            .expect("reads go on being tried");
+        // Refused as before the end, without asking the database.
+        let say = ClientMsg::Say {
+            text: "hello".to_string(),
+        };
+        let reason = known.refusal().unwrap();
+        let heard = heard_after(&mut players[0].1, Some(say)).await;
+        assert!(
+            heard.contains(&ServerMsg::ChatRefused { reason }),
+            "{heard:?}"
+        );
+
+        // Two of them are under something longer, with its notice lost.
+        sanction(&mut *held, players[3].0, "chat_mute").await;
+        sanction(&mut *held, players[4].0, "ban").await;
+        held.commit().await.unwrap();
+        for (n, (account, mut client, task)) in players.into_iter().enumerate() {
+            match n {
+                0..3 => {
+                    let told = next_access(&mut client, known).await;
+                    assert_eq!(told, ChatAccess::Open);
+                    // The periodic check goes on, too.
+                    sanction(pool, account, "chat_mute").await;
+                    let told = next_access(&mut client, ChatAccess::Open).await;
+                    assert!(matches!(told, ChatAccess::Muted { .. }), "{told:?}");
+                }
+                3 => {
+                    let told = next_access(&mut client, known).await;
+                    assert!(matches!(told, ChatAccess::Muted { .. }), "{told:?}");
+                }
+                _ => {
+                    let closed = async {
+                        loop {
+                            match client.next().await {
+                                Some(Ok(tungstenite::Message::Close(frame))) => return frame,
+                                Some(Ok(tungstenite::Message::Text(text))) => {
+                                    let msg: ServerMsg = decode(&text).unwrap();
+                                    let open = ChatAccess::Open;
+                                    assert_ne!(msg, ServerMsg::ChatAccess { access: open });
+                                }
+                                Some(Ok(_)) => {}
+                                other => panic!("expected the close frame, got {other:?}"),
+                            }
+                        }
+                    };
+                    let frame = tokio::time::timeout(LIMIT, closed).await;
+                    let frame = frame.expect("the ban ends the connection").unwrap();
+                    assert_eq!(frame.reason.as_str(), CLOSE_REASON_BANNED);
+                }
+            }
+            // Gone before the test ends, so its database can be dropped.
+            drop(client);
+            task.await.unwrap();
+        }
+        small.close().await;
+    }
+
+    #[sqlx::test]
+    async fn mutes_that_end_under_a_lock_hold_nobody_up(pool: PgPool) {
+        waits_end_under_a_lock(&pool, true).await;
+    }
+
+    #[sqlx::test]
+    async fn new_accounts_waits_that_end_under_a_lock_hold_nobody_up(pool: PgPool) {
+        waits_end_under_a_lock(&pool, false).await;
+    }
+
+    /// The end of a wait asks the database once, not again and again, while
+    /// the answer is on its way (`locked`) and after it failed; and the next
+    /// check is far away here, so a second read could only be a tight loop.
+    #[sqlx::test]
+    async fn the_end_of_a_wait_asks_once(pool: PgPool) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for locked in [true, false] {
+            // Every connection is new, so counting them counts the reads.
+            let reads = Arc::new(AtomicUsize::new(0));
+            let count = Arc::clone(&reads);
+            let small = sqlx::postgres::PgPoolOptions::new()
+                .max_connections(10)
+                .after_connect(move |_conn, _meta| {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async { Ok(()) })
+                })
+                .after_release(|_conn, _meta| Box::pin(async { Ok(false) }))
+                .connect_lazy_with(pool.connect_options().as_ref().clone());
+            let rooms = Arc::new(Rooms::new(Settings {
+                sanctions_check: Duration::from_secs(3_600),
+                ..Settings::default()
+            }));
+            let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+            let end = tokio::time::Instant::now() + 4 * SECOND;
+            let wait = Wait {
+                opens_at: 10,
+                until: end,
+            };
+            let (_, mut client, task) = connect_waiting(&small, &rooms, &buckets, Some(wait)).await;
+            let before = reads.load(Ordering::SeqCst);
+
+            let held = if locked {
+                Some(hold_sanctions(&pool).await)
+            } else {
+                sqlx::query("ALTER TABLE sanctions RENAME TO sanctions_gone")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                None
+            };
+            assert!(
+                tokio::time::Instant::now() < end,
+                "this machine is too slow for the test"
+            );
+            let asked = async {
+                while reads.load(Ordering::SeqCst) == before {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            tokio::time::timeout(LIMIT, asked)
+                .await
+                .expect("the end of the wait asks");
+            let turns = rooms.check_turns();
+            let failed = async {
+                while !locked && turns.available_permits() < CHECKS_AT_ONCE {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            tokio::time::timeout(LIMIT, failed)
+                .await
+                .expect("the read fails");
+            // The loop turns with each of these, many times. The pause leaves
+            // room for the reads that must not come.
+            for _ in 0..300 {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+                for msg in heard_after(&mut client, None).await {
+                    assert!(!matches!(msg, ServerMsg::ChatAccess { .. }), "{msg:?}");
+                }
+            }
+            assert_eq!(reads.load(Ordering::SeqCst), before + 1);
+            drop(client);
+            task.await.unwrap();
+            if let Some(held) = held {
+                held.rollback().await.unwrap();
+            }
+            small.close().await;
+        }
+    }
+
+    /// The database is well, and the next check is far away: the end of a
+    /// wait alone opens the chat.
+    #[sqlx::test]
+    async fn the_end_of_a_wait_opens_the_chat_at_once(pool: PgPool) {
+        let small = pool_of(&pool, 2);
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            ..Settings::default()
+        }));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        // One is over before the connection even starts its loop.
+        for left in [Duration::ZERO, SECOND] {
+            let wait = Wait {
+                opens_at: 10,
+                until: tokio::time::Instant::now() + left,
+            };
+            let (_, mut client, task) = connect_waiting(&small, &rooms, &buckets, Some(wait)).await;
+            let opened = async {
+                loop {
+                    let say = ClientMsg::Say {
+                        text: "hello".to_string(),
+                    };
+                    let heard = heard_after(&mut client, Some(say)).await;
+                    if heard
+                        .iter()
+                        .any(|msg| matches!(msg, ServerMsg::Said { .. }))
+                    {
+                        return;
+                    }
+                    // Few enough refusals not to count as a flood.
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+            };
+            tokio::time::timeout(LIMIT, opened)
+                .await
+                .expect("the chat opens");
+            drop(client);
+            task.await.unwrap();
+        }
+        small.close().await;
+    }
+
+    /// What a check found is applied as it is, with no read of its own: the
+    /// table is locked right after the check, and the player still hears of
+    /// the mute.
+    #[sqlx::test]
+    async fn a_check_that_differs_does_not_hold_the_loop(pool: PgPool) {
+        let small = pool_of(&pool, 2);
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, _client) = socket_pair().await;
+        let member = rooms.join(Lang::Pt);
+        let mut session = session(socket, Arc::clone(&rooms), member);
+        session.chat = chat_of(tokio::time::Instant::now(), None, None);
+        session.chat.writer.as_mut().unwrap().pool = small.clone();
+
+        let held = hold_sanctions(&pool).await;
+        let hold = ChatHold {
+            until: 10,
+            left: 60 * SECOND,
+        };
+        let found = Found {
+            standing: Standing::Allowed { mute: Some(hold) },
+            at: tokio::time::Instant::now(),
+        };
+        let next = tokio::time::timeout(LIMIT, session.on_check(found)).await;
+        assert!(matches!(next, Ok(Next::Continue)), "it reads in the loop");
+        assert_eq!(session.chat.told, Some(ChatAccess::Muted { until: 10 }));
+        held.rollback().await.unwrap();
         small.close().await;
     }
 

@@ -258,7 +258,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Behavior:**
 - `chat::store` inserts only when no active mute or ban exists, in the same statement (`INSERT ... SELECT ... WHERE NOT EXISTS`, from one shared constant, `sanctions::MAY_WRITE_SQL`). No row back means refused. So a lost notice, a second tab or a race cannot let a message through.
-- After `Welcome`, a muted account gets `ChatAccess::Muted`. The access opens by itself when the mute ends, with the timer the waiting period already uses, and at once when a moderator lifts it.
+- After `Welcome`, a muted account gets `ChatAccess::Muted`. The access opens by itself when the mute ends, with the timer the waiting period already uses (since Task 7A, once the database confirms that nothing else holds), and at once when a moderator lifts it.
 - A mute outranks `NewAccount` and `NeedsLesson` on screen; when it ends, those still apply.
 - The typing indicator of a muted player is not sent. Walking, gestures, lessons, reporting and blocking still work.
 - **A tab from before this deploy** cannot read the new variant and drops the frame; its messages are refused without a text until it reloads. The server refuses anyway. A test documents it.
@@ -322,7 +322,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - A moderator does not see reports about themself, in the queue or by id (404). The owner sees them. Only the owner sees a report about the owner, and can only dismiss it.
 - Moderators may also report a player and then decide that report; both steps are in the history. This is how a moderator acts on something they saw, with its context saved.
 - A lift by a moderator who did not give the sanction answers 403 for every id, known or not, so the answer reveals nothing. Only the owner gets 404.
-- A notice can be lost, so each account's open connection also reads its sanctions again every 30 seconds.
+- A notice can be lost, so each account's open connection also reads its sanctions again every 30 seconds, and when a mute or a new account's wait ends. These reads run beside the connection and never hold it up; until the answer comes, the chat stays closed.
 - `ResetName` is accepted from Task 15 on; before that it answers 400.
 - Statuses: `open`, `dismissed`, `acted`. Rows from before M9 are `open`.
 
