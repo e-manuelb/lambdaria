@@ -131,6 +131,7 @@ empty.ts
 # Typed linting and promises
 - Without types, a linter cannot know that `save()` returns a promise.
 - With `projectService`, rules ask the TypeScript compiler about each expression.
+- A typed rule without `projectService` or `project` stops ESLint with a configuration error.
 - `no-floating-promises` flags a promise that is neither awaited, returned, caught nor marked with `void`.
 - `no-misused-promises` flags an async function given where a `void` callback is expected, such as in `forEach`.
 - `void task()` silences the rule without handling a failure. Keep a `.catch` there.
@@ -327,6 +328,7 @@ rules.js
 # Stricter compiler options
 - With `strict`, `list[i]` still has the element type, even past the end.
 - `noUncheckedIndexedAccess` adds `| undefined` to every index and record access.
+- A `for...of` loop visits only existing elements, so its variable keeps the element type.
 - Handle it with a check or `??`, which falls back only for `null` or `undefined`. `!` only hides it.
 - `exactOptionalPropertyTypes` says `nick?: string` may be absent, but not set to `undefined`.
 - The difference shows in `"nick" in user` and in spreads that overwrite a value.
@@ -462,6 +464,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 26
+      # prettier, eslint and typescript are devDependencies: npm ci installs them
       - run: npm ci
       - run: npx prettier --check .
       - run: npx eslint .
@@ -470,8 +473,8 @@ jobs:
 ```
 
 ```notes
-11 = "Exact versions first."
-12 = "Fast checks before slow ones."
+12 = "Exact versions first."
+13 = "Fast checks before slow ones."
 ```
 
 ## pipeline.ts

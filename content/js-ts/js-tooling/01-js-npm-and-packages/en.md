@@ -214,6 +214,7 @@ for (const v of ["2.3.0", "2.3.4", "2.9.0", "3.0.0"]) {
 ## commands.sh
 
 ```bash
+set -e
 # change the ranges, then the lock
 npm install zod@4.6.7
 # in CI: install the lock, without resolving
@@ -223,8 +224,8 @@ npm ci --omit=dev
 ```
 
 ```notes
-2 = "Writes `package.json` and the lock."
-4 = "Fails if the two disagree."
+3 = "Writes `package.json` and the lock."
+5 = "Fails if the two disagree."
 ```
 
 ## incident_drift.log
@@ -336,7 +337,7 @@ line ending length: 1
 
 ```notes
 5 = "Two public paths, nothing else."
-8 = "A private alias for this package."
+7 = "A private alias for this package."
 ```
 
 ## incident_path.log
@@ -355,6 +356,7 @@ line ending length: 1
 # Code that runs at install time
 - `preinstall`, `install` and `postinstall` scripts run with your user's permissions, so they can read your files and variables.
 - `--ignore-scripts` skips them. Some packages need theirs to build, so check which.
+- npm 11 runs dependency install scripts and only warns; npm 12 blocks them unless listed in `allowScripts`.
 - Typosquatting is publishing a name one letter away from a popular one. Read the name before you install it.
 - `npm audit` lists known advisories for your versions. `npm audit signatures` checks registry signatures.
 - Provenance ties a published package to the build that made it. It does not say the code is safe.
@@ -423,6 +425,7 @@ console.log(risky.map((p) => p.name));
 ## review.sh
 
 ```bash
+set -e
 # read what would run before letting it run
 npm ci --ignore-scripts
 # known advisories, then registry signatures
@@ -431,7 +434,7 @@ npm audit signatures
 ```
 
 ```notes
-2 = "Nothing from the packages runs."
+3 = "Nothing from the packages runs."
 ```
 
 ## incident_script.log

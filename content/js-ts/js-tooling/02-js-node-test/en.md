@@ -376,6 +376,7 @@ test at messages.test.ts:6:1
 - Only `t.assert` calls are counted, not the imported `assert`.
 - `await t.test(name, fn)` runs a subtest under the current one.
 - `{ skip: reason }` does not run a test, and `{ todo: true }` runs it but never fails the run.
+- `skip` on a `describe` group leaves out every test inside it.
 - `test.only` filters nothing unless you start with `--test-only`.
 ```
 
@@ -499,6 +500,7 @@ test("waits for the failure", async () => {
 ## commands.sh
 
 ```bash
+set -e
 # run every test file
 node --test
 # with a coverage table
@@ -508,7 +510,7 @@ node --test --test-only
 ```
 
 ```notes
-4 = "Still marked experimental."
+5 = "Still marked experimental."
 ```
 
 ## limits.test.ts

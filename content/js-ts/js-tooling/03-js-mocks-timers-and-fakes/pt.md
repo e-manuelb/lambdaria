@@ -122,7 +122,7 @@ test("responde diferente a cada chamada", (t) => {
 6 = "Só para a próxima chamada."
 ```
 
-## incident_calls.log
+## incidente_chamadas.log
 
 {{quiz:c1-incident-1}}
 
@@ -139,6 +139,7 @@ test("responde diferente a cada chamada", (t) => {
 - Um teste que espera dez segundos de verdade é lento e, numa máquina ocupada, pode falhar sem motivo.
 - `t.mock.timers.enable({ apis: ["setTimeout"] })` troca as funções de timer por falsas.
 - `t.mock.timers.tick(ms)` avança o relógio falso e roda os callbacks que venceram.
+- Os timers vencidos rodam na ordem do prazo. Um timer criado por um callback conta a partir dali e pode pedir outro `tick`.
 - Ligue antes de o código criar o timer: um timer já criado continua no tempo real.
 - Some `"Date"` a `apis`, com `now`, para controlar também `Date.now()` e `new Date()`.
 - Teste os dois lados do prazo: um milissegundo antes e exatamente nele.
@@ -201,18 +202,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 function batimento(bater: () => void) {
-  const timer = setInterval(bater, 1_000);
-  return () => clearInterval(timer);
+  const temporizador = setInterval(bater, 1_000);
+  return () => clearInterval(temporizador);
 }
 
 test("bate uma vez por segundo até parar", (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const bater = t.mock.fn();
-  const stop = batimento(bater);
+  const parar = batimento(bater);
 
   t.mock.timers.tick(1_000);
   t.mock.timers.tick(1_000);
-  stop();
+  parar();
   t.mock.timers.tick(5_000);
 
   assert.equal(bater.mock.callCount(), 2);
@@ -320,20 +321,20 @@ test("um cofre falso cabe em poucas linhas", () => {
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-interface Mailer { enviar(to: string): void }
+interface Carteiro { enviar(para: string): void }
 
 class CaixaDeSaida {
-  sent: string[] = [];
-  enviar(to: string) { this.sent.push(to); }
+  enviados: string[] = [];
+  enviar(para: string) { this.enviados.push(para); }
 }
 
-const saudar = (mailer: Mailer, nomes: string[]) =>
-  nomes.forEach((name) => mailer.enviar(name));
+const saudar = (carteiro: Carteiro, nomes: string[]) =>
+  nomes.forEach((nome) => carteiro.enviar(nome));
 
 test("o dublê lembra o que foi enviado", () => {
   const caixa = new CaixaDeSaida();
   saudar(caixa, ["ana", "bia"]);
-  assert.deepStrictEqual(caixa.sent, ["ana", "bia"]);
+  assert.deepStrictEqual(caixa.enviados, ["ana", "bia"]);
 });
 ```
 
@@ -353,7 +354,7 @@ test("o dublê lembra o que foi enviado", () => {
 6 = "Um dublê com memória."
 ```
 
-## incident_clock.log
+## incidente_relogio.log
 
 {{quiz:c3-incident-1}}
 
@@ -367,10 +368,11 @@ test("o dublê lembra o que foi enviado", () => {
 
 ```md
 # Testando rotas com inject
-- Uma função `buildApp()` que devolve o app sem chamar `listen` é o que um teste precisa.
+- Uma função `criarApp()` que devolve o app sem chamar `listen` é o que um teste precisa.
 - `await app.inject({ method, url, payload })` passa o pedido por rotas, hooks e validação.
+- Um handler que lança vira uma resposta 500, e o `inject` resolve normalmente.
 - A resposta tem `statusCode`, `json()`, `body` e `headers`.
-- Passe as dependências ao `buildApp`, como o estoque, para cada teste ter as suas.
+- Passe as dependências ao `criarApp`, como o estoque, para cada teste ter as suas.
 - `t.after(() => app.close())` fecha o app mesmo quando uma verificação falha.
 - Veja a documentação do Fastify, "Testing".
 ```
@@ -387,11 +389,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 
-function buildApp(estoque: Map<string, number>) {
+function criarApp(estoque: Map<string, number>) {
   const app = Fastify();
   app.post<{ Params: { id: string } }>("/prateleiras/:id/retirar", async (req, reply) => {
     const sobra = estoque.get(req.params.id) ?? 0;
-    if (sobra === 0) return reply.code(409).send({ error: "vazia" });
+    if (sobra === 0) return reply.code(409).send({ erro: "vazia" });
     estoque.set(req.params.id, sobra - 1);
     return { sobra: sobra - 1 };
   });
@@ -399,7 +401,7 @@ function buildApp(estoque: Map<string, number>) {
 }
 
 test("retira até a prateleira esvaziar", async (t) => {
-  const app = buildApp(new Map([["a1", 1]]));
+  const app = criarApp(new Map([["a1", 1]]));
   t.after(() => app.close());
   const url = "/prateleiras/a1/retirar";
   const primeira = await app.inject({ method: "POST", url });
@@ -435,7 +437,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 
-const schema = {
+const esquema = {
   querystring: {
     type: "object",
     required: ["tamanho"],
@@ -445,14 +447,14 @@ const schema = {
 
 test("recusa a consulta sem o campo", async (t) => {
   const app = Fastify();
-  app.get("/copos", { schema }, async () => ({ ok: true }));
+  app.get("/copos", { schema: esquema }, async () => ({ ok: true }));
   t.after(() => app.close());
 
-  const bad = await app.inject({ url: "/copos" });
-  const good = await app.inject({ url: "/copos?tamanho=2" });
+  const ruim = await app.inject({ url: "/copos" });
+  const bom = await app.inject({ url: "/copos?tamanho=2" });
 
-  assert.equal(bad.statusCode, 400);
-  assert.equal(good.statusCode, 200);
+  assert.equal(ruim.statusCode, 400);
+  assert.equal(bom.statusCode, 200);
 });
 ```
 
@@ -473,7 +475,7 @@ test("recusa a consulta sem o campo", async (t) => {
 21 = "A validação rodou, o handler não."
 ```
 
-## incident_routes.log
+## incidente_rotas.log
 
 {{quiz:c4-incident-1}}
 
@@ -502,6 +504,7 @@ test("recusa a consulta sem o campo", async (t) => {
 ## comandos.sh
 
 ```bash
+set -e
 # ordem aleatória, para expor dependências escondidas
 node --test --test-randomize
 # repete uma ordem, com a semente impressa pelo runner
@@ -509,7 +512,7 @@ node --test --test-random-seed=1234
 ```
 
 ```notes
-4 = "A mesma ordem outra vez."
+5 = "A mesma ordem outra vez."
 ```
 
 ## novo.test.ts

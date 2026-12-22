@@ -33,7 +33,7 @@ desc = "O script de um pacote roda com as suas permissões. Instale com `--ignor
 - `package.json` é a declaração do projeto: nome, versão, scripts e do que ele depende.
 - `dependencies` são necessárias para rodar. `devDependencies`, só para compilar e testar.
 - `npm ci --omit=dev` deixa o segundo grupo fora de uma instalação de produção.
-- `scripts` dá nomes a comandos: `npm run check` roda o script chamado `check`.
+- `scripts` dá nomes a comandos: `npm run checar` roda o script chamado `checar`.
 - `"type": "module"` faz os arquivos `.js` serem módulos ES.
 - `engines` declara quais versões do Node você suporta. O npm só avisa, a menos que `engine-strict` esteja ligado.
 - `"private": true` faz o npm recusar a publicação do projeto.
@@ -49,12 +49,12 @@ desc = "O script de um pacote roda com as suas permissões. Instale com `--ignor
 
 ```json
 {
-  "name": "bakery-api",
+  "name": "api-padaria",
   "private": true,
   "type": "module",
   "engines": { "node": ">=26" },
   "scripts": {
-    "check": "tsc --noEmit",
+    "checar": "tsc --noEmit",
     "test": "node --test"
   },
   "dependencies": { "fastify": "5.12.9" },
@@ -72,7 +72,7 @@ desc = "O script de um pacote roda com as suas permissões. Instale com `--ignor
 
 ```typescript
 const manifesto = `{
-  "name": "bakery-api",
+  "name": "api-padaria",
   "dependencies": { "fastify": "5.12.9", "zod": "4.6.7" },
   "devDependencies": { "typescript": "6.0.3" }
 }`;
@@ -98,12 +98,12 @@ so ferramentas: typescript
 ## roteiros.ts
 
 ```typescript
-const manifest = `{
+const manifesto = `{
   "name": "quadro-mares",
-  "scripts": { "test": "node --test", "check": "tsc", "start": "node main.ts" }
+  "scripts": { "test": "node --test", "checar": "tsc", "start": "node principal.ts" }
 }`;
 
-const { scripts } = JSON.parse(manifest) as { scripts: Record<string, string> };
+const { scripts } = JSON.parse(manifesto) as { scripts: Record<string, string> };
 
 for (const [nome, comando] of Object.entries(scripts)) {
   console.log(`npm run ${nome} -> ${comando}`);
@@ -113,8 +113,8 @@ console.log("start também roda com npm start:", "start" in scripts);
 
 ```output
 npm run test -> node --test
-npm run check -> tsc
-npm run start -> node main.ts
+npm run checar -> tsc
+npm run start -> node principal.ts
 start também roda com npm start: true
 ```
 
@@ -184,14 +184,14 @@ console.log(`^0.3.1 0.4.0 ${circunflexo("0.3.1", "0.4.0")}`);
 ## circunflexo.ts
 
 ```typescript
-const parts = (v: string) => v.split(".").map(Number);
+const partes = (v: string) => v.split(".").map(Number);
 
 function noCircunflexo(base: string, v: string): boolean {
-  const [bMajor = 0, bMinor = 0, bPatch = 0] = parts(base);
-  const [major = 0, minor = 0, patch = 0] = parts(v);
-  if (major !== bMajor) return false;
-  if (minor !== bMinor) return minor > bMinor;
-  return patch >= bPatch;
+  const [maiorBase = 0, menorBase = 0, correcaoBase = 0] = partes(base);
+  const [maior = 0, menor = 0, correcao = 0] = partes(v);
+  if (maior !== maiorBase) return false;
+  if (menor !== menorBase) return menor > menorBase;
+  return correcao >= correcaoBase;
 }
 
 for (const v of ["2.3.0", "2.3.4", "2.9.0", "3.0.0"]) {
@@ -214,6 +214,7 @@ for (const v of ["2.3.0", "2.3.4", "2.9.0", "3.0.0"]) {
 ## comandos.sh
 
 ```bash
+set -e
 # muda as faixas e depois o lock
 npm install zod@4.6.7
 # no CI: instala o lock, sem resolver
@@ -223,8 +224,8 @@ npm ci --omit=dev
 ```
 
 ```notes
-2 = "Grava o `package.json` e o lock."
-4 = "Falha se os dois divergirem."
+3 = "Grava o `package.json` e o lock."
+5 = "Falha se os dois divergirem."
 ```
 
 ## incidente_deriva.log
@@ -245,7 +246,7 @@ npm ci --omit=dev
 
 ```md
 # Como o Node acha um pacote
-- Para `import "greeter"`, o Node procura em `node_modules` ao lado do arquivo e depois em cada pasta acima.
+- Para `import "saudacao"`, o Node procura em `node_modules` ao lado do arquivo e depois em cada pasta acima.
 - `exports` lista as entradas públicas do pacote. Qualquer outro caminho falha com `ERR_PACKAGE_PATH_NOT_EXPORTED`.
 - `imports` dá ao projeto apelidos privados que começam com `#`.
 - `import` é o jeito dos módulos ES, `require` é o do CommonJS.
@@ -275,7 +276,7 @@ writeFileSync(join(casa, "package.json"), `{ "exports": "./ola.cjs" }`);
 writeFileSync(join(casa, "ola.cjs"), `module.exports = "ola";`);
 writeFileSync(join(casa, "segredo.cjs"), `module.exports = "oculto";`);
 
-const carregar = createRequire(join(raiz, "app.js"));
+const carregar = createRequire(join(raiz, "aplicacao.js"));
 console.log(carregar("saudacao"));
 try {
   carregar("saudacao/segredo.cjs");
@@ -291,7 +292,7 @@ ERR_PACKAGE_PATH_NOT_EXPORTED
 
 ```notes
 9 = "A única porta."
-13 = "Resolve como se estivesse em `app.js`."
+13 = "Resolve como se estivesse em `aplicacao.js`."
 16 = "O arquivo existe e continua fechado."
 ```
 
@@ -301,13 +302,13 @@ ERR_PACKAGE_PATH_NOT_EXPORTED
 import { basename, extname } from "node:path";
 import { createRequire } from "node:module";
 
-const load = createRequire(import.meta.url);
-const os = load("node:os") as { EOL: string };
+const carregar = createRequire(import.meta.url);
+const so = carregar("node:os") as { EOL: string };
 
-const file = basename(import.meta.filename);
-console.log("extensão:", extname(file));
+const arquivo = basename(import.meta.filename);
+console.log("extensão:", extname(arquivo));
 console.log("o prefixo node: indica módulo embutido");
-console.log("tamanho do fim de linha:", os.EOL.length);
+console.log("tamanho do fim de linha:", so.EOL.length);
 ```
 
 ```output
@@ -336,7 +337,7 @@ tamanho do fim de linha: 1
 
 ```notes
 5 = "Dois caminhos públicos, nada mais."
-8 = "Um apelido privado deste pacote."
+7 = "Um apelido privado deste pacote."
 ```
 
 ## incidente_caminho.log
@@ -355,6 +356,7 @@ tamanho do fim de linha: 1
 # Código que roda na instalação
 - Os scripts `preinstall`, `install` e `postinstall` rodam com as permissões do seu usuário e podem ler seus arquivos e variáveis.
 - `--ignore-scripts` os pula. Alguns pacotes precisam deles para compilar, então confira quais.
+- O npm 11 roda os scripts das dependências e só avisa; o npm 12 os bloqueia se não estiverem em `allowScripts`.
 - Typosquatting é publicar um nome a uma letra de um popular. Leia o nome antes de instalar.
 - `npm audit` lista alertas conhecidos das suas versões. `npm audit signatures` confere assinaturas do registro.
 - A procedência liga um pacote publicado à build que o gerou. Não diz que o código é seguro.
@@ -373,7 +375,7 @@ tamanho do fim de linha: 1
 const trava = `{
   "packages": {
     "node_modules/fastify": { "version": "5.12.9" },
-    "node_modules/colour-helper": { "version": "1.0.1", "hasInstallScript": true }
+    "node_modules/ajuda-cor": { "version": "1.0.1", "hasInstallScript": true }
   }
 }`;
 
@@ -386,7 +388,7 @@ for (const [caminho, entrada] of Object.entries(packages)) {
 ```
 
 ```output
-revisar: colour-helper
+revisar: ajuda-cor
 ```
 
 ```notes
@@ -399,13 +401,13 @@ revisar: colour-helper
 ```typescript
 const pacotes: { nome: string; scripts?: Record<string, string> }[] = [
   { nome: "remo" },
-  { nome: "ajuda-cor", scripts: { postinstall: "node grab.js" } },
+  { nome: "ajuda-cor", scripts: { postinstall: "node pegar.js" } },
   { nome: "construtor", scripts: { test: "node --test" } },
 ];
-const hooks = ["preinstall", "install", "postinstall"];
+const ganchos = ["preinstall", "install", "postinstall"];
 
 const arriscados = pacotes.filter((p) =>
-  hooks.some((hook) => p.scripts?.[hook] !== undefined),
+  ganchos.some((gancho) => p.scripts?.[gancho] !== undefined),
 );
 
 console.log(arriscados.map((p) => p.nome));
@@ -423,6 +425,7 @@ console.log(arriscados.map((p) => p.nome));
 ## revisao.sh
 
 ```bash
+set -e
 # leia o que rodaria antes de deixar rodar
 npm ci --ignore-scripts
 # alertas conhecidos e assinaturas do registro
@@ -431,7 +434,7 @@ npm audit signatures
 ```
 
 ```notes
-2 = "Nada dos pacotes roda."
+3 = "Nada dos pacotes roda."
 ```
 
 ## incidente_script.log
@@ -448,7 +451,7 @@ npm audit signatures
 
 ```md
 # Mais fundo: workspaces e publicação
-- `"workspaces": ["packages/*"]` deixa um repositório abrigar vários pacotes, ligados num só `node_modules`.
+- `"workspaces": ["pacotes/*"]` deixa um repositório abrigar vários pacotes, ligados num só `node_modules`.
 - Um lockfile serve a todos.
 - `files` lista o que entra no pacote publicado. `npm pack --dry-run` mostra o resultado.
 - `npm publish` envia uma versão, e um número de versão não pode ser reutilizado com outro conteúdo.
@@ -491,7 +494,7 @@ console.log(subir("2.3.4", "correcao"), subir("2.3.4", "recurso"), subir("2.3.4"
 {
   "name": "padaria",
   "private": true,
-  "workspaces": ["packages/*"],
+  "workspaces": ["pacotes/*"],
   "scripts": { "test": "npm test --workspaces" }
 }
 ```

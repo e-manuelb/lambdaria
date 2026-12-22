@@ -376,6 +376,7 @@ test at mensagens.test.ts:6:1
 - Só chamadas de `t.assert` são contadas, não o `assert` importado.
 - `await t.test(nome, fn)` roda um subteste dentro do atual.
 - `{ skip: motivo }` não roda o teste, e `{ todo: true }` o roda sem nunca reprovar.
+- `skip` num `describe` pula todos os testes dele.
 - `test.only` não filtra nada a menos que você use `--test-only`.
 ```
 
@@ -432,10 +433,10 @@ test("imprimir etiquetas", { todo: true });
 ```typescript
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setTimeout as dormir } from "node:timers/promises";
 
 async function acertar(total: number) {
-  await sleep(5);
+  await dormir(5);
   if (total < 0) throw new RangeError("total negativo");
   return total;
 }
@@ -499,6 +500,7 @@ test("espera a falha", async () => {
 ## comandos.sh
 
 ```bash
+set -e
 # roda todos os arquivos de teste
 node --test
 # com tabela de cobertura
@@ -508,7 +510,7 @@ node --test --test-only
 ```
 
 ```notes
-4 = "Ainda marcado como experimental."
+5 = "Ainda marcado como experimental."
 ```
 
 ## limites.test.ts

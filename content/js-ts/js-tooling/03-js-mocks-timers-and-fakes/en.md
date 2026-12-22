@@ -139,6 +139,7 @@ test("answers differently on each call", (t) => {
 - A test that waits ten real seconds is slow, and on a busy machine it can fail for no reason.
 - `t.mock.timers.enable({ apis: ["setTimeout"] })` replaces the timer functions with fake ones.
 - `t.mock.timers.tick(ms)` advances the fake clock and runs the callbacks that became due.
+- Due timers run in the order of their time. A timer created by a callback counts from that moment, so it may need another `tick`.
 - Enable before the code creates its timer: a timer already created keeps real time.
 - Add `"Date"` to `apis`, with `now`, to control `Date.now()` and `new Date()` too.
 - Test both sides of the deadline: one millisecond before, and exactly at it.
@@ -369,6 +370,7 @@ test("the fake remembers what was sent", () => {
 # Testing routes with inject
 - A `buildApp()` function that returns the app without calling `listen` is what a test needs.
 - `await app.inject({ method, url, payload })` runs the request through routes, hooks and validation.
+- A handler that throws becomes a 500 answer, and `inject` still resolves.
 - The answer has `statusCode`, `json()`, `body` and `headers`.
 - Pass dependencies to `buildApp`, such as the stock, so each test gets its own.
 - `t.after(() => app.close())` closes it even when an assertion fails.
@@ -502,6 +504,7 @@ test("refuses a missing query field", async (t) => {
 ## commands.sh
 
 ```bash
+set -e
 # random order, to expose hidden dependencies
 node --test --test-randomize
 # repeat one order, using the seed printed by the runner
@@ -509,7 +512,7 @@ node --test --test-random-seed=1234
 ```
 
 ```notes
-4 = "Same order again."
+5 = "Same order again."
 ```
 
 ## fresh.test.ts

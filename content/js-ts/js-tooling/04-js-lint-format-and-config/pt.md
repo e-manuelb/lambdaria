@@ -93,7 +93,7 @@ achado.ts
 ## vazio.ts
 
 ```typescript
-export function read(texto: string) {
+export function ler(texto: string) {
   let valor: unknown = null;
   try {
     valor = JSON.parse(texto);
@@ -131,6 +131,7 @@ vazio.ts
 # Lint com tipos e promises
 - Sem tipos, um linter não sabe que `save()` devolve uma promise.
 - Com `projectService`, as regras perguntam ao compilador TypeScript sobre cada expressão.
+- Uma regra com tipos sem `projectService` nem `project` faz o ESLint parar com um erro de configuração.
 - `no-floating-promises` aponta a promise que não é aguardada, devolvida, tratada nem marcada com `void`.
 - `no-misused-promises` aponta uma função async onde se espera um callback `void`, como no `forEach`.
 - `void tarefa()` cala a regra sem tratar falhas. Mantenha um `.catch` ali.
@@ -173,8 +174,8 @@ solta.ts
 
 ```typescript
 export function total(corpo: string): number {
-  const data = JSON.parse(corpo);
-  return data.preco * 2;
+  const dados = JSON.parse(corpo);
+  return dados.preco * 2;
 }
 
 export async function rotulo() {
@@ -185,7 +186,7 @@ export async function rotulo() {
 ```output
 inseguro.ts
   2:9   error  Unsafe assignment of an `any` value                         @typescript-eslint/no-unsafe-assignment
-  3:15  error  Unsafe member access .preco on an `any` value               @typescript-eslint/no-unsafe-member-access
+  3:16  error  Unsafe member access .preco on an `any` value               @typescript-eslint/no-unsafe-member-access
   7:10  error  Unexpected `await` of a non-Promise (non-"Thenable") value  @typescript-eslint/await-thenable
 
 ✖ 3 problems (3 errors, 0 warnings)
@@ -205,9 +206,9 @@ const salvar = async (id: string) => {
 };
 
 async function guardar(ids: string[]) {
-  const results = await Promise.allSettled(ids.map((id) => salvar(id)));
-  for (const result of results) {
-    console.log(result.status === "fulfilled" ? result.value : "falhou");
+  const resultados = await Promise.allSettled(ids.map((id) => salvar(id)));
+  for (const resultado of resultados) {
+    console.log(resultado.status === "fulfilled" ? resultado.value : "falhou");
   }
 }
 
@@ -225,7 +226,7 @@ salvo b2
 9 = "Nenhuma falha se perde."
 ```
 
-## incident_crash.log
+## incidente_queda.log
 
 {{quiz:c2-incident-1}}
 
@@ -311,7 +312,7 @@ regras.js
 3 = "Esquecido por engano."
 ```
 
-## incident_format.log
+## incidente_formato.log
 
 {{quiz:c3-incident-1}}
 
@@ -327,6 +328,7 @@ regras.js
 # Opções mais rígidas
 - Com `strict`, `lista[i]` ainda tem o tipo do elemento, mesmo depois do fim.
 - `noUncheckedIndexedAccess` soma `| undefined` a todo acesso por índice ou chave.
+- Um laço `for...of` só visita elementos que existem, e a variável fica com o tipo do elemento.
 - Trate com checagem ou `??`, que só usa o reserva para `null` ou `undefined`. `!` só esconde.
 - `exactOptionalPropertyTypes` diz que `apelido?: string` pode faltar, mas não receber `undefined`.
 - A diferença aparece em `"apelido" in usuario` e em spreads que sobrescrevem um valor.
@@ -422,7 +424,7 @@ retornos.ts(1,17): error TS7030: Not all code paths return a value.
 1 = "Um caminho não devolve nada."
 ```
 
-## incident_undefined.log
+## incidente_indefinido.log
 
 {{quiz:c4-incident-1}}
 
@@ -455,13 +457,14 @@ retornos.ts(1,17): error TS7030: Not all code paths return a value.
 name: ci
 on: [pull_request]
 jobs:
-  check:
+  checar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 26
+      # prettier, eslint e typescript sao devDependencies: o npm ci os instala
       - run: npm ci
       - run: npx prettier --check .
       - run: npx eslint .
@@ -470,23 +473,23 @@ jobs:
 ```
 
 ```notes
-11 = "Primeiro as versões exatas."
-12 = "Checagens rápidas antes das lentas."
+12 = "Primeiro as versões exatas."
+13 = "Checagens rápidas antes das lentas."
 ```
 
 ## esteira.ts
 
 ```typescript
-const steps = [
-  { nome: "format", ok: true },
+const passos = [
+  { nome: "formato", ok: true },
   { nome: "lint", ok: false },
-  { nome: "types", ok: true },
-  { nome: "tests", ok: true },
+  { nome: "tipos", ok: true },
+  { nome: "testes", ok: true },
 ];
 
-for (const step of steps) {
-  console.log(`${step.nome}: ${step.ok ? "ok" : "falhou"}`);
-  if (!step.ok) {
+for (const passo of passos) {
+  console.log(`${passo.nome}: ${passo.ok ? "ok" : "falhou"}`);
+  if (!passo.ok) {
     console.log("parando aqui");
     break;
   }
@@ -495,7 +498,7 @@ export {};
 ```
 
 ```output
-format: ok
+formato: ok
 lint: falhou
 parando aqui
 ```
@@ -505,6 +508,6 @@ parando aqui
 11 = "Os passos seguintes nem rodam."
 ```
 
-## incident_upgrade.log
+## incidente_versao.log
 
 {{quiz:c5-incident-1}}
