@@ -73,6 +73,12 @@ name = "perdido.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-rotas.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 
@@ -85,6 +91,12 @@ lang = "md"
 name = "ordem.kt"
 role = "example"
 lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
 
 [[chapters]]
 index = 5

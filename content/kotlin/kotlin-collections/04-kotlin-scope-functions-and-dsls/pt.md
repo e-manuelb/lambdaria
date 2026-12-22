@@ -120,6 +120,10 @@ nenhuma
 9 = "Com um valor, `?.let` dá o resultado do bloco."
 ```
 
+## incidente-alerta.log
+
+{{quiz:c1-incident-1}}
+
 # Lambdas com receptor
 
 - Uma lambda com receptor tem um tipo como `Mochila.() -> Unit`.
@@ -556,3 +560,7 @@ fun main() {
 4 = "Uma lista nova é montada e `nomes` passa a apontar para ela."
 9 = "A lista mutável muda no lugar, então `vista` enxerga `Di`."
 ```
+
+## incidente-avisos.log
+
+{{quiz:c5-incident-1}}

@@ -400,6 +400,10 @@ For input string: "abc"
 13 = "O `Result` guarda a causa de cada erro."
 ```
 
+## incidente-assentos.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: por que Result não é um tipo de erro para APIs públicas
 
 - Um `Result` tem um só lado de erro, e ele é sempre um `Throwable`.

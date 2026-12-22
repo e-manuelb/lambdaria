@@ -38,6 +38,12 @@ name = "limites.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-limite.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 
@@ -56,6 +62,12 @@ name = "recusa.kt"
 role = "example"
 lang = "kotlin"
 command = "kotlinc recusa.kt"
+
+[[chapters.files]]
+name = "incidente-variancia.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
 
 [[chapters]]
 index = 4
