@@ -16,7 +16,7 @@ use leptos::task::spawn_local;
 use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
     Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_file,
-    guide_url, is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track,
+    guide_url, is_complete, link_refusal_key, local_hhmm, local_time, next_stage, only, pick_track,
     project_tab, project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds,
     with_checked, with_linked, with_shown, with_unlinked,
 };
@@ -189,6 +189,12 @@ pub fn Build(
         workshop,
         ws,
     };
+    // What the body draws: news of another track leaves the address field,
+    // and its focus, alone.
+    let shown = Memo::new(move |_| {
+        let track = ctx.track.get()?;
+        Some((track, only(ctx.screen.get()?, track)))
+    });
     // The list of the track on screen, fetched when it is first shown.
     Effect::new(move |_| {
         if let Some(track) = ctx.track.get() {
@@ -242,7 +248,7 @@ pub fn Build(
                 {tab_button(BuildTab::OnCall, "build-tab-oncall")}
             </div>
             <div class="trow">{chips}</div>
-            <div class="cat-b" role="tabpanel">{move || body(ctx)}</div>
+            <div class="cat-b" role="tabpanel">{move || body(ctx, shown)}</div>
             {move || ctx.confirm.get().then(|| confirm_view(ctx))}
             {move || ws.card.get().map(|card| card_view(ws, l, card))}
         </div>
@@ -312,16 +318,13 @@ fn settle_offer(ctx: Ctx) {
 /// The open tab's body, rebuilt when the screen, the track, the tab or a
 /// request's phase changes (not when the address is typed: the field
 /// keeps its focus).
-fn body(ctx: Ctx) -> AnyView {
-    let Some(track) = ctx.track.get() else {
+fn body(ctx: Ctx, shown: Memo<Option<(Track, BuildScreen)>>) -> AnyView {
+    // A copy of the screen, so the pieces below may read the signal again.
+    let Some((track, screen)) = shown.get() else {
         return ().into_any();
     };
     let l = ctx.lang;
     let tab = ctx.tab.get();
-    // A copy of the screen, so the pieces below may read the signal again.
-    let Some(screen) = ctx.screen.get() else {
-        return ().into_any();
-    };
     let screen = &screen;
     {
         let name = t(l, &format!("track-{}", track.id()));
