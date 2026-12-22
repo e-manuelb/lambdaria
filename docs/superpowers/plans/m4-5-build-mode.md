@@ -148,7 +148,7 @@
 **Not visual:** QA only. Starts after Task 3.
 
 **Files:**
-- Modify `crates/content/src/lib.rs`, `check.rs`, `bundle.rs` (a `project` part per track; bump `BUNDLE_FORMAT_VERSION`); create `crates/content/src/project.rs`; fixtures under `crates/content/tests/fixtures/content/rust-project/`; modify `crates/server/src/content/store.rs` (read the project part); tests in `crates/content/tests/` and `crates/server/tests/logs/import.rs`.
+- Modify `crates/content/src/lib.rs`, `check.rs`, `bundle.rs` (a `project` part per track; bump `BUNDLE_FORMAT_VERSION`); create `crates/content/src/project.rs`; fixtures under `crates/content/tests/fixtures/rust-project/`; modify `crates/server/src/content/store.rs` (read the project part); tests in `crates/content/tests/` and `crates/server/tests/logs/import.rs`.
 
 **Interfaces:**
 - `content/<track>/project.toml`:
