@@ -10,7 +10,7 @@
 //! Findings that already existed are recorded in
 //! `lambdaria-quiz/checks/copy-baseline.toml`: a new finding, or one that got
 //! worse, fails. Nothing here prints item text: only the quiz file, the item
-//! id, the lesson line and a percentage.
+//! id, the field, the lesson line and a percentage.
 
 pub mod measure;
 
@@ -25,12 +25,12 @@ use crate::check::Report;
 use crate::cross::track_suffix;
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
-    Chapter, ContentTree, FlowStep, Lesson, Master, Panel, PanelContent, read_file, toml_error,
+    Chapter, ContentTree, FlowStep, Lesson, Master, Panel, PanelContent, toml_error,
 };
 use crate::quiz::{
     Boss, Question, QuestionKind, QuestionText, QuizMaster, QuizTree, TrackText, checked_tracks,
 };
-use measure::{Lines, code_similarity, code_tokens, hash_comments, words};
+use measure::{Lines, Tokenizer, code_similarity, hash_comments, program_tokens, words};
 
 /// Where the baseline lives, relative to the `lambdaria-quiz` root.
 pub const COPY_BASELINE: &str = "checks/copy-baseline.toml";
@@ -62,6 +62,11 @@ struct Key {
     id: String,
     lang: Lang,
     kind: Kind,
+    /// The track variant that holds the text; `None` for the originals,
+    /// which several track views may show.
+    track: Option<Track>,
+    /// Where in the item, such as `code`, `why` or `option-2`.
+    field: String,
 }
 
 /// A place in a lesson file.
@@ -145,8 +150,9 @@ impl Corpus {
 
     fn add_program(&mut self, path: &Path, first: usize, code: &str, hash: bool) {
         let (mut tokens, mut places) = (Vec::new(), Vec::new());
+        let mut tokenizer = Tokenizer::new(hash);
         for (offset, line) in code.lines().enumerate() {
-            let (found, comment) = code_tokens(line, hash);
+            let (found, comments) = tokenizer.line(line);
             let place = Place {
                 path: path.to_path_buf(),
                 line: first + offset,
@@ -155,7 +161,7 @@ impl Corpus {
             // token of the line, so both vectors stay the same length.
             tokens.extend(found);
             places.resize(tokens.len(), place);
-            if let Some(comment) = comment {
+            for comment in comments {
                 self.text(path, first + offset, comment);
             }
         }
@@ -201,10 +207,13 @@ impl Corpus {
 /// One item as one track reads it in one language.
 struct Item<'a> {
     id: &'a str,
-    /// The code and the language it is written in.
-    code: Option<(String, &'a str)>,
-    /// The prose fields, each compared on its own.
-    texts: Vec<&'a str>,
+    /// The track, when the text shown is its variant.
+    variant: Option<Track>,
+    /// The language of the item's code, also of code quoted in its prose.
+    code_lang: &'a str,
+    code: Option<String>,
+    /// The prose fields, each with its name and compared on its own.
+    texts: Vec<(String, &'a str)>,
 }
 
 /// Who is being compared: the fields of a `Key` and of a `Finding` that all
@@ -219,36 +228,64 @@ struct Pass<'a> {
 
 impl Pass<'_> {
     fn compare(&self, item: &Item, findings: &mut Findings) {
-        if let Some((code, lang)) = &item.code {
-            let hash = hash_comments(lang);
-            let tokens: Vec<String> = code
-                .lines()
-                .flat_map(|line| code_tokens(line, hash).0)
-                .collect();
+        let hash = hash_comments(item.code_lang);
+        if let Some(code) = &item.code {
+            let tokens = program_tokens(code, hash);
             for (program, places) in &self.corpus.programs {
                 if let Some((percent, end)) = code_similarity(&tokens, program) {
                     // `end` is the last token of the match; its start is
                     // about one item length before it.
                     let start = end.saturating_sub(tokens.len() - 1);
-                    self.record(item.id, Kind::Code, percent, &places[start], findings);
+                    let place = &places[start];
+                    self.record(item, Kind::Code, "code", percent, place, findings);
                 }
             }
         }
-        for text in item.texts.iter().flat_map(|text| text.lines()) {
-            if let Some((percent, line)) = self.corpus.lines.copied(&words(text)) {
-                let place = &self.corpus.places[line];
-                self.record(item.id, Kind::Text, percent, place, findings);
+        for (field, text) in &item.texts {
+            // A log is a list of lines. Every other field is one piece of
+            // prose, so wrapping a sentence over two lines hides nothing.
+            let parts: Vec<&str> = if field == "log" {
+                text.lines().collect()
+            } else {
+                vec![text]
+            };
+            for part in parts {
+                if let Some((percent, line)) = self.corpus.lines.copied(&words(part)) {
+                    let place = &self.corpus.places[line];
+                    self.record(item, Kind::Text, field, percent, place, findings);
+                }
+            }
+            // A whole lesson program quoted in the prompt or in an option.
+            // The arguments are swapped on purpose: how much of the program
+            // is inside the field, not how much of the field is program.
+            if field == "q" || field.starts_with("option-") {
+                let tokens = program_tokens(text, hash);
+                for (program, places) in &self.corpus.programs {
+                    if let Some((percent, _)) = code_similarity(program, &tokens) {
+                        self.record(item, Kind::Code, field, percent, &places[0], findings);
+                    }
+                }
             }
         }
     }
 
     /// Keeps the highest percentage seen for each key.
-    fn record(&self, id: &str, kind: Kind, percent: usize, lesson: &Place, found: &mut Findings) {
+    fn record(
+        &self,
+        item: &Item,
+        kind: Kind,
+        field: &str,
+        percent: usize,
+        lesson: &Place,
+        found: &mut Findings,
+    ) {
         let key = Key {
             folder: self.folder.to_string(),
-            id: id.to_string(),
+            id: item.id.to_string(),
             lang: self.lang,
             kind,
+            track: item.variant,
+            field: field.to_string(),
         };
         let finding = Finding {
             percent,
@@ -264,28 +301,58 @@ impl Pass<'_> {
     }
 }
 
+/// The code language of an item that does not name one. A language track's
+/// view uses that language. The originals' view (Java's) uses the language of
+/// the item's folder: `python/...` is written in Python, `core` in Java.
+// Book ch. 4 (slices): `split` hands back pieces borrowed from `folder`.
+fn default_lang(folder: &str, view: Track) -> &str {
+    if view != Track::Java {
+        return view.id();
+    }
+    match folder.split('/').next() {
+        Some("core") | None => Track::Java.id(),
+        Some(home) => home,
+    }
+}
+
+/// The prose fields every list of options has.
+fn options(options: &[String]) -> impl Iterator<Item = (String, &str)> {
+    options
+        .iter()
+        .enumerate()
+        .map(|(index, option)| (format!("option-{index}"), option.as_str()))
+}
+
 /// A question as a `track` player reads it. In a "complete the gap" item the
 /// right option is put into the gap: what counts is the program the player
-/// ends up with.
-fn question_item<'a>(question: &'a Question, text: &'a QuestionText, track: Track) -> Item<'a> {
+/// ends up with. `home` is the folder that gives the default language.
+fn question_item<'a>(
+    question: &'a Question,
+    text: &'a QuestionText,
+    home: &'a str,
+    track: Track,
+) -> Item<'a> {
     let (kind, _, lang) = question.for_track(track);
+    let variant = text.variants.contains_key(&track).then_some(track);
     let text = text.for_track(track);
     let code = text.code.as_ref().map(|code| {
         let gap_filler = match kind {
             QuestionKind::Complete { answer } => text.options.get(usize::from(answer)),
             QuestionKind::Choice { .. } | QuestionKind::Bug { .. } => None,
         };
-        let code = match gap_filler {
+        match gap_filler {
             Some(option) => fill_gap(code, option),
             None => code.clone(),
-        };
-        (code, lang.unwrap_or(track.id()))
+        }
     });
-    let mut texts: Vec<&str> = text.q.iter().map(String::as_str).collect();
-    texts.extend(text.options.iter().map(String::as_str));
-    texts.push(&text.why);
+    let mut texts: Vec<(String, &str)> = Vec::new();
+    texts.extend(text.q.as_deref().map(|q| ("q".to_string(), q)));
+    texts.extend(options(&text.options));
+    texts.push(("why".to_string(), &text.why));
     Item {
         id: question.id.as_str(),
+        variant,
+        code_lang: lang.unwrap_or_else(|| default_lang(home, track)),
         code,
         texts,
     }
@@ -332,21 +399,28 @@ fn master_findings(master: &Master, quiz: &QuizMaster, findings: &mut Findings) 
                 if let Some(words) = text.data.questions.get(question.id.as_str())
                     && asked
                 {
-                    pass.compare(&question_item(question, words, track), findings);
+                    let item = question_item(question, words, &quiz.key, track);
+                    pass.compare(&item, findings);
                 }
             }
             for trap in &quiz.traps {
                 let Some(words) = text.data.traps.get(&trap.slot) else {
                     continue;
                 };
+                let variant = words.variants.contains_key(&track).then_some(track);
                 let words = words.for_track(track);
-                let lang = trap
-                    .variant(track)
-                    .map_or(track.id(), |variant| variant.lang.as_str());
                 let item = Item {
                     id: &trap.slot,
-                    code: Some((words.code.clone(), lang)),
-                    texts: vec![&words.hint, &words.why],
+                    variant,
+                    code_lang: trap.variant(track).map_or_else(
+                        || default_lang(&quiz.key, track),
+                        |variant| variant.lang.as_str(),
+                    ),
+                    code: Some(words.code.clone()),
+                    texts: vec![
+                        ("hint".to_string(), &words.hint),
+                        ("why".to_string(), &words.why),
+                    ],
                 };
                 pass.compare(&item, findings);
             }
@@ -354,14 +428,26 @@ fn master_findings(master: &Master, quiz: &QuizMaster, findings: &mut Findings) 
                 let Some(words) = text.data.incidents.get(&incident.slot) else {
                     continue;
                 };
+                let variant = words.variants.contains_key(&track).then_some(track);
                 let words = words.for_track(track);
                 // A log is read, not written: it is compared as text.
-                let mut texts: Vec<&str> = vec![&words.log, &words.q, &words.why];
-                texts.extend(words.notes.values().map(String::as_str));
-                texts.extend(words.options.iter().map(String::as_str));
-                texts.extend(words.hint.as_deref());
+                let mut texts: Vec<(String, &str)> = vec![
+                    ("log".to_string(), &words.log),
+                    ("q".to_string(), &words.q),
+                    ("why".to_string(), &words.why),
+                ];
+                texts.extend(
+                    words
+                        .notes
+                        .iter()
+                        .map(|(line, note)| (format!("note-{line}"), note.as_str())),
+                );
+                texts.extend(options(&words.options));
+                texts.extend(words.hint.as_deref().map(|hint| ("hint".to_string(), hint)));
                 let item = Item {
                     id: &incident.slot,
+                    variant,
+                    code_lang: default_lang(&quiz.key, track),
                     code: None,
                     texts,
                 };
@@ -395,15 +481,22 @@ fn boss_findings(content: &ContentTree, boss: &Boss, findings: &mut Findings) {
             if let Some(words) = text.data.attacks.get(&attack.id) {
                 let item = Item {
                     id: &attack.id,
+                    variant: None,
+                    code_lang: default_lang(&boss.island, Track::Java),
                     code: None,
-                    texts: vec![&words.title, &words.text, &words.why],
+                    texts: vec![
+                        ("title".to_string(), &words.title),
+                        ("text".to_string(), &words.text),
+                        ("why".to_string(), &words.why),
+                    ],
                 };
                 pass.compare(&item, findings);
             }
         }
         for question in &boss.phase2 {
             if let Some(words) = text.data.phase2.get(question.id.as_str()) {
-                pass.compare(&question_item(question, words, Track::Java), findings);
+                let item = question_item(question, words, &boss.island, Track::Java);
+                pass.compare(&item, findings);
             }
         }
     }
@@ -445,6 +538,10 @@ struct Entry {
     id: String,
     lang: Lang,
     measure: Kind,
+    /// Absent for the originals.
+    #[serde(default)]
+    track: Option<Track>,
+    field: String,
     percent: usize,
 }
 
@@ -455,6 +552,8 @@ impl Entry {
             id: self.id.clone(),
             lang: self.lang,
             kind: self.measure,
+            track: self.track,
+            field: self.field.clone(),
         }
     }
 }
@@ -474,22 +573,28 @@ fn load(quiz_dir: &Path) -> Result<Option<BaselineFile>, ContentError> {
     if !path.exists() {
         return Ok(None);
     }
-    let mut errors = Vec::new();
-    let Some(text) = read_file(&path, &mut errors) else {
-        // `read_file` pushes exactly one error when it gives no text.
-        return Err(errors.remove(0));
-    };
+    let text = std::fs::read_to_string(&path)
+        .map_err(|err| ContentError::new(&path, None, ErrorKind::Io(err.to_string())))?;
     toml::from_str(&text)
         .map(Some)
         .map_err(|err| toml_error(&path, &text, 1, &err))
 }
 
+/// The variant and field of a key, such as `rust variant, why`.
+fn part(key: &Key) -> String {
+    match key.track {
+        Some(track) => format!("{} variant, {}", track.id(), key.field),
+        None => key.field.clone(),
+    }
+}
+
 fn describe(key: &Key, finding: &Finding) -> String {
     format!(
-        "copied from the lesson: item {} ({}, {}) is {}% like {}:{}{}",
+        "copied from the lesson: item {} ({}, {}, {}) is {}% like {}:{}{}",
         key.id,
         key.lang,
         key.kind,
+        part(key),
         finding.percent,
         finding.lesson.path.display(),
         finding.lesson.line,
@@ -517,7 +622,7 @@ pub fn check(content: &ContentTree, quiz: &QuizTree) -> Report {
                 None,
                 ErrorKind::Duplicate {
                     what: "copy baseline entry",
-                    id: format!("{}/{}", entry.folder, entry.id),
+                    id: format!("{}/{} {}", entry.folder, entry.id, part(&entry.key())),
                 },
             );
         }
@@ -547,8 +652,12 @@ pub fn check(content: &ContentTree, quiz: &QuizTree) -> Report {
             &path,
             None,
             ErrorKind::Structure(format!(
-                "stale copy baseline entry: {} {} ({}, {}) is no longer found; remove it",
-                key.folder, key.id, key.lang, key.kind
+                "stale copy baseline entry: {} {} ({}, {}, {}) is no longer found; remove it",
+                key.folder,
+                key.id,
+                key.lang,
+                key.kind,
+                part(&key)
             )),
         );
     }
@@ -560,11 +669,14 @@ pub fn check(content: &ContentTree, quiz: &QuizTree) -> Report {
 /// finding never enters, and a value never goes up. Returns the number of
 /// entries written.
 pub fn write_baseline(content: &ContentTree, quiz: &QuizTree) -> Result<usize, ContentError> {
-    let old: Option<BTreeMap<Key, usize>> = load(&quiz.root)?.map(|file| {
-        file.items
-            .iter()
-            .map(|entry| (entry.key(), entry.percent))
-            .collect()
+    // A repeated entry keeps its lowest value: the writer never raises one.
+    let old = load(&quiz.root)?.map(|file| {
+        let mut old: BTreeMap<Key, usize> = BTreeMap::new();
+        for entry in &file.items {
+            let limit = old.entry(entry.key()).or_insert(entry.percent);
+            *limit = entry.percent.min(*limit);
+        }
+        old
     });
     let mut text = HEADER.to_string();
     let mut written = 0;
@@ -576,9 +688,12 @@ pub fn write_baseline(content: &ContentTree, quiz: &QuizTree) -> Result<usize, C
                 None => continue,
             },
         };
+        let track = key
+            .track
+            .map_or_else(String::new, |track| format!("track = \"{}\"\n", track.id()));
         text.push_str(&format!(
-            "\n[[items]]\nfolder = \"{}\"\nid = \"{}\"\nlang = \"{}\"\nmeasure = \"{}\"\npercent = {value}\n",
-            key.folder, key.id, key.lang, key.kind,
+            "\n[[items]]\nfolder = \"{}\"\nid = \"{}\"\nlang = \"{}\"\nmeasure = \"{}\"\n{track}field = \"{}\"\npercent = {value}\n",
+            key.folder, key.id, key.lang, key.kind, key.field,
         ));
         written += 1;
     }
@@ -593,7 +708,7 @@ pub fn write_baseline(content: &ContentTree, quiz: &QuizTree) -> Result<usize, C
 const HEADER: &str = "\
 # Assessment items that were already copies of their lesson when the check
 # started: code at least 90% like a lesson program, or a run of words taken
-# from a lesson line. `check-quiz` fails on a new one and on one that got
+# from a lesson line. One entry per item, language, measure, variant and field. `check-quiz` fails on a new one and on one that got
 # worse. The writer only lowers values and removes entries once this file
 # exists; review any change made to it by hand.
 #

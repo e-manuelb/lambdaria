@@ -1375,17 +1375,23 @@ lesson, a boss's items with the lessons of the masters it requires.
 **Code** (the `code` of a question or trap; in a "complete the gap" question,
 with the right option put in the gap):
 
-- both sides are read as tokens. Comments are dropped, and every number,
+- both sides are read as tokens. Comments are dropped (`/* */` blocks too,
+  except in languages that comment with `#`), and every number,
   string and bare name counts as the same number, string or name, so renaming
   variables or changing values hides nothing. Keywords and names after a `.`
   (methods, fields) are kept;
 - the item is compared with the closest stretch of each code block of the
   lesson (token edit distance);
-- at least 90% alike fails. Code shorter than 20 tokens is not judged.
+- at least 90% alike fails. Code shorter than 20 tokens is not judged;
+- a prompt or an option that holds at least 90% of a whole lesson program (of
+  20 tokens or more) fails too.
 
-**Text** (each line of the question, options, `why`, hint, notes and log,
-and of a boss attack's title, text and `why`), against each line of the
-lesson: prose, summaries, the `md` files, comments, output, notes and panels.
+An item that names no code language uses its track's view; in the originals,
+the language of the item's folder (`core` is Java).
+
+**Text** (the question, each option, `why`, hint and each note, and a boss
+attack's title, text and `why`, each field as one piece however many lines it
+has; a log line by line), against each line of the lesson: prose, summaries, the `md` files, comments, output, notes and panels.
 Words are compared without case or punctuation:
 
 - a run of 10 words or more taken from one lesson line fails;
@@ -1406,6 +1412,8 @@ folder = "core/networking/01-round-trip-time"   # or "bosses/<id>"
 id = "c1-q2"
 lang = "en"
 measure = "code"   # or "text"
+track = "python"   # only when the text is that track's variant
+field = "code"     # q, why, hint, log, option-0, note-2, title, text
 percent = 93
 ```
 
@@ -1422,6 +1430,12 @@ cargo run -p lambdaria-content -- check-quiz --content content --quiz ../lambdar
 
 `--write-copy-baseline` creates the file. Once it exists, the same command
 only removes entries and lowers values.
+
+The baseline depends on the public lessons too. Editing a lesson can create a
+new finding or leave an entry stale, and either turns the quiz `main` red; the
+public CI does not run `check-quiz`, so run it before merging such an edit.
+Run the baseline writer with the public repository on a branch that is up to
+date with `main`, or it records the findings of old lessons.
 
 ## A complete example master (synthetic)
 

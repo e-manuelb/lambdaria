@@ -29,6 +29,7 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Book ch. 14.1 (release profiles): a profile can be set for one package.
 # The copy gate of `check-quiz` compares every quiz item with its lesson, and
 # the quiz CI runs it with `cargo run`, which uses this profile. Optimizing
 # this one crate takes a few seconds of compile time and saves more than that

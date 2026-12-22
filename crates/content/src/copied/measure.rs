@@ -95,48 +95,116 @@ pub fn hash_comments(lang: &str) -> bool {
     )
 }
 
-/// One line of code as tokens, and the text of its comment, if it has one.
+/// Reads a program line by line into tokens, remembering a block comment or a
+/// multi-line string that is still open at the end of a line.
 ///
 /// Renamed copies are the common case, so bare names become `ID`, numbers
 /// `N` and strings `S`. A name after a `.` (a method or a field) is kept:
 /// it is part of what the code does.
-pub fn code_tokens(line: &str, hash: bool) -> (Vec<String>, Option<&str>) {
-    let marker = if hash { "#" } else { "//" };
-    let mut tokens: Vec<String> = Vec::new();
-    // Book ch. 8 (strings): a `&str` can only be cut at character borders,
-    // so the scan moves `rest` forward by whole characters' byte lengths.
-    let mut rest = line.trim_start();
-    while let Some(first) = rest.chars().next() {
-        if let Some(comment) = rest.strip_prefix(marker) {
-            return (tokens, Some(comment.trim()));
-        }
-        let length = if matches!(first, '"' | '\'' | '`')
-            && let Some(length) = string_length(rest, first)
-        {
-            tokens.push("S".to_string());
-            length
-        } else if first.is_alphabetic() || first == '_' {
-            let length = run_length(rest, |c| c.is_alphanumeric() || c == '_');
-            let name = &rest[..length];
-            let kept = KEYWORDS.contains(&name) || tokens.last().is_some_and(|last| last == ".");
-            tokens.push(if kept { name } else { "ID" }.to_string());
-            length
-        } else if first.is_ascii_digit() {
-            tokens.push("N".to_string());
-            run_length(rest, |c| c.is_ascii_digit() || c == '_' || c == '.')
-        } else if let Some(operator) = OPERATORS.iter().find(|op| rest.starts_with(**op)) {
-            tokens.push(operator.to_string());
-            operator.len()
-        } else {
-            // A `;` is style in the languages that allow leaving it out.
-            if first != ';' {
-                tokens.push(first.to_string());
-            }
-            first.len_utf8()
-        };
-        rest = rest[length..].trim_start();
+pub struct Tokenizer {
+    hash: bool,
+    /// What closes the comment or string that is open, if one is.
+    // Book ch. 6 (`Option`): `None` means the next line starts as plain code.
+    open: Option<&'static str>,
+}
+
+impl Tokenizer {
+    /// A tokenizer for a language that comments with `#` (`hash`) or with
+    /// `//` and `/* */`.
+    pub fn new(hash: bool) -> Self {
+        Tokenizer { hash, open: None }
     }
-    (tokens, None)
+
+    /// The tokens of one line, and the text of each comment in it.
+    // Book ch. 10 (lifetimes): the comments are slices of `line`, so they
+    // live as long as it does; nothing is copied.
+    pub fn line<'a>(&mut self, line: &'a str) -> (Vec<String>, Vec<&'a str>) {
+        let marker = if self.hash { "#" } else { "//" };
+        let mut tokens: Vec<String> = Vec::new();
+        let mut comments = Vec::new();
+        // Book ch. 8 (strings): a `&str` can only be cut at character
+        // borders, so the scan moves `rest` forward by whole characters.
+        let mut rest = line.trim_start();
+        while let Some(first) = rest.chars().next() {
+            if let Some(close) = self.open {
+                let end = closing(rest, close);
+                if close == "*/" {
+                    // A leading `*` only decorates a `/** */` block.
+                    let comment = &rest[..end.unwrap_or(rest.len())];
+                    comments.push(comment.trim().trim_start_matches('*').trim());
+                }
+                let Some(end) = end else { break };
+                self.open = None;
+                rest = rest[end + close.len()..].trim_start();
+                continue;
+            }
+            if let Some(comment) = rest.strip_prefix(marker) {
+                comments.push(comment.trim());
+                break;
+            }
+            // Strings are read first, so a `/*` inside one opens nothing.
+            let length = if !self.hash && rest.starts_with("/*") {
+                self.open = Some("*/");
+                2
+            } else if !self.hash && rest.starts_with("\"\"\"") {
+                tokens.push("S".to_string());
+                self.open = Some("\"\"\"");
+                3
+            } else if matches!(first, '"' | '\'' | '`')
+                && let Some(length) = string_length(rest, first)
+            {
+                tokens.push("S".to_string());
+                length
+            } else if first == '`' && !self.hash {
+                tokens.push("S".to_string());
+                self.open = Some("`");
+                1
+            } else if first == '\\' {
+                // Outside a string this is a regular expression, where the
+                // next character is literal: `\/*` opens no comment.
+                let taken: Vec<char> = rest.chars().take(2).collect();
+                tokens.extend(taken.iter().map(char::to_string));
+                taken.iter().map(|c| c.len_utf8()).sum()
+            } else if first.is_alphabetic() || first == '_' {
+                let length = run_length(rest, |c| c.is_alphanumeric() || c == '_');
+                let name = &rest[..length];
+                let kept =
+                    KEYWORDS.contains(&name) || tokens.last().is_some_and(|last| last == ".");
+                tokens.push(if kept { name } else { "ID" }.to_string());
+                length
+            } else if first.is_ascii_digit() {
+                tokens.push("N".to_string());
+                run_length(rest, |c| c.is_ascii_digit() || c == '_' || c == '.')
+            } else if let Some(operator) = OPERATORS.iter().find(|op| rest.starts_with(**op)) {
+                tokens.push(operator.to_string());
+                operator.len()
+            } else {
+                // A `;` is style in the languages that allow leaving it out.
+                if first != ';' {
+                    tokens.push(first.to_string());
+                }
+                first.len_utf8()
+            };
+            rest = rest[length..].trim_start();
+        }
+        comments.retain(|comment| !comment.is_empty());
+        (tokens, comments)
+    }
+}
+
+/// The tokens of a whole piece of code, comments dropped.
+pub fn program_tokens(code: &str, hash: bool) -> Vec<String> {
+    let mut tokenizer = Tokenizer::new(hash);
+    code.lines()
+        .flat_map(|line| tokenizer.line(line).0)
+        .collect()
+}
+
+/// Where `close` first appears in `text` without a `\` before it.
+fn closing(text: &str, close: &str) -> Option<usize> {
+    text.match_indices(close)
+        .map(|(index, _)| index)
+        .find(|&index| close == "*/" || !text[..index].ends_with('\\'))
 }
 
 /// The bytes of the run of characters at the start of `text` that pass.
@@ -273,11 +341,7 @@ impl Lines {
 mod tests {
     use super::*;
 
-    fn tokens(code: &str, hash: bool) -> Vec<String> {
-        code.lines()
-            .flat_map(|line| code_tokens(line, hash).0)
-            .collect()
-    }
+    use super::program_tokens as tokens;
 
     #[test]
     fn renaming_keeps_the_tokens_and_methods_stay() {
@@ -286,7 +350,34 @@ mod tests {
             tokens("sum += crate.weigh(\"b\", 40)", false),
         );
         assert_ne!(tokens("a.push(1)", false), tokens("a.pop(1)", false));
-        assert_eq!(code_tokens("x = 7 // 2  # half", true).1, Some("half"));
+        assert_eq!(Tokenizer::new(true).line("x = 7 // 2  # half").1, ["half"]);
+    }
+
+    #[test]
+    fn block_comments_are_dropped_across_lines() {
+        let plain = tokens("int a = 1;\nint b = a + 2;", false);
+        let padded =
+            "/** Adds.\n * Two numbers.\n */\nint /* one */ a = 1; /*\nmore */\nint b = a + 2;";
+        assert_eq!(tokens(padded, false), plain);
+        let mut tokenizer = Tokenizer::new(false);
+        assert_eq!(tokenizer.line("/** Adds.").1, ["Adds."]);
+        assert_eq!(tokenizer.line(" * Two numbers. */ x").1, ["Two numbers."]);
+    }
+
+    #[test]
+    fn a_comment_opener_inside_a_string_opens_nothing() {
+        for code in [
+            "a = \"/*\";\nb = 2;",
+            "a = `\n/* text\n`;\nb = 2;",
+            "a = \"\"\"\n/* text\n\"\"\";\nb = 2;",
+            "a = /\\/*$/;\nb = 2;",
+        ] {
+            let found = tokens(code, false);
+            assert!(
+                found.ends_with(&["ID".into(), "=".into(), "N".into()]),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]
