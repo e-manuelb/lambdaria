@@ -2934,7 +2934,9 @@ fn ccpp_surviving_grandchild_is_killed() {
 #[test]
 #[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
 fn ccpp_saved_warnings_fail_on_a_warm_cache() {
-    let example = ccpp_written("int main() {\n    int unused = 0;\n}\n", "");
+    // Outside the first C island, where warnings fail an example.
+    let mut example = ccpp_example("speed.c");
+    example.code = "int main(void) {\n    int unused = 0;\n}\n".to_string();
     for name in ["ccpp-warning-cold", "ccpp-warning-warm"] {
         let (actual, why) = ccpp_mismatch(example.clone(), name);
         assert!(why.contains("warnings"), "{name}: {why}");
