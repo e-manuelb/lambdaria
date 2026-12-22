@@ -23,6 +23,7 @@ desc = "Collections hold only objects: List<Integer>, never List<int>; Java wrap
 rust = "Rust for algorithms"
 python = "Python for algorithms"
 go = "Go for algorithms"
+js-ts = "JavaScript/TypeScript for algorithms"
 +++
 
 # Every idea has a class
@@ -415,6 +416,92 @@ left: [Bob] [plate 1]
 
 {{quiz:c1-trap-4}}
 
+# Every idea has a structure {track=js-ts}
+
+- Algorithms give the idea and JavaScript gives the structure: a hash table is Map, a set is Set, a list, queue or stack is an Array.
+- When in doubt, Array, Map and Set. There is no built-in heap or deque.
+- A stack is push + pop. A queue is push at the end plus a head index to read it.
+- Map.get on a missing key gives undefined: I give it a default with ??.
+- sort without a comparator orders as text, even for numbers.
+
+## ideia.md
+
+```md
+# Every idea has a structure
+- The algorithm gives the idea; the language ships `Array`, `Map` and `Set`.
+- **Stack:** `push` and `pop`, both at the end.
+- **Queue:** `push` at the end, read with a head index. `shift` moves every remaining item.
+- **Map:** `set`, `get`, `has`, `size`. Brackets on a Map make plain properties, not entries.
+- **No heap, no deque:** sort when you need the order, or write your own.
+- `sort` compares as text unless you pass `(a, b) => a - b`. `slice` copies part of an array.
+```
+
+```notes
+3 = "`push`, `pop` and the head index never move the items already there."
+4 = "By the language's rules `shift` renumbers the rest: don't count on it being cheap."
+```
+
+```panel
+kind = "table"
+title = "Idea → JavaScript"
+header = ["Idea", "Structure"]
+rows = [
+  ["growable array", "`Array`"],
+  ["hash table", "`Map`"],
+  ["set", "`Set`"],
+  ["stack", "`Array`: `push` / `pop`"],
+  ["queue", "`Array` + head index"],
+  ["priority queue", "none built in: sort, or write a heap"],
+  ["graph", "`Map<string, string[]>`"],
+]
+```
+
+## types.ts
+
+```typescript
+// queue: an array plus a head index, so nothing shifts
+const queue = ["Alice", "Bob"];
+let head = 0;
+console.log("queue out:", queue[head++]);
+
+// stack: push and pop on the same end
+const stack: string[] = [];
+stack.push("plate 1");
+stack.push("plate 2");
+console.log("stack out:", stack.pop());
+
+// hash table: name -> price
+const prices = new Map([["apple", 0.67]]);
+console.log("egg:", prices.get("egg") ?? 0);
+
+// set: a repeated item goes in once
+console.log("colors:", new Set(["red", "blue", "red"]).size);
+
+// no built-in heap: sort, with a comparator
+const times = [10, 5, 1];
+console.log("default sort:", times.toSorted().join(" "));
+console.log("by number:", times.toSorted((a, b) => a - b).join(" "));
+```
+
+```output
+queue out: Alice
+stack out: plate 2
+egg: 0
+colors: 2
+default sort: 1 10 5
+by number: 1 5 10
+```
+
+```notes
+4 = "The head moves; nothing in the array does."
+14 = "A missing key gives `undefined`, and `??` turns it into a default."
+21 = "`toSorted` returns a sorted copy; without a comparator, 10 comes before 5."
+```
+
+## armadilha.ts
+
+{{quiz:c1-trap-5}}
+
 # Same object or same value
 
 - On an object, == asks "is it the same object?" and equals asks "does it have the same value?". Only on a primitive does == compare values.
@@ -797,6 +884,90 @@ pointer key: 2
 
 {{quiz:c2-incident-4}}
 
+# Same reference or same value {track=js-ts}
+
+- === compares strings, numbers and booleans by value.
+- On objects and arrays, === asks whether it is the same object, not whether the contents match.
+- Set and Map follow the same identity for object keys: two equal-looking objects are two entries.
+- For a value key, I build a string from the fields.
+- NaN is not === to itself, yet Set and Map find it. == converts types: I use ===.
+
+## ideia.md
+
+```md
+# Same reference or same value
+- `===` compares a `string` or `number` by value: text from a request is equal to a literal.
+- On an object or array, `===` asks **"is it the same object?"**. So do `includes`, `Set` and `Map` keys.
+- To compare by value, compare the fields, or key by a string such as `sku`. `some` takes a test function.
+- `NaN === NaN` is false; `Set` and `Map` treat `NaN` as equal to itself.
+- `==` converts before comparing: `"7" == 7` is true. Use `===`.
+```
+
+```notes
+3 = "A literal `{ sku: \"A1\" }` builds a new object every time it runs."
+```
+
+```panel
+kind = "table"
+title = "What === compares"
+header = ["Type", "===", "Use"]
+rows = [
+  ["`number`, `string`, `boolean`", "value", "`===`"],
+  ["object, array", "same object", "compare the fields"],
+  ["`Set` / `Map` key", "same object", "key by a string"],
+  ["`NaN`", "never equal", "`Number.isNaN`"],
+]
+```
+
+## equality.ts
+
+```typescript
+// from JSON, as data from outside would arrive
+const body: { name: string } = JSON.parse('{"name":"Maggie"}');
+console.log("string === string:", body.name === "Maggie");
+
+const first = { sku: "A1" };
+const second = { sku: "A1" };
+console.log("object === object:", first === second);
+console.log("same field:", first.sku === second.sku);
+console.log("Set of objects:", new Set([first, second]).size);
+console.log("Set of skus:", new Set([first.sku, second.sku]).size);
+
+const missing = Number("abc");
+console.log("NaN === NaN:", missing === missing);
+console.log("Set finds NaN:", new Set([missing]).has(NaN));
+
+const code: unknown = "7";
+console.log("loose ==:", code == 7);
+console.log("strict ===:", code === 7);
+```
+
+```output
+string === string: true
+object === object: false
+same field: true
+Set of objects: 2
+Set of skus: 1
+NaN === NaN: false
+Set finds NaN: true
+loose ==: true
+strict ===: false
+```
+
+```notes
+8 = "Same content, two objects: the Set keeps both."
+15 = "`===` says false, yet the Set finds it."
+17 = "`==` converts the string to a number first."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-5}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-5}}
+
 # What the compiler lets through
 
 - map.get on a missing key returns null, and unwrapping null into an int throws NullPointerException. I use getOrDefault.
@@ -1157,6 +1328,86 @@ kept: [{B false}]
 
 {{quiz:c3-incident-4}}
 
+# What the types let through {track=js-ts}
+
+- A missing Map key or array index gives undefined, and arithmetic on it gives NaN with no error.
+- An array of numbers types every index as number, even past the end.
+- A number is a double: integers are exact only up to 2^53. Past that, send ids as strings or use bigint.
+- 7 / 2 gives 3.5; Math.trunc cuts it. Money is a number of cents.
+- 0.1 + 0.2 is not 0.3.
+
+## ideia.md
+
+```md
+# What the types let through
+- `get` of a missing key gives `undefined`; `undefined + 1` is `NaN`, and nothing is thrown.
+- The compiler types `sizes[0]` as `number`, even on an empty array.
+- `value!` only silences the compiler: it checks nothing at run time.
+- A `number` is exact for integers up to `Number.MAX_SAFE_INTEGER`; `bigint` (`2n`) goes past it.
+- `/` never truncates: use `Math.trunc` or `Math.ceil`.
+- `Number("")` is `0`, not an error.
+```
+
+```notes
+4 = "`JSON.parse` turns a long integer into a `number` and may round it."
+```
+
+```panel
+kind = "table"
+title = "Problem → cause → fix"
+header = ["Problem", "Cause", "Fix"]
+rows = [
+  ["`NaN` in a total", "`undefined` in the sum", "`?? 0`"],
+  ["wrong id", "past 2^53", "send it as a string"],
+  ["half a page", "`/` keeps the fraction", "`Math.ceil`"],
+]
+```
+
+## limits.ts
+
+```typescript
+const stock = new Map([["A1", 5]]);
+console.log("missing key:", stock.get("Z9"));
+
+const sizes: number[] = [];
+const size: number = sizes[0]; // the type says number
+console.log("empty array:", size, "plus 1:", size + 1);
+
+const big = Number.MAX_SAFE_INTEGER; // 2^53 - 1
+console.log("last safe:", big);
+console.log("plus 2:", big + 2);
+console.log("as bigint:", BigInt(big) + 2n);
+
+console.log("7 / 2 =", 7 / 2);
+console.log("trunc =", Math.trunc(7 / 2));
+console.log("0.1 + 0.2 =", 0.1 + 0.2);
+```
+
+```output
+missing key: undefined
+empty array: undefined plus 1: NaN
+last safe: 9007199254740991
+plus 2: 9007199254740992
+as bigint: 9007199254740993n
+7 / 2 = 3.5
+trunc = 3
+0.1 + 0.2 = 0.30000000000000004
+```
+
+```notes
+5 = "The type says `number`; the value is `undefined`."
+10 = "Past the safe limit, adding 2 gives the wrong neighbor."
+14 = "`Math.trunc` drops the fraction."
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-5}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-5}}
+
 # Going deeper: what the interviewer digs into
 
 - LinkedList only wins when inserting or removing through a ListIterator already parked at the position; reaching position i costs O(n).
@@ -1514,5 +1765,103 @@ rows = [
   ["`i, ok := slices.BinarySearch(s, x)`", "first item `>= x`"],
   ["`s[:i]`", "everything before x"],
   ["`s[i-1]`", "the last item `< x`, if `i > 0`"],
+]
+```
+
+# Deeper: what arrays cost in V8 {track=js-ts}
+
+- An array is a compact block while it has no holes; V8 changes its layout when it does.
+- unshift, shift and splice at the front move the items: O(n) each.
+- There is no sorted map: I keep a sorted array and search it by halves.
+- A Map keeps insertion order; a plain object lists integer-like keys first.
+- push is amortized O(1): the engine reserves room ahead.
+
+## ideia.md
+
+```md
+# Deeper: what arrays cost in V8
+- V8 keeps an array without holes in a compact layout.
+- `delete a[i]` leaves a hole: the length stays and reading it gives `undefined`.
+- Writing far past the end switches the array to a slower, hash-like layout.
+- `unshift` and `splice` at the front move every later item: O(n).
+- No sorted map: search a sorted array by halves, with `>>> 1` for the middle.
+- `push` is amortized O(1).
+```
+
+```notes
+3 = "These layouts are V8 implementation details, not a promise of the language."
+```
+
+```panel
+kind = "table"
+title = "What the Big O table doesn't show"
+header = ["Operation", "Cost"]
+rows = [
+  ["`push` / `pop`", "amortized O(1)"],
+  ["`unshift` / `splice` at the front", "O(n)"],
+  ["`includes`", "O(n)"],
+  ["binary search, sorted", "O(log n)"],
+]
+```
+
+## armadilha.ts
+
+{{quiz:c4-trap-5}}
+
+## ranges.ts
+
+```typescript
+// minimum weight (kg) -> shipping price, sorted by weight
+const limits = [0, 5, 10];
+const prices = [10, 18, 25];
+
+// position of the first limit greater than x
+function upperBound(sorted: number[], x: number) {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (sorted[mid] <= x) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+const i = upperBound(limits, 7) - 1;
+console.log(`7 kg: bracket ${limits[i]}, R$ ${prices[i]}`);
+console.log("next:", limits[i + 1]);
+
+// splice keeps the order, but it moves the items after the spot
+limits.splice(upperBound(limits, 8), 0, 8);
+console.log("after splice:", limits.join(" "));
+
+// an object lists integer-like keys first; a Map keeps insertion order
+const entries: [string, number][] = [["b", 1], ["10", 2], ["2", 3]];
+console.log("object:", Object.keys(Object.fromEntries(entries)).join(" "));
+console.log("Map:", [...new Map(entries).keys()].join(" "));
+```
+
+```output
+7 kg: bracket 5, R$ 18
+next: 10
+after splice: 0 5 8 10
+object: 2 10 b
+Map: b 10 2
+```
+
+```notes
+10 = "`>>> 1` halves and drops the fraction."
+22 = "Finding the spot is O(log n); moving the rest is O(n)."
+27 = "Keys that look like integers come first, in numeric order."
+```
+
+```panel
+kind = "table"
+title = "Range questions on a sorted array"
+header = ["Call", "Question"]
+rows = [
+  ["`upperBound(a, x) - 1`", "the position of the last item ≤ x"],
+  ["`upperBound(a, x)`", "the position of the first item > x"],
+  ["`splice(i, 0, x)`", "insert x in order"],
 ]
 ```

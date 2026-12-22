@@ -240,6 +240,45 @@ O(log n) ganha só +1 passo.
 14 = "Cada volta descarta metade do que sobrou. Por isso dobrar n custa só +1 volta."
 ```
 
+```typescript name=contar-passos.ts
+// olhar um por um: até n passos
+const umPorUm = (n: number) => n;
+
+// cortar ao meio até sobrar 1 carta
+function aoMeio(n: number) {
+  let passos = 1;
+  for (let resto = n; resto > 1; resto = Math.floor(resto / 2)) {
+    passos++;
+  }
+  return passos;
+}
+
+const col = (valor: number, largura: number) => String(valor).padStart(largura);
+
+console.log("     n | um por um | ao meio");
+for (const n of [16, 32, 64, 128, 256]) {
+  console.log(`${col(n, 6)} | ${col(umPorUm(n), 9)} | ${col(aoMeio(n), 7)}`);
+}
+console.log("n dobrou: O(n) dobra junto.");
+console.log("O(log n) ganha só +1 passo.");
+```
+
+```output
+     n | um por um | ao meio
+    16 |        16 |       5
+    32 |        32 |       6
+    64 |        64 |       7
+   128 |       128 |       8
+   256 |       256 |       9
+n dobrou: O(n) dobra junto.
+O(log n) ganha só +1 passo.
+```
+
+```notes
+6 = "Começa em 1: conta a última carta virada. 16 cartas, 5 viradas, como no jogo da página."
+7 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
+```
+
 # O que o Big O guarda e o que joga fora
 
 - Big O é a forma do crescimento de tempo ou memória, em geral no pior caso.
@@ -434,6 +473,38 @@ O(n²):       10000 s
 ```notes
 15 = "log 100.000 ÷ log 1.000 = 5 ÷ 3: só ~1,7x a mais que o O(n)."
 12 = "O código não mudou; o n mudou. É o \"na minha máquina funciona\" da página."
+```
+
+```typescript name=estimar.ts
+const base = 1.0; // s, medido com n0
+const n0 = 1_000; // no teste
+const n1 = 100_000; // em produção
+const r = n1 / n0; // n cresceu 100x
+
+const estimativas: [string, number][] = [
+  ["O(n):", base * r],
+  ["O(n log n):", base * r * (Math.log(n1) / Math.log(n0))],
+  ["O(n²):", base * r * r],
+];
+
+const inteiro = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+for (const [nome, segundos] of estimativas) {
+  console.log(`${nome.padEnd(11)} ${inteiro.format(segundos).padStart(6)} s`);
+}
+const horas = (base * r * r) / 3600;
+console.log(`~${horas.toFixed(1).replace(".", ",")} h no O(n²)`);
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10.000 s
+~2,8 h no O(n²)
+```
+
+```notes
+8 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x mais que O(n)."
+9 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
 ```
 
 ## incidente-relatorio.log
@@ -648,6 +719,40 @@ set: 6000 passos, 1000 comuns
 ```notes
 23 = "Uma passada: O(n). É aqui que se paga a memória."
 30 = "Cada consulta vai direto à gaveta: O(1) em média."
+```
+
+```typescript name=interseccao.ts
+const a = Array.from({ length: 10_000 }, (_, i) => (i + 1) * 2); // pares
+const b = Array.from({ length: 10_000 }, (_, i) => (i + 1) * 3); // múltiplos de 3
+
+let passos = 0;
+let comuns = 0;
+for (const x of a) {
+  for (const y of b) {
+    passos++;
+    if (x === y) comuns++;
+  }
+}
+console.log(`dois laços: ${passos} passos, ${comuns} comuns`);
+
+const vistos = new Set(a);
+passos = a.length;
+comuns = 0;
+for (const y of b) {
+  passos++;
+  if (vistos.has(y)) comuns++;
+}
+console.log(`Set: ${passos} passos, ${comuns} comuns`);
+```
+
+```output
+dois laços: 100000000 passos, 3333 comuns
+Set: 20000 passos, 3333 comuns
+```
+
+```notes
+16 = "Uma passada: O(n). É aqui que você paga a memória."
+21 = "Cada consulta vai direto à gaveta: O(1) em média."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -253,6 +253,49 @@ func main() {
 34 = "`buscar` imprime a contagem sozinha; o índice devolvido não é usado aqui."
 ```
 
+```typescript name=busca-binaria.ts
+function buscar(lista: readonly number[], alvo: number): number {
+  let baixo = 0;
+  let alto = lista.length - 1;
+  let chutes = 0;
+  while (baixo <= alto) {
+    const meio = baixo + Math.floor((alto - baixo) / 2);
+    const valor = lista[meio]!;
+    chutes++;
+    if (valor === alvo) {
+      console.log(`${chutes} chutes`);
+      return meio;
+    }
+    if (valor > alvo) alto = meio - 1;
+    else baixo = meio + 1;
+  }
+  return -1;
+}
+
+const de1Ate = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+process.stdout.write("63 em 1..100: ");
+buscar(de1Ate(100), 63);
+
+// pior caso: procurar o ultimo
+for (const n of [100, 200, 1_000_000]) {
+  process.stdout.write(`ultimo de ${n}: `);
+  buscar(de1Ate(n), n);
+}
+```
+
+```output
+63 em 1..100: 6 chutes
+ultimo de 100: 7 chutes
+ultimo de 200: 8 chutes
+ultimo de 1000000: 20 chutes
+```
+
+```notes
+7 = "`Math.floor`: `/` entre números guarda a fração, e um índice como 2.5 lê `undefined`."
+20 = "`Array.from` monta 1..n a partir do tamanho."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -439,6 +482,30 @@ k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
 ```notes
 22 = "Cada busca linear custa até n passos."
 24 = "Ordenar custa cerca de n log n uma vez; depois cada busca custa log n."
+```
+
+```typescript name=ordenar-compensa.ts
+const n = 1_000_000;
+const log = Math.log2(n);
+const fmt = (valor: number) => Math.round(valor).toLocaleString("pt-BR");
+
+for (const k of [1, 20, 1000]) {
+  const linear = k * n; // k buscas lineares
+  const ordenar = n * log + k * log; // ordenar uma vez, depois k binarias
+  const vence = linear < ordenar ? "linear" : "ordenar";
+  console.log(`k=${k}: ${fmt(linear)} x ${fmt(ordenar)}, vence ${vence}`);
+}
+```
+
+```output
+k=1: 1.000.000 x 19.931.589, vence linear
+k=20: 20.000.000 x 19.931.967, vence ordenar
+k=1000: 1.000.000.000 x 19.951.500, vence ordenar
+```
+
+```notes
+6 = "k buscas lineares: k · n."
+7 = "Ordenar, O(n log n), mais k buscas binárias de log n."
 ```
 
 ```panel
@@ -853,6 +920,105 @@ primeira com sort.Search: 1
 12 = "20 aparece três vezes: volta a primeira posição."
 15 = "25 não existe: 4 é onde ele entraria."
 18 = "A condição é falsa e depois verdadeira: Search acha a virada."
+```
+
+# Escrever sem bug sem pesquisa binária pronta {track=js-ts}
+
+- Cada linha sai do invariante: se o alvo existe, ele está em [baixo, alto), então o laço usa baixo < alto e corta com meio + 1 e meio.
+- Arrays não têm binarySearch: indexOf e findIndex andam um por um.
+- (baixo + alto) >>> 1 dá um meio inteiro para somas abaixo de 2^32; >> 1 fica negativo a partir de 2^31.
+- Um limite inferior devolve uma posição: confiro se o item ali é o alvo.
+
+## ideia.md
+
+```md
+# O invariante escreve o código
+- **Invariante:** se o alvo existe, ele está em `[baixo, alto)`, faixa meio aberta.
+- Comece com `baixo = 0` e `alto = a.length`; `while (baixo < alto)` é "ainda não vazio".
+- Cortes: `baixo = meio + 1` e `alto = meio`. A faixa sempre encolhe.
+- Um `number` não dá a volta como um inteiro de 32 bits, mas `/` guarda a fração.
+- Operadores de bit veem 32 bits: `>> 1` lê com sinal, `>>> 1` sem sinal.
+- Sempre seguro: `baixo + Math.floor((alto - baixo) / 2)`.
+- `sort()` sem comparador ordena números como texto: passe `(x, y) => x - y`.
+```
+
+```panel
+kind = "text"
+title = "O que um limite inferior devolve"
+lines = [
+  "Uma **posição** de 0 ao tamanho: o primeiro item que não é menor que o alvo.",
+  "Alvo ausente? É onde ele entraria. Confira o item dali.",
+]
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-5}}
+
+## meio-sem-estouro.ts
+
+```typescript
+const baixo = 1_500_000_000;
+const alto = 2_000_000_000; // indices perto do limite do int32
+
+console.log("(baixo + alto) >> 1:", (baixo + alto) >> 1);
+console.log("(baixo + alto) >>> 1:", (baixo + alto) >>> 1);
+console.log("baixo + floor:", baixo + Math.floor((alto - baixo) / 2));
+
+const [a, b] = [3_000_000_000, 4_000_000_000];
+console.log("soma acima de 2^32, >>> 1:", (a + b) >>> 1);
+
+const metade = (0 + 5) / 2;
+console.log("sem arredondar:", metade, [10, 20, 30, 40, 50][metade]);
+```
+
+```output
+(baixo + alto) >> 1: -397483648
+(baixo + alto) >>> 1: 1750000000
+baixo + floor: 1750000000
+soma acima de 2^32, >>> 1: 1352516352
+sem arredondar: 2.5 undefined
+```
+
+```notes
+4 = "`>> 1` lê os 32 bits com sinal: acima de 2^31 o meio fica negativo."
+9 = "Acima de 2^32 até `>>> 1` perde bits."
+12 = "O índice 2.5 não tem nada: o array dá `undefined`, sem erro."
+```
+
+## primeira-ocorrencia.ts
+
+```typescript
+function limiteInferior(lista: readonly number[], alvo: number): number {
+  let baixo = 0;
+  let alto = lista.length; // meio aberto: [baixo, alto)
+  while (baixo < alto) {
+    const meio = (baixo + alto) >>> 1;
+    if (lista[meio]! < alvo) baixo = meio + 1;
+    else alto = meio;
+  }
+  return baixo;
+}
+
+const precos = [10, 20, 20, 20, 30];
+for (const alvo of [20, 25, 99]) {
+  const i = limiteInferior(precos, alvo);
+  console.log(`${alvo}: posicao ${i}, achou: ${precos[i] === alvo}`);
+}
+console.log("indexOf 20:", precos.indexOf(20));
+```
+
+```output
+20: posicao 1, achou: true
+25: posicao 4, achou: false
+99: posicao 5, achou: false
+indexOf 20: 1
+```
+
+```notes
+7 = "Igual ou maior: fica o lado esquerdo, e a primeira cópia sobrevive."
+15 = "Um alvo ausente também tem posição: confira o item dali."
+17 = "`indexOf` também acha, andando um por um: O(n)."
 ```
 
 # Mais fundo: do índice do banco ao problema sem atalho

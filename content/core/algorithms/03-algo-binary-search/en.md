@@ -253,6 +253,49 @@ last of 1000000: 20 guesses
 34 = "`search` prints the count itself; the returned index is not used here."
 ```
 
+```typescript name=binary-search.ts
+function search(list: readonly number[], target: number): number {
+  let low = 0;
+  let high = list.length - 1;
+  let guesses = 0;
+  while (low <= high) {
+    const mid = low + Math.floor((high - low) / 2);
+    const value = list[mid]!;
+    guesses++;
+    if (value === target) {
+      console.log(`${guesses} guesses`);
+      return mid;
+    }
+    if (value > target) high = mid - 1;
+    else low = mid + 1;
+  }
+  return -1;
+}
+
+const from1To = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+process.stdout.write("63 in 1..100: ");
+search(from1To(100), 63);
+
+// worst case: search for the last one
+for (const n of [100, 200, 1_000_000]) {
+  process.stdout.write(`last of ${n}: `);
+  search(from1To(n), n);
+}
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+7 = "`Math.floor`: `/` on numbers keeps the fraction, and an index like 2.5 reads `undefined`."
+20 = "`Array.from` builds 1..n from the length."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -439,6 +482,30 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 ```notes
 22 = "Each linear search costs up to n steps."
 24 = "Sorting costs about n log n once; after that each search costs log n."
+```
+
+```typescript name=sort-pays-off.ts
+const n = 1_000_000;
+const log = Math.log2(n);
+const fmt = (value: number) => Math.round(value).toLocaleString("en-US");
+
+for (const k of [1, 20, 1000]) {
+  const linear = k * n; // k linear searches
+  const sort = n * log + k * log; // sort once, then k binary searches
+  const winner = linear < sort ? "linear" : "sort";
+  console.log(`k=${k}: ${fmt(linear)} x ${fmt(sort)}, ${winner} wins`);
+}
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sort wins
+k=1000: 1,000,000,000 x 19,951,500, sort wins
+```
+
+```notes
+6 = "k linear searches: k · n."
+7 = "Sorting, O(n log n), plus k binary searches of log n."
 ```
 
 ```panel
@@ -853,6 +920,105 @@ first with sort.Search: 1
 12 = "20 appears three times: the first position comes back."
 15 = "25 is missing: 4 is where it would be inserted."
 18 = "The condition is false, then true: the edge is what Search finds."
+```
+
+# Writing it bug-free without a built-in binary search {track=js-ts}
+
+- Every line comes from the invariant: if the target exists, it is in [lo, hi), so the loop uses lo < hi and cuts with mid + 1 and mid.
+- Arrays have no binarySearch: indexOf and findIndex walk one by one.
+- (lo + hi) >>> 1 gives a whole midpoint for sums below 2^32; >> 1 turns negative from 2^31 on.
+- A lower bound returns a position: I check that the item there is the target.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+- **Invariant:** if the target exists, it is in `[lo, hi)`, a half-open range.
+- Start with `lo = 0` and `hi = a.length`; `while (lo < hi)` means not empty yet.
+- Cuts: `lo = mid + 1` and `hi = mid`. The range always shrinks.
+- A `number` does not wrap like a 32-bit integer, but `/` keeps the fraction.
+- Bit operators see 32 bits: `>> 1` reads them as signed, `>>> 1` as unsigned.
+- Always safe: `lo + Math.floor((hi - lo) / 2)`.
+- `sort()` with no comparator orders numbers as text: pass `(x, y) => x - y`.
+```
+
+```panel
+kind = "text"
+title = "What a lower bound returns"
+lines = [
+  "A **position** from 0 to the length: the first item that is not smaller than the target.",
+  "Missing target? It is where it would be inserted. Check the item there.",
+]
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-5}}
+
+## safe-midpoint.ts
+
+```typescript
+const lo = 1_500_000_000;
+const hi = 2_000_000_000; // indexes near the int32 limit
+
+console.log("(lo + hi) >> 1:", (lo + hi) >> 1);
+console.log("(lo + hi) >>> 1:", (lo + hi) >>> 1);
+console.log("lo + floor:", lo + Math.floor((hi - lo) / 2));
+
+const [a, b] = [3_000_000_000, 4_000_000_000];
+console.log("sum past 2^32, >>> 1:", (a + b) >>> 1);
+
+const half = (0 + 5) / 2;
+console.log("no rounding:", half, [10, 20, 30, 40, 50][half]);
+```
+
+```output
+(lo + hi) >> 1: -397483648
+(lo + hi) >>> 1: 1750000000
+lo + floor: 1750000000
+sum past 2^32, >>> 1: 1352516352
+no rounding: 2.5 undefined
+```
+
+```notes
+4 = "`>> 1` reads the 32 bits as signed: past 2^31 the midpoint is negative."
+9 = "Past 2^32 even `>>> 1` drops bits."
+12 = "Index 2.5 holds nothing: the array gives `undefined`, with no error."
+```
+
+## first-occurrence.ts
+
+```typescript
+function lowerBound(list: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = list.length; // half-open: [lo, hi)
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (list[mid]! < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+const prices = [10, 20, 20, 20, 30];
+for (const target of [20, 25, 99]) {
+  const i = lowerBound(prices, target);
+  console.log(`${target}: position ${i}, found: ${prices[i] === target}`);
+}
+console.log("indexOf 20:", prices.indexOf(20));
+```
+
+```output
+20: position 1, found: true
+25: position 4, found: false
+99: position 5, found: false
+indexOf 20: 1
+```
+
+```notes
+7 = "Equal or larger: keep the left side, so the first copy survives."
+15 = "A missing target still has a position: check the item there."
+17 = "`indexOf` finds it too, walking one by one: O(n)."
 ```
 
 # Going deeper: from the database index to the problem with no shortcut

@@ -1100,11 +1100,11 @@ erro: TimeoutError
 ```panel
 kind = "table"
 title = "Os dois prazos"
-caption = "O `/lento` leva 3 s; o read timeout de 1 s libera a thread em 1 s."
+caption = "O `/lento` leva 3 s; o read timeout de 1 s desiste em 1 s."
 header = ["Prazo", "Sem ele"]
 rows = [
-  ["connect", "o sistema operacional desiste em ~2 min, reenviando o SYN (synchronize, sincronizar)"],
-  ["read", "a thread fica presa para sempre"],
+  ["connect", "o SO desiste em ~2 min, reenviando SYN (synchronize, sincronizar); fetch do Node: ~10 s"],
+  ["read", "a chamada fica presa"],
 ]
 ```
 
