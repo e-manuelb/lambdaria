@@ -25,7 +25,7 @@ desc = "O filtro de metadados vai no pedido de busca: filtrar a lista depois do 
 
 [techniques.tool-error-as-text]
 name = "Erro da ferramenta como texto"
-desc = "O que a ferramenta lança volta ao modelo como texto: capture e devolva uma mensagem curta escrita por você, sem detalhes internos."
+desc = "Uma RuntimeException da ferramenta volta ao modelo como texto: capture e devolva uma mensagem curta escrita por você, sem detalhes internos."
 
 [techniques.assert-the-prompt]
 name = "Afirme sobre o prompt"
@@ -327,7 +327,7 @@ sem resultado, modelo avisado: true
 
 - Uma ferramenta é um nome, uma descrição e um esquema JSON dos parâmetros. O modelo pede e o seu código executa.
 - O `ToolCallingAdvisor` roda o laço: o resultado volta como `ToolResponseMessage` e o modelo responde de novo.
-- O que ela lança volta ao modelo como texto, com detalhes internos.
+- Uma `RuntimeException` da ferramenta volta ao modelo como texto, com detalhes internos.
 - `returnDirect` pula a segunda chamada ao modelo.
 
 ## ideia.md
@@ -337,7 +337,7 @@ sem resultado, modelo avisado: true
 - Uma ferramenta é um nome, uma descrição e um esquema **JSON** (JavaScript Object Notation) dos parâmetros. O modelo nunca a executa: ele responde com um pedido, e a sua **JVM** (Java Virtual Machine) chama o código.
 - O `ToolCallingAdvisor` fecha o laço: pedido, ferramenta, `ToolResponseMessage`, e o modelo responde de novo.
 - `@ToolParam(description = ...)` num parâmetro diz ao modelo o que enviar.
-- Ferramenta que lança não derruba nada: a mensagem da exceção volta como resultado. A mensagem de uma `NullPointerException` traz nomes de classe e de método.
+- Uma `RuntimeException` da ferramenta não derruba nada: a mensagem volta como resultado. Exceções verificadas e `Error`s chegam ao chamador. A mensagem de uma `NullPointerException` traz nomes de classe e de método.
 - Por isso a ferramenta captura e devolve uma mensagem que eu escrevi, curta e sem detalhes internos.
 - `returnDirect` encerra o laço na ferramenta: o resultado é a resposta, sem segunda chamada.
 ```
@@ -355,7 +355,7 @@ header = [
 ]
 rows = [
   ["a ferramenta retorna", "o valor de retorno como texto JSON"],
-  ["a ferramenta lança", "a mensagem da exceção"],
+  ["a ferramenta lança `RuntimeException`", "a mensagem da exceção"],
   ["a ferramenta captura", "a mensagem que você escreveu"],
   ["`returnDirect`", "nada: o resultado é a resposta"],
 ]
@@ -613,7 +613,7 @@ OK uma chamada por resumo
 # O que o client acrescenta por você
 - `entity(Class)` acrescenta instruções de formato e o esquema **JSON** (JavaScript Object Notation) do tipo à mensagem do usuário. Uma linha minha virou 21, e toda chamada paga por elas em tokens.
 - Um método `@Tool` pega os nomes dos parâmetros da classe compilada. Compilado sem `-parameters`, o esquema diz `arg0`, e a descrição é tudo o que o modelo tem.
-- O parent Maven e o plugin Gradle do Spring Boot ligam o `-parameters`. Um launcher de código-fonte ou um build feito à mão não. Um parâmetro de record mantém os nomes nos dois casos.
+- O parent Maven e o plugin Gradle do Spring Boot ligam o `-parameters`. Um launcher de código-fonte ou um build feito à mão não. Os componentes de um record mantêm os nomes nos dois casos, mas um record passado como parâmetro de método continua sendo `arg0` sem `-parameters`.
 - Olho o esquema que a minha ferramenta realmente envia antes de confiar nele.
 ```
 

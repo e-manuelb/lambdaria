@@ -25,7 +25,7 @@ desc = "A metadata filter belongs in the search request: filtering the list afte
 
 [techniques.tool-error-as-text]
 name = "Tool error as text"
-desc = "What a tool throws goes back to the model as text: catch it and return a short message you wrote, with no internals."
+desc = "A RuntimeException a tool throws goes back to the model as text: catch it and return a short message you wrote, with no internals."
 
 [techniques.assert-the-prompt]
 name = "Assert the prompt"
@@ -327,7 +327,7 @@ no hits, model told it has no answer: true
 
 - A tool is a name, a description and a JSON schema of its parameters. The model asks for it and your code runs it.
 - `ToolCallingAdvisor` runs the loop: the result goes back as a `ToolResponseMessage` and the model answers again.
-- What a tool throws goes back to the model as text, internals included.
+- A `RuntimeException` a tool throws goes back to the model as text, internals included.
 - `returnDirect` skips the second model call.
 
 ## ideia.md
@@ -337,7 +337,7 @@ no hits, model told it has no answer: true
 - A tool is a name, a description and a **JSON** (JavaScript Object Notation) schema of its parameters. The model never runs it: it answers with a request, and your **JVM** (Java Virtual Machine) calls the code.
 - `ToolCallingAdvisor` closes the loop: request, tool, `ToolResponseMessage`, and the model answers again.
 - `@ToolParam(description = ...)` on a parameter tells the model what to send.
-- A tool that throws is not a crash: the exception message goes back as the result. A `NullPointerException` message carries class and method names.
+- A tool that throws a `RuntimeException` is not a crash: the message goes back as the result. Checked exceptions and `Error`s reach the `ChatClient` caller. A `NullPointerException` message carries class and method names.
 - So the tool catches and returns a message you wrote, short and with no internals.
 - `returnDirect` ends the loop at the tool: its result is the reply, with no second model call.
 ```
@@ -355,7 +355,7 @@ header = [
 ]
 rows = [
   ["tool returns", "the return value as JSON text"],
-  ["tool throws", "the exception message"],
+  ["tool throws a `RuntimeException`", "the exception message"],
   ["tool catches", "the message you wrote"],
   ["`returnDirect`", "nothing: the result is the reply"],
 ]
@@ -613,7 +613,7 @@ PASS one call per summary
 # What the client adds for you
 - `entity(Class)` adds format instructions and the **JSON** schema of the type to the user message. One line of mine became 21, and every call pays for them in tokens.
 - A `@Tool` method takes its parameter names from the compiled class. Compiled without `-parameters`, the schema says `arg0`, and the description is all the model has.
-- Spring Boot's Maven parent and Gradle plugin turn `-parameters` on. A source launcher or a hand-made build does not. A record parameter keeps its names either way.
+- Spring Boot's Maven parent and Gradle plugin turn `-parameters` on. A source launcher or a hand-made build does not. A record's components keep their names either way, but a record passed as a method parameter is still `arg0` without `-parameters`.
 - I look at the schema my tool really sends before I trust it.
 ```
 
