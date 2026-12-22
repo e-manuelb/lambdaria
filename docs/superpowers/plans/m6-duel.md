@@ -42,7 +42,7 @@ Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the
 - the Duel Arena building on the plaza (`building_arena` in `plaza.map`), decoration only: its door leads nowhere yet;
 - rooms behind doors, opened when someone enters (ADR 040).
 
-**From other milestones:** M5's invites (its Task 8 gives each invite a kind, so M6 adds the duel) and friends panel; M4.6's question card (its Task 14) and profile. M8 is not needed, whichever comes first; see "Order and parallel work".
+**From other milestones:** M5's invites (its Task 8 gives each invite a kind, so M6 adds the duel) and friends panel; M4.6's question card (its Task 14), battle stage (its Task 16A) and profile. M8 is not needed, whichever comes first; see "Order and parallel work".
 
 **Out of scope:**
 - the weekly ranking on the notice board (spec 6.2), seasons, leagues and prizes;
@@ -96,7 +96,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 ## Global Constraints
 
-- **Can start now:** the plan is approved. Task 8 needs M5's Tasks 8 and 9. The client tasks need M4.6's Task 14. Tasks 1 to 7 need neither.
+- **Can start now:** the plan is approved. Task 8 needs M5's Tasks 8 and 9. The client tasks need M4.6's Tasks 14 and 16A. Tasks 1 to 7 need neither.
 - **Carried over from M0–M4.5:** the `shared` purity rule; English in the repository, PT only in `pt` Fluent files and `docs/legal/*.pt.md`; teaching comments `// Book ch. N (topic): ...`; every visible text is a Fluent key, in both languages; no AI attribution in titles, bodies or comments, and the commit trailer of the model that wrote it.
 - **Nothing helps a cheat.** No message, log or error says which option is right, not even to the player who answered. Each player's options have their own order. A message for a round that is over, a second answer or an option not offered changes nothing.
 - **Mutes and blocks** use the same set the connection already has (`safety.rs`): no invite, no pairing and no watching across them, and every refusal reads "not available" (ADR 027).
@@ -148,6 +148,8 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 **Visual:** approved by the owner, or by the Tech Lead under a delegation in force. Starts after M4.6's Task 1 (final style reference). In parallel with Tasks 1 and 3 to 8.
 
 **Output:** `~/OpenBot/Shared/lambdaria-design/briefs/m6-duel/`, desktop 1000×800 and phone 360×800, Light and Night.
+
+> **Camera (owner, 2026-12-22):** a round uses the battle's duel camera (`briefs/ui-refresh/batalha-duelo/LEIA.md`): the opponent up on the right, from the front; you down on the left, from behind and closer. Each one's plate, on the opposite side, shows the name and the score, since a duel has no health. The questions stay in the panel below. This task also settles whose side a spectator sees.
 
 - [ ] The challenge from the player card and from the friends panel; the notice that arrives, with the time left; waiting, refused, expired, too few topics in common.
 - [ ] The queue: the button in the Arena, the small mark while waiting in the world, "opponent found" with accept.
@@ -271,9 +273,11 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 ### Task 9: The duel screen (client)
 
-**Visual:** QA and Designer. Starts after Tasks 2 and 6 and M4.6's Task 14. **Conflict risk:** `app.rs`, `main.ftl`.
+**Visual:** QA and Designer. Starts after Tasks 2 and 6 and M4.6's Tasks 14 and 16A. **Conflict risk:** `app.rs`, `main.ftl`.
 
 **Files:** create `crates/client/src/study/duel.rs` and `ui/duel/`; modify `app.rs`, both `main.ftl`.
+
+> **Camera (owner, 2026-12-22):** the round is drawn on M4.6's stage (`render/battle_stage.rs`), with the opponent on the far side in place of the boss, from the front, with the look that `DuelStarted` brings, and you on the near side, from behind. No second drawing of the stage.
 
 - [ ] `study/duel.rs`: plain Rust driven only by server messages, tested on the host, like `study/battle.rs`.
 - [ ] Bans and picks, the round, the pause, the end and the missed questions, reusing the question card.
@@ -380,7 +384,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 - **Start together:** 1, 2 and 3.
 - **Server line:** 3 → 4 and 5 (in parallel) → 6 → 7 and 8 → 13.
-- **Client line:** 9 (after 2, 6 and M4.6's Task 14) → 10 → 11 → 12.
+- **Client line:** 9 (after 2, 6 and M4.6's Tasks 14 and 16A) → 10 → 11 → 12.
 - **Last:** 14.
 - **Before M5's invites are ready:** 1 to 7, 9 and 13 can all be done; the queue alone starts a duel.
 - **Safe while the other Dev has `protocol.rs` or `ws.rs` open:** 1, 2, 3 and 5.
