@@ -5550,8 +5550,14 @@
         overflow: hidden;
         outline: none;
       }
-      .ide.ws .edt:focus-within {
-        box-shadow: inset 3px 0 0 var(--acc);
+      /* The focus bar, over the line numbers (they have a background). */
+      .ide.ws .edt:focus-within::after {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 3px;
+        background: var(--acc);
+        pointer-events: none;
       }
       .ide.ws .edt textarea::selection {
         background: rgba(143, 208, 255, 0.3);
