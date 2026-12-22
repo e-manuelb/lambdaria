@@ -1,14 +1,14 @@
 # M6 · Duel Implementation Plan
 
-> **Status:** To approve. Written on 2026-12-22 against `main` at 6847c5e. No code task starts before the approval.
+> **Status:** Partly approved; questions 1, 2, 3, 5 and 8 wait for the owner; no code task starts before. Written on 2026-12-22 against `main` at 6847c5e.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
 ## Open questions for the owner
 
-The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 ban each, only topics both have studied, 7 rounds, faster right answers score more, the server judges, the "why" at the end, a simple rating used only by the queue, and spectators. The tasks below follow the recommendations; "approved" with no comment means all of them. **Questions 1, 2, 3, 5 and 8 depart from something the spec says.**
+The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 ban each, only topics both have studied, 7 rounds, faster right answers score more, the server judges, the "why" at the end, a simple rating used only by the queue, and spectators. These five answers **would change something the spec says**, so only the owner gives them. The tasks below follow the recommendations. The numbers are the ones the plan was first reviewed with.
 
-1. **20 or 30 seconds per round?** The spec says 20. At about 200 words a minute (an estimate, not a measurement), 20 seconds are enough to read some 40 words and think a little; 30 seconds, some 60. Counting question, options and code, in the longer of the two languages, and leaving out "click the line" questions (counted on 2026-12-22, all tracks together, before the rule about shared tracks):
+- **Question 1.** **20 or 30 seconds per round?** The spec says 20. At about 200 words a minute (an estimate, not a measurement), 20 seconds are enough to read some 40 words and think a little; 30 seconds, some 60. Counting question, options and code, in the longer of the two languages, and leaving out "click the line" questions (counted on 2026-12-22, all tracks together, before the rule about shared tracks):
 
    | Limit | Questions that fit today | Middle master | Weakest master |
    |---|---|---|---|
@@ -16,16 +16,21 @@ The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 b
    | 60 words (30 s) | 2,591 | 10 | 4 |
 
    **Recommendation:** 30 seconds and 60 words. A round ends as soon as both have answered, so quick players do not wait. Keeping 20 seconds means either few topics or writing a new bank of short questions.
-2. **Which questions?** The spec names a private duel bank (section 7.3), and M3 left the choice for M6. **Recommendation:** the lesson questions of masters both players have finished. Both have met them, so it is fair, and the duel becomes a review. A bank only for duels would be new content for every master; it can come later without changing the rules.
-3. **Does entering the Arena join the queue by itself?** The spec says yes, but people also go in to watch. **Recommendation:** no. Inside, one button says "Find an opponent". The place in the queue stays while the player walks around the world. Starting a lesson, a review or a boss fight gives it up.
-4. **Do both have to accept?** The spec says nothing of it. **Recommendation:** yes, 15 seconds to accept when the queue finds someone. Otherwise a player who walked away from the computer starts a duel and loses it.
-5. **Chat between the two players?** Spec 8.2 lists a duel room chat. **Recommendation:** not in version 1. The rounds leave no time to type, the opponent is often a stranger, and it would be one more chat to moderate. The two existing gestures (wave and dance) are shown on the duel screen instead.
-6. **Who can you challenge?** **Recommendation:** a friend who is online, or any account in your room, from their card. Not guests, and not across a mute or a block. After a refusal, the same person cannot invite you again for 10 minutes.
-7. **What counts for the rating, and who sees it?** **Recommendation:** only queue duels count. Invited duels are for fun, so nobody can gain points with a friend's help. The number is not shown in the game; it only finds you a fair opponent. It appears in "Download my data".
-8. **What do we store?** The spec lists duels and ratings among the stored data. **Recommendation:** less than that: per account, the rating and how many queue duels were won, drawn and lost. No list of duels, no opponent, no answers. The privacy policy gets a sentence about it, so that task waits for your merge; the rest of M6 does not.
-9. **What do spectators see?** **Recommendation:** the two names, the score, and each question only after its round ends, so nobody can whisper an answer in time. Only queue duels can be watched; an invited duel is private.
-10. **What if a player drops out?** **Recommendation:** the duel goes on, and they can come back to it by signing in again. Three rounds in a row without an answer lose the duel. If both are gone, it is cancelled and counts for nobody.
-11. **The saga and authorization puzzles** of `core-curriculum-gaps.md`. **Recommendation:** not in M6. If they are written as ordinary questions with options, duels will use them with no extra code.
+- **Question 2.** **Which questions?** The spec names a private duel bank (section 7.3), and M3 left the choice for M6. **Recommendation:** the lesson questions of masters both players have finished. Both have met them, so it is fair, and the duel becomes a review. A bank only for duels would be new content for every master; it can come later without changing the rules.
+- **Question 3.** **Does entering the Arena join the queue by itself?** The spec says yes, but people also go in to watch. **Recommendation:** no. Inside, one button says "Find an opponent". The place in the queue stays while the player walks around the world. Starting a lesson, a review or a boss fight gives it up.
+- **Question 5.** **Chat between the two players?** Spec 8.2 lists a duel room chat. **Recommendation:** not in version 1. The rounds leave no time to type, the opponent is often a stranger, and it would be one more chat to moderate. The two existing gestures (wave and dance) are shown on the duel screen instead.
+- **Question 8.** **What do we store?** The spec lists duels and ratings among the stored data. **Recommendation:** less than that: per account, the rating and how many queue duels were won, drawn and lost. No list of duels, no opponent, no answers. The privacy policy gets a sentence about it, so that task waits for your merge; the rest of M6 does not.
+
+## Product decisions
+
+Approved by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The spec is silent on these six.
+
+- **Decision 4.** **Do both have to accept?** The spec says nothing of it. Yes, 15 seconds to accept when the queue finds someone. Otherwise a player who walked away from the computer starts a duel and loses it.
+- **Decision 6.** **Who can you challenge?** A friend who is online, or any account in your room, from their card. Not guests, and not across a mute or a block. After a refusal, the same person cannot invite you again for 10 minutes.
+- **Decision 7.** **What counts for the rating, and who sees it?** Only queue duels count. Invited duels are for fun, so nobody can gain points with a friend's help. The number is not shown in the game; it only finds you a fair opponent. It appears in "Download my data".
+- **Decision 9.** **What do spectators see?** The two names, the score, and each question only after its round ends, so nobody can whisper an answer in time. Only queue duels can be watched; an invited duel is private.
+- **Decision 10.** **What if a player drops out?** The duel goes on, and they can come back to it by signing in again. Three rounds in a row without an answer lose the duel. If both are gone, it is cancelled and counts for nobody.
+- **Decision 11.** **The saga and authorization puzzles** of `core-curriculum-gaps.md`. Not in M6. If they are written as ordinary questions with options, duels will use them with no extra code.
 
 ---
 
@@ -72,7 +77,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 | ADR | Decision |
 |---|---|
-| Duel rules and questions | Questions 1, 2, 10 and the rules below |
+| Duel rules and questions | Questions 1 and 2, decision 10 and the rules below |
 | A duel is its own task, found by account | Not a room, not tied to a connection: a player who reconnects joins it again. It never touches the database; the result goes out through a queue to a writer. |
 | Duel rating | Elo, start 1200, K = 32, never below 100; queue duels only; what is stored and for how long |
 
