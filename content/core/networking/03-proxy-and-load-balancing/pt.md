@@ -182,7 +182,7 @@ sem proxy: 198.51.100.9
 ```
 
 ```notes
-2 = "O proxy comum (forward) trabalha para o cliente."
+2 = "O proxy reverso trabalha para o servidor. O proxy comum (forward), para o cliente."
 4 = "`$proxy_add_x_forwarded_for` só acrescenta o IP de quem conectou ao **fim** da lista. O começo vem do cliente."
 ```
 
@@ -190,8 +190,8 @@ sem proxy: 198.51.100.9
 kind = "list"
 title = "Em quem confiar"
 items = [
-  "Fora da lista, ignore os X-Forwarded-*.",
-  "Leia da direita para a esquerda.",
+  "Compare quem conectou com a sua lista. Se não estiver nela, ignore todos os X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP não confiável.",
 ]
 ```
 
@@ -235,7 +235,7 @@ sem proxy: 198.51.100.9
 
 ```notes
 11 = "Quem conectou não é um proxy seu: ignoro o header inteiro."
-12 = "O proxy mais próximo escreveu o último item."
+12 = "O proxy mais próximo escreveu o último item. Os da esquerda vieram de antes, o cliente incluído."
 18 = "O primeiro IP não confiável é o cliente. O `1.2.3.4` forjado fica para trás."
 ```
 
@@ -564,7 +564,7 @@ proxy.shutdown()
 
 ```notes
 48 = "O papel do proxy_read_timeout: 1 s sem resposta e ele desiste."
-50 = "Desistiu: 504."
+50 = "Esperou e desistiu: 504. A app segue dormindo os 3 s."
 52 = "Recusou ou caiu: 502."
 65 = "Deploy, OOM, crash: ninguém escuta, e a recusa vira 502."
 ```

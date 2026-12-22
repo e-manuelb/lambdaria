@@ -271,7 +271,7 @@ msg: Connection refused
 
 ```notes
 10 = "Na hora: um TCP RST."
-11 = "Também: `socket.gaierror` (DNS), `TimeoutError`, `ssl.SSLError`."
+11 = "Outras camadas: `socket.gaierror` (DNS), `TimeoutError` (silêncio), `ssl.SSLError` (TLS)."
 ```
 
 ```panel
@@ -726,7 +726,7 @@ causa: TimeoutError
 ```notes
 12 = "**Connect timeout**: limita o TCP e, no HTTPS, o TLS."
 15 = "**Read timeout**: o prazo de cada leitura bloqueante, não da resposta inteira."
-44 = "4xx e 5xx não erram: confira `status`."
+44 = "4xx e 5xx não lançam exceção: confira `status`."
 ```
 
 ```panel
