@@ -641,6 +641,10 @@ Test run finished after 0 ms
 44 = "An item that is not in the fake gives a 404."
 ```
 
+## incident-order.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: flaky tests and flows
 
 - A flaky test gives different results for the same code.
@@ -735,3 +739,7 @@ later: [21, 23]
 22 = "A collector in the background scope is cancelled when the test ends."
 25 = "The second reading is due at 500, so it is in by now."
 ```
+
+## incident-board.log
+
+{{quiz:c5-incident-1}}

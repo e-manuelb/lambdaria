@@ -179,7 +179,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only. Carried into M3 by the roadmap (ADR 026).
 
 **Files:**
-- Create `crates/server/migrations/0009_github_columns_nullable.sql`; modify `crates/server/src/auth/mod.rs`; tests in `crates/server/tests/auth.rs` and `db.rs`.
+- Create `crates/server/migrations/0009_github_columns_nullable.sql`; modify `crates/server/src/auth/mod.rs`; tests in `crates/server/tests/it/auth.rs` and `db.rs`.
 
 **Behavior:**
 - Migration `0009`: `accounts.github_id` and `accounts.github_login` lose `NOT NULL` (the unique index stays). This is still expand-only: the previous server keeps writing them.
@@ -200,7 +200,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 
 **Files:**
 - Create `crates/shared/src/lesson.rs` (views), add ids to `crates/shared/src/content.rs` (`BossId`, `TechniqueId`, `SlotId`, `IslandRef`); move `TechniqueId` out of `crates/content/src/quiz.rs` (re-export it there).
-- Create `crates/content/src/view.rs`; tests in `crates/content/tests/view.rs`.
+- Create `crates/content/src/view.rs`; tests in `crates/content/tests/it/view.rs`.
 
 **Interfaces (`shared::lesson`, all `Serialize + Deserialize`):**
 - `Outline { version: u32, tracks: Vec<TrackOutline> }`; `TrackOutline { track, name, islands: Vec<IslandOutline> }`; `IslandOutline { island: IslandRef, order, name, intro, masters: Vec<MasterOutline>, bosses: Vec<BossOutline> }`; `MasterOutline { id, title, npc, required_chapters: u8, has_extra: bool, techniques: Vec<TechniqueId> }`; `BossOutline { id, name, requires: Vec<MasterId>, requires_bosses: Vec<BossId> }`. The boss `name` is the only boss text in the outline (it is not an answer).
@@ -224,7 +224,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/content/src/bundle.rs`; modify `crates/server/Cargo.toml` (depends on `lambdaria-content`), `crates/server/src/main.rs` (subcommand), create `crates/server/src/content/mod.rs`, `content/import.rs`, `content/store.rs`; migration `0010_content_store.sql`; tests in `crates/server/tests/import.rs`.
+- Create `crates/content/src/bundle.rs`; modify `crates/server/Cargo.toml` (depends on `lambdaria-content`), `crates/server/src/main.rs` (subcommand), create `crates/server/src/content/mod.rs`, `content/import.rs`, `content/store.rs`; migration `0010_content_store.sql`; tests in `crates/server/tests/logs/import.rs`.
 - Create `docs/adr/029-content-import-and-store.md`; update `docs/adr/README.md` and the Consequences of `003` (the importer exists now).
 
 **Interfaces:**
@@ -254,7 +254,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/server/src/content/routes.rs`; modify `crates/server/src/lib.rs`; tests in `crates/server/tests/content.rs`.
+- Create `crates/server/src/content/routes.rs`; modify `crates/server/src/lib.rs`; tests in `crates/server/tests/it/content.rs`.
 
 **Interfaces:**
 - `GET /content/outline?lang=pt|en` → `Outline`.
@@ -303,7 +303,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/shared/src/progress.rs`; modify `crates/shared/src/protocol.rs`; create `crates/server/src/progress.rs`; migration `0011_progress.sql`; modify `crates/server/src/privacy.rs` (export); tests in `crates/server/tests/progress.rs` and the unit tests of `progress.rs`.
+- Create `crates/shared/src/progress.rs`; modify `crates/shared/src/protocol.rs`; create `crates/server/src/progress.rs`; migration `0011_progress.sql`; modify `crates/server/src/privacy.rs` (export); tests in `crates/server/tests/it/progress.rs` and the unit tests of `progress.rs`.
 - Create `docs/adr/031-progress-unlocking-review-receipts.md`; update `docs/adr/README.md`; a dated note in `docs/adr/028-personal-data-export-deletion.md`.
 
 **Interfaces:**
@@ -332,7 +332,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only (driven by a WebSocket test client).
 
 **Files:**
-- Create `crates/shared/src/study.rs` (messages and views); modify `crates/shared/src/protocol.rs`; create `crates/server/src/study.rs` (the session, pure); modify `crates/server/src/ws.rs`, `limit.rs`, `lib.rs` (`Settings`); tests in `crates/server/tests/study.rs` and unit tests of `study.rs`.
+- Create `crates/shared/src/study.rs` (messages and views); modify `crates/shared/src/protocol.rs`; create `crates/server/src/study.rs` (the session, pure); modify `crates/server/src/ws.rs`, `limit.rs`, `lib.rs` (`Settings`); tests in `crates/server/tests/it/study.rs` and unit tests of `study.rs`.
 - Create `docs/adr/030-study-protocol.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
@@ -365,7 +365,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/server/src/receipt.rs` (HMAC-SHA256 over `sha2`); migration `0012_server_keys.sql`; modify `crates/server/src/study.rs`, `auth/routes.rs`, `crates/shared/src/study.rs` (`Receipt`, `ClientMsg::GuestProgress`); tests in `crates/server/tests/receipts.rs` and unit tests.
+- Create `crates/server/src/receipt.rs` (HMAC-SHA256 over `sha2`); migration `0012_server_keys.sql`; modify `crates/server/src/study.rs`, `auth/routes.rs`, `crates/shared/src/study.rs` (`Receipt`, `ClientMsg::GuestProgress`); tests in `crates/server/tests/it/receipts.rs` and unit tests.
 - Add a section to `docs/adr/031-progress-unlocking-review-receipts.md`.
 
 **Interfaces:**
@@ -393,7 +393,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/shared/src/review.rs` (the ladder, pure); migration `0013_reviews.sql`; modify `crates/server/src/study.rs`, `progress.rs`, `privacy.rs`; tests in `crates/server/tests/review.rs`.
+- Create `crates/shared/src/review.rs` (the ladder, pure); migration `0013_reviews.sql`; modify `crates/server/src/study.rs`, `progress.rs`, `privacy.rs`; tests in `crates/server/tests/it/review.rs`.
 - Add a section to ADR 031.
 
 **Interfaces:**
@@ -421,7 +421,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual** (the texts come with Task 18): QA only.
 
 **Files:**
-- Modify `crates/server/src/chat.rs`, `crates/shared/src/chat.rs` (`ChatAccess::NeedsLesson`, additive); tests in `crates/server/tests/chat.rs`; a dated note in `docs/adr/025-chat-messages-limits-retention.md`.
+- Modify `crates/server/src/chat.rs`, `crates/shared/src/chat.rs` (`ChatAccess::NeedsLesson`, additive); tests in `crates/server/tests/it/chat.rs`; a dated note in `docs/adr/025-chat-messages-limits-retention.md`.
 
 **Behavior:**
 - A new account may write in public chat once the M2 wait has passed **and** it has completed at least one chapter (spec 9: "24 h and 1 completed lesson"; open question 2). `ChatAccess` reports what is missing: `NewAccount { opens_at }`, `NeedsLesson`, or both as `NewAccount` with `needs_lesson: true`.
@@ -441,7 +441,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/shared/src/battle.rs` (the state machine, pure); create `crates/server/src/boss.rs`; modify `crates/shared/src/study.rs`, `crates/server/src/ws.rs`; tests in `crates/server/tests/boss.rs` and unit tests of `battle.rs`.
+- Create `crates/shared/src/battle.rs` (the state machine, pure); create `crates/server/src/boss.rs`; modify `crates/shared/src/study.rs`, `crates/server/src/ws.rs`; tests in `crates/server/tests/it/boss.rs` and unit tests of `battle.rs`.
 - Create `docs/adr/033-solo-boss-battle.md`; update `docs/adr/README.md`.
 
 **Interfaces:**

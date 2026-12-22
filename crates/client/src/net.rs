@@ -172,7 +172,8 @@ impl Session {
     /// close frame's `code` and `reason`.
     pub fn on_close(&mut self, code: u16, reason: &str) -> Action {
         // Book ch. 6 (match guards): the code alone says "do not
-        // reconnect"; the reason tells a takeover from a version mismatch.
+        // reconnect"; the reason tells a takeover from the rest, a version
+        // mismatch or a ban (M9), which ask for a reload.
         match code {
             CLOSE_NO_RECONNECT if reason == CLOSE_REASON_REPLACED => {
                 self.status = ConnStatus::Replaced;

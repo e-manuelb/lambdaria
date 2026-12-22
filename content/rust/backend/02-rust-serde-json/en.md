@@ -236,6 +236,10 @@ Err("unknown field `wieght_g`, expected `code` or `weight_g` at line 1 column 39
 10 = "With `deny_unknown_fields` the read fails and lists the expected keys."
 ```
 
+## incidente-cobranca.log
+
+{{quiz:c2-incident-1}}
+
 # Enums: tagging styles
 
 - The external style, the default, writes the variant name as a key.
@@ -501,11 +505,11 @@ Err("missing field `priority` at line 1 column 38")
 
 ```md
 # Extra: borrowed reading and `flatten`
-- `from_str` accepts a type with a reference: `struct Label<'a> { name: &'a str }`. The `&str` points inside the input text, with no allocation, so `Label` cannot outlive the text. It is the opposite of `DeserializeOwned`, which `decode` asks for because the result must not depend on the text it received.
-- You can only borrow when the text in the JSON equals the bytes. With an escape (`\"`, `\n`, `\u00e9`) the text has to be rebuilt, and there is no contiguous piece of the original to point at. The read fails with "expected a borrowed string", as the first example shows for a name with quotes.
-- `Cow<'a, str>` with `#[serde(borrow)]` solves it: it borrows when it can (`Cow::Borrowed`) and allocates only when there is an escape (`Cow::Owned`). The example checks that.
-- Borrowing pays when the input text lives long enough and the copy is costly, as in batch processing. For a message handed to another task, the owned type is simpler.
-- `#[serde(flatten)]` on a field brings its keys up to the parent's level. A flattened struct, like `seal`, reuses a group of fields across types. A flattened `BTreeMap<String, Value>` collects the keys left over, and writing returns them in order.
+- `from_str` accepts a type with a reference: `struct Label<'a> { name: &'a str }`. The `&str` points inside the input text, with no allocation, so `Label` cannot outlive the text. `DeserializeOwned` is the opposite.
+- You can only borrow when the text in the JSON equals the bytes. With an escape (`\"`, `\n`, `\u00e9`) the text has to be rebuilt. The read fails with "expected a borrowed string", as the first example shows for a name with quotes.
+- `Cow<'a, str>` with `#[serde(borrow)]` solves it: it borrows when it can (`Cow::Borrowed`) and allocates only when there is an escape (`Cow::Owned`).
+- Borrow when the copy is costly. To hand a message to another task, own it.
+- `#[serde(flatten)]` on a field brings its keys up to the parent's level. A flattened struct reuses fields, and a flattened map collects the leftover keys.
 - Two cautions: `flatten` does not combine with `deny_unknown_fields`, and the leftovers map hides a typo, like the ignored key of chapter 2.
 - See the Rust Book, ch. 10.
 ```
@@ -604,3 +608,7 @@ Record { code: 12, seal: Seal { stamp: "NORTH", inspector: 77 }, extras: {"batch
 ## incidente-campo.log
 
 {{quiz:c5-incident-1}}
+
+## incidente-caixa.log
+
+{{quiz:c5-incident-2}}

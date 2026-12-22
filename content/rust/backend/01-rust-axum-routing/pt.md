@@ -126,6 +126,10 @@ GET /saudacao -> 200 OK allow=None
 22 = "O 405 traz o cabeçalho `allow`. O 404 não traz."
 ```
 
+## incidente-app.log
+
+{{quiz:c1-incident-1}}
+
 # Extractors: `Path`, `Query` e `Json`
 
 - Extractors são argumentos do handler que o axum monta a partir do pedido.
@@ -292,6 +296,10 @@ async fn main() {
 38 = "JSON cortado no meio: 400."
 39 = "Outro `content-type`: 415."
 ```
+
+## incidente-balsas.log
+
+{{quiz:c2-incident-1}}
 
 # `State` com `Arc`
 

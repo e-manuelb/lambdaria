@@ -96,6 +96,12 @@ impl IntoResponse for PrivacyError {
 /// Rows that belong to other people are left out: mutes and blocks *of*
 /// this account, reports *about* it, other players' lines in a report's
 /// context copy. Sessions show their times, never the token or its hash.
+///
+/// Moderation (migration 0017): the account's own sanctions are here,
+/// without who gave them, the report behind them or its reporter, not even
+/// as an id. Other people's actions *on* the account stay out, since they
+/// would show that it was reported. A moderator's own actions are here,
+/// without whom they were about.
 // Book ch. 8 (collections): one `Vec` per table, each row a small struct;
 // `Serialize` turns the whole tree into JSON in one call.
 #[derive(Debug, Serialize)]
@@ -121,6 +127,12 @@ pub(crate) struct Export {
     pub build_projects: Vec<BuildProjectRow>,
     /// The last CI result of each stage and incident of those projects.
     pub build_results: Vec<BuildResultRow>,
+    /// The mutes and bans it was given, past ones included.
+    pub sanctions: Vec<SanctionRow>,
+    /// Whether it is a moderator now.
+    pub is_moderator: bool,
+    /// What it did as a moderator or as the owner.
+    pub moderation_actions: Vec<ModActionRow>,
 }
 
 /// The `accounts` row. The login and the provider's user id live in
@@ -263,6 +275,26 @@ pub(crate) struct BuildResultRow {
     issue_number: Option<i32>,
     offered_at: Option<String>,
     checked_at: String,
+}
+
+/// A mute or a ban the account was given, with what it was told. A
+/// `lifted_at` means it ended early: lifted, or replaced by a newer one.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct SanctionRow {
+    kind: String,
+    rule: String,
+    message: String,
+    starts_at: String,
+    ends_at: String,
+    lifted_at: Option<String>,
+}
+
+/// One moderation action the account took: what and when. Whom it was
+/// about is that person's data.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct ModActionRow {
+    kind: String,
+    created_at: String,
 }
 
 /// Runs `sql` with the account id as `$1` and [`TIME_FORMAT`] as `$2`, and
@@ -434,6 +466,29 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
             account,
         )
         .await?,
+        sanctions: rows(
+            &mut tx,
+            "SELECT kind, rule, message,
+                    to_char(starts_at AT TIME ZONE 'UTC', $2) AS starts_at,
+                    to_char(ends_at AT TIME ZONE 'UTC', $2) AS ends_at,
+                    to_char(lifted_at AT TIME ZONE 'UTC', $2) AS lifted_at
+             FROM sanctions WHERE account_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
+        is_moderator: sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM moderators WHERE account_id = $1)",
+        )
+        .bind(account)
+        .fetch_one(&mut *tx)
+        .await?,
+        moderation_actions: rows(
+            &mut tx,
+            "SELECT kind, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+             FROM mod_actions WHERE actor_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
     };
     tx.commit().await?;
     Ok(Some(export))
@@ -446,11 +501,15 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 /// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
 ///   and blocks (both directions), the reports it filed with their
 ///   context copies, its progress and boss victories (migration 0011),
-///   its reviews (migration 0013) and its build projects, whose results
-///   cascade in turn (migration 0016);
+///   its reviews (migration 0013), its build projects, whose results
+///   cascade in turn (migration 0016), and its moderator role (migration
+///   0017);
 /// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
 ///   and its lines in other reports' copies, with the link to it nulled,
-///   until their own 30-day purge.
+///   until their own 30-day purge. Its sanctions and the moderation
+///   history, both what it did and what was done to it, also stay with the
+///   link nulled (migration 0017). Nothing purges those two yet: their
+///   purge arrives with Task 18 of the M9 plan.
 pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, sqlx::Error> {
     // Book ch. 9 (? in a transaction): if any step fails, `?` returns and
     // `tx` is dropped without `commit`, so sqlx rolls everything back.

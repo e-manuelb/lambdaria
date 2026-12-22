@@ -148,7 +148,7 @@
 **Not visual:** QA only. Starts after Task 3.
 
 **Files:**
-- Modify `crates/content/src/lib.rs`, `check.rs`, `bundle.rs` (a `project` part per track; bump `BUNDLE_FORMAT_VERSION`); create `crates/content/src/project.rs`; fixtures under `crates/content/tests/fixtures/content/rust-project/`; modify `crates/server/src/content/store.rs` (read the project part); tests in `crates/content/tests/` and `crates/server/tests/import.rs`.
+- Modify `crates/content/src/lib.rs`, `check.rs`, `bundle.rs` (a `project` part per track; bump `BUNDLE_FORMAT_VERSION`); create `crates/content/src/project.rs`; fixtures under `crates/content/tests/fixtures/rust-project/`; modify `crates/server/src/content/store.rs` (read the project part); tests in `crates/content/tests/` and `crates/server/tests/logs/import.rs`.
 
 **Interfaces:**
 - `content/<track>/project.toml`:
@@ -179,7 +179,7 @@
 **Not visual:** QA only. Starts after Task 3; can run in parallel with Task 4.
 
 **Files:**
-- Create `crates/server/migrations/0015_build.sql`, `crates/server/src/build/mod.rs`, `crates/server/src/build/store.rs`; modify `crates/server/src/lib.rs`, `crates/server/src/privacy.rs`; tests in `crates/server/tests/build_store.rs` and `crates/server/tests/privacy.rs`; dated note in `docs/adr/028-personal-data-export-deletion.md`.
+- Create `crates/server/migrations/0015_build.sql`, `crates/server/src/build/mod.rs`, `crates/server/src/build/store.rs`; modify `crates/server/src/lib.rs`, `crates/server/src/privacy.rs`; tests in `crates/server/tests/it/build_store.rs` and `crates/server/tests/it/privacy.rs`; dated note in `docs/adr/028-personal-data-export-deletion.md`.
 
 **Interfaces:**
 - `build_projects (id bigserial primary key, account_id bigint not null references accounts on delete cascade, track text not null, repo_id bigint not null, full_name text not null, default_branch text not null, show_on_profile boolean not null default false, linked_at timestamptz not null default now(), unique (account_id, track))`.
@@ -204,7 +204,7 @@
 **Not visual:** QA only. Starts after Task 3.
 
 **Files:**
-- Create `crates/server/src/http_client.rs` (the HTTPS client moved from `auth/github.rs`, unchanged behaviour: timeout, size limit, user agent), `crates/server/src/build/github.rs`; modify `crates/server/src/auth/github.rs`, `crates/server/src/config.rs` (`LAMBDARIA_GITHUB_API_URL`, default `https://api.github.com`, for the mock server in tests); create `crates/server/tests/support/github.rs` (`FakeGitHub`); tests in `crates/server/tests/build_github.rs`; dated note in ADR 042.
+- Create `crates/server/src/http_client.rs` (the HTTPS client moved from `auth/github.rs`, unchanged behaviour: timeout, size limit, user agent), `crates/server/src/build/github.rs`; modify `crates/server/src/auth/github.rs`, `crates/server/src/config.rs` (`LAMBDARIA_GITHUB_API_URL`, default `https://api.github.com`, for the mock server in tests); create `crates/server/tests/support/github.rs` (`FakeGitHub`); tests in `crates/server/tests/it/build_github.rs`; dated note in ADR 042.
 
 **Interfaces:**
 - `trait GitHubReader { async fn get(&self, path: &str, etag: Option<&str>) -> Result<GitHubAnswer, GitHubError>; }` (native `async fn` in trait, as `IdentityProvider` does; no `async_trait` crate). `GitHubAnswer { status, etag, remaining, reset_at, body }`.
@@ -229,7 +229,7 @@
 **Not visual:** QA only. Starts after Tasks 4, 5 and 6.
 
 **Files:**
-- Create `crates/server/src/build/routes.rs`, `crates/server/src/build/rules.rs`; modify `crates/server/src/lib.rs` (router; the same Origin check and CORS as the `/me` routes, reusing `client_origin_of`); tests in `crates/server/tests/build.rs` and `crates/server/tests/build_logs.rs`; dated note in ADR 045.
+- Create `crates/server/src/build/routes.rs`, `crates/server/src/build/rules.rs`; modify `crates/server/src/lib.rs` (router; the same Origin check and CORS as the `/me` routes, reusing `client_origin_of`); tests in `crates/server/tests/it/build.rs` and `crates/server/tests/logs/build_logs.rs`; dated note in ADR 045.
 
 **Interfaces (all behind a session; guests get 401):**
 - `GET /me/build` → `BuildScreen` (from the database only; never calls GitHub).
@@ -366,7 +366,7 @@
 **Behavior:**
 - Only the core files (`pyodide.mjs`, `pyodide.asm.js`, `pyodide.asm.wasm`, `python_stdlib.zip`, `pyodide-lock.json`); no extra packages (exercises use the standard library only). The latest stable Pyodide at the time of the task, pinned; a checksum mismatch fails the build.
 - `check-sizes.sh` fails CI if any file in `dist/` exceeds the static-assets Worker's per-file limit (25 MiB at the time of writing; the Dev confirms it in Cloudflare's docs and writes the number in the script). If a Pyodide file is over it, use a smaller Pyodide build; **never a paid or third-party CDN**.
-- `_headers`: `/runtimes/*` with `Cache-Control: public, max-age=31536000, immutable` (the version is in the path); the worker script (Task 14) and `/runtimes/*` with `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'` (if Pyodide needs `'unsafe-eval'` inside the worker, it is added to the worker's policy only, and the ADR note says why).
+- `_headers`: `/runtimes/*` with `Cache-Control: no-cache` (Task 17 changed it from `immutable`: the rule also reaches a 404, see ADR 043); the worker script (Task 14) and `/runtimes/*` with `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'` (if Pyodide needs `'unsafe-eval'` inside the worker, it is added to the worker's policy only, and the ADR note says why).
 - The client `.wasm` does not change; the PR states its size (same as `main`) and the total Pyodide download, compressed as the Worker serves it.
 
 - [ ] **Step 1: Failing check.** `check-sizes.sh` against a dummy file over the limit fails; the checksum step fails on a changed file.
@@ -402,7 +402,7 @@
 **Not visual:** QA only. **Owner:** Dev (format); the exercises themselves are Task 16. Starts after Task 4 (same bundle version bump rules).
 
 **Files:**
-- Create `crates/content/src/workshop.rs`; modify `crates/content/src/check.rs`, `bundle.rs` (bump `BUNDLE_FORMAT_VERSION`), `crates/content/src/run/python.rs` (reuse the Python runner to check each solution passes its tests in CI); modify `crates/server/src/content/store.rs`, `content/routes.rs` (`GET /content/workshop/{track}?lang=`); fixtures; tests in `crates/content/tests/` and `crates/server/tests/content.rs`.
+- Create `crates/content/src/workshop.rs`; modify `crates/content/src/check.rs`, `bundle.rs` (bump `BUNDLE_FORMAT_VERSION`), `crates/content/src/run/python.rs` (reuse the Python runner to check each solution passes its tests in CI); modify `crates/server/src/content/store.rs`, `content/routes.rs` (`GET /content/workshop/{track}?lang=`); fixtures; tests in `crates/content/tests/` and `crates/server/tests/it/content.rs`.
 
 **Interfaces:**
 - `content/<track>/workshop/<nn-slug>/`: `meta.toml` (id, island it follows, runtime `python`), `en.md`, `pt.md`, `start.py`, `tests.py`, `solution.py` (public: workshop is practice, spec §8).
@@ -467,7 +467,7 @@
 **Not visual:** QA only. Starts after Task 7.
 
 **Files:**
-- Create `crates/content/src/incident.rs`; modify `crates/content/src/check.rs`, `bundle.rs` (bump `BUNDLE_FORMAT_VERSION`); fixtures under `crates/content/tests/fixtures/content/project/incidents/`; modify `crates/shared/src/build.rs` (`IncidentView`, `IncidentState { Offered, Open { issue }, Closed }`, `incident_check_name(id)`, `new_issue_url`), `crates/server/src/build/routes.rs`, `rules.rs`, `github.rs` (the `issues` call); tests in `crates/server/tests/build_incidents.rs`; dated note in ADR 044.
+- Create `crates/content/src/incident.rs`; modify `crates/content/src/check.rs`, `bundle.rs` (bump `BUNDLE_FORMAT_VERSION`); fixtures under `crates/content/tests/fixtures/content/project/incidents/`; modify `crates/shared/src/build.rs` (`IncidentView`, `IncidentState { Offered, Open { issue }, Closed }`, `incident_check_name(id)`, `new_issue_url`), `crates/server/src/build/routes.rs`, `rules.rs`, `github.rs` (the `issues` call); tests in `crates/server/tests/it/build_incidents.rs`; dated note in ADR 044.
 
 **Interfaces:**
 - `content/project/incidents/<id>/`: `meta.toml` (id, stage it needs), `en.md`, `pt.md` (title and story). First batch (spec §9): `slow-database`, `unbounded-query`, `retry-storm`, `pool-exhaustion`, `duplicate-events`. The real files are written by Conteúdo in Task 19; fixtures here.

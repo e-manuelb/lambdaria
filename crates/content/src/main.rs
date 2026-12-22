@@ -9,7 +9,7 @@
 //! lambdaria-content import-check --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|shell]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|php|shell]
 //!                                 [--masters <key>,<key>,...]
 //! ```
 //!
@@ -77,7 +77,7 @@ const USAGE: &str = "usage:
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
-  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|shell]
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|php|shell]
                                  [--masters <key>,<key>,...]
                                                  run each example that has an output and compare what
                                                  it prints with it (ADR 017, ADR 034): Java with
@@ -104,6 +104,10 @@ const USAGE: &str = "usage:
                                                  never as root (CI drops to the user named by
                                                  $LAMBDARIA_SHELL_USER, with no network). Files marked
                                                  `transcript = true` are never run, only counted.
+                                                 The Kotlin, Python, Go and C# caches default
+                                                 to lambdaria/<track>-examples in the user's cache
+                                                 folder (~/Library/Caches on macOS, else
+                                                 $XDG_CACHE_HOME or ~/.cache).
                                                  --lang defaults to pt;
                                                  --only takes `jvm` or `java/jvm`; --track runs one runner
                                                  only, otherwise every track with examples runs, and a
@@ -297,7 +301,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                         .filter(|kind| run::has_runner(*kind))
                         .ok_or_else(|| {
                             format!(
-                                "`--track {id}` is not java, rust, kotlin, python, js-ts, go, csharp or shell"
+                                "`--track {id}` is not java, rust, kotlin, python, js-ts, go, csharp, php or shell"
                             )
                         })?,
                 ),
@@ -1064,6 +1068,16 @@ mod tests {
                 lang: Lang::Pt,
                 only: None,
                 track: Some(RunnerKind::Track(Track::CSharp)),
+                masters: None
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--track", "php"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(RunnerKind::Track(Track::Php)),
                 masters: None
             })
         );

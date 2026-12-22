@@ -104,6 +104,10 @@ Test run finished after 0 ms
 
 {{quiz:c1-trap-1}}
 
+## incident-refund.log
+
+{{quiz:c1-incident-1}}
+
 # assertFailsWith and assertNotNull
 
 - `assertFailsWith<Type> { ... }` proves that the block throws.
@@ -578,7 +582,7 @@ fun levelCostsMoreThanZero(level: Int) {
 ```
 
 - Without the library, a loop in the test with a message in each assertion covers several cases, but the first one that fails stops the loop, and the report shows a single test.
-- Compare with Lambdaria's Rust: `crates/content/tests/` has one file per subject (`lessons.rs`, `quiz.rs`, `run.rs`), `common/mod.rs` with helpers (`copy_dir`, `fresh_dir`) and `fixtures/`: each test copies the fixture into a new folder, edits the copy and checks the exact errors.
+- Compare with Lambdaria's Rust: `crates/content/tests/it/` has one file per subject (`lessons.rs`, `quiz.rs`, `run.rs`), `common/mod.rs` with helpers (`copy_dir`, `fresh_dir`) and `../fixtures/`: each test copies the fixture into a new folder, edits the copy and checks the exact errors.
 - See the Kotlin docs, "Test code using JUnit in JVM".
 ````
 
@@ -664,3 +668,7 @@ Test run finished after 0 ms
 17 = "Runs before each test and leaves a fresh backpack."
 23 = "The first test sees only the torch, with nothing another test touched."
 ```
+
+## incident-voucher.log
+
+{{quiz:c5-incident-1}}

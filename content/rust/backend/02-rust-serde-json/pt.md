@@ -236,6 +236,10 @@ Err("unknown field `pezo_g`, expected `codigo` or `peso_g` at line 1 column 37")
 10 = "Com `deny_unknown_fields` a leitura falha e lista as chaves esperadas."
 ```
 
+## incidente-cobranca.log
+
+{{quiz:c2-incident-1}}
+
 # Enums: estilos de etiqueta
 
 - O estilo externo, o padrão, escreve o nome da variante como chave.
@@ -501,11 +505,11 @@ Err("missing field `prioridade` at line 1 column 37")
 
 ```md
 # Extra: leitura emprestada e `flatten`
-- `from_str` aceita um tipo com referência: `struct Etiqueta<'a> { nome: &'a str }`. O `&str` aponta para dentro do texto de entrada, sem alocar, então `Etiqueta` não pode viver mais que o texto. É o oposto de `DeserializeOwned`, que `decode` pede porque o resultado não pode depender do texto recebido.
-- Só dá para emprestar quando o texto no JSON é igual aos bytes. Com um escape (`\"`, `\n`, `\u00e9`) o texto precisa ser refeito, e não há um pedaço contínuo do original para apontar. A leitura falha com "expected a borrowed string", como o primeiro exemplo mostra para um nome com aspas.
-- `Cow<'a, str>` com `#[serde(borrow)]` resolve: empresta quando pode (`Cow::Borrowed`) e aloca só quando há escape (`Cow::Owned`). O exemplo confere isso.
-- Emprestar vale quando o texto de entrada vive o bastante e a cópia pesa, como num processamento em lote. Para uma mensagem entregue a outra tarefa, o tipo com dono é mais simples.
-- `#[serde(flatten)]` num campo traz as chaves dele para o nível do pai. Uma struct achatada, como `selo`, reaproveita um grupo de campos entre tipos. Um `BTreeMap<String, Value>` achatado recolhe as chaves que sobraram, e a escrita as devolve em ordem.
+- `from_str` aceita um tipo com referência: `struct Etiqueta<'a> { nome: &'a str }`. O `&str` aponta para dentro do texto de entrada, sem alocar, então `Etiqueta` não pode viver mais que o texto. `DeserializeOwned` é o oposto.
+- Só dá para emprestar quando o texto no JSON é igual aos bytes. Com um escape (`\"`, `\n`, `\u00e9`) o texto precisa ser refeito. A leitura falha com "expected a borrowed string", como o primeiro exemplo mostra para um nome com aspas.
+- `Cow<'a, str>` com `#[serde(borrow)]` resolve: empresta quando pode (`Cow::Borrowed`) e aloca só quando há escape (`Cow::Owned`).
+- Empreste quando a cópia pesa. Para entregar a mensagem a outra tarefa, use um tipo com dono.
+- `#[serde(flatten)]` num campo traz as chaves dele para o nível do pai. Uma struct achatada reaproveita campos, e um mapa achatado recolhe as chaves que sobraram.
 - Dois cuidados: `flatten` não combina com `deny_unknown_fields`, e o mapa de sobras esconde um erro de digitação, como a chave ignorada do capítulo 2.
 - Veja o Rust Book, cap. 10.
 ```
@@ -604,3 +608,7 @@ Registro { codigo: 12, selo: Selo { carimbo: "NORTE", fiscal: 77 }, extras: {"co
 ## incidente-campo.log
 
 {{quiz:c5-incident-1}}
+
+## incidente-caixa.log
+
+{{quiz:c5-incident-2}}

@@ -117,7 +117,7 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
 - **Where it is:** in the core. Players spawn here.
 - **What it has:**
   - the dock;
-  - the **Duel Arena**: entering it joins the queue, and players can watch ongoing duels there;
+  - the **Duel Arena**: a button inside joins the queue (entering alone does not) [owner, 2026-12-22], and players can watch ongoing duels there;
   - a notice board with the weekly ranking and news;
   - benches and corners to chat;
   - doors to study rooms.
@@ -248,7 +248,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 ### 7.3 Content format and storage
 - **Source of truth: versioned files in Git, in two repositories** [owner]. This follows the "open teaching, closed competitive assessment" pattern: freeCodeCamp for teaching, LeetCode's hidden tests for assessment.
   - **Public, `lambdaria/content/`** (CC BY-SA 4.0): the lessons, one file per master and per language, covering chapters, `ideia.md` with notes, code examples with real outputs, extra and summary.
-  - **Private, `lambdaria-quiz`** (created by the owner): everything that assesses, meaning questions, traps, answer keys, the bosses' right techniques and the duel bank.
+  - **Private, `lambdaria-quiz`** (created by the owner): everything that assesses, meaning questions, traps, answer keys and the bosses' right techniques. Duels use the lesson questions, so there is no separate duel bank [owner, 2026-12-22].
     - It uses the same format and the same CI checks as the public repository.
     - Outsiders cannot see it; they use the in-game "report question" button instead.
 - **Format [proposal]:**
@@ -291,7 +291,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 ### 8.2 Chat
 - **Kinds of chat:**
   - speech bubbles on the map (style in section 11), with a typing indicator while someone writes;
-  - room chat (island, study room, duel);
+  - room chat (island, study room). A duel has no typed chat, only gestures [owner, 2026-12-22];
   - direct messages between friends.
 - **No automatic translation.** Plazas are split by language.
 
@@ -303,8 +303,8 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 - **Starting a duel:** by invite (a friend, or clicking a player) or through the Arena queue, which matches by similar rating.
 - **Topics:**
   - each player picks 2 and bans 1, alternating;
-  - only topics from masters that **both players have studied** can come up.
-- **Rounds:** 7 rounds of 20 s each. Faster correct answers score more.
+  - only topics from masters that **both players have finished** can come up, with those masters' lesson questions [owner, 2026-12-22].
+- **Rounds:** 7 rounds of 30 s each, with questions of up to 60 words [owner, 2026-12-22]. Faster correct answers score more.
 - **The server is the judge:** it keeps the answers and reveals results only at the end of each round.
 - **At the end:** each player sees the "why" of the questions they missed.
 - **Rating [proposal]:** simple Elo, used only for the queue.
@@ -331,11 +331,12 @@ Each track has at least one boss. The Java track already exceeds this minimum.
   - an action history.
 - **Privacy (GDPR and LGPD):**
   - a privacy policy and terms of use, in PT and EN;
-  - minimal data collection: GitHub id and login, display name, progress, friendships, duels;
+  - minimal data collection: GitHub id and login, display name, progress, friendships, and for duels only the rating and the number won, drawn and lost [owner, 2026-12-22];
   - data export;
   - account deletion;
   - chat messages kept for 30 days for moderation [proposal].
 - **Secrets:** GitHub OAuth, database and Cloudflare credentials live only in environment variables. Never in code, logs or commits.
+- **Moderation and privacy (M9):** see the [plan](../plans/m9-moderation-privacy.md) and ADRs [046](../../adr/046-moderation-roles.md), [047](../../adr/047-timed-sanctions.md), [048](../../adr/048-moderation-evidence-retention.md), [049](../../adr/049-accepting-new-terms.md) and [050](../../adr/050-question-reports.md), decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review; questions 1 (name and contact in the policy) and 9 (lawyer) are still open.
 - **The server decides** everything that scores or grants permission: answers, scores, positions, paths, and who is in which room.
 
 ## 10. Languages
@@ -406,7 +407,7 @@ lambdaria/
   - imported content (lessons and assessment, with version);
   - accounts and progress;
   - friendships and blocks;
-  - duels and ratings;
+  - per account, the duel rating and the number of duels won, drawn and lost; no list of duels [owner, 2026-12-22];
   - reports and moderation actions;
   - messages (kept 30 days).
   

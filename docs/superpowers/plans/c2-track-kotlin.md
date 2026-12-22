@@ -358,7 +358,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "kotlin"` accepted);
   - `crates/content/src/main.rs` (`--track kotlin` in the parser and the usage text);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `kotlin-content` tree, like the Rust one).
 - Modify `.github/workflows/content.yml`: the new job `kotlin-examples`, and the header comment.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "Kotlin (C2 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -398,7 +398,7 @@ pub trait Runner {
 - **Compiling.**
   - Each example compiles into its own output folder `ex-<index>/`, with its file written under the heading's name (so `preco.kt` gives `PrecoKt` and stack traces say `preco.kt`).
   - **Batch compile in `prepare`.** Starting a JVM and warming the compiler costs seconds per file. The suggested design compiles every example of the run in one long-lived JVM, calling the compiler once per example through a small driver, and keeps each example's diagnostics and exit code apart. Compile-only examples are compiled one by one when judged, like Rust's `cargo build` members. The Dev may choose another design if it meets the time limits in "Done when".
-  - **A compile cache.** An example whose code, pins, command and compiler version hash to an existing entry in `$LAMBDARIA_KOTLIN_EXAMPLES_CACHE` (default: a folder in the system's temporary folder) reuses its classes and recorded diagnostics. The `content` workflow caches that folder, so a content PR recompiles only the examples it changed. Two runs at once must not share it.
+  - **A compile cache.** An example whose code, pins, command and compiler version hash to an existing entry in `$LAMBDARIA_KOTLIN_EXAMPLES_CACHE` (default: `lambdaria/kotlin-examples` in the user's cache folder) reuses its classes and recorded diagnostics. The `content` workflow caches that folder, so a content PR recompiles only the examples it changed. Two runs at once must not share it.
   - The compile step has its own limit, 15 minutes for the whole set, like Rust's `BUILD_LIMIT`.
 - **The command decides the mode.** `files.command` must have one of these shapes. Anything else stops the run. `<file>` is the heading's file name, `<Class>` its generated class (`PrecoKt`) or a class the file declares; the runner checks that both match the heading.
 
@@ -432,7 +432,7 @@ pub trait Runner {
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - `actions/cache` for `~/.m2/repository` keyed on `kotlin-version.toml`, `pins.toml` and `lock.txt`, and for `$LAMBDARIA_KOTLIN_EXAMPLES_CACHE` keyed on those files plus `content/**` with a restore key, so later runs start warm;
   - a "versions" step printing `java -version`, the compiler version and `psql --version`;
-  - the Kotlin runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_`), then `run-examples content --track kotlin --lang pt`, then `--lang en`;
+  - the Kotlin runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::kotlin_`), then `run-examples content --track kotlin --lang pt`, then `--lang en`;
   - `timeout-minutes: 30`;
   - the other jobs skip the `kotlin_` tests (`--skip kotlin_`), as `java-examples` skips the Rust ones;
   - the existing path filters already cover `crates/content/data/**`; the `concurrency` group already cancels superseded PR runs.
@@ -479,7 +479,7 @@ pub trait Runner {
   - `missing_kotlin_toolchain_is_an_error`;
   - `postgresql_pin_needs_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless a JDK and the pinned compiler (and `DATABASE_URL` for the database fixture) are present. `kotlin-examples` runs them with `--ignored kotlin_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless a JDK and the pinned compiler (and `DATABASE_URL` for the database fixture) are present. `kotlin-examples` runs them with `--ignored kotlin_`. They cover:
   - `kotlin_example_runs_and_matches` (a hello-world with a string template);
   - `kotlin_exception_example_matches` (an uncaught `IllegalStateException` from `check`);
   - `kotlin_compile_error_matches` (a `val` reassigned and a nullable dereferenced, the real diagnostics);
@@ -509,7 +509,7 @@ pub trait Runner {
 - `content.yml` has all three jobs green.
 - **Commands QA Lambdaria runs from a clean checkout:**
   - `cargo test -p lambdaria-content --locked`;
-  - with a JDK and `DATABASE_URL` set: `cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_`;
+  - with a JDK and `DATABASE_URL` set: `cargo test -p lambdaria-content --locked --test it -- --ignored run::kotlin_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/kotlin-content --track kotlin --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
@@ -1083,7 +1083,7 @@ The counts are read from the C0 tagging table, as in C1. The Conteúdo bot confi
 
 **Files:**
 - Create `docs/manual-tests/c2-kotlin-track.md`, the checklist below, rerun by QA Conteúdo whenever Kotlin content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C2 · Kotlin: done", keeps the owner's track order (Python next), and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

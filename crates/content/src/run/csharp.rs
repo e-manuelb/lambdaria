@@ -24,7 +24,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
-use std::fs;
+use std::fs::{self, File};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -81,6 +82,9 @@ pub const NO_WARNINGS_ISLAND: &str = "csharp/csharp-fundamentals/";
 /// The variable that names the cache folder.
 pub const CACHE_VAR: &str = "LAMBDARIA_CSHARP_EXAMPLES_CACHE";
 
+/// The file in the cache folder that `lock_cache` locks.
+const LOCK_FILE: &str = "runner.lock";
+
 /// The exit code of a .NET program that dies of an unhandled exception
 /// (`128 + SIGABRT`).
 pub const UNHANDLED_EXIT: i32 = 134;
@@ -107,12 +111,30 @@ pub const PROPERTIES: [&str; 4] = [
 
 /// The cache folder: the NuGet packages and the SDK's home. It is
 /// `LAMBDARIA_CSHARP_EXAMPLES_CACHE` when set (the `content` workflow sets
-/// it to the folder it caches), otherwise a folder in the temporary folder.
+/// it to the folder it caches), otherwise `csharp-examples` in the user's
+/// cache folder (`super::cache`).
 pub fn cache_dir() -> PathBuf {
-    match env::var_os(CACHE_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-csharp-examples-cache"),
-    }
+    super::cache::cache_dir(CACHE_VAR, "csharp-examples")
+}
+
+/// Waits for the exclusive use of the files that every run writes in the
+/// cache folder (`pins/` and `toolchain-check/`). Without it, one run
+/// truncates a file while another run's `dotnet` reads it. The lock lasts
+/// until the returned file is dropped.
+// Book ch. 4 (ownership) and ch. 15 (`Drop`): the returned `File` owns the
+// lock, so it is released when the caller's variable goes out of scope, also
+// when `?` returns early.
+// Book ch. 16 (shared state): it works like a `Mutex`, but the operating
+// system keeps it, so it also holds between two processes.
+fn lock_cache(cache: &Path) -> io::Result<File> {
+    fs::create_dir_all(cache)?;
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cache.join(LOCK_FILE))?;
+    file.lock()?;
+    Ok(file)
 }
 
 /// The pin table: each pin name with the NuGet ids it allows.
@@ -883,6 +905,8 @@ fn query(dotnet: &Path, cache: &Path, dir: &Path, args: &[&str]) -> Result<Strin
 /// Checks the SDK of `global.json` and the runtimes the examples need, and
 /// finds the SDK's root.
 fn check_dotnet(dotnet: &Path, cache: &Path, pins: &Pins) -> Result<Info, String> {
+    // The name keeps the file, and so the lock, until the function returns.
+    let _lock = lock_cache(cache).map_err(|err| format!("{}: {err}", cache.display()))?;
     let dir = cache.join("toolchain-check");
     fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
     fs::write(dir.join("global.json"), GLOBAL_JSON).map_err(|err| err.to_string())?;
@@ -1047,6 +1071,9 @@ impl CSharpRunner {
     /// One locked restore of `pins.csproj` from nuget.org into the packages
     /// folder; fails when the lock does not match.
     fn restore(&self, deadline: Instant) -> Result<(), RunError> {
+        // Held through the restore, which reads these files and writes
+        // `pins/obj/`.
+        let _lock = lock_cache(&self.cache).map_err(|err| RunError::io(&self.cache, &err))?;
         let dir = self.cache.join("pins");
         Self::write_pin_files(&dir, NUGET_CONFIG)?;
         Self::write(&dir.join("pins.csproj"), PINS_CSPROJ)?;
@@ -2023,15 +2050,15 @@ mod tests {
             .unwrap();
         assert_eq!(verdict, Verdict::TimedOut);
         let pid = fs::read_to_string(root.join("bin/dotnet.pid")).unwrap();
-        // `kill -0` only asks whether the process exists. A killed process
-        // stays listed until its new parent collects it, hence the retries.
-        let alive = || {
-            Command::new("kill")
-                .args(["-0", pid.trim()])
-                .stderr(std::process::Stdio::null())
-                .status()
-                .unwrap()
-                .success()
+        // A killed process stays listed, as a zombie, until its new parent
+        // collects it (in a container that may be never): that is not alive.
+        let pid_number = pid.trim().parse().expect("a process id");
+        let alive = || match fs::read_to_string(format!("/proc/{pid_number}/stat")) {
+            Ok(stat) => !stat.contains(") Z "),
+            Err(_) if Path::new("/proc").is_dir() => false,
+            // No `/proc` (macOS): ask the system.
+            Err(_) => rustix::process::Pid::from_raw(pid_number)
+                .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok()),
         };
         let started = Instant::now();
         while alive() && started.elapsed() < Duration::from_secs(5) {
@@ -2086,5 +2113,25 @@ mod tests {
         let message = bare.check_toolchain().unwrap_err().to_string();
         assert!(message.contains("Microsoft.NETCore.App"), "{message}");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_cache_lock_has_one_holder_at_a_time() {
+        let cache = env::temp_dir().join(format!("lambdaria-cs-lock-{}", std::process::id()));
+        let held = lock_cache(&cache).expect("the lock is taken");
+        let other = File::open(cache.join(LOCK_FILE)).expect("the lock file exists");
+        assert!(other.try_lock().is_err(), "a second holder must wait");
+        drop(held);
+        // Another test may be starting a process right now: until it calls
+        // `exec`, the child holds a copy of `held`, and so the lock.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while other.try_lock().is_err() {
+            assert!(
+                Instant::now() < deadline,
+                "dropping the file releases the lock"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        fs::remove_dir_all(&cache).expect("the folder is removed");
     }
 }

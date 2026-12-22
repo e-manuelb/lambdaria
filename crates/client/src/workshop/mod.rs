@@ -10,7 +10,9 @@
 //! times out (or fails in the worker) terminates its worker, and the next
 //! run starts a new one; Pyodide's files then come from the browser cache.
 
+pub mod indent;
 pub mod outcome;
+pub mod panel;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,15 +25,11 @@ use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_futures::js_sys::{Function, Promise};
 use web_sys::{ErrorEvent, Event, MessageEvent, Window, Worker, WorkerOptions, WorkerType};
 
-use outcome::{READY_MESSAGE, parse_outcome};
+use outcome::{WorkerNews, parse_news, parse_outcome};
+use panel::stall_limit;
 
 /// How long a run may take before its worker is terminated.
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// How long a new worker may take to load Pyodide (about 5.3 MiB the first
-/// time, ADR 043) before the run gives up. Not the player's time limit:
-/// that starts only once the runtime is ready.
-const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Where Trunk copies the worker script (`index.html`). `_headers` gives
 /// this path the strict policy of ADR 043.
@@ -45,46 +43,67 @@ thread_local! {
     static IDLE_WORKER: RefCell<Option<Worker>> = const { RefCell::new(None) };
 }
 
-/// Runs `code`, then `tests`, and answers how it went. Never panics: every
-/// failure (the worker cannot start, the runtime does not load, a bad
-/// message) is a `RunOutcome::Error`.
-pub async fn run_python(code: &str, tests: &str) -> RunOutcome {
-    let worker = match ready_worker().await {
-        Ok(worker) => worker,
-        Err(outcome) => return outcome,
-    };
+/// The runtime could not be downloaded or started; the text is for the
+/// console, not for the player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadFailed(pub String);
+
+/// Whether a loaded worker is waiting, so a run needs no download.
+pub fn is_ready() -> bool {
+    IDLE_WORKER.with(|slot| slot.borrow().is_some())
+}
+
+/// Downloads and starts the runtime, unless a worker already has it.
+/// `on_progress` gets the bytes received so far.
+pub async fn prepare(on_progress: impl Fn(u64)) -> Result<(), LoadFailed> {
+    ready_worker(on_progress).await.map(put_back)
+}
+
+/// Runs `code`, then `tests`, and answers how it went. Never panics: a
+/// failure of the run itself (a bad message, a worker that broke) is a
+/// `RunOutcome::Error`; a runtime that does not load is a `LoadFailed`.
+pub async fn run_python(code: &str, tests: &str) -> Result<RunOutcome, LoadFailed> {
+    let worker = ready_worker(|_| {}).await?;
     let job = serde_json::json!({ "code": code, "tests": tests }).to_string();
     if let Err(message) = worker.post(&job) {
-        return RunOutcome::Error { message };
+        return Ok(RunOutcome::Error { message });
     }
     // Book ch. 6 (match): one arm per way the wait can end; the compiler
     // checks that none is forgotten.
-    match worker.next_message(RUN_TIMEOUT).await {
+    let outcome = match worker.next_message(RUN_TIMEOUT).await {
         Answer::Message(text) => {
             let outcome = parse_outcome(&text);
             if !matches!(outcome, RunOutcome::Error { .. }) {
                 // A healthy worker: keep it for the next run. After an
                 // error it is dropped (terminated) instead, so a worker the
                 // code may have broken never takes another job.
-                let worker = worker.keep();
-                // Two runs at once each had a worker, and only one is kept.
-                // Dropping a JS handle does not stop its worker, so the
-                // one replaced here is terminated.
-                let replaced = IDLE_WORKER.with(|slot| slot.replace(Some(worker)));
-                if let Some(replaced) = replaced {
-                    replaced.terminate();
-                }
+                put_back(worker);
             }
             outcome
         }
         Answer::Failed(message) => RunOutcome::Error { message },
         // `worker` is dropped here, which terminates it (see `Running`).
         Answer::TimedOut => RunOutcome::Timeout,
+    };
+    Ok(outcome)
+}
+
+/// Keeps a healthy worker for the next run.
+fn put_back(worker: Running) {
+    let worker = worker.keep();
+    // Two runs at once each had a worker, and only one is kept. Dropping a
+    // JS handle does not stop its worker, so the one replaced here is
+    // terminated.
+    let replaced = IDLE_WORKER.with(|slot| slot.replace(Some(worker)));
+    if let Some(replaced) = replaced {
+        replaced.terminate();
     }
 }
 
-/// The kept worker, or a new one once it has loaded Pyodide.
-async fn ready_worker() -> Result<Running, RunOutcome> {
+/// The kept worker, or a new one once it has loaded Pyodide. The wait has
+/// no fixed total, since a slow connection may need minutes; it gives up
+/// when nothing moves for `stall_limit`.
+async fn ready_worker(on_progress: impl Fn(u64)) -> Result<Running, LoadFailed> {
     // Book ch. 6 (Option): `take` moves the worker out and leaves `None`,
     // so two runs at once never share a worker.
     if let Some(worker) = IDLE_WORKER.with(|slot| slot.borrow_mut().take()) {
@@ -92,18 +111,28 @@ async fn ready_worker() -> Result<Running, RunOutcome> {
     }
     let options = WorkerOptions::new();
     options.set_type(WorkerType::Module);
-    let worker = Worker::new_with_options(WORKER_URL, &options).map_err(|e| RunOutcome::Error {
-        message: format!("worker did not start: {e:?}"),
-    })?;
+    let worker = Worker::new_with_options(WORKER_URL, &options)
+        .map_err(|e| LoadFailed(format!("worker did not start: {e:?}")))?;
     let worker = Running(Some(worker));
-    match worker.next_message(LOAD_TIMEOUT).await {
-        Answer::Message(text) if text == READY_MESSAGE => Ok(worker),
-        // The worker reports a failed load as an outcome.
-        Answer::Message(text) => Err(parse_outcome(&text)),
-        Answer::Failed(message) => Err(RunOutcome::Error { message }),
-        Answer::TimedOut => Err(RunOutcome::Error {
-            message: "runtime did not load in time".into(),
-        }),
+    let mut loaded = 0;
+    // Between two waits nobody listens, but no message is lost: this
+    // function goes on in a microtask, before the browser delivers the
+    // worker's next message.
+    loop {
+        match worker.next_message(stall_limit(loaded)).await {
+            Answer::Message(text) => match parse_news(&text) {
+                WorkerNews::Ready => return Ok(worker),
+                WorkerNews::Loaded(bytes) => {
+                    loaded = bytes;
+                    on_progress(bytes);
+                }
+                WorkerNews::LoadFailed(why) => return Err(LoadFailed(why)),
+            },
+            Answer::Failed(why) => return Err(LoadFailed(why)),
+            Answer::TimedOut => {
+                return Err(LoadFailed(format!("stalled after {loaded} bytes")));
+            }
+        }
     }
 }
 

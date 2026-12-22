@@ -1,25 +1,25 @@
 # M6 · Duel Implementation Plan
 
-> **Status:** Partly approved; questions 1, 2, 3, 5 and 8 wait for the owner; no code task starts before. Written on 2026-12-22 against `main` at 6847c5e.
+> **Status:** Approved. The five spec changes were accepted by the owner on 2026-12-22; the other decisions were decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Written on 2026-12-22 against `main` at 6847c5e.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
-## Open questions for the owner
+## Spec changes accepted by the owner on 2026-12-22
 
-The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 ban each, only topics both have studied, 7 rounds, faster right answers score more, the server judges, the "why" at the end, a simple rating used only by the queue, and spectators. These five answers **would change something the spec says**, so only the owner gives them. The tasks below follow the recommendations. The numbers are the ones the plan was first reviewed with.
+The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 ban each, only topics both have studied, 7 rounds, faster right answers score more, the server judges, the "why" at the end, a simple rating used only by the queue, and spectators. The five points below changed something the spec said. They were accepted by the owner on 2026-12-22, and the spec now says the same. Points keep the numbers the plan was first reviewed with.
 
-- **Question 1.** **20 or 30 seconds per round?** The spec says 20. At about 200 words a minute (an estimate, not a measurement), 20 seconds are enough to read some 40 words and think a little; 30 seconds, some 60. Counting question, options and code, in the longer of the two languages, and leaving out "click the line" questions (counted on 2026-12-22, all tracks together, before the rule about shared tracks):
+- **Change 1.** **20 or 30 seconds per round?** The spec said 20. At about 200 words a minute (an estimate, not a measurement), 20 seconds are enough to read some 40 words and think a little; 30 seconds, some 60. Counting question, options and code, in the longer of the two languages, and leaving out "click the line" questions (counted on 2026-12-22, all tracks together, before the rule about shared tracks):
 
    | Limit | Questions that fit today | Middle master | Weakest master |
    |---|---|---|---|
    | 40 words (20 s) | 995 | 3 | 0 |
    | 60 words (30 s) | 2,591 | 10 | 4 |
 
-   **Recommendation:** 30 seconds and 60 words. A round ends as soon as both have answered, so quick players do not wait. Keeping 20 seconds means either few topics or writing a new bank of short questions.
-- **Question 2.** **Which questions?** The spec names a private duel bank (section 7.3), and M3 left the choice for M6. **Recommendation:** the lesson questions of masters both players have finished. Both have met them, so it is fair, and the duel becomes a review. A bank only for duels would be new content for every master; it can come later without changing the rules.
-- **Question 3.** **Does entering the Arena join the queue by itself?** The spec says yes, but people also go in to watch. **Recommendation:** no. Inside, one button says "Find an opponent". The place in the queue stays while the player walks around the world. Starting a lesson, a review or a boss fight gives it up.
-- **Question 5.** **Chat between the two players?** Spec 8.2 lists a duel room chat. **Recommendation:** not in version 1. The rounds leave no time to type, the opponent is often a stranger, and it would be one more chat to moderate. The two existing gestures (wave and dance) are shown on the duel screen instead.
-- **Question 8.** **What do we store?** The spec lists duels and ratings among the stored data. **Recommendation:** less than that: per account, the rating and how many queue duels were won, drawn and lost. No list of duels, no opponent, no answers. The privacy policy gets a sentence about it, so that task waits for your merge; the rest of M6 does not.
+   30 seconds and 60 words. A round ends as soon as both have answered, so quick players do not wait. Keeping 20 seconds would have meant either few topics or a new bank of short questions.
+- **Change 2.** **Which questions?** The spec named a private duel bank (section 7.3), and M3 left the choice for M6. The lesson questions of masters both players have finished. Both have met them, so it is fair, and the duel becomes a review. A bank only for duels would be new content for every master; it can come later without changing the rules.
+- **Change 3.** **Does entering the Arena join the queue by itself?** The spec said yes, but people also go in to watch. No. Inside, one button says "Find an opponent". The place in the queue stays while the player walks around the world. Starting a lesson, a review or a boss fight gives it up.
+- **Change 5.** **Chat between the two players?** Spec 8.2 listed a duel room chat. Not in version 1. The rounds leave no time to type, the opponent is often a stranger, and it would be one more chat to moderate. The two existing gestures (wave and dance) are shown on the duel screen instead.
+- **Change 8.** **What do we store?** The spec listed duels and ratings among the stored data. Less than that: per account, the rating and how many queue duels were won, drawn and lost. No list of duels, no opponent, no answers. The privacy policy gets a sentence about it, so that task waits for the owner's merge; the rest of M6 does not.
 
 ## Product decisions
 
@@ -60,7 +60,7 @@ Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the
   - `rooms.rs`: the Arena as a room of each plaza copy;
   - one migration, in Task 13 only.
 - **`client`:** `study/duel.rs` (new, the state driven by server messages), `ui/duel/` (new), and additions to the player card, the friends panel and the scene.
-- **A duel is not a room.** The two players may be in different plazas and languages. Their characters stay where they are, and the duel is a screen on top of the world. This changes the spec's section 12 wording ("rooms cover … duels"), which leaves the exact shape to the builder.
+- **A duel is not a room.** The two players may be in different plazas and languages. Their characters stay where they are, and the duel is a screen on top of the world. The spec's section 12.3 counts duels among the rooms but leaves the exact shape to the builder.
 
 ```
 invite accepted ─┐
@@ -77,9 +77,9 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 | ADR | Decision |
 |---|---|
-| Duel rules and questions | Questions 1 and 2, decision 10 and the rules below |
+| Duel rules and questions | Changes 1, 2, 3 and 5, decision 10 and the rules below |
 | A duel is its own task, found by account | Not a room, not tied to a connection: a player who reconnects joins it again. It never touches the database; the result goes out through a queue to a writer. |
-| Duel rating | Elo, start 1200, K = 32, never below 100; queue duels only; what is stored and for how long |
+| Duel rating | Elo, start 1200, K = 32, never below 100; queue duels only; what is stored (change 8) and for how long |
 
 **The rules, settled here so no task reopens them:**
 
@@ -96,7 +96,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 ## Global Constraints
 
-- **Starts after** the approval. Task 8 needs M5's Tasks 8 and 9. The client tasks need M4.6's Task 14. Tasks 1 to 7 need neither.
+- **Can start now:** the plan is approved. Task 8 needs M5's Tasks 8 and 9. The client tasks need M4.6's Task 14. Tasks 1 to 7 need neither.
 - **Carried over from M0–M4.5:** the `shared` purity rule; English in the repository, PT only in `pt` Fluent files and `docs/legal/*.pt.md`; teaching comments `// Book ch. N (topic): ...`; every visible text is a Fluent key, in both languages; no AI attribution in titles, bodies or comments, and the commit trailer of the model that wrote it.
 - **Nothing helps a cheat.** No message, log or error says which option is right, not even to the player who answered. Each player's options have their own order. A message for a round that is over, a second answer or an option not offered changes nothing.
 - **Mutes and blocks** use the same set the connection already has (`safety.rs`): no invite, no pairing and no watching across them, and every refusal reads "not available" (ADR 027).
@@ -134,18 +134,18 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 ### Task 1: The three ADRs (docs)
 
-**Not visual:** QA only. Starts after the approval.
+**Not visual:** QA only. Can start now.
 
-**Files:** create the three ADRs of the table in `docs/adr/`; modify `docs/adr/README.md`; add a dated note to ADR 030, which left the choice of questions to M6; change the spec's 6.2, 7.3, 8.2, 8.4, 9 and 12 where an answer changes them, marked `[owner]` with the date.
+**Files:** create the three ADRs of the table in `docs/adr/`; modify `docs/adr/README.md`; add a dated note to ADR 030, which left the choice of questions to M6, and to ADR 004, which still names a duel bank. The spec already carries the owner's five changes.
 
-- [ ] Write them with the answers given, not the recommendations, where they differ, and update this plan where an answer changes a task.
+- [ ] Write them from the changes and decisions at the top of this plan, saying who decided each.
 - [ ] **Commit.** `docs(adr): duel rules, duel task and rating`
 
-**Done when:** each answer above is in an ADR and `ci` is green.
+**Done when:** each change and decision above is in an ADR and `ci` is green.
 
 ### Task 2: Duel reference (Designer)
 
-**Visual:** approved by the owner, or by the Tech Lead under a delegation in force. Starts after the approval and M4.6's Task 1 (final style reference). In parallel with Tasks 1 and 3 to 8.
+**Visual:** approved by the owner, or by the Tech Lead under a delegation in force. Starts after M4.6's Task 1 (final style reference). In parallel with Tasks 1 and 3 to 8.
 
 **Output:** `~/OpenBot/Shared/lambdaria-design/briefs/m6-duel/`, desktop 1000×800 and phone 360×800, Light and Night.
 
@@ -166,7 +166,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 ### Task 3: The duel machine (shared)
 
-**Not visual:** QA only. Starts after the approval, in parallel with Tasks 1 and 2.
+**Not visual:** QA only. Can start now, in parallel with Tasks 1 and 2.
 
 **Files:** create `crates/shared/src/duel.rs`; modify `crates/shared/src/lib.rs`.
 
@@ -338,7 +338,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 **Files:** create `crates/server/migrations/<next>_duel_ratings.sql`; modify `crates/server/src/duel/`, `privacy.rs`, `tests/{duel,privacy}.rs`, `docs/legal/privacy.{en,pt}.md`.
 
-- [ ] One table, one row per account: rating, won, drawn, lost, last change; `ON DELETE CASCADE`; expand-only. The previous server image runs on the new schema.
+- [ ] One table, one row per account: rating, won, drawn and lost, nothing else; `ON DELETE CASCADE`; expand-only. The previous server image runs on the new schema.
 - [ ] A finished queue duel updates both rows in one transaction, outside the duel task. If the save fails, neither changes, and the players still see their result.
 - [ ] The row joins the export and `rows_naming` (ADR 028).
 - [ ] The policy says what we keep about duels, for what, and that it goes with the account. It also says that opponents and spectators see your name, your character and your score.

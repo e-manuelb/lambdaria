@@ -6,21 +6,33 @@
 /lambdaria-client-*
   Cache-Control: public, max-age=31536000, immutable
 
+# The game's styles, one file per area: /styles/<area>-<hash>.css. Trunk
+# writes nothing else in this folder (see index.html), so keep files without
+# a hash out of it. Like the rule above, this one also reaches the 404 of a
+# missing file, so a browser could keep that 404 until the file's content,
+# and so its name, changes. We accept that risk: a deploy sends the page and
+# the files it names together.
+/styles/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # The page names the current hashed files, so it must always be checked.
 /
   Cache-Control: no-cache
 /index.html
   Cache-Control: no-cache
 
-# The workshop runtimes (ADR 043). The version is in the path, so a new
-# version gets new names and the old files can be kept forever. The policy
+# The workshop runtimes (ADR 043). The browser keeps them, and asks before
+# each use: the ETag answers 304 without the file. Not `immutable`, although
+# the version is in the path, because a rule here also reaches the 404 of a
+# path it matches: a file missing for a minute in a deploy would stay
+# missing in that browser for a year. The policy
 # applies when a file is run as a document or a worker script: scripts and
 # wasm only from our origin, fetches only from our origin, nothing else.
 # `'wasm-unsafe-eval'` lets WebAssembly compile; `'unsafe-eval'` is not
 # needed (checked in ADR 043). No other rule matches these paths, so no
 # header is joined with another one.
 /runtimes/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: no-cache
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
 
 # The workshop's Python runner (M4.5 Task 14). A worker's policy comes from

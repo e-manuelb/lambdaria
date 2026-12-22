@@ -97,6 +97,7 @@ Technical choices settled here, so no task has to reopen them:
 - **Carried over from M0–M4.5:** the `shared` purity rule; English in the repository, PT only in `pt` Fluent files and `docs/legal/*.pt.md`; teaching comments `// Book ch. N (topic): ...`; every visible text is a Fluent key, in both languages; no AI attribution in titles, bodies or comments, and the commit trailer of the model that wrote it.
 - **No answer leaves early.** The right technique or option is sent only in the result of its own turn. No message, log or error carries it before, and "how many options can still be removed" is computed without telling which.
 - **The server decides** who is in the group, whose turn it is, the clock, the helps and the victory.
+- **Test layout.** Integration tests are modules of two binaries: `crates/server/tests/it/` and, for tests that read the logs, `crates/server/tests/logs/`. A new test file goes in one of these folders and gets a `mod` line in its `main.rs`; a `.rs` file placed directly in `tests/` would become a separate binary.
 - **Logs carry counts only:** groups opened, started, won, lost, players per group, turns passed. Never a name, a player id, an account id or a pick.
 - **Bounded:** one group per connection; 4 players per group; 8 open signs per arena; every group message counts in the study rate limit; each member's channel holds 32 messages, and a full one takes that player out of the group without closing their connection.
 - **Budget: US$ 0 added.** No new service.
@@ -118,7 +119,7 @@ Technical choices settled here, so no task has to reopen them:
 ## Review Focus
 
 1. **No leak.** With four sockets open, no frame before the result shows the answer, to the player or to the others.
-2. **The solo fight is untouched.** Every test of `battle.rs`, `boss.rs` and `tests/boss.rs` passes unchanged.
+2. **The solo fight is untouched.** Every test of `battle.rs`, `boss.rs` and `tests/it/boss.rs` passes unchanged.
 3. **No stuck group.** Whatever a player does (closes the tab, sails away, opens a lesson, signs in elsewhere, stays silent), the others go on within one turn's clock.
 4. **Late and doubled messages** (an answer after the clock, two helps at once, "Continue" twice) change nothing they should not.
 5. **Everyone's victory is their own.** One member's database error does not take the victory from the others.
@@ -215,13 +216,13 @@ Technical choices settled here, so no task has to reopen them:
 
 **Rust Book:** ch. 7 (modules), ch. 10 (borrowing across functions), ch. 13 (iterators).
 
-**Done when:** `tests/boss.rs` passes unchanged and the new tests pass.
+**Done when:** `tests/it/boss.rs` passes unchanged and the new tests pass.
 
 ### Task 6: The group task, the sign and the lobby (server)
 
 **Not visual:** QA only. Starts after Tasks 4 and 5. **Conflict risk:** `ws.rs`, `room.rs`, `rooms.rs`.
 
-**Files:** create `crates/server/src/group.rs` and `crates/server/tests/group.rs`; modify `lib.rs`, `room.rs`, `rooms.rs`, `ws.rs`.
+**Files:** create `crates/server/src/group.rs` and `crates/server/tests/it/group.rs`; modify `lib.rs`, `room.rs`, `rooms.rs`, `ws.rs`.
 
 - [ ] A registry inside `Rooms`: group id to the task's inbox. An entry is removed when its task ends, by any path.
 - [ ] `OpenGroup`: the connection must be in the arena of the boss's island. It reloads its progress and applies the same check as `StartBoss` (`boss_available`, the guest rule), then ends any chapter, review or solo fight, and starts the task.
@@ -239,7 +240,7 @@ Technical choices settled here, so no task has to reopen them:
 
 **Not visual:** QA only. Starts after Task 6. **Conflict risk:** `ws.rs`.
 
-**Files:** modify `crates/server/src/{group,ws}.rs`, `tests/group.rs`; create `tests/group_logs.rs`.
+**Files:** modify `crates/server/src/{group,ws}.rs`, `tests/it/group.rs`; create `tests/logs/group_logs.rs`.
 
 - [ ] `StartGroup` by the leader with 2 or more: close the sign, send `BossStarted` and the first turn.
 - [ ] Turn clock and result wait with Tokio's timer in the group task; durations in `Settings`, so tests shorten them. No clock with one player left.

@@ -1,0 +1,108 @@
+id = "js-fastify-routes-and-schemas"
+order = 2
+techniques = ["validate-with-a-route-schema", "filter-output-with-a-response-schema", "test-routes-with-inject"]
+topic = "backend"
+
+[npc_look]
+skin = "#a8704c"
+hair = "#111111"
+shirt = "#8a5a9e"
+pants = "#33404f"
+hat = "#c2782f"
+dress = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-runtime-validation", "js-node-http"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeira_rota.ts"
+role = "example"
+lang = "typescript"
+deps = ["fastify"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "validar.ts"
+role = "example"
+lang = "typescript"
+deps = ["fastify"]
+
+[[chapters.files]]
+name = "incidente_campo.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saida.ts"
+role = "example"
+lang = "typescript"
+deps = ["fastify"]
+
+[[chapters.files]]
+name = "armadilha_perfil.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_sumiu.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ganchos.ts"
+role = "example"
+lang = "typescript"
+deps = ["fastify"]
+
+[[chapters.files]]
+name = "incidente_tratador.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tipada.ts"
+role = "example"
+lang = "typescript"
+deps = ["fastify"]

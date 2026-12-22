@@ -83,7 +83,7 @@ pub fn field_text(lang: Lang, field: Field) -> Option<String> {
     let key = field.key()?;
     let number = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     Some(match field {
-        Field::Write | Field::Guest => t(lang, key),
+        Field::Write | Field::Guest | Field::Muted => t(lang, key),
         Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
         Field::SlowDown { seconds } => t_with(lang, key, &[("seconds", number(seconds))]),
         // Book ch. 6 (match): one message with a `$missing` selector

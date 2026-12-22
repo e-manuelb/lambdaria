@@ -73,6 +73,11 @@ pub enum Ended {
     Deleted,
     /// A newer connection of the account took this one's place (ADR 039).
     Replaced,
+    /// The account is under a ban (M9 Task 6). The connection finds it in
+    /// the database, at its join or after a [`Notice::Sanctions`]. The seats
+    /// keep no mark of it, unlike a deletion: once the ban is over, the
+    /// account just plays again.
+    Banned,
 }
 
 /// News for the connection holding an account's seat, from outside it
@@ -83,6 +88,11 @@ pub enum Notice {
     /// connection reads its progress again and sends it, then one
     /// `IslandOpened` per island in `opened`.
     Claimed { opened: BTreeSet<IslandRef> },
+    /// A moderator gave the account a sanction, or lifted one (M9 Task 5):
+    /// the connection reads its sanctions again, and a ban ends it. The
+    /// notice carries none of them, so what counts is always what the
+    /// database says.
+    Sanctions,
 }
 
 /// Every account's seat: who plays it now, and the accounts deleted.
@@ -327,9 +337,10 @@ impl Rooms {
     pub fn take_seat(self: &Arc<Self>, account: i64) -> Seat {
         let (end, ended) = oneshot::channel();
         // Book ch. 16 (message passing): an unbounded channel, as for the
-        // rooms' inboxes. Notices come from the account's own requests,
-        // which each wait on the database first, and the connection
-        // handles them as they come, so the queue stays short.
+        // rooms' inboxes. Notices come from the account's own requests and
+        // from moderators' decisions, which each wait on the database
+        // first, and the connection handles them as they come, so the
+        // queue stays short.
         let (notices, notice_rx) = mpsc::unbounded_channel();
         let number = self.next_seat.fetch_add(1, Ordering::Relaxed);
         let now = tokio::time::Instant::now();
@@ -367,6 +378,10 @@ impl Rooms {
     /// Sends `notice` to the connection holding the seat of `account`, if
     /// one does. Returns whether one did: with none, the news is simply
     /// not needed, as the next connection reads everything at its join.
+    ///
+    /// That holds for a connection still joining too: it takes the seat
+    /// first and reads after, so a change is either in what it reads or in
+    /// a notice waiting for it.
     pub fn notify(&self, account: i64, notice: Notice) -> bool {
         let seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
         // Book ch. 16 (message passing): the request only puts the notice
@@ -948,7 +963,7 @@ mod tests {
     }
 
     /// The fixture plaza with a dock and the JVM island and arena, as in
-    /// `tests/world.rs`.
+    /// `tests/it/world.rs`.
     fn dock_maps() -> &'static lambdaria_shared::map::MapSet {
         use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, MapSet};
         static MAPS: std::sync::OnceLock<MapSet> = std::sync::OnceLock::new();

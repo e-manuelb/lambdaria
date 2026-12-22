@@ -581,6 +581,10 @@ painel chamado
 19 = "Instalado no grupo, não na aplicação."
 ```
 
+## incidente-folha.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: embeddedServer e o motor
 
 - `embeddedServer(Netty, port = 8080) { modulo() }` monta um servidor de verdade.
@@ -640,3 +644,7 @@ iniciado: nao
 16 = "O motor é o do Netty."
 17 = "O `start` nunca foi chamado."
 ```
+
+## incidente-escala.log
+
+{{quiz:c5-incident-1}}

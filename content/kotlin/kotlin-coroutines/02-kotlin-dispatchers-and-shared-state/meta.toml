@@ -89,6 +89,12 @@ lang = "kotlin"
 command = "kotlinc -cp \"libs/*\" um_por_vez.kt -d out && java -cp \"out:libs/*\" Um_por_vezKt"
 deps = ["coroutines"]
 
+[[chapters.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 
@@ -110,6 +116,12 @@ role = "example"
 lang = "kotlin"
 command = "kotlinc -cp \"libs/*\" segura.kt -d out && java -cp \"out:libs/*\" SeguraKt"
 deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-ingressos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
 
 [[chapters]]
 index = 5

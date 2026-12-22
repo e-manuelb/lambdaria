@@ -29,6 +29,8 @@ pub struct Config {
     pub client_origin: Option<String>,
     /// Who may sign in, from `LAMBDARIA_LOGIN_ALLOWLIST`.
     pub login_allowlist: Allowlist,
+    /// Who owns this server in moderation, from `LAMBDARIA_OWNERS`.
+    pub owners: Owners,
     /// The GitHub OAuth app's client id, from `LAMBDARIA_GITHUB_CLIENT_ID`
     /// (public: it shows in the sign-in URL). Unset or empty: `None`.
     pub github_client_id: Option<String>,
@@ -111,20 +113,68 @@ impl Allowlist {
         if value == "*" {
             return Ok(Allowlist::Everyone);
         }
-        // Book ch. 9 (collecting Results): `collect` into a `Result` stops at
-        // the first entry that is not a number and returns that error.
-        let ids = value
-            .split(',')
-            .map(|entry| {
-                let entry = entry.trim();
-                entry
-                    .parse::<i64>()
-                    .map_err(|_| ConfigError::InvalidAllowlist {
-                        entry: entry.to_string(),
-                    })
-            })
-            .collect::<Result<HashSet<i64>, ConfigError>>()?;
+        let ids = parse_ids(value).map_err(|entry| ConfigError::InvalidAllowlist { entry })?;
         Ok(Allowlist::Ids(ids))
+    }
+}
+
+/// The GitHub numeric ids in `value`, separated by commas (spaces around
+/// them are allowed), or the first entry that is not a number.
+fn parse_ids(value: &str) -> Result<HashSet<i64>, String> {
+    // Book ch. 9 (collecting Results): `collect` into a `Result` stops at
+    // the first entry that is not a number and returns that error.
+    value
+        .split(',')
+        .map(|entry| {
+            let entry = entry.trim();
+            entry.parse::<i64>().map_err(|_| entry.to_string())
+        })
+        .collect()
+}
+
+/// The owners, who appoint moderators and may undo any sanction:
+/// `LAMBDARIA_OWNERS` holds their GitHub numeric ids separated by commas.
+/// Unset or empty means nobody, so a missing setting gives no one power.
+/// Unlike [`Allowlist`] there is no `*`: it would make every player an
+/// owner.
+// Book ch. 5 (the newtype pattern): a type of its own, so an allowlist can
+// never be passed where the owners are expected.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Owners(HashSet<i64>);
+
+impl Owners {
+    /// Parses the variable's value.
+    fn parse(value: &str) -> Result<Owners, ConfigError> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Ok(Owners::default());
+        }
+        // The bad entry is dropped: this error is logged, and a typo such as
+        // `583231;` would put an owner's id there.
+        parse_ids(value)
+            .map(Owners)
+            .map_err(|_| ConfigError::InvalidOwners)
+    }
+
+    /// The ids as `auth_identities.provider_user_id` stores them.
+    pub(crate) fn provider_user_ids(&self) -> Vec<String> {
+        self.0.iter().map(i64::to_string).collect()
+    }
+}
+
+// Book ch. 13 (iterators): with `FromIterator`, `collect` can build an
+// `Owners` from any iterator of ids, as the tests do.
+impl FromIterator<i64> for Owners {
+    fn from_iter<I: IntoIterator<Item = i64>>(ids: I) -> Self {
+        Owners(ids.into_iter().collect())
+    }
+}
+
+// By hand, so printing a `Config` or a `Settings` never shows who the owner
+// is, only how many there are.
+impl fmt::Debug for Owners {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Owners(<{} redacted>)", self.0.len())
     }
 }
 
@@ -140,6 +190,7 @@ impl fmt::Debug for Config {
             .field("database_url", &database_url)
             .field("client_origin", &self.client_origin)
             .field("login_allowlist", &self.login_allowlist)
+            .field("owners", &self.owners)
             .field("github_client_id", &self.github_client_id)
             .field("github_client_secret", &github_client_secret)
             .field("new_account_chat_wait", &self.new_account_chat_wait)
@@ -162,6 +213,9 @@ pub enum ConfigError {
     InvalidClientOrigin { value: String },
     /// An entry of `LAMBDARIA_LOGIN_ALLOWLIST` is not a GitHub numeric id.
     InvalidAllowlist { entry: String },
+    /// An entry of `LAMBDARIA_OWNERS` is not a GitHub numeric id. The entry
+    /// is not kept: it may hold an owner's id.
+    InvalidOwners,
     /// A text setting is not valid Unicode.
     NotUnicode { name: &'static str },
     /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` is not a whole number of
@@ -190,6 +244,10 @@ impl fmt::Display for ConfigError {
                 f,
                 "LAMBDARIA_LOGIN_ALLOWLIST: {entry:?} is not a GitHub numeric id (or use *)"
             ),
+            ConfigError::InvalidOwners => write!(
+                f,
+                "LAMBDARIA_OWNERS holds an entry that is not a GitHub numeric id (* is not allowed)"
+            ),
             ConfigError::NotUnicode { name } => write!(f, "{name} is not valid Unicode"),
             ConfigError::InvalidChatWait { value } => write!(
                 f,
@@ -216,6 +274,7 @@ impl Config {
         config.database_url = database_url_from_var(std::env::var("DATABASE_URL"))?;
         config.client_origin = client_origin_from(&text_var("LAMBDARIA_CLIENT_ORIGIN")?)?;
         config.login_allowlist = Allowlist::parse(&text_var("LAMBDARIA_LOGIN_ALLOWLIST")?)?;
+        config.owners = Owners::parse(&text_var("LAMBDARIA_OWNERS")?)?;
         config.github_client_id = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_ID")?);
         config.github_client_secret = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_SECRET")?);
         config.new_account_chat_wait =
@@ -256,6 +315,7 @@ impl Config {
             database_url: None,
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
+            owners: Owners::default(),
             github_client_id: None,
             github_client_secret: None,
             new_account_chat_wait: DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
@@ -461,6 +521,44 @@ mod tests {
                 entry: "octocat".to_string()
             })
         );
+    }
+
+    #[test]
+    fn owners_parse_ids_and_unset() {
+        assert_eq!(Owners::parse(""), Ok(Owners::default()));
+        assert_eq!(Owners::parse("  "), Ok(Owners::default()));
+        // Dev-login users have negative ids, as in the allowlist.
+        assert_eq!(
+            Owners::parse(" 583231, -42 "),
+            Ok([583231, -42].into_iter().collect())
+        );
+    }
+
+    #[test]
+    fn malformed_owners_refused() {
+        // The allowlist's `*` too: it must not make everyone an owner.
+        for bad in ["*", "583231,*", "octocat", "583231,octocat", "583231,"] {
+            let refused = Owners::parse(bad);
+            assert_eq!(refused, Err(ConfigError::InvalidOwners), "{bad}");
+        }
+        // The trailing comma is refused as the allowlist refuses it.
+        assert!(Allowlist::parse("583231,").is_err());
+        assert!(
+            ConfigError::InvalidOwners
+                .to_string()
+                .contains("LAMBDARIA_OWNERS")
+        );
+    }
+
+    #[test]
+    fn owners_are_not_in_debug() {
+        let config = Config {
+            owners: [583231].into_iter().collect(),
+            ..Config::from_bind(None).unwrap()
+        };
+        let printed = format!("{config:?}");
+        assert!(!printed.contains("583231"), "{printed}");
+        assert!(printed.contains("Owners(<1 redacted>)"), "{printed}");
     }
 
     #[test]

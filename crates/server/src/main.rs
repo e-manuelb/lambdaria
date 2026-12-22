@@ -142,6 +142,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Settings {
         client_origin: config.client_origin.clone(),
         login_allowlist: config.login_allowlist.clone(),
+        owners: config.owners.clone(),
         github: config.github(),
         new_account_chat_wait: config.new_account_chat_wait,
         new_account_needs_lesson: config.new_account_needs_lesson,

@@ -138,6 +138,10 @@ ensureActive: cancelled=true
 29 = "Once cancelled, `ensureActive()` throws and the loop ends here."
 ```
 
+## incident-export.log
+
+{{quiz:c1-incident-1}}
+
 # Deadlines with withTimeout
 
 - `withTimeout` cancels the block after the deadline and throws `TimeoutCancellationException`.

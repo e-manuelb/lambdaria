@@ -15,6 +15,7 @@ mod filter;
 mod guest;
 mod http_client;
 mod limit;
+pub mod moderation;
 mod privacy;
 pub mod progress;
 pub mod receipt;
@@ -42,12 +43,12 @@ use crate::auth::oauth_state::PendingLogins;
 use crate::build::BuildGitHub;
 use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
-use crate::config::Allowlist;
+use crate::config::{Allowlist, Owners};
 use crate::content::ContentState;
 use crate::content::store::Catalog;
 use crate::limit::ChatBuckets;
 use crate::receipt::KeyStore;
-use crate::rooms::Rooms;
+use crate::rooms::{Notice, Rooms};
 use crate::safety::Watchers;
 
 /// Limits and timings of the game server. [`Settings::default`] holds the
@@ -92,6 +93,9 @@ pub struct Settings {
     pub client_origin: Option<String>,
     /// Who may sign in (`LAMBDARIA_LOGIN_ALLOWLIST`); nobody by default.
     pub login_allowlist: Allowlist,
+    /// The owners in moderation (`LAMBDARIA_OWNERS`); nobody by default.
+    /// No route reads it yet (M9 Task 7 will).
+    pub owners: Owners,
     /// How long a session lasts.
     pub session_ttl: Duration,
     /// The GitHub OAuth app (`LAMBDARIA_GITHUB_CLIENT_ID` and
@@ -147,6 +151,7 @@ impl Default for Settings {
             write_timeout: Duration::from_secs(10),
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
+            owners: Owners::default(),
             session_ttl: auth::session::SESSION_TTL,
             github: None,
             new_account_chat_wait: config::DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
@@ -243,6 +248,31 @@ pub fn app_with_content(
     pool: Option<PgPool>,
     catalog: Option<Arc<Catalog>>,
 ) -> Router {
+    app_and_notifier(settings, pool, catalog).0
+}
+
+/// Tells a player's connection that its sanctions changed, from outside the
+/// server's own routes, which have the rooms in their state. Only the tests
+/// need it.
+// Book ch. 5 (the newtype pattern): the rooms stay private to this crate;
+// the wrapper shows the one thing a caller may do with them.
+#[derive(Debug, Clone)]
+pub struct Notifier(Arc<Rooms>);
+
+impl Notifier {
+    /// Call it once the change is committed. Returns whether the account had
+    /// a connection to tell.
+    pub fn sanctions_changed(&self, account: i64) -> bool {
+        self.0.notify(account, Notice::Sanctions)
+    }
+}
+
+/// [`app_with_content`], plus the [`Notifier`] of its connections.
+pub fn app_and_notifier(
+    settings: Settings,
+    pool: Option<PgPool>,
+    catalog: Option<Arc<Catalog>>,
+) -> (Router, Notifier) {
     if pool.is_none() {
         tracing::info!("no DATABASE_URL: accounts are off, guests only");
     }
@@ -258,6 +288,7 @@ pub fn app_with_content(
     // `Arc` lets them share it, and is safe to send between threads,
     // unlike `Rc`.
     let state = AppState::new(settings, pool, catalog);
+    let notifier = Notifier(Arc::clone(&state.rooms));
     // CORS on the account and content routes; the WebSocket and `/health`
     // don't need it.
     let account_routes = auth::routes::router().layer(middleware::from_fn_with_state(
@@ -277,7 +308,7 @@ pub fn app_with_content(
         state.clone(),
         content::routes::cors,
     ));
-    Router::new()
+    let router = Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws::upgrade))
         .merge(account_routes)
@@ -289,7 +320,8 @@ pub fn app_with_content(
             state.clone(),
             auth::routes::check_origin,
         ))
-        .with_state(state)
+        .with_state(state);
+    (router, notifier)
 }
 
 /// `GET /health`: liveness check for the deploy, with the versions running,

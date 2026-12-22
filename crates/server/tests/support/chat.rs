@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::http::header;
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::auth::session::{self, COOKIE_NAME};
-use lambdaria_server::{Settings, app_with};
+use lambdaria_server::{Notifier, Settings, app_and_notifier};
 use lambdaria_shared::protocol::{
     ChatAccess, ClientMsg, Lang, Look, PlayerId, ProgressView, RoomName, ServerMsg, TilePos,
     decode, encode,
@@ -78,16 +78,22 @@ pub async fn account(pool: &PgPool, name: &str, lang: Lang, done_secs_ago: u64) 
 
 /// Starts the real server on a random port.
 pub async fn spawn_server(settings: Settings, pool: Option<PgPool>) -> SocketAddr {
+    spawn_server_and_notifier(settings, pool).await.0
+}
+
+/// [`spawn_server`], plus the way to tell a connection that its
+/// sanctions changed, as a route would.
+pub async fn spawn_server_and_notifier(
+    settings: Settings,
+    pool: Option<PgPool>,
+) -> (SocketAddr, Notifier) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     // Book ch. 13: see tests/support/mod.rs for why the pool is built before spawn.
     let pool = pool.as_ref().map(super::server_pool);
-    tokio::spawn(async move {
-        axum::serve(listener, app_with(settings, pool))
-            .await
-            .unwrap();
-    });
-    addr
+    let (app, notifier) = app_and_notifier(settings, pool, None);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, notifier)
 }
 
 /// Pauses Tokio's clock until the returned guard is dropped, at the end
@@ -121,11 +127,17 @@ impl Drop for PausedClock {
 
 /// Keeps Tokio's paused clock from moving on its own while the test waits
 /// for the network or the database, so only `tokio::time::advance` moves
-/// it (as in `tests/plaza.rs`). It gives up after 10 real seconds.
+/// it (as in `tests/it/plaza.rs`).
+///
+/// It gives up after 60 real seconds, so a stuck test fails instead of
+/// hanging. The limit must be far above what a slow machine needs: once it
+/// passes, Tokio jumps to the next timeout while the database is still
+/// answering, and the server, told "pool timed out", lets the account in as
+/// a guest.
 pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
     let (release, held) = std::sync::mpsc::channel::<()>();
     tokio::task::spawn_blocking(move || {
-        let _ = held.recv_timeout(Duration::from_secs(10));
+        let _ = held.recv_timeout(Duration::from_secs(60));
     });
     release
 }

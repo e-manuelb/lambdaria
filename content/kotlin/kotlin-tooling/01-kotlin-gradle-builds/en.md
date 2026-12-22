@@ -264,6 +264,10 @@ after one edit:
 16 = "Both libraries moved."
 ```
 
+## incident-depot.log
+
+{{quiz:c2-incident-1}}
+
 # Modules, api and internal
 
 - `implementation` keeps a dependency to this module, and `api` passes it on to consumers.
@@ -402,6 +406,10 @@ core compiles against: [model, storage, driver]
 19 = "The compile classpath adds only what each dependency exposes."
 24 = "At run time everything must be there."
 ```
+
+## incident-maps.log
+
+{{quiz:c3-incident-1}}
 
 # The wrapper and locked versions
 

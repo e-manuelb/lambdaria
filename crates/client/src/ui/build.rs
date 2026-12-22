@@ -1,7 +1,7 @@
 //! Build mode's panel (M4.5 Task 10): the Project tab, where a player
 //! links a GitHub repository made from the track's template and follows
-//! its stages, beside the Workshop tab (a placeholder until Task 17) and
-//! the On call tab (`ui/incidents.rs`).
+//! its stages, beside the Workshop tab (`ui/workshop.rs`) and the On call
+//! tab (`ui/incidents.rs`).
 //!
 //! The look follows the approved reference
 //! `docs/superpowers/specs/assets/m4-5-build-mode/index.html`
@@ -15,18 +15,20 @@ use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
-    Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_url,
-    is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track, project_tab,
-    project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds, with_checked,
-    with_linked, with_shown, with_unlinked,
+    Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_file,
+    guide_url, is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track,
+    project_tab, project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds,
+    with_checked, with_linked, with_shown, with_unlinked,
 };
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
 use crate::render::insignia;
+use crate::ui::ide::workshop::exercise_view;
 use crate::ui::incidents::{OfferPhase, incidents_view, no_project_view as oncall_no_project};
 use crate::ui::legal::date_text;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::workshop::{Workshop, card_view, workshop_view};
 
 /// "Opens in a new tab": an arrow out of a box.
 pub(super) const EXT_ICON: &str =
@@ -39,7 +41,8 @@ const CLOCK_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12
 pub(super) const WARN_ICON: &str = r#"<path d="M12 3.8 21.2 19.5H2.8z"/><path d="M12 9.5v4.8"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>"#;
 pub(super) const PASSED_ICON: &str =
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
-const FAILED_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>"#;
+pub(super) const FAILED_ICON: &str =
+    r#"<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>"#;
 const NOT_CHECKED_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>"#;
 const WAITING_ICON: &str = r#"<path d="M7 3.5h10M7 20.5h10"/><path d="M8 3.5c0 4.5 8 4.5 8 8.5s-8 4-8 8.5M16 3.5c0 4.5-8 4.5-8 8.5s8 4 8 8.5"/>"#;
 const REPO_ICON: &str = r#"<path d="M5.5 4.5h11a2 2 0 0 1 2 2v13h-11a2 2 0 0 1-2-2z"/><path d="M5.5 17.5a2 2 0 0 1 2-2h11"/><path d="M9 8h6"/>"#;
@@ -111,10 +114,10 @@ pub(super) struct Ctx {
     /// The browser's clock, in minutes ahead of UTC.
     offset: i32,
     login: StoredValue<String>,
-    /// The account's own track.
-    mine: Option<Track>,
     /// The tracks with workshop exercises.
-    workshop: StoredValue<Vec<Track>>,
+    workshop: Memo<Vec<Track>>,
+    /// The Workshop tab's own state.
+    ws: Workshop,
 }
 
 /// Minutes the player's clock is ahead of UTC (Brazil: -180).
@@ -156,8 +159,10 @@ pub fn Build(
     /// The answer of `GET /me/build`; the panel updates it as requests
     /// come back, so the HUD and a reopened panel agree.
     screen: RwSignal<Option<BuildScreen>>,
-    /// The tracks with workshop exercises (Task 17; none yet).
-    workshop: Vec<Track>,
+    /// The tracks with workshop exercises.
+    workshop: Memo<Vec<Track>>,
+    /// The workshop's state, which outlives the panel.
+    ws: Workshop,
     /// The account's own track, shown first.
     mine: Option<Track>,
     /// The account's GitHub login, for the "not yours" refusal.
@@ -167,9 +172,8 @@ pub fn Build(
 ) -> impl IntoView {
     let first = screen.with_untracked(|s| {
         s.as_ref()
-            .and_then(|s| pick_track(&tracks(s, &workshop, mine), mine))
+            .and_then(|s| pick_track(&workshop.with_untracked(|w| tracks(s, w, mine)), mine))
     });
-    let workshop = StoredValue::new(workshop);
     let ctx = Ctx {
         lang,
         screen,
@@ -182,15 +186,25 @@ pub fn Build(
         confirm: RwSignal::new(start.confirm),
         offset: utc_offset_minutes(),
         login: StoredValue::new(login),
-        mine,
         workshop,
+        ws,
     };
+    // The list of the track on screen, fetched when it is first shown.
+    Effect::new(move |_| {
+        if let Some(track) = ctx.track.get() {
+            ws.fetch(track, lang);
+        }
+    });
+    // Closing the panel stops a download or a run.
+    on_cleanup(move || {
+        ws.step_back();
+    });
     let l = lang;
     // The tracks the chips offer, in the catalog's order.
     let all = Memo::new(move |_| {
         screen.with(|s| {
             s.as_ref()
-                .map(|s| workshop.with_value(|w| tracks(s, w, mine)))
+                .map(|s| workshop.with(|w| tracks(s, w, mine)))
                 .unwrap_or_default()
         })
     });
@@ -211,7 +225,8 @@ pub fn Build(
             .map(|track| track_chip(ctx, track, several))
             .collect_view()
     };
-    view! {
+    let panel = move || {
+        view! {
         <div class="scrim" on:click=close></div>
         <div class="cat bm" role="dialog" aria-modal="true" aria-labelledby="bm-t">
             <div class="cat-h">
@@ -229,14 +244,53 @@ pub fn Build(
             <div class="trow">{chips}</div>
             <div class="cat-b" role="tabpanel">{move || body(ctx)}</div>
             {move || ctx.confirm.get().then(|| confirm_view(ctx))}
+            {move || ws.card.get().map(|card| card_view(ws, l, card))}
         </div>
+        }
+    };
+    // An open exercise takes the panel's place.
+    move || match ws.opened.get() {
+        Some(opened) => exercise_view(ws, l, opened),
+        None => panel().into_any(),
     }
 }
 
 /// A track's chip: its colour band and name; a button when the player
 /// has several tracks to pick from.
 fn track_chip(ctx: Ctx, track: Track, several: bool) -> AnyView {
-    let l = ctx.lang;
+    if !several {
+        return track_mark(ctx.lang, track).into_any();
+    }
+    let (style, name, label) = chip_parts(ctx.lang, track);
+    view! {
+        <button class="tchip tchip-b" type="button" aria-label=label
+            aria-pressed=move || (ctx.track.get() == Some(track)).to_string()
+            on:click=move |_| {
+                ctx.track.set(Some(track));
+                ctx.link.set(LinkPhase::Idle);
+                ctx.check.set(CheckPhase::Idle);
+                settle_offer(ctx);
+            }>
+            <i style=style></i>
+            {name}
+        </button>
+    }
+    .into_any()
+}
+
+/// A track's chip that only names it.
+pub(super) fn track_mark(l: Lang, track: Track) -> impl IntoView {
+    let (style, name, label) = chip_parts(l, track);
+    view! {
+        <span class="tchip" aria-label=label>
+            <i style=style></i>
+            {name}
+        </span>
+    }
+}
+
+/// A chip's colour band, name and label.
+fn chip_parts(l: Lang, track: Track) -> (String, String, String) {
     let band = insignia::track_band(track);
     let style = format!(
         "background:{};box-shadow:inset 1px 1px 0 {},inset -1px -1px 0 {}",
@@ -244,30 +298,7 @@ fn track_chip(ctx: Ctx, track: Track, several: bool) -> AnyView {
     );
     let name = t(l, &format!("track-{}", track.id()));
     let label = t_args(l, "build-track", &[("track", Arg::Text(&name))]);
-    if several {
-        view! {
-            <button class="tchip tchip-b" type="button" aria-label=label
-                aria-pressed=move || (ctx.track.get() == Some(track)).to_string()
-                on:click=move |_| {
-                    ctx.track.set(Some(track));
-                    ctx.link.set(LinkPhase::Idle);
-                    ctx.check.set(CheckPhase::Idle);
-                    settle_offer(ctx);
-                }>
-                <i style=style></i>
-                {name}
-            </button>
-        }
-        .into_any()
-    } else {
-        view! {
-            <span class="tchip" aria-label=label>
-                <i style=style></i>
-                {name}
-            </span>
-        }
-        .into_any()
-    }
+    (style, name, label)
 }
 
 /// Forgets how the last offer ended. One still running stays: it settles
@@ -300,7 +331,13 @@ fn body(ctx: Ctx) -> AnyView {
                 ProjectTab::NotLinked => {
                     not_linked_view(ctx, track, &name, screen.retry_at.as_deref()).into_any()
                 }
-                ProjectTab::NoProject => no_project_view(l, &name).into_any(),
+                ProjectTab::NoProject => view! {
+                    <div class="empty dorm">
+                        <span class="ins" inner_html=pixel::hammer(4)></span>
+                        <p>{t(l, "build-dormant-only")}</p>
+                    </div>
+                }
+                .into_any(),
                 ProjectTab::Dormant => view! {
                     <div class="empty dorm">
                         <span class="ins" inner_html=pixel::hammer(4)></span>
@@ -313,13 +350,7 @@ fn body(ctx: Ctx) -> AnyView {
                 }
                 .into_any(),
             },
-            // Task 17 fills this tab; for now only its introduction.
-            BuildTab::Workshop => view! {
-                <p class="intro">
-                    {t_args(l, "workshop-intro", &[("track", Arg::Text(&name))])}
-                </p>
-            }
-            .into_any(),
+            BuildTab::Workshop => workshop_view(ctx.ws, l, track),
             BuildTab::OnCall => match tab_of(ctx, screen, track) {
                 ProjectTab::Linked(project) => incidents_view(ctx, project),
                 _ => oncall_no_project(ctx),
@@ -330,25 +361,7 @@ fn body(ctx: Ctx) -> AnyView {
 
 /// The Project tab of `track` for this panel's account.
 fn tab_of(ctx: Ctx, screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
-    ctx.workshop
-        .with_value(|w| project_tab(screen, track, ctx.mine, w))
-}
-
-/// The account's own track has no project yet: what build mode is and
-/// that this track has nothing to link, with no template to create from.
-fn no_project_view(l: Lang, track_name: &str) -> impl IntoView {
-    let text = t_args(
-        l,
-        "build-refused-no-project",
-        &[("track", Arg::Text(track_name))],
-    );
-    view! {
-        <p class="intro">{t(l, "build-intro")}</p>
-        <p class="ferr" role="alert">
-            <Icon paths=FAILED_ICON />
-            <span>{text}</span>
-        </p>
-    }
+    ctx.workshop.with(|w| project_tab(screen, track, w))
 }
 
 /// The "try again at" banner (too soon: blue; GitHub busy: amber).
@@ -783,8 +796,10 @@ fn next_view(ctx: Ctx, project: &ProjectView, stage: &StageView) -> impl IntoVie
         t_args(l, "build-stage-n", &[("n", Arg::Num(i64::from(stage.n)))])
     );
     let guide = stage.guide.as_deref().map(|path| {
-        let text = t_args(l, "build-open-guide", &[("path", Arg::Text(path))]);
-        gh_link(l, text, guide_url(project, path), "xlink")
+        // The label names the same file the link opens.
+        let path = guide_file(path, l);
+        let text = t_args(l, "build-open-guide", &[("path", Arg::Text(&path))]);
+        gh_link(l, text, guide_url(project, &path), "xlink")
     });
     view! {
         <section class="next">

@@ -1,0 +1,130 @@
+id = "go-net-http-servers"
+order = 1
+techniques = ["put-method-and-path-in-the-pattern", "test-handlers-with-httptest", "wrap-handlers-with-middleware", "set-timeouts-on-every-http-server", "limit-the-request-body"]
+topic = "backend"
+
+[npc_look]
+skin = "#c68642"
+hair = "#1f1a17"
+shirt = "#2f6f8f"
+pants = "#3b3b3b"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-interfaces", "http-rest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ola_handler.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "ola_test.go"
+role = "example"
+lang = "go"
+command = "go test -v ola_test.go"
+
+[[chapters.files]]
+name = "incidente_status.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["go-closures-and-function-values"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotas.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "mais_especifico.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_subida.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "id_requisicao.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "recuperar.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 4
+prerequisites = ["go-context-and-cancellation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite_corpo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "prazos.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_servidor.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_conexoes.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "servir.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "protocolo.go"
+role = "example"
+lang = "go"

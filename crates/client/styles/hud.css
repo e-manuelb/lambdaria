@@ -1,0 +1,211 @@
+/* The minimap (HUD sheet of M1.5 Task 3): a button in the top-right
+   corner, 12 px from the edges and the safe area; collapsed, a 44 px
+   button with a map icon. */
+.mini {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 6px 6px 4px;
+  line-height: 1;
+  cursor: pointer;
+  font: inherit;
+  color: #f4efe4;
+  /* Opaque, so the roofs never show through the map (board row 81). */
+  background: #14101c;
+  border: 2px solid #3a3346;
+  border-radius: 12px;
+  -webkit-tap-highlight-color: transparent;
+  width: min-content;
+}
+.mini canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+/* The place's name: the panel is as wide as its map (`min-content`),
+   so a long name ("Arena · Ilha Fundamentos") wraps to a second line
+   instead of widening the panel over the status (M4 reference). A
+   longer one stops at two lines with an ellipsis, so the panel never
+   grows taller (board row 633); the full name is the span's
+   `title`. */
+.mini .mt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-height: 28px;
+  margin-top: 3px;
+  font: 600 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-align: center;
+  white-space: normal;
+}
+.mini .mi {
+  display: none;
+  width: 24px;
+  height: 24px;
+}
+.mini.collapsed {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.mini.collapsed canvas,
+.mini.collapsed .mt {
+  display: none;
+}
+.mini.collapsed .mi {
+  display: block;
+}
+.mini:focus {
+  outline: none;
+}
+.mini:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+}
+/* The gesture buttons (HUD sheet of M1.5 Task 3): bottom right, 12 px
+   from the edges and the safe area. On a phone, 52 px squares with an
+   icon; from 700 px wide, also the label and the key hint. Gold while
+   the gesture goes on; the wave's bar drains along the bottom. */
+.gest {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 8px;
+}
+.gb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 52px;
+  height: 52px;
+  margin: 0;
+  padding: 0;
+  border-radius: 14px;
+  background: rgba(20, 16, 28, 0.78);
+  border: 2px solid #3a3346;
+  color: #f4efe4;
+  font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.gb svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.gb .lbl,
+.gb kbd {
+  display: none;
+}
+@media (min-width: 700px) {
+  .gb {
+    padding: 0 12px;
+  }
+  .gb .lbl {
+    display: inline;
+    white-space: nowrap;
+  }
+  .gb kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 5px;
+    border: 1px solid rgba(244, 239, 228, 0.35);
+    background: rgba(255, 255, 255, 0.06);
+    color: #cfc8dc;
+    font: 600 11px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+}
+.gb[aria-pressed="true"] {
+  background: #ffd75e;
+  border-color: #ffd75e;
+  color: #1d1a24;
+}
+.gb[aria-pressed="true"] kbd {
+  color: #1d1a24;
+  border-color: rgba(29, 26, 36, 0.45);
+  background: rgba(29, 26, 36, 0.08);
+}
+.gb:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.gb:focus {
+  outline: none;
+}
+.gb:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+}
+.gb .prog {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(29, 26, 36, 0.62);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+/* The notice of a refused door: 80 px above the bottom, over the
+   buttons, fading in and out (at once with reduced motion). A long
+   text (a 16-character name) wraps into centered lines; `max-content`
+   keeps a short one on a single line, as wide as its text. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 8px 14px;
+  font: 600 13px/18px system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+  color: #f4efe4;
+  background: rgba(20, 16, 28, 0.78);
+  border: 2px solid #3a3346;
+  border-radius: 12px;
+  opacity: 0;
+  transition: opacity 0.18s;
+  pointer-events: none;
+}
+.toast.show {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
+}
+/* Desktop with the chat open (`main.chat`): the notice is centered
+   in the space right of the panel (12 + 340 px, plus a 10 px gap),
+   so it never covers the chat. */
+@media (min-width: 700px) {
+  main.chat .toast.safety {
+    left: calc(
+      (362px + env(safe-area-inset-left, 0px) + 100vw - 12px) / 2
+    );
+    max-width: min(
+      420px,
+      calc(100vw - 374px - env(safe-area-inset-left, 0px))
+    );
+  }
+}

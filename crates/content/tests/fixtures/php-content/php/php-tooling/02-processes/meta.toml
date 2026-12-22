@@ -1,0 +1,16 @@
+id = "processes"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "fiber.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "fork.php"
+role = "example"
+lang = "php"

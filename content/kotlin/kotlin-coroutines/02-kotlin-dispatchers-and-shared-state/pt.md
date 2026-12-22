@@ -136,7 +136,7 @@ depois da pausa: outro
 - O `runBlocking` tem uma só thread, então uma segunda corrotina nem começa até a primeira largar.
 - Quando uma chamada precisa bloquear, mude-a de lugar: `withContext(Dispatchers.IO) { ... }`. A thread de quem chamou fica livre.
 - Os exemplos imprimem só a ordem das linhas.
-- Compare com o Rust do Lambdaria: `tokio::task::spawn_blocking` faz o mesmo papel, e o `hold_the_clock` em `crates/server/tests/ws.rs` o usa para uma espera bloqueante.
+- Compare com o Rust do Lambdaria: `tokio::task::spawn_blocking` faz o mesmo papel, e o `hold_the_clock` em `crates/server/tests/it/ws.rs` o usa para uma espera bloqueante.
 - Veja a documentação do Kotlin, "Coroutine context and dispatchers".
 ```
 
@@ -306,6 +306,10 @@ c: fim
 6 = "Cada corrotina só começa quando a anterior termina."
 ```
 
+## incidente-login.log
+
+{{quiz:c3-incident-1}}
+
 # Estado mutável compartilhado
 
 - Corrotinas num despachante com várias threads rodam ao mesmo tempo.
@@ -395,6 +399,10 @@ com atomico: 1000000
 15 = "O atômico faz o mesmo trabalho num passo só."
 20 = "Os dois contadores chegam ao total completo."
 ```
+
+## incidente-ingressos.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: confinamento de thread, e por que synchronized não serve
 

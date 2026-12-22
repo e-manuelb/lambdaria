@@ -8,6 +8,30 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 ## Unreleased
 
+### M4.5 · Build mode
+
+#### Added
+
+- Build mode design: the spec, ADRs 041 to 045 and the plan (#245, #264).
+  Its shared shapes and rules (#280), the project file with its stage map
+  (#281), and its tables, with data export and account deletion (#282).
+- Workshop: the exercise format and the public route (#313), the first
+  Python exercises (#322), the Python runtime served from our own origin
+  (#294), a Web Worker that runs the tests with a time limit (#299) and the
+  Workshop panel (#340). Contributor guide in `docs/build-mode.md`.
+- Project: linking a repository and reading its CI (#284), the project screen
+  (#290), insignias and project XP (#291), and the Rust template with its nine
+  stages (#285, #286, #287, #288, #289).
+- Project open for the Rust track: the template is published as
+  `lambdaria/lambdaria-project-rust` (tag `v1`), which replaces the copy kept
+  in this repository, and `content/rust/project.toml` maps its stages to
+  islands.
+- On call, which needs a linked project: incidents as labeled issues (#302,
+  #314), the catalog stories, suites and CI jobs (#308), the on-call list
+  (#310), a limit on the size of the issue link (#309) and a one-line summary
+  per incident (#318).
+- Privacy policy and legal checklist for build mode (#292, #295).
+
 ### M4 · World map and tracks
 
 #### Added

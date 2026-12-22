@@ -1,7 +1,7 @@
 # The lock of the Kotlin examples' pin table (ADR 034, "Kotlin"): every jar
 # that kotlin-version.toml and pins.toml resolve to, with its SHA-256.
 # Generated, never edited by hand: after changing the pins, run
-# LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test run -- --ignored kotlin_lock
+# LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test it -- --ignored run::kotlin_lock
 com.charleskorn.kaml:kaml-jvm:0.79.0 2617129ac934b8c5152e6fc616222428809ede444fe7fa83231917bea141ea7f
 com.squareup.okio:okio-jvm:3.12.0 b5f5f280bb628e9f58f8bd39e7bcd2b0919dc66d90f05b80d3aab22f1b99cbea
 com.typesafe:config:1.4.10 be03af55c9cba835e8afaf6eb0a39ba71ed3208d54b3919fb0bc95ce0bde0002

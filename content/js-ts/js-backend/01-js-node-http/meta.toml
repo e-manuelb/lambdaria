@@ -1,0 +1,103 @@
+id = "js-node-http"
+order = 1
+techniques = ["cap-the-request-body", "always-end-the-response", "one-error-handler-with-real-status"]
+topic = "backend"
+
+[npc_look]
+skin = "#c89070"
+hair = "#2b1d12"
+shirt = "#2f5d62"
+pants = "#3a3a46"
+hat = "#a8763e"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["http-rest", "js-async-errors", "js-promises-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ola_servidor.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler_corpo.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotas.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_estoque.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_espera.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sem_framework.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fechar.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_deploy.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

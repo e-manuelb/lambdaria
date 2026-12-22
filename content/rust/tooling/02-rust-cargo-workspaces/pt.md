@@ -244,6 +244,10 @@ compilado em: debug
 3 = "O executável fica em `debug`, dentro do `target/` comum."
 ```
 
+## incidente-faturas.log
+
+{{quiz:c2-incident-1}}
+
 # Features: aditivas, padrões e dependências opcionais
 
 - Uma feature é uma chave com nome em `[features]`.
@@ -516,3 +520,7 @@ repetido: itoa 1.0 e 0.4
 ## incidente-ci.log
 
 {{quiz:c5-incident-1}}
+
+## incidente-pacote.log
+
+{{quiz:c5-incident-2}}

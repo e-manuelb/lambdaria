@@ -44,7 +44,8 @@ connections also meant two fights or chapters going on at once.
   code (4002) would have made old clients reconnect after 1 s and take
   the seat back, forever, between two old tabs. No new `ServerMsg` is
   needed, so the protocol version stays 2.
-- **New clients.** The client tells the two 4001s apart by the reason:
+- **New clients.** The client tells a takeover from the other 4001s (a
+  version mismatch, or since M9 a ban) by the reason:
   `replaced` gives `ConnStatus::Replaced`, which never reconnects by
   itself and shows a notice over the game, "You signed in from another
   window or device. This one was disconnected." with a "Play here"
@@ -100,7 +101,7 @@ Alternatives that lost:
   `crates/shared/src/protocol.rs` (the close constants),
   `crates/client/src/net.rs` (`ConnStatus::Replaced`, `on_close`,
   `play_here`), `crates/client/src/ui/replaced.rs`, tests in
-  `crates/server/tests/takeover.rs`.
+  `crates/server/tests/it/takeover.rs`.
 
 ## Links
 

@@ -30,14 +30,10 @@ this repository. For the real outputs you need JDK 25 and Maven.
 cargo run -p lambdaria-content -- stats --content content --quiz ../lambdaria-quiz
 ```
 
-- [ ] **Expected:** `tracks: 2`, `islands: 13`, `masters: 128`,
-  `chapters: 624`, `techniques: 381`, `files_trap: 207`, `missing_en: 0`,
-  `quiz_masters: 128`, `bosses: 17`, `incidents: 494`, and chapter questions
-  `questions_choice + questions_bug + questions_complete = 1488`
-  (1194 + 142 + 152). With the 494 incident questions this is the plan's
-  1,982 questions. `missing_en: 0` means every master has its English, so
-  PT and EN counts are the same. A change to content may move these
-  numbers only if the pull request says why.
+- [ ] **Expected:** `missing_en: 0` (every master has its English, so PT and
+  EN counts are the same). No totals are fixed here, because they grow with
+  every content pull request: run the same command on `main` and check that
+  each difference is explained by the change under test.
 
 Also run the format and cross checks, which must print `0 errors`, and the
 import check, which must print `import check: ok`:

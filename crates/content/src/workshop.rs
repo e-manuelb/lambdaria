@@ -225,7 +225,7 @@ fn resolve_island(
 /// so this reads just enough of the source, and never guesses: for valid
 /// Python, `Ok(true)` means that the harness finds a test, `Ok(false)` that
 /// it finds none, and what could go either way is an error. A table of
-/// cases (`tests/common/mod.rs`) runs through both, so they cannot drift
+/// cases (`tests/it/common/mod.rs`) runs through both, so they cannot drift
 /// apart. When a new case is hard to read, refuse it instead of growing
 /// this into a parser.
 ///

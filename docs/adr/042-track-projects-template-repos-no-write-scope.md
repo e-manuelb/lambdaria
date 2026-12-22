@@ -44,6 +44,12 @@ Rejected: the `public_repo` scope (too much power); a background poll (spends th
   not budget. The guard never assumes a call is free: it reads
   `X-RateLimit-Remaining` from every answer, `200` or `304`.
 
+## Note, 2026-12-22: the Rust template (M4.5 Task 22)
+
+- **Built.** The Rust template is published at `v1` as
+  [`lambdaria/lambdaria-project-rust`](https://github.com/lambdaria/lambdaria-project-rust),
+  which is now its source; `content/rust/project.toml` names it.
+
 ## Links
 
 - [build mode spec](../superpowers/specs/2026-12-13-build-mode-design.md), sections 3, 4 and 5, decisions D1 and D2.

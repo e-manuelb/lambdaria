@@ -33,7 +33,7 @@ The player owns the repository and can edit the tests or the workflow to turn CI
   any gate; `may_enter` reads the same progress before and after
   (`build_never_changes_progress_or_may_enter`).
 - **The island-won rule is applied when read, not when saved.** A check
-  saves `passed` or `failed` per stage; the screen and the profile show a
+  saves `passed`, `failed` or `not_run` per stage; the screen and the profile show a
   passed stage as `WaitingForIsland` until every boss of the island it
   follows is beaten, and only then count its insignia and XP. Winning the
   island later turns it `Passed` without another call to GitHub.
