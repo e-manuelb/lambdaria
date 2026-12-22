@@ -40,7 +40,7 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 - guardian accounts, identity documents or age estimation (question 8);
 - reading a player's chat outside a report: the panel has no chat browser and no player search;
 - moderating guests, who cannot chat;
-- direct messages: if M5 ships them, M5 makes them reportable through the same `reports` tables and refuses a muted sender with `sanctions::chat_state` (Task 5);
+- direct messages between friends: M5 proposes them (its Task 10) and the owner has not approved them yet. M9 does not build, promise or depend on them; it only leaves the room listed under "Room for direct messages";
 - the lawyer's review and the public launch (M10).
 
 **Architecture:**
@@ -103,10 +103,15 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
   | `crates/server/migrations/` | 4, 9, 13, 15, 17, 18, 23 |
   | `crates/server/src/{main,config,lib}.rs` | 4, 7, 18 |
   | `crates/server/src/chat.rs` | 5, 7, 18 |
-  | `crates/server/src/{ws,rooms}.rs` | 5, 6, 9, 15, 19 |
+  | `crates/server/src/safety.rs` | 9 |
+  | `crates/server/src/ws.rs` | 5, 6, 9, 19 |
+  | `crates/server/src/rooms.rs` | 5, 6, 15 |
+  | `docs/legal/` | 7, 18, 21 |
   | `crates/server/src/auth/{mod,routes,profile}.rs` | 6, 11, 13, 15, 17, 19 |
   | `crates/server/src/privacy.rs` and `tests/privacy.rs` | 4, 9, 13, 15, 17, 18, 23 |
   | `crates/client/src/ui/account_menu.rs` and `locales/*/main.ftl` | 9 to 15, 19, 24 |
+
+  Tasks 1 to 3, 8, 10 to 12, 14, 16, 20 to 22 and 24 touch none of `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs` and the migrations, so they are the safe ones while the other Dev has those files open.
 
   Rules: small PRs, rebased on the day they merge; new enum variants and routes go at the end of their list; Fluent keys go in their own `# Moderation` section; the second PR to merge renumbers its migration **before** the merge, never after. When both Devs need `protocol.rs` or a migration in the same week, the Tech Lead decides who goes first.
 - **Done means all of these pass:**
@@ -177,11 +182,12 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - `SanctionKind { ChatMute, Ban }`; `SanctionLength { Hour1, Hours24, Day1, Days7, Days30, Year1 }` with `as_secs()`; `lengths(kind, role) -> &'static [SanctionLength]`; `may_sanction(role, kind, length) -> bool`.
 - `ModMessage`: 1 to 300 characters, cleaned by `text::clean_line`, like `ReportDetails`.
 - `Decision { Dismiss, ResetName { message }, Sanction { kind, length, rule, message } }`.
+- `ReportPlace { Room { name }, Other }`, read from the stored `room` key; a key it does not know is `Other`, never an error.
 - `ReportSummary`, `ReportDetail`, `ContextLineView`, `SanctionView`, `OwnSanction`, `HistoryEntry`: only the fields Task 7 lists.
 
 **Behavior:** `lengths` is the single source for both the panel's buttons and the server's check, so they cannot disagree.
 
-- [ ] **Step 1: Failing tests.** `mute_lengths_for_each_role`, `only_the_owner_bans_for_a_year`, `mute_never_takes_a_ban_length`, `mod_message_is_cleaned_and_bounded`, `category_ids_are_stable`, `shapes_round_trip_json`.
+- [ ] **Step 1: Failing tests.** `mute_lengths_for_each_role`, `only_the_owner_bans_for_a_year`, `mute_never_takes_a_ban_length`, `mod_message_is_cleaned_and_bounded`, `category_ids_are_stable`, `unknown_place_reads_as_other`, `shapes_round_trip_json`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(shared): moderation rules and shapes`
 
@@ -191,7 +197,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 4: Roles, sanctions and history in the database (server)
 
-**Not visual:** QA only. Starts after Task 3. **Conflict risk:** migration, `config.rs`, `main.rs`, `lib.rs`.
+**Not visual:** QA only. Starts after Task 3. **Conflict risk:** migration, `config.rs`, `main.rs`, `lib.rs`, `privacy.rs`.
 
 **Files:**
 - Create migration `NNNN_moderation.sql`, `crates/server/src/moderation/{mod,sanctions}.rs`, `crates/server/tests/moderation_store.rs`.
@@ -231,7 +237,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 **Interfaces:** `ChatAccess::Muted { until: u64 }` and `ChatRefusal::Muted { until: u64 }`, at the end; `Notice::Sanctions` (the connection reads its sanctions again); `sanctions::chat_state(pool, account)`.
 
 **Behavior:**
-- `chat::store` inserts only when no active mute or ban exists, in the same statement (`INSERT ... SELECT ... WHERE NOT EXISTS`). No row back means refused. So a lost notice, a second tab or a race cannot let a message through.
+- `chat::store` inserts only when no active mute or ban exists, in the same statement (`INSERT ... SELECT ... WHERE NOT EXISTS`, from one shared constant, `sanctions::MAY_WRITE_SQL`). No row back means refused. So a lost notice, a second tab or a race cannot let a message through.
 - After `Welcome`, a muted account gets `ChatAccess::Muted`. The access opens by itself when the mute ends, with the timer the waiting period already uses, and at once when a moderator lifts it.
 - A mute outranks `NewAccount` and `NeedsLesson` on screen; when it ends, those still apply.
 - The typing indicator of a muted player is not sent. Walking, gestures, lessons, reporting and blocking still work.
@@ -270,7 +276,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 7: The panel's routes: queue, report, decision, history (server)
 
-**Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged).
+**Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `chat.rs`.
 
 **Files:** create `crates/server/src/moderation/{reports,routes}.rs`, `crates/server/tests/{moderation,moderation_logs}.rs`; modify `lib.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
 
@@ -326,7 +332,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 9: Reports with a category (protocol, server, client)
 
-**Visual:** QA and Designer. Starts after Tasks 2 and 4. **Conflict risk:** `protocol.rs`, migration, `ws.rs`.
+**Visual:** QA and Designer. Starts after Tasks 2 and 4. **Conflict risk:** `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs`, migration.
 
 **Files:** modify `crates/shared/src/protocol.rs`, `crates/server/src/{safety,ws,privacy}.rs`, `crates/client/src/ui/report.rs`, `client/src/net.rs`, both `main.ftl`; create migration `NNNN_report_category.sql` (`reports.category`, nullable) and the reference files in `docs/superpowers/specs/assets/m9-moderation/`; extend `tests/report.rs`.
 
@@ -439,7 +445,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 15: Resetting a display name (server, client)
 
-**Visual:** QA and Designer. Starts after Tasks 11 and 13. **Conflict risk:** migration, `auth/profile.rs` (M5's look also changes it), `ws.rs`.
+**Visual:** QA and Designer. Starts after Tasks 11 and 13. **Conflict risk:** migration, `auth/profile.rs` (M5's look also changes it), `rooms.rs`, `privacy.rs`.
 
 **Files:** migration `NNNN_name_reset.sql` (`accounts.name_reset_at` and `name_reset_message`, nullable, both in the export); modify `moderation/reports.rs`, `auth/{mod,profile,routes}.rs`, `privacy.rs`, `rooms.rs`, `ui/first_login.rs`, `ui/moderation/report.rs`, both `main.ftl`; tests in `tests/profile.rs`.
 
@@ -498,12 +504,12 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 18: One retention job, and restoring a backup safely (server, docs)
 
-**Not visual:** QA only. Starts after Tasks 13 and 17. **Conflict risk:** `lib.rs`, `main.rs`, migration.
+**Not visual:** QA only. Starts after Tasks 13 and 17. **Conflict risk:** `lib.rs`, `main.rs`, `chat.rs`, `privacy.rs`, migration.
 
 **Files:** create `crates/server/src/retention.rs`, `crates/server/tests/retention.rs`, migration `NNNN_retention.sql` (`account_deletions(account_id, deleted_at)`); modify `chat.rs` (its purge moves out), `privacy.rs`, `lib.rs`, `main.rs`, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md` (the periods in sections 5 and 6 only).
 
 **Behavior:**
-- One hourly job, each period a named constant: chat 30 days; reports and history as in question 6; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
+- One hourly job that runs a list of rules, one per table, each period a named constant: chat 30 days; reports and history as in question 6; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
 - The reporter's deletion still erases their reports (ADR 028), and the sanction stays with its rule and message.
 - **The policy's periods change in this same PR**, so text and code never disagree on `main`.
 - **Restoring a backup brings deleted people back.** `privacy::delete` writes the account's number, and nothing else, to `account_deletions`. The restore steps in `docs/deploy.md` gain: read that table from the damaged database if it still opens; restore; delete those accounts again with one script; run the retention job; only then open the game. If the old database cannot be read, the site says from which date deletions must be asked again.
@@ -658,7 +664,22 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7 is merged; Task 23 also needs 18 (the retention job).
 - **Last:** 25.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
-- **With M5:** nothing in M9 needs M5. Both change the profile, the account menu and `protocol.rs`; see the table in Global Constraints. M5's direct messages, if approved, come after Task 5 or add the mute check themselves.
+- **With M5:** nothing in M9 needs M5. Both change the profile, the account menu and `protocol.rs`; see the table in Global Constraints. For M5's direct messages, see "Room for direct messages": whichever merges second adds the missing line.
+
+## Room for direct messages
+
+M5's draft proposes direct messages between friends, reportable with a copy of that conversation only, kept 30 days, with the sent ones in the export. It is not approved. Every M9 task passes without it, and these choices keep it cheap to add in either order:
+
+| Where | What M9 leaves ready | What M5 adds, if approved |
+|---|---|---|
+| Panel (Tasks 3, 7, 11) | A report says where it happened as a `ReportPlace`: a room, or `Other`, shown by a generic label. The panel reads only the report's own copy of the context, never the live message table. | A `Direct` place, its label, and the copy when the report is made |
+| Mute (Task 5) | One condition, `sanctions::MAY_WRITE_SQL`, that a message insert uses | The same condition in its own insert |
+| Ban (Task 6) | `signed_in` and the seat close every account feature | Nothing |
+| Retention (Task 18) | A list of rules, one line per table | One line, 30 days |
+| Export and deletion (Task 17) | Nothing new; ADR 028's rule for a new table applies | Its own rows, sent messages only |
+| Policy and terms (Task 21) | "Chat" is one section with one paragraph per kind of chat, and only room chat is written | Its paragraph, approved by the owner. If M9's Task 19 is merged, changed terms are asked again |
+
+The policy says nothing about direct messages until they exist.
 
 ## Legal points to confirm
 
