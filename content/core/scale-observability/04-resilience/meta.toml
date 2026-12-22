@@ -94,6 +94,20 @@ slot = "c4-incident-1"
 
 [[chapters]]
 index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Metaestavel.java"
+role = "example"
+lang = "java"
+command = "java Metaestavel.java"
+
+[[chapters]]
+index = 6
 extra = true
 
 [[chapters.files]]

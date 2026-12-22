@@ -1,0 +1,107 @@
+id = "go-escape-analysis-and-allocations"
+order = 2
+techniques = ["read-escape-analysis-before-guessing", "return-small-structs-by-value", "preallocate-in-hot-paths", "pool-only-what-profiling-shows"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#c68e65"
+hair = "#4a2f1d"
+shirt = "#8f4f2f"
+pants = "#34404a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-values-and-pointers", "go-testing-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "devolver.go"
+role = "example"
+lang = "go"
+command = "go build -gcflags=-m devolver.go"
+
+[[chapters.files]]
+name = "armadilha_ponteiro.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escapa.go"
+role = "example"
+lang = "go"
+command = "go build -gcflags=-m escapa.go"
+
+[[chapters.files]]
+name = "incidente_interface.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contar_test.go"
+role = "example"
+lang = "go"
+command = "go test -v contar_test.go"
+
+[[chapters.files]]
+name = "incidente_json.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotulos.go"
+role = "example"
+lang = "go"
+command = "go run rotulos.go"
+
+[[chapters.files]]
+name = "incidente_pool.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "curta.go"
+role = "example"
+lang = "go"
+command = "go build -gcflags=-m curta.go"

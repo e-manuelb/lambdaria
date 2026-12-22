@@ -87,6 +87,66 @@ command = "java CamadaAnticorrupcao.java"
 
 [[chapters]]
 index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RegraTransferencia.java"
+role = "example"
+lang = "java"
+command = "java RegraTransferencia.java"
+
+[[chapters.files]]
+name = "armadilha-servico.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters]]
+index = 6
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "AgregadoInteiro.java"
+role = "example"
+lang = "java"
+command = "java AgregadoInteiro.java"
+
+[[chapters.files]]
+name = "incidente-cascade.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters]]
+index = 7
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "NascerECarregar.java"
+role = "example"
+lang = "java"
+command = "java NascerECarregar.java"
+
+[[chapters.files]]
+name = "armadilha-fabrica.java"
+role = "trap"
+lang = "java"
+slot = "c7-trap-1"
+
+[[chapters]]
+index = 8
 extra = true
 
 [[chapters.files]]
