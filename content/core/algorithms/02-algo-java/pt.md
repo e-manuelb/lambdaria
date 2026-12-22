@@ -788,7 +788,7 @@ ficaram: [("B", false)]
 
 ```md
 # Sem compilador: o que o Python deixa passar
-- **Anotações de tipo não são conferidas** na execução: `preco: int` aceita `"15"` sem erro nenhum.
+- **Anotações de tipo não são conferidas** na execução.
 - `int` nunca estoura; uma coluna inteira do banco estoura.
 - `7 / 2` dá 3.5; `//` arredonda para baixo. `float` erra `0.1 + 0.2`: dinheiro é `int` de centavos ou `Decimal`.
 - `d.get(k)` dá `None` quando a chave falta; `d[k]` levanta KeyError.
@@ -806,7 +806,6 @@ kind = "table"
 title = "Problema → causa → correção"
 header = ["Problema", "Causa", "Correção"]
 rows = [
-  ["texto repetido como número", "`str` vinda da entrada", "`int()` na fronteira"],
   ["KeyError", "chave ausente", "`get` com padrão"],
   ["itens que sobram", "remover dentro do `for`", "montar uma list nova"],
   ["list que lembra chamadas", "padrão `[]`", "padrão `None`"],

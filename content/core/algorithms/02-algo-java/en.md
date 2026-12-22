@@ -788,7 +788,7 @@ kept: [("B", false)]
 
 ```md
 # No compiler: what Python lets through
-- **Type hints are not checked** at run time: `price: int` accepts `"15"` without any error.
+- **Type hints are not checked** at run time.
 - `int` never overflows; a database integer column does.
 - `7 / 2` gives 3.5; `//` floors. `float` gets `0.1 + 0.2` wrong: money is an `int` of cents or `Decimal`.
 - `d.get(k)` gives `None` when the key is missing; `d[k]` raises KeyError.
@@ -806,7 +806,6 @@ kind = "table"
 title = "Problem → cause → fix"
 header = ["Problem", "Cause", "Fix"]
 rows = [
-  ["text repeated as a number", "`str` from the input", "`int()` at the border"],
   ["KeyError", "missing key", "`get` with a default"],
   ["items left behind", "remove inside the `for`", "build a new list"],
   ["list that remembers calls", "default `[]`", "default `None`"],
