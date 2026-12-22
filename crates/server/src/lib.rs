@@ -97,8 +97,8 @@ pub struct Settings {
     /// The panel's routes read it (`moderation::role_of`).
     pub owners: Owners,
     /// How often the open connection of an account reads its sanctions
-    /// again, in case the notice of a change was lost (ADR 047). Only the
-    /// tests change it.
+    /// again, in case the notice of a change was lost (ADR 047). Later on a
+    /// slow database, where the checks take turns. Only the tests change it.
     pub sanctions_check: Duration,
     /// How long a session lasts.
     pub session_ttl: Duration,

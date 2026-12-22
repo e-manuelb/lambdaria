@@ -20,7 +20,7 @@ use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
 use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
 use lambdaria_shared::world::{Barred, Place, map_of};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::room::{self, Command, DoorRefused, Exit};
 use crate::safety::Who;
@@ -41,7 +41,16 @@ pub struct Rooms {
     seats: Mutex<Seats>,
     /// The next seat number, so a connection only ever frees its own seat.
     next_seat: AtomicU64,
+    /// Whose turn it is to read an account's sanctions again
+    /// ([`CHECKS_AT_ONCE`]). Shared by every connection of the server.
+    check_turns: Arc<Semaphore>,
 }
+
+/// How many periodic checks of sanctions (`Settings::sanctions_check`) read
+/// the database at the same time, over the whole server. Far fewer than the
+/// pool has connections (`db.rs`), so however slow the checks are, the rest
+/// stays free for messages and joins.
+pub(crate) const CHECKS_AT_ONCE: usize = 2;
 
 /// How long after an account's last connection ended a new one counts as
 /// a reconnect rather than an arrival: the chat does not announce it
@@ -209,7 +218,13 @@ impl Rooms {
             plazas: Mutex::new(HashMap::new()),
             seats: Mutex::default(),
             next_seat: AtomicU64::new(1),
+            check_turns: Arc::new(Semaphore::new(CHECKS_AT_ONCE)),
         }
+    }
+
+    /// The turns of the periodic sanctions checks: one permit each.
+    pub(crate) fn check_turns(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.check_turns)
     }
 
     pub fn settings(&self) -> &Settings {
