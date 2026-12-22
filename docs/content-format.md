@@ -1034,6 +1034,7 @@ lambdaria-quiz/
 ├── checks/
 │   ├── length-baseline.toml      known Atlas length findings (ADR 017)
 │   ├── length-bias-baseline.toml islands over the length-bias limit
+│   ├── copy-baseline.toml        items already copied from their lesson
 │   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
 ├── import/
 │   └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
@@ -1296,6 +1297,65 @@ needed is stale and fails, and so does a repeated entry or a value outside
 removes entries and lowers values. `check-quiz` cannot tell a hand edit that
 adds an island or raises a value from a recorded one: that values only go down
 and that no new island enters is up to the review of the quiz diff.
+
+### Copy gate and its baseline (private)
+
+An assessment item must ask the player to use what the lesson taught, not to
+recognise a sentence or a program of the lesson. `check-quiz` compares every
+question, trap, incident and boss item with the lessons it assesses, in the
+same language and as each track reads them: a master's items with its own
+lesson, a boss's items with the lessons of the masters it requires.
+
+**Code** (the `code` of a question or trap; in a "complete the gap" question,
+with the right option put in the gap):
+
+- both sides are read as tokens. Comments are dropped, and every number,
+  string and bare name counts as the same number, string or name, so renaming
+  variables or changing values hides nothing. Keywords and names after a `.`
+  (methods, fields) are kept;
+- the item is compared with the closest stretch of each code block of the
+  lesson (token edit distance);
+- at least 90% alike fails. Code shorter than 20 tokens is not judged.
+
+**Text** (each line of the question, options, `why`, hint, notes and log,
+and of a boss attack's title, text and `why`), against each line of the
+lesson: prose, summaries, the `md` files, comments, output, notes and panels.
+Words are compared without case or punctuation:
+
+- a run of 10 words or more taken from one lesson line fails;
+- so does a run of 6 to 9 words that is at least 90% of the field.
+
+The output names the quiz file, the item id, the measure, the percentage (how
+alike the code is, or the share of the field that is copied) and the lesson
+file and line, never the item text. The gate does not see a paraphrase, or a
+program rewritten in a different shape: that is still up to the reviewer.
+`import-check` does not run it, so it never stops a deploy.
+
+`checks/copy-baseline.toml` records the items that were copies when the gate
+started:
+
+```toml
+[[items]]
+folder = "core/networking/01-round-trip-time"   # or "bosses/<id>"
+id = "c1-q2"
+lang = "en"
+measure = "code"   # or "text"
+percent = 93
+```
+
+A finding that is not recorded fails, and so does one above its recorded
+value; one below it passes, with a warning to lower the value. An entry that
+is no longer found is stale and fails, and so does a repeated entry. A new
+finding is fixed by rewriting the item, not by adding it to the file.
+
+To run it locally, with both repositories checked out:
+
+```sh
+cargo run -p lambdaria-content -- check-quiz --content content --quiz ../lambdaria-quiz
+```
+
+`--write-copy-baseline` creates the file. Once it exists, the same command
+only removes entries and lowers values.
 
 ## A complete example master (synthetic)
 
