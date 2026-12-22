@@ -216,6 +216,9 @@ pub enum Field {
     /// No field: a new account waits (spec 9: 24 h and one finished
     /// chapter), for what is still missing.
     Wait(Missing),
+    /// No field: a moderator muted the account. No text yet: M9 Task 10
+    /// writes it, and the lock row shows only its padlock until then.
+    Muted,
 }
 
 /// What a new account still needs before it may write (M3 Task 13): the
@@ -263,7 +266,7 @@ impl Field {
     /// screen.
     pub fn key(self) -> Option<&'static str> {
         match self {
-            Field::Write => None,
+            Field::Write | Field::Muted => None,
             Field::Invalid => Some("chat-invalid"),
             Field::SlowDown { .. } => Some("chat-slow-down"),
             Field::Guest => Some("chat-guest-locked"),
@@ -295,6 +298,7 @@ pub fn refusal_key(reason: ChatRefusal) -> Option<&'static str> {
         ChatRefusal::NewAccount { .. } | ChatRefusal::NeedsLesson => Some("chat-new-account"),
         ChatRefusal::SlowDown { .. } => Some("chat-slow-down"),
         ChatRefusal::Invalid => Some("chat-invalid"),
+        ChatRefusal::Muted { .. } => None,
     }
 }
 
@@ -362,6 +366,7 @@ impl Gate {
                 };
             }
             ChatRefusal::NeedsLesson => self.access = ChatAccess::NeedsLesson,
+            ChatRefusal::Muted { until } => self.access = ChatAccess::Muted { until },
             ChatRefusal::SlowDown { retry_after_secs } => {
                 self.slow_until = now.saturating_add(u64::from(retry_after_secs));
                 self.restore = self.sent.take();
@@ -392,6 +397,10 @@ impl Gate {
     pub fn field(&self, now: u64) -> Field {
         match self.access {
             ChatAccess::Guest => Field::Guest,
+            // Locked until the server says otherwise, not until `until` by
+            // this clock: it sends the next access when the mute ends, and
+            // only it knows whether a new account's wait still applies.
+            ChatAccess::Muted { .. } => Field::Muted,
             ChatAccess::NewAccount {
                 opens_at,
                 needs_lesson,
@@ -744,6 +753,27 @@ mod tests {
         assert_eq!(gate.field(now), Field::Write);
     }
 
+    /// Muted: no field, no text of another state, and nothing goes out,
+    /// until the server says the mute is over.
+    #[test]
+    fn muted_locks_the_field_until_the_server_opens_it() {
+        let now = 1_000_000;
+        let mut by_access = Gate::default();
+        by_access.on_access(ChatAccess::Muted { until: now + 60 });
+        let mut by_refusal = Gate::default();
+        by_refusal.on_refused(ChatRefusal::Muted { until: now + 60 }, now);
+        for mut gate in [by_access, by_refusal] {
+            for at in [now, now + 59, now + 61] {
+                assert_eq!(gate.field(at), Field::Muted);
+                assert!(!gate.field(at).has_input());
+                assert_eq!(gate.field(at).key(), None);
+                assert_eq!(gate.send("oi", at), None);
+            }
+            gate.on_access(ChatAccess::Open);
+            assert_eq!(gate.field(now), Field::Write);
+        }
+    }
+
     #[test]
     fn slow_down_countdown_enables_send() {
         let now = 500;
@@ -811,6 +841,7 @@ mod tests {
             },
             ChatRefusal::Invalid,
             ChatRefusal::NeedsLesson,
+            ChatRefusal::Muted { until: 9 },
         ];
         for reason in reasons {
             let mut gate = Gate::default();

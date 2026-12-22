@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use lambdaria_shared::chat::{ChatText, MessageId};
 use lambdaria_shared::protocol::{RoomKind, RoomName};
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
+
+use crate::moderation::sanctions::MAY_WRITE_SQL;
 
 /// How long a chat message, and a report, is kept (spec 9).
 pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -45,29 +47,38 @@ pub(crate) fn room_key(room: &RoomName) -> String {
     }
 }
 
-/// Stores a message from `account` in `room` and returns its id and time.
+/// Stores a message from `account` in `room` and returns its id and time,
+/// or `None`, with nothing stored, when a chat mute or a ban is active on
+/// the account ([`MAY_WRITE_SQL`]).
+// Book ch. 6 and 9 (`Option` inside `Result`): a refusal is an answer, not a
+// failure, so the caller cannot mistake one for the other.
 pub(crate) async fn store(
     pool: &PgPool,
     room: &str,
     account: i64,
     text: &ChatText,
-) -> Result<Stored, sqlx::Error> {
+) -> Result<Option<Stored>, sqlx::Error> {
     // `created_at` comes from the database clock, the same one the purge
-    // compares with.
-    let (id, at): (i64, i64) = sqlx::query_as(
-        "INSERT INTO messages (room, account_id, text) VALUES ($1, $2, $3)
-         RETURNING id, floor(extract(epoch FROM created_at))::bigint",
-    )
-    .bind(room)
-    .bind(account)
-    .bind(text.as_str())
-    .fetch_one(pool)
-    .await?;
-    Ok(Stored {
+    // compares with. The sanctions are checked in the same statement, so no
+    // mute can start between a check and the insert.
+    let sql = format!(
+        "INSERT INTO messages (account_id, room, text)
+         SELECT $1, $2, $3 WHERE {MAY_WRITE_SQL}
+         RETURNING id, floor(extract(epoch FROM created_at))::bigint"
+    );
+    // sqlx takes a text built at run time only with this promise that it is
+    // safe: both parts are constants, and every value is bound.
+    let row: Option<(i64, i64)> = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(account)
+        .bind(room)
+        .bind(text.as_str())
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|(id, at)| Stored {
         id: MessageId(id),
         // A time before 1970 cannot come out of `now()`; 0 just in case.
         at: u64::try_from(at).unwrap_or(0),
-    })
+    }))
 }
 
 /// The rest of a new account's wait: when its chat opens (unix seconds)
@@ -180,6 +191,57 @@ mod tests {
     use lambdaria_shared::protocol::Lang;
 
     use super::*;
+    use crate::moderation::sanctions::chat_state;
+
+    /// The rule itself, with no connection in the way: an active mute or ban
+    /// stops the insert, and one that ended or was lifted does not.
+    #[sqlx::test]
+    async fn muted_account_cannot_store(pool: PgPool) {
+        // `(kind, end in seconds from now, lifted, may write)`; each on an
+        // account of its own.
+        let cases = [
+            ("chat_mute", 3_600.0, false, false),
+            ("ban", 3_600.0, false, false),
+            ("chat_mute", 3_600.0, true, true),
+            ("ban", 3_600.0, true, true),
+            ("chat_mute", -1.0, false, true),
+            ("ban", -1.0, false, true),
+        ];
+        let text = ChatText::parse("oi").unwrap();
+        let (free,): (i64,) = sqlx::query_as("INSERT INTO accounts DEFAULT VALUES RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        for (kind, ends_in, lifted, may_write) in cases {
+            let (account,): (i64,) =
+                sqlx::query_as("INSERT INTO accounts DEFAULT VALUES RETURNING id")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            sqlx::query(
+                "INSERT INTO sanctions
+                     (account_id, kind, rule, message, starts_at, ends_at, lifted_at)
+                 VALUES ($1, $2, 'spam', 'Please stop.', now() - interval '1 hour',
+                         now() + make_interval(secs => $3), CASE WHEN $4 THEN now() END)",
+            )
+            .bind(account)
+            .bind(kind)
+            .bind(ends_in)
+            .bind(lifted)
+            .execute(&pool)
+            .await
+            .unwrap();
+            let case = format!("{kind} ending in {ends_in} s, lifted: {lifted}");
+            let stored = store(&pool, "plaza:pt:1", account, &text).await.unwrap();
+            assert_eq!(stored.is_some(), may_write, "{case}");
+            // What the player is told agrees with what the insert does.
+            let hold = chat_state(&pool, account).await.unwrap();
+            assert_eq!(hold.is_none(), may_write, "{case}");
+            // Someone else's sanction changes nothing.
+            let other = store(&pool, "plaza:pt:1", free, &text).await.unwrap();
+            assert!(other.is_some(), "{case}");
+        }
+    }
 
     #[test]
     fn room_keys_name_kind_language_and_number() {
