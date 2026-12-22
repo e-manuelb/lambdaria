@@ -1,0 +1,554 @@
+//! Tests of the moderation rules and of the JSON of the panel's shapes.
+
+// Book ch. 11 (test organization): a long test module can live in its own
+// file; `super` is still the module under test, private items included.
+use std::fmt::Debug;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::content::IslandRef;
+
+/// Checks that `value` is written as exactly `expected` and reads back equal.
+/// The literal JSON is what catches a renamed field: a round trip alone
+/// would rename both sides and still pass.
+// Book ch. 10 (trait bounds): works for any type that can be written, read,
+// compared and printed.
+#[track_caller]
+fn assert_json<T>(value: T, expected: Value)
+where
+    T: Serialize + DeserializeOwned + PartialEq + Debug,
+{
+    assert_eq!(serde_json::to_value(&value).unwrap(), expected);
+    // Read from text, as it arrives over the network.
+    let read: T = serde_json::from_str(&expected.to_string()).unwrap();
+    assert_eq!(read, value);
+}
+
+fn message(text: &str) -> ModMessage {
+    ModMessage::parse(text).unwrap()
+}
+
+#[test]
+fn mute_lengths_for_each_role() {
+    use SanctionLength::*;
+
+    for role in [Role::Moderator, Role::Owner] {
+        assert_eq!(
+            lengths(SanctionKind::ChatMute, role),
+            [Hour1, Hours24, Days7],
+            "{role:?}"
+        );
+    }
+}
+
+#[test]
+fn only_the_owner_bans_for_a_year() {
+    use SanctionLength::*;
+
+    assert_eq!(
+        lengths(SanctionKind::Ban, Role::Moderator),
+        [Day1, Days7, Days30]
+    );
+    assert_eq!(
+        lengths(SanctionKind::Ban, Role::Owner),
+        [Day1, Days7, Days30, Year1]
+    );
+    assert!(may_sanction(Role::Owner, SanctionKind::Ban, Year1));
+    assert!(!may_sanction(Role::Moderator, SanctionKind::Ban, Year1));
+    assert!(may_sanction(Role::Moderator, SanctionKind::Ban, Days30));
+}
+
+#[test]
+fn mute_never_takes_a_ban_length() {
+    use SanctionLength::*;
+
+    for role in [Role::Moderator, Role::Owner] {
+        for length in [Day1, Days30, Year1] {
+            assert!(
+                !may_sanction(role, SanctionKind::ChatMute, length),
+                "{role:?} {length:?}"
+            );
+        }
+        // And a ban never takes a length only a mute has.
+        for length in [Hour1, Hours24] {
+            assert!(
+                !may_sanction(role, SanctionKind::Ban, length),
+                "{role:?} {length:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lengths_in_seconds() {
+    use SanctionLength::*;
+
+    for (length, secs) in [
+        (Hour1, 3_600),
+        (Hours24, 86_400),
+        (Day1, 86_400),
+        (Days7, 604_800),
+        (Days30, 2_592_000),
+        (Year1, 31_536_000),
+    ] {
+        assert_eq!(length.as_secs(), secs, "{length:?}");
+    }
+}
+
+#[test]
+fn mod_message_is_cleaned_and_bounded() {
+    /// The same text through JSON, as a request would bring it.
+    fn from_json(raw: &str) -> Result<ModMessage, serde_json::Error> {
+        serde_json::from_value(json!(raw))
+    }
+
+    let raw = "  be \n kind\u{202E} please ";
+    assert_eq!(message(raw).as_str(), "be kind please");
+    assert_eq!(from_json(raw).unwrap().as_str(), "be kind please");
+
+    // 300 characters pass even when each takes two bytes; 301 do not.
+    let max = "é".repeat(MAX_MOD_MESSAGE_CHARS);
+    assert_eq!(max.chars().count(), 300);
+    assert_eq!(message(&max).as_str(), max);
+    assert_eq!(from_json(&max).unwrap().as_str(), max);
+    let over = format!("{max}é");
+    assert_eq!(ModMessage::parse(&over), Err(ModMessageError::TooLong));
+    assert!(from_json(&over).is_err());
+
+    for blank in ["", "   ", "\n\t", "\u{200B}\u{202E}", " \u{FE0F} "] {
+        assert_eq!(
+            ModMessage::parse(blank),
+            Err(ModMessageError::Empty),
+            "{blank:?}"
+        );
+        assert!(from_json(blank).is_err(), "{blank:?}");
+    }
+
+    // The check also holds for a message inside a decision.
+    let forged = json!({"type": "reset_name", "message": " "});
+    assert!(serde_json::from_value::<Decision>(forged).is_err());
+}
+
+#[test]
+fn category_ids_are_stable() {
+    assert_eq!(
+        ReportCategory::ALL.map(ReportCategory::id),
+        [
+            "harassment",
+            "hate",
+            "sexual",
+            "child_safety",
+            "personal_info",
+            "spam",
+            "name",
+            "other",
+        ]
+    );
+    for category in ReportCategory::ALL {
+        assert_eq!(ReportCategory::from_id(category.id()), Some(category));
+        assert_json(category, json!(category.id()));
+    }
+    for id in ["", "Hate", "hate ", "childSafety", "child-safety"] {
+        assert_eq!(ReportCategory::from_id(id), None, "{id:?}");
+    }
+}
+
+#[test]
+fn other_stored_ids_are_stable() {
+    assert_eq!(
+        SanctionKind::ALL.map(SanctionKind::id),
+        ["chat_mute", "ban"]
+    );
+    for kind in SanctionKind::ALL {
+        assert_eq!(SanctionKind::from_id(kind.id()), Some(kind));
+        assert_json(kind, json!(kind.id()));
+    }
+    assert_eq!(SanctionKind::from_id("Ban"), None);
+
+    assert_eq!(
+        ReportStatus::ALL.map(ReportStatus::id),
+        ["open", "dismissed", "acted"]
+    );
+    for status in ReportStatus::ALL {
+        assert_eq!(ReportStatus::from_id(status.id()), Some(status));
+        assert_json(status, json!(status.id()));
+    }
+    assert_eq!(ReportStatus::from_id("closed"), None);
+
+    assert_eq!(
+        ModAction::ALL.map(ModAction::id),
+        [
+            "viewed",
+            "dismissed",
+            "name_reset",
+            "sanctioned",
+            "lifted",
+            "moderator_added",
+            "moderator_removed",
+            "appeal_decided",
+            "held",
+            "released",
+        ]
+    );
+    for action in ModAction::ALL {
+        assert_eq!(ModAction::from_id(action.id()), Some(action));
+        assert_json(action, json!(action.id()));
+    }
+    assert_eq!(ModAction::from_id(""), None);
+}
+
+/// Each `ALL` is written by hand, and `from_id` only finds what is in it.
+/// A new variant does not compile here until it gets an arm, and its arm
+/// names its slot: `ALL[8]` does not compile while `ALL` has eight slots.
+#[test]
+fn every_variant_is_in_its_all() {
+    // Book ch. 6 (exhaustive match): no `_` arm, so none can be forgotten.
+    fn category_slot(category: ReportCategory) -> ReportCategory {
+        match category {
+            ReportCategory::Harassment => ReportCategory::ALL[0],
+            ReportCategory::Hate => ReportCategory::ALL[1],
+            ReportCategory::Sexual => ReportCategory::ALL[2],
+            ReportCategory::ChildSafety => ReportCategory::ALL[3],
+            ReportCategory::PersonalInfo => ReportCategory::ALL[4],
+            ReportCategory::Spam => ReportCategory::ALL[5],
+            ReportCategory::Name => ReportCategory::ALL[6],
+            ReportCategory::Other => ReportCategory::ALL[7],
+        }
+    }
+    fn kind_slot(kind: SanctionKind) -> SanctionKind {
+        match kind {
+            SanctionKind::ChatMute => SanctionKind::ALL[0],
+            SanctionKind::Ban => SanctionKind::ALL[1],
+        }
+    }
+    fn status_slot(status: ReportStatus) -> ReportStatus {
+        match status {
+            ReportStatus::Open => ReportStatus::ALL[0],
+            ReportStatus::Dismissed => ReportStatus::ALL[1],
+            ReportStatus::Acted => ReportStatus::ALL[2],
+        }
+    }
+    fn action_slot(action: ModAction) -> ModAction {
+        match action {
+            ModAction::Viewed => ModAction::ALL[0],
+            ModAction::Dismissed => ModAction::ALL[1],
+            ModAction::NameReset => ModAction::ALL[2],
+            ModAction::Sanctioned => ModAction::ALL[3],
+            ModAction::Lifted => ModAction::ALL[4],
+            ModAction::ModeratorAdded => ModAction::ALL[5],
+            ModAction::ModeratorRemoved => ModAction::ALL[6],
+            ModAction::AppealDecided => ModAction::ALL[7],
+            ModAction::Held => ModAction::ALL[8],
+            ModAction::Released => ModAction::ALL[9],
+        }
+    }
+    assert_eq!(ReportCategory::ALL.map(category_slot), ReportCategory::ALL);
+    assert_eq!(SanctionKind::ALL.map(kind_slot), SanctionKind::ALL);
+    assert_eq!(ReportStatus::ALL.map(status_slot), ReportStatus::ALL);
+    assert_eq!(ModAction::ALL.map(action_slot), ModAction::ALL);
+}
+
+fn room(key: RoomKind, place: Option<&str>, lang: Lang, n: u32) -> ReportPlace {
+    let place = place.map(|key| IslandRef::try_from(key.to_string()).unwrap());
+    ReportPlace::Room {
+        name: RoomName {
+            key,
+            n,
+            lang,
+            place,
+        },
+    }
+}
+
+#[test]
+fn unknown_place_reads_as_other() {
+    for (key, place) in [
+        ("plaza:pt:1", room(RoomKind::Plaza, None, Lang::Pt, 1)),
+        ("study:en:2", room(RoomKind::StudyRoom, None, Lang::En, 2)),
+        (
+            "island:java/jvm:pt:1",
+            room(RoomKind::Island, Some("java/jvm"), Lang::Pt, 1),
+        ),
+        (
+            "arena:java/jvm:en:2",
+            room(RoomKind::Arena, Some("java/jvm"), Lang::En, 2),
+        ),
+        (
+            "plaza:pt:4294967295",
+            room(RoomKind::Plaza, None, Lang::Pt, u32::MAX),
+        ),
+    ] {
+        assert_eq!(ReportPlace::from_key(key), place, "{key:?}");
+    }
+
+    for key in [
+        "",
+        ":",
+        ":::",
+        "plaza",
+        "plaza:pt",
+        // Unknown kind or language.
+        "house:pt:1",
+        "Plaza:pt:1",
+        "plaza:es:1",
+        "plaza::1",
+        // Not a room number.
+        "plaza:pt:0",
+        "plaza:pt:",
+        "plaza:pt:one",
+        "plaza:pt:-1",
+        "plaza:pt:4294967296",
+        // `u32::from_str` takes these two, but no room is written so.
+        "plaza:pt:+1",
+        "plaza:pt:01",
+        "plaza:pt: 1",
+        // An extra part.
+        "plaza:pt:1:2",
+        "island:java/jvm:pt:1:2",
+        // An island or an arena without its island, or with a bad one.
+        "island:pt:1",
+        "arena:en:2",
+        "island::pt:1",
+        "island:jvm:pt:1",
+        "island:cobol/jvm:pt:1",
+        "island:java/JVM:pt:1",
+        // A plaza or a study room with one.
+        "plaza:java/jvm:pt:1",
+        "study:java/jvm:en:2",
+    ] {
+        assert_eq!(ReportPlace::from_key(key), ReportPlace::Other, "{key:?}");
+    }
+
+    // In JSON, a kind of place added later reads as `Other` too, whatever
+    // data comes with it.
+    let later = json!({"type": "direct_message", "with": {"name": "Ana"}});
+    assert_eq!(
+        serde_json::from_value::<ReportPlace>(later).unwrap(),
+        ReportPlace::Other
+    );
+}
+
+fn ban_view() -> SanctionView {
+    SanctionView {
+        id: 7,
+        kind: SanctionKind::Ban,
+        rule: ReportCategory::Hate,
+        starts_at: 1_000,
+        ends_at: 87_400,
+        lifted_at: None,
+    }
+}
+
+#[test]
+fn shapes_round_trip_json() {
+    // The decisions a moderator sends.
+    assert_json(Decision::Dismiss, json!({"type": "dismiss"}));
+    assert_json(
+        Decision::ResetName {
+            message: message("Pick another name."),
+        },
+        json!({"type": "reset_name", "message": "Pick another name."}),
+    );
+    assert_json(
+        Decision::Sanction {
+            kind: SanctionKind::ChatMute,
+            length: SanctionLength::Hours24,
+            rule: ReportCategory::PersonalInfo,
+            message: message("Do not share addresses."),
+        },
+        json!({
+            "type": "sanction",
+            "kind": "chat_mute",
+            "length": "hours24",
+            "rule": "personal_info",
+            "message": "Do not share addresses.",
+        }),
+    );
+
+    assert_json(Role::Moderator, json!("moderator"));
+    assert_json(Role::Owner, json!("owner"));
+    for (length, text) in [
+        (SanctionLength::Hour1, "hour1"),
+        (SanctionLength::Hours24, "hours24"),
+        (SanctionLength::Day1, "day1"),
+        (SanctionLength::Days7, "days7"),
+        (SanctionLength::Days30, "days30"),
+        (SanctionLength::Year1, "year1"),
+    ] {
+        assert_json(length, json!(text));
+    }
+
+    // The places.
+    assert_json(ReportPlace::Other, json!({"type": "other"}));
+    let arena = json!({
+        "type": "room",
+        "name": {"key": "room-arena", "n": 2, "lang": "en", "place": "java/jvm"},
+    });
+    assert_json(ReportPlace::from_key("arena:java/jvm:en:2"), arena.clone());
+
+    // The queue, with and without a category.
+    let summary = ReportSummary {
+        id: 3,
+        category: Some(ReportCategory::ChildSafety),
+        reported_at: 1_700_000_000,
+        place: ReportPlace::from_key("arena:java/jvm:en:2"),
+    };
+    assert_json(
+        summary.clone(),
+        json!({
+            "id": 3,
+            "category": "child_safety",
+            "reported_at": 1_700_000_000,
+            "place": arena,
+        }),
+    );
+    assert_json(
+        ReportSummary {
+            category: None,
+            place: ReportPlace::Other,
+            ..summary
+        },
+        json!({"id": 3, "reported_at": 1_700_000_000, "place": {"type": "other"}}),
+    );
+
+    // Sanctions, active and lifted.
+    let ban_json = json!({
+        "id": 7,
+        "kind": "ban",
+        "rule": "hate",
+        "starts_at": 1_000,
+        "ends_at": 87_400,
+    });
+    assert_json(ban_view(), ban_json.clone());
+    assert_json(
+        SanctionView {
+            lifted_at: Some(2_000),
+            ..ban_view()
+        },
+        json!({
+            "id": 7,
+            "kind": "ban",
+            "rule": "hate",
+            "starts_at": 1_000,
+            "ends_at": 87_400,
+            "lifted_at": 2_000,
+        }),
+    );
+    assert_json(
+        OwnSanction {
+            kind: SanctionKind::Ban,
+            rule: ReportCategory::Hate,
+            message: "See you tomorrow.".to_string(),
+            ends_at: 87_400,
+        },
+        json!({
+            "kind": "ban",
+            "rule": "hate",
+            "message": "See you tomorrow.",
+            "ends_at": 87_400,
+        }),
+    );
+
+    // One report, full and with every optional part missing.
+    let detail = ReportDetail {
+        id: 3,
+        category: Some(ReportCategory::Harassment),
+        reported_at: 1_700_000_000,
+        place: ReportPlace::Other,
+        details: Some("again".to_string()),
+        status: ReportStatus::Open,
+        held: true,
+        context: vec![ContextLineView {
+            sender: "Bia".to_string(),
+            text: "go away".to_string(),
+            at: 1_699_999_990,
+            reported: true,
+        }],
+        reported: Some(ReportedPlayer {
+            name: "Bia".to_string(),
+            account_days: 12,
+            sanctions: vec![ban_view()],
+        }),
+        reporter_name: "Ana".to_string(),
+        reporter_dismissed: 2,
+    };
+    assert_json(
+        detail.clone(),
+        json!({
+            "id": 3,
+            "category": "harassment",
+            "reported_at": 1_700_000_000,
+            "place": {"type": "other"},
+            "details": "again",
+            "status": "open",
+            "held": true,
+            "context": [{
+                "sender": "Bia",
+                "text": "go away",
+                "at": 1_699_999_990,
+                "reported": true,
+            }],
+            "reported": {"name": "Bia", "account_days": 12, "sanctions": [ban_json]},
+            "reporter_name": "Ana",
+            "reporter_dismissed": 2,
+        }),
+    );
+    assert_json(
+        ReportDetail {
+            category: None,
+            details: None,
+            status: ReportStatus::Dismissed,
+            held: false,
+            context: Vec::new(),
+            reported: None,
+            reporter_dismissed: 0,
+            ..detail
+        },
+        json!({
+            "id": 3,
+            "reported_at": 1_700_000_000,
+            "place": {"type": "other"},
+            "status": "dismissed",
+            "held": false,
+            "context": [],
+            "reporter_name": "Ana",
+            "reporter_dismissed": 0,
+        }),
+    );
+
+    // The history, full and with every optional part missing.
+    let entry = HistoryEntry {
+        id: 9,
+        at: 1_000,
+        action: ModAction::Sanctioned,
+        actor: Some("Mod".to_string()),
+        target: Some("Bia".to_string()),
+        report_id: Some(3),
+        sanction: Some(ban_view()),
+    };
+    assert_json(
+        entry.clone(),
+        json!({
+            "id": 9,
+            "at": 1_000,
+            "action": "sanctioned",
+            "actor": "Mod",
+            "target": "Bia",
+            "report_id": 3,
+            "sanction": ban_json,
+        }),
+    );
+    assert_json(
+        HistoryEntry {
+            actor: None,
+            target: None,
+            report_id: None,
+            sanction: None,
+            ..entry
+        },
+        json!({"id": 9, "at": 1_000, "action": "sanctioned"}),
+    );
+}
