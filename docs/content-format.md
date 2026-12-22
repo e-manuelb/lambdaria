@@ -1033,6 +1033,7 @@ lambdaria-quiz/
 │       └── en.toml
 ├── checks/
 │   ├── length-baseline.toml      known Atlas length findings (ADR 017)
+│   ├── length-bias-baseline.toml islands over the length-bias limit
 │   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
 ├── import/
 │   └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
@@ -1252,6 +1253,42 @@ the same bytes) and then runs the check. `check-quiz` skips a recorded
 finding; any other finding fails, naming the question and the term, and so
 does an entry whose finding is gone. A new finding is fixed in the content
 (teach the term, or declare a prerequisite), not added to the baseline.
+
+### Length-bias gate and its baseline (private)
+
+`check-quiz` also fails an island whose right option can be guessed by its
+length. Per island (`<track>/<island>`) and per language:
+
+- an item is a chapter question with options, or an incident, with at least 3
+  options; each track variant is one more item. Bug questions, traps and boss
+  items are not counted;
+- the right option may be the longest (counted in characters) in at most 45%
+  of the items, and the shortest in at most 45%; exactly 45% passes;
+- when `n` options tie for the longest or shortest and the right one is among
+  them, the item counts as `1/n`;
+- islands with fewer than 20 items are not judged.
+
+The output names the island, language, count and percentage only. The staging
+import (`import-check`) does not run this gate, so it never stops a deploy.
+
+`checks/length-bias-baseline.toml` records the islands already over the limit:
+
+```toml
+[[islands]]
+island = "core/networking"
+lang = "pt"
+direction = "longest"   # or "shortest"
+percent = 52.39         # the highest value allowed (rounded up)
+```
+
+An island that gets worse than its value fails; one that improves but is still
+over 45% passes, with a warning to lower the value. An entry that is no longer
+needed is stale and fails. An island not in the file must stay within the
+limit.
+
+`lambdaria-content check-quiz --content <dir> --quiz <dir>
+--write-bias-baseline` creates the file. Once it exists, the same command only
+removes entries and lowers values; it never adds one or raises one.
 
 ## A complete example master (synthetic)
 

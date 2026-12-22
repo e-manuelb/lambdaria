@@ -5,7 +5,7 @@
 //! lambdaria-content stats <content-dir> [--json]
 //! lambdaria-content stats --content <dir> --quiz <dir> [--json]
 //! lambdaria-content stats --quiz <dir> --by-tag [--json]
-//! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
+//! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline] [--write-bias-baseline]
 //! lambdaria-content import-check --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
@@ -62,10 +62,12 @@ const USAGE: &str = "usage:
   lambdaria-content stats --quiz <dir> --by-tag [--json]
                                                  chapter questions by track and tag; the text
                                                  form also lists each chapter's counts
-  lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
+  lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline] [--write-bias-baseline]
                                                  check lambdaria-quiz against content/; exit 1 on errors.
                                                  --write-baseline first records every current gap
-                                                 finding in <quiz>/checks/gaps-baseline.toml
+                                                 finding in <quiz>/checks/gaps-baseline.toml.
+                                                 --write-bias-baseline first writes the length-bias
+                                                 baseline (once it exists, entries only shrink)
   lambdaria-content import-check --content <dir> --quiz <dir>
                                                  run the server import's checks on the pair, without a
                                                  database; quiz-only masters and bosses are skipped
@@ -144,6 +146,7 @@ enum Command {
         content: PathBuf,
         quiz: PathBuf,
         write_baseline: bool,
+        write_bias_baseline: bool,
     },
     ImportCheck {
         content: PathBuf,
@@ -244,11 +247,13 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             json: true,
         }),
         ["check-quiz", rest @ ..] => {
-            let flags = flags(rest, &["content", "quiz"], &["write-baseline"])?;
+            let switches = ["write-baseline", "write-bias-baseline"];
+            let flags = flags(rest, &["content", "quiz"], &switches)?;
             Ok(Command::CheckQuiz {
                 content: required(&flags, "content")?.into(),
                 quiz: required(&flags, "quiz")?.into(),
                 write_baseline: flags.contains_key("write-baseline"),
+                write_bias_baseline: flags.contains_key("write-bias-baseline"),
             })
         }
         ["import-check", rest @ ..] => {
@@ -363,9 +368,23 @@ fn main() -> ExitCode {
             content,
             quiz,
             write_baseline,
+            write_bias_baseline,
         } => {
             if write_baseline && !write_gaps_baseline(&content, &quiz) {
                 return ExitCode::FAILURE;
+            }
+            if write_bias_baseline {
+                match cross::write_bias_baseline(&quiz) {
+                    Ok(entries) => println!(
+                        "lambdaria-content check-quiz: wrote {entries} length-bias entries"
+                    ),
+                    Err(errors) => {
+                        for error in &errors {
+                            eprintln!("error: {error}");
+                        }
+                        return ExitCode::FAILURE;
+                    }
+                }
             }
             let report = cross::run(&content, &quiz);
             print_report(
@@ -887,7 +906,8 @@ mod tests {
             Ok(Command::CheckQuiz {
                 content: "c".into(),
                 quiz: "q".into(),
-                write_baseline: false
+                write_baseline: false,
+                write_bias_baseline: false
             })
         );
         assert_eq!(
@@ -902,7 +922,8 @@ mod tests {
             Ok(Command::CheckQuiz {
                 content: "c".into(),
                 quiz: "q".into(),
-                write_baseline: true
+                write_baseline: true,
+                write_bias_baseline: false
             })
         );
         assert_eq!(
