@@ -385,7 +385,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "go"` accepted);
   - `crates/content/src/main.rs` (`--track go` in the parser, the usage text and the error message; the test that today expects `--track go` to fail is changed to expect success);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `go-content` tree, like the Rust one).
 - Modify `.github/workflows/content.yml`: the new job `go-examples`, `go` in the `scope` job of the CI path filter, the header comment, and `--skip golang_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "Go (C5 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -472,7 +472,7 @@ pub trait Runner {
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - `actions/cache` for `$LAMBDARIA_GO_EXAMPLES_CACHE`, keyed on `go.mod`, `go.sum` and the hash of the Go blocks' `meta.toml` files, with a restore key, so later runs start warm;
   - a "versions" step printing `go version`, `go env GOVERSION GOTOOLCHAIN` and `psql --version`;
-  - the Go runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored golang_`), then `run-examples content --track go --lang pt`, then `--lang en`;
+  - the Go runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_`), then `run-examples content --track go --lang pt`, then `--lang en`;
   - `timeout-minutes: 20`;
   - the other jobs skip the Go tests (`--skip golang_`). The test prefix is `golang_`, not `go_`, because cargo's filters match substrings and `go_` is inside other names (`cargo_status_lines_are_dropped`, any `algo_` test) (choice 23);
   - the existing path filters already cover `crates/content/data/**`; the `concurrency` group already cancels superseded PR runs.
@@ -531,7 +531,7 @@ pub trait Runner {
   - `missing_go_or_wrong_release_is_an_error`;
   - `pgx_pin_needs_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless Go at the pinned release (and `DATABASE_URL` for the database fixture) is present. `go-examples` runs them with `--ignored golang_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless Go at the pinned release (and `DATABASE_URL` for the database fixture) is present. `go-examples` runs them with `--ignored golang_`. They cover:
   - `golang_example_runs_and_matches` (a hello-world with `fmt.Printf`);
   - `golang_panic_example_matches` (an index out of range, with the normalized stack and `exit status 2`);
   - `golang_compile_error_matches` (`declared and not used`);
@@ -570,7 +570,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (with Go installed at the pinned release, for example from go.dev/dl):
   - `cargo test -p lambdaria-content --locked`;
   - `(cd crates/content/data/go-examples && go env GOVERSION && go mod verify && go mod tidy -diff)`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored golang_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/go-content --track go --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track go`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
