@@ -160,7 +160,7 @@ once; without it, the next command stops with
 `uv.out: No such file or directory`:
 
 ```sh
-cargo test -p lambdaria-content --locked --test run -- --ignored python_workshop
+cargo test -p lambdaria-content --locked --test it -- --ignored run::python_workshop
 ```
 
 It builds the Python environment and ends with `test result: ok`. The next

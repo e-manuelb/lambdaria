@@ -42,7 +42,7 @@ desc = "A test waits for what it needs (a channel message, a join) with a `timeo
 - `#[tokio::test]` rewrites the function: it builds a runtime and runs the body to the end with `block_on`. A panic still fails the test. It needs `macros` and `rt`, both in `full`.
 - Each test gets a new runtime. When the body ends, the runtime is dropped and every running task is cancelled, so a test that spawns work must wait for it, with the `JoinHandle` or a channel.
 - The default runtime has a single thread. `flavor = "multi_thread"` with `worker_threads` asks for a pool, needed only for real parallelism.
-- See it in Lambdaria: `ws.rs`, in `crates/server/tests/`, uses `#[tokio::test]`.
+- See it in Lambdaria: `ws.rs`, in `crates/server/tests/it/`, uses `#[tokio::test]`.
 - See Rust Book ch. 11 and 17.
 ```
 
@@ -161,7 +161,7 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - `oneshot` takes the router by value. To send several requests, `clone` it: clones share the state kept behind an `Arc`, which is how one test follows a change across two calls.
 - Build the router and its state inside each test, with a function like `app()`. A router shared across tests makes them depend on the order they run.
 - Test the refusals: 404 for an unregistered path, 422 for a body that does not fit the type.
-- See it in Lambdaria: `health.rs`, in `crates/server/tests/`, sends `GET /health` through the router with `oneshot`.
+- See it in Lambdaria: `health.rs`, in `crates/server/tests/it/`, sends `GET /health` through the router with `oneshot`.
 - See Rust Book ch. 11.
 ```
 
@@ -558,7 +558,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - The macro needs the sqlx `macros` feature and a `DATABASE_URL` whose user may create databases. With the `migrate` feature it applies the `migrations/` folder to each new database; `migrations = false` turns that off, as in the second example.
 - The first example does it by hand: each test calls `pool.begin()`, creates what it needs and never calls `commit`. At the end, `Drop` undoes everything, even the `CREATE TABLE`.
 - The manual way fails for code that opens its own connection or commits. A database per test has no such hole.
-- See it in Lambdaria: `review.rs`, in `crates/server/tests/`, marks its tests with `#[sqlx::test]`.
+- See it in Lambdaria: `review.rs`, in `crates/server/tests/it/`, marks its tests with `#[sqlx::test]`.
 - See Rust Book ch. 11.
 ```
 
@@ -700,7 +700,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - Tokio has a paused clock for its timers: `#[tokio::test(start_paused = true)]` or `tokio::time::pause()`. While paused, `tokio::time::advance` moves time at once. It needs the `test-util` feature, which `full` leaves out: `tokio = { version = "1", features = ["test-util"] }` in the dev-dependencies. The pin used here lacks it, so the examples show the idea by hand.
 - The paused clock moves only the timers of Tokio. `SystemTime::now()` and the `now()` of the database stay on real time. When the code reads those, use a clock trait, as in chapter 3.
 - A fake you drive by hand, like the channel of ticks below, needs no feature.
-- See it in Lambdaria: `start_paused` in `crates/server/tests/ws.rs`, and `test-util` in `crates/server/Cargo.toml`.
+- See it in Lambdaria: `start_paused` in `crates/server/tests/it/ws.rs`, and `test-util` in `crates/server/Cargo.toml`.
 - See Rust Book ch. 17.
 ```
 

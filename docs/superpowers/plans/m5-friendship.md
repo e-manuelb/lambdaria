@@ -135,7 +135,7 @@ The editor goes first because it needs nothing from friendship and is small. It 
 
 ## Task 4: friendships in the database (server)
 
-**Files:** a new migration, `crates/server/src/friends.rs`, `safety.rs`, `privacy.rs`, `crates/server/tests/`.
+**Files:** a new migration, `crates/server/src/friends.rs`, `safety.rs`, `privacy.rs`, `crates/server/tests/it/`.
 
 - [ ] `friend_requests`: sender, recipient, sent at, declined at (nullable), a random handle; one row per ordered pair; nobody asks themselves.
 - [ ] `friendships`: one row per pair, stored with the smaller account id first, since when, a random handle.

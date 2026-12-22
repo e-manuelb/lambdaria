@@ -71,7 +71,7 @@ per connection (section 12.3).
   and a leave through the inbox and a broadcast to up to 49 members. A
   limit per IP, or at the ingress, can come when it is needed.
 - The room's logic is synchronous (`Room::handle`), so unit tests drive it
-  without a runtime; the integration tests in `crates/server/tests/plaza.rs`
+  without a runtime; the integration tests in `crates/server/tests/it/plaza.rs`
   cover it over real WebSockets.
 - `Settings` holds every limit and timing above; tests shrink them (cap 2,
   a 500 ms close) to show each rule quickly.

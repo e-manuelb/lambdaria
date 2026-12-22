@@ -1,0 +1,108 @@
+id = "js-postgres-with-pg"
+order = 3
+techniques = ["bind-never-concatenate-sql", "one-client-per-transaction", "release-clients-in-finally", "parse-bigint-columns-on-purpose"]
+topic = "backend"
+
+[npc_look]
+skin = "#e0b890"
+hair = "#cfc9bd"
+shirt = "#4a5a3a"
+pants = "#3a2f28"
+hat = "#5a4632"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["relational-sql", "transactions-acid", "js-exceptions-and-error-objects", "js-promises-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "consultar.ts"
+role = "example"
+lang = "typescript"
+deps = ["pg"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "parametro.ts"
+role = "example"
+lang = "typescript"
+deps = ["pg"]
+
+[[chapters.files]]
+name = "armadilha_busca.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "transferir.ts"
+role = "example"
+lang = "typescript"
+deps = ["pg"]
+
+[[chapters.files]]
+name = "incidente_metade.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tipos.ts"
+role = "example"
+lang = "typescript"
+deps = ["pg"]
+
+[[chapters.files]]
+name = "incidente_total.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite.ts"
+role = "example"
+lang = "typescript"
+deps = ["pg"]
+
+[[chapters.files]]
+name = "incidente_fila.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -908,7 +908,7 @@ mod tests {
 
     /// The map the room's rules are tested on: the M1 plaza, frozen as a
     /// fixture so these tests do not move when the real plaza's layout
-    /// changes. The real plaza is exercised end to end in `tests/plaza.rs`.
+    /// changes. The real plaza is exercised end to end in `tests/it/plaza.rs`.
     fn m1_plaza() -> &'static Map {
         static MAP: OnceLock<Map> = OnceLock::new();
         MAP.get_or_init(|| {
