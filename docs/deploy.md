@@ -97,7 +97,9 @@ never in the log; a value with an unexpected character (a newline, `$`,
 quotes, or an allowlist or owners entry that is not a number) stops the
 deploy before anything changes on the VM, with an error that names the
 secret, not the value. So does an allowlist or owner id above
-9223372036854775807, the largest the server reads.
+9223372036854775807, the largest the server reads. The four `STAGING_R2_*`
+values are checked in the same step, before anything is sent to the VM
+(tested by `.github/scripts/deploy-settings-test.sh`).
 
 If the client ID or the secret is missing, the server runs with login
 unavailable: `/me` reports `login_available:false` and guests still play.
@@ -144,8 +146,7 @@ Update the two secrets and re-run the latest deploy. Each deploy:
    services start afterwards, see "Backups"). A reload keeps the running
    Caddy serving, so a certificate or `Caddyfile` change has no downtime.
    `up -d` recreates Caddy, with a short interruption, only when its service
-   in `compose.yml` changes (a new image or mounts); that happened once, on
-   the deploy that moved to the `caddy/` layout.
+   in `compose.yml` changes (a new image, mounts or log options).
 
 If the certificate and key don't match, either file is not valid PEM, or the
 `Caddyfile` has an error, the deploy fails at "Validate and install the
@@ -306,7 +307,8 @@ new content version in one transaction, active only if every check passes;
 the same trees twice are a no-op; two versions are kept. Its log has counts
 and digests only, never content or quiz text. If it fails, the deploy fails
 **before the server restarts**: staging keeps its previous image and its
-active content version.
+active content version. The database container may already have
+been recreated by then (see "Container logs").
 
 One case does not fail it: a quiz master or boss whose public folder is not
 in `content/` yet (its quiz pull request merged before the public one, and
@@ -404,6 +406,28 @@ re-run of the latest deploy run: Actions › deploy-staging › the latest run �
 Re-run all jobs), which fetches the quiz and imports it (M3 plan, open
 question 4). A re-run picks up the newest quiz only while its commit is the
 head of `main` (see "Which commit is published").
+
+## Container logs
+
+Every service in `deploy/staging/compose.yml` uses Docker's `json-file` log
+driver with rotation: `max-size: 10m` and `max-file: 3`, so each container
+keeps at most 3 files of about 10 MB, at most about 180 MB for the six
+services.
+The oldest lines are dropped; `docker compose logs` shows only what is left.
+`.github/scripts/compose-logs-test.sh` (run by `ci`) fails if a service has
+no limit.
+
+A change to these options applies only to a container that is created again,
+and the old container's log goes away with it. In a deploy that changes them:
+
+- **The database is recreated by the import step, not by `up -d`:**
+  `docker compose run --rm import` comes first and recreates `db`, which
+  `import` depends on. The old server is still running then, so it loses the
+  database for a moment, and the import has not passed yet. **If the import
+  fails, `db` has already been recreated** and the deploy stops there, with
+  the old server and Caddy running. The data stays in its volume.
+- `up -d` then recreates `server` and `caddy` (a short interruption), and
+  `start-backup.sh` recreates the backup services.
 
 ## Backups
 

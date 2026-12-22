@@ -92,6 +92,16 @@ jobs:
       - name: Test the image push step
         run: .github/scripts/push-image-test.sh
 
+      # The settings check of deploy-staging, with a fake `ssh` and `scp`: a
+      # bad value must stop it before anything is sent to the VM.
+      - name: Test the deploy settings check
+        run: .github/scripts/deploy-settings-test.sh
+
+      # Every service of the staging stack rotates its logs; only
+      # `docker compose config`, so no image is pulled or started.
+      - name: Check the staging log limits
+        run: .github/scripts/compose-logs-test.sh
+
       # Installs the toolchain set in rust-toolchain.toml, with rustfmt,
       # clippy and the wasm32-unknown-unknown target.
       - name: Install Rust toolchain
