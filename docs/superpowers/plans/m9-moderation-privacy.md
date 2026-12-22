@@ -664,7 +664,7 @@ It names no button of the build mode, so the interface can rename them.
 **Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates); if the terms change, `crates/shared/src/account.rs` (`TERMS_VERSION`) and Task 19's summary keys.
 
 - [ ] **Step 1: Check** every line against the code and the records of Task 20.
-- [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted; appeals, whose text goes with the account; question reports (90 days after closing, or 1 year after they were sent), if that slice is not cut.
+- [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted; question reports (90 days after closing, or 1 year after they were sent), if that slice is not cut.
 - [ ] **Step 3: Raise `TERMS_VERSION` if the terms changed.** On staging, that is the first real run of Task 19.
 - [ ] **Step 4: Commit.** `docs(legal): sanctions and appeals in the policy and terms`
 
@@ -755,7 +755,7 @@ It names no button of the build mode, so the interface can rename them.
 - **Start:** 1. Task 2 comes after the M4.6 reference; the server line does not wait for it.
 - **Server line:** 3 → 4 → 5 → 6 → 7A. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17. 7B comes after 21A.
 - **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7A and 9) → 12 → 14 → 15 → 16.
-- **Privacy line:** 17 → 18 → 20; 19 after 10; 21A right after 8 and before 7B; 21B at the end, after 20. The owner merges 7B, 18, 21A and 21B.
+- **Privacy line:** 17 → 18 → 20; 19 after 10; 21A right after 8 and before 7B; 14 merges after 7B, which brings the appeals line; 21B at the end, after 20. The owner merges 7B, 18, 21A and 21B.
 - **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7A is merged; Task 23 also needs 18 (the retention job).
 - **Last:** 25.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
