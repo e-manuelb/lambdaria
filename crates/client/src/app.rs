@@ -40,6 +40,7 @@ use crate::scene::{self, Scene, SceneHud};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
+use crate::theme::{self, theme_for};
 use crate::ui::account_menu::{
     Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
 };
@@ -415,6 +416,12 @@ pub fn App() -> impl IntoView {
 
     let (room, set_room) = signal(RoomKind::Plaza);
     let (hud, set_hud) = signal(Hud::default());
+    // Light or Night (`theme.rs`): the saved choice, and the sky as the
+    // scene reports it. `main` already set the theme for the first paint;
+    // this keeps it right while the page stays open.
+    let choice = theme::saved_choice();
+    let (night, set_night) = signal(scene::page_is_night());
+    Effect::new(move |_| theme::show(theme_for(choice, night.get())));
     let scene_slot: SceneSlot = StoredValue::new_local(None);
     let playing = StoredValue::new(false);
 
@@ -1517,6 +1524,7 @@ pub fn App() -> impl IntoView {
             let to_hud = SceneHud {
                 set_room,
                 set_hud,
+                set_night,
                 lang: lang.get_untracked(),
                 on_pick: Callback::new(move |picked: Option<crate::ui::Picked>| {
                     // Book ch. 6 (`Option::map`): a player becomes a card,
