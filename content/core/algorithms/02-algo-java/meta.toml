@@ -73,6 +73,26 @@ role = "trap"
 lang = "python"
 slot = "c1-trap-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "tipos.go"
+role = "example"
+lang = "go"
+command = "go run tipos.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-4"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -151,6 +171,32 @@ name = "incidente-dono.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-3"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "igualdade.go"
+role = "example"
+lang = "go"
+command = "go run igualdade.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-dono.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
 
 [[chapters]]
 index = 3
@@ -231,6 +277,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "estouro.go"
+role = "example"
+lang = "go"
+command = "go run estouro.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-4"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -292,3 +364,23 @@ name = "faixas.py"
 role = "example"
 lang = "python"
 command = "python3 faixas.py"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-4"
+
+[[chapters.variants.files]]
+name = "faixas.go"
+role = "example"
+lang = "go"
+command = "go run faixas.go"

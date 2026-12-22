@@ -3,8 +3,9 @@
 //! moderation panel.
 //!
 //! The rules are here so the panel's buttons and the server's check read
-//! the same ones. No shape carries a login, a GitHub id or an account id:
-//! a moderator works with report and sanction ids, and display names.
+//! the same ones. No answer carries a login, a GitHub id or an account id:
+//! a moderator works with report and sanction ids, and display names. The
+//! one shape with a login is a request, [`AppointRequest`].
 //!
 //! Times are unix seconds.
 
@@ -524,6 +525,48 @@ pub struct HistoryEntry {
     /// The sanction given or lifted, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sanction: Option<SanctionView>,
+}
+
+/// One moderator, as the owner's list shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeratorView {
+    /// The random name of the appointment, for removing it. A moderator who
+    /// is appointed again gets a new one.
+    pub handle: String,
+    /// The display name.
+    pub name: String,
+    pub appointed_at: u64,
+}
+
+/// What the owner sends to appoint a moderator.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppointRequest {
+    /// The GitHub login, in any case.
+    pub login: String,
+    /// Without it nothing is stored: the answer only says whom the login
+    /// names, for the owner to check.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+// Written by hand, where a derived one would print the login: it must not
+// reach a log, not even by mistake.
+impl fmt::Debug for AppointRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppointRequest")
+            .field("confirm", &self.confirm)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The answer to an [`AppointRequest`] that was not refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Appointment {
+    /// The display name of the account the login names.
+    pub name: String,
+    /// Whether the account is a moderator now; `false` without `confirm`.
+    pub stored: bool,
 }
 
 #[cfg(test)]

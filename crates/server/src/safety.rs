@@ -161,6 +161,11 @@ impl Handle {
         // check passed.
         shaped.then(|| Handle(text.to_ascii_lowercase()))
     }
+
+    /// The handle as text, for a query.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// The people `account` muted or blocked, newest first. Only rows the

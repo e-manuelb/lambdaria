@@ -197,6 +197,62 @@ last of 1000000: 20 guesses
 18 = "A range works out any position on the spot: direct access, with no list built."
 ```
 
+```go name=binary_search.go
+package main
+
+import "fmt"
+
+func search(list []int, target int) int {
+	low, high := 0, len(list)-1
+	guesses := 0
+	for low <= high {
+		mid := low + (high-low)/2
+		guesses++
+		if list[mid] == target {
+			fmt.Printf("%d guesses\n", guesses)
+			return mid
+		}
+		if list[mid] > target {
+			high = mid - 1
+		} else {
+			low = mid + 1
+		}
+	}
+	return -1
+}
+
+func from1To(n int) []int {
+	list := make([]int, n)
+	for i := range list {
+		list[i] = i + 1
+	}
+	return list
+}
+
+func main() {
+	fmt.Print("63 in 1..100: ")
+	search(from1To(100), 63)
+
+	// worst case: search for the last one
+	for _, n := range []int{100, 200, 1_000_000} {
+		fmt.Printf("last of %d: ", n)
+		search(from1To(n), n)
+	}
+}
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+9 = "The midpoint written this way cannot overflow."
+34 = "`search` prints the count itself; the returned index is not used here."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -337,6 +393,52 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 ```notes
 6 = "k linear searches: k · n."
 7 = "Sorting, O(n log n), plus k binary searches of log n."
+```
+
+```go name=sort_pays_off.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+)
+
+// thousands separator with a comma, as in the US
+func separated(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+func main() {
+	n := 1_000_000
+	log := math.Log2(float64(n))
+	for _, k := range []int{1, 20, 1000} {
+		linear := k * n // k linear searches
+		// sort once, then k binary searches
+		sorted := int(math.Round(float64(n)*log + float64(k)*log))
+		winner := "sort"
+		if linear < sorted {
+			winner = "linear"
+		}
+		fmt.Printf("k=%d: %s x %s, %s wins\n",
+			k, separated(linear), separated(sorted), winner)
+	}
+}
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sort wins
+k=1000: 1,000,000,000 x 19,951,500, sort wins
+```
+
+```notes
+22 = "Each linear search costs up to n steps."
+24 = "Sorting costs about n log n once; after that each search costs log n."
 ```
 
 ```panel
@@ -651,6 +753,106 @@ lines = [
   "Always a **position** between 0 and len(a): where the target is, or where it would go to keep the order.",
   "It never says \"not found\": compare **a[i]** with the target, after checking that i is inside the list.",
 ]
+```
+
+# Writing it bug-free and reading what the std returns {track=go}
+
+- Every line comes from the invariant: if the target exists, it is in [lo, hi), so the loop uses lo < hi and cuts with mid + 1 and mid.
+- A fixed-size sum can wrap: (lo + hi) / 2 turns negative past the limit; lo + (hi - lo) / 2 does not.
+- slices.BinarySearch returns position and found, never -1: when not found, the position is where the target would go.
+- With repeated items it returns the first; sort.Search finds the first position where a condition turns true.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+- **Invariant:** if the target is there, it is in `[lo, hi)`. Start with `hi = len(a)`.
+- `a[mid] < target` → `lo = mid + 1`; otherwise `hi = mid`.
+- Midpoint: `lo + (hi-lo)/2`. On `int32`, `(lo+hi)/2` wraps with no panic.
+- `slices.BinarySearch(a, x)` returns `(i, found)`; with `found` false, `i` is the insertion point.
+- `slices.BinarySearchFunc` searches by a field, with your comparison.
+- `sort.Search(n, f)`: the first `i` where `f(i)` is true, or `n`; `f` must go from false to true.
+- The slice must be sorted by the order you search: there is no error if it is not.
+```
+
+```panel
+kind = "table"
+title = "Reading (i, found)"
+header = ["Result", "Meaning"]
+rows = [
+  ["`(i, true)`", "first occurrence at i"],
+  ["`(i, false)`, `i < len(a)`", "insert before `a[i]`"],
+  ["`(len(a), false)`", "larger than every item"],
+]
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-4}}
+
+## safe_midpoint.go
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var lo, hi int32 = 1_500_000_000, 2_000_000_000
+	sum := (lo + hi) / 2
+	safe := lo + (hi-lo)/2
+	fmt.Println("(lo + hi) / 2      =", sum)
+	fmt.Println("lo + (hi - lo) / 2 =", safe)
+}
+```
+
+```output
+(lo + hi) / 2      = -397483648
+lo + (hi - lo) / 2 = 1750000000
+```
+
+```notes
+7 = "The sum passes the int32 limit before the division."
+8 = "The difference fits, so the midpoint is right."
+```
+
+## first_occurrence.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+)
+
+func main() {
+	a := []int{10, 20, 20, 20, 30}
+
+	i, found := slices.BinarySearch(a, 20)
+	fmt.Println("20:", i, found)
+
+	i, found = slices.BinarySearch(a, 25)
+	fmt.Println("25:", i, found)
+
+	first := sort.Search(len(a), func(i int) bool {
+		return a[i] >= 20
+	})
+	fmt.Println("first with sort.Search:", first)
+}
+```
+
+```output
+20: 1 true
+25: 4 false
+first with sort.Search: 1
+```
+
+```notes
+12 = "20 appears three times: the first position comes back."
+15 = "25 is missing: 4 is where it would be inserted."
+18 = "The condition is false, then true: the edge is what Search finds."
 ```
 
 # Going deeper: from the database index to the problem with no shortcut

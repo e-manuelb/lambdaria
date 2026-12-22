@@ -197,6 +197,52 @@ list: 1 arrow, 2 hops to bread
 21 = "The new node points to the old first one: nobody moves."
 ```
 
+```go name=slots.go
+package main
+
+import "fmt"
+
+type node struct {
+	item string
+	next *node
+}
+
+func main() {
+	// array: inserting at the start shifts everyone
+	arr := [4]string{"coffee", "bread", "eggs"}
+	shifts := 0
+	for i := 2; i >= 0; i-- {
+		arr[i+1] = arr[i]
+		shifts++
+	}
+	arr[0] = "milk"
+	fmt.Printf("array: %d shifts, arr[2] = %s\n", shifts, arr[2])
+
+	// list: inserting at the start changes 1 arrow
+	head := &node{"coffee", &node{"bread", &node{"eggs", nil}}}
+	head = &node{"milk", head}
+
+	// reading position 2: follow the arrows
+	current := head
+	hops := 0
+	for range 2 {
+		current = current.next
+		hops++
+	}
+	fmt.Printf("list: 1 arrow, %d hops to %s\n", hops, current.item)
+}
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+15 = "Each item moves one position to open room at the start."
+23 = "The new node points to the old first one: nobody moves."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -490,6 +536,105 @@ rows = [
 
 {{quiz:c2-incident-3}}
 
+# Inside the slice {track=go}
+
+- A full slice moves to a bigger array; growth is proportional, so append is amortized O(1).
+- Growing by 10 would cost O(n) per append. Known size? make([]T, 0, n).
+- slices.Delete(q, 0, 1) shifts everyone: a queue drained that way is O(n²). q = q[1:] only moves the start.
+
+## ideia.md
+
+```md
+# Inside the slice
+- A **slice** is three numbers: where the array is, the length (`len`) and the capacity (`cap`).
+- Full? `append` makes a bigger array and copies everything: about 2× while small, then toward 1.25×.
+- Know the count? `make([]T, 0, n)`: length 0, room for n.
+- `q = q[1:]` is O(1), but the array stays: set `q[0]` to `nil` first if it holds a pointer.
+```
+
+```notes
+3 = "Factors of this Go version, not a promise."
+```
+
+```panel
+kind = "flow"
+title = "append on a full slice"
+steps = [
+  "`len == cap`",
+  "new, bigger array",
+  "copy the items",
+  "write the new one",
+]
+```
+
+## growth.go
+
+```go
+package main
+
+import "fmt"
+
+const n = 1_000_000
+
+// items copied while the slice grows to n
+func copies(s []int) (moves, copied int) {
+	for i := range n {
+		if len(s) == cap(s) && cap(s) > 0 {
+			moves++
+			copied += len(s)
+		}
+		s = append(s, i)
+	}
+	return moves, copied
+}
+
+// the same count, but growing by 10 slots each time
+func copiesBy10() (copied int) {
+	for c := 10; c < n; c += 10 {
+		copied += c
+	}
+	return copied
+}
+
+func main() {
+	moves, c := copies(nil)
+	fmt.Printf("append on nil: %d moves, %d copies\n", moves, c)
+	fmt.Printf("per append: %.1f\n", float64(c)/n)
+	d := copiesBy10()
+	fmt.Printf("10 at a time: %d copies (%d per append)\n", d, d/n)
+	moves, c = copies(make([]int, 0, n))
+	fmt.Printf("make with cap: %d moves, %d copies\n", moves, c)
+}
+```
+
+```output
+append on nil: 35 moves, 4154012 copies
+per append: 4.2
+10 at a time: 49999500000 copies (49999 per append)
+make with cap: 0 moves, 0 copies
+```
+
+```notes
+10 = "Full: the next append must move to a new array."
+21 = "A fixed step makes the copies add up to about n²/20."
+```
+
+```panel
+kind = "table"
+title = "1,000,000 appends"
+caption = "Proportional: a few times n. Fixed step: n²/20."
+header = ["Growth", "Copies", "Per append"]
+rows = [
+  ["proportional (`append`)", "~4.2 million", "4.2"],
+  ["10 at a time", "~50 billion", "~50 thousand"],
+  ["`make([]int, 0, n)`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-4}}
+
 # Moving the arrows
 
 - Reversing a list is one pass with three references: I save the next one, turn the arrow back to the previous one and move both forward. O(n) time, O(1) memory.
@@ -768,6 +913,86 @@ cycle? True
 28 = "Without a cycle, the fast one finds None first."
 ```
 
+```go name=arrows.go
+package main
+
+import "fmt"
+
+type node struct {
+	item string
+	next *node
+}
+
+func reverse(head *node) *node {
+	var prev *node
+	current := head
+	for current != nil {
+		next := current.next
+		current.next = prev
+		prev, current = current, next
+	}
+	return prev
+}
+
+func middle(head *node) *node {
+	slow, fast := head, head
+	for fast != nil && fast.next != nil {
+		slow, fast = slow.next, fast.next.next
+	}
+	return slow
+}
+
+func hasCycle(head *node) bool {
+	slow, fast := head, head
+	for fast != nil && fast.next != nil {
+		slow, fast = slow.next, fast.next.next
+		if slow == fast {
+			return true
+		}
+	}
+	return false
+}
+
+func show(n *node) string {
+	text := ""
+	for ; n != nil; n = n.next {
+		text += n.item + " → "
+	}
+	return text + "∅"
+}
+
+func main() {
+	var head *node
+	for _, item := range []string{"juice", "milk", "eggs", "bread", "coffee"} {
+		head = &node{item, head}
+	}
+	head = reverse(head)
+	fmt.Println(show(head))
+	fmt.Println("middle:", middle(head).item)
+	fmt.Println("cycle?", hasCycle(head))
+
+	last := head
+	for last.next != nil {
+		last = last.next
+	}
+	last.next = head.next // coffee → milk
+	fmt.Println("cycle?", hasCycle(head))
+}
+```
+
+```output
+juice → milk → eggs → bread → coffee → ∅
+middle: eggs
+cycle? false
+cycle? true
+```
+
+```notes
+14 = "Save the next node before turning the arrow."
+24 = "The fast one takes two steps for each step of the slow one."
+33 = "Comparing pointers asks whether it is the same node."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -939,6 +1164,69 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-3}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```
+
+# Going deeper: the price of each step and where the cycle starts {track=go}
+
+- Inserting in the middle is O(n) in both: a slice moves the rest in one bulk copy; a linked list walks node by node, likely missing the cache at each hop.
+- A container/list node takes 48 bytes on a 64-bit machine, plus the boxed value; a slice stores only the item.
+- After Floyd's meeting, I send one pointer back to the start and move both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each step.
+- `[]Point` keeps the structs side by side; `[]*Point` keeps arrows to objects spread around.
+- A struct has padding: a `bool` before an `int64` leaves 7 empty bytes. Big fields first saves room.
+- `container/list` holds `any` values: each node is an `Element` plus the value's own object.
+- With the `*list.Element` in hand, `Remove` only rewires two neighbors.
+```
+
+```notes
+4 = "This example struct takes 24 bytes as `bool`, `int64`, `bool`, and 16 with the `int64` first."
+```
+
+```panel
+kind = "table"
+title = "Per stored int64"
+caption = "Measured on 1 million values from 1000 up."
+header = ["", "[]int64", "container/list"]
+rows = [
+  ["memory", "8 B", "~56 B (node 48 + value 8)"],
+  ["objects", "one block", "two per item"],
+  ["read position i", "O(1)", "O(n)"],
+  ["insert in the middle", "O(n), bulk copy", "O(n) to get there"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-4}}
 
 ## ciclo.md
 

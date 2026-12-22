@@ -136,8 +136,9 @@ async fn lock(
 /// looked before the locks, and a ban or a removal may have come since. The
 /// refusals are the guard's own.
 ///
-/// A ban locks the account first, and so must whatever takes a role away, so
-/// from here on either waits for this transaction.
+/// Whatever gives or takes a role takes this lock first: a ban, an
+/// appointment and a removal (`moderators.rs`). From here on they wait for
+/// this transaction.
 pub(super) async fn lock_accounts(
     tx: &mut PgTransaction<'_>,
     owners: &Owners,

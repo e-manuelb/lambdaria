@@ -359,6 +359,98 @@ sem proxy: 198.51.100.9
 
 {{quiz:c1-trap-4}}
 
+# Duas metades: o proxy avisa, seu código confia {track=js-ts}
+
+- O Nginx termina o TLS e repassa ao seu servidor Node em HTTP puro. Para o seu código, quem conectou foi o Nginx.
+- O IP do cliente e o https só chegam nos X-Forwarded-*. O Nginx os envia, e o seu código decide se acredita.
+- Quem escreve o 1º IP do X-Forwarded-For é o cliente. Leio da direita para a esquerda e confio só nos proxies da minha lista.
+
+## ideia.md
+
+```md
+# O porteiro e as duas metades
+- O **Nginx** é o **proxy reverso**: termina o **TLS** (Transport Layer Security) e repassa ao seu servidor.
+- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: no Node, é o `req.socket.remoteAddress`.
+- O **IP** (Internet Protocol) do cliente e o `https` só chegam no `X-Forwarded-For` e no `-Proto`.
+- Metade 1: o Nginx envia (`proxy_set_header ... $scheme`).
+- Metade 2: o seu handler lê, só quando o `remoteAddress` é um proxy da sua lista.
+```
+
+```notes
+2 = "O proxy reverso trabalha para o servidor. O comum (forward) trabalha para o cliente."
+5 = "`$proxy_add_x_forwarded_for` só acrescenta o IP de quem conectou ao **fim** da lista. O começo vem do cliente."
+```
+
+```panel
+kind = "list"
+title = "Em quem confiar"
+items = [
+  "Compare quem conectou com a sua lista. Se não estiver nela, ignore todo X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP que não é de confiança.",
+  "No Fastify, `trustProxy` aceita a lista dos seus proxies; `true` confia em qualquer um.",
+]
+```
+
+## proxy_confiavel.ts
+
+```typescript
+import { isIP } from "node:net";
+
+// os únicos proxies que podem falar por um cliente
+const proxies = new Set(["10.0.0.5", "10.0.0.6"]);
+
+// par: req.socket.remoteAddress, quem abriu a conexão
+// xff: req.headers["x-forwarded-for"]
+function ipDoCliente(par: string, xff = ""): string {
+  if (!proxies.has(par)) {
+    return par; // não é nosso proxy: o header não vale
+  }
+  let atual = par;
+  for (const salto of xff.split(",").reverse()) {
+    const ip = salto.trim();
+    if (!isIP(ip)) break;
+    atual = ip;
+    if (!proxies.has(atual)) {
+      break; // o primeiro que não é nosso é o cliente
+    }
+  }
+  return atual;
+}
+
+const [proxy, direto] = ["10.0.0.5", "198.51.100.9"];
+console.log("um proxy:", ipDoCliente(proxy, "200.150.10.7"));
+console.log(
+  "cliente forjou:",
+  ipDoCliente(proxy, "1.2.3.4, 200.150.10.7"),
+);
+console.log(
+  "dois proxies:",
+  ipDoCliente(proxy, "200.150.10.7, 10.0.0.6"),
+);
+console.log("sem proxy:", ipDoCliente(direto, "1.2.3.4"));
+```
+
+```output
+um proxy: 200.150.10.7
+cliente forjou: 200.150.10.7
+dois proxies: 200.150.10.7
+sem proxy: 198.51.100.9
+```
+
+```notes
+4 = "Num servidor que escuta em IPv4 e IPv6, o par chega como `::ffff:10.0.0.5`: a lista precisa casar com esse formato."
+10 = "Não é proxy seu: ignore o header."
+13 = "O proxy mais próximo escreveu o último item."
+```
+
+## armadilha.ts
+
+{{quiz:c1-trap-5}}
+
+## incidente-login.log
+
+{{quiz:c1-incident-5}}
+
 # 502, 504, 499: quem escreveu o erro
 
 - 500 é do Spring. 502 e 504 são escritos pelo proxy, e o motivo está no error.log do Nginx.
@@ -771,6 +863,78 @@ func main() {
 37 = "Recusou ou caiu: 502. Sem um `ErrorHandler`, o `ReverseProxy` responde 502 até num timeout."
 ```
 
+```typescript name=mini_proxy.ts
+import { once } from "node:events";
+import { createServer, request, Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+async function subir(servidor: Server): Promise<number> {
+  await once(servidor.listen(0, "127.0.0.1"), "listening");
+  return (servidor.address() as AddressInfo).port;
+}
+
+const interno = createServer((pedido, resposta) => {
+  const ip = pedido.headers["x-forwarded-for"];
+  const proto = pedido.headers["x-forwarded-proto"];
+  const espera = pedido.url === "/lento" ? 3000 : 0;
+  const timer = setTimeout(
+    () => resposta.end(`app viu IP=${ip} proto=${proto}`),
+    espera,
+  );
+  resposta.on("close", () => clearTimeout(timer));
+});
+const destino = await subir(interno);
+
+const proxy = createServer((pedido, resposta) => {
+  const ida = request({
+    host: "127.0.0.1",
+    port: destino,
+    path: pedido.url,
+    agent: false, // uma conexão nova por pedido
+    signal: AbortSignal.timeout(1000),
+    headers: {
+      "x-forwarded-for": "200.150.10.7",
+      "x-forwarded-proto": "https",
+    },
+  });
+  ida.on("response", (volta) => {
+    resposta.writeHead(volta.statusCode!);
+    volta.pipe(resposta);
+  });
+  ida.on("error", (erro: NodeJS.ErrnoException) => {
+    if (erro.name === "AbortError") {
+      resposta.writeHead(504).end("Gateway Timeout");
+    } else {
+      resposta.writeHead(502).end(`Bad Gateway: ${erro.code}`);
+    }
+  });
+  ida.end();
+});
+const base = `http://127.0.0.1:${await subir(proxy)}`;
+
+async function chamar(caminho: string): Promise<void> {
+  const r = await fetch(base + caminho);
+  console.log(`${caminho} -> ${r.status} | ${await r.text()}`);
+}
+
+await chamar("/pedidos");
+await chamar("/lento");
+interno.close(); // deploy, OOM, crash
+await chamar("/pedidos");
+proxy.close();
+```
+
+```output
+/pedidos -> 200 | app viu IP=200.150.10.7 proto=https
+/lento -> 504 | Gateway Timeout
+/pedidos -> 502 | Bad Gateway: ECONNREFUSED
+```
+
+```notes
+40 = "Desistiu de esperar: 504."
+42 = "Recusou ou caiu: 502. A falha do `request` chega no evento `error`, e `code` diz o motivo."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -1001,6 +1165,53 @@ menos conexoes    pedidos [30 20 10]  pior espera [1 1 5] ticks
 21 = "Round robin: a vez de cada um, sem olhar a carga."
 24 = "Least connections: troca para quem tem menos pedidos em andamento."
 33 = "A pior espera do app-3 explode no rodízio: por isso se olha o p99, não a média."
+```
+
+```typescript name=balanceador.ts
+// ticks para atender: app-3 é 5x mais lento
+const duracao = [1, 1, 5];
+
+function rodar(nome: string, menos: boolean): void {
+  const fins: number[][] = [[], [], []];
+  const livreEm = [0, 0, 0];
+  const total = [0, 0, 0];
+  const pior = [0, 0, 0];
+  for (let t = 0; t < 60; t++) {
+    // 1 pedido por tick
+    let alvo = t % 3; // a vez de cada um
+    if (menos) {
+      const ativas = fins.map(
+        (f) => f.filter((fim) => fim > t).length,
+      );
+      const minimo = Math.min(...ativas);
+      if (ativas[alvo] > minimo) alvo = ativas.indexOf(minimo);
+    }
+    const fim = Math.max(t, livreEm[alvo]) + duracao[alvo];
+    livreEm[alvo] = fim;
+    fins[alvo].push(fim);
+    total[alvo]++;
+    pior[alvo] = Math.max(pior[alvo], fim - t);
+  }
+  const lista = (v: number[]) => `[${v.join(", ")}]`;
+  console.log(
+    `${nome} pedidos ${lista(total)}`,
+    ` pior espera ${lista(pior)} ticks`,
+  );
+}
+
+rodar("round robin    ", false);
+rodar("menos conexões ", true);
+```
+
+```output
+round robin     pedidos [20, 20, 20]  pior espera [1, 1, 43] ticks
+menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
+```
+
+```notes
+11 = "Round robin: a vez de cada um, sem olhar a carga."
+17 = "Least connections: troca para quem tem menos pedidos em andamento."
+23 = "A pior espera do app-3 explode no rodízio: por isso se olha o p99, não a média."
 ```
 
 ## upstream.conf
@@ -1329,6 +1540,63 @@ anel: 24% mudaram
 11 = "`hash/maphash` usa uma semente aleatória: duas instâncias discordariam. `hash/fnv` dá o mesmo número em todo lugar."
 44 = "No anel, só mudam os vizinhos do servidor novo. Um tenant gigante ainda sobrecarrega a instância dele: o bounded load transborda."
 52 = "Com `hash % N`, ir de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
+```
+
+```typescript name=hash_anel.ts
+import { createHash } from "node:crypto";
+
+// o mesmo número em qualquer processo
+function hash(texto: string): number {
+  const resumo = createHash("sha1").update(texto).digest();
+  return resumo.readUInt32BE(0);
+}
+
+type Ponto = { em: number; servidor: number };
+
+function montar(n: number): Ponto[] {
+  const anel: Ponto[] = [];
+  for (let s = 0; s < n; s++) {
+    for (let v = 0; v < 100; v++) {
+      anel.push({ em: hash(`srv${s}#${v}`), servidor: s });
+    }
+  }
+  return anel.sort((a, b) => a.em - b.em);
+}
+
+// 1º ponto no sentido do relógio (busca binária)
+function dono(anel: Ponto[], chave: string): number {
+  const h = hash(chave);
+  let [ini, fim] = [0, anel.length];
+  while (ini < fim) {
+    const meio = (ini + fim) >> 1;
+    if (anel[meio].em < h) ini = meio + 1;
+    else fim = meio;
+  }
+  return anel[ini % anel.length].servidor; // fecha o anel
+}
+
+const [com3, com4] = [montar(3), montar(4)];
+let simples = 0;
+let consistente = 0;
+for (let i = 0; i < 10_000; i++) {
+  const chave = `tenant-${i}`;
+  if (hash(chave) % 3 !== hash(chave) % 4) simples++;
+  if (dono(com3, chave) !== dono(com4, chave)) consistente++;
+}
+const pct = (n: number) => Math.floor(n / 100);
+console.log(`hash % N: ${pct(simples)}% das chaves mudaram`);
+console.log(`anel: ${pct(consistente)}% mudaram`);
+```
+
+```output
+hash % N: 75% das chaves mudaram
+anel: 26% mudaram
+```
+
+```notes
+5 = "Um hash com semente aleatória faria duas instâncias discordarem. O SHA-1 (Secure Hash Algorithm) dá o mesmo número em todo lugar."
+30 = "No anel, só mudam os vizinhos do servidor novo. Um tenant gigante ainda sobrecarrega a instância dele: o bounded load transborda."
+38 = "Com `hash % N`, ir de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
 ```
 
 ```panel

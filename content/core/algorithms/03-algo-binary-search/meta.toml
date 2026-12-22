@@ -38,6 +38,11 @@ track = "python"
 name = "busca_binaria.py"
 command = "python3 busca_binaria.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "busca_binaria.go"
+command = "go run busca_binaria.go"
+
 [[chapters.files]]
 name = "incidente-busca-cliente.log"
 role = "incident"
@@ -67,6 +72,11 @@ command = "cargo run --bin ordenar_compensa"
 track = "python"
 name = "ordenar_compensa.py"
 command = "python3 ordenar_compensa.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ordenar_compensa.go"
+command = "go run ordenar_compensa.go"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -146,6 +156,32 @@ name = "primeira_ocorrencia.py"
 role = "example"
 lang = "python"
 command = "python3 primeira_ocorrencia.py"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-4"
+
+[[chapters.variants.files]]
+name = "meio_sem_estouro.go"
+role = "example"
+lang = "go"
+command = "go run meio_sem_estouro.go"
+
+[[chapters.variants.files]]
+name = "primeira_ocorrencia.go"
+role = "example"
+lang = "go"
+command = "go run primeira_ocorrencia.go"
 
 [[chapters]]
 index = 4
