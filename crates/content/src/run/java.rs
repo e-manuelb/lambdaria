@@ -382,7 +382,10 @@ pub fn run_example(
         ))
     };
     let verdict = java_run(Some(JAVA_SOURCE))?;
-    if let Verdict::Mismatch { code, stderr, .. } = &verdict
+    // Book ch. 19 (patterns): `|` accepts either variant; both bind the
+    // same names.
+    if let Verdict::Mismatch { code, stderr, .. } | Verdict::DidNotFinish { code, stderr, .. } =
+        &verdict
         && is_compile_error(*code, stderr)
         && matches!(java_run(None)?, Verdict::Match | Verdict::Varies { .. })
     {

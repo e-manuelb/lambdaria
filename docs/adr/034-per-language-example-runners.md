@@ -978,12 +978,24 @@ These rules hold for every runner.
 - **Output limit.** A program may write up to 16 MiB to each of stdout and
   stderr. They go to files whose size is watched while it runs; past the
   limit its process group is killed and the verdict says so. The runner never
-  reads more than the limit into memory, and a file never blocks a writer the
-  way a full pipe does.
-- **Process group.** Every example run leads its own group, which is killed
-  when the run ends for any reason, so background processes do not outlive it.
+  reads more than the limit of those two streams into memory, and a file never
+  blocks a writer the way a full pipe does. The limit does not cover other
+  files: the answer file of a workshop exercise, written by its harness, is
+  read whole.
+- **Process group.** Every example run, and every preparation step with a time
+  limit, leads its own group, which is killed when it ends for any reason, so
+  background processes do not outlive it.
+- **Signals.** A group of its own gets no Ctrl-C from the terminal, so
+  `run-examples` catches `SIGINT`, `SIGTERM` and `SIGHUP`, kills every running
+  group and exits with 128 plus the signal number (`run/groups.rs`, with the
+  `signal-hook` crate, MIT OR Apache-2.0, so no `unsafe`). Limits: `SIGKILL`
+  cannot be caught; a program that leaves its group (`setsid`) is not reached;
+  the short helpers that stay in the tool's group (Maven's dependency copy,
+  `psql`, version queries) get a terminal's Ctrl-C but not a signal sent to the
+  tool alone; and `SIGHUP` stops a run even under `nohup`.
 - **Exit codes.** A mismatch reports the expected exit code (or "non-zero")
-  next to the actual one.
+  next to the actual one. A `varies` example that does not finish cleanly is
+  reported as such, with its exit code: its output is never compared.
 - **C#:** MSBuild node reuse, the MSBuild server and shared compilation are
   off, so no build server stays running. The examples' root has its own
   `Directory.Build.props`, `Directory.Build.targets`,

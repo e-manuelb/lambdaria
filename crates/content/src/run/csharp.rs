@@ -1920,6 +1920,35 @@ mod tests {
     }
 
     #[test]
+    fn build_servers_are_turned_off() {
+        let runner = CSharpRunner::new(PathBuf::from("dotnet"), PathBuf::from("/cache"));
+        let build = runner.build_command(
+            &CSharpCommand {
+                mode: Mode::Run,
+                file: "Ola.cs".to_string(),
+                release: false,
+                env: Vec::new(),
+            },
+            Path::new("/folder"),
+            Path::new("/artifacts"),
+        );
+        // Without these, MSBuild nodes and the compiler server outlive the
+        // build, holding the cache open.
+        for (name, value) in [
+            ("MSBUILDDISABLENODEREUSE", "1"),
+            ("DOTNET_CLI_USE_MSBUILD_SERVER", "0"),
+            ("UseSharedCompilation", "false"),
+        ] {
+            assert!(
+                build
+                    .get_envs()
+                    .any(|(set, to)| set == name && to.is_some_and(|to| to == value)),
+                "{name}={value}"
+            );
+        }
+    }
+
+    #[test]
     fn varies_entry_matches_csharp_track() {
         let list = VariesList::parse(
             Path::new("run-examples-varies.toml"),

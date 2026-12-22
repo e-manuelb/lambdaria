@@ -52,6 +52,7 @@ mod cache;
 mod child;
 pub mod csharp;
 pub mod go;
+mod groups;
 pub mod java;
 pub mod js_ts;
 pub mod kotlin;
@@ -82,6 +83,7 @@ use crate::view::shown_command;
 // keeps working.
 pub use csharp::CSharpRunner;
 pub use go::GoRunner;
+pub use groups::stop_on_signal;
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
 pub use js_ts::JsTsRunner;
 pub use kotlin::KotlinRunner;
@@ -255,6 +257,14 @@ pub enum Verdict {
     TimedOut,
     /// Stopped for writing more than `OUTPUT_LIMIT`.
     TooMuchOutput,
+    /// A listed example (`varies`) did not finish cleanly. Its output is
+    /// not compared, so this is not a `Mismatch`.
+    DidNotFinish {
+        /// The exit code; `None` if the program was killed by a signal.
+        code: Option<i32>,
+        actual: String,
+        stderr: String,
+    },
     /// A listed example whose output varies by machine finished cleanly;
     /// its output was not compared. A warning.
     Varies {
@@ -268,7 +278,10 @@ impl Verdict {
     pub fn fails(&self) -> bool {
         matches!(
             self,
-            Verdict::Mismatch { .. } | Verdict::TimedOut | Verdict::TooMuchOutput
+            Verdict::Mismatch { .. }
+                | Verdict::DidNotFinish { .. }
+                | Verdict::TimedOut
+                | Verdict::TooMuchOutput
         )
     }
 }
@@ -313,16 +326,21 @@ impl Exit {
 
     /// The sentence of a mismatch: what was expected and what came.
     pub fn against(self, code: Option<i32>) -> String {
-        let actual = match code {
-            Some(code) => format!("exit code {code}"),
-            None => "no exit code (killed by a signal)".to_string(),
-        };
+        let actual = exit_text(code);
         match self {
             Exit::Any => format!("the output differs ({actual})"),
             _ if self.allows(code) => format!("the output differs ({actual}, as expected)"),
             Exit::Code(expected) => format!("expected exit code {expected}, got {actual}"),
             Exit::Failure => format!("expected a non-zero exit code, got {actual}"),
         }
+    }
+}
+
+/// How an exit status reads in a report.
+pub fn exit_text(code: Option<i32>) -> String {
+    match code {
+        Some(code) => format!("exit code {code}"),
+        None => "no exit code (killed by a signal)".to_string(),
     }
 }
 
@@ -584,8 +602,9 @@ fn kill_group(group: u32) -> Result<(), RunError> {
 
 /// Starts `command` in a process group of its own, with `outputs` as its
 /// stdout and stderr, and waits while watching the clock and the size of
-/// `files`. The whole group is killed at the end, however it ends, so a
-/// background job or a build server cannot stay behind.
+/// `files`. The whole group is killed at the end, however it ends (a signal
+/// to the tool included, see `groups.rs`), so a background job or a build
+/// server cannot stay behind.
 fn wait_contained(
     mut command: Command,
     outputs: [File; 2],
@@ -603,13 +622,12 @@ fn wait_contained(
     // Book ch. 10 (traits): `process_group` comes from the `CommandExt`
     // trait, so the method exists only where the trait is imported. With 0
     // the program leads a new group, and what it starts joins it.
-    let mut child = command
+    command
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(out)
-        .stderr(err)
-        .spawn()
-        .map_err(spawn_error)?;
+        .stderr(err);
+    let mut child = groups::spawn(&mut command).map_err(spawn_error)?;
     let too_big = || {
         files
             .iter()
@@ -643,6 +661,7 @@ fn wait_contained(
         let _ = child.kill();
         let _ = child.wait();
     }
+    groups::forget(child.id());
     killed?;
     Ok(ended)
 }
@@ -717,10 +736,16 @@ pub fn judge(
             // Book ch. 19 (patterns): a `match` guard (`if ...`) adds a
             // condition to an arm, and `Some(reason)` also binds the reason.
             // A listed example that did not finish cleanly falls through to
-            // the last arm and fails, even if its output happens to match.
+            // the next `Some` arm and fails, even if its output happens to
+            // match.
             match varies {
                 Some(reason) if reading.clean => Verdict::Varies {
                     reason: reason.to_string(),
+                },
+                Some(_) => Verdict::DidNotFinish {
+                    code,
+                    actual: reading.actual,
+                    stderr,
                 },
                 None if reading.ends_as_recorded && reading.actual == expected => Verdict::Match,
                 _ => Verdict::Mismatch {
@@ -1065,6 +1090,30 @@ mod tests {
         assert_eq!(
             Exit::Any.against(Some(2)),
             "the output differs (exit code 2)"
+        );
+    }
+
+    #[test]
+    fn a_varies_example_that_fails_is_not_reported_as_an_output_difference() {
+        let finished = Outcome::Finished {
+            code: Some(1),
+            stdout: "hi\n".to_string(),
+            stderr: "boom\n".to_string(),
+        };
+        let verdict = judge(finished, "hi", Some("timing"), |_, stdout, _| Reading {
+            actual: normalize(stdout),
+            ends_as_recorded: true,
+            expected_exit: Exit::Any,
+            clean: false,
+        });
+        assert!(verdict.fails());
+        assert_eq!(
+            verdict,
+            Verdict::DidNotFinish {
+                code: Some(1),
+                actual: "hi".to_string(),
+                stderr: "boom\n".to_string(),
+            }
         );
     }
 
