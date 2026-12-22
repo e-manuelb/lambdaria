@@ -36,6 +36,11 @@ track = "python"
 name = "gavetas.py"
 command = "python3 gavetas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "gavetas.go"
+command = "go run gavetas.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -103,6 +108,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "crescimento.go"
+role = "example"
+lang = "go"
+command = "go run crescimento.go"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
+
 [[chapters]]
 index = 3
 
@@ -126,6 +151,11 @@ command = "cargo run --bin setas"
 track = "python"
 name = "setas.py"
 command = "python3 setas.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "setas.go"
+command = "go run setas.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -186,6 +216,25 @@ name = "incidente-heap.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-3"
+
+[[chapters.variants.files]]
+name = "ciclo.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-heap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
 
 [[chapters.variants.files]]
 name = "ciclo.md"

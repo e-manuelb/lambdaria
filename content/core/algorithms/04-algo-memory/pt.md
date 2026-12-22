@@ -197,6 +197,52 @@ lista: 1 seta, 2 saltos até pão
 21 = "O nó novo aponta para o antigo primeiro: ninguém se mexe."
 ```
 
+```go name=gavetas.go
+package main
+
+import "fmt"
+
+type no struct {
+	item    string
+	proximo *no
+}
+
+func main() {
+	// array: inserir no início empurra todos
+	arr := [4]string{"café", "pão", "ovos"}
+	empurroes := 0
+	for i := 2; i >= 0; i-- {
+		arr[i+1] = arr[i]
+		empurroes++
+	}
+	arr[0] = "leite"
+	fmt.Printf("array: %d empurrões, arr[2] = %s\n", empurroes, arr[2])
+
+	// lista: inserir no início muda 1 seta
+	inicio := &no{"café", &no{"pão", &no{"ovos", nil}}}
+	inicio = &no{"leite", inicio}
+
+	// ler a posição 2: seguir as setas
+	atual := inicio
+	saltos := 0
+	for range 2 {
+		atual = atual.proximo
+		saltos++
+	}
+	fmt.Printf("lista: 1 seta, %d saltos até %s\n", saltos, atual.item)
+}
+```
+
+```output
+array: 3 empurrões, arr[2] = pão
+lista: 1 seta, 2 saltos até pão
+```
+
+```notes
+15 = "Cada item anda uma posição para abrir espaço no início."
+23 = "O nó novo aponta para o antigo primeiro: ninguém se move."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -490,6 +536,105 @@ rows = [
 
 {{quiz:c2-incident-3}}
 
+# Por dentro do slice {track=go}
+
+- Slice cheio muda para um array maior, em proporção: append é O(1) amortizado.
+- De 10 em 10, cada append custaria O(n). Sabe o tamanho? make([]T, 0, n).
+- slices.Delete(q, 0, 1) desloca todos: uma fila esvaziada assim é O(n²). q = q[1:] só move o começo.
+
+## ideia.md
+
+```md
+# Por dentro do slice
+- Um **slice** são três números: onde está o array, o tamanho (`len`) e a capacidade (`cap`).
+- Cheio? O `append` cria um array maior e copia tudo: cerca de 2× enquanto é pequeno, depois rumo a 1,25×.
+- Sabe a quantidade? `make([]T, 0, n)`: tamanho 0, espaço para n.
+- `q = q[1:]` é O(1), mas o array continua: se o item for ponteiro, ponha `nil` em `q[0]` antes.
+```
+
+```notes
+3 = "Fatores desta versão do Go, sem promessa."
+```
+
+```panel
+kind = "flow"
+title = "append num slice cheio"
+steps = [
+  "`len == cap`",
+  "array novo, maior",
+  "copiar os itens",
+  "gravar o novo",
+]
+```
+
+## crescimento.go
+
+```go
+package main
+
+import "fmt"
+
+const n = 1_000_000
+
+// itens copiados enquanto o slice cresce até n
+func copias(s []int) (mudancas, copiados int) {
+	for i := range n {
+		if len(s) == cap(s) && cap(s) > 0 {
+			mudancas++
+			copiados += len(s)
+		}
+		s = append(s, i)
+	}
+	return mudancas, copiados
+}
+
+// a mesma conta, mas crescendo de 10 em 10 posições
+func copiasDe10() (copiados int) {
+	for c := 10; c < n; c += 10 {
+		copiados += c
+	}
+	return copiados
+}
+
+func main() {
+	mudancas, c := copias(nil)
+	fmt.Printf("append em nil: %d mudanças, %d cópias\n", mudancas, c)
+	fmt.Printf("por append: %.1f\n", float64(c)/n)
+	d := copiasDe10()
+	fmt.Printf("de 10 em 10: %d cópias (%d por append)\n", d, d/n)
+	mudancas, c = copias(make([]int, 0, n))
+	fmt.Printf("make com cap: %d mudanças, %d cópias\n", mudancas, c)
+}
+```
+
+```output
+append em nil: 35 mudanças, 4154012 cópias
+por append: 4.2
+de 10 em 10: 49999500000 cópias (49999 por append)
+make com cap: 0 mudanças, 0 cópias
+```
+
+```notes
+10 = "Cheio: o próximo append tem de mudar para um array novo."
+21 = "Um passo fixo faz as cópias somarem cerca de n²/20."
+```
+
+```panel
+kind = "table"
+title = "1.000.000 de appends"
+caption = "Proporcional: algumas vezes n. Passo fixo: n²/20."
+header = ["Crescimento", "Cópias", "Por append"]
+rows = [
+  ["proporcional (`append`)", "~4,2 milhões", "4,2"],
+  ["de 10 em 10", "~50 bilhões", "~50 mil"],
+  ["`make([]int, 0, n)`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-4}}
+
 # Mexer nas setas
 
 - Inverter uma lista é uma passada com três referências: guardo o seguinte, viro a seta para o anterior e avanço os dois. O(n) de tempo, O(1) de memória.
@@ -768,6 +913,86 @@ ciclo? True
 28 = "Sem ciclo, a rápida acha o None antes."
 ```
 
+```go name=setas.go
+package main
+
+import "fmt"
+
+type no struct {
+	item    string
+	proximo *no
+}
+
+func inverter(inicio *no) *no {
+	var anterior *no
+	atual := inicio
+	for atual != nil {
+		seguinte := atual.proximo
+		atual.proximo = anterior
+		anterior, atual = atual, seguinte
+	}
+	return anterior
+}
+
+func meio(inicio *no) *no {
+	lenta, rapida := inicio, inicio
+	for rapida != nil && rapida.proximo != nil {
+		lenta, rapida = lenta.proximo, rapida.proximo.proximo
+	}
+	return lenta
+}
+
+func temCiclo(inicio *no) bool {
+	lenta, rapida := inicio, inicio
+	for rapida != nil && rapida.proximo != nil {
+		lenta, rapida = lenta.proximo, rapida.proximo.proximo
+		if lenta == rapida {
+			return true
+		}
+	}
+	return false
+}
+
+func mostrar(n *no) string {
+	texto := ""
+	for ; n != nil; n = n.proximo {
+		texto += n.item + " → "
+	}
+	return texto + "∅"
+}
+
+func main() {
+	var inicio *no
+	for _, item := range []string{"suco", "leite", "ovos", "pão", "café"} {
+		inicio = &no{item, inicio}
+	}
+	inicio = inverter(inicio)
+	fmt.Println(mostrar(inicio))
+	fmt.Println("meio:", meio(inicio).item)
+	fmt.Println("ciclo?", temCiclo(inicio))
+
+	ultimo := inicio
+	for ultimo.proximo != nil {
+		ultimo = ultimo.proximo
+	}
+	ultimo.proximo = inicio.proximo // café → leite
+	fmt.Println("ciclo?", temCiclo(inicio))
+}
+```
+
+```output
+suco → leite → ovos → pão → café → ∅
+meio: ovos
+ciclo? false
+ciclo? true
+```
+
+```notes
+14 = "Guarde o próximo nó antes de virar a seta."
+24 = "A rápida dá dois passos a cada passo da lenta."
+33 = "Comparar ponteiros pergunta se é o mesmo nó."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -959,6 +1184,69 @@ kind = "flow"
 title = "Os três trechos"
 steps = [
   "início",
+  "a passos",
+  "b passos",
+  "c passos",
+]
+```
+
+# Mais fundo: o preço de cada passo e onde o ciclo começa {track=go}
+
+- Inserir no meio é O(n) nos dois: o slice move o resto numa cópia em bloco; a lista encadeada anda nó a nó, provavelmente errando o cache a cada salto.
+- Um nó de container/list ocupa 48 bytes numa máquina de 64 bits, mais o valor encaixotado; o slice guarda só o item.
+- Depois do encontro do Floyd, volto um ponteiro ao começo e ando os dois de 1 em 1: eles se encontram no início do ciclo.
+
+## ideia.md
+
+```md
+# O preço de cada passo
+- Big O conta passos, não o preço de cada passo.
+- `[]Ponto` guarda as structs lado a lado; `[]*Ponto` guarda setas para objetos espalhados.
+- Struct tem preenchimento: um `bool` antes de um `int64` deixa 7 bytes vazios. Campos grandes primeiro poupam espaço.
+- `container/list` guarda valores `any`: cada nó é um `Element` mais o objeto do próprio valor.
+- Com o `*list.Element` em mãos, `Remove` só religa dois vizinhos.
+```
+
+```notes
+4 = "Uma struct `bool`, `int64`, `bool` ocupa 24 bytes; com o `int64` primeiro, 16."
+```
+
+```panel
+kind = "table"
+title = "Por int64 guardado"
+caption = "Medido com 1 milhão de valores a partir de 1000."
+header = ["", "[]int64", "container/list"]
+rows = [
+  ["memória", "8 B", "~56 B (nó 48 + valor 8)"],
+  ["objetos", "um bloco só", "dois por item"],
+  ["ler a posição i", "O(1)", "O(n)"],
+  ["inserir no meio", "O(n), cópia em bloco", "O(n) para chegar"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-4}}
+
+## ciclo.md
+
+```md
+# Onde o ciclo começa
+- `a`: do começo até o início do ciclo. `b`: do início até o encontro. `c`: do encontro de volta ao início.
+- No encontro, a lenta andou `a + b`; a rápida, o dobro: `2(a + b)`.
+- A diferença, `a + b`, são voltas inteiras: `a + b = k(b + c)`, então `a = c + (k − 1)` voltas.
+- Volto um ponteiro ao começo e ando os dois de 1 em 1: depois de `a` passos, os dois estão no início do ciclo.
+```
+
+```notes
+5 = "Quem ficou no encontro anda c mais voltas inteiras: chega ao mesmo nó de quem saiu do começo."
+```
+
+```panel
+kind = "flow"
+title = "Os três trechos"
+steps = [
+  "começo",
   "a passos",
   "b passos",
   "c passos",

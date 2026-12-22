@@ -194,6 +194,52 @@ O(log n) gains just +1 step.
 10 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
 ```
 
+```go name=count_steps.go
+package main
+
+import "fmt"
+
+// look one by one: up to n steps
+func oneByOne(n int) int {
+	return n
+}
+
+// cut in half until 1 card is left
+func inHalf(n int) int {
+	steps := 1
+	for n > 1 {
+		n /= 2
+		steps++
+	}
+	return steps
+}
+
+func main() {
+	fmt.Println("     n | one by one | in half")
+	for n := 16; n <= 256; n *= 2 {
+		fmt.Printf("%6d | %10d | %7d\n", n, oneByOne(n), inHalf(n))
+	}
+	fmt.Println("n doubled: O(n) doubles too.")
+	fmt.Println("O(log n) gains just +1 step.")
+}
+```
+
+```output
+     n | one by one | in half
+    16 |         16 |       5
+    32 |         32 |       6
+    64 |         64 |       7
+   128 |        128 |       8
+   256 |        256 |       9
+n doubled: O(n) doubles too.
+O(log n) gains just +1 step.
+```
+
+```notes
+12 = "Starts at 1: it counts the last card turned. 16 cards, 5 turned, as in the page's game."
+14 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
+```
+
 # What Big O keeps and what it drops
 
 - Big O is the growth shape of time or memory, usually the worst case.
@@ -350,6 +396,44 @@ O(n²):      10,000 s
 ```notes
 9 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
 10 = "The code didn't change; n did. It's the page's \"works on my machine\"."
+```
+
+```go name=estimate.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	base := 1.0    // s, measured with n0
+	n0 := 1000.0   // in the test
+	n1 := 100000.0 // in production
+	r := n1 / n0   // n grew 100x
+
+	lin := base * r
+	nlog := base * r * math.Log(n1) / math.Log(n0)
+	quad := base * r * r
+
+	fmt.Printf("%-11s %6.0f s\n", "O(n):", lin)
+	fmt.Printf("%-11s %6.0f s\n", "O(n log n):", nlog)
+	fmt.Printf("%-11s %6.0f s\n", "O(n²):", quad)
+	tenths := int(math.Round(quad / 360))
+	fmt.Printf("~%d.%d h at O(n²)\n", tenths/10, tenths%10)
+}
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):       10000 s
+~2.8 h at O(n²)
+```
+
+```notes
+15 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
+12 = "The code didn't change; n did. It's the page's \"works on my machine\"."
 ```
 
 ## incidente-relatorio.log
@@ -516,6 +600,54 @@ set: 6000 steps, 1000 common
 ```notes
 12 = "One pass: O(n). This is where you pay the memory."
 17 = "Each lookup goes straight to the slot: O(1) on average."
+```
+
+```go name=intersection.go
+package main
+
+import "fmt"
+
+func main() {
+	var a, b []int
+	for i := 1; i <= 3000; i++ {
+		a = append(a, i*2) // even numbers
+		b = append(b, i*3) // multiples of 3
+	}
+
+	steps, common := 0, 0
+	for _, x := range a {
+		for _, y := range b {
+			steps++
+			if x == y {
+				common++
+			}
+		}
+	}
+	fmt.Printf("two loops: %d steps, %d common\n", steps, common)
+
+	seen := make(map[int]bool, len(a))
+	for _, x := range a {
+		seen[x] = true
+	}
+	steps, common = len(a), 0
+	for _, y := range b {
+		steps++
+		if seen[y] {
+			common++
+		}
+	}
+	fmt.Printf("set: %d steps, %d common\n", steps, common)
+}
+```
+
+```output
+two loops: 9000000 steps, 1000 common
+set: 6000 steps, 1000 common
+```
+
+```notes
+23 = "One pass: O(n). This is where you pay the memory."
+30 = "Each lookup goes straight to the slot: O(1) on average."
 ```
 
 # Going deeper: what the interviewer digs into
