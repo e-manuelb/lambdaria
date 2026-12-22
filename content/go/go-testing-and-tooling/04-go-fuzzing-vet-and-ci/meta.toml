@@ -82,6 +82,12 @@ lang = "go"
 command = "go vet cancelar.go"
 
 [[chapters.files]]
+name = "etiquetas.go"
+role = "example"
+lang = "go"
+command = "go vet etiquetas.go"
+
+[[chapters.files]]
 name = "vet_no_teste.txt"
 role = "example"
 lang = "text"

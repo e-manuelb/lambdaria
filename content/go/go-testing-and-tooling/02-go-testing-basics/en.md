@@ -39,6 +39,23 @@ desc = "Call `t.Helper` first in a checking function: the failure then points at
 - Compare Lambdaria's Rust tests in `crates/content/tests/`, with `#[test]` and `assert_eq!`.
 ```
 
+```panel
+kind = "table"
+title = "What each call does"
+header = [
+  "Call",
+  "Marks failed",
+  "Stops the test",
+]
+rows = [
+  ["t.Log", "no", "no"],
+  ["t.Error, t.Errorf", "yes", "no"],
+  ["t.Fatal, t.Fatalf", "yes", "yes"],
+  ["t.Skip, t.Skipf", "no, marks skipped", "yes"],
+]
+caption = "Call `Fatal` and `Skip` only from the goroutine that runs the test."
+```
+
 ## price_test.go
 
 ```go
@@ -121,6 +138,19 @@ FAIL
 - A failing case does not stop the others.
 - `-run` takes a pattern, and `/` separates test from subtest; spaces in names become `_`.
 - See the post "Using Subtests and Sub-benchmarks".
+- Names in one test must be unique; `go test` adds a number to a repeated one.
+```
+
+```panel
+kind = "flow"
+title = "Growing a test into a table"
+steps = [
+  "one check, written by hand",
+  "a second case copies it",
+  "move the values into a slice",
+  "loop, and name each row with `t.Run`",
+  "a new bug adds one row",
+]
 ```
 
 ## shipping_test.go
@@ -185,6 +215,7 @@ ok	command-line-arguments	0.000s
 - `t.TempDir()` gives a folder that is removed afterwards.
 - `t.Parallel()` pauses a subtest until its parent function returns, so a `defer` in the parent runs too early for it.
 - Since Go 1.22 each loop turn has its own variable; a `go` line below that in `go.mod` keeps the old sharing.
+- `t.Setenv` sets a variable and restores it afterwards; it cannot be used in a parallel test.
 ```
 
 ## helper_test.go
@@ -260,6 +291,49 @@ ok	command-line-arguments	0.000s
 10 = "Runs after it."
 ```
 
+## env_test.go
+
+```go
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func configPath() string {
+	return filepath.Join(os.Getenv("SHOP_HOME"), "shop.conf")
+}
+
+func TestConfigPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SHOP_HOME", dir)
+
+	if err := os.WriteFile(configPath(), []byte("open=true"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "shop.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(string(data))
+}
+```
+
+```output
+=== RUN   TestConfigPath
+    env_test.go:24: open=true
+--- PASS: TestConfigPath (0.00s)
+PASS
+ok	command-line-arguments	0.000s
+```
+
+```notes
+14 = "A new empty folder, removed after the test."
+15 = "The old value comes back afterwards."
+```
+
 ## helper_trap_test.go
 
 {{quiz:c3-trap-1}}
@@ -283,6 +357,23 @@ ok	command-line-arguments	0.000s
 - `// Unordered output:` ignores the order of the lines.
 - Without either comment it is compiled and never run.
 - See the post "Testable Examples in Go".
+```
+
+```panel
+kind = "table"
+title = "What the name documents"
+header = [
+  "Function name",
+  "Shown under",
+]
+rows = [
+  ["Example", "the package"],
+  ["ExampleF", "the function F"],
+  ["ExampleT", "the type T"],
+  ["ExampleT_M", "the method M of T"],
+  ["ExampleF_second", "F, a second example"],
+]
+caption = "The suffix of a second example starts with a lowercase letter."
 ```
 
 ## initials_test.go
@@ -391,6 +482,20 @@ go tool cover -html=c.out
 
 ```notes
 3 = "Opens a page with the lines never executed."
+```
+
+## coverage.txt
+
+```text
+$ go test -coverprofile=c.out ./...
+ok  	example.com/shop	0.181s	coverage: 66.7% of statements
+$ go tool cover -func=c.out
+example.com/shop/fee.go:3:	Fee		66.7%
+total:				(statements)	66.7%
+```
+
+```notes
+5 = "One branch of `Fee` never ran."
 ```
 
 ## main_test.go

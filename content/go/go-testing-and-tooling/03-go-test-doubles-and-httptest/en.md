@@ -38,6 +38,22 @@ desc = "Run `go test -count=100 -shuffle=on`: order dependence and timing luck s
 - Compare Lambdaria's `crates/server/src/clock.rs` and `receipt.rs`.
 ```
 
+```panel
+kind = "table"
+title = "Kinds of test double"
+header = [
+  "Name",
+  "What it does",
+]
+rows = [
+  ["stub", "returns a fixed answer"],
+  ["spy", "also records how it was called"],
+  ["fake", "a small working version, such as a map as database"],
+  ["mock", "is told in advance which calls to expect"],
+]
+caption = "In Go, a short struct usually covers the first three."
+```
+
 ## welcome_test.go
 
 ```go
@@ -110,6 +126,17 @@ ok	command-line-arguments	0.000s
 - The handler plays the other side: check what arrived, then answer what the case needs.
 ```
 
+```panel
+kind = "flow"
+title = "Testing a handler"
+steps = [
+  "build the request",
+  "create a recorder",
+  "call the handler like any function",
+  "read `rec.Code` and `rec.Body`",
+]
+```
+
 ## stock_test.go
 
 ```go
@@ -159,6 +186,50 @@ ok	command-line-arguments	0.000s
 22 = "Proof of what the client really sent."
 ```
 
+## handler_test.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func greet(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		http.Error(w, "missing name", http.StatusBadRequest)
+		return
+	}
+	fmt.Fprintf(w, "hello, %s", name)
+}
+
+func TestGreet(t *testing.T) {
+	for _, target := range []string{"/?name=ana", "/"} {
+		rec := httptest.NewRecorder()
+		greet(rec, httptest.NewRequest("GET", target, nil))
+		t.Logf("%s -> %d %q", target, rec.Code, rec.Body.String())
+	}
+}
+```
+
+```output
+=== RUN   TestGreet
+    handler_test.go:23: /?name=ana -> 200 "hello, ana"
+    handler_test.go:23: / -> 400 "missing name\n"
+--- PASS: TestGreet (0.00s)
+PASS
+ok	command-line-arguments	0.000s
+```
+
+```notes
+21 = "Keeps the answer in memory."
+22 = "No server and no port."
+```
+
 # Fake time
 
 - A bubble has a clock.
@@ -174,6 +245,21 @@ ok	command-line-arguments	0.000s
 - `synctest.Wait` returns once the other goroutines are blocked: now it is safe to check.
 - `synctest.Sleep` (Go 1.27) sleeps and then waits.
 - Real network reads do not count as blocked. `httptest.NewTestServer` (Go 1.27) uses an in-memory network that works in a bubble.
+```
+
+```panel
+kind = "table"
+title = "Waiting in a test"
+header = [
+  "Way",
+  "Cost",
+]
+rows = [
+  ["real time.Sleep", "slow, and still a guess"],
+  ["poll until a deadline", "works outside a bubble, takes real time"],
+  ["wait on a channel", "exact, needs the code to signal"],
+  ["synctest bubble", "exact and instant for in-process waits"],
+]
 ```
 
 ## lease_test.go
@@ -392,6 +478,22 @@ ok	command-line-arguments	0.000s
 - `-count=100` repeats the tests and skips the cache; `-shuffle=on` runs them in a random order and prints the seed.
 - Pass that seed back, as in `-shuffle=1234`, to repeat the failing order.
 - Fix the cause: sort before comparing, give each test its own state.
+```
+
+```panel
+kind = "table"
+title = "Where flakiness comes from"
+header = [
+  "Cause",
+  "Remedy",
+]
+rows = [
+  ["real clock", "inject it, or use a bubble"],
+  ["fixed port", "let httptest pick one"],
+  ["shared folder", "one folder per test"],
+  ["random values", "fix the seed or print it"],
+  ["unordered results", "sort before comparing"],
+]
 ```
 
 ## keys_test.go

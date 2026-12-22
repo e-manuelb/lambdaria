@@ -37,6 +37,27 @@ desc = "Run `govulncheck ./...` on a schedule: it reports the known vulnerabilit
 - `go get` adds or changes a version; `go mod tidy` adds what is missing and drops what is unused.
 - See the Go docs, "Go Modules Reference".
 - Compare Lambdaria's `Cargo.toml` and `Cargo.lock`, and `crates/content/data/go-examples/`.
+- `replace` swaps a module for a folder or another version; only the main module obeys it.
+- `exclude` forbids one version, and `retract` lets an author withdraw a release already published.
+```
+
+```panel
+kind = "table"
+title = "Directives of go.mod"
+header = [
+  "Line",
+  "What it says",
+]
+rows = [
+  ["module", "the path of this module"],
+  ["go", "the oldest Go that builds it"],
+  ["toolchain", "the preferred release"],
+  ["require", "a module and its minimum version"],
+  ["tool", "a program the project runs"],
+  ["replace", "use something else in place of a module"],
+  ["exclude", "never pick this version"],
+  ["retract", "a release its author withdrew"],
+]
 ```
 
 ## go.mod
@@ -74,6 +95,19 @@ go mod tidy
 1 = "The `@` picks the version."
 ```
 
+## replace.txt
+
+```text
+// go.mod, while you debug a dependency
+require example.test/tide v1.6.0
+
+replace example.test/tide => ../tide
+```
+
+```notes
+4 = "Builds use your folder. Remove it before you commit."
+```
+
 # go.sum and build info
 
 - `go.sum` holds hashes.
@@ -90,6 +124,20 @@ go mod tidy
 - Without the line it needs, a build fails with `missing go.sum entry`.
 - `go mod verify` checks that downloaded files were not edited since.
 - `runtime/debug.ReadBuildInfo` tells a running program which module versions it was built with.
+```
+
+```panel
+kind = "table"
+title = "Two lines per version in go.sum"
+header = [
+  "Line ends in",
+  "Hash of",
+]
+rows = [
+  ["v1.6.0 h1:...", "every file of the module"],
+  ["v1.6.0/go.mod h1:...", "only its go.mod"],
+]
+caption = "The go.mod alone is enough to choose versions, so some modules have only that line."
 ```
 
 ## build_info.go
@@ -129,6 +177,50 @@ golang.org/x/sync v0.25.0
 19 = "Only the modules linked into the program."
 ```
 
+## module_hash.go
+
+```go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func treeHash(files map[string]string) string {
+	list := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		sum := sha256.Sum256([]byte(files[name]))
+		fmt.Fprintf(list, "%x  %s\n", sum, name)
+	}
+	return "h1:" + base64.StdEncoding.EncodeToString(list.Sum(nil))
+}
+
+func main() {
+	files := map[string]string{
+		"tide@v1.0.0/go.mod":  "module tide\n",
+		"tide@v1.0.0/tide.go": "package tide\n",
+	}
+	fmt.Println(treeHash(files))
+
+	files["tide@v1.0.0/tide.go"] = "package tide \n"
+	fmt.Println(treeHash(files))
+}
+```
+
+```output
+h1:AM2zCROdVtLMWmk5suoshEFTwnJSSfOB5qODwzbz0Zk=
+h1:RgeVVaxygYCYIOoq91SVhcHoIsgwDYBaDLfnIeRGUio=
+```
+
+```notes
+15 = "One hash per file, then one hash of the list."
+27 = "One extra space changes everything."
+```
+
 ## mismatch.txt
 
 ```text
@@ -162,6 +254,22 @@ This download does NOT match an earlier download recorded in go.sum.
 - A newer release changes nothing until somebody asks for it with `go get`.
 - `go list -m -u all` shows what could be upgraded; `go mod why -m` shows why a module is there.
 - From v2 on, the path ends in `/v2`, as in `example.test/money/v2`. It is a different module, and both can be in one build.
+```
+
+```panel
+kind = "table"
+title = "Reading a version"
+header = [
+  "Version",
+  "Meaning",
+]
+rows = [
+  ["v1.4.2", "major 1, minor 4, patch 2"],
+  ["v0.9.0", "v0: the API may still change"],
+  ["v1.5.0-rc.1", "a pre-release, before v1.5.0"],
+  ["v0.0.0-20260101120000-abcdef123456", "a commit without a tag"],
+  ["v2.0.0+incompatible", "an old tag without /v2 support"],
+]
 ```
 
 ## select_versions.go
@@ -218,6 +326,19 @@ example.test/tax v1.0.0
 4 = "Available, not used."
 ```
 
+## mod_why.txt
+
+```text
+$ go mod why -m example.test/tide
+# example.test/tide
+example.com/shop
+example.test/tide
+```
+
+```notes
+3 = "The chain of imports: your package first, the module asked about last."
+```
+
 ## incident_major.log
 
 {{quiz:c3-incident-1}}
@@ -237,6 +358,22 @@ example.test/tax v1.0.0
 - With `GOTOOLCHAIN=auto`, the default, the `go` command downloads the needed release and runs it.
 - With `GOTOOLCHAIN=local` it only uses the installed one, and stops if that is too old.
 - A dependency that needs a newer Go raises the requirement for you too.
+```
+
+```panel
+kind = "table"
+title = "GOTOOLCHAIN"
+header = [
+  "Value",
+  "Which Go runs",
+]
+rows = [
+  ["auto", "the installed one, or a newer one it downloads"],
+  ["local", "only the installed one"],
+  ["go1.28.0", "exactly that release"],
+  ["go1.28.0+auto", "that one, or newer if the module asks"],
+]
+caption = "`go env GOTOOLCHAIN` shows the value in force."
 ```
 
 ## go.mod
@@ -312,6 +449,18 @@ go: go.mod requires go >= 1.28 (running go 1.27.5; GOTOOLCHAIN=local)
 - A look-alike path is a classic trap, called typosquatting: read the path before `go get`.
 - Modules come through the proxy `proxy.golang.org`; `GOPRIVATE` keeps your own private paths away from it and from the checksum database.
 - See the Go docs, "Go Vulnerability Management".
+```
+
+```panel
+kind = "flow"
+title = "Before adding a dependency"
+steps = [
+  "is it in the standard library?",
+  "read the path letter by letter",
+  "check who maintains it and since when",
+  "`go get` and read the diff of go.mod",
+  "`govulncheck ./...`",
+]
 ```
 
 ## go.work

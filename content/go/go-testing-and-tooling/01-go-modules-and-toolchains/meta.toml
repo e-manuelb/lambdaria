@@ -29,6 +29,11 @@ name = "editar_deps.sh"
 role = "example"
 lang = "bash"
 
+[[chapters.files]]
+name = "substituir.txt"
+role = "example"
+lang = "text"
+
 [[chapters]]
 index = 2
 
@@ -42,6 +47,11 @@ name = "info_build.go"
 role = "example"
 lang = "go"
 deps = ["x-sync"]
+
+[[chapters.files]]
+name = "hash_modulo.go"
+role = "example"
+lang = "go"
 
 [[chapters.files]]
 name = "divergencia.txt"
@@ -69,6 +79,11 @@ lang = "go"
 
 [[chapters.files]]
 name = "upgrades.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "porque.txt"
 role = "example"
 lang = "text"
 

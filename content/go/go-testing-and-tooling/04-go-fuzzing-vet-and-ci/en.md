@@ -35,6 +35,24 @@ desc = "Fail the pipeline when `gofmt -l` prints a file, and run the tests with 
 - `f.Fuzz` takes a function with `*testing.T` and the inputs. It checks a property that holds for every input, not one expected value.
 - Without `-fuzz`, `go test` runs the function once per seed, like a table.
 - Compare Lambdaria's `.github/workflows/ci.yml`.
+- One `f.Add` gives one value for each input of the fuzz function, in the same order and types.
+```
+
+```panel
+kind = "table"
+title = "Properties worth checking"
+header = [
+  "Property",
+  "Example",
+]
+rows = [
+  ["round trip", "parse, format, parse again"],
+  ["invariant", "the parts add up to the whole"],
+  ["never worse", "the output is not longer than the input"],
+  ["oracle", "agrees with a slower, obvious version"],
+  ["no crash", "only the panic is caught"],
+]
+caption = "Seeds and inputs may be strings, byte slices, booleans and numbers."
 ```
 
 ## truncate_test.go
@@ -101,6 +119,22 @@ FAIL
 - It runs until a failure, Ctrl+C or `-fuzztime`. It fuzzes one target at a time.
 - A failing input is written to `testdata/fuzz/<name>/`.
 - From then on a plain `go test` runs it: commit it, and the bug cannot come back.
+```
+
+```panel
+kind = "table"
+title = "Flags for a fuzz run"
+header = [
+  "Flag",
+  "Effect",
+]
+rows = [
+  ["-fuzz=pattern", "fuzz the matching target"],
+  ["-fuzztime=30s", "stop after that long"],
+  ["-run=^$", "skip the ordinary tests"],
+  ["-parallel=4", "how many inputs run at once"],
+  ["-race", "also look for data races"],
+]
 ```
 
 ## percent_test.go
@@ -192,6 +226,24 @@ string("-1")
 - So CI also runs `go vet ./...`.
 ```
 
+```panel
+kind = "table"
+title = "Analyzers to know"
+header = [
+  "Name",
+  "Flags",
+]
+rows = [
+  ["printf", "verb and argument that disagree"],
+  ["structtag", "a struct tag written wrong"],
+  ["copylocks", "a lock copied by value"],
+  ["lostcancel", "a cancel function never called"],
+  ["unreachable", "code after a return"],
+  ["tests", "a test or example with a wrong name"],
+]
+caption = "`go tool vet help` lists them all."
+```
+
 ## gauge.go
 
 ```go
@@ -251,6 +303,36 @@ cancel.go:10:7: the cancel function returned by context.WithTimeout should be ca
 10 = "Nothing will ever release the timer early."
 ```
 
+## tags.go
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Boat struct {
+	Name  string `json:name`
+	Berth int    `json:"berth"`
+}
+
+func main() {
+	out, _ := json.Marshal(Boat{Name: "Aurora", Berth: 3})
+	fmt.Println(string(out))
+}
+```
+
+```output
+tags.go:9:2: struct field tag `json:name` not compatible with reflect.StructTag.Get: bad syntax for struct tag value
+```
+
+```notes
+9 = "No quotes around the name: the tag is ignored."
+15 = "Running it prints the field name of Go, not the one you meant."
+```
+
 ## test_vet.txt
 
 ```text
@@ -283,6 +365,17 @@ FAIL	example.com/shop [build failed]
 - `go fix -diff ./...` shows modernizations, such as `for i := range v`, and exits with 1 when there are any.
 - `go test -race ./...` finds data races, but only in code the tests run.
 - Add `go vet ./...` and `govulncheck ./...`.
+```
+
+```panel
+kind = "flow"
+title = "Order of the gate: cheap first"
+steps = [
+  "gofmt",
+  "go vet",
+  "go test -race",
+  "govulncheck",
+]
 ```
 
 ## gate.sh

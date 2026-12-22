@@ -72,6 +72,12 @@ lang = "go"
 command = "go test -v limpeza_test.go"
 
 [[chapters.files]]
+name = "ambiente_test.go"
+role = "example"
+lang = "go"
+command = "go test -v ambiente_test.go"
+
+[[chapters.files]]
 name = "armadilha_auxiliar_test.go"
 role = "trap"
 lang = "go"
@@ -122,6 +128,11 @@ lang = "md"
 name = "cobertura.sh"
 role = "example"
 lang = "bash"
+
+[[chapters.files]]
+name = "cobertura_saida.txt"
+role = "example"
+lang = "text"
 
 [[chapters.files]]
 name = "principal_test.go"

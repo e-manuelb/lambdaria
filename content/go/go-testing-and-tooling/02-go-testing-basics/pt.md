@@ -39,6 +39,23 @@ desc = "Chame `t.Helper` no começo de uma função de checagem: a falha aponta 
 - Compare os testes Rust do Lambdaria em `crates/content/tests/`, com `#[test]` e `assert_eq!`.
 ```
 
+```panel
+kind = "table"
+title = "O que cada chamada faz"
+header = [
+  "Chamada",
+  "Marca falha",
+  "Para o teste",
+]
+rows = [
+  ["t.Log", "não", "não"],
+  ["t.Error, t.Errorf", "sim", "não"],
+  ["t.Fatal, t.Fatalf", "sim", "sim"],
+  ["t.Skip, t.Skipf", "não, marca como pulado", "sim"],
+]
+caption = "Chame `Fatal` e `Skip` só da goroutine que roda o teste."
+```
+
 ## preco_test.go
 
 ```go
@@ -121,6 +138,19 @@ FAIL
 - Um caso que falha não para os outros.
 - `-run` recebe um padrão, e `/` separa teste de subteste; espaços nos nomes viram `_`.
 - Veja o post "Using Subtests and Sub-benchmarks".
+- Nomes dentro de um teste devem ser únicos; o `go test` numera o repetido.
+```
+
+```panel
+kind = "flow"
+title = "Como um teste vira tabela"
+steps = [
+  "uma conferência, escrita à mão",
+  "um segundo caso a copia",
+  "os valores vão para um slice",
+  "laço, e cada linha ganha nome com `t.Run`",
+  "um defeito novo vira mais uma linha",
+]
 ```
 
 ## frete_test.go
@@ -185,6 +215,7 @@ ok	command-line-arguments	0.000s
 - `t.TempDir()` dá uma pasta que é apagada depois.
 - `t.Parallel()` pausa o subteste até a função pai retornar, então um `defer` no pai roda cedo demais para ele.
 - Desde o Go 1.22 cada volta do laço tem sua variável; uma linha `go` abaixo disso no `go.mod` mantém o compartilhamento antigo.
+- `t.Setenv` define uma variável e a restaura depois; não pode ser usado em teste paralelo.
 ```
 
 ## auxiliar_test.go
@@ -260,6 +291,49 @@ ok	command-line-arguments	0.000s
 10 = "Roda depois dele."
 ```
 
+## ambiente_test.go
+
+```go
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func caminhoDaConfig() string {
+	return filepath.Join(os.Getenv("LOJA_HOME"), "loja.conf")
+}
+
+func TestCaminhoDaConfig(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LOJA_HOME", dir)
+
+	if err := os.WriteFile(caminhoDaConfig(), []byte("aberta=true"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dados, err := os.ReadFile(filepath.Join(dir, "loja.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(string(dados))
+}
+```
+
+```output
+=== RUN   TestCaminhoDaConfig
+    ambiente_test.go:24: aberta=true
+--- PASS: TestCaminhoDaConfig (0.00s)
+PASS
+ok	command-line-arguments	0.000s
+```
+
+```notes
+14 = "Uma pasta nova e vazia, removida depois do teste."
+15 = "O valor antigo volta depois."
+```
+
 ## armadilha_auxiliar_test.go
 
 {{quiz:c3-trap-1}}
@@ -283,6 +357,23 @@ ok	command-line-arguments	0.000s
 - `// Unordered output:` ignora a ordem das linhas.
 - Sem um desses comentários ela é compilada e nunca executada.
 - Veja o post "Testable Examples in Go".
+```
+
+```panel
+kind = "table"
+title = "O que o nome documenta"
+header = [
+  "Nome da função",
+  "Aparece em",
+]
+rows = [
+  ["Example", "o pacote"],
+  ["ExampleF", "a função F"],
+  ["ExampleT", "o tipo T"],
+  ["ExampleT_M", "o método M de T"],
+  ["ExampleF_segundo", "F, um segundo exemplo"],
+]
+caption = "O sufixo de um segundo exemplo começa com letra minúscula."
 ```
 
 ## iniciais_test.go
@@ -391,6 +482,20 @@ go tool cover -html=c.out
 
 ```notes
 3 = "Abre uma página com as linhas nunca executadas."
+```
+
+## cobertura_saida.txt
+
+```text
+$ go test -coverprofile=c.out ./...
+ok  	example.com/shop	0.181s	coverage: 66.7% of statements
+$ go tool cover -func=c.out
+example.com/shop/fee.go:3:	Fee		66.7%
+total:				(statements)	66.7%
+```
+
+```notes
+5 = "Um dos caminhos de `Fee` nunca rodou."
 ```
 
 ## principal_test.go

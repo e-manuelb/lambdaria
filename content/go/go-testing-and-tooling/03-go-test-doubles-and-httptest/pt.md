@@ -38,6 +38,22 @@ desc = "Rode `go test -count=100 -shuffle=on`: dependência de ordem e sorte de 
 - Compare `crates/server/src/clock.rs` e `receipt.rs` do Lambdaria.
 ```
 
+```panel
+kind = "table"
+title = "Tipos de dublê"
+header = [
+  "Nome",
+  "O que faz",
+]
+rows = [
+  ["stub", "devolve uma resposta fixa"],
+  ["spy", "também grava como foi chamado"],
+  ["fake", "uma versão pequena que funciona, como um map no lugar do banco"],
+  ["mock", "recebe de antemão as chamadas que deve esperar"],
+]
+caption = "Em Go, uma struct curta costuma cobrir os três primeiros."
+```
+
 ## boasvindas_test.go
 
 ```go
@@ -110,6 +126,17 @@ ok	command-line-arguments	0.000s
 - O handler faz o outro lado: confira o que chegou e responda o que o caso pede.
 ```
 
+```panel
+kind = "flow"
+title = "Testando um handler"
+steps = [
+  "monte a requisição",
+  "crie um recorder",
+  "chame o handler como qualquer função",
+  "leia `rec.Code` e `rec.Body`",
+]
+```
+
 ## estoque_test.go
 
 ```go
@@ -159,6 +186,50 @@ ok	command-line-arguments	0.000s
 22 = "Prova do que o cliente enviou de fato."
 ```
 
+## saudacao_test.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func saudar(w http.ResponseWriter, r *http.Request) {
+	nome := r.URL.Query().Get("nome")
+	if nome == "" {
+		http.Error(w, "falta o nome", http.StatusBadRequest)
+		return
+	}
+	fmt.Fprintf(w, "olá, %s", nome)
+}
+
+func TestSaudar(t *testing.T) {
+	for _, alvo := range []string{"/?nome=ana", "/"} {
+		rec := httptest.NewRecorder()
+		saudar(rec, httptest.NewRequest("GET", alvo, nil))
+		t.Logf("%s -> %d %q", alvo, rec.Code, rec.Body.String())
+	}
+}
+```
+
+```output
+=== RUN   TestSaudar
+    saudacao_test.go:23: /?nome=ana -> 200 "olá, ana"
+    saudacao_test.go:23: / -> 400 "falta o nome\n"
+--- PASS: TestSaudar (0.00s)
+PASS
+ok	command-line-arguments	0.000s
+```
+
+```notes
+21 = "Guarda a resposta na memória."
+22 = "Sem servidor e sem porta."
+```
+
 # Tempo falso
 
 - A bolha tem relógio.
@@ -174,6 +245,21 @@ ok	command-line-arguments	0.000s
 - `synctest.Wait` retorna quando as outras goroutines estão bloqueadas: aí é seguro checar.
 - `synctest.Sleep` (Go 1.27) dorme e depois espera.
 - Leituras de rede real não contam como bloqueio. `httptest.NewTestServer` (Go 1.27) usa uma rede em memória que funciona na bolha.
+```
+
+```panel
+kind = "table"
+title = "Esperar em um teste"
+header = [
+  "Jeito",
+  "Custo",
+]
+rows = [
+  ["time.Sleep real", "lento, e ainda é um chute"],
+  ["consultar até um prazo", "funciona fora da bolha, gasta tempo real"],
+  ["esperar num canal", "exato, exige que o código avise"],
+  ["bolha do synctest", "exato e instantâneo para esperas no processo"],
+]
 ```
 
 ## reserva_test.go
@@ -392,6 +478,22 @@ ok	command-line-arguments	0.000s
 - `-count=100` repete os testes e ignora o cache; `-shuffle=on` os roda em ordem aleatória e imprime a semente.
 - Devolva a semente, como em `-shuffle=1234`, para repetir a ordem que falhou.
 - Trate a causa: ordene antes de comparar, dê a cada teste o seu estado.
+```
+
+```panel
+kind = "table"
+title = "De onde vem o teste instável"
+header = [
+  "Causa",
+  "Remédio",
+]
+rows = [
+  ["relógio real", "injete, ou use uma bolha"],
+  ["porta fixa", "deixe o httptest escolher"],
+  ["pasta compartilhada", "uma pasta por teste"],
+  ["valores aleatórios", "fixe a semente ou imprima"],
+  ["resultados sem ordem", "ordene antes de comparar"],
+]
 ```
 
 ## chaves_test.go

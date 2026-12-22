@@ -45,6 +45,12 @@ role = "example"
 lang = "go"
 command = "go test -v estoque_test.go"
 
+[[chapters.files]]
+name = "saudacao_test.go"
+role = "example"
+lang = "go"
+command = "go test -v saudacao_test.go"
+
 [[chapters]]
 index = 3
 
