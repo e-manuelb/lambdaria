@@ -25,6 +25,12 @@ name = "reserva.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-pedidos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -37,6 +43,12 @@ lang = "md"
 name = "defeitos.kt"
 role = "example"
 lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-lotado.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
 
 [[chapters]]
 index = 3

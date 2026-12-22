@@ -272,6 +272,10 @@ fun main() {
 6 = "`getOrPut` guarda a lista, e o item fica."
 ```
 
+## incidente-rotas.log
+
+{{quiz:c3-incident-1}}
+
 # Ordem nas coleções
 
 - Uma `List` mantém a ordem que você deu, e um mapa feito com `mapOf` mantém a ordem de inserção.
@@ -329,6 +333,10 @@ fun main() {
 8 = "`it` é cada nome aqui. `Musgo` fica antes de `Brasa`: tamanhos iguais mantêm a ordem."
 11 = "Ordene um mapa de hash antes de mostrá-lo."
 ```
+
+## incidente-exportacao.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: ArrayDeque e como escolher
 

@@ -148,6 +148,10 @@ granite weighs 12
 19 = "`Rock` meets both bounds."
 ```
 
+## incident-bound.log
+
+{{quiz:c2-incident-1}}
+
 # Declaration-site variance
 
 - `out T` says the type only hands out `T`, and `in T` that it only takes it in.
@@ -250,6 +254,10 @@ refusal.kt:3:36: error: initializer type mismatch: expected 'MutableList<Any>', 
 ```notes
 3 = "Refused: a mutable list does not change type."
 ```
+
+## incident-variance.log
+
+{{quiz:c3-incident-1}}
 
 # Use-site variance and projections
 

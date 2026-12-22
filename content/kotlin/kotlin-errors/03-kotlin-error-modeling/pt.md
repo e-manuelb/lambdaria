@@ -89,6 +89,10 @@ espetaculo inexistente
 15 = "Sem `else`: os três casos estão listados."
 ```
 
+## incidente-pedidos.log
+
+{{quiz:c1-incident-1}}
+
 # Erros de domínio e bugs
 
 - Erro de domínio é algo que o usuário pode causar: sem lugares, sem saldo.
@@ -172,6 +176,10 @@ bug: valor deve ser positivo, veio -5
 12 = "Pedir demais também é um caso normal."
 26 = "O catch aqui só mostra a mensagem. Um programa real deixaria aparecer."
 ```
+
+## incidente-lotado.log
+
+{{quiz:c2-incident-1}}
 
 # Mapeando erros numa fronteira
 
