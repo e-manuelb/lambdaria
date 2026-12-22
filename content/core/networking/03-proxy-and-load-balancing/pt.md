@@ -564,7 +564,7 @@ proxy.shutdown()
 
 ```notes
 48 = "O papel do proxy_read_timeout: 1 s sem resposta e ele desiste."
-50 = "Desistiu: 504. A app segue dormindo."
+50 = "Esperou e desistiu: 504. A app segue dormindo 3 s."
 52 = "Recusou ou caiu: 502."
 65 = "Deploy, OOM, crash: ninguém escuta, e a recusa vira 502."
 ```
