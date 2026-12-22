@@ -457,7 +457,7 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 
 ## incidente-governador.log
 
-{{quiz:c6-incident-1}}
+{{quiz:c5-incident-2}}
 
 # Mais fundo: o que o entrevistador cava
 

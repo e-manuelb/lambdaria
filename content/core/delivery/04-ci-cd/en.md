@@ -524,7 +524,7 @@ mismatches: 1
 
 ## trap-dark.java
 
-{{quiz:c6-trap-1}}
+{{quiz:c5-trap-1}}
 
 # Going deeper: what the interviewer digs into
 

@@ -109,7 +109,7 @@ command = "java LancamentoEscuro.java"
 name = "armadilha-escuro.java"
 role = "trap"
 lang = "java"
-slot = "c6-trap-1"
+slot = "c5-trap-1"
 
 [[chapters]]
 index = 6

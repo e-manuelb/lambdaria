@@ -509,7 +509,7 @@ not enough balance
 
 ## trap-service.java
 
-{{quiz:c6-trap-1}}
+{{quiz:c5-trap-1}}
 
 # One repository per aggregate
 
@@ -595,7 +595,7 @@ after save:  [intro, outro]
 
 ## incident-cascade.log
 
-{{quiz:c7-incident-1}}
+{{quiz:c6-incident-1}}
 
 # Born valid: factories
 
@@ -684,7 +684,7 @@ refused: at most 14 days
 
 ## trap-factory.java
 
-{{quiz:c8-trap-1}}
+{{quiz:c7-trap-1}}
 
 # Going deeper: what the interviewer digs into
 

@@ -110,7 +110,7 @@ command = "java Metaestavel.java"
 name = "incidente-governador.log"
 role = "incident"
 lang = "log"
-slot = "c6-incident-1"
+slot = "c5-incident-2"
 
 [[chapters]]
 index = 6

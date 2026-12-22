@@ -553,7 +553,7 @@ rasa:  [data, custo]
 
 ## armadilha-familia.java
 
-{{quiz:c6-trap-1}}
+{{quiz:c5-trap-1}}
 
 # Mais fundo: o que o entrevistador cava
 

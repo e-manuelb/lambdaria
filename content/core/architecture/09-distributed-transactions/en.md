@@ -587,7 +587,7 @@ shapes: 8
 
 ## ticket-design.txt
 
-{{quiz:c7-incident-1}}
+{{quiz:c6-incident-2}}
 
 # Going deeper: what the interviewer digs into
 

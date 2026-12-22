@@ -509,7 +509,7 @@ saldo insuficiente
 
 ## armadilha-servico.java
 
-{{quiz:c6-trap-1}}
+{{quiz:c5-trap-1}}
 
 # Um repositório por agregado
 
@@ -595,7 +595,7 @@ depois de salvar: [intro, outro]
 
 ## incidente-cascade.log
 
-{{quiz:c7-incident-1}}
+{{quiz:c6-incident-1}}
 
 # Nascer válido: fábricas
 
@@ -684,7 +684,7 @@ recusado: no máximo 14 dias
 
 ## armadilha-fabrica.java
 
-{{quiz:c8-trap-1}}
+{{quiz:c7-trap-1}}
 
 # Mais fundo: o que o entrevistador cava
 

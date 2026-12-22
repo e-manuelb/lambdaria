@@ -109,7 +109,7 @@ command = "java UmSoEscritor.java"
 name = "armadilha-comando.java"
 role = "trap"
 lang = "java"
-slot = "c6-trap-1"
+slot = "c5-trap-1"
 
 [[chapters]]
 index = 6

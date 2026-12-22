@@ -587,7 +587,7 @@ formas: 8
 
 ## incidente-desenho.txt
 
-{{quiz:c7-incident-1}}
+{{quiz:c6-incident-2}}
 
 # Mais fundo: o que o entrevistador cava
 

@@ -457,7 +457,7 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 
 ## incident-governor.log
 
-{{quiz:c6-incident-1}}
+{{quiz:c5-incident-2}}
 
 # Going deeper: what the interviewer digs into
 
