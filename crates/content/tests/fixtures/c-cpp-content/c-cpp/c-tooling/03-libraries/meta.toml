@@ -1,0 +1,34 @@
+id = "libraries"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "pass.cpp"
+role = "example"
+lang = "cpp"
+command = 'clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests pass.cpp && ./tests'
+deps = ["doctest"]
+
+[[chapters.files]]
+name = "fail.cpp"
+role = "example"
+lang = "cpp"
+command = 'clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests fail.cpp && ./tests'
+deps = ["doctest"]
+
+[[chapters.files]]
+name = "json.cpp"
+role = "example"
+lang = "cpp"
+command = 'clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app json.cpp && ./app'
+deps = ["json"]
+
+[[chapters.files]]
+name = "http.cpp"
+role = "example"
+lang = "cpp"
+command = 'clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -pthread -I include -o app http.cpp && ./app'
+deps = ["httplib"]

@@ -26,6 +26,11 @@
 //! - `php.rs`: the pinned PHP release with the committed `php.ini`, one
 //!   `composer install` of `data/php-examples/` per run, a batch `php -l`,
 //!   one PHPStan per example, and a cleared environment;
+//! - `c_cpp.rs`: C and C++ with the pinned LLVM release and libc++, one
+//!   build per example (cached between runs) under the sanitizers, `-O2`,
+//!   ThreadSanitizer or Valgrind, or a compile or `clang-tidy` report, with
+//!   the single-header pins of `data/c-cpp-examples/`; `c_cpp_report.rs`
+//!   normalizes its output;
 //! - `shell.rs`: `bash <file>` on the pinned bash 5.2, in a throwaway folder,
 //!   as an unprivileged user and, in CI, with no network.
 //!
@@ -48,6 +53,8 @@
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
+pub mod c_cpp;
+mod c_cpp_report;
 mod cache;
 mod child;
 pub mod csharp;
@@ -65,9 +72,9 @@ pub mod workshop;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::Read;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -81,6 +88,7 @@ use crate::view::shown_command;
 
 // The Java names the command line uses, re-exported so `run::JAVA_SOURCE`
 // keeps working.
+pub use c_cpp::CCppRunner;
 pub use csharp::CSharpRunner;
 pub use go::GoRunner;
 pub use groups::stop_on_signal;
@@ -98,7 +106,8 @@ pub use shell::ShellRunner;
 /// `gofmt`/`go vet` do not count: they have their own limits
 /// (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
 /// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`,
-/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`, `php::PREPARE_LIMIT`).
+/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`, `php::PREPARE_LIMIT`,
+/// `c_cpp::PREPARE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -135,8 +144,8 @@ impl fmt::Display for RunnerKind {
 /// Runs the examples of one kind: one language track, or the shell.
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
-// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `PhpRunner`, `ShellRunner`) and the loop
-// in `run` only knows this trait.
+// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `PhpRunner`, `CCppRunner`,
+// `ShellRunner`) and the loop in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
 pub trait Runner {
@@ -165,7 +174,7 @@ pub trait Runner {
 }
 
 /// Every runner `run-examples` has: one per track (Java, Rust, Kotlin,
-/// Python, JavaScript/TypeScript, Go, C# and PHP), then the shell.
+/// Python, JavaScript/TypeScript, Go, C#, PHP and C/C++), then the shell.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
@@ -183,6 +192,9 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
         // Book ch. 18 (trait objects): the PHP runner is one more
         // `Box<dyn Runner>` too.
         Box::new(PhpRunner::new(PathBuf::from("php"), php::cache_dir())),
+        // Book ch. 18 (trait objects): one `Box<dyn Runner>` for two
+        // languages, C and C++; the block's info string picks between them.
+        Box::new(CCppRunner::new(PathBuf::from("clang"), c_cpp::cache_dir())),
         // Book ch. 18 (trait objects): the shell runner is one more
         // `Box<dyn Runner>`; nothing in the loop of `run` changes for it.
         Box::new(ShellRunner::default()),
@@ -536,6 +548,18 @@ pub fn run_with_timeout(
     stderr: &Path,
     timeout: Duration,
 ) -> Result<Outcome, RunError> {
+    run_reporting_signal(command, stdout, stderr, timeout).map(|(outcome, _)| outcome)
+}
+
+/// `run_with_timeout`, plus the number of the signal that killed the
+/// program, for a runner that shows what the shell would say about it.
+// Book ch. 6 (`Option`): `None` for a program that ended by itself.
+pub fn run_reporting_signal(
+    command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+) -> Result<(Outcome, Option<i32>), RunError> {
     let create = |path: &Path| File::create(path).map_err(|err| RunError::io(path, &err));
     let ended = wait_contained(
         command,
@@ -543,24 +567,27 @@ pub fn run_with_timeout(
         [stdout, stderr],
         timeout,
     )?;
-    let code = match ended {
-        Ended::Exited(code) => code,
-        Ended::TimedOut => return Ok(Outcome::TimedOut),
-        Ended::TooMuchOutput => return Ok(Outcome::TooMuchOutput),
+    let (code, signal) = match ended {
+        Ended::Exited(status) => (status.code(), status.signal()),
+        Ended::TimedOut => return Ok((Outcome::TimedOut, None)),
+        Ended::TooMuchOutput => return Ok((Outcome::TooMuchOutput, None)),
     };
     match (read_limited(stdout)?, read_limited(stderr)?) {
-        (Some(stdout), Some(stderr)) => Ok(Outcome::Finished {
-            code,
-            stdout,
-            stderr,
-        }),
-        _ => Ok(Outcome::TooMuchOutput),
+        (Some(stdout), Some(stderr)) => Ok((
+            Outcome::Finished {
+                code,
+                stdout,
+                stderr,
+            },
+            signal,
+        )),
+        _ => Ok((Outcome::TooMuchOutput, None)),
     }
 }
 
 /// How `wait_contained` saw a program end.
 enum Ended {
-    Exited(Option<i32>),
+    Exited(ExitStatus),
     TimedOut,
     TooMuchOutput,
 }
@@ -638,7 +665,7 @@ fn wait_contained(
         // `try_wait` returns at once: `Some(status)` if the program has
         // ended, `None` if it is still running.
         if let Some(status) = child.try_wait().map_err(spawn_error)? {
-            break Ended::Exited(status.code());
+            break Ended::Exited(status);
         }
         if too_big() {
             break Ended::TooMuchOutput;
@@ -841,6 +868,7 @@ mod tests {
                 RunnerKind::Track(Track::Go),
                 RunnerKind::Track(Track::CSharp),
                 RunnerKind::Track(Track::Php),
+                RunnerKind::Track(Track::CCpp),
                 RunnerKind::Shell,
             ]
         );
@@ -853,6 +881,7 @@ mod tests {
             Track::Go,
             Track::CSharp,
             Track::Php,
+            Track::CCpp,
         ] {
             assert!(has_runner(RunnerKind::Track(track)));
         }

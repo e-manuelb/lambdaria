@@ -24,7 +24,7 @@
 #             (default HEAD^1; ignored when it does not exist).
 set -euo pipefail
 
-TRACKS=(java rust kotlin python js-ts go csharp php)
+TRACKS=(java rust kotlin python js-ts go csharp php c-cpp)
 
 # Fence tags and `lang`/`track` values that the content tool maps to a track
 # (track_for_lang in crates/content/src/lesson.rs).
@@ -37,6 +37,8 @@ track_pattern() {
     csharp) echo 'csharp|cs' ;;
     python) echo 'python|py' ;;
     php) echo 'php' ;;
+    # The track's id, for `track = "c-cpp"`, and its info strings.
+    c-cpp) echo 'c-cpp|c|cpp|c\+\+' ;;
     js-ts) echo 'javascript|js|typescript|ts' ;;
     *) echo "$1" ;;
   esac
