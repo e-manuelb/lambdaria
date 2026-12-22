@@ -29,7 +29,7 @@ desc = "Uma RuntimeException da ferramenta volta ao modelo como texto: capture e
 
 [techniques.assert-the-prompt]
 name = "Confira o prompt"
-desc = "Com um modelo falso roteirizado, confira o prompt e as chamadas que o seu código fez, não sobre a resposta que você roteirizou."
+desc = "Com um modelo falso roteirizado, confira o prompt e as chamadas que o seu código fez, e não a resposta que você roteirizou."
 +++
 
 # A carta e os balconistas: o chat client
