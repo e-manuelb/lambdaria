@@ -82,6 +82,10 @@ NOTURNO: noturno, 1 dias, taxa 30
 15 = "O `toString` padrão de uma constante é o `name` dela."
 ```
 
+## incidente-frete.log
+
+{{quiz:c1-incident-1}}
+
 # Classes e interfaces sealed
 
 - Um tipo sealed lista todos os subtipos diretos, e eles ficam no mesmo pacote e módulo.
@@ -380,3 +384,7 @@ fun main() {
 9 = "O `else` leva o `Vale`, e o compilador fica quieto."
 13 = "Um vale não paga taxa, e nada disse isso de propósito."
 ```
+
+## incidente-papel.log
+
+{{quiz:c5-incident-1}}
