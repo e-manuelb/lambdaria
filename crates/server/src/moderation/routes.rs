@@ -4,7 +4,9 @@
 //! account with a role, read again for each request. A refusal carries a
 //! reason the panel can show ([`ModError`]); a failure is logged as a fixed
 //! text. No answer has a login, a GitHub id or an account id: reports and
-//! sanctions are named by their own ids.
+//! sanctions are named by their own ids, moderators by a random handle.
+//!
+//! The routes about the moderators take an [`OwnerOnly`] instead.
 
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
@@ -16,7 +18,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use lambdaria_shared::moderation::{
-    Decision, HistoryEntry, ModAction, ReportDetail, ReportStatus, ReportSummary, Role,
+    AppointRequest, Appointment, Decision, HistoryEntry, ModAction, ModeratorView, ReportDetail,
+    ReportStatus, ReportSummary, Role,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -24,11 +27,12 @@ use sqlx::postgres::PgTransaction;
 
 use super::history::{self, Action};
 use super::sanctions::{self, SanctionError};
-use super::{reports, role_of};
+use super::{moderators, reports, role_of};
 use crate::AppState;
 use crate::auth::{AuthError, Refusal, signed_in};
 use crate::config::Owners;
 use crate::rooms::Notice;
+use crate::safety::Handle;
 
 /// The panel's routes. `lib.rs` puts [`no_store`], the account routes' CORS
 /// and the Origin check around them.
@@ -39,6 +43,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/mod/reports/{id}/decide", post(decide))
         .route("/mod/sanctions/{id}/lift", post(lift))
         .route("/mod/history", get(history))
+        .route("/mod/moderators", get(list_moderators).post(appoint))
+        .route("/mod/moderators/{handle}/remove", post(remove_moderator))
 }
 
 /// Middleware: no cache keeps any answer under `/mod`. It goes outside
@@ -80,6 +86,27 @@ impl FromRequestParts<AppState> for Actor {
     }
 }
 
+/// An [`Actor`] who is an owner: for the routes a moderator may not use.
+// Book ch. 5 (the newtype pattern): a type of its own, so a handler asks for
+// the owner in its arguments, where it is checked before the path and the
+// body are read. A moderator learns nothing from what they sent.
+pub(super) struct OwnerOnly(Actor);
+
+impl FromRequestParts<AppState> for OwnerOnly {
+    type Rejection = ModError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<OwnerOnly, ModError> {
+        let actor = Actor::from_request_parts(parts, state).await?;
+        match actor.role {
+            Role::Owner => Ok(OwnerOnly(actor)),
+            Role::Moderator => Err(ModError::OwnerOnly),
+        }
+    }
+}
+
 /// Why the panel refused a request.
 // Book ch. 9 (own error type): each refusal has a name in the code, and one
 // place below says how it looks from outside.
@@ -89,17 +116,19 @@ pub(super) enum ModError {
     Auth(AuthError),
     /// Signed in, but neither a moderator nor an owner.
     NoRole,
+    /// A moderator, where only an owner may.
+    OwnerOnly,
     /// The path, the query or the body does not read.
     BadRequest,
     /// A decision this server cannot carry out yet.
     NotAvailable,
-    /// No such report or sanction, or one the actor may not know of.
+    /// No such report, sanction or moderator, or one the actor may not know of.
     NotFound,
     /// The role may not give a sanction this long.
     LengthNotAllowed,
-    /// Nobody sanctions themself, or lifts their own sanction.
+    /// Nobody sanctions or appoints themself, or lifts their own sanction.
     OwnAccount,
-    /// Nobody sanctions an owner.
+    /// Nobody sanctions or appoints an owner.
     TargetIsOwner,
     /// Only an owner acts on a moderator.
     TargetIsModerator,
@@ -113,6 +142,18 @@ pub(super) enum ModError {
     LongerActive,
     /// The sanction has ended, or was lifted or replaced.
     NotActive,
+    /// No account signed in with this GitHub login.
+    UnknownLogin,
+    /// More than one account has this login, until the renamed one signs in
+    /// again; or it passed to another account during the request, and trying
+    /// again is enough.
+    AmbiguousLogin,
+    /// The account to appoint never finished its profile.
+    ProfileUnfinished,
+    /// The account to appoint is under a ban.
+    TargetBanned,
+    /// The account to appoint is a moderator.
+    AlreadyModerator,
     /// The database failed. The error itself is dropped: its text can quote
     /// a row, and nothing here may log or show one.
     Db,
@@ -158,6 +199,7 @@ impl IntoResponse for ModError {
             ModError::BadRequest => (StatusCode::BAD_REQUEST, "bad_request"),
             ModError::NotAvailable => (StatusCode::BAD_REQUEST, "not_available"),
             ModError::NoRole => (StatusCode::FORBIDDEN, "no_role"),
+            ModError::OwnerOnly => (StatusCode::FORBIDDEN, "owner_only"),
             ModError::LengthNotAllowed => (StatusCode::FORBIDDEN, "length_not_allowed"),
             ModError::OwnAccount => (StatusCode::FORBIDDEN, "own_account"),
             ModError::TargetIsOwner => (StatusCode::FORBIDDEN, "target_is_owner"),
@@ -168,6 +210,11 @@ impl IntoResponse for ModError {
             ModError::AccountGone => (StatusCode::CONFLICT, "account_gone"),
             ModError::LongerActive => (StatusCode::CONFLICT, "longer_active"),
             ModError::NotActive => (StatusCode::CONFLICT, "not_active"),
+            ModError::UnknownLogin => (StatusCode::NOT_FOUND, "unknown_login"),
+            ModError::AmbiguousLogin => (StatusCode::CONFLICT, "ambiguous_login"),
+            ModError::ProfileUnfinished => (StatusCode::CONFLICT, "profile_unfinished"),
+            ModError::TargetBanned => (StatusCode::CONFLICT, "target_banned"),
+            ModError::AlreadyModerator => (StatusCode::CONFLICT, "already_moderator"),
         };
         (status, Json(Refusal { reason })).into_response()
     }
@@ -353,4 +400,50 @@ async fn history(
     let Query(query) = query.map_err(|_| ModError::BadRequest)?;
     let page = history::page(pool(&state)?, actor, query.before).await?;
     Ok(Json(page))
+}
+
+/// `GET /mod/moderators`: every moderator, the first appointed first.
+async fn list_moderators(
+    _: OwnerOnly,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<ModeratorView>>, ModError> {
+    Ok(Json(moderators::list(pool(&state)?).await?))
+}
+
+/// `POST /mod/moderators`: an [`AppointRequest`]. 200 with the name of the
+/// account, which is a moderator from then on only if the request confirmed.
+async fn appoint(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Appointment>, ModError> {
+    let body = body.map_err(|_| ModError::BadRequest)?;
+    let AppointRequest { login, confirm } =
+        serde_json::from_slice(&body).map_err(|_| ModError::BadRequest)?;
+    let owners = &state.settings.owners;
+    let mut tx = pool(&state)?.begin().await?;
+    // Book ch. 9 (`?` in a transaction): a refusal returns here, and `tx`,
+    // dropped without a commit, is rolled back.
+    let appointment = moderators::appoint(&mut tx, owners, actor, &login, confirm).await?;
+    tx.commit().await?;
+    if appointment.stored {
+        tracing::info!("a moderator was appointed");
+    }
+    Ok(Json(appointment))
+}
+
+/// `POST /mod/moderators/{handle}/remove`: 204 when it did. A handle that is
+/// unknown, malformed or already removed gets one and the same 404.
+async fn remove_moderator(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    handle: Result<Path<String>, PathRejection>,
+) -> Result<StatusCode, ModError> {
+    let Path(handle) = handle.map_err(|_| ModError::NotFound)?;
+    let handle = Handle::parse(&handle).ok_or(ModError::NotFound)?;
+    let mut tx = pool(&state)?.begin().await?;
+    moderators::remove(&mut tx, &state.settings.owners, actor, &handle).await?;
+    tx.commit().await?;
+    tracing::info!("a moderator was removed");
+    Ok(StatusCode::NO_CONTENT)
 }

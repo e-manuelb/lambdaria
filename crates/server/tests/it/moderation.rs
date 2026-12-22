@@ -1,5 +1,6 @@
 //! The moderation panel's routes (M9 Task 7A): who gets in, what they see,
-//! and what a decision and a lift store.
+//! and what a decision and a lift store. Appointing and removing moderators
+//! (Task 8) is in [`moderators`].
 //!
 //! They need a PostgreSQL through `DATABASE_URL`, as in `tests/it/chat.rs`;
 //! each gets a fresh database with the migrations applied. Where two
@@ -32,6 +33,8 @@ use crate::support::chat::{
 use crate::support::moderation::{
     DETAILS, SAID, active_mute, appoint, ban, github_id, lift_now, mute, report,
 };
+
+mod moderators;
 
 /// Far above any wait in these tests, and below the 30 seconds after which
 /// a connection reads its sanctions without being told.
@@ -298,6 +301,19 @@ async fn player_and_guest_get_403_and_401(pool: PgPool) {
             StatusCode::NOT_FOUND,
         ),
         ("GET", "/mod/history", ok, ok),
+        ("GET", "/mod/moderators", StatusCode::FORBIDDEN, ok),
+        (
+            "POST",
+            "/mod/moderators",
+            StatusCode::FORBIDDEN,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "POST",
+            "/mod/moderators/999/remove",
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+        ),
     ];
     let without_database = app();
     for (method, uri, moderator, owner) in routes {
@@ -380,6 +396,8 @@ async fn other_origin_refused(pool: PgPool) {
     for uri in [
         format!("/mod/reports/{id}/decide"),
         "/mod/sanctions/1/lift".to_string(),
+        "/mod/moderators".to_string(),
+        "/mod/moderators/1/remove".to_string(),
     ] {
         let answer = call_from(&c.app, evil, "POST", &uri, cookie, &body).await;
         assert_eq!(answer, (StatusCode::FORBIDDEN, Value::Null), "{uri}");

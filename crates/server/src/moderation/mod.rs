@@ -1,5 +1,6 @@
 //! Moderation: who may moderate, the sanctions ([`sanctions`]) and the
-//! panel's routes (`routes`), with the reports and the history they read.
+//! panel's routes (`routes`), with the reports, the history and the list of
+//! moderators (`moderators`) they read and change.
 //!
 //! The panel gives and lifts sanctions; the rest of the server enforces
 //! them. The chat refuses a message from an account under one
@@ -11,6 +12,7 @@
 //! memory, so a removed moderator has none from the next question on.
 
 mod history;
+mod moderators;
 mod reports;
 pub(crate) mod routes;
 pub mod sanctions;
