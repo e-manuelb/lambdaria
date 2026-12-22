@@ -1,0 +1,343 @@
++++
+title = "Code design: smells and how to avoid them"
+npc = "Joiner Olímpia Formão"
+hello = [
+  "You feel a warped board in your hand before you see it.",
+  "Code is the same: the smell shows up while you are still writing.",
+]
+after = "Now, before you save the file, ask what the next change will cost."
+
+[techniques.price-the-next-change]
+name = "Price the next change"
+desc = "Judge a smell by what it makes expensive: where code changes a lot, fix it first; where it never changes, it can wait."
+
+[techniques.split-by-reason]
+name = "Split by reason to change"
+desc = "Cut a long method or a large class where the reasons to change part ways, and name each part."
+
+[techniques.give-values-a-type]
+name = "Give the value a type"
+desc = "Values that travel together, or carry a rule of their own, become a type that validates at birth."
+
+[techniques.behavior-with-its-data]
+name = "Move behavior to its data"
+desc = "When a method keeps asking another object for data, move the math there and ask for the result."
+
+[techniques.one-home-per-rule]
+name = "One home for each rule"
+desc = "One decision, one place: a copied or scattered rule gets an owner. Look-alike code for different rules stays apart."
+
+[techniques.delete-what-nobody-uses]
+name = "Delete what nobody uses"
+desc = "Dead code, hooks for a hypothetical future and comments that translate bad code all go."
+
+[techniques.pin-then-step]
+name = "Pin it down, then take short steps"
+desc = "Before touching it, a test records what the code does today. Then one small step at a time, always green."
+
+[techniques.type-per-variant]
+name = "One type per variant"
+desc = "A conditional repeated over the same type becomes one implementation per variant."
++++
+
+# A smell is a cost of change
+
+- A code smell is a sign that changing that spot will be expensive.
+- It is not a bug or a matter of taste: the code runs.
+- The bill arrives with the next change.
+
+## idea.md
+
+```md
+# A smell is a cost of change
+- A **code smell** is a shape in code that tends to make change slow or risky. The program works.
+- **While writing**, picture the next likely request: how many places would you open, and how much would you have to understand first?
+- **In review**, swap "it is ugly" for a consequence: "to change the discount, you have to read the e-mail sending".
+- A smell is a clue, not a verdict. Sometimes the odd shape is the clearest one.
+- The cost weighs where code **changes**. The repository history shows where that happens.
+```
+
+```panel
+kind = "table"
+title = "Taste or cost"
+header = ["Complaint", "Say this instead"]
+rows = [
+  ["I don't like it", "which change gets expensive"],
+  ["it is big", "what I must read to touch it"],
+  ["it is confusing", "which mistake is easy to make"],
+]
+```
+
+# Bloaters
+
+- Long methods, large classes and long parameter lists grow a little at a time.
+- Data clumps and primitive obsession hide a concept with no name.
+
+## idea.md
+
+```md
+# Bloaters
+- **Long method**: when you write a comment to open a block, extract the block and use the comment as its name.
+- **Large class** (*god class*): methods that use different fields and change for different requests are different classes.
+- **Long parameter list**: at the fourth argument, ask which ones travel together.
+- **Data clump**: the same three fields in several signatures ask for a type.
+- **Primitive obsession**: an e-mail as a `String`, money as a `double`. The compiler lets you swap one for another.
+- The fix is a small type that validates at birth, the **value object** from DDD. In Java, a `record`.
+```
+
+```panel
+kind = "table"
+title = "Signal and way out"
+header = ["Signal", "Way out"]
+rows = [
+  ["block with a comment", "extract method"],
+  ["fields in two groups", "extract class"],
+  ["neighbouring arguments", "parameter object"],
+]
+```
+
+## Invites.java
+
+```java
+public class Invites {
+    record Email(String value) {
+        Email {
+            if (!value.contains("@")) throw new IllegalArgumentException("invalid email: " + value);
+        }
+    }
+
+    static String invite(String name, String email) {
+        return "invite for " + email + " (" + name + ")";
+    }
+
+    static String inviteTyped(String name, Email email) {
+        return "invite for " + email.value() + " (" + name + ")";
+    }
+
+    public static void main(String[] args) {
+        System.out.println(invite("lia@club.org", "Lia Prado"));
+        try {
+            System.out.println(inviteTyped("lia@club.org", new Email("Lia Prado")));
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+}
+```
+
+```output
+invite for Lia Prado (lia@club.org)
+invalid email: Lia Prado
+```
+
+```notes
+4 = "The format rule lives in the type."
+17 = "Two swapped Strings: it compiles and comes out wrong."
+19 = "With the type, the wrong text never becomes an Email."
+```
+
+## incident-booking.log
+
+{{quiz:c2-incident-1}}
+
+# What changes together lives together
+
+- A scattered change, or a class pulled from several sides, slows whoever edits it.
+- Couplers: code that knows too much about another one's insides.
+
+## idea.md
+
+```md
+# Change preventers and couplers
+- **Shotgun surgery**: one decision, many edits. When you copy an `if` into a second file, stop and give it an owner.
+- **Divergent change**: one class edited for unrelated reasons. Split it by reason.
+- **Feature envy**: a method uses more of its neighbour's data than its own. Move the math.
+- **Message chain**: `a.b().c().d()` ties the caller to the whole path. Ask the closest object for what you need.
+- **Inappropriate intimacy**: reading or changing another class's internal fields. Give that class a named operation.
+```
+
+```panel
+kind = "table"
+title = "Two opposites"
+header = ["Smell", "Symptom", "Direction"]
+rows = [
+  ["shotgun", "one request, many files", "gather"],
+  ["divergent", "one file, many requests", "split"],
+]
+```
+
+## Membership.java
+
+```java
+public class Membership {
+    record Plan(int base, int perExtraClass, int includedClasses) {
+        int monthlyPrice(int classes) {
+            return base + Math.max(0, classes - includedClasses) * perExtraClass;
+        }
+    }
+
+    // before: the invoice opens the plan and does its math
+    static int priceInInvoice(Plan plan, int classes) {
+        int extra = Math.max(0, classes - plan.includedClasses());
+        return plan.base() + extra * plan.perExtraClass();
+    }
+
+    public static void main(String[] args) {
+        Plan plan = new Plan(9000, 1500, 8);
+        System.out.println("before: " + priceInInvoice(plan, 11));
+        System.out.println("after:  " + plan.monthlyPrice(11));
+    }
+}
+```
+
+```output
+before: 13500
+after:  13500
+```
+
+```notes
+4 = "The math uses the plan's own fields."
+10 = "Envy: three reads from another object."
+17 = "Same result, with a single owner."
+```
+
+## incident-currency.txt
+
+{{quiz:c3-incident-1}}
+
+# Dispensables
+
+- Code that is duplicated, dead or built for a future that never came costs reading time.
+- A comment can hide a missing name.
+
+## idea.md
+
+```md
+# Dispensables
+- **Duplication**: the trouble is the same **knowledge** in two places. When the rule changes, one of them is left behind.
+- Snippets that match by coincidence, for different rules, can stay apart: merging them ties unrelated changes together.
+- **Dead code**: delete it. Version control keeps it.
+- **Speculative generality**: an interface with one implementation and a parameter nobody passes, added "just in case". Write it when the second case arrives.
+- **Comment as deodorant**: if it translates the code, rename or extract. A comment that says **why** stays.
+```
+
+```panel
+kind = "table"
+title = "Keep or drop"
+header = ["Finding", "Decision"]
+rows = [
+  ["reason for an odd choice", "keep"],
+  ["translation of the next line", "turn into a name"],
+  ["method with no caller", "drop"],
+]
+```
+
+## LateFee.java
+
+{{quiz:c4-trap-1}}
+
+# Refactoring without breaking
+
+- Refactoring changes the shape, not the behavior.
+- First a test, then small steps, each one easy to undo.
+
+## idea.md
+
+```md
+# Refactoring without breaking
+- **Test first**: without coverage, write a **characterization test** that records what the code does today, odd parts included.
+- **Small steps**: one transformation, run the tests, commit. Do not mix a bug fix into the same step.
+- **Extract method** and **introduce parameter object**: naming and grouping.
+- **Replace primitive with value object**: one field at a time.
+- **Replace conditional with polymorphism**: the same `if` over a type, repeated, becomes one implementation per type.
+- Use the **IDE refactoring** to rename and move: it follows references that search and replace misses. Reflection and text configuration slip through.
+```
+
+```panel
+kind = "flow"
+title = "One cycle"
+steps = ["tests green", "one small step", "tests green", "commit"]
+```
+
+## Rental.java
+
+```java
+public class Rental {
+    sealed interface Room permits Rehearsal, Stage {
+        int price(int hours);
+    }
+
+    record Rehearsal() implements Room {
+        public int price(int hours) { return hours * 40; }
+    }
+
+    record Stage() implements Room {
+        public int price(int hours) { return hours * 90 + 25; }
+    }
+
+    static int legacy(String type, int hours) {
+        if (type.equals("REHEARSAL")) return hours * 40;
+        return hours * 90 + 25;
+    }
+
+    public static void main(String[] args) {
+        for (int hours : new int[] {1, 3}) {
+            System.out.println("rehearsal " + hours + "h: " + legacy("REHEARSAL", hours) + " = " + new Rehearsal().price(hours));
+            System.out.println("stage " + hours + "h: " + legacy("STAGE", hours) + " = " + new Stage().price(hours));
+        }
+    }
+}
+```
+
+```output
+rehearsal 1h: 40 = 40
+stage 1h: 115 = 115
+rehearsal 3h: 120 = 120
+stage 3h: 295 = 295
+```
+
+```notes
+7 = "Each variant answers for its own price."
+14 = "The old one stays until the comparison passes."
+21 = "Compare the two before deleting the old one."
+```
+
+## Shipping.java
+
+{{quiz:c5-trap-1}}
+
+## incident-cleanup.txt
+
+{{quiz:c5-incident-1}}
+
+# When to leave it alone
+
+- Refactoring is an investment: it needs a return and a safety net.
+- Sometimes the right call is not to touch it now, and to say so.
+
+## idea.md
+
+```md
+# When to leave it alone
+- **Tight deadline**: make the requested change, record the debt with an owner and a date to come back.
+- **Code about to disappear**: a module about to be deleted pays nothing back.
+- **No tests and no way to add them**: changing the shape is a bet. Make the smallest possible edit and look for a point where you can test.
+- **Code that works and nobody touches**: the smell charges no interest.
+- Tidy what your task passes through, not the whole repository.
+- A big rewrite abandoned halfway leaves two ways of doing the same thing.
+```
+
+```panel
+kind = "table"
+title = "Before you start"
+header = ["Question", "If the answer is no"]
+rows = [
+  ["will it change again?", "leave it"],
+  ["is there a safety net?", "add one, or edit the minimum"],
+  ["does it fit the deadline?", "record the debt"],
+]
+```
+
+## incident-rewrite.txt
+
+{{quiz:c6-incident-1}}

@@ -1,4 +1,4 @@
 id = "architecture"
 order = 8
 atlas_regions = ["arquipelago"]
-bosses = ["archipelago-split-brain"]
+bosses = ["archipelago-split-brain", "do-it-all-octopus"]

@@ -187,6 +187,7 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Leiturista | Meter Reader | |
 | Lenhador | Woodcutter | |
 | Mago | Mage | |
+| Marceneira | Joiner | |
 | Mestra | Master | as `Mestre`: the game's word for a teacher NPC |
 | Mestra | Mistress | used where the EN name of a woman master reads better, as `Mistress Isolde Quillfeather` |
 | Mestra de Armas | Master-at-Arms | |
@@ -323,6 +324,7 @@ Delivery. The honorifics are in the table above.
 | Sinaleiro Eustáquio | Signalman Eustáquio | |
 | Cartógrafa Cecília Divisa | Cartographer Cecília Divisa | `Divisa` is a border line; kept as her surname |
 | Padeiro Olegário Fatia | Baker Olegário Fatia | `Fatia` is a slice; kept as his surname |
+| Marceneira Olímpia Formão | Joiner Olímpia Formão | `Formão` is a chisel; kept as her surname |
 
 ### Named NPCs of the Rust track
 

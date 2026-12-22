@@ -1,0 +1,343 @@
++++
+title = "Design de código: smells e como evitá-los"
+npc = "Marceneira Olímpia Formão"
+hello = [
+  "Madeira empenada a gente sente na mão antes de ver.",
+  "Com código é igual: o cheiro aparece enquanto você ainda está escrevendo.",
+]
+after = "Agora, antes de salvar o arquivo, pergunte quanto a próxima mudança vai custar."
+
+[techniques.price-the-next-change]
+name = "Pesar a próxima mudança"
+desc = "Julgue um cheiro pelo que ele encarece: onde o código muda muito, arrume primeiro; onde não muda, pode esperar."
+
+[techniques.split-by-reason]
+name = "Separar por motivo de mudar"
+desc = "Método longo e classe grande se cortam onde os motivos de mudar se separam, com um nome para cada parte."
+
+[techniques.give-values-a-type]
+name = "Dar tipo ao valor"
+desc = "Valores que andam juntos, ou que têm regra própria, viram um tipo que valida ao nascer."
+
+[techniques.behavior-with-its-data]
+name = "Levar o comportamento ao dado"
+desc = "Quando um método vive pedindo dados a outro objeto, mova a conta para lá e peça o resultado."
+
+[techniques.one-home-per-rule]
+name = "Uma casa para cada regra"
+desc = "Uma decisão, um lugar: regra copiada ou espalhada ganha um dono. Código parecido de regras diferentes fica separado."
+
+[techniques.delete-what-nobody-uses]
+name = "Apagar o que ninguém usa"
+desc = "Código morto, ganchos para um futuro hipotético e comentários que traduzem código ruim saem."
+
+[techniques.pin-then-step]
+name = "Fixar e andar em passos curtos"
+desc = "Antes de mexer, um teste registra o que o código faz hoje. Depois, um passo pequeno por vez, sempre no verde."
+
+[techniques.type-per-variant]
+name = "Um tipo por variante"
+desc = "Um condicional repetido sobre o mesmo tipo vira uma implementação por variante."
++++
+
+# Cheiro é custo de mudança
+
+- Um code smell é um sinal de que mudar aquele trecho vai custar caro.
+- Não é erro nem questão de gosto: o código roda.
+- A conta chega na próxima alteração.
+
+## ideia.md
+
+```md
+# Cheiro é custo de mudança
+- Um **code smell** (cheiro) é uma forma no código que costuma tornar a mudança lenta ou arriscada. O programa funciona.
+- **Ao escrever**, imagine o próximo pedido provável: quantos lugares você abriria, e quanto precisaria entender antes?
+- **Ao revisar**, troque "está feio" por uma consequência: "para mudar o desconto, é preciso ler o envio de e-mail".
+- Cheiro é pista, não sentença. Às vezes a forma estranha é a mais clara.
+- O custo pesa onde o código **muda**. O histórico do repositório mostra onde isso acontece.
+```
+
+```panel
+kind = "table"
+title = "Gosto ou custo"
+header = ["Queixa", "O que dizer no lugar"]
+rows = [
+  ["não gosto", "qual mudança fica cara"],
+  ["está grande", "o que preciso ler para mexer"],
+  ["está confuso", "qual erro é fácil cometer"],
+]
+```
+
+# Inchaços
+
+- Método longo, classe grande e lista longa de parâmetros crescem um pouco por vez.
+- Grupos de dados e obsessão por primitivos escondem um conceito sem nome.
+
+## ideia.md
+
+```md
+# Inchaços
+- **Método longo**: ao escrever um comentário para abrir um bloco, extraia o bloco e use o comentário como nome.
+- **Classe grande** (*god class*): métodos que usam campos diferentes e mudam por pedidos diferentes são classes diferentes.
+- **Lista longa de parâmetros**: no quarto argumento, pergunte quais andam juntos.
+- **Grupo de dados** (*data clump*): os mesmos três campos em várias assinaturas pedem um tipo.
+- **Obsessão por primitivos**: e-mail como `String`, dinheiro como `double`. O compilador aceita trocar um pelo outro.
+- O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Java, um `record`.
+```
+
+```panel
+kind = "table"
+title = "Sinal e saída"
+header = ["Sinal", "Saída"]
+rows = [
+  ["bloco com comentário", "extrair método"],
+  ["campos em dois grupos", "extrair classe"],
+  ["argumentos vizinhos", "objeto de parâmetro"],
+]
+```
+
+## Convites.java
+
+```java
+public class Convites {
+    record Email(String valor) {
+        Email {
+            if (!valor.contains("@")) throw new IllegalArgumentException("email invalido: " + valor);
+        }
+    }
+
+    static String convidar(String nome, String email) {
+        return "convite para " + email + " (" + nome + ")";
+    }
+
+    static String convidarTipado(String nome, Email email) {
+        return "convite para " + email.valor() + " (" + nome + ")";
+    }
+
+    public static void main(String[] args) {
+        System.out.println(convidar("lia@clube.org", "Lia Prado"));
+        try {
+            System.out.println(convidarTipado("lia@clube.org", new Email("Lia Prado")));
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+}
+```
+
+```output
+convite para Lia Prado (lia@clube.org)
+email invalido: Lia Prado
+```
+
+```notes
+4 = "A regra do formato mora no tipo."
+17 = "Duas String trocadas: compila e sai errado."
+19 = "Com o tipo, o texto errado nem vira Email."
+```
+
+## incidente-reserva.log
+
+{{quiz:c2-incident-1}}
+
+# Quem muda junto mora junto
+
+- Uma mudança espalhada ou uma classe puxada por vários lados atrapalham quem altera.
+- Acopladores: um código que sabe demais sobre o interior de outro.
+
+## ideia.md
+
+```md
+# Impedidores de mudança e acopladores
+- **Cirurgia de espingarda** (*shotgun surgery*): uma decisão, muitas edições. Ao copiar um `if` para um segundo arquivo, pare e dê a ele um dono.
+- **Mudança divergente**: uma classe editada por motivos sem relação. Separe por motivo.
+- **Inveja de funcionalidade** (*feature envy*): um método usa mais dados do vizinho que os próprios. Mova a conta.
+- **Cadeia de mensagens** (*message chain*): `a.b().c().d()` prende o chamador a todo o caminho. Peça o que precisa ao objeto mais próximo.
+- **Intimidade inapropriada**: ler ou alterar campos internos de outra classe. Dê a ela uma operação com nome.
+```
+
+```panel
+kind = "table"
+title = "Dois opostos"
+header = ["Cheiro", "Sintoma", "Direção"]
+rows = [
+  ["espingarda", "um pedido, vários arquivos", "juntar"],
+  ["divergente", "um arquivo, vários pedidos", "separar"],
+]
+```
+
+## Mensalidade.java
+
+```java
+public class Mensalidade {
+    record Plano(int base, int porAulaExtra, int aulasInclusas) {
+        int valorDoMes(int aulas) {
+            return base + Math.max(0, aulas - aulasInclusas) * porAulaExtra;
+        }
+    }
+
+    // antes: a fatura abre o plano e faz a conta dele
+    static int valorNaFatura(Plano plano, int aulas) {
+        int extras = Math.max(0, aulas - plano.aulasInclusas());
+        return plano.base() + extras * plano.porAulaExtra();
+    }
+
+    public static void main(String[] args) {
+        Plano plano = new Plano(9000, 1500, 8);
+        System.out.println("antes:  " + valorNaFatura(plano, 11));
+        System.out.println("depois: " + plano.valorDoMes(11));
+    }
+}
+```
+
+```output
+antes:  13500
+depois: 13500
+```
+
+```notes
+4 = "A conta usa os campos do próprio plano."
+10 = "Inveja: três leituras de outro objeto."
+17 = "Mesmo resultado, com um só dono."
+```
+
+## incidente-moeda.txt
+
+{{quiz:c3-incident-1}}
+
+# Sobras
+
+- Código duplicado, morto ou feito para um futuro que não veio custa leitura.
+- Um comentário pode esconder um nome que falta.
+
+## ideia.md
+
+```md
+# Sobras
+- **Duplicação**: o problema é o mesmo **conhecimento** em dois lugares. Ao mudar a regra, um deles fica para trás.
+- Trechos iguais por coincidência, de regras diferentes, podem seguir separados: juntá-los amarra mudanças sem relação.
+- **Código morto**: apague. O controle de versão guarda.
+- **Generalidade especulativa**: interface com uma implementação e parâmetro que ninguém passa, criados "por via das dúvidas". Escreva quando o segundo caso chegar.
+- **Comentário como desodorante**: se ele traduz o código, renomeie ou extraia. Comentário que diz **por quê** fica.
+```
+
+```panel
+kind = "table"
+title = "Fica ou sai"
+header = ["Achado", "Decisão"]
+rows = [
+  ["motivo de uma escolha estranha", "fica"],
+  ["tradução da linha de baixo", "vira nome"],
+  ["método sem chamador", "sai"],
+]
+```
+
+## MultaPorAtraso.java
+
+{{quiz:c4-trap-1}}
+
+# Refatorar sem quebrar
+
+- Refatorar muda a forma, não o comportamento.
+- Primeiro um teste, depois passos pequenos, cada um fácil de desfazer.
+
+## ideia.md
+
+```md
+# Refatorar sem quebrar
+- **Teste antes**: sem cobertura, escreva um **teste de caracterização**, que registra o que o código faz hoje, mesmo o esquisito.
+- **Passos pequenos**: uma transformação, rodar os testes, commit. Não misture correção de bug no mesmo passo.
+- **Extrair método** e **introduzir objeto de parâmetro**: nome e agrupamento.
+- **Trocar primitivo por value object**: um campo por vez.
+- **Trocar condicional por polimorfismo**: o mesmo `if` sobre um tipo, repetido, vira uma implementação por tipo.
+- Use a **refatoração da IDE** para renomear e mover: ela segue as referências que a busca e troca perde. Reflexão e configuração em texto escapam.
+```
+
+```panel
+kind = "flow"
+title = "Um ciclo"
+steps = ["teste verde", "um passo pequeno", "teste verde", "commit"]
+```
+
+## Aluguel.java
+
+```java
+public class Aluguel {
+    sealed interface Sala permits Ensaio, Palco {
+        int preco(int horas);
+    }
+
+    record Ensaio() implements Sala {
+        public int preco(int horas) { return horas * 40; }
+    }
+
+    record Palco() implements Sala {
+        public int preco(int horas) { return horas * 90 + 25; }
+    }
+
+    static int antigo(String tipo, int horas) {
+        if (tipo.equals("ENSAIO")) return horas * 40;
+        return horas * 90 + 25;
+    }
+
+    public static void main(String[] args) {
+        for (int horas : new int[] {1, 3}) {
+            System.out.println("ensaio " + horas + "h: " + antigo("ENSAIO", horas) + " = " + new Ensaio().preco(horas));
+            System.out.println("palco " + horas + "h: " + antigo("PALCO", horas) + " = " + new Palco().preco(horas));
+        }
+    }
+}
+```
+
+```output
+ensaio 1h: 40 = 40
+palco 1h: 115 = 115
+ensaio 3h: 120 = 120
+palco 3h: 295 = 295
+```
+
+```notes
+7 = "Cada variante responde pelo próprio preço."
+14 = "O antigo fica até a comparação passar."
+21 = "Compara os dois antes de apagar o velho."
+```
+
+## Frete.java
+
+{{quiz:c5-trap-1}}
+
+## incidente-limpeza.txt
+
+{{quiz:c5-incident-1}}
+
+# Quando deixar como está
+
+- Refatorar é um investimento: precisa de retorno e de rede de proteção.
+- Às vezes a decisão certa é não mexer agora, e dizer isso.
+
+## ideia.md
+
+```md
+# Quando deixar como está
+- **Prazo apertado**: faça a mudança pedida, anote a dívida com um dono e uma data para voltar.
+- **Código que vai sumir**: um módulo prestes a ser apagado não devolve o investimento.
+- **Sem teste e sem como criar**: mudar a forma é apostar. Faça a menor alteração possível e procure um ponto onde dê para testar.
+- **Código que funciona e ninguém toca**: o cheiro não cobra juros.
+- Arrume o que a tarefa atravessa, não o repositório inteiro.
+- Grandes reescritas paradas no meio deixam dois jeitos de fazer a mesma coisa.
+```
+
+```panel
+kind = "table"
+title = "Antes de começar"
+header = ["Pergunta", "Se a resposta for não"]
+rows = [
+  ["vai mudar de novo?", "deixe"],
+  ["há rede de proteção?", "crie, ou mexa o mínimo"],
+  ["cabe no prazo?", "anote a dívida"],
+]
+```
+
+## incidente-reescrita.txt
+
+{{quiz:c6-incident-1}}
