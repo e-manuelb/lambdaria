@@ -721,9 +721,7 @@ def run(name: str, fewer: bool) -> None:
     for t in range(60):  # 1 request/tick
         target = t % 3  # each one's turn
         if fewer:
-            for i in range(3):
-                if active(ends[i], t) < active(ends[target], t):
-                    target = i
+            target = min([target, 0, 1, 2], key=lambda i: active(ends[i], t))
         end = max(t, free_at[target]) + DURATION[target]
         free_at[target] = end
         ends[target].append(end)
@@ -743,8 +741,8 @@ fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
 
 ```notes
 13 = "Round robin: each one's turn, without looking at the load."
-16 = "Least connections: switches to whoever has the fewest requests in progress."
-27 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
+15 = "Least connections: switches to whoever has the fewest requests in progress."
+25 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
 ```
 
 ## upstream.conf

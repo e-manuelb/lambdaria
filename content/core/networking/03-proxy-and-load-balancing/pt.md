@@ -721,9 +721,7 @@ def rodar(nome: str, menos: bool) -> None:
     for t in range(60):  # 1 pedido/tick
         alvo = t % 3  # a vez de cada um
         if menos:
-            for i in range(3):
-                if ativas(fins[i], t) < ativas(fins[alvo], t):
-                    alvo = i
+            alvo = min([alvo, 0, 1, 2], key=lambda i: ativas(fins[i], t))
         fim = max(t, livre_em[alvo]) + DURACAO[alvo]
         livre_em[alvo] = fim
         fins[alvo].append(fim)
@@ -743,8 +741,8 @@ menos conexões    pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
 
 ```notes
 13 = "Round robin: a vez de cada um, sem olhar a carga."
-16 = "Least connections: troca para quem tem menos pedidos em andamento."
-27 = "A pior espera do app-3 explode no revezamento: por isso se olha o p99, não a média."
+15 = "Least connections: troca para quem tem menos pedidos em andamento."
+25 = "A pior espera do app-3 explode no revezamento: por isso se olha o p99, não a média."
 ```
 
 ## upstream.conf
