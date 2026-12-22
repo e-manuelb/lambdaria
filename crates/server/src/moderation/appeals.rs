@@ -270,8 +270,8 @@ pub(super) async fn decide(
 
 /// What the reporter hears about a row of `reports`, as a [`ReportOutcome`]
 /// id. Once the reported account is gone it is the answer of a dismissed
-/// report, whatever was stored: anything else would tell that the account
-/// was deleted.
+/// report, whatever was stored, so a report already shown as `acted` changes
+/// to `not_acted`. The reporter's own export still has the stored status.
 const OUTCOME_SQL: &str = "CASE WHEN reported_id IS NULL THEN 'not_acted'
                                 WHEN status = 'open' THEN 'open'
                                 WHEN status = 'dismissed' THEN 'not_acted'
@@ -322,8 +322,7 @@ pub(crate) async fn own_reports(
 }
 
 /// How many reports of that list have an answer the reporter has not seen.
-/// Those of a deleted account count too: a missing mark would tell them
-/// apart from a dismissal.
+/// Those of a deleted account count too, as a dismissed one does.
 pub(crate) async fn reports_news(pool: &PgPool, account: i64) -> Result<u32, sqlx::Error> {
     let sql = format!(
         "SELECT count(*) FROM ({}) AS own WHERE outcome <> 'open' AND outcome_seen_at IS NULL",

@@ -96,7 +96,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 ## Global Constraints
 
 - **The plan is approved** (see Status). The server line needs only M2 (done); the visual tasks also wait for the Task 2 reference. It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
-- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18, 21A and 21B) is made ready and approved by QA, but its merge waits for the owner. After Task 21A, a task that changes what we keep adds or corrects one line, in PT and EN, in the same PR as the code.
+- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18, 21A and 21B) is made ready and approved by QA, but its merge waits for the owner. After Task 21A, a task that changes what we keep adds or corrects one line, in PT and EN, in the same PR as the code. One exception: Task 13 stores the appeal (text, dates and outcome) and when a report was decided and seen, but its policy line ships in Task 7B's PR, in PT and EN, so the owner approves both at once. The line says what we keep, that deleting the account erases the text, and that the dates and the outcome stay with the sanction (ADR 048). No appeal screen (Task 14) enters `main` before that line.
 - **Carried over from M0–M4.5:**
   - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
   - English in the repository; PT text only in `pt` Fluent files and `docs/legal/*.pt.md`;
@@ -346,7 +346,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 7B: Holding a report (server, policy)
 
-**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. No other task waits for it.
+**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. Only Task 14 waits for it, to merge.
 
 **Open gap:** a held report when the reporter deletes their account (ADR 048). The owner must settle it before this task.
 
@@ -354,7 +354,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
-**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so.
+**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so. The policy also gains the line about Task 13's appeals (see Global Constraints).
 
 - [ ] **Step 1: Failing tests.** `held_report_is_not_purged`, `only_the_owner_holds_and_releases`.
 - [ ] **Step 2: Implement.**
@@ -473,7 +473,7 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 - `POST /me/appeal`, body `{sanction, text}`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player. `/me` gives the `id` of the active ban and mute.
 - `/me` gains `appeals`: the player's appeals, without the text, while the sanction is active and for 30 days after the decision. The player sees "kept" or "lifted".
 - `GET /mod/appeals?after=<id>` and `POST /mod/appeals/{id}/decide`, body `{outcome}`: owner only; keep, or lift. An appeal is never decided automatically, and leaves the list when its sanction is over. An owner neither sees nor decides their own.
-- `GET /me/reports`: the player's own reports from the last 30 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen`, body `{ids}` (up to 100), clears it for those reports, so an answer that arrived after the list was read stays news. If the reported account is gone, the answer is the same `not_acted` text, so it reveals nothing.
+- `GET /me/reports`: the player's own reports from the last 30 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen`, body `{ids}` (up to 100), clears it for those reports, so an answer that arrived after the list was read stays news. If the reported account is deleted, the answer is `not_acted`, the same as for a dismissed report, even if the list showed `acted` before.
 - The appeal joins the export of its author. `reports_filed` gains `decided_at`; `status` already goes out. Deleting the account erases the text of its appeals (ADR 048).
 
 - [ ] **Step 1: Failing tests.** `one_appeal_per_sanction`, `banned_can_appeal`, `cannot_appeal_someone_elses`, `only_the_owner_decides`, `lifting_by_appeal_opens_at_once`, `reporter_sees_outcome_only`, `appeal_in_export`, `deleting_the_account_erases_the_appeal_text`, `no_appeal_text_in_logs`.
@@ -486,7 +486,7 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 
 ### Task 14: Appeals and the reporter's answer (client)
 
-**Visual:** QA and Designer. Starts after Tasks 10, 12 and 13. **Conflict risk:** `account_menu.rs`, `main.ftl`.
+**Visual:** QA and Designer. Starts after Tasks 10, 12 and 13, and merges after Task 7B's policy line (see Global Constraints). **Conflict risk:** `account_menu.rs`, `main.ftl`.
 
 **Files:** create `ui/moderation/appeals.rs`; modify `ui/{sanction,account_menu}.rs`, `api.rs`, both `main.ftl`.
 

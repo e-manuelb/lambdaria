@@ -12,7 +12,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use lambdaria_server::{Settings, app_with};
+use lambdaria_server::{Settings, app_with, chat};
 use lambdaria_shared::moderation::{AppealEntry, OwnReport, SanctionLength};
 use lambdaria_shared::protocol::{ChatAccess, Lang, ServerMsg};
 use serde_json::{Value, json};
@@ -92,6 +92,12 @@ async fn cast(pool: &PgPool) -> Cast {
         moderator,
         settings,
     }
+}
+
+/// One more player, for a test that needs a fresh one each time.
+async fn player(pool: &PgPool, name: &str) -> Who {
+    let (id, cookie) = account(pool, name, Lang::Pt, 0).await;
+    Who { id, cookie }
 }
 
 type Answer = (StatusCode, Value);
@@ -246,11 +252,31 @@ async fn hold(pool: &PgPool, sql: &'static str, id: i64) -> PgTransaction<'stati
 
 const ACCOUNT_ROW: &str = "SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE";
 const SANCTION_ROW: &str = "SELECT 1 FROM sanctions WHERE id = $1 FOR UPDATE";
+const REPORT_ROW: &str = "SELECT 1 FROM reports WHERE id = $1 FOR UPDATE";
 const DELETE_ACCOUNT: &str = "DELETE FROM accounts WHERE id = $1";
 const END: &str = "UPDATE sanctions SET starts_at = now() - interval '2 days',
                           ends_at = now() - interval '1 second' WHERE id = $1";
 const DISMISS: &str = "UPDATE reports SET status = 'dismissed', decided_at = now() WHERE id = $1";
 const ACT: &str = "UPDATE reports SET status = 'acted', decided_at = now() WHERE id = $1";
+
+/// Ends a sanction at the moment it runs. For a request that already waits
+/// for a lock, that is after its transaction began.
+const END_NOW: &str = "UPDATE sanctions SET ends_at = clock_timestamp() WHERE id = $1";
+
+/// A mute of `target` from a report by `reporter`, and its appeal. Returns
+/// the report and the sanction.
+async fn appealed_report(pool: &PgPool, app: &Router, reporter: &Who, target: &Who) -> (i64, i64) {
+    let about = report(pool, reporter.id, target.id).await;
+    let id = mute(pool, target.id, SanctionLength::Hour1).await;
+    sqlx::query("UPDATE sanctions SET report_id = $2 WHERE id = $1")
+        .bind(id)
+        .bind(about)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(appeal(app, target, id, TEXT).await, DONE);
+    (about, id)
+}
 
 /// The appeal as stored: the text, whether it was sent, the outcome, and
 /// whether that has a date.
@@ -479,6 +505,21 @@ async fn appeal_racing_a_lift(pool: PgPool) {
         .await
         .unwrap();
     lifting.commit().await.unwrap();
+    assert_eq!(finish(running).await, refused(409, "not_active"));
+    assert_eq!(stored(&pool, id).await, NO_APPEAL);
+}
+
+/// The sanction ends while the appeal waits: over, although it was active
+/// when the request came in.
+#[sqlx::test]
+async fn appeal_of_a_sanction_that_ends_meanwhile(pool: PgPool) {
+    let c = cast(&pool).await;
+    let id = mute(&pool, c.ana.id, SanctionLength::Hour1).await;
+    let held = hold(&pool, ACCOUNT_ROW, c.ana.id).await;
+    let running = start_appeal(&c.app, &c.ana, id);
+    until_waiting(&pool, 1).await;
+    run(&pool, END_NOW, id).await;
+    held.rollback().await.unwrap();
     assert_eq!(finish(running).await, refused(409, "not_active"));
     assert_eq!(stored(&pool, id).await, NO_APPEAL);
 }
@@ -819,15 +860,7 @@ async fn lifting_by_appeal_opens_at_once(pool: PgPool) {
 #[sqlx::test]
 async fn history_names_the_report(pool: PgPool) {
     let c = cast(&pool).await;
-    let about = report(&pool, c.bia.id, c.ana.id).await;
-    let id = mute(&pool, c.ana.id, SanctionLength::Hour1).await;
-    sqlx::query("UPDATE sanctions SET report_id = $2 WHERE id = $1")
-        .bind(id)
-        .bind(about)
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(appeal(&c.app, &c.ana, id, TEXT).await, DONE);
+    let (about, id) = appealed_report(&pool, &c.app, &c.bia, &c.ana).await;
     assert_eq!(decide(&c.app, &c.owner, id, "lifted").await, DONE);
     let reports: Vec<_> = history(&pool).await.into_iter().map(|row| row.3).collect();
     assert_eq!(reports, [Some(about), Some(about)]);
@@ -881,6 +914,51 @@ async fn decision_racing_a_direct_lift(pool: PgPool) {
     // Lifted once each time.
     let kinds: Vec<_> = history(&pool).await.into_iter().map(|row| row.0).collect();
     assert_eq!(kinds, ["lifted", "appeal_decided", "lifted"]);
+}
+
+/// The same for a decision, with either outcome.
+#[sqlx::test]
+async fn decision_on_a_sanction_that_ends_meanwhile(pool: PgPool) {
+    let c = cast(&pool).await;
+    for outcome in ["kept", "lifted"] {
+        let id = mute(&pool, c.ana.id, SanctionLength::Hour1).await;
+        assert_eq!(appeal(&c.app, &c.ana, id, TEXT).await, DONE);
+        let held = hold(&pool, ACCOUNT_ROW, c.ana.id).await;
+        let running = start_decide(&c.app, &c.owner, id, outcome);
+        until_waiting(&pool, 1).await;
+        run(&pool, END_NOW, id).await;
+        held.rollback().await.unwrap();
+        assert_eq!(finish(running).await, refused(409, "not_active"));
+        assert_eq!(stored(&pool, id).await, appeal_row(Some(TEXT), None));
+    }
+    assert_eq!(history(&pool).await, []);
+}
+
+/// A decision takes the report before the sanction. The test does what the
+/// purge of the report does, in its order: with the other one in the
+/// decision, the two would wait for each other.
+#[sqlx::test]
+async fn decision_locks_the_report_first(pool: PgPool) {
+    let c = cast(&pool).await;
+    let (about, id) = appealed_report(&pool, &c.app, &c.bia, &c.ana).await;
+    let mut purging = hold(&pool, REPORT_ROW, about).await;
+    let running = start_decide(&c.app, &c.owner, id, "kept");
+    until_waiting(&pool, 1).await;
+    // Its foreign key changes the sanction too.
+    sqlx::query("DELETE FROM reports WHERE id = $1")
+        .bind(about)
+        .execute(&mut *purging)
+        .await
+        .expect("the decision holds no sanction yet");
+    purging.commit().await.unwrap();
+    assert_eq!(finish(running).await, DONE);
+    assert_eq!(
+        stored(&pool, id).await,
+        appeal_row(Some(TEXT), Some("kept"))
+    );
+    // The report is gone, so the history names none.
+    let reports: Vec<_> = history(&pool).await.into_iter().map(|row| row.3).collect();
+    assert_eq!(reports, [None]);
 }
 
 /// The deletion has the account first: whoever waits for it finds nobody.
@@ -964,6 +1042,94 @@ async fn deletion_locks_the_account_first(pool: PgPool) {
     held.commit().await.unwrap();
     assert_eq!(finish(deletion).await, DONE);
     assert_eq!(stored(&pool, id).await, appeal_row(None, None));
+}
+
+/// One way for two requests to meet: the row the test holds until both
+/// wait, `true` for the report and `false` for the sanction, and whether
+/// Ana's deletion is the first to wait.
+// Whoever waits for the first row and already has the second one would wait
+// for the other request, and the other for it.
+const MEETINGS: [(bool, bool); 4] = [(true, true), (true, false), (false, true), (false, false)];
+
+/// The report behind a sanction is purged while the account goes.
+#[sqlx::test]
+async fn deletion_racing_the_purge_of_the_report(pool: PgPool) {
+    let c = cast(&pool).await;
+    let mut failed = Vec::new();
+    for (n, (hold_report, deletion_first)) in MEETINGS.into_iter().enumerate() {
+        let ana = player(&pool, &format!("Ana{n}")).await;
+        let (about, id) = appealed_report(&pool, &c.app, &c.bia, &ana).await;
+        let held = if hold_report {
+            hold(&pool, REPORT_ROW, about).await
+        } else {
+            hold(&pool, SANCTION_ROW, id).await
+        };
+        let purge = || {
+            let pool = pool.clone();
+            tokio::spawn(async move { chat::purge(&pool, Duration::ZERO).await })
+        };
+        let (deletion, purged) = if deletion_first {
+            let deletion = start_delete(&c.app, &ana);
+            until_waiting(&pool, 1).await;
+            (deletion, purge())
+        } else {
+            let purged = purge();
+            until_waiting(&pool, 1).await;
+            (start_delete(&c.app, &ana), purged)
+        };
+        until_waiting(&pool, 2).await;
+        held.rollback().await.unwrap();
+        let deleted = finish(deletion).await;
+        let purged = tokio::time::timeout(LIMIT, purged).await.unwrap().unwrap();
+        if deleted != DONE || purged.is_err() {
+            failed.push((hold_report, deletion_first, deleted, purged));
+            continue;
+        }
+        assert_eq!(stored(&pool, id).await, appeal_row(None, None));
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(
+        scalar::<i64>(&pool, "SELECT count(*) FROM reports").await,
+        0
+    );
+}
+
+/// Two players who reported each other, both sanctioned and with an appeal,
+/// delete their accounts at once.
+#[sqlx::test]
+async fn deletion_racing_the_reporters_deletion(pool: PgPool) {
+    let c = cast(&pool).await;
+    let mut failed = Vec::new();
+    for (n, (hold_report, ana_first)) in MEETINGS.into_iter().enumerate() {
+        let ana = player(&pool, &format!("Ana{n}")).await;
+        let bia = player(&pool, &format!("Bia{n}")).await;
+        let (about_ana, of_ana) = appealed_report(&pool, &c.app, &bia, &ana).await;
+        let (_, of_bia) = appealed_report(&pool, &c.app, &ana, &bia).await;
+        let held = if hold_report {
+            hold(&pool, REPORT_ROW, about_ana).await
+        } else {
+            hold(&pool, SANCTION_ROW, of_ana).await
+        };
+        let (first, second) = if ana_first {
+            (&ana, &bia)
+        } else {
+            (&bia, &ana)
+        };
+        let one = start_delete(&c.app, first);
+        until_waiting(&pool, 1).await;
+        let two = start_delete(&c.app, second);
+        until_waiting(&pool, 2).await;
+        held.rollback().await.unwrap();
+        let answers = [finish(one).await, finish(two).await];
+        if answers != [DONE, DONE] {
+            failed.push((hold_report, ana_first, answers));
+            continue;
+        }
+        for id in [of_ana, of_bia] {
+            assert_eq!(stored(&pool, id).await, appeal_row(None, None));
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
 }
 
 // ---------------------------------------------------------------------------

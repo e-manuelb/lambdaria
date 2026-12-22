@@ -522,9 +522,10 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 
 /// Deletes `account` and returns whether it existed.
 ///
-/// In one transaction it empties the text of the account's appeals, which
-/// the player wrote, and deletes the account; the foreign keys do the rest
-/// (ADR 028):
+/// It locks in the order of `moderation::reports`: the account, the reports,
+/// the sanctions. In one transaction it empties the text of the account's
+/// appeals, which the player wrote, and deletes the account; the foreign keys
+/// do the rest (ADR 028):
 /// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
 ///   and blocks (both directions), the reports it filed with their
 ///   context copies, its progress and boss victories (migration 0011),
@@ -544,12 +545,23 @@ pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, sqlx::Er
     let mut tx = pool.begin().await?;
     // The account's lock first, as for an appeal and for a decision: with a
     // sanction locked before it, this could wait for one of those while it
-    // waits for this. After the lock no new appeal can come in. A plain
-    // `FOR UPDATE`, the lock the `DELETE` needs anyway.
+    // waits for this. After the lock no new appeal and no new report can
+    // come in. A plain `FOR UPDATE`, the lock the `DELETE` needs anyway.
     sqlx::query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE")
         .bind(account)
         .execute(&mut *tx)
         .await?;
+    // Then the reports the `DELETE` will change or remove, before any
+    // sanction. The purge of a report, and the deletion of its reporter,
+    // have the report and then want the sanction it led to: with that
+    // sanction locked first, each side would wait for the other.
+    sqlx::query(
+        "SELECT id FROM reports WHERE reported_id = $1 OR reporter_id = $1
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(account)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "UPDATE sanctions SET appeal_text = NULL
          WHERE account_id = $1 AND appeal_text IS NOT NULL",

@@ -742,9 +742,8 @@ pub struct AppealDecision {
     pub outcome: AppealOutcome,
 }
 
-/// What a reporter is told about a report of theirs, and no more: which
-/// sanction it was, and whether there is still someone to sanction, is not
-/// theirs to know.
+/// What a reporter's list tells about a report of theirs. Which sanction it
+/// was is not theirs to know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReportOutcome {
@@ -752,7 +751,8 @@ pub enum ReportOutcome {
     Open,
     /// Something was done.
     Acted,
-    /// Nothing was done.
+    /// Nothing was done. Also every report whose reported account is gone,
+    /// even one that was `Acted` before.
     NotActed,
 }
 
