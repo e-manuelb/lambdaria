@@ -38,7 +38,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::Exit;
-use super::c_cpp_report::{Paths, normalize_output};
+use super::c_cpp_report::{Paths, Source, normalize_output};
 use super::cache;
 use super::child;
 use super::shell::run_in_group;
@@ -1390,13 +1390,25 @@ impl Runner for CCppRunner {
             .ok_or_else(|| RunError::CCpp(format!("example {index} was not prepared")))?;
         let paths = self.paths();
         let file = &example.file_name;
-        let recorded = compared(&normalize_output(&example.expected, file, &paths));
+        // A build or a check writes its own output; a running program's lines
+        // are its own, apart from the reports.
+        let source = if prepared.plan.command.mode.runs() {
+            Source::Program
+        } else {
+            Source::Tool
+        };
+        let recorded = compared(&normalize_output(&example.expected, file, &paths, source));
         if let Some(finding) = self.findings.get(&index) {
             return Ok(Verdict::Mismatch {
                 code: None,
                 expected_exit: Exit::Any,
                 expected: recorded,
-                actual: compared(&normalize_output(&finding.output, file, &paths)),
+                actual: compared(&normalize_output(
+                    &finding.output,
+                    file,
+                    &paths,
+                    Source::Tool,
+                )),
                 stderr: finding.why.to_string(),
             });
         }
@@ -1443,8 +1455,8 @@ impl Runner for CCppRunner {
                 read(
                     &prepared.plan.command.mode,
                     End { code, signal },
-                    &normalize_output(stdout, file, &paths),
-                    &normalize_output(stderr, file, &paths),
+                    &normalize_output(stdout, file, &paths, source),
+                    &normalize_output(stderr, file, &paths, source),
                     &recorded,
                 )
             },

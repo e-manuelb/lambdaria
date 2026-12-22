@@ -885,7 +885,8 @@ with the `libpq` dep gets a fresh database, in `DATABASE_URL`.
 
 Every file must pass `clang-format` with the committed `.clang-format`, and
 outside `c-cpp/c-fundamentals` a running example must build without warnings.
-Paths, process ids and the addresses in report lines are normalized (what the
+In the reports of the sanitizers and of Valgrind, and in the messages of the
+compiler and linker, paths, process ids and addresses are normalized (what the
 program prints stays as it is), and sanitizer reports are
 cut to the frames of the example's file, so a lesson may paste what a
 terminal shows. The varies key is `c-cpp`.

@@ -11,6 +11,11 @@ role = "example"
 lang = "c"
 
 [[chapters.files]]
+name = "past.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
 name = "overflow.c"
 role = "example"
 lang = "c"

@@ -46,6 +46,25 @@ previously allocated by thread T0 here:
 SUMMARY: AddressSanitizer: heap-use-after-free uaf.c:9:27 in main
 ```
 
+## past.c
+
+```c
+#include <stdio.h>
+
+int main(void) {
+    int coins[4] = {1, 2, 3, 4};
+    int total = 0;
+    for (int i = 0; i <= 4; i++) {
+        total += coins[i];
+    }
+    printf("total: %d\n", total);
+}
+```
+
+```output
+to be recorded
+```
+
 ## overflow.c
 
 ```c

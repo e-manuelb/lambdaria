@@ -1452,18 +1452,27 @@ fresh database `ex_<index>`, dropped afterwards, as `DATABASE_URL`.
 
 ### Normalization
 
-Applied to the actual and the recorded output: the LLVM folder becomes
-`$LLVM`; the runner's work and cache folders are removed as written, so
-spaces or brackets in their names do not matter; the absolute folder of the example's file, of the pinned headers
+Applied to the actual and the recorded output, and only to the lines a tool
+wrote: what a program prints stays as it is. In a running mode a tool's lines
+are those of a report, recognised by its real header: from
+`==N==ERROR: <name>Sanitizer` or `WARNING: ThreadSanitizer: ... (pid=N)` to
+its `SUMMARY:` line; a `file:line:column: runtime error:` line with its notes
+and stack frames; a sanitizer's `SUMMARY:` or `==N==WARNING:` line; a libc++
+hardening or `assert` failure line; and, when the output has Valgrind's banner
+or summaries, the lines starting with `==N==` or `--N--`. In compile and tidy
+modes, and in a failed build or check, every line is the tool's, except the
+source lines a diagnostic quotes.
+
+In those lines the LLVM folder becomes `$LLVM`; the runner's work and cache
+folders are removed as written, so spaces or brackets in their names do not
+matter; the absolute folder of the example's file, of the pinned headers
 (`include/...`) and of `app` or `tests` is removed; the linker's temporary
-object names lose their random part; `==123==` becomes `==N==`; `pid=` and
-`tid=` become `=N`; build ids are removed; in the lines of a tool's report
-that hold addresses (`==N==` lines, stack frames, access and location lines,
-`runtime error:`, `SUMMARY:`, linker sections), every `0x...` becomes `0x0`,
-and what the program prints stays as it is. The Valgrind banner is dropped. A sanitizer stack
-keeps the frames in the example's file and the frame before the first of
-them, the others become one `    ...` line, and an AddressSanitizer report
-ends at its `SUMMARY:` line.
+object names lose their random part. In reports (and linker section lines)
+`==123==` becomes `==N==`, `pid=` and `tid=` become `=N`, build ids are
+removed and every `0x...` becomes `0x0`. The Valgrind banner is dropped. A
+sanitizer stack keeps the frames in the example's file and the frame before
+the first of them, the others become one `    ...` line, and the shadow bytes
+after an AddressSanitizer `SUMMARY:` line are dropped.
 
 The varies list takes `track = "c-cpp"`.
 

@@ -1,6 +1,7 @@
-//! What the C and C++ runner does to a program's output before comparing it
-//! (ADR 034, "C and C++"): paths, process ids and addresses that change
-//! between runs are replaced, and sanitizer reports are cut to what teaches.
+//! What the C and C++ runner does to an output before comparing it (ADR 034,
+//! "C and C++"): paths, process ids and addresses that change between runs
+//! are replaced, and sanitizer reports are cut to what teaches. Only the
+//! lines a tool wrote are touched; what the program prints stays as it is.
 //! The same rules apply to the recorded output, so a lesson may paste what a
 //! reader's terminal shows.
 
@@ -19,32 +20,123 @@ pub struct Paths {
 /// The pinned headers, which live in an `include/` folder of the example.
 const HEADERS: &str = r"doctest\.h|json\.hpp|httplib\.h";
 
-/// The lines of a tool's report (a sanitizer, Valgrind or the linker) that
-/// hold addresses, which change between runs. Every other line is what the
-/// program printed and stays as it is. The choice is made line by line, so it
-/// is the same for stdout or stderr alone and for the two recorded together.
-const REPORT_LINE: &str = concat!(
-    r"^==N==|runtime error:|^0x[0-9a-f]+: note:|^\s*#\d+ |^SUMMARY: ",
-    r"|^(READ|WRITE) of size \d+ at |^0x[0-9a-f]+ is located |^Address 0x[0-9a-f]+ is ",
-    r"|^\s+(Previous )?([Aa]tomic )?([Rr]ead|[Ww]rite) of size \d+ at ",
-    r"|^\s+Location is |^\s+Mutex M\d+ |\(\.text[\w.]*\+0x",
-);
+/// Who wrote the output being normalized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The compiler, the linker, clang-tidy or clang-format: every line is
+    /// theirs, except the source lines they quote.
+    Tool,
+    /// A running program, with the reports a tool may write among its lines.
+    Program,
+}
 
-/// Replaces every address of the report lines with `0x0`.
-fn zero_addresses(text: &str) -> String {
-    let report = Regex::new(REPORT_LINE).expect("a valid pattern");
-    let address = Regex::new(r"0x[0-9a-fA-F]+").expect("a valid pattern");
-    // Book ch. 13 (iterators): `map` then `collect` rebuilds the text.
-    text.split('\n')
-        .map(|line| {
-            if report.is_match(line) {
-                address.replace_all(line, "0x0")
-            } else {
-                line.into()
+/// The header that opens a report of AddressSanitizer or LeakSanitizer (and
+/// of a deadly signal under the other sanitizers).
+const SANITIZER_HEADER: &str =
+    r"^==(\d+|N)==ERROR: (Address|Leak|Thread|UndefinedBehavior)Sanitizer\b";
+/// The header of a ThreadSanitizer report.
+const THREAD_HEADER: &str = r"^WARNING: ThreadSanitizer: .*\(pid=(\d+|N)\)$";
+/// UndefinedBehaviorSanitizer's first line.
+const UNDEFINED_HEADER: &str = r"^\S.*:\d+:\d+: runtime error: ";
+/// What may follow that line in the same report: notes and stack frames.
+const UNDEFINED_MORE: &str = r"^0x[0-9a-f]+: note: |^\s+#\d+ 0x[0-9a-f]+ ";
+/// Reports of one line: a sanitizer's summary or warning, and a libc++
+/// hardening assertion, which names a header of the LLVM folder.
+const ONE_LINE: &str = concat!(
+    r"^SUMMARY: \w+Sanitizer: |^==(\d+|N)==WARNING: \w+Sanitizer",
+    r"|^\S.*:\d+: (libc\+\+ Hardening )?assertion .* failed",
+);
+/// A line Valgrind writes, and the lines that show the output is Valgrind's.
+const VALGRIND_LINE: &str = r"^(==|--)(\d+|N)(==|--)( |$)";
+const VALGRIND_MARK: &str = r"(?m)^==(\d+|N)== (Memcheck, |HEAP SUMMARY:|ERROR SUMMARY: )";
+/// A source line quoted by a compiler diagnostic (`    7 |     code`).
+const QUOTED_SOURCE: &str = r"^\s*\d* \|( |$)";
+
+/// One line of an output.
+// Book ch. 6 (enums): the variant says who wrote the text it holds, so a
+// rule for reports cannot reach a program's line by mistake.
+enum Line<'a> {
+    Program(&'a str),
+    Report(&'a str),
+}
+
+fn pattern(text: &str) -> Regex {
+    Regex::new(text).expect("a valid pattern")
+}
+
+/// Says who wrote every line of `text`. The shadow bytes that end an
+/// AddressSanitizer report are left out.
+// Book ch. 13 (iterators): a `peekable` iterator looks at the next line
+// before deciding to take it.
+fn split_reports(text: &str, source: Source) -> Vec<Line<'_>> {
+    if source == Source::Tool {
+        let quoted = pattern(QUOTED_SOURCE);
+        return text
+            .split('\n')
+            .map(|line| {
+                if quoted.is_match(line) {
+                    Line::Program(line)
+                } else {
+                    Line::Report(line)
+                }
+            })
+            .collect();
+    }
+    let sanitizer = pattern(SANITIZER_HEADER);
+    let thread = pattern(THREAD_HEADER);
+    let undefined = pattern(UNDEFINED_HEADER);
+    let undefined_more = pattern(UNDEFINED_MORE);
+    let one_line = pattern(ONE_LINE);
+    let valgrind = pattern(VALGRIND_MARK)
+        .is_match(text)
+        .then(|| pattern(VALGRIND_LINE));
+    let mut found = Vec::new();
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        let block_end = if sanitizer.is_match(line) {
+            Some("SUMMARY: ")
+        } else if thread.is_match(line) {
+            Some("SUMMARY: ThreadSanitizer: ")
+        } else {
+            None
+        };
+        if let Some(end) = block_end {
+            found.push(Line::Report(line));
+            for line in lines.by_ref() {
+                found.push(Line::Report(line));
+                if line.starts_with(end) {
+                    break;
+                }
             }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+            if end == "SUMMARY: " {
+                drop_shadow_bytes(&mut lines);
+            }
+        } else if undefined.is_match(line) {
+            found.push(Line::Report(line));
+            while let Some(more) = lines.next_if(|more| undefined_more.is_match(more)) {
+                found.push(Line::Report(more));
+            }
+        } else if one_line.is_match(line) || valgrind.as_ref().is_some_and(|v| v.is_match(line)) {
+            found.push(Line::Report(line));
+        } else {
+            found.push(Line::Program(line));
+        }
+    }
+    found
+}
+
+/// Takes what AddressSanitizer writes after its `SUMMARY:` line: the shadow
+/// bytes, their legend and `==N==ABORTING`.
+fn drop_shadow_bytes<'a>(lines: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>) {
+    let aborting = pattern(r"^==(\d+|N)==ABORTING");
+    let starts = |line: &&str| line.starts_with("Shadow bytes around") || aborting.is_match(line);
+    if lines.peek().is_some_and(starts) {
+        for line in lines.by_ref() {
+            if aborting.is_match(line) {
+                break;
+            }
+        }
+    }
 }
 
 /// The rules that take the runner's folder `root` out of a path: the folder
@@ -61,23 +153,16 @@ fn root_rules(root: &str) -> [(String, &'static str); 2] {
 /// Applies `rules` (pattern, replacement) one after the other.
 // Book ch. 13 (iterators): `fold` carries the text through every rule. Each
 // `replace_all` returns a `Cow<str>`, borrowed when nothing matched.
-fn replace(text: &str, rules: &[(String, &str)]) -> String {
+fn replace(text: &str, rules: &[(Regex, String)]) -> String {
     rules
         .iter()
         .fold(text.to_string(), |text, (pattern, with)| {
-            Regex::new(pattern)
-                .expect("a valid pattern")
-                .replace_all(&text, *with)
-                .into_owned()
+            pattern.replace_all(&text, with.as_str()).into_owned()
         })
 }
 
-/// The whole normalization of one output, for the file `file_name`.
-pub fn normalize_output(text: &str, file_name: &str, paths: &Paths) -> String {
-    let text = match &paths.llvm {
-        Some(llvm) => text.replace(llvm.as_str(), "$LLVM"),
-        None => text.to_string(),
-    };
+/// The rules that take folders out of the paths of a tool's line.
+fn path_rules(file_name: &str, paths: &Paths) -> Vec<(Regex, String)> {
     let file = regex::escape(file_name);
     // Any absolute folder, after the start of the text, a space or a bracket.
     let folder = r#"(?P<before>^|[\s('"`])(?:/[^/\s:()'"`]+)+/"#;
@@ -88,17 +173,14 @@ pub fn normalize_output(text: &str, file_name: &str, paths: &Paths) -> String {
         .flat_map(|root| root_rules(root))
         .collect();
     rules.extend([
+        (format!(r"{folder}(?P<name>{file})\b"), "${before}${name}"),
         (
-            format!(r"(?m){folder}(?P<name>{file})\b"),
-            "${before}${name}",
-        ),
-        (
-            format!(r"(?m){folder}include/(?P<name>{HEADERS})\b"),
+            format!(r"{folder}include/(?P<name>{HEADERS})\b"),
             "${before}include/${name}",
         ),
         // The program itself, in frames such as `(/tmp/x/app+0x12)`.
         (
-            format!(r"(?m){folder}(?P<name>app|tests)\b"),
+            format!(r"{folder}(?P<name>app|tests)\b"),
             "${before}${name}",
         ),
         // The compiler's temporary object files, in linker messages.
@@ -106,66 +188,89 @@ pub fn normalize_output(text: &str, file_name: &str, paths: &Paths) -> String {
             r"(?:/[^/\s:()'`]+)+/([\w.]+)-[0-9a-f]{6}\.o\b".to_string(),
             "${1}.o",
         ),
-        (r"==\d+==".to_string(), "==N=="),
-        (r"\b(pid|tid)=\d+".to_string(), "${1}=N"),
-        (r" \(BuildId: [0-9a-f]+\)".to_string(), ""),
     ]);
-    let text = zero_addresses(&replace(&text, &rules));
-    cut_report(&drop_valgrind_banner(&text), file_name)
+    rules
+        .into_iter()
+        .map(|(from, to)| (pattern(&from), to.to_string()))
+        .collect()
 }
 
-/// Drops the lines of Valgrind's banner (name, copyright, command) and the
-/// empty lines of its own that follow them.
-fn drop_valgrind_banner(text: &str) -> String {
-    let banner = Regex::new(
+/// The whole normalization of one output of `source`, for the file
+/// `file_name`.
+pub fn normalize_output(text: &str, file_name: &str, paths: &Paths, source: Source) -> String {
+    let path_rules = path_rules(file_name, paths);
+    // What changes between runs in a sanitizer's or Valgrind's report.
+    let run_rules = [
+        (r"==\d+==", "==N=="),
+        (r"\b(pid|tid)=\d+", "${1}=N"),
+        (r" \(BuildId: [0-9a-f]+\)", ""),
+        (r"0x[0-9a-fA-F]+", "0x0"),
+    ]
+    .map(|(from, to)| (pattern(from), to.to_string()));
+    // The linker's section offsets are the only addresses a build shows.
+    let linker = pattern(r"\(\.text[\w.]*\+0x");
+    let banner = pattern(
         r"^==N== (Memcheck, a memory error detector|Copyright \(C\)|Using Valgrind|Command: )",
-    )
-    .expect("a valid pattern");
-    let mut lines = Vec::new();
+    );
+    let lines = split_reports(text, source);
+    // Book ch. 4 (ownership): the changed lines need an owner that outlives
+    // the `Line`s borrowing from it, so they are all made first.
+    let changed: Vec<String> = lines
+        .iter()
+        .map(|line| match line {
+            Line::Program(text) => text.to_string(),
+            Line::Report(text) => {
+                let text = match &paths.llvm {
+                    Some(llvm) => text.replace(llvm.as_str(), "$LLVM"),
+                    None => text.to_string(),
+                };
+                let text = replace(&text, &path_rules);
+                if source == Source::Program || linker.is_match(&text) {
+                    replace(&text, &run_rules)
+                } else {
+                    text
+                }
+            }
+        })
+        .collect();
+    let mut kept: Vec<Line> = Vec::new();
+    // The empty lines Valgrind writes after its banner go with it.
     let mut in_banner = false;
-    for line in text.split('\n') {
-        if banner.is_match(line) {
-            in_banner = true;
-        } else if in_banner && line.trim_end() == "==N==" {
-            continue;
-        } else {
-            in_banner = false;
-            lines.push(line);
+    for (line, text) in lines.iter().zip(&changed) {
+        match line {
+            Line::Report(_) if banner.is_match(text) => in_banner = true,
+            Line::Report(_) if in_banner && text.trim_end() == "==N==" => {}
+            Line::Report(_) => {
+                in_banner = false;
+                kept.push(Line::Report(text));
+            }
+            Line::Program(_) => kept.push(Line::Program(text)),
         }
     }
-    lines.join("\n")
+    cut_report(&kept, file_name)
 }
 
-/// Cuts the stacks of a sanitizer report: of each stack it keeps the frames
-/// in the example's file and the frame that leads into the first of them
-/// from outside (the interceptor, such as `in malloc`); every other run of
-/// frames becomes one `    ...` line. Nothing is kept after the `SUMMARY:`
-/// line of AddressSanitizer (the shadow bytes and their legend).
-fn cut_report(text: &str, file_name: &str) -> String {
-    let frame = Regex::new(r"^\s*#\d+ ").expect("a valid pattern");
+/// Cuts the stacks of a report: of each stack it keeps the frames in the
+/// example's file and the frame that leads into the first of them from
+/// outside (the interceptor, such as `in malloc`); every other run of frames
+/// becomes one `    ...` line.
+fn cut_report(lines: &[Line], file_name: &str) -> String {
+    let frame = pattern(r"^\s*#\d+ ");
     let in_file = format!("{file_name}:");
-    let lines: Vec<&str> = text.split('\n').collect();
+    let is_frame = |line: &Line| matches!(line, Line::Report(text) if frame.is_match(text));
     let mut kept: Vec<String> = Vec::new();
-    let mut at = 0;
-    while at < lines.len() {
-        let line = lines[at];
-        if !frame.is_match(line) {
-            kept.push(line.to_string());
-            at += 1;
-            if line.starts_with("SUMMARY: AddressSanitizer") {
-                break;
-            }
-            continue;
+    let mut stack: Vec<&str> = Vec::new();
+    for line in lines {
+        let (Line::Program(text) | Line::Report(text)) = line;
+        if is_frame(line) {
+            stack.push(text);
+        } else {
+            kept.extend(cut_stack(&stack, &in_file));
+            stack.clear();
+            kept.push(text.to_string());
         }
-        // Book ch. 8 (slices) and ch. 13 (iterators): `take_while` measures
-        // the stack that starts here.
-        let length = lines[at..]
-            .iter()
-            .take_while(|line| frame.is_match(line))
-            .count();
-        kept.extend(cut_stack(&lines[at..at + length], &in_file));
-        at += length;
     }
+    kept.extend(cut_stack(&stack, &in_file));
     kept.join("\n")
 }
 
@@ -192,7 +297,7 @@ mod tests {
     use super::*;
 
     fn normalized(text: &str) -> String {
-        normalize_output(text, "a.c", &Paths::default())
+        normalize_output(text, "a.c", &Paths::default(), Source::Program)
     }
 
     #[test]
@@ -205,7 +310,7 @@ mod tests {
                     /tmp/w/ex-0/include/json.hpp:9:1\n/usr/include/stdio.h:1\n\
                     /usr/bin/ld: /tmp/w/tmp/a-1f2e3d.o: in function";
         assert_eq!(
-            normalize_output(text, "a.c", &paths),
+            normalize_output(text, "a.c", &paths, Source::Tool),
             "a.c:7:12: error: x\n$LLVM/include/c++/v1/print:3\ninclude/json.hpp:9:1\n\
              /usr/include/stdio.h:1\n/usr/bin/ld: a.o: in function"
         );
@@ -224,7 +329,7 @@ mod tests {
                  /usr/bin/ld: {root}/tmp/a-1f2e3d.o: in function"
             );
             assert_eq!(
-                normalize_output(&text, "a.c", &paths),
+                normalize_output(&text, "a.c", &paths, Source::Tool),
                 "a.c:7:12: error: x\ninclude/json.hpp:9:1\n\
                  (BuildId: ab) (app+0x1)\n/usr/bin/ld: a.o: in function",
                 "{root}"
@@ -327,6 +432,81 @@ mod tests {
              SUMMARY: ThreadSanitizer: data race a.c:5:5 in work()\n\
              ==================\n\
              ThreadSanitizer: reported 1 warnings"
+        );
+    }
+
+    #[test]
+    fn a_numbered_list_the_program_prints_stays() {
+        let text = "#1 Ana\n#2 Bia\n#3 Caio";
+        assert_eq!(normalized(text), text);
+        assert_ne!(normalized(text), normalized("#1 Ana\n#2 ERRADO\n#9 nada"));
+    }
+
+    #[test]
+    fn a_pid_the_program_prints_stays() {
+        assert_eq!(normalized("pid=4242 tid=7"), "pid=4242 tid=7");
+        assert_ne!(normalized("pid=4242"), normalized("pid=1"));
+    }
+
+    #[test]
+    fn a_path_the_program_prints_stays() {
+        assert_eq!(normalized("/usr/local/bin/app"), "/usr/local/bin/app");
+        assert_ne!(
+            normalized("/usr/local/bin/app"),
+            normalized("/opt/errado/app")
+        );
+        let text = "/opt/x/a.c /opt/x/include/json.hpp /opt/x/y-1f2e3d.o";
+        assert_eq!(normalized(text), text);
+    }
+
+    #[test]
+    fn equals_signs_the_program_prints_stay() {
+        for text in ["x==12==y", "==12== total", "(BuildId: ab) 0x1f (.text+0x2)"] {
+            assert_eq!(normalized(text), text);
+        }
+        assert_ne!(normalized("x==12==y"), normalized("x==99==y"));
+    }
+
+    #[test]
+    fn program_output_around_a_report_stays() {
+        let program = "#1 Ana\n#2 Bia\n#3 Caio\npid=4242 at 0x1f /opt/x/app x==12==y";
+        for report in [
+            "==7==ERROR: AddressSanitizer: x at 0x1\n    #0 0x1 in main a.c:1\n\
+             SUMMARY: AddressSanitizer: x a.c:1 in main\n\
+             Shadow bytes around the buggy address:\n  0x0c04: fa\n==7==ABORTING",
+            "WARNING: ThreadSanitizer: data race (pid=31)\n    #0 main a.c:1\n\
+             SUMMARY: ThreadSanitizer: data race a.c:1 in main",
+            "a.c:1:2: runtime error: x\n    #0 0x1 in main a.c:1\n\
+             SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior a.c:1:2",
+            "==7== Invalid read of size 4\n==7==    at 0x1: main (a.c:1)\n\
+             ==7== ERROR SUMMARY: 1 errors",
+        ] {
+            let cut = normalized(&format!("{program}\n{report}\n{program}"));
+            assert!(cut.starts_with(&format!("{program}\n")), "{cut}");
+            assert!(cut.ends_with(&format!("\n{program}")), "{cut}");
+        }
+    }
+
+    #[test]
+    fn a_hardening_assertion_loses_the_llvm_folder() {
+        let paths = Paths {
+            llvm: Some("/home/r/llvm".to_string()),
+            ..Paths::default()
+        };
+        let text =
+            "/home/r/llvm/include/c++/v1/vector:9: libc++ Hardening assertion n < size() failed: x";
+        assert_eq!(
+            normalize_output(text, "a.c", &paths, Source::Program),
+            "$LLVM/include/c++/v1/vector:9: libc++ Hardening assertion n < size() failed: x"
+        );
+    }
+
+    #[test]
+    fn a_source_line_quoted_by_the_compiler_stays() {
+        let text = "    7 |     puts(\"/opt/x/app pid=1\");";
+        assert_eq!(
+            normalize_output(text, "a.c", &Paths::default(), Source::Tool),
+            text
         );
     }
 }

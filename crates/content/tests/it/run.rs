@@ -2802,6 +2802,21 @@ fn ccpp_asan_heap_use_after_free_matches() {
     ccpp_matches(&["uaf.c"], "ccpp-uaf");
 }
 
+/// Reading one past the end of an array: the report matches, and one changed
+/// character of the recorded output does not.
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_asan_read_past_the_end_matches_only_as_recorded() {
+    ccpp_matches(&["past.c"], "ccpp-past");
+    let mut example = ccpp_example("past.c");
+    let changed = example
+        .expected
+        .replacen("READ of size 4", "READ of size 8", 1);
+    assert_ne!(changed, example.expected);
+    example.expected = changed;
+    ccpp_mismatch(example, "ccpp-past-changed");
+}
+
 #[test]
 #[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
 fn ccpp_ubsan_signed_overflow_matches() {
