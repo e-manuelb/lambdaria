@@ -302,7 +302,7 @@ and the repository has no program that serves a simulated GitHub there. So
 the offer, open and close rules are checked by the tests, the screens by the
 debug views, and the whole path with a real repository in D6.
 
-- [ ] **C1 The incident rules.** *Who: a developer with the dev database.*
+- [P] **C1 The incident rules.** *Who: a developer with the dev database.*
   - Steps: with `DATABASE_URL` set to the dev database, run
     `cargo test -p lambdaria-server --test build_incidents` and
     `cargo test -p lambdaria-shared`.
@@ -318,6 +318,8 @@ debug views, and the whole path with a real repository in D6.
     `check_from_another_workflow_does_not_count`,
     `marker_by_another_author_does_not_count`,
     `issues_call_only_with_incident_offered` and `budget_covers_issues_call`.
+  - Note: 2026-12-22, code of `7932178`: both commands pass, with every test
+    named above.
 
 - [ ] **C2 The offer route.** *Who: one local account.*
   - Steps: with the A1 setup, `POST /me/build/incident/offer`: with no
@@ -419,6 +421,10 @@ Client `https://staging.lambdaria.dev`, server
     commit (it does not show the SHA). While the check does not print `yes`,
     the other items may run, but D5 may not, and the final SHA in the header
     must come from a later deploy that holds PR #352.
+  - Note: 2026-12-22, partial. `deploy-staging` run 51004053506 published
+    `96624416e8daedff4e8e3da0597e289ddf530741`, which holds #349 and #351 but
+    not #352 (still open); `/health` answers `"content":"ok"`, protocol 2. The
+    final SHA is still to be recorded.
 
 - [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
   Portuguese, B in English).*
@@ -548,6 +554,10 @@ Client `https://staging.lambdaria.dev`, server
     call" shows "Link your project in the Project tab to get incidents." and
     its button leads to the Project tab. No blank panel, no text key, no Rust
     link form.
+  - Note: 2026-12-22, partial, on `96624416`. One Java-track account, in
+    Portuguese, on a desktop: with the Java chip and with the Python chip, both
+    tabs show the right text and the button to the Project tab (Python also
+    offers the Workshop). Pending: English, the Kotlin track and a phone.
 
 - [ ] **D11 The earlier checklists.** *Who: a guest; accounts A and B; the
   owner for the optional parts.*
@@ -574,6 +584,9 @@ Client `https://staging.lambdaria.dev`, server
   - Expected: the `.wasm` is at most 1,048,576 B (ADR 037); record it in the
     header. Record the Pyodide totals and compare with the 13.5 MB the
     download card shows.
+  - Note: 2026-12-22, on `96624416`: `.wasm` 877,906 B (gzip -9). Pyodide:
+    13,530,536 B in five files, as the card says; 6,333,993 B on the wire.
+    Measure the `.wasm` again on the final SHA.
 
 - **D13 Rollback rehearsal: NOT-RUN.** *Who: nobody in this run; the manual
   path is the owner's.* The deploy refuses a commit older than
@@ -583,7 +596,7 @@ Client `https://staging.lambdaria.dev`, server
   manual change of the server on the VM, which waits for the owner's approval.
   It does not hold M4.5.
 
-- [ ] **D14 Not forced on staging: busy and the reserve.** *Who: a developer
+- [P] **D14 Not forced on staging: busy and the reserve.** *Who: a developer
   with the dev database.* Spending the server's budget would block real
   players.
   - Steps: `cargo test -p lambdaria-server --test build_github --test build`.
@@ -591,6 +604,8 @@ Client `https://staging.lambdaria.dev`, server
     `busy_names_reset_time`, `check_refused_when_budget_cannot_cover_it`,
     `budget_resets_after_reset_time`, `one_check_per_account_per_two_minutes`,
     `check_when_busy_names_reset` and `check_too_soon`.
+  - Note: 2026-12-22, code of `7932178`: all pass, with every test named
+    above.
 
 - [ ] **D15 Designer screenshots.** *Who: accounts A and B, and a guest.*
   - Steps: at the tested SHA, desktop 1000x800 and phones 390x844 and 360x800,
@@ -633,11 +648,11 @@ Fill in as the parts are run.
 | B2.6 | P | |
 | B2.7 | P | |
 | B2.8 | Pending | Emulated phone only; real phone and on-screen keyboard PENDING (owner) |
-| C1 | | |
+| C1 | P | |
 | C2 | | |
 | C3 | | |
 | C4 | | |
-| D1 | | |
+| D1 | Pending | Recorded at `96624416`; the final SHA must hold #352 |
 | D2 | | |
 | D3 | | |
 | D4 | | |
@@ -646,11 +661,11 @@ Fill in as the parts are run.
 | D7 | | |
 | D8 | | |
 | D9 | | |
-| D10 | | |
+| D10 | Pending | Java and Python pass in PT on a desktop; EN, Kotlin and a phone pending |
 | D11 | | |
-| D12 | | |
+| D12 | Pending | Within the ceiling at `96624416`; measure again on the final SHA |
 | D13 | NOT-RUN | The deploy refuses older commits; the manual path waits for the owner |
-| D14 | | |
+| D14 | P | |
 | D15 | | |
 
 ## Defects found
