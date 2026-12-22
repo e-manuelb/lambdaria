@@ -143,7 +143,7 @@ slow for the user:   100
 ## idea.md
 
 ```md
-# The second line
+# A copy of the call
 - No answer past the p95: send the same read to **another** replica. Take the first success and cancel the other.
 - On a normal day, only about 5 calls in 100 get a copy.
 - **Cap**: limit copies to a share of the traffic.
