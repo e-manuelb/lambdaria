@@ -46,11 +46,11 @@ desc = "A generic function is built again for every type, so a long body costs b
 
 ```md
 # Generics and `dyn`: who pays for the call
-- A generic function is compiled once for each concrete type it is used with. That is monomorphization: the compiler writes a copy for `Sack` and another for `Barrel`.
-- A call to a copy is direct, so the optimizer may inline it. The abstraction costs nothing at run time, only code size: more types, more copies.
-- A `dyn Load` hides the type. A reference to it is a fat pointer: the address of the value and the address of a table of methods, the vtable. Each call reads the table, so it cannot be inlined.
-- Use a generic when the type is known where you write the code, above all in a hot path. Use `dyn` when one collection must hold different types. Sizes here are for a 64-bit machine.
-- See it in Lambdaria: `search` in `crates/shared/src/path.rs` takes its estimate as `impl Fn(TilePos) -> Option<usize>`. `find_path` and `crates/shared/src/walk.rs` pass different closures, so two copies of `search` exist.
+- A generic function is compiled once for each concrete type: that is monomorphization.
+- A direct call may be inlined. The price is code size, not run time.
+- A `dyn Load` hides the type. A reference to it is a fat pointer: the value's address and the vtable's, a table of methods. Calls read the table, so they cannot be inlined.
+- Prefer a generic on a hot path. Sizes here are for a 64-bit machine.
+- See it in Lambdaria: `search` in `crates/shared/src/path.rs` takes its estimate as `impl Fn`.
 - See the Rust Book, ch. 10 (generics) and ch. 18 (trait objects).
 ```
 
@@ -144,6 +144,10 @@ u64: 8 bytes
 4 = "`T` is filled in once per type used."
 12 = "The fourth call makes the fourth copy."
 ```
+
+## incident-mixer.log
+
+{{quiz:c1-incident-1}}
 
 # Size, alignment and padding
 
@@ -315,7 +319,7 @@ LeanEvent: 16 bytes
 - `Option<T>` needs a place to write "nothing". When `T` has a niche, `None` goes there: the null address in `Option<&T>` and `Option<Box<T>>`, so the option costs no byte.
 - A type with no spare value, like `u32`, makes `Option` add a tag, rounded up by the alignment: `Option<u32>` is 8 bytes, `Option<NonZeroU32>` is 4.
 - Niches nest: `Option<Option<bool>>` fits in a byte. The language promises the null-address case for references, `Box` and the `NonZero` types; for `bool` it works today, without a promise.
-- So to say "nothing here", prefer `Option<&T>`, `Option<Box<T>>` and the `NonZero` types to a sentinel like 0 or a separate `bool` field.
+- To say "nothing here", prefer a niche to a sentinel like 0 or a separate `bool`.
 - See it in Lambdaria: `State` in `crates/shared/src/path.rs` holds `heading: Option<Dir>`. `Dir` has eight variants in one byte, so `None` takes a spare value.
 ```
 
@@ -641,3 +645,7 @@ ANCHORS AWEIGH!
 9 = "Convert to `&str` at the edge and call the plain function."
 8 = "One line per copy: three types, three shells."
 ```
+
+## incident-size.log
+
+{{quiz:c5-incident-1}}

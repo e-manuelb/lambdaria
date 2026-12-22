@@ -359,7 +359,7 @@ solve: own 15, with callees 180
 # Counting allocations with a global allocator
 - A time moves with the machine, but how many times the code asks the allocator for memory does not. When allocation is the cost, counting beats timing: the number is exact, so a test can assert it.
 - A global allocator is a type that implements `GlobalAlloc`, registered with `#[global_allocator]` on a `static`. Ours forwards everything to `System` and adds 1 to an atomic counter in `alloc` and in `realloc`. The trait is `unsafe`, because a faulty allocator breaks every allocation in the program.
-- Read the counter before the job and after it: the difference is the number of calls. The first example grows a `Vec` by 100 pushes and gets 6 calls: the first allocation, then five reallocations as the buffer grows (4, 8, 16, 32, 64, 128 items). With `Vec::with_capacity(100)`, it is 1.
+- Read the counter before the job and after it: the difference is the number of calls. The first example grows a `Vec` by 100 pushes and gets 6 calls: the first allocation, then five reallocations (4, 8, 16, 32, 64, 128 items). With `Vec::with_capacity(100)`, it is 1.
 - The second example builds 50 labels. `format!` creates a new `String` each time: 50 calls. Reusing one `String` with `clear` and `write!` costs 0 new calls. The last line turns that into a budget; in a test, the same comparison fails the build when someone adds an allocation to the loop.
 - Care: the counter is global, so allocations from other threads count. Measure single-threaded work and take the readings around the job, not around a `println!`, which may allocate.
 - See Rust Book ch. 20.
@@ -504,6 +504,10 @@ within budget of 1: true
 54 = "50 labels, 50 allocator calls."
 ```
 
+## incident-budget.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: noise and statistics in benchmarks
 
 - Two runs of the same code never agree: noise only adds time.
@@ -614,3 +618,7 @@ first run of each: old 142, new 104
 33 = "Overlapping ranges: no proven difference."
 34 = "A single run each points the wrong way."
 ```
+
+## incident-gate.log
+
+{{quiz:c5-incident-1}}

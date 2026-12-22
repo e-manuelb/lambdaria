@@ -60,7 +60,7 @@ Each one was decided by the Tech Lead under the owner's delegation of 2026-12-22
 - **Accessibility:** text contrast of at least 4.5:1 in both themes (WCAG 2.1, 1.4.3), and 3:1 for the edge of a field, a check box and the focus ring (1.4.11). State never depends on colour alone. Focus is always visible. Names, roles and live regions stay as they are today or get better. `prefers-reduced-motion` is respected.
 - **Weight:** the release `.wasm` stays within ADR 037 (1,048,576 B gzip), and each PR states the number and the change. The fonts together stay within 60 KB.
 - **Privacy:** no new request to a third party.
-- **Legal texts:** a PR that changes `docs/legal/` waits for the owner's own merge. Only Task 23 does. Every other task keeps the names that the policy and the terms quote.
+- **Legal texts:** a PR that changes `docs/legal/` waits for the owner's own merge. No task here does. Every task keeps the names that the policy and the terms quote; the workshop's names are free once M9 Task 21A is on `main`.
 - **Done means** `ci` green and QA approved the PR head. Every task marked **Visual** also needs "Designer approved the PR head" on the same SHA, with these shots next to the reference: desktop 1000×800 and one phone (360×800 or 390×844), each in PT and EN and in Light and Night. The other phone size is checked for overflow only.
 - **While the milestone runs, staging mixes old and new screens.** A screen not yet migrated keeps its dark look in both themes, and it must stay readable.
 
@@ -101,7 +101,7 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 | M9 Task 9 (report with a category) | Task 7 |
 | M9 Task 10 (muted and banned player) | Tasks 6 and 10 |
 | M9 Tasks 11, 12 and 14 (moderation panel, appeals) | Tasks 4 and 10 |
-| M9 Tasks 15, 19 and 21 (new name, new terms, legal texts) | Task 20 |
+| M9 Tasks 15, 19 and 21B (new name, new terms, legal texts) | Task 20 |
 | M9 Task 24 (report a question) | Task 14 |
 
 ## Tests and documents that name today's texts
@@ -119,7 +119,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 | `src/ui/battle.rs`, `src/arena.rs` | battle and arena door | 5, 16 |
 | `src/ui/{entry,legal}.rs` | entry and legal pages | 20 |
 | `src/i18n.rs`: the `KEYS` list, `every_new_key_in_pt_and_en`, `room_names`, `lesson_plurals_and_mixed_args` | any key renamed or removed | every task |
-| `docs/legal/privacy.{pt,en}.md`, section 3 | tells the player to open the "Project" button and tab in "build mode" | 23 only |
+| `docs/legal/privacy.{pt,en}.md`, section 3 | tells the player to open the "Project" button and tab in "build mode", until M9 Task 21A | none |
 | `docs/manual-tests/*.md` | steps that quote old labels | each task fixes its lines; 22 reads them all |
 
 `locales_have_same_keys` stays green in every PR. It does not see a key that no code uses; Task 21 adds that check.
@@ -150,7 +150,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 | 20 | Entry, first sign-in and legal pages | yes | 4 |
 | 21 | Old styles out, and one reading of all texts | yes | 5 to 20 |
 | 22 | Staging check | yes | 21 |
-| 23 | Workshop names, in the interface and the policy (the owner merges) | yes | 18, 19 |
+| 23 | Workshop names, in the interface | yes | 18, 19, M9 Task 21A |
 
 **In parallel after Task 4:** 5, 6, 7, 8, 10, 11, 12, 13, 17, 18 and 20 are independent. Each has its own style file and its own `ui/` files; `main.ftl` and `app.rs` are the only meeting points. With one Dev, go in the table's order, which unblocks M5 and M9 first.
 
@@ -470,7 +470,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 **Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`, `docs/manual-tests/m4-5-build-mode.md`.
 
 - [ ] The screen in the new style, with its three tabs. The bench tab, today "Oficina", becomes **Bancada** (EN: Bench), and the texts that send the player there follow.
-- [ ] **The names the privacy policy quotes stay as they are here:** "Modo construção", the "Projeto" button and tab, and "Desvincular" (EN: "Build mode", "Project", "Unlink"). The mockup's "Oficina" and "Seu projeto" come in Task 23.
+- [ ] **The names today's privacy policy quotes stay as they are here:** "Modo construção", the "Projeto" button and tab, and "Desvincular" (EN: "Build mode", "Project", "Unlink"). The mockup's "Oficina" and "Seu projeto" come in Task 23.
 - [ ] The texts lose the jargon: "Verificar meu CI" becomes "Conferir meus testes", and "Falhou" says that the tests failed. The name of GitHub's own button ("Use this template") and commands stay as the player will see them there.
 - [ ] Every refusal, the busy and the "too soon" answers keep their meaning and their time.
 
@@ -552,20 +552,18 @@ Checklist, on staging, on desktop, on a real iPhone or Android phone and at 360 
 
 **Rust Book:** none.
 
-### Task 23: Workshop names, in the interface and the policy
+### Task 23: Workshop names, in the interface
 
-**Visual** (texts only). Starts after Tasks 18 and 19. **The owner merges this PR**, because it changes `docs/legal/`. No other task depends on it, and Task 22 passes with either set of names.
+**Visual** (texts only). Starts after Tasks 18 and 19 and after M9 Task 21A, whose short policy no longer quotes these buttons. It does not touch `docs/legal/` and does not wait for the owner. No other task depends on it, and Task 22 passes with either set of names.
 
-**Files:** modify both `main.ftl`, `docs/legal/privacy.{pt,en}.md`, `src/ui/{build,legal}.rs` (tests, and the page's date), `docs/manual-tests/*.md` where a step quotes an old name.
+**Files:** modify both `main.ftl`, `src/ui/build.rs` (tests), `docs/manual-tests/*.md` where a step quotes an old name.
 
-- [ ] In the interface: the button and the screen become **Oficina** and the "Projeto" tab becomes **Seu projeto** (EN: Workshop, Your project). "Desvincular" stays.
-- [ ] In section 3 of the policy, the same names, in PT and EN, in the same PR, so that the policy never gives a wrong instruction.
-- [ ] What is collected, why and for how long is not touched. The PR shows the policy's diff in its description, for the owner.
-- [ ] M9 Task 21 edits the same files: whichever merges second is rebased, and keeps the new names.
+- [ ] The button and the screen become **Oficina** and the "Projeto" tab becomes **Seu projeto** (EN: Workshop, Your project). "Desvincular" stays.
+- [ ] Check that no legal text quotes an old name.
 
-**Tests (host):** `build_labels_match_the_privacy_policy`: the button, the tab and "Desvincular" are read from the Fluent files and must be quoted in the policy of the same language.
+**Tests (host):** `workshop_names_in_both_languages` (new) reads the button and the tab from the Fluent files. `menu_labels_match_the_privacy_policy` passes unchanged: the policy still quotes "Download my data" and "Delete my account".
 
-**Done when:** the test passes, the Designer approved the texts, and the owner merged.
+**Done when:** the tests pass and the Designer approved the texts.
 
 **Rust Book:** ch. 11 (tests).
 

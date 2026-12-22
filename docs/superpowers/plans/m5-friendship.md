@@ -244,7 +244,7 @@ The editor goes first because it needs nothing from friendship and is small. It 
 - [ ] After a removal or a block neither side can read or send in the conversation; the rows leave with the 30-day purge, so a report still has its context.
 - [ ] Reporting a direct message copies the reported line and up to 20 earlier lines of that conversation only. Nobody can report a conversation they are not in. `safety::report` copies from the room's `messages` table and `ClientMsg::Report` names a player in the same room, so this needs its own message (by handle) and its own copy query, under the same limit of 10 reports an hour.
 - [ ] A mute hides the direct messages of the muted person from the muter.
-- [ ] The export has the messages the account sent, not the ones it received. The privacy policy and the terms say, in PT and EN, that direct messages are stored for 30 days and can be read by moderation when reported. The owner approves that text before the merge.
+- [ ] The export has the messages the account sent, not the ones it received. The privacy policy gains one line in its list, in PT and EN: direct messages, kept 30 days, read by moderation only when reported. The owner merges, because it changes `docs/legal/`.
 - [ ] An ADR records it.
 - [ ] **With M9**, whichever merges second adds the missing line: a chat mute also stops direct messages (`sanctions::MAY_WRITE_SQL` in the insert), the 30 days become one rule of the retention job, and the report's place is `ReportPlace::Direct`. See "Room for direct messages" in the M9 plan.
 

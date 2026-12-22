@@ -156,6 +156,44 @@ O(log n) gains just +1 step.
 10 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
 ```
 
+```python name=count_steps.py
+# look one by one: up to n steps
+def one_by_one(n):
+    return n
+
+
+# cut in half until 1 card is left
+def in_half(n):
+    steps = 1
+    while n > 1:
+        n //= 2
+        steps += 1
+    return steps
+
+
+print("     n | one by one | in half")
+for n in (16, 32, 64, 128, 256):
+    print(f"{n:6} | {one_by_one(n):10} | {in_half(n):7}")
+print("n doubled: O(n) doubles too.")
+print("O(log n) gains just +1 step.")
+```
+
+```output
+     n | one by one | in half
+    16 |         16 |       5
+    32 |         32 |       6
+    64 |         64 |       7
+   128 |        128 |       8
+   256 |        256 |       9
+n doubled: O(n) doubles too.
+O(log n) gains just +1 step.
+```
+
+```notes
+8 = "Starts at 1: it counts the last card turned. 16 cards, 5 turned, as in the page's game."
+10 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
+```
+
 # What Big O keeps and what it drops
 
 - Big O is the growth shape of time or memory, usually the worst case.
@@ -283,6 +321,35 @@ O(n²):      10,000 s
 ```notes
 8 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
 9 = "The code didn't change; n did. It's the page's \"works on my machine\"."
+```
+
+```python name=estimate.py
+import math
+
+base = 1.0  # s, measured with n0
+n0 = 1_000  # in the test
+n1 = 100_000  # in production
+r = n1 / n0  # n grew 100x
+
+lin = round(base * r)
+nlog = round(base * r * math.log(n1) / math.log(n0))
+quad = round(base * r * r)
+
+for name, s in (("O(n):", lin), ("O(n log n):", nlog), ("O(n²):", quad)):
+    print(f"{name:<11} {s:>6,} s")
+print(f"~{quad / 3600:.1f} h at O(n²)")
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10,000 s
+~2.8 h at O(n²)
+```
+
+```notes
+9 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
+10 = "The code didn't change; n did. It's the page's \"works on my machine\"."
 ```
 
 ## incidente-relatorio.log
@@ -417,6 +484,38 @@ HashSet: 20000 steps, 3333 common
 ```notes
 21 = "One pass: O(n). This is where you pay the memory."
 25 = "Each lookup goes straight to the slot: O(1) on average."
+```
+
+```python name=intersection.py
+a = [i * 2 for i in range(1, 3_001)]  # even numbers
+b = [i * 3 for i in range(1, 3_001)]  # multiples of 3
+
+steps = common = 0
+for x in a:
+    for y in b:
+        steps += 1
+        if x == y:
+            common += 1
+print(f"two loops: {steps} steps, {common} common")
+
+seen = set(a)
+steps = len(a)
+common = 0
+for y in b:
+    steps += 1
+    if y in seen:
+        common += 1
+print(f"set: {steps} steps, {common} common")
+```
+
+```output
+two loops: 9000000 steps, 1000 common
+set: 6000 steps, 1000 common
+```
+
+```notes
+12 = "One pass: O(n). This is where you pay the memory."
+17 = "Each lookup goes straight to the slot: O(1) on average."
 ```
 
 # Going deeper: what the interviewer digs into

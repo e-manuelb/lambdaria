@@ -157,6 +157,46 @@ last of 1000000: 20 guesses
 14 = "The middle was already checked: cut with ±1."
 ```
 
+```python name=binary_search.py
+def search(items, target):
+    low, high = 0, len(items) - 1
+    guesses = 0
+    while low <= high:
+        mid = (low + high) // 2
+        guesses += 1
+        if items[mid] == target:
+            print(f"{guesses} guesses")
+            return mid
+        if items[mid] > target:
+            high = mid - 1
+        else:
+            low = mid + 1
+    return None
+
+
+print("63 in 1..100: ", end="")
+search(range(1, 101), 63)
+
+# worst case: search for the last one
+for n in (100, 200, 1_000_000):
+    print(f"last of {n}: ", end="")
+    search(range(1, n + 1), n)
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+4 = "As long as someone is left to look at."
+5 = "A Python int never overflows, so this sum is safe here. With fixed-size integers it isn't: Ch. 3."
+11 = "The middle was already checked: cut with ±1."
+18 = "A range works out any position on the spot: direct access, with no list built."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -273,6 +313,30 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 ```notes
 18 = "k linear searches: k · n."
 19 = "Sorting, O(n log n), plus k binary searches of log n."
+```
+
+```python name=sort_pays_off.py
+import math
+
+n = 1_000_000
+log = math.log2(n)
+for k in (1, 20, 1000):
+    linear = k * n  # k linear searches
+    sort = round(n * log + k * log)  # sort once, then k binary searches
+    winner = "linear" if linear < sort else "sort"
+    a, b = (f"{v:,}" for v in (linear, sort))
+    print(f"k={k}: {a} x {b}, {winner} wins")
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sort wins
+k=1000: 1,000,000,000 x 19,951,500, sort wins
+```
+
+```notes
+6 = "k linear searches: k · n."
+7 = "Sorting, O(n log n), plus k binary searches of log n."
 ```
 
 ```panel
@@ -492,6 +556,100 @@ title = "What binary_search returns"
 lines = [
   "Found: **Ok(index)**. Not found: **Err(insertion point)**, where to insert to keep the order.",
   "With duplicates, the Ok is any one occurrence. The first comes from **partition_point**.",
+]
+```
+
+# Writing it bug-free and reading what bisect returns {track=python}
+
+- Every line comes from the invariant: if the target exists, it's between lo and hi, so a loop with < and cuts with mid + 1 and mid.
+- A Python int never overflows, so (lo + hi) // 2 is safe; in a fixed 32-bit integer the sum wraps, and lo + (hi - lo) // 2 doesn't.
+- bisect returns a position, never -1: I check that it is inside the list and holds the target.
+- bisect_left gives the first occurrence; bisect_right, the position after the last one.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+Invariant: **if the target exists, it is in [lo, hi)**, a half-open range.
+Start with `lo = 0` and `hi = len(a)`: the whole list.
+`while lo < hi`: the range is not empty yet.
+Cuts `lo = mid + 1` and `hi = mid`: `a[mid]` was already checked, and the range always shrinks.
+Middle: `(lo + hi) // 2`. A Python `int` never overflows; a 32-bit integer (NumPy, C) wraps: use `lo + (hi - lo) // 2`.
+Loop ended: the target doesn't exist. Getting the ±1 wrong means an infinite loop or a skipped item.
+`bisect` runs this loop for you and returns the **insertion point**: test `i < len(a) and a[i] == target`.
+```
+
+```notes
+4 = "With lo == hi the range is empty: no item left to check."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-3}}
+
+## safe_midpoint.py
+
+```python
+from ctypes import c_int32
+
+lo, hi = 1_500_000_000, 2_000_000_000  # indexes near the int32 limit
+print("Python int:", (lo + hi) // 2)
+
+# what a fixed 32-bit integer (NumPy, C, a database column) keeps
+print("int32 sum:", c_int32(lo + hi).value)
+print("int32 mid:", c_int32(lo + hi).value // 2)
+
+print("lo + (hi - lo) // 2:", c_int32(lo + (hi - lo) // 2).value)
+```
+
+```output
+Python int: 1750000000
+int32 sum: -794967296
+int32 mid: -397483648
+lo + (hi - lo) // 2: 1750000000
+```
+
+```notes
+7 = "`c_int32` keeps only 32 bits, like a NumPy int32: the sum goes negative."
+10 = "The difference hi - lo is small, so this sum never leaves the range."
+```
+
+## first_occurrence.py
+
+```python
+from bisect import bisect_left, bisect_right
+
+a = [10, 20, 20, 20, 30]
+i = bisect_left(a, 20)
+print("bisect_left, 20:", i, "found:", i < len(a) and a[i] == 20)
+print("bisect_right, 20:", bisect_right(a, 20))
+
+j = bisect_left(a, 25)
+print("bisect_left, 25:", j, "found:", j < len(a) and a[j] == 25)
+
+j = bisect_left(a, 99)
+print("bisect_left, 99:", j, "found:", j < len(a) and a[j] == 99)
+```
+
+```output
+bisect_left, 20: 1 found: True
+bisect_right, 20: 4
+bisect_left, 25: 4 found: False
+bisect_left, 99: 5 found: False
+```
+
+```notes
+4 = "With duplicates, the first of them."
+6 = "The position right after the last 20."
+11 = "99 lands at len(a), past the end of the list."
+```
+
+```panel
+kind = "text"
+title = "What bisect returns"
+lines = [
+  "Always a **position** between 0 and len(a): where the target is, or where it would go to keep the order.",
+  "It never says \"not found\": compare **a[i]** with the target, after checking that i is inside the list.",
 ]
 ```
 

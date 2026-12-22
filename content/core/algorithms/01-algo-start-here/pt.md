@@ -156,6 +156,44 @@ O(log n) ganha só +1 passo.
 10 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
 ```
 
+```python name=contar_passos.py
+# olhar um por um: até n passos
+def um_por_um(n):
+    return n
+
+
+# cortar ao meio até sobrar 1 carta
+def ao_meio(n):
+    passos = 1
+    while n > 1:
+        n //= 2
+        passos += 1
+    return passos
+
+
+print("     n | um por um | ao meio")
+for n in (16, 32, 64, 128, 256):
+    print(f"{n:6} | {um_por_um(n):9} | {ao_meio(n):7}")
+print("n dobrou: O(n) dobra junto.")
+print("O(log n) ganha só +1 passo.")
+```
+
+```output
+     n | um por um | ao meio
+    16 |        16 |       5
+    32 |        32 |       6
+    64 |        64 |       7
+   128 |       128 |       8
+   256 |       256 |       9
+n dobrou: O(n) dobra junto.
+O(log n) ganha só +1 passo.
+```
+
+```notes
+8 = "Começa em 1: conta a última carta virada. 16 cartas, 5 viradas, como no jogo da página."
+10 = "Cada volta joga fora metade do que sobrou. Por isso dobrar n custa só +1 volta."
+```
+
 # O que o Big O guarda e o que joga fora
 
 - Big O é a forma do crescimento de tempo ou memória, em geral no pior caso.
@@ -283,6 +321,35 @@ O(n²):      10.000 s
 ```notes
 8 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x o O(n)."
 9 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
+```
+
+```python name=estimar.py
+import math
+
+base = 1.0  # s, medido com n0
+n0 = 1_000  # no teste
+n1 = 100_000  # em produção
+r = n1 / n0  # n cresceu 100x
+
+lin = round(base * r)
+nlog = round(base * r * math.log(n1) / math.log(n0))
+quad = round(base * r * r)
+
+for nome, s in (("O(n):", lin), ("O(n log n):", nlog), ("O(n²):", quad)):
+    print(f"{nome:<11} {f'{s:,}'.replace(',', '.'):>6} s")
+print(f"~{quad / 3600:.1f} h no O(n²)".replace(".", ","))
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10.000 s
+~2,8 h no O(n²)
+```
+
+```notes
+9 = "log 100.000 ÷ log 1.000 = 5 ÷ 3: só ~1,7x a mais que O(n)."
+10 = "O código não mudou; o n mudou. É o \"na minha máquina funciona\" da página."
 ```
 
 ## incidente-relatorio.log
@@ -417,6 +484,38 @@ HashSet: 20000 passos, 3333 comuns
 ```notes
 21 = "Uma passada: O(n). É aqui que você paga a memória."
 25 = "Cada consulta vai direto à gaveta: O(1) em média."
+```
+
+```python name=interseccao.py
+a = [i * 2 for i in range(1, 3_001)]  # pares
+b = [i * 3 for i in range(1, 3_001)]  # múltiplos de 3
+
+passos = comuns = 0
+for x in a:
+    for y in b:
+        passos += 1
+        if x == y:
+            comuns += 1
+print(f"dois laços: {passos} passos, {comuns} comuns")
+
+vistos = set(a)
+passos = len(a)
+comuns = 0
+for y in b:
+    passos += 1
+    if y in vistos:
+        comuns += 1
+print(f"set: {passos} passos, {comuns} comuns")
+```
+
+```output
+dois laços: 9000000 passos, 1000 comuns
+set: 6000 passos, 1000 comuns
+```
+
+```notes
+12 = "Uma passada: O(n). É aqui que se paga a memória."
+17 = "Cada busca vai direto à gaveta: O(1) em média."
 ```
 
 # Mais fundo: o que o entrevistador cava

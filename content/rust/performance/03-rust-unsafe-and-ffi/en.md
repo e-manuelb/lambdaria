@@ -253,17 +253,17 @@ warning: `safety_contract` (bin "safety_contract") generated 1 warning
 
 ````md
 # Undefined behavior and Miri
-- Undefined behavior is not "a crash". It is a broken promise to the compiler, which optimizes as if the promise held. Afterwards anything may happen: the right output, a wrong one, or a crash far from the cause.
-- In `unsafe` code, the usual causes are: an out-of-bounds or dangling access, a misaligned read, an invalid value (a `bool` that is not 0 or 1), two live `&mut` to the same data, and a data race.
-- So running the program is a weak test. The first example shows the defined side: `get` answers `None` and indexing panics with a message. An unchecked read at the same index defines nothing.
-- Miri is an interpreter that tracks every pointer and allocation, and stops at the first operation that is UB. It is slow and sees only the paths your tests take, so run it on the tests. No example prints its output.
+- Undefined behavior is a broken promise to the compiler, so anything may happen afterwards.
+- Usual causes: out-of-bounds or dangling access, misaligned read, invalid value (a `bool` that is not 0 or 1), two live `&mut`, data race.
+- Running the program is a weak test. `get` answers `None` and indexing panics; an unchecked read defines nothing.
+- Miri interprets the program and stops at the first UB. It sees only the paths your tests take.
 
 ```bash
 rustup toolchain install nightly --component miri
 cargo +nightly miri test
 ```
 
-- The second example puts `debug_assert!` at the start of an `unsafe fn`: a debug build panics with a clear message when the contract breaks, and release pays nothing.
+- A `debug_assert!` in an `unsafe fn` panics in debug builds; release pays nothing.
 - See Rust Book ch. 20.1.
 ````
 
@@ -329,6 +329,10 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 15 = "This call breaks the contract, and the debug build catches it."
 ```
 
+## incident-misaligned.log
+
+{{quiz:c3-incident-1}}
+
 # `extern "C"` behind a safe wrapper
 
 - An `extern "C"` block declares a function of a C library.
@@ -339,10 +343,10 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ```md
 # `extern "C"` behind a safe wrapper
-- In the 2024 edition you declare C functions in an `unsafe extern "C"` block, with C-compatible types such as `c_char` and `i32`. The system C library has `strlen` and `abs`. The compiler cannot see C code, so every call is `unsafe`, and the declaration is a promise.
-- Declare it once, in one small module, and expose a safe function that builds valid arguments and checks preconditions. The first example uses a `CString`, which ends with a NUL byte and refuses one inside.
-- The second example wraps `abs`, which is undefined in C for the smallest `i32`, so the wrapper returns `None` first.
-- For structs shared with C, use `#[repr(C)]`: fields keep their order, with the padding C adds, as the third example prints. `repr(packed)` removes padding, and `repr(transparent)` is for a wrapper of one field.
+- In the 2024 edition you declare C functions in an `unsafe extern "C"` block, with C-compatible types such as `c_char` and `i32`. The system C library has `strlen` and `abs`. The compiler cannot see C, so every call is `unsafe`, and the declaration is a promise.
+- Declare it once, in one module, and expose a safe function that builds valid arguments and checks preconditions. The first example uses a `CString`, which ends with a NUL byte and refuses one inside.
+- The second wraps `abs`, which is undefined in C for the smallest `i32`, so the wrapper returns `None` first.
+- For structs shared with C, use `#[repr(C)]`: fields keep their order, with C padding, as the third example prints. `repr(packed)` removes padding, and `repr(transparent)` is for a wrapper of one field.
 - See Rust Book ch. 20.1.
 ```
 
@@ -456,7 +460,7 @@ align = 4
 # Extra: `unsafe` in dependencies, and `#![forbid(unsafe_code)]`
 - Safe code is only as safe as what it stands on. The standard library is full of `unsafe` blocks, written and reviewed so that its safe API cannot be misused. The crates you add are the same: many have some `unsafe`, and a bug in it can reach you, even if your crate has none.
 - You cannot remove it, but you can see it. Tools such as `cargo geiger` count the `unsafe` in a dependency tree, `cargo audit` checks the lock file against known advisories, and `cargo vet` records who reviewed which crate. Before you add a crate, ask if it needs `unsafe` for a reason you can see: C bindings, or a hot loop it measured.
-- For your own crates, say it in code: `#![forbid(unsafe_code)]` at the top of `main.rs` or `lib.rs`. The first example puts an `unsafe` block under it, and the build fails. In a workspace, `[lints.rust]` applies only to the package of its own manifest: write `unsafe_code = "forbid"` in `[workspace.lints.rust]` in the root `Cargo.toml`, and put `[lints]` with `workspace = true` in each member.
+- For your own crates, say it in code: `#![forbid(unsafe_code)]` at the top of `main.rs` or `lib.rs`. The first example puts an `unsafe` block under it, and the build fails. In a workspace, `[lints.rust]` applies only to the package of its own manifest: set `unsafe_code = "forbid"` once in `[workspace.lints.rust]` in the root `Cargo.toml`, and check how each member picks it up.
 - Levels differ. `#![deny(unsafe_code)]` is also an error, but an inner `#[allow(unsafe_code)]` can lift it. That suits a crate with one reviewed spot: deny everywhere, allow on one small item, with a `reason`, as in the second example. `forbid` cannot be lifted, so use it when there is no such spot.
 - The lint covers `unsafe` blocks, `unsafe fn` and `unsafe impl` written in your crate. It does not look at dependencies or at what a macro expands from another crate.
 - See it in Lambdaria: `git grep unsafe crates` prints nothing, so every crate of the game could carry `forbid`. The dependencies and the standard library still hold `unsafe`.
@@ -527,3 +531,7 @@ None
 1 = "Deny for the whole crate."
 4 = "The exception sits on one function, with its reason."
 ```
+
+## incident-audit.log
+
+{{quiz:c5-incident-1}}

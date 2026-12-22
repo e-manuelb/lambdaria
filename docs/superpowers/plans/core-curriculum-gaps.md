@@ -103,19 +103,25 @@ A third pass deepened the syllabus of the API design, API security, unit testing
 - `staff-engineer` moves up to **P2 and B5**: the role and archetypes; orienting in the organization (where you are, the terrain, where you are going); technical vision vs strategy; choosing projects; leading a big project and diagnosing a stalled one; influence at scale and being a role model.
 - **Further reading:** each of these masters may end with one Further reading line (title, author, chapter only). The Tech Lead gives the entries in each batch's task message.
 
-## Game mechanics for M6–M8 and bosses (to fold into those plans)
+## Game mechanics: group exercises, puzzles and bosses
 
-Original scenarios only. The Tech Lead adds them when writing the M6 (duels), M7 (studying together) and M8 (group battle) plans, and to island bosses:
+Original scenarios only.
+
+The group exercises and puzzles are not part of M6 (duels), M7 (studying together) or M8 (group battle). They get a plan of their own, written after M7 and M8. Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review.
+
+**For the plan of their own:**
 - **Saga puzzle** (duel or chapter question): a business flow plus constraints; the player picks the communication/consistency/coordination mix; the server judges the trade-offs.
-- **Stability incident boss** (`resilience` or `production-readiness`): attacks are production failures (retry storm, slow dependency, unbounded query, stampede after a cache flush); answers are patterns (timeout, circuit breaker, bulkhead, load shedding, pagination, jittered backoff). Uses the existing incident format.
 - **Architecture kata** (group battle / studying together): short brief; the group votes the top 3 characteristics, then the style; the server scores against expected trade-offs.
-- **Event storming room** (M7): a shared timeline; events, then commands, policies, aggregates and bounded contexts.
-- **Production-readiness review** (boss of the island holding `production-readiness`): a service card with hidden defects found against a clock.
+- **Event storming room** (studying together): a shared timeline; events, then commands, policies, aggregates and bounded contexts.
 - **Risk storming** (group): each player rates risk on parts of a diagram; the group converges.
+- **Authorization puzzle** (duel or chapter question): users, resources and rules; the player picks RBAC, ABAC or capabilities and the server checks the fit.
+- **Evaluation room** (studying together): the group builds a small evaluation set for an AI feature and compares judges.
+
+**Bosses and chapter questions, unchanged:**
+- **Stability incident boss** (`resilience` or `production-readiness`): attacks are production failures (retry storm, slow dependency, unbounded query, stampede after a cache flush); answers are patterns (timeout, circuit breaker, bulkhead, load shedding, pagination, jittered backoff). Uses the existing incident format.
+- **Production-readiness review** (boss of the island holding `production-readiness`): a service card with hidden defects found against a clock.
 - **API review boss** (`http-security`, after B2): the boss shows a flawed API design (offset pagination on a changing list, a PATCH that wipes fields, a synchronous call for a ten-minute job, payment creation with no deduplication); each answer is the right pattern.
 - **Test triage** (chapter question type): a test is shown; the player classifies it as valuable, fragile or useless and picks why (behavior vs implementation).
-- **Authorization puzzle** (duel or chapter question): users, resources and rules; the player picks RBAC, ABAC or capabilities and the server checks the fit.
-- **Evaluation room** (M7, studying together): the group builds a small evaluation set for an AI feature and compares judges.
 
 ## Format change: `further_reading` (decided: adopt)
 
