@@ -467,15 +467,16 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 
 **Not visual:** QA only. Starts after Task 7A; can run in parallel with Tasks 9 to 12. **Conflict risk:** migration, `auth/routes.rs`, `privacy.rs`.
 
-**Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `tests/it/appeals.rs`; modify `routes.rs`, `auth/routes.rs`, `privacy.rs`.
+**Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `auth/moderation.rs` (the player's routes), `tests/it/appeals.rs`, `tests/logs/appeal_logs.rs`; modify `shared/moderation.rs`, `routes.rs`, `auth/routes.rs`, `privacy.rs`.
 
 **Behavior:**
-- `POST /me/appeal`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player.
-- `GET /mod/appeals` and `POST /mod/appeals/{id}/decide`: owner only; keep, or lift. An appeal is never decided automatically. The player sees "kept" or "lifted".
-- `GET /me/reports`: the player's own reports from the last 30 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen` clears it. If the reported account is gone, the answer is the same `not_acted` text, so it reveals nothing.
-- The appeal joins the export of its author. `reports_filed` gains `decided_at`; `status` already goes out.
+- `POST /me/appeal`, body `{sanction, text}`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player. `/me` gives the `id` of the active ban and mute.
+- `/me` gains `appeals`: the player's appeals, without the text, while the sanction is active and for 30 days after the decision. The player sees "kept" or "lifted".
+- `GET /mod/appeals?after=<id>` and `POST /mod/appeals/{id}/decide`, body `{outcome}`: owner only; keep, or lift. An appeal is never decided automatically, and leaves the list when its sanction is over. An owner neither sees nor decides their own.
+- `GET /me/reports`: the player's own reports from the last 30 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen`, body `{ids}` (up to 100), clears it for those reports, so an answer that arrived after the list was read stays news. If the reported account is gone, the answer is the same `not_acted` text, so it reveals nothing.
+- The appeal joins the export of its author. `reports_filed` gains `decided_at`; `status` already goes out. Deleting the account erases the text of its appeals (ADR 048).
 
-- [ ] **Step 1: Failing tests.** `one_appeal_per_sanction`, `banned_can_appeal`, `cannot_appeal_someone_elses`, `only_the_owner_decides`, `lifting_by_appeal_opens_at_once`, `reporter_sees_outcome_only`, `appeal_in_export`, `no_appeal_text_in_logs`.
+- [ ] **Step 1: Failing tests.** `one_appeal_per_sanction`, `banned_can_appeal`, `cannot_appeal_someone_elses`, `only_the_owner_decides`, `lifting_by_appeal_opens_at_once`, `reporter_sees_outcome_only`, `appeal_in_export`, `deleting_the_account_erases_the_appeal_text`, `no_appeal_text_in_logs`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): appeals and report outcomes`
 

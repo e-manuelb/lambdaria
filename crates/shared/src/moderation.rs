@@ -236,6 +236,82 @@ impl From<ModMessage> for String {
     }
 }
 
+/// The longest appeal, counted in `char`s, like a moderator's message.
+pub const MAX_APPEAL_CHARS: usize = 500;
+
+/// What a player writes to appeal a sanction: cleaned as a chat message is,
+/// and 1 to [`MAX_APPEAL_CHARS`] characters. No word is masked: whoever
+/// decides reads what was written.
+// Book ch. 5 (the newtype pattern): as in `ModMessage`, `parse` is the only
+// way in. With a type of its own, an appeal cannot be passed where a
+// moderator's message is expected, although both are text inside.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct AppealText(String);
+
+/// Why a text is not a valid appeal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppealTextError {
+    /// Nothing left once cleaned.
+    Empty,
+    /// More than [`MAX_APPEAL_CHARS`] characters once cleaned.
+    TooLong,
+}
+
+impl fmt::Display for AppealTextError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AppealTextError::Empty => write!(f, "the appeal is empty"),
+            AppealTextError::TooLong => {
+                write!(f, "the appeal is over {MAX_APPEAL_CHARS} characters")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AppealTextError {}
+
+impl AppealText {
+    /// Cleans `raw` as a chat message is cleaned and checks its length.
+    // Book ch. 9 (errors as values): a bad text is an expected answer, so it
+    // is an `Err` the caller must look at, not a panic.
+    pub fn parse(raw: &str) -> Result<AppealText, AppealTextError> {
+        let text = clean_line(raw);
+        match text.chars().count() {
+            0 => Err(AppealTextError::Empty),
+            n if n > MAX_APPEAL_CHARS => Err(AppealTextError::TooLong),
+            _ => Ok(AppealText(text)),
+        }
+    }
+
+    /// The cleaned text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// Written by hand, where a derived one would print the text: it must not
+// reach a log, not even by mistake.
+impl fmt::Debug for AppealText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppealText").finish_non_exhaustive()
+    }
+}
+
+impl TryFrom<String> for AppealText {
+    type Error = AppealTextError;
+
+    fn try_from(raw: String) -> Result<AppealText, AppealTextError> {
+        AppealText::parse(&raw)
+    }
+}
+
+impl From<AppealText> for String {
+    fn from(text: AppealText) -> String {
+        text.0
+    }
+}
+
 /// What a moderator decides about a report.
 // Book ch. 6 (enums): each decision carries only its own data, so a
 // dismissal cannot have a length and a sanction cannot lack one.
@@ -437,6 +513,8 @@ pub struct SanctionView {
 /// it or that a report led to it, which protects both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnSanction {
+    /// Names the sanction in an [`AppealRequest`].
+    pub id: i64,
     pub kind: SanctionKind,
     pub rule: ReportCategory,
     /// The moderator's message.
@@ -567,6 +645,167 @@ pub struct Appointment {
     pub name: String,
     /// Whether the account is a moderator now; `false` without `confirm`.
     pub stored: bool,
+}
+
+/// What the owner decided about an appeal. On the wire and in the database
+/// it is its stable id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppealOutcome {
+    /// The sanction goes on.
+    Kept,
+    /// The sanction ended with the decision.
+    Lifted,
+}
+
+impl AppealOutcome {
+    /// Every outcome.
+    pub const ALL: [AppealOutcome; 2] = [AppealOutcome::Kept, AppealOutcome::Lifted];
+
+    /// The stable id, as on the wire and in the database.
+    pub fn id(self) -> &'static str {
+        match self {
+            AppealOutcome::Kept => "kept",
+            AppealOutcome::Lifted => "lifted",
+        }
+    }
+
+    /// The outcome with exactly this id, or `None` for any other text.
+    pub fn from_id(id: &str) -> Option<AppealOutcome> {
+        AppealOutcome::ALL
+            .into_iter()
+            .find(|outcome| outcome.id() == id)
+    }
+}
+
+/// What a player sends to appeal a sanction of theirs, once per sanction.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppealRequest {
+    /// The [`OwnSanction::id`]. The kind alone would not do: a sanction
+    /// replaced meanwhile would be appealed in place of the one the player
+    /// read about.
+    pub sanction: i64,
+    pub text: AppealText,
+}
+
+// By hand, as for `AppealText`: neither the text nor the id may be printed.
+impl fmt::Debug for AppealRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppealRequest").finish_non_exhaustive()
+    }
+}
+
+/// An appeal, as the player who sent it reads it. It has no id of its own:
+/// it is named by its sanction. It never says who decided it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnAppeal {
+    /// The sanction it is about.
+    pub sanction: i64,
+    pub kind: SanctionKind,
+    pub sent_at: u64,
+    /// `None` while it waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<AppealOutcome>,
+}
+
+/// One appeal that waits, as the owner reads it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppealEntry {
+    /// The sanction's id, which also names the appeal.
+    pub id: i64,
+    /// The player's display name.
+    pub name: String,
+    pub sent_at: u64,
+    /// What the player wrote.
+    pub text: String,
+    pub sanction: SanctionView,
+    /// What the player was told with the sanction.
+    pub message: String,
+    /// The report that led to the sanction, if there was one and it is
+    /// still stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_id: Option<i64>,
+}
+
+// By hand: it holds the text, a name and the message.
+impl fmt::Debug for AppealEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppealEntry").finish_non_exhaustive()
+    }
+}
+
+/// What the owner sends to decide an appeal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppealDecision {
+    pub outcome: AppealOutcome,
+}
+
+/// What a reporter is told about a report of theirs, and no more: which
+/// sanction it was, and whether there is still someone to sanction, is not
+/// theirs to know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportOutcome {
+    /// Waiting for a decision.
+    Open,
+    /// Something was done.
+    Acted,
+    /// Nothing was done.
+    NotActed,
+}
+
+impl ReportOutcome {
+    /// Every outcome.
+    pub const ALL: [ReportOutcome; 3] = [
+        ReportOutcome::Open,
+        ReportOutcome::Acted,
+        ReportOutcome::NotActed,
+    ];
+
+    /// The stable id, as on the wire.
+    pub fn id(self) -> &'static str {
+        match self {
+            ReportOutcome::Open => "open",
+            ReportOutcome::Acted => "acted",
+            ReportOutcome::NotActed => "not_acted",
+        }
+    }
+
+    /// The outcome with exactly this id, or `None` for any other text.
+    pub fn from_id(id: &str) -> Option<ReportOutcome> {
+        ReportOutcome::ALL
+            .into_iter()
+            .find(|outcome| outcome.id() == id)
+    }
+}
+
+/// The most reports a player's own list has, and the most ids one
+/// [`SeenRequest`] may name.
+pub const MAX_OWN_REPORTS: usize = 100;
+
+/// A report, as the player who made it reads it. It never names whom it was
+/// about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnReport {
+    pub id: i64,
+    pub reported_at: u64,
+    pub place: ReportPlace,
+    /// What the reporter wrote, if anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
+    pub outcome: ReportOutcome,
+}
+
+/// What a player sends once their list showed the outcomes of these reports.
+// The ids, and not a bare "I saw the list": that would also clear an answer
+// that arrived after the list was read, which nobody saw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeenRequest {
+    /// At most [`MAX_OWN_REPORTS`].
+    pub ids: Vec<i64>,
 }
 
 #[cfg(test)]

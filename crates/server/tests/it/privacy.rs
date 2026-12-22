@@ -374,6 +374,8 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(reports[0]["reported_id"], w.bia);
     assert_eq!(reports[0]["details"], "she was rude");
     assert_eq!(reports[0]["status"], "open");
+    assert_eq!(reports[0]["decided_at"], serde_json::Value::Null);
+    assert_eq!(reports[0]["outcome_seen_at"], serde_json::Value::Null);
 
     // Its own line copied into the context of the report it filed; the
     // same line in Bia's report about it stays out.
@@ -1006,6 +1008,10 @@ async fn export_shows_sanctions_without_moderator_or_reporter(pool: PgPool) {
             "starts_at": "2026-01-01T10:00:00Z",
             "ends_at": "2026-01-02T10:00:00Z",
             "lifted_at": "2026-01-01T12:00:00Z",
+            "appeal_text": null,
+            "appealed_at": null,
+            "appeal_outcome": null,
+            "appeal_decided_at": null,
         }])
     );
     assert_eq!(export["is_moderator"], false);

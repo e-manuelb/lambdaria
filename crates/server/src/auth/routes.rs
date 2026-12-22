@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use lambdaria_shared::moderation::OwnSanction;
+use lambdaria_shared::moderation::{OwnAppeal, OwnSanction};
 use lambdaria_shared::protocol::Lang;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -19,14 +19,16 @@ use super::{
     Account, AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in_even_banned,
 };
 use crate::AppState;
+use crate::moderation::appeals;
 use crate::moderation::sanctions::{self, ActiveSanctions};
 use crate::privacy::{self, PrivacyError};
 
 /// `GET /me`, `POST /me/profile`, `GET /me/export`, `POST /me/delete`,
-/// `GET /me/blocks`, `POST /me/blocks/{handle}/remove`, `POST
-/// /me/progress/claim`, `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and `GET
-/// /auth/github/callback`) and, with the `dev-login` feature only, `GET
-/// /auth/dev`.
+/// `GET /me/blocks`, `POST /me/blocks/{handle}/remove`, `POST /me/appeal`,
+/// `GET /me/reports`, `POST /me/reports/seen`, `POST /me/progress/claim`,
+/// `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and
+/// `GET /auth/github/callback`) and, with the `dev-login` feature only,
+/// `GET /auth/dev`.
 pub(crate) fn router() -> Router<AppState> {
     let router = Router::new()
         .route("/me", get(me))
@@ -35,6 +37,9 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/me/delete", post(delete))
         .route("/me/blocks", get(super::blocks::list))
         .route("/me/blocks/{handle}/remove", post(super::blocks::remove))
+        .route("/me/appeal", post(super::moderation::appeal))
+        .route("/me/reports", get(super::moderation::reports))
+        .route("/me/reports/seen", post(super::moderation::reports_seen))
         .route("/me/progress/claim", post(super::claim::claim))
         .route("/auth/logout", post(logout))
         .route("/auth/github/start", get(github_start))
@@ -67,10 +72,15 @@ pub(crate) struct MeView {
     ban: Option<OwnSanction>,
     /// The same for a chat mute. An older client ignores both fields.
     mute: Option<OwnSanction>,
+    /// The appeals it sent, of an active sanction or decided lately: how the
+    /// player reads "lifted" once the sanction is no longer shown.
+    appeals: Vec<OwnAppeal>,
+    /// How many reports in `GET /me/reports` have an answer it has not seen.
+    reports_news: u32,
 }
 
 impl MeView {
-    /// The view of `account`, with its sanctions as they are now;
+    /// The view of `account`, with its sanctions and appeals as they are now;
     /// `login_available` as in [`AppState`].
     pub(crate) async fn load(
         pool: &PgPool,
@@ -78,6 +88,13 @@ impl MeView {
         login_available: bool,
     ) -> Result<MeView, AuthError> {
         let ActiveSanctions { mute, ban } = sanctions::active(pool, account.id).await?;
+        let appeals = appeals::own(pool, account.id).await?;
+        // A banned player cannot open the list, so there is no news to show.
+        let reports_news = if account.banned {
+            0
+        } else {
+            appeals::reports_news(pool, account.id).await?
+        };
         // Book ch. 4 (ownership): asked before the fields below move out
         // of `account`.
         let needs_profile = account.needs_profile();
@@ -91,6 +108,8 @@ impl MeView {
             login_available,
             ban,
             mute,
+            appeals,
+            reports_news,
         })
     }
 }

@@ -25,12 +25,15 @@ pub(crate) const TIME_FORMAT: &str = r#"YYYY-MM-DD"T"HH24:MI:SS"Z""#;
 
 /// Why an export or a deletion was refused.
 // Book ch. 9 (own error type): the two routes share it. The session check
-// and the database fail through `Auth` (with `?`, thanks to the `From`
-// impls below); the other variants are this module's own rules.
+// fails through `Auth` and the database through `Db` (with `?`, thanks to
+// the `From` impls below); the others are this module's own rules.
 #[derive(Debug)]
 pub(crate) enum PrivacyError {
-    /// No session, or the database failed (see [`AuthError`]).
+    /// No session (see [`AuthError`]).
     Auth(AuthError),
+    /// The database failed. The error itself is dropped: its text can quote
+    /// a row, and here a row may hold what a player wrote.
+    Db,
     /// `POST /me/delete` without `{"confirm": true}`: 400.
     NotConfirmed,
     /// The request comes from another site's page: 403.
@@ -39,13 +42,16 @@ pub(crate) enum PrivacyError {
 
 impl From<AuthError> for PrivacyError {
     fn from(error: AuthError) -> Self {
-        PrivacyError::Auth(error)
+        match error {
+            AuthError::Database(_) => PrivacyError::Db,
+            other => PrivacyError::Auth(other),
+        }
     }
 }
 
 impl From<sqlx::Error> for PrivacyError {
-    fn from(error: sqlx::Error) -> Self {
-        PrivacyError::Auth(AuthError::Database(error))
+    fn from(_: sqlx::Error) -> Self {
+        PrivacyError::Db
     }
 }
 
@@ -53,6 +59,7 @@ impl fmt::Display for PrivacyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PrivacyError::Auth(error) => write!(f, "{error}"),
+            PrivacyError::Db => write!(f, "a personal data query failed"),
             PrivacyError::NotConfirmed => write!(f, "deletion not confirmed"),
             PrivacyError::OtherOrigin => write!(f, "request from another origin"),
         }
@@ -79,6 +86,10 @@ impl IntoResponse for PrivacyError {
     fn into_response(self) -> Response {
         match self {
             PrivacyError::Auth(error) => error.into_response(),
+            PrivacyError::Db => {
+                tracing::error!("{self}");
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
             PrivacyError::NotConfirmed => {
                 let body = Json(Refusal { reason: "confirm" });
                 (StatusCode::BAD_REQUEST, body).into_response()
@@ -99,12 +110,14 @@ impl IntoResponse for PrivacyError {
 ///
 /// Moderation (migration 0017): the account's own sanctions are here,
 /// without who gave them, the report behind them or its reporter, not even
-/// as an id. Other people's actions *on* the account stay out, since they
+/// as an id; the appeals it sent, without who decided them. Other people's
+/// actions *on* the account stay out, since they
 /// would show that it was reported. A moderator's own actions are here,
 /// without whom they were about.
 // Book ch. 8 (collections): one `Vec` per table, each row a small struct;
-// `Serialize` turns the whole tree into JSON in one call.
-#[derive(Debug, Serialize)]
+// `Serialize` turns the whole tree into JSON in one call. There is no
+// `Debug`: it would print the text of an appeal.
+#[derive(Serialize)]
 pub(crate) struct Export {
     pub exported_at: String,
     pub account: AccountRow,
@@ -206,6 +219,9 @@ pub(crate) struct ReportRow {
     details: Option<String>,
     status: String,
     created_at: String,
+    /// When a moderator decided it, and when the account saw the answer.
+    decided_at: Option<String>,
+    outcome_seen_at: Option<String>,
 }
 
 /// One of the account's own lines in the context copy of a report it
@@ -278,8 +294,10 @@ pub(crate) struct BuildResultRow {
 }
 
 /// A mute or a ban the account was given, with what it was told. A
-/// `lifted_at` means it ended early: lifted, or replaced by a newer one.
-#[derive(Debug, Serialize, sqlx::FromRow)]
+/// `lifted_at` means it ended early: lifted, or replaced by a newer one. The
+/// last four are the appeal, all `None` if it sent none.
+// No `Debug`, as for `Export`.
+#[derive(Serialize, sqlx::FromRow)]
 pub(crate) struct SanctionRow {
     kind: String,
     rule: String,
@@ -287,6 +305,10 @@ pub(crate) struct SanctionRow {
     starts_at: String,
     ends_at: String,
     lifted_at: Option<String>,
+    appeal_text: Option<String>,
+    appealed_at: Option<String>,
+    appeal_outcome: Option<String>,
+    appeal_decided_at: Option<String>,
 }
 
 /// One moderation action the account took: what and when. Whom it was
@@ -401,7 +423,9 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         reports_filed: rows(
             &mut tx,
             "SELECT id, reported_id, room, message_id, details, status,
-                    to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+                    to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
+                    to_char(decided_at AT TIME ZONE 'UTC', $2) AS decided_at,
+                    to_char(outcome_seen_at AT TIME ZONE 'UTC', $2) AS outcome_seen_at
              FROM reports WHERE reporter_id = $1 ORDER BY id",
             account,
         )
@@ -468,10 +492,12 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         .await?,
         sanctions: rows(
             &mut tx,
-            "SELECT kind, rule, message,
+            "SELECT kind, rule, message, appeal_text, appeal_outcome,
                     to_char(starts_at AT TIME ZONE 'UTC', $2) AS starts_at,
                     to_char(ends_at AT TIME ZONE 'UTC', $2) AS ends_at,
-                    to_char(lifted_at AT TIME ZONE 'UTC', $2) AS lifted_at
+                    to_char(lifted_at AT TIME ZONE 'UTC', $2) AS lifted_at,
+                    to_char(appealed_at AT TIME ZONE 'UTC', $2) AS appealed_at,
+                    to_char(appeal_decided_at AT TIME ZONE 'UTC', $2) AS appeal_decided_at
              FROM sanctions WHERE account_id = $1 ORDER BY id",
             account,
         )
@@ -496,7 +522,8 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 
 /// Deletes `account` and returns whether it existed.
 ///
-/// One `DELETE` in one transaction; the foreign keys do the rest
+/// In one transaction it empties the text of the account's appeals, which
+/// the player wrote, and deletes the account; the foreign keys do the rest
 /// (ADR 028):
 /// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
 ///   and blocks (both directions), the reports it filed with their
@@ -508,12 +535,28 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 ///   and its lines in other reports' copies, with the link to it nulled,
 ///   until their own 30-day purge. Its sanctions and the moderation
 ///   history, both what it did and what was done to it, also stay with the
-///   link nulled (migration 0017). Nothing purges those two yet: their
-///   purge arrives with Task 18 of the M9 plan.
+///   link nulled (migration 0017), and so do an appeal's dates and outcome
+///   (migration 0018). Nothing purges those two yet: their purge arrives
+///   with Task 18 of the M9 plan.
 pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, sqlx::Error> {
     // Book ch. 9 (? in a transaction): if any step fails, `?` returns and
     // `tx` is dropped without `commit`, so sqlx rolls everything back.
     let mut tx = pool.begin().await?;
+    // The account's lock first, as for an appeal and for a decision: with a
+    // sanction locked before it, this could wait for one of those while it
+    // waits for this. After the lock no new appeal can come in. A plain
+    // `FOR UPDATE`, the lock the `DELETE` needs anyway.
+    sqlx::query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE sanctions SET appeal_text = NULL
+         WHERE account_id = $1 AND appeal_text IS NOT NULL",
+    )
+    .bind(account)
+    .execute(&mut *tx)
+    .await?;
     let deleted = sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account)
         .execute(&mut *tx)
