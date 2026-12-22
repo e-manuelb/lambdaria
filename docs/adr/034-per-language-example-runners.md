@@ -1458,7 +1458,7 @@ are those of a report, recognised by its real header: from
 `==N==ERROR: <name>Sanitizer` or `WARNING: ThreadSanitizer: ... (pid=N)` to
 its `SUMMARY:` line; a `file:line:column: runtime error:` line with its notes
 and stack frames; a sanitizer's `SUMMARY:` or `==N==WARNING:` line; a libc++
-hardening or `assert` failure line; and, when the output has Valgrind's banner
+hardening assertion line; and, when the output has Valgrind's banner
 or summaries, the lines starting with `==N==` or `--N--`. In compile and tidy
 modes, and in a failed build or check, every line is the tool's, except the
 source lines a diagnostic quotes.

@@ -156,10 +156,14 @@ fn hide_valgrind_pids(text: &str) -> String {
 }
 
 /// Takes what AddressSanitizer writes after its `SUMMARY:` line: the shadow
-/// bytes, their legend and `==N==ABORTING`.
+/// bytes and their legend, or the `==N==HINT:` of errors such as a mismatched
+/// `delete`, up to `==N==ABORTING`.
 fn drop_shadow_bytes<'a>(lines: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>) {
     let aborting = pattern(r"^==(\d+|N)==ABORTING");
-    let starts = |line: &&str| line.starts_with("Shadow bytes around") || aborting.is_match(line);
+    let hint = pattern(r"^==(\d+|N)==HINT: ");
+    let starts = |line: &&str| {
+        line.starts_with("Shadow bytes around") || hint.is_match(line) || aborting.is_match(line)
+    };
     if lines.peek().is_some_and(starts) {
         for line in lines.by_ref() {
             if aborting.is_match(line) {
@@ -400,6 +404,29 @@ mod tests {
         );
         // A hexadecimal number that the program prints stays.
         assert_eq!(normalized("mask = 0xff"), "mask = 0xff");
+    }
+
+    #[test]
+    fn a_hint_after_the_summary_goes_with_aborting() {
+        let run = |pid: u32| {
+            normalized(&format!(
+                "=={pid}==ERROR: AddressSanitizer: alloc-dealloc-mismatch on 0x1\n\
+                 SUMMARY: AddressSanitizer: alloc-dealloc-mismatch a.c:1 in main\n\
+                 =={pid}==HINT: if you don't care about these errors you may set \
+                 ASAN_OPTIONS=alloc_dealloc_mismatch=0\n\
+                 =={pid}==ABORTING\nbye pid={pid}"
+            ))
+        };
+        assert_eq!(
+            run(111),
+            "==N==ERROR: AddressSanitizer: alloc-dealloc-mismatch on 0x0\n\
+             SUMMARY: AddressSanitizer: alloc-dealloc-mismatch a.c:1 in main\n\
+             bye pid=111"
+        );
+        assert_eq!(
+            run(111).replace("bye pid=111", ""),
+            run(222).replace("bye pid=222", "")
+        );
     }
 
     #[test]
