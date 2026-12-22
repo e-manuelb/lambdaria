@@ -506,7 +506,13 @@ pub fn ChatPanel(
                     enterkeyhint="send"
                     aria-label=move || t(lang.get(), room_keys(room()).input)
                     placeholder=move || {
-                        let key = if wide.get() { "chat-placeholder-desktop" } else { "chat-placeholder" };
+                        // The browser shows it only while the field is empty.
+                        // Book ch. 6 (match): the two facts pick the hint.
+                        let key = match (wide.get(), typing.get()) {
+                            (true, false) => "chat-placeholder-desktop",
+                            (true, true) => "chat-placeholder-desktop-focused",
+                            (false, _) => "chat-placeholder",
+                        };
                         t(lang.get(), key)
                     }
                     prop:value=move || draft.get()
