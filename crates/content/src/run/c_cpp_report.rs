@@ -38,16 +38,24 @@ const SANITIZER_HEADER: &str =
 const THREAD_HEADER: &str = r"^WARNING: ThreadSanitizer: .*\(pid=(\d+|N)\)$";
 /// UndefinedBehaviorSanitizer's first line.
 const UNDEFINED_HEADER: &str = r"^\S.*:\d+:\d+: runtime error: ";
-/// What may follow that line in the same report: notes and stack frames.
-const UNDEFINED_MORE: &str = r"^0x[0-9a-f]+: note: |^\s+#\d+ 0x[0-9a-f]+ ";
+/// What may follow that line in the same report: notes, with or without an
+/// address, and stack frames.
+const UNDEFINED_MORE: &str = r"^0x[0-9a-f]+: note: |^\S.*:\d+:\d+: note: |^\s+#\d+ 0x[0-9a-f]+ ";
+/// The memory a note with an address shows under it: the bytes, the `^` line
+/// and the name of what is there.
+const MEMORY_DUMP: &str = concat!(
+    r"^\s+(([0-9a-f]{2}|\?\?)( +|$))+$|^\s+\^~*\s*$",
+    r"|^\s+(vptr for |invalid vptr)|^<memory cannot be printed>$",
+);
 /// Reports of one line: a sanitizer's summary or warning, and a libc++
 /// hardening assertion, which names a header of the LLVM folder.
 const ONE_LINE: &str = concat!(
     r"^SUMMARY: \w+Sanitizer: |^==(\d+|N)==WARNING: \w+Sanitizer",
     r"|^\S.*:\d+: (libc\+\+ Hardening )?assertion .* failed",
 );
-/// A line Valgrind writes, and the lines that show the output is Valgrind's.
-const VALGRIND_LINE: &str = r"^(==|--)(\d+|N)(==|--)( |$)";
+/// A line Valgrind writes, once its pid is hidden, and the banner and summary
+/// lines that show the output is Valgrind's and which pid it has.
+const VALGRIND_LINE: &str = r"^(==|--)N(==|--)( |$)";
 const VALGRIND_MARK: &str = r"(?m)^==(\d+|N)== (Memcheck, |HEAP SUMMARY:|ERROR SUMMARY: )";
 /// A source line quoted by a compiler diagnostic (`    7 |     code`).
 const QUOTED_SOURCE: &str = r"^\s*\d* \|( |$)";
@@ -86,6 +94,7 @@ fn split_reports(text: &str, source: Source) -> Vec<Line<'_>> {
     let thread = pattern(THREAD_HEADER);
     let undefined = pattern(UNDEFINED_HEADER);
     let undefined_more = pattern(UNDEFINED_MORE);
+    let memory_dump = pattern(MEMORY_DUMP);
     let one_line = pattern(ONE_LINE);
     let valgrind = pattern(VALGRIND_MARK)
         .is_match(text)
@@ -115,6 +124,11 @@ fn split_reports(text: &str, source: Source) -> Vec<Line<'_>> {
             found.push(Line::Report(line));
             while let Some(more) = lines.next_if(|more| undefined_more.is_match(more)) {
                 found.push(Line::Report(more));
+                if more.starts_with("0x") {
+                    while let Some(dump) = lines.next_if(|dump| memory_dump.is_match(dump)) {
+                        found.push(Line::Report(dump));
+                    }
+                }
             }
         } else if one_line.is_match(line) || valgrind.as_ref().is_some_and(|v| v.is_match(line)) {
             found.push(Line::Report(line));
@@ -123,6 +137,22 @@ fn split_reports(text: &str, source: Source) -> Vec<Line<'_>> {
         }
     }
     found
+}
+
+/// Writes `N` for the pid of every Valgrind process in `text`, wherever it
+/// is: a report line may follow program output that has no final newline. Any
+/// other number between `==` is the program's and stays.
+fn hide_valgrind_pids(text: &str) -> String {
+    let pids: Vec<String> = pattern(VALGRIND_MARK)
+        .captures_iter(text)
+        .map(|found| found[1].to_string())
+        .filter(|pid| pid != "N")
+        .collect();
+    if pids.is_empty() {
+        return text.to_string();
+    }
+    let pids = format!("(==|--)(?:{})(==|--)", pids.join("|"));
+    pattern(&pids).replace_all(text, "${1}N${2}").into_owned()
 }
 
 /// Takes what AddressSanitizer writes after its `SUMMARY:` line: the shadow
@@ -212,7 +242,11 @@ pub fn normalize_output(text: &str, file_name: &str, paths: &Paths, source: Sour
     let banner = pattern(
         r"^==N== (Memcheck, a memory error detector|Copyright \(C\)|Using Valgrind|Command: )",
     );
-    let lines = split_reports(text, source);
+    let text = match source {
+        Source::Program => hide_valgrind_pids(text),
+        Source::Tool => text.to_string(),
+    };
+    let lines = split_reports(&text, source);
     // Book ch. 4 (ownership): the changed lines need an owner that outlives
     // the `Line`s borrowing from it, so they are all made first.
     let changed: Vec<String> = lines
@@ -494,6 +528,57 @@ mod tests {
             assert!(cut.starts_with(&format!("{program}\n")), "{cut}");
             assert!(cut.ends_with(&format!("\n{program}")), "{cut}");
         }
+    }
+
+    #[test]
+    fn an_undefined_behavior_stack_goes_on_after_the_memory_dump() {
+        for note in [
+            "0x55aa: note: pointer points here\n 00 00 00  01 00\n             ^ ",
+            "0x55aa: note: pointer points here\n<memory cannot be printed>",
+            "0x55aa: note: object is of type 'B'\n 00 00  20 1f\n        ^~~~~~~\n        vptr for 'B'",
+            "a.c:2:6: note: nonnull attribute specified here",
+        ] {
+            let text = format!(
+                "a.c:5:3: runtime error: x\n{note}\n\
+                 \x20   #0 0x1a in main /w/ex-0/a.c:5:3\n\
+                 \x20   #1 0x2b in __libc_start_main (/lib/libc.so.6+0x29d8f) (BuildId: ab12)\n\
+                 \x20   #2 0x3c in _start (/w/ex-0/app+0x2444) (BuildId: cd34)"
+            );
+            let cut = normalized(&text);
+            assert!(
+                cut.ends_with("\n    #0 0x0 in main a.c:5:3\n    ..."),
+                "{cut}"
+            );
+        }
+        // Without the note that announces it, such a line is the program's.
+        let text = "a.c:5:3: runtime error: x\n 00 0x1f";
+        assert!(normalized(text).ends_with("\n 00 0x1f"));
+    }
+
+    #[test]
+    fn a_valgrind_line_glued_to_program_output_loses_its_pid() {
+        let run = |pid: u32| {
+            normalized(&format!(
+                "=={pid}== Memcheck, a memory error detector\n\
+                 done=={pid}== \n=={pid}== HEAP SUMMARY:\n--{pid}-- note"
+            ))
+        };
+        assert_eq!(run(9), "done==N== \n==N== HEAP SUMMARY:\n--N-- note");
+        assert_eq!(run(9), run(10));
+    }
+
+    #[test]
+    fn a_pid_like_the_programs_stays_beside_a_valgrind_report() {
+        let run = |printed: u32| {
+            normalized(&format!(
+                "=={printed}== total\n==7== HEAP SUMMARY:\n==7== ERROR SUMMARY: 0 errors"
+            ))
+        };
+        assert_eq!(
+            run(12),
+            "==12== total\n==N== HEAP SUMMARY:\n==N== ERROR SUMMARY: 0 errors"
+        );
+        assert_ne!(run(12), run(99));
     }
 
     #[test]
