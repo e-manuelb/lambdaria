@@ -555,6 +555,304 @@ rasa:  [data, custo]
 
 {{quiz:c5-trap-1}}
 
+# Padrões comportamentais no back-end
+
+- Chain of Responsibility passa o pedido por elos; cada um trata, repassa ou encerra, e a ordem muda o que acontece.
+- State escreve num lugar só quais transições de um pedido são válidas, e recusa as outras.
+- Command transforma uma intenção em dado: entra numa fila, pode ser repetida e precisa de handler idempotente.
+
+
+## ideia.md
+
+```md
+# Quem trata, o que pode, o que foi pedido
+- **Chain of Responsibility**: filtros do Spring Security, `HandlerInterceptor` e middleware. Cada elo deixa seguir, ou não.
+- **State**: um pagamento "estornado" antes de "pago" é um bug. Tabela ou `enum` com as transições, num lugar só.
+- **Command**: "envie o recibo do pedido P1" vira um registro com os ids. É o lado de escrita do CQRS; a leitura vai por outro caminho.
+- Um job pode chegar duas vezes: o handler confere o estado.
+- **Mediator**: um objeto coordena os outros, que não se conhecem.
+- **Visitor**: em tipos `sealed` seus, um `switch` de padrões costuma bastar.
+```
+
+## Cadeia.java
+
+```java
+import java.util.*;
+import java.util.function.Function;
+
+public class Cadeia {
+    record Requisicao(String usuario, String rota,
+        int chamadas) {}
+
+    interface Elo {
+        String tratar(Requisicao r,
+            Function<Requisicao, String> proximo);
+    }
+
+    static final Elo AUTENTICACAO = (r, proximo) ->
+        r.usuario() == null ? "401" : proximo.apply(r);
+    static final Elo LIMITE = (r, proximo) ->
+        r.chamadas() > 100 ? "429" : proximo.apply(r);
+    static final Elo LOG = (r, proximo) -> {
+        String status = proximo.apply(r);
+        System.out.println("  log " + r.rota()
+            + " " + status);
+        return status;
+    };
+
+    static String rodar(List<Elo> elos, int i,
+            Requisicao r) {
+        if (i == elos.size()) return "200";
+        return elos.get(i).tratar(r,
+            seguinte -> rodar(elos, i + 1, seguinte));
+    }
+
+    public static void main(String[] args) {
+        var anonimo = new Requisicao(null, "/saldo", 1);
+        var guloso = new Requisicao("bia", "/saldo", 101);
+        System.out.println("log na frente");
+        var a = List.of(LOG, AUTENTICACAO, LIMITE);
+        System.out.println(rodar(a, 0, anonimo));
+        System.out.println(rodar(a, 0, guloso));
+        System.out.println("log depois da autenticação");
+        var b = List.of(AUTENTICACAO, LOG, LIMITE);
+        System.out.println(rodar(b, 0, anonimo));
+        System.out.println(rodar(b, 0, guloso));
+    }
+}
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+39 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
+```
+
+## FluxoPedido.java
+
+```java
+import java.util.*;
+
+public class FluxoPedido {
+    enum Estado {
+        CRIADO, PAGO, ENVIADO, CANCELADO;
+
+        Set<Estado> seguintes() {
+            return switch (this) {
+                case CRIADO -> EnumSet.of(PAGO, CANCELADO);
+                case PAGO -> EnumSet.of(ENVIADO, CANCELADO);
+                case ENVIADO, CANCELADO ->
+                    EnumSet.noneOf(Estado.class);
+            };
+        }
+    }
+
+    // o comando é só dado: cabe numa fila
+    record Comando(String pedido, Estado alvo) {}
+
+    static final Map<String, Estado> pedidos =
+        new HashMap<>();
+
+    static String executar(Comando c) {
+        Estado atual = pedidos.get(c.pedido());
+        if (atual == c.alvo()) return "repetido, ignorado";
+        if (!atual.seguintes().contains(c.alvo()))
+            return "recusado: " + atual + " -> " + c.alvo();
+        pedidos.put(c.pedido(), c.alvo());
+        return "ok: " + atual + " -> " + c.alvo();
+    }
+
+    public static void main(String[] args) {
+        pedidos.put("P1", Estado.CRIADO);
+        var fila = new ArrayDeque<>(List.of(
+            new Comando("P1", Estado.ENVIADO),
+            new Comando("P1", Estado.PAGO),
+            new Comando("P1", Estado.PAGO),
+            new Comando("P1", Estado.ENVIADO),
+            new Comando("P1", Estado.CANCELADO)));
+        while (!fila.isEmpty())
+            System.out.println(executar(fila.poll()));
+    }
+}
+```
+
+```output
+recusado: CRIADO -> ENVIADO
+ok: CRIADO -> PAGO
+repetido, ignorado
+ok: PAGO -> ENVIADO
+recusado: ENVIADO -> CANCELADO
+```
+
+```notes
+18 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+25 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
+## incidente-fila.log
+
+{{quiz:c6-incident-1}}
+
+# Padrões estruturais: fachada e composição
+
+- Facade dá uma entrada simples para vários serviços; um BFF é a fachada feita para um tipo de cliente.
+- Composite trata uma regra e um grupo de regras pela mesma interface, e dá para aninhar.
+- Os dois cobram preço: a fachada vira classe-deus, e a árvore de regras esconde por que algo falhou.
+
+
+## ideia.md
+
+```md
+# Uma porta na frente, uma árvore por dentro
+- **Facade**: quem chama faz um pedido; a fachada orquestra os serviços e monta a resposta.
+- **BFF** (Backend for Frontend): um back-end por cliente (app, web), com o formato que cada tela pede.
+- Parte opcional fora do ar não precisa derrubar a tela inteira.
+- **Composite**: `todas`, `alguma` e as folhas têm a mesma interface. É a base do padrão Specification.
+- Cuidado: "todas" de uma lista vazia é verdadeiro.
+- **Bridge**: separa duas dimensões que variam (notificação e canal). **Flyweight**: compartilha a parte imutável de muitos objetos.
+```
+
+## Regras.java
+
+```java
+import java.util.*;
+
+public class Regras {
+    record Carrinho(int centavos, boolean primeiraCompra,
+        String uf) {}
+
+    interface Regra {
+        boolean vale(Carrinho c);
+    }
+
+    // folhas
+    static Regra minimo(int v) {
+        return c -> c.centavos() >= v;
+    }
+    static Regra naUf(String uf) {
+        return c -> c.uf().equals(uf);
+    }
+    static final Regra NOVATO = Carrinho::primeiraCompra;
+
+    // compostos: também são Regra
+    static Regra todas(Regra... partes) {
+        return c -> Arrays.stream(partes)
+            .allMatch(r -> r.vale(c));
+    }
+    static Regra alguma(Regra... partes) {
+        return c -> Arrays.stream(partes)
+            .anyMatch(r -> r.vale(c));
+    }
+
+    public static void main(String[] args) {
+        Regra freteGratis = alguma(
+            minimo(20_000),
+            todas(NOVATO, naUf("SP")));
+        var carrinhos = List.of(
+            new Carrinho(25_000, false, "BA"),
+            new Carrinho(5_000, true, "SP"),
+            new Carrinho(5_000, true, "BA"));
+        for (var c : carrinhos)
+            System.out.println(c.uf() + " "
+                + c.centavos() + " "
+                + freteGratis.vale(c));
+        System.out.println("todas() vazia: "
+            + todas().vale(carrinhos.get(2)));
+    }
+}
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+todas() vazia: true
+```
+
+```notes
+21 = "Um grupo devolve a mesma interface da folha: dá para pôr grupo dentro de grupo."
+42 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
+```
+
+## TelaInicial.java
+
+```java
+import java.util.*;
+import java.util.function.Supplier;
+
+public class TelaInicial {
+    record Resposta(String saudacao, int abertos,
+        List<String> sugestoes) {}
+
+    static class Fachada {
+        final Supplier<String> perfil;
+        final Supplier<List<String>> pedidos;
+        final Supplier<List<String>> vitrine;
+
+        Fachada(Supplier<String> perfil,
+                Supplier<List<String>> pedidos,
+                Supplier<List<String>> vitrine) {
+            this.perfil = perfil;
+            this.pedidos = pedidos;
+            this.vitrine = vitrine;
+        }
+
+        Resposta inicial() {
+            List<String> sugestoes;
+            try {
+                sugestoes = vitrine.get();
+            } catch (RuntimeException e) {
+                sugestoes = List.of(); // opcional
+            }
+            return new Resposta("Oi, " + perfil.get(),
+                pedidos.get().size(), sugestoes);
+        }
+    }
+
+    public static void main(String[] args) {
+        var fachada = new Fachada(
+            () -> "Lia",
+            () -> List.of("P7", "P9"),
+            () -> {
+                throw new IllegalStateException("fora");
+            });
+        System.out.println(fachada.inicial());
+    }
+}
+```
+
+```output
+Resposta[saudacao=Oi, Lia, abertos=2, sugestoes=[]]
+```
+
+```notes
+26 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
+```panel
+kind = "list"
+title = "Antes de criar a fachada"
+items = [
+  "Se ela só repassa uma chamada, ela não simplifica nada.",
+  "Regra de negócio fica nos serviços, não na fachada.",
+  "Uma fachada por caso de uso ou cliente, não uma para o sistema inteiro.",
+]
+```
+
+## armadilha-regras.java
+
+{{quiz:c7-trap-1}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Filtro @Component dentro da cadeia de segurança roda duas vezes.
