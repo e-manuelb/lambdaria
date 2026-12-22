@@ -258,7 +258,10 @@ mod tests {
         ("title", &["bg", "bg-2"]),
         ("link", &["bg", "bg-2"]),
         ("on-pri", &["pri", "pri-hover", "pri-press"]),
-        ("teal-text", &["teal-bg", "bg", "bg-2"]),
+        (
+            "teal-text",
+            &["teal-bg", "bg", "bg-2", "bg-hover", "ok-bg", "danger-bg"],
+        ),
         ("ok", &["ok-bg", "bg"]),
         ("danger", &["danger-bg", "bg", "bg-2"]),
         ("warn", &["warn-bg", "bg"]),
@@ -284,8 +287,9 @@ mod tests {
     /// Outlines, the focus ring and state marks, which need less.
     const EDGES: &[(&str, &[&str])] = &[
         ("focus", &["bg", "bg-2"]),
-        ("field-edge", &["bg", "bg-2", "bg-code"]),
-        ("edge", &["bg"]),
+        ("field-edge", &["bg", "bg-2", "bg-code", "bg-hover"]),
+        ("edge", &["bg", "bg-2"]),
+        ("edge-pri", &["bg", "bg-code"]),
         ("ok", &["bg"]),
         ("danger-edge", &["bg"]),
     ];

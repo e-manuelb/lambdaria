@@ -1,0 +1,731 @@
+/* The shared parts of the interface (M4.6 Task 4), as in the approved
+   reference: src/ui/parts.rs builds them, `?uiSheet` in a debug build shows
+   them all. Colours and sizes come only from styles/tokens.css, and every
+   class starts with `ui-`, so no older screen is touched.
+
+   The parts also stand inside <main>, which still has the old look (see
+   base.css), so each one sets its own font, text colour and focus ring. */
+:where(.ui-panel, .ui-btn, .ui-tab, .ui-tabs, .ui-input, .ui-face, .ui-key, .ui-box, .ui-switch,
+  .ui-row, .ui-state, .ui-chip, .ui-tip, .ui-progress) {
+  box-sizing: border-box;
+}
+/* `:where` weighs nothing, so each part's own rules win. */
+:where(.ui-panel, .ui-btn, .ui-tab, .ui-field, .ui-check, .ui-opt, .ui-row, .ui-state) {
+  margin: 0;
+  color: var(--text);
+  font: 400 var(--fs-body) / var(--lh) var(--font-text);
+  font-variant-ligatures: none;
+  color-scheme: var(--scheme);
+  -webkit-tap-highlight-color: transparent;
+}
+:where(.ui-btn, .ui-tab, .ui-row) {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+/* Read by screen readers, not seen. */
+.ui-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Icons (src/ui/icon.rs) ---- */
+.ui-line {
+  fill: var(--ico-line);
+}
+.ui-fill {
+  fill: var(--ico-fill);
+}
+.ui-metal {
+  fill: var(--ico-metal);
+}
+.ui-wood {
+  fill: var(--ico-wood);
+}
+.ui-glyph {
+  display: contents;
+}
+.ui-ico {
+  display: block;
+  flex: none;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+}
+
+/* ---- Panel, sheet, title ----
+   The outline is ::before and the surface is ::after, inset by the
+   outline's width. Only these two layers are cut in steps: the panel itself
+   is whole, so its shadow and the focus rings inside are too. */
+.ui-panel {
+  position: relative;
+  isolation: isolate;
+  padding: var(--s3) var(--s4);
+  filter: var(--shadow);
+}
+.ui-panel::before,
+.ui-panel::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: var(--step-panel);
+}
+.ui-panel::before {
+  inset: 0;
+  background: var(--edge);
+}
+.ui-panel::after {
+  inset: var(--bw);
+  background: var(--bg);
+}
+.ui-handle {
+  display: block;
+  width: 48px;
+  height: 4px;
+  margin: 0 auto var(--s2);
+  background: var(--line);
+}
+.ui-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.ui-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--title);
+  font: 600 var(--fs-h2) / 1.2 var(--font-title);
+  overflow-wrap: anywhere;
+}
+.ui-head > .ui-glyph > .ui-ico {
+  width: var(--icon-title);
+  height: var(--icon-title);
+}
+/* The part of a panel that scrolls. A focus ring reaches 4px out of its
+   part, and a box that scrolls cuts what leaves it: the padding gives the
+   ring its room and the margin takes the same back. */
+.ui-scroll {
+  overflow: auto;
+  margin: calc(-1 * var(--s1));
+  padding: var(--s1);
+  scroll-padding: var(--s1);
+}
+
+/* ---- Buttons ---- */
+.ui-btn {
+  --ui-edge: var(--edge-btn);
+  --ui-face: var(--bg-2);
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: var(--s2) 14px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.ui-btn::before,
+.ui-btn::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: var(--step-btn);
+}
+.ui-btn::before {
+  inset: 0;
+  background: var(--ui-edge);
+}
+.ui-btn::after {
+  inset: 1px;
+  background: var(--ui-face);
+}
+.ui-btn.ui-main {
+  --ui-edge: var(--edge-pri);
+  --ui-face: var(--pri);
+  --ico-line: var(--on-pri);
+  --ico-fill: var(--ico-fill-pri);
+  color: var(--on-pri);
+  font-weight: 700;
+}
+.ui-btn.ui-danger {
+  --ui-edge: var(--danger-edge);
+  --ui-face: var(--danger-bg);
+  --ico-line: var(--danger);
+  --ico-fill: color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger);
+}
+/* A button that stays down: the outline is twice as thick. */
+.ui-btn[aria-pressed="true"] {
+  --ui-edge: var(--edge);
+  --ui-face: var(--bg-hover);
+}
+.ui-btn[aria-pressed="true"]::after {
+  inset: 2px;
+}
+/* A finger leaves no pointer behind, so only a mouse lights a part up. */
+@media (hover: hover) {
+  .ui-btn:hover {
+    --ui-edge: var(--edge);
+    --ui-face: var(--bg-hover);
+  }
+  .ui-btn.ui-main:hover {
+    --ui-edge: var(--edge-pri);
+    --ui-face: var(--pri-hover);
+  }
+  .ui-btn.ui-danger:hover {
+    --ui-edge: var(--danger);
+    --ui-face: color-mix(in srgb, var(--danger) 18%, var(--bg));
+  }
+}
+.ui-btn:active {
+  top: 1px;
+  --ui-face: var(--bg-hover);
+}
+.ui-btn.ui-main:active {
+  --ui-face: var(--pri-press);
+}
+.ui-btn.ui-danger:active {
+  --ui-face: color-mix(in srgb, var(--danger) 26%, var(--bg));
+}
+.ui-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Three classes' weight, to win over hover, press and kind. */
+.ui-btn:disabled:disabled:disabled {
+  top: 0;
+  --ui-edge: var(--off-edge);
+  --ui-face: var(--off-bg);
+  --ico-line: var(--off-text);
+  --ico-fill: transparent;
+  --ico-metal: transparent;
+  --ico-wood: var(--off-text);
+  color: var(--off-text);
+  cursor: default;
+}
+.ui-btn.ui-square {
+  width: var(--touch);
+  padding: 0;
+}
+.ui-btn.ui-stacked {
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s2) 2px;
+  font-size: var(--fs-small);
+}
+/* Loading: the blocks take the place of the text, which stays there unseen
+   and keeps the button's width and its name. */
+.ui-btn[aria-busy="true"] {
+  cursor: default;
+}
+.ui-btn[aria-busy="true"] > :not(.ui-load) {
+  opacity: 0;
+}
+.ui-btn[aria-busy="true"] > .ui-glyph > .ui-ico {
+  opacity: 0;
+}
+.ui-btn > .ui-load {
+  position: absolute;
+}
+.ui-load {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+}
+.ui-load > * {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  opacity: 0.3;
+  animation: ui-blink 0.9s steps(1) infinite;
+}
+.ui-load > :nth-child(2) {
+  animation-delay: 0.3s;
+}
+.ui-load > :nth-child(3) {
+  animation-delay: 0.6s;
+}
+@keyframes ui-blink {
+  0% {
+    opacity: 1;
+  }
+  33% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-load > * {
+    animation: none;
+  }
+  .ui-load > :first-child {
+    opacity: 1;
+  }
+}
+
+/* ---- Tooltip ---- */
+.ui-tipped {
+  position: relative;
+  display: inline-flex;
+}
+.ui-tipped > .ui-btn {
+  flex: 1;
+}
+.ui-tip {
+  position: absolute;
+  z-index: 1;
+  display: none;
+  width: max-content;
+  max-width: 240px;
+  padding: 4px var(--s2);
+  background: var(--text);
+  color: var(--bg);
+  font: 400 var(--fs-label) / var(--lh) var(--font-mono);
+  font-variant-ligatures: none;
+  pointer-events: none;
+}
+.ui-tip.ui-above {
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.ui-tip.ui-below {
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.ui-tip.ui-left {
+  right: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.ui-tip.ui-right {
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* The close button is at the panel's edge: its tooltip stays inside. */
+.ui-head .ui-tip {
+  top: calc(100% + 6px);
+  right: 0;
+  bottom: auto;
+  left: auto;
+  transform: none;
+}
+@media (hover: hover) {
+  .ui-tipped:hover > .ui-tip {
+    display: block;
+  }
+}
+.ui-btn:focus-visible + .ui-tip {
+  display: block;
+}
+.ui-tipped.ui-quiet > .ui-tip {
+  display: none;
+}
+
+/* ---- Tabs ---- */
+.ui-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.ui-tab {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--s1);
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ui-tab[aria-selected="true"] {
+  border-bottom-color: var(--edge);
+  color: var(--title);
+}
+@media (hover: hover) {
+  .ui-tab:not([aria-selected="true"]):hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+}
+.ui-tab:focus-visible,
+.ui-tabpanel:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ui-tabpanel {
+  margin-top: var(--s3);
+}
+
+/* ---- Label chip ---- */
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px var(--s2);
+  border: 1px solid var(--teal);
+  background: var(--teal-bg);
+  color: var(--teal-text);
+  font: 400 var(--fs-label) / var(--lh) var(--font-mono);
+  font-variant-ligatures: none;
+  white-space: nowrap;
+}
+.ui-chip .ui-ico {
+  width: 16px;
+  height: 16px;
+}
+.ui-chip.ui-good {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.ui-chip.ui-bad {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.ui-chip.ui-off {
+  border-color: var(--off-edge);
+  background: var(--off-bg);
+  color: var(--muted);
+}
+
+/* ---- Text field ---- */
+.ui-field {
+  min-width: 0;
+}
+.ui-label {
+  display: block;
+  margin-bottom: var(--s1);
+  font-size: var(--fs-small);
+}
+.ui-input {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  padding: 0 var(--s3);
+  border: 1px solid var(--field-edge);
+  background: var(--bg-code);
+}
+.ui-input::before {
+  content: "λ";
+  /* The same with no words for a screen reader, where that is known. */
+  content: "λ" / "";
+  color: var(--teal);
+  font: 400 16px / 1 var(--font-mono);
+}
+/* The ring goes around the whole box, not the text alone. */
+.ui-input:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ui-input > input {
+  flex: 1;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: 400 14px / var(--lh) var(--font-mono);
+}
+.ui-input > input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.ui-input:has([aria-invalid="true"]) {
+  border-color: var(--danger-edge);
+  box-shadow: inset 0 0 0 1px var(--danger-edge);
+}
+.ui-input:has(:disabled) {
+  border-color: var(--off-edge);
+  background: var(--off-bg);
+}
+.ui-input:has(:disabled)::before,
+.ui-input > input:disabled,
+.ui-input > input:disabled::placeholder {
+  color: var(--off-text);
+  -webkit-text-fill-color: var(--off-text);
+}
+.ui-error {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--danger);
+  font-size: var(--fs-small);
+}
+.ui-error > * {
+  margin-top: 6px;
+}
+.ui-error > .ui-glyph > .ui-ico {
+  margin-top: 6px;
+}
+/* iOS zooms into a field with smaller letters. */
+@media (max-width: 699px) {
+  .ui-input > input {
+    font-size: 16px;
+  }
+}
+
+/* ---- Check box and switch ----
+   The real control lies unseen over the whole line, so all of it can be
+   pressed; the box beside it is only the drawing. */
+.ui-check {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+.ui-check > input,
+.ui-opt > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ui-check > input:disabled,
+.ui-opt > input:disabled {
+  cursor: default;
+}
+/* A link in the text stays over the control. */
+.ui-check a {
+  position: relative;
+}
+.ui-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--field-edge);
+  background: var(--bg-code);
+}
+.ui-box > .ui-glyph > .ui-ico {
+  width: 16px;
+  height: 16px;
+  visibility: hidden;
+}
+.ui-check > :checked + .ui-box {
+  border-color: var(--edge-pri);
+}
+.ui-check > :checked + .ui-box > .ui-glyph > .ui-ico {
+  visibility: visible;
+}
+.ui-switch {
+  display: flex;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border: 2px solid var(--field-edge);
+  background: var(--bg-code);
+}
+.ui-switch::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--field-edge);
+}
+.ui-check > :checked + .ui-switch {
+  justify-content: flex-end;
+  border-color: var(--edge-pri);
+  background: var(--pri);
+}
+.ui-check > :checked + .ui-switch::before {
+  background: var(--on-pri);
+}
+@media (hover: hover) {
+  .ui-check:hover > :enabled + .ui-box,
+  .ui-check:hover > :enabled:not(:checked) + .ui-switch {
+    background: var(--bg-hover);
+  }
+}
+.ui-check > :focus-visible + .ui-box,
+.ui-check > :focus-visible + .ui-switch {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ui-check > :disabled ~ * {
+  --ico-line: var(--off-text);
+  color: var(--off-text);
+}
+.ui-check > :disabled + .ui-box,
+.ui-check > :disabled + .ui-switch {
+  border-color: var(--off-edge);
+  background: var(--off-bg);
+}
+.ui-check > :disabled + .ui-switch::before {
+  background: var(--off-edge);
+}
+
+/* ---- Progress ---- */
+.ui-progress {
+  display: block;
+  width: 100%;
+  height: 12px;
+  border: 2px solid var(--edge);
+  background: var(--bg-code);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ui-progress::-webkit-progress-bar {
+  background: var(--bg-code);
+}
+.ui-progress::-webkit-progress-value {
+  background: var(--pri);
+}
+.ui-progress::-moz-progress-bar {
+  background: var(--pri);
+}
+
+/* ---- Answer option ---- */
+.ui-opt {
+  position: relative;
+  display: block;
+}
+.ui-face {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: var(--touch);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--field-edge);
+  background: var(--bg);
+}
+.ui-key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--teal);
+  color: var(--teal-text);
+  font: 400 var(--fs-small) / 1 var(--font-mono);
+}
+.ui-answer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .ui-opt:hover > :enabled + .ui-face {
+    border-color: var(--edge);
+    background: var(--bg-hover);
+  }
+}
+/* The second pixel of these outlines is a shadow, so the text stays put. */
+.ui-opt > :checked + .ui-face {
+  border-color: var(--edge);
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.ui-opt > :disabled + .ui-face {
+  border-color: var(--off-edge);
+  background: var(--off-bg);
+  color: var(--off-text);
+}
+.ui-opt > :disabled + .ui-face > .ui-key {
+  border-color: var(--off-edge);
+  color: var(--off-text);
+}
+.ui-opt.ui-right-answer > input + .ui-face {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--ok);
+}
+.ui-opt.ui-wrong-answer > input + .ui-face {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--danger-edge);
+}
+.ui-opt.ui-right-answer > input + .ui-face > .ui-key,
+.ui-opt.ui-wrong-answer > input + .ui-face > .ui-key {
+  border-color: var(--teal);
+  color: var(--teal-text);
+}
+.ui-opt > :focus-visible + .ui-face {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- List row ---- */
+.ui-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 36px;
+  padding: 4px var(--s2);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.ui-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .ui-row:enabled:hover {
+    background: var(--bg-hover);
+  }
+}
+.ui-row[aria-current="true"] {
+  border-left: 3px solid var(--edge);
+  background: var(--bg-2);
+}
+.ui-row:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+/* Inside the row: its neighbours touch it. */
+.ui-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* A finger needs taller rows than the drawing's 36px. */
+@media (max-width: 699px), (pointer: coarse) {
+  .ui-row {
+    min-height: var(--touch);
+  }
+}
+
+/* ---- Notice, and a panel with nothing to show ---- */
+.ui-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.ui-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s4);
+  text-align: center;
+}
+.ui-state > .ui-glyph > .ui-ico {
+  width: 48px;
+  height: 48px;
+}
+.ui-state > .ui-load {
+  color: var(--title);
+}

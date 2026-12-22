@@ -55,7 +55,7 @@ Decisions 1 to 4 were made by the Tech Lead under the owner's delegation of 2026
 
 - **English in the repository;** visible text only as Fluent keys in `crates/client/locales/{pt,en}/main.ftl`, in both languages. Teaching comments with the Rust Book chapter.
 - **Each screen's PR rewrites its own texts.** Values and rules never change. A key that no code uses any more is removed in the same PR.
-- **Shape:** stepped pixel corners (8 px on panels, 5 px on buttons), a 2 px amber outline, opaque panels, no `border-radius`.
+- **Shape:** stepped pixel corners (8 px on panels; 6 px on buttons, 2 steps of 3 px), an amber outline (2 px on panels, 1 px on buttons), opaque panels, no `border-radius`.
 - **Type:** Pixelify Sans 600 for titles, Space Grotesk for text, Share Tech Mono for labels and code. `font-variant-ligatures: none`, `font-display: swap`. Letters the subset lacks fall back to the system font, so any player name still shows.
 - **Icons:** 12 × 12 grid (hammer 16 × 16), 20 px in buttons and 24 px in titles, 8 px from the text and centred on the same line.
 - **Shortcuts keep working** (`L`, `B`, `P`, `1`, `2`, Enter) but leave the buttons. They show in the button's tooltip and stay in `aria-keyshortcuts`. The mockup still draws "1" and "2" on the gestures; the brief's rule wins. The number keys of the battle's options stay, because there the number names the option.
@@ -223,12 +223,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** create `crates/client/src/ui/icon.rs`, `crates/client/src/ui/parts.rs`, `crates/client/styles/parts.css`; modify `src/ui/{mod,pixel}.rs`, `src/debug.rs`.
 
-- [ ] `icon.rs`: `enum Icon` with the Task 1 set, each a grid of characters, drawn by `pixel::pix`. Characters map to classes (stroke, fill, metal, danger), so the theme colours them. `pix` gains a class-based palette and keeps the fixed one for pictures that need it.
-- [ ] `parts.rs`: Leptos components for panel, sheet, title bar with close, button, icon button, tabs, chip, field, switch, progress bar and option. The battle, the editor and the questions write HTML as text: they use the same classes and an `icon::svg(...)` function.
-- [ ] The frame of U7, with the focus ring whole on every part.
-- [ ] Tabs follow the usual keyboard pattern: arrows move, Home and End jump, and only the open tab is in the Tab order.
-- [ ] A debug page (`?uiSheet`, debug builds only, like `?artSheet`) with every part, state and icon.
-- [ ] Every touch target is at least 44 × 44 px on a phone.
+- [x] `icon.rs`: `enum Icon` with the Task 1 set, each a grid of characters, drawn by `pixel::pix`. Characters map to classes (stroke, fill, metal, danger), so the theme colours them. `pix` gains a class-based palette and keeps the fixed one for pictures that need it.
+- [x] `parts.rs`: Leptos components for panel, sheet, title bar with close, button, icon button, tabs, chip, field, switch, progress bar and option. The battle, the editor and the questions write HTML as text: they use the same classes and an `icon::svg(...)` function.
+- [x] The frame of U7, with the focus ring whole on every part.
+- [x] Tabs follow the usual keyboard pattern: arrows move, Home and End jump, and only the open tab is in the Tab order.
+- [x] A debug page (`?uiSheet`, debug builds only, like `?artSheet`) with every part, state and icon.
+- [x] Every touch target is at least 44 × 44 px on a phone.
 
 **Tests (host):** `every_icon_grid_is_square`, `icon_uses_only_known_characters`, `decorative_icon_is_hidden_from_readers`, `tab_keys_move_and_wrap`.
 

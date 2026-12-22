@@ -135,6 +135,10 @@
 //! - `?cardBuild=0|some|all` (M4.5 Task 11): with `?social&card=<name>`, the
 //!   build profile the player card shows, instead of asking the server.
 //!
+//! - `?uiSheet` (M4.6 Task 4, `debug/ui_sheet.rs`): instead of the game, a
+//!   page with every shared part of the interface in every state, and every
+//!   icon, in Light and Night. `&lang=pt` or `&lang=en` picks the language.
+//!
 //! - `?insigniaSheet` (M4.5 Task 11): instead of the game, a page with every
 //!   insignia, earned and not earned, at both sizes.
 //!
@@ -147,6 +151,8 @@
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
+
+pub mod ui_sheet;
 
 use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
