@@ -155,6 +155,48 @@ list: 1 arrow, 2 hops to bread
 23 = "The new node points to the old first one: nobody moves."
 ```
 
+```python name=slots.py
+from dataclasses import dataclass
+
+
+@dataclass(slots=True)
+class Node:
+    item: str
+    next: "Node | None" = None
+
+
+# array: inserting at the start shifts everyone
+arr = ["coffee", "bread", "eggs", None]
+shifts = 0
+for i in (2, 1, 0):
+    arr[i + 1] = arr[i]
+    shifts += 1
+arr[0] = "milk"
+print(f"array: {shifts} shifts, arr[2] = {arr[2]}")
+
+# list: inserting at the start changes 1 arrow
+head = Node("coffee", Node("bread", Node("eggs")))
+head = Node("milk", head)
+
+# read position 2: follow the arrows
+current = head
+hops = 0
+for _ in range(2):
+    current = current.next
+    hops += 1
+print(f"list: 1 arrow, {hops} hops to {current.item}")
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+13 = "Back to front, or an item overwrites its neighbor."
+21 = "The new node points to the old first one: nobody moves."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -363,6 +405,91 @@ rows = [
 
 {{quiz:c2-incident-2}}
 
+# Inside the list {track=python}
+
+- A full list moves to a bigger block: append is amortized O(1).
+- pop(0) shifts everyone; a queue is a deque.
+
+## ideia.md
+
+```md
+# Inside the list
+- A **list** is an array of references, plus a size and a spare capacity.
+- Full? A bigger block, and the references move to it: O(n), ever more rare.
+- CPython grows by about **1/8** at a time: many appends per move, **amortized O(1)**.
+- Know the count? `[None] * n` creates all the slots at once.
+- `insert(0, x)` and `pop(0)` shift everyone: a queue on a list becomes O(n²).
+- **deque**: blocks linked together. `popleft` and `appendleft` are O(1).
+```
+
+```notes
+2 = "The list stores 8-byte references, not the objects: those live elsewhere."
+4 = "The factor is an implementation detail: rely only on the amortized cost."
+```
+
+```panel
+kind = "flow"
+title = "A queue in a deque"
+steps = [
+  "`append(x)` on the right",
+  "`popleft()` on the left",
+  "the end block is full",
+  "a new block is linked",
+]
+```
+
+## growth.py
+
+```python
+import sys
+
+N = 1_000_000
+
+
+# how many times the list moved to a bigger block while growing to N
+def resizes(items):
+    count, size = 0, sys.getsizeof(items)
+    for i in range(N):
+        items.append(i)
+        if sys.getsizeof(items) != size:
+            count, size = count + 1, sys.getsizeof(items)
+    return count
+
+
+print(f"append to []: {resizes([])} resizes")
+
+slots = [None] * N
+size = sys.getsizeof(slots)
+for i in range(N):
+    slots[i] = i
+print(f"[None] * N: size changed: {sys.getsizeof(slots) != size}")
+```
+
+```output
+append to []: 86 resizes
+[None] * N: size changed: False
+```
+
+```notes
+11 = "The size in bytes only changes when the list reallocates."
+18 = "All the slots exist from the start: filling them moves nothing."
+```
+
+```panel
+kind = "table"
+title = "1,000,000 appends at the end"
+header = ["Growth", "Reallocations", "Items copied"]
+rows = [
+  ["~1/8 at a time (CPython)", "86", "a few times n"],
+  ["10 at a time", "~100 thousand", "~50 billion"],
+  ["`[None] * n`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-3}}
+
 # Moving the arrows
 
 - Reversing a list is one pass with three references: I save the next one, turn the arrow back to the previous one and move both forward. O(n) time, O(1) memory.
@@ -569,6 +696,78 @@ cycle? true
 31 = "Without a cycle, the fast one finds the end first."
 ```
 
+```python name=arrows.py
+from dataclasses import dataclass
+
+
+@dataclass(slots=True, eq=False)
+class Node:
+    item: str
+    next: "Node | None" = None
+
+
+def reverse(head):
+    prev, current = None, head
+    while current is not None:
+        following = current.next
+        current.next = prev
+        prev, current = current, following
+    return prev
+
+
+def middle(head):
+    slow = fast = head
+    while fast is not None and fast.next is not None:
+        slow, fast = slow.next, fast.next.next
+    return slow
+
+
+def has_cycle(head):
+    slow = fast = head
+    while fast is not None and fast.next is not None:
+        slow, fast = slow.next, fast.next.next
+        if slow is fast:
+            return True
+    return False
+
+
+def show(node):
+    text = ""
+    while node is not None:
+        text += f"{node.item} → "
+        node = node.next
+    return text + "∅"
+
+
+head = None
+for item in ("juice", "milk", "eggs", "bread", "coffee"):
+    head = Node(item, head)
+head = reverse(head)
+print(show(head))
+print(f"middle: {middle(head).item}")
+print(f"cycle? {has_cycle(head)}")
+
+last = head
+while last.next is not None:
+    last = last.next
+last.next = head.next  # coffee → milk
+print(f"cycle? {has_cycle(head)}")
+```
+
+```output
+juice → milk → eggs → bread → coffee → ∅
+middle: eggs
+cycle? False
+cycle? True
+```
+
+```notes
+4 = "eq=False: a node equals only itself, whatever it holds."
+16 = "The old last one is the new head."
+22 = "Moves two: gains one node per step."
+28 = "Without a cycle, the fast one finds None first."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -675,6 +874,71 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-2}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```
+
+# Going deeper: the price of each step and where the cycle starts {track=python}
+
+- Inserting in the middle is O(n) in both: a list moves the references after it in one bulk copy; a linked structure walks node by node, with a cache miss per hop.
+- Per item, a list stores an 8-byte reference; a linked node is one more object, 48 bytes even with __slots__.
+- After Floyd's meeting, I move one pointer back to the head and walk both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each step.
+- Inserting in the middle is O(n) in both.
+- `list.insert` shifts the references with `memmove`: a bulk copy, which the CPU does very fast.
+- A linked structure walks node by node, and each hop can be a **cache miss**: a trip to main memory.
+- In a linked list written in Python, each item needs a **node object** besides the value.
+- `__slots__` (`@dataclass(slots=True)`) drops the per-object `dict` and shrinks the node.
+- More objects mean more memory and more bookkeeping for the interpreter.
+```
+
+```notes
+6 = "`sys.getsizeof` on 64-bit CPython 3.15: 48 bytes for a node with two slots; a list reference takes 8."
+```
+
+```panel
+kind = "table"
+title = "Per stored item"
+caption = "The value itself costs the same in both."
+header = ["", "list", "linked nodes"]
+rows = [
+  ["memory", "~8 B (reference)", "~48 B (node with two slots)"],
+  ["extra", "spare capacity", "1 object per item"],
+  ["read position i", "O(1)", "O(n)"],
+  ["insert in the middle", "O(n), bulk copy", "O(n), one hop per node"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-3}}
 
 ## ciclo.md
 
