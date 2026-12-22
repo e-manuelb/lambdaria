@@ -45,8 +45,8 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 024 | [Top-down 2D view: the Atlas look, refined](024-top-down-view.md) | Accepted | 2026-12-04 |
 | 025 | [Room chat: messages, limits, waiting period and retention](025-chat-messages-limits-retention.md) | Accepted | 2026-12-04 |
 | 026 | [Provider-agnostic login identities](026-provider-agnostic-identities.md) | Accepted | 2026-12-04 |
-| 027 | [Mute, block and report](027-mute-block-report.md) | Accepted | 2026-12-04 |
-| 028 | [Personal data: export and deletion](028-personal-data-export-deletion.md) | Accepted | 2026-12-04 |
+| 027 | [Mute, block and report](027-mute-block-report.md) | Accepted, amended by 048 | 2026-12-04 |
+| 028 | [Personal data: export and deletion](028-personal-data-export-deletion.md) | Accepted, amended by 048 | 2026-12-04 |
 | 029 | [Content import and the runtime content store](029-content-import-and-store.md) | Accepted | 2026-12-06 |
 | 030 | [The study protocol: server-judged lessons, what is sent when](030-study-protocol.md) | Accepted | 2026-12-07 |
 | 031 | [Progress, unlocking, spaced review and guest receipts](031-progress-unlocking-review-receipts.md) | Accepted | 2026-12-07 |
@@ -64,3 +64,8 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 043 | [Workshop runtimes are self-hosted and loaded on demand, outside the client wasm](043-workshop-runtimes-self-hosted-on-demand.md) | Accepted | 2026-12-14 |
 | 044 | [Incidents as labeled issues turned on by the project's own workflow](044-incidents-as-labeled-issues.md) | Accepted | 2026-12-14 |
 | 045 | [Build-mode results never count for anything competitive](045-build-results-never-competitive.md) | Accepted | 2026-12-14 |
+| 046 | [Moderation roles](046-moderation-roles.md) | Accepted | 2026-12-22 |
+| 047 | [Timed sanctions](047-timed-sanctions.md) | Accepted | 2026-12-22 |
+| 048 | [Moderation evidence and retention](048-moderation-evidence-retention.md) | Accepted | 2026-12-22 |
+| 049 | [Accepting new terms](049-accepting-new-terms.md) | Accepted | 2026-12-22 |
+| 050 | [Question reports](050-question-reports.md) | Accepted | 2026-12-22 |

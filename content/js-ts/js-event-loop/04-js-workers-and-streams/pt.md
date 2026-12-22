@@ -328,10 +328,10 @@ total 5
 # Extra: web streams e processos
 - Web streams (`ReadableStream`, `WritableStream`, `TransformStream`) são o padrão do navegador, e o Node os tem como globais. O corpo do `fetch` é um web stream.
 - `for await` também funciona neles.
-- `spawn` e `execFile` de `node:child_process` rodam outro programa com memória própria. A queda dele não derruba o seu.
+- `spawn` e `execFile` de `node:child_process` rodam outro programa com memória própria. A queda dele não derruba o seu. `exec` roda uma linha de shell, então nunca ponha nela texto digitado por alguém.
 - Use um worker para cálculo do seu próprio JavaScript, e um processo filho para outra ferramenta ou para isolar.
 - Em `tools/worldmap/bake.mjs` do Lambdaria, `spawn` inicia um navegador sem janela.
-- Veja a documentação do Node.js, "Worker threads".
+- Veja a documentação do Node.js, "Web Streams API" e "Child process".
 ```
 
 ```notes
