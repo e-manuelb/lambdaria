@@ -146,8 +146,7 @@ Update the two secrets and re-run the latest deploy. Each deploy:
    services start afterwards, see "Backups"). A reload keeps the running
    Caddy serving, so a certificate or `Caddyfile` change has no downtime.
    `up -d` recreates Caddy, with a short interruption, only when its service
-   in `compose.yml` changes (a new image or mounts); that happened once, on
-   the deploy that moved to the `caddy/` layout.
+   in `compose.yml` changes (a new image, mounts or log options).
 
 If the certificate and key don't match, either file is not valid PEM, or the
 `Caddyfile` has an error, the deploy fails at "Validate and install the
