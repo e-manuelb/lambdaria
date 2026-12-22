@@ -15,10 +15,10 @@ use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
-    Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_url,
-    is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track, project_tab,
-    project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds, with_checked,
-    with_linked, with_shown, with_unlinked,
+    Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_file,
+    guide_url, is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track,
+    project_tab, project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds,
+    with_checked, with_linked, with_shown, with_unlinked,
 };
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
@@ -796,8 +796,10 @@ fn next_view(ctx: Ctx, project: &ProjectView, stage: &StageView) -> impl IntoVie
         t_args(l, "build-stage-n", &[("n", Arg::Num(i64::from(stage.n)))])
     );
     let guide = stage.guide.as_deref().map(|path| {
-        let text = t_args(l, "build-open-guide", &[("path", Arg::Text(path))]);
-        gh_link(l, text, guide_url(project, path), "xlink")
+        // The label names the same file the link opens.
+        let path = guide_file(path, l);
+        let text = t_args(l, "build-open-guide", &[("path", Arg::Text(&path))]);
+        gh_link(l, text, guide_url(project, &path), "xlink")
     });
     view! {
         <section class="next">

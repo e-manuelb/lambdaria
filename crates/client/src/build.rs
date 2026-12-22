@@ -15,6 +15,7 @@ use lambdaria_shared::build::{
 use lambdaria_shared::content::Track;
 
 use crate::api::ApiError;
+use crate::i18n::Lang;
 
 /// Whether the HUD shows the Project button: never for a guest; for an
 /// account, when some track has a project (linked or to link) or workshop
@@ -361,6 +362,17 @@ pub fn repo_url(repo: &RepoRef) -> String {
 /// The page of issue number `issue` of a repository.
 pub fn issue_url(repo: &RepoRef, issue: u32) -> String {
     format!("{}/issues/{issue}", repo_url(repo))
+}
+
+/// The guide file in the player's language. `path` names the English guide;
+/// the Portuguese one sits beside it, as `README.pt.md` beside `README.md`.
+pub fn guide_file(path: &str, lang: Lang) -> String {
+    // Book ch. 6 (Option): `strip_suffix` gives `None` when the path does
+    // not end in `.md`, and then the path stays as it is.
+    match (lang, path.strip_suffix(".md")) {
+        (Lang::Pt, Some(stem)) => format!("{stem}.pt.md"),
+        _ => path.to_string(),
+    }
 }
 
 /// A stage guide's page on GitHub, on the project's default branch.
@@ -736,5 +748,22 @@ mod tests {
             issue_url(&linked.repo, 12),
             "https://github.com/lia-dev/tickets-rust/issues/12"
         );
+    }
+
+    #[test]
+    fn guide_opens_in_the_players_language() {
+        let project = project(Track::Rust, Vec::new());
+        let blob = "https://github.com/lia-dev/tickets-rust/blob/main";
+        for (path, lang, file) in [
+            ("stages/0/README.md", Lang::En, "stages/0/README.md"),
+            ("stages/0/README.md", Lang::Pt, "stages/0/README.pt.md"),
+            ("stages/8/README.md", Lang::En, "stages/8/README.md"),
+            ("stages/8/README.md", Lang::Pt, "stages/8/README.pt.md"),
+            // Not a Markdown file: no translated name to guess.
+            ("stages/8/guide", Lang::Pt, "stages/8/guide"),
+        ] {
+            let url = guide_url(&project, &guide_file(path, lang));
+            assert_eq!(url, format!("{blob}/{file}"));
+        }
     }
 }
