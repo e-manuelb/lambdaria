@@ -1033,6 +1033,7 @@ lambdaria-quiz/
 │       └── en.toml
 ├── checks/
 │   ├── length-baseline.toml      known Atlas length findings (ADR 017)
+│   ├── length-bias-baseline.toml islands over the length-bias limit
 │   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
 ├── import/
 │   └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
@@ -1252,6 +1253,49 @@ the same bytes) and then runs the check. `check-quiz` skips a recorded
 finding; any other finding fails, naming the question and the term, and so
 does an entry whose finding is gone. A new finding is fixed in the content
 (teach the term, or declare a prerequisite), not added to the baseline.
+
+### Length-bias gate and its baseline (private)
+
+`check-quiz` also fails an island whose right option can be guessed by its
+length. Per island (`<track>/<island>`) and per language:
+
+- the island is measured once per track, on what a player of that track is
+  asked: the track's variant of a question or incident where there is one,
+  the original elsewhere, and the questions of the track's chapter version
+  where a chapter has one. Java sees the originals. The island is judged by
+  its worst track, separately for each direction;
+- an item is a chapter question with options, or an incident, with at least 3
+  options. Bug questions, traps and boss items are not counted;
+- the right option may be the longest (counted in characters) in at most 45%
+  of the items, and the shortest in at most 45%; exactly 45% passes;
+- when `n` options tie for the longest or shortest and the right one is among
+  them, the item counts as `1/n`;
+- a track that sees fewer than 20 items in the island is not judged.
+
+The output names the island, language, count, percentage and, when it is not
+Java's view, the track. The staging import (`import-check`) does not run this
+gate, so it never stops a deploy.
+
+`checks/length-bias-baseline.toml` records the islands already over the limit:
+
+```toml
+[[islands]]
+island = "core/networking"
+lang = "pt"
+direction = "longest"   # or "shortest"
+percent = 52.39         # the worst track's value (rounded up)
+```
+
+An island that gets worse than its value fails; one that improves but is still
+over 45% passes, with a warning to lower the value. An entry that is no longer
+needed is stale and fails, and so does a repeated entry or a value outside
+45 to 100.
+
+`lambdaria-content check-quiz --content <dir> --quiz <dir>
+--write-bias-baseline` creates the file. Once it exists, the same command only
+removes entries and lowers values. `check-quiz` cannot tell a hand edit that
+adds an island or raises a value from a recorded one: that values only go down
+and that no new island enters is up to the review of the quiz diff.
 
 ## A complete example master (synthetic)
 
