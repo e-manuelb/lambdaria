@@ -502,6 +502,93 @@ incluir o CRM, quem muda:
 
 {{quiz:c4-incident-1}}
 
+# Comando, evento, consulta e um só escritor
+
+- Um comando pede a um dono que faça algo e pode ser recusado; um evento conta um fato que já aconteceu; uma consulta pergunta e não muda nada.
+- Um só escritor: cada dado tem um serviço que o altera e publica os seus eventos, numerados numa única sequência.
+- Quem quer mudar manda um comando ao dono.
+
+## ideia.md
+
+```md
+# Pedir, contar ou olhar
+"Feche a janela" é um pedido. "A janela foi fechada" é notícia. "Está aberta?" é só olhar.
+- **Comando**: no imperativo (`ReservarAssento`), um destinatário, pode dizer não.
+- **Evento**: no passado (`AssentoReservado`), quantos leitores houver, ninguém recusa.
+- **Consulta**: devolve dados, sem efeito colateral.
+- **Um só escritor**: o preço tem um dono. Dois escritores são dois contadores de versão que não se comparam.
+- Um comando escondido em evento (`EnvieEmailPorFavor`) amarra quem publica a um leitor.
+```
+
+```panel
+kind = "table"
+title = "Três tipos de mensagem"
+header = ["Tipo", "Nome", "Quem responde"]
+rows = [
+  ["Comando", "imperativo", "um dono, pode recusar"],
+  ["Evento", "passado", "ninguém precisa"],
+  ["Consulta", "pergunta", "devolve dados"],
+]
+```
+
+## UmSoEscritor.java
+
+```java
+import java.util.*;
+
+public class UmSoEscritor {
+    record PrecoMudou(int versao, int centavos) {}
+
+    static int copia(List<PrecoMudou> eventos) {
+        int versao = 0, centavos = 0;
+        for (var e : eventos)
+            if (e.versao() > versao) {
+                versao = e.versao();
+                centavos = e.centavos();
+            }
+        return centavos;
+    }
+
+    public static void main(String[] args) {
+        // dois escritores, cada um com o seu contador
+        var catalogo = new PrecoMudou(2, 900);
+        var promo = new PrecoMudou(2, 700);
+        System.out.println("dois escritores:");
+        System.out.println("  busca:    "
+            + copia(List.of(catalogo, promo)));
+        System.out.println("  carrinho: "
+            + copia(List.of(promo, catalogo)));
+
+        // um escritor: a promoção manda um comando
+        var primeiro = new PrecoMudou(2, 900);
+        var segundo = new PrecoMudou(3, 700);
+        System.out.println("um só escritor:");
+        System.out.println("  busca:    "
+            + copia(List.of(primeiro, segundo)));
+        System.out.println("  carrinho: "
+            + copia(List.of(segundo, primeiro)));
+    }
+}
+```
+
+```output
+dois escritores:
+  busca:    900
+  carrinho: 700
+um só escritor:
+  busca:    700
+  carrinho: 700
+```
+
+```notes
+19 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
+28 = "Um dono numera 2 e depois 3: toda cópia termina igual."
+```
+
+## armadilha-comando.java
+
+{{quiz:c5-trap-1}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Lag crescendo numa partição só, com a mesma exceção: mensagem envenenada retentada no lugar. ErrorHandlingDeserializer mais DefaultErrorHandler com DeadLetterPublishingRecoverer mandam o registro para a DLT, e a partição anda.
