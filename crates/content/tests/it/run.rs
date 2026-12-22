@@ -2896,7 +2896,15 @@ fn ccpp_written(code: &str, expected: &str) -> Example {
 #[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
 fn ccpp_endless_program_times_out() {
     let example = ccpp_written("int main() {\n    for (;;) {\n    }\n}\n", "");
-    assert_eq!(run_ccpp(&[example], "ccpp-timeout"), [Verdict::TimedOut]);
+    let dir = fresh_dir("ccpp-timeout");
+    let mut runner = CCppRunner::new(PathBuf::from("clang"), c_cpp::cache_dir());
+    runner
+        .prepare(&[(0, &example)], &dir.join("work"))
+        .expect("the example builds");
+    // The runner is called directly to give the run a short limit: the
+    // program never ends, so waiting the full `run::TIMEOUT` proves no more.
+    let verdict = runner.run(0, &example, &dir, Duration::from_secs(2));
+    assert_eq!(verdict, Ok(Verdict::TimedOut));
 }
 
 #[test]
