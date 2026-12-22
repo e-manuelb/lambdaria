@@ -336,7 +336,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - `ResetName` is accepted from Task 15 on; before that it answers 400.
 - Statuses: `open`, `dismissed`, `acted`. Rows from before M9 are `open`.
 
-- [ ] **Step 1: Failing tests.** `player_and_guest_get_403_and_401`, `removed_moderator_is_refused_at_once`, `queue_order_and_pages`, `detail_has_no_login_or_account_id`, `viewing_is_recorded_once`, `two_moderators_one_decision`, `cannot_act_on_self_owner_or_moderator`, `moderator_cannot_exceed_their_lengths`, `reported_moderator_cannot_see_it`, `report_about_the_owner_only_dismissed_by_the_owner`, `deleted_target_only_dismiss`, `lift_only_own_or_owner`, `other_origin_refused`, and in the log test `no_text_name_or_id_in_logs`.
+- [ ] **Step 1: Failing tests.** `player_and_guest_get_403_and_401`, `removed_moderator_is_refused_at_once`, `queue_order_and_pages`, `detail_has_no_login_or_account_id`, `viewing_is_recorded_once`, `two_moderators_one_decision`, `cannot_act_on_self_owner_or_moderator`, `moderator_cannot_exceed_their_lengths`, `reported_moderator_cannot_see_it`, `report_about_the_owner_only_dismissed_by_the_owner`, `deleted_target_only_dismiss`, `lift_only_own_or_owner`, `other_origin_refused`, and in the log test `no_text_name_login_or_id_in_logs`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): moderation routes`
 
@@ -368,9 +368,11 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 7A; can run in parallel with Tasks 9 and 10.
 
-**Files:** modify `moderation/{mod,routes}.rs`; tests in `tests/it/moderation.rs`.
+**Files:** create `moderation/moderators.rs`; modify `moderation/{mod,routes}.rs` and `shared/src/moderation.rs` (the JSON shapes); tests in `tests/it/moderation/moderators.rs` and `tests/logs/moderation_logs.rs`.
 
 **Behavior:** owner only. `GET /mod/moderators` lists names and dates. `POST /mod/moderators` takes a GitHub login, matches it without case against `auth_identities`, and answers with the display name first; the row is written only with `confirm: true`. The account must exist, have a finished profile and no active ban. `POST /mod/moderators/{handle}/remove` uses a random handle, as mutes and blocks do. Banning a moderator already removes the role in the same transaction (Task 7A). Appointing locks the account first, as that decision does, so a ban given at the same moment cannot leave a banned moderator. Removing takes the same lock on the account (`FOR NO KEY UPDATE`) before it deletes the row, so a decision or a lift by that moderator is either stored before the removal or refused.
+
+A moderator gets 403 `owner_only` on all three routes, before the login or the handle is looked at. The refusals of an appointment are the same with and without `confirm`: `unknown_login`, `ambiguous_login` (two accounts hold the login after a rename on GitHub, or it passed to another account during the request), `profile_unfinished`, `target_banned`, `already_moderator`, `own_account` and `target_is_owner` (ADR 046). An unknown, malformed or already removed handle is one 404.
 
 - [ ] **Step 1: Failing tests.** `only_the_owner_appoints`, `unknown_login_is_a_clear_refusal`, `confirm_is_required`, `removal_works_on_the_next_request`, `removal_races_a_decision`, `appointing_races_a_ban`.
 - [ ] **Step 2: Implement.**

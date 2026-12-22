@@ -552,3 +552,47 @@ fn shapes_round_trip_json() {
         json!({"id": 9, "at": 1_000, "action": "sanctioned"}),
     );
 }
+
+#[test]
+fn moderator_shapes_as_json() {
+    assert_json(
+        ModeratorView {
+            handle: "3f2b8c1e-9a4d-4e7b-8c2a-1d0e5f6a7b8c".to_string(),
+            name: "Ana".to_string(),
+            appointed_at: 1_000,
+        },
+        json!({
+            "handle": "3f2b8c1e-9a4d-4e7b-8c2a-1d0e5f6a7b8c",
+            "name": "Ana",
+            "appointed_at": 1_000,
+        }),
+    );
+    let request = AppointRequest {
+        login: "octocat".to_string(),
+        confirm: true,
+    };
+    assert_json(
+        request.clone(),
+        json!({"login": "octocat", "confirm": true}),
+    );
+    assert!(!format!("{request:?}").contains("octocat"));
+    assert_json(
+        Appointment {
+            name: "Ana".to_string(),
+            stored: false,
+        },
+        json!({"name": "Ana", "stored": false}),
+    );
+
+    // Leaving `confirm` out never appoints, and a misspelt one is an error.
+    let read = serde_json::from_str::<AppointRequest>;
+    assert!(!read(r#"{"login": "octocat"}"#).unwrap().confirm);
+    for bad in [
+        "{}",
+        r#"{"confirm": true}"#,
+        r#"{"login": "octocat", "confrim": true}"#,
+        r#"{"login": "octocat", "confirm": "true"}"#,
+    ] {
+        assert!(read(bad).is_err(), "{bad}");
+    }
+}

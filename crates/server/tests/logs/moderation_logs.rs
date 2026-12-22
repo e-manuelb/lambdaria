@@ -1,4 +1,5 @@
-//! The panel's logs carry no text, no name and no id (M9 Task 7A).
+//! The panel's logs carry no text, no name, no login and no id (M9 Tasks 7A
+//! and 8).
 
 use axum::Router;
 use axum::body::Body;
@@ -6,7 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use lambdaria_server::moderation::sanctions::NewSanction;
 use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::moderation::{
-    ModMessage, ReportCategory, Role, SanctionKind, SanctionLength,
+    AppointRequest, ModMessage, ReportCategory, Role, SanctionKind, SanctionLength,
 };
 use lambdaria_shared::protocol::Lang;
 use sqlx::PgPool;
@@ -17,6 +18,11 @@ use crate::support::chat::{CLIENT_ORIGIN, account, settings};
 use crate::support::moderation::{DETAILS, SAID, github_id, report};
 
 const MESSAGE: &str = "pelican-anvil-7714";
+
+/// The logins: one account's, nobody's, and one that two accounts have.
+const LOGIN: &str = "ocelot-trumpet-3308";
+const UNKNOWN: &str = "badger-parasol-6142";
+const TWICE: &str = "heron-spindle-8857";
 
 async fn call(app: &Router, method: &str, uri: &str, cookie: &str, body: &str) -> StatusCode {
     let request = Request::builder()
@@ -30,7 +36,7 @@ async fn call(app: &Router, method: &str, uri: &str, cookie: &str, body: &str) -
 }
 
 #[sqlx::test]
-async fn no_text_name_or_id_in_logs(pool: PgPool) {
+async fn no_text_name_login_or_id_in_logs(pool: PgPool) {
     // Ids that no count or duration in a log line can be taken for. Before
     // the capture starts, since this SQL has them in its text.
     for sql in [
@@ -73,6 +79,45 @@ async fn no_text_name_or_id_in_logs(pool: PgPool) {
     let lift = format!("/mod/sanctions/{sanction}/lift");
     assert_eq!(post(&lift, "").await, StatusCode::NO_CONTENT);
 
+    // Appointing and removing, with every refusal the login can get.
+    for (account, login) in [(ana, LOGIN), (bia, TWICE), (owner, TWICE)] {
+        sqlx::query("UPDATE auth_identities SET login = $2 WHERE account_id = $1")
+            .bind(account)
+            .bind(login)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let ask = async |login: &str, confirm: bool| {
+        let body = format!(r#"{{"login": "{login}", "confirm": {confirm}}}"#);
+        post("/mod/moderators", &body).await
+    };
+    let unread = format!(r#"{{"login": "{LOGIN}", "odd": 1}}"#);
+    assert_eq!(
+        post("/mod/moderators", &unread).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(ask(UNKNOWN, true).await, StatusCode::NOT_FOUND);
+    assert_eq!(ask(TWICE, true).await, StatusCode::CONFLICT);
+    assert_eq!(ask(LOGIN, false).await, StatusCode::OK);
+    assert_eq!(ask(LOGIN, true).await, StatusCode::OK);
+    assert_eq!(ask(LOGIN, true).await, StatusCode::CONFLICT);
+    assert_eq!(get("/mod/moderators").await, StatusCode::OK);
+    let handle: String = sqlx::query_scalar("SELECT handle::text FROM moderators")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let remove = format!("/mod/moderators/{handle}/remove");
+    assert_eq!(post(&remove, "").await, StatusCode::NO_CONTENT);
+    assert_eq!(post(&remove, "").await, StatusCode::NOT_FOUND);
+    // An error of the database that quotes the row.
+    sqlx::query("ALTER TABLE moderators ADD CHECK (account_id < 0) NOT VALID")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed = ask(LOGIN, true).await;
+    assert_eq!(failed, StatusCode::INTERNAL_SERVER_ERROR);
+
     // A write the database refuses, whose error quotes the row.
     sqlx::query("ALTER TABLE sanctions ADD CHECK (kind <> 'ban') NOT VALID")
         .execute(&pool)
@@ -83,7 +128,12 @@ async fn no_text_name_or_id_in_logs(pool: PgPool) {
     let failed = post(&decide, &ban).await;
     assert_eq!(failed, StatusCode::INTERNAL_SERVER_ERROR);
 
-    // And the one struct that holds all of it, if someone ever logs it.
+    // And the structs that hold all of it, if someone ever logs them.
+    let request = AppointRequest {
+        login: LOGIN.to_string(),
+        confirm: true,
+    };
+    tracing::info!("{request:?}");
     let new = NewSanction {
         target: ana,
         report: Some(again),
@@ -102,12 +152,26 @@ async fn no_text_name_or_id_in_logs(pool: PgPool) {
         "a sanction was lifted",
         "a moderation query failed",
         "NewSanction",
+        "a moderator was appointed",
+        "a moderator was removed",
+        "AppointRequest",
     ] {
         assert!(logs.contains(expected), "{expected:?} is not in the logs");
     }
-    let mut secrets: Vec<String> = [DETAILS, SAID, MESSAGE, "Olga", "Anastacia", "Bianca"]
-        .map(String::from)
-        .to_vec();
+    let mut secrets: Vec<String> = [
+        DETAILS,
+        SAID,
+        MESSAGE,
+        "Olga",
+        "Anastacia",
+        "Bianca",
+        LOGIN,
+        UNKNOWN,
+        TWICE,
+        &handle,
+    ]
+    .map(String::from)
+    .to_vec();
     for number in [owner, ana, bia, id, again, sanction, owner_github] {
         secrets.push(number.to_string());
     }
