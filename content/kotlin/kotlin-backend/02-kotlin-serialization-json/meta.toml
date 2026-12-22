@@ -77,7 +77,7 @@ command = 'kotlinc -cp "libs/*" comandos.kt -d out && java -cp "out:libs/*" Coma
 deps = ["serialization-json"]
 
 [[chapters.files]]
-name = "incidente-renome.log"
+name = "incidente-razao.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-1"

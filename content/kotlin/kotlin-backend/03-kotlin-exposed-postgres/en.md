@@ -679,6 +679,6 @@ join: 6 potions, statements: 1
 38 = "A join reads both tables in one statement."
 ```
 
-## incident-migration.log
+## incident-clinic.log
 
 {{quiz:c5-incident-1}}

@@ -390,7 +390,7 @@ threads used: 1
 9 = "The ten thousand ran on a single thread."
 ```
 
-## incident-threads.log
+## incident-crawler.log
 
 {{quiz:c4-incident-1}}
 

@@ -137,13 +137,13 @@ command = 'kotlinc -cp "libs/*" encerrar.kt -d out && java -cp "out:libs/*" Ence
 deps = ["ktor-server", "ktor-test"]
 
 [[chapters.files]]
-name = "incidente-binario.log"
+name = "incidente-chat.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"
 
 [[chapters.files]]
-name = "incidente-tentativas.log"
+name = "incidente-acesso.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-2"

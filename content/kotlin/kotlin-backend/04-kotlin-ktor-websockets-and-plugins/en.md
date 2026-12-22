@@ -664,10 +664,10 @@ sessions left: 0
 39 = "The test raises the event that a real stop would raise."
 ```
 
-## incident-binary.log
+## incident-chat.log
 
 {{quiz:c5-incident-1}}
 
-## incident-guessing.log
+## incident-signin.log
 
 {{quiz:c5-incident-2}}

@@ -664,10 +664,10 @@ sessoes restantes: 0
 39 = "O teste levanta o evento que uma parada de verdade levantaria."
 ```
 
-## incidente-binario.log
+## incidente-chat.log
 
 {{quiz:c5-incident-1}}
 
-## incidente-tentativas.log
+## incidente-acesso.log
 
 {{quiz:c5-incident-2}}

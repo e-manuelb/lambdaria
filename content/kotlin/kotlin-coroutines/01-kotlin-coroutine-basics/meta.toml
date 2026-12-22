@@ -113,7 +113,7 @@ command = 'kotlinc -cp "libs/*" uma_thread.kt -d out && java -cp "out:libs/*" Um
 deps = ["coroutines"]
 
 [[chapters.files]]
-name = "incidente-threads.log"
+name = "incidente-rastreador.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-1"

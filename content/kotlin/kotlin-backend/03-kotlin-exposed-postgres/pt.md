@@ -679,6 +679,6 @@ join: 6 pocoes, comandos: 1
 38 = "Um join lê as duas tabelas num só comando."
 ```
 
-## incidente-migracao.log
+## incidente-clinica.log
 
 {{quiz:c5-incident-1}}

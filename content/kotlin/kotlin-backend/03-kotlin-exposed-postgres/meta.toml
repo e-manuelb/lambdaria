@@ -152,7 +152,7 @@ command = 'kotlinc -cp "libs/*" n_mais_um.kt -d out && java -cp "out:libs/*" N_m
 deps = ["exposed", "postgresql", "hikari"]
 
 [[chapters.files]]
-name = "incidente-migracao.log"
+name = "incidente-clinica.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"

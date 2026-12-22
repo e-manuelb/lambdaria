@@ -390,7 +390,7 @@ threads usadas: 1
 9 = "As dez mil rodaram numa única thread."
 ```
 
-## incidente-threads.log
+## incidente-rastreador.log
 
 {{quiz:c4-incident-1}}
 

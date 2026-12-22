@@ -271,7 +271,7 @@ tipo desconhecido
 33 = "Um nome que nenhum caso tem é um erro."
 ```
 
-## incidente-renome.log
+## incidente-razao.log
 
 {{quiz:c3-incident-1}}
 

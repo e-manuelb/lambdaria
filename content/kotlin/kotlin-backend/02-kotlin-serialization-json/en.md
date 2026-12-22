@@ -271,7 +271,7 @@ unknown kind
 33 = "A name no case has is an error."
 ```
 
-## incident-rename.log
+## incident-ledger.log
 
 {{quiz:c3-incident-1}}
 
