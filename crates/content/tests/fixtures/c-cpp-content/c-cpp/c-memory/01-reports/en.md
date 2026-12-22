@@ -61,7 +61,7 @@ int main(void) {
 ```
 
 ```output
-to be recorded
+AddressSanitizer report to be recorded
 ```
 
 ## overflow.c
