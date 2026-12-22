@@ -37,13 +37,15 @@ use lambdaria_shared::content::Track;
 use regex::Regex;
 use serde::Deserialize;
 
+use super::Exit;
 use super::RunnerKind;
+use super::child;
 use crate::error::RunError;
 
 use super::rust::member_name;
 use super::{
     Example, Outcome, Reading, Runner, Verdict, database_name, database_url, judge, normalize,
-    psql, run_group_with_timeout, run_with_timeout,
+    psql, run_with_timeout,
 };
 
 /// The SDK pin.
@@ -643,34 +645,6 @@ pub fn plan(example: &Example, table: &PinTable, has_database: bool) -> Result<P
     })
 }
 
-/// The variables of the parent that must not reach a `dotnet` command:
-/// every `DOTNET_*`, `COMPlus_*`, `ASPNETCORE_*`, `NUGET_*` and `MSBUILD*`
-/// one, the logging and connection-string overrides, anything that forces
-/// colors, `CI` (the SDK changes its output under CI) and the inherited
-/// `DATABASE_URL`.
-pub fn is_removed(name: &str) -> bool {
-    const PREFIXES: [&str; 7] = [
-        "DOTNET_",
-        "COMPlus_",
-        "ASPNETCORE_",
-        "NUGET_",
-        "MSBUILD",
-        "Logging__",
-        "ConnectionStrings__",
-    ];
-    const NAMES: [&str; 8] = [
-        "FORCE_COLOR",
-        "CLICOLOR_FORCE",
-        "NO_COLOR",
-        "CI",
-        "GITHUB_ACTIONS",
-        "TF_BUILD",
-        "BUILD_NUMBER",
-        "DATABASE_URL",
-    ];
-    PREFIXES.iter().any(|prefix| name.starts_with(prefix)) || NAMES.contains(&name)
-}
-
 /// The places one example's output is rewritten with.
 #[derive(Debug, Clone)]
 pub struct Places<'a> {
@@ -824,34 +798,32 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
     // Book ch. 6 (`match`): each mode says which exit code it must end with
     // and which text it compares; a guard picks the run arm that shows a
     // failure.
-    let (ends, actual) = match mode {
-        Mode::Run if shows_unhandled(recorded) => {
-            (code == Some(UNHANDLED_EXIT), format!("{stdout}{stderr}"))
-        }
-        Mode::Run => (code == Some(0), stdout.to_string()),
+    let (expected_exit, has_evidence, actual) = match mode {
+        Mode::Run if shows_unhandled(recorded) => (
+            Exit::Code(UNHANDLED_EXIT),
+            true,
+            format!("{stdout}{stderr}"),
+        ),
+        Mode::Run => (Exit::Code(0), true, stdout.to_string()),
         Mode::Test => (
-            code == Some(i32::from(shows_failed_tests(recorded))),
+            Exit::Code(i32::from(shows_failed_tests(recorded))),
+            true,
             normalize_test(stdout),
         ),
         Mode::Build => {
             let shown = diagnostics(&format!("{stdout}{stderr}"));
             let errors = diagnostics(recorded).contains(": error ");
             let has_any = !diagnostics(recorded).is_empty();
-            (code == Some(i32::from(errors)) && has_any, shown)
+            (Exit::Code(i32::from(errors)), has_any, shown)
         }
     };
+    let ends = expected_exit.allows(code) && has_evidence;
     Reading {
         actual: compared(&actual),
         ends_as_recorded: ends,
+        expected_exit,
         clean: ends,
     }
-}
-
-/// The names of the variables this process has.
-fn inherited() -> Vec<String> {
-    env::vars_os()
-        .map(|(name, _)| name.to_string_lossy().into_owned())
-        .collect()
 }
 
 /// What `dotnet` says about itself in `dir` (where `global.json` is).
@@ -863,9 +835,6 @@ struct Info {
 /// `dotnet` with the cleaned environment: no variable of `is_removed`, and
 /// the settings that make its output the same everywhere.
 fn clean(mut command: Command, cache: &Path, root: Option<&Path>) -> Command {
-    for name in inherited().iter().filter(|name| is_removed(name)) {
-        command.env_remove(name);
-    }
     command
         .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
         .env("DOTNET_NOLOGO", "1")
@@ -875,6 +844,12 @@ fn clean(mut command: Command, cache: &Path, root: Option<&Path>) -> Command {
         .env("DOTNET_CLI_HOME", cache.join("home"))
         .env("NUGET_PACKAGES", cache.join("packages"))
         .env("MSBUILDTERMINALLOGGER", "off")
+        // No MSBuild node or compiler server that lives on after a run: the
+        // group of each command is killed when it ends, and another build
+        // running alongside must not be connected to one of them.
+        .env("MSBUILDDISABLENODEREUSE", "1")
+        .env("DOTNET_CLI_USE_MSBUILD_SERVER", "0")
+        .env("UseSharedCompilation", "false")
         .env("TZ", "UTC")
         .env("LC_ALL", "C.UTF-8");
     if let Some(root) = root {
@@ -886,7 +861,7 @@ fn clean(mut command: Command, cache: &Path, root: Option<&Path>) -> Command {
 /// Runs a short `dotnet` command to completion and returns its stdout, or
 /// its output as the error.
 fn query(dotnet: &Path, cache: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = clean(Command::new(dotnet), cache, None);
+    let mut command = clean(child::command(dotnet, &[]), cache, None);
     command.args(args).current_dir(dir);
     let output = command.output().map_err(|err| format!("`dotnet`: {err}"))?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1003,7 +978,7 @@ impl CSharpRunner {
     // from the cleaned environment, then each caller adds its arguments.
     fn command(&self) -> Command {
         clean(
-            Command::new(&self.dotnet),
+            child::command(&self.dotnet, &[]),
             &self.cache,
             Some(&self.dotnet_root),
         )
@@ -1044,6 +1019,7 @@ impl CSharpRunner {
             left,
         )? {
             Outcome::TimedOut => Err(RunError::CSharpPrepareTimedOut),
+            Outcome::TooMuchOutput => Err(RunError::PrepareTooMuchOutput),
             Outcome::Finished {
                 code,
                 stdout,
@@ -1060,6 +1036,10 @@ impl CSharpRunner {
             ("global.json", GLOBAL_JSON),
             ("Directory.Packages.props", PACKAGES_PROPS),
             ("Directory.Build.props", BUILD_PROPS),
+            // MSBuild takes the nearest of these walking up from a project,
+            // so empty ones here keep a file of the home folder out.
+            ("Directory.Build.targets", "<Project />\n"),
+            ("Directory.Build.rsp", ""),
             ("nuget.config", nuget),
             (".editorconfig", EDITORCONFIG),
         ] {
@@ -1381,6 +1361,7 @@ impl Runner for CSharpRunner {
             };
             return Ok(Verdict::Mismatch {
                 code: None,
+                expected_exit: Exit::Any,
                 expected: normalize(&recorded),
                 actual: normalize(&finding.output),
                 stderr: why.to_string(),
@@ -1411,10 +1392,10 @@ impl Runner for CSharpRunner {
             _ => None,
         };
         // Book ch. 16 (concurrency): the example is a separate process that
-        // runs alongside this one; `run_group_with_timeout` waits for it and,
+        // runs alongside this one; `run_with_timeout` waits for it and,
         // once `timeout` is spent, stops it and the program it started. The restore, the checks and the builds
         // ran in `prepare`, under their own limit.
-        let outcome = run_group_with_timeout(
+        let outcome = run_with_timeout(
             process,
             &dir.join("stdout.txt"),
             &dir.join("stderr.txt"),
@@ -1489,6 +1470,22 @@ mod tests {
 
     fn message(result: Result<Plan, RunError>) -> String {
         result.expect_err("an error").to_string()
+    }
+
+    #[test]
+    fn the_pin_folder_stops_the_search_for_build_files() {
+        let dir = scratch("pins-stop");
+        CSharpRunner::write_pin_files(&dir, NUGET_CONFIG).unwrap();
+        // MSBuild takes the nearest of each of these, walking up.
+        for name in [
+            "Directory.Build.props",
+            "Directory.Build.targets",
+            "Directory.Build.rsp",
+            "Directory.Packages.props",
+        ] {
+            assert!(dir.join(name).is_file(), "{name}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1900,29 +1897,6 @@ mod tests {
     }
 
     #[test]
-    fn inherited_dotnet_variables_are_removed() {
-        for name in [
-            "DOTNET_ROOT",
-            "DOTNET_gcServer",
-            "COMPlus_gcServer",
-            "ASPNETCORE_URLS",
-            "NUGET_PACKAGES",
-            "MSBUILDDISABLENODEREUSE",
-            "Logging__LogLevel__Default",
-            "ConnectionStrings__Default",
-            "DATABASE_URL",
-            "CI",
-            "GITHUB_ACTIONS",
-            "NO_COLOR",
-        ] {
-            assert!(is_removed(name), "{name}");
-        }
-        for name in ["PATH", "HOME", "LANG", "DOTNETISH"] {
-            assert!(!is_removed(name), "{name}");
-        }
-    }
-
-    #[test]
     fn sdk_messages_are_forced_to_english() {
         let command = clean(
             Command::new("dotnet"),
@@ -1943,6 +1917,35 @@ mod tests {
         assert_eq!(envs["DOTNET_CLI_TELEMETRY_OPTOUT"].as_deref(), Some("1"));
         assert_eq!(envs["NUGET_PACKAGES"].as_deref(), Some("/cache/packages"));
         assert_eq!(envs["DOTNET_ROOT"].as_deref(), Some("/root"));
+    }
+
+    #[test]
+    fn build_servers_are_turned_off() {
+        let runner = CSharpRunner::new(PathBuf::from("dotnet"), PathBuf::from("/cache"));
+        let build = runner.build_command(
+            &CSharpCommand {
+                mode: Mode::Run,
+                file: "Ola.cs".to_string(),
+                release: false,
+                env: Vec::new(),
+            },
+            Path::new("/folder"),
+            Path::new("/artifacts"),
+        );
+        // Without these, MSBuild nodes and the compiler server outlive the
+        // build, holding the cache open.
+        for (name, value) in [
+            ("MSBUILDDISABLENODEREUSE", "1"),
+            ("DOTNET_CLI_USE_MSBUILD_SERVER", "0"),
+            ("UseSharedCompilation", "false"),
+        ] {
+            assert!(
+                build
+                    .get_envs()
+                    .any(|(set, to)| set == name && to.is_some_and(|to| to == value)),
+                "{name}={value}"
+            );
+        }
     }
 
     #[test]

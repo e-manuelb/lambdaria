@@ -11,12 +11,14 @@ use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lambdaria_shared::content::Track;
 
+use super::Exit;
 use super::RunnerKind;
+use super::child;
 
 use crate::error::RunError;
 
@@ -95,6 +97,7 @@ pub fn read(code: Option<i32>, stdout: &str, stderr: &str, recorded: &str) -> Re
     Reading {
         actual: actual_output(stdout, stderr, recorded),
         ends_as_recorded: true,
+        expected_exit: Exit::Any,
         clean: finished_cleanly(code, stderr, recorded),
     }
 }
@@ -216,7 +219,7 @@ pub fn fetch_deps(examples: &[&Example], work: &Path) -> Result<PathBuf, RunErro
     fs::write(&pom_path, pom(&deps)).map_err(|err| RunError::io(&pom_path, &err))?;
     // Book ch. 12 (an I/O project): `Command::output` runs the program to
     // the end and collects its exit status, stdout and stderr.
-    let output = Command::new("mvn")
+    let output = child::command("mvn", child::JVM)
         .args(["-q", "-B", "-f"])
         .arg(&pom_path)
         .arg("dependency:copy")
@@ -284,7 +287,7 @@ impl Runner for JavaRunner {
 
     /// Runs `java -version`.
     fn check_toolchain(&self) -> Result<(), RunError> {
-        let output = Command::new(&self.java)
+        let output = child::command(&self.java, child::JVM)
             .arg("-version")
             .stdin(Stdio::null())
             .output();
@@ -354,7 +357,7 @@ pub fn run_example(
     // Book ch. 13 (closures): `java_run` captures what both runs share and
     // takes only what differs, the `--source` option.
     let java_run = |source: Option<&str>| -> Result<Verdict, RunError> {
-        let mut command = Command::new(java);
+        let mut command = child::command(java, child::JVM);
         if let Some(classpath) = &classpath {
             command.arg("-cp").arg(classpath);
         }
@@ -379,7 +382,10 @@ pub fn run_example(
         ))
     };
     let verdict = java_run(Some(JAVA_SOURCE))?;
-    if let Verdict::Mismatch { code, stderr, .. } = &verdict
+    // Book ch. 19 (patterns): `|` accepts either variant; both bind the
+    // same names.
+    if let Verdict::Mismatch { code, stderr, .. } | Verdict::DidNotFinish { code, stderr, .. } =
+        &verdict
         && is_compile_error(*code, stderr)
         && matches!(java_run(None)?, Verdict::Match | Verdict::Varies { .. })
     {

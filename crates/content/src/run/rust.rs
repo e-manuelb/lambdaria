@@ -25,7 +25,10 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
 
+use super::Exit;
 use super::RunnerKind;
+use super::cache;
+use super::child;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -65,10 +68,9 @@ pub const TARGET_DIR_VAR: &str = "LAMBDARIA_EXAMPLES_TARGET_DIR";
 /// crates. Two runs at once must not share it: the member names
 /// (`ex-0000`, ...) only differ inside one run.
 pub fn target_dir() -> PathBuf {
-    match env::var_os(TARGET_DIR_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-rust-examples-target"),
-    }
+    cache::resolve(env::var_os(TARGET_DIR_VAR), || {
+        env::temp_dir().join("lambdaria-rust-examples-target")
+    })
 }
 
 /// The shape of `rust-toolchain.toml`, as far as the runner reads it.
@@ -428,12 +430,14 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
             Reading {
                 actual: compared(&format!("{stdout}{stderr}")),
                 ends_as_recorded: ends,
+                expected_exit: Exit::Code(101),
                 clean: ends,
             }
         }
         Mode::Run => Reading {
             actual: compared(stdout),
             ends_as_recorded: true,
+            expected_exit: Exit::Any,
             clean: code == Some(0) && !shows_panic(stderr),
         },
         Mode::Build => {
@@ -441,6 +445,7 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
             Reading {
                 actual: compared(stderr),
                 ends_as_recorded: failed,
+                expected_exit: Exit::Failure,
                 clean: failed,
             }
         }
@@ -449,12 +454,14 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
             Reading {
                 actual: compared(stdout),
                 ends_as_recorded: code == Some(expected),
+                expected_exit: Exit::Code(expected),
                 clean: code == Some(expected),
             }
         }
         Mode::Clippy => Reading {
             actual: compared(stderr),
             ends_as_recorded: code == Some(0),
+            expected_exit: Exit::Code(0),
             clean: code == Some(0),
         },
     }
@@ -464,10 +471,9 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
 /// run` must not install a missing one, so a missing toolchain is one clear
 /// error instead of a failed build per example.
 pub fn check_toolchain(channel: &str) -> Result<(), RunError> {
-    let output = Command::new("rustup")
+    let output = child::command("rustup", child::RUST)
         .args(["run", channel, "cargo", "clippy", "--version"])
         .env("RUSTUP_AUTO_INSTALL", "0")
-        .env_remove("RUSTUP_TOOLCHAIN")
         .stdin(Stdio::null())
         .output()
         .map_err(|err| RunError::Spawn {
@@ -577,22 +583,17 @@ impl RustRunner {
         // Book ch. 12 (an I/O project): `Command` is a builder; each call
         // adds an argument or an environment variable, and nothing runs
         // until it is spawned.
-        let mut command = Command::new("rustup");
+        let mut command = child::command("rustup", child::RUST);
         command
             .args(["run", &self.channel, "cargo"])
             .args(args)
             .current_dir(&self.root)
             .env("CARGO_TARGET_DIR", &self.target)
             .env("CARGO_TERM_COLOR", "never")
-            .env("RUSTUP_AUTO_INSTALL", "0")
-            // An outer `cargo` (as in `cargo test`) sets these; they would
-            // override the pinned release or change how the code compiles.
-            .env_remove("RUSTUP_TOOLCHAIN")
-            .env_remove("RUSTFLAGS")
-            .env_remove("CARGO_ENCODED_RUSTFLAGS")
-            // The sqlx macros would check queries against this database at
-            // build time; examples use the runtime `sqlx::query` instead.
-            .env_remove("DATABASE_URL");
+            .env("RUSTUP_AUTO_INSTALL", "0");
+        // Nothing else is inherited (`child`): `RUSTFLAGS` or
+        // `RUSTUP_TOOLCHAIN` would change the pinned build, and the sqlx
+        // macros would check queries against `DATABASE_URL` at build time.
         command
     }
 
@@ -608,6 +609,7 @@ impl RustRunner {
         match outcome {
             Outcome::Finished { code, stderr, .. } => Ok((code, stderr)),
             Outcome::TimedOut => Err(RunError::BuildTimedOut),
+            Outcome::TooMuchOutput => Err(RunError::PrepareTooMuchOutput),
         }
     }
 
@@ -833,6 +835,7 @@ impl Runner for RustRunner {
         if let Some(stderr) = self.broken.get(&member.name) {
             return Ok(Verdict::Mismatch {
                 code: None,
+                expected_exit: Exit::Any,
                 expected: normalize(&example.expected),
                 actual: String::new(),
                 stderr: normalize_names(&drop_status_lines(stderr), &names),
@@ -859,7 +862,7 @@ impl Runner for RustRunner {
                     member.name,
                     env::consts::EXE_SUFFIX
                 ));
-                let mut process = Command::new(binary);
+                let mut process = child::command(binary, child::RUST);
                 process.current_dir(self.root.join(&member.name));
                 process
             }
@@ -881,23 +884,13 @@ impl Runner for RustRunner {
                 self.cargo(&args)
             }
         };
-        // A backtrace setting from the caller's shell would change what a
-        // panic prints.
-        process
-            .env_remove("RUST_BACKTRACE")
-            .env_remove("RUST_LIB_BACKTRACE");
-        match (&database, &self.database) {
-            (Some(name), Some(admin)) => {
-                let url = database_url(admin, name).ok_or_else(|| {
-                    RunError::Database(format!(
-                        "cannot read DATABASE_URL as a postgres URL: {name}"
-                    ))
-                })?;
-                process.env("DATABASE_URL", url);
-            }
-            _ => {
-                process.env_remove("DATABASE_URL");
-            }
+        if let (Some(name), Some(admin)) = (&database, &self.database) {
+            let url = database_url(admin, name).ok_or_else(|| {
+                RunError::Database(format!(
+                    "cannot read DATABASE_URL as a postgres URL: {name}"
+                ))
+            })?;
+            process.env("DATABASE_URL", url);
         }
         let build_left = match command.mode.step() {
             Step::Build => self.build_left()?,

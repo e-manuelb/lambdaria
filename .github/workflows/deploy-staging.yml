@@ -82,10 +82,12 @@ jobs:
 
       # GHCR sometimes answers "unknown blob" to a push (seen twice on
       # 2026-12-22); layers already uploaded are skipped on the next try.
+      # A push can also hang without answering, so each attempt has a time
+      # limit (.github/scripts/push-image-test.sh runs this script).
       - name: Push
         run: |
           for attempt in 1 2 3; do
-            if docker push "${IMAGE}:${SHA}"; then
+            if timeout --kill-after=10s "${PUSH_LIMIT:-5m}" docker push "${IMAGE}:${SHA}"; then
               exit 0
             fi
             echo "::warning::Push attempt ${attempt} of 3 failed"

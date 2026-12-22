@@ -27,7 +27,9 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
 
+use super::Exit;
 use super::RunnerKind;
+use super::child;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -638,24 +640,6 @@ pub fn split_diagnostics(output: &str) -> Result<HashMap<usize, String>, String>
     Ok(by_example)
 }
 
-/// Whether an inherited environment variable is removed before an example
-/// runs: every `NODE_*` variable (`NODE_OPTIONS`, `NODE_PATH`, `NODE_ENV`,
-/// …) and `ESLINT_*`, anything that forces colors, the inherited
-/// `DATABASE_URL`, and `LC_ALL` (it would override `LANG`). `CI` and
-/// `BUILD_NUMBER` go too, so no tool switches its output under CI.
-pub fn is_removed(name: &str) -> bool {
-    const PREFIXES: [&str; 2] = ["NODE_", "ESLINT_"];
-    const NAMES: [&str; 6] = [
-        "FORCE_COLOR",
-        "CLICOLOR_FORCE",
-        "CI",
-        "BUILD_NUMBER",
-        "DATABASE_URL",
-        "LC_ALL",
-    ];
-    PREFIXES.iter().any(|prefix| name.starts_with(prefix)) || NAMES.contains(&name)
-}
-
 /// The names one example's output is rewritten with.
 #[derive(Debug, Clone)]
 pub struct Names<'a> {
@@ -773,35 +757,33 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
     // Book ch. 6 (`match`): each mode says which exit code it must end
     // with and which text it compares; a guard picks the run arm that
     // shows an uncaught error.
-    let (ends, actual) = match mode {
-        Mode::Run if shows_uncaught_error(recorded) => {
-            (code == Some(1), format!("{stdout}{stderr}"))
-        }
-        Mode::Run => (code == Some(0), stdout.to_string()),
+    let (expected_exit, actual) = match mode {
+        Mode::Run if shows_uncaught_error(recorded) => (Exit::Code(1), format!("{stdout}{stderr}")),
+        Mode::Run => (Exit::Code(0), stdout.to_string()),
         Mode::Test => (
-            code == Some(i32::from(shows_failed_tests(recorded))),
+            Exit::Code(i32::from(shows_failed_tests(recorded))),
             normalize_durations(stdout),
         ),
-        Mode::TypeCheck if shows_type_errors(recorded) => {
-            (code.is_some_and(|code| code != 0), stdout.to_string())
-        }
-        Mode::TypeCheck => (code == Some(0), stdout.to_string()),
+        Mode::TypeCheck if shows_type_errors(recorded) => (Exit::Failure, stdout.to_string()),
+        Mode::TypeCheck => (Exit::Code(0), stdout.to_string()),
         Mode::Lint => (
-            code == Some(i32::from(shows_lint_findings(recorded))),
+            Exit::Code(i32::from(shows_lint_findings(recorded))),
             format!("{stdout}{stderr}"),
         ),
-        Mode::Bytecode => (code == Some(0), normalize_addresses(stdout)),
+        Mode::Bytecode => (Exit::Code(0), normalize_addresses(stdout)),
     };
+    let ends = expected_exit.allows(code);
     Reading {
         actual: compared(&actual),
         ends_as_recorded: ends,
+        expected_exit,
         clean: ends,
     }
 }
 
 /// Runs `program --version` and returns what it prints, trimmed.
 fn version_of(program: &Path, path: Option<&std::ffi::OsStr>) -> Result<String, String> {
-    let mut command = Command::new(program);
+    let mut command = child::command(program, &[]);
     command.arg("--version").stdin(Stdio::null());
     if let Some(path) = path {
         command.env("PATH", path);
@@ -903,12 +885,8 @@ impl JsTsRunner {
         env::join_paths(path).ok()
     }
 
-    /// `command` with the cleaned environment: `inherited` are the names of
-    /// the variables this process has.
-    fn clean(&self, mut command: Command, inherited: &[String]) -> Command {
-        for name in inherited.iter().filter(|name| is_removed(name)) {
-            command.env_remove(name);
-        }
+    /// `command` (built by `child::command`) with the toolchain's settings.
+    fn clean(&self, mut command: Command) -> Command {
         if let Some(path) = self.path() {
             command.env("PATH", path);
         }
@@ -921,7 +899,7 @@ impl JsTsRunner {
     }
 
     /// The process that runs one prepared example, in its folder.
-    fn process(&self, prepared: &Prepared, inherited: &[String]) -> Command {
+    fn process(&self, prepared: &Prepared) -> Command {
         let command = &prepared.plan.command;
         // The tools `npx` would run are called from `node_modules/.bin/`
         // directly, so nothing is ever downloaded.
@@ -929,13 +907,13 @@ impl JsTsRunner {
             Some(bin) => self.root.join("node_modules").join(".bin").join(bin),
             None => self.node_bin.clone(),
         };
-        let mut process = Command::new(program);
+        let mut process = child::command(program, &[]);
         process.args(&command.args);
         if command.mode == Mode::TypeCheck {
             process.args(["--pretty", "false"]);
         }
         process.current_dir(&prepared.folder);
-        self.clean(process, inherited)
+        self.clean(process)
     }
 
     /// Runs one preparation step (`npm ci`, the batch `tsc`) in the runner's
@@ -947,10 +925,7 @@ impl JsTsRunner {
         name: &str,
         deadline: Instant,
     ) -> Result<(Option<i32>, String), RunError> {
-        let inherited: Vec<String> = env::vars_os()
-            .map(|(name, _)| name.to_string_lossy().into_owned())
-            .collect();
-        let mut command = self.clean(command, &inherited);
+        let mut command = self.clean(command);
         command.current_dir(&self.root);
         let left = deadline.saturating_duration_since(Instant::now());
         let outcome = run_with_timeout(
@@ -961,6 +936,7 @@ impl JsTsRunner {
         )?;
         match outcome {
             Outcome::TimedOut => Err(RunError::JsTsPrepareTimedOut),
+            Outcome::TooMuchOutput => Err(RunError::PrepareTooMuchOutput),
             Outcome::Finished {
                 code,
                 stdout,
@@ -971,7 +947,7 @@ impl JsTsRunner {
 
     /// The absolute path of the `node` program, from `process.execPath`.
     fn find_node(&self) -> Result<PathBuf, RunError> {
-        let output = Command::new(&self.node)
+        let output = child::command(&self.node, &[])
             .args(["-p", "process.execPath"])
             .stdin(Stdio::null())
             .output()
@@ -1043,7 +1019,7 @@ impl JsTsRunner {
             &self.root.join("tsconfig.batch.json"),
             &format!("{batch}\n"),
         )?;
-        let mut tsc = Command::new(self.root.join("node_modules").join(".bin").join("tsc"));
+        let mut tsc = child::command(self.root.join("node_modules").join(".bin").join("tsc"), &[]);
         tsc.args(["-p", "tsconfig.batch.json", "--pretty", "false"]);
         let (code, output) = self.step(tsc, "tsc", deadline)?;
         if code == Some(0) {
@@ -1106,7 +1082,7 @@ impl Runner for JsTsRunner {
         }
         self.node_bin = self.find_node()?;
         let deadline = Instant::now() + PREPARE_LIMIT;
-        let mut npm = Command::new(&self.npm);
+        let mut npm = child::command(&self.npm, &[]);
         npm.args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
         let (code, output) = self.step(npm, "npm", deadline)?;
         if code != Some(0) {
@@ -1134,16 +1110,14 @@ impl Runner for JsTsRunner {
         if let Some(errors) = self.type_errors.get(&index) {
             return Ok(Verdict::Mismatch {
                 code: errors.code,
+                expected_exit: Exit::Any,
                 expected: normalize(&example.expected),
                 actual: normalize(&errors.diagnostics),
                 stderr: "tsc found type errors; only a `npx tsc --noEmit` example may show them"
                     .to_string(),
             });
         }
-        let inherited: Vec<String> = env::vars_os()
-            .map(|(name, _)| name.to_string_lossy().into_owned())
-            .collect();
-        let mut process = self.process(prepared, &inherited);
+        let mut process = self.process(prepared);
         let database = match (prepared.plan.database, &self.database) {
             (true, Some(admin)) => {
                 let name = database_name(index);
@@ -1750,6 +1724,7 @@ mod tests {
                 expected,
                 actual,
                 stderr,
+                ..
             } => {
                 assert_eq!(code, Some(2));
                 assert_eq!(expected, "total = 360");
@@ -1787,7 +1762,7 @@ mod tests {
         );
         tipos.code = "const n: number = 1;\n".to_string();
         let runner = prepared_runner(&root, Path::new("/pinned/bin/node"), &tipos);
-        let process = runner.process(&runner.prepared[&0], &[]);
+        let process = runner.process(&runner.prepared[&0]);
         assert_eq!(process.get_program(), root.join("node_modules/.bin/tsc"));
         let args: Vec<&OsStr> = process.get_args().collect();
         assert_eq!(
@@ -1948,39 +1923,15 @@ mod tests {
     }
 
     #[test]
-    fn inherited_node_variables_are_removed() {
-        for name in [
-            "NODE_OPTIONS",
-            "NODE_PATH",
-            "NODE_ENV",
-            "NODE_DEBUG",
-            "NODE_EXTRA_CA_CERTS",
-            "NODE_NO_WARNINGS",
-            "FORCE_COLOR",
-            "CI",
-            "BUILD_NUMBER",
-            "DATABASE_URL",
-            "LC_ALL",
-            "ESLINT_USE_FLAT_CONFIG",
-        ] {
-            assert!(is_removed(name), "{name}");
-        }
-        for name in ["PATH", "HOME", "TMPDIR", "USER", "CIRCLE", "NODEJS"] {
-            assert!(!is_removed(name), "{name}");
-        }
+    fn node_process_gets_the_pinned_settings() {
         let root = scratch("env");
         let node = Path::new("/pinned/node/bin/node");
         let runner = prepared_runner(&root, node, &example("ola.js", None, &[]));
-        let inherited: Vec<String> = ["NODE_OPTIONS", "NODE_PATH", "FORCE_COLOR", "HOME"]
-            .iter()
-            .map(|name| name.to_string())
-            .collect();
-        let process = runner.process(&runner.prepared[&0], &inherited);
+        let process = runner.process(&runner.prepared[&0]);
         let envs: HashMap<&OsStr, Option<&OsStr>> = process.get_envs().collect();
-        assert_eq!(envs[OsStr::new("NODE_OPTIONS")], None);
-        assert_eq!(envs[OsStr::new("NODE_PATH")], None);
-        assert_eq!(envs[OsStr::new("FORCE_COLOR")], None);
-        assert!(!envs.contains_key(OsStr::new("HOME")));
+        assert!(!envs.contains_key(OsStr::new("NODE_OPTIONS")));
+        assert!(!envs.contains_key(OsStr::new("NODE_PATH")));
+        assert!(!envs.contains_key(OsStr::new("FORCE_COLOR")));
         let set = |name: &str| envs[OsStr::new(name)].map(|value| value.to_owned());
         assert_eq!(set("NO_COLOR"), Some("1".into()));
         assert_eq!(set("NODE_DISABLE_COLORS"), Some("1".into()));
@@ -2001,7 +1952,7 @@ mod tests {
         let mut lint = example("a.js", Some("npx eslint a.js"), &["eslint"]);
         lint.code = "console.log(1);\n".to_string();
         let runner = prepared_runner(&root, node, &lint);
-        let process = runner.process(&runner.prepared[&0], &[]);
+        let process = runner.process(&runner.prepared[&0]);
         assert_eq!(process.get_program(), root.join("node_modules/.bin/eslint"));
         fs::remove_dir_all(&root).unwrap();
     }
@@ -2141,11 +2092,11 @@ mod tests {
         let root = scratch("strip");
         let node = Path::new("/pinned/bin/node");
         let runner = prepared_runner(&root, node, &example("preco.ts", None, &[]));
-        let process = runner.process(&runner.prepared[&0], &["NODE_OPTIONS".to_string()]);
+        let process = runner.process(&runner.prepared[&0]);
         let args: Vec<&OsStr> = process.get_args().collect();
         assert_eq!(args, ["preco.ts"]);
         let envs: HashMap<&OsStr, Option<&OsStr>> = process.get_envs().collect();
-        assert_eq!(envs[OsStr::new("NODE_OPTIONS")], None);
+        assert!(!envs.contains_key(OsStr::new("NODE_OPTIONS")));
         // `--experimental-transform-types` is gone in Node 26; the runner
         // refuses it rather than pass it on.
         assert!(JsTsCommand::parse("node --experimental-strip-types preco.ts").is_err());
