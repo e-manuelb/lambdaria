@@ -240,6 +240,45 @@ O(log n) gains just +1 step.
 14 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
 ```
 
+```typescript name=count-steps.ts
+// look one by one: up to n steps
+const oneByOne = (n: number) => n;
+
+// cut in half until 1 card is left
+function inHalf(n: number) {
+  let steps = 1;
+  for (let left = n; left > 1; left = Math.floor(left / 2)) {
+    steps++;
+  }
+  return steps;
+}
+
+const col = (value: number, width: number) => String(value).padStart(width);
+
+console.log("     n | one by one | in half");
+for (const n of [16, 32, 64, 128, 256]) {
+  console.log(`${col(n, 6)} | ${col(oneByOne(n), 10)} | ${col(inHalf(n), 7)}`);
+}
+console.log("n doubled: O(n) doubles too.");
+console.log("O(log n) gains just +1 step.");
+```
+
+```output
+     n | one by one | in half
+    16 |         16 |       5
+    32 |         32 |       6
+    64 |         64 |       7
+   128 |        128 |       8
+   256 |        256 |       9
+n doubled: O(n) doubles too.
+O(log n) gains just +1 step.
+```
+
+```notes
+6 = "Starts at 1: it counts the last card turned. 16 cards, 5 turned, as in the page's game."
+7 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
+```
+
 # What Big O keeps and what it drops
 
 - Big O is the growth shape of time or memory, usually the worst case.
@@ -434,6 +473,38 @@ O(n²):       10000 s
 ```notes
 15 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
 12 = "The code didn't change; n did. It's the page's \"works on my machine\"."
+```
+
+```typescript name=estimate.ts
+const base = 1.0; // s, measured with n0
+const n0 = 1_000; // in the test
+const n1 = 100_000; // in production
+const r = n1 / n0; // n grew 100x
+
+const estimates: [string, number][] = [
+  ["O(n):", base * r],
+  ["O(n log n):", base * r * (Math.log(n1) / Math.log(n0))],
+  ["O(n²):", base * r * r],
+];
+
+const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+for (const [name, seconds] of estimates) {
+  console.log(`${name.padEnd(11)} ${whole.format(seconds).padStart(6)} s`);
+}
+const hours = (base * r * r) / 3600;
+console.log(`~${hours.toFixed(1)} h at O(n²)`);
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10,000 s
+~2.8 h at O(n²)
+```
+
+```notes
+8 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
+9 = "The code didn't change; n did. It's the page's \"works on my machine\"."
 ```
 
 ## incidente-relatorio.log
@@ -648,6 +719,40 @@ set: 6000 steps, 1000 common
 ```notes
 23 = "One pass: O(n). This is where you pay the memory."
 30 = "Each lookup goes straight to the slot: O(1) on average."
+```
+
+```typescript name=intersection.ts
+const a = Array.from({ length: 10_000 }, (_, i) => (i + 1) * 2); // even numbers
+const b = Array.from({ length: 10_000 }, (_, i) => (i + 1) * 3); // multiples of 3
+
+let steps = 0;
+let common = 0;
+for (const x of a) {
+  for (const y of b) {
+    steps++;
+    if (x === y) common++;
+  }
+}
+console.log(`two loops: ${steps} steps, ${common} common`);
+
+const seen = new Set(a);
+steps = a.length;
+common = 0;
+for (const y of b) {
+  steps++;
+  if (seen.has(y)) common++;
+}
+console.log(`Set: ${steps} steps, ${common} common`);
+```
+
+```output
+two loops: 100000000 steps, 3333 common
+Set: 20000 steps, 3333 common
+```
+
+```notes
+14 = "One pass: O(n). This is where you pay the memory."
+19 = "Each lookup goes straight to the slot: O(1) on average."
 ```
 
 # Going deeper: what the interviewer digs into

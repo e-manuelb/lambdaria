@@ -243,6 +243,46 @@ lista: 1 seta, 2 saltos até pão
 23 = "O nó novo aponta para o antigo primeiro: ninguém se move."
 ```
 
+```typescript name=gavetas.ts
+type No = { item: string; proximo: No | null };
+
+// array: inserir no inicio empurra todos
+const arr = ["cafe", "pao", "ovos", ""];
+let empurroes = 0;
+for (let i = 2; i >= 0; i--) {
+  arr[i + 1] = arr[i]!;
+  empurroes++;
+}
+arr[0] = "leite";
+console.log(`array: ${empurroes} empurroes, arr[2] = ${arr[2]}`);
+
+// lista: inserir no inicio muda 1 seta
+let inicio: No = {
+  item: "cafe",
+  proximo: { item: "pao", proximo: { item: "ovos", proximo: null } },
+};
+inicio = { item: "leite", proximo: inicio };
+
+// ler a posicao 2: seguir as setas
+let atual = inicio;
+let saltos = 0;
+for (let i = 0; i < 2; i++) {
+  atual = atual.proximo!;
+  saltos++;
+}
+console.log(`lista: 1 seta, ${saltos} saltos ate ${atual.item}`);
+```
+
+```output
+array: 3 empurroes, arr[2] = pao
+lista: 1 seta, 2 saltos ate pao
+```
+
+```notes
+7 = "De trás para frente, senão um item apaga o vizinho."
+18 = "O nó novo aponta para o antigo primeiro: ninguém anda."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -635,6 +675,90 @@ rows = [
 
 {{quiz:c2-incident-4}}
 
+# Por dentro do array {track=js-ts}
+
+- Um array cheio muda para um bloco maior; o crescimento é proporcional, e push é O(1) amortizado.
+- shift e unshift renumeram todos os itens: esvaziar uma fila longa com shift pode virar O(n²). Use um índice de cabeça.
+- new Array(n) cria buracos, não valores.
+- Itens lado a lado fazem bem ao cache.
+
+## ideia.md
+
+```md
+# Por dentro do array
+- Um array tem um `length` e, no V8, um bloco de gavetas que pode ser maior.
+- Cheio? O V8 pega um bloco cerca de **1,5×** maior e copia: **O(1) amortizado**.
+- A linguagem não promete o fator nem deixa ler a capacidade.
+- `new Array(n)` tem `n` **buracos**: `0 in a` é falso, e `map` pula eles.
+- `unshift` e `shift` renumeram todos os itens; `push` e `pop` só mexem no fim.
+- Uma fila: leia com um **índice de cabeça** e descarte a parte usada de vez em quando.
+```
+
+```notes
+3 = "Fator desta versão do V8, não uma promessa."
+```
+
+```panel
+kind = "flow"
+title = "Uma fila com índice de cabeça"
+steps = [
+  "`fila.push(x)`",
+  "`fila[cabeca++]`",
+  "metade já lida",
+  "`fila = fila.slice(cabeca); cabeca = 0`",
+]
+```
+
+## crescimento.ts
+
+```typescript
+const N = 1_000_000;
+
+// itens copiados ate caber N, para uma regra de crescimento
+function copias(crescer: (cap: number) => number): number {
+  let total = 0;
+  for (let cap = 10; cap < N; cap = crescer(cap)) total += cap;
+  return total;
+}
+
+const mostrar = (valor: number) => valor.toLocaleString("pt-BR");
+console.log(`x1,5: ${mostrar(copias((cap) => cap + (cap >> 1)))} copias`);
+console.log(`+10: ${mostrar(copias((cap) => cap + 10))} copias`);
+
+const criado = new Array<string>(3);
+console.log("new Array(3):", criado.length, "0 existe:", 0 in criado);
+criado[0] = "a";
+console.log(criado);
+```
+
+```output
+x1,5: 2.430.972 copias
++10: 49.999.500.000 copias
+new Array(3): 3 0 existe: false
+[ 'a', <2 empty items> ]
+```
+
+```notes
+6 = "`cap` é o número de gavetas: cada vez que enche, copia tudo."
+14 = "Três buracos: um tamanho, e nenhum item."
+17 = "Só o índice 0 existe; o resto aparece como itens vazios."
+```
+
+```panel
+kind = "table"
+title = "1.000.000 de itens, contando cópias"
+caption = "Proporcional: poucas vezes n. Passo fixo: n²/20."
+header = ["Crescimento", "Cópias", "Por push"]
+rows = [
+  ["passo ×1,5", "~2,4 milhões", "2,4"],
+  ["passo +10", "~50 bilhões", "~50 mil"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-5}}
+
 # Mexer nas setas
 
 - Inverter uma lista é uma passada com três referências: guardo o seguinte, viro a seta para o anterior e avanço os dois. O(n) de tempo, O(1) de memória.
@@ -993,6 +1117,63 @@ ciclo? true
 33 = "Comparar ponteiros pergunta se é o mesmo nó."
 ```
 
+```typescript name=setas.ts
+type No = { item: string; proximo: No | null };
+
+function inverter(inicio: No | null): No | null {
+  let anterior: No | null = null;
+  let atual = inicio;
+  while (atual !== null) {
+    const seguinte: No | null = atual.proximo;
+    atual.proximo = anterior;
+    anterior = atual;
+    atual = seguinte;
+  }
+  return anterior;
+}
+
+function andar(inicio: No) {
+  let lento = inicio;
+  let rapido: No | null = inicio;
+  let ciclo = false;
+  while (rapido !== null && rapido.proximo !== null && !ciclo) {
+    lento = lento.proximo!;
+    rapido = rapido.proximo.proximo;
+    ciclo = lento === rapido;
+  }
+  return { lento, ciclo };
+}
+
+let lista: No | null = null;
+for (const item of ["suco", "leite", "ovos", "pao", "cafe"]) {
+  lista = { item, proximo: lista };
+}
+const inicio = inverter(lista)!;
+const itens: string[] = [];
+for (let n: No | null = inicio; n !== null; n = n.proximo) itens.push(n.item);
+console.log([...itens, "∅"].join(" → "));
+console.log(`meio: ${andar(inicio).lento.item}`);
+console.log(`ciclo? ${andar(inicio).ciclo}`);
+
+let ultimo = inicio;
+while (ultimo.proximo !== null) ultimo = ultimo.proximo;
+ultimo.proximo = inicio.proximo; // cafe → leite
+console.log(`ciclo? ${andar(inicio).ciclo}`);
+```
+
+```output
+suco → leite → ovos → pao → cafe → ∅
+meio: ovos
+ciclo? false
+ciclo? true
+```
+
+```notes
+7 = "Guarde o próximo nó antes de virar a seta."
+21 = "O rápido dá dois passos a cada passo do lento."
+22 = "`===` pergunta se é o mesmo nó, não conteúdo igual."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1247,6 +1428,66 @@ kind = "flow"
 title = "Os três trechos"
 steps = [
   "começo",
+  "a passos",
+  "b passos",
+  "c passos",
+]
+```
+
+# Mais fundo: o preço de cada passo e onde o ciclo começa {track=js-ts}
+
+- Inserir no meio é O(n) nos dois: splice move as gavetas depois do ponto; a lista encadeada anda nó a nó, com provável falta de cache a cada salto.
+- No Node 26 de 64 bits, um nó com dois campos ocupa 40 bytes; uma gaveta de array, 8.
+- Depois do encontro de Floyd, volto um ponteiro para o início e ando os dois de 1 em 1: eles se encontram no começo do ciclo.
+
+## ideia.md
+
+```md
+# O preço de cada passo
+- Big O conta passos, não o preço de cada passo.
+- Inserir no meio é O(n) nos dois.
+- `splice` desloca gavetas que ficam lado a lado, trabalho que a CPU faz rápido.
+- A lista encadeada anda nó a nó, e cada salto pode ser um **cache miss**: uma ida à memória principal.
+- JavaScript não traz lista encadeada: cada nó é um objeto seu, com um cabeçalho antes dos campos.
+- Mais objetos, mais trabalho para o **coletor de lixo**.
+```
+
+```panel
+kind = "table"
+title = "Por item guardado"
+caption = "O valor em si não entra na conta. Node 26, 64 bits."
+header = ["", "array", "nós encadeados"]
+rows = [
+  ["memória", "8 B (gaveta)", "40 B (nó com dois campos)"],
+  ["extra", "gavetas sobrando", "1 objeto por item"],
+  ["ler a posição i", "O(1)", "O(n)"],
+  ["inserir no meio", "O(n), em bloco", "O(n), um salto por nó"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-5}}
+
+## ciclo.md
+
+```md
+# Onde o ciclo começa
+- `a`: do início ao começo do ciclo. `b`: do começo ao encontro. `c`: do encontro de volta ao começo.
+- No encontro, o lento andou `a + b`; o rápido, o dobro: `2(a + b)`.
+- A diferença, `a + b`, são voltas inteiras: `a + b = k(b + c)`, logo `a = c + (k − 1)` voltas.
+- Volto um ponteiro ao início e ando os dois de 1 em 1: após `a` passos, os dois estão no começo do ciclo.
+```
+
+```notes
+5 = "Quem ficou no encontro anda c e mais voltas inteiras: chega ao mesmo nó que quem saiu do início."
+```
+
+```panel
+kind = "flow"
+title = "Os três trechos"
+steps = [
+  "início",
   "a passos",
   "b passos",
   "c passos",
