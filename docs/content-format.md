@@ -869,8 +869,14 @@ needs_stage = 3       # the stage the project must have passed, 0 to 8
 ```
 
 `pt.md` and `en.md` are both required. The first line is `# Title`; the rest
-is the story in Markdown, at most 400 words, because it travels inside a
-link to GitHub's new-issue page. The stories are public.
+is the story in Markdown, at most 400 words. The stories are public.
+
+The title and the story travel inside a link to GitHub's new-issue page, so
+the whole link has a limit too: 8,000 bytes, checked in each language on its
+own, for a repository with the longest owner and name GitHub allows. The
+link is percent-encoded: a plain letter or digit takes 1 byte, a space, line
+break or symbol such as `#` takes 3, and an accented letter takes 6. A story
+full of code can pass this limit well before 400 words.
 
 ## The assessment tree (private, `lambdaria-quiz`)
 

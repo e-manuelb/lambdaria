@@ -5,12 +5,21 @@ name: lambdaria
 # check run per stage under that name, which is what Lambdaria reads when
 # you press "Check my CI".
 #
+# Incidents work the same way: an issue of this repository labelled
+# `lambdaria-incident:<id>`, open or closed, turns that incident's suite on,
+# in a job named exactly `lambdaria / incident-<id>`. Closed issues count
+# too, so the push that closes one still runs its suite, and a fixed
+# incident stays as a regression test.
+#
 # The suites come from the template repository at the tag pinned in
 # lambdaria.toml (never from your own stages/ folder), and a stage whose
 # suite is not in that tag yet is skipped, not failed.
 on:
   push:
   pull_request:
+  # A new incident turns the build red at once, without waiting for a push.
+  issues:
+    types: [opened]
   workflow_dispatch:
     inputs:
       suites_path:
@@ -194,4 +203,63 @@ jobs:
       - uses: ./.github/actions/run-stage
         with:
           stage: 8
+          suites-path: ${{ inputs.suites_path }}
+
+  # Which incidents are on, as a JSON list such as `["slow-database"]`: the
+  # suites the pinned tag has whose label some issue carries.
+  incidents:
+    name: incidents
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      active: ${{ steps.list.outputs.active }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch the suites
+        env:
+          LAMBDARIA_SUITES_PATH: ${{ inputs.suites_path }}
+        run: scripts/fetch-suites.sh
+
+      # Reading issues is all this needs (`issues: read`). Only the label
+      # names are read, and only to compare them with the suites' own ids:
+      # no text of an issue reaches a command.
+      - name: List the incidents turned on
+        id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The API's list of issues has pull requests too: left out.
+          labels=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" \
+            --jq '.[] | select(has("pull_request") | not) | .labels[].name')
+          active=()
+          for suite in stage-tests/tests/incident_*.rs; do
+            [ -f "$suite" ] || continue
+            id=$(basename "$suite" .rs)
+            id=${id#incident_}
+            id=${id//_/-}
+            if grep -qxF "lambdaria-incident:$id" <<< "$labels"; then
+              active+=("\"$id\"")
+            fi
+          done
+          list=$(IFS=,; echo "${active[*]-}")
+          echo "active=[$list]" >> "$GITHUB_OUTPUT"
+
+  # One job per incident that is on; none when there is none.
+  incident:
+    name: "lambdaria / incident-${{ matrix.id }}"
+    needs: incidents
+    if: needs.incidents.outputs.active != '[]'
+    strategy:
+      # One failing incident does not cancel the others.
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.incidents.outputs.active) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/run-stage
+        with:
+          incident: ${{ matrix.id }}
           suites-path: ${{ inputs.suites_path }}

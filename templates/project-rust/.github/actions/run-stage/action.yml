@@ -1,13 +1,19 @@
-name: Run a Lambdaria stage
+name: Run a Lambdaria suite
 description: >-
   Installs Rust, starts Postgres and Toxiproxy, fetches the official stage suites and
-  runs one stage's suite against this project's service. Used by every
-  stage job of .github/workflows/lambdaria.yml.
+  runs one suite (a stage's or an incident's) against this project's
+  service. Used by every stage and incident job of
+  .github/workflows/lambdaria.yml.
 
 inputs:
   stage:
-    description: The stage number to run.
-    required: true
+    description: The stage number to run (empty for an incident).
+    required: false
+    default: ""
+  incident:
+    description: The incident id to run, such as slow-database (empty for a stage).
+    required: false
+    default: ""
   suites-path:
     description: >-
       A local stages/ folder to take the suites from instead of the pinned
@@ -40,7 +46,7 @@ runs:
         # The throwaway credentials of docker-compose.yml.
         echo "DATABASE_URL=postgres://tickets:tickets-local@localhost:5432/tickets" >> "$GITHUB_ENV"
 
-    - name: Fetch the stage suites
+    - name: Fetch the suites
       shell: bash
       env:
         LAMBDARIA_SUITES_PATH: ${{ inputs.suites-path }}
@@ -48,11 +54,18 @@ runs:
 
     # A filter that matches nothing would pass with 0 tests, so the step
     # also checks that at least one test ran and passed.
-    - name: Run stage ${{ inputs.stage }}
+    - name: Run the suite
       shell: bash
       env:
         STAGE: ${{ inputs.stage }}
+        INCIDENT: ${{ inputs.incident }}
       run: |
-        out=$(cargo test -p stage-tests --test "stage_${STAGE}" 2>&1) || { echo "$out"; exit 1; }
+        # The file of incident `slow-database` is incident_slow_database.rs.
+        if [ -n "$INCIDENT" ]; then
+          suite="incident_${INCIDENT//-/_}"
+        else
+          suite="stage_${STAGE}"
+        fi
+        out=$(cargo test -p stage-tests --test "$suite" 2>&1) || { echo "$out"; exit 1; }
         echo "$out"
         grep -Eq "test result: ok\. [1-9][0-9]* passed" <<< "$out"

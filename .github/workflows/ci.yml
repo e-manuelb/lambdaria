@@ -308,5 +308,5 @@ jobs:
       # Clippy steps above never saw them: check them here too.
       - name: Format and lint every stage suite
         run: |
-          rustfmt --edition 2024 --check stages/*/stage_*.rs
+          rustfmt --edition 2024 --check stages/*/stage_*.rs incidents/*/incident_*.rs
           cargo clippy --locked -p stage-tests --all-targets -- -D warnings
