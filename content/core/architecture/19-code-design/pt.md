@@ -333,7 +333,7 @@ title = "Antes de começar"
 header = ["Pergunta", "Se a resposta for não"]
 rows = [
   ["vai mudar de novo?", "deixe"],
-  ["há rede de proteção?", "crie antes"],
+  ["há rede de proteção?", "crie, ou mexa o mínimo"],
   ["cabe no prazo?", "anote a dívida"],
 ]
 ```

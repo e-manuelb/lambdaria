@@ -182,8 +182,8 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Lanterneiro | Lamplighter | |
 | Leiturista | Meter Reader | |
 | Lenhador | Woodcutter | |
-| Marceneira | Joiner | |
 | Mago | Mage | |
+| Marceneira | Joiner | |
 | Mestra | Master | as `Mestre`: the game's word for a teacher NPC |
 | Mestra | Mistress | used where the EN name of a woman master reads better, as `Mistress Isolde Quillfeather` |
 | Mestra de Armas | Master-at-Arms | |
