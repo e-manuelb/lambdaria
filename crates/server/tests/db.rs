@@ -62,6 +62,9 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "reviews",
         "build_projects",
         "build_results",
+        "moderators",
+        "sanctions",
+        "mod_actions",
         "_sqlx_migrations",
     ] {
         assert!(
@@ -71,7 +74,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     }
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     );
 }
 
@@ -82,7 +85,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     );
 }
 
@@ -101,7 +104,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     newer.run(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 9999]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 9999]
     );
 
     // A strict migrator built from the first N files refuses that database...
@@ -198,7 +201,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     );
 
     assert_eq!(
@@ -397,7 +400,9 @@ async fn migration_is_expand_only(pool: PgPool) {
     let before = tables(&pool).await;
     let account = insert_account(&pool).await;
 
-    db::migrate(&pool).await.unwrap();
+    // Only up to 0016: later migrations have tests of their own.
+    let dir = format!("lambdaria-up-to-0016-{}", std::process::id());
+    migrator_up_to(16, &dir).await.run(&pool).await.unwrap();
 
     let after = tables(&pool).await;
     for table in &before {
@@ -411,4 +416,59 @@ async fn migration_is_expand_only(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(accounts, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Moderation (M9 Task 4): migration 0017 adds three tables and two nullable
+// columns of `reports`, so a server from before it keeps working.
+// ---------------------------------------------------------------------------
+
+#[sqlx::test(migrations = false)]
+async fn moderation_migration_is_expand_only(pool: PgPool) {
+    let sql = include_str!("../migrations/0017_moderation.sql");
+    let code: String = sql
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for statement in code.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let upper = statement.to_uppercase();
+        // A unique index is safe only on a new table: on an old one it
+        // could refuse what the older server writes.
+        let creates = upper.starts_with("CREATE TABLE ")
+            || upper.starts_with("CREATE INDEX ")
+            || upper.ends_with(" ON MODERATORS (HANDLE)");
+        let adds_columns = upper.starts_with("ALTER TABLE REPORTS")
+            && upper.contains("ADD COLUMN")
+            && !["DROP", "NOT NULL", "ALTER COLUMN", "RENAME"]
+                .iter()
+                .any(|word| upper.contains(word));
+        assert!(creates || adds_columns, "not expand-only: {statement}");
+    }
+
+    let dir = format!("lambdaria-up-to-0016-moderation-{}", std::process::id());
+    migrator_up_to(16, &dir).await.run(&pool).await.unwrap();
+    let before = tables(&pool).await;
+    let reporter = insert_account(&pool).await;
+    let reported = insert_account(&pool).await;
+    // The insert of a server from before 0017, run before and after it.
+    let report = "INSERT INTO reports (reporter_id, reported_id, room) VALUES ($1, $2, 'plaza')";
+    let insert = || sqlx::query(report).bind(reporter).bind(reported);
+    insert().execute(&pool).await.unwrap();
+
+    db::migrate(&pool).await.unwrap();
+
+    insert().execute(&pool).await.unwrap();
+    let after = tables(&pool).await;
+    for table in &before {
+        assert!(after.contains(table), "{table} went away: {after:?}");
+    }
+    let added: Vec<&String> = after.iter().filter(|t| !before.contains(t)).collect();
+    assert_eq!(added, ["mod_actions", "moderators", "sanctions"]);
+    let (undecided,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM reports WHERE decided_at IS NULL AND held_at IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(undecided, 2);
 }
