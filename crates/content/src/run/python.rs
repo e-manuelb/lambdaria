@@ -86,14 +86,11 @@ const SQLALCHEMY_SCHEME: &str = "postgresql+pg8000";
 const COLUMNS: &str = "80";
 
 /// The environment cache: `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` when set (the
-/// `content` workflow sets it to the folder it caches), otherwise a folder
-/// in the system's temporary folder. It is kept after a run, so the next
+/// `content` workflow sets it to the folder it caches), otherwise
+/// `python-examples` in the user's cache folder (`super::cache`). It is kept after a run, so the next
 /// run builds only the environments it lacks.
 pub fn cache_dir() -> PathBuf {
-    match env::var_os(CACHE_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-python-examples-cache"),
-    }
+    super::cache::cache_dir(CACHE_VAR, "python-examples")
 }
 
 /// The parts of `pyproject.toml` the runner reads.
@@ -522,6 +519,18 @@ pub fn normalize_paths(text: &str, names: &Names) -> String {
         text = text.replace(&format!("{root}/"), "");
     }
     library_paths(&text)
+}
+
+/// Replaces the environment's folder `env` by `/env`. The cache is under the
+/// home folder, whose name may have a space, and `library_paths` reads paths
+/// without spaces only.
+fn hide_environment(text: &str, env: &Path) -> String {
+    let mut text = text.to_string();
+    // As in `normalize_paths`: the real path first, then the one given.
+    if let Ok(real) = env.canonicalize() {
+        text = text.replace(&format!("{}/", real.display()), "/env/");
+    }
+    text.replace(&format!("{}/", env.display()), "/env/")
 }
 
 /// Paths into a `site-packages` folder → `.../site-packages/`, and into the
@@ -1058,8 +1067,8 @@ impl Runner for PythonRunner {
                 read(
                     mode,
                     code,
-                    &normalize_paths(stdout, &names),
-                    &normalize_paths(stderr, &names),
+                    &normalize_paths(&hide_environment(stdout, &prepared.env), &names),
+                    &normalize_paths(&hide_environment(stderr, &prepared.env), &names),
                     &example.expected,
                 )
             },
@@ -1728,6 +1737,19 @@ mod tests {
             .unwrap();
         assert!(env.starts_with(&cache), "{env:?}");
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_environment_under_a_folder_with_spaces_is_normalized() {
+        let env = Path::new("/Users/Jo Doe/Library/Caches/lambdaria/python-examples/k/env");
+        let text = format!(
+            "  File \"{}/lib/python3.15/site-packages/fastapi/routing.py\", line 9\n",
+            env.display()
+        );
+        assert_eq!(
+            library_paths(&hide_environment(&text, env)),
+            "  File \".../site-packages/fastapi/routing.py\", line 9\n"
+        );
     }
 
     #[test]
