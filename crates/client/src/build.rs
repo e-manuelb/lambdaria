@@ -21,12 +21,13 @@ use crate::api::ApiError;
 /// exercises. `screen` is `None` until `GET /me/build` answered (or when
 /// it failed): then there is nothing to show yet.
 pub fn entry_visible(guest: bool, screen: Option<&BuildScreen>, workshop: &[Track]) -> bool {
-    if guest {
+    // The panel cannot show anything without the account's screen, so the
+    // exercises alone do not open it before that answer.
+    let Some(screen) = screen else {
         return false;
-    }
-    let has_project =
-        screen.is_some_and(|s| !s.projects.is_empty() || !s.available_tracks.is_empty());
-    has_project || !workshop.is_empty()
+    };
+    let has_project = !screen.projects.is_empty() || !screen.available_tracks.is_empty();
+    !guest && (has_project || !workshop.is_empty())
 }
 
 /// The tracks the panel offers, once each, in the game's track order: the
@@ -472,7 +473,11 @@ mod tests {
         // The Workshop tab is inside the panel, and a guest has no way in,
         // even when exercises exist.
         assert!(!entry_visible(true, None, &[Track::Python]));
-        assert!(entry_visible(false, None, &[Track::Python]));
+        assert!(!entry_visible(
+            true,
+            Some(&BuildScreen::default()),
+            &[Track::Python]
+        ));
     }
 
     #[test]
@@ -480,7 +485,8 @@ mod tests {
         let screen = BuildScreen::default();
         // Only workshop exercises: the entry shows...
         assert!(entry_visible(false, Some(&screen), &[Track::Python]));
-        assert!(entry_visible(false, None, &[Track::Python]));
+        // (not before the account's screen is here: the panel needs it)
+        assert!(!entry_visible(false, None, &[Track::Python]));
         // ...the panel offers that track, with a dormant Project tab.
         assert_eq!(tracks(&screen, &[Track::Python], None), vec![Track::Python]);
         assert_eq!(

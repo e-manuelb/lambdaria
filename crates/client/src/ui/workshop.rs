@@ -103,13 +103,13 @@ impl Workshop {
         }
     }
 
-    /// The tracks known to have exercises (in any language: every exercise
-    /// is written in both).
+    /// The tracks with exercises (in any language: every exercise is
+    /// written in both), or whose list failed to load.
     pub fn tracks(self) -> Vec<Track> {
         let mut tracks: Vec<Track> = self.shelves.with(|shelves| {
             shelves
                 .iter()
-                .filter(|(_, _, shelf)| shelf.has_exercises())
+                .filter(|(_, _, shelf)| shelf.has_place())
                 .map(|(track, ..)| *track)
                 .collect()
         });

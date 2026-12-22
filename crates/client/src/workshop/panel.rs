@@ -149,8 +149,15 @@ pub enum Shelf {
 }
 
 impl Shelf {
-    pub fn has_exercises(&self) -> bool {
-        matches!(self, Shelf::Ready(list) if !list.is_empty())
+    /// Whether the track gets a place in the panel. A list that failed to
+    /// load has one too: hiding it would read as "no exercises", and the
+    /// "Try again" button is there.
+    pub fn has_place(&self) -> bool {
+        match self {
+            Shelf::Loading => false,
+            Shelf::Failed(_) => true,
+            Shelf::Ready(list) => !list.is_empty(),
+        }
     }
 }
 
@@ -300,10 +307,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_loaded_empty_list_means_no_exercises() {
-        assert!(!Shelf::Loading.has_exercises());
-        assert!(!Shelf::Failed(ContentError::Network).has_exercises());
-        assert!(!Shelf::Ready(Vec::new()).has_exercises());
+    fn a_failed_list_keeps_its_place_and_an_empty_one_has_none() {
+        assert!(!Shelf::Loading.has_place());
+        assert!(Shelf::Failed(ContentError::Network).has_place());
+        assert!(!Shelf::Ready(Vec::new()).has_place());
     }
 
     #[test]

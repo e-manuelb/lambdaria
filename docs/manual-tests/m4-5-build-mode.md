@@ -20,7 +20,8 @@ Release .wasm size (gzip -9):
 
 **Parts.** A: slice (a), project linking and CI reading, **dormant**
 (Task 12): local checks, then the staging check before any real project
-file exists. B: slice (b), the workshop (to be written in later tasks).
+file exists. B: slice (b), the workshop (Task 17): the Python exercises
+on staging, on a computer and on a real phone.
 C: slice (c), on call (to be written in later tasks). D: slices (a) and (c)
 live on staging, with the published Rust template (to be written in
 later tasks, Task 23).
@@ -130,11 +131,14 @@ the header.
   - Expected: `"content":"ok"`, the protocol as in `main`, the SHA the one
     recorded.
 
-- [ ] **A2.2 The entry point is hidden.**
+- [ ] **A2.2 The entry point.**
   - Steps: sign in on staging with GitHub (and once as a guest); look for
     the "Project" button in the HUD and press P.
-  - Expected: no button and no panel, for both: there is no project file
-    yet, and no workshop exercises.
+  - Expected: the guest has no button, and P does nothing. The account has
+    the button because of the Python workshop exercises (Task 17), although
+    there is no project file yet; the Project tab says the track's project
+    has not opened. On a SHA before Task 17, the account has no button
+    either.
 
 - [ ] **A2.3 The screen route.**
   - Steps: `curl -i https://api-staging.lambdaria.dev/me/build` with a
@@ -152,7 +156,110 @@ the header.
 
 ## B. Slice (b), the workshop
 
-To be written in later tasks (Task 17).
+On staging, at the deployed SHA of the Task 17 merge (record it in the
+header), with an account on the Python track. Use a desktop browser with
+DevTools open on the Network tab, and a real phone. To start over, remove
+the site's data in the browser: the runtime, the accepted download and the
+done marks are only there.
+
+### B1. The list and the download
+
+- [ ] **B1.1 A guest has no way in.**
+  - Steps: enter as a guest; look for the "Project" button and press P.
+  - Expected: no button, no panel, and no request to `/content/workshop/`
+    or `/runtimes/`.
+
+- [ ] **B1.2 The list.**
+  - Steps: as the account, open Project, then the Workshop tab, in English
+    and in Portuguese.
+  - Expected: the five Python exercises with their titles in the account's
+    language, "0 of 5 done", and the note that done marks stay in this
+    browser. Still no request to `/runtimes/`.
+
+- [ ] **B1.3 The prompt.**
+  - Steps: open an exercise; read the card; choose "Not now"; open it again.
+  - Expected: the card says "Python: 13.5 MB, download once?"; on the phone
+    it also warns about mobile data. "Not now" goes back to the list, and
+    nothing under `/runtimes/` was requested. The card is back the second
+    time.
+
+- [ ] **B1.4 The download.**
+  - Steps: choose "Download".
+  - Expected: the progress goes up to 13.5 MB, then the exercise opens. The
+    five files under `/runtimes/pyodide/` answer `200` with
+    `cache-control: no-cache`, from the game's own address only.
+
+- [ ] **B1.5 The next visit.**
+  - Steps: reload the page and open an exercise.
+  - Expected: no prompt. The runtime files answer `304`, or come from the
+    browser's cache after a check; the 13.5 MB are not transferred again.
+
+- [ ] **B1.6 A failed download.**
+  - Steps: remove the site's data and reload. In DevTools, block the
+    request URL `*pyodide.asm.wasm*`; open an exercise and choose
+    "Download". Unblock it and choose "Try again". On the phone: start the
+    download and turn on flight mode halfway, then turn it off and try
+    again.
+  - Expected: "The download failed" shows within a few seconds, not after
+    two minutes; "Try again" downloads and opens the exercise.
+
+- [ ] **B1.7 Headers on the deployed files.**
+  - Steps: with `U=https://staging.lambdaria.dev/runtimes/pyodide/314.0.8`,
+    run `curl -sI $U/pyodide.mjs`, the same with
+    `-H 'If-None-Match: <the etag it gave>'`, and `curl -sI $U/nothing.mjs`.
+  - Expected: `200`, `304` and `404`, all three with
+    `cache-control: no-cache`.
+
+### B2. Solving
+
+- [ ] **B2.1 The five exercises.**
+  - Steps: for each, press Run on the starting code; then solve it, press
+    Run and "Mark as done".
+  - Expected: the starting code does not pass, and "Mark as done" stays
+    off. A right solution says how many tests passed and turns it on; the
+    list then shows the exercise as done.
+
+- [ ] **B2.2 Only the code that passed counts.**
+  - Steps: after a pass, change one character without running.
+  - Expected: "Mark as done" is off again until the next pass.
+
+- [ ] **B2.3 A failing test and an error.**
+  - Steps: make one test fail; then delete the `:` of the `def` line.
+  - Expected: the first failing test by name with its message, and how many
+    failed and passed; then the Python error, naming `solucao.py`.
+
+- [ ] **B2.4 The 5 second limit.**
+  - Steps: run `while True: pass` as the function's body, on the computer
+    and on the phone; then run a right solution.
+  - Expected: the page stays usable, the run stops after about 5 s with the
+    message about an endless loop, and the next run works.
+
+- [ ] **B2.5 The time of `05-first-repeat`.** This exercise has the largest
+  input, and its time on a real phone was not measured before this test.
+  - Steps: on the computer and on the phone, open "First repeated seal",
+    paste the solution, press Run twice and time the second run (with a
+    stopwatch, or a screen recording).
+  - Expected: it passes both times, far from the 5 s limit. Record both
+    times, the phone's model and its browser in the note.
+
+- [ ] **B2.6 Leaving halfway.**
+  - Steps: type some code, start a run that does not end and close the
+    exercise; open it again.
+  - Expected: the typed code is still there, and Run works. After a page
+    reload the code is the starting one, and the done marks are still
+    there.
+
+- [ ] **B2.7 A track with no exercises.**
+  - Steps: with an account on the Java track, open the Workshop tab.
+  - Expected: "This track has no Workshop exercises yet.", without a
+    button. The Python chip shows the Python list.
+
+- [ ] **B2.8 The phone.**
+  - Steps: do one exercise on the phone, in portrait, with the on-screen
+    keyboard; include a long line of code and a test that fails.
+  - Expected: long lines wrap and nothing scrolls sideways; the text and
+    the caret stay together; the Task, Files and Terminal drawers open and
+    close; the keyboard does not capitalise or correct the code.
 
 ## C. Slice (c), on call
 
