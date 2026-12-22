@@ -61,7 +61,20 @@ int main(void) {
 ```
 
 ```output
-AddressSanitizer report to be recorded
+last: 0
+=================================================================
+==N==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x0 at pc 0x0 bp 0x0 sp 0x0
+READ of size 4 at 0x0 thread T0
+    #0 0x0 in main past.c:7:26
+    ...
+
+0x0 is located 0 bytes after 16-byte region [0x0,0x0)
+allocated by thread T0 here:
+    #0 0x0 in calloc /home/runner/work/llvm-project/llvm-project/compiler-rt/lib/asan/asan_malloc_linux.cpp:116:3
+    #1 0x0 in main past.c:5:18
+    ...
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow past.c:7:26 in main
 ```
 
 ## overflow.c
