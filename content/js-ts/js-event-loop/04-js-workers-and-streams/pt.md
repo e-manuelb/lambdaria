@@ -331,7 +331,7 @@ total 5
 - `spawn` e `execFile` de `node:child_process` rodam outro programa com memória própria. A queda dele não derruba o seu.
 - Use um worker para cálculo do seu próprio JavaScript, e um processo filho para outra ferramenta ou para isolar.
 - Em `tools/worldmap/bake.mjs` do Lambdaria, `spawn` inicia um navegador sem janela.
-- Veja a documentação do Node.js, "Worker threads".
+- Veja a documentação do Node.js, "Web Streams API" e "Child process".
 ```
 
 ```notes

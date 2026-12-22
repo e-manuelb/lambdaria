@@ -331,7 +331,7 @@ total 5
 - `spawn` and `execFile` from `node:child_process` run another program with its own memory. Its crash does not take yours down.
 - Use a worker for your own JavaScript computation, and a child process for another tool or for isolation.
 - In Lambdaria's `tools/worldmap/bake.mjs`, `spawn` starts a headless browser.
-- See the Node.js docs, "Worker threads".
+- See the Node.js docs, "Web Streams API" and "Child process".
 ```
 
 ```notes
