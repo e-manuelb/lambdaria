@@ -12,7 +12,7 @@ use lambdaria_shared::build::{
     BuildProfile, CheckRun, IncidentState, Insignia, LinkRefused, MAX_STAGE, RepoRef, StageMap,
     StageState, StageView, earned, incident_check_name, project_xp, stage_check_name,
 };
-use lambdaria_shared::content::{IslandRef, Track};
+use lambdaria_shared::content::{IslandRef, Lang, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::Progress;
 
@@ -238,11 +238,14 @@ pub(crate) fn incident_state(result: &StoredResult) -> IncidentState {
 
 /// Every stage of `project`, as the screen shows it: the saved results,
 /// read against the islands won now. A passed stage on an island not won
-/// waits for it, and a stage's guide shows only once its island is won.
+/// waits for it, and a stage's guide shows only once its island is won. The
+/// title and the summary come in `lang`; content stored before stages had
+/// them gives `None`.
 pub(crate) fn stage_views(
     project: &TrackProject,
     results: &[StoredResult],
     won: &BTreeSet<IslandRef>,
+    lang: Lang,
 ) -> Vec<StageView> {
     // Book ch. 8 (HashMap): the stage results by item, looked up once per
     // stage below.
@@ -276,6 +279,9 @@ pub(crate) fn stage_views(
                 n: stage.n,
                 state,
                 guide: island_won.then(|| stage.guide.clone()),
+                title: stage.title.get(&lang).cloned(),
+                summary: stage.summary.get(&lang).cloned(),
+                island: Some(stage.island.clone()),
             }
         })
         .collect()
@@ -369,6 +375,8 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use lambdaria_content::project::ProjectStage;
     use lambdaria_shared::build::passing_stages;
 
@@ -583,6 +591,14 @@ mod tests {
                     n,
                     island: island(),
                     guide: format!("stages/{n}/README.md"),
+                    title: BTreeMap::from([
+                        (Lang::Pt, format!("Título {n}")),
+                        (Lang::En, format!("Title {n}")),
+                    ]),
+                    summary: BTreeMap::from([
+                        (Lang::Pt, format!("Resumo {n}.")),
+                        (Lang::En, format!("Summary {n}.")),
+                    ]),
                 })
                 .collect(),
         }
@@ -630,11 +646,32 @@ mod tests {
                 (BTreeSet::new(), when_not_won, None),
             ] {
                 assert_eq!(
-                    stage_views(&project(&[3]), &results, &won),
-                    [StageView { n: 3, state, guide }],
+                    stage_views(&project(&[3]), &results, &won, Lang::En),
+                    [StageView {
+                        n: 3,
+                        state,
+                        guide,
+                        title: Some("Title 3".to_string()),
+                        summary: Some("Summary 3.".to_string()),
+                        // Named also while it is not won, unlike the guide.
+                        island: Some(island()),
+                    }],
                     "{status:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_stage_stored_without_texts_shows_none() {
+        // The project as a server from before the texts stored it.
+        let old = r#"{"template":"lambdaria/lambdaria-project-rust","template_version":"v1",
+            "stages":[{"n":0,"island":"rust/fundamentals","guide":"stages/0/README.md"}]}"#;
+        let old: TrackProject = serde_json::from_str(old).expect("the old project reads");
+        for lang in Lang::ALL {
+            let views = stage_views(&old, &[], &BTreeSet::new(), lang);
+            assert_eq!((&views[0].title, &views[0].summary), (&None, &None));
+            assert_eq!(views[0].island, Some(island()));
         }
     }
 
@@ -650,7 +687,7 @@ mod tests {
             .map(|result| stored(&result.item, &result.status))
             .collect();
         for won in [BTreeSet::from([island()]), BTreeSet::new()] {
-            let states: Vec<StageState> = stage_views(&project(&[3, 8]), &results, &won)
+            let states: Vec<StageState> = stage_views(&project(&[3, 8]), &results, &won, Lang::En)
                 .into_iter()
                 .map(|view| view.state)
                 .collect();

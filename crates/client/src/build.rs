@@ -501,6 +501,9 @@ mod tests {
             n,
             state,
             guide: Some(format!("stages/{n}/README.md")),
+            title: None,
+            summary: None,
+            island: None,
         }
     }
 
