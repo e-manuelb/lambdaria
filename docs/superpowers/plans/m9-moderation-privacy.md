@@ -1,12 +1,29 @@
 # M9 · Moderation and Privacy Implementation Plan
 
-> **Status:** To approve. Written on 2026-12-22 against `main` at b2e2fc2. No code task starts before the owner approves the plan.
+> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Questions 1 and 9 are still open. Written on 2026-12-22 against `main` at b2e2fc2.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev 2 and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
-## Open questions for the owner
+## Questions for the owner
 
-The spec leaves these open. Each has a recommendation, and the tasks below are written for it. "Approved" with no comment means all the recommendations. The first question also needs a piece of information from you.
+The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Questions 1 and 9 are still open: only the owner answers them.
+
+### Answers (2026-12-22)
+
+| Question | Answer | State |
+|---|---|---|
+| 1. Name and contact in the policy | None yet | Open; Task 21 waits |
+| 2. Who moderates | The recommendation | Decided |
+| 3. Ban lengths | The recommendation | Decided |
+| 4. What a banned player keeps | The recommendation | Decided |
+| 5. Delete and sign up again | The recommendation | Decided |
+| 6. How long reports are kept | The recommendation | Decided; one gap, see Task 18 |
+| 7. What the reporter hears | The recommendation | Decided |
+| 8. Players aged 16 and 17 | 16+ stays on staging, where only invited people sign in | Final answer due before M10 |
+| 9. Paying a lawyer | None yet | Open |
+| 10. "Report this question" | The recommendation | Decided |
+
+### The questions
 
 1. **Who signs the privacy policy, and which contact address does it show?** Both legal drafts still say "TO BE FILLED BY THE OWNER". The laws ask for the controller's identity and contact (GDPR Art. 13(1)(a), LGPD Art. 9 III and IV). The repository is public, so whatever goes there is public. **Recommendation:** your name as controller and a dedicated address on the project's domain (such as `privacy@…`), never your personal e-mail. Only Task 21 waits for this.
 2. **Who moderates?** **Recommendation:** you are the owner, set by configuration on the server. You appoint and remove moderators in the panel, and only adults you know. Moderators handle reports, mute for up to 7 days and ban for up to 30 days. Only you can ban for longer, lift someone else's sanction and decide appeals.
@@ -77,7 +94,8 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ## Global Constraints
 
-- **Starts after** the owner's approval; needs only M2 (done). It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
+- **The plan is approved** (see Status); M9 needs only M2 (done). It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
+- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7, 18 and 21) is made ready and approved by QA, but its merge waits for the owner. If possible the legal text goes in a separate PR. For Tasks 7 and 18, where the plan wants text and code together, Dev 2 asks the Tech Lead before splitting.
 - **Carried over from M0–M4.5:**
   - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
   - English in the repository; PT text only in `pt` Fluent files and `docs/legal/*.pt.md`;
@@ -139,17 +157,17 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Files:**
 - Create `docs/adr/046-moderation-roles.md`, `047-timed-sanctions.md`, `048-moderation-evidence-retention.md`, `049-accepting-new-terms.md`, `050-question-reports.md`; modify `docs/adr/README.md`, and add a dated "amended by 048" note to ADRs 027 and 028.
-- Modify the spec's section 9: one pointer to this plan and the owner's answers, marked `[owner]` with the date.
+- Modify the spec's section 9: one pointer to this plan and the ADRs, saying they were decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review.
 
-- [ ] **Step 1: Write the ADRs** with the owner's answers, not the recommendations, where they differ.
-- [ ] **Step 2: Update this plan** where an answer changes a task.
-- [ ] **Step 3: Commit.** `docs(adr): moderation roles, sanctions, retention, terms and question reports`
+- [x] **Step 1: Write the ADRs** with the answers in the table above, not the recommendations, where they differ.
+- [x] **Step 2: Update this plan** where an answer changes a task.
+- [x] **Step 3: Commit.** `docs(adr): moderation roles, sanctions, retention, terms and question reports`
 
 **Done when:** each decision in the table has its ADR and index row, and `ci` is green.
 
 ### Task 2: Moderation reference (Designer)
 
-**Visual:** the owner approves. Starts after the approval, in parallel with Task 1.
+**Visual:** the owner approves. The reference is drawn in the new interface style of M4.6, so it starts after the M4.6 reference. Server tasks do not wait for it.
 
 **Files:** `~/OpenBot/Shared/lambdaria-design/briefs/m9-moderation/` (HTML and PNG), with a table of every text and its Fluent key, PT and EN.
 
@@ -279,6 +297,8 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 **Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `chat.rs`.
 
 **Files:** create `crates/server/src/moderation/{reports,routes}.rs`, `crates/server/tests/{moderation,moderation_logs}.rs`; modify `lib.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
+
+**Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
 **Routes** (all `Cache-Control: no-store`; every `POST` behind `check_origin`; 401 signed out, 403 without a role):
 
@@ -508,6 +528,10 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Files:** create `crates/server/src/retention.rs`, `crates/server/tests/retention.rs`, migration `NNNN_retention.sql` (`account_deletions(account_id, deleted_at)`); modify `chat.rs` (its purge moves out), `privacy.rs`, `lib.rs`, `main.rs`, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md` (the periods in sections 5 and 6 only).
 
+**Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
+
+**Open gap:** question 6 gives no period for a report closed by a name reset (Task 15), which has no sanction. It must be settled before this task.
+
 **Behavior:**
 - One hourly job that runs a list of rules, one per table, each period a named constant: chat 30 days; reports and history as in question 6; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
 - The reporter's deletion still erases their reports (ADR 028), and the sanction stays with its rule and message.
@@ -559,13 +583,13 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 21: The policy and the terms (docs, client)
 
-**Visual:** QA and Designer (long text at 360 px). Starts after Tasks 14, 15, 17, 18 and 19. **Owner action: question 1, and the owner reads and approves both texts.**
+**Visual:** QA and Designer (long text at 360 px). Starts after Tasks 14, 15, 17, 18 and 19. **Owner action: question 1 (still open), and the owner reads and approves both texts. The merge waits for the owner.**
 
 **Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates), `crates/shared/src/account.rs` (`TERMS_VERSION`), and Task 19's summary keys.
 
 **The privacy policy gains:** controller and contact; each purpose with its legal basis (GDPR Arts. 6 and 13(1)(c); LGPD Arts. 7 and 9); who processes data for us, named from what is deployed (hosting, Cloudflare, GitHub sign-in); that data is stored in Brazil and that providers may process it elsewhere (GDPR Arts. 13(1)(f) and 44–49); reports, sanctions, appeals and their periods; the ban mark; who can read a report; that a person takes the decisions; the rights of each law and how to use them.
 
-**The terms gain:** the rules by category, the sanctions and their lengths, who decides, how to appeal, how abuse of reporting is handled, the contact; and lose "we may also end an account", if question 3 is approved.
+**The terms gain:** the rules by category, the sanctions and their lengths, who decides, how to appeal, how abuse of reporting is handled, the contact; and lose "we may also end an account" (question 3).
 
 **Style:** plain words, in the drafts' voice, PT and EN saying the same thing. Keep the "not reviewed by a lawyer" note until question 9 is done. State no compliance that this plan lists as unconfirmed.
 
@@ -626,7 +650,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 25: M9 on staging and the full checklist (docs)
 
-**Visual:** the Designer walks the screens once more. Starts after every task above (without 22 to 24 if question 10 is "no").
+**Visual:** the Designer walks the screens once more. Starts after every task above (without 22 to 24 if that slice is cut).
 
 **Files:** complete `docs/manual-tests/m9-moderation-privacy.md`; update the roadmap, `README.md` and `CHANGELOG.md`.
 
@@ -657,10 +681,10 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ## Order and parallel work
 
-- **Start together:** 1 and 2.
+- **Start:** 1. Task 2 comes after the M4.6 reference; the server line does not wait for it.
 - **Server line:** 3 → 4 → 5 → 6 → 7. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17.
 - **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7 and 9) → 12 → 14 → 15 → 16.
-- **Privacy line:** 17 → 18 → 20; 19 after 10; 21 waits for the owner's answer to question 1.
+- **Privacy line:** 17 → 18 → 20; 19 after 10; 21 waits for the owner's answer to question 1, and its merge waits for the owner.
 - **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7 is merged; Task 23 also needs 18 (the retention job).
 - **Last:** 25.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
