@@ -54,7 +54,7 @@ lang = "java"
 slot = "c2-trap-1"
 
 [[chapters.files]]
-name = "incidente-modelo-novo.log"
+name = "incidente-resposta-incompleta.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"

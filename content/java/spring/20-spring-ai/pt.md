@@ -28,8 +28,8 @@ name = "Erro da ferramenta como texto"
 desc = "Uma RuntimeException da ferramenta volta ao modelo como texto: capture e devolva uma mensagem curta escrita por você, sem detalhes internos."
 
 [techniques.assert-the-prompt]
-name = "Afirme sobre o prompt"
-desc = "Com um modelo falso roteirizado, afirme sobre o prompt e sobre as chamadas que o seu código fez, não sobre a resposta que você roteirizou."
+name = "Confira o prompt"
+desc = "Com um modelo falso roteirizado, confira o prompt e as chamadas que o seu código fez, não sobre a resposta que você roteirizou."
 +++
 
 # A carta e os balconistas: o chat client
@@ -47,6 +47,7 @@ desc = "Com um modelo falso roteirizado, afirme sobre o prompt e sobre as chamad
 - `getOrder()` define a sequência: o menor primeiro na ida, e o inverso na volta. A ordem dos `defaultAdvisors` não é a sequência.
 - `defaultSystem` e `defaultAdvisors` valem para toda chamada. Um `system(...)` numa chamada substitui o padrão nessa chamada.
 - Nos testes entra um `ChatModel` falso: sem rede, e a mesma resposta sempre.
+- Todos os exemplos aqui rodam no Spring AI 2.0.3.
 ```
 
 ```notes
@@ -104,10 +105,10 @@ public class OrdemDosAdvisors {
     }
 
     static class Mascarar extends Etapa {
-        Mascarar(int ordem) { super("mascara", ordem); }
+        Mascarar(int ordem) { super("máscara", ordem); }
         public ChatClientRequest before(ChatClientRequest r,
                 AdvisorChain chain) {
-            rastro.add("mascara entra");
+            rastro.add("máscara entra");
             String texto = r.prompt().getUserMessage().getText()
                 .replaceAll("\\d{4}-\\d{4}", "****-****");
             return r.mutate().prompt(r.prompt()
@@ -131,7 +132,7 @@ public class OrdemDosAdvisors {
         rastro.clear();
         var cliente = ChatClient.builder(new ModeloFalso())
             .defaultAdvisors(auditoria, mascara).build();
-        cliente.prompt().user("Pagar com o cartao 1234-5678")
+        cliente.prompt().user("Pagar com o cartão 1234-5678")
             .call().content();
         System.out.println(rastro);
     }
@@ -144,10 +145,10 @@ public class OrdemDosAdvisors {
 ```
 
 ```output
-log de auditoria: Pagar com o cartao ****-****
-[mascara entra, auditoria entra, modelo, auditoria sai, mascara sai]
-log de auditoria: Pagar com o cartao 1234-5678
-[auditoria entra, mascara entra, modelo, mascara sai, auditoria sai]
+log de auditoria: Pagar com o cartão ****-****
+[máscara entra, auditoria entra, modelo, auditoria sai, máscara sai]
+log de auditoria: Pagar com o cartão 1234-5678
+[auditoria entra, máscara entra, modelo, máscara sai, auditoria sai]
 ```
 
 ```notes
@@ -162,7 +163,7 @@ log de auditoria: Pagar com o cartao 1234-5678
 
 # A biblioteca: recuperação e o vector store
 
-- Um `VectorStore` embute a pergunta e devolve os documentos mais próximos, cada um com uma nota.
+- Um `VectorStore` transforma a pergunta em vetor e devolve os documentos mais próximos, cada um com uma nota.
 - `topK` limita quantos voltam, não o quanto são bons. O `similarityThreshold` corta o resto, e lista vazia é resposta normal.
 - Um filtro de metadados vai na própria busca, não depois do `topK`.
 
@@ -175,7 +176,7 @@ log de auditoria: Pagar com o cartao 1234-5678
 - `similarityThreshold` descarta o que pontua abaixo dele. Nada passou: lista vazia.
 - `filterExpression` (`tenant == 'globex'`) vai dentro do `SearchRequest`, então o `topK` conta só o que passou no filtro.
 - `RetrievalAugmentationAdvisor` recupera e põe os trechos no prompt. Nada recuperado: ele manda o modelo dizer que não sabe.
-- Documentos e perguntas vêm do mesmo `EmbeddingModel`. Trocou o modelo, embuta o store de novo.
+- Documentos e perguntas vêm do mesmo `EmbeddingModel`. Trocou o modelo, gere de novo os vetores do store.
 ```
 
 ```notes
@@ -216,7 +217,7 @@ public class Recuperacao {
     static final List<String> PALAVRAS =
         List.of("reembolso", "frete", "garantia", "nota");
 
-    // embeddings falsos: uma posicao por palavra, mais uma constante
+    // embeddings falsos: uma posição por palavra, mais uma constante
     static class EmbeddingPalavras implements EmbeddingModel {
         float[] vetor(String texto) {
             var v = new float[PALAVRAS.size() + 1];
@@ -256,7 +257,7 @@ public class Recuperacao {
     public static void main(String[] args) {
         var base = SimpleVectorStore.builder(new EmbeddingPalavras()).build();
         base.add(List.of(
-            new Document("r1", "Reembolso em ate 30 dias.",
+            new Document("r1", "Reembolso em até 30 dias.",
                 Map.of("cliente", "acme")),
             new Document("f1", "O frete leva 5 dias.",
                 Map.of("cliente", "acme")),
@@ -319,7 +320,7 @@ sem resultado, modelo avisado: true
 
 {{quiz:c2-trap-1}}
 
-## incidente-modelo-novo.log
+## incidente-resposta-incompleta.log
 
 {{quiz:c2-incident-1}}
 
@@ -382,17 +383,17 @@ public class LacoDeFerramenta {
 
     static String situacao(ConsultaStatus r) {
         if (r.pedidoId().equals("A-9"))
-            throw new IllegalStateException("servico de pedidos fora do ar");
+            throw new IllegalStateException("serviço de pedidos fora do ar");
         return "ENVIADO";
     }
 
     static String protegida(ConsultaStatus r) {
         if (r.pedidoId() == null)
-            return "erro: pedidoId e obrigatorio";
+            return "erro: pedidoId é obrigatório";
         try {
             return situacao(r);
         } catch (IllegalStateException e) {
-            return "erro: pedidos indisponiveis, tente depois";
+            return "erro: pedidos indisponíveis, tente depois";
         }
     }
 
@@ -424,13 +425,13 @@ public class LacoDeFerramenta {
             String argumentos, boolean direto) {
         System.out.println(rotulo);
         var ferramenta = FunctionToolCallback.builder("situacao", corpo)
-            .description("Consulta a situacao de um pedido")
+            .description("Consulta a situação de um pedido")
             .toolMetadata(ToolMetadata.builder()
                 .returnDirect(direto).build())
             .inputType(ConsultaStatus.class).build();
         var resposta = ChatClient.builder(new ModeloQuePede(argumentos))
             .defaultAdvisors(ToolCallingAdvisor.builder().build()).build()
-            .prompt().user("cade o meu pedido?").tools(ferramenta)
+            .prompt().user("cadê o meu pedido?").tools(ferramenta)
             .call().content();
         System.out.println("  resposta: " + resposta);
     }
@@ -440,9 +441,9 @@ public class LacoDeFerramenta {
         var fora = "{\"pedidoId\":\"A-9\"}";
         var errado = "{\"id\":\"B-1\"}";
         rodar("crua, ok", LacoDeFerramenta::situacao, ok, false);
-        rodar("crua, servico fora", LacoDeFerramenta::situacao, fora, false);
+        rodar("crua, serviço fora", LacoDeFerramenta::situacao, fora, false);
         rodar("crua, argumento errado", LacoDeFerramenta::situacao, errado, false);
-        rodar("protegida, servico fora", LacoDeFerramenta::protegida, fora, false);
+        rodar("protegida, serviço fora", LacoDeFerramenta::protegida, fora, false);
         rodar("protegida, argumento errado", LacoDeFerramenta::protegida, errado, false);
         rodar("direta, ok", LacoDeFerramenta::situacao, ok, true);
     }
@@ -453,17 +454,17 @@ public class LacoDeFerramenta {
 crua, ok
   modelo viu: "ENVIADO"
   resposta: pronto
-crua, servico fora
-  modelo viu: servico de pedidos fora do ar
+crua, serviço fora
+  modelo viu: serviço de pedidos fora do ar
   resposta: pronto
 crua, argumento errado
   modelo viu: Cannot invoke "String.equals(Object)" because the return value of "LacoDeFerramenta$ConsultaStatus.pedidoId()" is null
   resposta: pronto
-protegida, servico fora
-  modelo viu: "erro: pedidos indisponiveis, tente depois"
+protegida, serviço fora
+  modelo viu: "erro: pedidos indisponíveis, tente depois"
   resposta: pronto
 protegida, argumento errado
-  modelo viu: "erro: pedidoId e obrigatorio"
+  modelo viu: "erro: pedidoId é obrigatório"
   resposta: pronto
 direta, ok
   resposta: "ENVIADO"
@@ -490,7 +491,7 @@ direta, ok
 ```md
 # O roteiro e o registro
 - Um `ChatModel` falso faz duas coisas: responde de um roteiro e guarda cada `Prompt` que recebeu.
-- Afirme sobre o prompt (mensagem de sistema, texto do usuário, opções) e sobre o número de chamadas. Foi isso que o seu código decidiu.
+- Confira o prompt (mensagem de sistema, texto do usuário, opções) e o número de chamadas. Foi isso que o seu código decidiu.
 - Roteirize também as respostas ruins: texto que não é JSON, resposta vazia. O fallback é um caminho próprio.
 - Um teste que confere só a resposta roteirizada confere só o roteiro.
 - Se o modelo de verdade responde bem é trabalho de um conjunto de avaliação, rodado à parte e não a cada commit.
@@ -543,7 +544,7 @@ public class ModeloRoteirizado {
         }
     }
 
-    // o codigo testado: um servico de resumo
+    // o código testado: um serviço de resumo
     static class Avaliacoes {
         final ChatClient cliente;
         Avaliacoes(ChatModel modelo) {
@@ -553,10 +554,10 @@ public class ModeloRoteirizado {
         Resumo resumir(String texto) {
             try {
                 return cliente.prompt()
-                    .user(u -> u.text("Avaliacao: {a}").param("a", texto))
+                    .user(u -> u.text("Avaliação: {a}").param("a", texto))
                     .call().entity(Resumo.class);
             } catch (RuntimeException e) {
-                return new Resumo("indisponivel", 0);
+                return new Resumo("indisponível", 0);
             }
         }
     }
@@ -571,11 +572,11 @@ public class ModeloRoteirizado {
         var prompt = modelo.prompts.get(0);
         conferir("mensagem de sistema", prompt.getSystemMessage().getText()
             .equals("Resuma em uma frase."));
-        conferir("texto do usuario tem a avaliacao",
-            prompt.getUserMessage().getText().startsWith("Avaliacao: Adorei"));
+        conferir("texto do usuário tem a avaliação",
+            prompt.getUserMessage().getText().startsWith("Avaliação: Adorei"));
         conferir("resposta lida", resultado.equals(new Resumo("Bom", 4)));
 
-        var quebrado = new Roteirizado("isto nao e json");
+        var quebrado = new Roteirizado("isto não é json");
         var reserva = new Avaliacoes(quebrado).resumir("Mais ou menos");
         conferir("resposta ruim cai no reserva", reserva.estrelas() == 0);
 
@@ -586,7 +587,7 @@ public class ModeloRoteirizado {
 
 ```output
 OK mensagem de sistema
-OK texto do usuario tem a avaliacao
+OK texto do usuário tem a avaliação
 OK resposta lida
 OK resposta ruim cai no reserva
 OK uma chamada por resumo
@@ -666,7 +667,7 @@ public class Esquemas {
         var esquema = ferramentas[0].getToolDefinition().inputSchema();
         var nome = esquema.replaceAll(
             "(?s).*\"properties\" : \\{\\s*\"([^\"]+)\".*", "$1");
-        System.out.println("nome do parametro da ferramenta: " + nome);
+        System.out.println("nome do parâmetro da ferramenta: " + nome);
     }
 }
 ```
@@ -675,7 +676,7 @@ public class Esquemas {
 Roteiro[cidade=Porto, dias=2]
 linhas que escrevi: 1, linhas enviadas: 21
 esquema enviado: true
-nome do parametro da ferramenta: arg0
+nome do parâmetro da ferramenta: arg0
 ```
 
 ```notes

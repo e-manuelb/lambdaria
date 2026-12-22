@@ -47,6 +47,7 @@ desc = "With a scripted fake model, assert on the prompt and on the calls your c
 - `getOrder()` sets the sequence: lowest first going in, and the reverse coming out. The order of `defaultAdvisors` is not the sequence.
 - `defaultSystem` and `defaultAdvisors` apply to every call. A `system(...)` on one call replaces the default for that call.
 - Tests swap in a fake `ChatModel`: no network, and the same answer every time.
+- Every example here runs on Spring AI 2.0.3.
 ```
 
 ```notes
@@ -319,7 +320,7 @@ no hits, model told it has no answer: true
 
 {{quiz:c2-trap-1}}
 
-## incidente-modelo-novo.log
+## incidente-resposta-incompleta.log
 
 {{quiz:c2-incident-1}}
 
