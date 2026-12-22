@@ -119,6 +119,30 @@ pop  fat(3) = 6
 6 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
 ```
 
+```python name=pilha.py
+def fat(x, recuo):
+    print(f"{recuo}push fat({x})")
+    r = 1 if x == 1 else x * fat(x - 1, recuo + "  ")
+    print(f"{recuo}pop  fat({x}) = {r}")
+    return r
+
+
+fat(3, "")
+```
+
+```output
+push fat(3)
+  push fat(2)
+    push fat(1)
+    pop  fat(1) = 1
+  pop  fat(2) = 2
+pop  fat(3) = 6
+```
+
+```notes
+3 = "Caso-base e recursão na mesma linha: fat(3) pausa aqui, e o `x *` só roda quando fat(2) retorna."
+```
+
 ```go name=pilha.go
 package main
 
@@ -335,6 +359,86 @@ pilha explicita: 100000
 7 = "Sem limite, uma entrada funda aborta o processo: não há erro para capturar."
 19 = "O mesmo papel do pop da pilha de chamada, só que no heap."
 22 = "Os itens saem: não sobra nada fundo para soltar."
+```
+
+# A pilha tem limite {track=python}
+
+- O CPython limita a profundidade da recursão: 1.000 chamadas abertas por padrão (`sys.getrecursionlimit()`). Passou disso, vem `RecursionError`, uma exceção comum: dá para capturar, e o processo segue.
+- O CPython não elimina chamada de cauda. Use recursão só com profundidade pequena e limitada; lista longa ou árvore degenerada pedem loop.
+- Com uma `list` como pilha, quem cuida dela sou eu, no heap, que é bem maior.
+
+## ideia.md
+
+```md
+# A pilha tem limite
+- O CPython conta as chamadas abertas. O teto padrão é **1.000**.
+- Passou do teto: **RecursionError**, filha de `RuntimeError`. Os frames se desfazem e o programa pode continuar.
+- `sys.setrecursionlimit(n)` muda o teto, para o interpretador todo.
+- O CPython não elimina chamada de cauda: cada nível é um frame.
+- O **traceback** é a pilha impressa, com a chamada mais antiga primeiro.
+```
+
+```panel
+kind = "table"
+title = "Recursão ou loop?"
+header = ["Entrada", "Profundidade", "Escolha"]
+rows = [
+  ["árvore balanceada", "log n", "recursão"],
+  ["lista ou árvore degenerada", "n", "loop com uma `list`"],
+  ["dados aninhados de terceiro", "sem limite", "loop"],
+]
+```
+
+## incidente-respostas.log
+
+{{quiz:c2-incident-3}}
+
+## soma_aninhada.py
+
+```python
+import sys
+
+
+def recursiva(item):
+    total = 0
+    for i in item:
+        total += i if isinstance(i, int) else recursiva(i)
+    return total
+
+
+def explicita(raiz):
+    pendentes, total = [raiz], 0
+    while pendentes:
+        item = pendentes.pop()
+        if isinstance(item, int):
+            total += item
+        else:
+            pendentes.extend(item)
+    return total
+
+
+# [1, [1, [1, ...]]] com 100.000 níveis
+raiz = [1]
+for _ in range(99_999):
+    raiz = [1, raiz]
+print(f"limite: {sys.getrecursionlimit()}")
+try:
+    print(f"recursiva: {recursiva(raiz)}")
+except RecursionError as erro:
+    print(f"recursiva: {type(erro).__name__}")
+print(f"pilha explícita: {explicita(raiz)}")
+```
+
+```output
+limite: 1000
+recursiva: RecursionError
+pilha explícita: 100000
+```
+
+```notes
+7 = "Sem um caso que pare antes do teto, uma entrada funda vira `RecursionError`."
+14 = "Mesmo papel do pop da pilha de chamada, só que no heap."
+29 = "Só para a demo: capturar não conserta a recursão funda."
 ```
 
 # Uma pilha que cresce {track=go}
@@ -595,6 +699,55 @@ fib_com_loop(90) = 2880067194370816120
 3 = "`u64`: fib(48) já não cabe num u32."
 8 = "Duas chamadas: a árvore dobra a cada nível."
 24 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
+```
+
+```python name=fibonacci.py
+def fib(n, chamadas):
+    chamadas[0] += 1
+    if n < 2:
+        return n  # caso-base
+    return fib(n - 1, chamadas) + fib(n - 2, chamadas)
+
+
+def fib_com_loop(n):
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a
+
+
+def fib_memo(n, caderno, chamadas):
+    chamadas[0] += 1
+    if n < 2:
+        return n
+    if n in caderno:
+        return caderno[n]
+    resposta = fib_memo(n - 1, caderno, chamadas) + fib_memo(n - 2, caderno, chamadas)
+    caderno[n] = resposta
+    return resposta
+
+
+print(" n | resposta | simples | memo | loop")
+for n in (10, 20, 30):
+    simples, memo = [0], [0]
+    resultado = fib(n, simples)
+    fib_memo(n, {}, memo)
+    print(f"{n:2} | {resultado:8} | {simples[0]:7} | {memo[0]:4} | {n}")
+print(f"fib_com_loop(90) = {fib_com_loop(90)}")
+```
+
+```output
+ n | resposta | simples | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fib_com_loop(90) = 2880067194370816120
+```
+
+```notes
+5 = "Duas chamadas: a árvore dobra a cada nível."
+11 = "O `int` não tem teto: o resultado continua exato."
+20 = "Já calculou? Só lê. Em código real, `functools.cache` mantém esse dicionário para você."
 ```
 
 ```go name=fibonacci.go

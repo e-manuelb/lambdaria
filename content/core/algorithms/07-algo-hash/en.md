@@ -149,6 +149,42 @@ djb2      : longest list = 1
 8 = "Cuts to 32 bits, always the same way: the machine stays consistent."
 ```
 
+```python name=hash_table.py
+def first_letter(s, n):
+    return ord(s[0]) % n
+
+
+def djb2(s, n):
+    h = 5381
+    for c in s:
+        h = (h * 33 + ord(c)) & 0xFFFFFFFF
+    return h % n
+
+
+def fill(name, good):
+    items = ["avocado", "apple", "almond", "anise", "acorn", "arugula", "asparagus", "artichoke"]
+    slots = [0] * 16
+    for s in items:
+        slots[djb2(s, 16) if good else first_letter(s, 16)] += 1
+    print(f"{name}: longest list = {max(slots)}")
+
+
+print(f"8 items in 16 slots: factor {8 / 16}")
+fill("1st letter", False)
+fill("djb2      ", True)
+```
+
+```output
+8 items in 16 slots: factor 0.5
+1st letter: longest list = 8
+djb2      : longest list = 1
+```
+
+```notes
+2 = "They all start with 'a': 97 % 16 = 1. Everything in slot 1."
+8 = "Cuts to 32 bits, always the same way: the machine stays consistent."
+```
+
 ```go name=hash_table.go
 package main
 
@@ -337,6 +373,75 @@ capacity: [112]
 ## armadilha.rs
 
 {{quiz:c2-trap-2}}
+
+# Too full: the dict grows by itself {track=python}
+
+- CPython's dict uses open addressing: on a collision it looks for another position of the same table, with no list per slot.
+- The table keeps at most 2/3 of its positions taken. Past that, it grows and places every item again, using the stored hash. Each insert stays amortized O(1).
+- There's no capacity argument. O(1) is the average: colliding keys make a lookup O(n).
+- The hash of `str` and `bytes` changes in every process (SipHash, with a random seed); a small `int` is its own hash.
+
+## ideia.md
+
+```md
+# Too full: the table grows
+- The dict's table has a number of positions that is a power of 2.
+- It starts small: with 8 positions, **5** items fit.
+- The 6th item makes the table grow, and **all** of them are placed again: the position depends on the size.
+- Each key's hash is **stored** next to the item, and CPython reuses it.
+- Expensive when it happens, but rare: each insert comes out **amortized O(1)**.
+- O(1) is the **average case**: there's no tree per slot, as in Java.
+```
+
+```notes
+2 = "2/3 of 8, rounded down. It trades memory for short searches."
+6 = "Whoever picks keys that collide forces the O(n) case."
+```
+
+## capacity.py
+
+```python
+import sys
+
+
+class Key:
+    calls = 0
+
+    def __init__(self, n):
+        self.n = n
+
+    def __eq__(self, other):
+        return self.n == other.n
+
+    def __hash__(self):
+        Key.calls += 1
+        return hash(self.n)
+
+
+table, size, grew = {}, sys.getsizeof({}), []
+for n in range(100):
+    table[Key(n)] = n
+    if sys.getsizeof(table) != size:
+        size = sys.getsizeof(table)
+        grew.append(len(table))
+print(f"dict grew at item: {grew}")
+print(f"100 inserts, {Key.calls} hash calls")
+```
+
+```output
+dict grew at item: [1, 6, 11, 22, 43, 86]
+100 inserts, 100 hash calls
+```
+
+```notes
+14 = "Counts every hash call the dict makes."
+21 = "The size in bytes only changes when the table is replaced."
+25 = "Growing doesn't call `__hash__` again: the value was stored."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
 
 # Full: grow and rehash {track=go}
 
@@ -593,6 +698,96 @@ key changed: false (len 1)
 
 {{quiz:c3-incident-2}}
 
+# __hash__ picks, __eq__ decides {track=python}
+
+- `__hash__` picks the position; `__eq__` decides which item is the right one.
+- If `a == b`, then `hash(a) == hash(b)`. The reverse doesn't hold: an equal hash is just a collision.
+- A dict key is a value that doesn't change: a tuple, a `str` or a frozen dataclass.
+
+## ideia.md
+
+```md
+# Two pieces: __hash__ and __eq__
+- `__hash__` picks the position. `__eq__` decides which item of that search is the right one.
+- **Contract**: if `a == b`, then `hash(a) == hash(b)`.
+- With neither, **identity** applies: each new object is another key.
+- Defining only `__eq__` erases `__hash__`: the object becomes **unhashable**.
+- `@dataclass(frozen=True)` generates both from the fields. Without `frozen`, it generates `__eq__` and erases `__hash__`.
+- Changing a field that feeds the hash after inserting leaves the item "lost".
+```
+
+```notes
+2 = "Getting the direction wrong is the classic interview mistake: an equal hash doesn't force `==`."
+```
+
+```panel
+kind = "flow"
+title = "What get does"
+steps = [
+  "`get(key)`",
+  "`__hash__()`",
+  "`__eq__`",
+  "value or `None`",
+]
+```
+
+## contract.py
+
+```python
+from dataclasses import dataclass
+
+
+class CpfNoHash:
+    def __init__(self, n):
+        self.n = n
+
+    def __eq__(self, other):
+        return self.n == other.n
+
+
+@dataclass(frozen=True)
+class Cpf:
+    n: str
+
+
+class Tag:
+    def __init__(self, name):
+        self.name = name
+
+    def __eq__(self, other):
+        return self.name == other.name
+
+    def __hash__(self):
+        return ord(self.name[0])
+
+
+try:
+    {CpfNoHash("123")}
+except TypeError as error:
+    print(f"no __hash__: {type(error).__name__}")
+print(f"frozen dataclass: {Cpf('123') in {Cpf('123')}}")
+key = Tag("a")
+table = {key: 1}
+key.name = "b"
+print(f"key changed: {table.get(key)} (size {len(table)})")
+```
+
+```output
+no __hash__: TypeError
+frozen dataclass: True
+key changed: None (size 1)
+```
+
+```notes
+4 = "A CPF is a Brazilian taxpayer ID. The class defines `__eq__` and is left with no `__hash__`."
+12 = "Generates `__eq__` and `__hash__` from the fields: same value, same position."
+35 = "The hash changed, but the item stayed at the position of the old hash."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-3}}
+
 # The key compares with == {track=go}
 
 - A map key needs ==: Go hashes what == compares, so you write no hashCode or equals.
@@ -786,6 +981,38 @@ duplicate: m2
 4 = "Lowercase only? An int[26] indexed by c - 'a' is a hash table whose function is the letter itself."
 6 = "Adds 1 in the key's slot, or creates it with 1."
 8 = "The HashMap keeps no order: the String is what gives the order."
+```
+
+```python name=uses.py
+def first_unique(s):
+    count = {}
+    for c in s:
+        count[c] = count.get(c, 0) + 1
+    for i, c in enumerate(s):
+        if count[c] == 1:
+            return i
+    return -1
+
+
+seen = set()
+for message in ["m1", "m2", "m3", "m2"]:
+    if message in seen:
+        print(f"duplicate: {message}")
+    seen.add(message)
+
+s = "aabbcdc"
+i = first_unique(s)
+print(f"1st unique: '{s[i]}' at index {i}")
+```
+
+```output
+duplicate: m2
+1st unique: 'd' at index 5
+```
+
+```notes
+4 = "Adds 1 at the letter's position, or creates it with 1. `collections.Counter` does this for you."
+5 = "The dict keeps insertion order, but the string is what gives the index."
 ```
 
 ```go name=uses.go
@@ -992,6 +1219,58 @@ ring: 2196 change node
 
 ```notes
 25 = "range(h..) is the \"next one clockwise\": the same ordered map from ch. 1. Past the end, it wraps to the start."
+```
+
+```python name=mod_vs_ring.py
+from bisect import bisect_left
+
+
+# Java's hashCode and the MurmurHash3 mixer
+def mix(s):
+    h = 0
+    for c in s:
+        h = (31 * h + ord(c)) & 0xFFFFFFFF
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    h ^= h >> 16
+    return h - 2**32 if h >= 2**31 else h
+
+
+# 100 points per server on the ring
+def ring(n):
+    owner = {mix(f"{node}#{v}"): node for node in range(n) for v in range(100)}
+    return sorted(owner), owner
+
+
+def on_ring(r, k):
+    points, owner = r
+    i = bisect_left(points, mix(k)) % len(points)
+    return owner[points[i]]
+
+
+r4, r5 = ring(4), ring(5)
+n, by_mod, by_ring = 10_000, 0, 0
+for i in range(n):
+    k = f"order:{i}"
+    by_mod += mix(k) % 4 != mix(k) % 5
+    by_ring += on_ring(r4, k) != on_ring(r5, k)
+
+print(f"4 -> 5 nodes, {n} keys")
+print(f"% n : {by_mod} change node")
+print(f"ring: {by_ring} change node")
+```
+
+```output
+4 -> 5 nodes, 10000 keys
+% n : 7912 change node
+ring: 2196 change node
+```
+
+```notes
+14 = "Back to a signed 32-bit int, as in Java: the order on the ring stays the same."
+25 = "This is the next one clockwise. Past the end, the `%` wraps to the start."
 ```
 
 ```go name=mod_vs_ring.go

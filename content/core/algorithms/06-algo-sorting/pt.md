@@ -141,6 +141,39 @@ dobrou n, trabalho x4
 4 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
 ```
 
+```python name=selecao.py
+def selecao(a):
+    comparacoes = 0
+    for i in range(len(a) - 1):
+        menor = i
+        for j in range(i + 1, len(a)):
+            comparacoes += 1
+            if a[j] < a[menor]:
+                menor = j
+        a[i], a[menor] = a[menor], a[i]
+    return comparacoes
+
+
+def contar(n):
+    return selecao(list(range(n)))  # lista JÁ em ordem
+
+
+mil, dois = contar(1000), contar(2000)
+print(f"n = 1000: {mil}")
+print(f"n = 2000: {dois}")
+print(f"dobrou n, trabalho x{round(dois / mil)}")
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+dobrou n, trabalho x4
+```
+
+```notes
+5 = "Roda inteiro mesmo com a lista já em ordem: a seleção não percebe."
+```
+
 ```go name=selecao.go
 package main
 
@@ -375,6 +408,68 @@ pivo sorteado:   659 comparacoes, pilha 13
 37 = "Em produção, uso o `sort_unstable` da std, não um quicksort feito à mão."
 38 = "Cada chamada dentro de outra soma um nível. Com o pivô ruim, são 100 chamadas esperando ao mesmo tempo."
 44 = "Leva o sorteado para o começo; o resto do código não muda."
+```
+
+```python name=pivo_sorteado.py
+# mesma receita do java.util.Random, com semente fixa
+class Sorteio:
+    def __init__(self, semente):
+        self.estado = (semente ^ 0x5DEECE66D) & (2**48 - 1)
+
+    def _proximo(self):
+        self.estado = (self.estado * 0x5DEECE66D + 0xB) & (2**48 - 1)
+        return self.estado >> 17
+
+    def abaixo_de(self, limite):  # sorteia de 0 a limite - 1
+        if limite & (limite - 1) == 0:
+            return (limite * self._proximo()) >> 31
+        while True:
+            bits = self._proximo()
+            resto = bits % limite
+            if bits - resto + limite - 1 < 2**31:
+                return resto
+
+
+def quick(a, ini, fim, sortear, nivel, conta):
+    conta["pilha"] = max(conta["pilha"], nivel)
+    if ini >= fim:
+        return
+    if sortear:
+        p = ini + conta["sorteio"].abaixo_de(fim - ini + 1)
+        a[ini], a[p] = a[p], a[ini]
+    pivo, i = a[ini], ini
+    for j in range(ini + 1, fim + 1):
+        conta["comparacoes"] += 1
+        if a[j] < pivo:
+            i += 1
+            a[i], a[j] = a[j], a[i]
+    a[ini], a[i] = a[i], a[ini]
+    quick(a, ini, i - 1, sortear, nivel + 1, conta)
+    quick(a, i + 1, fim, sortear, nivel + 1, conta)
+
+
+def rodar(sortear):
+    a = list(range(100))  # JÁ ordenada
+    conta = {"comparacoes": 0, "pilha": 0, "sorteio": Sorteio(42)}
+    quick(a, 0, 99, sortear, 1, conta)
+    return f"{conta['comparacoes']} comparações, pilha {conta['pilha']}"
+
+
+print("100 itens já em ordem")
+print(f"pivô = primeiro: {rodar(False)}")
+print(f"pivô sorteado:   {rodar(True)}")
+```
+
+```output
+100 itens já em ordem
+pivô = primeiro: 4950 comparações, pilha 100
+pivô sorteado:   659 comparações, pilha 13
+```
+
+```notes
+2 = "Sorteio do Java, para bater com a tabela."
+21 = "Pivô ruim: 100 chamadas esperam juntas."
+26 = "O sorteado vai para o começo."
 ```
 
 ```go name=pivo_sorteado.go
@@ -717,6 +812,95 @@ quicksort:  28672 escritas
 57 = "É isso que faz o merge sort estável: no empate, o da esquerda, que veio antes, sai primeiro."
 ```
 
+```python name=merge_sort.py
+# mesma receita do java.util.Random, com semente fixa
+class Sorteio:
+    def __init__(self, semente):
+        self.estado = (semente ^ 0x5DEECE66D) & (2**48 - 1)
+
+    def _proximo(self):
+        self.estado = (self.estado * 0x5DEECE66D + 0xB) & (2**48 - 1)
+        return self.estado >> 17
+
+    def abaixo_de(self, limite):  # sorteia de 0 a limite - 1
+        if limite & (limite - 1) == 0:
+            return (limite * self._proximo()) >> 31
+        while True:
+            bits = self._proximo()
+            resto = bits % limite
+            if bits - resto + limite - 1 < 2**31:
+                return resto
+
+
+def merge_sort(a, mesa, ini, fim, escritas):
+    if fim <= ini:
+        return  # 1 item
+    meio = (ini + fim) // 2
+    merge_sort(a, mesa, ini, meio, escritas)
+    merge_sort(a, mesa, meio + 1, fim, escritas)
+    intercala(a, mesa, ini, meio, fim, escritas)
+
+
+def intercala(a, mesa, ini, meio, fim, escritas):
+    mesa[ini : fim + 1] = a[ini : fim + 1]  # copia para a mesa
+    escritas[0] += fim - ini + 1
+    i, j = ini, meio + 1
+    for k in range(ini, fim + 1):
+        escritas[0] += 1
+        if i > meio or (j <= fim and mesa[j] < mesa[i]):
+            a[k], j = mesa[j], j + 1
+        else:
+            a[k], i = mesa[i], i + 1  # empate: esquerda
+
+
+def troca(a, x, y, escritas):
+    a[x], a[y] = a[y], a[x]
+    escritas[0] += 2
+
+
+def quick(a, ini, fim, sorteio, escritas):
+    if ini >= fim:
+        return
+    troca(a, ini, ini + sorteio.abaixo_de(fim - ini + 1), escritas)
+    pivo, i = a[ini], ini
+    for j in range(ini + 1, fim + 1):
+        if a[j] < pivo:
+            i += 1
+            troca(a, i, j, escritas)
+    troca(a, ini, i, escritas)
+    quick(a, ini, i - 1, sorteio, escritas)
+    quick(a, i + 1, fim, sorteio, escritas)
+
+
+oito = [38, 27, 43, 3, 9, 82, 10, 3]
+merge_sort(oito, [0] * 8, 0, 7, [0])
+print(oito)
+
+m = list(range(2000))
+r = Sorteio(7)
+for i in range(len(m) - 1, 0, -1):
+    troca(m, i, r.abaixo_de(i + 1), [0])
+q = m.copy()
+
+escritas = [0]
+merge_sort(m, [0] * len(m), 0, 1999, escritas)
+print(f"merge sort: {escritas[0]} escritas")
+escritas = [0]
+quick(q, 0, 1999, Sorteio(42), escritas)
+print(f"quicksort:  {escritas[0]} escritas")
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 escritas
+quicksort:  28672 escritas
+```
+
+```notes
+30 = "Cada nível copia n itens para a mesa e de volta: é aqui que mora o custo fixo."
+38 = "No empate, sai o da esquerda, que veio antes: o merge sort fica estável."
+```
+
 ```go name=merge_sort.go
 package main
 
@@ -1014,6 +1198,83 @@ Caio dia 1
 25 = "`total_cmp` dá ordem total ao `f64`: o NaN ganha um lugar fixo, em vez de um `None` como no `partial_cmp`."
 ```
 
+# Ordenação no backend Python {track=python}
+
+- `sorted(x)` devolve uma lista nova; `list.sort()` ordena no lugar e devolve `None`. Os dois usam o Timsort: estável, com memória extra, e perto de O(n) em dados quase ordenados.
+- `key=` diz o que comparar. Comparar `None` com número dá `TypeError`.
+- Com ordenação estável, ordeno pela chave secundária e depois pela principal, ou uso uma tupla como chave.
+- ORDER BY sem desempate único: a paginação repete ou pula itens. Ponho o id no fim.
+- Sort maior que work_mem vai para o disco; com LIMIT, o PostgreSQL usa um top-N heapsort.
+
+## ideia.md
+
+```md
+# Duas formas, um algoritmo
+- **`sorted(x)`** cria uma lista nova; **`x.sort()`** muda a própria lista.
+- O **Timsort** é um merge sort adaptativo e **estável**: aproveita trechos que já vêm em ordem.
+- **Estável**: emails por remetente, depois por data. No mesmo dia, continuam por remetente.
+- Duas passadas: primeiro a chave **secundária**, depois a **principal**.
+- `key=` é calculada uma vez por item, e as comparações usam o resultado.
+```
+
+```notes
+3 = "O Java usa o mesmo tipo de algoritmo para objetos."
+```
+
+```panel
+kind = "table"
+title = "Qual ordenação roda"
+header = ["Chamada", "Resultado", "Estável?"]
+rows = [
+  ["`sorted(x)`", "lista nova", "sim"],
+  ["`x.sort()`", "a própria lista", "sim"],
+  ["`heapq.nlargest(n, x)`", "os n maiores", "empates como em `sorted`"],
+]
+```
+
+## pedidos.py
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass(order=True)
+class Pedido:
+    cliente: str
+    dia: int
+
+
+pedidos = [
+    Pedido("Bia", 12),
+    Pedido("Ana", 9),
+    Pedido("Bia", 3),
+    Pedido("Ana", 15),
+    Pedido("Caio", 1),
+]
+
+# order=True compara campo a campo: cliente, depois dia
+for p in sorted(pedidos):
+    print(f"{p.cliente} dia {p.dia}")
+
+# None não se compara com número: a key decide onde ele fica
+valores = [30.5, None, 99.9, 45.25]
+valores.sort(key=lambda v: (v is None, -(v or 0)))
+print(valores)
+```
+
+```output
+Ana dia 9
+Ana dia 15
+Bia dia 3
+Bia dia 12
+Caio dia 1
+[99.9, 45.25, 30.5, None]
+```
+
+```notes
+4 = "Gera as comparações, campo a campo, na ordem da declaração."
+24 = "A tupla põe os `None` no fim e os números do maior para o menor."
+```
 # Ordenar no backend Go {track=go}
 
 - O Go não tem TimSort: o sort estável é o `slices.SortStableFunc`.
@@ -1212,6 +1473,35 @@ fn main() {
 ```notes
 13 = "O heap tem só k itens: cada passagem custa log k, não log N."
 19 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
+```
+
+```python name=merge_k.py
+import heapq
+
+corridas = [[3, 17, 40], [1, 8, 22, 50], [5, 9], [2, 30, 31]]  # já no disco
+proximo = [1] * len(corridas)
+heap = [(corrida[0], c) for c, corrida in enumerate(corridas)]
+heapq.heapify(heap)
+
+saida = []
+while heap:
+    valor, c = heapq.heappop(heap)
+    saida.append(valor)
+    if proximo[c] < len(corridas[c]):
+        heapq.heappush(heap, (corridas[c][proximo[c]], c))
+        proximo[c] += 1
+print(saida)
+print(f"{len(saida)} itens passaram pelo heap de {len(corridas)}")
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 itens passaram pelo heap de 4
+```
+
+```notes
+6 = "O heap tem só k itens: cada passo custa log k, não log N. `heapq.merge` faz isso pronto."
+10 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
 ```
 
 ```go name=merge_k.go

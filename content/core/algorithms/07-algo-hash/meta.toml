@@ -31,6 +31,11 @@ name = "tabela_hash.rs"
 command = "cargo run --bin tabela_hash"
 
 [[chapters.files.variants]]
+track = "python"
+name = "tabela_hash.py"
+command = "python3 tabela_hash.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "tabela_hash.go"
 command = "go run tabela_hash.go"
@@ -69,6 +74,26 @@ name = "armadilha.rs"
 role = "trap"
 lang = "rust"
 slot = "c2-trap-2"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "capacidade.py"
+role = "example"
+lang = "python"
+command = "python3 capacidade.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-3"
 
 [[chapters.variants]]
 track = "go"
@@ -132,6 +157,26 @@ lang = "log"
 slot = "c3-incident-2"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contrato.py"
+role = "example"
+lang = "python"
+command = "python3 contrato.py"
+
+[[chapters.variants.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -171,6 +216,11 @@ name = "usos.rs"
 command = "cargo run --bin usos"
 
 [[chapters.files.variants]]
+track = "python"
+name = "usos.py"
+command = "python3 usos.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "usos.go"
 command = "go run usos.go"
@@ -206,6 +256,11 @@ command = "java ModVsAnel.java"
 track = "rust"
 name = "mod_vs_anel.rs"
 command = "cargo run --bin mod_vs_anel"
+
+[[chapters.files.variants]]
+track = "python"
+name = "mod_vs_anel.py"
+command = "python3 mod_vs_anel.py"
 
 [[chapters.files.variants]]
 track = "go"

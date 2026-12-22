@@ -33,6 +33,11 @@ name = "vendedor.rs"
 command = "cargo run --bin vendedor"
 
 [[chapters.files.variants]]
+track = "python"
+name = "vendedor.py"
+command = "python3 vendedor.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "vendedor.go"
 command = "go run vendedor.go"
@@ -69,6 +74,11 @@ name = "dijkstra.rs"
 command = "cargo run --bin dijkstra"
 
 [[chapters.files.variants]]
+track = "python"
+name = "dijkstra.py"
+command = "python3 dijkstra.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "dijkstra.go"
 command = "go run dijkstra.go"
@@ -99,6 +109,11 @@ name = "kahn.rs"
 command = "cargo run --bin kahn"
 
 [[chapters.files.variants]]
+track = "python"
+name = "kahn.py"
+command = "python3 kahn.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "kahn.go"
 command = "go run kahn.go"
@@ -123,6 +138,11 @@ command = "java Ciclo.java"
 track = "rust"
 name = "ciclo.rs"
 command = "cargo run --bin ciclo"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ciclo.py"
+command = "python3 ciclo.py"
 
 [[chapters.files.variants]]
 track = "go"
