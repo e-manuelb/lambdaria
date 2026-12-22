@@ -108,8 +108,8 @@ Alternatives that lost:
   `crates/server/src/ws.rs` (`Session::on_study`),
   `crates/server/src/limit.rs`, `crates/server/src/lib.rs` (`Settings`),
   `crates/server/src/content/store.rs` (`rules_outline`, `lesson_view`);
-  tests in `crates/server/src/study.rs`, `crates/server/tests/study.rs`
-  and `crates/server/tests/study_logs.rs`.
+  tests in `crates/server/src/study.rs`, `crates/server/tests/it/study.rs`
+  and `crates/server/tests/logs/study_logs.rs`.
 
 ## Links
 

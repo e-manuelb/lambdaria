@@ -10,8 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::build::{
     BuildProfile, CheckRun, IncidentState, Insignia, LinkRefused, MAX_STAGE, RepoRef, StageMap,
-    StageState, StageView, earned, incident_check_name, passing_stages, project_xp,
-    stage_check_name,
+    StageState, StageView, earned, incident_check_name, project_xp, stage_check_name,
 };
 use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
@@ -26,8 +25,13 @@ use super::store::{
 /// stage's name from any other file does not count.
 pub(crate) const LAMBDARIA_WORKFLOW: &str = ".github/workflows/lambdaria.yml";
 
-/// The status a stage gets when its latest check run did not pass.
+/// The status a stage gets when its latest check run ran and failed.
 pub(crate) const STATUS_FAILED: &str = "failed";
+
+/// The status a stage gets when its latest check run ended without a
+/// verdict (skipped, cancelled and so on), or when a newer run is still
+/// going.
+pub(crate) const STATUS_NOT_RUN: &str = "not_run";
 
 /// Whether `repo` may be linked by the account whose GitHub user id is
 /// `github_user` (`None`: the account has no GitHub identity), for a
@@ -85,29 +89,48 @@ pub(crate) fn stage_map(track: Track, project: &TrackProject) -> StageMap {
 }
 
 /// What a check saves, from the check runs of the default branch's head:
-/// one result per stage that has a finished run from an accepted suite
-/// (`passed` or `failed`, with its commit). A stage with no such run gets
-/// nothing, so its last result stays.
+/// one result per stage, with its commit, decided by the stage's latest
+/// run from an accepted suite: `passed`, `failed`, or `not_run` when that
+/// run gave no verdict. A stage with no finished run gets nothing, so its
+/// last result stays.
+///
+/// `passed` here agrees with [`lambdaria_shared::build::passing_stages`],
+/// the shared rule; the tests compare the two.
 pub(crate) fn stage_results(runs: &[CheckRun], accepted_suites: &BTreeSet<u64>) -> Vec<NewResult> {
-    let accepted = |suite: u64| accepted_suites.contains(&suite);
-    let passing = passing_stages(runs, accepted);
     (0..=MAX_STAGE)
         .filter_map(|n| {
             let name = stage_check_name(n);
-            // The commit of a finished, accepted run of this stage.
-            let run = runs.iter().find(|run| {
-                run.name == name && accepted(run.check_suite_id) && run.conclusion.is_some()
+            let stage_runs: Vec<&CheckRun> = runs
+                .iter()
+                .filter(|run| run.name == name && accepted_suites.contains(&run.check_suite_id))
+                .collect();
+            if stage_runs.iter().all(|run| run.conclusion.is_none()) {
+                return None;
+            }
+            // Book ch. 13 (iterators): `reduce` keeps one run of the two it
+            // compares. RFC 3339 times in UTC sort as text in time order; of
+            // two equal times the first stays, as in the shared rule.
+            let latest = stage_runs.into_iter().reduce(|kept, run| {
+                if run.started_at > kept.started_at {
+                    run
+                } else {
+                    kept
+                }
             })?;
-            let status = if passing.contains(&n) {
-                STATUS_PASSED
-            } else {
-                STATUS_FAILED
+            // Book ch. 6 (match): the arms are tried in order, and `_` takes
+            // the rest: skipped, cancelled, neutral, action_required, stale,
+            // startup_failure, any value GitHub adds later, and `None`, a
+            // newer run still going.
+            let status = match latest.conclusion.as_deref() {
+                Some("success") => STATUS_PASSED,
+                Some("failure" | "timed_out") => STATUS_FAILED,
+                _ => STATUS_NOT_RUN,
             };
             Some(NewResult {
                 kind: ResultKind::Stage,
                 item: n.to_string(),
                 status: status.to_string(),
-                commit_sha: Some(run.head_sha.clone()),
+                commit_sha: Some(latest.head_sha.clone()),
                 issue_number: None,
                 offered_at_now: false,
             })
@@ -240,12 +263,14 @@ pub(crate) fn stage_views(
                     .unwrap_or_default()
             };
             // Book ch. 6 (match): the saved status and the island together
-            // decide the state; every pair has its own arm.
+            // decide the state. A status this version does not know says
+            // nothing about the stage, so it shows as not checked.
             let state = match (result.map(|result| result.status.as_str()), island_won) {
-                (None, _) => StageState::NotChecked,
                 (Some(STATUS_PASSED), true) => StageState::Passed { sha: sha() },
                 (Some(STATUS_PASSED), false) => StageState::WaitingForIsland { sha: sha() },
-                (Some(_), _) => StageState::Failed { sha: sha() },
+                (Some(STATUS_FAILED), _) => StageState::Failed { sha: sha() },
+                (None | Some(STATUS_NOT_RUN), _) => StageState::NotChecked,
+                (Some(_), _) => StageState::NotChecked,
             };
             StageView {
                 n: stage.n,
@@ -344,6 +369,9 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_content::project::ProjectStage;
+    use lambdaria_shared::build::passing_stages;
+
     use super::*;
 
     fn repo(private: bool, owner_id: i64, template: Option<&str>) -> Repo {
@@ -443,6 +471,220 @@ mod tests {
                 .iter()
                 .all(|result| result.commit_sha.as_deref() == Some("abc"))
         );
+    }
+
+    const EARLY: &str = "2027-01-01T00:00:00Z";
+    const LATE: &str = "2027-01-02T00:00:00Z";
+
+    /// A run of stage 3 from the accepted suite.
+    fn stage_3(conclusion: Option<&str>, started_at: &str) -> CheckRun {
+        run("lambdaria / stage-3", conclusion, 1, started_at)
+    }
+
+    /// The status a check saves when `runs` are all runs of one stage;
+    /// `None` when it saves nothing.
+    fn saved_status(runs: &[CheckRun]) -> Option<String> {
+        let accepted = BTreeSet::from([1]);
+        let result = stage_results(runs, &accepted).pop();
+        // Whatever the runs, "passed" is what the shared rule calls a pass.
+        let passes = !passing_stages(runs, |suite| accepted.contains(&suite)).is_empty();
+        assert_eq!(
+            result.as_ref().is_some_and(|r| r.status == STATUS_PASSED),
+            passes,
+            "{runs:?}"
+        );
+        result.map(|result| {
+            assert_eq!(result.commit_sha.as_deref(), Some("abc"));
+            result.status
+        })
+    }
+
+    #[test]
+    fn each_conclusion_saves_its_status() {
+        let table = [
+            (Some("success"), Some(STATUS_PASSED)),
+            (Some("failure"), Some(STATUS_FAILED)),
+            (Some("timed_out"), Some(STATUS_FAILED)),
+            (Some("skipped"), Some(STATUS_NOT_RUN)),
+            (Some("cancelled"), Some(STATUS_NOT_RUN)),
+            (Some("neutral"), Some(STATUS_NOT_RUN)),
+            (Some("action_required"), Some(STATUS_NOT_RUN)),
+            (Some("stale"), Some(STATUS_NOT_RUN)),
+            (Some("startup_failure"), Some(STATUS_NOT_RUN)),
+            (Some("something_new"), Some(STATUS_NOT_RUN)),
+            // Still running, and nothing finished before it.
+            (None, None),
+        ];
+        for (conclusion, expected) in table {
+            assert_eq!(
+                saved_status(&[stage_3(conclusion, EARLY)]).as_deref(),
+                expected,
+                "{conclusion:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_latest_stage_run_decides() {
+        let table = [
+            (Some("failure"), Some("skipped"), Some(STATUS_NOT_RUN)),
+            (Some("success"), Some("skipped"), Some(STATUS_NOT_RUN)),
+            (Some("success"), Some("failure"), Some(STATUS_FAILED)),
+            (Some("failure"), Some("success"), Some(STATUS_PASSED)),
+            (Some("skipped"), Some("failure"), Some(STATUS_FAILED)),
+            // A newer run is still going.
+            (Some("success"), None, Some(STATUS_NOT_RUN)),
+            (Some("failure"), None, Some(STATUS_NOT_RUN)),
+            (None, None, None),
+        ];
+        for (old, new, expected) in table {
+            let (old, new) = (stage_3(old, EARLY), stage_3(new, LATE));
+            // The order GitHub lists the runs in does not matter.
+            for runs in [[old.clone(), new.clone()], [new, old]] {
+                assert_eq!(saved_status(&runs).as_deref(), expected, "{runs:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn runs_of_other_workflows_never_decide() {
+        let other = |conclusion, started_at| run("lambdaria / stage-3", conclusion, 2, started_at);
+        // Newer than the accepted run: ignored.
+        let runs = [
+            stage_3(Some("failure"), EARLY),
+            other(Some("success"), LATE),
+        ];
+        assert_eq!(saved_status(&runs).as_deref(), Some(STATUS_FAILED));
+        // Finished before a running one: still nothing to save.
+        let runs = [other(Some("success"), EARLY), stage_3(None, LATE)];
+        assert_eq!(saved_status(&runs), None);
+    }
+
+    #[test]
+    fn runs_started_together_agree_with_the_shared_rule() {
+        // `saved_status` checks the agreement.
+        for (a, b) in [("success", "skipped"), ("skipped", "success")] {
+            saved_status(&[stage_3(Some(a), EARLY), stage_3(Some(b), EARLY)]);
+        }
+    }
+
+    fn island() -> IslandRef {
+        IslandRef::new(Track::Rust, "fundamentals").expect("a valid island id")
+    }
+
+    /// A project with only these stages, all on [`island`].
+    fn project(stages: &[u8]) -> TrackProject {
+        TrackProject {
+            template: TEMPLATE.to_string(),
+            template_version: "v1".to_string(),
+            stages: stages
+                .iter()
+                .map(|&n| ProjectStage {
+                    n,
+                    island: island(),
+                    guide: format!("stages/{n}/README.md"),
+                })
+                .collect(),
+        }
+    }
+
+    fn stored(item: &str, status: &str) -> StoredResult {
+        StoredResult {
+            kind: ResultKind::Stage,
+            item: item.to_string(),
+            status: status.to_string(),
+            commit_sha: Some("abc".to_string()),
+            issue_number: None,
+            offered_at: None,
+            checked_at: LATE.to_string(),
+        }
+    }
+
+    #[test]
+    fn each_saved_status_shows_its_state() {
+        let sha = || "abc".to_string();
+        let failed = || StageState::Failed { sha: sha() };
+        let passed = StageState::Passed { sha: sha() };
+        let waiting = StageState::WaitingForIsland { sha: sha() };
+        // The saved status, then the state with the island won and not won.
+        let table = [
+            (None, StageState::NotChecked, StageState::NotChecked),
+            (Some(STATUS_PASSED), passed, waiting),
+            (Some(STATUS_FAILED), failed(), failed()),
+            (
+                Some(STATUS_NOT_RUN),
+                StageState::NotChecked,
+                StageState::NotChecked,
+            ),
+            (
+                Some("something_new"),
+                StageState::NotChecked,
+                StageState::NotChecked,
+            ),
+        ];
+        for (status, when_won, when_not_won) in table {
+            let results: Vec<StoredResult> = status.map(|s| stored("3", s)).into_iter().collect();
+            let guide = Some("stages/3/README.md".to_string());
+            for (won, state, guide) in [
+                (BTreeSet::from([island()]), when_won, guide),
+                (BTreeSet::new(), when_not_won, None),
+            ] {
+                assert_eq!(
+                    stage_views(&project(&[3]), &results, &won),
+                    [StageView { n: 3, state, guide }],
+                    "{status:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_skipped_stage_does_not_show_as_failed() {
+        // Stage 3 fails, so the workflow skips stage 8.
+        let runs = [
+            stage_3(Some("failure"), EARLY),
+            run("lambdaria / stage-8", Some("skipped"), 1, EARLY),
+        ];
+        let results: Vec<StoredResult> = stage_results(&runs, &BTreeSet::from([1]))
+            .iter()
+            .map(|result| stored(&result.item, &result.status))
+            .collect();
+        for won in [BTreeSet::from([island()]), BTreeSet::new()] {
+            let states: Vec<StageState> = stage_views(&project(&[3, 8]), &results, &won)
+                .into_iter()
+                .map(|view| view.state)
+                .collect();
+            let failed = StageState::Failed {
+                sha: "abc".to_string(),
+            };
+            assert_eq!(states, [failed, StageState::NotChecked]);
+        }
+    }
+
+    #[test]
+    fn a_stage_that_did_not_run_earns_nothing() {
+        let accepted = BTreeSet::from([1]);
+        let runs = [stage_3(Some("skipped"), EARLY)];
+        let results = stage_results(&runs, &accepted);
+        assert_eq!(results[0].status, STATUS_NOT_RUN);
+        // The profile counts only the stages saved as passed.
+        let stages_passed: BTreeSet<u8> = results
+            .iter()
+            .filter(|result| result.status == STATUS_PASSED)
+            .filter_map(|result| result.item.parse().ok())
+            .collect();
+        let saved = ProfileProject {
+            track: Track::Rust,
+            repo: None,
+            stages_passed,
+            incidents_fixed: Vec::new(),
+        };
+        let track_project = project(&[3]);
+        let profile = profile(&[saved], &BTreeSet::from([island()]), |_| {
+            Some(&track_project)
+        });
+        assert_eq!(profile.insignias, []);
+        assert_eq!(profile.project_xp, 0);
     }
 
     fn issue(number: u64, open: bool, created_at: &str) -> Issue {

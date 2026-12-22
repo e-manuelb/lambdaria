@@ -730,7 +730,7 @@ pub fn format_lock(jars: &BTreeSet<LockedJar>) -> String {
         "# The lock of the Kotlin examples' pin table (ADR 034, \"Kotlin\"): every jar\n\
          # that kotlin-version.toml and pins.toml resolve to, with its SHA-256.\n\
          # Generated, never edited by hand: after changing the pins, run\n\
-         # LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test run -- --ignored kotlin_lock\n",
+         # LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test it -- --ignored run::kotlin_lock\n",
     );
     for jar in jars {
         text.push_str(&format!("{} {}\n", jar.coordinate, jar.sha256));

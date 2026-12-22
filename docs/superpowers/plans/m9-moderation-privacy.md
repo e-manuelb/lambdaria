@@ -103,14 +103,15 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
   - no hardcoded visible text: Fluent keys in `crates/client/locales/{pt,en}/main.ftl`, matching in both;
   - rooms never await and never touch the database (ADR 010); connections and HTTP handlers do;
   - the commit trailer `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` (or the model that wrote it), and no AI attribution in titles, bodies or comments.
-- **Logs carry counts and fixed texts only.** Never an account id, a name, a login, a report's text, a moderator's message or an appeal. Each server task that adds a path extends a log test, as `tests/report_logs.rs` does.
+- **Test layout.** Integration tests are modules of two binaries: `crates/server/tests/it/` and, for tests that read the logs, `crates/server/tests/logs/`. A new test file goes in one of these folders and gets a `mod` line in its `main.rs`; a `.rs` file placed directly in `tests/` would become a separate binary.
+- **Logs carry counts and fixed texts only.** Never an account id, a name, a login, a report's text, a moderator's message or an appeal. Each server task that adds a path extends a log test, as `tests/logs/report_logs.rs` does.
 - **The database clock decides** every start, end and expiry (`now()` in SQL), as the chat already does.
 - **Fail closed.** A database error while reading a ban or a role never gives an account more than it had: the WebSocket falls back to a guest, as today; an HTTP route answers 500; the panel stays shut.
 - **No real person in tests or screenshots.** Invented accounts only; staging test reports are made between test accounts.
 - **Budget: US$ 0 added.** No new service. The lawyer (question 9) is the owner's decision and blocks nothing here.
 - **No new crate expected.** `hmac`, `sha2` and `getrandom` are already dependencies. A task that wants another asks the Tech Lead first.
 - **Size ceiling (ADR 037):** the release `.wasm` stays at most **1,048,576 B gzip**. Every client PR states the number and the change since `main`; a jump over 30 KB is explained. The panel ships to everyone, so it reuses the existing components. If it does not fit, the task stops and asks the Tech Lead.
-- **Migrations:** the next free number at merge time (0017 today), expand-only, never edited after merge. A new table with an account column picks its `ON DELETE`, joins the export or documents why not, and joins `rows_naming` in `tests/privacy.rs` (ADR 028).
+- **Migrations:** the next free number at merge time (0017 today), expand-only, never edited after merge. A new table with an account column picks its `ON DELETE`, joins the export or documents why not, and joins `rows_naming` in `tests/it/privacy.rs` (ADR 028).
 - **Rollback:** the previous server image must run on the new schema. New columns are nullable or have a default.
 - **Files the other Dev is likely to touch at the same time** (M5: look, account menu, friendship messages):
 
@@ -126,7 +127,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
   | `crates/server/src/rooms.rs` | 5, 6, 15 |
   | `docs/legal/` | 7, 18, 21 |
   | `crates/server/src/auth/{mod,routes,profile}.rs` | 6, 11, 13, 15, 17, 19 |
-  | `crates/server/src/privacy.rs` and `tests/privacy.rs` | 4, 9, 13, 15, 17, 18, 23 |
+  | `crates/server/src/privacy.rs` and `tests/it/privacy.rs` | 4, 9, 13, 15, 17, 18, 23 |
   | `crates/client/src/ui/account_menu.rs` and `locales/*/main.ftl` | 9 to 15, 19, 24 |
 
   Tasks 1 to 3, 8, 10 to 12, 14, 16, 20 to 22 and 24 touch none of `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs` and the migrations, so they are the safe ones while the other Dev has those files open.
@@ -218,8 +219,8 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 **Not visual:** QA only. Starts after Task 3. **Conflict risk:** migration, `config.rs`, `main.rs`, `lib.rs`, `privacy.rs`.
 
 **Files:**
-- Create migration `NNNN_moderation.sql`, `crates/server/src/moderation/{mod,sanctions}.rs`, `crates/server/tests/moderation_store.rs`.
-- Modify `config.rs` (`LAMBDARIA_OWNERS`), `main.rs`, `lib.rs` (`Settings::owners`), `privacy.rs`, `tests/privacy.rs`, `.github/workflows/deploy-staging.yml` and `docs/deploy.md` (a new optional secret, `STAGING_OWNERS`, passed and checked the way `STAGING_LOGIN_ALLOWLIST` is, but without its `*`).
+- Create migration `NNNN_moderation.sql`, `crates/server/src/moderation/{mod,sanctions}.rs`, `crates/server/tests/it/moderation_store.rs`.
+- Modify `config.rs` (`LAMBDARIA_OWNERS`), `main.rs`, `lib.rs` (`Settings::owners`), `privacy.rs`, `tests/it/privacy.rs`, `.github/workflows/deploy-staging.yml` and `docs/deploy.md` (a new optional secret, `STAGING_OWNERS`, passed and checked the way `STAGING_LOGIN_ALLOWLIST` is, but without its `*`).
 
 **Tables:**
 - `moderators`: `account_id` primary key, `ON DELETE CASCADE`; a random `handle` (as migration 0008 gives mutes and blocks); `created_at`.
@@ -251,7 +252,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 4. **Conflict risk:** `shared/chat.rs`, `ws.rs`, `rooms.rs`.
 
-**Files:** modify `crates/shared/src/chat.rs`, `crates/server/src/{chat,ws,rooms}.rs`, `moderation/sanctions.rs`; tests in `tests/chat.rs` and `tests/chat_logs.rs`.
+**Files:** modify `crates/shared/src/chat.rs`, `crates/server/src/{chat,ws,rooms}.rs`, `moderation/sanctions.rs`; tests in `tests/it/chat.rs` and `tests/logs/chat_logs.rs`.
 
 **Interfaces:** `ChatAccess::Muted { until: u64 }` and `ChatRefusal::Muted { until: u64 }`, at the end; `Notice::Sanctions` (the connection reads its sanctions again); `sanctions::chat_state(pool, account)`.
 
@@ -274,7 +275,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 5. **Conflict risk:** `auth/mod.rs`, `auth/routes.rs`, `ws.rs`, `rooms.rs`.
 
-**Files:** modify `crates/server/src/auth/{mod,routes}.rs`, `ws.rs`, `rooms.rs`; create `crates/server/tests/ban.rs`.
+**Files:** modify `crates/server/src/auth/{mod,routes}.rs`, `ws.rs`, `rooms.rs`; create `crates/server/tests/it/ban.rs`.
 
 **Interfaces:** `AuthError::Banned` (403, `{"reason":"banned"}`); `signed_in` (refuses a ban); `signed_in_even_banned`; `Ended::Banned` (close 4001, reason `banned`, which older clients treat as "stop and reload"); `MeView` gains `ban: Option<OwnSanction>` and `mute: Option<OwnSanction>`.
 
@@ -297,7 +298,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `ws.rs`.
 
-**Files:** create `crates/server/src/moderation/{history,reports,routes}.rs`, `crates/server/tests/{moderation,moderation_logs}.rs`; modify `lib.rs`, `ws.rs`, `build/routes.rs`.
+**Files:** create `crates/server/src/moderation/{history,reports,routes}.rs`, `crates/server/tests/it/moderation.rs`, `crates/server/tests/logs/moderation_logs.rs`; modify `lib.rs`, `ws.rs`, `build/routes.rs`.
 
 **Routes** (all `Cache-Control: no-store`; every `POST` behind `check_origin`; 401 signed out, 403 without a role):
 
@@ -339,7 +340,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Open gap:** a held report when the reporter deletes their account (ADR 048). The owner must settle it before this task.
 
-**Files:** modify `crates/server/src/moderation/{reports,routes}.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`; tests in `tests/moderation.rs`.
+**Files:** modify `crates/server/src/moderation/{reports,routes}.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`; tests in `tests/it/moderation.rs`.
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
@@ -357,7 +358,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 7A; can run in parallel with Tasks 9 and 10.
 
-**Files:** modify `moderation/{mod,routes}.rs`; tests in `tests/moderation.rs`.
+**Files:** modify `moderation/{mod,routes}.rs`; tests in `tests/it/moderation.rs`.
 
 **Behavior:** owner only. `GET /mod/moderators` lists names and dates. `POST /mod/moderators` takes a GitHub login, matches it without case against `auth_identities`, and answers with the display name first; the row is written only with `confirm: true`. The account must exist, have a finished profile and no active ban. `POST /mod/moderators/{handle}/remove` uses a random handle, as mutes and blocks do. Banning a moderator already removes the role in the same transaction (Task 7A). Appointing locks the account first, as that decision does, so a ban given at the same moment cannot leave a banned moderator. Removing takes the same lock on the account (`FOR NO KEY UPDATE`) before it deletes the row, so a decision or a lift by that moderator is either stored before the removal or refused.
 
@@ -377,7 +378,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Visual:** QA and Designer. Starts after Tasks 2 and 4. **Conflict risk:** `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs`, migration.
 
-**Files:** modify `crates/shared/src/protocol.rs`, `crates/server/src/{safety,ws,privacy}.rs`, `crates/client/src/ui/report.rs`, `client/src/net.rs`, both `main.ftl`; create migration `NNNN_report_category.sql` (`reports.category`, nullable) and the reference files in `docs/superpowers/specs/assets/m9-moderation/`; extend `tests/report.rs`.
+**Files:** modify `crates/shared/src/protocol.rs`, `crates/server/src/{safety,ws,privacy}.rs`, `crates/client/src/ui/report.rs`, `client/src/net.rs`, both `main.ftl`; create migration `NNNN_report_category.sql` (`reports.category`, nullable) and the reference files in `docs/superpowers/specs/assets/m9-moderation/`; extend `tests/it/report.rs`.
 
 **Behavior:**
 - `ClientMsg::Report` gains `category: Option<ReportCategory>` with `#[serde(default)]`. A tab from before the deploy sends none, which is stored as null and shown as "not given". The new client always asks for one.
@@ -454,7 +455,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 7A; can run in parallel with Tasks 9 to 12. **Conflict risk:** migration, `auth/routes.rs`, `privacy.rs`.
 
-**Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `tests/appeals.rs`; modify `routes.rs`, `auth/routes.rs`, `privacy.rs`.
+**Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `tests/it/appeals.rs`; modify `routes.rs`, `auth/routes.rs`, `privacy.rs`.
 
 **Behavior:**
 - `POST /me/appeal`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player.
@@ -490,7 +491,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Visual:** QA and Designer. Starts after Tasks 11 and 13. **Conflict risk:** migration, `auth/profile.rs` (M5's look also changes it), `rooms.rs`, `privacy.rs`.
 
-**Files:** migration `NNNN_name_reset.sql` (`accounts.name_reset_at` and `name_reset_message`, nullable, both in the export); modify `moderation/reports.rs`, `auth/{mod,profile,routes}.rs`, `privacy.rs`, `rooms.rs`, `ui/first_login.rs`, `ui/moderation/report.rs`, both `main.ftl`; tests in `tests/profile.rs`.
+**Files:** migration `NNNN_name_reset.sql` (`accounts.name_reset_at` and `name_reset_message`, nullable, both in the export); modify `moderation/reports.rs`, `auth/{mod,profile,routes}.rs`, `privacy.rs`, `rooms.rs`, `ui/first_login.rs`, `ui/moderation/report.rs`, both `main.ftl`; tests in `tests/it/profile.rs`.
 
 **Behavior:**
 - The offensive name is replaced at once by a neutral one from `guest.rs`, and the live connection is ended with a close that reconnects, so everyone sees the new name.
@@ -528,7 +529,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 7A. Can run in parallel with slice (b). **Conflict risk:** `privacy.rs`, `auth/routes.rs`.
 
-**Files:** create `crates/server/src/moderation/ban_mark.rs`; modify `privacy.rs`, `auth/{mod,routes}.rs`, `receipt.rs` (only to share the key loader); tests in `tests/{ban,privacy,auth}.rs`.
+**Files:** create `crates/server/src/moderation/ban_mark.rs`; modify `privacy.rs`, `auth/{mod,routes}.rs`, `receipt.rs` (only to share the key loader); tests in `tests/it/{ban,privacy,auth}.rs`.
 
 **Behavior:**
 - When an account with an active ban is deleted, the same transaction writes `sanctions.ban_mark`: HMAC-SHA256 of the provider and the provider's user id (one identity per account today, ADR 026), with its own key in `server_keys`. Everything else goes as in ADR 028.
@@ -549,7 +550,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Tasks 13 and 17. **Conflict risk:** `lib.rs`, `main.rs`, `chat.rs`, `privacy.rs`, migration.
 
-**Files:** create `crates/server/src/retention.rs`, `crates/server/tests/retention.rs`, migration `NNNN_retention.sql` (`account_deletions(account_id, deleted_at)`); modify `chat.rs` (its purge moves out), `privacy.rs`, `lib.rs`, `main.rs`, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md` (the periods in sections 5 and 6 only).
+**Files:** create `crates/server/src/retention.rs`, `crates/server/tests/it/retention.rs`, migration `NNNN_retention.sql` (`account_deletions(account_id, deleted_at)`); modify `chat.rs` (its purge moves out), `privacy.rs`, `lib.rs`, `main.rs`, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md` (the periods in sections 5 and 6 only).
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
@@ -574,7 +575,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Today:** `terms_version` is stored, but `Account::needs_profile` does not read it, so raising `TERMS_VERSION` asks nobody.
 
-**Files:** modify `auth/{mod,routes}.rs`, `ws.rs`, `ui/{first_login,legal,entry}.rs`, `client/src/api.rs`, both `main.ftl`; tests in `tests/profile.rs`.
+**Files:** modify `auth/{mod,routes}.rs`, `ws.rs`, `ui/{first_login,legal,entry}.rs`, `client/src/api.rs`, both `main.ftl`; tests in `tests/it/profile.rs`.
 
 **Behavior:** `Account` loads `terms_version`; `/me` gains `needs_terms`. The client shows "The terms changed", a short summary in Fluent, both documents, and accept, or download my data, or delete my account. `POST /me/terms { version }` refuses any version but the current one. Until then the WebSocket joins as a guest, exactly like an unfinished profile; nothing is lost. A banned player sees the ban first. A change to the policy alone shows one notice, with nothing to accept.
 
@@ -637,7 +638,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `privacy.rs`.
 
-**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `tests/question_reports.rs`; modify `routes.rs`, `privacy.rs`, `retention.rs`.
+**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `tests/it/question_reports.rs`; modify `routes.rs`, `privacy.rs`, `retention.rs`.
 
 **Behavior:** `POST /me/question-reports` with the ids of Task 22, a category (`wrong_answer`, `unclear`, `typo`, `other`) and up to 300 characters. Accounts only; the server checks that the question exists; one open report per account and question; 10 per hour, apart from player reports. `GET /mod/questions` groups them by question with a count and the texts, without names; `POST /mod/questions/{id}/close`. Own data: `ON DELETE CASCADE`, in the export, purged 90 days after closing, or a year after sending. The server never answers whether the reporter is right.
 
