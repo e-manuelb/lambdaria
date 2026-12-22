@@ -1,5 +1,5 @@
-//! The root component: the game canvas filling the window, with the title
-//! and the connection status on top of it, the minimap in the corner, the
+//! The root component: the game canvas filling the window, with the place's
+//! name and who is there on top of it (`ui/hud.rs`), the minimap in the corner, the
 //! wave and dance buttons at the bottom right and the notice of a refused
 //! door, and the chat panel at the bottom left (`ui/chat.rs`). Before the
 //! game, the entry screen or the first-login card shows over the darkened
@@ -35,6 +35,7 @@ use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
+use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
@@ -47,21 +48,23 @@ use crate::ui::account_menu::{
 use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
 use crate::ui::build::{Build, Start as BuildStart};
-use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
+use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
-use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, TAP_ICON, island_place};
+use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
+use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
+use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::notices::{
     MAX_PHONE, MAX_WIDE, Notice as Progressed, NoticeAction, NoticeStack, Notices,
 };
-use crate::ui::pixel;
-use crate::ui::player_card::{Action, DrawPortrait, ENTER_ICON, Icon, PlayerCard, card_model};
+use crate::ui::parts::{Badge, Button, TipSide};
+use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
@@ -70,25 +73,8 @@ use crate::ui::workshop::Workshop;
 use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
 use crate::visited;
 
-/// Text for each connection status, in the player's language.
-pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
-    // Book ch. 6 (match): one arm per status; a new status will not compile
-    // until it gets a text here.
-    match status {
-        ConnStatus::Connecting => t(lang, "status-connecting"),
-        ConnStatus::Connected { protocol } => t_with(
-            lang,
-            "status-connected",
-            &[("protocol", i64::from(*protocol))],
-        ),
-        ConnStatus::Disconnected => t(lang, "status-disconnected"),
-        ConnStatus::MustReload => t(lang, "status-must-reload"),
-        ConnStatus::Replaced => t(lang, crate::ui::replaced::NOTICE_KEY),
-    }
-}
-
-/// The Fluent key of the minimap's title in each room with a fixed name
-/// (the door panel's too). Islands and arenas are named from the content:
+/// The Fluent key of the minimap's title in each room with a fixed name.
+/// Islands and arenas are named from the content:
 /// see `place_label`.
 pub fn minimap_title(room: RoomKind) -> &'static str {
     match room {
@@ -97,7 +83,7 @@ pub fn minimap_title(room: RoomKind) -> &'static str {
     }
 }
 
-/// The place's name under the minimap: "Lambda Plaza", "JVM Island",
+/// The place's name at the top left and under the minimap: "Lambda Plaza", "JVM Island",
 /// "Arena · JVM Island". `island` is the island's name from the content,
 /// in `lang`; while the outline is on its way there is none, and the title
 /// stays empty rather than name the wrong place.
@@ -128,9 +114,9 @@ pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> R
     }
 }
 
-/// The phone's gesture buttons, from the screen's bottom in CSS pixels:
-/// 52 px squares 12 px above the edge (`.gest` in `styles/hud.css`), plus
-/// a gap.
+/// The phone's lowest buttons, from the screen's bottom in CSS pixels: the
+/// chat's, 52 px tall and 12 px above the edge (`.chat-btn` in
+/// `styles/chat.css`), plus a gap. The gestures' top is under it.
 pub const GESTURE_STRIP: f64 = 72.0;
 
 /// How much of the screen's bottom the camera keeps the map out of: the
@@ -188,7 +174,7 @@ struct ArenaView {
 ///
 /// `title` is the place's name under the map (`place_label`); a long one
 /// wraps to two lines at the panel's width and stops there with an
-/// ellipsis (`styles/hud.css`).
+/// ellipsis (`styles/minimap.css`).
 #[component]
 fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
@@ -204,7 +190,7 @@ fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>)
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            // A long name is cut to two lines (`styles/hud.css`);
+            // A long name is cut to two lines (`styles/minimap.css`);
             // `title` keeps it whole for a hover and for assistive technology.
             <span class="mt" title=move || title.get()>{move || title.get()}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
@@ -222,85 +208,6 @@ fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>)
 // `LocalStorage`: the scene holds browser objects and `Rc`s, which never
 // leave the page's one thread, so the value is kept only there.
 pub(crate) type SceneSlot = StoredValue<Option<Rc<Scene>>, LocalStorage>;
-
-/// The Fluent key of a gesture's label.
-pub fn gesture_label(gesture: Gesture) -> &'static str {
-    match gesture {
-        Gesture::Wave => "gesture-wave",
-        Gesture::Dance => "gesture-dance",
-    }
-}
-
-/// The wave and dance buttons at the bottom right (HUD sheet, M1.5 Task
-/// 3): 52 px squares with an icon on a phone; on a wider screen also the
-/// label and the key that does the same (1 and 2). Gold while the gesture
-/// goes on; the wave's bar drains over its 3 seconds. The scene decides
-/// what each button shows (`hud.rs`); a press asks the scene to send the
-/// gesture.
-#[component]
-fn Gestures(lang: RwSignal<Lang>, hud: ReadSignal<Hud>, scene: SceneSlot) -> impl IntoView {
-    // Book ch. 13 (closures): this closure captures only `scene`, which is
-    // `Copy`, so the closure is `Copy` too and both buttons can use it.
-    let press = move |gesture: Gesture| {
-        scene.with_value(|slot| {
-            if let Some(scene) = slot {
-                scene.gesture(gesture);
-            }
-        });
-    };
-    let wave_bar = move || format!("scaleX({:.2})", f64::from(hud.get().wave_left) / 100.0);
-    let label = move |gesture: Gesture| move || t(lang.get(), gesture_label(gesture));
-    view! {
-        <div class="gest" role="group" aria-label=move || t(lang.get(), "gesture-group")>
-            <button
-                class="gb"
-                type="button"
-                aria-label=label(Gesture::Wave)
-                aria-keyshortcuts="1"
-                aria-pressed=move || hud.get().wave.active.to_string()
-                disabled=move || hud.get().wave.disabled
-                on:click=move |_| press(Gesture::Wave)
-            >
-                // An open hand with two motion arcs.
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5.5 11V6.5"></path>
-                    <path d="M9.2 10V3.5"></path>
-                    <path d="M12.8 10V4"></path>
-                    <path d="M16.5 10.5V6.5"></path>
-                    <path d="M5.5 11v3a5.5 5.5 0 0 0 11 0v-3.5"></path>
-                    <path d="M5.5 14 2.8 11.3"></path>
-                    <path d="M9 19.5V22h4v-2.5"></path>
-                    <path d="M19.6 4a4.5 4.5 0 0 1 1.6 3.4"></path>
-                    <path d="M19.6 9.4a2.5 2.5 0 0 1 .7 1.6"></path>
-                </svg>
-                <span class="lbl">{label(Gesture::Wave)}</span>
-                <kbd aria-hidden="true">"1"</kbd>
-                <i class="prog" aria-hidden="true" style:transform=wave_bar></i>
-            </button>
-            <button
-                class="gb"
-                type="button"
-                aria-label=label(Gesture::Dance)
-                aria-keyshortcuts="2"
-                aria-pressed=move || hud.get().dance.active.to_string()
-                disabled=move || hud.get().dance.disabled
-                on:click=move |_| press(Gesture::Dance)
-            >
-                // A music note with a small spark.
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="8" cy="17.5" r="3"></circle>
-                    <path d="M11 17.5V4"></path>
-                    <path d="M11 4c1.4 2.4 5.5 2.6 5.5 6.6"></path>
-                    <path d="M19.5 14.5v4M17.5 16.5h4"></path>
-                </svg>
-                <span class="lbl">{label(Gesture::Dance)}</span>
-                <kbd aria-hidden="true">"2"</kbd>
-            </button>
-        </div>
-    }
-}
 
 /// The lesson window open over the game (M3 Task 15).
 #[derive(Debug, Clone, PartialEq)]
@@ -1615,6 +1522,10 @@ pub fn App() -> impl IntoView {
             #[cfg(debug_assertions)]
             if crate::debug::needs_no_server(&window().location().search().unwrap_or_default()) {
                 screen.set(Screen::Plaza);
+                // As if connected: the place panel then shows the count.
+                set_status.set(ConnStatus::Connected {
+                    protocol: lambdaria_shared::protocol::PROTOCOL_VERSION,
+                });
                 // An island's map (`?map=island_jvm`) shows its masters:
                 // the outline still comes from the server's content API.
                 if let Some(island) =
@@ -2204,13 +2115,11 @@ pub fn App() -> impl IntoView {
             }
         })
     };
-    // The HUD button of an account, while playing.
+    // The HUD button of an account.
     let account_view = move || {
         let name = account.with(|a| a.as_ref().map(|a| a.name.clone()))?;
         let open = Signal::derive(move || menu_open.get());
-        (screen.get() == Screen::Plaza).then(|| {
-            view! { <AccountButton lang=lang name=name open=open on_open=open_menu /> }
-        })
+        Some(view! { <AccountButton lang=lang name=name open=open on_open=open_menu /> })
     };
     let menu_view = move || {
         // Rebuilt only when the menu opens or closes.
@@ -2226,65 +2135,46 @@ pub fn App() -> impl IntoView {
             }
         })
     };
-    // The Lessons button, right of the account button (a guest has none:
-    // the button takes its place).
-    // The Backpack button sits right of it (M3 Task 18), with the badge of
-    // the reviews due (accounts only).
+    // Lessons and Backpack, right of the account button (a guest has none),
+    // the backpack with the badge of the reviews due (accounts only); then
+    // the Project button (M4.5 Task 10): accounts only, and only when a
+    // track has a project or workshop exercises.
     let badge = Memo::new(move |_| {
         let guest = account.with(Option::is_none);
         study.with(|s| review_badge(s.reviews_due().len(), guest))
     });
-    let lessons_button = move || {
+    let hud_label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
+    let backpack_name = Signal::derive(move || {
+        let due = study.with(|s| s.reviews_due().len());
+        badge
+            .with(Option::is_some)
+            .then(|| t_with(lang.get(), "hud-backpack-reviews", &[("count", due as i64)]))
+    });
+    let backpack_open =
+        Signal::derive(move || Some(matches!(lessons.get(), Some(Lessons::Backpack(_)))));
+    let build_open = Signal::derive(move || Some(matches!(lessons.get(), Some(Lessons::Build(_)))));
+    // Any other window is part of the lessons.
+    let lessons_open = Signal::derive(move || {
+        let other = backpack_open.get() == Some(true) || build_open.get() == Some(true);
+        Some(lessons.with(Option::is_some) && !other)
+    });
+    let hud_row = move || {
         (screen.get() == Screen::Plaza && !replaced.get()).then(|| {
-            let backpack_open = move || matches!(lessons.get(), Some(Lessons::Backpack(_)));
-            let backpack_label = move || {
-                let due = study.with(|s| s.reviews_due().len());
-                if badge.with(Option::is_some) {
-                    t_with(lang.get(), "hud-backpack-reviews", &[("count", due as i64)])
-                } else {
-                    t(lang.get(), "hud-backpack")
-                }
-            };
             view! {
-                <div class="lsn-row" class:solo=move || account.with(Option::is_none)>
-                    <button class="gb lsn" type="button" aria-haspopup="dialog"
-                        aria-expanded=move || {
-                            matches!(
-                                lessons.get(),
-                                Some(l) if !matches!(l, Lessons::Backpack(_) | Lessons::Build(_))
-                            )
-                            .to_string()
-                        }
-                        aria-label=move || t(lang.get(), "hud-lessons") aria-keyshortcuts="L"
-                        on:click=move |_| open_catalog()>
-                        <Icon paths=BOOK_ICON />
-                        <span class="lbl">{move || t(lang.get(), "hud-lessons")}</span>
-                        <kbd aria-hidden="true">"L"</kbd>
-                    </button>
-                    <button class="gb bpk" type="button" aria-haspopup="dialog"
-                        aria-expanded=move || backpack_open().to_string()
-                        aria-label=backpack_label aria-keyshortcuts="B"
-                        on:click=move |_| open_backpack(Tab::Techniques)>
-                        <span class="bi" inner_html=pixel::bag(2)></span>
-                        <span class="lbl">{move || t(lang.get(), "hud-backpack")}</span>
-                        <kbd aria-hidden="true">"B"</kbd>
-                        {move || badge.get().map(|n| view! { <b class="bdg" aria-hidden="true">{n}</b> })}
-                    </button>
-                    // The Project button (M4.5 Task 10): accounts only, and
-                    // only when a track has a project or workshop exercises.
+                <div class="hud-row">
+                    {account_view}
+                    <Button label=hud_label("hud-lessons") icon=Icon::Book shortcut="L"
+                        tip=TipSide::Below stacked=true popup=lessons_open
+                        on_press=Callback::new(move |()| open_catalog()) />
+                    <Button label=hud_label("hud-backpack") name=backpack_name icon=Icon::Pack
+                        shortcut="B" tip=TipSide::Below stacked=true popup=backpack_open
+                        on_press=Callback::new(move |()| open_backpack(Tab::Techniques))>
+                        {move || badge.get().map(|n| view! { <Badge>{n}</Badge> })}
+                    </Button>
                     {move || build_entry.get().then(|| view! {
-                        <button class="gb prj" type="button" aria-haspopup="dialog"
-                            aria-expanded=move || {
-                                matches!(lessons.get(), Some(Lessons::Build(_))).to_string()
-                            }
-                            aria-label=move || t(lang.get(), "hud-build")
-                            title=move || t(lang.get(), "hud-build-label")
-                            aria-keyshortcuts="P"
-                            on:click=move |_| open_build(BuildStart::default())>
-                            <span class="bi" inner_html=pixel::hammer(2)></span>
-                            <span class="lbl">{move || t(lang.get(), "hud-build")}</span>
-                            <kbd aria-hidden="true">"P"</kbd>
-                        </button>
+                        <Button label=hud_label("hud-build") icon=Icon::Hammer shortcut="P"
+                            tip=TipSide::Below stacked=true popup=build_open
+                            on_press=Callback::new(move |()| open_build(BuildStart::default())) />
                     })}
                 </div>
             }
@@ -2395,25 +2285,17 @@ pub fn App() -> impl IntoView {
             }
         })
     };
+    // The plates that point at the scene hide behind every window.
+    let plates_shown = move || {
+        screen.get() == Screen::Plaza
+            && !dock_open.get()
+            && !replaced.get()
+            && lessons.with(Option::is_none)
+    };
     // The boat's hint, over the scene where the scene says (its arrow on
     // the boat's mast), while the player is near the boat. One element,
     // moved by its style as the camera moves.
-    let hint_at = Memo::new(move |_| {
-        let shown = screen.get() == Screen::Plaza
-            && !dock_open.get()
-            && !replaced.get()
-            && lessons.with(Option::is_none);
-        hud.get().boat_hint.filter(|_| shown)
-    });
-    // The plate is centred on the boat but kept inside the screen: about
-    // 124 px is half its width plus a margin (`names::HINT_HALF_W`), so a
-    // phone never cuts it. `--x` is the mast, where the arrow stays
-    // (styles/dock.css); the scene lifts `y` over the name tags.
-    let hint_style = move || {
-        hint_at.get().map_or_else(String::new, |(x, y)| {
-            format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px")
-        })
-    };
+    let hint_at = Memo::new(move |_| hud.get().boat_hint.filter(|_| plates_shown()));
     let hint_text = move || {
         let key = if is_wide() {
             "dock-hint-click"
@@ -2455,55 +2337,41 @@ pub fn App() -> impl IntoView {
             }
         });
     });
-    let plates_shown = move || {
-        screen.get() == Screen::Plaza
-            && !dock_open.get()
-            && !replaced.get()
-            && lessons.with(Option::is_none)
-    };
     // The plate over the arena door, while you are near it: "N masters
     // left" with a padlock, or "Enter the arena".
-    let door_plate = Memo::new(move |_| {
-        let (x, y) = hud.get().door_plate.filter(|_| plates_shown())?;
-        let door = arena_view.with(|v| v.as_ref().map(|v| v.door.clone()))?;
-        Some((x, y, door))
+    let door_at = Memo::new(move |_| {
+        let known = arena_view.with(Option::is_some);
+        hud.get().door_plate.filter(|_| known && plates_shown())
     });
-    let door_plate_view = move || {
-        let (x, y, door) = door_plate.get()?;
-        let l = lang.get();
+    let door_state = Memo::new(move |_| arena_view.with(|v| v.as_ref().map(|v| v.door.clone())));
+    let door_text = move || {
+        let door = door_state.get()?;
         let text = match outline.get() {
-            Load::Ready(o) => door.label(l, Some(&o)),
-            _ => door.label(l, None),
+            Load::Ready(o) => door.label(lang.get(), Some(&o)),
+            _ => door.label(lang.get(), None),
         };
-        let open = door.is_open();
-        let icon = if open {
-            view! { <Icon paths=ENTER_ICON /> }.into_any()
+        let icon = if door.is_open() {
+            Icon::Unlock
         } else {
-            view! { <span class="lk" inner_html=pixel::padlock() /> }.into_any()
+            Icon::Lock
         };
-        let style = format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px");
-        Some(view! {
-            <div class="hintp show" class:lock=!open class:enter=open style=style>
-                {icon}<span>{text}</span>
-            </div>
-        })
+        Some(view! { <Glyph icon=icon /> <span>{text}</span> })
     };
     // The sign under the dais: the boss's name, which boss it is, and
     // what to do.
-    let arena_sign_view = move || {
-        let (x, y) = hud.get().arena_sign.filter(|_| plates_shown())?;
-        let dais = arena_view.with(|v| v.as_ref().and_then(|v| v.dais.clone()))?;
+    let dais = Memo::new(move |_| arena_view.with(|v| v.as_ref().and_then(|v| v.dais.clone())));
+    let sign_at = Memo::new(move |_| {
+        let known = dais.with(Option::is_some);
+        hud.get().arena_sign.filter(|_| known && plates_shown())
+    });
+    let sign_text = move || {
+        let dais = dais.get()?;
         let l = lang.get();
         let step = (dais.total > 1 || dais.all_beaten)
             .then(|| view! { " " <small>"· " {dais.step_text(l)}</small> });
-        let style = format!("left:clamp(172px, {x}px, calc(100vw - 172px));top:{y}px;--x:{x}px");
         Some(view! {
-            <div class="hintp below show" style=style>
-                <span class="ab">
-                    <span><b>{dais.name.clone()}</b>{step}</span>
-                    <i>{dais.hint(l)}</i>
-                </span>
-            </div>
+            <div><Glyph icon=Icon::Flag /><span><b>{dais.name.clone()}</b>{step}</span></div>
+            <div><Glyph icon=Icon::Sword /><span>{dais.hint(l)}</span></div>
         })
     };
     // The crossing's band, built when the boat leaves and dropped when it
@@ -2569,9 +2437,11 @@ pub fn App() -> impl IntoView {
         });
     });
     let replaced_view = move || {
-        replaced
-            .get()
-            .then(|| view! { <ReplacedNotice lang=lang on_play_here=on_play_here /> })
+        replaced.get().then(|| {
+            view! {
+                <ReplacedNotice lang=lang place=minimap_place on_play_here=on_play_here />
+            }
+        })
     };
     let on_legal_back = Callback::new(move |()| close_legal());
     let legal_view = move || {
@@ -2612,14 +2482,18 @@ pub fn App() -> impl IntoView {
     // door notice sit above it.
     // `front` while a screen covers the game; `sheet` with the phone's
     // chat sheet open; `kb` while typing on a phone; `chat` with the chat
-    // open (on a desktop, the notices move right of the panel).
+    // open (on a desktop, the notices move right of the panel); `crossing`
+    // at sea and `landing` just after, when a band names the place.
     let main_class = move || {
         let l = layout.get();
         let chat_open = screen.get() == Screen::Plaza && chat_log.with(ChatLog::is_open);
         let classes = [
             (screen.get() != Screen::Plaza || replaced.get(), "front"),
             (at_sea.get(), "crossing"),
-            (chat_open, "chat"),
+            (arrived.get(), "landing"),
+            // Not "chat": the panel's own class, whose rules would then
+            // reach everything on the page.
+            (chat_open, "chat-on"),
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
         ];
@@ -2632,6 +2506,13 @@ pub fn App() -> impl IntoView {
             .collect::<Vec<_>>()
             .join(" ")
     };
+    let on_gesture = Callback::new(move |gesture: Gesture| {
+        scene_slot.with_value(|slot| {
+            if let Some(scene) = slot {
+                scene.gesture(gesture);
+            }
+        });
+    });
     let main_style = move || {
         let l = layout.get();
         format!("--sheet:{}px", l.sheet + l.keyboard)
@@ -2651,37 +2532,21 @@ pub fn App() -> impl IntoView {
     view! {
         <main class=main_class style=main_style>
             <canvas class="game" node_ref=canvas></canvas>
-            <header>
-                <h1>{move || t(lang.get(), "app-title")}</h1>
-                // Book ch. 13 (closures): passing a closure instead of a value
-                // makes this text update whenever `status` changes.
-                <p class="status" role="status">{move || status_text(lang.get(), &status.get())}</p>
-            </header>
+            // Before the minimap, so Tab goes over the screen in the order
+            // it is read.
+            <div class="hud-top">
+                <PlacePanel lang=lang place=minimap_place status=status hud=hud />
+                {hud_row}
+            </div>
             <Minimap lang=lang title=minimap_place canvas=minimap />
-            <Gestures lang=lang hud=hud scene=scene_slot />
-            // The notice of a refused door, above the buttons; it fades in
-            // and out with CSS (styles/hud.css).
-            <div class="toast" class:show=move || hud.get().door_refused role="status"
-                aria-live="polite">
-                // Book ch. 6 (`Option`): the refusal's reason while it is
-                // fresh, else the generic line. Reading `door_refused` makes
-                // the text be picked again each time the notice shows.
-                {move || {
-                    let _shown = hud.with(|h| h.door_refused);
-                    let reason = door_reason.get();
-                    crate::door::notice_reason(reason.as_ref(), page_now_ms())
-                        .map_or_else(|| t(lang.get(), "door-rejected"), str::to_string)
-                }}
-            </div>
-            <div class="hintp tap" class:show=move || hint_at.with(Option::is_some)
-                style=hint_style>
-                <Icon paths=TAP_ICON /><span>{hint_text}</span>
-            </div>
-            {door_plate_view}
-            {arena_sign_view}
+            <Gestures lang=lang hud=hud on_gesture=on_gesture />
+            <DoorLine lang=lang hud=hud reason=door_reason />
+            <Plate at=hint_at half=HINT_HALF_W>
+                <Glyph icon=Icon::Boat /><span>{hint_text}</span>
+            </Plate>
+            <Plate at=door_at half=HINT_HALF_W>{door_text}</Plate>
+            <Plate at=sign_at half=SIGN_HALF_W below=true>{sign_text}</Plate>
             {front}
-            {account_view}
-            {lessons_button}
             {lessons_view}
             {dock_view}
             {crossing_view}
@@ -2760,36 +2625,5 @@ mod tests {
             typing: true,
         };
         assert_eq!(bottom_inset(sheet, false), 500.0);
-    }
-
-    #[test]
-    fn gesture_and_door_texts_in_both_languages() {
-        assert_eq!(t(Lang::Pt, gesture_label(Gesture::Wave)), "Acenar");
-        assert_eq!(t(Lang::En, gesture_label(Gesture::Dance)), "Dance");
-        assert_eq!(t(Lang::Pt, "door-entering"), "Entrando…");
-        assert_eq!(t(Lang::En, "door-rejected"), "The door didn't open");
-        assert_eq!(t(Lang::Pt, "gesture-group"), "Gestos");
-    }
-
-    #[test]
-    fn status_texts_in_portuguese() {
-        let lang = Lang::Pt;
-        assert_eq!(status_text(lang, &ConnStatus::Connecting), "Conectando…");
-        assert_eq!(
-            status_text(lang, &ConnStatus::Connected { protocol: 1 }),
-            "Conectado (protocolo 1)"
-        );
-        assert_eq!(
-            status_text(lang, &ConnStatus::Disconnected),
-            "Sem conexão. Tentando de novo…"
-        );
-        assert_eq!(
-            status_text(lang, &ConnStatus::MustReload),
-            "O jogo foi atualizado. Recarregue a página."
-        );
-        assert_eq!(
-            status_text(lang, &ConnStatus::Replaced),
-            "Você entrou em outra janela ou dispositivo. Esta foi desconectada."
-        );
     }
 }

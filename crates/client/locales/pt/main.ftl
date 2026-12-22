@@ -1,8 +1,10 @@
 app-title = Lambdaria
 status-connecting = Conectando…
-status-connected = Conectado (protocolo { $protocol })
 status-disconnected = Sem conexão. Tentando de novo…
 status-must-reload = O jogo foi atualizado. Recarregue a página.
+# Beside the place's name: how many players are there, you included.
+hud-here = { $n } por aqui
+hud-alone = só você por aqui
 replaced-notice = Você entrou em outra janela ou dispositivo. Esta foi desconectada.
 replaced-play-here = Jogar aqui
 
@@ -23,7 +25,7 @@ gesture-group = Gestos
 gesture-wave = Acenar
 gesture-dance = Dançar
 
-# Going through a door: the panel while the server takes long, and the
+# Going through a door: the notice while the server takes long, and the
 # notice when the door does not open.
 door-entering = Entrando…
 door-rejected = A porta não abriu
@@ -565,7 +567,6 @@ crossing-route-aria = Travessia: { $pct } %
 # keys.md). The Workshop tab shows only its opening line until its own
 # task.
 hud-build = Projeto
-hud-build-label = Modo construção (tecla P)
 build-title = Modo construção
 build-tab-project = Projeto
 build-tab-workshop = Oficina

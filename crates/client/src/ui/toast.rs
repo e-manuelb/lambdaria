@@ -1,12 +1,14 @@
 //! The short notices after a mute, unmute, block, unblock or report (M2
 //! Task 17), as in the approved reference `chat-ui.html` (`toast-*`) and
-//! `accounts-extra.html` (`toast-unblocked`, `toast-muted-visit`): one line
+//! `accounts-extra.html` (`toast-unblocked`, `toast-muted-visit`): one notice
 //! at the bottom middle, over the buttons, for 2.5 s. The texts never say
 //! the other player's gender (the game does not know it).
 
 use leptos::prelude::*;
 
 use crate::i18n::{Lang, t, t_text};
+use crate::ui::icon::Icon;
+use crate::ui::parts::{Mark, Notice};
 
 /// A notice to show.
 // Book ch. 6 (enums): the notices about a player carry their name; the
@@ -40,6 +42,16 @@ impl Toast {
             Toast::Unblocked(_) => "toast-unblocked",
             Toast::Reported => "toast-reported",
             Toast::ReportFailed => "toast-report-failed",
+        }
+    }
+
+    fn icon(&self) -> Icon {
+        match self {
+            Toast::Muted(_) | Toast::MutedVisit(_) => Icon::Mute,
+            Toast::Unmuted(_) => Icon::Sound,
+            Toast::Blocked(_) => Icon::Block,
+            Toast::Unblocked(_) | Toast::Reported => Icon::Check,
+            Toast::ReportFailed => Icon::Warn,
         }
     }
 
@@ -97,7 +109,15 @@ pub fn ToastLine(
     view! {
         <div class="toast safety" class:show=move || shown.with(Option::is_some) role="status"
             aria-live="polite">
-            {move || shown.with(|s| s.as_ref().map(|s| s.toast.text(lang.get())))}
+            {move || {
+                shown.get().map(|Shown { toast, .. }| {
+                    view! {
+                        <Notice mark=Mark::Icon(toast.icon()) live=false>
+                            {toast.text(lang.get())}
+                        </Notice>
+                    }
+                })
+            }}
         </div>
     }
 }

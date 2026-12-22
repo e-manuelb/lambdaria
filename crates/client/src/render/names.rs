@@ -712,19 +712,26 @@ fn route_leader(pill: &Pill, t: &NameTag<'_>, heads: &[Rect], pills: &[Pill]) ->
     best.map(|(_, path)| path)
 }
 
-/// Half the boat hint's width plus a margin: the page keeps the hint's
-/// centre this far inside the screen (`left: clamp(124px, ...)` in
-/// `app.rs`), so on a phone it slides off the mast, over the pier.
-pub const HINT_HALF_W: i32 = 124;
+/// Half the width of the boat's hint or of the arena door's plate, plus a
+/// margin: the page keeps the plate's centre this far inside the screen
+/// (`Plate` in `ui/hud.rs`), so on a phone it slides off the mast, over the
+/// pier.
+pub const HINT_HALF_W: i32 = 136;
 /// The boat hint's height with its arrow, from the arrow's tip up.
-pub const HINT_H: i32 = 40;
+pub const HINT_H: i32 = 52;
+/// The same for the arena door's plate, whose reason may take two lines.
+pub const DOOR_PLATE_H: i32 = 72;
 
-/// How high the boat hint's arrow tip goes so the hint covers no pill:
-/// `tip` is the mast's top in CSS pixels, `pills` the name pills on
-/// screen. The hint stays where it is when nothing is under it (the
+/// The same half for the sign under the arena's dais (`app.rs`), which is
+/// wider.
+pub const SIGN_HALF_W: i32 = 172;
+
+/// How high the arrow tip of a hint `height` tall goes so the hint covers
+/// no pill: `tip` is the mast's top in CSS pixels, `pills` the name pills
+/// on screen. The hint stays where it is when nothing is under it (the
 /// desktop case); otherwise it rises just above the highest pill it would
 /// cover, again and again if the new spot covers another one.
-pub fn hint_clear_of((x, y): (i32, i32), view_w: i32, pills: &[Rect]) -> i32 {
+pub fn hint_clear_of((x, y): (i32, i32), height: i32, view_w: i32, pills: &[Rect]) -> i32 {
     // Where the page puts the hint's centre. `max` after `min`, not
     // `clamp`, which panics when the screen is narrower than the hint.
     let centre = x.min(view_w - HINT_HALF_W).max(HINT_HALF_W);
@@ -733,9 +740,9 @@ pub fn hint_clear_of((x, y): (i32, i32), view_w: i32, pills: &[Rect]) -> i32 {
     for _ in 0..=pills.len() {
         let hint = Rect {
             x: centre - HINT_HALF_W,
-            y: tip - HINT_H,
+            y: tip - height,
             w: 2 * HINT_HALF_W,
-            h: HINT_H,
+            h: height,
         };
         let top = pills
             .iter()
@@ -1006,8 +1013,8 @@ mod tests {
         // Desktop, as in the dock screenshots: the player's pill is left of
         // and below the hint.
         let you = pill_at(458, 485, 85);
-        assert_eq!(hint_clear_of((660, 478), 1000, &[you]), 478);
-        assert_eq!(hint_clear_of((660, 478), 1000, &[]), 478);
+        assert_eq!(hint_clear_of((660, 478), HINT_H, 1000, &[you]), 478);
+        assert_eq!(hint_clear_of((660, 478), HINT_H, 1000, &[]), 478);
     }
 
     #[test]
@@ -1018,7 +1025,7 @@ mod tests {
         let you = pill_at(155, 662, 80);
         let ferryman = pill_at(127, 684, 70);
         let pills = [ferryman, you];
-        let tip = hint_clear_of(mast, view_w, &pills);
+        let tip = hint_clear_of(mast, HINT_H, view_w, &pills);
         // The arrow's tip (the hint's bottom) is above both pills' tops.
         assert!(tip < you.y && tip < ferryman.y, "tip {tip}");
         let centre = mast.0.min(view_w - HINT_HALF_W);
@@ -1037,12 +1044,12 @@ mod tests {
     fn boat_hint_rises_past_a_pill_stacked_above_another() {
         let low = pill_at(150, 662, 80);
         let high = pill_at(200, 630, 80);
-        let tip = hint_clear_of((296, 678), 390, &[low, high]);
+        let tip = hint_clear_of((296, 678), HINT_H, 390, &[low, high]);
         assert_eq!(tip, high.y - GAP);
     }
 
     #[test]
     fn boat_hint_on_a_screen_narrower_than_the_hint_does_not_panic() {
-        assert_eq!(hint_clear_of((100, 300), 200, &[]), 300);
+        assert_eq!(hint_clear_of((100, 300), HINT_H, 200, &[]), 300);
     }
 }

@@ -1247,10 +1247,10 @@ mod tests {
     #[test]
     fn never_under_the_account_button_on_a_360_phone() {
         // A 360 × 800 phone with the chat sheet open (M2 Task 18b): the
-        // title panel, the round account button under it, the minimap, the
-        // gestures and the sheet, grown by `HUD_MARGIN`. The plaza crowd
-        // of the Designer's shot: Caio stands right under the account
-        // button and says the longest line.
+        // place panel, the account button and the three buttons under it, the
+        // minimap, the gestures and the sheet, grown by `HUD_MARGIN`. The
+        // plaza crowd of the Designer's shot: Caio stands right under the
+        // account button and says the longest line.
         let grow = |x: i32, y: i32, w: i32, h: i32| Rect {
             x: x - HUD_MARGIN,
             y: y - HUD_MARGIN,
@@ -1258,10 +1258,10 @@ mod tests {
             h: h + 2 * HUD_MARGIN,
         };
         let hud = [
-            grow(8, 8, 170, 48),
-            grow(8, 60, 44, 44),
-            grow(213, 12, 135, 93),
-            grow(236, 400, 112, 52),
+            grow(6, 4, 130, 48),
+            grow(6, 58, 201, 45),
+            grow(236, 12, 112, 103),
+            grow(138, 408, 214, 44),
             grow(0, 460, 360, 340),
         ];
         let spots = [
@@ -1389,8 +1389,7 @@ mod phone_crowd {
     ];
 
     /// The HUD on a phone `w` wide whose chat sheet starts at `sheet`: the
-    /// title, the round account button, the minimap, the gestures and the
-    /// sheet, as `hud_panels` measures them in the game.
+    /// place, the row of buttons, the minimap, the gestures and the sheet, as `hud_panels` measures them in the game.
     fn hud(w: i32, sheet: i32) -> [Rect; 5] {
         let grow = |x: i32, y: i32, rw: i32, rh: i32| Rect {
             x: x - HUD_MARGIN,
@@ -1399,10 +1398,10 @@ mod phone_crowd {
             h: rh + 2 * HUD_MARGIN,
         };
         [
-            grow(8, 8, 169, 49),
-            grow(8, 60, 44, 44),
-            grow(w - 148, 12, 136, 93),
-            grow(w - 124, sheet - 100, 112, 52),
+            grow(6, 4, 130, 48),
+            grow(6, 58, 201, 45),
+            grow(w - 124, 12, 112, 103),
+            grow(w - 222, sheet - 52, 214, 44),
             grow(0, sheet, w, 300),
         ]
     }

@@ -1084,6 +1084,22 @@ impl World {
         self.you
     }
 
+    /// How many players are in your room, you included; `None` before
+    /// `Welcome`, when nobody is known yet.
+    pub fn here(&self) -> Option<u32> {
+        // Book ch. 6 (`?` on an `Option`): with no `you` there is no room.
+        self.you?;
+        // Book ch. 8 (hash maps) and ch. 13 (iterators): `values` walks the
+        // players, `filter` drops who already left and only still fades out
+        // on the screen, and `count` uses the iterator up.
+        let here = self
+            .players
+            .values()
+            .filter(|p| !matches!(p.fade, Fade::Out { .. }))
+            .count();
+        u32::try_from(here).ok()
+    }
+
     /// Where this client's player is drawn at `now_ms`, once known.
     pub fn your_pos(&self, now_ms: f64) -> Option<Point> {
         self.you
@@ -1198,6 +1214,46 @@ mod tests {
         let mut w = World::new();
         w.apply(welcome(vec![view(ANA, tile(10, 10))]), 0.0);
         w
+    }
+
+    fn joined(player: PlayerView) -> ServerMsg {
+        ServerMsg::Joined {
+            player,
+            quiet: false,
+        }
+    }
+
+    #[test]
+    fn count_includes_you() {
+        // Nobody is known before the first `Welcome`: no "0 here".
+        assert_eq!(World::new().here(), None);
+        let mut w = room();
+        assert_eq!(w.here(), Some(1), "alone");
+        let bia = view(BIA, tile(3, 3));
+        w.apply(joined(bia), 10.0);
+        // She counts at once, while she still fades in.
+        assert_eq!(w.here(), Some(2));
+        // Through a door: only the new room's players count.
+        let others = (20..140).map(|n| view(PlayerId(n), tile(4, 4)));
+        let new_room = std::iter::once(view(ANA, tile(1, 1))).chain(others);
+        w.apply(welcome(new_room.collect()), 20.0);
+        assert_eq!(w.here(), Some(121));
+    }
+
+    #[test]
+    fn count_skips_players_fading_out() {
+        let mut w = World::new();
+        let players = vec![view(ANA, tile(10, 10)), view(BIA, tile(3, 3))];
+        w.apply(welcome(players), 0.0);
+        assert_eq!(w.here(), Some(2));
+        w.apply(ServerMsg::Left { id: BIA }, 1000.0);
+        // Still drawn, half gone, but no longer here.
+        assert_eq!(w.drawn(1001.0).len(), 2);
+        assert_eq!(w.here(), Some(1));
+        // And back before she was gone.
+        let bia = view(BIA, tile(3, 3));
+        w.apply(joined(bia), 1050.0);
+        assert_eq!(w.here(), Some(2));
     }
 
     fn walk(w: &mut World, path: &[TilePos], now_ms: f64) {

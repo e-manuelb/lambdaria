@@ -202,6 +202,65 @@
   padding: 0 12px;
   box-shadow: none;
 }
+/* The button that opens the chat keeps the older HUD's look until this panel
+   changes: a 52 px square with an icon, and from 700 px wide also the label
+   and the key. */
+.gb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 52px;
+  height: 52px;
+  margin: 0;
+  padding: 0;
+  border-radius: 14px;
+  background: rgba(20, 16, 28, 0.78);
+  border: 2px solid #3a3346;
+  color: #f4efe4;
+  font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.gb svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.gb .lbl,
+.gb kbd {
+  display: none;
+}
+@media (min-width: 700px) {
+  .gb {
+    padding: 0 12px;
+  }
+  .gb .lbl {
+    display: inline;
+    white-space: nowrap;
+  }
+  .gb kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 5px;
+    border: 1px solid rgba(244, 239, 228, 0.35);
+    background: rgba(255, 255, 255, 0.06);
+    color: #cfc8dc;
+    font: 600 11px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+}
+.gb:focus {
+  outline: none;
+}
+.gb:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+}
 .chat-btn {
   position: fixed;
   left: calc(12px + env(safe-area-inset-left, 0px));
@@ -236,14 +295,5 @@
   /* 16 px: iOS does not zoom the page into the field. */
   #chat-in {
     font-size: 16px;
-  }
-  main.sheet .gest {
-    bottom: calc(var(--sheet) + 8px);
-  }
-  main.sheet .toast {
-    bottom: calc(var(--sheet) + 70px);
-  }
-  main.kb .gest {
-    display: none;
   }
 }

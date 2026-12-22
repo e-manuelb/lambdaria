@@ -601,7 +601,8 @@ must be `"ok"` or `"lessons-only"`), then checks that `/auth/dev` is 404 (no
 dev login in the release image).
 
 Then open https://staging.lambdaria.dev: with the browser in Portuguese the
-status line reads "Conectado (protocolo 2)".
+panel at the top left reads "Praça Lambda" and how many players are there
+("só você por aqui" when you are alone).
 
 ## Building the server image locally
 

@@ -246,12 +246,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/{app,hud,world,scene}.rs`, `src/ui/{notices,toast,replaced}.rs`, `styles/hud.css`, both `main.ftl`.
 
-- [ ] Top left: the place's name and how many people are there ("Praça Lambda · 12 por aqui"), in place of "Conectado (protocolo 2)". The name is the one the minimap uses (`place_label`).
-- [ ] The count is the players in your room, you included, without those already fading out. It comes from what the client has; the server sends nothing new. Alone, it says so in words ("só você por aqui").
-- [ ] Connecting, disconnected and "reload the page" take the count's place. Only these are announced to screen readers: someone coming or going must not be read aloud each time.
-- [ ] Lessons, Backpack and Project with icon and text (the Project button takes the workshop's hammer; its new name comes in Task 23); the reviews badge stays. Wave and Dance keep their pressed state and the wave's draining bar.
-- [ ] On a phone the HUD, the minimap and the gestures never overlap, in PT and EN, with a long island name.
-- [ ] Notices, the door notice, the boat hint, the arena door's plate and the "you are playing in another window" notice use the shared parts.
+- [x] Top left: the place's name and how many people are there ("Praça Lambda · 12 por aqui"), in place of "Conectado (protocolo 2)". The name is the one the minimap uses (`place_label`).
+- [x] The count is the players in your room, you included, without those already fading out. It comes from what the client has; the server sends nothing new. Alone, it says so in words ("só você por aqui").
+- [x] Connecting, disconnected and "reload the page" take the count's place. Only these are announced to screen readers: someone coming or going must not be read aloud each time.
+- [x] Lessons, Backpack and Project with icon and text (the Project button takes the workshop's hammer; its new name comes in Task 23); the reviews badge stays. Wave and Dance keep their pressed state and the wave's draining bar.
+- [x] On a phone the HUD, the minimap and the gestures never overlap, in PT and EN, with a long island name.
+- [x] Notices, the door notice, the boat hint, the arena door's plate and the "you are playing in another window" notice use the shared parts.
 
 **Tests (host):** `count_includes_you`, `count_skips_players_fading_out`, `offline_text_replaces_the_count`, `alone_has_its_own_text`.
 

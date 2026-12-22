@@ -102,12 +102,12 @@ pub enum Answer {
 }
 
 /// What to draw over the scene at a moment: a dark veil and, maybe, the
-/// panel.
+/// notice.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Veil {
     /// 0 is clear, 1 is fully dark.
     pub alpha: f64,
-    /// Whether the panel with the room's name and "Entering…" shows.
+    /// Whether the "Entering…" notice shows (`ui/hud.rs`).
     pub panel: bool,
 }
 
@@ -201,19 +201,6 @@ impl DoorTrip {
             }
         }
     }
-}
-
-/// The panel's size and the gaps around its text, in CSS pixels (HUD
-/// sheet): as wide as its longer line plus 36, at least 64 for the text.
-pub const PANEL_H: i32 = 78;
-const PANEL_PAD_W: i32 = 36;
-const PANEL_MIN_TEXT_W: i32 = 64;
-
-/// Where the panel goes on a `view_w` × `view_h` screen, as `(x, y, w)`:
-/// in the middle, as wide as `text_w` (the longer of its two lines) needs.
-pub fn panel_box(view_w: i32, view_h: i32, text_w: i32) -> (i32, i32, i32) {
-    let w = text_w.max(PANEL_MIN_TEXT_W) + PANEL_PAD_W;
-    ((view_w - w) / 2, (view_h - PANEL_H) / 2, w)
 }
 
 #[cfg(test)]
@@ -351,12 +338,6 @@ mod tests {
         trip.answer(Answer::Entered, 10.0);
         assert_eq!(trip.veil(CUT_MS - 1.0).unwrap().alpha, 1.0, "dark a while");
         assert_eq!(trip.veil(CUT_MS), None, "then clear at once");
-    }
-
-    #[test]
-    fn the_panel_sits_in_the_middle() {
-        assert_eq!(panel_box(1000, 800, 100), (432, 361, 136));
-        assert_eq!(panel_box(360, 800, 10), (130, 361, 100), "never too narrow");
     }
 
     #[test]

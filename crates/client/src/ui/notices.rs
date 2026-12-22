@@ -1,6 +1,6 @@
 //! The progress notices (M3 Task 18), as the approved reference
-//! `m3-backpack-review` draws them (`backpack.html?toast=...`): the M2
-//! notice's place, panel and font, one icon each, and a button on some.
+//! `m3-backpack-review` orders them (`backpack.html?toast=...`): the M2
+//! notice's place, one icon each, and a button on some.
 //!
 //! - A chapter done, a boss beaten and "progress moved" stay 2.5 s (the M2
 //!   time); a master done, an extra chapter and an island opened have a
@@ -17,27 +17,8 @@ use lambdaria_shared::content::MasterId;
 use leptos::prelude::*;
 
 use crate::i18n::{Arg, Lang, t, t_args};
-use crate::ui::player_card::{CLOSE_ICON, Icon};
-
-/// A tick in a circle: a chapter done.
-const CHECK_CIRCLE_ICON: &str =
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
-/// A bag: a master done (its techniques went into the backpack).
-pub const BAG_ICON: &str = r#"<path d="M8.5 7V5.5a3.5 3.5 0 0 1 7 0V7"/><rect x="4.5" y="7" width="15" height="13.5" rx="3"/><path d="M8.5 13.5h7v4h-7z"/>"#;
-/// A star: the extra chapter.
-const STAR_ICON: &str =
-    r#"<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>"#;
-/// A flag on a hill: an island opened.
-const FLAG_ICON: &str = r#"<path d="M3 19.5c3-2 6-2 9 0s6 2 9 0"/><path d="M12 17V4.5l6 3-6 3"/>"#;
-/// A trophy: a boss beaten.
-const TROPHY_ICON: &str = r#"<path d="M8 4.5h8v5a4 4 0 0 1-8 0z"/><path d="M8 6.5H5v1.5a3 3 0 0 0 3 3M16 6.5h3v1.5a3 3 0 0 1-3 3"/><path d="M12 13.5v3M8.5 20h7l-1-3.5h-5z"/>"#;
-/// An "i" in a circle: the guest notice.
-const INFO_ICON: &str = concat!(
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
-    r#"<circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>"#
-);
-/// A cloud with an arrow up: progress moved to the account.
-const MOVED_ICON: &str = r#"<path d="M7 18.5h-.5a4 4 0 0 1-.3-8 6 6 0 0 1 11.6 1.5h.2a3.2 3.2 0 0 1 0 6.5H17"/><path d="M12 19.5v-7M9 15l3-3 3 3"/>"#;
+use crate::ui::icon::Icon;
+use crate::ui::parts::{Button, IconButton, Mark, Notice as Line};
 
 /// How long a plain notice stays (the M2 notice's time).
 pub const PLAIN_MS: u64 = 2_500;
@@ -112,16 +93,15 @@ impl Notice {
         guest_toast_visible(*self == Notice::Guest, panel_open)
     }
 
-    /// Its icon and the icon's colour class.
-    fn icon(&self) -> (&'static str, &'static str) {
+    fn icon(&self) -> Icon {
         match self {
-            Notice::ChapterDone { .. } => (CHECK_CIRCLE_ICON, "ok"),
-            Notice::MasterDone { .. } => (BAG_ICON, "gold"),
-            Notice::Extra { .. } => (STAR_ICON, "extra"),
-            Notice::IslandOpen { .. } => (FLAG_ICON, "gold"),
-            Notice::BossBeaten { .. } => (TROPHY_ICON, "bs"),
-            Notice::Guest => (INFO_ICON, "info"),
-            Notice::Moved => (MOVED_ICON, "ok"),
+            Notice::ChapterDone { .. } | Notice::Moved => Icon::Check,
+            // A master's techniques went into the backpack.
+            Notice::MasterDone { .. } => Icon::Pack,
+            Notice::Extra { .. } => Icon::Star,
+            Notice::IslandOpen { .. } => Icon::Boat,
+            Notice::BossBeaten { .. } => Icon::Trophy,
+            Notice::Guest => Icon::Info,
         }
     }
 
@@ -326,36 +306,27 @@ fn notice_view(
     on_action: Callback<NoticeAction>,
 ) -> impl IntoView {
     let id = queued.id;
-    let (icon, class) = queued.notice.icon();
+    let dismiss = move || notices.update(|n| n.dismiss(id));
     let (text, small) = queued.notice.text(l);
     let action = queued.notice.action().map(|(key, action)| {
-        let close = (queued.notice == Notice::Guest).then(|| {
-            view! {
-                <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
-                    on:click=move |_| notices.update(|n| n.dismiss(id))>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            }
+        let on_press = Callback::new(move |()| {
+            dismiss();
+            on_action.run(action.clone());
         });
+        view! { <Button label=Signal::derive(move || t(l, key)) on_press=on_press /> }
+    });
+    let close = (queued.notice == Notice::Guest).then(|| {
         view! {
-            <span class="ta">
-                <button class="btn primary small" type="button"
-                    on:click=move |_| {
-                        notices.update(|n| n.dismiss(id));
-                        on_action.run(action.clone());
-                    }>
-                    {t(l, key)}
-                </button>
-                {close}
-            </span>
+            <IconButton icon=Icon::Close label=Signal::derive(move || t(l, "dialog-close"))
+                on_press=Callback::new(move |()| dismiss()) />
         }
     });
     view! {
-        <div class="tst">
-            <span class=format!("ti {class}")><Icon paths=icon /></span>
-            <span class="tx">{text}{small.map(|s| view! { <small>{s}</small> })}</span>
+        <Line mark=Mark::Icon(queued.notice.icon()) live=false>
+            <span>{text}{small.map(|s| view! { <small>{s}</small> })}</span>
             {action}
-        </div>
+            {close}
+        </Line>
     }
 }
 

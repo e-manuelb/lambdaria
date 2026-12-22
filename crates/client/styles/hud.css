@@ -1,211 +1,326 @@
-/* The minimap (HUD sheet of M1.5 Task 3): a button in the top-right
-   corner, 12 px from the edges and the safe area; collapsed, a 44 px
-   button with a map icon. */
-.mini {
+/* What lies over the game (M4.6 Task 5): src/ui/hud.rs, notices.rs, toast.rs
+   and replaced.rs build it from the parts of styles/parts.css, which have
+   their own look. Here is only where each thing stands, in the colours and
+   sizes of styles/tokens.css. */
+
+/* ---- Top left: the place, and the buttons under it ----
+   The width leaves the minimap its corner. */
+.hud-top {
   position: fixed;
-  top: calc(12px + env(safe-area-inset-top, 0px));
-  right: calc(12px + env(safe-area-inset-right, 0px));
+  top: calc(var(--s1) + env(safe-area-inset-top, 0px));
+  left: calc(6px + env(safe-area-inset-left, 0px));
+  z-index: 4;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  margin: 0;
-  padding: 6px 6px 4px;
-  line-height: 1;
-  cursor: pointer;
-  font: inherit;
-  color: #f4efe4;
-  /* Opaque, so the roofs never show through the map (board row 81). */
-  background: #14101c;
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-  -webkit-tap-highlight-color: transparent;
-  width: min-content;
-}
-.mini canvas {
-  display: block;
-  image-rendering: pixelated;
-}
-/* The place's name: the panel is as wide as its map (`min-content`),
-   so a long name ("Arena · Ilha Fundamentos") wraps to a second line
-   instead of widening the panel over the status (M4 reference). A
-   longer one stops at two lines with an ellipsis, so the panel never
-   grows taller (board row 633); the full name is the span's
-   `title`. */
-.mini .mt {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  max-height: 28px;
-  margin-top: 3px;
-  font: 600 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
-  text-align: center;
-  white-space: normal;
-}
-.mini .mi {
-  display: none;
-  width: 24px;
-  height: 24px;
-}
-.mini.collapsed {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  justify-content: center;
-}
-.mini.collapsed canvas,
-.mini.collapsed .mt {
-  display: none;
-}
-.mini.collapsed .mi {
-  display: block;
-}
-.mini:focus {
-  outline: none;
-}
-.mini:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
-}
-/* The gesture buttons (HUD sheet of M1.5 Task 3): bottom right, 12 px
-   from the edges and the safe area. On a phone, 52 px squares with an
-   icon; from 700 px wide, also the label and the key hint. Gold while
-   the gesture goes on; the wave's bar drains along the bottom. */
-.gest {
-  position: fixed;
-  right: calc(12px + env(safe-area-inset-right, 0px));
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  gap: 8px;
-}
-.gb {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 52px;
-  height: 52px;
-  margin: 0;
-  padding: 0;
-  border-radius: 14px;
-  background: rgba(20, 16, 28, 0.78);
-  border: 2px solid #3a3346;
-  color: #f4efe4;
-  font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-.gb svg {
-  width: 24px;
-  height: 24px;
-  flex: none;
-}
-.gb .lbl,
-.gb kbd {
-  display: none;
-}
-@media (min-width: 700px) {
-  .gb {
-    padding: 0 12px;
-  }
-  .gb .lbl {
-    display: inline;
-    white-space: nowrap;
-  }
-  .gb kbd {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: 5px;
-    border: 1px solid rgba(244, 239, 228, 0.35);
-    background: rgba(255, 255, 255, 0.06);
-    color: #cfc8dc;
-    font: 600 11px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-}
-.gb[aria-pressed="true"] {
-  background: #ffd75e;
-  border-color: #ffd75e;
-  color: #1d1a24;
-}
-.gb[aria-pressed="true"] kbd {
-  color: #1d1a24;
-  border-color: rgba(29, 26, 36, 0.45);
-  background: rgba(29, 26, 36, 0.08);
-}
-.gb:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.gb:focus {
-  outline: none;
-}
-.gb:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
-}
-.gb .prog {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 4px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(29, 26, 36, 0.62);
-  transform-origin: left center;
-  transform: scaleX(0);
+  align-items: flex-start;
+  gap: var(--s2);
+  max-width: calc(
+    100vw - 186px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+  );
   pointer-events: none;
 }
-/* The notice of a refused door: 80 px above the bottom, over the
-   buttons, fading in and out (at once with reduced motion). A long
-   text (a 16-character name) wraps into centered lines; `max-content`
-   keeps a short one on a single line, as wide as its text. */
-.toast {
+.hud-top > * {
+  pointer-events: auto;
+}
+.place > div {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 6px var(--s4);
+}
+.place h1,
+.place p {
+  margin: 0;
+}
+.place h1 {
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.2 var(--font-title);
+}
+.place p {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 1.3;
+}
+.place h1:not(:empty) ~ p:not(:empty) {
+  margin-left: 10px;
+}
+.place.trouble p {
+  color: var(--text);
+}
+.hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+/* At sea, and as the boat lands, a band at the top names the place
+   (styles/crossing.css). Only a lost connection still shows here. */
+main.crossing .place.trouble h1 {
+  display: none;
+}
+main.crossing .place:not(.trouble),
+main.landing .place:not(.trouble) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* A phone on its side: one row, so the open chat has room under it. */
+@media (min-width: 700px) and (max-height: 479px) {
+  .hud-top {
+    flex-direction: row;
+  }
+  .hud-row {
+    flex: none;
+    align-self: center;
+  }
+}
+@media (max-width: 699px) {
+  .hud-top {
+    gap: 6px;
+    max-width: calc(
+      100vw - 134px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+  }
+  .hud-row {
+    gap: var(--s1);
+  }
+  .place > div {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 48px;
+    padding: 6px var(--s3);
+  }
+  .place h1 {
+    font-size: var(--fs-body);
+  }
+  .place h1:not(:empty) ~ p:not(:empty) {
+    margin-left: 0;
+  }
+}
+
+/* ---- Bottom right: Wave and Dance ---- */
+.gest {
+  position: fixed;
+  right: calc(var(--s2) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--s2) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 6px;
+}
+@media (min-width: 700px) {
+  .gest button {
+    min-height: 56px;
+  }
+}
+
+/* ---- Notices: over the buttons, in the middle ---- */
+.toast,
+.tsts {
   position: fixed;
   left: 50%;
   bottom: calc(80px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   box-sizing: border-box;
   width: max-content;
-  max-width: min(420px, calc(100vw - 24px));
-  padding: 8px 14px;
-  font: 600 13px/18px system-ui, -apple-system, "Segoe UI", sans-serif;
-  text-align: center;
-  white-space: normal;
-  text-wrap: balance;
-  color: #f4efe4;
-  background: rgba(20, 16, 28, 0.78);
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-  opacity: 0;
-  transition: opacity 0.18s;
+  max-width: min(440px, calc(100vw - var(--s6)));
+}
+.toast {
   pointer-events: none;
 }
-.toast.show {
-  opacity: 1;
+/* The undo notices show over the account menu's veil. */
+.toast.safety {
+  z-index: 11;
+}
+.tsts {
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  pointer-events: none;
+}
+.toast > div,
+.tsts > div {
+  max-width: 100%;
+  box-sizing: border-box;
+  animation: notice-in 0.18s;
+}
+.tsts > div {
+  pointer-events: auto;
+}
+.toast > div > div,
+.tsts > div > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The text, then its button and the close button. */
+.tsts > div > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.tsts > div > div > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.tsts small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .toast {
-    transition: none;
+  .toast > div,
+  .tsts > div {
+    animation: none;
   }
 }
-/* Desktop with the chat open (`main.chat`): the notice is centered
-   in the space right of the panel (12 + 340 px, plus a 10 px gap),
-   so it never covers the chat. */
+/* A computer with the chat open: in the middle of what is right of its panel
+   (12 + 340 px, plus a gap), so a notice never covers it. */
 @media (min-width: 700px) {
-  main.chat .toast.safety {
-    left: calc(
-      (362px + env(safe-area-inset-left, 0px) + 100vw - 12px) / 2
-    );
-    max-width: min(
-      420px,
-      calc(100vw - 374px - env(safe-area-inset-left, 0px))
-    );
+  main.chat-on .toast,
+  main.chat-on .tsts {
+    left: calc((362px + env(safe-area-inset-left, 0px) + 100vw - 12px) / 2);
+    max-width: min(440px, calc(100vw - 374px - env(safe-area-inset-left, 0px)));
   }
+}
+@media (max-width: 699px) {
+  .toast,
+  .tsts {
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+  /* The chat's sheet (`--sheet` high) pushes everything up; while typing
+     there is no room left for the gestures. */
+  main.sheet .gest {
+    bottom: calc(var(--sheet) + var(--s2));
+  }
+  main.sheet .toast,
+  main.sheet .tsts {
+    bottom: calc(var(--sheet) + 60px);
+  }
+  main.kb .gest {
+    display: none;
+  }
+}
+
+/* ---- Plates that point at the scene (`Plate`) ----
+   `--x` and `--y` are the point, `--half` how far from the sides the
+   plate's centre stays. The arrow is always over the point. */
+.plate {
+  position: fixed;
+  left: clamp(var(--half), var(--x), calc(100vw - var(--half)));
+  top: var(--y);
+  z-index: 5;
+  display: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(calc(2 * var(--half) - var(--s3)), calc(100vw - var(--s3)));
+  transform: translate(-50%, calc(-100% - 8px));
+  pointer-events: none;
+}
+.plate.show {
+  display: block;
+}
+.plate > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  filter: none;
+  line-height: 1.3;
+}
+.plate::after {
+  content: "";
+  position: absolute;
+  left: clamp(
+    14px,
+    calc(50% + var(--x) - clamp(var(--half), var(--x), 100vw - var(--half))),
+    calc(100% - 14px)
+  );
+  bottom: -8px;
+  width: 16px;
+  height: 8px;
+  margin-left: -8px;
+  background: var(--edge);
+  clip-path: polygon(0 0, 100% 0, 100% 50%, 75% 50%, 75% 100%, 25% 100%, 25% 50%, 0 50%);
+}
+.plate.below {
+  transform: translate(-50%, 8px);
+}
+.plate.below::after {
+  top: -8px;
+  bottom: auto;
+  transform: scaleY(-1);
+}
+.plate.below > div {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s1);
+}
+.plate.below > div > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.plate small {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* ---- The game went on in another window ---- */
+.cover {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  box-sizing: border-box;
+  padding: calc(var(--s4) + env(safe-area-inset-top, 0px)) var(--s4)
+    calc(var(--s4) + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  background: var(--scrim);
+}
+.cover > div {
+  box-sizing: border-box;
+  width: 440px;
+  max-width: 100%;
+  margin: auto;
+  padding: var(--s4);
+}
+.cover p {
+  margin: var(--s3) 0 var(--s4);
+  font-size: var(--fs-small);
+}
+.cover button {
+  width: 100%;
+}
+/* On the phone the panel stands at the bottom, near the thumb. */
+@media (max-width: 699px) {
+  .cover {
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 6px
+      calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .cover > div {
+    width: 100%;
+    margin: auto 0 0;
+  }
+}
+
+/* ---- When it hides ----
+   Behind the screens in front of the game, and at sea. */
+main.front .hud-top,
+main.front .gest,
+main.front .plate,
+main.front .toast,
+main.front .tsts,
+main.crossing .hud-row,
+main.crossing .gest,
+main.crossing .plate,
+main.crossing .toast,
+main.crossing .tsts {
+  display: none;
 }
