@@ -689,3 +689,18 @@ profile-build-insignias = { $n ->
    *[other] { $n } insígnias
 }
 profile-build-repo-hidden = O link do repositório está escondido.
+
+# Moderation (M9, reference m9-moderation). Task 9: the report dialog, what a
+# report is about (one text per `ReportCategory`) and its notes.
+mod-cat-title = Qual é o problema?
+mod-cat-harassment = Ofensa ou perseguição
+mod-cat-hate = Ódio ou discriminação
+mod-cat-sexual = Conteúdo sexual
+mod-cat-child-safety = Segurança de criança ou adolescente
+mod-cat-personal-info = Dados pessoais expostos
+mod-cat-spam = Spam ou propaganda
+mod-cat-name = Nome ofensivo
+mod-cat-other = Outro motivo
+mod-child-emergency = Se alguém está em perigo agora, ligue para a emergência da sua cidade.
+mod-note-player = Quem modera vê as últimas mensagens da sala.
+mod-report-needs-category = Escolha o problema para enviar.

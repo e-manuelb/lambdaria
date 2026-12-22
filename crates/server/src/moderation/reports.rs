@@ -12,8 +12,8 @@
 //! the report before it changes the sanction.
 
 use lambdaria_shared::moderation::{
-    ContextLineView, Decision, ModAction, ReportDetail, ReportPlace, ReportStatus, ReportSummary,
-    ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
+    ContextLineView, Decision, ModAction, ReportCategory, ReportDetail, ReportPlace, ReportStatus,
+    ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
 };
 use sqlx::postgres::{PgExecutor, PgTransaction};
 use sqlx::{AssertSqlSafe, PgPool};
@@ -44,31 +44,57 @@ const VISIBLE_SQL: &str = "($1 OR reports.reported_id IS NULL
                                AND provider = 'github'
                                AND provider_user_id = ANY($3))))";
 
-/// The reports with this status, oldest first, after the report `after` if
-/// given. No text and no name.
-///
-/// Until reports have a category (M9 Task 9) there is none to show, and
-/// child safety cannot come first: the order is by age alone.
+/// The place in the queue a page starts after: the last report the reader
+/// has. The queue has two groups, so an id alone would not say which of them
+/// it is in. The reader does say, and nothing is looked up: the report may
+/// be gone by now, and the place still holds.
+// Book ch. 5 (structs): the two values only mean something together, so they
+// travel as one.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Cursor {
+    pub id: i64,
+    /// Whether that report is a child-safety one.
+    pub child_safety: bool,
+}
+
+/// The category stored as `id`. A report without one, and one of a newer
+/// server that this one does not know, both have none to show.
+fn category(id: Option<String>) -> Option<ReportCategory> {
+    // Book ch. 6 (Option): `and_then` runs only on `Some`, and what it
+    // returns, itself an `Option`, is the result.
+    id.and_then(|id| ReportCategory::from_id(&id))
+}
+
+/// A page of the reports with this status, the ones after `after` if given:
+/// child safety first, then the rest, each group oldest first. No text and
+/// no name.
 pub(super) async fn queue(
     pool: &PgPool,
     owners: &Owners,
     actor: Actor,
     status: ReportStatus,
-    after: Option<i64>,
+    after: Option<Cursor>,
 ) -> Result<Vec<ReportSummary>, sqlx::Error> {
+    // `category IS DISTINCT FROM $7` is false for child safety and true for
+    // anything else, no category included, and false sorts before true. The
+    // cursor compares the same pair the rows are ordered by.
     // Only constants are put into the text; the values are bound.
     let sql = format!(
-        "SELECT id, room, floor(extract(epoch FROM created_at))::bigint
+        "SELECT id, category, room, floor(extract(epoch FROM created_at))::bigint
          FROM reports
-         WHERE status = $4 AND ($5::bigint IS NULL OR id > $5) AND {VISIBLE_SQL}
-         ORDER BY id LIMIT $6"
+         WHERE status = $4
+           AND ($5::bigint IS NULL OR (category IS DISTINCT FROM $7, id) > (NOT $6, $5))
+           AND {VISIBLE_SQL}
+         ORDER BY category IS DISTINCT FROM $7, id LIMIT $8"
     );
-    let rows: Vec<(i64, String, i64)> = sqlx::query_as(AssertSqlSafe(sql))
+    let rows: Vec<(i64, Option<String>, String, i64)> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(actor.role == Role::Owner)
         .bind(actor.account)
         .bind(owners.provider_user_ids())
         .bind(status.id())
-        .bind(after)
+        .bind(after.map(|after| after.id))
+        .bind(after.is_some_and(|after| after.child_safety))
+        .bind(ReportCategory::ChildSafety.id())
         .bind(PAGE)
         .fetch_all(pool)
         .await?;
@@ -76,9 +102,9 @@ pub(super) async fn queue(
     // `collect` gathers them into the vector.
     Ok(rows
         .into_iter()
-        .map(|(id, room, at)| ReportSummary {
+        .map(|(id, stored, room, at)| ReportSummary {
             id,
-            category: None,
+            category: category(stored),
             reported_at: secs(at),
             place: ReportPlace::from_key(&room),
         })
@@ -174,6 +200,7 @@ pub(super) async fn lock_accounts(
 /// The report's own columns, and what is counted about its reporter.
 #[derive(sqlx::FromRow)]
 struct ReportRow {
+    category: Option<String>,
     room: String,
     details: Option<String>,
     status: String,
@@ -198,7 +225,7 @@ pub(super) async fn detail(
     let target = lock(&mut tx, owners, actor, id).await?;
 
     let report: ReportRow = sqlx::query_as(
-        "SELECT r.room, r.details, r.status, r.held_at IS NOT NULL AS held,
+        "SELECT r.category, r.room, r.details, r.status, r.held_at IS NOT NULL AS held,
                 floor(extract(epoch FROM r.created_at))::bigint AS at,
                 COALESCE(a.display_name, '') AS reporter_name,
                 (SELECT count(*) FROM reports
@@ -242,7 +269,7 @@ pub(super) async fn detail(
 
     Ok(ReportDetail {
         id,
-        category: None,
+        category: category(report.category),
         reported_at: secs(report.at),
         place: ReportPlace::from_key(&report.room),
         details: report.details,

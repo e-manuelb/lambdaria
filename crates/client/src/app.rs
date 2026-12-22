@@ -1662,10 +1662,22 @@ pub fn App() -> impl IntoView {
     // Card and menu actions: mute, unmute, block and unblock go to the
     // server at once; report opens its dialog first.
     let guest = Memo::new(move |_| gate.with(Gate::is_guest));
+    // Where the focus goes when the report dialog closes: the actions
+    // button of the reported line. The menu itself is gone by then, and a
+    // card opens from the canvas, which takes no focus.
+    let report_from = StoredValue::new_local(None::<HtmlElement>);
     let act = move |action: Action| {
         let Some(open) = pop.get_untracked() else {
             return;
         };
+        // Before the menu closes, while its line is still marked.
+        report_from.set_value(
+            document()
+                .query_selector(".chat-list li.sel .more")
+                .ok()
+                .flatten()
+                .and_then(|el| el.dyn_into().ok()),
+        );
         pop.set(None);
         let (id, name, quote) = match open {
             Pop::Card(picked) => (picked.id, picked.name, None),
@@ -1737,12 +1749,14 @@ pub fn App() -> impl IntoView {
     // The report goes out; its answer (or the lack of one in 10 s) gives
     // the notice.
     let on_report = Callback::new(move |form: ReportForm| {
-        report.set(None);
         let mut msg = None;
-        safety.update(|s| msg = Some(s.report(&form, page_now_ms())));
-        if let Some(msg) = msg {
-            send_chat.run(msg);
-        }
+        safety.update(|s| msg = s.report(&form, page_now_ms()));
+        // No category, no report: the dialog stays open.
+        let Some(msg) = msg else {
+            return;
+        };
+        report.set(None);
+        send_chat.run(msg);
         set_timeout(
             move || {
                 let mut failed = None;
@@ -2121,13 +2135,21 @@ pub fn App() -> impl IntoView {
         };
         Some(view)
     };
+    // Rebuilt only when the dialog opens or closes, not on each key: a memo
+    // tells its readers only when its value changes.
+    let report_open = Memo::new(move |_| report.with(Option::is_some));
     let report_view = move || {
-        // Rebuilt only when the dialog opens or closes, not on each key.
-        let open = report.with(Option::is_some);
-        open.then(|| {
+        report_open.get().then(|| {
+            // Closed, the focus goes back to where the dialog was asked for.
+            on_cleanup(move || {
+                report_from.try_update_value(|from| {
+                    if let Some(el) = from.take() {
+                        let _ = el.focus();
+                    }
+                });
+            });
             view! {
-                <ReportDialog lang=lang form=report wide=is_wide() now=unix_now()
-                    on_send=on_report />
+                <ReportDialog lang=lang form=report now=unix_now() on_send=on_report />
             }
         })
     };

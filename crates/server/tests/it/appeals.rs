@@ -1253,6 +1253,15 @@ async fn reporter_sees_outcome_only(pool: PgPool) {
         let answer = call(&c.app, "POST", &uri, &c.moderator, &decision.to_string()).await;
         assert_eq!(answer, DONE);
     }
+    // The list does not say the category (M9 Task 9): the export does.
+    for id in [open, acted, dismissed] {
+        run(
+            &pool,
+            "UPDATE reports SET category = 'spam' WHERE id = $1",
+            id,
+        )
+        .await;
+    }
     let list = read(&c.app, "/me/reports", &c.bia).await;
     let at = list[0]["reported_at"].as_u64().unwrap();
     assert!(at > 1_700_000_000, "{at}");

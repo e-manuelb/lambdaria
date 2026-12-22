@@ -1,0 +1,206 @@
+/* The report dialog (src/ui/report.rs, M9 Task 9), as in the approved
+   reference docs/superpowers/specs/assets/m9-moderation/. The panel, the
+   buttons, the options and the check box are the shared parts
+   (styles/parts.css); here is where they stand and what no part draws. */
+.report-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
+}
+/* The part of the page the player sees: src/ui/report.rs moves and shortens
+   it while the on-screen keyboard is up. A tap beside the panel goes
+   through to the veil. */
+.report {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 100%;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  overflow: auto;
+  padding: max(6px, env(safe-area-inset-top, 0px)) max(6px, env(safe-area-inset-right, 0px))
+    max(6px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+/* With hardly any height left (a phone on its side with the keyboard up)
+   the panel keeps 320px, and the whole of it scrolls. */
+.report-box {
+  display: flex;
+  width: 560px;
+  max-width: 100%;
+  max-height: max(100%, 320px);
+  margin: auto;
+  pointer-events: auto;
+}
+.report-box:focus {
+  outline: none;
+}
+.report-box > .ui-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+/* While the chat is open the whole page has its class (`main.chat`), and
+   styles/chat.css still speaks of every h2 and button inside. These two say
+   again what styles/parts.css says, until the chat has its new look. */
+.report-box .ui-title {
+  color: var(--title);
+  font: 600 var(--fs-h2) / 1.2 var(--font-title);
+  white-space: normal;
+}
+.report-box .ui-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.report-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: var(--s1);
+  overscroll-behavior: contain;
+}
+/* Panels inside the panel: a thin outline, and no shadow of their own. */
+.report-body > .ui-panel,
+.report-urgent > .ui-panel {
+  padding: var(--s3);
+  filter: none;
+}
+.report-body > .ui-panel::before {
+  background: var(--line);
+}
+.report-body > .ui-panel::after {
+  inset: 1px;
+}
+.report-quote {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.report-quote > b {
+  color: var(--name-4);
+}
+.report-age {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.report-small {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* ---- What is the problem? ---- */
+.report-options {
+  min-width: 0;
+  margin: var(--s2) 0 0;
+  padding: 0;
+  border: 0;
+}
+.report-options > legend {
+  padding: 0;
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.2 var(--font-title);
+}
+.report-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+.report-grid > .ui-opt {
+  display: grid;
+  font-size: 14px;
+}
+.report-dot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  margin: 0 2px;
+  border: 2px solid var(--field-edge);
+  background: var(--bg-code);
+  transform: rotate(45deg);
+}
+.ui-opt > :checked + .ui-face > .report-dot::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--title);
+}
+
+/* ---- The details: a text field of more than one line ---- */
+.report-body > .ui-label {
+  margin: 10px 0 6px;
+}
+.report-text {
+  align-items: flex-start;
+  min-height: 72px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.report-text > textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: 400 14px / var(--lh) var(--font-mono);
+  resize: none;
+  /* Brought into sight with the edge and the focus ring of its box. */
+  scroll-margin: 15px;
+}
+.report-text > textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* ---- The buttons, and the emergency line over them ---- */
+.report-urgent > .ui-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.report-urgent > .ui-panel::before {
+  background: var(--danger-edge);
+}
+.report-urgent > .ui-panel::after {
+  background: var(--danger-bg);
+}
+.report-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+@media (max-width: 699px) {
+  .report-box {
+    width: 100%;
+    height: max(100%, 320px);
+  }
+  .report-body {
+    flex: 1;
+  }
+  .report-grid {
+    grid-template-columns: 1fr;
+  }
+  /* iOS zooms into a field with smaller letters. */
+  .report-text > textarea {
+    font-size: 16px;
+  }
+  .report-foot > .ui-btn {
+    flex: 1;
+  }
+}

@@ -442,6 +442,7 @@ async fn forged_ids_from_another_room_are_refused(pool: PgPool) {
         ClientMsg::Report {
             id: c.id,
             msg: None,
+            category: None,
             details: None,
             also_mute: true,
         },

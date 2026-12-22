@@ -298,6 +298,7 @@ async fn a_lost_ban_leaves_only_the_guest_of_the_second_tab(pool: PgPool) {
         ClientMsg::Report {
             id: b.id,
             msg: None,
+            category: None,
             details: None,
             also_mute: false,
         },

@@ -22,6 +22,7 @@ use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
+use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED, ChatAccess,
@@ -991,6 +992,7 @@ enum Request {
     Report {
         id: PlayerId,
         msg: Option<MessageId>,
+        category: Option<ReportCategory>,
         details: Option<String>,
         also_mute: bool,
     },
@@ -1312,12 +1314,14 @@ impl Session {
             Ok(ClientMsg::Report {
                 id,
                 msg,
+                category,
                 details,
                 also_mute,
             }) => (
                 Request::Report {
                     id,
                     msg,
+                    category,
                     details,
                     also_mute,
                 },
@@ -1396,9 +1400,14 @@ impl Session {
             Request::Report {
                 id,
                 msg,
+                category,
                 details,
                 also_mute,
-            } => return self.on_report(id, msg, details.as_deref(), also_mute).await,
+            } => {
+                return self
+                    .on_report(id, msg, category, details.as_deref(), also_mute)
+                    .await;
+            }
         }
         Next::Continue
     }
@@ -1582,12 +1591,13 @@ impl Session {
     /// `ChatRefused`: `Guest` from a guest, `SlowDown` over the hourly
     /// limit, and `Invalid` for anything else (a target that is a guest,
     /// not in the room, or the reporter's own account; a message that is
-    /// not theirs in this room; details too long). The details and the
-    /// messages are never logged.
+    /// not theirs in this room; details too long). The details, the
+    /// category and the messages are never logged.
     async fn on_report(
         &mut self,
         target: PlayerId,
         msg: Option<MessageId>,
+        category: Option<ReportCategory>,
         details: Option<&str>,
         also_mute: bool,
     ) -> Next {
@@ -1612,6 +1622,7 @@ impl Session {
             reported,
             room: &room,
             msg,
+            category,
             details: details.as_ref(),
         };
         match safety::report(&pool, &new).await {
