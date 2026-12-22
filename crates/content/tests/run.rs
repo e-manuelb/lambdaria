@@ -47,6 +47,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use common::{copy_dir, edit, fresh_dir};
 use lambdaria_content::lesson;
@@ -2159,6 +2160,84 @@ fn php_variables_outside_the_list_do_not_reach_the_example() {
         run_php(&[example], "php-env"),
         named(&[("hello.php", Verdict::Match)])
     );
+}
+
+/// Whether the process `pid` is still running. A killed process whose parent
+/// has not collected it yet (a zombie) is not running.
+fn process_alive(pid: &str) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        // The state is the first field after the name, which is in brackets.
+        Ok(stat) => !stat
+            .rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z')),
+        Err(_) if Path::new("/proc").is_dir() => false,
+        // No `/proc` (macOS): ask the system.
+        Err(_) => pid
+            .parse()
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok()),
+    }
+}
+
+/// Runs one PHP example with its own `timeout`, after a normal preparation.
+fn run_php_with_timeout(example: &Example, name: &str, timeout: Duration) -> Verdict {
+    let dir = fresh_dir(name);
+    let work = dir.join("work");
+    let out = dir.join("out");
+    std::fs::create_dir_all(&work).expect("the work folder");
+    std::fs::create_dir_all(&out).expect("the output folder");
+    let mut runner = PhpRunner::new(PathBuf::from("php"), php::cache_dir());
+    runner.prepare(&[(0, example)], &work).expect("prepared");
+    runner.run(0, example, &out, timeout).expect("it runs")
+}
+
+/// Waits a little for the processes named in `pids` to die.
+fn assert_dead(pids: &str) {
+    assert!(!pids.trim().is_empty(), "no process id was recorded");
+    for pid in pids.split_whitespace() {
+        let started = Instant::now();
+        while process_alive(pid) && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!process_alive(pid), "process {pid} is still running");
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_looping_example_times_out_and_dies() {
+    let pids = fresh_dir("php-loop-pid").join("pids");
+    let code = format!(
+        "<?php\n\nfile_put_contents('{}', getmypid());\nwhile (random_int(0, 1) >= 0) {{\n}}\n",
+        pids.display()
+    );
+    let example = php_example_with(PHP_BASICS, "hello.php", &code, "never");
+    let started = Instant::now();
+    let verdict = run_php_with_timeout(&example, "php-loop", Duration::from_secs(2));
+    assert_eq!(verdict, Verdict::TimedOut);
+    assert!(started.elapsed() < Duration::from_secs(60));
+    assert_dead(&std::fs::read_to_string(&pids).expect("the example wrote its id"));
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_forked_child_does_not_survive_the_example() {
+    let pids = fresh_dir("php-fork-pid").join("pids");
+    // One ending per case: a normal finish and a fatal error.
+    for (end, output) in [
+        ("echo 'parent done', PHP_EOL;", "parent done"),
+        ("throw new RuntimeException('boom');", "never"),
+    ] {
+        let code = format!(
+            "<?php\n\n$child = pcntl_fork();\nif ($child === 0) {{\n    sleep(1234);\n    exit(0);\n}}\nfile_put_contents('{}', $child);\n{end}\n",
+            pids.display()
+        );
+        let example = php_example_with(PHP_BASICS, "hello.php", &code, output);
+        let verdict = run_php_with_timeout(&example, "php-orphan", Duration::from_secs(20));
+        assert_eq!(verdict.fails(), output == "never", "{verdict:?}");
+        assert_dead(&std::fs::read_to_string(&pids).expect("the example wrote the id"));
+    }
 }
 
 /// `run-examples --track php` on the fixture passes, in both languages.

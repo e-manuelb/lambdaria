@@ -42,7 +42,7 @@ use sha2::{Digest, Sha256};
 use super::rust::member_name;
 use super::{
     Example, Outcome, Reading, Runner, RunnerKind, Verdict, database_name, judge, normalize, psql,
-    run_group_with_timeout, run_with_timeout,
+    run_contained_with_timeout, run_with_timeout,
 };
 use crate::error::RunError;
 
@@ -1224,8 +1224,9 @@ impl Runner for PhpRunner {
             _ => None,
         };
         // Book ch. 16 (concurrency): the example is a separate process; a
-        // timeout stops its whole group, forked children included.
-        let outcome = run_group_with_timeout(
+        // timeout stops its whole group, forked children included, and so
+        // does a normal end or an error.
+        let outcome = run_contained_with_timeout(
             process,
             &dir.join("stdout.txt"),
             &dir.join("stderr.txt"),

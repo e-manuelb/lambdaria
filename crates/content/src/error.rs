@@ -367,6 +367,8 @@ pub enum RunError {
     Io { path: PathBuf, message: String },
     /// A program (`java`, `mvn`) could not be started.
     Spawn { program: String, message: String },
+    /// The processes an example started could not be stopped.
+    KillGroup { group: u32, message: String },
     /// A `deps` entry that is not `group:artifact:version`.
     BadDep(String),
     /// Maven could not fetch the dependencies.
@@ -542,6 +544,9 @@ impl fmt::Display for RunError {
             RunError::Io { path, message } => write!(f, "{}: {message}", path.display()),
             RunError::Spawn { program, message } => {
                 write!(f, "cannot start `{program}`: {message}")
+            }
+            RunError::KillGroup { group, message } => {
+                write!(f, "cannot kill the process group {group}: {message}")
             }
             RunError::BadDep(dep) => write!(
                 f,

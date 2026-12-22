@@ -1090,10 +1090,11 @@ A shell example can do anything its user can, so where it runs matters:
   profile or rc file. The folder is the working folder.
 - **Process group.** The example leads a process group of its own
   (`CommandExt::process_group(0)`), and after it ends, or at the 30 s
-  timeout, the whole group gets `SIGKILL` (`kill -s KILL -- -<pgid>`), so a
-  background job (`sleep 300 &`) does not outlive the run. Then the folder
-  is removed. No `unsafe` and no new dependency: the standard library and
-  the system's `kill`, `unshare`, `setpriv`, `id` and `mktemp`.
+  timeout, the whole group gets `SIGKILL` (the `kill_process_group` system
+  call, through the `rustix` crate), so a background job (`sleep 300 &`)
+  does not outlive the run. Then the folder is removed. No `unsafe`: the
+  standard library, `rustix` and the system's `unshare`, `setpriv`, `id` and
+  `mktemp`.
 - **Locally:** the tool refuses to run shell examples as root without the
   opt-in (so `sudo run-examples ... --track shell` refuses before anything
   runs), and refuses the opt-in when not root (only root can switch user).
@@ -1219,6 +1220,12 @@ baseline) over run and test examples outside `php/php-fundamentals`: **one
 process per example**, in parallel, each with its own result cache. A single
 batch does not work, because examples declare the same class names. A finding
 fails that example, without running it.
+
+### Processes
+
+Each example leads a process group of its own, which gets `SIGKILL` when the
+example ends, fails or times out, so a `pcntl_fork` child does not outlive it.
+The kill is a system call (`rustix`): the PHP image has no `kill` program.
 
 ### Environment, database and normalization
 

@@ -64,6 +64,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::{Lang, Track};
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process_group};
 
 use crate::error::RunError;
 use crate::lesson::{ContentTree, FileMeta, FileRole, IdeFile, Lesson, track_for_lang};
@@ -476,6 +478,18 @@ pub fn run_group_with_timeout(
     wait_with_timeout(command, stdout, stderr, timeout, Stop::Group)
 }
 
+/// `run_group_with_timeout` that also kills the group when the program ends
+/// by itself, so nothing it started outlives it.
+pub fn run_contained_with_timeout(
+    mut command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+) -> Result<Outcome, RunError> {
+    command.process_group(0);
+    wait_with_timeout(command, stdout, stderr, timeout, Stop::GroupAlways)
+}
+
 /// What a timeout kills.
 // Book ch. 6 (enums): a named choice reads better at the call than a `bool`.
 #[derive(Debug, Clone, Copy)]
@@ -484,17 +498,28 @@ enum Stop {
     Child,
     /// Its whole process group.
     Group,
+    /// Its whole process group, and again whatever is left of it when the
+    /// program ends by itself.
+    GroupAlways,
 }
 
 /// Kills every process of the group `group` with `SIGKILL`. A group with
-/// nobody left is fine: `kill` then fails, and that is ignored.
-fn kill_group(group: u32) {
-    let _ = Command::new("kill")
-        .args(["-s", "KILL", "--", &format!("-{group}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// nobody left is fine. It is a system call, so no `kill` program is needed.
+// Book ch. 9 (error handling): a kill that fails is returned, not ignored,
+// because the processes it was meant to stop may still be running.
+fn kill_group(group: u32) -> Result<(), RunError> {
+    let failed = |message: String| RunError::KillGroup { group, message };
+    let pid = i32::try_from(group)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or_else(|| failed("not a process id".to_string()))?;
+    match kill_process_group(pid, Signal::KILL) {
+        Ok(()) | Err(Errno::SRCH) => Ok(()),
+        // macOS answers `EPERM` for a group where only dead, not yet
+        // collected processes are left.
+        Err(Errno::PERM) if cfg!(target_os = "macos") => Ok(()),
+        Err(err) => Err(failed(err.to_string())),
+    }
 }
 
 fn wait_with_timeout(
@@ -528,15 +553,16 @@ fn wait_with_timeout(
             break status;
         }
         if started.elapsed() >= timeout {
-            // Ignoring these results is deliberate: the program may have
-            // ended between the check and the kill, which is fine.
-            match stop {
-                Stop::Child => {
-                    let _ = child.kill();
-                }
-                Stop::Group => kill_group(child.id()),
-            }
+            let killed = match stop {
+                Stop::Child => Ok(()),
+                Stop::Group | Stop::GroupAlways => kill_group(child.id()),
+            };
+            // Also kill the program itself, so `wait` cannot block when the
+            // group kill failed. Ignoring these results is deliberate: it
+            // may have ended already, which is fine.
+            let _ = child.kill();
             let _ = child.wait();
+            killed?;
             return Ok(Outcome::TimedOut);
         }
         // Book ch. 16 (threads): `thread::sleep` pauses only the current
@@ -546,6 +572,10 @@ fn wait_with_timeout(
         // process anyway, so polling every few milliseconds is simpler.
         thread::sleep(POLL);
     };
+    // Before reading, so a process left behind cannot write any more.
+    if let Stop::GroupAlways = stop {
+        kill_group(child.id())?;
+    }
     let read = |path: &Path| {
         fs::read(path)
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
