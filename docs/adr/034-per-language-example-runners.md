@@ -1324,6 +1324,155 @@ slowest mode alone projects to 2.5 minutes per language.
 - **PHPBench for benchmark outputs:** a timing is not a fact; lessons print
   counts instead.
 
+## C and C++ (C8 Task 1, 2026-12-22)
+
+The runner of `c`, `cpp` and `c++` blocks,
+`crates/content/src/run/c_cpp.rs` (`CCppRunner`), with its normalization in
+`c_cpp_report.rs`. Its data is in `crates/content/data/c-cpp-examples/`; its
+integration tests use the prefix `ccpp_` (not `c_`, which is inside many test
+names), run by the `c-cpp-examples` job of the `content` workflow. The
+`Runner` trait did not change.
+
+**One runner, two languages.** The track is one (`c-cpp`), and the info
+string picks the language: `c` is C23 (`clang -std=c23`), `cpp` or `c++` is
+C++23 with libc++ (`clang++ -std=c++23 -stdlib=libc++`). The file name ends in
+`.c` or `.cpp` to match.
+
+### Toolchain and version policy
+
+`toolchain.toml` pins the official **LLVM 23.1.8** archive
+`LLVM-23.1.8-Linux-X64.tar.xz` by SHA-256: `clang`, `clang++`,
+`clang-format`, `clang-tidy`, `llvm-symbolizer`, the sanitizer runtimes and
+libc++, so compiler and standard library move together. glibc, **Valgrind
+3.22** and **libpq 16** come from the `ubuntu-24.04` runner image. A different
+version of any of them, or a machine that is not x86-64 Linux, is an error.
+The archive has every component, so the fallback (the `apt.llvm.org`
+packages for `noble` at the same release, with the exact `clang --version`
+compared) is not used.
+
+The job verifies the whole archive and extracts only the tools, the runtime
+libraries and the headers, to keep the Actions cache small.
+
+`toolchain.toml`, `pins.toml` and `.clang-format` change only in a dedicated
+`chore(content):` pull request by the Dev that reruns every C and C++
+example, at most once per content milestone, except a security patch of the
+same minor release. Content pull requests never change them.
+
+### Pins
+
+`files.deps` names only entries of `pins.toml`: `doctest` 2.5.3, `json`
+(nlohmann) 3.12.0 and `httplib` (cpp-httplib, without OpenSSL) 0.72.0, all
+MIT single headers, and `libpq`, the system library. A header is downloaded
+once into the cache folder, checked against its SHA-256 on every use and
+copied into the `include/` folder of the example that declares it, so an
+undeclared include fails with the compiler's own message. After `prepare`
+nothing reaches the network but the local PostgreSQL.
+
+### Commands
+
+`<cc>` is the compiler with its standard, as above.
+
+| Command | Mode |
+|---|---|
+| `<cc> -Wall -Wextra -g -fsanitize=address,undefined [flags] -o app <file> && ./app` | sanitized run (the default) |
+| `<cc> -Wall -Wextra [flags] -o app <file>` | compile (diagnostics) |
+| `<cc> -Wall -Wextra -O2 [flags] -o app <file> && ./app` | optimized run |
+| `<cc> -Wall -Wextra -g -fsanitize=thread [flags] -o app <file> && ./app` | race |
+| `<cc> -Wall -Wextra -g -O0 [flags] -o app <file> && valgrind --leak-check=full --error-exitcode=1 ./app` | Valgrind |
+| `clang-tidy --checks=<list> <file> -- <cc>` | tidy |
+| `<cc> -Wall -Wextra -g -fsanitize=address,undefined [flags] -o tests <file> && ./tests` | test (needs `doctest`) |
+
+The flags come from a list: `-Werror`, `-Wconversion`, `-Wsign-conversion`,
+`-Wshadow`, `-Wformat=2`, `-pedantic`, `-pthread`, `-fno-exceptions`,
+`-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_<NONE|FAST|EXTENSIVE|DEBUG>`,
+`-D_FORTIFY_SOURCE=3` and `-I include`. `$(pkg-config --cflags --libs libpq)`
+goes after `<file>` and needs the `libpq` dep. A running command may start
+with one of `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `TSAN_OPTIONS` or
+`MALLOC_PERTURB_` with a plain value. An example with `deps` needs a command.
+
+The runner builds and runs the program itself, not through a shell. A tidy
+run gets `--config={}`, so no `.clang-tidy` file of the machine is read.
+
+**One addition to the build:** every program that runs is linked with
+`linebuf.c`, which makes stdout line buffered. A terminal shows lines as they
+are printed; through the runner's file they would stay in a buffer and be
+lost when a sanitizer or a signal ends the program.
+
+### What is compared
+
+A sanitized or optimized run compares stdout, plus stderr when the recorded
+output shows a sanitizer report, a `runtime error:` line or `Aborted`; the
+exit code must then be non-zero. A death by signal adds the line bash prints
+(`Segmentation fault`, `Aborted`) and expects 128 + the signal. A last line
+`exit status N` expects that code. A race compares the report and expects 66;
+Valgrind compares stdout and stderr in the order written; compile compares
+the compiler's and linker's messages, which must not be empty; tidy expects
+exit code 0; a doctest run exits 1 when the output shows `Status: FAILURE!`.
+
+### Checks in `prepare`
+
+Each file must pass `clang-format --dry-run --Werror` with the committed
+`.clang-format` (except a compile example whose output shows
+`error: expected `, which cannot be formatted), and outside
+`c-cpp/c-fundamentals` a running example must build without warnings. A
+failed check or build fails that example, without running it.
+
+### Builds and the cache
+
+Examples are checked and built in `prepare`, one thread per CPU, with a limit
+of 15 minutes for all; the 30 s of an example count only its run (and, in
+compile mode, the build, which is the run). Built programs and headers live
+in `$LAMBDARIA_C_CPP_EXAMPLES_CACHE` (default: under the user's cache
+folder), keyed by the SHA-256 of the toolchain file, the compiler arguments,
+the shim, the file and its pins; the saved warnings are judged again on a
+warm run.
+
+### Environment, processes and database
+
+Every process (compiler, program, Valgrind, clang-tidy, clang-format, curl,
+pkg-config) starts from `env_clear` and gets only `PATH` (the LLVM `bin`
+first), `HOME` and `TMPDIR` in the work folder, `LC_ALL=C.UTF-8`, `TZ=UTC`
+and `LD_LIBRARY_PATH` with the folder of libc++. Running programs also get
+`ASAN_OPTIONS=color=never:detect_leaks=1:abort_on_error=0`,
+`UBSAN_OPTIONS=color=never:print_stacktrace=0:halt_on_error=1` and
+`TSAN_OPTIONS=color=never:halt_on_error=0`; the command's variable is added
+after them. The core file limit is 0. Process groups, timeouts and signals
+are the shared ones ("Hardening"). An example with the `libpq` pin gets a
+fresh database `ex_<index>`, dropped afterwards, as `DATABASE_URL`.
+
+### Normalization
+
+Applied to the actual and the recorded output: the LLVM folder becomes
+`$LLVM`; the absolute folder of the example's file, of the pinned headers
+(`include/...`) and of `app` or `tests` is removed; the linker's temporary
+object names lose their random part; `==123==` becomes `==N==`; `pid=` and
+`tid=` become `=N`; build ids are removed; in reports of a tool, every
+`0x...` becomes `0x0`. The Valgrind banner is dropped. A sanitizer stack
+keeps the frames in the example's file and the frame before the first of
+them, the others become one `    ...` line, and an AddressSanitizer report
+ends at its `SUMMARY:` line.
+
+The varies list takes `track = "c-cpp"`.
+
+### Stability and job time
+
+@STABILITY@
+
+### Alternatives rejected
+
+- **GCC:** no official prebuilt binaries, so an exact pin means a container
+  image or a third-party archive; one LLVM archive pins compiler, standard
+  library, sanitizers, clang-tidy and clang-format together.
+- **Two runners, for C and for C++:** one track, one toolchain, one job; the
+  language is a property of the block.
+- **libstdc++ from the image:** the standard library would move with the
+  image, not with the compiler.
+- **A container per example or a job container:** slower, one more image to
+  pin, and LeakSanitizer and ThreadSanitizer need extra privileges there.
+- **CMake per example:** slower, and its output is noise.
+- **vcpkg or Conan:** a package manager and a registry for three headers; a
+  SHA-256 per file pins the same bytes.
+
 ## Links
 
 - Spec, section 7.1.
@@ -1347,3 +1496,5 @@ slowest mode alone projects to 2.5 minutes per language.
 - `crates/content/data/go-examples/`: the Go toolchain pin (`go.mod`),
   the pinned modules and their checksums (`go.sum`), the pin table
   (`pins.toml`) and `pins.go`.
+- `crates/content/data/c-cpp-examples/`: the LLVM release, the pin table,
+  `.clang-format` and the line buffering shim.

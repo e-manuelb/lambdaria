@@ -48,7 +48,8 @@ examples of the track touched (`java-examples` for `content/java/`,
 `rust-examples` for `content/rust/`, `kotlin-examples` for
 `content/kotlin/`, `python-examples` for `content/python/`, `js-ts-examples`
 for `content/js-ts/`, `go-examples` for `content/go/`, `csharp-examples` for
-`content/csharp/`, `php-examples` for `content/php/`); a changed core master runs every track that has code in
+`content/csharp/`, `php-examples` for `content/php/`, `c-cpp-examples` for
+`content/c-cpp/`); a changed core master runs every track that has code in
 it. The `shell-examples` job runs every shell example on every run of the
 workflow (they are few and quick). Each job runs only the masters the pull request changed (`run-examples
 --masters`), or its full set when an island or track file changed; the
@@ -227,8 +228,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for C#, `dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` or `dotnet build <File>.cs`; for PHP, `php [-d name=value]... <file>`, `php -l <file>`, `vendor/bin/phpunit <file>` or `vendor/bin/phpstan analyse --level <n> <file>`; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. C#: pin names only, such as `["npgsql", "xunit"]`, each from `crates/content/data/csharp-examples/pins.toml`, whose packages `Directory.Packages.props` pins and `packages.lock.json` hashes; the base class library is always there. PHP: pin names only, such as `["psr7", "phpunit"]`, each from `extra.lambdaria-pins` in `crates/content/data/php-examples/composer.json`, installed from its `composer.lock`; PHP's own extensions are always there. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for C#, `dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` or `dotnet build <File>.cs`; for PHP, `php [-d name=value]... <file>`, `php -l <file>`, `vendor/bin/phpunit <file>` or `vendor/bin/phpstan analyse --level <n> <file>`; for C and C++, one of seven `clang`, `clang++` or `clang-tidy` shapes; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. C#: pin names only, such as `["npgsql", "xunit"]`, each from `crates/content/data/csharp-examples/pins.toml`, whose packages `Directory.Packages.props` pins and `packages.lock.json` hashes; the base class library is always there. PHP: pin names only, such as `["psr7", "phpunit"]`, each from `extra.lambdaria-pins` in `crates/content/data/php-examples/composer.json`, installed from its `composer.lock`; PHP's own extensions are always there. C and C++: pin names only, such as `["json", "doctest"]`, each from `crates/content/data/c-cpp-examples/pins.toml`, which holds the version and SHA-256; the standard libraries are always there. They belong to the file's own language (`files.lang`). |
 | `files.transcript` | no | `example` only, any track: `true` marks a **transcript**, shown with its output but never run (see Shell examples and transcripts). Its first code line must be a comment starting with `# Transcript` in `en.md` (`# Transcrição` in `pt.md`), and it must have an output. |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
@@ -841,6 +842,59 @@ $pdo = new PDO(
 
 The `content` workflow runs the PHP examples in a job of their own, in PT
 and EN.
+
+**C and C++.** Each `c`, `cpp` or `c++` block of an `example` file that has
+an `output` is built and run with the LLVM release of
+`crates/content/data/c-cpp-examples/toolchain.toml`
+([ADR 034](adr/034-per-language-example-runners.md), "C and C++"): `c` is C23,
+`cpp` and `c++` are C++23 with libc++. These examples need x86-64 Linux
+(Ubuntu 24.04), that archive with its `bin` on `PATH`, and the `valgrind`,
+`libpq-dev` and `pkg-config` packages. The file name is the `##` heading:
+letters, digits and `_`, starting with a letter, ending in `.c` or `.cpp`.
+`files.command` picks the mode, and its file must be the heading's. Below,
+`<cc>` is `clang -std=c23` or `clang++ -std=c++23 -stdlib=libc++`:
+
+| Command | Compared with `output` |
+|---|---|
+| `<cc> -Wall -Wextra -g -fsanitize=address,undefined -o app <file> && ./app` (the default) | stdout; stderr after it when the output shows a sanitizer report, `runtime error:` or `Aborted`, and then a non-zero exit code. |
+| `<cc> -Wall -Wextra -o app <file>` | the compiler's and linker's messages (not empty). Exit code 1 when they show `error:`, else 0. |
+| `<cc> -Wall -Wextra -O2 -o app <file> && ./app` | stdout. Only beside a sanitized run of the same code. |
+| `<cc> -Wall -Wextra -g -fsanitize=thread -o app <file> && ./app` | the ThreadSanitizer report. Exit code 66. |
+| `<cc> -Wall -Wextra -g -O0 -o app <file> && valgrind --leak-check=full --error-exitcode=1 ./app` | the program's and Valgrind's output. |
+| `clang-tidy --checks=<list> <file> -- <cc>` | the findings. |
+| the sanitized run with `-o tests <file> && ./tests` | doctest's report; needs the `doctest` dep. |
+
+A program that dies by a signal ends its output with the line bash prints
+(`Segmentation fault`). A last line `exit status N` means that exit code.
+After `-Wextra` and the mode's flags, a command may add `-Werror`,
+`-Wconversion`, `-Wsign-conversion`, `-Wshadow`, `-Wformat=2`, `-pedantic`,
+`-pthread`, `-fno-exceptions`,
+`-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_<NONE|FAST|EXTENSIVE|DEBUG>`,
+`-D_FORTIFY_SOURCE=3` and `-I include`; a running command may start with one
+`ASAN_OPTIONS=`, `UBSAN_OPTIONS=`, `TSAN_OPTIONS=` or `MALLOC_PERTURB_=`.
+
+`files.deps` takes pin names: `doctest`, `json` (nlohmann/json), `httplib`
+(cpp-httplib) and `libpq`; an example with `deps` needs a `files.command`
+with `-I include` for the headers, or
+`$(pkg-config --cflags --libs libpq)` after the file for `libpq`. An example
+with the `libpq` dep gets a fresh database, in `DATABASE_URL`.
+
+Every file must pass `clang-format` with the committed `.clang-format`, and
+outside `c-cpp/c-fundamentals` a running example must build without warnings.
+Paths, process ids and addresses are normalized, and sanitizer reports are
+cut to the frames of the example's file, so a lesson may paste what a
+terminal shows. The varies key is `c-cpp`.
+
+```cpp
+#include <print>
+
+int main() {
+    std::println("hello");
+}
+```
+
+The `content` workflow runs the C and C++ examples in a job of their own, in
+PT and EN.
 
 **Shell examples and transcripts.** An `example` file with `lang =
 "bash"` (or `sh`) and an output runs as `bash <file>` on bash 5.2

@@ -1,0 +1,3 @@
+# Synthetic test fixture for the C and C++ runner. Islands whose English must be
+# complete.
+islands = ["c-cpp/c-fundamentals", "c-cpp/c-memory", "c-cpp/c-tooling", "c-cpp/c-persistence", "core/money"]

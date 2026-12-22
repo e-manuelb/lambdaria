@@ -1,0 +1,27 @@
+id = "reports"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "uaf.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "overflow.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "leak.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "memcheck.c"
+role = "example"
+lang = "c"
+command = 'clang -std=c23 -Wall -Wextra -g -O0 -o app memcheck.c && valgrind --leak-check=full --error-exitcode=1 ./app'

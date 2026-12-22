@@ -1,0 +1,13 @@
+id = "database"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "store.c"
+role = "example"
+lang = "c"
+command = 'clang -std=c23 -Wall -Wextra -g -fsanitize=address,undefined -o app store.c $(pkg-config --cflags --libs libpq) && ./app'
+deps = ["libpq"]

@@ -303,6 +303,29 @@ apply, plus these:
   reports and PHPStan findings quote identifiers, so re-run the EN code;
   never translate the output.
 
+### C and C++ code
+
+The C/C++ track (C8) writes its code for the lesson. The same rules apply,
+plus these:
+
+- **Both copies are written together.** PT code uses Portuguese
+  identifiers, strings and comments **in ASCII** (`preco`, `somar_total`:
+  no accents); EN code uses English ones. Same line count, line for line.
+- **Naming case is the same in both:** functions, variables and namespaces
+  in `snake_case`, types (`struct`, `class`, `enum`) in `PascalCase`, macros
+  and C constants in `UPPER_SNAKE_CASE`. Names of the standard libraries are
+  never translated.
+- **File names are ASCII:** `snake_case`, ending in `.c` for a `c` block and
+  in `.cpp` for a `cpp` or `c++` block, translated with the code
+  (`preco.cpp`, `price.cpp`). The `##` heading carries the name, and the
+  shown command follows it.
+- **Both copies are formatted** with
+  `crates/content/data/c-cpp-examples/.clang-format`; a translated name may
+  change where a line breaks, so keep lines short enough to match.
+- **Messages are real.** Compiler, sanitizer, Valgrind, clang-tidy and
+  doctest reports quote identifiers and line numbers, so re-run the EN code;
+  never translate the output.
+
 ## Real outputs: re-run, never translate
 
 Every `output` block is the real output of running its code (spec 7.1). If the
@@ -327,6 +350,9 @@ by **running the EN code**, never by translating the PT output.
 - PHP examples run on the pinned PHP release with the committed `php.ini`,
   as their `files.command` says (run, `php -l`, PHPUnit or PHPStan), with
   the pinned Composer packages of their `deps`.
+- C and C++ examples are built and run with the pinned LLVM release as
+  their `files.command` says (run, compile, optimized, race, Valgrind,
+  clang-tidy or doctest), with the pinned headers of their `deps`.
 - Shell (`bash`) examples run as `bash <file>` on bash 5.2, in an empty
   folder, so a translated string or file name means a re-run, as for any
   language. **Transcripts** (`transcript = true`) are never run: their
