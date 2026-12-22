@@ -497,7 +497,7 @@ de uma vez: 1 [t2 t5 t7 t11 t13]
 ```
 
 ```notes
-6 = "O Lambdaria guarda as suas em `crates/server/migrations/`."
+5 = "O Lambdaria guarda as suas em `crates/server/migrations/`."
 ```
 
 ## padrao.go

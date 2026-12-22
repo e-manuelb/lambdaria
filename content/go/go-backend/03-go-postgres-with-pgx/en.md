@@ -497,7 +497,7 @@ all at once: 1 [t2 t5 t7 t11 t13]
 ```
 
 ```notes
-6 = "Lambdaria keeps its own in `crates/server/migrations/`."
+5 = "Lambdaria keeps its own in `crates/server/migrations/`."
 ```
 
 ## standard.go

@@ -48,7 +48,7 @@ desc = "`http.MaxBytesReader` stops reading at the limit and the handler answers
 ```
 
 ```notes
-3 = "Order matters: the status leaves with the first byte of the body."
+4 = "Order matters: the status leaves with the first byte of the body."
 ```
 
 ## hello_handler.go
@@ -371,8 +371,8 @@ panic contained: assignment to entry in nil map
 - `WriteTimeout` limits writing the response; `IdleTimeout`, the wait between requests on one connection.
 - Each open connection uses a file descriptor, and they run out.
 - `http.MaxBytesReader(w, r.Body, n)` returns an `*http.MaxBytesError` after `n` bytes.
-- The `http.ListenAndServe` shortcut takes no configuration: build an `http.Server`.
 - Answer 413 in that case.
+- The `http.ListenAndServe` shortcut takes no configuration: build an `http.Server`.
 - See "net/http" on pkg.go.dev.
 ```
 

@@ -48,7 +48,7 @@ desc = "`http.MaxBytesReader` corta a leitura no limite e o handler responde 413
 ```
 
 ```notes
-3 = "A ordem importa: o status sai junto com o primeiro byte do corpo."
+4 = "A ordem importa: o status sai junto com o primeiro byte do corpo."
 ```
 
 ## ola_handler.go
@@ -371,8 +371,8 @@ panic contido: assignment to entry in nil map
 - `WriteTimeout` limita a escrita da resposta; `IdleTimeout`, a espera entre requisições na mesma conexão.
 - Cada conexão aberta gasta um descritor de arquivo, e eles acabam.
 - `http.MaxBytesReader(w, r.Body, n)` devolve erro `*http.MaxBytesError` depois de `n` bytes.
-- O atalho `http.ListenAndServe` não recebe configuração: monte um `http.Server`.
 - Responda 413 nesse caso.
+- O atalho `http.ListenAndServe` não recebe configuração: monte um `http.Server`.
 - Veja "net/http" em pkg.go.dev.
 ```
 

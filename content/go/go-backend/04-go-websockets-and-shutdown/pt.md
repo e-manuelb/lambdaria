@@ -137,7 +137,7 @@ true
 
 # A sala e a transmissão
 
-- Um mapa protegido por mutex.
+- Um `map` protegido por mutex.
 - Entra ao aceitar, sai ao falhar.
 - Transmitir é escrever em cada um.
 
@@ -147,13 +147,13 @@ true
 # A sala e a transmissão
 - A sala é um `map` de conexões; um `sync.Mutex` protege leituras e escritas.
 - Cada conexão tem sua goroutine de leitura, a própria do handler.
-- Quando `Read` devolve erro, tire a conexão do mapa, com `defer`.
+- Quando `Read` devolve erro, tire a conexão do `map`, com `defer`.
 - Quem sai sem ser removido deixa memória e escritas inúteis para sempre.
 - Compare com `crates/server/src/room.rs`, onde o Lambdaria guarda as salas.
 ```
 
 ```notes
-3 = "O `defer` cobre toda saída, até um panic."
+4 = "O `defer` cobre toda saída, até um panic."
 ```
 
 ## sala.go
@@ -237,7 +237,7 @@ na sala: 1
 ```
 
 ```notes
-37 = "A saída fica agendada logo após a entrada."
+38 = "A saída fica agendada logo após a entrada."
 57 = "Escrever com o mutex preso é simples, mas um leitor lento segura todos."
 ```
 

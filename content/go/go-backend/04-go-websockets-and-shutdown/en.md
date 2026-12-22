@@ -153,7 +153,7 @@ true
 ```
 
 ```notes
-3 = "The `defer` covers every exit, even a panic."
+4 = "The `defer` covers every exit, even a panic."
 ```
 
 ## room.go
@@ -237,7 +237,7 @@ in the room: 1
 ```
 
 ```notes
-37 = "The exit is scheduled right after the entry."
+38 = "The exit is scheduled right after the entry."
 57 = "Writing with the mutex held is simple, but one slow reader holds everyone."
 ```
 

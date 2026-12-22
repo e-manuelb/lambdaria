@@ -25,7 +25,7 @@ content/
 ├── java/                      the Java track, same layout, 2 islands (jvm, spring)
 ├── rust/                      the Rust track, same layout, 8 islands
 ├── kotlin/                    the Kotlin track, same layout, 8 islands (all 8 have masters)
-├── js-ts/                     the JavaScript and TypeScript track, same layout, 8 islands (islands 1 to 6 have masters)
+├── js-ts/                     the JavaScript and TypeScript track, same layout, 8 islands (islands 1 to 5 have masters)
 ├── go/                        the Go track, same layout, 8 islands (islands 1 to 6 have masters)
 ├── python/                    the Python track, same layout, 8 islands (all 8 have masters)
 │   └── workshop/              practice exercises in the browser, not an island
