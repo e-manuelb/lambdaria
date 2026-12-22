@@ -455,10 +455,6 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 16 = "An answer for a request older than this second is wasted: the caller left."
 ```
 
-## incident-governor.log
-
-{{quiz:c5-incident-2}}
-
 # Going deeper: what the interviewer digs into
 
 - Virtual threads remove the 200-thread ceiling, not the problem: the limit moves to Hikari, memory and the dependency. I use SemaphoreBulkhead.

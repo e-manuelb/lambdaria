@@ -585,10 +585,6 @@ formas: 8
 12 = "A fila é mais uma peça que precisa estar de pé."
 ```
 
-## incidente-desenho.txt
-
-{{quiz:c6-incident-2}}
-
 # Mais fundo: o que o entrevistador cava
 
 - Só acrescentar não evita o gasto em dobro: o append leva a versão esperada, e o store recusa se o stream andou. Quem perde recarrega e valida de novo.

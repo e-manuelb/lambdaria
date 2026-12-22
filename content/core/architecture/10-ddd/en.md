@@ -515,7 +515,7 @@ not enough balance
 
 - A repository exists for each aggregate root, never for each table; it loads and saves the whole aggregate.
 - In JPA, cascade and orphanRemoval stay inside the aggregate; across aggregates there is only an id.
-- Lazy loading outside the transaction fails: fetch what the root needs when you load it.
+- Lazy loading after the session closes fails (`open-in-view` hides it in web requests): fetch what the root needs when you load it.
 
 ## idea.md
 

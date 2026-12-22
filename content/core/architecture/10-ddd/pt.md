@@ -454,7 +454,7 @@ barrado: status desconhecido: chargeback_opened
 A regra "quem pode transferir para quem" não é de nenhuma carteira, então um juiz a guarda.
 - **Serviço de domínio**: sem estado, com nome do negócio (`PoliticaDeTransferencia`).
 - **Serviço de aplicação**: `@Transactional`, repositórios, eventos. Sem `if` de negócio.
-- Limite de crédito entre contas: o serviço recebe os totais e **decide**; o agregado `CreditLine` ainda protege gastos simultâneos.
+- Limite de crédito entre contas: o serviço recebe os totais e **decide**; o agregado `LinhaDeCredito` ainda protege gastos simultâneos.
 - Tente antes a raiz ou um objeto de valor: serviço para tudo deixa as entidades vazias.
 ```
 
@@ -515,7 +515,7 @@ saldo insuficiente
 
 - Existe um repositório para cada raiz, nunca para cada tabela; ele carrega e salva o agregado inteiro.
 - No JPA, cascade e orphanRemoval ficam dentro do agregado; entre agregados só existe o id.
-- Lazy fora da transação falha: busque o que a raiz precisa ao carregar.
+- Lazy com a sessão fechada falha (o `open-in-view` esconde isso em requisições web): busque o que a raiz precisa ao carregar.
 
 ## ideia.md
 

@@ -455,10 +455,6 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 16 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
 ```
 
-## incidente-governador.log
-
-{{quiz:c5-incident-2}}
-
 # Mais fundo: o que o entrevistador cava
 
 - Virtual threads tiram o teto de 200 threads, não o problema: o limite passa para o Hikari, a memória e a dependência. Uso SemaphoreBulkhead.

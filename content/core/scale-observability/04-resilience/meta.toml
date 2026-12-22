@@ -106,12 +106,6 @@ role = "example"
 lang = "java"
 command = "java Metaestavel.java"
 
-[[chapters.files]]
-name = "incidente-governador.log"
-role = "incident"
-lang = "log"
-slot = "c5-incident-2"
-
 [[chapters]]
 index = 6
 extra = true

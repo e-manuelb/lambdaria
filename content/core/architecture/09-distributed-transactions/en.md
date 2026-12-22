@@ -585,10 +585,6 @@ shapes: 8
 12 = "The queue is one more piece that must be up."
 ```
 
-## ticket-design.txt
-
-{{quiz:c6-incident-2}}
-
 # Going deeper: what the interviewer digs into
 
 - Append-only doesn't prevent double spending: the append carries the expected version, and the store refuses if the stream moved. The loser reloads and validates again.
