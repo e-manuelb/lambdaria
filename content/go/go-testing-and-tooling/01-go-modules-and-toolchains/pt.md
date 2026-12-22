@@ -99,9 +99,9 @@ go mod tidy
 
 ```text
 // go.mod, enquanto você depura uma dependência
-require example.test/tide v1.6.0
+require example.test/mare v1.6.0
 
-replace example.test/tide => ../tide
+replace example.test/mare => ../mare
 ```
 
 ```notes
@@ -201,19 +201,19 @@ func hashDaArvore(arquivos map[string]string) string {
 
 func main() {
 	arquivos := map[string]string{
-		"tide@v1.0.0/go.mod":  "module tide\n",
-		"tide@v1.0.0/tide.go": "package tide\n",
+		"mare@v1.0.0/go.mod":  "module mare\n",
+		"mare@v1.0.0/mare.go": "package mare\n",
 	}
 	fmt.Println(hashDaArvore(arquivos))
 
-	arquivos["tide@v1.0.0/tide.go"] = "package tide \n"
+	arquivos["mare@v1.0.0/mare.go"] = "package mare \n"
 	fmt.Println(hashDaArvore(arquivos))
 }
 ```
 
 ```output
-h1:AM2zCROdVtLMWmk5suoshEFTwnJSSfOB5qODwzbz0Zk=
-h1:RgeVVaxygYCYIOoq91SVhcHoIsgwDYBaDLfnIeRGUio=
+h1:8K1DBqfD7OUleAxptAiqN0hhDJN7r6yaKy26PgvPRI8=
+h1:80JBSCirL2v32QH73L93WQbiHJ7pgh0M1mjauEAM/ew=
 ```
 
 ```notes
@@ -329,10 +329,10 @@ example.test/imposto v1.0.0
 ## porque.txt
 
 ```text
-$ go mod why -m example.test/tide
-# example.test/tide
+$ go mod why -m example.test/mare
+# example.test/mare
 example.com/loja
-example.test/tide
+example.test/mare
 ```
 
 ```notes
