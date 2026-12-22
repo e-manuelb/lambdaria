@@ -181,6 +181,39 @@ pub fn incident_label(id: &str) -> String {
     format!("{INCIDENT_LABEL_PREFIX}{id}")
 }
 
+/// What surrounds the id in an incident's marker, [`incident_marker`].
+const INCIDENT_MARKER_START: &str = "<!-- lambdaria-incident:";
+const INCIDENT_MARKER_END: &str = " -->";
+
+/// The HTML comment that ties a GitHub issue to incident `id` from inside
+/// its text, such as `"<!-- lambdaria-incident:slow-database -->"`. GitHub
+/// does not show it. It is there because the repository may not have the
+/// label yet, and GitHub does not promise to create it from the link.
+pub fn incident_marker(id: &str) -> String {
+    format!("{INCIDENT_MARKER_START}{id}{INCIDENT_MARKER_END}")
+}
+
+/// The ids of the exact markers in an issue's `body`. Anyone can write one:
+/// the caller must know who the author is before it trusts them.
+// Book ch. 8 (string slices): `split` cuts the text at every marker start,
+// and what comes before the first one is skipped. Each id is a slice
+// borrowed from `body`; nothing is copied.
+// Book ch. 6 (Option): a start with no end after it gives `None`, which
+// `filter_map` drops.
+pub fn marked_incidents(body: &str) -> impl Iterator<Item = &str> {
+    body.split(INCIDENT_MARKER_START)
+        .skip(1)
+        .filter_map(|rest| rest.split_once(INCIDENT_MARKER_END))
+        .map(|(id, _)| id)
+}
+
+/// The page the game opens for incident `id`: [`new_issue_url`] with its
+/// label, and its marker as the last paragraph after the story.
+pub fn incident_issue_url(repo: &RepoRef, title: &str, story: &str, id: &str) -> String {
+    let body = format!("{story}\n\n{}", incident_marker(id));
+    new_issue_url(repo, title, &body, &incident_label(id))
+}
+
 /// GitHub's new-issue page of `repo`, filled in with this title, body and
 /// label. Only the player submits it: the game never writes to GitHub.
 // Book ch. 8 (strings): a query is `name=value` pairs joined by `&`, so a
@@ -365,7 +398,7 @@ impl fmt::Display for OfferRefused {
 impl std::error::Error for OfferRefused {}
 
 /// The answer to an accepted offer: the page to open, from
-/// [`new_issue_url`].
+/// [`incident_issue_url`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IncidentOffer {
     pub url: String,

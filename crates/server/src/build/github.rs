@@ -31,7 +31,7 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::http::{HeaderMap, Request, header};
 use http_body_util::Full;
-use lambdaria_shared::build::CheckRun;
+use lambdaria_shared::build::{CheckRun, INCIDENT_LABEL_PREFIX, marked_incidents};
 use lambdaria_shared::url::percent_encode;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -464,14 +464,16 @@ pub struct WorkflowRun {
     pub path: String,
 }
 
-/// An issue carrying at least one label with the asked prefix.
+/// An issue tied to at least one incident.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     pub number: u64,
     /// `true` while open.
     pub open: bool,
-    /// Only the labels with the prefix, such as `lambdaria-incident:slow-db`.
-    pub labels: Vec<String>,
+    /// The incidents' ids, such as `slow-db`: from its labels, and from the
+    /// markers in its text when the repository's owner wrote it. The text
+    /// itself is not kept.
+    pub incidents: Vec<String>,
     /// When it was opened (RFC 3339, UTC).
     pub created_at: String,
     /// When it was closed (RFC 3339, UTC), if it is.
@@ -484,12 +486,12 @@ struct RepoJson {
     id: i64,
     private: bool,
     default_branch: String,
-    owner: OwnerJson,
+    owner: UserJson,
     template_repository: Option<TemplateJson>,
 }
 
 #[derive(Deserialize)]
-struct OwnerJson {
+struct UserJson {
     id: i64,
 }
 
@@ -527,6 +529,10 @@ struct IssueJson {
     number: u64,
     state: String,
     labels: Vec<LabelJson>,
+    /// Null when the issue has no text.
+    body: Option<String>,
+    /// The author; GitHub's schema allows null.
+    user: Option<UserJson>,
     created_at: String,
     closed_at: Option<String>,
     /// Present only on pull requests, which this endpoint lists too.
@@ -695,8 +701,14 @@ impl<R: GitHubReader> GitHubClient<R> {
         Ok(runs.workflow_runs)
     }
 
-    /// Open and closed issues with at least one label starting with
-    /// `label_prefix`, pull requests left out.
+    /// Open and closed issues tied to at least one incident, pull requests
+    /// left out.
+    ///
+    /// The label `lambdaria-incident:<id>` ties an issue whoever opened it.
+    /// The marker in its text (see `incident_marker`) does so only when the
+    /// author is `owner_id`, the repository's owner: anyone can open an
+    /// issue in a public repository. Ids are compared, not logins, since a
+    /// login can change.
     ///
     /// Only what changed at or after `since` (RFC 3339, UTC) is read, one
     /// page of 100, the latest changed first. An issue created after
@@ -708,7 +720,7 @@ impl<R: GitHubReader> GitHubClient<R> {
         permit: &mut Permit,
         owner: &str,
         name: &str,
-        label_prefix: &str,
+        owner_id: i64,
         since: &str,
     ) -> Result<Vec<Issue>, GitHubError> {
         let mut path = repo_path(owner, name);
@@ -723,16 +735,22 @@ impl<R: GitHubReader> GitHubClient<R> {
             .into_iter()
             .filter(|issue| issue.pull_request.is_none())
             .filter_map(|issue| {
-                let labels: Vec<String> = issue
+                let labeled = issue
                     .labels
-                    .into_iter()
-                    .map(|label| label.name)
-                    .filter(|label| label.starts_with(label_prefix))
+                    .iter()
+                    .filter_map(|label| label.name.strip_prefix(INCIDENT_LABEL_PREFIX));
+                // Book ch. 6 (Option): a null author is nobody's match, and
+                // a null text is read as an empty one.
+                let by_owner = issue.user.is_some_and(|user| user.id == owner_id);
+                let body = issue.body.as_deref().filter(|_| by_owner);
+                let incidents: Vec<String> = labeled
+                    .chain(marked_incidents(body.unwrap_or_default()))
+                    .map(str::to_string)
                     .collect();
-                (!labels.is_empty()).then(|| Issue {
+                (!incidents.is_empty()).then(|| Issue {
                     number: issue.number,
                     open: issue.state == "open",
-                    labels,
+                    incidents,
                     created_at: issue.created_at,
                     closed_at: issue.closed_at,
                 })

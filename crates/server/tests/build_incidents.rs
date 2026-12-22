@@ -184,6 +184,19 @@ fn issue(number: u64, incident: &str, state: &str, created_at: &str) -> Value {
     })
 }
 
+/// The GitHub user id of the repository's owner, in every test here.
+const OWNER_ID: i64 = 5_001;
+
+/// An issue born without its label: GitHub kept only the text of the link.
+/// `author` is a GitHub user id. The line breaks are those a browser sends.
+fn unlabeled(number: u64, body: &str, state: &str, author: i64) -> Value {
+    let mut issue = issue(number, INCIDENT, state, ISSUE_AT);
+    issue["labels"] = json!([]);
+    issue["body"] = json!(format!("The list is slow.\r\n\r\n{body}"));
+    issue["user"] = json!({"login": "someone", "id": author});
+    issue
+}
+
 /// The saved row of [`INCIDENT`]: status, commit and issue number.
 async fn row(pool: &PgPool) -> (String, Option<String>, Option<i32>) {
     sqlx::query_as(
@@ -283,6 +296,11 @@ async fn offer_builds_prefilled_url(pool: PgPool) {
     let story = query_value(url, "body");
     assert!(story.contains("\n- Request #42 waited 9 s for 1 + 1 rows.\n- "));
     assert!(story.contains("café"));
+    // The marker is the last paragraph, in case the label is not created.
+    assert!(
+        story.ends_with("\n\n<!-- lambdaria-incident:slow-database -->"),
+        "{story}"
+    );
 
     // Nothing was asked of GitHub, and the offer is on the screen.
     assert_eq!(player.fake.call_count(), before);
@@ -690,6 +708,90 @@ async fn open_issue_shows_without_ci(pool: PgPool) {
     let player = offered(&pool, 60).await;
     serve_ci(&player.fake, "octo", "tickets", SHA, &[], &[]);
     player.serve_issues(&[issue(12, INCIDENT, "open", ISSUE_AT)]);
+    let project = player.check().await;
+    assert_eq!(
+        project["incidents"][0]["state"],
+        json!({"kind": "open", "issue": 12})
+    );
+}
+
+/// GitHub did not create the label: the marker in the owner's own issue is
+/// enough.
+#[sqlx::test]
+async fn marker_without_label_closes(pool: PgPool) {
+    let player = offered(&pool, 60).await;
+    player.serve_runs("success", LAMBDARIA_WORKFLOW);
+    let marker = "<!-- lambdaria-incident:slow-database -->";
+    player.serve_issues(&[unlabeled(12, marker, "closed", OWNER_ID)]);
+    let project = player.check().await;
+    assert_eq!(project["incidents"][0]["state"], json!({"kind": "closed"}));
+    assert_eq!(
+        row(&pool).await,
+        ("fixed".to_string(), Some(SHA.to_string()), Some(12))
+    );
+}
+
+/// The label counts on its own, whoever opened the issue.
+#[sqlx::test]
+async fn label_without_marker_closes_whoever_the_author_is(pool: PgPool) {
+    let player = offered(&pool, 60).await;
+    player.serve_runs("success", LAMBDARIA_WORKFLOW);
+    let mut labeled = unlabeled(12, "No marker.", "closed", OWNER_ID + 1);
+    labeled["labels"] = json!([{"name": "lambdaria-incident:slow-database"}]);
+    player.serve_issues(&[labeled]);
+    let project = player.check().await;
+    assert_eq!(project["incidents"][0]["state"], json!({"kind": "closed"}));
+}
+
+/// Anyone can open an issue in a public repository, so a stranger's marker
+/// proves nothing.
+#[sqlx::test]
+async fn marker_by_another_author_does_not_count(pool: PgPool) {
+    let player = offered(&pool, 60).await;
+    player.serve_runs("success", LAMBDARIA_WORKFLOW);
+    let marker = "<!-- lambdaria-incident:slow-database -->";
+    player.serve_issues(&[unlabeled(12, marker, "closed", OWNER_ID + 1)]);
+    let project = player.check().await;
+    assert_eq!(project["incidents"][0]["state"], json!({"kind": "offered"}));
+    assert_eq!(row(&pool).await, ("offered".to_string(), None, None));
+}
+
+#[sqlx::test]
+async fn marker_of_another_incident_does_not_count(pool: PgPool) {
+    let player = offered(&pool, 60).await;
+    player.serve_runs("success", LAMBDARIA_WORKFLOW);
+    let bodies = [
+        "<!-- lambdaria-incident:retry-storm -->",
+        // Ids that only start the same, or are cut short.
+        "<!-- lambdaria-incident:slow-database-2 -->",
+        "<!-- lambdaria-incident:slow -->",
+        // The right id, but not the exact marker.
+        "lambdaria-incident:slow-database",
+        "<!--lambdaria-incident:slow-database-->",
+    ];
+    let issues: Vec<Value> = (12..)
+        .zip(bodies)
+        .map(|(number, body)| unlabeled(number, body, "closed", OWNER_ID))
+        .collect();
+    player.serve_issues(&issues);
+    let project = player.check().await;
+    assert_eq!(project["incidents"][0]["state"], json!({"kind": "offered"}));
+}
+
+/// An issue with no text has a null `body`, and a deleted account can leave
+/// a null `user`: the rest of the page is still read.
+#[sqlx::test]
+async fn null_body_or_user_does_not_break_the_read(pool: PgPool) {
+    let player = offered(&pool, 60).await;
+    player.serve_runs("success", LAMBDARIA_WORKFLOW);
+    let marker = "<!-- lambdaria-incident:slow-database -->";
+    // Open and with higher numbers, so either would show if it counted.
+    let mut no_body = unlabeled(14, marker, "open", OWNER_ID);
+    no_body["body"] = Value::Null;
+    let mut no_user = unlabeled(13, marker, "open", OWNER_ID);
+    no_user["user"] = Value::Null;
+    let labeled = issue(12, INCIDENT, "open", ISSUE_AT);
+    player.serve_issues(&[no_body, no_user, labeled]);
     let project = player.check().await;
     assert_eq!(
         project["incidents"][0]["state"],

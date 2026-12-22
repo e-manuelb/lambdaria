@@ -77,6 +77,10 @@ Rubi vale 80
 11 = "A desestruturação pega `nome` primeiro e `ouro` depois."
 ```
 
+## incidente-carrinho.log
+
+{{quiz:c1-incident-1}}
+
 # Igualdade
 
 - `==` pergunta se o conteúdo é igual, e `===` se é o mesmo objeto.
@@ -206,6 +210,10 @@ Integer[]
 12 = "Um `int[]`, sem caixas."
 13 = "Um `Integer[]`, uma caixa por posição."
 ```
+
+## incidente-memoria.log
+
+{{quiz:c3-incident-1}}
 
 # Value classes
 
