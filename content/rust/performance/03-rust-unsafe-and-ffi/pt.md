@@ -253,17 +253,17 @@ warning: `contrato_seguranca` (bin "contrato_seguranca") generated 1 warning
 
 ````md
 # Comportamento indefinido e Miri
-- Comportamento indefinido não é "uma queda". É uma promessa quebrada ao compilador, que otimiza como se ela valesse. Depois, qualquer coisa pode acontecer: a saída certa, uma errada, ou uma queda longe da causa.
-- Em código `unsafe`, as causas usuais são: um acesso fora dos limites ou pendente, uma leitura desalinhada, um valor inválido (um `bool` que não é 0 nem 1), dois `&mut` vivos para os mesmos dados e uma corrida de dados.
-- Por isso rodar o programa é um teste fraco. O primeiro exemplo mostra o lado definido: `get` responde `None` e a indexação entra em pânico. Uma leitura sem conferência no mesmo índice não define nada.
-- O Miri é um interpretador que acompanha cada ponteiro e cada alocação, e para na primeira operação que é UB. É lento e só vê os caminhos que os seus testes percorrem. Nenhum exemplo imprime a saída dele.
+- Comportamento indefinido é uma promessa quebrada ao compilador; depois, qualquer coisa pode acontecer.
+- Causas usuais: acesso fora dos limites ou pendente, leitura desalinhada, valor inválido (um `bool` que não é 0 nem 1), dois `&mut` vivos, corrida de dados.
+- Rodar é um teste fraco. `get` responde `None` e a indexação entra em pânico; uma leitura sem conferência não define nada.
+- O Miri interpreta o programa e para na primeira UB. Só vê os caminhos dos seus testes.
 
 ```bash
 rustup toolchain install nightly --component miri
 cargo +nightly miri test
 ```
 
-- O segundo exemplo põe um `debug_assert!` no começo de uma `unsafe fn`: a build de debug entra em pânico quando o contrato quebra, e a de release não paga nada.
+- Um `debug_assert!` numa `unsafe fn` dá pânico no debug; o release não paga nada.
 - Veja o Rust Book, cap. 20.1.
 ````
 
@@ -329,6 +329,10 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 15 = "Esta chamada quebra o contrato, e a build de debug a pega."
 ```
 
+## incidente-alinhamento.log
+
+{{quiz:c3-incident-1}}
+
 # `extern "C"` atrás de um invólucro seguro
 
 - Um bloco `extern "C"` declara uma função de uma biblioteca C.
@@ -339,9 +343,9 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ```md
 # `extern "C"` atrás de um invólucro seguro
-- Na edição 2024 você declara funções C num bloco `unsafe extern "C"`, com tipos compatíveis com C, como `c_char` e `i32`. A biblioteca C do sistema tem `strlen` e `abs`. O compilador não enxerga código C, então toda chamada é `unsafe`, e a declaração é uma promessa.
-- Declare-a uma vez, num módulo pequeno, e exponha uma função segura que monta argumentos válidos e confere as pré-condições. O primeiro exemplo usa um `CString`, que termina com um byte NUL e recusa um no meio.
-- O segundo exemplo envolve `abs`, indefinida em C para o menor `i32`, então o invólucro devolve `None` antes.
+- Na edição 2024 você declara funções C num bloco `unsafe extern "C"`, com tipos compatíveis com C, como `c_char` e `i32`. A biblioteca C do sistema tem `strlen` e `abs`. O compilador não enxerga C, então toda chamada é `unsafe`, e a declaração é uma promessa.
+- Declare-a num módulo pequeno e exponha uma função segura que monta argumentos válidos e confere as pré-condições. O primeiro exemplo usa um `CString`, que termina com um byte NUL e recusa um no meio.
+- O segundo envolve `abs`, indefinida em C para o menor `i32`, então o invólucro devolve `None` antes.
 - Para structs compartilhadas com C, use `#[repr(C)]`: ordem dos campos e preenchimento do C, como o terceiro exemplo imprime. `repr(packed)` remove o preenchimento, e `repr(transparent)` serve a um invólucro de um campo só.
 - Veja o Rust Book, cap. 20.1.
 ```
@@ -456,7 +460,7 @@ alinhamento = 4
 # Extra: `unsafe` em dependências, e `#![forbid(unsafe_code)]`
 - Código seguro só é tão seguro quanto aquilo em que se apoia. A biblioteca padrão está cheia de blocos `unsafe`, escritos e revisados para que a API segura dela não possa ser usada de modo errado. Os crates que você adiciona são iguais: muitos têm algum `unsafe`, e um bug nele pode chegar até você, mesmo que o seu crate não tenha nenhum.
 - Você não consegue removê-lo, mas consegue vê-lo. Ferramentas como `cargo geiger` contam o `unsafe` de uma árvore de dependências, `cargo audit` confere o arquivo de lock contra avisos conhecidos, e `cargo vet` registra quem revisou qual crate. Antes de adicionar um crate, pergunte se ele precisa de `unsafe` por um motivo que você enxerga: ligações com C, ou um laço quente que ele mediu.
-- Nos seus próprios crates, diga isso no código: `#![forbid(unsafe_code)]` no topo do `main.rs` ou do `lib.rs`. O primeiro exemplo põe um bloco `unsafe` sob ele, e a build falha. Num workspace, `[lints.rust]` vale só para o pacote do próprio manifesto: escreva `unsafe_code = "forbid"` em `[workspace.lints.rust]` no `Cargo.toml` da raiz e ponha `[lints]` com `workspace = true` em cada membro.
+- Nos seus próprios crates, diga isso no código: `#![forbid(unsafe_code)]` no topo do `main.rs` ou do `lib.rs`. O primeiro exemplo põe um bloco `unsafe` sob ele, e a build falha. Num workspace, `[lints.rust]` vale só para o pacote do próprio manifesto: defina `unsafe_code = "forbid"` uma vez em `[workspace.lints.rust]` no `Cargo.toml` da raiz e confira como cada membro o recebe.
 - Os níveis diferem. `#![deny(unsafe_code)]` também é um erro, mas um `#[allow(unsafe_code)]` interno pode levantá-lo. Isso serve a um crate com um ponto revisado: deny em tudo, allow num item pequeno, com um `reason`, como no segundo exemplo. O `forbid` não pode ser levantado, então use-o quando não houver tal ponto.
 - O lint cobre blocos `unsafe`, `unsafe fn` e `unsafe impl` escritos no seu crate. Ele não olha as dependências nem o que uma macro de outro crate expande.
 - Veja em Lambdaria: `git grep unsafe crates` não imprime nada, então todo crate do jogo poderia carregar `forbid`. As dependências e a biblioteca padrão ainda têm `unsafe`.
@@ -527,3 +531,7 @@ None
 1 = "Deny para o crate inteiro."
 4 = "A exceção fica numa função só, com o motivo dela."
 ```
+
+## incidente-auditoria.log
+
+{{quiz:c5-incident-1}}
