@@ -2876,7 +2876,9 @@ fn ccpp_example_does_not_see_the_tools_variables() {
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
     let mut example = ccpp_example("hello.c");
     example.code = "#include <stdio.h>\n#include <stdlib.h>\n\n\
-                    int main(void) {\n    puts(getenv(\"CARGO_MANIFEST_DIR\") ? \"leaked\" : \"clean\");\n}\n"
+                    int main(void) {\n    \
+                    char* value = getenv(\"CARGO_MANIFEST_DIR\");\n    \
+                    puts(value ? \"leaked\" : \"clean\");\n}\n"
         .to_string();
     example.expected = "clean".to_string();
     assert_eq!(run_ccpp(&[example], "ccpp-environment"), [Verdict::Match]);

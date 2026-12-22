@@ -25,7 +25,25 @@ int main(void) {
 ```
 
 ```output
-TODO AddressSanitizer
+coins: 10
+=================================================================
+==N==ERROR: AddressSanitizer: heap-use-after-free on address 0x0 at pc 0x0 bp 0x0 sp 0x0
+READ of size 4 at 0x0 thread T0
+    #0 0x0 in main uaf.c:9:27
+    ...
+
+0x0 is located 0 bytes inside of 4-byte region [0x0,0x0)
+freed by thread T0 here:
+    #0 0x0 in free /home/runner/work/llvm-project/llvm-project/compiler-rt/lib/asan/asan_malloc_linux.cpp:51:3
+    #1 0x0 in main uaf.c:8:5
+    ...
+
+previously allocated by thread T0 here:
+    #0 0x0 in malloc /home/runner/work/llvm-project/llvm-project/compiler-rt/lib/asan/asan_malloc_linux.cpp:109:3
+    #1 0x0 in main uaf.c:5:18
+    ...
+
+SUMMARY: AddressSanitizer: heap-use-after-free uaf.c:9:27 in main
 ```
 
 ## overflow.c
@@ -43,7 +61,9 @@ int main(void) {
 ```
 
 ```output
-TODO runtime error:
+adding one
+overflow.c:7:11: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior overflow.c:7:11
 ```
 
 ## leak.c
@@ -62,7 +82,18 @@ int main(void) { forget(); }
 ```
 
 ```output
-TODO LeakSanitizer
+Rita
+
+=================================================================
+==N==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 16 byte(s) in 1 object(s) allocated from:
+    #0 0x0 in malloc /home/runner/work/llvm-project/llvm-project/compiler-rt/lib/asan/asan_malloc_linux.cpp:109:3
+    #1 0x0 in forget leak.c:5:18
+    #2 0x0 in main leak.c:10:18
+    ...
+
+SUMMARY: AddressSanitizer: 16 byte(s) leaked in 1 allocation(s).
 ```
 
 ## memcheck.c
