@@ -388,10 +388,8 @@ pub fn portfolio_insignia(track: Track, earned: bool, scale: u32) -> String {
     picture(Picture::Portfolio { track, earned }, scale)
 }
 
-/// The incident insignia (one fixed incident), at `scale`. Only the debug
-/// sheet and the tests ask for it by name; the profile goes through
-/// [`picture`].
-#[cfg(any(test, debug_assertions))]
+/// The incident insignia, at `scale`: in colour once the incident is
+/// fixed, a grey silhouette before.
 pub fn incident_insignia(earned: bool, scale: u32) -> String {
     picture(Picture::Incident { earned }, scale)
 }

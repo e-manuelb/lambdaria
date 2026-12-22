@@ -214,6 +214,50 @@ fn project_xp_counts_stages_and_incidents() {
     assert_eq!(project_xp(&[]), 0);
 }
 
+/// The incident shapes as the clients before the on-call list knew them.
+#[derive(Debug, PartialEq, Deserialize)]
+struct OldIncidentView {
+    id: String,
+    needs_stage: u8,
+    state: IncidentState,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+struct OldProjectView {
+    #[serde(default)]
+    incidents: Vec<OldIncidentView>,
+}
+
+#[test]
+fn incident_fields_are_optional_both_ways() {
+    // An old server's answer, read by this client: nothing extra.
+    let old = r#"{"track":"rust","repo":{"owner":"octo","name":"tickets"},
+        "default_branch":"main","linked_at":"2026-12-20T10:00:00Z",
+        "incidents":[{"id":"slow-db","needs_stage":3,"state":{"kind":"offered"}}]}"#;
+    let mut project: ProjectView = serde_json::from_str(old).unwrap();
+    assert!(project.not_offered.is_empty());
+    let incident = &project.incidents[0];
+    assert_eq!(
+        (&incident.title, &incident.link, incident.closed_issue),
+        (&None, &None, None)
+    );
+
+    // This server's answer, read by an old client: the same incident, and
+    // the new fields are skipped.
+    project.incidents[0].title = Some("The ticket list".to_string());
+    project.incidents[0].link = Some("https://github.com/octo/tickets/issues/new".to_string());
+    project.not_offered = vec![IncidentPreview {
+        id: "retry-storm".to_string(),
+        title: "Every client retries at once".to_string(),
+        needs_stage: 3,
+    }];
+    let json = serde_json::to_string(&project).unwrap();
+    assert_eq!(
+        serde_json::from_str::<OldProjectView>(&json).unwrap(),
+        serde_json::from_str::<OldProjectView>(old).unwrap()
+    );
+}
+
 #[test]
 fn shapes_round_trip_json() {
     let project = ProjectView {
@@ -254,6 +298,14 @@ fn shapes_round_trip_json() {
             id: "slow-db".to_string(),
             needs_stage: 3,
             state: IncidentState::Open { issue: 12 },
+            title: Some("The ticket list takes 9 seconds".to_string()),
+            link: None,
+            closed_issue: None,
+        }],
+        not_offered: vec![IncidentPreview {
+            id: "retry-storm".to_string(),
+            title: "Every client retries at once".to_string(),
+            needs_stage: 3,
         }],
         last_check: Some("2026-12-20T10:05:00Z".to_string()),
     };

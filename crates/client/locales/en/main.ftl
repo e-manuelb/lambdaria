@@ -564,8 +564,8 @@ crossing-to = Heading to { $place }
 crossing-route-aria = Crossing: { $pct } %
 
 # M4.5 Task 10: build mode's project screen (reference `m4-5-build-mode`,
-# keys.md). The Workshop and On call tabs show only their opening line
-# until their own tasks.
+# keys.md). The Workshop tab shows only its opening line until its own
+# task.
 hud-build = Project
 hud-build-label = Build mode (key P)
 build-title = Build mode
@@ -625,6 +625,23 @@ workshop-intro = Short { $track } exercises that run here in your browser. Nothi
 oncall-intro = Practice incidents in your own project. Each one becomes an issue in your repository; you fix it and close it with a commit.
 oncall-no-project = Link your project in the Project tab to get incidents.
 oncall-go-project = Open the Project tab
+# The incident list (M4.5 Task 20).
+oncall-give-me = Give me an incident
+oncall-how-title = How it works
+oncall-how-1 = Lambdaria opens GitHub with the issue filled in and the { $label } label.
+oncall-how-2 = You review it and create the issue with your own click.
+oncall-how-3 = Fix it and close it with a commit that says “Fixes #n”. With CI green, the incident closes.
+oncall-needs = Needs stage { $n }
+oncall-state-closed = Resolved
+oncall-state-open = Waiting for you · CI red
+oncall-state-offered = Offered
+oncall-state-locked = Locked until stage { $n }
+oncall-open-issue = Open the issue on GitHub
+oncall-view-issue = View issue #{ $n }
+oncall-empty = Pass stage { $n } to get incidents.
+oncall-none-left = No new incident right now. Pass the next stage to unlock more.
+oncall-no-catalog = Incidents for this track are still being prepared.
+oncall-stale = This list was out of date. Try again.
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
 # XP in the account menu and on a player card.
 insignia-stage = Stage { $n } insignia: { $title }
