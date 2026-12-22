@@ -688,6 +688,7 @@ mod tests {
                 },
                 ChatRefusal::Invalid,
                 ChatRefusal::NeedsLesson,
+                ChatRefusal::Muted { until: 0 },
             ]
             .into_iter()
             .filter_map(crate::chat_log::refusal_key),
