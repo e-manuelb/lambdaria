@@ -90,10 +90,16 @@ pub fn parse_repo_url(text: &str) -> Result<RepoRef, BadRepoUrl> {
     }
 }
 
+/// The longest user or organization name GitHub allows, in characters.
+pub const MAX_OWNER_LEN: usize = 39;
+
+/// The longest repository name GitHub allows, in characters.
+pub const MAX_REPO_NAME_LEN: usize = 100;
+
 /// A GitHub user or organization name: 1 to 39 ASCII letters, digits and
 /// single hyphens, neither first nor last.
 fn is_valid_owner(owner: &str) -> bool {
-    (1..=39).contains(&owner.len())
+    (1..=MAX_OWNER_LEN).contains(&owner.len())
         && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         && !owner.starts_with('-')
         && !owner.ends_with('-')
@@ -103,7 +109,7 @@ fn is_valid_owner(owner: &str) -> bool {
 /// A GitHub repository name: 1 to 100 ASCII letters, digits, `-`, `_` and
 /// `.`, except `.` and `..`.
 fn is_valid_repo_name(name: &str) -> bool {
-    (1..=100).contains(&name.len())
+    (1..=MAX_REPO_NAME_LEN).contains(&name.len())
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
