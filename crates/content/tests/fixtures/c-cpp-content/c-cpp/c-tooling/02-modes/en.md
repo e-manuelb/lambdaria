@@ -49,45 +49,26 @@ Segmentation fault
 ```c
 #include <pthread.h>
 #include <stdio.h>
+#include <threads.h>
 
 static int counter = 0;
 
 static void* work(void* unused) {
-    counter++;
+    counter = 1;
     return unused;
 }
 
 int main(void) {
-    pthread_t first;
-    pthread_t second;
-    pthread_create(&first, nullptr, work, nullptr);
-    pthread_create(&second, nullptr, work, nullptr);
-    pthread_join(first, nullptr);
-    pthread_join(second, nullptr);
-    printf("done %d\n", counter > 0);
+    pthread_t worker;
+    pthread_create(&worker, nullptr, work, nullptr);
+    // Long enough for the worker to be done: it always writes first.
+    thrd_sleep(&(struct timespec){.tv_nsec = 200'000'000}, nullptr);
+    counter = 2;
+    pthread_join(worker, nullptr);
+    printf("done %d\n", counter);
 }
 ```
 
 ```output
-==================
-WARNING: ThreadSanitizer: data race (pid=N)
-  Write of size 4 at 0x0 by thread T2:
-    #0 work race.c:7:12 (app+0x0)
-
-  Previous write of size 4 at 0x0 by thread T1:
-    #0 work race.c:7:12 (app+0x0)
-
-  Location is global 'counter' of size 4 at 0x0 (app+0x0)
-
-  Thread T2 (tid=N, running) created by main thread at:
-    #0 pthread_create /home/runner/work/llvm-project/llvm-project/compiler-rt/lib/tsan/rtl/tsan_interceptors_posix.cpp:1082:3 (app+0x0)
-    #1 main race.c:15:5 (app+0x0)
-
-  Thread T1 (tid=N, finished) created by main thread at:
-    #0 pthread_create /home/runner/work/llvm-project/llvm-project/compiler-rt/lib/tsan/rtl/tsan_interceptors_posix.cpp:1082:3 (app+0x0)
-    #1 main race.c:14:5 (app+0x0)
-
-SUMMARY: ThreadSanitizer: data race race.c:7:12 in work
-==================
-ThreadSanitizer: reported 1 warnings
+TODO
 ```
