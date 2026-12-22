@@ -13,7 +13,7 @@ glasses = true
 
 [[chapters]]
 index = 1
-prerequisites = ["go-concurrency-patterns", "go-net-http-servers"]
+prerequisites = ["go-concurrency-patterns", "go-net-http-servers", "go-context-and-cancellation"]
 
 [[chapters.files]]
 name = "ideia.md"

@@ -12,7 +12,7 @@ hair_style = "long"
 
 [[chapters]]
 index = 1
-prerequisites = ["go-packages-and-modules", "go-structs-and-methods"]
+prerequisites = ["go-packages-and-modules", "go-structs-and-methods", "go-wrapping-and-inspecting-errors"]
 
 [[chapters.files]]
 name = "ideia.md"

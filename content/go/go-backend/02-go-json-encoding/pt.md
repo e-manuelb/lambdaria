@@ -133,7 +133,7 @@ func main() {
 - Sem maiúsculas exatas também casa: `Nome` aceita `"NOME"`.
 - Ao decodificar em `any`, todo número vira `float64`, que guarda inteiros exatos só até 2^53.
 - `dec.UseNumber()` mantém o texto em `json.Number`.
-- Ausente, zero e `null` parecem iguais; um ponteiro os separa do zero.
+- Ausente e zero parecem iguais; um ponteiro os separa.
 ```
 
 ```notes

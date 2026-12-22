@@ -65,9 +65,9 @@ func main() {
 	}
 	defer pool.Close()
 	fmt.Println("ping:", pool.Ping(ctx))
-	var soma int
-	err = pool.QueryRow(ctx, "SELECT 2 + 3").Scan(&soma)
-	fmt.Println("sum:", soma, err)
+	var sum int
+	err = pool.QueryRow(ctx, "SELECT 2 + 3").Scan(&sum)
+	fmt.Println("sum:", sum, err)
 }
 ```
 
@@ -95,7 +95,7 @@ import (
 
 func main() {
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, "postgres://app@127.0.0.1:1/loja")
+	pool, err := pgxpool.New(ctx, "postgres://app@127.0.0.1:1/shop")
 	fmt.Println("new:", err)
 	defer pool.Close()
 	fmt.Println("ping failed:", pool.Ping(ctx) != nil)
