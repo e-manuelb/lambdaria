@@ -1,0 +1,261 @@
++++
+title = "Durable execution"
+npc = "Ms. Perpétua Retomada"
+hello = [
+  "This registry never loses a case: everything that happened is in the book.",
+  "Power went out halfway? I open the book, reread it and go on from the next line.",
+]
+after = "A process's memory dies with the process. What is in the book does not."
+
+[techniques.record-then-replay]
+name = "Record, then replay"
+desc = "Each finished step goes into a history; after a crash the code runs again and gets the stored result instead of repeating the step."
+
+[techniques.keep-workflow-deterministic]
+name = "Keep the workflow deterministic"
+desc = "Workflow code decides from its input and the history only; clock, dice, network and configuration come through a recorded step."
+
+[techniques.make-activities-repeatable]
+name = "Make the activity repeatable"
+desc = "An activity may run again; send the other service a key that identifies the business operation."
+
+[techniques.compensate-the-doubtful]
+name = "Compensate the doubtful too"
+desc = "A step that timed out may have happened; the compensation has to reach it and accept finding nothing."
++++
+
+# A process that outlives the process
+
+- A **workflow** is multi-step code that finishes even if the machine dies halfway.
+- Each effect on the world is an **activity**; the engine records its result in a history.
+- On resume, the engine runs the workflow from the start and hands back the recorded results.
+
+## idea.md
+
+```md
+# The registry book
+- A school enrolment: create the account, create the mailbox, send the welcome. Dying between the 2nd and 3rd step leaves half a student.
+- **Durable execution** engines (Temporal, Restate, Azure Durable Functions) keep the progress outside your process.
+- **Activity**: the step that talks to the world. **Workflow**: the code that decides the order.
+- **Replay**: the engine runs the workflow again. For each activity already in the history, it returns the result without calling it.
+- What is stored is the history, not the stack or the thread.
+- The history has a size limit: a very long loop starts over in a fresh run, carrying its state.
+```
+
+```panel
+kind = "flow"
+title = "Resuming after a crash"
+steps = [
+  "the worker dies",
+  "another worker takes the run",
+  "the workflow runs from line one",
+  "recorded steps return their result",
+  "the first unrecorded step executes",
+]
+```
+
+## Resume.java
+
+```java
+import java.util.*;
+import java.util.function.Supplier;
+
+public class Resume {
+    static final List<String> history = new ArrayList<>();
+    static int position;
+
+    static String step(String name, Supplier<String> activity) {
+        if (position < history.size())
+            return history.get(position++);
+        System.out.println("  runs " + name);
+        String result = activity.get();
+        history.add(result);
+        position++;
+        return result;
+    }
+
+    static void enroll(boolean crash) {
+        position = 0;
+        String account = step("create-account", () -> "a-7");
+        String mailbox = step("create-mailbox", () -> account + "@school");
+        if (crash) throw new IllegalStateException("power cut");
+        step("welcome", () -> "sent to " + mailbox);
+    }
+
+    public static void main(String[] args) {
+        for (boolean crash : new boolean[] {true, false}) {
+            System.out.println("start, recorded=" + history.size());
+            try {
+                enroll(crash);
+            } catch (IllegalStateException e) {
+                System.out.println("  " + e.getMessage());
+            }
+        }
+        System.out.println(history);
+    }
+}
+```
+
+```output
+start, recorded=0
+  runs create-account
+  runs create-mailbox
+  power cut
+start, recorded=2
+  runs welcome
+[a-7, a-7@school, sent to a-7@school]
+```
+
+```notes
+10 = "Already recorded: returns without calling the activity."
+22 = "The crash comes after two recorded steps."
+```
+
+## incidente-onboarding.log
+
+{{quiz:c1-incident-1}}
+
+# Code that must repeat itself exactly
+
+- Replay only works if the code asks for the same activities, in the same order.
+- Anything that can differ between two runs enters through a recorded step.
+- Changing code with runs still open needs a version.
+
+## idea.md
+
+```md
+# The same path, every time
+- The engine compares what the code asks now with what the history recorded. If they differ, the run stops advancing with a **non-determinism** error.
+- Sources of drift: clock, dice, random ids, environment variable, configuration, database, network, order between threads.
+- Rule: the workflow decides; whoever looks outside is an activity, or the engine's own function for it (time, dice, id).
+- Changing code: adding, removing or reordering calls breaks replay for runs already started. Some engines offer **version** markers in the code; others keep the old code serving the old runs.
+```
+
+## Drift.java
+
+```java
+import java.util.*;
+
+public class Drift {
+    static String replay(List<String> history, List<String> asked) {
+        for (int i = 0; i < history.size(); i++) {
+            if (!asked.get(i).equals(history.get(i)))
+                return "diverged at step " + (i + 1) + ": recorded "
+                    + history.get(i) + ", asked " + asked.get(i);
+        }
+        return "ok";
+    }
+
+    static List<String> order(int hour) {
+        String notice = hour < 12 ? "morning-note" : "evening-note";
+        return List.of("reserve", notice, "charge");
+    }
+
+    public static void main(String[] args) {
+        var history = List.of("reserve", "morning-note");
+        System.out.println(replay(history, order(11)));
+        System.out.println(replay(history, order(15)));
+    }
+}
+```
+
+```output
+ok
+diverged at step 2: recorded morning-note, asked evening-note
+```
+
+```notes
+14 = "The clock picks the activity: replayed in the afternoon, the path changes."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-deploy.log
+
+{{quiz:c2-incident-1}}
+
+# Activities run at least once
+
+- The crash can come after the effect and before the record; then the activity runs again.
+- Each activity has a timeout and a retry policy; a long one sends a **heartbeat**.
+- Long waits become engine timers, not a `sleep` on your thread.
+
+## idea.md
+
+```md
+# The effect happened, the record did not
+- Between "the other service did it" and "the history noted it" there is a gap. Dying there repeats the activity: the **at least once** of guaranteed delivery.
+- Pass the service a key that identifies the **business operation**, as in the idempotency master.
+- Retry with backoff and errors that must not repeat: the policy sits on the activity (see Resilience).
+- A long activity sends **heartbeats**: a sign of life, with its own timeout between one beat and the next.
+- **Durable timer**: "wait 30 days" is a record in the engine; no thread sits waiting.
+```
+
+## FailureGap.java
+
+```java
+public class FailureGap {
+    static int deliveries;
+
+    static boolean attempt(int number) {
+        deliveries++;                    // the effect on the world
+        boolean recorded = number > 1;   // the 1st dies before saving
+        System.out.println("attempt " + number
+            + ": deliveries=" + deliveries + " recorded=" + recorded);
+        return recorded;
+    }
+
+    public static void main(String[] args) {
+        int number = 1;
+        while (!attempt(number)) number++;
+    }
+}
+```
+
+```output
+attempt 1: deliveries=1 recorded=false
+attempt 2: deliveries=2 recorded=true
+```
+
+```notes
+5 = "The effect leaves your process before the engine knows."
+```
+
+## incidente-video.log
+
+{{quiz:c3-incident-1}}
+
+# Workflow and saga
+
+- A durable workflow is a good home for an orchestrated saga: state and deadlines are already kept.
+- Compensation is still your code, and there is no isolation.
+- The engine has a cost, and not every flow repays it.
+
+## idea.md
+
+```md
+# What the engine does and what stays with you
+- In a hand-written saga you keep the current step in a table, reread it, schedule deadlines. The engine does that part.
+- It does **not** invent the compensation, unsend an e-mail or hide the intermediate state from others (see distributed transactions).
+- Compensation is a list in the workflow itself, undone from the last step back to the first.
+- An activity that gave up by timeout may have done its work. No answer is not "no".
+- Cost: one more system to run, latency per recorded step and the determinism rules.
+```
+
+```panel
+kind = "table"
+title = "Hand-written saga or workflow"
+caption = "Who does what."
+header = ["Task", "By hand", "Durable workflow"]
+rows = [
+  ["remember the current step", "your table", "the engine"],
+  ["deadlines and retries", "your scheduler", "the engine"],
+  ["undo", "you", "you"],
+]
+```
+
+## incidente-pedido.log
+
+{{quiz:c4-incident-1}}

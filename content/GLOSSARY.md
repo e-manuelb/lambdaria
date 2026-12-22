@@ -421,6 +421,10 @@ if the PT word has more than one meaning.
 | aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
+| execução durável | durable execution | engines such as Temporal keep a history and replay the code |
+| latência de cauda | tail latency | the slowest percentiles; not `tail call` |
+| omissão coordenada | coordinated omission | a load test that stops sending while it waits |
+| requisição de reserva | hedged request | a second copy of a slow read sent to another replica |
 | árvore de decisão | decision tree |  |
 | aviso | warning | |
 | badalada | stroke | one strike of the clock |

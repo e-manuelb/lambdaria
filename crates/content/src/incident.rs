@@ -87,6 +87,7 @@ pub struct IncidentStory {
 /// Loads every incident under `dir` (`content/project/`), by id. A tree
 /// with no `incidents/` folder has none.
 pub(crate) fn load(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<Incident> {
+    let before = errors.len();
     let mut incidents = Vec::new();
     for folder in subdirs(dir, errors) {
         let name = folder_name(&folder);
@@ -102,13 +103,21 @@ pub(crate) fn load(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<Incident> 
             incidents.extend(load_incident(incident_dir, errors));
         }
     }
+    if errors.len() > before {
+        // A tree with a load error never reaches `check`, so everything
+        // that was read, from every folder, is checked here.
+        let mut report = Report::default();
+        for incident in &incidents {
+            check_incident(incident, &mut report);
+        }
+        errors.append(&mut report.errors);
+    }
     incidents
 }
 
 fn load_incident(dir: PathBuf, errors: &mut Vec<ContentError>) -> Option<Incident> {
     // Read all three files before giving up, so one run reports every
     // problem of the folder.
-    let before = errors.len();
     let meta = read_toml(&dir, "meta.toml", errors);
     let mut texts = BTreeMap::new();
     for (lang, name) in [(Lang::Pt, "pt.md"), (Lang::En, "en.md")] {
@@ -118,19 +127,11 @@ fn load_incident(dir: PathBuf, errors: &mut Vec<ContentError>) -> Option<Inciden
     }
     // Book ch. 6 (`?` on `Option`): no `meta.toml`, no incident; the reason
     // is already in `errors`.
-    let incident = Incident {
+    Some(Incident {
         meta: meta?,
         dir,
         texts,
-    };
-    if errors.len() > before {
-        // A tree with a load error never reaches `check`, so what was read
-        // of this folder is checked here.
-        let mut report = Report::default();
-        check_incident(&incident, &mut report);
-        errors.append(&mut report.errors);
-    }
-    Some(incident)
+    })
 }
 
 fn load_text(
@@ -241,7 +242,13 @@ fn summary_problems(lang: Lang, text: &str) -> Vec<ErrorKind> {
         return vec![ErrorKind::SummaryMissing { lang }];
     }
     let mut problems = Vec::new();
-    if text.contains(['\n', '\r']) {
+    // Unicode has more line breaks than `\n` and `\r`: vertical tab, form
+    // feed, next line, line separator and paragraph separator.
+    // Book ch. 8 (strings): a `char` is any Unicode scalar value, written
+    // `\u{...}` by its number.
+    if text.contains([
+        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+    ]) {
         problems.push(ErrorKind::SummaryLineBreak { lang });
     }
     // Book ch. 8 (strings): `len` would count bytes, and an accented letter

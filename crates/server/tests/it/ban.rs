@@ -556,6 +556,15 @@ fn routes() -> Vec<Row> {
         row("POST", "/me/profile", &profile_body(), Closed),
         row("GET", "/me/blocks", "", Closed),
         row("POST", "/me/blocks/{handle}/remove", "{}", Closed),
+        // Without a sanction, so nothing is appealed here.
+        row(
+            "POST",
+            "/me/appeal",
+            "{}",
+            OpenToABan(StatusCode::BAD_REQUEST),
+        ),
+        row("GET", "/me/reports", "", Closed),
+        row("POST", "/me/reports/seen", "{}", Closed),
         row("POST", "/me/progress/claim", "{}", Closed),
         row("GET", "/me/build", "", Closed),
         row("POST", "/me/build/link", "{}", Closed),
@@ -581,6 +590,8 @@ fn routes() -> Vec<Row> {
         row("GET", "/mod/reports/{id}", "", Closed),
         row("POST", "/mod/reports/{id}/decide", "{}", Closed),
         row("POST", "/mod/sanctions/{id}/lift", "{}", Closed),
+        row("GET", "/mod/appeals", "", Closed),
+        row("POST", "/mod/appeals/{id}/decide", "{}", Closed),
         row("GET", "/mod/history", "", Closed),
         row("GET", "/mod/moderators", "", Closed),
         row("POST", "/mod/moderators", "{}", Closed),
@@ -763,7 +774,7 @@ async fn me_shows_the_ban_and_the_mute(pool: PgPool) {
         // The whole object: not who gave it, nor a report.
         assert_eq!(
             me[field],
-            json!({"kind": kind, "rule": "spam", "message": TOLD, "ends_at": ends_at})
+            json!({"id": id, "kind": kind, "rule": "spam", "message": TOLD, "ends_at": ends_at})
         );
     }
     // The rest of the answer is as it was.

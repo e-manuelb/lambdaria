@@ -308,6 +308,25 @@ fn a_summary_is_one_line() {
     }
 }
 
+/// Every character that starts a new line somewhere, not only `\n` and `\r`.
+#[test]
+fn unicode_line_breaks_also_break_a_summary() {
+    let (root, incident) = copy("summary-unicode-lines");
+    let file = incident.join("meta.toml");
+    // TOML escapes for U+2028, U+2029, U+0085, VT and FF.
+    for escape in ["\\u2028", "\\u2029", "\\u0085", "\\u000B", "\\u000C"] {
+        write_summary(
+            &incident,
+            &format!("[summary]\npt = \"Lento.\"\nen = \"Slow.{escape}Very.\"\n"),
+        );
+        assert_eq!(
+            kinds_in(&root, &file),
+            [ErrorKind::SummaryLineBreak { lang: Lang::En }],
+            "{escape}"
+        );
+    }
+}
+
 #[test]
 fn a_summary_has_a_limit_in_characters() {
     assert_eq!(SUMMARY_CHARS, 120);
@@ -355,6 +374,38 @@ fn a_bad_summary_is_reported_next_to_a_missing_file() {
             ErrorKind::SummaryMissing { lang: Lang::En }
         ]
     );
+}
+
+/// A folder with a load error does not hide the problems of the others, be
+/// it read before them or after them (folders are read by name).
+#[test]
+fn a_broken_folder_does_not_hide_the_other_folders() {
+    for (broken, other) in [
+        ("retry-storm", "slow-database"),
+        ("slow-database", "retry-storm"),
+    ] {
+        let (root, _) = copy("broken-neighbour");
+        let dir = root.join("project/incidents");
+        fs::remove_file(dir.join(broken).join("en.md")).unwrap();
+        write_summary(&dir.join(other), "[summary]\npt = \"Lento.\"\n");
+        let found: Vec<(PathBuf, ErrorKind)> = check::run(&root)
+            .errors
+            .into_iter()
+            .map(|e| (e.path, e.kind))
+            .collect();
+        // The whole list, so a problem reported twice fails too.
+        assert_eq!(
+            found,
+            [
+                (dir.join(broken), ErrorKind::MissingFile("en.md")),
+                (
+                    dir.join(other).join("meta.toml"),
+                    ErrorKind::SummaryMissing { lang: Lang::En }
+                ),
+            ],
+            "broken: {broken}"
+        );
+    }
 }
 
 /// The game's own incidents, not the invented ones.

@@ -96,7 +96,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 ## Global Constraints
 
 - **The plan is approved** (see Status). The server line needs only M2 (done); the visual tasks also wait for the Task 2 reference. It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
-- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18, 21A and 21B) is made ready and approved by QA, but its merge waits for the owner. After Task 21A, a task that changes what we keep adds or corrects one line, in PT and EN, in the same PR as the code.
+- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18, 21A and 21B) is made ready and approved by QA, but its merge waits for the owner. After Task 21A, a task that changes what we keep adds or corrects one line, in PT and EN, in the same PR as the code. One exception: Task 13 stores the appeal (text, dates and outcome) and when a report was decided and seen, but its policy line ships in Task 7B's PR, in PT and EN, so the owner approves both at once. The line says what we keep, that deleting the account erases the text, and that the dates and the outcome stay with the sanction (ADR 048). No appeal screen (Task 14) enters `main` before that line.
 - **Carried over from M0–M4.5:**
   - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
   - English in the repository; PT text only in `pt` Fluent files and `docs/legal/*.pt.md`;
@@ -346,7 +346,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 7B: Holding a report (server, policy)
 
-**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. No other task waits for it.
+**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. Task 14 waits for it, to merge, and so do Tasks 15 and 16, which come after 14 in the client line.
 
 **Open gap:** a held report when the reporter deletes their account (ADR 048). The owner must settle it before this task.
 
@@ -354,7 +354,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
-**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so.
+**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so. The policy also gains the line about Task 13's appeals (see Global Constraints).
 
 - [ ] **Step 1: Failing tests.** `held_report_is_not_purged`, `only_the_owner_holds_and_releases`.
 - [ ] **Step 2: Implement.**
@@ -467,15 +467,16 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 
 **Not visual:** QA only. Starts after Task 7A; can run in parallel with Tasks 9 to 12. **Conflict risk:** migration, `auth/routes.rs`, `privacy.rs`.
 
-**Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `tests/it/appeals.rs`; modify `routes.rs`, `auth/routes.rs`, `privacy.rs`.
+**Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `auth/moderation.rs` (the player's routes), `tests/it/appeals.rs`, `tests/logs/appeal_logs.rs`; modify `shared/moderation.rs`, `routes.rs`, `auth/routes.rs`, `privacy.rs`.
 
 **Behavior:**
-- `POST /me/appeal`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player.
-- `GET /mod/appeals` and `POST /mod/appeals/{id}/decide`: owner only; keep, or lift. An appeal is never decided automatically. The player sees "kept" or "lifted".
-- `GET /me/reports`: the player's own reports from the last 30 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen` clears it. If the reported account is gone, the answer is the same `not_acted` text, so it reveals nothing.
-- The appeal joins the export of its author. `reports_filed` gains `decided_at`; `status` already goes out.
+- `POST /me/appeal`, body `{sanction, text}`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player. `/me` gives the `id` of the active ban and mute.
+- `/me` gains `appeals`: the player's appeals, without the text, while the sanction is active and for 30 days after the decision. The player sees "kept" or "lifted".
+- `GET /mod/appeals?after=<id>` and `POST /mod/appeals/{id}/decide`, body `{outcome}`: owner only; keep, or lift. An appeal is never decided automatically, and leaves the list when its sanction is over. An owner neither sees nor decides their own.
+- `GET /me/reports`: the player's own reports from the last 30 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen`, body `{ids}` (up to 100), clears it for those reports, so an answer that arrived after the list was read stays news. If the reported account is deleted, the answer is `not_acted`, the same as for a dismissed report, even if the list showed `acted` before.
+- The appeal joins the export of its author. `reports_filed` gains `decided_at`; `status` already goes out. Deleting the account erases the text of its appeals (ADR 048).
 
-- [ ] **Step 1: Failing tests.** `one_appeal_per_sanction`, `banned_can_appeal`, `cannot_appeal_someone_elses`, `only_the_owner_decides`, `lifting_by_appeal_opens_at_once`, `reporter_sees_outcome_only`, `appeal_in_export`, `no_appeal_text_in_logs`.
+- [ ] **Step 1: Failing tests.** `one_appeal_per_sanction`, `banned_can_appeal`, `cannot_appeal_someone_elses`, `only_the_owner_decides`, `lifting_by_appeal_opens_at_once`, `reporter_sees_outcome_only`, `appeal_in_export`, `deleting_the_account_erases_the_appeal_text`, `no_appeal_text_in_logs`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): appeals and report outcomes`
 
@@ -485,7 +486,7 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 
 ### Task 14: Appeals and the reporter's answer (client)
 
-**Visual:** QA and Designer. Starts after Tasks 10, 12 and 13. **Conflict risk:** `account_menu.rs`, `main.ftl`.
+**Visual:** QA and Designer. Starts after Tasks 10, 12 and 13, and merges after Task 7B's policy line (see Global Constraints). **Conflict risk:** `account_menu.rs`, `main.ftl`.
 
 **Files:** create `ui/moderation/appeals.rs`; modify `ui/{sanction,account_menu}.rs`, `api.rs`, both `main.ftl`.
 
@@ -663,9 +664,9 @@ It names no button of the build mode, so the interface can rename them.
 **Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates); if the terms change, `crates/shared/src/account.rs` (`TERMS_VERSION`) and Task 19's summary keys.
 
 - [ ] **Step 1: Check** every line against the code and the records of Task 20.
-- [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted; appeals, whose text goes with the account; question reports (90 days after closing, or 1 year after they were sent), if that slice is not cut.
+- [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted; question reports (90 days after closing, or 1 year after they were sent), if that slice is not cut.
 - [ ] **Step 3: Raise `TERMS_VERSION` if the terms changed.** On staging, that is the first real run of Task 19.
-- [ ] **Step 4: Commit.** `docs(legal): sanctions and appeals in the policy and terms`
+- [ ] **Step 4: Commit.** `docs(legal): sanctions in the policy and terms`
 
 **Done when:** no line says less or more than the code does, the tests of Task 21A pass, and the owner merged.
 
@@ -754,7 +755,7 @@ It names no button of the build mode, so the interface can rename them.
 - **Start:** 1. Task 2 comes after the M4.6 reference; the server line does not wait for it.
 - **Server line:** 3 → 4 → 5 → 6 → 7A. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17. 7B comes after 21A.
 - **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7A and 9) → 12 → 14 → 15 → 16.
-- **Privacy line:** 17 → 18 → 20; 19 after 10; 21A right after 8 and before 7B; 21B at the end, after 20. The owner merges 7B, 18, 21A and 21B.
+- **Privacy line:** 17 → 18 → 20; 19 after 10; 21A right after 8 and before 7B; 14 merges after 7B, which brings the appeals line; 21B at the end, after 20. The owner merges 7B, 18, 21A and 21B.
 - **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7A is merged; Task 23 also needs 18 (the retention job).
 - **Last:** 25.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
