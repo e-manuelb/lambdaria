@@ -40,6 +40,11 @@ track = "go"
 name = "pilha.go"
 command = "go run pilha.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pilha.ts"
+command = "node pilha.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -127,6 +132,26 @@ role = "example"
 lang = "go"
 command = "go run soma_aninhada.go"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-export.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-5"
+
+[[chapters.variants.files]]
+name = "soma-aninhada.ts"
+role = "example"
+lang = "typescript"
+command = "node soma-aninhada.ts"
+
 [[chapters]]
 index = 3
 
@@ -155,6 +180,11 @@ command = "python3 fibonacci.py"
 track = "go"
 name = "fibonacci.go"
 command = "go run fibonacci.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fibonacci.ts"
+command = "node fibonacci.ts"
 
 [[chapters]]
 index = 4

@@ -225,6 +225,43 @@ dobrou n, trabalho x4
 14 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
 ```
 
+```typescript name=selecao.ts
+let comparacoes = 0;
+
+function selecao(a: number[]): void {
+  for (let i = 0; i < a.length - 1; i++) {
+    let menor = i;
+    for (let j = i + 1; j < a.length; j++) {
+      comparacoes++;
+      if (a[j] < a[menor]) menor = j;
+    }
+    [a[i], a[menor]] = [a[menor], a[i]];
+  }
+}
+
+function contar(n: number): number {
+  const emOrdem = Array.from({ length: n }, (_, i) => i);
+  comparacoes = 0;
+  selecao(emOrdem); // lista JA em ordem
+  return comparacoes;
+}
+
+const [mil, doisMil] = [contar(1000), contar(2000)];
+console.log(`n = 1000: ${mil}`);
+console.log(`n = 2000: ${doisMil}`);
+console.log(`dobrou n, trabalho x${Math.round(doisMil / mil)}`);
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+dobrou n, trabalho x4
+```
+
+```notes
+6 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
+```
+
 # O pivô decide
 
 - Quicksort: escolho um pivô, separo menores e maiores e repito em cada lado até sobrar grupo de 0 ou 1 item.
@@ -559,6 +596,81 @@ pivo sorteado:   659 comparacoes, pilha 13
 38 = "Em produção, uso `slices.Sort`, não um quicksort feito à mão."
 39 = "Cada chamada dentro de outra soma um nível. Com o pivô ruim, são 100 chamadas esperando ao mesmo tempo."
 45 = "Leva o sorteado para o começo; o resto do código não muda."
+```
+
+```typescript name=pivo-sorteado.ts
+// mesma receita do java.util.Random, com semente fixa
+function javaRandom(semente: bigint): (limite: number) => number {
+  const mascara = (1n << 48n) - 1n;
+  let estado = (semente ^ 0x5DEECE66Dn) & mascara;
+  const proximo = () => {
+    estado = (estado * 0x5DEECE66Dn + 0xBn) & mascara;
+    return Number(estado >> 17n); // 31 bits
+  };
+  // sorteia de 0 a limite - 1
+  return (limite) => {
+    if ((limite & (limite - 1)) === 0)
+      return Math.floor((limite * proximo()) / 2 ** 31);
+    for (;;) {
+      const bits = proximo();
+      const resto = bits % limite;
+      if (bits - resto + (limite - 1) < 2 ** 31) return resto;
+    }
+  };
+}
+
+let sortear = javaRandom(42n);
+let comparacoes = 0;
+let pilhaMax = 0;
+
+function quick(
+  a: number[],
+  ini: number,
+  fim: number,
+  sorteado: boolean,
+  nivel: number,
+): void {
+  pilhaMax = Math.max(pilhaMax, nivel);
+  if (ini >= fim) return;
+  if (sorteado) troca(a, ini, ini + sortear(fim - ini + 1));
+  const pivo = a[ini];
+  let i = ini;
+  for (let j = ini + 1; j <= fim; j++) {
+    comparacoes++;
+    if (a[j] < pivo) troca(a, ++i, j);
+  }
+  troca(a, ini, i);
+  quick(a, ini, i - 1, sorteado, nivel + 1);
+  quick(a, i + 1, fim, sorteado, nivel + 1);
+}
+
+function troca(a: number[], x: number, y: number): void {
+  [a[x], a[y]] = [a[y], a[x]];
+}
+
+function rodar(sorteado: boolean): string {
+  const emOrdem = Array.from({ length: 100 }, (_, i) => i);
+  comparacoes = pilhaMax = 0;
+  sortear = javaRandom(42n);
+  quick(emOrdem, 0, 99, sorteado, 1); // JA ordenada
+  return `${comparacoes} comparacoes, pilha ${pilhaMax}`;
+}
+
+console.log("100 itens ja em ordem");
+console.log(`pivo = primeiro: ${rodar(false)}`);
+console.log(`pivo sorteado:   ${rodar(true)}`);
+```
+
+```output
+100 itens ja em ordem
+pivo = primeiro: 4950 comparacoes, pilha 100
+pivo sorteado:   659 comparacoes, pilha 13
+```
+
+```notes
+2 = "`Math.random` não aceita semente: uso a receita do Java."
+34 = "O sorteado vai para o começo."
+43 = "Pivô ruim: 100 chamadas esperam juntas."
 ```
 
 ## incidente-pilha.log
@@ -1025,6 +1137,116 @@ quicksort:  28672 escritas
 60 = "É isso que faz o merge sort estável: no empate, o da esquerda, que veio antes, sai primeiro."
 ```
 
+```typescript name=merge-sort.ts
+let escritas = 0;
+
+function mergeSort(
+  a: number[],
+  mesa: number[],
+  ini: number,
+  fim: number,
+): void {
+  if (fim <= ini) return; // 1 item
+  const meio = Math.floor((ini + fim) / 2);
+  mergeSort(a, mesa, ini, meio);
+  mergeSort(a, mesa, meio + 1, fim);
+  intercala(a, mesa, ini, meio, fim);
+}
+
+function intercala(
+  a: number[],
+  mesa: number[],
+  ini: number,
+  meio: number,
+  fim: number,
+): void {
+  for (let k = ini; k <= fim; k++) {
+    mesa[k] = a[k]; // copia para a mesa
+    escritas++;
+  }
+  let i = ini;
+  let j = meio + 1;
+  for (let k = ini; k <= fim; k++) {
+    escritas++;
+    if (i > meio) a[k] = mesa[j++];
+    else if (j > fim) a[k] = mesa[i++];
+    else if (mesa[j] < mesa[i]) a[k] = mesa[j++];
+    else a[k] = mesa[i++]; // empate: esquerda
+  }
+}
+
+// mesma receita do java.util.Random, com semente fixa
+function javaRandom(semente: bigint): (limite: number) => number {
+  const mascara = (1n << 48n) - 1n;
+  let estado = (semente ^ 0x5DEECE66Dn) & mascara;
+  const proximo = () => {
+    estado = (estado * 0x5DEECE66Dn + 0xBn) & mascara;
+    return Number(estado >> 17n); // 31 bits
+  };
+  // sorteia de 0 a limite - 1
+  return (limite) => {
+    if ((limite & (limite - 1)) === 0)
+      return Math.floor((limite * proximo()) / 2 ** 31);
+    for (;;) {
+      const bits = proximo();
+      const resto = bits % limite;
+      if (bits - resto + (limite - 1) < 2 ** 31) return resto;
+    }
+  };
+}
+
+let sortear = javaRandom(42n);
+
+function troca(a: number[], x: number, y: number): void {
+  [a[x], a[y]] = [a[y], a[x]];
+  escritas += 2;
+}
+
+function quick(a: number[], ini: number, fim: number): void {
+  if (ini >= fim) return;
+  troca(a, ini, ini + sortear(fim - ini + 1));
+  const pivo = a[ini];
+  let i = ini;
+  for (let j = ini + 1; j <= fim; j++) {
+    if (a[j] < pivo) troca(a, ++i, j);
+  }
+  troca(a, ini, i);
+  quick(a, ini, i - 1);
+  quick(a, i + 1, fim);
+}
+
+const oito = [38, 27, 43, 3, 9, 82, 10, 3];
+mergeSort(oito, [], 0, 7);
+console.log(oito);
+
+const listaM = Array.from({ length: 2000 }, (_, i) => i);
+sortear = javaRandom(7n);
+for (let i = listaM.length - 1; i > 0; i--) troca(listaM, i, sortear(i + 1));
+const listaQ = [...listaM];
+
+escritas = 0;
+mergeSort(listaM, [], 0, 1999);
+console.log(`merge sort: ${escritas} escritas`);
+escritas = 0;
+sortear = javaRandom(42n);
+quick(listaQ, 0, 1999);
+console.log(`quicksort:  ${escritas} escritas`);
+```
+
+```output
+[
+   3,  3,  9, 10,
+  27, 38, 43, 82
+]
+merge sort: 43904 escritas
+quicksort:  28672 escritas
+```
+
+```notes
+24 = "Cada nível copia n itens para a mesa e de volta: é aqui que mora o custo fixo."
+34 = "É isto que deixa o merge sort estável: no empate, sai primeiro o da esquerda, que chegou antes."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas na mesma lista de 2.000 embaralhada"
@@ -1034,7 +1256,6 @@ items = [
   { label = "quicksort sorteado", value = 28672.0, color = "ok", text = "28.672" },
 ]
 ```
-
 
 # Ordenar no backend Java
 
@@ -1361,6 +1582,76 @@ Caio dia 1
 
 {{quiz:c4-incident-4}}
 
+# Ordenação no backend Node {track=js-ts}
+
+- `sort()` muda o array e o devolve; `toSorted()` devolve uma cópia. Os dois são estáveis.
+- Números pedem `(a, b) => a - b`.
+- Duas chaves: encadeio com `||`.
+- ORDER BY sem desempate único repete ou pula itens na paginação.
+- Acima do work_mem a ordenação vai para o disco; LIMIT permite top-N heapsort.
+
+## ideia.md
+
+```md
+# Ordenar um array
+- **`sort(compare)`** reordena o array; **`toSorted(compare)`** monta um novo.
+- O V8 usa **TimSort**, **estável**.
+- `compare(a, b)`: negativo põe a antes, positivo põe b antes, zero é empate.
+- Sem `compare`, os itens são comparados como strings.
+- `localeCompare` segue as regras de um idioma.
+```
+
+```panel
+kind = "table"
+title = "Qual chamada"
+header = ["Chamada", "Devolve", "Estável?"]
+rows = [
+  ["`sort`", "o mesmo array", "sim"],
+  ["`toSorted`", "um array novo", "sim"],
+]
+```
+
+## pedidos.ts
+
+```typescript
+type Pedido = { cliente: string; dia: number };
+
+const pedidos: Pedido[] = [
+  { cliente: "Bia", dia: 12 },
+  { cliente: "Ana", dia: 9 },
+  { cliente: "Bia", dia: 3 },
+  { cliente: "Ana", dia: 15 },
+  { cliente: "Caio", dia: 1 },
+];
+
+const emOrdem = pedidos.toSorted(
+  (a, b) => a.cliente.localeCompare(b.cliente, "pt-BR") || a.dia - b.dia,
+);
+
+for (const { cliente, dia } of emOrdem) console.log(`${cliente} dia ${dia}`);
+console.log("o original ainda comeca com", pedidos[0].cliente);
+console.log("sem comparacao:", [10, 9, 1].toSorted());
+```
+
+```output
+Ana dia 9
+Ana dia 15
+Bia dia 3
+Bia dia 12
+Caio dia 1
+o original ainda comeca com Bia
+sem comparacao: [ 1, 10, 9 ]
+```
+
+```notes
+12 = "Nomes empatados: o `localeCompare` dá 0 e o `||` passa para o dia."
+17 = "Comparados como texto: '10' vem antes de '9'."
+```
+
+## incidente-catalogo.log
+
+{{quiz:c4-incident-5}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Sorts de verdade escolhem o pivô por amostra, como a mediana de três; o introsort troca para heapsort quando a pilha passa de um limite proporcional a log n.
@@ -1563,6 +1854,65 @@ func main() {
 ```notes
 32 = "O heap tem só k itens: cada passagem custa log k, não log N."
 38 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
+```
+
+```typescript name=merge-k.ts
+type Topo = { valor: number; corrida: number };
+
+// o Node nao traz fila de prioridade: um min-heap minimo num array
+const heap: Topo[] = [];
+
+function inserir(topo: Topo): void {
+  let i = heap.push(topo) - 1;
+  while (i > 0) {
+    const pai = (i - 1) >> 1;
+    if (heap[pai].valor <= heap[i].valor) return;
+    [heap[i], heap[pai]] = [heap[pai], heap[i]];
+    i = pai;
+  }
+}
+
+function retirar(): Topo {
+  const menor = heap[0];
+  const fim = heap.pop()!;
+  if (heap.length > 0) heap[0] = fim;
+  for (let i = 0; ; ) {
+    let filho = 2 * i + 1;
+    const direito = filho + 1;
+    if (direito < heap.length && heap[direito].valor < heap[filho].valor) {
+      filho = direito;
+    }
+    if (filho >= heap.length || heap[i].valor <= heap[filho].valor) return menor;
+    [heap[i], heap[filho]] = [heap[filho], heap[i]];
+    i = filho;
+  }
+}
+
+// no disco
+const corridas = [[3, 17, 40], [1, 8, 22, 50], [5, 9], [2, 30, 31]];
+const prox = corridas.map(() => 1);
+corridas.forEach((valores, corrida) => inserir({ valor: valores[0], corrida }));
+
+const saida: number[] = [];
+while (heap.length > 0) {
+  const { valor, corrida } = retirar();
+  saida.push(valor);
+  if (prox[corrida] < corridas[corrida].length) {
+    inserir({ valor: corridas[corrida][prox[corrida]++], corrida });
+  }
+}
+console.log(saida.join(" "));
+console.log(`${saida.length} itens passaram pelo heap de ${corridas.length}`);
+```
+
+```output
+1 2 3 5 8 9 17 22 30 31 40 50
+12 itens passaram pelo heap de 4
+```
+
+```notes
+4 = "O heap guarda só k itens: cada passo custa log k, não log N."
+39 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
 ```
 
 ```panel

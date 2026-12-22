@@ -225,6 +225,43 @@ n doubled, work x4
 14 = "Runs in full even if the list is already in order: selection doesn't notice."
 ```
 
+```typescript name=selection.ts
+let comparisons = 0;
+
+function selection(a: number[]): void {
+  for (let i = 0; i < a.length - 1; i++) {
+    let smallest = i;
+    for (let j = i + 1; j < a.length; j++) {
+      comparisons++;
+      if (a[j] < a[smallest]) smallest = j;
+    }
+    [a[i], a[smallest]] = [a[smallest], a[i]];
+  }
+}
+
+function count(n: number): number {
+  const sorted = Array.from({ length: n }, (_, i) => i);
+  comparisons = 0;
+  selection(sorted); // list ALREADY in order
+  return comparisons;
+}
+
+const [thousand, twoK] = [count(1000), count(2000)];
+console.log(`n = 1000: ${thousand}`);
+console.log(`n = 2000: ${twoK}`);
+console.log(`n doubled, work x${Math.round(twoK / thousand)}`);
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+n doubled, work x4
+```
+
+```notes
+6 = "Runs in full even if the list is already in order: selection doesn't notice."
+```
+
 # The pivot decides
 
 - Quicksort: I pick a pivot, split the smaller from the bigger and repeat on each side until a group of 0 or 1 item is left.
@@ -559,6 +596,81 @@ random pivot:  659 comparisons, stack 13
 38 = "In production: `slices.Sort`, not a hand-made quicksort."
 39 = "Each nested call adds a level. With the bad pivot, 100 calls wait at once."
 45 = "Moves the drawn one to the start; the rest of the code doesn't change."
+```
+
+```typescript name=random-pivot.ts
+// same recipe as java.util.Random, with a fixed seed
+function javaRandom(seed: bigint): (bound: number) => number {
+  const mask = (1n << 48n) - 1n;
+  let state = (seed ^ 0x5DEECE66Dn) & mask;
+  const next = () => {
+    state = (state * 0x5DEECE66Dn + 0xBn) & mask;
+    return Number(state >> 17n); // 31 bits
+  };
+  // draws from 0 to bound - 1
+  return (bound) => {
+    if ((bound & (bound - 1)) === 0)
+      return Math.floor((bound * next()) / 2 ** 31);
+    for (;;) {
+      const bits = next();
+      const rest = bits % bound;
+      if (bits - rest + (bound - 1) < 2 ** 31) return rest;
+    }
+  };
+}
+
+let draw = javaRandom(42n);
+let comparisons = 0;
+let maxStack = 0;
+
+function quick(
+  a: number[],
+  lo: number,
+  hi: number,
+  random: boolean,
+  level: number,
+): void {
+  maxStack = Math.max(maxStack, level);
+  if (lo >= hi) return;
+  if (random) swap(a, lo, lo + draw(hi - lo + 1));
+  const pivot = a[lo];
+  let i = lo;
+  for (let j = lo + 1; j <= hi; j++) {
+    comparisons++;
+    if (a[j] < pivot) swap(a, ++i, j);
+  }
+  swap(a, lo, i);
+  quick(a, lo, i - 1, random, level + 1);
+  quick(a, i + 1, hi, random, level + 1);
+}
+
+function swap(a: number[], x: number, y: number): void {
+  [a[x], a[y]] = [a[y], a[x]];
+}
+
+function run(random: boolean): string {
+  const sorted = Array.from({ length: 100 }, (_, i) => i);
+  comparisons = maxStack = 0;
+  draw = javaRandom(42n);
+  quick(sorted, 0, 99, random, 1); // ALREADY sorted
+  return `${comparisons} comparisons, stack ${maxStack}`;
+}
+
+console.log("100 items already in order");
+console.log(`pivot = first: ${run(false)}`);
+console.log(`random pivot:  ${run(true)}`);
+```
+
+```output
+100 items already in order
+pivot = first: 4950 comparisons, stack 100
+random pivot:  659 comparisons, stack 13
+```
+
+```notes
+2 = "`Math.random` takes no seed: Java's recipe instead."
+34 = "The drawn one goes to the start."
+43 = "Bad pivot: 100 calls wait at once."
 ```
 
 ## incidente-pilha.log
@@ -1025,6 +1137,116 @@ quicksort:  28672 writes
 60 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
 ```
 
+```typescript name=merge-sort.ts
+let writes = 0;
+
+function mergeSort(
+  a: number[],
+  desk: number[],
+  lo: number,
+  hi: number,
+): void {
+  if (hi <= lo) return; // 1 item
+  const mid = Math.floor((lo + hi) / 2);
+  mergeSort(a, desk, lo, mid);
+  mergeSort(a, desk, mid + 1, hi);
+  merge(a, desk, lo, mid, hi);
+}
+
+function merge(
+  a: number[],
+  desk: number[],
+  lo: number,
+  mid: number,
+  hi: number,
+): void {
+  for (let k = lo; k <= hi; k++) {
+    desk[k] = a[k]; // copy to the desk
+    writes++;
+  }
+  let i = lo;
+  let j = mid + 1;
+  for (let k = lo; k <= hi; k++) {
+    writes++;
+    if (i > mid) a[k] = desk[j++];
+    else if (j > hi) a[k] = desk[i++];
+    else if (desk[j] < desk[i]) a[k] = desk[j++];
+    else a[k] = desk[i++]; // tie: left
+  }
+}
+
+// same recipe as java.util.Random, with a fixed seed
+function javaRandom(seed: bigint): (bound: number) => number {
+  const mask = (1n << 48n) - 1n;
+  let state = (seed ^ 0x5DEECE66Dn) & mask;
+  const next = () => {
+    state = (state * 0x5DEECE66Dn + 0xBn) & mask;
+    return Number(state >> 17n); // 31 bits
+  };
+  // draws from 0 to bound - 1
+  return (bound) => {
+    if ((bound & (bound - 1)) === 0)
+      return Math.floor((bound * next()) / 2 ** 31);
+    for (;;) {
+      const bits = next();
+      const rest = bits % bound;
+      if (bits - rest + (bound - 1) < 2 ** 31) return rest;
+    }
+  };
+}
+
+let draw = javaRandom(42n);
+
+function swap(a: number[], x: number, y: number): void {
+  [a[x], a[y]] = [a[y], a[x]];
+  writes += 2;
+}
+
+function quick(a: number[], lo: number, hi: number): void {
+  if (lo >= hi) return;
+  swap(a, lo, lo + draw(hi - lo + 1));
+  const pivot = a[lo];
+  let i = lo;
+  for (let j = lo + 1; j <= hi; j++) {
+    if (a[j] < pivot) swap(a, ++i, j);
+  }
+  swap(a, lo, i);
+  quick(a, lo, i - 1);
+  quick(a, i + 1, hi);
+}
+
+const eight = [38, 27, 43, 3, 9, 82, 10, 3];
+mergeSort(eight, [], 0, 7);
+console.log(eight);
+
+const merged = Array.from({ length: 2000 }, (_, i) => i);
+draw = javaRandom(7n);
+for (let i = merged.length - 1; i > 0; i--) swap(merged, i, draw(i + 1));
+const quicked = [...merged];
+
+writes = 0;
+mergeSort(merged, [], 0, 1999);
+console.log(`merge sort: ${writes} writes`);
+writes = 0;
+draw = javaRandom(42n);
+quick(quicked, 0, 1999);
+console.log(`quicksort:  ${writes} writes`);
+```
+
+```output
+[
+   3,  3,  9, 10,
+  27, 38, 43, 82
+]
+merge sort: 43904 writes
+quicksort:  28672 writes
+```
+
+```notes
+24 = "Each level copies n items to the desk and back: this is where the fixed cost lives."
+34 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
+```
+
 ```panel
 kind = "bars"
 title = "Writes on the same shuffled list of 2,000"
@@ -1034,7 +1256,6 @@ items = [
   { label = "random quicksort", value = 28672.0, color = "ok", text = "28,672" },
 ]
 ```
-
 
 # Sorting in the Java backend
 
@@ -1361,6 +1582,76 @@ Caio day 1
 
 {{quiz:c4-incident-4}}
 
+# Sorting in the Node backend {track=js-ts}
+
+- `sort()` changes the array and returns it; `toSorted()` returns a copy. Both are stable.
+- Numbers need `(a, b) => a - b`.
+- Two keys: chain them with `||`.
+- ORDER BY with no unique tiebreaker repeats or skips items on pages.
+- Over work_mem, sorting goes to disk; LIMIT allows top-N heapsort.
+
+## ideia.md
+
+```md
+# Sorting an array
+- **`sort(compare)`** reorders the array; **`toSorted(compare)`** builds a new one.
+- V8 uses **TimSort**, **stable**.
+- `compare(a, b)`: negative puts a first, positive puts b first, zero is a tie.
+- With no `compare`, items are compared as strings.
+- `localeCompare` follows a language's rules.
+```
+
+```panel
+kind = "table"
+title = "Which call"
+header = ["Call", "Returns", "Stable?"]
+rows = [
+  ["`sort`", "the same array", "yes"],
+  ["`toSorted`", "a new array", "yes"],
+]
+```
+
+## orders.ts
+
+```typescript
+type Order = { customer: string; day: number };
+
+const orders: Order[] = [
+  { customer: "Bia", day: 12 },
+  { customer: "Ana", day: 9 },
+  { customer: "Bia", day: 3 },
+  { customer: "Ana", day: 15 },
+  { customer: "Caio", day: 1 },
+];
+
+const sorted = orders.toSorted(
+  (a, b) => a.customer.localeCompare(b.customer, "en-US") || a.day - b.day,
+);
+
+for (const { customer, day } of sorted) console.log(`${customer} day ${day}`);
+console.log("original still starts with", orders[0].customer);
+console.log("no compare function:", [10, 9, 1].toSorted());
+```
+
+```output
+Ana day 9
+Ana day 15
+Bia day 3
+Bia day 12
+Caio day 1
+original still starts with Bia
+no compare function: [ 1, 10, 9 ]
+```
+
+```notes
+12 = "When the names tie, `localeCompare` gives 0 and `||` moves on to the day."
+17 = "Compared as text: '10' comes before '9'."
+```
+
+## incidente-catalogo.log
+
+{{quiz:c4-incident-5}}
+
 # Going deeper: what the interviewer digs into
 
 - Real sorts pick the pivot from a sample, like the median of three; introsort switches to heapsort when the stack goes past a limit proportional to log n.
@@ -1563,6 +1854,65 @@ func main() {
 ```notes
 32 = "The heap holds only k items: each pass costs log k, not log N."
 38 = "Takes the smallest; below, puts back the next one from the same run."
+```
+
+```typescript name=merge-k.ts
+type Head = { value: number; run: number };
+
+// Node ships no priority queue: a tiny min-heap in an array
+const heap: Head[] = [];
+
+function offer(head: Head): void {
+  let i = heap.push(head) - 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (heap[parent].value <= heap[i].value) return;
+    [heap[i], heap[parent]] = [heap[parent], heap[i]];
+    i = parent;
+  }
+}
+
+function poll(): Head {
+  const top = heap[0];
+  const last = heap.pop()!;
+  if (heap.length > 0) heap[0] = last;
+  for (let i = 0; ; ) {
+    let child = 2 * i + 1;
+    const right = child + 1;
+    if (right < heap.length && heap[right].value < heap[child].value) {
+      child = right;
+    }
+    if (child >= heap.length || heap[i].value <= heap[child].value) return top;
+    [heap[i], heap[child]] = [heap[child], heap[i]];
+    i = child;
+  }
+}
+
+// on disk
+const runs = [[3, 17, 40], [1, 8, 22, 50], [5, 9], [2, 30, 31]];
+const next = runs.map(() => 1);
+runs.forEach((values, run) => offer({ value: values[0], run }));
+
+const out: number[] = [];
+while (heap.length > 0) {
+  const { value, run } = poll();
+  out.push(value);
+  if (next[run] < runs[run].length) {
+    offer({ value: runs[run][next[run]++], run });
+  }
+}
+console.log(out.join(" "));
+console.log(`${out.length} items went through a heap of ${runs.length}`);
+```
+
+```output
+1 2 3 5 8 9 17 22 30 31 40 50
+12 items went through a heap of 4
+```
+
+```notes
+4 = "The heap holds only k items: each pass costs log k, not log N."
+39 = "Takes the smallest; below, puts back the next one from the same run."
 ```
 
 ```panel
