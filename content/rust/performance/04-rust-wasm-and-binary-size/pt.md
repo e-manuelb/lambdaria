@@ -34,9 +34,9 @@ desc = "Compare o tamanho em `gzip -9`, que é o que o jogador baixa, e agrupe o
 
 ````md
 # Alvos e `wasm32-unknown-unknown`
-- `cargo build` gera código para a máquina em que você está, o host. `--target <triple>` pede outra. Um triple se lê cpu-fornecedor-sistema, como em `x86_64-unknown-linux-gnu`. O primeiro exemplo divide três.
-- `wasm32-unknown-unknown` é WebAssembly: ponteiros de 32 bits, então um módulo endereça no máximo 4 GiB, e nenhum sistema. A `std` ainda compila, mas tudo o que precisa de sistema operacional (arquivos, threads, sockets, o relógio) é um substituto que falha ou dá pânico. As funções do navegador entram pelo wasm-bindgen.
-- Instale o alvo uma vez; a saída vai para `target/wasm32-unknown-unknown/`. Não rodados aqui:
+- `cargo build` gera código para a sua máquina, o host. `--target <triple>` pede outra. Um triple se lê cpu-fornecedor-sistema, como em `x86_64-unknown-linux-gnu`, às vezes mais a ABI. O primeiro exemplo divide três.
+- `wasm32-unknown-unknown` é WebAssembly: ponteiros de 32 bits, então um módulo endereça no máximo 4 GiB, e nenhum sistema. A `std` ainda compila, mas o que precisa de sistema operacional (arquivos, threads, sockets, o relógio) é um substituto que falha ou dá pânico. Funções do navegador entram pelo wasm-bindgen.
+- Instale o alvo uma vez; a saída vai para `target/wasm32-unknown-unknown/`. Não rodados:
 
 ```bash
 rustup target add wasm32-unknown-unknown

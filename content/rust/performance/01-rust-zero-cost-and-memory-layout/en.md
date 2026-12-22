@@ -319,7 +319,7 @@ LeanEvent: 16 bytes
 - `Option<T>` needs a place to write "nothing". When `T` has a niche, `None` goes there: the null address in `Option<&T>` and `Option<Box<T>>`, so the option costs no byte.
 - A type with no spare value, like `u32`, makes `Option` add a tag, rounded up by the alignment: `Option<u32>` is 8 bytes, `Option<NonZeroU32>` is 4.
 - Niches nest: `Option<Option<bool>>` fits in a byte. The language promises the null-address case for references, `Box` and the `NonZero` types; for `bool` it works today, without a promise.
-- To say "nothing here", prefer these types to a sentinel like 0 or a separate `bool`.
+- To say "nothing here", prefer a niche to a sentinel like 0 or a separate `bool`.
 - See it in Lambdaria: `State` in `crates/shared/src/path.rs` holds `heading: Option<Dir>`. `Dir` has eight variants in one byte, so `None` takes a spare value.
 ```
 

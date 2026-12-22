@@ -319,7 +319,7 @@ EventoMagro: 16 bytes
 - O `Option<T>` precisa de um lugar para escrever "nada". Quando o `T` tem um nicho, o `None` vai para lá: o endereço nulo em `Option<&T>` e `Option<Box<T>>`, e a opção não custa byte.
 - Um tipo sem valor sobrando, como `u32`, faz o `Option` acrescentar uma etiqueta, arredondada pelo alinhamento: `Option<u32>` tem 8 bytes, `Option<NonZeroU32>` tem 4.
 - Os nichos se aninham: `Option<Option<bool>>` cabe num byte. A linguagem promete o caso do endereço nulo para referências, `Box` e os tipos `NonZero`; no `bool` vale hoje, sem promessa.
-- Para dizer "nada aqui", prefira esses tipos a uma sentinela como 0 ou a um `bool` à parte.
+- Para dizer "nada aqui", prefira um nicho a uma sentinela como 0 ou a um `bool` à parte.
 - Veja no Lambdaria: o `State` em `crates/shared/src/path.rs` guarda `heading: Option<Dir>`. O `Dir` tem oito variantes num byte: sobra valor para o `None`.
 ```
 
