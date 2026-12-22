@@ -1,6 +1,6 @@
 +++
 title = "Wrapping and inspecting errors"
-npc = "Mistress Odile Chainwright"
+npc = "Master Odile Chainwright"
 hello = [
   "A message tells a person what happened. A chain lets the program ask what happened, link by link.",
   "Keep the links your callers need, and cut the ones that strangers should never see.",
