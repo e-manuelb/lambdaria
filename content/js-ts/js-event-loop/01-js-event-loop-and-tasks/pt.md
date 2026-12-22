@@ -178,7 +178,7 @@ micro de B
 ```md
 # Os extras do Node
 - O loop passa por fases: timers, callbacks pendentes, poll (I/O), check (`setImmediate`) e close.
-- `process.nextTick(fn)` tem fila própria. Num callback, roda antes das microtarefas de promise. Use pouco.
+- `process.nextTick(fn)` tem fila própria. Num callback de timer ou I/O, roda antes das microtarefas de promise. Use pouco.
 - `setImmediate(fn)` roda na fase check, logo depois do poll. Por isso, dentro de um callback de I/O, sempre vem antes de um `setTimeout(fn, 0)`.
 - No módulo principal, `setTimeout(fn, 0)` contra `setImmediate(fn)` pode dar qualquer ordem: depende de quanto o Node demorou para iniciar. Nunca conte com ela.
 - Veja a documentação do Node.js, "The Node.js Event Loop" e "Process".

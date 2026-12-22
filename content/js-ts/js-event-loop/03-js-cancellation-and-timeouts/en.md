@@ -9,7 +9,7 @@ after = "Well stopped. Give every wait a limit, hand the signal to whoever does 
 
 [techniques.bound-waits-with-abortsignal-timeout]
 name = "Bound every wait with `AbortSignal.timeout`"
-desc = "A call with no limit can wait forever. Give it a signal from `AbortSignal.timeout`, with a margin of about twenty times the usual time."
+desc = "A call with no limit can hang for minutes. Give it a signal from `AbortSignal.timeout`, with a margin of about twenty times the usual time."
 
 [techniques.pass-the-signal-down]
 name = "Pass the signal down"

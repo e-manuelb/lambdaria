@@ -9,7 +9,7 @@ after = "Bem parado. Dê um limite a toda espera, entregue o signal a quem faz o
 
 [techniques.bound-waits-with-abortsignal-timeout]
 name = "Limite toda espera com `AbortSignal.timeout`"
-desc = "Uma chamada sem limite pode esperar para sempre. Dê a ela um signal de `AbortSignal.timeout`, com margem de umas vinte vezes o tempo normal."
+desc = "Uma chamada sem limite pode ficar presa por minutos. Dê a ela um signal de `AbortSignal.timeout`, com margem de umas vinte vezes o tempo normal."
 
 [techniques.pass-the-signal-down]
 name = "Passe o signal adiante"
