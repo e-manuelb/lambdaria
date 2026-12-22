@@ -16,7 +16,8 @@ The client's `dist/` also carries two files that Trunk copies from
 itself is `no-cache`, so a deploy shows up on the next load).
 
 The jobs run in this order: image, server, client. The client goes last so a
-new client never talks to an old server. Before the server job restarts the
+new client never talks to an old server. The image job retries a failed push
+(3 attempts), but not the build. Before the server job restarts the
 server, it imports the lesson content (and the quiz, once it can read it)
 with the new image; a failed import stops the deploy there (see "Content and
 the quiz"). The server job ends by calling `/health` through Cloudflare and
@@ -338,7 +339,7 @@ fails, and staging keeps what it had until the next green commit.
 
 | Run shows | Why |
 |---|---|
-| skipped | the `ci` run did not succeed |
+| skipped | the `ci` run did not succeed, or was not for a push to this repository (a fork's run, for one) |
 | cancelled | a newer run replaced it while it waited in the queue |
 | failed, "Not published: ..." | the commit is older than the published one, or the published commit or the head of `main` could not be read |
 | failed, another step | the deploy itself failed |
@@ -353,8 +354,9 @@ concurrency group, which holds one running and one waiting run; a newer run
 replaces the waiting one. With merges every 10 minutes, `ci` on `main` still
 runs one commit after another, so a result arrives about every `ci` duration
 (22 to 35 minutes), and each green one is published a few minutes later,
-within the hour. Runs whose `ci` did not succeed use their own group, so
-they never replace a waiting deploy. A `ci` run that fails delays staging by
+within the hour. Only green runs for a push to this repository enter the
+deploy queue; every other run uses its own group, so it never replaces a
+waiting deploy. A `ci` run that fails delays staging by
 one more run.
 
 The gate's tests (`.github/scripts/deploy-gate-test.sh`, with a fake `ssh`
