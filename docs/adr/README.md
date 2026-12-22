@@ -69,3 +69,5 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 048 | [Moderation evidence and retention](048-moderation-evidence-retention.md) | Accepted | 2026-12-22 |
 | 049 | [Accepting new terms](049-accepting-new-terms.md) | Accepted | 2026-12-22 |
 | 050 | [Question reports](050-question-reports.md) | Accepted | 2026-12-22 |
+| 051 | [The interface's theme is one set of CSS properties, chosen by the sky](051-interface-theme-follows-the-sky.md) | Accepted | 2026-12-22 |
+| 052 | [Fonts are subset, renamed when needed, and served from our origin](052-self-hosted-fonts.md) | Accepted | 2026-12-22 |

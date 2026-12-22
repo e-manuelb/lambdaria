@@ -8,6 +8,14 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 ## Unreleased
 
+### M4.6 · Interface refresh
+
+#### Added
+
+- Colours for Light and Night, following the sky, and three open fonts served
+  from our own origin (ADRs 051 and 052). The screens still have their old
+  look and change one at a time.
+
 ### M4.5 · Build mode
 
 #### Added
