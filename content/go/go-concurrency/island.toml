@@ -1,4 +1,4 @@
 id = "go-concurrency"
 order = 5
 atlas_regions = []
-bosses = []
+bosses = ["go-leaked-goroutine"]

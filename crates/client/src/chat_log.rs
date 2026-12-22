@@ -452,6 +452,14 @@ impl Gate {
     }
 }
 
+/// Whether pressing Enter leaves the chat field, back to walking, when
+/// `draft` is what the field still holds: on a wide screen, once the text
+/// went out or there was none. A text that did not go out keeps the focus,
+/// to try again; a phone keeps it always, so its keyboard stays up.
+pub fn leaves_field(wide: bool, draft: &str) -> bool {
+    wide && draft.trim().is_empty()
+}
+
 /// The phone's chat sheet height in CSS pixels for a window `w`×`h`, or 0
 /// on a wide screen (the desktop panel sits beside the scene). As drawn:
 /// 44% of the height (at most 340 px), 38% under 700 px; with the on-screen
@@ -810,6 +818,14 @@ mod tests {
             // What the field shows after a refusal is that refusal's text.
             assert_eq!(gate.field(0).key(), refusal_key(reason), "{reason:?}");
         }
+    }
+
+    #[test]
+    fn enter_leaves_the_field_on_desktop_only() {
+        assert!(leaves_field(true, ""), "sent, or nothing to send");
+        assert!(leaves_field(true, "  "), "blank is nothing to send");
+        assert!(!leaves_field(true, "oi"), "not sent: try again");
+        assert!(!leaves_field(false, ""), "a phone keeps its keyboard");
     }
 
     #[test]

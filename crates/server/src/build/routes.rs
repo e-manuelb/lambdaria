@@ -636,6 +636,7 @@ fn incident_views(
                 needs_stage: incident.needs_stage,
                 state,
                 title: Some(incident.title.clone()),
+                summary: incident.summary.clone(),
                 link,
                 closed_issue,
             })
@@ -659,6 +660,7 @@ fn not_offered(catalog: &Catalog, lang: Lang, results: &[StoredResult]) -> Vec<I
             id: incident.id.clone(),
             title: incident.title.clone(),
             needs_stage: incident.needs_stage,
+            summary: incident.summary.clone(),
         })
         .collect()
 }

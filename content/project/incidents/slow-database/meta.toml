@@ -1,2 +1,6 @@
 id = "slow-database"
 needs_stage = 6
+
+[summary]
+pt = "Os tickets demoram uma eternidade para abrir. Não há erros: as pessoas esperam e clicam de novo."
+en = "Tickets take forever to open. There are no errors: people wait, click again and wait more."

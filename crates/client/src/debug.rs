@@ -1996,6 +1996,7 @@ fn profile_screen(passed: u8, shown: bool, fixed: bool) -> lambdaria_shared::bui
             needs_stage: 3,
             state: IncidentState::Closed,
             title: None,
+            summary: None,
             link: None,
             closed_issue: None,
         }]
@@ -2024,7 +2025,8 @@ fn profile_screen(passed: u8, shown: bool, fixed: bool) -> lambdaria_shared::bui
 /// The On call tab of `?build=oncall-<state>` (M4.5 Task 20): `no-project`,
 /// `list` (closed, open, offered and locked), `available`, `empty` (every
 /// incident locked), `none-left`, `offering`, `stage-refused`, `stale`,
-/// `offline`, `error` (how an offer ends) or `long` (long titles).
+/// `offline`, `error` (how an offer ends) or `long` (long titles). The
+/// summaries are the real ones, from `content/project/incidents/`.
 fn oncall_demo(
     state: &str,
     lang: Lang,
@@ -2049,19 +2051,35 @@ fn oncall_demo(
             id: "unbounded-query".to_string(),
             title: pick("Consulta sem limite", "Unbounded query"),
             needs_stage: 2,
+            summary: Some(pick(
+                "Um cliente pequeno, com três tickets, reclama que a lista leva segundos para abrir.",
+                "A small customer, with three tickets, complains that the list takes seconds to open.",
+            )),
         },
         IncidentPreview {
             id: "pool-exhausted".to_string(),
             title: pick("Pool de conexões esgotado", "Connection pool exhausted"),
             needs_stage: 6,
+            summary: Some(pick(
+                "Abrir um ticket falha ou leva vários segundos, e o serviço inteiro parece morto.",
+                "Opening a ticket fails or takes many seconds, and the whole service looks dead.",
+            )),
         },
         IncidentPreview {
             id: "dup-events".to_string(),
             title: pick("Eventos duplicados", "Duplicate events"),
             needs_stage: 5,
+            summary: Some(pick(
+                "Na sexta à tarde, muitos clientes receberam cada notificação duas vezes.",
+                "On Friday afternoon, many customers got every notification twice.",
+            )),
         },
     ];
-    let seen = |id: &str, title: String, needs_stage: u8, state: IncidentState| {
+    let seen = |id: &str,
+                title: String,
+                summary: Option<String>,
+                needs_stage: u8,
+                state: IncidentState| {
         let repo = RepoRef {
             owner: ACCOUNT_LOGIN.to_string(),
             name: "tickets-rust".to_string(),
@@ -2075,17 +2093,26 @@ fn oncall_demo(
                 .then(|| incident_issue_url(&repo, &title, &story, id)),
             closed_issue: (state == IncidentState::Closed).then_some(12),
             title: Some(title),
+            summary,
         }
     };
     let closed = seen(
         "slow-db",
         pick("Banco lento", "Slow database"),
+        Some(pick(
+            "Os tickets demoram uma eternidade para abrir. Não há erros: as pessoas esperam e clicam de novo.",
+            "Tickets take forever to open. There are no errors: people wait, click again and wait more.",
+        )),
         3,
         IncidentState::Closed,
     );
     let open = seen(
         "retry-storm",
         pick("Tempestade de novas tentativas", "Retry storm"),
+        Some(pick(
+            "O time que recebe os seus eventos teve uma queda e diz que o seu serviço não parou de bater na porta.",
+            "The team that receives your events had an outage and says your service kept knocking.",
+        )),
         3,
         IncidentState::Open { issue: 15 },
     );
@@ -2099,6 +2126,7 @@ fn oncall_demo(
         seen(
             &incident.id,
             incident.title.clone(),
+            incident.summary.clone(),
             incident.needs_stage,
             IncidentState::Offered,
         )

@@ -171,8 +171,8 @@ fn link_id(incident: &str) -> String {
     format!("oncall-open-{incident}")
 }
 
-/// One incident: its insignia (in colour once fixed), title, stage, state
-/// and its link on GitHub, when it has one.
+/// One incident: its insignia (in colour once fixed), title, summary, stage,
+/// state and its link on GitHub, when it has one.
 fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> impl IntoView {
     let n = || Arg::Num(i64::from(row.needs_stage));
     let issue_link = |issue: u32| {
@@ -220,6 +220,9 @@ fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> impl IntoVi
                 inner_html=incident_insignia(earned, 2)></span>
             <div class="it">
                 <b>{row.title.clone()}</b>
+                // Book ch. 6 (`Option`): `map` on `None` stays `None`, and
+                // Leptos draws nothing for it, not even an empty `<p>`.
+                {row.summary.clone().map(|summary| view! { <p>{summary}</p> })}
                 <p class="sey">{t_args(l, "oncall-needs", &[("n", n())])}</p>
                 {link.map(|link| view! { <div class="iact">{link}</div> })}
             </div>

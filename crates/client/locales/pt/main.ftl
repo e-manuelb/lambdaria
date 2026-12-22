@@ -120,6 +120,7 @@ chat-input = Mensagem para a praça
 chat-input-room = Mensagem para a sala
 chat-placeholder = Escreva uma mensagem
 chat-placeholder-desktop = Enter para conversar
+chat-placeholder-desktop-focused = Esc para voltar a andar
 chat-send = Enviar
 chat-joined = { $name } chegou na praça
 chat-joined-room = { $name } chegou na sala

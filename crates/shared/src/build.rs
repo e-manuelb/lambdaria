@@ -264,6 +264,10 @@ pub struct IncidentView {
     // an old and a new side of the wire still understand each other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// What people see going wrong, in one line and in the player's
+    /// language; `None` from a server older than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     /// While the incident is only offered: GitHub's new-issue page, filled
     /// in ([`new_issue_url`]), so its link survives a page reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,6 +288,9 @@ pub struct IncidentPreview {
     pub title: String,
     /// The stage the project must have passed before this incident.
     pub needs_stage: u8,
+    /// As in [`IncidentView::summary`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 /// One linked project, as the project screen shows it.
