@@ -5,7 +5,9 @@
 # It runs the scripts of the `server` job, in order and as the workflow has
 # them, up to the last step that uploads settings, with fake `ssh` and `scp`
 # first on PATH that only record their calls: no network, no VM. As in
-# Actions, the first failing step ends the run.
+# Actions, each step gets only the variables its own `env:` block declares,
+# with a fake value for the secret named there, and the first failing step
+# ends the run.
 set -euo pipefail
 
 workflow="$(cd "$(dirname "$0")/../workflows" && pwd)/deploy-staging.yml"
@@ -23,44 +25,81 @@ FAKE
   chmod +x "$tmp/bin/$tool"
 done
 
-# One file per `run:` script of the server job, numbered in workflow order.
+# One file per `run:` script of the server job, numbered in workflow order,
+# and next to it NN.env with the step's `VARIABLE SECRET_NAME` pairs.
 # Left out: the two steps before the check that only call a script of their
 # own and change nothing on the VM (SSH setup, deploy gate).
 awk -v dir="$tmp/steps" '
-  /^  [a-z]+:$/ { server = ($0 == "  server:"); run = 0 }
+  function script() { file = sprintf("%s/%02d", dir, ++n); printf "%s", vars > (file ".env") }
+  /^  [a-z]+:$/ { server = ($0 == "  server:"); run = env = 0 }
   !server || done { next }
   /^      - name: / {
-    name = substr($0, 15); run = 0
+    name = substr($0, 15); run = env = 0; vars = ""
     if (last) done = 1
     if (name == "Upload the backup settings") last = 1
     skip = (name == "Configure SSH" || name == "Check that this commit may be published")
     next
   }
   skip { next }
-  /^        run: \|$/ { run = 1; file = sprintf("%s/%02d", dir, ++n); next }
-  /^        run: / { file = sprintf("%s/%02d", dir, ++n); print substr($0, 14) > file; next }
+  /^        env:$/ { env = 1; run = 0; next }
+  env && /^          [A-Z0-9_]+: \$\{\{ secrets\.[A-Z0-9_]+ \}\}$/ {
+    variable = $1; sub(/:$/, "", variable)
+    secret = $3; sub(/^secrets\./, "", secret)
+    vars = vars variable " " secret "\n"; next
+  }
+  env && /^          / {
+    print "FAIL env line that is not a secret, unknown to this test: " $0 > "/dev/stderr"
+    bad = 1; exit 1
+  }
+  { env = 0 }
+  /^        run: \|$/ { run = 1; script(); next }
+  /^        run: / { run = 0; script(); print substr($0, 14) > file; next }
   run && /^          / { print substr($0, 11) > file; next }
   run && NF { run = 0 }
-  END { if (!last) exit 1 }
-' "$workflow" || { echo "FAIL the step \"Upload the backup settings\" was not found"; exit 1; }
-steps=("$tmp"/steps/*)
+  END { if (bad || !last) exit 1 }
+' "$workflow" || { echo "FAIL the server job's steps up to \"Upload the backup settings\" could not be read"; exit 1; }
+steps=("$tmp"/steps/[0-9][0-9])
 if [ "${#steps[@]}" -lt 4 ]; then
   echo "FAIL the steps of the server job were not found"
   exit 1
 fi
 
-# check <name> <pass|fail> [VARIABLE=value]: runs the steps with valid
-# settings, one of them replaced.
+# One SECRET_NAME=value per secret the steps may read; all valid.
+valid=(
+  STAGING_GITHUB_CLIENT_ID=Iv1.abc
+  STAGING_GITHUB_CLIENT_SECRET=abc123
+  STAGING_LOGIN_ALLOWLIST='*'
+  STAGING_OWNERS=1
+  STAGING_ORIGIN_CERT=cert
+  STAGING_ORIGIN_KEY=key
+  STAGING_R2_ACCOUNT_ID=abc123
+  STAGING_R2_ACCESS_KEY_ID=abc123
+  STAGING_R2_SECRET_ACCESS_KEY=abc123
+  STAGING_R2_BUCKET=lambdaria-staging-backups
+)
+
+# check <name> <pass|fail> [SECRET_NAME=value]: runs the steps with valid
+# secrets, some of them replaced.
 check() {
-  local name=$1 want=$2 code=0 calls step
+  local name=$1 want=$2 code=0 calls step variable secret pair value found
+  local -a vars
   shift 2
   : > "$tmp/calls"
   for step in "${steps[@]}"; do
-    env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" \
-      GH_CLIENT_ID=Iv1.abc GH_CLIENT_SECRET=abc123 LOGIN_ALLOWLIST='*' OWNERS=1 \
-      ORIGIN_CERT=cert ORIGIN_KEY=key \
-      R2_ACCOUNT_ID=abc123 R2_ACCESS_KEY_ID=abc123 R2_SECRET_ACCESS_KEY=abc123 \
-      R2_BUCKET=lambdaria-staging-backups "$@" \
+    vars=("PATH=$tmp/bin:$PATH" "CALLS=$tmp/calls")
+    while read -r variable secret; do
+      found=
+      # The last match wins, so a replacement beats the valid value.
+      for pair in "${valid[@]}" "$@"; do
+        if [ "${pair%%=*}" = "$secret" ]; then value=${pair#*=} found=1; fi
+      done
+      if [ -z "$found" ]; then
+        echo "FAIL no fake value for the secret $secret"
+        exit 1
+      fi
+      vars+=("$variable=$value")
+    done < "$step.env"
+    env -i "${vars[@]}" \
       bash -eo pipefail "$step" > /dev/null 2>&1 < /dev/null || { code=$?; break; }
   done
   calls=$(($(wc -l < "$tmp/calls")))
@@ -74,15 +113,15 @@ check() {
 }
 
 check "valid settings are uploaded" pass
-check "empty backup settings are uploaded" pass R2_ACCOUNT_ID= R2_ACCESS_KEY_ID= R2_SECRET_ACCESS_KEY= R2_BUCKET=
-check "a trailing newline is accepted" pass R2_BUCKET=$'bucket\n'
-check "bad R2 account id: nothing sent" fail R2_ACCOUNT_ID='a b'
+check "empty backup settings are uploaded" pass STAGING_R2_ACCOUNT_ID= STAGING_R2_ACCESS_KEY_ID= STAGING_R2_SECRET_ACCESS_KEY= STAGING_R2_BUCKET=
+check "a trailing newline is accepted" pass STAGING_R2_BUCKET=$'bucket\n'
+check "bad R2 account id: nothing sent" fail STAGING_R2_ACCOUNT_ID='a b'
 # shellcheck disable=SC2016 # A literal `$`, on purpose.
-check "bad R2 access key id: nothing sent" fail R2_ACCESS_KEY_ID='a$b'
-check "bad R2 secret key: nothing sent" fail R2_SECRET_ACCESS_KEY=$'a\nb'
-check "bad R2 bucket: nothing sent" fail R2_BUCKET=Upper_Case
-check "bad login allowlist: nothing sent" fail LOGIN_ALLOWLIST=name
-check "too large owner id: nothing sent" fail OWNERS=9223372036854775808
+check "bad R2 access key id: nothing sent" fail STAGING_R2_ACCESS_KEY_ID='a$b'
+check "bad R2 secret key: nothing sent" fail STAGING_R2_SECRET_ACCESS_KEY=$'a\nb'
+check "bad R2 bucket: nothing sent" fail STAGING_R2_BUCKET=Upper_Case
+check "bad login allowlist: nothing sent" fail STAGING_LOGIN_ALLOWLIST=name
+check "too large owner id: nothing sent" fail STAGING_OWNERS=9223372036854775808
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures failure(s)"

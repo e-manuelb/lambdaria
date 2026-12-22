@@ -308,7 +308,8 @@ new content version in one transaction, active only if every check passes;
 the same trees twice are a no-op; two versions are kept. Its log has counts
 and digests only, never content or quiz text. If it fails, the deploy fails
 **before the server restarts**: staging keeps its previous image and its
-active content version.
+active content version. The database container may already have
+been recreated by then (see "Container logs").
 
 One case does not fail it: a quiz master or boss whose public folder is not
 in `content/` yet (its quiz pull request merged before the public one, and
@@ -417,10 +418,17 @@ The oldest lines are dropped; `docker compose logs` shows only what is left.
 `.github/scripts/compose-logs-test.sh` (run by `ci`) fails if a service has
 no limit.
 
-A change to these options applies only to a container that is created again:
-`up -d` recreates the services it names whose configuration changed, the
-database included (a short restart; the data stays in its volume), and the
-old container's log goes away with it.
+A change to these options applies only to a container that is created again,
+and the old container's log goes away with it. In a deploy that changes them:
+
+- **The database is recreated by the import step, not by `up -d`:**
+  `docker compose run --rm import` comes first and recreates `db`, which
+  `import` depends on. The old server is still running then, so it loses the
+  database for a moment, and the import has not passed yet. **If the import
+  fails, `db` has already been recreated** and the deploy stops there, with
+  the old server and Caddy running. The data stays in its volume.
+- `up -d` then recreates `server` and `caddy` (a short interruption), and
+  `start-backup.sh` recreates the backup services.
 
 ## Backups
 

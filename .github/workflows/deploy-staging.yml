@@ -304,9 +304,14 @@ jobs:
       # logs out again whatever happens, so no usable credential stays there.
       #
       # The import runs the new image against the new content and the quiz
-      # before anything restarts: if any check fails it writes nothing and
+      # before the server restarts: if any check fails it writes nothing and
       # exits non-zero, `&&` stops, and the running server keeps its image
       # and content. Its log has counts and digests only (ADR 029).
+      #
+      # The database is not covered by that: `run` starts the services
+      # `import` depends on, so when the `db` configuration changed it
+      # creates `db` again before the import, with the old server still
+      # running. A failed import leaves the new `db` container in place.
       #
       # `up` names the services that must run (server, db, caddy), so the
       # import (a compose profile) never starts with it; any failure there

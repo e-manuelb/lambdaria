@@ -3,7 +3,8 @@
 # with install.sh (only if Caddy accepts them), writes IMAGE_TAG (the commit
 # SHA) to /opt/lambdaria/.env, fetches the quiz with fetch-quiz.sh, runs
 # `docker compose pull`, then `docker compose run --rm import` (the content
-# import, which must pass before anything restarts), then `docker compose
+# import, which must pass before the server restarts; `run` also recreates
+# `db` first if its configuration changed), then `docker compose
 # up -d server db caddy`, reloads Caddy and then starts the backup services
 # with start-backup.sh, where a failure is only a warning. See docs/deploy.md.
 #
