@@ -1,0 +1,118 @@
+id = "js-promises-and-async-await"
+order = 2
+techniques = ["start-independent-work-together", "take-the-first-success-with-any", "cap-concurrency-with-a-pool"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#3b2618"
+shirt = "#c25b3f"
+pants = "#2f3f4f"
+hat = "#2f7a6b"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["js-async-errors", "js-event-loop-and-tasks"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cadeia.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "embrulhado.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "em_sequencia.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "juntas.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_laco.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_pagina.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "resolvedores.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_espelho.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pool.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_inundacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "convertida.ts"
+role = "example"
+lang = "typescript"

@@ -5,11 +5,11 @@
 
 ## Context
 
-Spec 9 asks for a moderation panel for the owner and appointed moderators. A role gives power over other players, so nobody may get it by accident, and a removal must work at once. Nothing here is built yet: M9 Tasks 4, 7, 8 and 11 will build it.
+Spec 9 asks for a moderation panel for the owner and appointed moderators. A role gives power over other players, so nobody may get it by accident, and a removal must work at once. M9 Tasks 4, 7, 8, 11 and 12 build it.
 
 ## Decision
 
-- **Owner:** set by configuration. `LAMBDARIA_OWNERS` lists numeric GitHub ids, parsed like the login allowlist. Empty or missing means nobody is owner. A malformed value makes the server refuse to start (Task 4).
+- **Owner:** set by configuration. `LAMBDARIA_OWNERS` lists numeric GitHub ids, separated by commas. Empty or missing means nobody is owner. A malformed value makes the server refuse to start (Task 4). **`*` is malformed here**: in the login allowlist it means everyone, and here it would make every account an owner.
 - **Moderators:** rows that the owner adds and removes in the panel (Task 8), and only adults the owner knows. The account must exist, have a finished profile and have no active ban.
 - **The role is read from the database on every request**, so a removal works on the next one. Hiding the panel in the client (Task 11) is a courtesy; the server refuses anyway.
 
@@ -24,7 +24,7 @@ Spec 9 asks for a moderation panel for the owner and appointed moderators. A rol
 | Decide appeals, appoint and remove moderators, hold reports | No | Yes |
 | Act on a moderator | No | Yes |
 
-- **Nobody acts on themself** or on the owner. A moderator does not act on another moderator.
+- **Nobody acts on themself** or on the owner, with one exception: only the owner sees a report about the owner, and can only dismiss it (Task 7). It stays in the history. A moderator does not act on another moderator.
 - **A moderator never sees a report about themself**, in the queue or by id (404). The owner does see it.
 - **A banned moderator loses the role** in the same transaction as the ban.
 
@@ -35,10 +35,9 @@ Alternatives that lost: none are given in the plan.
 - **Rule:** every `/mod` route will check the role on the server, on that request. A database error never gives more than the account had: the panel stays shut.
 - With no `LAMBDARIA_OWNERS` there is no panel.
 - A moderator may report a player and then decide that report. Both the report and the decision are stored.
-- **Open, before Task 7:** nobody acts on the owner, so the plan does not say who closes a report about the owner.
 - The code will live in `crates/server/src/moderation/` (Tasks 4, 7 and 8).
 
 ## Links
 
-- [M9 plan](../superpowers/plans/m9-moderation-privacy.md), question 2, Tasks 4, 7, 8 and 11.
+- [M9 plan](../superpowers/plans/m9-moderation-privacy.md), question 2, Tasks 4, 7, 8, 11 and 12.
 - Spec section 9. [ADR 023](023-accounts-sessions-github-login.md), [ADR 047](047-timed-sanctions.md).

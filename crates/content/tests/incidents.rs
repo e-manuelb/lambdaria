@@ -11,7 +11,7 @@ use lambdaria_content::bundle::{self, StoredOutline};
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::error::ErrorKind;
-use lambdaria_content::incident::{ISSUE_LINK_BYTES, STORY_WORDS};
+use lambdaria_content::incident::{ISSUE_LINK_BYTES, IncidentStory, STORY_WORDS, SUMMARY_CHARS};
 use lambdaria_content::lesson;
 use lambdaria_shared::content::Lang;
 
@@ -46,6 +46,14 @@ fn incident_file_parses() {
 
     let slow = &tree.incidents[1];
     assert_eq!(slow.meta.needs_stage, 0);
+    assert_eq!(
+        slow.meta.summary[&Lang::En],
+        "The list of tickets is slow & getting slower."
+    );
+    assert_eq!(
+        slow.meta.summary[&Lang::Pt],
+        "A lista de ingressos está lenta & piorando."
+    );
     let en = &slow.texts[&Lang::En];
     assert_eq!(en.title, "Tickets & orders: the list takes 9 seconds");
     assert!(en.story.starts_with("It is 3 a.m."), "{}", en.story);
@@ -81,6 +89,15 @@ fn each_language_stores_its_own_story() {
     assert_eq!(en.project_incidents[1].needs_stage, 0);
     assert!(en.project_incidents[1].title.starts_with("Tickets"));
     assert!(pt.project_incidents[1].title.starts_with("Ingressos"));
+    let summary = |stored: &StoredOutline| stored.project_incidents[1].summary.clone();
+    assert_eq!(
+        summary(&en).as_deref(),
+        Some("The list of tickets is slow & getting slower.")
+    );
+    assert_eq!(
+        summary(&pt).as_deref(),
+        Some("A lista de ingressos está lenta & piorando.")
+    );
 
     let json = serde_json::to_string(&en).unwrap();
     assert!(
@@ -88,6 +105,16 @@ fn each_language_stores_its_own_story() {
         "only one language per document"
     );
     assert_eq!(serde_json::from_str::<StoredOutline>(&json).unwrap(), en);
+}
+
+/// The server reads the stored document of the version it finds, which can
+/// be older than the summaries.
+#[test]
+fn a_story_stored_without_a_summary_still_reads() {
+    let old = r#"{"id":"slow-db","needs_stage":3,"title":"Slow","story":"It is."}"#;
+    let story: IncidentStory = serde_json::from_str(old).unwrap();
+    assert_eq!(story.summary, None);
+    assert_eq!(serde_json::to_string(&story).unwrap(), old);
 }
 
 #[test]
@@ -222,4 +249,134 @@ fn an_unknown_folder_in_project_is_an_error() {
     let (path, kind) = only_error(&root);
     assert_eq!(path, root.join("project/incident"));
     assert!(matches!(kind, ErrorKind::Naming(_)), "{kind:?}");
+}
+
+/// Replaces the `[summary]` table of the incident in `dir` with `table`.
+fn write_summary(dir: &Path, table: &str) {
+    let file = dir.join("meta.toml");
+    let source = fs::read_to_string(&file).unwrap();
+    // The first replacement may have left no table to cut at.
+    let rest = source.split("[summary]").next().unwrap();
+    fs::write(&file, format!("{rest}{table}")).unwrap();
+}
+
+/// Every error of a check, which must all be in `file`.
+fn kinds_in(root: &Path, file: &Path) -> Vec<ErrorKind> {
+    let errors = check::run(root).errors;
+    assert!(errors.iter().all(|e| e.path == file), "{errors:?}");
+    errors.into_iter().map(|e| e.kind).collect()
+}
+
+#[test]
+fn a_missing_or_blank_summary_is_refused_in_each_language() {
+    let (root, incident) = copy("summary-missing");
+    let file = incident.join("meta.toml");
+    let missing = |lang| ErrorKind::SummaryMissing { lang };
+    // No table, an empty one, and blank texts: one run names both.
+    for table in ["", "[summary]\n", "[summary]\npt = \"\"\nen = \" \\t\"\n"] {
+        write_summary(&incident, table);
+        assert_eq!(
+            kinds_in(&root, &file),
+            [missing(Lang::Pt), missing(Lang::En)],
+            "{table:?}"
+        );
+    }
+    for (table, lang) in [
+        ("[summary]\nen = \"Slow.\"\n", Lang::Pt),
+        ("[summary]\npt = \"Lento.\"\n", Lang::En),
+    ] {
+        write_summary(&incident, table);
+        assert_eq!(kinds_in(&root, &file), [missing(lang)]);
+    }
+    let message = missing(Lang::En).to_string();
+    assert!(message.contains("`en`"), "{message}");
+}
+
+#[test]
+fn a_summary_is_one_line() {
+    let (root, incident) = copy("summary-lines");
+    let file = incident.join("meta.toml");
+    for text in ["Slow.\\nVery.", "Slow.\\r\\nVery.", "Slow.\\n"] {
+        write_summary(
+            &incident,
+            &format!("[summary]\npt = \"Lento.\"\nen = \"{text}\"\n"),
+        );
+        assert_eq!(
+            kinds_in(&root, &file),
+            [ErrorKind::SummaryLineBreak { lang: Lang::En }],
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_summary_has_a_limit_in_characters() {
+    assert_eq!(SUMMARY_CHARS, 120);
+    let (root, incident) = copy("summary-long");
+    let file = incident.join("meta.toml");
+    // `é` takes two bytes: 120 of them are 240 bytes and still fit.
+    let write = |chars: usize| {
+        let text = "é".repeat(chars);
+        write_summary(
+            &incident,
+            &format!("[summary]\npt = \"{text}\"\nen = \"{text}\"\n"),
+        );
+    };
+    write(120);
+    assert_eq!(kinds_in(&root, &file), []);
+
+    write(121);
+    let long = |lang| ErrorKind::SummaryTooLong {
+        lang,
+        chars: 121,
+        limit: 120,
+    };
+    assert_eq!(kinds_in(&root, &file), [long(Lang::Pt), long(Lang::En)]);
+    let message = long(Lang::Pt).to_string();
+    assert!(message.contains("`pt`"), "{message}");
+    assert!(message.contains("121 characters (limit 120)"), "{message}");
+}
+
+/// A folder that does not load whole still has its summary checked, so the
+/// writer sees everything in one run.
+#[test]
+fn a_bad_summary_is_reported_next_to_a_missing_file() {
+    let (root, incident) = copy("summary-and-file");
+    fs::remove_file(incident.join("en.md")).unwrap();
+    write_summary(&incident, "[summary]\npt = \"Lento.\"\n");
+    let kinds: Vec<ErrorKind> = check::run(&root)
+        .errors
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ErrorKind::MissingFile("en.md"),
+            ErrorKind::SummaryMissing { lang: Lang::En }
+        ]
+    );
+}
+
+/// The game's own incidents, not the invented ones.
+#[test]
+fn the_real_incidents_have_their_summaries() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    let report = check::run(&root);
+    assert!(report.is_ok(), "{:?}", report.errors);
+    let tree = lesson::load_tree(&root).unwrap();
+    let ids: Vec<&str> = tree.incidents.iter().map(|i| i.meta.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "duplicate-events",
+            "pool-exhaustion",
+            "retry-storm",
+            "slow-database",
+            "unbounded-query"
+        ]
+    );
+    for incident in &tree.incidents {
+        assert_eq!(incident.meta.summary.len(), 2, "{}", incident.meta.id);
+    }
 }

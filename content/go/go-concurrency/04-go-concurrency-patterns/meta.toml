@@ -1,0 +1,131 @@
+id = "go-concurrency-patterns"
+order = 4
+techniques = ["bound-how-much-runs-at-once", "use-errgroup-for-goroutines-that-fail", "drain-or-cancel-every-pipeline-stage"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#ffdbac"
+hair = "#8a4b2a"
+shirt = "#7a2f4f"
+pants = "#1f3a4f"
+hat = "#2e6b5a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-wrapping-and-inspecting-errors", "go-context-and-cancellation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "grupo_trabalho.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "grupo_posicoes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_sem_limite.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "linha_etapas.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "parar_cedo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_importacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro_erro.go"
+role = "example"
+lang = "go"
+deps = ["x-sync"]
+
+[[chapters.files]]
+name = "definir_limite.go"
+role = "example"
+lang = "go"
+deps = ["x-sync"]
+
+[[chapters.files]]
+name = "incidente_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "portao_canal.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "ponderado.go"
+role = "example"
+lang = "go"
+deps = ["x-sync"]
+
+[[chapters.files]]
+name = "incidente_lote.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desligar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "esperar_com_prazo.go"
+role = "example"
+lang = "go"

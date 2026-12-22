@@ -880,7 +880,17 @@ track's project. The folder may be missing: then there are no incidents.
 # meta.toml
 id = "slow-database"  # the folder's name
 needs_stage = 3       # the stage the project must have passed, 0 to 8
+
+[summary]             # one line per language, both required
+pt = "Os tickets demoram para abrir."
+en = "Tickets take long to open."
 ```
+
+The summary shows under the title in the On call list; it is not in the
+GitHub issue. It is one line of plain text, with no line break and at most
+120 characters (characters, not bytes: an accented letter counts as one).
+It tells only the **symptom**, what people see going wrong. It never gives
+the cause, the fix or a hint of either: finding them is the exercise.
 
 `pt.md` and `en.md` are both required. The first line is `# Title`; the rest
 is the story in Markdown, at most 400 words. The stories are public.

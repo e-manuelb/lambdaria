@@ -1,0 +1,128 @@
+id = "go-channels-and-select"
+order = 2
+techniques = ["only-the-sender-closes-a-channel", "know-who-drains-a-buffer", "block-in-select-without-a-busy-default"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#141414"
+shirt = "#2f6f8f"
+pants = "#3b2f2f"
+hat = "#d9a441"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-goroutines-and-sync"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "entrega.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "sinal_fim.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esvaziar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "recebe_fechado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_logs.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tentar_receber.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "duas_fontes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_cpu.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "travado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "envio_fechado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_fechar.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_desligamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "goroutine_dona.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "catraca.go"
+role = "example"
+lang = "go"

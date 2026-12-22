@@ -1,0 +1,133 @@
+id = "go-context-and-cancellation"
+order = 3
+techniques = ["always-call-cancel", "stop-goroutines-on-ctx-done", "set-a-timeout-on-every-remote-call"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#5a3825"
+shirt = "#4f7d4a"
+pants = "#2b2b3a"
+hat = "#b9c4cc"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-channels-and-select"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "parar_trabalhador.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "saudar_visita.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_abandonadas.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "chamada_lenta.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "dar_motivo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_cancel.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_pagamento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "envio_vazado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "envia_ou_sai.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_goroutines.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "perfil_vazamento.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "depois_de.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "relatorio_vazamento.txt"
+role = "example"
+lang = "text"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "id_requisicao.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "desprendido.go"
+role = "example"
+lang = "go"

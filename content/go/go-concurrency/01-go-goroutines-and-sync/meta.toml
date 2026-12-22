@@ -1,0 +1,129 @@
+id = "go-goroutines-and-sync"
+order = 1
+techniques = ["wait-for-every-goroutine-you-start", "run-tests-with-race-detector", "guard-shared-data-with-a-mutex"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#c68642"
+hair = "#2b1b10"
+shirt = "#c2703d"
+pants = "#2e3a46"
+hat = "#8a2f2f"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-structs-and-methods", "go-defer-panic-recover"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sem_espera.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "grupo_espera.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_add.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conta_corrida.go"
+role = "example"
+lang = "go"
+command = "go run -race conta_corrida.go"
+
+[[chapters.files]]
+name = "posicoes_proprias.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_visitas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "placar_seguro.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "acessos_atomicos.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_trava.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "carregar_uma_vez.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "mapa_vistos.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_preparo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "publica_e_le.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "entrega.go"
+role = "example"
+lang = "go"

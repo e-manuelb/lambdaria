@@ -5,7 +5,7 @@
 
 ## Context
 
-Today every report goes after 30 days, even one nobody read (ADR 027), and deleting an account forgets everything about who it was (ADR 028). A ban could then be escaped by deleting the account. Nothing here is built yet: M9 Tasks 4, 7, 17 and 18 will build it.
+Today every report goes after 30 days, even one nobody read (ADR 027), and deleting an account forgets everything about who it was (ADR 028). A ban could then be escaped by deleting the account. M9 Tasks 4, 7, 17 and 18 build it.
 
 ## Decision
 
@@ -14,9 +14,12 @@ Today every report goes after 30 days, even one nobody read (ADR 027), and delet
 | Report nobody decided yet | 90 days after it was made |
 | Report dismissed | 30 days after the decision |
 | Report that led to a sanction | 90 days after the sanction ends |
+| Report closed by a name reset | 90 days after the decision |
 | Sanction and action history (no chat text) | 1 year after the sanction ends, or after the action |
 | Ordinary chat message | 30 days |
 
+- **A lifted sanction ends when it is lifted**, not on its original date.
+- **Two windows are 30 days**, as long as a dismissed report is kept: the count of a reporter's dismissed reports (Task 7) and the player's list of their own reports (Task 13).
 - **These periods take effect with Task 18**, which also changes the policy. Until then the 30-day purge of ADR 027 runs, except that from Task 7 on it skips held reports.
 - **Ban mark** (Task 17): when an account with an active ban is deleted, the server keeps an HMAC-SHA256 of the provider and the provider's user id, with its own key in `server_keys`. The server refuses a new sign-in with that identity until the ban ends. The mark is pseudonymous and still personal data. It is erased when the ban ends or is lifted. Mutes leave no mark.
 - **Export:** sanctions with kind, rule, message and dates, `is_moderator`, and a moderator's own actions by kind and time (Task 4); the category of the reports the account filed (Task 9); the appeal and when a filed report was decided (Task 13); a name reset's date and message (Task 15). It never holds the moderator, the report behind a sanction, the reporter, or the target of a moderator's action.
@@ -30,11 +33,7 @@ Alternative that lost: no mark, so that any ban lasts as long as it takes to del
 ## Consequences
 
 - **Rule:** each period will be a named constant with a test, and the policy changes in the same PR.
-- **Known gaps, open:**
-  - The table gives no period for a report closed by a name reset, which has no sanction. To settle before Task 18.
-  - The table does not say whether a lifted sanction "ends" when it is lifted or on its original date. To settle before Task 18.
-  - A held report is still lost if the reporter deletes their account, and loses its link to the reported player if that player does. To settle before Task 7.
-  - Dismissed reports go after 30 days, but Task 7 counts a reporter's dismissed reports over 90 days, and Task 13 lists a player's reports over 90 days. To settle before Task 7.
+- **Known gap, open, for the owner to settle before Task 7:** a held report is still lost if the reporter deletes their account. If the reported player deletes theirs, the report stays, without its link to that account, until its purge.
 
 ## Links
 

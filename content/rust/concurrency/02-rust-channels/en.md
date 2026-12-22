@@ -304,6 +304,10 @@ unloaded: 21
 15 = "The slow consumer sets the pace."
 ```
 
+## incidente-importacao.log
+
+{{quiz:c3-incident-1}}
+
 # Tokio `mpsc` and `oneshot`
 
 - Tokio's `mpsc::channel(n)` is bounded, and `send(..).await` waits for a free place.
@@ -537,3 +541,7 @@ waiting, unread: 5000
 ## incidente-memoria.log
 
 {{quiz:c5-incident-1}}
+
+## incidente-reserva.log
+
+{{quiz:c5-incident-2}}

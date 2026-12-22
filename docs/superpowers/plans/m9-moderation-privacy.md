@@ -14,10 +14,10 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 |---|---|---|
 | 1. Name and contact in the policy | None yet | Open; Task 21 waits |
 | 2. Who moderates | The recommendation | Decided |
-| 3. Ban lengths | The recommendation | Decided; one open gap in ADR 047 |
+| 3. Ban lengths | The recommendation | Decided |
 | 4. What a banned player keeps | The recommendation | Decided |
 | 5. Delete and sign up again | The recommendation | Decided |
-| 6. How long reports are kept | The recommendation | Decided; open gaps are listed in ADR 048 |
+| 6. How long reports are kept | The recommendation | Decided; one open gap in ADR 048 |
 | 7. What the reporter hears | The recommendation | Decided |
 | 8. Players aged 16 and 17 | 16+ stays on staging, where only invited people sign in | Final answer due before M10 |
 | 9. Paying a lawyer | None yet | Open |
@@ -86,7 +86,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 | ADR | Decision |
 |---|---|
-| 046 · Moderation roles | The owner comes from `LAMBDARIA_OWNERS` (GitHub numeric ids, like the login allowlist; empty means nobody). Moderators are rows the owner adds in the panel. The role is read from the database on every request, so a removal works at once. Nobody acts on themself, the owner or another moderator; only the owner acts on a moderator. |
+| 046 · Moderation roles | The owner comes from `LAMBDARIA_OWNERS` (GitHub numeric ids; empty means nobody, and `*` is refused). Moderators are rows the owner adds in the panel. The role is read from the database on every request, so a removal works at once. Nobody acts on themself, the owner or another moderator; only the owner acts on a moderator. |
 | 047 · Timed sanctions | Every sanction starts from a report, has a category, a message the player reads, and an end. The database is the authority: the message insert itself checks the mute, and the account load itself checks the ban. The live notice only makes the screen quick. |
 | 048 · Moderation evidence and retention | The table of question 6; the ban mark of question 5; what the export shows and hides; child safety reports can be held for the authorities. Amends ADRs 027 and 028. |
 | 049 · Accepting new terms | An account whose `terms_version` is not the current one plays as a guest until it accepts, the same path as an unfinished profile. The privacy policy is announced, not accepted. |
@@ -217,11 +217,9 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 3. **Conflict risk:** migration, `config.rs`, `main.rs`, `lib.rs`, `privacy.rs`.
 
-**Open gap:** may a moderator's new sanction replace one they could not lift (ADR 047)? It must be settled before this task.
-
 **Files:**
 - Create migration `NNNN_moderation.sql`, `crates/server/src/moderation/{mod,sanctions}.rs`, `crates/server/tests/moderation_store.rs`.
-- Modify `config.rs` (`LAMBDARIA_OWNERS`), `main.rs`, `lib.rs` (`Settings::owners`), `privacy.rs`, `tests/privacy.rs`, `.github/workflows/deploy-staging.yml` and `docs/deploy.md` (a new optional secret, `STAGING_OWNERS`, passed and checked the way `STAGING_LOGIN_ALLOWLIST` is).
+- Modify `config.rs` (`LAMBDARIA_OWNERS`), `main.rs`, `lib.rs` (`Settings::owners`), `privacy.rs`, `tests/privacy.rs`, `.github/workflows/deploy-staging.yml` and `docs/deploy.md` (a new optional secret, `STAGING_OWNERS`, passed and checked the way `STAGING_LOGIN_ALLOWLIST` is, but without its `*`).
 
 **Tables:**
 - `moderators`: `account_id` primary key, `ON DELETE CASCADE`; a random `handle` (as migration 0008 gives mutes and blocks); `created_at`.
@@ -234,8 +232,9 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - `active(pool, account) -> Result<ActiveSanctions, _>` with `muted_until` and `ban`; `apply(tx, NewSanction)`; `lift(tx, id)`.
 
 **Behavior:**
-- `LAMBDARIA_OWNERS` is a list of numeric GitHub ids, parsed like the allowlist. Empty or missing: no owner. A malformed value stops the server at start, as the allowlist does today.
-- A new sanction of the same kind replaces the active one: the old row gets `lifted_at` in the same transaction, so at most one of each kind is active. Two at once are serialized by a lock on the account's row.
+- `LAMBDARIA_OWNERS` is a list of numeric GitHub ids separated by commas. Empty or missing: no owner. A malformed value stops the server at start, and `*` is malformed: the allowlist reads it as everyone, which here would make every account an owner.
+- A moderator's new sanction is refused when an active one of the same kind was given by someone else and ends later than the new one would (ADR 047). The owner may replace any.
+- Otherwise a new sanction of the same kind replaces the active one: the old row gets `lifted_at` in the same transaction, so at most one of each kind is active. Two at once are serialized by a lock on the account's row.
 - The export gains `sanctions` (kind, rule, message, dates) and `is_moderator`. It never holds the moderator, the report or the reporter. A moderator's own export lists the kind and time of their actions, without the target.
 
 - [ ] **Step 1: Failing tests.** `no_owners_means_no_role`, `owner_from_github_id`, `malformed_owners_refused`, `moderator_from_table`, `a_new_ban_replaces_the_old_one`, `two_bans_at_once_leave_one_active`, `ended_and_lifted_do_not_count`, `deleting_an_account_keeps_the_history_without_it`, `export_shows_sanctions_without_moderator_or_reporter`; extend `rows_naming`.
@@ -298,7 +297,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `chat.rs`.
 
-**Open gaps:** held reports when an account is deleted, and the 90-day count of dismissed reports (ADR 048); who closes a report about the owner (ADR 046). They must be settled before this task.
+**Open gap:** a held report when the reporter deletes their account (ADR 048). The owner must settle it before this task.
 
 **Files:** create `crates/server/src/moderation/{reports,routes}.rs`, `crates/server/tests/{moderation,moderation_logs}.rs`; modify `lib.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
 
@@ -315,13 +314,13 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 | `GET /mod/history?before=<id>` | Moderators see their own actions; the owner sees all. |
 | `POST /mod/reports/{id}/hold` and `/release` | Owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so. |
 
-**What a report shows:** category, time, room, details; the context lines with sender names; the reported player's current name, account age in days, and past sanctions (kind, rule, dates); the reporter's name and how many of their reports were dismissed in 90 days, so abuse of reporting is visible. Never a login, a GitHub id or an account id: the panel names things by report and sanction id.
+**What a report shows:** category, time, room, details; the context lines with sender names; the reported player's current name, account age in days, and past sanctions (kind, rule, dates); the reporter's name and how many of their reports were dismissed in 30 days, so abuse of reporting is visible. Never a login, a GitHub id or an account id: the panel names things by report and sanction id.
 
 **Behavior:**
 - A decision is one transaction: `UPDATE reports ... WHERE id = $1 AND status = 'open'`, the sanction, the history row. The second moderator gets 409 `already_decided`.
 - The server checks `may_sanction`, that the target is not the actor, the owner or (for a moderator) another moderator, and that the account still exists (else only `Dismiss`, reason `account_gone`).
 - After the commit, and only then, the live connection is told (`Notice::Sanctions` or `Ended::Banned`).
-- A moderator does not see reports about themself, in the queue or by id (404). The owner sees them.
+- A moderator does not see reports about themself, in the queue or by id (404). The owner sees them. Only the owner sees a report about the owner, and can only dismiss it.
 - Moderators may also report a player and then decide that report; both steps are in the history. This is how a moderator acts on something they saw, with its context saved.
 - `ResetName` is accepted from Task 15 on; before that it answers 400.
 - Statuses: `open`, `dismissed`, `acted`. Rows from before M9 are `open`.
@@ -440,7 +439,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 **Behavior:**
 - `POST /me/appeal`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player.
 - `GET /mod/appeals` and `POST /mod/appeals/{id}/decide`: owner only; keep, or lift. An appeal is never decided automatically. The player sees "kept" or "lifted".
-- `GET /me/reports`: the player's own reports from the last 90 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen` clears it. If the reported account is gone, the answer is the same `not_acted` text, so it reveals nothing.
+- `GET /me/reports`: the player's own reports from the last 30 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen` clears it. If the reported account is gone, the answer is the same `not_acted` text, so it reveals nothing.
 - The appeal joins the export of its author. `reports_filed` gains `decided_at`; `status` already goes out.
 
 - [ ] **Step 1: Failing tests.** `one_appeal_per_sanction`, `banned_can_appeal`, `cannot_appeal_someone_elses`, `only_the_owner_decides`, `lifting_by_appeal_opens_at_once`, `reporter_sees_outcome_only`, `appeal_in_export`, `no_appeal_text_in_logs`.
@@ -534,15 +533,13 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
-**Open gaps:** the period of a report closed by a name reset (Task 15), and when a lifted sanction "ends" (ADR 048). Both must be settled before this task.
-
 **Behavior:**
-- One hourly job that runs a list of rules, one per table, each period a named constant: chat 30 days; reports and history as in question 6; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
+- One hourly job that runs a list of rules, one per table, each period a named constant: chat 30 days; reports and history as in ADR 048; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
 - The reporter's deletion still erases their reports (ADR 028), and the sanction stays with its rule and message.
 - **The policy's periods change in this same PR**, so text and code never disagree on `main`.
 - **Restoring a backup brings deleted people back.** `privacy::delete` writes the account's number, and nothing else, to `account_deletions`. The restore steps in `docs/deploy.md` gain: read that table from the damaged database if it still opens; restore; delete those accounts again with one script; run the retention job; only then open the game. If the old database cannot be read, the site says from which date deletions must be asked again.
 
-- [ ] **Step 1: Failing tests.** One per row of question 6's table, at the last day kept and the first day gone; `held_report_survives`, `expired_sessions_are_purged`, `deletion_is_listed_by_number_only`, `replaying_deletions_twice_is_harmless`, `policy_periods_match_the_constants` (reads both legal files).
+- [ ] **Step 1: Failing tests.** One per row of ADR 048's table, at the last day kept and the first day gone; `held_report_survives`, `expired_sessions_are_purged`, `deletion_is_listed_by_number_only`, `replaying_deletions_twice_is_harmless`, `policy_periods_match_the_constants` (reads both legal files).
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Rehearse** the restore on a local copy with invented accounts, and write down the result. Ops reviews the steps.
 - [ ] **Step 4: Commit.** `feat(server): one retention job and safe restores`
@@ -611,7 +608,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 7.
 
-- [ ] Write in ADR 050 which id the client holds for a question in a chapter, a review and a boss (`QuestionId` is unique only inside its master; variants share it), what the content team needs to find it, and who reads and closes these reports. Confirm with the Conteúdo and QA Conteúdo bots.
+- [ ] Write in ADR 050 which id the client holds for a question in a chapter, a review and a boss (`QuestionId` is unique only inside its master; variants share it) and what the content team needs to find it. Confirm with the Conteúdo and QA Conteúdo bots.
 - [ ] **Commit.** `docs(adr): what a question report stores`
 
 **Done when:** QA Conteúdo found three real questions from the stored fields alone, and nothing in the ADR reveals an answer.
