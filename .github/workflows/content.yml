@@ -22,7 +22,7 @@ name: content
 # runs only when the content, the content tool or this workflow changes.
 on:
   push:
-    branches: [main, feat/content-c-cpp-runner]
+    branches: [main]
     paths:
       - "content/**"
       # Also covers crates/content/tests/golden/** and data/**.
@@ -951,21 +951,6 @@ jobs:
           valgrind --version
           pkg-config --modversion libpq
           psql --version
-
-      - name: TEMPORARY fixture record and timings
-        run: |
-          fixtures=crates/content/tests/fixtures/c-cpp-content
-          cargo build -p lambdaria-content --release --locked
-          tool="${CARGO_TARGET_DIR:-target}/release/lambdaria-content"
-          for pass in cold warm; do
-            for lang in pt en; do
-              echo "== $pass $lang"
-              start=$(date +%s.%N)
-              "$tool" run-examples "$fixtures" --track c-cpp --lang "$lang" || true
-              echo "== $pass $lang took $(echo "$(date +%s.%N) - $start" | bc) s"
-            done
-          done
-          rm -rf "$HOME/c-cpp-examples-cache/builds"
 
       # The C/C++ runner's tests, against the synthetic fixtures.
       - name: Run tests (with LLVM)

@@ -1079,14 +1079,7 @@ impl CCppRunner {
             compile
                 .args(&prepared.args)
                 .arg(self.root.join("linebuf.o"));
-            let started = Instant::now();
             let (code, stdout, stderr) = Self::step(compile, &staging, "build", deadline)?;
-            eprintln!(
-                "ccpp-time build {} {:?} {:.3}",
-                example.file_name,
-                prepared.plan.command.mode,
-                started.elapsed().as_secs_f64()
-            );
             if code != Some(0) {
                 fs::remove_dir_all(&staging).map_err(|err| RunError::io(&staging, &err))?;
                 return Ok(Some(Finding {
@@ -1404,7 +1397,6 @@ impl Runner for CCppRunner {
             }
             _ => None,
         };
-        let started = Instant::now();
         // Valgrind reports while the program runs: both go to one file, in
         // the order a terminal shows them.
         let outcome = if prepared.plan.command.mode == Mode::Valgrind {
@@ -1419,11 +1411,6 @@ impl Runner for CCppRunner {
             )?;
         }
         let (outcome, signal) = outcome?;
-        eprintln!(
-            "ccpp-time run {file} {:?} {:.3}",
-            prepared.plan.command.mode,
-            started.elapsed().as_secs_f64()
-        );
         Ok(judge(
             outcome,
             &recorded,
