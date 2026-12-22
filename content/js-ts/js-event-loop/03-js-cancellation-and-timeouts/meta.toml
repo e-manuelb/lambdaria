@@ -1,0 +1,118 @@
+id = "js-cancellation-and-timeouts"
+order = 3
+techniques = ["bound-waits-with-abortsignal-timeout", "pass-the-signal-down", "clean-up-on-abort"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#e0b08a"
+hair = "#8a2f2f"
+shirt = "#3c5c3c"
+pants = "#26262e"
+hat = "#4a6fa5"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-promises-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "interruptor.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "entre_passos.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "juntos.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_corrida.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_lento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cancelar_fetch.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "passar_adiante.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_saiu.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tique_ate.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_listeners.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sineta.ts"
+role = "example"
+lang = "typescript"
