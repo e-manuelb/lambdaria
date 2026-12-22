@@ -93,8 +93,9 @@ delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md))
   planned (Swift moved to after v1, 2026-12-14) (spec section 7).
 - **Build mode** (partly real): the Workshop has Python exercises (see
   Status). Projects built stage by stage in a repository of your own, and
-  incidents to fix in them, are not open to players yet: the code and a Rust
-  template are in the repository, but the template is not published
+  incidents to fix in them, are open for the Rust track, from the
+  [Rust template](https://github.com/lambdaria/lambdaria-project-rust); no
+  other track has a project yet
   ([contributor guide](docs/build-mode.md),
   [spec](docs/superpowers/specs/2026-12-13-build-mode-design.md)).
 - **Social play** (planned): friends, quiz duels, studying together and group
