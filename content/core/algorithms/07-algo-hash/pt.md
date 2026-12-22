@@ -182,7 +182,7 @@ djb2    : maior listinha = 1
 
 ```notes
 2 = "Todos começam com 'a': 97 % 16 = 1. Tudo na gaveta 1."
-8 = "Corta em 32 bits, sempre igual. Já o `hash()` de `str` muda a cada processo."
+8 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
 ```
 
 ```panel
@@ -638,7 +638,7 @@ class Tag:
         return self.nome == other.nome
 
     def __hash__(self):
-        return ord(self.nome)
+        return ord(self.nome[0])
 
 
 try:

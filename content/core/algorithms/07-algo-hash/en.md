@@ -182,7 +182,7 @@ djb2      : longest list = 1
 
 ```notes
 2 = "They all start with 'a': 97 % 16 = 1. Everything in slot 1."
-8 = "Cuts to 32 bits, always the same. The `hash()` of a `str`, though, changes in every process."
+8 = "Cuts to 32 bits, always the same way: the machine stays consistent."
 ```
 
 ```panel
@@ -638,7 +638,7 @@ class Tag:
         return self.name == other.name
 
     def __hash__(self):
-        return ord(self.name)
+        return ord(self.name[0])
 
 
 try:
