@@ -11,11 +11,12 @@ only if every **Expected** line holds. Mark each `[ ]` with `P` (pass) or
 are listed, not fixed here).
 
 ```
-Tested SHA:
+Tested SHA: one per run, in the run notes and the item notes
 Staging URL: https://staging.lambdaria.dev (server https://api-staging.lambdaria.dev)
-Tester:
-Date:
-Release .wasm size (gzip -9):
+Tester: named in the run notes and the item notes
+Date: 2026-12-21 (A2) and 2026-12-22 (B, C, D)
+Release .wasm size (gzip -9): 877,906 B, served by staging at 33d49b9 (D12)
+Pyodide size (five files): 13,530,536 B, served by staging at 33d49b9 (D12)
 ```
 
 **Run note: Part B, 2026-12-22.** SHA
@@ -27,6 +28,14 @@ deployed client with a simulated answer to `GET /me` and `GET /me/build` (no
 English account was used). The wasm gzip size was not measured in this run.
 No real phone was used: an item with a real-phone half stays unmarked until
 that half is run.
+
+**Run note: Part D with an account, 2026-12-22.** Staging SHA at the start
+`fcaa3bf319e3721916896c434ac735633fc3a8c1`; the SHA at the end was not
+recorded. Tester: QA, with **one** account (account A, Portuguese). There was
+no second account, so everything that needs account B or C was not run. D6 ran
+on a local server with the real GitHub, not on staging. What was not run stays
+written as not run; the rest goes to the staging check of M4.6 (Task 22 of
+`docs/superpowers/plans/ui-refresh.md`).
 
 **Parts.** A: slice (a), project linking and CI reading, **dormant**
 (Task 12): local checks, then the staging check before any real project
@@ -138,13 +147,14 @@ On the deployed SHA of the slice (a) merge, before the Rust template and its
 project file are published (Task 22). Record the deploy run and its SHA in
 the header.
 
-- [ ] **A2.1 The deployed SHA.**
+- [P] **A2.1 The deployed SHA.**
   - Steps: `curl -s https://api-staging.lambdaria.dev/health`; compare with
     the `deploy-staging` run of the tested SHA.
   - Expected: `"content":"ok"`, the protocol as in `main`, the SHA the one
     recorded.
+  - Note: QA, 2026-12-21, staging at `ab8bc17`.
 
-- [ ] **A2.2 The entry point.**
+- [P] **A2.2 The entry point.**
   - Steps: sign in on staging with GitHub (and once as a guest); look for
     the "Project" button in the HUD and press P.
   - Expected: the guest has no button, and P does nothing. The account has
@@ -152,12 +162,14 @@ the header.
     there is no project file yet; the Project tab says the track's project
     has not opened. On a SHA before Task 17, the account has no button
     either.
+  - Note: QA, 2026-12-21, staging at `ab8bc17`.
 
-- [ ] **A2.3 The screen route.**
+- [P] **A2.3 The screen route.**
   - Steps: `curl -i https://api-staging.lambdaria.dev/me/build` with a
     guest (no cookie) and with a signed-in account's session cookie.
   - Expected: `401` for the guest; `200` for the account, with the empty
     screen (`projects` and `available_tracks` empty).
+  - Note: QA, 2026-12-21, staging at `ab8bc17`.
 
 - [ ] **A2.4 Nothing that works breaks.**
   - Steps: rerun the staging parts of the earlier checklists on this SHA:
@@ -166,6 +178,8 @@ the header.
     [`m3-lessons.md`](m3-lessons.md) and
     [`m4-world-map-tracks.md`](m4-world-map-tracks.md).
   - Expected: every item that passed before passes now.
+  - Note: QA, 2026-12-21, staging at `ab8bc17`: a smoke test only. The full
+    rerun was left to D11, which is partial.
 
 ## B. Slice (b), the workshop
 
@@ -447,6 +461,9 @@ Client `https://staging.lambdaria.dev`, server
     that holds it (the check prints `yes`); `/health` answered
     `"content":"ok"`, protocol 2. D5 may run from here on. The run with the
     accounts records its own SHA at its start and end.
+  - Note: QA, 2026-12-22, the run with one account: the start passes, at
+    `fcaa3bf319e3721916896c434ac735633fc3a8c1`, which holds PR #352. The SHA at
+    the end: not recorded.
 
 - [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
   Portuguese, B in English).*
@@ -486,8 +503,8 @@ Client `https://staging.lambdaria.dev`, server
 
   - Expected: `409` with `{"kind":"already_linked"}`, without a call to
     GitHub. After a reload the Project tab still shows R1.
-  - Note: Waiting for the owner: accounts A and B and the test repositories
-    are not approved yet. Not run.
+  - Note: QA, 2026-12-22, staging at `fcaa3bf`. Account A, in Portuguese: P.
+    Account B, in English: NOT RUN, no second account.
 
 - [ ] **D3 Stage 0: waiting for the island, then passed.** *Who: one account
   (A).*
@@ -496,14 +513,16 @@ Client `https://staging.lambdaria.dev`, server
     "Verificar meu CI". Then win the island `rust/fundamentals`: finish the
     chapters of the masters its boss asks for, enter the arena and beat the
     boss. Then reload the page and open the Project panel, or press
-    "Verificar meu CI" (at most one check every 2 minutes). Opening the panel
-    again is not enough: see "Defects found".
+    "Verificar meu CI" (at most one check every 2 minutes). Since PR #366,
+    closing the panel and opening it again is enough too.
   - Expected: first, stage 0 reads "Esperando a ilha" ("Waiting for the
     island"), with no insignia and no XP. After the win it reads "Passou"
     ("Passed"), with "1 de 9 com insígnia" and "XP de projeto: 100 · fora de
     rankings". Stages 1 to 7 read "Falhou" ("Failed") on the untouched
     template.
-  - Note: Waiting for the owner: account A and repository R1. Not run.
+  - Note: QA, 2026-12-22, staging at `fcaa3bf`. Second half (stage 0 passed,
+    after the win): P. First half ("Esperando a ilha"): NOT RUN, the account
+    had already beaten the boss.
 
 - [ ] **D4 Too soon, and the budget in the log.** *Who: one account for the
   screen; **the owner only** for the log.*
@@ -518,21 +537,20 @@ Client `https://staging.lambdaria.dev`, server
     button is off until then. **Owner half:** the `build check` lines have the
     outcomes `checked` and `too_soon`, the `passed` count and a `budget` of at
     least 10, and no account, login or repository name.
-  - Note: Waiting for the owner: account A, repository R1 and, for the second
-    half, the server log. Not run.
+  - Note: QA, 2026-12-22, staging at `fcaa3bf`. The screen: P. The owner half
+    (the log): NOT RUN, the log is on the VM.
 
-- [ ] **D5 A skipped stage is not a failed one.** *Who: one account (A).*
+- [P] **D5 A skipped stage is not a failed one.** *Who: one account (A).*
   - Steps: with stages 1 to 7 failing (the untouched template), look at stage
     8, and at its job on GitHub.
   - Expected: GitHub shows `lambdaria / stage-8` as skipped; the game shows
     "Não verificada" ("Not checked"), never "Falhou" ("Failed"). Needs PR #352
     in the tested SHA (D1). A stage saved as failed before the fix keeps that
     until the next check.
-  - Note: Waiting for the owner: account A and repository R1. Staging holds
-    PR #352 since `33d49b9` (D1). Not run.
+  - Note: QA, 2026-12-22, staging at `fcaa3bf`, which holds PR #352.
 
-- **D6 An incident, from offer to insignia: NOT-RUN on staging.** *Who: one
-  account (A).*
+- **D6 An incident, from offer to insignia: NOT-RUN on staging, P on a local
+  server with the real GitHub.** *Who: one account (A).*
   - Setup: the offer needs the incident's stage passed with its island won.
     The lowest is `unbounded-query` ("Plantão: um milhão de tickets" / "On
     call: a million tickets"), at stage 4, island `core/http-security`. The
@@ -558,9 +576,15 @@ Client `https://staging.lambdaria.dev`, server
     account menu and on the player card (see "Defects found"). If the job is
     green before the fix, record it: the red half is not proven.
   - Note: NOT-RUN on staging: it needs account A with five `core` islands
-    won, many hours of play. The proof with real GitHub moves to a separate
-    run, on a local server with a prepared local database; it does not hold
-    M4.6. The flow is covered by automated tests with a simulated GitHub
+    won, many hours of play.
+  - Note: QA, 2026-12-22, code of `fcaa3bf`, on a local server with the real
+    GitHub: P. The boss wins behind stages 1, 2 and 4 were written into the
+    local database, not played. In order: the refusal, the link, the offer
+    with nothing created in the repository, the issue, the red CI, the commit
+    with `Fixes`, the green CI, "Resolvido", and project XP from 300 to 350.
+    The incident insignia in the account menu and on the player card was not
+    captured (D15).
+  - The flow is also covered by automated tests with a simulated GitHub
     (`crates/server/tests/it/build_incidents.rs`), among them
     `offer_refused_before_stage`, `offer_builds_prefilled_url`,
     `open_issue_marks_open`, `closed_issue_and_green_check_closes` and
@@ -581,8 +605,9 @@ Client `https://staging.lambdaria.dev`, server
     themselves are proven by the tests `export_lists_build_rows`
     (`crates/server/tests/it/privacy.rs`) and `unlink_removes_results`
     (`crates/server/tests/it/build_store.rs`).
-  - Note: Waiting for the owner: accounts A and C and repository R1. Not
-    run.
+  - Note: QA, 2026-12-22, staging at `fcaa3bf`. Account A (the export, cancel,
+    unlink, the second export, the menu): P. The player card, seen by C: NOT
+    RUN, no second account.
 
 - [ ] **D8 Profile visibility and the player card.** *Who: accounts A and C,
   and a guest. After D3, so A has an insignia.*
@@ -594,8 +619,7 @@ Client `https://staging.lambdaria.dev`, server
     insignias and project XP, apart from lesson XP, and the repository link
     only while the switch is on ("Ligado: quem abrir seu perfil vê o link.").
     The guest sees no build section. Project XP is in no ranking.
-  - Note: Waiting for the owner: accounts A and C and repository R1. Not
-    run.
+  - Note: NOT RUN, no second account.
 
 - [ ] **D9 The guide in the player's language.** *Who: two accounts.*
   - Steps: the guide link shows only for the next stage and only when its
@@ -605,8 +629,8 @@ Client `https://staging.lambdaria.dev`, server
   - Expected: B sees "Open the guide (stages/0/README.md)" and A "Abrir o
     guia (stages/0/README.pt.md)"; each opens that file in the player's own
     repository, in that language.
-  - Note: Waiting for the owner: accounts A and B and repositories R1 and R4.
-    Not run.
+  - Note: QA, 2026-12-22, staging at `fcaa3bf`. Account A, in Portuguese: P.
+    Account B, in English: NOT RUN, no second account.
 
 - [ ] **D10 Tracks without a project (owner's rule).** *Who: one account (B,
   before linking R4).*
@@ -715,9 +739,14 @@ Client `https://staging.lambdaria.dev`, server
     reason. States that staging cannot produce (busy, portfolio complete) come
     from the debug views `?build=busy` and `?build=complete`, marked as such.
     The Designer approves them.
-  - Note: Waiting for the owner: the screenshots need accounts A, B and C and
-    the test repositories. The incident states of D6 will not come from
-    staging. Not taken.
+  - Note: 2026-12-22, code of `fcaa3bf`, partial. The Designer approved a
+    sample of the captures, from staging (account A, Portuguese, day) and from
+    the local server of D6 (made-up wins, see D6).
+    - The HUD of a guest on staging has no "Project" button at 1000x800,
+      390x844 and 360x800, in Portuguese and in English: ok.
+    - Not captured: the incident insignia (account menu and player card), and
+      "On call" resolved in every size and language (there is one capture:
+      Portuguese, day, 1000x800).
 
 - [ ] **D16 A tab left open during a deploy.** *Who: one account (A).*
   - Steps: before a merge deploys, sign in, open the Project panel and leave
@@ -729,7 +758,7 @@ Client `https://staging.lambdaria.dev`, server
     that changed the protocol shows "O jogo foi atualizado. Recarregue a
     página." instead. The build screen is not asked for again, so it shows
     what it had. Record what happens to the open panel and to the check.
-  - Note: Waiting for the owner: account A and repository R1. Not run.
+  - Note: NOT RUN: no deploy was watched with the panel open.
 
 ---
 
@@ -737,10 +766,18 @@ Client `https://staging.lambdaria.dev`, server
 
 Fill in as the parts are run.
 
-State of M4.5 (2026-12-22): code complete, real-account checks pending.
+State of M4.5 (2026-12-22): code complete; checked on staging with one
+account. What was not run is written as not run below. The first half of D3,
+D7 and D8 on the player card, D16 and the missing captures of D15 go to the
+staging check of M4.6 (Task 22).
 
 | Item | Result | Note |
 |---|---|---|
+| A1.1 to A1.9 | Not recorded | No result was found for the local checks |
+| A2.1 | P | QA, staging `ab8bc17` |
+| A2.2 | P | QA, staging `ab8bc17` |
+| A2.3 | P | QA, staging `ab8bc17` |
+| A2.4 | Partial | QA, staging `ab8bc17`: smoke test only; see D11 |
 | B1.1 | P | |
 | B1.2 | P | |
 | B1.3 | P | |
@@ -760,29 +797,29 @@ State of M4.5 (2026-12-22): code complete, real-account checks pending.
 | C2 | P | QA, `e6aac0e` |
 | C3 | P | QA, `e6aac0e` |
 | C4 | P | QA, `e6aac0e` |
-| D1 | Pending | `33d49b9` published, with #352; the run with the accounts records its own start and end |
-| D2 | Waiting for the owner | Accounts and test repositories |
-| D3 | Waiting for the owner | Account and test repository |
-| D4 | Waiting for the owner | Account and test repository; the log half is the owner's |
-| D5 | Waiting for the owner | Account and test repository; staging holds #352 since `33d49b9` |
-| D6 | NOT-RUN | Not run on staging (many hours of play); separate local run with real GitHub; does not hold M4.6 |
-| D7 | Waiting for the owner | Accounts and test repository |
-| D8 | Waiting for the owner | Accounts and test repository |
-| D9 | Waiting for the owner | Accounts and test repositories |
+| D1 | Partial | Start P at `fcaa3bf`, with #352; the SHA at the end was not recorded |
+| D2 | Partial | Account A, PT: P. Account B, EN: NOT RUN, no second account |
+| D3 | Partial | Second half P. First half NOT RUN: the boss was already beaten |
+| D4 | Partial | Screen P. Log NOT RUN: it is on the VM |
+| D5 | P | QA, staging `fcaa3bf` |
+| D6 | P, local | Real GitHub, local server, code of `fcaa3bf`. NOT-RUN on staging (many hours of play) |
+| D7 | Partial | Account A: P. Player card: NOT RUN, no second account |
+| D8 | NOT RUN | No second account |
+| D9 | Partial | PT: P. EN: NOT RUN, no second account |
 | D10 | Pending | Staging: Java and Python, PT, desktop (`96624416`). Local, emulated phone (`276e927`): Java and Kotlin pass |
 | D11 | Partial | QA, guest, staging `96624416` |
 | D12 | P | `.wasm` 877,906 B at `33d49b9`, within the ceiling |
 | D13 | NOT-RUN | The deploy refuses older commits; the manual path waits for the owner |
 | D14 | P | |
-| D15 | Waiting for the owner | Accounts and test repositories |
-| D16 | Waiting for the owner | Account and test repository; needs a deploy during the run |
+| D15 | Partial | Designer approved a sample at `fcaa3bf`; the incident insignia and most of "On call" resolved not captured |
+| D16 | NOT RUN | Needs a deploy during the run |
 
 ## Defects found
 
-| Item | Observed | Expected | Severity |
-|---|---|---|---|
-| D3 | The Project panel keeps the old state when reopened: `GET /me/build` is asked only at sign-in (QA, reproduced locally, 2026-12-22) | A reopened panel shows the island just won | Non-blocking; waits for the Tech Lead's decision |
-| D6 | In the account menu and on the player card, the incident insignia's screen-reader name has the id (`unbounded-query`), not the title (found by reading `insignia_label`, `crates/client/src/build_profile.rs`) | The incident's title, as on the "On call" tab | Non-blocking; waits for the Tech Lead's decision |
+| Item | Observed | Expected | Severity | State |
+|---|---|---|---|---|
+| D3 | The Project panel kept the old state when reopened: `GET /me/build` was asked only at sign-in and after a refused incident offer (QA, reproduced locally, 2026-12-22) | A reopened panel shows the island just won | Non-blocking | Closed: fixed by PR #366 (`073442d`), which asks again each time the panel opens |
+| D6 | In the account menu and on the player card, the incident insignia's screen-reader name has the id (`unbounded-query`), not the title (found by reading `insignia_label`, `crates/client/src/build_profile.rs`) | The incident's title, as on the "On call" tab | Non-blocking | Closed here, not fixed yet: scheduled for M4.6 Task 7, checked in M4.6 Task 22 |
 
 Part B (2026-12-22): none found.
 
