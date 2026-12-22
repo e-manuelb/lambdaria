@@ -200,7 +200,7 @@ pub enum WorkshopProblem {
     /// `runtime` is not one the browser can run.
     UnknownRuntime(String),
     /// `runtime` is a real one, but not the one of the exercise's track, so
-    /// no content job would ever run the exercise.
+    /// the exercise could merge without being run.
     RuntimeOfOtherTrack { runtime: String, track: Track },
     /// `island` is not an island of the content tree.
     UnknownIsland(String),
@@ -257,7 +257,7 @@ impl fmt::Display for WorkshopProblem {
             }
             WorkshopProblem::RuntimeOfOtherTrack { runtime, track } => write!(
                 f,
-                "runtime `{runtime}` does not belong to track {track}, so nothing would check this exercise; it goes in the workshop of the runtime's own track"
+                "runtime `{runtime}` does not belong to track {track}, whose pull requests do not run it; the exercise goes in the workshop of the runtime's own track"
             ),
             WorkshopProblem::UnknownIsland(key) => write!(
                 f,

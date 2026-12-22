@@ -206,8 +206,8 @@ fn tests_the_check_cannot_read_are_refused_as_such() {
     }
 }
 
-/// The content job runs the exercises of the Python track only, so one
-/// under another track would merge without a run.
+/// A pull request that changes only another track does not start the Python
+/// job, so an exercise there could merge without being run.
 #[test]
 fn a_runtime_of_another_track_is_refused() {
     let (root, exercise) = copy("runtime-track");

@@ -87,8 +87,9 @@ fn load_exercise(dir: PathBuf, track: Track, errors: &mut Vec<ContentError>) -> 
         }
         runtime
     });
-    // Each track's content job runs only its own exercises, so one in the
-    // wrong track would merge without ever being run.
+    // A pull request that changes only another track does not start the
+    // runtime's own content job, so an exercise there could merge without
+    // being run.
     if let (Some(meta), Some(runtime)) = (&meta, runtime)
         && track_of(runtime) != track
     {

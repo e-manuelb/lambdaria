@@ -907,8 +907,8 @@ runtime = "python"               # the only runtime today
 - All six files are required: `meta.toml`, `pt.md`, `en.md`, `start.py`,
   `tests.py` and `solution.py`. An unknown key or runtime is refused.
 - The runtime must be the one of the exercise's track: `python` only under
-  `content/python/`. Each track's content job runs only that track, so an
-  exercise elsewhere would merge without ever being run.
+  `content/python/`. A pull request that changes only another track does not
+  start the Python job, so an exercise there could merge without being run.
 - The folder is `<NN>-<id>`; `NN`, two digits, is only the order. An `id` is
   used once in the whole tree and, like every id, is never renamed.
 - `pt.md` and `en.md` start with `# Title`; the rest is the statement in
@@ -947,9 +947,10 @@ That check and the browser run the same harness,
 `crates/client/workshop/harness.py`, which has the last word on what a test
 is. For a `tests.py` that is valid Python, what `check` accepts the harness
 accepts as having a test; what `check` cannot read it refuses with one of the
-messages above. Whether the file is valid Python only `run-examples` tells. The interpreter is not the same: the
-browser's Pyodide has its own Python version, which may be older than the
-pinned CPython, so keep to syntax and library functions that both have.
+messages above. Whether the file is valid Python only `run-examples` tells.
+The interpreter is not the same: the browser's Pyodide has its own Python
+version, which may be older than the pinned CPython, so keep to syntax and
+library functions that both have.
 
 ## The assessment tree (private, `lambdaria-quiz`)
 
