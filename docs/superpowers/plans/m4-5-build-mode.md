@@ -386,7 +386,7 @@
 
 **Behavior:**
 - The worker has no DOM and, by its CSP, no network beyond our origin. The page never `eval`s player code.
-- A run that does not answer within **5 s** is terminated; the next run starts a new worker (Pyodide's files come from the browser cache).
+- A run that does not answer within **5 s** is terminated; the next run starts a new worker (Pyodide's files come from the browser cache). The 5 s start only after Pyodide has loaded, so a slow first download never counts against the player's code.
 - Nothing about the run is sent to the server.
 
 - [ ] **Step 1: Failing tests (host).** `outcome_pass_parses`, `outcome_failure_has_test_name_and_message`, `outcome_error_parses`, `garbage_message_is_error`, `timeout_constant_is_five_seconds`.

@@ -15,12 +15,15 @@ use lambdaria_server::content::store::{Catalog, ContentStore};
 use lambdaria_server::{Settings, app_with_content};
 use lambdaria_shared::content::Lang;
 use lambdaria_shared::lesson::{LessonView, Outline, TechniqueView};
+use lambdaria_shared::workshop::{ExerciseView, Runtime};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 mod support;
 
-use support::content::{BossNames, content_dir, distinctive_lines, quiz_dir, quiz_strings};
+use support::content::{
+    BossNames, content_dir, distinctive_lines, fixtures, quiz_dir, quiz_strings,
+};
 
 const CLIENT_ORIGIN: &str = "http://127.0.0.1:8081";
 
@@ -33,6 +36,17 @@ async fn catalog(pool: &PgPool) -> Arc<Catalog> {
     import::run(pool, &content_dir(), Some(&quiz_dir()), None)
         .await
         .expect("the fixtures import");
+    ContentStore::load_active(pool)
+        .await
+        .expect("the catalog loads")
+}
+
+/// Imports the Python fixture, the one with workshop exercises (it has no
+/// quiz), and loads the active catalog.
+async fn python_catalog(pool: &PgPool) -> Arc<Catalog> {
+    import::run(pool, &fixtures().join("python-content"), None, None)
+        .await
+        .expect("the Python fixture imports");
     ContentStore::load_active(pool)
         .await
         .expect("the catalog loads")
@@ -284,6 +298,7 @@ async fn no_catalog_is_503(pool: PgPool) {
         "/content/outline?lang=pt",
         "/content/master/round-trip-time?lang=en",
         "/content/techniques",
+        "/content/workshop/python",
     ] {
         let answer = get(&app, uri).await;
         assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
@@ -309,6 +324,14 @@ async fn responses_contain_no_quiz_text(pool: PgPool) {
         }
     }
     assert_eq!(bodies.len(), 2 * (2 + 2));
+    // The exercises live in another fixture: a second import, a second app.
+    let python = self::app(&pool, Some(python_catalog(&pool).await));
+    for lang in Lang::ALL {
+        let uri = format!("/content/workshop/python?lang={}", lang.code());
+        let answer = get(&python, &uri).await;
+        assert!(answer.text().contains("ticket-total"));
+        bodies.push(answer);
+    }
 
     let quiz = quiz::load_tree(&quiz_dir()).unwrap();
     // Boss names are left out: the outline shows them on purpose.
@@ -331,6 +354,76 @@ async fn responses_contain_no_quiz_text(pool: PgPool) {
         for field in ["\"why\"", "\"hint\"", "\"answer\"", "\"right\"", "\"key\""] {
             assert!(!text.contains(field), "{field} in a response");
         }
+    }
+}
+
+#[sqlx::test]
+async fn route_serves_without_solution(pool: PgPool) {
+    let app = app(&pool, Some(python_catalog(&pool).await));
+    for (lang, title) in [("en", "# Ticket total"), ("pt", "# Total dos ingressos")] {
+        let answer = get(&app, &format!("/content/workshop/python?lang={lang}")).await;
+        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(
+            answer.header(header::CONTENT_TYPE),
+            Some("application/json")
+        );
+        let exercises: Vec<ExerciseView> = serde_json::from_slice(&answer.body).unwrap();
+        let ids: Vec<&str> = exercises.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["ticket-total", "seat-label"]);
+        let first = &exercises[0];
+        assert!(first.statement.starts_with(title), "{}", first.statement);
+        assert_eq!(first.island.to_string(), "python/python-basics");
+        assert_eq!(first.runtime, Runtime::Python);
+        assert!(first.start.contains("NotImplementedError"));
+        assert!(first.tests.contains("def test_adds_the_prices"));
+
+        // The same validators as the other content routes.
+        let etag = answer.header(header::ETAG).unwrap();
+        assert!(
+            etag.ends_with(&format!("-{lang}-workshop/python\"")),
+            "{etag}"
+        );
+        assert_eq!(
+            answer.header(header::CACHE_CONTROL),
+            Some("public, max-age=300")
+        );
+
+        // A word only `solution.py` has: not here, and not in the outline,
+        // whose stored document carries the exercises.
+        let outline = get(&app, &format!("/content/outline?lang={lang}")).await;
+        for answer in [answer, outline] {
+            assert_eq!(answer.status, StatusCode::OK);
+            assert!(!answer.text().contains("accumulated_cents"));
+            assert!(!answer.text().contains("\"solution\""));
+        }
+    }
+    // Portuguese when the language is missing or unknown, as elsewhere.
+    for uri in [
+        "/content/workshop/python",
+        "/content/workshop/python?lang=xx",
+    ] {
+        assert!(
+            get(&app, uri)
+                .await
+                .text()
+                .contains("# Total dos ingressos")
+        );
+    }
+}
+
+#[sqlx::test]
+async fn track_without_workshop_is_empty(pool: PgPool) {
+    let app = app(&pool, Some(python_catalog(&pool).await));
+    for track in ["java", "rust", "kotlin"] {
+        for lang in ["pt", "en"] {
+            let answer = get(&app, &format!("/content/workshop/{track}?lang={lang}")).await;
+            assert_eq!(answer.status, StatusCode::OK, "{track}");
+            assert_eq!(answer.text(), "[]", "{track}");
+        }
+    }
+    for track in ["cobol", "Python", "workshop"] {
+        let answer = get(&app, &format!("/content/workshop/{track}")).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{track}");
     }
 }
 

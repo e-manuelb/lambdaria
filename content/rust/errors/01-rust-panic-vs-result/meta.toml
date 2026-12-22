@@ -52,6 +52,12 @@ role = "example"
 lang = "rust"
 command = "cargo build --bin braco_faltando"
 
+[[chapters.files]]
+name = "incidente-divisao-por-zero.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 
@@ -130,3 +136,9 @@ name = "captura_quieta.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin captura_quieta"
+
+[[chapters.files]]
+name = "incidente-processo-abortado.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
