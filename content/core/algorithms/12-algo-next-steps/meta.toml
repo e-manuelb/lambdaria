@@ -32,6 +32,11 @@ track = "rust"
 name = "arvore.rs"
 command = "cargo run --bin arvore"
 
+[[chapters.files.variants]]
+track = "python"
+name = "arvore.py"
+command = "python3 arvore.py"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -63,6 +68,11 @@ track = "rust"
 name = "indice.rs"
 command = "cargo run --bin indice"
 
+[[chapters.files.variants]]
+track = "python"
+name = "indice.py"
+command = "python3 indice.py"
+
 [[chapters]]
 index = 3
 
@@ -81,6 +91,11 @@ command = "java Bloom.java"
 track = "rust"
 name = "bloom.rs"
 command = "cargo run --bin bloom"
+
+[[chapters.files.variants]]
+track = "python"
+name = "bloom.py"
+command = "python3 bloom.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -114,6 +129,11 @@ track = "rust"
 name = "senhas.rs"
 command = "cargo run --bin senhas"
 
+[[chapters.files.variants]]
+track = "python"
+name = "senhas.py"
+command = "python3 senhas.py"
+
 [[chapters]]
 index = 5
 extra = true
@@ -133,6 +153,11 @@ command = "java Dimensionar.java"
 track = "rust"
 name = "dimensionar.rs"
 command = "cargo run --bin dimensionar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "dimensionar.py"
+command = "python3 dimensionar.py"
 
 [[chapters.files]]
 name = "incidente-bloom.log"

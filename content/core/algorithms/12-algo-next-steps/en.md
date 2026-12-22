@@ -171,6 +171,59 @@ BTreeSet, first > 5: Some(6)
 40 = "The std B-tree balances itself, and range(6..) finds the next larger one without scanning."
 ```
 
+```python name=tree.py
+from bisect import bisect_right
+from dataclasses import dataclass
+
+
+@dataclass
+class Node:
+    key: int
+    left: "Node | None" = None  # smaller
+    right: "Node | None" = None  # larger
+
+
+# "larger or smaller?" until an empty branch
+def insert(node, key):
+    if node is None:
+        return Node(key)
+    if key < node.key:
+        node.left = insert(node.left, key)
+    elif key > node.key:
+        node.right = insert(node.right, key)
+    return node
+
+
+# height = most questions in one search
+def height(node):
+    if node is None:
+        return 0
+    return 1 + max(height(node.left), height(node.right))
+
+
+orders = [[1, 2, 3, 4, 5, 6, 7], [4, 2, 6, 1, 3, 5, 7]]
+for order in orders:
+    root = None
+    for key in order:
+        root = insert(root, key)
+    print(f"{order} -> height {height(root)}")
+
+# no balanced tree in the stdlib: a sorted list + bisect
+keys = sorted(orders[0])
+print("sorted list, first > 5:", keys[bisect_right(keys, 5)])
+```
+
+```output
+[1, 2, 3, 4, 5, 6, 7] -> height 7
+[4, 2, 6, 1, 3, 5, 7] -> height 3
+sorted list, first > 5: 6
+```
+
+```notes
+31 = "The same 7 numbers, only the order changes."
+38 = "`bisect` searches fast; inserting is O(n)."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -328,6 +381,44 @@ hi go: none
 ```notes
 4 = "Only so the output comes out in order. HashSet works too."
 20 = "Keeps only what is in both sets: it is the AND of the search."
+```
+
+```python name=index.py
+from collections import defaultdict
+
+# word → pages where it appears
+index = defaultdict(set)
+
+
+def add_page(page, text):
+    for word in text.split():
+        index[word].add(page)
+
+
+# AND search: only pages with all the words
+def search(query):
+    first, *rest = (index.get(word, set()) for word in query.split())
+    return first.intersection(*rest)
+
+
+add_page("A", "hi all well over there")
+add_page("B", "hi this is adit")
+add_page("C", "there we go")
+for query in ("hi", "hi adit", "hi go"):
+    pages = search(query)
+    # sorted only so the output comes out in order
+    print(f"{query}: {sorted(pages) if pages else 'none'}")
+```
+
+```output
+hi: ['A', 'B']
+hi adit: ['B']
+hi go: none
+```
+
+```notes
+15 = "Keeps only what is in every set: it is the AND of the search."
+24 = "A set has no order: `sorted` only so the output repeats."
 ```
 
 # Certainty or memory: Bloom filter
@@ -533,6 +624,63 @@ memory: 16 bytes, for 1 or 1 million
 58 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
 ```
 
+```python name=bloom.py
+from hashlib import blake2b
+from math import exp
+
+M = 128  # lamps (bits)
+K = 3  # hash functions
+
+
+def positions(text):
+    digest = blake2b(text.encode(), digest_size=16).digest()
+    h1 = int.from_bytes(digest[:8])
+    h2 = int.from_bytes(digest[8:]) | 1
+    return [(h1 + i * h2) % M for i in range(K)]
+
+
+def store(lamps, text):
+    for p in positions(text):
+        lamps |= 1 << p
+    return lamps
+
+
+def might_contain(lamps, text):
+    # one unlit is enough; all lit: probably yes
+    return all(lamps >> p & 1 for p in positions(text))
+
+
+word = "example.org"
+print("lamps", positions(word))
+lamps = store(0, word)  # a 128-bit integer is the panel
+found = might_contain(lamps, "example.com")
+print("example.com:", "probably yes" if found else "definitely not")
+for i in range(1, 50):
+    lamps = store(lamps, f"site{i}.example")
+false_alarms = sum(might_contain(lamps, f"test{i}.example")
+                   for i in range(1000))
+formula = (1 - exp(-K * 50 / M)) ** K
+print(f"lamps lit: {lamps.bit_count()} of {M}")
+print(f"false alarm measured: {false_alarms / 1000:.1%}")
+print(f"false alarm by formula: {formula:.1%}")
+print(f"memory: {M // 8} bytes, for 1 or 1 million")
+```
+
+```output
+lamps [107, 12, 45]
+example.com: definitely not
+lamps lit: 91 of 128
+false alarm measured: 35.2%
+false alarm by formula: 32.9%
+memory: 16 bytes, for 1 or 1 million
+```
+
+```notes
+12 = "Two hashes generate the k: h1 + i·h2."
+23 = "One unlit is enough to be sure."
+37 = "With 50 items, 91 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -719,6 +867,52 @@ ana's login: true
 70 = "Only the first 8 bytes, in hexadecimal, to fit on screen."
 ```
 
+```python name=passwords.py
+import hashlib
+import hmac
+import secrets
+
+
+def sha256(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+# slow on purpose; the random salt is kept next to the hash
+def slow_hash(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    key = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+    return f"scrypt$14${salt.hex()}${key.hex()}"
+
+
+def check(password, stored):
+    salt = bytes.fromhex(stored.split("$")[2])
+    return hmac.compare_digest(slow_hash(password, salt), stored)
+
+
+password = "orange123"  # ana and bia
+print("SHA ana:", sha256(password))
+print("SHA bia:", sha256(password))
+
+ana, bia = slow_hash(password), slow_hash(password)
+print(f"slow: {ana[:10]}...")
+print("ana equals bia?", ana == bia)
+print("ana's login:", check(password, ana))
+```
+
+```output
+SHA ana: b3c1dff0ef0e8461
+SHA bia: b3c1dff0ef0e8461
+slow: scrypt$14$...
+ana equals bia? False
+ana's login: True
+```
+
+```notes
+7 = "Only the first 16 hex characters, to fit on screen."
+12 = "The random salt is stored with the hash, so `check` can redo the math."
+13 = "n=2^14 sets the CPU and memory cost: doubling it doubles the attacker's time, and yours."
+```
+
 # Deeper: what the interviewer digs into
 
 - The red-black tree guarantees the longest path is at most double the shortest: height up to ~2 log n, still O(log n).
@@ -841,6 +1035,40 @@ with triple the items: 44%
 3 = "In practice, a ready-made Bloom filter crate does this math."
 11 = "The ideal k is ~0.7 × bits per item."
 23 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
+```
+
+```python name=sizing.py
+from math import exp, log
+
+
+def bits(items, error):
+    return -items * log(error) / log(2) ** 2
+
+
+items = 100_000_000  # expected
+for error in (0.1, 0.01, 0.001):
+    m = bits(items, error)
+    k = round(m / items * log(2))
+    print(f"{error:5.1%}: {m / items:4.1f} bits/item, k={k:2}, "
+          f"{m / 8 / 1e6:3.0f} MB")
+
+# planned for 1%, but triple arrived
+m, k = bits(items, 0.01), 7
+error = (1 - exp(-k * 3 * items / m)) ** k
+print(f"with triple the items: {error:.0%}")
+```
+
+```output
+10.0%:  4.8 bits/item, k= 3,  60 MB
+ 1.0%:  9.6 bits/item, k= 7, 120 MB
+ 0.1%: 14.4 bits/item, k=10, 180 MB
+with triple the items: 44%
+```
+
+```notes
+4 = "In practice, a ready-made Bloom filter library does this math."
+11 = "The ideal k is ~0.7 × bits per item."
+17 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
 ```
 
 ## incidente-bloom.log

@@ -30,6 +30,11 @@ track = "rust"
 name = "mochila.rs"
 command = "cargo run --bin mochila"
 
+[[chapters.files.variants]]
+track = "python"
+name = "mochila.py"
+command = "python3 mochila.py"
+
 [[chapters]]
 index = 2
 
@@ -48,6 +53,11 @@ command = "java Palavras.java"
 track = "rust"
 name = "palavras.rs"
 command = "cargo run --bin palavras"
+
+[[chapters.files.variants]]
+track = "python"
+name = "palavras.py"
+command = "python3 palavras.py"
 
 [[chapters.files]]
 name = "incidente-sugestao.txt"
@@ -80,6 +90,11 @@ track = "rust"
 name = "mochila_memo.rs"
 command = "cargo run --bin mochila_memo"
 
+[[chapters.files.variants]]
+track = "python"
+name = "mochila_memo.py"
+command = "python3 mochila_memo.py"
+
 [[chapters]]
 index = 4
 
@@ -108,6 +123,11 @@ command = "java MochilaPorValor.java"
 track = "rust"
 name = "mochila_por_valor.rs"
 command = "cargo run --bin mochila_por_valor"
+
+[[chapters.files.variants]]
+track = "python"
+name = "mochila_por_valor.py"
+command = "python3 mochila_por_valor.py"
 
 [[chapters.files]]
 name = "ideia.md"
