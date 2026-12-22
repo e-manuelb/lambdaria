@@ -451,8 +451,8 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```
 
 ```notes
-11 = "A blip: during second 3 nothing is served."
-18 = "An answer for a request older than this second is wasted: the caller left."
+9 = "A blip: during second 3 nothing is served."
+16 = "An answer for a request older than this second is wasted: the caller left."
 ```
 
 ## incident-governor.log

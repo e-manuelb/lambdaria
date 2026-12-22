@@ -581,8 +581,8 @@ formas: 8
 ```
 
 ```notes
-6 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
-14 = "A fila é mais uma peça que precisa estar de pé."
+3 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
+12 = "A fila é mais uma peça que precisa estar de pé."
 ```
 
 ## incidente-desenho.txt

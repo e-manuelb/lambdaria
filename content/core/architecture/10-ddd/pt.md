@@ -678,8 +678,8 @@ recusado: no máximo 14 dias
 ```
 
 ```notes
-13 = "Único jeito de criar um empréstimo: valida e registra o evento."
-23 = "Sem validar, sem evento: o empréstimo já existe."
+15 = "Único jeito de criar um empréstimo: valida e registra o evento."
+25 = "Sem validar, sem evento: o empréstimo já existe."
 ```
 
 ## armadilha-fabrica.java

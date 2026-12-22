@@ -678,8 +678,8 @@ refused: at most 14 days
 ```
 
 ```notes
-13 = "The only way to make a new loan: it checks and records the event."
-23 = "No check, no event: the loan already exists."
+15 = "The only way to make a new loan: it checks and records the event."
+25 = "No check, no event: the loan already exists."
 ```
 
 ## trap-factory.java

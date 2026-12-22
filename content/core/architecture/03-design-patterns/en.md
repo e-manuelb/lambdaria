@@ -548,7 +548,7 @@ shallow: [date, cost]
 ```
 
 ```notes
-17 = "Same list in both objects: the trap of prototype."
+19 = "Same list in both objects: the trap of prototype."
 ```
 
 ## trap-family.java

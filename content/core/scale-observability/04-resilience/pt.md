@@ -451,8 +451,8 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```
 
 ```notes
-11 = "Um soluço: no segundo 3 nada é atendido."
-18 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
+9 = "Um soluço: no segundo 3 nada é atendido."
+16 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
 ```
 
 ## incidente-governador.log

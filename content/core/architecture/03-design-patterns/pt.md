@@ -548,7 +548,7 @@ rasa:  [data, custo]
 ```
 
 ```notes
-17 = "A mesma lista nos dois objetos: a armadilha do protótipo."
+19 = "A mesma lista nos dois objetos: a armadilha do protótipo."
 ```
 
 ## armadilha-familia.java

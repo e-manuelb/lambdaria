@@ -581,8 +581,8 @@ shapes: 8
 ```
 
 ```notes
-6 = "The same 99.9% for each service: the point is how they add up."
-14 = "The queue is one more piece that must be up."
+3 = "The same 99.9% for each service: the point is how they add up."
+12 = "The queue is one more piece that must be up."
 ```
 
 ## ticket-design.txt
