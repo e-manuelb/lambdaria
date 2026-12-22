@@ -36,6 +36,7 @@ desc = "`app.inject()` makes a request inside the process, with no port or netwo
 - `app.inject({ method, url, payload })` makes the request inside the process and returns the response.
 - To really listen, `await app.listen({ port, host })`. `app.ready()` only loads the plugins.
 - See the Fastify docs, "Routes" and "Testing".
+- Compare with the Axum extractors and rejections in `crates/server/src/content/routes.rs`.
 ```
 
 ```notes

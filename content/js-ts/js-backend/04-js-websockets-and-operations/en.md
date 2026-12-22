@@ -37,6 +37,7 @@ desc = "Configure `redact` for the fields holding passwords and tokens. The log 
 - `new WebSocket(url)` is global in Node, with `onopen` and `onmessage`, as in the browser.
 - Treat a message as untrusted input: `JSON.parse` can throw.
 - See the `ws` README, "Usage examples".
+- See `tools/dev/chat-bot.mjs`, a WebSocket client. Compare with `crates/server/src/ws.rs`, `room.rs` and `limit.rs`.
 ```
 
 ```notes

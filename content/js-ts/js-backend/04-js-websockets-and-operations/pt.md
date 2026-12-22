@@ -37,6 +37,7 @@ desc = "Configure `redact` para os campos com senha e token. O log diz o que hou
 - `new WebSocket(url)` é global no Node, com `onopen` e `onmessage`, como no navegador.
 - Trate a mensagem como entrada não confiável: `JSON.parse` pode lançar.
 - Veja o README do `ws`, "Usage examples".
+- Veja `tools/dev/chat-bot.mjs`, um cliente WebSocket. Compare com `crates/server/src/ws.rs`, `room.rs` e `limit.rs`.
 ```
 
 ```notes

@@ -41,6 +41,7 @@ desc = "Eles chegam como texto. Converta onde precisar, com `BigInt` ou `Number`
 - O resultado traz `rows`, uma lista de objetos por linha, e `rowCount`.
 - `await pool.end()` fecha tudo. Sem isso o processo espera as conexões ociosas.
 - Veja a documentação do node-postgres, "Pooling" e "Queries".
+- Compare com `crates/server/src/db.rs` e `crates/server/migrations/`, do Lambdaria.
 ```
 
 ```notes

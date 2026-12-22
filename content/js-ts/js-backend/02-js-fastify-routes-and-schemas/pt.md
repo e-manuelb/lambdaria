@@ -36,6 +36,7 @@ desc = "`app.inject()` faz um pedido dentro do processo, sem porta nem rede. O t
 - `app.inject({ method, url, payload })` faz o pedido dentro do processo e devolve a resposta.
 - Para escutar de verdade, `await app.listen({ port, host })`. Já `app.ready()` só carrega os plugins.
 - Veja a documentação do Fastify, "Routes" e "Testing".
+- Compare com os extratores e rejeições do Axum em `crates/server/src/content/routes.rs`.
 ```
 
 ```notes
