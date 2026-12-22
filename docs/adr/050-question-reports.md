@@ -10,7 +10,7 @@ M3 left a "report this question" button for M9. The assessment is private (ADR 0
 ## Decision
 
 - A report stores the question's id, a category (`wrong_answer`, `unclear`, `typo`, `other`) and an optional text of up to 300 characters. **Never an answer**, and the server never says whether the reporter is right.
-- **The exact id fields are left to Task 22**, which completes this ADR.
+- **The exact id fields are left to Task 22**, which completes this ADR and says who reads and closes these reports (moderators, or only the owner).
 - Accounts only. The server checks that the question exists.
 - One open report per account and question; 10 per hour, counted apart from player reports.
 - The panel shows the question's id, a count and the texts, without names.

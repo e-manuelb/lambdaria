@@ -59,8 +59,9 @@ expand-only within M2 (ADR 022).
     (`report_messages.account_id`), with the link nulled, until their own
     30-day purge (ADR 027);
     *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
-    evidence will no longer go at 30 days (from M9 Task 18), and deleting an
-    account with an active ban will leave a ban mark (Task 17).
+    evidence will follow its periods instead of 30 days (from M9 Task 18).
+    Deleting an account with an active ban will leave a ban mark, and the
+    same identity cannot sign in again until the ban ends (Task 17).
   - after the commit, every open WebSocket connection of the account is
     closed with code 1000 (`Rooms::close_account`), and the answer is
     204 with the session cookie cleared (`Max-Age=0`, the same attributes

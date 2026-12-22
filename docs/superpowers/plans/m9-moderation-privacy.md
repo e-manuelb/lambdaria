@@ -14,10 +14,10 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 |---|---|---|
 | 1. Name and contact in the policy | None yet | Open; Task 21 waits |
 | 2. Who moderates | The recommendation | Decided |
-| 3. Ban lengths | The recommendation | Decided |
+| 3. Ban lengths | The recommendation | Decided; one open gap in ADR 047 |
 | 4. What a banned player keeps | The recommendation | Decided |
 | 5. Delete and sign up again | The recommendation | Decided |
-| 6. How long reports are kept | The recommendation | Decided; one gap, see Task 18 |
+| 6. How long reports are kept | The recommendation | Decided; open gaps are listed in ADR 048 |
 | 7. What the reporter hears | The recommendation | Decided |
 | 8. Players aged 16 and 17 | 16+ stays on staging, where only invited people sign in | Final answer due before M10 |
 | 9. Paying a lawyer | None yet | Open |
@@ -94,7 +94,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ## Global Constraints
 
-- **The plan is approved** (see Status); M9 needs only M2 (done). It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
+- **The plan is approved** (see Status); The server line needs only M2 (done); the visual tasks also wait for the Task 2 reference. It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
 - **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7, 18 and 21) is made ready and approved by QA, but its merge waits for the owner. If possible the legal text goes in a separate PR. For Tasks 7 and 18, where the plan wants text and code together, Dev 2 asks the Tech Lead before splitting.
 - **Carried over from M0–M4.5:**
   - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
@@ -167,7 +167,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 2: Moderation reference (Designer)
 
-**Visual:** the owner approves. The reference is drawn in the new interface style of M4.6, so it starts after the M4.6 reference. Server tasks do not wait for it.
+**Visual:** the owner approves. The reference is drawn in the new interface style of M4.6 (the interface restyle, tracked on the team board), so it starts after the M4.6 reference. Server tasks do not wait for it.
 
 **Files:** `~/OpenBot/Shared/lambdaria-design/briefs/m9-moderation/` (HTML and PNG), with a table of every text and its Fluent key, PT and EN.
 
@@ -216,6 +216,8 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 ### Task 4: Roles, sanctions and history in the database (server)
 
 **Not visual:** QA only. Starts after Task 3. **Conflict risk:** migration, `config.rs`, `main.rs`, `lib.rs`, `privacy.rs`.
+
+**Open gap:** may a moderator's new sanction replace one they could not lift (ADR 047)? It must be settled before this task.
 
 **Files:**
 - Create migration `NNNN_moderation.sql`, `crates/server/src/moderation/{mod,sanctions}.rs`, `crates/server/tests/moderation_store.rs`.
@@ -295,6 +297,8 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 ### Task 7: The panel's routes: queue, report, decision, history (server)
 
 **Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `chat.rs`.
+
+**Open gaps:** held reports when an account is deleted, and the 90-day count of dismissed reports (ADR 048); who closes a report about the owner (ADR 046). They must be settled before this task.
 
 **Files:** create `crates/server/src/moderation/{reports,routes}.rs`, `crates/server/tests/{moderation,moderation_logs}.rs`; modify `lib.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
 
@@ -530,7 +534,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
-**Open gap:** question 6 gives no period for a report closed by a name reset (Task 15), which has no sanction. It must be settled before this task.
+**Open gaps:** the period of a report closed by a name reset (Task 15), and when a lifted sanction "ends" (ADR 048). Both must be settled before this task.
 
 **Behavior:**
 - One hourly job that runs a list of rules, one per table, each period a named constant: chat 30 days; reports and history as in question 6; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
@@ -607,7 +611,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 7.
 
-- [ ] Write in ADR 050 which id the client holds for a question in a chapter, a review and a boss (`QuestionId` is unique only inside its master; variants share it), and what the content team needs to find it. Confirm with the Conteúdo and QA Conteúdo bots.
+- [ ] Write in ADR 050 which id the client holds for a question in a chapter, a review and a boss (`QuestionId` is unique only inside its master; variants share it), what the content team needs to find it, and who reads and closes these reports. Confirm with the Conteúdo and QA Conteúdo bots.
 - [ ] **Commit.** `docs(adr): what a question report stores`
 
 **Done when:** QA Conteúdo found three real questions from the stored fields alone, and nothing in the ADR reveals an answer.

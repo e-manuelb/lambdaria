@@ -34,7 +34,8 @@ Alternatives that lost: none are given in the plan.
 
 - **Rule:** every `/mod` route will check the role on the server, on that request. A database error never gives more than the account had: the panel stays shut.
 - With no `LAMBDARIA_OWNERS` there is no panel.
-- A moderator may report a player and then decide that report. Both steps are in the history.
+- A moderator may report a player and then decide that report. Both the report and the decision are stored.
+- **Open, before Task 7:** nobody acts on the owner, so the plan does not say who closes a report about the owner.
 - The code will live in `crates/server/src/moderation/` (Tasks 4, 7 and 8).
 
 ## Links
