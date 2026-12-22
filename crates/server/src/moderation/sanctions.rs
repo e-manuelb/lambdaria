@@ -11,48 +11,56 @@ use std::time::Duration;
 use lambdaria_shared::moderation::{
     ModAction, ModMessage, OwnSanction, ReportCategory, Role, SanctionKind, SanctionLength,
 };
+use sqlx::AssertSqlSafe;
 use sqlx::postgres::{PgExecutor, PgTransaction};
 
-/// The sanctions an account is under right now.
+/// The SQL condition for "this sanction is active": not lifted and not over,
+/// by the database's clock. For a query on `sanctions`.
+pub(crate) const ACTIVE_SQL: &str = "lifted_at IS NULL AND ends_at > now()";
+
+/// The sanctions an account is under right now, as its owner reads them:
+/// never who gave one, or that a report led to it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ActiveSanctions {
-    /// When the chat mute ends, in unix seconds.
-    pub muted_until: Option<u64>,
-    /// The ban, as the banned player reads it.
+    pub mute: Option<OwnSanction>,
     pub ban: Option<OwnSanction>,
 }
 
 /// The sanctions of `account` that were not lifted and have not ended, by
 /// the database's clock. End times are rounded up to the second, so none is
-/// over before the time shown.
+/// over before the time shown. Should two of one kind ever be active, the
+/// one that ends last is given.
 pub async fn active(db: impl PgExecutor<'_>, account: i64) -> Result<ActiveSanctions, sqlx::Error> {
-    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+    // Only constants are put into the text; the account is bound.
+    let sql = format!(
         "SELECT kind, rule, message, ceil(extract(epoch FROM ends_at))::bigint
          FROM sanctions
-         WHERE account_id = $1 AND lifted_at IS NULL AND ends_at > now()
-         ORDER BY ends_at",
-    )
-    .bind(account)
-    .fetch_all(db)
-    .await?;
+         WHERE account_id = $1 AND {ACTIVE_SQL}
+         ORDER BY ends_at"
+    );
+    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(account)
+        .fetch_all(db)
+        .await?;
     let mut active = ActiveSanctions::default();
     for (kind, rule, message, ends_at) in rows {
-        // In the future, so never negative.
-        let ends_at = ends_at.unsigned_abs();
-        match SanctionKind::from_id(&kind) {
-            Some(SanctionKind::ChatMute) => active.muted_until = Some(ends_at),
-            Some(SanctionKind::Ban) => {
-                active.ban = Some(OwnSanction {
-                    kind: SanctionKind::Ban,
-                    // A rule from a newer server, after a rollback: the ban
-                    // must still hold, so it reads as `Other`, not an error.
-                    rule: ReportCategory::from_id(&rule).unwrap_or(ReportCategory::Other),
-                    message,
-                    ends_at,
-                });
-            }
-            // A kind from a newer server, which this one cannot enforce.
-            None => {}
+        // A kind from a newer server is one this server cannot enforce.
+        let Some(kind) = SanctionKind::from_id(&kind) else {
+            continue;
+        };
+        let own = OwnSanction {
+            kind,
+            // A rule from a newer server, after a rollback: the sanction
+            // still holds, so it reads as `Other`, not an error.
+            rule: ReportCategory::from_id(&rule).unwrap_or(ReportCategory::Other),
+            message,
+            // In the future, so never negative.
+            ends_at: ends_at.unsigned_abs(),
+        };
+        // The rows come in the order they end, so a later one wins.
+        match kind {
+            SanctionKind::ChatMute => active.mute = Some(own),
+            SanctionKind::Ban => active.ban = Some(own),
         }
     }
     Ok(active)
@@ -71,7 +79,7 @@ pub const MAY_WRITE_SQL: &str = "NOT EXISTS (
       AND lifted_at IS NULL AND ends_at > now()
 )";
 
-/// What keeps an account from writing in the chat.
+/// A chat mute, as the connection of the muted account needs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChatHold {
     /// When it ends (unix seconds), rounded up, so the player is never shown
@@ -81,35 +89,45 @@ pub struct ChatHold {
     pub left: Duration,
 }
 
-/// Whether a sanction keeps `account` from writing in the chat, and until
-/// when: `None` exactly when [`MAY_WRITE_SQL`] holds.
-///
-/// A ban counts too, so under a ban and a mute this is the later of the two
-/// ends: the moment the account may really write again.
-// Book ch. 6 (Option): "no sanction" is `None`, not a time in the past that
-// every caller would have to compare with the clock.
-pub async fn chat_state(
-    db: impl PgExecutor<'_>,
-    account: i64,
-) -> Result<Option<ChatHold>, sqlx::Error> {
+/// What an account's connection may do.
+// Book ch. 6 (enums): a ban leaves no room for a mute beside it, so a caller
+// cannot read "muted" and miss the ban.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// Under a ban: it may not play at all.
+    Banned,
+    /// It may play; under a mute, without writing in the chat.
+    Allowed { mute: Option<ChatHold> },
+}
+
+/// How `account` stands right now: `Allowed { mute: None }` exactly when
+/// [`MAY_WRITE_SQL`] holds.
+pub async fn standing(db: impl PgExecutor<'_>, account: i64) -> Result<Standing, sqlx::Error> {
     // Both numbers from the database clock, so the server's clock does not
-    // need to agree with it.
-    let row: Option<(i64, f64)> = sqlx::query_as(
-        "SELECT ceil(extract(epoch FROM ends_at))::bigint,
+    // need to agree with it. The ban sorts first, whichever ends later.
+    let sql = format!(
+        "SELECT kind = 'ban', ceil(extract(epoch FROM ends_at))::bigint,
                 extract(epoch FROM ends_at - now())::float8
          FROM sanctions
-         WHERE account_id = $1 AND kind IN ('chat_mute', 'ban')
-           AND lifted_at IS NULL AND ends_at > now()
-         ORDER BY ends_at DESC LIMIT 1",
-    )
-    .bind(account)
-    .fetch_optional(db)
-    .await?;
-    // Both are positive: the end is in the future.
-    Ok(row.map(|(until, left)| ChatHold {
-        until: until.unsigned_abs(),
-        left: Duration::from_secs_f64(left),
-    }))
+         WHERE account_id = $1 AND kind IN ('chat_mute', 'ban') AND {ACTIVE_SQL}
+         ORDER BY kind = 'ban' DESC, ends_at DESC LIMIT 1"
+    );
+    // As in `active`: only constants in the text.
+    let row: Option<(bool, i64, f64)> = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(account)
+        .fetch_optional(db)
+        .await?;
+    Ok(match row {
+        None => Standing::Allowed { mute: None },
+        Some((true, ..)) => Standing::Banned,
+        // Both are positive: the end is in the future.
+        Some((false, until, left)) => Standing::Allowed {
+            mute: Some(ChatHold {
+                until: until.unsigned_abs(),
+                left: Duration::from_secs_f64(left),
+            }),
+        },
+    })
 }
 
 /// A sanction to give.

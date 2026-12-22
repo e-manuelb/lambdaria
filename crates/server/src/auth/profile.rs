@@ -152,7 +152,8 @@ pub(crate) async fn save(
     let account = super::Account::load(pool, account.id)
         .await?
         .ok_or(AuthError::NotSignedIn)?;
-    Ok(Json(super::routes::MeView::new(account, state.login_available())).into_response())
+    let view = super::routes::MeView::load(pool, account, state.login_available()).await?;
+    Ok(Json(view).into_response())
 }
 
 /// Stores `track` as the account's track, in the column the profile

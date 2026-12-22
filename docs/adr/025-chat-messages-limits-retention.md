@@ -27,8 +27,8 @@ tabs when the server is deployed.
   with `try_send`, like every other message (ADR 010). A message the
   database did not take is heard by nobody.
 - **Access** (`ChatAccess`): sent right after every `Welcome`, and again when
-  it changes. `Guest` for guests and signed-in accounts without a finished
-  profile (they read but cannot write); `NewAccount { opens_at }` until
+  it changes. `Guest` for guests, banned accounts (M9) and signed-in
+  accounts without a finished profile (they read but cannot write); `NewAccount { opens_at }` until
   `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` (default 86 400, 24 h) after the
   account's `profile_done_at`; `Open` otherwise. When the wait ends while
   the player is connected, the server sends `ChatAccess::Open` on its own.
