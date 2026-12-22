@@ -25,7 +25,7 @@ use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
-use crate::build::entry_visible;
+use crate::build::{Refresh, entry_visible};
 use crate::build_profile::{own_profile, reported_repo};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
@@ -465,6 +465,55 @@ pub fn App() -> impl IntoView {
     // HUD shows the Project button only when one of them has something to
     // show.
     let build = RwSignal::new(None::<BuildScreen>);
+    // A number that changes when `build` was written since the last read,
+    // by the panel too. A memo runs when it is read, so several writes
+    // between two reads count as one.
+    let writes = Memo::new(move |n: Option<&u32>| {
+        build.track();
+        n.map_or(0, |n| n + 1)
+    });
+    let refresh = StoredValue::new(Refresh::default());
+    // Asks for the project screen; the one shown stays until the answer, or
+    // if it fails.
+    let load_build = move || {
+        #[cfg(debug_assertions)]
+        if crate::debug::has_build_demo(&window().location().search().unwrap_or_default()) {
+            return;
+        }
+        if account.with_untracked(Option::is_none)
+            || refresh.try_update_value(Refresh::ask) != Some(true)
+        {
+            return;
+        }
+        spawn_local(async move {
+            let mut more = true;
+            while more {
+                let before = writes.get_untracked();
+                let base = api::api_base(SERVER_URL);
+                let mut answer = api::get_build(&base).await.ok();
+                // An equal answer redraws nothing. News must be of the account
+                // on this page: another tab may have changed the cookie's.
+                let news = |b: &Option<BuildScreen>| answer.is_some() && *b != answer;
+                if build.with_untracked(|b| b.is_some() && news(b)) {
+                    let me = api::get_me(&base).await;
+                    let same = account.with_untracked(|a| match (a, &me) {
+                        (Some(a), Ok(MeAnswer::SignedIn(me))) => a.login == me.login,
+                        _ => false,
+                    });
+                    if !same {
+                        answer = None;
+                    }
+                }
+                let wrote = writes.get_untracked() != before;
+                let next = refresh.try_update_value(|r| r.answered(wrote));
+                let (usable, again) = next.unwrap_or_default();
+                if usable && answer.is_some() && build.with_untracked(|b| *b != answer) {
+                    build.set(answer);
+                }
+                more = again;
+            }
+        });
+    };
     let ws = Workshop::new();
     let workshop = Memo::new(move |_| ws.tracks());
     // Build mode on the profile (M4.5 Task 11): the account's own, read
@@ -1424,11 +1473,7 @@ pub fn App() -> impl IntoView {
         if let Some(mine) = track.get_untracked() {
             ws.fetch(mine, chosen);
         }
-        spawn_local(async move {
-            if let Ok(screen) = api::get_build(&api::api_base(SERVER_URL)).await {
-                build.set(Some(screen));
-            }
-        });
+        load_build();
     };
 
     // A master's lesson, fetched when its dialogue opens (spec 12.4) and
@@ -1808,6 +1853,7 @@ pub fn App() -> impl IntoView {
         pop.set(None);
         menu_open.set(false);
         lessons.set(Some(Lessons::Build(Box::new(start))));
+        load_build();
     };
     // Starts the spaced review of `head` on the server, in the IDE frame;
     // its lesson loads for the chapters of the failed ending.
