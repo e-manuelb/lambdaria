@@ -30,6 +30,11 @@ track = "rust"
 name = "pilha.rs"
 command = "cargo run --bin pilha"
 
+[[chapters.files.variants]]
+track = "python"
+name = "pilha.py"
+command = "python3 pilha.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -77,6 +82,26 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin soma_aninhada"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-respostas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-3"
+
+[[chapters.variants.files]]
+name = "soma_aninhada.py"
+role = "example"
+lang = "python"
+command = "python3 soma_aninhada.py"
+
 [[chapters]]
 index = 3
 
@@ -95,6 +120,11 @@ command = "java Fibonacci.java"
 track = "rust"
 name = "fibonacci.rs"
 command = "cargo run --bin fibonacci"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fibonacci.py"
+command = "python3 fibonacci.py"
 
 [[chapters]]
 index = 4

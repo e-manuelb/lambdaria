@@ -48,6 +48,11 @@ fn main() {
             leptos::mount::mount_to_body(debug::InsigniaSheet);
             return;
         }
+        // `?uiSheet` (debug/ui_sheet.rs): the interface's parts and icons.
+        if debug::ui_sheet::asked(&query) {
+            leptos::mount::mount_to_body(debug::ui_sheet::UiSheet);
+            return;
+        }
         // `?workshop` (debug.rs): an empty page with a hook to run Python.
         if debug::workshop_asked(&query) {
             debug::install_workshop_hook();

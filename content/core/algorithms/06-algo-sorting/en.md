@@ -141,6 +141,39 @@ n doubled, work x4
 4 = "Runs in full even if the list is already in order: selection doesn't notice."
 ```
 
+```python name=selection.py
+def selection(a):
+    comparisons = 0
+    for i in range(len(a) - 1):
+        smallest = i
+        for j in range(i + 1, len(a)):
+            comparisons += 1
+            if a[j] < a[smallest]:
+                smallest = j
+        a[i], a[smallest] = a[smallest], a[i]
+    return comparisons
+
+
+def count(n):
+    return selection(list(range(n)))  # list ALREADY in order
+
+
+thousand, two_k = count(1000), count(2000)
+print(f"n = 1000: {thousand}")
+print(f"n = 2000: {two_k}")
+print(f"n doubled, work x{round(two_k / thousand)}")
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+n doubled, work x4
+```
+
+```notes
+5 = "Runs in full even if the list is already in order: selection doesn't notice."
+```
+
 
 # The pivot decides
 
@@ -325,6 +358,68 @@ random pivot:  659 comparisons, stack 13
 37 = "In production: the std `sort_unstable`, not a hand-made quicksort."
 38 = "Each nested call adds a level. With the bad pivot, 100 calls wait at once."
 44 = "Moves the drawn one to the start; the rest of the code doesn't change."
+```
+
+```python name=random_pivot.py
+# same recipe as java.util.Random, with a fixed seed
+class Draw:
+    def __init__(self, seed):
+        self.state = (seed ^ 0x5DEECE66D) & (2**48 - 1)
+
+    def _next(self):
+        self.state = (self.state * 0x5DEECE66D + 0xB) & (2**48 - 1)
+        return self.state >> 17
+
+    def below(self, bound):  # draws from 0 to bound - 1
+        if bound & (bound - 1) == 0:
+            return (bound * self._next()) >> 31
+        while True:
+            bits = self._next()
+            rest = bits % bound
+            if bits - rest + bound - 1 < 2**31:
+                return rest
+
+
+def quick(a, lo, hi, randomize, level, count):
+    count["stack"] = max(count["stack"], level)
+    if lo >= hi:
+        return
+    if randomize:
+        p = lo + count["draw"].below(hi - lo + 1)
+        a[lo], a[p] = a[p], a[lo]
+    pivot, i = a[lo], lo
+    for j in range(lo + 1, hi + 1):
+        count["comparisons"] += 1
+        if a[j] < pivot:
+            i += 1
+            a[i], a[j] = a[j], a[i]
+    a[lo], a[i] = a[i], a[lo]
+    quick(a, lo, i - 1, randomize, level + 1, count)
+    quick(a, i + 1, hi, randomize, level + 1, count)
+
+
+def run(randomize):
+    a = list(range(100))  # ALREADY sorted
+    count = {"comparisons": 0, "stack": 0, "draw": Draw(42)}
+    quick(a, 0, 99, randomize, 1, count)
+    return f"{count['comparisons']} comparisons, stack {count['stack']}"
+
+
+print("100 items already in order")
+print(f"pivot = first: {run(False)}")
+print(f"random pivot:  {run(True)}")
+```
+
+```output
+100 items already in order
+pivot = first: 4950 comparisons, stack 100
+random pivot:  659 comparisons, stack 13
+```
+
+```notes
+2 = "Java's random recipe, to match the table."
+21 = "Bad pivot: 100 calls wait at once."
+26 = "The drawn one goes to the start."
 ```
 
 
@@ -579,6 +674,95 @@ quicksort:  28672 writes
 57 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
 ```
 
+```python name=merge_sort.py
+# same recipe as java.util.Random, with a fixed seed
+class Draw:
+    def __init__(self, seed):
+        self.state = (seed ^ 0x5DEECE66D) & (2**48 - 1)
+
+    def _next(self):
+        self.state = (self.state * 0x5DEECE66D + 0xB) & (2**48 - 1)
+        return self.state >> 17
+
+    def below(self, bound):  # draws from 0 to bound - 1
+        if bound & (bound - 1) == 0:
+            return (bound * self._next()) >> 31
+        while True:
+            bits = self._next()
+            rest = bits % bound
+            if bits - rest + bound - 1 < 2**31:
+                return rest
+
+
+def merge_sort(a, desk, lo, hi, writes):
+    if hi <= lo:
+        return  # 1 item
+    mid = (lo + hi) // 2
+    merge_sort(a, desk, lo, mid, writes)
+    merge_sort(a, desk, mid + 1, hi, writes)
+    merge(a, desk, lo, mid, hi, writes)
+
+
+def merge(a, desk, lo, mid, hi, writes):
+    desk[lo : hi + 1] = a[lo : hi + 1]  # copy to the desk
+    writes[0] += hi - lo + 1
+    i, j = lo, mid + 1
+    for k in range(lo, hi + 1):
+        writes[0] += 1
+        if i > mid or (j <= hi and desk[j] < desk[i]):
+            a[k], j = desk[j], j + 1
+        else:
+            a[k], i = desk[i], i + 1  # tie: left
+
+
+def swap(a, x, y, writes):
+    a[x], a[y] = a[y], a[x]
+    writes[0] += 2
+
+
+def quick(a, lo, hi, draw, writes):
+    if lo >= hi:
+        return
+    swap(a, lo, lo + draw.below(hi - lo + 1), writes)
+    pivot, i = a[lo], lo
+    for j in range(lo + 1, hi + 1):
+        if a[j] < pivot:
+            i += 1
+            swap(a, i, j, writes)
+    swap(a, lo, i, writes)
+    quick(a, lo, i - 1, draw, writes)
+    quick(a, i + 1, hi, draw, writes)
+
+
+eight = [38, 27, 43, 3, 9, 82, 10, 3]
+merge_sort(eight, [0] * 8, 0, 7, [0])
+print(eight)
+
+m = list(range(2000))
+r = Draw(7)
+for i in range(len(m) - 1, 0, -1):
+    swap(m, i, r.below(i + 1), [0])
+q = m.copy()
+
+writes = [0]
+merge_sort(m, [0] * len(m), 0, 1999, writes)
+print(f"merge sort: {writes[0]} writes")
+writes = [0]
+quick(q, 0, 1999, Draw(42), writes)
+print(f"quicksort:  {writes[0]} writes")
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 writes
+quicksort:  28672 writes
+```
+
+```notes
+30 = "Each level copies n items to the desk and back: this is where the fixed cost lives."
+38 = "On a tie, the left one, which came first, goes out first: merge sort stays stable."
+```
+
 ```panel
 kind = "bars"
 title = "Writes on the same shuffled list of 2,000"
@@ -752,7 +936,83 @@ Caio day 1
 25 = "`total_cmp` gives `f64` a total order: NaN gets a fixed place, instead of the `None` that `partial_cmp` returns."
 ```
 
+# Sorting in the Python backend {track=python}
 
+- `sorted(x)` returns a new list; `list.sort()` sorts in place and returns `None`. Both use Timsort: stable, with extra memory, and close to O(n) on almost sorted data.
+- `key=` says what to compare. Comparing `None` with a number raises `TypeError`.
+- With a stable sort, I sort by the secondary key, then by the primary, or use a tuple as the key.
+- ORDER BY without a unique tiebreaker: pagination repeats or skips items. I put the id last.
+- A sort bigger than work_mem goes to disk; with LIMIT, PostgreSQL uses a top-N heapsort.
+
+## ideia.md
+
+```md
+# Two ways, one algorithm
+- **`sorted(x)`** builds a new list; **`x.sort()`** changes the list itself.
+- **Timsort** is an adaptive, **stable** merge sort: it uses stretches already in order.
+- **Stable**: emails by sender, then by date. On the same day, still by sender.
+- Two passes: **secondary** key first, **primary** after.
+- `key=` is computed once per item, and the comparisons use the result.
+```
+
+```notes
+3 = "Java uses the same kind of algorithm for objects."
+```
+
+```panel
+kind = "table"
+title = "Which sort runs"
+header = ["Call", "Result", "Stable?"]
+rows = [
+  ["`sorted(x)`", "new list", "yes"],
+  ["`x.sort()`", "the list itself", "yes"],
+  ["`heapq.nlargest(n, x)`", "the n largest", "ties as in `sorted`"],
+]
+```
+
+## orders.py
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass(order=True)
+class Order:
+    customer: str
+    day: int
+
+
+orders = [
+    Order("Bia", 12),
+    Order("Ana", 9),
+    Order("Bia", 3),
+    Order("Ana", 15),
+    Order("Caio", 1),
+]
+
+# order=True compares field by field: customer, then day
+for p in sorted(orders):
+    print(f"{p.customer} day {p.day}")
+
+# None doesn't compare with numbers: the key decides where it goes
+values = [30.5, None, 99.9, 45.25]
+values.sort(key=lambda v: (v is None, -(v or 0)))
+print(values)
+```
+
+```output
+Ana day 9
+Ana day 15
+Bia day 3
+Bia day 12
+Caio day 1
+[99.9, 45.25, 30.5, None]
+```
+
+```notes
+4 = "Generates the comparisons, field by field, in declaration order."
+24 = "The tuple puts the `None`s last and the numbers from largest to smallest."
+```
 
 # Going deeper: what the interviewer digs into
 
@@ -866,6 +1126,35 @@ fn main() {
 ```notes
 13 = "The heap holds only k items: each pass costs log k, not log N."
 19 = "Takes the smallest; below, puts back the next one from the same run."
+```
+
+```python name=merge_k.py
+import heapq
+
+runs = [[3, 17, 40], [1, 8, 22, 50], [5, 9], [2, 30, 31]]  # already on disk
+position = [1] * len(runs)
+heap = [(run[0], c) for c, run in enumerate(runs)]
+heapq.heapify(heap)
+
+out = []
+while heap:
+    value, c = heapq.heappop(heap)
+    out.append(value)
+    if position[c] < len(runs[c]):
+        heapq.heappush(heap, (runs[c][position[c]], c))
+        position[c] += 1
+print(out)
+print(f"{len(out)} items went through a heap of {len(runs)}")
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 items went through a heap of 4
+```
+
+```notes
+6 = "The heap holds only k items: each pass costs log k, not log N. `heapq.merge` does this for you."
+10 = "Takes the smallest; below, puts back the next one from the same run."
 ```
 
 ```panel

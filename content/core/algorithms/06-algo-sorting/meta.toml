@@ -32,6 +32,11 @@ track = "rust"
 name = "selecao.rs"
 command = "cargo run --bin selecao"
 
+[[chapters.files.variants]]
+track = "python"
+name = "selecao.py"
+command = "python3 selecao.py"
+
 [[chapters]]
 index = 2
 
@@ -57,6 +62,11 @@ track = "rust"
 name = "pivo_sorteado.rs"
 command = "cargo run --bin pivo_sorteado"
 
+[[chapters.files.variants]]
+track = "python"
+name = "pivo_sorteado.py"
+command = "python3 pivo_sorteado.py"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -81,6 +91,11 @@ command = "java MergeSort.java"
 track = "rust"
 name = "merge_sort.rs"
 command = "cargo run --bin merge_sort"
+
+[[chapters.files.variants]]
+track = "python"
+name = "merge_sort.py"
+command = "python3 merge_sort.py"
 
 [[chapters]]
 index = 4
@@ -123,6 +138,20 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin pedidos"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "pedidos.py"
+role = "example"
+lang = "python"
+command = "python3 pedidos.py"
+
 [[chapters]]
 index = 5
 extra = true
@@ -142,3 +171,8 @@ command = "java MergeK.java"
 track = "rust"
 name = "merge_k.rs"
 command = "cargo run --bin merge_k"
+
+[[chapters.files.variants]]
+track = "python"
+name = "merge_k.py"
+command = "python3 merge_k.py"

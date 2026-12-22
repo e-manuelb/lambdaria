@@ -149,6 +149,42 @@ djb2    : maior listinha = 1
 8 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
 ```
 
+```python name=tabela_hash.py
+def primeira_letra(s, n):
+    return ord(s[0]) % n
+
+
+def djb2(s, n):
+    h = 5381
+    for c in s:
+        h = (h * 33 + ord(c)) & 0xFFFFFFFF
+    return h % n
+
+
+def encher(nome, bom):
+    itens = ["abacate", "abacaxi", "alface", "alho", "amora", "arroz", "azeite", "aveia"]
+    gavetas = [0] * 16
+    for s in itens:
+        gavetas[djb2(s, 16) if bom else primeira_letra(s, 16)] += 1
+    print(f"{nome}: maior listinha = {max(gavetas)}")
+
+
+print(f"8 itens em 16 gavetas: fator {8 / 16}")
+encher("1ª letra", False)
+encher("djb2    ", True)
+```
+
+```output
+8 itens em 16 gavetas: fator 0.5
+1ª letra: maior listinha = 8
+djb2    : maior listinha = 1
+```
+
+```notes
+2 = "Todos começam com 'a': 97 % 16 = 1. Tudo na gaveta 1."
+8 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
+```
+
 ```panel
 kind = "list"
 title = "Máquinas que não servem"
@@ -288,6 +324,75 @@ capacidade: [112]
 ## armadilha.rs
 
 {{quiz:c2-trap-2}}
+
+# Cheio demais: o dict cresce sozinho {track=python}
+
+- O dict do CPython usa endereçamento aberto: numa colisão, ele procura outra posição da mesma tabela, sem lista por gaveta.
+- A tabela deixa no máximo 2/3 das posições ocupadas. Passou disso, cresce e recoloca todos os itens, usando o hash já guardado. Cada inserção continua O(1) amortizado.
+- Não existe argumento de capacidade. O(1) é a média: chaves que colidem deixam a busca O(n).
+- O hash de `str` e `bytes` muda a cada processo (SipHash, com semente sorteada); um `int` pequeno é o próprio hash.
+
+## ideia.md
+
+```md
+# Cheio demais: a tabela cresce
+- A tabela do dict tem um número de posições que é potência de 2.
+- Começa pequena: com 8 posições, cabem **5** itens.
+- O 6º item faz a tabela crescer, e **todos** são recolocados: a posição depende do tamanho.
+- O hash de cada chave fica **guardado** junto do item, e o CPython o reaproveita.
+- Caro quando acontece, raro: cada inserção sai **O(1) amortizado**.
+- O(1) é o **caso médio**: não há árvore por gaveta, como no Java.
+```
+
+```notes
+2 = "2/3 de 8, arredondado para baixo. Trocar memória por buscas curtas."
+6 = "Quem escolhe as chaves para colidir força o caso O(n)."
+```
+
+## capacidade.py
+
+```python
+import sys
+
+
+class Chave:
+    chamadas = 0
+
+    def __init__(self, n):
+        self.n = n
+
+    def __eq__(self, other):
+        return self.n == other.n
+
+    def __hash__(self):
+        Chave.chamadas += 1
+        return hash(self.n)
+
+
+tabela, tamanho, cresceu = {}, sys.getsizeof({}), []
+for n in range(100):
+    tabela[Chave(n)] = n
+    if sys.getsizeof(tabela) != tamanho:
+        tamanho = sys.getsizeof(tabela)
+        cresceu.append(len(tabela))
+print(f"dict cresceu no item: {cresceu}")
+print(f"100 inserções, {Chave.chamadas} chamadas de hash")
+```
+
+```output
+dict cresceu no item: [1, 6, 11, 22, 43, 86]
+100 inserções, 100 chamadas de hash
+```
+
+```notes
+14 = "Conta cada chamada de hash feita pelo dict."
+21 = "O tamanho em bytes só muda quando a tabela é trocada."
+25 = "Crescer não chama `__hash__` de novo: o valor ficou guardado."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
 
 # hashCode escolhe a gaveta, equals decide
 
@@ -473,6 +578,96 @@ chave mudou: false (len 1)
 
 {{quiz:c3-incident-2}}
 
+# __hash__ escolhe, __eq__ decide {track=python}
+
+- `__hash__` escolhe a posição; `__eq__` decide qual item é o certo.
+- Se `a == b`, então `hash(a) == hash(b)`. O contrário não vale: hash igual é só colisão.
+- Chave de dict é um valor que não muda: tupla, `str` ou dataclass congelada.
+
+## ideia.md
+
+```md
+# Duas peças: __hash__ e __eq__
+- `__hash__` escolhe a posição. `__eq__` decide qual item daquela busca é o certo.
+- **Contrato**: se `a == b`, então `hash(a) == hash(b)`.
+- Sem nenhum dos dois, vale a **identidade**: cada objeto novo é outra chave.
+- Definir só `__eq__` apaga o `__hash__`: o objeto vira **não hashable**.
+- `@dataclass(frozen=True)` gera os dois a partir dos campos. Sem `frozen`, gera `__eq__` e apaga o `__hash__`.
+- Mudar um campo que entra no hash depois de inserir deixa o item "perdido".
+```
+
+```notes
+2 = "Errar o sentido é o erro clássico de entrevista: hash igual não obriga a `==`."
+```
+
+```panel
+kind = "flow"
+title = "O que o get faz"
+steps = [
+  "`get(key)`",
+  "`__hash__()`",
+  "`__eq__`",
+  "valor ou `None`",
+]
+```
+
+## contrato.py
+
+```python
+from dataclasses import dataclass
+
+
+class CpfSemHash:
+    def __init__(self, n):
+        self.n = n
+
+    def __eq__(self, other):
+        return self.n == other.n
+
+
+@dataclass(frozen=True)
+class Cpf:
+    n: str
+
+
+class Tag:
+    def __init__(self, nome):
+        self.nome = nome
+
+    def __eq__(self, other):
+        return self.nome == other.nome
+
+    def __hash__(self):
+        return ord(self.nome[0])
+
+
+try:
+    {CpfSemHash("123")}
+except TypeError as erro:
+    print(f"sem __hash__: {type(erro).__name__}")
+print(f"dataclass congelada: {Cpf('123') in {Cpf('123')}}")
+chave = Tag("a")
+tabela = {chave: 1}
+chave.nome = "b"
+print(f"chave mudou: {tabela.get(chave)} (size {len(tabela)})")
+```
+
+```output
+sem __hash__: TypeError
+dataclass congelada: True
+chave mudou: None (size 1)
+```
+
+```notes
+4 = "CPF é o documento fiscal brasileiro. A classe define `__eq__` e fica sem `__hash__`."
+12 = "Gera `__eq__` e `__hash__` dos campos: mesmo valor, mesma posição."
+35 = "O hash mudou, mas o item continuou na posição do hash antigo."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-3}}
+
 # Já vi, conta e cache
 
 - Três usos resolvem quase tudo: "já vi?" com HashSet, "quantos?" com merge e cache.
@@ -584,6 +779,38 @@ duplicada: m2
 4 = "Só minúsculas? Um int[26] indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
 6 = "Soma 1 na gaveta da chave, ou cria com 1."
 8 = "O HashMap não guarda ordem: quem dá a ordem é a String."
+```
+
+```python name=usos.py
+def primeiro_unico(s):
+    contagem = {}
+    for c in s:
+        contagem[c] = contagem.get(c, 0) + 1
+    for i, c in enumerate(s):
+        if contagem[c] == 1:
+            return i
+    return -1
+
+
+vistos = set()
+for mensagem in ["m1", "m2", "m3", "m2"]:
+    if mensagem in vistos:
+        print(f"duplicada: {mensagem}")
+    vistos.add(mensagem)
+
+s = "aabbcdc"
+i = primeiro_unico(s)
+print(f"1º único: '{s[i]}' no índice {i}")
+```
+
+```output
+duplicada: m2
+1º único: 'd' no índice 5
+```
+
+```notes
+4 = "Soma 1 na posição da letra, ou cria com 1. `collections.Counter` faz isso pronto."
+5 = "O dict guarda a ordem de inserção, mas é a string que dá o índice."
 ```
 
 ## armadilha.java
@@ -745,6 +972,58 @@ anel: 2164 mudam de no
 
 ```notes
 25 = "range(h..) é o \"próximo no sentido horário\": o mesmo mapa ordenado do cap. 1. Passou do fim, volta ao começo."
+```
+
+```python name=mod_vs_anel.py
+from bisect import bisect_left
+
+
+# o hashCode do Java e o embaralhamento do MurmurHash3
+def mix(s):
+    h = 0
+    for c in s:
+        h = (31 * h + ord(c)) & 0xFFFFFFFF
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    h ^= h >> 16
+    return h - 2**32 if h >= 2**31 else h
+
+
+# 100 pontos por servidor no anel
+def anel(n):
+    dono = {mix(f"{no}#{v}"): no for no in range(n) for v in range(100)}
+    return sorted(dono), dono
+
+
+def no_anel(a, k):
+    pontos, dono = a
+    i = bisect_left(pontos, mix(k)) % len(pontos)
+    return dono[pontos[i]]
+
+
+r4, r5 = anel(4), anel(5)
+n, por_mod, por_anel = 10_000, 0, 0
+for i in range(n):
+    k = f"pedido:{i}"
+    por_mod += mix(k) % 4 != mix(k) % 5
+    por_anel += no_anel(r4, k) != no_anel(r5, k)
+
+print(f"4 -> 5 nós, {n} chaves")
+print(f"% n : {por_mod} mudam de nó")
+print(f"anel: {por_anel} mudam de nó")
+```
+
+```output
+4 -> 5 nós, 10000 chaves
+% n : 8006 mudam de nó
+anel: 2164 mudam de nó
+```
+
+```notes
+14 = "Volta ao int de 32 bits com sinal, como no Java: a ordem no anel fica igual."
+25 = "É o próximo no sentido horário. Passou do fim, o `%` volta ao começo."
 ```
 
 ```panel

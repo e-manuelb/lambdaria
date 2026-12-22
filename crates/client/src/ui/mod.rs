@@ -22,12 +22,20 @@ pub mod dialogue;
 pub mod dock;
 pub mod entry;
 pub mod first_login;
+// No screen uses the new icons and parts yet: Tasks 5 to 20 of M4.6 take
+// them one by one. `expect` complains when nothing is unused any more, so
+// these lines leave with the last one. Debug builds show them all in
+// `?uiSheet`.
+#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
+pub mod icon;
 pub mod ide;
 pub mod incidents;
 pub mod legal;
 pub mod message_menu;
 pub mod notices;
 pub mod npc;
+#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
+pub mod parts;
 pub mod pixel;
 pub mod player_card;
 pub mod replaced;
