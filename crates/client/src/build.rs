@@ -364,20 +364,24 @@ pub fn issue_url(repo: &RepoRef, issue: u32) -> String {
     format!("{}/issues/{issue}", repo_url(repo))
 }
 
-/// A stage guide's page on GitHub, on the project's default branch, in the
-/// player's language. `path` names the English guide; the Portuguese one
-/// sits beside it, as `README.pt.md` beside `README.md`.
-pub fn guide_url(project: &ProjectView, path: &str, lang: Lang) -> String {
+/// The guide file in the player's language. `path` names the English guide;
+/// the Portuguese one sits beside it, as `README.pt.md` beside `README.md`.
+pub fn guide_file(path: &str, lang: Lang) -> String {
     // Book ch. 6 (Option): `strip_suffix` gives `None` when the path does
     // not end in `.md`, and then the path stays as it is.
-    let file = match (lang, path.strip_suffix(".md")) {
+    match (lang, path.strip_suffix(".md")) {
         (Lang::Pt, Some(stem)) => format!("{stem}.pt.md"),
         _ => path.to_string(),
-    };
+    }
+}
+
+/// A stage guide's page on GitHub, on the project's default branch.
+pub fn guide_url(project: &ProjectView, path: &str) -> String {
     format!(
-        "{}/blob/{}/{file}",
+        "{}/blob/{}/{}",
         repo_url(&project.repo),
-        project.default_branch
+        project.default_branch,
+        path
     )
 }
 
@@ -737,7 +741,7 @@ mod tests {
         assert!(screen.projects.is_empty());
         assert_eq!(screen.available_tracks, vec![Track::Rust]);
         assert_eq!(
-            guide_url(&linked, "stages/2/README.md", Lang::En),
+            guide_url(&linked, "stages/2/README.md"),
             "https://github.com/lia-dev/tickets-rust/blob/main/stages/2/README.md"
         );
         assert_eq!(
@@ -758,7 +762,8 @@ mod tests {
             // Not a Markdown file: no translated name to guess.
             ("stages/8/guide", Lang::Pt, "stages/8/guide"),
         ] {
-            assert_eq!(guide_url(&project, path, lang), format!("{blob}/{file}"));
+            let url = guide_url(&project, &guide_file(path, lang));
+            assert_eq!(url, format!("{blob}/{file}"));
         }
     }
 }
