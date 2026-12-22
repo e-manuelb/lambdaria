@@ -41,11 +41,11 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 |---|---|
 | Tracks | 7 |
 | Islands | 54 (12 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS, 8 Go, 8 Python) |
-| Masters | 286 |
-| Chapters | 1415 |
-| Extra chapters | 283 |
-| Techniques | 919 |
-| Example files | 1863 |
+| Masters | 287 |
+| Chapters | 1420 |
+| Extra chapters | 284 |
+| Techniques | 924 |
+| Example files | 1868 |
 | Recorded outputs (per language) | 652 (459 Java and 189 Rust, run by `run-examples`; 4 shell) |
 
 The questions, traps, incidents and bosses are counted by the same command
