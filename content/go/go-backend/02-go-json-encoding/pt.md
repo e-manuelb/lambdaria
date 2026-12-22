@@ -315,7 +315,7 @@ olá <nil>
 - O pacote novo `encoding/json/v2` tem outros padrões.
 - Ele recusa nomes repetidos no mesmo objeto; o `json` antigo fica com o último.
 - Ele recusa UTF-8 inválido; o antigo troca pelo caractere de substituição.
-- Também casa nomes com maiúsculas exatas.
+- Um nome de campo só casa com maiúsculas e minúsculas idênticas.
 - Veja "Go 1.27 Release Notes".
 ```
 

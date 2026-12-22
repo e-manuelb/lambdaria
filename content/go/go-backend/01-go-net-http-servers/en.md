@@ -526,7 +526,7 @@ true http: Server closed
 
 ```notes
 12 = "Port 0 on loopback: the system picks a free one."
-19 = "Returns only with an error; after `Close` it is `http.ErrServerClosed`."
+20 = "Returns only with an error; after `Close` it is `http.ErrServerClosed`."
 ```
 
 ## protocol.go

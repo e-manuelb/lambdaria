@@ -315,7 +315,7 @@ hello <nil>
 - The new package `encoding/json/v2` has different defaults.
 - It refuses a name repeated in one object; the old `json` keeps the last one.
 - It refuses invalid UTF-8; the old one swaps in the replacement character.
-- It also matches names with exact case.
+- A field name matches only when upper and lower case are identical.
 - See the "Go 1.27 Release Notes".
 ```
 
