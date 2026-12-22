@@ -5,22 +5,35 @@
 //! one per pixel, turned into an SVG of crisp rectangles at a whole-number
 //! scale (no image files).
 
-/// A colour for each character of a picture's rows; other characters are
-/// transparent.
+/// A colour (or, in [`pix_classed`], a CSS class) for each character of a
+/// picture's rows; other characters are transparent.
 type Palette<'a> = &'a [(char, &'a str)];
 
 /// The SVG of `rows` in `palette`, `scale` screen pixels per pixel.
 /// Runs of the same colour on a row become one rectangle.
 pub fn pix(rows: &[&str], palette: Palette<'_>, scale: u32) -> String {
+    draw(rows, "fill", palette, "pxi", scale)
+}
+
+/// The same picture with a CSS class per character instead of a colour, so
+/// the theme paints it (the interface's icons, `ui/icon.rs`). `name` is the
+/// class of the `<svg>` itself.
+pub fn pix_classed(rows: &[&str], classes: Palette<'_>, name: &str, scale: u32) -> String {
+    draw(rows, "class", classes, name, scale)
+}
+
+/// Both of the above: `attribute` says what the second half of `palette`
+/// is, a `fill` or a `class`.
+fn draw(rows: &[&str], attribute: &str, palette: Palette<'_>, name: &str, scale: u32) -> String {
     let h = rows.len();
     let w = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0);
     let mut out = format!(
-        r#"<svg class="pxi" width="{}" height="{}" viewBox="0 0 {w} {h}" shape-rendering="crispEdges" aria-hidden="true">"#,
+        r#"<svg class="{name}" width="{}" height="{}" viewBox="0 0 {w} {h}" shape-rendering="crispEdges" aria-hidden="true">"#,
         w as u32 * scale,
         h as u32 * scale
     );
     // One `<path>` per colour, in the palette's order.
-    for (key, colour) in palette {
+    for (key, paint) in palette {
         let mut d = String::new();
         for (y, row) in rows.iter().enumerate() {
             let cells: Vec<char> = row.chars().collect();
@@ -38,7 +51,7 @@ pub fn pix(rows: &[&str], palette: Palette<'_>, scale: u32) -> String {
             }
         }
         if !d.is_empty() {
-            out.push_str(&format!(r#"<path fill="{colour}" d="{d}"/>"#));
+            out.push_str(&format!(r#"<path {attribute}="{paint}" d="{d}"/>"#));
         }
     }
     out.push_str("</svg>");
@@ -529,6 +542,16 @@ mod tests {
         // The same id always gets the same palette.
         assert_eq!(island_palette("jvm").base, "#a8743a");
         assert_eq!(island_palette("golang"), island_palette("golang"));
+    }
+
+    #[test]
+    fn classes_paint_the_same_pixels() {
+        let svg = pix_classed(&["aab", ".a."], &[('a', "x"), ('b', "y")], "ico", 3);
+        assert!(svg.starts_with(r#"<svg class="ico" width="9" height="6" viewBox="0 0 3 2""#));
+        assert!(svg.contains(r#"<path class="x" d="M0 0h2v1H0zM1 1h1v1H1z"/>"#));
+        // Only the attribute differs from the picture in fixed colours.
+        let fixed = pix(&["aab", ".a."], &[('a', "x"), ('b', "y")], 3);
+        assert_eq!(svg, fixed.replace("fill", "class").replace("pxi", "ico"));
     }
 
     #[test]
