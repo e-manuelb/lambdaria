@@ -1259,17 +1259,22 @@ does an entry whose finding is gone. A new finding is fixed in the content
 `check-quiz` also fails an island whose right option can be guessed by its
 length. Per island (`<track>/<island>`) and per language:
 
+- the island is measured once per track, on what a player of that track is
+  asked: the track's variant of a question or incident where there is one,
+  the original elsewhere, and the questions of the track's chapter version
+  where a chapter has one. Java sees the originals. The island is judged by
+  its worst track, separately for each direction;
 - an item is a chapter question with options, or an incident, with at least 3
-  options; each track variant is one more item. Bug questions, traps and boss
-  items are not counted;
+  options. Bug questions, traps and boss items are not counted;
 - the right option may be the longest (counted in characters) in at most 45%
   of the items, and the shortest in at most 45%; exactly 45% passes;
 - when `n` options tie for the longest or shortest and the right one is among
   them, the item counts as `1/n`;
-- islands with fewer than 20 items are not judged.
+- a track that sees fewer than 20 items in the island is not judged.
 
-The output names the island, language, count and percentage only. The staging
-import (`import-check`) does not run this gate, so it never stops a deploy.
+The output names the island, language, count, percentage and, when it is not
+Java's view, the track. The staging import (`import-check`) does not run this
+gate, so it never stops a deploy.
 
 `checks/length-bias-baseline.toml` records the islands already over the limit:
 
@@ -1278,17 +1283,19 @@ import (`import-check`) does not run this gate, so it never stops a deploy.
 island = "core/networking"
 lang = "pt"
 direction = "longest"   # or "shortest"
-percent = 52.39         # the highest value allowed (rounded up)
+percent = 52.39         # the worst track's value (rounded up)
 ```
 
 An island that gets worse than its value fails; one that improves but is still
 over 45% passes, with a warning to lower the value. An entry that is no longer
-needed is stale and fails. An island not in the file must stay within the
-limit.
+needed is stale and fails, and so does a repeated entry or a value outside
+45 to 100.
 
 `lambdaria-content check-quiz --content <dir> --quiz <dir>
 --write-bias-baseline` creates the file. Once it exists, the same command only
-removes entries and lowers values; it never adds one or raises one.
+removes entries and lowers values. `check-quiz` cannot tell a hand edit that
+adds an island or raises a value from a recorded one: that values only go down
+and that no new island enters is up to the review of the quiz diff.
 
 ## A complete example master (synthetic)
 

@@ -72,7 +72,7 @@ pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
             report.warnings.extend(checked.warnings);
             // Only here, not in `check_with_baselines`: the length bias is a
             // quality gate for new quiz text, and must not stop a deploy.
-            let biased = bias::check(&quiz);
+            let biased = bias::check(&quiz, &bias::chapter_tracks(&content));
             report.errors.extend(biased.errors);
             report.warnings.extend(biased.warnings);
         }
@@ -128,14 +128,17 @@ pub fn write_gaps_baseline(
     Ok(found)
 }
 
-/// `check-quiz --write-bias-baseline`: loads the quiz and rewrites its
-/// length-bias baseline, which can only shrink once it exists. Returns the
+/// `check-quiz --write-bias-baseline`: loads both trees and rewrites the
+/// length-bias baseline, which this writer only shrinks once it exists. Returns the
 /// number of entries written.
-pub fn write_bias_baseline(quiz_dir: &Path) -> Result<usize, Vec<ContentError>> {
-    let quiz = quiz::load_tree(quiz_dir)?;
+pub fn write_bias_baseline(
+    content_dir: &Path,
+    quiz_dir: &Path,
+) -> Result<usize, Vec<ContentError>> {
+    let (content, quiz) = load_trees(content_dir, quiz_dir)?;
     // Book ch. 9 (error handling): `map_err` turns the one error into the
     // list of errors this function returns.
-    bias::write_baseline(&quiz).map_err(|error| vec![error])
+    bias::write_baseline(&quiz, &bias::chapter_tracks(&content)).map_err(|error| vec![error])
 }
 
 /// What to do with a quiz master or boss that `content/` does not have yet.
