@@ -104,6 +104,10 @@ const USAGE: &str = "usage:
                                                  never as root (CI drops to the user named by
                                                  $LAMBDARIA_SHELL_USER, with no network). Files marked
                                                  `transcript = true` are never run, only counted.
+                                                 The Kotlin, Python, Go and C# caches default
+                                                 to lambdaria/<track>-examples in the user's cache
+                                                 folder (~/Library/Caches on macOS, else
+                                                 $XDG_CACHE_HOME or ~/.cache).
                                                  --lang defaults to pt;
                                                  --only takes `jvm` or `java/jvm`; --track runs one runner
                                                  only, otherwise every track with examples runs, and a

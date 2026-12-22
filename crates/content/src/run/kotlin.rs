@@ -104,14 +104,11 @@ const DRIVER_JVM_FLAGS: [&str; 2] = [
 const JDK_RELEASE: u32 = 25;
 
 /// The compile cache: `$LAMBDARIA_KOTLIN_EXAMPLES_CACHE` when set (the
-/// `content` workflow sets it to the folder it caches), otherwise a folder
-/// in the system's temporary folder. It is kept after a run, so the next
+/// `content` workflow sets it to the folder it caches), otherwise
+/// `kotlin-examples` in the user's cache folder (`super::cache`). It is kept after a run, so the next
 /// run compiles only what changed. Two runs at once must not share it.
 pub fn cache_dir() -> PathBuf {
-    match env::var_os(CACHE_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-kotlin-examples-cache"),
-    }
+    super::cache::cache_dir(CACHE_VAR, "kotlin-examples")
 }
 
 /// The compiler pin of `kotlin-version.toml`.

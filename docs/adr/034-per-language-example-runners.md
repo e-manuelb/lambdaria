@@ -279,8 +279,8 @@ trait (unchanged). Its data is in `crates/content/data/kotlin-examples/`.
   (the plan suggested compiling them one by one when judged; the batch is
   faster and gives the same diagnostics). The whole compile has its own
   limit, 15 minutes (`COMPILE_LIMIT`); past it, the run stops.
-- A compile cache (`$LAMBDARIA_KOTLIN_EXAMPLES_CACHE`, default a folder
-  in the system's temporary folder) keeps each example's classes,
+- A compile cache (`$LAMBDARIA_KOTLIN_EXAMPLES_CACHE`, default
+  `kotlin-examples` in the user's cache folder) keeps each example's classes,
   diagnostics and exit code under a key of the compiler version, the pin
   table and lock, the file name, the code, the pins and the command. An
   unchanged example is not compiled again. The `content` workflow caches
@@ -407,8 +407,8 @@ trait (unchanged). Its data is in `crates/content/data/python-examples/`.
   environment. An undeclared `import fastapi` fails with
   `ModuleNotFoundError`, as the reader's would.
 - **The cache.** Environments are kept under
-  `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` (default: a folder in the system's
-  temporary folder), each keyed on a SHA-256 of a format tag, the uv
+  `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` (default: `python-examples` in the
+  user's cache folder), each keyed on a SHA-256 of a format tag, the uv
   release, the CPython release, the lock and the pin set. An environment is
   built in a folder of its own (`<key>.partial-<pid>-<n>`), marked `ready`
   and renamed; only a `ready` one is used, and read-only, so two runs at
@@ -835,7 +835,7 @@ test names and Cargo's filters match substrings.
   `GOMEMLIMIT`, `GOMAXPROCS` and `GOTRACEBACK`, with a plain value
   (`GOTRACEBACK=all go run dump.go`).
 - **The build cache** is `$LAMBDARIA_GO_EXAMPLES_CACHE` when set (the job
-  sets it and caches it), otherwise a folder in the system's temporary
+  sets it and caches it), otherwise `go-examples` in the user's cache
   folder, kept between runs: `GOCACHE` is its `build/` and `GOMODCACHE`
   its `mod/`. `go run` builds into it, so a second run rebuilds only what
   changed. `prepare` runs `go clean -testcache`, so a test example always
@@ -954,6 +954,15 @@ for the masters it changed. The other jobs skip the `golang_` tests.
   player does not see.
 - **A container per example:** slower, and one more image to pin, as for
   Rust.
+
+## Default cache folders (2026-12-22)
+
+The Python, Kotlin, Go and C# caches default to `<lang>-examples` under
+`lambdaria/` in the user's cache folder: `~/Library/Caches` on macOS,
+elsewhere `$XDG_CACHE_HOME` or `~/.cache`; without a usable home folder,
+the temporary folder. The temporary folder was the default before, but macOS
+deletes old files there one by one, which left environments half installed.
+The `LAMBDARIA_*_EXAMPLES_CACHE` variables still win, so CI is unchanged.
 
 ## C# (C6 Task 1, 2026-12-14)
 

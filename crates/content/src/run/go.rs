@@ -125,15 +125,12 @@ const KNOWN_ARCH: [&str; 24] = [
 ];
 
 /// The build and module caches: `$LAMBDARIA_GO_EXAMPLES_CACHE` when set
-/// (the `content` workflow sets it to the folder it caches), otherwise a
-/// folder in the system's temporary folder. It is kept after a run, so the
-/// next run rebuilds only what changed. Go's caches are safe for two runs
-/// at once.
+/// (the `content` workflow sets it to the folder it caches), otherwise
+/// `go-examples` in the user's cache folder (`super::cache`). It is kept
+/// after a run, so the next run rebuilds only what changed. Go's caches are
+/// safe for two runs at once.
 pub fn cache_dir() -> PathBuf {
-    match env::var_os(CACHE_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-go-examples-cache"),
-    }
+    super::cache::cache_dir(CACHE_VAR, "go-examples")
 }
 
 /// The pin table: each pin name with the import-path prefixes it allows
