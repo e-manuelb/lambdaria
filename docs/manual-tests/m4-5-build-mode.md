@@ -18,6 +18,16 @@ Date:
 Release .wasm size (gzip -9):
 ```
 
+**Run note: Part B, 2026-12-22.** SHA
+`1878b13b71bedab7c8f5d0102062f263b0b7b8c3` (the same at the start and at the
+end, no deploy during the run). Tester: Dev Lambdaria. Chrome on a Mac and
+Chrome emulating a 390x844 phone. Portuguese items with a real account on the
+deployed site; English items and the two real download failures on the
+deployed client with a simulated answer to `GET /me` and `GET /me/build` (no
+English account was used). The wasm gzip size was not measured in this run.
+No real phone was used: an item with a real-phone half stays unmarked until
+that half is run.
+
 **Parts.** A: slice (a), project linking and CI reading, **dormant**
 (Task 12): local checks, then the staging check before any real project
 file exists. B: slice (b), the workshop (Task 17): the Python exercises
@@ -164,35 +174,41 @@ done marks are only there.
 
 ### B1. The list and the download
 
-- [ ] **B1.1 A guest has no way in.**
+- [P] **B1.1 A guest has no way in.**
   - Steps: enter as a guest; look for the "Project" button and press P.
   - Expected: no button, no panel, and no request to `/content/workshop/`
     or `/runtimes/`.
 
-- [ ] **B1.2 The list.**
+- [P] **B1.2 The list.**
   - Steps: as the account, open Project, then the Workshop tab, in English
     and in Portuguese.
   - Expected: the five Python exercises with their titles in the account's
     language, "0 of 5 done", and the note that done marks stay in this
     browser. Still no request to `/runtimes/`.
+  - Note: PT and EN.
 
-- [ ] **B1.3 The prompt.**
+- [P] **B1.3 The prompt.**
   - Steps: open an exercise; read the card; choose "Not now"; open it again.
   - Expected: the card says "Python: 13.5 MB, download once?"; on the phone
     it also warns about mobile data. "Not now" goes back to the list, and
     nothing under `/runtimes/` was requested. The card is back the second
     time.
+  - Note: Computer; the mobile-data line on the emulated phone. No runtime
+    request before "Download".
 
-- [ ] **B1.4 The download.**
+- [P] **B1.4 The download.**
   - Steps: choose "Download".
   - Expected: the progress goes up to 13.5 MB, then the exercise opens. The
     five files under `/runtimes/pyodide/` answer `200` with
     `cache-control: no-cache`, from the game's own address only.
+  - Note: 13.5 MB, exercise open in 1.4 s; five files `200` with `no-cache`,
+    own origin only.
 
-- [ ] **B1.5 The next visit.**
+- [P] **B1.5 The next visit.**
   - Steps: reload the page and open an exercise.
   - Expected: no prompt. The runtime files answer `304`, or come from the
     browser's cache after a check; the 13.5 MB are not transferred again.
+  - Note: No prompt, open in 1.3 s, about 0.5 KB transferred per file.
 
 - [ ] **B1.6 A failed download.**
   - Steps: remove the site's data and reload. In DevTools, block the
@@ -202,28 +218,34 @@ done marks are only there.
     again.
   - Expected: "The download failed" shows within a few seconds, not after
     two minutes; "Try again" downloads and opens the exercise.
+  - Note: Computer: P (wasm blocked, failure shown in 0.13 s, "Try again"
+    opened the exercise in 1.2 s). Emulated phone: P (connection slowed and
+    cut at 7.9 of 13.5 MB, failure shown in about 0.1 s, retry opened in 1.4
+    s). Real phone with flight mode: PENDING (owner).
 
-- [ ] **B1.7 Headers on the deployed files.**
+- [P] **B1.7 Headers on the deployed files.**
   - Steps: with `U=https://staging.lambdaria.dev/runtimes/pyodide/314.0.8`,
     run `curl -sI $U/pyodide.mjs`, the same with
     `-H 'If-None-Match: <the etag it gave>'`, and `curl -sI $U/nothing.mjs`.
   - Expected: `200`, `304` and `404`, all three with
     `cache-control: no-cache`.
+  - Note: `200`, `304`, `404`, all `no-cache`.
 
 ### B2. Solving
 
-- [ ] **B2.1 The five exercises.**
+- [P] **B2.1 The five exercises.**
   - Steps: for each, press Run on the starting code; then solve it, press
     Run and "Mark as done".
   - Expected: the starting code does not pass, and "Mark as done" stays
     off. A right solution says how many tests passed and turns it on; the
     list then shows the exercise as done.
+  - Note: Five solved.
 
-- [ ] **B2.2 Only the code that passed counts.**
+- [P] **B2.2 Only the code that passed counts.**
   - Steps: after a pass, change one character without running.
   - Expected: "Mark as done" is off again until the next pass.
 
-- [ ] **B2.3 A failing test and an error.**
+- [P] **B2.3 A failing test and an error.**
   - Steps: make one test fail; then delete the `:` of the `def` line.
   - Expected: the first failing test by name with its message, and how many
     failed and passed; then the Python error, naming `solucao.py`.
@@ -234,6 +256,10 @@ done marks are only there.
   - Expected: the page stays usable, the run stops after about 5 s with the
     message about an endless loop, and the next run works.
     `while True: print("x")` stops after about 5 s too.
+  - Note: Computer: P (stopped at 5.0 s; 6.0 s right after a syntax error,
+    which includes loading a new worker; print loop 5.0 s; longest page
+    pause 22 ms; the next run passes). Emulated phone: 5.0 s. Real phone:
+    PENDING (owner).
 
 - [ ] **B2.5 The time of `05-first-repeat`.** This exercise has the largest
   input, and its time on a real phone was not measured before this test.
@@ -242,18 +268,21 @@ done marks are only there.
     stopwatch, or a screen recording).
   - Expected: it passes both times, far from the 5 s limit. Record both
     times, the phone's model and its browser in the note.
+  - Note: Computer: P (1.3 s, then 0.4 s). Real phone: PENDING (owner):
+    time, model and browser to be recorded.
 
-- [ ] **B2.6 Leaving halfway.**
+- [P] **B2.6 Leaving halfway.**
   - Steps: type some code, start a run that does not end and close the
     exercise; open it again.
   - Expected: the typed code is still there, and Run works. After a page
     reload the code is the starting one, and the done marks are still
     there.
 
-- [ ] **B2.7 A track with no exercises.**
+- [P] **B2.7 A track with no exercises.**
   - Steps: with an account on the Java track, open the Workshop tab.
   - Expected: "This track has no Workshop exercises yet.", without a
     button. The Python chip shows the Python list.
+  - Note: PT and EN.
 
 - [ ] **B2.8 The phone.**
   - Steps: do one exercise on the phone, in portrait, with the on-screen
@@ -261,6 +290,9 @@ done marks are only there.
   - Expected: long lines wrap and nothing scrolls sideways; the text and
     the caret stay together; the Task, Files and Terminal drawers open and
     close; the keyboard does not capitalise or correct the code.
+  - Note: Emulated phone only: no sideways scroll, lines wrap, drawers open
+    and close, no autocapitalise or autocorrect. Real phone and on-screen
+    keyboard: PENDING (owner).
 
 ## C. Slice (c), on call
 
@@ -278,10 +310,30 @@ Fill in as the parts are run.
 
 | Item | Result | Note |
 |---|---|---|
+| B1.1 | P | |
+| B1.2 | P | |
+| B1.3 | P | |
+| B1.4 | P | |
+| B1.5 | P | |
+| B1.6 | Pending | Computer and emulated phone P; real phone with flight mode PENDING (owner) |
+| B1.7 | P | |
+| B2.1 | P | |
+| B2.2 | P | |
+| B2.3 | P | |
+| B2.4 | Pending | Computer P, emulated phone 5.0 s; real phone PENDING (owner) |
+| B2.5 | Pending | Computer P (1.3 s, 0.4 s); real phone PENDING (owner) |
+| B2.6 | P | |
+| B2.7 | P | |
+| B2.8 | Pending | Emulated phone only; real phone and on-screen keyboard PENDING (owner) |
 
 ## Defects found
 
 | Item | Observed | Expected | Severity |
 |---|---|---|---|
 
+Part B (2026-12-22): none found.
+
 Non-blocking notes:
+
+- B2.2 (2026-12-22): after a pass, changing one character locks the mark, and
+  typing back exactly the passed code unlocks it without a new run.
