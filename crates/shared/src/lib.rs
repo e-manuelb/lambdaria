@@ -3,14 +3,16 @@
 //! content ids, the lesson views, the progress rules, the review ladder,
 //! the study protocol's pieces, the solo boss battle, the places of the
 //! world with who may enter them, build mode's shapes and rules, the
-//! workshop's run outcome, and URL encoding; more game rules come later. It
-//! must stay free of runtime-specific dependencies.
+//! workshop's run outcome, the moderation rules and shapes, and URL encoding;
+//! more game rules come later. It must stay free of runtime-specific
+//! dependencies.
 
 // Book ch. 7 (modules): declares the modules that live in `src/account.rs`,
 // `src/battle.rs`, `src/build.rs`, `src/chat.rs`, `src/content.rs`,
-// `src/lang.rs`, `src/lesson.rs`, `src/map.rs`, `src/path.rs`, `src/progress.rs`,
-// `src/protocol.rs`, `src/report.rs`, `src/review.rs`, `src/study.rs`,
-// `src/text.rs`, `src/url.rs`, `src/walk.rs`, `src/workshop.rs` and `src/world.rs`.
+// `src/lang.rs`, `src/lesson.rs`, `src/map.rs`, `src/moderation.rs`,
+// `src/path.rs`, `src/progress.rs`, `src/protocol.rs`, `src/report.rs`,
+// `src/review.rs`, `src/study.rs`, `src/text.rs`, `src/url.rs`, `src/walk.rs`,
+// `src/workshop.rs` and `src/world.rs`.
 pub mod account;
 pub mod battle;
 pub mod build;
@@ -19,6 +21,7 @@ pub mod content;
 pub mod lang;
 pub mod lesson;
 pub mod map;
+pub mod moderation;
 pub mod path;
 pub mod progress;
 pub mod protocol;
