@@ -1,0 +1,94 @@
+id = "durable-execution"
+order = 20
+techniques = ["record-then-replay", "keep-workflow-deterministic", "make-activities-repeatable", "compensate-the-doubtful"]
+
+[npc_look]
+skin = "#c68e6a"
+hair = "#d9d4cc"
+shirt = "#4a3b63"
+pants = "#2f2b33"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Resume.java"
+role = "example"
+lang = "java"
+command = "java Resume.java"
+
+[[chapters.files]]
+name = "incidente-onboarding.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["durable-execution#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Drift.java"
+role = "example"
+lang = "java"
+command = "java Drift.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["durable-execution#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FailureGap.java"
+role = "example"
+lang = "java"
+command = "java FailureGap.java"
+
+[[chapters.files]]
+name = "incidente-video.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["durable-execution#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-pedido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
