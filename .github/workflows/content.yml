@@ -13,7 +13,9 @@ name: content
 # C# examples on the pinned .NET SDK, with the pinned NuGet packages of
 # crates/content/data/csharp-examples; PHP examples on the pinned php image,
 # with the pinned Composer and the locked packages of
-# crates/content/data/php-examples;
+# crates/content/data/php-examples; C and C++ examples on the pinned LLVM
+# release of crates/content/data/c-cpp-examples, with the Valgrind and libpq
+# of Ubuntu 24.04;
 # shell (bash) examples on Ubuntu 24.04's bash 5.2, in a sandbox (an
 # unprivileged user, no network, a throwaway folder).
 # Each language has its own job, and they run in parallel. It is slow, so it
@@ -90,6 +92,8 @@ jobs:
       csharp_masters: ${{ steps.scope.outputs.csharp_masters }}
       php: ${{ steps.scope.outputs.php }}
       php_masters: ${{ steps.scope.outputs.php_masters }}
+      c-cpp: ${{ steps.scope.outputs.c-cpp }}
+      c-cpp_masters: ${{ steps.scope.outputs.c-cpp_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,7 +162,7 @@ jobs:
       - name: Run tests (with Java)
         # A block, because YAML reads ": " in a plain value as a new key.
         run: |
-          cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
+          cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_ --skip ccpp_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -250,7 +254,7 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::rust_ run::sqlx_ run::run_examples_on_the_rust_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::rust_ run::sqlx_ run::run_examples_on_the_rust_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_ --skip ccpp_
 
       - name: Run the PT examples
         run: |
@@ -339,7 +343,7 @@ jobs:
 
       # The Kotlin runner's tests, against the synthetic fixtures.
       - name: Run tests (with Kotlin)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_ --skip ccpp_
 
       - name: Run the PT examples
         run: |
@@ -434,7 +438,7 @@ jobs:
 
       # The Python runner's tests, against the synthetic fixtures.
       - name: Run tests (with Python)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_ --skip ccpp_
 
       - name: Run the PT examples
         run: |
@@ -520,7 +524,7 @@ jobs:
 
       # The JS/TS runner's tests, against the synthetic fixtures.
       - name: Run tests (with Node.js)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_ --skip ccpp_
 
       - name: Run the PT examples
         run: |
@@ -623,7 +627,7 @@ jobs:
 
       # The Go runner's tests, against the synthetic fixtures.
       - name: Run tests (with Go)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_ --skip shell_ --skip php_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_ --skip shell_ --skip php_ --skip ccpp_
 
       - name: Run the PT examples
         run: |
@@ -710,7 +714,7 @@ jobs:
 
       # The C# runner's tests, against the synthetic fixtures.
       - name: Run tests (with .NET)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::csharp_ --skip shell_ --skip php_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::csharp_ --skip shell_ --skip php_ --skip ccpp_
 
       - name: Run the PT examples
         run: |
@@ -830,7 +834,7 @@ jobs:
 
       # The PHP runner's tests, against the synthetic fixtures.
       - name: Run tests (with PHP)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::php_ --skip shell_ --skip golang_
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::php_ --skip shell_ --skip golang_ --skip ccpp_
 
       # A debug build, which the tests above already compiled: the tool only
       # starts PHP, so a release build would cost more than it saves.
@@ -845,6 +849,126 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --locked -- run-examples content --track php --lang en "${args[@]}"
+
+  # The C and C++ examples (ADR 034, "C and C++"). Pinned to Ubuntu 24.04:
+  # its glibc, Valgrind and libpq are part of the toolchain.
+  c-cpp-examples:
+    name: c-cpp-examples
+    needs: scope
+    if: needs.scope.outputs.c-cpp == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    # PostgreSQL for the examples with the `libpq` pin: the runner creates a
+    # fresh database `ex_<index>` for each one (ADR 034). Same image and
+    # throwaway password as the rust-examples job.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.c-cpp_masters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Name the folders
+        run: |
+          echo "LAMBDARIA_C_CPP_EXAMPLES_CACHE=$HOME/c-cpp-examples-cache" >> "$GITHUB_ENV"
+          echo "$HOME/llvm/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: llvm
+        with:
+          path: ~/llvm
+          key: llvm-${{ runner.os }}-${{ hashFiles('crates/content/data/c-cpp-examples/toolchain.toml', '.github/workflows/content.yml') }}
+
+      # The whole archive is verified, then only what the examples use is
+      # extracted (the rest would fill the Actions cache).
+      - name: Download the pinned LLVM release
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          toml=crates/content/data/c-cpp-examples/toolchain.toml
+          url="$(sed -n 's/^url = "\(.*\)"$/\1/p' "$toml")"
+          sha256="$(sed -n 's/^sha256 = "\(.*\)"$/\1/p' "$toml")"
+          archive="$RUNNER_TEMP/llvm.tar.xz"
+          curl -fsSL --retry 3 -o "$archive" "$url"
+          echo "$sha256  $archive" | sha256sum -c -
+          mkdir -p "$HOME/llvm"
+          tar -xJf "$archive" -C "$HOME/llvm" --strip-components=1 --wildcards \
+            '*/bin/clang' '*/bin/clang++' '*/bin/clang-[0-9]*' \
+            '*/bin/clang-format' '*/bin/clang-tidy' '*/bin/llvm-symbolizer' \
+            '*/lib/clang/*' '*/lib/x86_64-unknown-linux-gnu/*' \
+            '*/include/c++/*' '*/include/x86_64-unknown-linux-gnu/*'
+          rm "$archive"
+          du -sh "$HOME/llvm"
+
+      # The runner image also has the PostgreSQL project's apt repository,
+      # whose libpq moves to each new major: ask for Ubuntu's own packages.
+      - name: Install Valgrind and libpq
+        run: |
+          printf 'Package: libpq5 libpq-dev postgresql-client-16\nPin: release o=Ubuntu\nPin-Priority: 1001\n' |
+            sudo tee /etc/apt/preferences.d/ubuntu-libpq
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends --allow-downgrades \
+            valgrind pkg-config libpq5 libpq-dev postgresql-client-16
+
+      # ThreadSanitizer cannot place its shadow memory with the kernel's
+      # default address randomization.
+      - name: Lower the address randomization for ThreadSanitizer
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The built examples and the downloaded headers. The runner keys each
+      # build by what goes into it, so a restored cache is only reused for
+      # what did not change.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/c-cpp-examples-cache
+          key: c-cpp-examples-${{ hashFiles('crates/content/data/c-cpp-examples/toolchain.toml', 'crates/content/data/c-cpp-examples/pins.toml', 'crates/content/data/c-cpp-examples/.clang-format') }}-${{ hashFiles('content/**/meta.toml') }}
+          restore-keys: c-cpp-examples-${{ hashFiles('crates/content/data/c-cpp-examples/toolchain.toml', 'crates/content/data/c-cpp-examples/pins.toml', 'crates/content/data/c-cpp-examples/.clang-format') }}-
+
+      - name: Toolchain versions
+        run: |
+          clang --version
+          clang-tidy --version
+          valgrind --version
+          pkg-config --modversion libpq
+          psql --version
+
+      # The C/C++ runner's tests, against the synthetic fixtures.
+      - name: Run tests (with LLVM)
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::ccpp_
+
+      # No `--release`: the tool only drives the compiler and the programs,
+      # and the tests above have already built it in the dev profile.
+      - name: Run the PT examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --locked -- run-examples content --track c-cpp --lang pt "${args[@]}"
+
+      - name: Run the EN examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --locked -- run-examples content --track c-cpp --lang en "${args[@]}"
 
   # The shell (bash) examples (ADR 034, "Shell"). They are few and quick, so
   # this job always runs the full set, with no scope. Pinned to Ubuntu

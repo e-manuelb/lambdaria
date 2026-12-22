@@ -1,0 +1,17 @@
+# The toolchain of the C and C++ examples (ADR 034, "C and C++"). It changes
+# only in a dedicated `chore(content):` pull request that reruns every C and
+# C++ example.
+
+# The official LLVM release: clang, clang++, libc++, the sanitizer runtimes,
+# clang-format and clang-tidy. The `content` workflow downloads `url` and
+# accepts it only with `sha256`.
+version = "23.1.8"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz"
+sha256 = "086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e"
+
+# The runner image gives glibc, Valgrind and libpq.
+image = "ubuntu-24.04"
+# `valgrind --version`, major.minor.
+valgrind = "3.22"
+# `pkg-config --modversion libpq`, major.
+libpq = "16"

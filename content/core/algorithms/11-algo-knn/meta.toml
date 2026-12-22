@@ -35,6 +35,11 @@ track = "python"
 name = "vizinhos.py"
 command = "python3 vizinhos.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "vizinhos.go"
+command = "go run vizinhos.go"
+
 [[chapters]]
 index = 2
 
@@ -58,6 +63,11 @@ command = "cargo run --bin escala"
 track = "python"
 name = "escala.py"
 command = "python3 escala.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "escala.go"
+command = "go run escala.go"
 
 [[chapters.files]]
 name = "incidente-similares.log"
@@ -93,6 +103,11 @@ command = "cargo run --bin vizinhos_heap"
 track = "python"
 name = "vizinhos_heap.py"
 command = "python3 vizinhos_heap.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "vizinhos_heap.go"
+command = "go run vizinhos_heap.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -130,6 +145,11 @@ track = "python"
 name = "dimensoes.py"
 command = "python3 dimensoes.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "dimensoes.go"
+command = "go run dimensoes.go"
+
 [[chapters]]
 index = 5
 extra = true
@@ -160,3 +180,8 @@ command = "cargo run --bin unitarios"
 track = "python"
 name = "unitarios.py"
 command = "python3 unitarios.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "unitarios.go"
+command = "go run unitarios.go"

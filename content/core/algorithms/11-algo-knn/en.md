@@ -226,6 +226,83 @@ K=15: grapefruit (3x12)
 26 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
 ```
 
+```go name=neighbors.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+)
+
+type Fruit struct {
+	cm, color float64
+	kind      string
+}
+
+const (
+	orange     = "orange"
+	grapefruit = "grapefruit"
+)
+
+var fruits = []Fruit{
+	{9.7, 4.9, orange}, {9.8, 5.4, orange}, {10.8, 3.5, orange},
+	{6.6, 4.0, orange}, {7.3, 4.7, orange}, {6.3, 3.8, orange},
+	{7.5, 6.0, orange}, {5.6, 5.0, orange}, {6.2, 4.5, orange},
+	{9.1, 2.2, orange}, {7.3, 3.5, orange}, {9.0, 3.4, orange},
+	{9.7, 4.4, orange}, {9.7, 2.6, orange}, {10.2, 8.9, grapefruit},
+	{12.7, 4.8, grapefruit}, {13.4, 5.6, grapefruit}, {13.2, 5.6, grapefruit},
+	{13.5, 8.1, grapefruit}, {12.2, 6.8, grapefruit}, {14.9, 7.7, grapefruit},
+	{12.9, 7.0, grapefruit}, {11.7, 7.3, grapefruit}, {12.8, 6.6, grapefruit},
+	{12.4, 6.3, grapefruit}, {10.3, 6.9, grapefruit}, {12.7, 6.2, grapefruit},
+	{13.9, 7.3, grapefruit}, {12.2, 6.4, orange}, {8.6, 4.6, grapefruit},
+}
+
+func dist(a, b Fruit) float64 {
+	return math.Hypot(a.cm-b.cm, a.color-b.color)
+}
+
+func knn(q Fruit, k int) string {
+	byDist := slices.Clone(fruits)
+	slices.SortStableFunc(byDist, func(a, b Fruit) int {
+		return cmp.Compare(dist(a, q), dist(b, q))
+	})
+	oranges := 0
+	for _, f := range byDist[:k] {
+		if f.kind == orange {
+			oranges++
+		}
+	}
+	others := k - oranges
+	vote := grapefruit
+	if oranges > others {
+		vote = orange
+	}
+	return fmt.Sprintf("%s (%dx%d)", vote, oranges, others)
+}
+
+func main() {
+	newFruit := Fruit{cm: 12.0, color: 6.2}
+	for _, k := range []int{1, 3, 5, 15} {
+		fmt.Printf("K=%d: %s\n", k, knn(newFruit, k))
+	}
+}
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+30 = "The stray orange (12.2; 6.4), among the grapefruits. The new fruit lands right next to it."
+39 = "Sorting everything is O(n log n). Ch. 3 does better."
+59 = "K=1 copied the stray orange: overfitting. With K=15, half of the fruits vote, the far ones too."
+```
+
 # The ruler decides who is a neighbor
 
 - The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
@@ -436,6 +513,82 @@ norm: grapefruit (1x4)
 ```notes
 30 = "Min and max come from the known fruits, the history. The query fruit goes through the same ruler."
 41 = "Nothing changed in the fruit, only the unit, and the answer flipped."
+```
+
+```go name=scale.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+)
+
+// {size cm, redness 0-10, 1 = orange}
+var F = [][3]float64{
+	{9.7, 4.9, 1}, {9.8, 5.4, 1}, {10.8, 3.5, 1},
+	{6.6, 4.0, 1}, {7.3, 4.7, 1}, {6.3, 3.8, 1},
+	{7.5, 6.0, 1}, {5.6, 5.0, 1}, {6.2, 4.5, 1},
+	{9.1, 2.2, 1}, {7.3, 3.5, 1}, {9.0, 3.4, 1},
+	{9.7, 4.4, 1}, {9.7, 2.6, 1}, {10.2, 8.9, 0},
+	{12.7, 4.8, 0}, {13.4, 5.6, 0}, {13.2, 5.6, 0},
+	{13.5, 8.1, 0}, {12.2, 6.8, 0}, {14.9, 7.7, 0},
+	{12.9, 7.0, 0}, {11.7, 7.3, 0}, {12.8, 6.6, 0},
+	{12.4, 6.3, 0}, {10.3, 6.9, 0}, {12.7, 6.2, 0},
+	{13.9, 7.3, 0}, {12.2, 6.4, 1}, {8.6, 4.6, 0},
+}
+
+// fx, fy: transform each feature
+func knn(q [2]float64, k int, fx, fy func(float64) float64) string {
+	qx, qy := fx(q[0]), fy(q[1])
+	dist := func(f [3]float64) float64 {
+		return math.Hypot(fx(f[0])-qx, fy(f[1])-qy)
+	}
+	byDist := slices.Clone(F)
+	slices.SortStableFunc(byDist, func(a, b [3]float64) int {
+		return cmp.Compare(dist(a), dist(b))
+	})
+	oranges := 0
+	for _, f := range byDist[:k] {
+		oranges += int(f[2])
+	}
+	vote := "grapefruit"
+	if oranges > k-oranges {
+		vote = "orange"
+	}
+	return fmt.Sprintf("%s (%dx%d)", vote, oranges, k-oranges)
+}
+
+func minMax(i int) func(float64) float64 {
+	lo, hi := F[0][i], F[0][i]
+	for _, f := range F {
+		lo = min(lo, f[i])
+		hi = max(hi, f[i])
+	}
+	span := hi - lo
+	return func(x float64) float64 { return (x - lo) / span }
+}
+
+func main() {
+	fruit := [2]float64{9.0, 8.0}
+	same := func(x float64) float64 { return x }
+	mm := func(x float64) float64 { return x * 10 }
+	fmt.Println("cm:  ", knn(fruit, 5, same, same))
+	fmt.Println("mm:  ", knn(fruit, 5, mm, same))
+	fmt.Println("norm:", knn(fruit, 5, minMax(0), minMax(1)))
+}
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+45 = "Min and max come from history; the query uses the same ruler."
+60 = "Only the unit changed, and the answer flipped."
 ```
 
 ## incidente-similares.log
@@ -692,6 +845,93 @@ votes: 4 orange x 1 grapefruit
 22 = "Leaves from the farthest to the nearest: it is the max-heap order."
 ```
 
+```go name=neighbors_heap.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"math"
+	"strings"
+)
+
+type Fruit struct {
+	cm, color float64
+	kind      string
+}
+
+// the mystery fruit: 10.4 cm, redness 5.4
+const X, Y = 10.4, 5.4
+
+const separator = "."
+
+// squared distance: no root, same order
+func d2(f Fruit) float64 {
+	dx, dy := f.cm-X, f.color-Y
+	return dx*dx + dy*dy
+}
+
+// MAX heap: the farthest stays on top
+type maxQueue []Fruit
+
+func (h maxQueue) Len() int           { return len(h) }
+func (h maxQueue) Less(i, j int) bool { return d2(h[i]) > d2(h[j]) }
+func (h maxQueue) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *maxQueue) Push(x any)        { *h = append(*h, x.(Fruit)) }
+func (h *maxQueue) Pop() any {
+	old := *h
+	last := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return last
+}
+
+func main() {
+	known := []Fruit{
+		{9.8, 5.4, "orange"},
+		{12.7, 6.2, "grapefruit"},
+		{9.7, 4.9, "orange"},
+		{9.7, 4.4, "orange"},
+		{10.3, 6.9, "grapefruit"},
+		{10.8, 3.5, "orange"},
+	}
+	k := 5
+	queue := &maxQueue{}
+	for _, f := range known {
+		heap.Push(queue, f)
+		// went past k? the worst (the top) leaves
+		if queue.Len() > k {
+			heap.Pop(queue)
+		}
+	}
+	oranges := 0
+	// leaves from the farthest to the nearest
+	for queue.Len() > 0 {
+		f := heap.Pop(queue).(Fruit)
+		if f.kind == "orange" {
+			oranges++
+		}
+		dist := fmt.Sprintf("%.2f", math.Sqrt(d2(f)))
+		fmt.Printf("%s at %s\n", f.kind, strings.Replace(dist, ".", separator, 1))
+	}
+	fmt.Printf("votes: %d orange x %d grapefruit\n", oranges, k-oranges)
+}
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 1.22
+orange at 0.86
+orange at 0.60
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+23 = "No math.Sqrt: if a < b, √a < √b. The root only comes in to print."
+30 = "The > reverses the order: container/heap puts on top whoever Less says comes first, here the farthest."
+61 = "Leaves from the farthest to the nearest: it is the max-heap order."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -862,6 +1102,66 @@ d=1000 far/near = 1.10
 14 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
 ```
 
+```go name=dimensions.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"strings"
+)
+
+const separator = "."
+
+// 1,000 pseudorandom points and a query
+func ratio(d int) float64 {
+	rnd := rand.New(rand.NewPCG(42, 0))
+	query := point(rnd, d)
+	near, far := math.MaxFloat64, 0.0
+	for range 1000 {
+		x := dist(query, point(rnd, d))
+		near = min(near, x)
+		far = max(far, x)
+	}
+	return far / near
+}
+
+func point(rnd *rand.Rand, d int) []float64 {
+	p := make([]float64, d)
+	for i := range p {
+		p[i] = rnd.Float64()
+	}
+	return p
+}
+
+func dist(a, b []float64) float64 {
+	s := 0.0
+	for i := range a {
+		s += (a[i] - b[i]) * (a[i] - b[i])
+	}
+	return math.Sqrt(s)
+}
+
+func main() {
+	for _, d := range []int{2, 10, 100, 1000} {
+		line := fmt.Sprintf("d=%-4d far/near = %.2f", d, ratio(d))
+		fmt.Println(strings.Replace(line, ".", separator, 1))
+	}
+}
+```
+
+```output
+d=2    far/near = 49.04
+d=10   far/near = 3.91
+d=100  far/near = 1.40
+d=1000 far/near = 1.13
+```
+
+```notes
+22 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
+```
+
 # Going deeper: millions of vectors
 
 - With tens of millions of vectors, brute force O(n·d) blows the latency; an ANN index looks at only a fraction and trades a little recall for speed.
@@ -1017,6 +1317,61 @@ doc2: |q-d|²=0.3834  2-2cos=0.3834
 
 ```notes
 7 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```go name=unit_vectors.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+const separator = "."
+
+// vector divided by its own length: |v| = 1
+func unit(v ...float64) []float64 {
+	length := math.Sqrt(dot(v, v))
+	for i := range v {
+		v[i] /= length
+	}
+	return v
+}
+
+func dot(a, b []float64) float64 {
+	s := 0.0
+	for i := range a {
+		s += a[i] * b[i]
+	}
+	return s
+}
+
+func main() {
+	q := unit(3, 4, 0)
+	docs := [][]float64{unit(4, 3, 0),
+		unit(0, 1, 1), unit(1, 1, 1)}
+	for i, doc := range docs {
+		d2 := 0.0
+		for j := range q {
+			x := q[j] - doc[j]
+			d2 += x * x
+		}
+		cos := dot(q, doc)
+		line := fmt.Sprintf("doc%d: |q-d|²=%.4f  2-2cos=%.4f", i, d2, 2-2*cos)
+		fmt.Println(strings.ReplaceAll(line, ".", separator))
+	}
+}
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+38 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

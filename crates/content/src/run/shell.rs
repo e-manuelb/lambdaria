@@ -308,7 +308,7 @@ pub fn run_in_group(
     let out = File::create(output).map_err(|err| RunError::io(output, &err))?;
     let err = out.try_clone().map_err(|err| RunError::io(output, &err))?;
     let code = match wait_contained(command, [out, err], [output, output], timeout)? {
-        Ended::Exited(code) => code,
+        Ended::Exited(status) => status.code(),
         Ended::TimedOut => return Ok(Outcome::TimedOut),
         Ended::TooMuchOutput => return Ok(Outcome::TooMuchOutput),
     };

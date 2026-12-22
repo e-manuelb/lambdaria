@@ -1140,7 +1140,7 @@ fn url_safe(path: &Path) -> bool {
     // an `Option`, and `bytes` walks the text one byte at a time.
     path.to_str().is_some_and(|text| {
         text.bytes()
-            .all(|byte| byte.is_ascii_graphic() && !b"\"#%<>?[\\]^`{|}".contains(&byte))
+            .all(|byte| byte.is_ascii_graphic() && !b"\"#%;<=>?[\\]^`{|}".contains(&byte))
     })
 }
 
@@ -1704,7 +1704,7 @@ mod tests {
         fs::create_dir_all(&cached).expect("cache entry");
         fs::write(cached.join("Door.class"), "x").expect("class");
 
-        for name in ["k tmp", "ktmp\u{e9}", "a%b", "a#b"] {
+        for name in ["k tmp", "ktmp\u{e9}", "a%b", "a#b", "a;b", "a=b"] {
             let ran_from = run_classes(&cached, base.join(name).join("run-classes"));
             assert_eq!(ran_from.expect("folder"), cached, "{name}");
         }
