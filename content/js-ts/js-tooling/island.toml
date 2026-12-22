@@ -1,4 +1,4 @@
 id = "js-tooling"
 order = 7
 atlas_regions = []
-bosses = []
+bosses = ["js-floating-promise"]
