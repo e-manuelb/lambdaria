@@ -94,7 +94,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ## Global Constraints
 
-- **The plan is approved** (see Status); The server line needs only M2 (done); the visual tasks also wait for the Task 2 reference. It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
+- **The plan is approved** (see Status). The server line needs only M2 (done); the visual tasks also wait for the Task 2 reference. It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
 - **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7, 18 and 21) is made ready and approved by QA, but its merge waits for the owner. If possible the legal text goes in a separate PR. For Tasks 7 and 18, where the plan wants text and code together, Dev 2 asks the Tech Lead before splitting.
 - **Carried over from M0–M4.5:**
   - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
