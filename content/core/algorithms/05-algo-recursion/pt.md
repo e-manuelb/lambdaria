@@ -593,7 +593,7 @@ rows = [
 ]
 ```
 
-## incidente-export.log
+## incidente-emails.log
 
 {{quiz:c2-incident-5}}
 

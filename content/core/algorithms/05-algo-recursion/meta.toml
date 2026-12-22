@@ -141,7 +141,7 @@ role = "idea"
 lang = "md"
 
 [[chapters.variants.files]]
-name = "incidente-export.log"
+name = "incidente-emails.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-5"
