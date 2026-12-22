@@ -1,6 +1,6 @@
 # M9 · Moderation and Privacy Implementation Plan
 
-> **Status:** To approve. Written on 2026-12-22 against `main` at b2e2fc2. No code task starts before the owner approves the plan.
+> **Status:** approved by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review; questions 1 and 9 wait for the owner. Written on 2026-12-22 against `main` at b2e2fc2.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev 2 and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 

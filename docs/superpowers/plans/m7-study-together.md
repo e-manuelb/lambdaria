@@ -1,25 +1,27 @@
 # M7 · Studying Together Implementation Plan
 
-> **Status:** To approve. Written on 2026-12-22 against `main` at 6847c5e. No code task starts before the approval.
+> **Status:** Partly approved; questions 1 and 2 wait for the owner; no code task starts before. Written on 2026-12-22 against `main` at 6847c5e.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
-The spec (8.5) fixes the frame: on the map, players see who is online and at which master; a player can join the same lesson as someone else; the lesson has a room chat and an "ask for help" button that notifies whoever is there; reading stays individual. The questions come in two groups. The tasks follow the recommendations; "approved" with no comment means all of them.
+The spec (8.5) fixes the frame: on the map, players see who is online and at which master; a player can join the same lesson as someone else; the lesson has a room chat and an "ask for help" button that notifies whoever is there; reading stays individual. Questions 1 and 2 below are still open, and the tasks follow their recommendations. Points 3 to 9 are decided and keep their numbers.
 
 ## Open questions for the owner: these change the spec
 
 1. **Can someone study without being seen?** The spec says players see who is at which master, with no exception. **Recommendation:** yes, a switch "Study on my own" in the lesson, off by default and remembered in that browser. With it on, nobody sees which lesson you are in, and you have no lesson chat and no help button. Some people do not want others to see what they are still learning.
 2. **Who hears a request for help?** The spec says whoever is in the lesson. With few players online, that is often nobody. **Recommendation:** also tell the accounts in the same room (plaza, island or study room) that have finished that master, with one line and a "Go help" button. Each person gets at most one such line every 10 minutes, and none during a lesson, a review or a boss fight. This is Task 8 alone, so it can be cut.
 
-## Open questions: the spec is silent, or the answer follows it
+## Product decisions
 
-3. **Who shares a lesson?** **Recommendation:** everyone who has the same master open and plays in the same language, in any plaza copy and wherever they stand, since lessons also open from the Lessons button. It is automatic: open the lesson and you are with the others. Up to 20 people; the next one starts a second group. Chapters may differ, and the list shows each person's.
-4. **Does the friends list show the master too?** M5 left this for M7 (its decision F7). **Recommendation:** yes, "studying Threads", for accepted friends, unless question 1's switch is on.
-5. **What can guests and new accounts do?** **Recommendation:** both are seen in the lesson, read its chat and can ask for help, because the request is a fixed sentence. Writing follows today's rules: never for guests (spec 8.1), and only after the waiting time for new accounts (spec 9). The first lesson is where help matters most.
-6. **Reviews and boss fights?** **Recommendation:** not shared and not shown. A review checks what you remember alone, and M8 is the shared fight.
-7. **Can people give answers away in the chat?** Yes, and no filter would stop it. **Recommendation:** accept it. Each player's options come in their own order, so "it is B" helps nobody, and lessons give no ranking. The help request never carries the question's text.
-8. **What do we store?** **Recommendation:** only the chat lines, for 30 days, as in every room. Who studied with whom, help requests and the state "at this master" live in memory and are never saved. The privacy policy gets one clarifying sentence; it waits for your merge and nothing depends on it.
-9. **The group exercises** of `core-curriculum-gaps.md` (event storming room, evaluation room, architecture kata). That document says to fold them into this plan. **Recommendation:** not in M7. Each needs new content, its own rules and a screen of its own. First we see whether people study together; then they get a plan of their own, together with M8's.
+Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. On these the spec is silent, or the answer follows it.
+
+- **Decision 3.** **Who shares a lesson?** Everyone who has the same master open and plays in the same language, in any plaza copy and wherever they stand, since lessons also open from the Lessons button. It is automatic: open the lesson and you are with the others. Up to 20 people; the next one starts a second group. Chapters may differ, and the list shows each person's.
+- **Decision 4.** **Does the friends list show the master too?** M5 left this for M7 (its decision F7). Yes, "studying Threads", for accepted friends, unless question 1's switch is on.
+- **Decision 5.** **What can guests and new accounts do?** Both are seen in the lesson, read its chat and can ask for help, because the request is a fixed sentence. Writing follows today's rules: never for guests (spec 8.1), and only after the waiting time for new accounts (spec 9). The first lesson is where help matters most.
+- **Decision 6.** **Reviews and boss fights?** Not shared and not shown. A review checks what you remember alone, and M8 is the shared fight.
+- **Decision 7.** **Can people give answers away in the chat?** Yes, and no filter would stop it. Accept it. Each player's options come in their own order, so "it is B" helps nobody, and lessons give no ranking. The help request never carries the question's text.
+- **Decision 8.** **What do we store?** Only the chat lines, for 30 days, as in every room. Who studied with whom, help requests and the state "at this master" live in memory and are never saved. The privacy policy gets one clarifying sentence; it waits for the owner's merge and nothing depends on it.
+- **Decision 9.** **The group exercises** of `core-curriculum-gaps.md` (event storming room, evaluation room, architecture kata). Not in M7. Each needs new content, its own rules and a screen of its own. First we see whether people study together; then they get a plan of their own, written after M7 and M8, with the exercises and puzzles left out of M6 and M8.
 
 ---
 
@@ -36,7 +38,7 @@ The spec (8.5) fixes the frame: on the map, players see who is online and at whi
 - voice, private groups, a group leader, removing someone from a lesson;
 - points or rankings for helping;
 - notifications outside the game;
-- question 9's exercises;
+- decision 9's exercises;
 - any new table.
 
 **Architecture:**
@@ -64,8 +66,8 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 | ADR | Decision |
 |---|---|
-| Lesson circles | Questions 3, 5, 6 and 7; why a circle is its own task and not a room; what a member shows to the others |
-| Who sees what you study | Questions 1, 2, 4 and 8; in memory only; what a mute and a block hide |
+| Lesson circles | Decisions 3, 5, 6 and 7; why a circle is its own task and not a room; what a member shows to the others |
+| Who sees what you study | Questions 1 and 2, decisions 4 and 8; in memory only; what a mute and a block hide |
 
 **Settled here, so no task reopens it:**
 
@@ -117,9 +119,9 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ### Task 1: The two ADRs (docs)
 
-**Not visual:** QA only. Starts after the approval.
+**Not visual:** QA only. Starts after the owner answers questions 1 and 2.
 
-**Files:** create the two ADRs in `docs/adr/`; modify `docs/adr/README.md`; change the spec's 8.5 (and 8.3 for question 4) where an answer changes it, marked `[owner]` with the date.
+**Files:** create the two ADRs in `docs/adr/`; modify `docs/adr/README.md`; change the spec's 8.5 (and 8.3 for decision 4) where an answer changes it, marked `[owner]` with the date.
 
 - [ ] Write them with the answers given, not the recommendations, where they differ, and update this plan where an answer changes a task.
 - [ ] **Commit.** `docs(adr): lesson circles and who sees what you study`
@@ -297,7 +299,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ### Task 12: One clarifying sentence in the policy (docs)
 
-**Not visual:** QA only. Starts after the approval. **It changes `docs/legal/`, so the owner merges it. Nothing depends on it:** it describes no new stored data.
+**Not visual:** QA only. Starts after the owner answers questions 1 and 2. **It changes `docs/legal/`, so the owner merges it. Nothing depends on it:** it describes no new stored data.
 
 **Files:** modify `docs/legal/privacy.{en,pt}.md`.
 
