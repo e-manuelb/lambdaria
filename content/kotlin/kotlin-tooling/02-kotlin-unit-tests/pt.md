@@ -104,6 +104,10 @@ Test run finished after 0 ms
 
 {{quiz:c1-trap-1}}
 
+## incidente-estorno.log
+
+{{quiz:c1-incident-1}}
+
 # assertFailsWith e assertNotNull
 
 - `assertFailsWith<Tipo> { ... }` prova que o bloco lança.
@@ -664,3 +668,7 @@ Test run finished after 0 ms
 17 = "Roda antes de cada teste e deixa a mochila nova."
 23 = "O primeiro teste vê só a tocha, sem a mexida de outro."
 ```
+
+## incidente-cupom.log
+
+{{quiz:c5-incident-1}}

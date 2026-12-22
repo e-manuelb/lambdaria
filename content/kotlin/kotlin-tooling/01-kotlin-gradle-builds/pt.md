@@ -264,6 +264,10 @@ depois de uma edicao:
 16 = "As duas bibliotecas se moveram."
 ```
 
+## incidente-deposito.log
+
+{{quiz:c2-incident-1}}
+
 # Módulos, api e internal
 
 - `implementation` guarda a dependência para este módulo, e `api` a repassa aos consumidores.
@@ -402,6 +406,10 @@ nucleo compila contra: [modelo, armazem, driver]
 19 = "O classpath de compilação soma só o que cada dependência expõe."
 24 = "Na execução, tudo precisa estar lá."
 ```
+
+## incidente-mapas.log
+
+{{quiz:c3-incident-1}}
 
 # O wrapper e as versões travadas
 
