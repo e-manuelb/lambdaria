@@ -53,6 +53,12 @@ role = "example"
 lang = "rust"
 command = "cargo build --bin misturado"
 
+[[chapters.files]]
+name = "incidente-porta-sumida.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 prerequisites = ["rust-trait-objects#4", "rust-trait-objects#5"]
@@ -121,3 +127,9 @@ name = "armadilha.rs"
 role = "trap"
 lang = "rust"
 slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-estoque-nao-compila.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
