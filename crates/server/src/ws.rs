@@ -3274,10 +3274,27 @@ mod tests {
         buckets: &Arc<ChatBuckets>,
         wait: Option<Wait>,
     ) -> (i64, Client, tokio::task::JoinHandle<()>) {
-        let account: i64 = sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
-            .fetch_one(small)
+        let account = new_account(small).await;
+        let (_, client, task) = connect_account(small, rooms, buckets, account, wait).await;
+        (account, client, task)
+    }
+
+    async fn new_account(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
+            .fetch_one(pool)
             .await
-            .unwrap();
+            .unwrap()
+    }
+
+    /// Connects `account`, and returns the chat access it is told first. The
+    /// reads of the join are over by then.
+    async fn connect_account(
+        small: &PgPool,
+        rooms: &Arc<Rooms>,
+        buckets: &Arc<ChatBuckets>,
+        account: i64,
+        wait: Option<Wait>,
+    ) -> (ChatAccess, Client, tokio::task::JoinHandle<()>) {
         let (socket, mut client) = socket_pair().await;
         let player = Player::Account {
             name: "Ana".to_string(),
@@ -3301,8 +3318,13 @@ mod tests {
             Arc::new(KeyStore::new(None)),
             player,
         ));
-        while !matches!(next_msg(&mut client).await, ServerMsg::ChatAccess { .. }) {}
-        (account, client, task)
+        // Book ch. 3 (loops): `break` gives the loop its value.
+        let told = loop {
+            if let ServerMsg::ChatAccess { access } = next_msg(&mut client).await {
+                break access;
+            }
+        };
+        (told, client, task)
     }
 
     /// `players` accounts say something while as many of their checks as may
@@ -3535,6 +3557,10 @@ mod tests {
     /// Moves the server's clock past the end of every wait of at most
     /// [`LONG_WAIT`] that has begun. The test says when a wait ends, so its
     /// set-up never races the clock.
+    ///
+    /// Every time limit that is running ends too, such as the one on getting
+    /// a connection from the pool. So the caller makes sure that the server
+    /// is not reading the database at that moment.
     // Book ch. 17 (async): the test and the connections take turns on one
     // thread, and nothing here awaits a socket, so the clock stands still
     // only for the jump and then runs on as usual.
@@ -3562,9 +3588,9 @@ mod tests {
             opens_at: 10,
             until: tokio::time::Instant::now() + LONG_WAIT,
         });
-        let mut players = Vec::new();
+        let mut accounts = Vec::new();
         for _ in 0..5 {
-            players.push(connect_waiting(&small, &rooms, &buckets, wait).await);
+            accounts.push(new_account(pool).await);
         }
         let mut known = ChatAccess::NewAccount {
             opens_at: 10,
@@ -3584,15 +3610,26 @@ mod tests {
             known = ChatAccess::Muted {
                 until: until.unsigned_abs(),
             };
-            for (account, client, _) in &mut players {
-                assert!(rooms.notify(*account, Notice::Sanctions));
-                assert_eq!(next_access(client, ChatAccess::Open).await, known);
-            }
+        }
+        // The mutes are older than the connections, so each reads its own as
+        // it joins and no notice is needed. A notice is read at once, without
+        // a turn, and nothing here could tell when that read is over.
+        let mut players = Vec::new();
+        for account in accounts {
+            let (told, client, task) =
+                connect_account(&small, &rooms, &buckets, account, wait).await;
+            assert_eq!(told, known);
+            players.push((account, client, task));
         }
 
-        // With every turn in the test's hands no check reads, so none is cut
-        // short by the jump of the clock, and nobody hears of an end before
-        // the lock.
+        // The joins are over, so only the checks still read the sanctions,
+        // each with a turn that it keeps until its read is over. With every
+        // turn in the test's hands, none is reading. One that becomes due now
+        // waits for its turn, which has no time limit, so the jump of the
+        // clock cuts nothing short, and nobody hears of an end before the
+        // lock.
+        // Book ch. 16 (shared state): like a lock, a semaphore makes the
+        // others wait, here until the test drops what it took.
         let turns = rooms.check_turns();
         let all_turns = turns.acquire_many(CHECKS_AT_ONCE as u32).await.unwrap();
         let mut held = hold_sanctions(pool).await;
