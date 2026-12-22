@@ -52,6 +52,10 @@ pub enum ErrorKind {
         words: usize,
         limit: usize,
     },
+    /// An incident whose prefilled issue link is longer than GitHub takes.
+    // Not a `TooLong`: that one counts the words of a text, and this one
+    // the bytes of the encoded link.
+    LinkTooLong { bytes: usize, limit: usize },
     /// The English file or text is missing.
     MissingEn,
     /// A lesson slot with no trap or incident in lambdaria-quiz.
@@ -208,6 +212,10 @@ impl fmt::Display for ErrorKind {
             ErrorKind::TooLong { what, words, limit } => {
                 write!(f, "{what} has {words} words (limit {limit})")
             }
+            ErrorKind::LinkTooLong { bytes, limit } => write!(
+                f,
+                "the issue link has {bytes} bytes (limit {limit}): shorten the title or the story (encoded, a space or symbol takes 3 bytes and an accented letter 6)"
+            ),
             ErrorKind::MissingEn => f.write_str("English version missing"),
             ErrorKind::SlotWithoutQuiz(slot) => {
                 write!(f, "slot `{slot}` has no trap or incident in lambdaria-quiz")
