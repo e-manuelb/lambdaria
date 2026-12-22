@@ -301,6 +301,13 @@ async fn player_and_guest_get_403_and_401(pool: PgPool) {
             StatusCode::NOT_FOUND,
         ),
         ("GET", "/mod/history", ok, ok),
+        ("GET", "/mod/appeals", StatusCode::FORBIDDEN, ok),
+        (
+            "POST",
+            "/mod/appeals/999/decide",
+            StatusCode::FORBIDDEN,
+            StatusCode::BAD_REQUEST,
+        ),
         ("GET", "/mod/moderators", StatusCode::FORBIDDEN, ok),
         (
             "POST",
@@ -396,6 +403,7 @@ async fn other_origin_refused(pool: PgPool) {
     for uri in [
         format!("/mod/reports/{id}/decide"),
         "/mod/sanctions/1/lift".to_string(),
+        "/mod/appeals/1/decide".to_string(),
         "/mod/moderators".to_string(),
         "/mod/moderators/1/remove".to_string(),
     ] {

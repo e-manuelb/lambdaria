@@ -33,22 +33,23 @@ pub struct ActiveSanctions {
 pub async fn active(db: impl PgExecutor<'_>, account: i64) -> Result<ActiveSanctions, sqlx::Error> {
     // Only constants are put into the text; the account is bound.
     let sql = format!(
-        "SELECT kind, rule, message, ceil(extract(epoch FROM ends_at))::bigint
+        "SELECT id, kind, rule, message, ceil(extract(epoch FROM ends_at))::bigint
          FROM sanctions
          WHERE account_id = $1 AND {ACTIVE_SQL}
          ORDER BY ends_at"
     );
-    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(AssertSqlSafe(sql))
+    let rows: Vec<(i64, String, String, String, i64)> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(account)
         .fetch_all(db)
         .await?;
     let mut active = ActiveSanctions::default();
-    for (kind, rule, message, ends_at) in rows {
+    for (id, kind, rule, message, ends_at) in rows {
         // A kind from a newer server is one this server cannot enforce.
         let Some(kind) = SanctionKind::from_id(&kind) else {
             continue;
         };
         let own = OwnSanction {
+            id,
             kind,
             // A rule from a newer server, after a rollback: the sanction
             // still holds, so it reads as `Other`, not an error.

@@ -439,12 +439,14 @@ fn shapes_round_trip_json() {
     );
     assert_json(
         OwnSanction {
+            id: 7,
             kind: SanctionKind::Ban,
             rule: ReportCategory::Hate,
             message: "See you tomorrow.".to_string(),
             ends_at: 87_400,
         },
         json!({
+            "id": 7,
             "kind": "ban",
             "rule": "hate",
             "message": "See you tomorrow.",
@@ -594,5 +596,166 @@ fn moderator_shapes_as_json() {
         r#"{"login": "octocat", "confirm": "true"}"#,
     ] {
         assert!(read(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn appeal_text_is_cleaned_and_bounded() {
+    let raw = "  it was \n a joke\u{202E}\0 ";
+    assert_eq!(AppealText::parse(raw).unwrap().as_str(), "it was a joke");
+
+    // 500 characters pass, whatever each takes: `é` has two bytes, and the
+    // emoji four, or two units in the browser's own count.
+    for one in ["é", "🦀"] {
+        let max = one.repeat(MAX_APPEAL_CHARS);
+        assert_eq!(max.chars().count(), 500);
+        assert_eq!(AppealText::parse(&max).unwrap().as_str(), max);
+        let over = format!("{max}{one}");
+        assert_eq!(AppealText::parse(&over), Err(AppealTextError::TooLong));
+    }
+    for blank in ["", "   ", "\n\t", "\0", "\u{200B}\u{202E}", " \u{FE0F} "] {
+        assert_eq!(
+            AppealText::parse(blank),
+            Err(AppealTextError::Empty),
+            "{blank:?}"
+        );
+        // The check also holds for a text inside a request.
+        let request = json!({"sanction": 7, "text": blank});
+        assert!(serde_json::from_value::<AppealRequest>(request).is_err());
+    }
+}
+
+#[test]
+fn appeal_shapes_as_json() {
+    assert_eq!(
+        AppealOutcome::ALL.map(AppealOutcome::id),
+        ["kept", "lifted"]
+    );
+    for outcome in AppealOutcome::ALL {
+        assert_eq!(AppealOutcome::from_id(outcome.id()), Some(outcome));
+        assert_json(outcome, json!(outcome.id()));
+        assert_json(AppealDecision { outcome }, json!({"outcome": outcome.id()}));
+    }
+    assert_eq!(AppealOutcome::from_id("Kept"), None);
+
+    let request = AppealRequest {
+        sanction: 7,
+        text: AppealText::parse("walrus").unwrap(),
+    };
+    assert_json(request.clone(), json!({"sanction": 7, "text": "walrus"}));
+    let waiting = OwnAppeal {
+        sanction: 7,
+        kind: SanctionKind::Ban,
+        sent_at: 1_500,
+        outcome: None,
+    };
+    assert_json(
+        waiting.clone(),
+        json!({"sanction": 7, "kind": "ban", "sent_at": 1_500}),
+    );
+    assert_json(
+        OwnAppeal {
+            outcome: Some(AppealOutcome::Kept),
+            ..waiting
+        },
+        json!({"sanction": 7, "kind": "ban", "sent_at": 1_500, "outcome": "kept"}),
+    );
+    let entry = AppealEntry {
+        id: 7,
+        name: "Ana".to_string(),
+        sent_at: 1_500,
+        text: "walrus".to_string(),
+        sanction: ban_view(),
+        message: "See you tomorrow.".to_string(),
+        report_id: Some(3),
+    };
+    let view = serde_json::to_value(ban_view()).unwrap();
+    let mut json = json!({
+        "id": 7,
+        "name": "Ana",
+        "sent_at": 1_500,
+        "text": "walrus",
+        "sanction": view,
+        "message": "See you tomorrow.",
+        "report_id": 3,
+    });
+    assert_json(entry.clone(), json.clone());
+    json.as_object_mut().unwrap().remove("report_id");
+    assert_json(
+        AppealEntry {
+            report_id: None,
+            ..entry.clone()
+        },
+        json,
+    );
+
+    // What holds the text never prints it.
+    for printed in [
+        format!("{:?}", request.text),
+        format!("{request:?}"),
+        format!("{entry:?}"),
+    ] {
+        for secret in ["walrus", "Ana", "tomorrow", "7"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+    }
+
+    // A request with anything unknown in it is refused.
+    let odd = json!({"sanction": 7, "text": "a", "kind": "ban"});
+    assert!(serde_json::from_value::<AppealRequest>(odd).is_err());
+    for odd in [
+        json!({"outcome": "kept", "note": "a"}),
+        json!({"outcome": "open"}),
+    ] {
+        assert!(serde_json::from_value::<AppealDecision>(odd).is_err());
+    }
+}
+
+#[test]
+fn own_report_shapes_as_json() {
+    assert_eq!(
+        ReportOutcome::ALL.map(ReportOutcome::id),
+        ["open", "acted", "not_acted"]
+    );
+    for outcome in ReportOutcome::ALL {
+        assert_eq!(ReportOutcome::from_id(outcome.id()), Some(outcome));
+        assert_json(outcome, json!(outcome.id()));
+    }
+    assert_eq!(ReportOutcome::from_id("dismissed"), None);
+
+    let own = OwnReport {
+        id: 3,
+        reported_at: 1_000,
+        place: ReportPlace::Other,
+        details: Some("again".to_string()),
+        outcome: ReportOutcome::NotActed,
+    };
+    assert_json(
+        own.clone(),
+        json!({
+            "id": 3,
+            "reported_at": 1_000,
+            "place": {"type": "other"},
+            "details": "again",
+            "outcome": "not_acted",
+        }),
+    );
+    assert_json(
+        OwnReport {
+            details: None,
+            outcome: ReportOutcome::Open,
+            ..own
+        },
+        json!({
+            "id": 3,
+            "reported_at": 1_000,
+            "place": {"type": "other"},
+            "outcome": "open",
+        }),
+    );
+    assert_json(SeenRequest { ids: vec![3, 1] }, json!({"ids": [3, 1]}));
+    for odd in [json!({}), json!({"ids": [1], "all": true}), json!([1])] {
+        let read = serde_json::from_value::<SeenRequest>(odd.clone());
+        assert!(read.is_err(), "{odd}");
     }
 }

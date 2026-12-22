@@ -237,6 +237,7 @@ async fn an_active_sanction_reads_back(pool: PgPool) {
         ActiveSanctions {
             mute: None,
             ban: Some(OwnSanction {
+                id,
                 kind: SanctionKind::Ban,
                 rule: ReportCategory::Harassment,
                 message: "Please read the rules.".to_string(),
