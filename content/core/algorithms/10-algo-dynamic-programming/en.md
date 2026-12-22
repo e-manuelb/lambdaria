@@ -796,7 +796,7 @@ table cells: 16004
 ```panel
 kind = "table"
 title = "The same knapsack in three units"
-caption = "200 campaigns, 4-byte int. The single row of ch. 3 divides by 200, but loses the list."
+caption = "200 campaigns, 4 bytes a cell (8 doubles it). The single row of ch. 3 divides by 200, but loses the list."
 header = ["Unit", "Columns per row", "Table memory"]
 rows = [
   ["cents", "1,000,000,001", "≈ 804 GB"],

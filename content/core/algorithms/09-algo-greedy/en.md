@@ -501,7 +501,7 @@ Trap 2: end 3, start 3, shortest 2
 ```
 
 ```notes
-17 = "The sort dominates: O(n log n). The loop after it is O(n)."
+17 = "The sort dominates: O(n log n) comparisons. The loop after it is O(n)."
 22 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 ```
 

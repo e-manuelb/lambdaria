@@ -796,7 +796,7 @@ celulas da tabela: 16004
 ```panel
 kind = "table"
 title = "A mesma mochila em três unidades"
-caption = "200 campanhas, int de 4 bytes. A linha única do cap. 3 divide por 200, mas perde a lista."
+caption = "200 campanhas, 4 bytes por célula (8 dobra). A linha única do cap. 3 divide por 200, mas perde a lista."
 header = ["Unidade", "Colunas por linha", "Memória da tabela"]
 rows = [
   ["centavos", "1.000.000.001", "≈ 804 GB"],

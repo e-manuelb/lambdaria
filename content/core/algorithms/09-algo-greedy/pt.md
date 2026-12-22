@@ -501,7 +501,7 @@ Armadilha 2: fim 3, inicio 3, curta 2
 ```
 
 ```notes
-17 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+17 = "A ordenação domina: O(n log n) comparações. O laço depois é O(n)."
 22 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 
