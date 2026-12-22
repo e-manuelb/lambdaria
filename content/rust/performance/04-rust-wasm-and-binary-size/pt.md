@@ -44,7 +44,7 @@ cargo build --release --target wasm32-unknown-unknown
 cargo clippy --target wasm32-unknown-unknown
 ```
 
-- Um só código pode servir a duas máquinas: `#[cfg(target_arch = "wasm32")]` põe um item dentro ou fora do build. `target_os` é o sistema, `unknown` neste alvo, então nunca lê `wasm32`. `feature = "nome"` testa uma feature do cargo. O segundo exemplo tem um nome com dois corpos, e a nativa fica com o segundo.
+- Um só código pode servir a duas máquinas: `#[cfg(target_arch = "wasm32")]` põe um item dentro ou fora do build. `target_os` é o sistema, `unknown` neste alvo, então nunca lê `wasm32`. `feature = "nome"` testa uma feature do cargo. O segundo exemplo tem um nome com dois corpos; a execução nativa usa o segundo.
 - Veja no Lambdaria: o `rust-toolchain.toml` lista o alvo wasm, o CI analisa o cliente com `cargo clippy -p lambdaria-client --target wasm32-unknown-unknown`, e `window_width` em `crates/client/src/ui/dock/map.rs` tem um corpo para o navegador e outro que devolve `None` para os testes no host.
 - Veja o Rust Book, cap. 14.
 ````
@@ -134,7 +134,7 @@ web-sys = { version = "0.3", features = ["Storage", "Window"] }
 ```
 
 - O Leptos usa o mesmo `web-sys`.
-- Atrás de uma trait, as regras rodam num mapa em memória no `cargo test`.
+- Com o navegador atrás de uma trait, as regras rodam num mapa em memória no `cargo test`.
 - Veja no Lambdaria: a trait `Store` em `crates/client/src/storage.rs`.
 - Veja o Rust Book, cap. 14.
 ````

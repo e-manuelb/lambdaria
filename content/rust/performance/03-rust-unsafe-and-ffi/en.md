@@ -343,7 +343,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ```md
 # `extern "C"` behind a safe wrapper
-- In the 2024 edition you declare C functions in an `unsafe extern "C"` block, with C-compatible types such as `c_char` and `i32`. The system C library has `strlen` and `abs`; The compiler cannot see C, so every call is `unsafe`, and the declaration is a promise.
+- In the 2024 edition you declare C functions in an `unsafe extern "C"` block, with C-compatible types such as `c_char` and `i32`. The system C library has `strlen` and `abs`. The compiler cannot see C, so every call is `unsafe`, and the declaration is a promise.
 - Declare it once, in one module, and expose a safe function that builds valid arguments and checks preconditions. The first example uses a `CString`, which ends with a NUL byte and refuses one inside.
 - The second wraps `abs`, which is undefined in C for the smallest `i32`, so the wrapper returns `None` first.
 - For structs shared with C, use `#[repr(C)]`: fields keep their order, with C padding, as the third example prints. `repr(packed)` removes padding, and `repr(transparent)` is for a wrapper of one field.
