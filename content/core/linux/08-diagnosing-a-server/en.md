@@ -238,7 +238,7 @@ Read from the **first** error: the lines after it are often consequences.
 ```
 
 ```notes
-3 = "Without sudo, ss hides other users' processes."
+3 = "Without sudo, ss does not name other users' processes."
 ```
 
 ## ports.sh
