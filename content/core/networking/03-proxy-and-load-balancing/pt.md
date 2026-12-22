@@ -258,10 +258,10 @@ sem proxy: 198.51.100.9
 ```md
 # O porteiro e as duas metades
 - O **Nginx** é o **proxy reverso**: termina o **TLS** (Transport Layer Security) e repassa ao seu servidor.
-- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: no Go, isso é o `r.RemoteAddr`.
+- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: no Go, é o IP dentro de `r.RemoteAddr`.
 - O **IP** (Internet Protocol) do cliente e o `https` só chegam no `X-Forwarded-For` e no `-Proto`.
 - Metade 1: o Nginx envia (`proxy_set_header ... $scheme`).
-- Metade 2: o seu handler lê, só quando o `RemoteAddr` é um proxy da sua lista.
+- Metade 2: o seu handler lê, só quando o IP do `RemoteAddr` é um proxy da sua lista.
 ```
 
 ```notes
