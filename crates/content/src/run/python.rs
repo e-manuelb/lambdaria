@@ -875,13 +875,18 @@ impl PythonRunner {
         )
     }
 
-    /// Takes `work` as this run's folder and makes sure the cache exists,
-    /// both as absolute paths: the programs run in other folders.
+    /// Takes `work` as this run's folder and makes sure it and the cache
+    /// exist, both as absolute paths: the programs run in other folders.
+    /// `uv` writes its `uv.out` in the run's folder, so it must be there
+    /// even when nothing else has made it (the workshop check).
     fn open(&mut self, work: &Path) -> Result<(), RunError> {
         self.root = std::path::absolute(work).map_err(|err| RunError::io(work, &err))?;
         self.cache =
             std::path::absolute(&self.cache).map_err(|err| RunError::io(&self.cache, &err))?;
-        fs::create_dir_all(&self.cache).map_err(|err| RunError::io(&self.cache, &err))
+        for dir in [&self.root, &self.cache] {
+            fs::create_dir_all(dir).map_err(|err| RunError::io(dir, &err))?;
+        }
+        Ok(())
     }
 }
 
@@ -1706,6 +1711,23 @@ mod tests {
             assert!(check_uv(&old, "0.13.7").is_ok());
             fs::remove_dir_all(&root).unwrap();
         }
+    }
+
+    /// The workshop check asks for an environment before anything has made
+    /// the run's folder, and on an empty cache `uv` has to run.
+    #[cfg(unix)]
+    #[test]
+    fn empty_cache_and_new_work_folder_build_the_environment() {
+        let root = scratch("cold");
+        let uv = root.join("uv");
+        script(&uv, &format!("echo 'uv {}'", pins().unwrap().uv));
+        let cache = root.join("a/b/c");
+        let work = root.join("work");
+        let env = PythonRunner::new(uv, cache.clone())
+            .bare_environment(&work)
+            .unwrap();
+        assert!(env.starts_with(&cache), "{env:?}");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
