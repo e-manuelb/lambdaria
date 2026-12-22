@@ -1,0 +1,150 @@
+id = "js-hidden-classes-and-inline-caches"
+order = 2
+techniques = ["initialize-all-fields-in-constructor", "keep-property-order-stable", "avoid-delete-on-hot-objects", "keep-one-element-kind"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#a9714b"
+hair = "#3b2a22"
+shirt = "#2f6b5e"
+pants = "#44384f"
+hat = "#d1a13a"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["js-v8-pipeline"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "formatos.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax formatos.js"
+
+[[chapters.files]]
+name = "cresce.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax cresce.js"
+
+[[chapters.files]]
+name = "incidente_desotimizacao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apaga.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax apaga.js"
+
+[[chapters.files]]
+name = "mantem.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax mantem.js"
+
+[[chapters.files]]
+name = "armadilha_delete.js"
+role = "trap"
+lang = "javascript"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_cache.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conta.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax conta.js"
+
+[[chapters.files]]
+name = "fronteira.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax fronteira.js"
+
+[[chapters.files]]
+name = "incidente_formatos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tipos.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax tipos.js"
+
+[[chapters.files]]
+name = "buracos.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax buracos.js"
+
+[[chapters.files]]
+name = "armadilha_buracos.js"
+role = "trap"
+lang = "javascript"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_leituras.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "opcional.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax opcional.js"
+
+[[chapters.files]]
+name = "campos.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax campos.js"
