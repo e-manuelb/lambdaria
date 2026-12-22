@@ -1,0 +1,261 @@
++++
+title = "Execução durável"
+npc = "Dona Perpétua Retomada"
+hello = [
+  "O cartório daqui não perde processo: tudo o que aconteceu está no livro.",
+  "Acabou a luz no meio? Abro o livro, releio e continuo da linha seguinte.",
+]
+after = "Memória de processo some com o processo. O que está no livro, não."
+
+[techniques.record-then-replay]
+name = "Registrar e reexecutar"
+desc = "Cada passo concluído vai para um histórico; depois de uma queda, o código roda de novo e recebe o resultado gravado em vez de repetir o passo."
+
+[techniques.keep-workflow-deterministic]
+name = "Manter o workflow determinístico"
+desc = "O código do workflow decide só com a entrada e o histórico; relógio, sorteio, rede e configuração passam por um passo gravado."
+
+[techniques.make-activities-repeatable]
+name = "Tornar a atividade repetível"
+desc = "Uma atividade pode rodar de novo; mande ao outro serviço uma chave que identifique a operação de negócio."
+
+[techniques.compensate-the-doubtful]
+name = "Compensar também a dúvida"
+desc = "Um passo que estourou o tempo pode ter acontecido; a compensação precisa alcançá-lo e aceitar não achar nada."
++++
+
+# Um processo que sobrevive ao processo
+
+- Um **workflow** é código de vários passos que termina mesmo que a máquina caia no meio.
+- Cada efeito no mundo é uma **atividade**; o motor grava o resultado num histórico.
+- Na retomada, o motor roda o workflow desde o começo e devolve os resultados gravados.
+
+## ideia.md
+
+```md
+# O livro do cartório
+- Matrícula em uma escola: criar conta, criar caixa de e-mail, mandar boas-vindas. Cair entre o 2º e o 3º passo deixa um aluno pela metade.
+- Motores de **execução durável** (Temporal, Restate, Azure Durable Functions) guardam o andamento fora do seu processo.
+- **Atividade**: o passo que fala com o mundo. **Workflow**: o código que decide a ordem.
+- **Replay**: o motor executa o workflow de novo. Para cada atividade já no histórico, entrega o resultado sem chamá-la.
+- O que se guarda é o histórico, não a pilha nem a thread.
+- O histórico tem limite de tamanho: um laço muito longo recomeça numa execução nova, levando o estado.
+```
+
+```panel
+kind = "flow"
+title = "Retomada depois da queda"
+steps = [
+  "o worker morre",
+  "outro worker pega a execução",
+  "o workflow roda desde a primeira linha",
+  "passos gravados devolvem o resultado",
+  "o primeiro passo sem registro executa",
+]
+```
+
+## Retomada.java
+
+```java
+import java.util.*;
+import java.util.function.Supplier;
+
+public class Retomada {
+    static final List<String> historico = new ArrayList<>();
+    static int posicao;
+
+    static String passo(String nome, Supplier<String> atividade) {
+        if (posicao < historico.size())
+            return historico.get(posicao++);
+        System.out.println("  executa " + nome);
+        String resultado = atividade.get();
+        historico.add(resultado);
+        posicao++;
+        return resultado;
+    }
+
+    static void matricular(boolean cai) {
+        posicao = 0;
+        String conta = passo("criar-conta", () -> "c-7");
+        String caixa = passo("criar-caixa", () -> conta + "@escola");
+        if (cai) throw new IllegalStateException("queda de energia");
+        passo("boas-vindas", () -> "enviado a " + caixa);
+    }
+
+    public static void main(String[] args) {
+        for (boolean cai : new boolean[] {true, false}) {
+            System.out.println("inicio, gravados=" + historico.size());
+            try {
+                matricular(cai);
+            } catch (IllegalStateException e) {
+                System.out.println("  " + e.getMessage());
+            }
+        }
+        System.out.println(historico);
+    }
+}
+```
+
+```output
+inicio, gravados=0
+  executa criar-conta
+  executa criar-caixa
+  queda de energia
+inicio, gravados=2
+  executa boas-vindas
+[c-7, c-7@escola, enviado a c-7@escola]
+```
+
+```notes
+10 = "Já gravado: devolve sem chamar a atividade."
+22 = "A queda acontece depois de dois passos gravados."
+```
+
+## incidente-onboarding.log
+
+{{quiz:c1-incident-1}}
+
+# O código que precisa se repetir igual
+
+- O replay só funciona se o código pedir as mesmas atividades, na mesma ordem.
+- Tudo o que pode mudar entre uma execução e outra entra por um passo gravado.
+- Mudar o código com execuções abertas exige versão.
+
+## ideia.md
+
+```md
+# O mesmo caminho, sempre
+- O motor compara o que o código pede agora com o que o histórico registrou. Se divergir, a execução para de avançar com um erro de **não determinismo**.
+- Fontes de divergência: relógio, sorteio, ids aleatórios, variável de ambiente, configuração, banco, rede, ordem entre threads.
+- Regra: o workflow decide; quem olha para fora é uma atividade, ou a função do motor feita para isso (hora, sorteio, id).
+- Mudança no código: acrescentar, tirar ou reordenar chamadas quebra o replay de quem já começou. Alguns motores oferecem marcas de **versão** no código; outros mantêm o código antigo atendendo as execuções antigas.
+```
+
+## Desvio.java
+
+```java
+import java.util.*;
+
+public class Desvio {
+    static String reexecuta(List<String> historico, List<String> pede) {
+        for (int i = 0; i < historico.size(); i++) {
+            if (!pede.get(i).equals(historico.get(i)))
+                return "divergiu no passo " + (i + 1) + ": gravado "
+                    + historico.get(i) + ", pedido " + pede.get(i);
+        }
+        return "ok";
+    }
+
+    static List<String> pedido(int hora) {
+        String aviso = hora < 12 ? "aviso-manha" : "aviso-tarde";
+        return List.of("reservar", aviso, "cobrar");
+    }
+
+    public static void main(String[] args) {
+        var historico = List.of("reservar", "aviso-manha");
+        System.out.println(reexecuta(historico, pedido(11)));
+        System.out.println(reexecuta(historico, pedido(15)));
+    }
+}
+```
+
+```output
+ok
+divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
+```
+
+```notes
+14 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-deploy.log
+
+{{quiz:c2-incident-1}}
+
+# Atividades rodam pelo menos uma vez
+
+- A queda pode vir depois do efeito e antes do registro; então a atividade roda de novo.
+- Cada atividade tem prazo e política de retry; a longa manda **heartbeat**.
+- Esperas longas viram temporizadores do motor, não `sleep` na sua thread.
+
+## ideia.md
+
+```md
+# O efeito aconteceu, o registro não
+- Entre "o outro serviço fez" e "o histórico anotou" há uma fresta. Cair ali repete a atividade: é o **pelo menos uma vez** da entrega garantida.
+- Passe ao serviço uma chave que identifique a **operação de negócio**, como no mestre de idempotência.
+- Retry com backoff e erros que não se repetem: a política fica na atividade (ver Resiliência).
+- Atividade longa manda **heartbeat**: um sinal de vida, com um prazo próprio entre uma batida e a seguinte.
+- **Temporizador durável**: "espere 30 dias" é um registro no motor; nenhuma thread fica parada.
+```
+
+## JanelaDeFalha.java
+
+```java
+public class JanelaDeFalha {
+    static int entregas;
+
+    static boolean tentativa(int numero) {
+        entregas++;                       // o efeito no mundo
+        boolean registrou = numero > 1;   // a 1a cai antes de gravar
+        System.out.println("tentativa " + numero
+            + ": entregas=" + entregas + " gravado=" + registrou);
+        return registrou;
+    }
+
+    public static void main(String[] args) {
+        int numero = 1;
+        while (!tentativa(numero)) numero++;
+    }
+}
+```
+
+```output
+tentativa 1: entregas=1 gravado=false
+tentativa 2: entregas=2 gravado=true
+```
+
+```notes
+5 = "O efeito sai do seu processo antes de o motor saber."
+```
+
+## incidente-video.log
+
+{{quiz:c3-incident-1}}
+
+# Workflow e saga
+
+- Um workflow durável é um bom lugar para a saga orquestrada: o estado e os prazos já ficam guardados.
+- A compensação continua sendo código seu, e não há isolamento.
+- O motor tem custo, e nem todo fluxo paga por ele.
+
+## ideia.md
+
+```md
+# O que o motor faz e o que continua com você
+- Na saga escrita à mão, você guarda o passo atual numa tabela, relê, agenda prazos. O motor faz essa parte.
+- Ele **não** inventa a compensação, não desfaz e-mail enviado e não esconde dos outros o estado intermediário (ver transações distribuídas).
+- A compensação é uma lista no próprio workflow, desfeita do último passo para o primeiro.
+- Uma atividade que desistiu por prazo pode ter feito o serviço. Falta de resposta não é "não".
+- Custo: mais um sistema para operar, latência por passo gravado e as regras de determinismo.
+```
+
+```panel
+kind = "table"
+title = "Saga à mão ou workflow"
+caption = "Quem faz o quê."
+header = ["Tarefa", "À mão", "Workflow durável"]
+rows = [
+  ["lembrar o passo atual", "sua tabela", "o motor"],
+  ["prazos e retries", "seu agendador", "o motor"],
+  ["desfazer", "você", "você"],
+]
+```
+
+## incidente-pedido.log
+
+{{quiz:c4-incident-1}}
