@@ -162,6 +162,45 @@ t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
 18 = "Cada iteração é um encaminhamento. O resolvedor guarda até os encaminhamentos."
 ```
 
+```python name=resolvedor.py
+ARVORE = [
+    # a quem pergunta, o que guarda, a resposta e o TTL (s)
+    ("raiz", "NS de br.", "a.dns.br", 172800),
+    (".br", "NS de lojaexemplo", "ns1.prov", 3600),
+    ("autoritativo", "A api", "203.0.113.20", 60),
+]
+
+Cache = dict[str, tuple[str, int]]  # chave -> (resposta, vence em)
+
+
+def resolver(cache: Cache, agora: int) -> str:
+    perguntou = []
+    valor = ""
+    for quem, chave, resposta, ttl in ARVORE:
+        if chave not in cache or agora >= cache[chave][1]:
+            perguntou.append(quem)
+            cache[chave] = (resposta, agora + ttl)
+        valor = cache[chave][0]
+    quem = f"[{', '.join(perguntou)}]" if perguntou else "ninguém (cache)"
+    return f"{valor}  perguntou a {quem}"
+
+
+cache: Cache = {}
+for t in (0, 30, 61, 4000):
+    print(f"t={t:4}s  {resolver(cache, t)}")
+```
+
+```output
+t=   0s  203.0.113.20  perguntou a [raiz, .br, autoritativo]
+t=  30s  203.0.113.20  perguntou a ninguém (cache)
+t=  61s  203.0.113.20  perguntou a [autoritativo]
+t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
+```
+
+```notes
+15 = "Cada nível é guardado à parte, com o próprio TTL: em t=61 só o registro A venceu."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -412,6 +451,98 @@ items = [
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-2}}
+
+# Cache de DNS em Python {track=python}
+
+- A biblioteca padrão pergunta ao sistema toda vez e esconde o TTL.
+- Cache, só o que você puser.
+- Siga o TTL que resta e ponha um teto.
+
+## ideia.md
+
+```md
+# Quem guarda o IP velho num serviço Python
+- `socket.getaddrinfo` pergunta ao **sistema operacional**. Sem **cache de DNS** nem **TTL** à vista.
+- O sistema e o recursivo respeitam o TTL.
+- O processo só tem o cache que você trouxer.
+- O **pool** (`httpx.Client`) guarda conexões, não nomes.
+- Um IP é só uma string, sem prazo.
+```
+
+```notes
+4 = "O `dnspython` pode guardar pelo TTL."
+5 = "Conexão ocupada nunca fica ociosa."
+```
+
+## cache_de_dns.py
+
+```python
+TTL_DO_REGISTRO = 300  # definido pelo dono
+TTL_MAXIMO = 60  # nosso teto, o registro pode dizer mais
+
+
+class Dns:
+    def __init__(self, autoritativo: str) -> None:
+        self.autoritativo = autoritativo
+        self.recursivo = ("", 0)  # ip, vence em
+        self.app = ("", 0)
+
+    def resolver(self, t: int) -> tuple[str, str]:
+        ip, vence_em = self.app
+        if t < vence_em:
+            return ip, f"cache do app, faltam {vence_em - t} s"
+        ip, vence_em = self.recursivo
+        if t < vence_em:
+            origem = f"cache do recursivo, faltam {vence_em - t} s"
+        else:
+            ip, vence_em = self.autoritativo, t + TTL_DO_REGISTRO
+            self.recursivo = (ip, vence_em)
+            origem = "perguntou ao autoritativo"
+        # guarda o que resta do TTL, até o teto
+        self.app = (ip, t + min(vence_em - t, TTL_MAXIMO))
+        return ip, origem
+
+
+dns = Dns("203.0.113.10")
+visto = None
+for t in (0, 20, 40, 100, 295, 310, 330):
+    if t == 100:
+        dns.autoritativo = "198.51.100.20"
+        print("--- o IP mudou ---")
+    ip, origem = dns.resolver(t)
+    if visto is None and ip == "198.51.100.20":
+        visto = t
+    print(f"t={t:3}s  {ip} ← {origem}")
+print(f"IP novo em t={visto}s")
+print(f"Pior caso: {TTL_DO_REGISTRO} s")
+```
+
+```output
+t=  0s  203.0.113.10 ← perguntou ao autoritativo
+t= 20s  203.0.113.10 ← cache do app, faltam 40 s
+t= 40s  203.0.113.10 ← cache do app, faltam 20 s
+--- o IP mudou ---
+t=100s  203.0.113.10 ← cache do recursivo, faltam 200 s
+t=295s  203.0.113.10 ← cache do recursivo, faltam 5 s
+t=310s  198.51.100.20 ← perguntou ao autoritativo
+t=330s  198.51.100.20 ← cache do app, faltam 40 s
+IP novo em t=310s
+Pior caso: 300 s
+```
+
+```notes
+2 = "Nosso teto de confiança."
+23 = "Guarda o TTL que resta: vence junto com o recursivo."
+38 = "Em t=310 as duas cópias venceram."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-3}}
 
 # Registros e a migração sem susto
 

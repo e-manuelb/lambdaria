@@ -60,6 +60,32 @@ role = "trap"
 lang = "rust"
 slot = "c1-trap-2"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "proxy_confiavel.py"
+role = "example"
+lang = "python"
+command = "python3 proxy_confiavel.py"
+
+[[chapters.variants.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-3"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-3"
+
 [[chapters]]
 index = 2
 
@@ -78,6 +104,11 @@ command = "java MiniProxy.java"
 track = "rust"
 name = "mini_proxy.rs"
 command = "cargo run --bin mini_proxy"
+
+[[chapters.files.variants]]
+track = "python"
+name = "mini_proxy.py"
+command = "python3 mini_proxy.py"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -103,6 +134,11 @@ command = "java Balanceador.java"
 track = "rust"
 name = "balanceador.rs"
 command = "cargo run --bin balanceador"
+
+[[chapters.files.variants]]
+track = "python"
+name = "balanceador.py"
+command = "python3 balanceador.py"
 
 [[chapters.files]]
 name = "upstream.conf"
@@ -149,3 +185,8 @@ command = "java HashAnel.java"
 track = "rust"
 name = "hash_anel.rs"
 command = "cargo run --bin hash_anel"
+
+[[chapters.files.variants]]
+track = "python"
+name = "hash_anel.py"
+command = "python3 hash_anel.py"

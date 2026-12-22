@@ -164,6 +164,89 @@ no proxy: 198.51.100.9
 
 {{quiz:c1-trap-2}}
 
+# Two halves: the proxy tells, your code trusts {track=python}
+
+- Nginx terminates TLS and forwards to your Python server over plain HTTP. To your code, whoever connected was Nginx.
+- The client IP and https only arrive in X-Forwarded-*. Nginx sends them, and your code decides whether to believe them.
+- The 1st IP in X-Forwarded-For is written by the client. I walk from right to left and trust only the proxies on my list.
+
+## ideia.md
+
+```md
+# The doorman and the two halves
+- **Nginx** is the **reverse proxy**: it terminates **TLS** (Transport Layer Security) and forwards to your server.
+- To your code, whoever connected was Nginx (10.0.0.5), over `http`: in FastAPI, that's `request.client.host`.
+- The client **IP** (Internet Protocol) and the `https` only arrive in `X-Forwarded-For` and `-Proto`.
+- Half 1: Nginx sends (`proxy_set_header ... $scheme`).
+- Half 2: the server reads them, only from the proxies you listed. In `uvicorn`, that list is `--forwarded-allow-ips`.
+```
+
+```notes
+2 = "A reverse proxy works for the server. The common (forward) one works for the client."
+4 = "`$proxy_add_x_forwarded_for` only appends the IP of whoever connected to the **end** of the list. The start comes from the client."
+```
+
+```panel
+kind = "list"
+title = "Whom to trust"
+items = [
+  "Compare whoever connected with your list. If it isn't there, ignore every X-Forwarded-*.",
+  "Read from right to left and stop at the first IP that isn't trusted.",
+]
+```
+
+## trusted_proxy.py
+
+```python
+from ipaddress import ip_address
+
+# the only proxies allowed to speak for a client
+PROXIES = {ip_address("10.0.0.5"), ip_address("10.0.0.6")}
+
+
+# peer: who opened the connection. xff: the X-Forwarded-For.
+def client_ip(peer: str, xff: str) -> str:
+    current = ip_address(peer)
+    if current not in PROXIES:
+        return str(current)  # not our proxy: the header is fiction
+    for hop in reversed(xff.split(",")):  # right to left
+        try:
+            current = ip_address(hop.strip())
+        except ValueError:
+            break
+        if current not in PROXIES:
+            break  # the first one that isn't ours is the client
+    return str(current)
+
+
+proxy, direct = "10.0.0.5", "198.51.100.9"
+print("one proxy:", client_ip(proxy, "200.150.10.7"))
+print("client forged:", client_ip(proxy, "1.2.3.4, 200.150.10.7"))
+print("two proxies:", client_ip(proxy, "200.150.10.7, 10.0.0.6"))
+print("no proxy:", client_ip(direct, "1.2.3.4"))
+```
+
+```output
+one proxy: 200.150.10.7
+client forged: 200.150.10.7
+two proxies: 200.150.10.7
+no proxy: 198.51.100.9
+```
+
+```notes
+11 = "Whoever connected isn't one of your proxies: I ignore the whole header."
+12 = "The nearest proxy wrote the last item. The ones on the left came from before it, the client included."
+18 = "The first IP that isn't trusted is the client. The forged `1.2.3.4` stays behind."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-3}}
+
+## armadilha.py
+
+{{quiz:c1-trap-3}}
+
 # 502, 504, 499: who wrote the error
 
 - 500 is from Spring. 502 and 504 are written by the proxy, and the reason is in Nginx's error.log.
@@ -403,6 +486,89 @@ fn main() {
 85 = "Deploy, OOM, crash: nobody listens, and the refusal becomes 502."
 ```
 
+```python name=mini_proxy.py
+import http.client
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def serve(handle):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            status, text = handle(self.path, self.headers)
+            body = text.encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def send(server, path, headers={}, timeout=None) -> tuple[int, str]:
+    host, port = server.server_address
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("GET", path, headers=headers)
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+    finally:
+        conn.close()
+
+
+def app_handle(path, headers) -> tuple[int, str]:
+    if path == "/slow":
+        time.sleep(3)
+    ip = headers["X-Forwarded-For"]
+    proto = headers["X-Forwarded-Proto"]
+    return 200, f"app saw IP={ip} proto={proto}"
+
+
+def proxy_handle(path, headers) -> tuple[int, str]:
+    forwarded = {"X-Forwarded-For": "200.150.10.7",
+                 "X-Forwarded-Proto": "https"}
+    try:
+        return send(app, path, forwarded, timeout=1)
+    except TimeoutError:
+        return 504, "Gateway Timeout"
+    except OSError as e:
+        return 502, f"Bad Gateway: {type(e).__name__}"
+
+
+def call(path: str) -> None:
+    status, text = send(proxy, path)
+    print(f"{path} → {status} | {text}")
+
+
+app = serve(app_handle)
+proxy = serve(proxy_handle)
+call("/orders")
+call("/slow")
+app.shutdown()
+app.server_close()  # deploy, OOM, crash
+call("/orders")
+proxy.shutdown()
+```
+
+```output
+/orders → 200 | app saw IP=200.150.10.7 proto=https
+/slow → 504 | Gateway Timeout
+/orders → 502 | Bad Gateway: ConnectionRefusedError
+```
+
+```notes
+48 = "proxy_read_timeout's role: 1 s without a response and it gives up."
+50 = "Waited and gave up: 504. The app keeps sleeping its 3 s."
+52 = "Refused or went down: 502."
+65 = "Deploy, OOM, crash: nobody listens, and the refusal becomes 502."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -538,6 +704,45 @@ fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
 12 = "Round robin: each one's turn, without looking at the load."
 13 = "Least connections: switches to whoever has the fewest requests in progress."
 24 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
+```
+
+```python name=load_balancer.py
+# ticks to serve: app-3 is 5x slower
+DURATION = [1, 1, 5]
+
+
+def active(ends: list[int], t: int) -> int:
+    return sum(end > t for end in ends)
+
+
+def run(name: str, fewer: bool) -> None:
+    free_at, count, worst = [0] * 3, [0] * 3, [0] * 3
+    ends: list[list[int]] = [[], [], []]
+    for t in range(60):  # 1 request/tick
+        target = t % 3  # each one's turn
+        if fewer:
+            target = min([target, 0, 1, 2], key=lambda i: active(ends[i], t))
+        end = max(t, free_at[target]) + DURATION[target]
+        free_at[target] = end
+        ends[target].append(end)
+        count[target] += 1
+        worst[target] = max(worst[target], end - t)
+    print(f"{name}  requests {count}  worst wait {worst} ticks")
+
+
+run("round robin      ", False)
+run("fewer connections", True)
+```
+
+```output
+round robin        requests [20, 20, 20]  worst wait [1, 1, 43] ticks
+fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
+```
+
+```notes
+13 = "Round robin: each one's turn, without looking at the load."
+15 = "Least connections: switches to whoever has the fewest requests in progress."
+25 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
 ```
 
 ## upstream.conf
@@ -743,6 +948,54 @@ ring: 24% moved
 14 = "This ring is the ketama of Nginx's `hash $tenant consistent`. Envoy's Maglev spreads more evenly."
 35 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
 38 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
+```
+
+```python name=hash_ring.py
+from bisect import bisect_left
+
+MASK = 2**64 - 1  # Python ints don't overflow
+
+
+def stable_hash(s: str) -> int:
+    h = 0xCBF29CE484222325  # FNV-1a
+    for byte in s.encode():
+        h = ((h ^ byte) * 0x100000001B3) & MASK
+    h = ((h ^ (h >> 33)) * 0xFF51AFD7ED558CCD) & MASK  # mix
+    return h ^ (h >> 33)
+
+
+def build(n: int) -> list[tuple[int, int]]:
+    return sorted(
+        (stable_hash(f"srv{s}#{v}"), s)
+        for s in range(n)
+        for v in range(100)  # virtual
+    )
+
+
+def owner(ring: list[tuple[int, int]], key: str) -> int:
+    i = bisect_left(ring, (stable_hash(key),))
+    return ring[i % len(ring)][1]  # close the ring
+
+
+with3, with4 = build(3), build(4)
+simple = consistent = 0
+for i in range(10_000):
+    key = f"tenant-{i}"
+    simple += stable_hash(key) % 3 != stable_hash(key) % 4
+    consistent += owner(with3, key) != owner(with4, key)
+print(f"hash % N: {simple // 100}% of the keys moved")
+print(f"ring: {consistent // 100}% moved")
+```
+
+```output
+hash % N: 75% of the keys moved
+ring: 24% moved
+```
+
+```notes
+6 = "Built-in `hash()` of a `str` changes on each run of Python, so two processes would disagree."
+31 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
+32 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
 ```
 
 ```panel
