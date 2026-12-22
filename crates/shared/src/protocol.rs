@@ -57,9 +57,9 @@ pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The close code after which a client must not reconnect by itself.
 /// Codes 4000-4999 are left to applications by RFC 6455. The server sends
-/// it on a protocol mismatch (its reason is then anything but
-/// [`CLOSE_REASON_REPLACED`]) and when another connection of the same
-/// account took this one's place (ADR 039).
+/// it on a protocol mismatch, when another connection of the same account
+/// took this one's place ([`CLOSE_REASON_REPLACED`], ADR 039) and when the
+/// account is banned (reason `banned`, M9). The reason tells them apart.
 pub const CLOSE_NO_RECONNECT: u16 = 4001;
 
 /// The close reason, with [`CLOSE_NO_RECONNECT`], of a connection whose

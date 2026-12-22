@@ -1,0 +1,123 @@
+id = "go-json-encoding"
+order = 2
+techniques = ["reject-unknown-json-fields", "omitzero-for-optional-fields"]
+topic = "backend"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#8d5524"
+shirt = "#8a4f7d"
+pants = "#2b2b3a"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+prerequisites = ["go-packages-and-modules", "go-structs-and-methods"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedido_json.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "omitir.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_json.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente_datas.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler_corpo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "numeros.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_campo.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "incidente_id.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mensagem.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "duplicados.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "utf8_invalido.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["go-wrapping-and-inspecting-errors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "validar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "versoes.go"
+role = "example"
+lang = "go"

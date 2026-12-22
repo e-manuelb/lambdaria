@@ -27,14 +27,18 @@ pub mod session;
 
 use std::fmt;
 
+use axum::Json;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use lambdaria_shared::content::Track;
 use lambdaria_shared::protocol::{Lang, Look};
-use sqlx::{PgConnection, PgPool};
+use serde::Serialize;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 
 pub(crate) use profile::set_track;
 pub use provider::{IdentityProvider, Provider, ProviderUser};
+
+use crate::moderation::sanctions::ACTIVE_SQL;
 
 /// Why an account request failed.
 // Book ch. 9 (errors): one error type for the whole login and session
@@ -44,6 +48,9 @@ pub use provider::{IdentityProvider, Provider, ProviderUser};
 pub enum AuthError {
     /// No valid session cookie: answered with 401.
     NotSignedIn,
+    /// Signed in, but the account is under a ban (M9 Task 6): 403 with
+    /// `{"reason": "banned"}`.
+    Banned,
     /// The identity provider refused the code (or, for the fake provider,
     /// the login is not a valid name).
     InvalidCode,
@@ -64,6 +71,7 @@ impl fmt::Display for AuthError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             AuthError::NotSignedIn => write!(f, "not signed in"),
+            AuthError::Banned => write!(f, "the account is banned"),
             AuthError::InvalidCode => write!(f, "the identity provider refused the code"),
             AuthError::NotAllowed => write!(f, "not on the login allowlist"),
             AuthError::NoDatabase => write!(f, "accounts are off (no database)"),
@@ -100,10 +108,21 @@ impl From<github::ProviderError> for AuthError {
     }
 }
 
+/// The body of a ban's 403, which tells it from the other refusals with
+/// that status.
+#[derive(Debug, Serialize)]
+struct Refusal {
+    reason: &'static str,
+}
+
 impl IntoResponse for AuthError {
     fn into_response(self) -> Response {
         let status = match &self {
             AuthError::NotSignedIn => StatusCode::UNAUTHORIZED,
+            AuthError::Banned => {
+                let body = Json(Refusal { reason: "banned" });
+                return (StatusCode::FORBIDDEN, body).into_response();
+            }
             AuthError::InvalidCode => StatusCode::BAD_REQUEST,
             AuthError::NotAllowed => StatusCode::FORBIDDEN,
             AuthError::NoDatabase => StatusCode::SERVICE_UNAVAILABLE,
@@ -115,7 +134,7 @@ impl IntoResponse for AuthError {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
-        // The body stays empty: the status is all the client needs.
+        // No body for the others: the status is all the client needs.
         status.into_response()
     }
 }
@@ -157,7 +176,11 @@ impl From<AuthError> for LoginRefusal {
         match error {
             AuthError::NotAllowed => LoginRefusal::NotAllowed,
             AuthError::NoDatabase => LoginRefusal::Unavailable,
-            AuthError::NotSignedIn | AuthError::InvalidCode => LoginRefusal::Failed,
+            // A banned player may sign in (to export or delete the account),
+            // so no login fails with `Banned`.
+            AuthError::NotSignedIn | AuthError::Banned | AuthError::InvalidCode => {
+                LoginRefusal::Failed
+            }
             AuthError::Database(_) | AuthError::Random(_) | AuthError::Provider(_) => {
                 // For the operator: the kind of failure only. None of these
                 // messages holds a code, token, secret or login.
@@ -181,6 +204,8 @@ pub(crate) struct Account {
     /// needed.
     pub look: Option<String>,
     pub profile_done: bool,
+    /// A ban is active right now, by the database's clock.
+    pub banned: bool,
 }
 
 impl Account {
@@ -191,20 +216,28 @@ impl Account {
     /// creates the account and its identity in one transaction. The join
     /// skips an account without one, which then counts as signed out.
     pub async fn load(pool: &PgPool, id: i64) -> Result<Option<Account>, AuthError> {
-        let account = sqlx::query_as(
+        // The ban comes with the account, in one statement: whoever has the
+        // account has the answer, and there is no second read to forget or
+        // to fail. Only a constant is put into the text; the id is bound.
+        let sql = format!(
             "SELECT a.id, i.login,
                     a.display_name, a.lang, a.track, a.look::text AS look,
-                    a.profile_done_at IS NOT NULL AS profile_done
+                    a.profile_done_at IS NOT NULL AS profile_done,
+                    EXISTS (
+                        SELECT 1 FROM sanctions
+                        WHERE account_id = a.id AND kind = 'ban' AND {ACTIVE_SQL}
+                    ) AS banned
              FROM accounts a
              JOIN LATERAL (
                  SELECT login FROM auth_identities
                  WHERE account_id = a.id ORDER BY id LIMIT 1
              ) i ON true
-             WHERE a.id = $1",
-        )
-        .bind(id)
-        .fetch_optional(pool)
-        .await?;
+             WHERE a.id = $1"
+        );
+        let account = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
         Ok(account)
     }
 
@@ -235,8 +268,29 @@ impl Account {
 }
 
 /// The account signed in through the request's session cookie, if any.
-/// Fails with [`AuthError::NotSignedIn`] without a valid session.
+/// Fails with [`AuthError::NotSignedIn`] without a valid session, and with
+/// [`AuthError::Banned`] while the account is under a ban.
+///
+/// The one to use in a new route.
 pub(crate) async fn signed_in(
+    pool: Option<&PgPool>,
+    headers: &HeaderMap,
+) -> Result<Account, AuthError> {
+    let account = signed_in_even_banned(pool, headers).await?;
+    // Book ch. 9 (errors as values): a ban is one more reason to refuse, so
+    // each route's `?` passes it on, with nothing new to write there.
+    if account.banned {
+        return Err(AuthError::Banned);
+    }
+    Ok(account)
+}
+
+/// [`signed_in`], but a banned account passes too. Only for what a ban does
+/// not take away: seeing one's own account and ban (`GET /me`), its data
+/// (`GET /me/export`) and deleting it (`POST /me/delete`).
+/// `tests/ban.rs` fails for any other route under `/me` or `/mod` that lets
+/// a ban through.
+pub(crate) async fn signed_in_even_banned(
     pool: Option<&PgPool>,
     headers: &HeaderMap,
 ) -> Result<Account, AuthError> {
