@@ -457,6 +457,10 @@ falta o nome
 15 = "Um `null` aqui acaba na exceção."
 ```
 
+## incidente-ponte.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: exceções ou valores de retorno
 
 - Uma falha esperada, como entrada ruim de um usuário, cabe num valor de retorno.

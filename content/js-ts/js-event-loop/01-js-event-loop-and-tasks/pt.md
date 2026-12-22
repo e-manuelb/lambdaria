@@ -169,7 +169,7 @@ micro de B
 
 # Os extras do Node
 
-- `process.nextTick` roda antes das microtarefas de promise dentro de um callback.
+- `process.nextTick` roda antes das microtarefas de promise num callback de timer ou I/O.
 - `setImmediate` roda depois dos callbacks de I/O.
 - Timer contra immediate no módulo principal não tem ordem fixa.
 

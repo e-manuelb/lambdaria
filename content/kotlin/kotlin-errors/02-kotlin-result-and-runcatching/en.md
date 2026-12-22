@@ -400,6 +400,10 @@ For input string: "abc"
 13 = "The `Result` keeps the cause of each miss."
 ```
 
+## incident-seats.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: why Result is not an error type for public APIs
 
 - A `Result` has one error side, and it is always a `Throwable`.

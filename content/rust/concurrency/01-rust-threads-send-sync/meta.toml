@@ -31,6 +31,12 @@ role = "example"
 lang = "rust"
 command = "cargo build --bin sem_move"
 
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -129,3 +135,9 @@ name = "incidente-impasse.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-medidor.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

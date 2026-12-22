@@ -9,7 +9,7 @@ The import of the old help desk ran overnight. It worked: the `tickets` table no
 
 ## What the check does
 
-The check `lambdaria / incident-unbounded-query` starts your service on a fresh database, creates one ticket through the API and copies that row a million times straight into the `tickets` table. The copies leave out the columns the database fills by itself (identity columns and columns with a default), so ids must come from the database. Then a second user with three tickets, and the big customer filtering by `status=closed` (one ticket), ask for their lists fifty times each. It passes when:
+The check `lambdaria / incident-unbounded-query` starts your service on a fresh database, creates one ticket through the API and copies that row a million times straight into the `tickets` table. The copies leave out the columns the database fills by itself (identity columns and columns with a default), so ids must come from the database. Then a second user with three tickets, and the big customer filtering by `status=closed` (one ticket), ask for their lists fifty times each. Before that, the big customer asks once for `GET /tickets?limit=20` (`limit` comes from stage 2), and that first page must come full, with 20 tickets. It passes when:
 
 - every list has the right items;
 - all those requests together take **less than 1.5 seconds**.

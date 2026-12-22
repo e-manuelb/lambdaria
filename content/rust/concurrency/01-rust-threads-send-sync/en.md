@@ -118,6 +118,10 @@ error: could not compile `no_move` (bin "no_move") due to 1 previous error
 5 = "Without `move` the closure only borrows `crates`, and the thread could outlive it."
 ```
 
+## incidente-exportacao.log
+
+{{quiz:c1-incident-1}}
+
 # Scoped threads
 
 - `thread::scope` starts threads that may borrow local variables.
@@ -563,3 +567,7 @@ routes: ["north", "east", "south"]
 ## incidente-impasse.log
 
 {{quiz:c5-incident-1}}
+
+## incidente-medidor.log
+
+{{quiz:c5-incident-2}}

@@ -32,6 +32,7 @@ const LATE: &str = "2027-01-15T07:30:00Z";
 
 const INCIDENT: &str = "slow-database";
 const TITLE_EN: &str = "Tickets & orders: the list takes 9 seconds";
+const SUMMARY_EN: &str = "The list of tickets is slow & getting slower.";
 const INCIDENT_CHECK: &str = "lambdaria / incident-slow-database";
 
 /// A player with a linked project whose stage 0 passed.
@@ -302,6 +303,9 @@ async fn offer_builds_prefilled_url(pool: PgPool) {
         "{story}"
     );
 
+    // The summary is for the game's list only.
+    assert!(!url.contains("getting%20slower."), "{url}");
+
     // Nothing was asked of GitHub, and the offer is on the screen.
     assert_eq!(player.fake.call_count(), before);
     let (_, screen) = get(&player.app, Some(&player.cookie), "/me/build").await;
@@ -310,7 +314,7 @@ async fn offer_builds_prefilled_url(pool: PgPool) {
         screen["projects"][0]["incidents"],
         json!([{
             "id": INCIDENT, "needs_stage": 0, "state": {"kind": "offered"},
-            "title": TITLE_EN, "link": url
+            "title": TITLE_EN, "summary": SUMMARY_EN, "link": url
         }])
     );
     let stamped: (bool,) =
@@ -343,14 +347,16 @@ async fn offer_speaks_the_players_language(pool: PgPool) {
 #[sqlx::test]
 async fn screen_lists_incidents_not_offered(pool: PgPool) {
     let player = ready(&pool, 60).await;
-    let retry_storm =
-        json!({"id": "retry-storm", "title": "Every client retries at once", "needs_stage": 3});
+    let retry_storm = json!({
+        "id": "retry-storm", "title": "Every client retries at once", "needs_stage": 3,
+        "summary": "The order service stopped answering."
+    });
     let project = player.project().await;
     assert_eq!(
         project["not_offered"],
         json!([
             retry_storm,
-            {"id": INCIDENT, "title": TITLE_EN, "needs_stage": 0}
+            {"id": INCIDENT, "title": TITLE_EN, "needs_stage": 0, "summary": SUMMARY_EN}
         ])
     );
     assert!(project.get("incidents").is_none());
@@ -370,7 +376,15 @@ async fn screen_lists_incidents_not_offered(pool: PgPool) {
         project["not_offered"][0]["title"],
         "Todos os clientes tentam de novo ao mesmo tempo"
     );
+    assert_eq!(
+        project["not_offered"][0]["summary"],
+        "O serviço dos pedidos parou de responder."
+    );
     let offered = &project["incidents"][0];
+    assert_eq!(
+        offered["summary"],
+        "A lista de ingressos está lenta & piorando."
+    );
     assert_eq!(
         offered["title"],
         "Ingressos & pedidos: a lista leva 9 segundos"
@@ -535,7 +549,7 @@ async fn open_issue_marks_open(pool: PgPool) {
         project["incidents"],
         json!([{
             "id": INCIDENT, "needs_stage": 0, "state": {"kind": "open", "issue": 12},
-            "title": TITLE_EN
+            "title": TITLE_EN, "summary": SUMMARY_EN
         }])
     );
     assert_eq!(row(&pool).await, ("open".to_string(), None, Some(12)));
@@ -552,7 +566,7 @@ async fn closed_issue_and_green_check_closes(pool: PgPool) {
         project["incidents"],
         json!([{
             "id": INCIDENT, "needs_stage": 0, "state": {"kind": "closed"},
-            "title": TITLE_EN, "closed_issue": 12
+            "title": TITLE_EN, "summary": SUMMARY_EN, "closed_issue": 12
         }])
     );
     assert_eq!(stage(&project, 0)["state"]["kind"], "passed");

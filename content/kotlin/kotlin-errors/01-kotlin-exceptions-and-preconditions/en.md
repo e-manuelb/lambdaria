@@ -457,6 +457,10 @@ name is missing
 15 = "A `null` here ends in the exception."
 ```
 
+## incident-bridge.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: exceptions or return values
 
 - An expected failure, such as bad user input, fits a return value.

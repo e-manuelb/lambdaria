@@ -102,6 +102,12 @@ name = "motivo.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-assentos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
 [[chapters]]
 index = 5
 extra = true
