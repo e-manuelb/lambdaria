@@ -1,6 +1,6 @@
 # 052. Fonts are subset, renamed when needed, and served from our origin
 
-- **Status:** Accepted (plan approved by the owner)
+- **Status:** Accepted (decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review)
 - **Date:** 2026-12-22
 
 ## Context
