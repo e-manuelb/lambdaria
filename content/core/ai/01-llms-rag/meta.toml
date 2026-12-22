@@ -42,6 +42,11 @@ track = "go"
 name = "temperatura.go"
 command = "go run temperatura.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "temperatura.ts"
+command = "node temperatura.ts"
+
 [[chapters.files]]
 name = "incidente-transacao.log"
 role = "incident"
@@ -76,6 +81,11 @@ command = "python3 rag.py"
 track = "go"
 name = "rag.go"
 command = "go run rag.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rag.ts"
+command = "node rag.ts"
 
 [[chapters.files]]
 name = "incidente-politica.log"
@@ -112,6 +122,11 @@ track = "go"
 name = "recall_k.go"
 command = "go run recall_k.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "recall_k.ts"
+command = "node recall_k.ts"
+
 [[chapters.files]]
 name = "incidente-embedding.log"
 role = "incident"
@@ -147,6 +162,11 @@ track = "go"
 name = "loop_de_ferramentas.go"
 command = "go run loop_de_ferramentas.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "loop_de_ferramentas.ts"
+command = "node loop_de_ferramentas.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -176,6 +196,12 @@ deps = ["pydantic"]
 track = "go"
 name = "triagem.go"
 command = "go run triagem.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "triagem.ts"
+command = "node triagem.ts"
+deps = ["zod"]
 
 [[chapters]]
 index = 5

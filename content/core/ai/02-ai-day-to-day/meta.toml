@@ -65,6 +65,11 @@ track = "go"
 name = "desconto.go"
 command = "go run desconto.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "desconto.ts"
+command = "node desconto.ts"
+
 [[chapters.files]]
 name = "incidente-dependencia.log"
 role = "incident"
@@ -99,6 +104,11 @@ command = "python3 caracterizacao.py"
 track = "go"
 name = "caracterizacao.go"
 command = "go run caracterizacao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "caracterizacao.ts"
+command = "node caracterizacao.ts"
 
 [[chapters.files]]
 name = "incidente-pr.txt"

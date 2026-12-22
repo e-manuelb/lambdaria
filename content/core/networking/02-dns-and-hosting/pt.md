@@ -264,6 +264,53 @@ t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
 19 = "O NS do .br venceu aos 3.600 s. O da raiz vale 2 dias: em t=4000 ainda está no cache."
 ```
 
+```typescript name=resolvedor.ts
+type Resposta = { valor: string; venceEm: number };
+
+// a quem pergunta, o que guarda, a resposta e o TTL (s)
+const arvore = [
+  ["raiz", "NS de br.", "a.dns.br", 172800],
+  [".br", "NS de lojaexemplo", "ns1.prov", 3600],
+  ["autoritativo", "A api", "203.0.113.20", 60],
+] as const;
+
+const cache = new Map<string, Resposta>();
+
+function resolver(agora: number): string {
+  const perguntados: string[] = [];
+  let valor = "";
+  for (const [quem, chave, resposta, ttl] of arvore) {
+    let guardada = cache.get(chave);
+    if (!guardada || agora >= guardada.venceEm) {
+      perguntados.push(quem);
+      guardada = { valor: resposta, venceEm: agora + ttl };
+      cache.set(chave, guardada);
+    }
+    valor = guardada.valor;
+  }
+  const a = perguntados.length
+    ? `[${perguntados.join(", ")}]`
+    : "ninguém (cache)";
+  return `${valor}  perguntou a ${a}`;
+}
+
+for (const t of [0, 30, 61, 4000]) {
+  console.log(`t=${String(t).padStart(4)}s  ${resolver(t)}`);
+}
+```
+
+```output
+t=   0s  203.0.113.20  perguntou a [raiz, .br, autoritativo]
+t=  30s  203.0.113.20  perguntou a ninguém (cache)
+t=  61s  203.0.113.20  perguntou a [autoritativo]
+t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
+```
+
+```notes
+5 = "Cada linha é uma indicação. O recursivo guarda até as indicações."
+6 = "O NS do .br venceu aos 3.600 s. O da raiz vale 2 dias: em t=4000 ainda está no cache."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -720,6 +767,108 @@ Pior caso: 300 s
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-4}}
+
+# Cache de DNS em TypeScript {track=js-ts}
+
+- O `dns.lookup` do Node não guarda cache: cada chamada pergunta ao sistema.
+- Conexão no pool não consulta o nome de novo.
+- Se fizer cache, ponha um teto e deixe a entrada velha morrer.
+
+## ideia.md
+
+```md
+# Quem guarda o IP velho num serviço Node
+- `http`, `net` e `fetch` usam o `dns.lookup`, que sempre pergunta ao sistema: sem **cache de DNS**, sem **TTL** visível.
+- O sistema operacional e o recursivo podem guardar, e respeitam o TTL.
+- `dns.resolve4` fala direto com o servidor DNS e, com `{ ttl: true }`, mostra o TTL.
+- O `Agent` guarda conexões, não nomes: o DNS só é consultado quando ele abre uma.
+```
+
+```notes
+2 = "O **TTL** (Time To Live, Tempo de Vida) diz por quanto tempo a resposta pode ficar guardada."
+5 = "O `http.globalAgent` fecha conexões paradas há 5 s."
+```
+
+```panel
+kind = "list"
+title = "Onde ajustar"
+items = [
+  "`Agent`: `keepAlive`, `maxFreeSockets`, `destroy()`.",
+  "`lookup`: opção de `http.request` e `net.connect`, onde entra o seu cache.",
+  "`dns.Resolver`: `setServers` escolhe o servidor DNS.",
+]
+```
+
+## cache_de_dns.ts
+
+```typescript
+const ttlDoRegistro = 300; // definido pelo dono
+const ttlMaximo = 60; // nosso teto, o registro pode dizer mais
+
+type Entrada = { ip: string; venceEm: number };
+
+let autoritativo = "203.0.113.10";
+let recursivo: Entrada = { ip: "", venceEm: 0 };
+let app: Entrada = { ip: "", venceEm: 0 };
+
+function resolver(t: number): [string, string] {
+  if (t < app.venceEm) {
+    const falta = app.venceEm - t;
+    return [app.ip, `cache do app, faltam ${falta} s`];
+  }
+  let origem = "perguntou ao autoritativo";
+  if (t < recursivo.venceEm) {
+    const falta = recursivo.venceEm - t;
+    origem = `cache do recursivo, faltam ${falta} s`;
+  } else {
+    const venceEm = t + ttlDoRegistro;
+    recursivo = { ip: autoritativo, venceEm };
+  }
+  // guarda o que resta do TTL, até o teto
+  const resta = Math.min(recursivo.venceEm - t, ttlMaximo);
+  app = { ip: recursivo.ip, venceEm: t + resta };
+  return [app.ip, origem];
+}
+
+let visto: number | undefined;
+for (const t of [0, 20, 40, 100, 295, 310, 330]) {
+  if (t === 100) {
+    autoritativo = "198.51.100.20";
+    console.log("--- o IP mudou ---");
+  }
+  const [ip, origem] = resolver(t);
+  if (ip === "198.51.100.20") visto ??= t;
+  const hora = String(t).padStart(3);
+  console.log(`t=${hora}s  ${ip} <- ${origem}`);
+}
+console.log(`IP novo em t=${visto}s`);
+console.log(`Pior caso: ${ttlDoRegistro} s`);
+```
+
+```output
+t=  0s  203.0.113.10 <- perguntou ao autoritativo
+t= 20s  203.0.113.10 <- cache do app, faltam 40 s
+t= 40s  203.0.113.10 <- cache do app, faltam 20 s
+--- o IP mudou ---
+t=100s  203.0.113.10 <- cache do recursivo, faltam 200 s
+t=295s  203.0.113.10 <- cache do recursivo, faltam 5 s
+t=310s  198.51.100.20 <- perguntou ao autoritativo
+t=330s  198.51.100.20 <- cache do app, faltam 40 s
+IP novo em t=310s
+Pior caso: 300 s
+```
+
+```notes
+24 = "Guarda só o TTL que resta."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-5}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-5}}
 
 # Registros e a migração sem susto
 
