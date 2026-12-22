@@ -18,7 +18,7 @@ int main(void) { printf("Hello from C\n"); }
 ```
 
 ```output
-Hello from D
+Hello from C
 ```
 
 ## vector.cpp
