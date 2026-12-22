@@ -10,6 +10,7 @@ mod capture;
 #[path = "../support/mod.rs"]
 mod support;
 
+mod appeal_logs;
 mod build_logs;
 mod chat_logs;
 mod import;

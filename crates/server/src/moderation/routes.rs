@@ -6,7 +6,8 @@
 //! text. No answer has a login, a GitHub id or an account id: reports and
 //! sanctions are named by their own ids, moderators by a random handle.
 //!
-//! The routes about the moderators take an [`OwnerOnly`] instead.
+//! The routes about the moderators and the appeals take an [`OwnerOnly`]
+//! instead.
 
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
@@ -18,8 +19,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use lambdaria_shared::moderation::{
-    AppointRequest, Appointment, Decision, HistoryEntry, ModAction, ModeratorView, ReportDetail,
-    ReportStatus, ReportSummary, Role,
+    AppealDecision, AppealEntry, AppointRequest, Appointment, Decision, HistoryEntry, ModAction,
+    ModeratorView, ReportDetail, ReportStatus, ReportSummary, Role,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -27,7 +28,7 @@ use sqlx::postgres::PgTransaction;
 
 use super::history::{self, Action};
 use super::sanctions::{self, SanctionError};
-use super::{moderators, reports, role_of};
+use super::{appeals, moderators, reports, role_of};
 use crate::AppState;
 use crate::auth::{AuthError, Refusal, signed_in};
 use crate::config::Owners;
@@ -42,6 +43,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/mod/reports/{id}", get(report))
         .route("/mod/reports/{id}/decide", post(decide))
         .route("/mod/sanctions/{id}/lift", post(lift))
+        .route("/mod/appeals", get(list_appeals))
+        .route("/mod/appeals/{id}/decide", post(decide_appeal))
         .route("/mod/history", get(history))
         .route("/mod/moderators", get(list_moderators).post(appoint))
         .route("/mod/moderators/{handle}/remove", post(remove_moderator))
@@ -107,11 +110,12 @@ impl FromRequestParts<AppState> for OwnerOnly {
     }
 }
 
-/// Why the panel refused a request.
+/// Why the panel refused a request, or one of the player's own moderation
+/// routes did (`auth::moderation`).
 // Book ch. 9 (own error type): each refusal has a name in the code, and one
 // place below says how it looks from outside.
 #[derive(Debug)]
-pub(super) enum ModError {
+pub(crate) enum ModError {
     /// Signed out, or banned.
     Auth(AuthError),
     /// Signed in, but neither a moderator nor an owner.
@@ -122,11 +126,13 @@ pub(super) enum ModError {
     BadRequest,
     /// A decision this server cannot carry out yet.
     NotAvailable,
-    /// No such report, sanction or moderator, or one the actor may not know of.
+    /// No such report, sanction, appeal or moderator, or one the caller may
+    /// not know of.
     NotFound,
     /// The role may not give a sanction this long.
     LengthNotAllowed,
-    /// Nobody sanctions or appoints themself, or lifts their own sanction.
+    /// Nobody sanctions or appoints themself, lifts their own sanction or
+    /// decides their own appeal.
     OwnAccount,
     /// Nobody sanctions or appoints an owner.
     TargetIsOwner,
@@ -134,7 +140,7 @@ pub(super) enum ModError {
     TargetIsModerator,
     /// A moderator lifts only the sanctions they gave.
     NotYours,
-    /// Someone decided the report first.
+    /// Someone decided the report or the appeal first.
     AlreadyDecided,
     /// The account was deleted: its report can only be dismissed.
     AccountGone,
@@ -142,6 +148,8 @@ pub(super) enum ModError {
     LongerActive,
     /// The sanction has ended, or was lifted or replaced.
     NotActive,
+    /// The sanction was appealed before; there is one appeal for each.
+    AlreadyAppealed,
     /// No account signed in with this GitHub login.
     UnknownLogin,
     /// More than one account has this login, until the renamed one signs in
@@ -154,6 +162,9 @@ pub(super) enum ModError {
     TargetBanned,
     /// The account to appoint is a moderator.
     AlreadyModerator,
+    /// A `GET` with personal data, from another site's page. For the player's
+    /// routes: a middleware checks those under `/mod`.
+    OtherOrigin,
     /// The database failed. The error itself is dropped: its text can quote
     /// a row, and nothing here may log or show one.
     Db,
@@ -196,6 +207,11 @@ impl IntoResponse for ModError {
                 tracing::error!("a moderation query failed");
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
+            // No body, as for every request from another origin.
+            ModError::OtherOrigin => {
+                tracing::info!("refused a request from another origin");
+                return StatusCode::FORBIDDEN.into_response();
+            }
             ModError::BadRequest => (StatusCode::BAD_REQUEST, "bad_request"),
             ModError::NotAvailable => (StatusCode::BAD_REQUEST, "not_available"),
             ModError::NoRole => (StatusCode::FORBIDDEN, "no_role"),
@@ -210,6 +226,7 @@ impl IntoResponse for ModError {
             ModError::AccountGone => (StatusCode::CONFLICT, "account_gone"),
             ModError::LongerActive => (StatusCode::CONFLICT, "longer_active"),
             ModError::NotActive => (StatusCode::CONFLICT, "not_active"),
+            ModError::AlreadyAppealed => (StatusCode::CONFLICT, "already_appealed"),
             ModError::UnknownLogin => (StatusCode::NOT_FOUND, "unknown_login"),
             ModError::AmbiguousLogin => (StatusCode::CONFLICT, "ambiguous_login"),
             ModError::ProfileUnfinished => (StatusCode::CONFLICT, "profile_unfinished"),
@@ -338,10 +355,17 @@ async fn lift_in(
         return Err(ModError::OwnAccount);
     }
 
-    // The lock order of `reports.rs`. The two links are read again under the
-    // account's lock, because a deletion may have emptied them meanwhile,
-    // and the report is locked so that the history can name it.
     reports::lock_accounts(tx, owners, actor, account).await?;
+    lift_locked(tx, actor, id).await
+}
+
+/// The report behind sanction `id`, if it still exists, locked so that the
+/// history can name it. Call it before changing the sanction: that is the
+/// lock order of `reports.rs`.
+pub(super) async fn report_of(
+    tx: &mut PgTransaction<'_>,
+    id: i64,
+) -> Result<Option<i64>, sqlx::Error> {
     let (report,): (Option<i64>,) = sqlx::query_as(
         "SELECT (SELECT id FROM reports WHERE id = sanctions.report_id FOR KEY SHARE)
          FROM sanctions WHERE id = $1",
@@ -349,6 +373,21 @@ async fn lift_in(
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
+    Ok(report)
+}
+
+/// The lift itself, with its row in the history; returns whose sanction it
+/// was. For a caller that has checked that the actor may, and holds the lock
+/// of [`reports::lock_accounts`]: a direct lift, or an appeal that led to
+/// one.
+pub(super) async fn lift_locked(
+    tx: &mut PgTransaction<'_>,
+    actor: Actor,
+    id: i64,
+) -> Result<Option<i64>, ModError> {
+    // Both links are read here, under the account's lock, because a deletion
+    // may have emptied them before it.
+    let report = report_of(tx, id).await?;
     if !sanctions::lift(tx, id).await? {
         return Err(ModError::NotActive);
     }
@@ -382,6 +421,45 @@ async fn commit_and_tell(
         state.rooms.notify(account, Notice::Sanctions);
     }
     Ok(committed?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AppealsQuery {
+    /// The last appeal the reader has, by its sanction's id.
+    after: Option<i64>,
+}
+
+/// `GET /mod/appeals?after=<id>`: a page of the appeals that wait, the
+/// oldest sanction first.
+async fn list_appeals(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    query: Result<Query<AppealsQuery>, QueryRejection>,
+) -> Result<Json<Vec<AppealEntry>>, ModError> {
+    let Query(query) = query.map_err(|_| ModError::BadRequest)?;
+    let page = appeals::waiting(pool(&state)?, actor, query.after).await?;
+    Ok(Json(page))
+}
+
+/// `POST /mod/appeals/{id}/decide`: an [`AppealDecision`] about the appeal of
+/// sanction `id`. 204 when it is stored; `lifted` also ended the sanction.
+async fn decide_appeal(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<StatusCode, ModError> {
+    let id = id_of(id)?;
+    let body = body.map_err(|_| ModError::BadRequest)?;
+    let AppealDecision { outcome } =
+        serde_json::from_slice(&body).map_err(|_| ModError::BadRequest)?;
+    let owners = &state.settings.owners;
+    let mut tx = pool(&state)?.begin().await?;
+    let changed = appeals::decide(&mut tx, owners, actor, id, outcome).await?;
+    commit_and_tell(&state, tx, changed).await?;
+    tracing::info!("an appeal was decided");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

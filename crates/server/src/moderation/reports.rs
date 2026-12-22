@@ -6,9 +6,10 @@
 //!
 //! **Lock order**, everywhere in the panel: accounts first, the smaller id
 //! before the larger ([`lock_accounts`]), then the report, then the sanction.
-//! Deleting an account locks the account and then touches its reports, so a
-//! request that took the report first could wait for the deletion while the
-//! deletion waits for it.
+//! Deleting an account does the same (`privacy::delete`), so a request that
+//! took the report first could wait for the deletion while the deletion
+//! waits for it. The purge of old reports takes no account, but it too has
+//! the report before it changes the sanction.
 
 use lambdaria_shared::moderation::{
     ContextLineView, Decision, ModAction, ReportDetail, ReportPlace, ReportStatus, ReportSummary,
