@@ -30,19 +30,19 @@ desc = "O teste espera o que precisa (uma mensagem de canal, um join) com um `ti
 
 # `#[tokio::test]`
 
-- O harness de testes roda funções comuns, e um `#[test]` comum não pode ser `async`.
-- `#[tokio::test]` monta um runtime para o teste e roda o corpo nele.
-- O runtime padrão tem uma thread, e `flavor = "multi_thread"` pede mais.
+- Um `#[test]` comum não pode ser `async`.
+- `#[tokio::test]` monta um runtime e roda o corpo nele.
+- O runtime padrão tem uma thread; `flavor = "multi_thread"` pede mais.
 
 ## ideia.md
 
 ```md
 # `#[tokio::test]`
-- O harness chama cada teste como uma função comum e não sabe nada de futures. Uma `async fn` marcada com `#[test]` não compila: chamá-la só cria uma future que ninguém dá `poll`.
-- `#[tokio::test]` reescreve a função. Ele monta um runtime, roda o corpo até o fim com `block_on` e retorna. Um pânico ou um `assert_eq!` que falha reprova o teste como de costume. Ele precisa das features `macros` e `rt`, que o `full` inclui.
-- Cada teste ganha um runtime novo, então nenhuma tarefa de um teste chega a outro. Quando o corpo acaba, o runtime é descartado e toda tarefa ainda rodando é cancelada. Um teste que lança trabalho precisa esperá-lo, com o `JoinHandle` ou um canal.
-- O runtime padrão tem uma única thread. `flavor = "multi_thread"` com `worker_threads` pede um pool, e o teste só precisa dele quando o código testado exige paralelismo de verdade.
-- Veja no Lambdaria: os testes de `crates/server/tests/` são `async` e começam com `#[tokio::test]`.
+- O harness chama cada teste como função comum. Uma `async fn` com `#[test]` não compila: chamá-la só cria uma future que ninguém dá `poll`.
+- `#[tokio::test]` reescreve a função: monta um runtime e roda o corpo até o fim com `block_on`. Um pânico ainda reprova o teste. Ele precisa de `macros` e `rt`, ambas no `full`.
+- Cada teste ganha um runtime novo. Quando o corpo acaba, o runtime é descartado e toda tarefa rodando é cancelada, então quem lança trabalho precisa esperá-lo, com o `JoinHandle` ou um canal.
+- O runtime padrão tem uma única thread. `flavor = "multi_thread"` com `worker_threads` pede um pool, útil só com paralelismo de verdade.
+- Veja no Lambdaria: o `ws.rs`, em `crates/server/tests/it/`, usa `#[tokio::test]`.
 - Veja o Rust Book, cap. 11 e 17.
 ```
 
@@ -141,6 +141,10 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 22 = "O teste recolhe o resultado da tarefa antes de acabar."
 ```
 
+## incidente-travado.log
+
+{{quiz:c1-incident-1}}
+
 # Testando handlers do Axum com `oneshot`
 
 - Um `Router` é um serviço, então o teste pode chamá-lo em processo, sem porta.
@@ -157,7 +161,7 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - O `oneshot` toma o router por valor. Para mandar vários pedidos, use `clone`: os clones compartilham o estado guardado atrás de um `Arc`, e assim o teste acompanha uma mudança entre duas chamadas.
 - Monte o router e o estado dentro de cada teste, com uma função como `app()`. Um router dividido entre testes os faz depender da ordem em que rodam.
 - Teste as recusas: 404 para caminho não registrado, 422 para corpo que não cabe no tipo.
-- Veja no Lambdaria: o `health.rs`, em `crates/server/tests/`, manda `GET /health` ao router com `oneshot`.
+- Veja no Lambdaria: o `health.rs`, em `crates/server/tests/it/`, manda `GET /health` ao router com `oneshot`.
 - Veja o Rust Book, cap. 11.
 ```
 
@@ -554,7 +558,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - A macro precisa da feature `macros` do sqlx e de um `DATABASE_URL` cujo usuário crie bancos. Com a feature `migrate` ela aplica a pasta `migrations/` a cada banco novo; `migrations = false` desliga isso, como no segundo exemplo.
 - O primeiro exemplo faz à mão: cada teste chama `pool.begin()`, cria o que precisa e nunca chama `commit`. No fim, o `Drop` desfaz tudo, até o `CREATE TABLE`.
 - O jeito manual falha para código que abre a própria conexão ou dá `commit`. Um banco por teste não tem esse buraco.
-- Veja no Lambdaria: o `review.rs`, em `crates/server/tests/`, marca os seus testes com `#[sqlx::test]`.
+- Veja no Lambdaria: o `review.rs`, em `crates/server/tests/it/`, marca os seus testes com `#[sqlx::test]`.
 - Veja o Rust Book, cap. 11.
 ```
 
@@ -691,12 +695,12 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```md
 # Mais fundo: controlando o tempo e testes instáveis
-- Um teste instável passa numa execução e falha na seguinte, com o mesmo código. Quase sempre é uma de quatro causas: o teste espera o tempo real; dois testes dividem estado (um banco, um arquivo, um global); o teste supõe uma ordem entre tarefas que nada garante; ou depende da máquina (carga, relógio, portas).
-- Um `sleep` seguido de "já deve ter acabado" é a mais comum. Uma máquina lenta quebra o teste, uma rápida desperdiça o tempo. Espere o evento: um `JoinHandle`, ou um canal. Envolva a espera num `timeout` grande o bastante para nunca disparar numa execução boa, assim uma trava vira falha e não um job preso.
-- Para testar código que depende dos temporizadores do Tokio, o Tokio tem um relógio pausado: `#[tokio::test(start_paused = true)]` ou `tokio::time::pause()`. Enquanto ele está pausado, o `tokio::time::advance` leva o tempo adiante de uma vez, e um `sleep` de uma hora acaba sem tempo real nenhum. Ele precisa da feature `test-util`, que o `full` deixa de fora, então ela entra nas dev-dependencies: `tokio = { version = "1", features = ["test-util"] }`. O pin usado por estes exemplos não tem `test-util`, então eles mostram a mesma ideia na mão.
+- Um teste instável passa numa execução e falha na seguinte, com o mesmo código, em geral por uma de quatro causas: tempo real; estado dividido (um banco, um arquivo, um global); uma ordem entre tarefas que nada garante; ou a máquina (carga, relógio, portas).
+- A mais comum é um `sleep` que torce para o trabalho ter acabado: máquina lenta quebra, rápida desperdiça tempo. Espere o evento, um `JoinHandle` ou um canal, num `timeout` que nunca dispara numa execução boa, e a trava vira falha.
+- O Tokio tem um relógio pausado para os temporizadores dele: `#[tokio::test(start_paused = true)]` ou `tokio::time::pause()`. Pausado, o `tokio::time::advance` leva o tempo adiante de uma vez. Ele precisa da feature `test-util`, que o `full` deixa de fora: `tokio = { version = "1", features = ["test-util"] }` nas dev-dependencies. O pin usado aqui não a tem, então os exemplos mostram a ideia na mão.
 - O relógio pausado move só os temporizadores do Tokio. O `SystemTime::now()` e o `now()` do banco continuam no tempo real. Quando o código lê esses, use um trait de relógio, como no capítulo 3.
-- Um falso que você conduz na mão, como o canal de tiques do segundo exemplo, não precisa de feature: o teste é o relógio.
-- Veja no Lambdaria: `start_paused` em `crates/server/tests/ws.rs`, e `test-util` em `crates/server/Cargo.toml`.
+- Um falso que você conduz na mão, como o canal de tiques abaixo, não precisa de feature.
+- Veja no Lambdaria: `start_paused` em `crates/server/tests/it/ws.rs`, e `test-util` em `crates/server/Cargo.toml`.
 - Veja o Rust Book, cap. 17.
 ```
 
@@ -823,3 +827,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 37 = "No teste, o teste é a maré: um envio é um tique."
 40 = "Cinco tiques, duas badaladas e nenhuma espera."
 ```
+
+## incidente-execucao.log
+
+{{quiz:c5-incident-1}}

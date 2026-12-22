@@ -582,7 +582,7 @@ fun nivelCustaMaisQueZero(nivel: Int) {
 ```
 
 - Sem a biblioteca, um laço no teste com mensagem em cada conferência cobre vários casos, mas o primeiro que falha para o laço, e o relatório mostra um teste só.
-- Compare com o Rust do Lambdaria: `crates/content/tests/` tem um arquivo por assunto (`lessons.rs`, `quiz.rs`, `run.rs`), `common/mod.rs` com ajudantes (`copy_dir`, `fresh_dir`) e `fixtures/`: cada teste copia a fixture para uma pasta nova, altera a cópia e confere os erros exatos.
+- Compare com o Rust do Lambdaria: `crates/content/tests/it/` tem um arquivo por assunto (`lessons.rs`, `quiz.rs`, `run.rs`), `common/mod.rs` com ajudantes (`copy_dir`, `fresh_dir`) e `../fixtures/`: cada teste copia a fixture para uma pasta nova, altera a cópia e confere os erros exatos.
 - Veja a documentação do Kotlin, "Test code using JUnit in JVM".
 ````
 

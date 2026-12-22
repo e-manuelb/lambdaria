@@ -161,7 +161,7 @@ and the protocol additions) and the server side (M4 Task 7, section
   sails, sail refusals by reason, arena doors kept shut by reason), and
   the number of places of a plaza when one opens or the plaza closes. No
   ids, no names, no places.
-- **Tests** (`crates/server/tests/world.rs` and `world_logs.rs`) run the
+- **Tests** (`crates/server/tests/it/world.rs` and `tests/logs/world_logs.rs`) run the
   server on a fixture plaza with a dock (`tests/fixtures/plaza-dock.map`)
   through `Settings::maps`, the map set the rooms are built on. Production
   keeps the built-in set; the real plaza gets its boat in Task 10.

@@ -4,7 +4,7 @@
 //! The examples' Maven `deps` are fetched once, before the first run, with
 //! one generated `pom.xml`. The pure helpers (`classpath`, `jvm_options`,
 //! `pom`, ...) are unit-tested below; the runs themselves are covered by
-//! `tests/run.rs`, which needs a JDK 25 (running the examples with
+//! `tests/it/run.rs`, which needs a JDK 25 (running the examples with
 //! `--source 21`).
 
 use std::collections::BTreeSet;

@@ -77,6 +77,12 @@ role = "example"
 lang = "rust"
 command = "cargo clippy --bin crase_na_doc"
 
+[[chapters.files]]
+name = "incidente-docs.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 
@@ -123,3 +129,9 @@ name = "escopo_do_lint.rs"
 role = "example"
 lang = "rust"
 command = "cargo clippy --bin escopo_do_lint"
+
+[[chapters.files]]
+name = "incidente-repertorio.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

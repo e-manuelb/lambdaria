@@ -142,11 +142,12 @@ fn stage_of(check_name: &str) -> Option<u8> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StageState {
-    /// No check has seen this stage yet.
+    /// No verdict on this stage: no check has seen it yet, or its latest
+    /// check run did not run to a result (skipped, cancelled, still going).
     NotChecked,
     /// The stage's check run passed on commit `sha`.
     Passed { sha: String },
-    /// The stage's check run failed (or did not pass) on commit `sha`.
+    /// The stage's check run ran and failed on commit `sha`.
     Failed { sha: String },
     /// Passed on commit `sha`, but the island it follows is not won yet,
     /// so it earns nothing until then (spec §7).

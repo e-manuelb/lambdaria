@@ -67,7 +67,7 @@ objects must block tiles in the same pathfinding grid both sides use.
   maps and by the client.
 - The room's rule tests in `crates/server/src/room.rs` run on the M1 plaza
   kept as a fixture (`crates/server/tests/fixtures/m1-plaza.map`); the
-  WebSocket tests in `crates/server/tests/plaza.rs` run on the real plaza.
+  WebSocket tests in `crates/server/tests/it/plaza.rs` run on the real plaza.
 - Doors are data only here: entering an interior, seats and the second room
   come with ADR 020.
 - Code: `crates/shared/src/map.rs`, `crates/shared/src/map/object.rs`,

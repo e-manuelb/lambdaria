@@ -55,7 +55,7 @@ click, a tap or a key press.
     protocol-1 `Error { protocol_mismatch }`. The M0 client decodes it and
     asks for a reload; current clients ignore frames for older versions.
     **Remove this notice in M2**, together with its test
-    (`m0_tab_is_told_to_reload` in `crates/server/tests/ws.rs`).
+    (`m0_tab_is_told_to_reload` in `crates/server/tests/it/ws.rs`).
 - Rejected:
   - The client sends its position: it would let a modified client teleport.
   - The server streams positions every tick: more traffic, and a walk the

@@ -119,10 +119,10 @@
 **Not visual** (server and its tests): QA only.
 
 **Files:**
-- Modify `crates/server/src/ws.rs`, `crates/server/tests/ws.rs`, `docs/adr/011-movement-model.md` (a dated note under Consequences: done in M2).
+- Modify `crates/server/src/ws.rs`, `crates/server/tests/it/ws.rs`, `docs/adr/011-movement-model.md` (a dated note under Consequences: done in M2).
 
 **Behavior:**
-- First, `greeting()` in `crates/server/tests/ws.rs` gets one overall timeout (for example 5 s around the whole helper), so a server that stops sending a frame fails the test instead of hanging it.
+- First, `greeting()` in `crates/server/tests/it/ws.rs` gets one overall timeout (for example 5 s around the whole helper), so a server that stops sending a frame fails the test instead of hanging it.
 - Then remove `M0_RELOAD_NOTICE` and the frame it sends after the Hello (ADR 011), and the test `m0_tab_is_told_to_reload`. `greeting()` now reads the Hello and the Welcome only.
 - The hello check and close code `4001` for a mismatched client stay as they are.
 
@@ -139,7 +139,7 @@
 **Not visual** (the client only adds a query parameter): QA only.
 
 **Files:**
-- Create `crates/shared/src/lang.rs` (`Lang`), re-exported from `lib.rs`; modify `crates/shared/src/protocol.rs` (`RoomName` gains `lang`), `crates/server/src/rooms.rs`, `crates/server/src/ws.rs`, `crates/client/src/net.rs`; tests in `crates/server/tests/plaza.rs` and `ws.rs`.
+- Create `crates/shared/src/lang.rs` (`Lang`), re-exported from `lib.rs`; modify `crates/shared/src/protocol.rs` (`RoomName` gains `lang`), `crates/server/src/rooms.rs`, `crates/server/src/ws.rs`, `crates/client/src/net.rs`; tests in `crates/server/tests/it/plaza.rs` and `ws.rs`.
 - Create `docs/adr/021-plazas-per-language.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
@@ -213,7 +213,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/server/src/auth/mod.rs`, `auth/session.rs`, `auth/provider.rs`, `auth/routes.rs`; modify `lib.rs`, `config.rs`, `ws.rs`, `Cargo.toml` (feature `dev-login`, off by default); tests in `crates/server/tests/auth.rs`.
+- Create `crates/server/src/auth/mod.rs`, `auth/session.rs`, `auth/provider.rs`, `auth/routes.rs`; modify `lib.rs`, `config.rs`, `ws.rs`, `Cargo.toml` (feature `dev-login`, off by default); tests in `crates/server/tests/it/auth.rs`.
 - Create `docs/adr/023-accounts-sessions-github-login.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
@@ -241,7 +241,7 @@
 **Not visual:** QA only. Testable without the owner's OAuth app: the GitHub HTTP calls go to a mock server in tests.
 
 **Files:**
-- Create `crates/server/src/auth/github.rs`; modify `auth/routes.rs`, `config.rs`; tests in `crates/server/tests/auth.rs`.
+- Create `crates/server/src/auth/github.rs`; modify `auth/routes.rs`, `config.rs`; tests in `crates/server/tests/it/auth.rs`.
 
 **Interfaces:**
 - `GitHubProvider { client_id, client_secret, token_url, user_url }` (the URLs are settings, so tests point them at a local mock).
@@ -291,7 +291,7 @@
 
 **Not visual:** QA only.
 
-**Files:** migration `crates/server/migrations/0004_auth_identities.sql` (0003 is Task 9's); modify `crates/server/src/auth/mod.rs`, `auth/provider.rs`, `auth/github.rs`, `auth/routes.rs`; tests in `crates/server/tests/db.rs` and `tests/auth.rs`; `docs/adr/026-provider-agnostic-identities.md`.
+**Files:** migration `crates/server/migrations/0004_auth_identities.sql` (0003 is Task 9's); modify `crates/server/src/auth/mod.rs`, `auth/provider.rs`, `auth/github.rs`, `auth/routes.rs`; tests in `crates/server/tests/it/db.rs` and `tests/it/auth.rs`; `docs/adr/026-provider-agnostic-identities.md`.
 
 **Behavior:** a new `auth_identities` table (provider, provider user id, login, account with `ON DELETE CASCADE`, unique per provider user), backfilled from `accounts`. The login looks up and writes identities in one transaction with the account; `/me` reads the login from the identity. `accounts.github_id` and `github_login` are deprecated but still written (expand-only); M3 drops them. GitHub stays the only provider.
 
@@ -306,7 +306,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Create `crates/shared/src/chat.rs` (`ChatText`, `MessageId`, `ChatAccess`, `ChatRefusal`); modify `protocol.rs`, `crates/server/src/room.rs`, `rooms.rs`, `ws.rs`, `limit.rs`, `lib.rs` (`Settings`); create `crates/server/src/chat.rs` (store and purge); migration `0003_messages.sql`; tests in `crates/server/tests/chat.rs`.
+- Create `crates/shared/src/chat.rs` (`ChatText`, `MessageId`, `ChatAccess`, `ChatRefusal`); modify `protocol.rs`, `crates/server/src/room.rs`, `rooms.rs`, `ws.rs`, `limit.rs`, `lib.rs` (`Settings`); create `crates/server/src/chat.rs` (store and purge); migration `0003_messages.sql`; tests in `crates/server/tests/it/chat.rs`.
 - Create `docs/adr/025-chat-messages-limits-retention.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
@@ -359,7 +359,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Modify `protocol.rs`, `room.rs`, `rooms.rs` (mutes travel with the player through doors, like the outbox in ADR 020), `ws.rs`; create `crates/server/src/safety.rs`; migration `0005_mutes_blocks.sql`; tests in `crates/server/tests/safety.rs`.
+- Modify `protocol.rs`, `room.rs`, `rooms.rs` (mutes travel with the player through doors, like the outbox in ADR 020), `ws.rs`; create `crates/server/src/safety.rs`; migration `0005_mutes_blocks.sql`; tests in `crates/server/tests/it/safety.rs`.
 - Create `docs/adr/027-mute-block-report.md` (Task 12 completes it); update `docs/adr/README.md`.
 
 **Interfaces:**
@@ -412,7 +412,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Modify `auth/routes.rs`, `rooms.rs` (close an account's connections); create `crates/server/src/privacy.rs`; tests in `crates/server/tests/privacy.rs`.
+- Modify `auth/routes.rs`, `rooms.rs` (close an account's connections); create `crates/server/src/privacy.rs`; tests in `crates/server/tests/it/privacy.rs`.
 - Create `docs/adr/028-personal-data-export-deletion.md`; update `docs/adr/README.md`.
 
 **Interfaces:**

@@ -88,7 +88,7 @@ Alternatives that lost:
   (`ServerMsg::Progress`), `crates/server/src/progress.rs`,
   `crates/server/src/ws.rs` (`Session::forward`),
   `crates/server/src/privacy.rs`, migration `0011_progress.sql`, tests in
-  `crates/server/tests/progress.rs`.
+  `crates/server/tests/it/progress.rs`.
 
 ## Guest receipts (M3 Task 11, 2026-12-07)
 
@@ -116,7 +116,7 @@ browser made up.
   `ON CONFLICT DO NOTHING` and reads back the row that won, so two servers
   starting at once agree. It is kept in memory after the first read. It is
   never exported, logged, put in an error or sent; its `Debug` prints no
-  byte (`tests/receipt_logs.rs` checks the logs of a whole flow).
+  byte (`tests/logs/receipt_logs.rs` checks the logs of a whole flow).
   Deleting the row rotates it: every older receipt stops counting.
 - **HMAC from the `hmac` crate**, not hand-written. The M3 plan first
   proposed about 20 lines over `sha2`; the Tech Lead chose RustCrypto's
@@ -177,8 +177,8 @@ Alternatives that lost:
 - Code: `crates/server/src/receipt.rs`, `crates/server/src/auth/claim.rs`,
   `crates/server/src/ws.rs` (`finish_chapter`, `guest_progress`),
   `crates/shared/src/study.rs` (`Receipt`, `ClaimRequest`, `ClaimResult`),
-  migration `0012_server_keys.sql`, tests in `crates/server/tests/receipts.rs`
-  and `crates/server/tests/receipt_logs.rs`.
+  migration `0012_server_keys.sql`, tests in `crates/server/tests/it/receipts.rs`
+  and `crates/server/tests/logs/receipt_logs.rs`.
 
 ## Spaced review (M3 Task 12, 2026-12-07)
 
@@ -269,7 +269,7 @@ Alternatives that lost:
   `crates/server/src/clock.rs`, `crates/server/src/ws.rs`
   (`start_review`, `finish_review`), `crates/server/src/auth/claim.rs`,
   `crates/server/src/privacy.rs`, `crates/server/src/config.rs`,
-  migration `0013_reviews.sql`, tests in `crates/server/tests/review.rs`.
+  migration `0013_reviews.sql`, tests in `crates/server/tests/it/review.rs`.
 
 ## Island opened and the progress push after a claim (M4 Task 2, 2026-12-09)
 
@@ -311,7 +311,7 @@ both facts from the server.
   (`Fight::over`), `crates/server/src/ws.rs` (`boss_won`, `on_notice`),
   `crates/server/src/rooms.rs` (`Notice`, `Rooms::notify`),
   `crates/server/src/auth/claim.rs`; tests in
-  `crates/server/tests/boss.rs` (with the fixtures in
+  `crates/server/tests/it/boss.rs` (with the fixtures in
   `crates/server/tests/fixtures/java`) and `receipts.rs`.
 
 ## Links

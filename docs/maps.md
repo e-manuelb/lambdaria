@@ -164,11 +164,11 @@ one of two things:
 | The format and every rule of a map (footprints, doors, sailing points, NPC spots, arena flags) | `Map::parse` in `crates/shared/src/map.rs` | any `cargo test -p lambdaria-shared`; `maps()` loads them all |
 | The links between maps (a door leads to a map that exists and to a tile you can stand on, every interior has a way in, every island has a boat) | `MapSet::load` | the same tests |
 | The JVM and generic maps load, every walkable tile reaches the spawn or the arena door, the doors lead to each other, the spot counts | `crates/shared/src/map/tests.rs` | `cargo test -p lambdaria-shared map::` |
-| Every island of the real `content/` has a map, and enough master spots for its masters | `every_island_has_a_map` and `spots_cover_every_island_masters` in `crates/server/tests/world.rs` | `cargo test -p lambdaria-server --test world spots_cover_every_island_masters` (and `every_island_has_a_map`); they read `content/` and need no database |
+| Every island of the real `content/` has a map, and enough master spots for its masters | `every_island_has_a_map` and `spots_cover_every_island_masters` in `crates/server/tests/it/world.rs` | `cargo test -p lambdaria-server --test it world::spots_cover_every_island_masters` (and `every_island_has_a_map`); they read `content/` and need no database |
 | The click walk on every pair of tiles of every island and arena (slow, release build) | `map::tests::bounded_steps_on_every_island_pair`, the "Walk property (every island pair)" step of `.github/workflows/ci.yml` | `cargo test --release -p lambdaria-shared --lib -- --ignored --exact map::tests::bounded_steps_on_every_island_pair` |
 
 CI runs all of them (`cargo test --workspace` and the walk-property step).
-The tests in `crates/server/tests/world.rs` that play over the WebSocket need
+The tests in `crates/server/tests/it/world.rs` that play over the WebSocket need
 `DATABASE_URL` (see "Database tests" in [CONTRIBUTING.md](../CONTRIBUTING.md#database-tests)),
 but the two checks above do not.
 
@@ -229,7 +229,7 @@ core/algorithms: 25 masters, 23 spots on island_generic
 ```
 
 That message is `spots_cover_every_island_masters` in
-`crates/server/tests/world.rs`. In `crates/shared`, the fixed-count test
+`crates/server/tests/it/world.rs`. In `crates/shared`, the fixed-count test
 `generic_maps_load_and_reach_spawn` (`crates/shared/src/map/tests.rs`)
 fails too, on its pinned count (`left: 23`, `right: 29`).
 
@@ -254,7 +254,7 @@ own map needs another master.
 
    ```sh
    cargo test -p lambdaria-shared map::
-   cargo test -p lambdaria-server --test world spots_cover_every_island_masters
+   cargo test -p lambdaria-server --test it world::spots_cover_every_island_masters
    ```
 
 6. Check the island in the game (the client draws the master on the spot)

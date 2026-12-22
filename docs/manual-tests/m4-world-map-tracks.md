@@ -215,9 +215,9 @@ after).
 3. **Islands and arenas count in the plaza's cap.** There is no environment
    variable for the cap: `Settings::default().plaza_cap` (50,
    `crates/server/src/lib.rs`) is the only knob, and the integration test
-   `places_count_in_plaza_cap` (`crates/server/tests/world.rs`) uses a
+   `places_count_in_plaza_cap` (`crates/server/tests/it/world.rs`) uses a
    `Settings` with `plaza_cap: 2`. Run it:
-   `cargo test -p lambdaria-server --test world places_count_in_plaza_cap`
+   `cargo test -p lambdaria-server --test it world::places_count_in_plaza_cap`
    (it needs `DATABASE_URL`). By hand, QA changes the line `plaza_cap: 50,`
    in `Settings::default()` to `plaza_cap: 2,`, in a scratch copy, **never
    committed**, and restarts the server: guest 1 and guest 2 join Plaza 1;

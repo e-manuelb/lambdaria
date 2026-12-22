@@ -36,6 +36,12 @@ lang = "rust"
 command = "cargo test --bin sabores_do_runtime"
 deps = ["tokio"]
 
+[[chapters.files]]
+name = "incidente-travado.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 prerequisites = ["rust-axum-routing"]
@@ -138,3 +144,9 @@ role = "example"
 lang = "rust"
 command = "cargo test --bin tique_na_mao"
 deps = ["tokio"]
+
+[[chapters.files]]
+name = "incidente-execucao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
