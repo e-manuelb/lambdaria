@@ -278,6 +278,66 @@ fn incidents_and_their_variants_count_as_items() {
 }
 
 #[test]
+fn an_incident_variant_is_judged_by_its_own_answer() {
+    // The rust variant moves the right option to index 1, the longest one
+    // there; index 0, the original answer, is not.
+    let root = tree("bias_incident_answer", &mix(0, 0, 19));
+    append(
+        &root,
+        "meta.toml",
+        "\n[[incidents]]\nslot = \"i\"\nanswer = 0\n\n[[incidents.variants]]\ntrack = \"rust\"\nanswer = 1\n",
+    );
+    for name in ["pt.toml", "en.toml"] {
+        let text = format!(
+            "\n[incidents.i]\nlog = \"l\"\nq = \"q\"\noptions = {}\nwhy = \"w\"\n\n[incidents.i.variants.rust]\nlog = \"l\"\nq = \"q\"\noptions = [\"aaaa\", \"bbbbbb\", \"cc\"]\nwhy = \"w\"\n",
+            Right::Middle.options()
+        );
+        append(&root, name, &text);
+    }
+    let measures = measure(&root);
+    let rust: Vec<_> = measures.iter().filter(|m| m.track == Track::Rust).collect();
+    assert_eq!(rust.len(), 2);
+    assert!(rust.iter().all(|m| m.longest_count() == 1.0));
+}
+
+#[test]
+fn the_worst_of_two_tracks_over_the_limit_is_reported() {
+    // Java is read before rust, so one case has the worst view first and
+    // the other has it last. Both views are over the limit in both cases.
+    let cases = [
+        ("bias_worst_first", 14, 0..3, Right::Middle, ""),
+        (
+            "bias_worst_last",
+            11,
+            11..14,
+            Right::Longest,
+            " (rust track)",
+        ),
+    ];
+    for (name, longest, changed, variant, suffix) in cases {
+        let root = tree(name, &mix(longest, 0, 20 - longest));
+        for index in changed {
+            add_variant(&root, index, "rust", variant);
+        }
+        let found = messages(&check(&root));
+        assert_eq!(found.len(), 2, "{found:#?}");
+        let expected = format!("14 of 20 items (70.00%){suffix}; the limit");
+        assert!(found[0].contains(&expected), "{}", found[0]);
+    }
+}
+
+#[test]
+fn a_percentage_is_rounded_up() {
+    // 11 of 21 is 52.380952...%.
+    let root = tree("bias_round_up", &mix(11, 0, 10));
+    let found = messages(&check(&root));
+    assert!(found[0].contains("(52.39%)"), "{found:#?}");
+    assert_eq!(write_baseline(&root), 2);
+    let text = fs::read_to_string(root.join(BIAS_BASELINE)).unwrap();
+    assert!(text.contains("percent = 52.39"), "{text}");
+}
+
+#[test]
 fn items_with_fewer_than_three_options_are_skipped() {
     let root = tree("bias_two_options", &mix(0, 0, 20));
     append(
