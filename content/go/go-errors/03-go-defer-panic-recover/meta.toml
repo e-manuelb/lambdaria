@@ -1,0 +1,128 @@
+id = "go-defer-panic-recover"
+order = 3
+techniques = ["close-each-resource-in-its-own-function", "check-the-close-error-of-a-written-file", "recover-in-every-goroutine"]
+topic = "errors"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#3b2417"
+shirt = "#2d5f8b"
+pants = "#4a3b2a"
+hat = "#cfd2d6"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-errors-as-values"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_do_defer.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "valores_do_defer.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_latencia.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "resultado_do_close.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "defer_no_laco.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_arquivos.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "panic_sem_captura.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "fronteira_com_recover.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_guarda.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recover_no_worker.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "registrar_erro.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_queda.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "exit_pula.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "saida_goexit.go"
+role = "example"
+lang = "go"

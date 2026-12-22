@@ -1,0 +1,129 @@
+id = "go-wrapping-and-inspecting-errors"
+order = 2
+techniques = ["match-wrapped-errors-with-is", "extract-typed-errors-with-as", "hide-internal-causes-at-the-boundary"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#dcdcdc"
+shirt = "#6b4c9a"
+pants = "#24303a"
+hat = "#3f7f5f"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-interfaces", "go-errors-as-values"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cadeia.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "embrulhar_ou_nao.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_resposta_api.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comparar_is.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "extrair_tipo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_retentativa.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "erro_de_linha.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "embrulhar_ponteiro.go"
+role = "example"
+lang = "go"
+command = "go vet embrulhar_ponteiro.go"
+
+[[chapters.files]]
+name = "armadilha_validar.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "juntar_todos.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "duas_causas.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_cadastro.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comportamento.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "face_publica.go"
+role = "example"
+lang = "go"
