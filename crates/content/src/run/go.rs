@@ -27,7 +27,9 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
 
+use super::Exit;
 use super::RunnerKind;
+use super::child;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -748,25 +750,6 @@ pub fn split_by_example(output: &str) -> Result<HashMap<usize, String>, String> 
     Ok(by_example)
 }
 
-/// Whether an inherited environment variable is removed before a `go`
-/// command runs: every `GO*` variable (`GOFLAGS`, `GOOS`, `GOARCH`,
-/// `GOEXPERIMENT`, `GODEBUG`, `GOPROXY`, …), every `CGO_*` one, anything
-/// that forces colors, the inherited `DATABASE_URL`, and `LC_ALL` (it would
-/// override `LANG`). `CI` and `BUILD_NUMBER` go too, so no tool switches
-/// its output under CI.
-pub fn is_removed(name: &str) -> bool {
-    const PREFIXES: [&str; 2] = ["GO", "CGO_"];
-    const NAMES: [&str; 6] = [
-        "FORCE_COLOR",
-        "CLICOLOR_FORCE",
-        "CI",
-        "BUILD_NUMBER",
-        "DATABASE_URL",
-        "LC_ALL",
-    ];
-    PREFIXES.iter().any(|prefix| name.starts_with(prefix)) || NAMES.contains(&name)
-}
-
 /// The places one example's output is rewritten with.
 #[derive(Debug, Clone)]
 pub struct Places<'a> {
@@ -1007,50 +990,56 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
     // Book ch. 6 (`match`): each mode says which exit code it must end
     // with and which text it compares; a guard picks the run arm that
     // shows a failure.
-    let (ends, actual) = match mode {
-        Mode::Run if shows_run_failure(recorded) => (code == Some(1), format!("{stdout}{stderr}")),
-        Mode::Run => (code == Some(0), stdout.to_string()),
+    let (expected_exit, has_evidence, actual) = match mode {
+        Mode::Run if shows_run_failure(recorded) => {
+            (Exit::Code(1), true, format!("{stdout}{stderr}"))
+        }
+        Mode::Run => (Exit::Code(0), true, stdout.to_string()),
         Mode::CompileError => (
-            code == Some(1)
-                && recorded
-                    .trim_start()
-                    .starts_with("# command-line-arguments"),
+            Exit::Code(1),
+            recorded
+                .trim_start()
+                .starts_with("# command-line-arguments"),
             stderr.to_string(),
         ),
         Mode::Vet => (
-            code == Some(i32::from(!normalize(recorded).is_empty())),
+            Exit::Code(i32::from(!normalize(recorded).is_empty())),
+            true,
             stderr.to_string(),
         ),
-        Mode::Escape => (code == Some(0), stderr.to_string()),
+        Mode::Escape => (Exit::Code(0), true, stderr.to_string()),
         Mode::Test => (
-            code == Some(i32::from(shows_failed_tests(recorded))),
+            Exit::Code(i32::from(shows_failed_tests(recorded))),
+            true,
             normalize_test(stdout),
         ),
         Mode::Race => {
             let both = format!("{stdout}{stderr}");
             (
-                code == Some(1) && both.contains(DATA_RACE) && recorded.contains(DATA_RACE),
+                Exit::Code(1),
+                both.contains(DATA_RACE) && recorded.contains(DATA_RACE),
                 normalize_test(&both),
             )
         }
-        Mode::Bench => (code == Some(0), normalize_bench(&normalize_test(stdout))),
+        Mode::Bench => (
+            Exit::Code(0),
+            true,
+            normalize_bench(&normalize_test(stdout)),
+        ),
     };
+    let ends = expected_exit.allows(code) && has_evidence;
     Reading {
         actual: compared(&normalize_runtime(&actual)),
         ends_as_recorded: ends,
+        expected_exit,
         clean: ends,
     }
 }
 
 /// Runs `go env <names>` with `GOTOOLCHAIN=local` and returns its lines.
 fn go_env(go: &Path, names: &[&str]) -> Result<Vec<String>, String> {
-    let mut command = Command::new(go);
+    let mut command = child::command(go, &[]);
     command.arg("env").args(names).stdin(Stdio::null());
-    for (name, _) in env::vars_os() {
-        if is_removed(&name.to_string_lossy()) {
-            command.env_remove(&name);
-        }
-    }
     command
         .env("GOTOOLCHAIN", "local")
         .env("GOENV", "off")
@@ -1163,19 +1152,10 @@ impl GoRunner {
         env::join_paths(path).ok()
     }
 
-    /// `command` with the cleaned environment: `inherited` are the names of
-    /// the variables this process has. `offline` sets `GOPROXY=off` (every
+    /// `command` (built by `child::command`) with the toolchain's settings.
+    /// `offline` sets `GOPROXY=off` (every
     /// command after the download); `cgo` turns cgo on (race mode).
-    fn clean(
-        &self,
-        mut command: Command,
-        inherited: &[String],
-        offline: bool,
-        cgo: bool,
-    ) -> Command {
-        for name in inherited.iter().filter(|name| is_removed(name)) {
-            command.env_remove(name);
-        }
+    fn clean(&self, mut command: Command, offline: bool, cgo: bool) -> Command {
         if let Some(path) = self.path() {
             command.env("PATH", path);
         }
@@ -1196,22 +1176,15 @@ impl GoRunner {
     }
 
     /// The process that runs one prepared example, in its folder.
-    fn process(&self, prepared: &Prepared, inherited: &[String]) -> Command {
+    fn process(&self, prepared: &Prepared) -> Command {
         let command = &prepared.plan.command;
-        let mut process = Command::new(self.go_bin());
+        let mut process = child::command(self.go_bin(), &[]);
         process.args(&command.args).current_dir(&prepared.folder);
-        let mut process = self.clean(process, inherited, true, command.needs_cgo());
+        let mut process = self.clean(process, true, command.needs_cgo());
         if let Some((name, value)) = &command.env {
             process.env(name, value);
         }
         process
-    }
-
-    /// The names of the variables this process has.
-    fn inherited() -> Vec<String> {
-        env::vars_os()
-            .map(|(name, _)| name.to_string_lossy().into_owned())
-            .collect()
     }
 
     /// Runs one preparation step in the runner's folder, within what is left
@@ -1223,7 +1196,7 @@ impl GoRunner {
         offline: bool,
         deadline: Instant,
     ) -> Result<(Option<i32>, String, String), RunError> {
-        let mut command = self.clean(command, &Self::inherited(), offline, false);
+        let mut command = self.clean(command, offline, false);
         command.current_dir(&self.root);
         let left = deadline.saturating_duration_since(Instant::now());
         let outcome = run_with_timeout(
@@ -1234,6 +1207,7 @@ impl GoRunner {
         )?;
         match outcome {
             Outcome::TimedOut => Err(RunError::GoPrepareTimedOut),
+            Outcome::TooMuchOutput => Err(RunError::PrepareTooMuchOutput),
             Outcome::Finished {
                 code,
                 stdout,
@@ -1300,7 +1274,7 @@ impl GoRunner {
         if files.is_empty() {
             return Ok(());
         }
-        let mut gofmt = Command::new(self.goroot.join("bin").join("gofmt"));
+        let mut gofmt = child::command(self.goroot.join("bin").join("gofmt"), &[]);
         gofmt.arg("-l").args(&files);
         let (code, stdout, stderr) = self.step(gofmt, "gofmt", true, deadline)?;
         let output = format!("{stdout}{stderr}");
@@ -1316,7 +1290,7 @@ impl GoRunner {
         if folders.is_empty() {
             return Ok(());
         }
-        let mut vet = Command::new(self.go_bin());
+        let mut vet = child::command(self.go_bin(), &[]);
         vet.arg("vet")
             .args(folders.iter().map(|folder| format!("./{folder}")));
         let (code, stdout, stderr) = self.step(vet, "vet", true, deadline)?;
@@ -1373,7 +1347,7 @@ impl Runner for GoRunner {
         let deadline = Instant::now() + PREPARE_LIMIT;
         // The one step that may reach the network: the default proxy and
         // checksum database, checked against the committed `go.sum`.
-        let mut download = Command::new(self.go_bin());
+        let mut download = child::command(self.go_bin(), &[]);
         download.args(["mod", "download"]);
         let (code, stdout, stderr) = self.step(download, "download", false, deadline)?;
         if code != Some(0) {
@@ -1382,7 +1356,7 @@ impl Runner for GoRunner {
                 format!("{stdout}{stderr}").trim()
             )));
         }
-        let mut clean = Command::new(self.go_bin());
+        let mut clean = child::command(self.go_bin(), &[]);
         clean.args(["clean", "-testcache"]);
         let (code, stdout, stderr) = self.step(clean, "clean", true, deadline)?;
         if code != Some(0) {
@@ -1415,6 +1389,7 @@ impl Runner for GoRunner {
         if let Some(finding) = self.findings.get(&index) {
             return Ok(Verdict::Mismatch {
                 code: None,
+                expected_exit: Exit::Any,
                 expected: normalize(&recorded),
                 actual: normalize(&finding.output),
                 stderr: format!(
@@ -1423,7 +1398,7 @@ impl Runner for GoRunner {
                 ),
             });
         }
-        let mut process = self.process(prepared, &Self::inherited());
+        let mut process = self.process(prepared);
         let database = match (prepared.plan.database, &self.database) {
             (true, Some(admin)) => {
                 let name = database_name(index);
@@ -2149,42 +2124,13 @@ mod tests {
     }
 
     #[test]
-    fn inherited_go_variables_are_removed() {
-        for name in [
-            "GOFLAGS",
-            "GOOS",
-            "GOARCH",
-            "GOEXPERIMENT",
-            "GODEBUG",
-            "GOPROXY",
-            "GOPATH",
-            "GOROOT",
-            "GOTOOLCHAIN",
-            "CGO_ENABLED",
-            "CGO_CFLAGS",
-            "FORCE_COLOR",
-            "CLICOLOR_FORCE",
-            "CI",
-            "BUILD_NUMBER",
-            "DATABASE_URL",
-            "LC_ALL",
-        ] {
-            assert!(is_removed(name), "{name}");
-        }
-        for name in ["PATH", "HOME", "TMPDIR", "USER", "CIRCLE", "CC"] {
-            assert!(!is_removed(name), "{name}");
-        }
+    fn go_process_gets_the_pinned_settings() {
         let root = scratch("env");
         let goroot = Path::new("/pinned/go");
         let runner = prepared_runner(&root, goroot, &example("ola.go", None, &[]));
-        let inherited: Vec<String> = ["GOFLAGS", "GOEXPERIMENT", "CGO_ENABLED", "HOME"]
-            .iter()
-            .map(|name| name.to_string())
-            .collect();
-        let process = runner.process(&runner.prepared[&0], &inherited);
+        let process = runner.process(&runner.prepared[&0]);
         let envs: HashMap<&OsStr, Option<&OsStr>> = process.get_envs().collect();
-        assert_eq!(envs[OsStr::new("GOEXPERIMENT")], None);
-        assert!(!envs.contains_key(OsStr::new("HOME")));
+        assert!(!envs.contains_key(OsStr::new("GOEXPERIMENT")));
         let set = |name: &str| envs[OsStr::new(name)].map(|value| value.to_owned());
         assert_eq!(set("GOTOOLCHAIN"), Some("local".into()));
         assert_eq!(set("GOENV"), Some("off".into()));
@@ -2216,7 +2162,7 @@ mod tests {
             &[],
         );
         let runner = prepared_runner(&root, goroot, &race);
-        let process = runner.process(&runner.prepared[&0], &[]);
+        let process = runner.process(&runner.prepared[&0]);
         let envs: HashMap<&OsStr, Option<&OsStr>> = process.get_envs().collect();
         assert_eq!(envs[OsStr::new("CGO_ENABLED")], Some(OsStr::new("1")));
         assert_eq!(envs[OsStr::new("GOMAXPROCS")], Some(OsStr::new("2")));

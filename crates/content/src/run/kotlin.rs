@@ -30,7 +30,9 @@ use std::time::Duration;
 
 use lambdaria_shared::content::Track;
 
+use super::Exit;
 use super::RunnerKind;
+use super::child;
 use regex::Regex;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -662,12 +664,14 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
             Reading {
                 actual: compared(&normalize_coroutine_hash(&format!("{stdout}{stderr}"))),
                 ends_as_recorded: ends,
+                expected_exit: Exit::Code(1),
                 clean: ends,
             }
         }
         Mode::Run => Reading {
             actual: compared(stdout),
             ends_as_recorded: true,
+            expected_exit: Exit::Any,
             clean: code == Some(0),
         },
         Mode::CompileOnly => {
@@ -675,6 +679,7 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
             Reading {
                 actual: compared(stderr),
                 ends_as_recorded: failed,
+                expected_exit: Exit::Failure,
                 clean: failed,
             }
         }
@@ -683,12 +688,14 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
             Reading {
                 actual: compared(&normalize_test_duration(stdout)),
                 ends_as_recorded: code == Some(expected),
+                expected_exit: Exit::Code(expected),
                 clean: code == Some(expected),
             }
         }
         Mode::Bytecode => Reading {
             actual: compared(stdout),
             ends_as_recorded: code == Some(0),
+            expected_exit: Exit::Code(0),
             clean: code == Some(0),
         },
     }
@@ -902,12 +909,10 @@ pub fn resolve(
         let path = dir.join("pom.xml");
         fs::write(&path, module_pom(module)?).map_err(|err| RunError::io(&path, &err))?;
     }
-    let output = Command::new("mvn")
+    let output = child::command("mvn", child::JVM)
         .args(["-q", "-B", "-f"])
         .arg(&pom_path)
         .arg("dependency:list")
-        .env_remove("JAVA_TOOL_OPTIONS")
-        .env_remove("_JAVA_OPTIONS")
         .stdin(Stdio::null())
         .output()
         .map_err(|err| RunError::Spawn {
@@ -1113,6 +1118,32 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), RunError> {
     Ok(())
 }
 
+/// The folder one example's classes run from: `own`, a copy in the run's
+/// work folder, or `cached` itself. A program can ask where its class came
+/// from, and the JVM answers URL-encoded, so the copy is used only when its
+/// path reads the same encoded: the cache's path may have a space or an
+/// accent (the user's home), and so may `TMPDIR`.
+fn run_classes(cached: &Path, own: PathBuf) -> Result<PathBuf, RunError> {
+    copy_dir(cached, &own)?;
+    // The JVM follows symbolic links before it builds the URL.
+    let real = own.canonicalize().map_err(|err| RunError::io(&own, &err))?;
+    Ok(if url_safe(&real) {
+        own
+    } else {
+        cached.to_path_buf()
+    })
+}
+
+/// Whether `path` has no character the JVM escapes in a `file:` URL.
+fn url_safe(path: &Path) -> bool {
+    // Book ch. 8 (strings): a path need not be UTF-8, so `to_str` returns
+    // an `Option`, and `bytes` walks the text one byte at a time.
+    path.to_str().is_some_and(|text| {
+        text.bytes()
+            .all(|byte| byte.is_ascii_graphic() && !b"\"#%<>?[\\]^`{|}".contains(&byte))
+    })
+}
+
 /// Stores one example's compile in the cache under `key`: written into a
 /// folder of this process first, then renamed, so a cut-off run never
 /// leaves half an entry.
@@ -1213,17 +1244,14 @@ impl KotlinRunner {
         fs::write(&driver, DRIVER).map_err(|err| RunError::io(&driver, &err))?;
         let list = self.root.join("jobs.txt");
         fs::write(&list, jobs.join("\n")).map_err(|err| RunError::io(&list, &err))?;
-        let mut command = Command::new(&self.java);
+        let mut command = child::command(&self.java, child::JVM);
         command
             .args(DRIVER_JVM_FLAGS)
             .arg("-cp")
             .arg(join_classpath(compiler_jars))
             .arg("CompileDriver.java")
             .arg("jobs.txt")
-            .current_dir(&self.root)
-            .env_remove("JAVA_TOOL_OPTIONS")
-            .env_remove("_JAVA_OPTIONS")
-            .env_remove("JDK_JAVA_OPTIONS");
+            .current_dir(&self.root);
         // Book ch. 16 (concurrency): the driver is a separate process that
         // runs alongside this one; the two share nothing in memory and pass
         // their messages through files (`jobs.txt` in, `compile.err` and
@@ -1237,6 +1265,7 @@ impl KotlinRunner {
         )?;
         match outcome {
             Outcome::TimedOut => Err(RunError::CompileTimedOut),
+            Outcome::TooMuchOutput => Err(RunError::PrepareTooMuchOutput),
             Outcome::Finished { code: Some(0), .. } => Ok(()),
             Outcome::Finished { stdout, stderr, .. } => Err(RunError::KotlinCompiler(
                 drop_notices(&format!("{stdout}{stderr}")),
@@ -1260,7 +1289,7 @@ impl KotlinRunner {
         };
         match prepared.plan.command.mode {
             Mode::Run | Mode::CompileOnly => {
-                let mut command = Command::new(&self.java);
+                let mut command = child::command(&self.java, child::JVM);
                 command
                     .args(JVM_PROPERTIES)
                     .arg("-cp")
@@ -1279,7 +1308,7 @@ impl KotlinRunner {
                     .map(|jar| jar.path.clone())
                     .unwrap_or_default();
                 let classpath = jar_paths(&|jar| !jar.group.starts_with("org.junit"));
-                let mut command = Command::new(&self.java);
+                let mut command = child::command(&self.java, child::JVM);
                 command
                     .args(JVM_PROPERTIES)
                     .arg("-jar")
@@ -1293,7 +1322,7 @@ impl KotlinRunner {
                 command
             }
             Mode::Bytecode => {
-                let mut command = Command::new(self.javap());
+                let mut command = child::command(self.javap(), child::JVM);
                 command
                     .args(["-c", "-p", "-cp"])
                     .arg(&prepared.compiled.classes)
@@ -1315,7 +1344,7 @@ impl Runner for KotlinRunner {
             track: Track::Kotlin,
             message,
         };
-        let output = Command::new(&self.java)
+        let output = child::command(&self.java, child::JVM)
             .arg("-version")
             .stdin(Stdio::null())
             .output()
@@ -1339,7 +1368,7 @@ impl Runner for KotlinRunner {
                 )));
             }
         }
-        let maven = Command::new("mvn")
+        let maven = child::command("mvn", child::JVM)
             .args(["-q", "-v"])
             .stdin(Stdio::null())
             .output();
@@ -1517,6 +1546,16 @@ impl Runner for KotlinRunner {
                 },
             );
         }
+        // Book ch. 8 (hash maps): `iter_mut` lends each value to be changed.
+        for (index, prepared) in self.prepared.iter_mut() {
+            if prepared.compiled.exit == 0 {
+                let own = self
+                    .root
+                    .join(super::rust::member_name(*index))
+                    .join("run-classes");
+                prepared.compiled.classes = run_classes(&prepared.compiled.classes, own)?;
+            }
+        }
         Ok(())
     }
 
@@ -1551,6 +1590,7 @@ impl Runner for KotlinRunner {
         if compiled.exit != 0 {
             return Ok(Verdict::Mismatch {
                 code: Some(compiled.exit),
+                expected_exit: Exit::Code(0),
                 expected: normalize(&example.expected),
                 actual: String::new(),
                 stderr: compiled.diagnostics.clone(),
@@ -1558,13 +1598,7 @@ impl Runner for KotlinRunner {
         }
         let class = prepared.plan.command.class.clone().unwrap_or_default();
         let mut process = self.process(prepared, &class);
-        process
-            .current_dir(dir)
-            .env_remove("JAVA_TOOL_OPTIONS")
-            .env_remove("_JAVA_OPTIONS")
-            .env_remove("JDK_JAVA_OPTIONS")
-            .env_remove("DATABASE_URL")
-            .env_remove("JDBC_DATABASE_URL");
+        process.current_dir(dir);
         let database = match (prepared.plan.postgres, &self.database) {
             (true, Some(admin)) => {
                 let name = database_name(index);
@@ -1660,6 +1694,25 @@ mod tests {
             file_name: "preco.kt",
             root,
         }
+    }
+
+    #[test]
+    fn classes_do_not_move_to_a_folder_the_jvm_would_encode() {
+        let base =
+            std::env::temp_dir().join(format!("lambdaria-kt-classes-{}", std::process::id()));
+        let cached = base.join("cached");
+        fs::create_dir_all(&cached).expect("cache entry");
+        fs::write(cached.join("Door.class"), "x").expect("class");
+
+        for name in ["k tmp", "ktmp\u{e9}", "a%b", "a#b"] {
+            let ran_from = run_classes(&cached, base.join(name).join("run-classes"));
+            assert_eq!(ran_from.expect("folder"), cached, "{name}");
+        }
+
+        // A relative name keeps this half independent of `TMPDIR`; `+` is
+        // common in macOS temporary folders and is not encoded.
+        assert!(url_safe(Path::new("/var/folders/a+b_c/T/run-classes")));
+        fs::remove_dir_all(&base).expect("cleanup");
     }
 
     #[test]

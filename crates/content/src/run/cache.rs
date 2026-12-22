@@ -27,10 +27,13 @@ pub(super) fn cache_dir(var: &str, name: &str) -> PathBuf {
 }
 
 /// The rule of [`cache_dir`], given the variable's value: a set value wins
-/// over `default`, and the result is made absolute.
+/// over `default`, and the result is made absolute. An empty value counts as
+/// unset: it would name no folder.
 // Book ch. 13 (closures): `default` runs only when there is no value.
-fn resolve(value: Option<OsString>, default: impl FnOnce() -> PathBuf) -> PathBuf {
-    let dir = value.map_or_else(default, PathBuf::from);
+pub(super) fn resolve(value: Option<OsString>, default: impl FnOnce() -> PathBuf) -> PathBuf {
+    let dir = value
+        .filter(|value| !value.is_empty())
+        .map_or_else(default, PathBuf::from);
     std::path::absolute(&dir).unwrap_or(dir)
 }
 
@@ -100,6 +103,11 @@ mod tests {
     #[test]
     fn an_unset_variable_uses_the_default() {
         assert_eq!(resolve(None, fallback), fallback());
+    }
+
+    #[test]
+    fn an_empty_variable_counts_as_unset() {
+        assert_eq!(resolve(Some(OsString::new()), fallback), fallback());
     }
 
     #[test]

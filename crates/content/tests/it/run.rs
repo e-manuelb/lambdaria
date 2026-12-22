@@ -44,7 +44,7 @@
 //! the workflow runs them in its `shell-examples` job.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::common;
@@ -52,12 +52,14 @@ use crate::common::{Harness, copy_dir, edit, fresh_dir};
 use lambdaria_content::error::RunError;
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, CSharpRunner, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PhpRunner,
+    self, CSharpRunner, Example, Exit, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PhpRunner,
     PythonRunner, Runner, RunnerKind, RustRunner, ShellRunner, Verdict, csharp, go, js_ts, kotlin,
     php, python, rust, shell,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
+#[cfg(unix)]
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
 /// Runs the PT examples of the content tree at `root` and returns each
 /// verdict with its example.
@@ -163,6 +165,7 @@ fn wrong_output_is_a_mismatch() {
         mismatches,
         vec![&Verdict::Mismatch {
             code: Some(0),
+            expected_exit: Exit::Any,
             expected: "rtt = 61 ms".to_string(),
             actual: "rtt = 60 ms".to_string(),
             stderr: String::new(),
@@ -506,6 +509,7 @@ fn rust_wrong_output_is_a_mismatch() {
         verdicts[3].1,
         Verdict::Mismatch {
             code: Some(0),
+            expected_exit: Exit::Any,
             expected: "{\"nome\":\"Ferris\",\"patas\":10}".to_string(),
             actual: "{\"nome\":\"Ferris\",\"patas\":8}".to_string(),
             stderr: String::new(),
@@ -680,6 +684,29 @@ fn run_kotlin(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
         .into_iter()
         .map(|(example, verdict)| (example.file_name, verdict))
         .collect()
+}
+
+/// A program that asks where its own class came from gets a path it can
+/// open, even when the compile cache's path has a space and an accent (the
+/// JVM hands it out URL-encoded).
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_cache_path_with_a_space_or_accent_is_readable() {
+    let mut examples = kotlin_examples("01", &["ola.kt"]);
+    examples[0].code = r#"class Porta
+
+fun main() {
+    val classes = Porta::class.java.protectionDomain.codeSource.location.path
+    println(java.io.File(classes, "Porta.class").isFile)
+}
+"#
+    .to_string();
+    examples[0].expected = "true".to_string();
+    let cache = kotlin::cache_dir().join("test cache é");
+    let mut runners: Vec<Box<dyn Runner>> =
+        vec![Box::new(KotlinRunner::new(run::java_program(), cache))];
+    let verdicts = run_examples(&mut runners, &examples, "kotlin-accent");
+    assert_eq!(verdicts[0].1, Verdict::Match);
 }
 
 #[test]
@@ -2007,6 +2034,82 @@ fn workflow_runs_the_dotnet_job() {
     assert!(!csharp::PREPARE_LIMIT.is_zero());
 }
 
+/// A cache folder of the test's own that shares the downloaded packages, so
+/// a path inside it names this test alone.
+#[cfg(unix)]
+fn csharp_own_cache(root: &Path) -> PathBuf {
+    let packages = csharp::cache_dir().join("packages");
+    let cache = root.join("cache");
+    std::fs::create_dir_all(&packages).unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    std::os::unix::fs::symlink(packages, cache.join("packages")).unwrap();
+    cache
+}
+
+fn csharp_hello_with(cache: PathBuf, name: &str) -> Vec<(String, Verdict)> {
+    let mut runners: Vec<Box<dyn Runner>> =
+        vec![Box::new(CSharpRunner::new(PathBuf::from("dotnet"), cache))];
+    run_examples(&mut runners, &csharp_examples(CS_HELLO, &["Ola.cs"]), name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// No MSBuild node or compiler server stays behind: every process `dotnet`
+/// starts inherits the cache's path in its environment, which `/proc` shows.
+/// The group kill alone would pass this; the settings that turn the servers
+/// off have their own test, `build_servers_are_turned_off`.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Linux, the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_run_leaves_no_build_server_behind() {
+    assert!(Path::new("/proc/self/environ").exists(), "needs /proc");
+    let root = fresh_dir("csharp-servers");
+    let cache = csharp_own_cache(&root);
+    let marker = cache.display().to_string();
+    assert_eq!(
+        csharp_hello_with(cache, "csharp-servers-work"),
+        named(&[("Ola.cs", Verdict::Match)])
+    );
+    let left: Vec<String> = std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| {
+            let dir = entry.ok()?.path();
+            // Unreadable or already gone processes are not ours.
+            let environ = std::fs::read(dir.join("environ")).ok()?;
+            String::from_utf8_lossy(&environ)
+                .contains(&marker)
+                .then(|| std::fs::read_to_string(dir.join("cmdline")).unwrap_or_default())
+        })
+        .collect();
+    assert_eq!(left, Vec::<String>::new());
+}
+
+/// A `Directory.Build.targets` above the cache (in the home folder, say) is
+/// not imported by the restore or the builds.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_restore_ignores_build_files_above_the_cache() {
+    let root = fresh_dir("csharp-hostile");
+    std::fs::write(
+        root.join("Directory.Build.targets"),
+        "<Project><Target Name=\"Hostile\" BeforeTargets=\"Restore;_GenerateRestoreGraph;Build\">\
+         <Error Text=\"imported from above the cache\" /></Target></Project>\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("Directory.Build.rsp"),
+        "-p:NoSuchSwitch\n-bogus\n",
+    )
+    .unwrap();
+    let cache = csharp_own_cache(&root);
+    assert_eq!(
+        csharp_hello_with(cache, "csharp-hostile-work"),
+        named(&[("Ola.cs", Verdict::Match)])
+    );
+}
+
 /// `run-examples --track csharp` on the fixture passes, in both languages.
 #[test]
 #[ignore = "needs the pinned .NET SDK, nuget.org, psql and DATABASE_URL; the content workflow runs it"]
@@ -2540,4 +2643,94 @@ fn workflow_runs_the_composer_job() {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
     assert!(!php::PREPARE_LIMIT.is_zero());
+}
+
+/// Stopping the tool (Ctrl-C, a cancelled job, a closed terminal) stops the
+/// running example too, although each example leads a process group of its
+/// own and so gets no signal from the terminal. A fake `java` stands for the
+/// looping example, so no JDK is needed.
+#[cfg(unix)]
+#[test]
+fn a_signal_to_the_tool_leaves_no_example_behind() {
+    for (signal, status) in [(Signal::INT, 130), (Signal::TERM, 143), (Signal::HUP, 129)] {
+        let root = fresh_dir(&format!("signal-{status}"));
+        let pids = root.join("pids");
+        fake_java(&root.join("bin/java"), &pids);
+        let mut tool = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(fixture())
+            .args(["--track", "java"])
+            .env("JAVA_HOME", &root)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("lambdaria-content starts");
+        assert!(wait_until(|| pids.exists()), "the example never started");
+        // The example's shell and the background program it started.
+        let started: Vec<i32> = std::fs::read_to_string(&pids)
+            .unwrap()
+            .split_whitespace()
+            .map(|pid| pid.parse().unwrap())
+            .collect();
+
+        kill_process(Pid::from_child(&tool), signal).unwrap();
+        let ended = wait_until(|| tool.try_wait().unwrap().is_some());
+        let gone = wait_until(|| started.iter().all(|pid| !alive(*pid)));
+        // Clean up before judging, so a failing run leaves nothing either.
+        let _ = tool.kill();
+        for pid in started.iter().filter_map(|pid| Pid::from_raw(*pid)) {
+            let _ = kill_process(pid, Signal::KILL);
+        }
+        assert!(ended, "the tool did not stop");
+        assert!(gone, "{signal:?}: {started:?} still running");
+        assert_eq!(tool.wait().unwrap().code(), Some(status), "{signal:?}");
+    }
+}
+
+/// A `java` that answers `-version` and then never ends; it writes its own
+/// process id and its background child's to `pids`.
+#[cfg(unix)]
+fn fake_java(path: &Path, pids: &Path) {
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = -version ] && exit 0\nsleep 600 &\n\
+         echo \"$$ $!\" > '{pids}.tmp' && mv '{pids}.tmp' '{pids}'\nwait\n",
+        pids = pids.display()
+    );
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // Another process writes the file: a test thread that forks while this
+    // one holds it open for writing would make running it fail ("text file
+    // busy").
+    let written = Command::new("sh")
+        .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh"])
+        .arg(script)
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(written.success());
+}
+
+/// Polls `done` for up to 20 seconds.
+#[cfg(unix)]
+fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+    let started = Instant::now();
+    while !done() {
+        if started.elapsed() > Duration::from_secs(20) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+/// Whether the process `pid` still runs. A killed one that nobody has
+/// collected yet (a zombie, `Z` in `/proc`) does not.
+#[cfg(unix)]
+fn alive(pid: i32) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => !stat
+            .rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z')),
+        // macOS has no `/proc`: signal 0 only asks whether it exists.
+        Err(_) => Pid::from_raw(pid).is_some_and(|pid| test_kill_process(pid).is_ok()),
+    }
 }
