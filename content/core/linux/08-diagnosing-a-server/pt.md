@@ -72,16 +72,19 @@ systemctl --failed --no-pager
  14:32:07 up 41 days,  3:12,  1 user,  load average: 7.82, 6.95, 4.10
 4
                total        used        free      shared  buff/cache   available
-Mem:           7.8Gi       2.1Gi       311Mi       1.0Mi       5.4Gi       5.5Gi
+Mem:           7.8Gi       4.1Gi       311Mi       1.0Mi       3.7Gi       3.7Gi
 Swap:          2.0Gi          0B       2.0Gi
 Filesystem      Size  Used Avail Use% Mounted on
-/dev/vda1        40G   40G     0 100% /
+/dev/vda1        40G   38G     0 100% /
+  UNIT LOAD ACTIVE SUB DESCRIPTION
+
 0 loaded units listed.
 ```
 
 ```notes
 2 = "Load 7,82 em 4 núcleos: saturação. Várias tarefas por núcleo esperando."
 4 = "A memória livre é pouca, mas a disponível é alta: não é o problema. O cap. 2 mostra o porquê."
+5 = "38G usados de 40G, nada disponível: o resto é a reserva do root no ext4."
 ```
 
 ```panel
@@ -235,14 +238,14 @@ Leia a partir do **primeiro** erro: as linhas seguintes costumam ser consequênc
 ```
 
 ```notes
-3 = "O -p sem sudo só mostra os seus próprios processos."
+3 = "Sem sudo, o ss não nomeia processos alheios."
 ```
 
 ## ports.sh
 
 ```bash
-# Transcrição: precisa de um serviço escutando de verdade
-ss -ltnp 'sport = :8080'
+# Transcrição: precisa de um serviço escutando de verdade, e de sudo para nomear o processo de outro usuário
+sudo ss -ltnp 'sport = :8080'
 ```
 
 ```output
