@@ -251,7 +251,6 @@ timeout
 - On a server, the price is paid by everyone: one slow request delays all the others, even a health check.
 - Prefer the promise APIs, such as `readFile` from `node:fs/promises`, which wait outside your thread.
 - Pure computation cannot be awaited away. Split it, or move it to a worker (master four).
-- Compare with Rust: Tokio offers `spawn_blocking` for work that would stall its async tasks, as around Lambdaria's `crates/server/src/ws.rs`.
 ```
 
 ```notes

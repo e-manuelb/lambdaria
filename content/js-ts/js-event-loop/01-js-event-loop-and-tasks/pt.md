@@ -251,7 +251,6 @@ timeout
 - No servidor, todos pagam: uma requisição lenta atrasa as outras, até um health check.
 - Prefira as APIs com promise, como `readFile` de `node:fs/promises`, que esperam fora da sua thread.
 - Cálculo puro não some com `await`. Divida-o ou leve-o para um worker (quarto mestre).
-- Compare com Rust: o Tokio tem `spawn_blocking` para trabalho que travaria as tarefas assíncronas, como em torno de `crates/server/src/ws.rs` do Lambdaria.
 ```
 
 ```notes
