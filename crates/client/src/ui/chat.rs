@@ -27,10 +27,13 @@ use lambdaria_shared::chat::MAX_CHAT_CHARS;
 use lambdaria_shared::protocol::{ClientMsg, Lang, RoomKind};
 
 use crate::api::{api_base, github_start_url};
-use crate::chat_log::{ChatLog, Field, Follow, Gate, LineKind, WIDE_PX, badge, sheet_height};
+use crate::chat_log::{
+    ChatLog, Field, Follow, Gate, LineKind, WIDE_PX, badge, leaves_field, sheet_height,
+};
 use crate::i18n::{Arg, t, t_args, t_text, t_with};
 use crate::input::{KeyIntent, is_typing_target, world_key_intent};
 use crate::net::SERVER_URL;
+use crate::scene::leave_focus;
 use crate::typing::TypingSender;
 use crate::ui::report::Quoted;
 use crate::ui::{Anchor, MenuLine};
@@ -207,6 +210,14 @@ pub fn ChatPanel(
     let tick = set_interval_with_handle(move || now.set(unix_now()), Duration::from_secs(1)).ok();
     let field = Memo::new(move |_| gate.with(|g| g.field(now.get())));
     let draft = RwSignal::new(String::new());
+    let focus_field = move || {
+        // After the panel is shown, so the field can take the focus.
+        request_animation_frame(move || {
+            if let Some(field) = input.get_untracked() {
+                let _ = field.focus();
+            }
+        });
+    };
     // A message the server refused goes back into the field, unless the
     // player already typed something new.
     Effect::new(move |_| {
@@ -219,6 +230,10 @@ pub fn ChatPanel(
             && draft.with_untracked(String::is_empty)
         {
             draft.set(text);
+            // Sending left the field: come back, to try again.
+            if wide.get_untracked() {
+                focus_field();
+            }
         }
     });
 
@@ -243,14 +258,6 @@ pub fn ChatPanel(
 
     let is_open = move || log.with(ChatLog::is_open);
     let set_open = move |open: bool| log.update(|l| l.set_open(open));
-    let focus_field = move || {
-        // After the panel is shown, so the field can take the focus.
-        request_animation_frame(move || {
-            if let Some(field) = input.get_untracked() {
-                let _ = field.focus();
-            }
-        });
-    };
 
     // Enter opens the chat and puts the cursor in the field; Esc leaves
     // the field, back to walking (`input::world_key_intent`).
@@ -392,7 +399,12 @@ pub fn ChatPanel(
             // Your line replaces your dots when it comes back (`Said`).
             typing_out.update_value(TypingSender::stop);
         }
-        focus_field();
+        // Sent, or nothing to send: back to walking on a wide screen.
+        if draft.with_untracked(|d| leaves_field(wide.get_untracked(), d)) {
+            leave_focus();
+        } else {
+            focus_field();
+        }
     };
     let sign_in = move |_| go_sign_in(lang.get_untracked());
 
