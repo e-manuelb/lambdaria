@@ -233,6 +233,7 @@ done marks are only there.
     and on the phone; then run a right solution.
   - Expected: the page stays usable, the run stops after about 5 s with the
     message about an endless loop, and the next run works.
+    `while True: print("x")` stops after about 5 s too.
 
 - [ ] **B2.5 The time of `05-first-repeat`.** This exercise has the largest
   input, and its time on a real phone was not measured before this test.

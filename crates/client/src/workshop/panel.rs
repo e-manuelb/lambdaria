@@ -227,6 +227,14 @@ mod tests {
         assert_eq!(megabytes(RUNTIME_BYTES, Lang::Pt), "13,5");
     }
 
+    // Printing in an endless loop floods the console, and the page then
+    // stops the run far later than the 5 seconds (manual test B2.4).
+    #[test]
+    fn what_the_player_prints_does_not_reach_the_console() {
+        assert!(WORKER.contains("stdout: drop,"));
+        assert!(WORKER.contains("stderr: drop,"));
+    }
+
     #[test]
     fn download_prompt_until_accepted() {
         let mut store = Memory::default();

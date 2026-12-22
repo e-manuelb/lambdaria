@@ -122,7 +122,16 @@ const runner = (async () => {
   };
   try {
     const { loadPyodide } = await import(`${BASE}pyodide.mjs`);
-    const pyodide = await loadPyodide({ indexURL: BASE, packages: [] });
+    // What the player prints is shown nowhere, so it is dropped. Pyodide's
+    // default, the browser console, passes through the page: an endless loop
+    // that prints kept the page too busy to stop it at 5 seconds.
+    const drop = () => {};
+    const pyodide = await loadPyodide({
+      indexURL: BASE,
+      packages: [],
+      stdout: drop,
+      stderr: drop,
+    });
     pyodide.runPython(harness);
     return pyodide.globals.get("lambdaria_run");
   } finally {
