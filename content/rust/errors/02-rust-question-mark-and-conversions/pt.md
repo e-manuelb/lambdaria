@@ -186,6 +186,10 @@ error: could not compile `misturado` (bin "misturado") due to 1 previous error
 2 = "A função devolve um `Option`, mas `parse` dá um `Result`. Os dois tipos de `?` não se misturam."
 ```
 
+## incidente-porta-sumida.log
+
+{{quiz:c2-incident-1}}
+
 # Conversão de erros com `From`
 
 - `?` converte o erro com `From` antes de devolvê-lo.
@@ -466,3 +470,7 @@ Ok(105)
 ## armadilha.rs
 
 {{quiz:c5-trap-1}}
+
+## incidente-estoque-nao-compila.log
+
+{{quiz:c5-incident-1}}

@@ -390,6 +390,10 @@ error: could not compile `from_twice` (bin "from_twice") due to 1 previous error
 9 = "A second `#[from]` for the same type asks for a second `From<ParseIntError>`, and the two conflict."
 ```
 
+## incidente-causa-repetida.log
+
+{{quiz:c3-incident-1}}
+
 # `anyhow` with context for applications
 
 - `anyhow::Result` holds any error, with its chain, for code that only reports.
@@ -654,3 +658,7 @@ log: database unreachable at db.internal:5432
 ## armadilha.rs
 
 {{quiz:c5-trap-1}}
+
+## incidente-um-erro-por-vez.log
+
+{{quiz:c5-incident-1}}

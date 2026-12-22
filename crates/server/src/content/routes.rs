@@ -1,5 +1,6 @@
 //! The public content routes (spec 12.4, ADR 029): the outline, one
-//! master's lesson and every technique, in one language.
+//! master's lesson, every technique and one track's workshop exercises, in
+//! one language.
 //!
 //! They serve the JSON bytes the in-memory [`Catalog`] already holds: no
 //! database query per request. They are public: no cookie is read, and
@@ -14,7 +15,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use lambdaria_shared::content::{Lang, MasterId};
+use lambdaria_shared::content::{Lang, MasterId, Track};
 use serde::Deserialize;
 
 use super::store::{Catalog, lang_of};
@@ -26,13 +27,15 @@ use crate::auth::routes::client_origin_of;
 /// version, so a stale copy lasts five minutes at most.
 const CACHE_CONTROL: &str = "public, max-age=300";
 
-/// `GET /content/outline`, `GET /content/master/{master_id}` and
-/// `GET /content/techniques`, each with `?lang=pt|en`.
+/// `GET /content/outline`, `GET /content/master/{master_id}`,
+/// `GET /content/techniques` and `GET /content/workshop/{track}`, each with
+/// `?lang=pt|en`.
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/content/outline", get(outline))
         .route("/content/master/{master_id}", get(master))
         .route("/content/techniques", get(techniques))
+        .route("/content/workshop/{track}", get(workshop))
 }
 
 /// The `?lang=` of every content route.
@@ -85,6 +88,28 @@ async fn master(
     };
     serve(&state, &headers, lang, &path, |catalog| {
         master.as_ref().and_then(|id| catalog.lesson(id, lang))
+    })
+}
+
+/// `GET /content/workshop/{track}?lang=`: the track's workshop exercises, a
+/// JSON array of `ExerciseView` in the order to show them. A track without
+/// exercises answers `[]`; 404 only for an id that is no track.
+///
+/// The solutions cannot be here: the catalog never had them.
+async fn workshop(
+    State(state): State<AppState>,
+    Path(track): Path<String>,
+    Query(query): Query<LangQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let lang = query.lang();
+    let track = Track::from_id(&track);
+    let path = match track {
+        Some(track) => format!("workshop/{track}"),
+        None => String::new(),
+    };
+    serve(&state, &headers, lang, &path, |catalog| {
+        track.and_then(|track| catalog.workshop(track, lang))
     })
 }
 

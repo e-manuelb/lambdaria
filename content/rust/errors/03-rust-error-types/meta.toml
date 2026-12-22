@@ -81,6 +81,12 @@ lang = "rust"
 command = "cargo build --bin from_duplo"
 deps = ["thiserror"]
 
+[[chapters.files]]
+name = "incidente-causa-repetida.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 prerequisites = ["rust-question-mark-and-conversions#4"]
@@ -131,3 +137,9 @@ name = "armadilha.rs"
 role = "trap"
 lang = "rust"
 slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-um-erro-por-vez.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

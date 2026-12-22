@@ -21,3 +21,4 @@ pub mod run;
 pub mod stats;
 pub mod varies;
 pub mod view;
+pub mod workshop;
