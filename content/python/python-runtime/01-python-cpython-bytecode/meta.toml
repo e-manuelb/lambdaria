@@ -1,0 +1,127 @@
+id = "python-cpython-bytecode"
+order = 1
+techniques = ["read-dis-before-guessing", "local-names-in-hot-loops", "wheels-before-upgrading"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#d9a679"
+hair = "#2b2b2b"
+shirt = "#5a4b8a"
+pants = "#30343f"
+hat = "#b5873a"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-modules-and-imports", "python-packaging-and-environments"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dobrar.py"
+role = "example"
+lang = "python"
+command = "python3 -m dis dobrar.py"
+
+[[chapters.files]]
+name = "compilar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_instalacao_lenta.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caminho.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "preco_faltando.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_contador_visitas.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "taxas.py"
+role = "example"
+lang = "python"
+command = "python3 -m dis taxas.py"
+
+[[chapters.files]]
+name = "contar_buscas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_laco_de_precos.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_script_lento.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "aquecer.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_dis_sem_especializacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "qual_python.py"
+role = "example"
+lang = "python"

@@ -1,0 +1,134 @@
+id = "python-numpy-and-vectorization"
+order = 4
+techniques = ["vectorize-instead-of-looping", "watch-the-dtype", "slices-are-views"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#c68642"
+hair = "#1f1f1f"
+shirt = "#2f6f8f"
+pants = "#3b3b3b"
+hat = "#e0a030"
+glasses = true
+beard = true
+beard_color = "#1f1f1f"
+
+[[chapters]]
+index = 1
+prerequisites = ["python-types-and-control-flow", "python-names-and-mutability", "python-built-in-collections"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "forma.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vetor.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
+
+[[chapters.files]]
+name = "chamadas.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
+
+[[chapters.files]]
+name = "incidente_memoria_dobrada.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estouro.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
+
+[[chapters.files]]
+name = "decimais.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
+
+[[chapters.files]]
+name = "armadilha_total.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_total_negativo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "visoes.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
+
+[[chapters.files]]
+name = "no_lugar.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
+
+[[chapters.files]]
+name = "armadilha_centrar.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_relatorio_mudado.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "passos.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]
