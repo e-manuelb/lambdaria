@@ -216,7 +216,6 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 - `content/core/linux/pt.toml` and `en.toml`: `name` ("Linux e o Terminal" / "Linux & the Terminal") and a one-sentence `intro`.
 - `content/i18n.toml`: the `core/linux` entry.
 - `content/GLOSSARY.md`: the island name in PT and EN and the terms that stay in English in both (`shell`, `pipe`, `stdin`, `stdout`, `stderr`, `file descriptor`, `inode`, `umask`, `PID`, `signal` names, `zombie` as a term, `page cache`, `swap`, `OOM killer`, `unit`, `journal`, `known_hosts`, `authorized_keys`). `tools/content/glossary-coverage.sh` passes.
-- `content/README.md`: "12 islands" and the islands count row.
 
 **Files (quiz):** `core/linux/.gitkeep`; `README.md` tree.
 
@@ -245,7 +244,7 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 
 **Boss:**
 - [ ] **Step 4:** Write `lambdaria-quiz/bosses/server-oom-killer/`: `meta.toml` (`id`, `island = "core/linux"`, `requires` = all 8 masters, 8 `[[attacks]]` in `stack`/`log`/`ticket` with their right technique, 4 phase 2 items tagged `neutral`), `pt.toml`, `en.toml`.
-- [ ] **Step 5:** `content/core/linux/island.toml`: `bosses = ["server-oom-killer"]`, `order = 2`; renumber `algorithms` through `career` from 2–11 to 3–12 in their `island.toml`. `content/README.md` table reflects the new order. Commit `feat(content): core linux boss and island order`.
+- [ ] **Step 5:** `content/core/linux/island.toml`: `bosses = ["server-oom-killer"]`, `order = 2`; renumber `algorithms` through `career` from 2–11 to 3–12 in their `island.toml`. Commit `feat(content): core linux boss and island order`.
 
 **Then:**
 - [ ] **Step 6:** Run from both checkouts side by side: `run-examples content --track shell --only core/linux --lang pt`, then `--lang en`; `run-examples content --track java --only core --lang pt` (unchanged); `check content`; `check-quiz` (no baseline writes); `pair --n 10 --seed <PR number>`.
@@ -267,7 +266,6 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 
 **Files:**
 - `docs/manual-tests/core-linux.md`: the staging checklist below, with results.
-- `content/README.md`: islands and masters counts (12 core islands, 103 core masters plus whatever `core-curriculum-gaps.md` batches have merged), and "shell" in the outputs row.
 - Roadmap row "Core · Linux & the Terminal": status "done" with the merge SHAs.
 
 **Staging checklist:**
