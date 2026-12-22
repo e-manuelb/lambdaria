@@ -103,6 +103,26 @@ esperado:     44
 9 = "Gravou por cima: o incremento de t1 sumiu. Cada chamada é atômica; o par ler-e-gravar, não."
 ```
 
+```python name=placar.py
+# count++ é ler, somar, escrever
+placar = 42
+t1 = placar  # t1 lê 42
+t2 = placar  # t2 lê 42
+placar = t1 + 1  # t1 escreve 43
+placar = t2 + 1  # t2 escreve 43
+print("sem proteção:", placar)
+print("esperado:     44")
+```
+
+```output
+sem proteção: 43
+esperado:     44
+```
+
+```notes
+6 = "Escrito por cima: o incremento de t1 sumiu. A simulação mostra a ordem em que as threads podem cair."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -257,6 +277,97 @@ Mutex: 4000 de 4000
 ```notes
 10 = "Err(43): o valor já é 43, não o 42 que t2 leu. Nada foi gravado."
 26 = "O Err traz o valor atual: não precisa de nova leitura. A versão weak pode falhar mesmo com valor igual; dentro de um laço isso é inofensivo."
+```
+
+# Trava, ou compara e troca {track=python}
+
+- Uma Lock enfileira as threads: correto, mas quem espera fica parado.
+- Compara e troca só grava se o valor ainda é o que eu li. A stdlib do Python não tem tipo atômico com isso: você monta um com uma trava pequena.
+- Um compara e troca que falha não grava nada: o laço lê de novo e tenta outra vez. A parte demorada do trabalho fica fora da trava.
+
+## ideia.md
+
+```md
+# Trava ou compara e troca
+**Lock** (`threading.Lock`): só quem a segura segue. Correto, mas os outros ficam parados na fila.
+O **GIL** (Global Interpreter Lock) não faz de `total += 1` um passo só: uma troca de thread pode cair no meio.
+**CAS** (Compare-And-Swap): "era 42, vou pôr 43". Se mudou, recebo `False` e leio de novo.
+Os processadores fazem isso numa instrução; em Python, um método `comparar_e_trocar` segura uma trava só durante a comparação e a gravação.
+```
+
+```notes
+3 = "A versão free-threaded do CPython não tem GIL nenhum: a trava também é necessária lá."
+```
+
+```panel
+kind = "flow"
+title = "O laço do comparar_e_trocar"
+steps = [
+  "lê o valor",
+  "calcula o novo",
+  "False: lê de novo",
+  "True: pronto",
+]
+```
+
+## laco_cas.py
+
+```python
+from threading import Lock, Thread
+
+
+class Celula:
+    def __init__(self, valor):
+        self.valor = valor
+        self._trava = Lock()  # faz o papel do CAS da CPU
+
+    def comparar_e_trocar(self, esperado, novo):
+        with self._trava:
+            if self.valor != esperado:
+                return False
+            self.valor = novo
+            return True
+
+
+# CAS: só escreve se ainda for o que foi lido
+at = Celula(42)
+l1, l2 = at.valor, at.valor
+print("t1:", at.comparar_e_trocar(l1, l1 + 1))
+print("t2:", at.comparar_e_trocar(l2, l2 + 1))
+l2 = at.valor  # lê de novo e tenta outra vez
+print("t2:", at.comparar_e_trocar(l2, l2 + 1))
+print("com CAS:", at.valor)
+
+# 4 threads somam 1000 vezes cada com um laço de CAS
+total = Celula(0)
+
+
+def somar_muito():
+    for _ in range(1000):
+        visto = total.valor
+        while not total.comparar_e_trocar(visto, visto + 1):
+            visto = total.valor  # alguém escreveu antes
+
+
+tarefas = [Thread(target=somar_muito) for _ in range(4)]
+for t in tarefas:
+    t.start()
+for t in tarefas:
+    t.join()
+print(f"laço de CAS: {total.valor} de 4000")
+```
+
+```output
+t1: True
+t2: False
+t2: True
+com CAS: 44
+laço de CAS: 4000 de 4000
+```
+
+```notes
+21 = "False: o valor já é 43, não os 42 que t2 leu. Nada foi gravado."
+34 = "Ler de novo depois da falha: a próxima tentativa espera o valor que está lá agora."
 ```
 
 # AtomicLong ou LongAdder
@@ -423,6 +534,101 @@ IDs distintos: 4000 de 4000
 ## incidente-ids.log
 
 {{quiz:c3-incident-2}}
+
+# Um contador, ou um por thread {track=python}
+
+- Uma trava para um contador que toda thread escreve: todas fazem fila nela, e a fila custa mais que a soma.
+- Uma célula por thread (threading.local mais uma lista das células): cada thread soma na sua e só a leitura percorre todas. A soma não é uma foto atômica.
+- Métrica muito escrita e pouco lida: células. ID único: um contador sob trava, ou uma sequência do banco.
+
+## ideia.md
+
+```md
+# Quando uma trava engasga
+Todo `with lock:` no mesmo contador faz as threads se revezarem.
+**Células**: cada thread ganha sua própria lista de um número, guardada em `threading.local`.
+A lista das células é compartilhada, então registrar uma nova usa a trava. Somar depois, não.
+`somar()` percorre as células: barato, mas não é uma foto atômica enquanto há escritas.
+Para um número exato neste instante, fique com um contador só e leia sob a mesma trava que o escreve.
+```
+
+```notes
+3 = "`threading.local` dá a cada thread os seus próprios atributos sob o mesmo nome de objeto."
+```
+
+```panel
+kind = "table"
+title = "Qual contador"
+header = ["Preciso de", "Uso"]
+rows = [
+  ["métrica muito escrita, lida a cada coleta", "uma célula por thread, somadas na leitura"],
+  ["próximo ID (Identifier) único", "um contador sob trava, ou uma sequência do banco"],
+]
+```
+
+## contadores.py
+
+```python
+import threading
+
+
+class ContadorEmCelulas:
+    def __init__(self):
+        self._local = threading.local()
+        self._celulas = []
+        self._trava = threading.Lock()  # para a lista de células
+
+    def incrementar(self):
+        celula = getattr(self._local, "celula", None)
+        if celula is None:  # primeira vez nesta thread
+            celula = self._local.celula = [0]
+            with self._trava:
+                self._celulas.append(celula)
+        celula[0] += 1
+
+    def somar(self):
+        with self._trava:
+            return sum(celula[0] for celula in self._celulas)
+
+
+acessos = ContadorEmCelulas()  # métrica
+proximo_id = 0  # gerador de ID
+id_trava = threading.Lock()
+ids = []
+
+
+def trabalhar():
+    global proximo_id
+    for _ in range(1000):
+        acessos.incrementar()
+        with id_trava:
+            proximo_id += 1
+            meu = proximo_id
+        ids.append(meu)
+
+
+tarefas = [threading.Thread(target=trabalhar) for _ in range(4)]
+for t in tarefas:
+    t.start()
+for t in tarefas:
+    t.join()
+print(f"Células: {acessos.somar()} de 4000")
+print(f"IDs distintos: {len(set(ids))} de 4000")
+```
+
+```output
+Células: 4000 de 4000
+IDs distintos: 4000 de 4000
+```
+
+```notes
+35 = "O ID é pego dentro da trava: cada thread recebe um número diferente. Uma célula não consegue distribuir um."
+44 = "Exato aqui porque as threads já terminaram. Durante as escritas, não seria."
+```
+
+## incidente-ids.log
+
+{{quiz:c3-incident-3}}
 
 # ConcurrentHashMap: travar a gaveta
 
@@ -630,6 +836,97 @@ em fatias: 800000 de 800000
 46 = "8 threads x 100.000 sobre 1.000 chaves: nenhuma contagem se perde."
 ```
 
+# Um dict compartilhado entre threads {track=python}
+
+- A stdlib não tem mapa concorrente: é um dict comum mais uma Lock que você segura em volta de cada passo composto.
+- Uma chamada de método num dict pode ser segura sozinha; "olhar e depois gravar" são duas chamadas, e outra thread cabe entre elas.
+- Conferir e gravar vão no mesmo `with`: soltar a trava entre os dois tem a mesma corrida do total += 1.
+
+## ideia.md
+
+```md
+# Trave o passo inteiro
+Um armário de aço com uma chave só. Quem procura uma pasta e arquiva uma nova precisa ficar com a chave nas duas coisas.
+A stdlib não tem mapa concorrente: compartilhe um `dict` e uma `threading.Lock`.
+`if chave not in cache:` e `cache[chave] = valor` são dois passos: precisam do **mesmo** bloco `with`.
+`Counter` também é um dict: `contagem[chave] += 1` lê e grava, então vai sob a trava.
+```
+
+```notes
+3 = "Pegar a trava num `with` e gravar em outro protege cada linha, não o par."
+```
+
+```panel
+kind = "table"
+title = "Passos compostos num dict compartilhado"
+header = ["Passo", "Sob uma trava só"]
+rows = [
+  ["carregar se faltar", "conferir, carregar e gravar"],
+  ["contar mais um", "ler, somar e gravar"],
+]
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-3}}
+
+## uma_busca.py
+
+```python
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+
+buscas = []
+
+
+def buscar(moeda):
+    buscas.append(moeda)
+    time.sleep(0.05)  # API lenta
+    return 545
+
+
+cache = {}
+trava_cache = Lock()
+
+
+def cotacao(moeda):
+    with trava_cache:  # conferir e gravar, um passo
+        if moeda not in cache:
+            cache[moeda] = buscar(moeda)
+        return cache[moeda]
+
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    list(pool.map(cotacao, ["EUR"] * 8))
+print(f"buscas na API: {len(buscas)} de 8 pedidos")
+
+contagem = Counter()
+trava_contagem = Lock()
+
+
+def apurar(_):
+    for i in range(10_000):
+        with trava_contagem:
+            contagem[i % 100] += 1
+
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    list(pool.map(apurar, range(8)))
+print(f"apurado: {contagem.total()} de 80000")
+```
+
+```output
+buscas na API: 1 de 8 pedidos
+apurado: 80000 de 80000
+```
+
+```notes
+20 = "As outras 7 threads esperam a 1ª carga e já encontram o valor."
+36 = "8 threads × 10.000 sobre 100 chaves: nenhuma contagem se perde."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A função do computeIfAbsent segura a gaveta: carga lenta trava outras chaves; a saída é um CompletableFuture por chave ou o AsyncCache do Caffeine.
@@ -700,5 +997,40 @@ rows = [
   ["um mapa compartilhado", "`Mutex<HashMap>`, em fatias quando disputar"],
   ["um mapa ordenado compartilhado", "`Mutex<BTreeMap>`"],
   ["um valor calculado uma vez e lido por todos", "`OnceLock`"],
+]
+```
+
+# A fundo: carga lenta, cache e versões {track=python}
+
+- Uma carga lenta dentro da trava única faz todas as outras chaves esperarem. A saída: a trava só acha ou cria um Future para a chave, e a carga roda fora dela.
+- Um dict usado como cache não remove nada: precisa de limite de tamanho e de validade. O `functools.lru_cache` limita o tamanho e não tem validade.
+- Compara e troca confere o valor, não a história: no ABA o valor volta a ser A e passa; o conserto é um número de versão junto do valor.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-3}}
+
+## versoes.md
+
+```md
+# ABA: compara e troca confere o valor, não a história
+T1 lê **A**. T2 troca A por B e depois B de volta para A. O `comparar_e_trocar` de T1 vê A e passa.
+Num contador não faz mal: 5 é 5.
+Numa lista de vagas reaproveitadas, "a cabeça ainda é a vaga 7" não diz para onde a vaga 7 aponta agora.
+Conserto: guardar `(valor, versao)` juntos, somar um na versão a cada gravação e comparar os dois.
+```
+
+```notes
+4 = "Um Future é uma caixa para um resultado que ainda não chegou: quem vier depois espera nele."
+```
+
+```panel
+kind = "table"
+title = "Escolha a ferramenta"
+header = ["Preciso de", "Uso"]
+rows = [
+  ["mapa compartilhado", "`dict` e uma `Lock`"],
+  ["valor carregado uma vez e esperado por muitos", "um `Future` por chave"],
+  ["memória limitada de uma função pura", "`functools.lru_cache`"],
 ]
 ```

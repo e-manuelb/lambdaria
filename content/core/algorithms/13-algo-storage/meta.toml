@@ -31,6 +31,11 @@ track = "rust"
 name = "mini_lsm.rs"
 command = "cargo run --bin mini_lsm"
 
+[[chapters.files.variants]]
+track = "python"
+name = "mini_lsm.py"
+command = "python3 mini_lsm.py"
+
 [[chapters]]
 index = 2
 
@@ -70,6 +75,11 @@ track = "rust"
 name = "folhas.rs"
 command = "cargo run --bin folhas"
 
+[[chapters.files.variants]]
+track = "python"
+name = "folhas.py"
+command = "python3 folhas.py"
+
 [[chapters.files]]
 name = "incidente-insert.log"
 role = "incident"
@@ -94,6 +104,11 @@ command = "java Placar.java"
 track = "rust"
 name = "placar.rs"
 command = "cargo run --bin placar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "placar.py"
+command = "python3 placar.py"
 
 [[chapters]]
 index = 5

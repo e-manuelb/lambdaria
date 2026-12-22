@@ -192,6 +192,66 @@ compactado: {"b": "2", "c": "1", "d": "1"}
 39 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
 ```
 
+```python name=mini_lsm.py
+from collections import deque
+from types import MappingProxyType
+
+TOMBSTONE = "<tombstone>"
+
+
+class Lsm:
+    def __init__(self):
+        self.memtable = {}
+        # frente = SSTable mais nova
+        self.sstables = deque()
+
+    def put(self, k, v):
+        self.memtable[k] = v
+        if len(self.memtable) == 2:  # cheia: descarrega
+            cheia = dict(sorted(self.memtable.items()))
+            self.sstables.appendleft(MappingProxyType(cheia))
+            self.memtable = {}
+
+    def get(self, k):
+        v = self.memtable.get(k)
+        for tabela in self.sstables:  # da mais nova
+            if v is not None:
+                break
+            v = tabela.get(k)
+        return None if v == TOMBSTONE else v
+
+
+lsm = Lsm()
+lsm.put("a", "1"); lsm.put("b", "1")
+lsm.put("b", "2"); lsm.put("c", "1")
+lsm.put("a", TOMBSTONE); lsm.put("d", "1")  # apaga a
+print("SSTables:", len(lsm.sstables))
+for k in ["a", "b", "c"]:
+    print(f"{k} = {lsm.get(k)}")
+print("b antigo ainda no disco:", lsm.sstables[-1].get("b"))
+# compactação: da mais velha para a mais nova
+junto = {}
+for tabela in reversed(lsm.sstables):
+    junto |= tabela
+junto = {k: v for k, v in sorted(junto.items()) if v != TOMBSTONE}
+print("compactado:", junto)
+```
+
+```output
+SSTables: 3
+a = None
+b = 2
+c = 1
+b antigo ainda no disco: 1
+compactado: {'b': '2', 'c': '1', 'd': '1'}
+```
+
+```notes
+17 = "**Flush**: `MappingProxyType` é uma visão somente leitura de uma cópia que só ela tem. Daqui em diante, ninguém altera essa SSTable."
+22 = "Da mais nova para a mais velha; a primeira que tiver a chave decide. Um Bloom filter por arquivo pula as que com certeza não a têm."
+32 = "Apagar não remove nada: grava um tombstone. O próximo capítulo explica por quê."
+```
+
 # Apagar é escrever uma tumba
 
 - SSTable não muda: atualizar grava a versão nova, apagar grava uma tumba.
@@ -335,7 +395,7 @@ aleatória 1462 folhas,  68% cheias, 723 tocadas
 ```
 
 ```notes
-18 = "Folhas tocadas no fim: as páginas que precisam estar na memória."
+18 = "Folhas tocadas no fim."
 21 = "Split na ponta direita: a folha cheia fica cheia e a nova começa só com a chave nova. Sequência não deixa folha meio vazia."
 24 = "Split no meio: duas folhas pela metade, no índice todo."
 45 = "Semente fixa para repetir a saída; faz o papel do `UUID.randomUUID()`."
@@ -404,10 +464,68 @@ aleatoria 1462 folhas,  68% cheias, 723 tocadas
 ```
 
 ```notes
-32 = "Folhas tocadas no fim: as páginas que precisam estar na memória."
+32 = "Folhas tocadas no fim."
 37 = "Split na ponta: a folha cheia fica cheia e a nova começa só com a chave nova. Sem folha meio vazia."
 38 = "Split no meio: duas folhas pela metade, no índice todo."
 51 = "Semente fixa, para repetir a saída; faz o papel de um UUID v4."
+```
+
+```python name=folhas.py
+from bisect import bisect_right, insort
+
+CAP = 100  # chaves/folha
+
+
+# gerador fixo, para a saída repetir
+def longos_aleatorios(semente, n):
+    estado = semente ^ 0x5DEECE66D
+    for _ in range(n):
+        partes = []
+        for _ in range(2):
+            estado = (estado * 0x5DEECE66D + 0xB) % 2**48
+            parte = estado >> 16
+            partes.append(parte - 2**32 if parte >= 2**31 else parte)
+        valor = (partes[0] << 32) + partes[1]
+        yield (valor + 2**63) % 2**64 - 2**63
+
+
+def inserir(nome, chaves):
+    # menor chave de cada folha, e as folhas
+    inicios, folhas = [-(2**63)], [[]]
+    tocadas = set()
+    n = len(chaves)
+    for i, k in enumerate(chaves):
+        pos = bisect_right(inicios, k) - 1
+        folha = folhas[pos]
+        insort(folha, k)
+        if i >= n - 1000:
+            tocadas.add(inicios[pos])
+        if len(folha) <= CAP:
+            continue
+        ponta = k == folha[-1] and pos == len(folhas) - 1
+        corte = CAP if ponta else CAP // 2
+        inicios.insert(pos + 1, folha[corte])
+        folhas.insert(pos + 1, folha[corte:])
+        del folha[corte:]
+    cheio = 100 * n / (len(folhas) * CAP)
+    print(f"{nome:<9} {len(folhas):4} folhas, {cheio:3.0f}% cheias,"
+          f" {len(tocadas):3} tocadas")
+
+
+n = 100_000
+inserir("crescente", range(n))  # bigint, v7
+inserir("aleatoria", list(longos_aleatorios(42, n)))  # UUID v4
+```
+
+```output
+crescente 1000 folhas, 100% cheias,  11 tocadas
+aleatoria 1462 folhas,  68% cheias, 723 tocadas
+```
+
+```notes
+29 = "Folhas tocadas no fim."
+33 = "Divisão na ponta: a folha cheia continua cheia e a nova começa só com a chave nova. Fora da ponta, a divisão no meio deixa duas metades."
+44 = "Semente fixa, para repetir a saída; faz o papel de um UUID v4. `uuid.uuid7()` seria ordenado no tempo, como as chaves crescentes."
 ```
 
 ```panel
@@ -547,6 +665,55 @@ abaixo de 600: [(455, "davi"), (505, "gil")]
 7 = "Um `BTreeMap` atrás de um `Mutex`: a std do Rust não tem skip list concorrente (ela vem em crates como a crossbeam-skiplist). Inserir e buscar custam O(log n)."
 13 = "Sete threads gravam, mas o `Mutex` faz um `insert` de cada vez: aqui a trava é global, ao contrário da skip list."
 20 = "O mapa já está em ordem: o top 3 é andar de trás para a frente."
+```
+
+```python name=placar.py
+from bisect import bisect_left, bisect_right, insort
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+
+# pontos -> jogador, e os pontos em ordem
+placar = {}
+ordem = []
+lock = Lock()
+
+
+def jogar(nome, pontos):
+    with lock:
+        placar[pontos] = nome
+        insort(ordem, pontos)
+
+
+jogadas = [("ana", 870), ("bia", 640), ("caio", 910),
+         ("davi", 455), ("eva", 780), ("fabio", 720), ("gil", 505)]
+with ThreadPoolExecutor(max_workers=7) as pool:
+    for nome, pontos in jogadas:
+        pool.submit(jogar, nome, pontos)
+# sair do bloco espera todas as threads
+
+
+def mostrar(pontos):
+    return [(p, placar[p]) for p in pontos]
+
+
+print("top 3:", mostrar(ordem[:-4:-1]))
+baixo, alto = bisect_left(ordem, 600), bisect_right(ordem, 800)
+print("600 a 800:", mostrar(ordem[baixo:alto]))
+print("abaixo de 600:", mostrar(ordem[:baixo]))
+print("1º acima de 700:", ordem[bisect_left(ordem, 700)])
+```
+
+```output
+top 3: [(910, 'caio'), (870, 'ana'), (780, 'eva')]
+600 a 800: [(640, 'bia'), (720, 'fabio'), (780, 'eva')]
+abaixo de 600: [(455, 'davi'), (505, 'gil')]
+1º acima de 700: 720
+```
+
+```notes
+14 = "A stdlib do Python não tem skip list: a lista ordenada com `insort` acha o lugar em O(log n), mas deslocar os itens custa O(n)."
+12 = "Uma trava global: um `jogar` roda de cada vez, diferente da skip list."
+29 = "As chaves já estão em ordem: o top 3 é andar de trás para a frente."
 ```
 
 ```panel
