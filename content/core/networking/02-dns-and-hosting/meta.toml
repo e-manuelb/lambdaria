@@ -31,6 +31,11 @@ track = "rust"
 name = "resolvedor.rs"
 command = "cargo run --bin resolvedor"
 
+[[chapters.files.variants]]
+track = "python"
+name = "resolvedor.py"
+command = "python3 resolvedor.py"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -83,6 +88,32 @@ name = "incidente-failover-banco.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-2"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cache_de_dns.py"
+role = "example"
+lang = "python"
+command = "python3 cache_de_dns.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-failover-banco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-3"
 
 [[chapters]]
 index = 3

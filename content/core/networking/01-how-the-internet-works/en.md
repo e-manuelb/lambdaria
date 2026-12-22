@@ -116,6 +116,31 @@ reused: 34 ms
 11 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
 ```
 
+```python name=first_byte.py
+RTT = 34  # ms, round trip
+
+
+# ttfb = TTFB, Time To First Byte
+# (time until the 1st byte) = RTT x waits
+def ttfb(tcp: int, tls: int, http: int) -> int:
+    return RTT * (tcp + tls + http)
+
+
+print(f"new, TLS 1.3: {ttfb(1, 1, 1)} ms")
+print(f"new, TLS 1.2: {ttfb(1, 2, 1)} ms")
+print(f"reused: {ttfb(0, 0, 1)} ms")
+```
+
+```output
+new, TLS 1.3: 102 ms
+new, TLS 1.2: 136 ms
+reused: 34 ms
+```
+
+```notes
+11 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -220,6 +245,33 @@ ConnectionRefused
 
 ```notes
 5 = "At once, not after 2 s: RST. That separates refused from timeout."
+```
+
+```python name=refused.py
+import socket
+
+with socket.create_server(("127.0.0.1", 0)) as server:
+    target = server.getsockname()
+    with socket.create_connection(target):
+        print("up: connected")
+# server closed: nobody listens anymore
+
+try:
+    socket.create_connection(target, timeout=2)  # connect timeout
+except ConnectionRefusedError as e:
+    print(f"down: {type(e).__name__}")
+    print(f"msg: {e.strerror}")
+```
+
+```output
+up: connected
+down: ConnectionRefusedError
+msg: Connection refused
+```
+
+```notes
+10 = "At once: a TCP RST (reset) came back."
+11 = "Other layers: `socket.gaierror` (DNS), `TimeoutError` (silence), `ssl.SSLError` (TLS)."
 ```
 
 ```panel
@@ -409,6 +461,59 @@ one shared client: 1 connection
 57 = "The trap in practice: 8 clients, 8 empty pools, 8 connections."
 ```
 
+```python name=connections.py
+import http.client
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ports: set[int] = set()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # keeps the connection open
+
+    def do_GET(self) -> None:
+        ports.add(self.client_address[1])
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+def get(client: http.client.HTTPConnection) -> None:
+    client.request("GET", "/")
+    client.getresponse().read()
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+
+clients = [http.client.HTTPConnection(*server.server_address) for _ in range(8)]
+for client in clients:
+    get(client)
+print(f"new client per call: {len(ports)} connections")
+
+ports.clear()
+shared = http.client.HTTPConnection(*server.server_address)
+for _ in range(8):
+    get(shared)
+print(f"one shared client: {len(ports)} connection")
+server.shutdown()
+```
+
+```output
+new client per call: 8 connections
+one shared client: 1 connection
+```
+
+```notes
+9 = "The default is HTTP/1.0, which closes after each response. Keep-alive needs 1.1."
+12 = "Each TCP connection uses a different source port on the client: counting ports is counting connections."
+29 = "`HTTPConnection` is one connection: 8 objects, 8 connections, even against the same host."
+```
+
 # Deadlines and incidents
 
 - Every client has a connect and read timeout below its caller's deadline; without them, a slow partner holds the threads.
@@ -561,6 +666,67 @@ cause: WouldBlock
 28 = "**Connect timeout**: bounds the TCP and, over HTTPS, the TLS."
 29 = "**Read timeout**: deadline of each read. Expires as `WouldBlock` on Unix, `TimedOut` on Windows."
 47 = "An input/output failure (timeout, refused, reset) arrives as an `io::Error`; the `ErrorKind` says which."
+```
+
+```python name=http_client.py
+import http.client
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Shipping:
+    def __init__(self, host: str, port: int) -> None:
+        self.host, self.port = host, port
+
+    def get(self, path: str) -> str:
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=2)
+        try:
+            conn.connect()
+            conn.sock.settimeout(1)
+            conn.request("GET", path)
+            return conn.getresponse().read().decode()
+        finally:
+            conn.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path == "/slow":
+            time.sleep(3)
+        body = b"R$ 19.90"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+shipping = Shipping(*server.server_address)
+
+print(f"fast: {shipping.get('/fast')}")
+t0 = time.monotonic()
+try:
+    shipping.get("/slow")
+except OSError as e:
+    print(f"slow: gave up after {round(time.monotonic() - t0)} s")
+    print(f"cause: {type(e).__name__}")
+```
+
+```output
+fast: R$ 19.90
+slow: gave up after 1 s
+cause: TimeoutError
+```
+
+```notes
+12 = "**Connect timeout**: bounds the TCP and, over HTTPS, the TLS."
+15 = "**Read timeout**: the deadline of each blocking read, not of the whole response."
+44 = "4xx and 5xx don't raise: check `status`."
 ```
 
 ```panel
