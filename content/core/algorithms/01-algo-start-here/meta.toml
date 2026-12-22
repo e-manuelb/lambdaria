@@ -37,6 +37,11 @@ track = "python"
 name = "contar_passos.py"
 command = "python3 contar_passos.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "contar_passos.go"
+command = "go run contar_passos.go"
+
 [[chapters]]
 index = 2
 
@@ -60,6 +65,11 @@ command = "cargo run --bin estimar"
 track = "python"
 name = "estimar.py"
 command = "python3 estimar.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "estimar.go"
+command = "go run estimar.go"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -96,6 +106,11 @@ command = "cargo run --bin interseccao"
 track = "python"
 name = "interseccao.py"
 command = "python3 interseccao.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "interseccao.go"
+command = "go run interseccao.go"
 
 [[chapters]]
 index = 4

@@ -86,6 +86,32 @@ role = "trap"
 lang = "python"
 slot = "c1-trap-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "proxy_confiavel.go"
+role = "example"
+lang = "go"
+command = "go run proxy_confiavel.go"
+
+[[chapters.variants.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-4"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-4"
+
 [[chapters]]
 index = 2
 
@@ -109,6 +135,11 @@ command = "cargo run --bin mini_proxy"
 track = "python"
 name = "mini_proxy.py"
 command = "python3 mini_proxy.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "mini_proxy.go"
+command = "go run mini_proxy.go"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -139,6 +170,11 @@ command = "cargo run --bin balanceador"
 track = "python"
 name = "balanceador.py"
 command = "python3 balanceador.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "balanceador.go"
+command = "go run balanceador.go"
 
 [[chapters.files]]
 name = "upstream.conf"
@@ -190,3 +226,8 @@ command = "cargo run --bin hash_anel"
 track = "python"
 name = "hash_anel.py"
 command = "python3 hash_anel.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "hash_anel.go"
+command = "go run hash_anel.go"

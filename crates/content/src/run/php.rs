@@ -39,10 +39,13 @@ use regex::Regex;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use super::Exit;
+use super::cache;
+use super::child;
 use super::rust::member_name;
 use super::{
     Example, Outcome, Reading, Runner, RunnerKind, Verdict, database_name, judge, normalize, psql,
-    run_contained_with_timeout, run_with_timeout,
+    run_with_timeout,
 };
 use crate::error::RunError;
 
@@ -113,10 +116,9 @@ pub const INI_SETTINGS: [&str; 11] = [
 
 /// The cache folder: Composer's downloads and the runner's `HOME`.
 pub fn cache_dir() -> PathBuf {
-    match env::var_os(CACHE_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-php-examples-cache"),
-    }
+    cache::resolve(env::var_os(CACHE_VAR), || {
+        env::temp_dir().join("lambdaria-php-examples-cache")
+    })
 }
 
 /// The pin table: each pin name with the namespace prefixes it allows.
@@ -660,6 +662,7 @@ pub fn read(mode: &Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded
     Reading {
         actual: compared(&actual),
         ends_as_recorded: ends,
+        expected_exit: Exit::Code(expected_code),
         clean: ends,
     }
 }
@@ -776,7 +779,7 @@ impl PhpRunner {
 
     /// `php -n -c <ini>` with the cleaned environment.
     fn command(&self, ini: &Path) -> Command {
-        let mut command = clean(Command::new(&self.php), &self.home());
+        let mut command = clean(child::command(&self.php, &[]), &self.home());
         command.arg("-n").arg("-c").arg(ini);
         command
     }
@@ -855,6 +858,7 @@ impl PhpRunner {
             deadline.saturating_duration_since(Instant::now()),
         )? {
             Outcome::TimedOut => Err(RunError::PhpPrepareTimedOut),
+            Outcome::TooMuchOutput => Err(RunError::PrepareTooMuchOutput),
             Outcome::Finished {
                 code,
                 stdout,
@@ -1199,6 +1203,7 @@ impl Runner for PhpRunner {
         if let Some(finding) = self.findings.get(&index) {
             return Ok(Verdict::Mismatch {
                 code: None,
+                expected_exit: Exit::Any,
                 expected: normalize(&recorded),
                 actual: normalize(&finding.output),
                 stderr: finding.why.to_string(),
@@ -1226,7 +1231,7 @@ impl Runner for PhpRunner {
         // Book ch. 16 (concurrency): the example is a separate process; a
         // timeout stops its whole group, forked children included, and so
         // does a normal end or an error.
-        let outcome = run_contained_with_timeout(
+        let outcome = run_with_timeout(
             process,
             &dir.join("stdout.txt"),
             &dir.join("stderr.txt"),

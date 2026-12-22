@@ -423,12 +423,9 @@ trait (unchanged). Its data is in `crates/content/data/python-examples/`.
 - Each example runs in its own folder `ex-<index>/` (the same name as a
   Rust member), its file written under the heading's name, with the
   environment's `bin/` first on `PATH` and `VIRTUAL_ENV` set to it.
-- **The cleaned environment.** Every inherited `PYTHON*` variable
-  (`PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONWARNINGS`, `PYTHONHASHSEED`, ...),
-  the tools' own (`PYTEST_*`, `MYPY*`, `RUFF_*`), anything that forces
-  colors (`FORCE_COLOR`, `PY_COLORS`, `CLICOLOR_FORCE`), `VIRTUAL_ENV`,
-  `CONDA_PREFIX`, `COLUMNS`, `LINES`, `XDG_CONFIG_HOME` and `DATABASE_URL`
-  are removed. The runner sets `PYTHONDONTWRITEBYTECODE=1`,
+- **The environment** is built from a list (see "Hardening" below), so no
+  `PYTHON*`, `PYTEST_*`, `MYPY*`, `RUFF_*` or color variable of the machine
+  reaches an example. The runner sets `PYTHONDONTWRITEBYTECODE=1`,
   `PYTHON_COLORS=0`, `NO_COLOR=1`, `COLUMNS=80` (pytest's `====` lines),
   `MYPY_CACHE_DIR` inside the example's folder, `HOME` and
   `XDG_CONFIG_HOME` inside it too (so no user Ruff or mypy config is
@@ -639,14 +636,13 @@ belong to it.
   `PATH`. Tools run from `<work>/node_modules/.bin/<tool>`, with the
   command's words as arguments: `npx` is never called, so nothing can be
   downloaded, and there is no shell.
-- **The cleaned environment.** Every inherited `NODE_*` variable
-  (`NODE_OPTIONS`, `NODE_PATH`, `NODE_ENV`, `NODE_DEBUG`,
-  `NODE_EXTRA_CA_CERTS`, ...) and `ESLINT_*` variable, `FORCE_COLOR`,
-  `CLICOLOR_FORCE`, `CI`, `BUILD_NUMBER`, `DATABASE_URL` and `LC_ALL` are
-  removed. The runner sets `NO_COLOR=1`, `NODE_DISABLE_COLORS=1`,
-  `TZ=UTC` and `LANG=C.UTF-8`. Official Node builds carry full ICU, so
-  `Intl` output with an explicit locale is the same everywhere; an example
-  that formats with the default locale prints what `C.UTF-8` gives.
+- **The environment** is built from a list (see "Hardening" below), so no
+  `NODE_*` or `ESLINT_*` variable, color switch or `CI` of the machine
+  reaches an example. The runner sets `NO_COLOR=1`,
+  `NODE_DISABLE_COLORS=1`, `TZ=UTC` and `LANG=C.UTF-8`. Official Node builds
+  carry full ICU, so `Intl` output with an explicit locale is the same
+  everywhere; an example that formats with the default locale prints what
+  `C.UTF-8` gives.
 - The timeout is the shared 30 s per example run. `prepare` (`npm ci`
   and the batch `tsc`) has its own limit, 10 minutes for the whole set
   (`PREPARE_LIMIT`).
@@ -824,10 +820,9 @@ test names and Cargo's filters match substrings.
   needs a `go test` shape, and only a test file may have one. The working
   directory is the example's folder; `go` is the pinned release's
   absolute path, started without a shell.
-- **The cleaned environment.** Every inherited `GO*` variable (`GOFLAGS`,
-  `GOOS`, `GOARCH`, `GOEXPERIMENT`, `GODEBUG`, `GOPROXY`, ...) and `CGO_*`
-  variable, the variables that force colors, `CI`, `BUILD_NUMBER`,
-  `DATABASE_URL` and `LC_ALL` are removed. The runner sets
+- **The environment** is built from a list (see "Hardening" below), so no
+  `GO*` or `CGO_*` variable of the machine reaches an example. The runner
+  sets
   `GOTOOLCHAIN=local`, `GOENV=off`, `GOWORK=off`, `GOFLAGS=-mod=readonly`,
   `GOCACHE` and `GOMODCACHE` (below), `CGO_ENABLED=0` (`1` for a race
   example: the race detector needs cgo), `TZ=UTC` and `LANG=C.UTF-8`. A
@@ -962,7 +957,53 @@ The Python, Kotlin, Go and C# caches default to `<lang>-examples` under
 elsewhere `$XDG_CACHE_HOME` or `~/.cache`; without a usable home folder,
 the temporary folder. The temporary folder was the default before, but macOS
 deletes old files there one by one, which left environments half installed.
-The `LAMBDARIA_*_EXAMPLES_CACHE` variables still win, so CI is unchanged.
+The `LAMBDARIA_*_EXAMPLES_CACHE` variables still win, so CI is unchanged. A
+variable that is set and empty counts as unset.
+
+## Hardening (2026-12-22)
+
+These rules hold for every runner.
+
+- **Environment from a list.** Every process that runs tools or example code,
+  preparation included (install, restore, build, static analysis), starts
+  from an empty environment (`run/child.rs`). It gets `PATH`, `HOME`,
+  `TMPDIR`, `LANG`, `TZ`, `SSL_CERT_FILE` and `SSL_CERT_DIR`, the few names
+  its toolchain needs, and what the runner sets itself. A token, a database
+  password or a `DATABASE_URL` of the job is not inherited; an example with a
+  database gets only its own. A test fails when a runner builds a command
+  outside that module (`psql`, the runner's own tool, is the exception).
+  Proxy variables are not inherited either. **This is not a sandbox:** the
+  example still runs as the same user, can read that user's files and, on
+  Linux, the environment of its parent in `/proc`.
+- **Output limit.** A program may write up to 16 MiB to each of stdout and
+  stderr. They go to files whose size is watched while it runs; past the
+  limit its process group is killed and the verdict says so. The runner never
+  reads more than the limit of those two streams into memory, and a file never
+  blocks a writer the way a full pipe does. The limit does not cover other
+  files: the answer file of a workshop exercise, written by its harness, is
+  read whole.
+- **Process group.** Every example run, and every preparation step with a time
+  limit, leads its own group, which is killed when it ends for any reason, so
+  background processes do not outlive it.
+- **Signals.** A group of its own gets no Ctrl-C from the terminal, so
+  `run-examples` catches `SIGINT`, `SIGTERM` and `SIGHUP`, kills every running
+  group and exits with 128 plus the signal number (`run/groups.rs`, with the
+  `signal-hook` crate, MIT OR Apache-2.0, so no `unsafe`). Limits: `SIGKILL`
+  cannot be caught; a program that leaves its group (`setsid`) is not reached;
+  the short helpers that stay in the tool's group (Maven's dependency copy,
+  `psql`, version queries) get a terminal's Ctrl-C but not a signal sent to the
+  tool alone; and `SIGHUP` stops a run even under `nohup`.
+- **Exit codes.** A mismatch reports the expected exit code (or "non-zero")
+  next to the actual one. A `varies` example that does not finish cleanly is
+  reported as such, with its exit code: its output is never compared.
+- **C#:** MSBuild node reuse, the MSBuild server and shared compilation are
+  off, so no build server stays running. The examples' root has its own
+  `Directory.Build.props`, `Directory.Build.targets`,
+  `Directory.Packages.props` and an empty `Directory.Build.rsp`, so MSBuild
+  stops there and never reads those files from the folders above the cache.
+- **Kotlin:** the compiled classes are copied to the run's work folder before
+  running, because `codeSource.location.path` is URL-encoded and a cache path
+  with a space or an accent would break a lesson that reads it.
 
 ## C# (C6 Task 1, 2026-12-14)
 
@@ -1038,8 +1079,8 @@ the timeout. There is no compile cache; CI caches only the NuGet packages.
 - Outside `csharp-fundamentals`, warnings fail the example.
 - Normalized: ANSI codes, the work folder and `/tmp` spellings, the
   `[project.csproj]` suffix, the SDK welcome and build chatter, xUnit
-  durations, IDs and version header. The environment drops every inherited
-  `DOTNET_*`/`MSBUILD*`/`NUGET_*` variable and forces English SDK messages.
+  durations, IDs and version header. The environment is built from a list
+  (see "Hardening" below) and forces English SDK messages.
 
 ### Database, varies and tests
 

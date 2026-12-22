@@ -336,7 +336,7 @@ fn give(ctx: Ctx, track: Track) {
 
 /// Moves the focus to the element `id`, if the redrawn list left it
 /// nowhere; a player who went on to something else keeps their place.
-fn take_focus(id: &str) {
+pub(super) fn take_focus(id: &str) {
     let nowhere = document()
         .active_element()
         .is_none_or(|active| active.tag_name() == "BODY");
