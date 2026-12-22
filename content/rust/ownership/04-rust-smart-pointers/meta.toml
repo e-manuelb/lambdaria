@@ -132,3 +132,9 @@ name = "lampada_cell.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin lampada_cell"
+
+[[chapters.files]]
+name = "incidente-rc-na-thread.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

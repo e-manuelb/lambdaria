@@ -389,6 +389,10 @@ error: could not compile `sum_without_type` (bin "sum_without_type") due to 1 pr
 3 = "Nothing says which type `sum` should build, so the compiler asks. `let total: i32` fixes it."
 ```
 
+## incidente-pares-trocados.log
+
+{{quiz:c3-incident-1}}
+
 # `collect` into `Vec`, `HashMap`, `String` and `Result`
 
 - `collect` builds a collection from the items, and the target type decides which.
