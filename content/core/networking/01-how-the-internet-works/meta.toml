@@ -37,6 +37,11 @@ track = "python"
 name = "primeiro_byte.py"
 command = "python3 primeiro_byte.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "primeiro_byte.go"
+command = "go run primeiro_byte.go"
+
 [[chapters.files]]
 name = "incidente-regiao.log"
 role = "incident"
@@ -66,6 +71,11 @@ command = "cargo run --bin recusa"
 track = "python"
 name = "recusa.py"
 command = "python3 recusa.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "recusa.go"
+command = "go run recusa.go"
 
 [[chapters.files]]
 name = "incidente-deploy.log"
@@ -103,6 +113,11 @@ track = "python"
 name = "conexoes.py"
 command = "python3 conexoes.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "conexoes.go"
+command = "go run conexoes.go"
+
 [[chapters]]
 index = 4
 
@@ -128,6 +143,11 @@ command = "cargo run --bin cliente_http"
 track = "python"
 name = "cliente_http.py"
 command = "python3 cliente_http.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cliente_http.go"
+command = "go run cliente_http.go"
 
 [[chapters.files]]
 name = "incidente-2.log"

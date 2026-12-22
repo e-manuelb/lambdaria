@@ -247,6 +247,118 @@ no proxy: 198.51.100.9
 
 {{quiz:c1-trap-3}}
 
+# Two halves: the proxy tells, your code trusts {track=go}
+
+- Nginx terminates TLS and forwards to your Go server over plain HTTP. To your code, whoever connected was Nginx.
+- The client IP and https only arrive in X-Forwarded-*. Nginx sends them, and your code decides whether to believe them.
+- The 1st IP in X-Forwarded-For is written by the client. I walk from right to left and trust only the proxies on my list.
+
+## ideia.md
+
+```md
+# The doorman and the two halves
+- **Nginx** is the **reverse proxy**: it terminates **TLS** (Transport Layer Security) and forwards to your server.
+- To your code, whoever connected was Nginx (10.0.0.5), over `http`: in Go, that's the IP inside `r.RemoteAddr`.
+- The client **IP** (Internet Protocol) and the `https` only arrive in `X-Forwarded-For` and `-Proto`.
+- Half 1: Nginx sends (`proxy_set_header ... $scheme`).
+- Half 2: your handler reads them, only when the IP in `RemoteAddr` is a proxy you listed.
+```
+
+```notes
+2 = "A reverse proxy works for the server. The common (forward) one works for the client."
+4 = "`$proxy_add_x_forwarded_for` only appends the IP of whoever connected to the **end** of the list. The start comes from the client."
+```
+
+```panel
+kind = "list"
+title = "Whom to trust"
+items = [
+  "Compare whoever connected with your list. If it isn't there, ignore every X-Forwarded-*.",
+  "Read from right to left and stop at the first IP that isn't trusted.",
+  "`r.Header.Get` returns only the first header line: `r.Header.Values` returns all of them.",
+]
+```
+
+## trusted_proxy.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"strings"
+)
+
+// the only proxies allowed to speak for a client
+var proxies = []netip.Addr{
+	netip.MustParseAddr("10.0.0.5"),
+	netip.MustParseAddr("10.0.0.6"),
+}
+
+func clientIP(r *http.Request) netip.Addr {
+	peer := netip.MustParseAddrPort(r.RemoteAddr)
+	current := peer.Addr() // who opened the connection
+	if !slices.Contains(proxies, current) {
+		return current // not our proxy: the header is fiction
+	}
+	xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	for _, hop := range slices.Backward(strings.Split(xff, ",")) {
+		ip, err := netip.ParseAddr(strings.TrimSpace(hop))
+		if err != nil {
+			break
+		}
+		current = ip
+		if !slices.Contains(proxies, current) {
+			break // the first one that isn't ours is the client
+		}
+	}
+	return current
+}
+
+func request(peer, xff string) *http.Request {
+	r := httptest.NewRequest("GET", "/login", nil)
+	r.RemoteAddr = peer + ":51000"
+	r.Header.Set("X-Forwarded-For", xff)
+	return r
+}
+
+func main() {
+	proxy, direct := "10.0.0.5", "198.51.100.9"
+	fmt.Println("one proxy:",
+		clientIP(request(proxy, "200.150.10.7")))
+	fmt.Println("client forged:",
+		clientIP(request(proxy, "1.2.3.4, 200.150.10.7")))
+	fmt.Println("two proxies:",
+		clientIP(request(proxy, "200.150.10.7, 10.0.0.6")))
+	fmt.Println("no proxy:",
+		clientIP(request(direct, "1.2.3.4")))
+}
+```
+
+```output
+one proxy: 200.150.10.7
+client forged: 200.150.10.7
+two proxies: 200.150.10.7
+no proxy: 198.51.100.9
+```
+
+```notes
+22 = "Not your proxy: ignore the header."
+25 = "The nearest proxy wrote the last item."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-4}}
+
+## armadilha.go
+
+{{quiz:c1-trap-4}}
+
 # 502, 504, 499: who wrote the error
 
 - 500 is from Spring. 502 and 504 are written by the proxy, and the reason is in Nginx's error.log.
@@ -569,6 +681,96 @@ proxy.shutdown()
 65 = "Deploy, OOM, crash: nobody listens, and the refusal becomes 502."
 ```
 
+```go name=mini_proxy.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"time"
+)
+
+func app(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/slow" {
+		select {
+		case <-time.After(3 * time.Second):
+		case <-r.Context().Done(): // the proxy gave up
+			return
+		}
+	}
+	fmt.Fprintf(w, "app saw IP=%s proto=%s",
+		r.Header.Get("X-Forwarded-For"),
+		r.Header.Get("X-Forwarded-Proto"))
+}
+
+func fail(w http.ResponseWriter, r *http.Request, err error) {
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		w.WriteHeader(http.StatusGatewayTimeout)
+		io.WriteString(w, "Gateway Timeout")
+		return
+	}
+	var op *net.OpError
+	w.WriteHeader(http.StatusBadGateway)
+	if errors.As(err, &op) {
+		fmt.Fprint(w, "Bad Gateway: ", op.Err)
+	}
+}
+
+func call(base, path string) {
+	r, err := http.Get(base + path)
+	if err != nil {
+		panic(err)
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	fmt.Printf("%s -> %d | %s\n", path, r.StatusCode, b)
+}
+
+func main() {
+	back := httptest.NewServer(http.HandlerFunc(app))
+	target, err := url.Parse(back.URL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	proxy := httptest.NewServer(&httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Header.Set("X-Forwarded-For", "200.150.10.7")
+			r.Out.Header.Set("X-Forwarded-Proto", "https")
+		},
+		Transport: &http.Transport{
+			ResponseHeaderTimeout: time.Second,
+		},
+		ErrorHandler: fail,
+	})
+	defer proxy.Close()
+
+	call(proxy.URL, "/orders")
+	call(proxy.URL, "/slow")
+	back.Close() // deploy, OOM, crash
+	call(proxy.URL, "/orders")
+}
+```
+
+```output
+/orders -> 200 | app saw IP=200.150.10.7 proto=https
+/slow -> 504 | Gateway Timeout
+/orders -> 502 | Bad Gateway: connect: connection refused
+```
+
+```notes
+32 = "Gave up waiting: 504."
+37 = "Refused or went down: 502. Without an `ErrorHandler`, `ReverseProxy` answers 502 even for a timeout."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -743,6 +945,62 @@ fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
 13 = "Round robin: each one's turn, without looking at the load."
 15 = "Least connections: switches to whoever has the fewest requests in progress."
 25 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
+```
+
+```go name=load_balancer.go
+package main
+
+import "fmt"
+
+// ticks to serve: app-3 is 5x slower
+var duration = [3]int{1, 1, 5}
+
+func active(ends []int, t int) (n int) {
+	for _, end := range ends {
+		if end > t {
+			n++
+		}
+	}
+	return n
+}
+
+func run(name string, fewer bool) {
+	var freeAt, count, worst [3]int
+	var ends [3][]int
+	for t := range 60 { // 1 request/tick
+		target := t % 3 // each one's turn
+		if fewer {
+			for i := range 3 {
+				if active(ends[i], t) < active(ends[target], t) {
+					target = i
+				}
+			}
+		}
+		end := max(t, freeAt[target]) + duration[target]
+		freeAt[target] = end
+		ends[target] = append(ends[target], end)
+		count[target]++
+		worst[target] = max(worst[target], end-t)
+	}
+	fmt.Println(name, " requests", count,
+		" worst wait", worst, "ticks")
+}
+
+func main() {
+	run("round robin      ", false)
+	run("fewer connections", true)
+}
+```
+
+```output
+round robin        requests [20 20 20]  worst wait [1 1 43] ticks
+fewer connections  requests [30 20 10]  worst wait [1 1 5] ticks
+```
+
+```notes
+21 = "Round robin: each one's turn, without looking at the load."
+24 = "Least connections: switches to whoever has the fewest requests in progress."
+33 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
 ```
 
 ## upstream.conf
@@ -996,6 +1254,81 @@ ring: 24% moved
 6 = "Built-in `hash()` of a `str` changes on each run of Python, so two processes would disagree."
 31 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
 32 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
+```
+
+```go name=hash_ring.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"slices"
+)
+
+func hash(s string) uint64 {
+	f := fnv.New64a()
+	io.WriteString(f, s)
+	h := f.Sum64()
+	h ^= h >> 33 // mix the bits
+	h *= 0xff51afd7ed558ccd
+	return h ^ (h >> 33)
+}
+
+type point struct {
+	at     uint64
+	server int
+}
+
+func build(n int) []point {
+	var ring []point
+	for s := range n {
+		for v := range 100 { // virtual
+			key := fmt.Sprintf("srv%d#%d", s, v)
+			ring = append(ring, point{hash(key), s})
+		}
+	}
+	slices.SortFunc(ring, func(a, b point) int {
+		return cmp.Compare(a.at, b.at)
+	})
+	return ring
+}
+
+func owner(ring []point, key string) int {
+	i, _ := slices.BinarySearchFunc(ring, hash(key),
+		func(p point, h uint64) int {
+			return cmp.Compare(p.at, h)
+		})
+	return ring[i%len(ring)].server // close the ring
+}
+
+func main() {
+	with3, with4 := build(3), build(4)
+	simple, consistent := 0, 0
+	for i := range 10_000 {
+		key := fmt.Sprintf("tenant-%d", i)
+		if hash(key)%3 != hash(key)%4 {
+			simple++
+		}
+		if owner(with3, key) != owner(with4, key) {
+			consistent++
+		}
+	}
+	fmt.Printf("hash %% N: %d%% of the keys moved\n", simple/100)
+	fmt.Printf("ring: %d%% moved\n", consistent/100)
+}
+```
+
+```output
+hash % N: 75% of the keys moved
+ring: 24% moved
+```
+
+```notes
+11 = "`hash/maphash` takes a random seed: two instances would disagree. `hash/fnv` gives the same number everywhere."
+44 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
+52 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
 ```
 
 ```panel

@@ -241,6 +241,69 @@ with the Inexact trap: Inexact
 13 = "By default `quantize` rounds in silence. Trapping `Inexact` turns a lost digit into an error."
 ```
 
+```go name=discount.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// money as an integer: value * 10^4
+const scale = 10_000
+
+var errRounding = errors.New("rounding necessary")
+
+func text(v int64, places int) string {
+	p := int64(1)
+	for range places {
+		p *= 10
+	}
+	return fmt.Sprintf("%d.%0*d", v/p, places, v%p)
+}
+
+func halfEven(v int64) int64 {
+	q, r := v/100, v%100
+	if r > 50 || (r == 50 && q%2 == 1) {
+		q++
+	}
+	return q
+}
+
+func cents(v int64) (int64, error) {
+	if v%100 != 0 {
+		return 0, errRounding
+	}
+	return v / 100, nil
+}
+
+func main() {
+	fmt.Printf("float64: %.55f\n", 0.1)
+	fmt.Println("integer:", text(scale/10, 4))
+
+	amount := int64(19*scale + 9900) // 19.99
+	raw := amount - amount*10/100
+	fmt.Println("raw:", text(raw, 4))
+	fmt.Println("HALF_EVEN:", text(halfEven(raw), 2))
+	if _, err := cents(raw); err != nil {
+		fmt.Println("cents:", err)
+	}
+}
+```
+
+```output
+float64: 0.1000000000000000055511151231257827021181583404541015625
+integer: 0.1000
+raw: 17.9910
+HALF_EVEN: 17.99
+cents: rounding necessary
+```
+
+```notes
+37 = "`float64` carries the binary error along. Money is an integer or `math/big`, never a `float64`."
+44 = "Combined with the trap's ignored error, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -412,6 +475,65 @@ kg=0 capital=False: 0 -> 15
 ```notes
 11 = "The clean version changed kg=0: it used to return 0, now it charges the base."
 20 = "A characterization test doesn't say what is right: it says what changed."
+```
+
+```go name=characterization.go
+package main
+
+import "fmt"
+
+// version in production, no tests
+func legacy(kg int, capital bool) int {
+	if kg <= 0 {
+		return 0
+	}
+	return base(capital) + 2*kg
+}
+
+// "clean" version the assistant returned
+func cleaned(kg int, capital bool) int {
+	return base(capital) + 2*max(kg, 0)
+}
+
+func base(capital bool) int {
+	if capital {
+		return 10
+	}
+	return 15
+}
+
+var cases, changed int
+
+// characterization test: pins down what exists
+func check(kg int, capital bool) {
+	a, n := legacy(kg, capital), cleaned(kg, capital)
+	cases++
+	if a == n {
+		return
+	}
+	changed++
+	fmt.Printf("kg=%d capital=%t: %d -> %d\n", kg, capital, a, n)
+}
+
+func main() {
+	for _, kg := range []int{0, 1, 5} {
+		check(kg, true)
+		check(kg, false)
+	}
+	fmt.Printf("%d of %d cases changed: do not approve\n",
+		changed, cases)
+}
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 of 6 cases changed: do not approve
+```
+
+```notes
+15 = "The clean version changed kg=0: it used to return 0, now it charges the base."
+28 = "A characterization test doesn't say what is right: it says what changed."
 ```
 
 ## incidente-pr.txt

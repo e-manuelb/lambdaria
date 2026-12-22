@@ -141,6 +141,36 @@ reaproveitada: 34 ms
 11 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
 ```
 
+```go name=primeiro_byte.go
+package main
+
+import "fmt"
+
+const rtt = 34 // ms, ida e volta
+
+// ttfb = TTFB, Time To First Byte
+// (tempo ate o 1o byte) = rtt x esperas
+func ttfb(tcp, tls, http int) int {
+	return rtt * (tcp + tls + http)
+}
+
+func main() {
+	fmt.Println("nova, TLS 1.3:", ttfb(1, 1, 1), "ms")
+	fmt.Println("nova, TLS 1.2:", ttfb(1, 2, 1), "ms")
+	fmt.Println("reaproveitada:", ttfb(0, 0, 1), "ms")
+}
+```
+
+```output
+nova, TLS 1.3: 102 ms
+nova, TLS 1.2: 136 ms
+reaproveitada: 34 ms
+```
+
+```notes
+15 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -271,6 +301,52 @@ msg: Connection refused
 
 ```notes
 11 = "Outras camadas: `socket.gaierror` (DNS), `TimeoutError` (silêncio), `ssl.SSLError` (TLS)."
+```
+
+```go name=recusa.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"syscall"
+	"time"
+)
+
+func main() {
+	srv, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	alvo := srv.Addr().String()
+	conn, err := net.Dial("tcp", alvo)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("no ar: conectou")
+	conn.Close()
+	srv.Close() // servidor fechado: ninguem mais escuta
+
+	_, err = net.DialTimeout("tcp", alvo, 2*time.Second)
+	var op *net.OpError
+	if errors.As(err, &op) {
+		fmt.Println("caiu:", op.Op)
+		fmt.Println("msg:", op.Err)
+	}
+	fmt.Println("recusada:", errors.Is(err, syscall.ECONNREFUSED))
+}
+```
+
+```output
+no ar: conectou
+caiu: dial
+msg: connect: connection refused
+recusada: true
+```
+
+```notes
+25 = "Chegou na hora: veio um RST (reset, reiniciar) do TCP."
 ```
 
 ```panel
@@ -513,6 +589,62 @@ um cliente compartilhado: 1 conexão
 29 = "`HTTPConnection` é uma conexão: 8 objetos, 8 conexões, mesmo para o mesmo host."
 ```
 
+```go name=conexoes.go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+)
+
+func buscar(c *http.Client, url string) {
+	r, err := c.Get(url)
+	if err != nil {
+		panic(err)
+	}
+	io.Copy(io.Discard, r.Body) // leia tudo, ou nao reaproveita
+	r.Body.Close()
+}
+
+func main() {
+	var mu sync.Mutex
+	portas := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			portas[r.RemoteAddr] = true
+		}))
+	defer srv.Close()
+
+	for range 8 {
+		buscar(&http.Client{Transport: &http.Transport{}}, srv.URL)
+	}
+	fmt.Println("transport novo por chamada:", len(portas), "conexoes")
+
+	clear(portas)
+	unico := &http.Client{Transport: &http.Transport{}}
+	for range 8 {
+		buscar(unico, srv.URL)
+	}
+	fmt.Println("um cliente compartilhado:", len(portas), "conexao")
+}
+```
+
+```output
+transport novo por chamada: 8 conexoes
+um cliente compartilhado: 1 conexao
+```
+
+```notes
+27 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
+32 = "Um `Transport` novo é um pool novo e vazio: 8 chamadas, 8 conexões. Um `&http.Client{}` sem `Transport` dividiria o `http.DefaultTransport`."
+37 = "Aqui as chamadas são em sequência. Com chamadas simultâneas, aumente `MaxIdleConnsPerHost`: o padrão guarda só 2 conexões ociosas por destino."
+```
+
 # Prazos e incidentes
 
 - Todo cliente tem connect e read timeout abaixo do prazo de quem chama; sem eles, um parceiro lento prende as threads.
@@ -726,6 +858,84 @@ causa: TimeoutError
 12 = "**Connect timeout**: limita o TCP e, no HTTPS, o TLS."
 15 = "**Read timeout**: o prazo de cada leitura bloqueante, não da resposta inteira."
 44 = "4xx e 5xx não lançam exceção: confira `status`."
+```
+
+```go name=cliente_http.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"time"
+)
+
+// num servico real: criado uma vez, na partida
+func clienteDeFrete() *http.Client {
+	discador := &net.Dialer{Timeout: 2 * time.Second}
+	return &http.Client{
+		Timeout: time.Second,
+		Transport: &http.Transport{
+			DialContext: discador.DialContext,
+		},
+	}
+}
+
+func buscar(c *http.Client, url string) (string, error) {
+	r, err := c.Get(url)
+	if err != nil {
+		return "", err
+	}
+	defer r.Body.Close()
+	b, err := io.ReadAll(r.Body)
+	return string(b), err
+}
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/lento" {
+				select {
+				case <-time.After(3 * time.Second):
+				case <-r.Context().Done(): // o cliente saiu
+					return
+				}
+			}
+			io.WriteString(w, "R$ 19,90")
+		}))
+	defer srv.Close()
+	frete := clienteDeFrete()
+
+	preco, err := buscar(frete, srv.URL+"/rapido")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("rapido:", preco)
+	if _, err := buscar(frete, srv.URL+"/lento"); err != nil {
+		var ne net.Error
+		fmt.Println("lento: desistiu, limite", frete.Timeout)
+		fmt.Println("timeout:", errors.As(err, &ne) && ne.Timeout())
+		fmt.Println("prazo:",
+			errors.Is(err, context.DeadlineExceeded))
+	}
+}
+```
+
+```output
+rapido: R$ 19,90
+lento: desistiu, limite 1s
+timeout: true
+prazo: true
+```
+
+```notes
+16 = "**Connect timeout**: o discador limita abrir a conexão TCP. O handshake TLS tem o seu, `TLSHandshakeTimeout`."
+18 = "**Prazo total**: `Client.Timeout` conta conectar, redirecionar e ler o corpo."
+56 = "Um prazo vencido chega em `err` e responde como timeout e como `context.DeadlineExceeded`. Um 4xx ou 5xx não é erro: confira o `StatusCode`."
 ```
 
 ```panel
