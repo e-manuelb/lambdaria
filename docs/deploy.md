@@ -97,7 +97,9 @@ never in the log; a value with an unexpected character (a newline, `$`,
 quotes, or an allowlist or owners entry that is not a number) stops the
 deploy before anything changes on the VM, with an error that names the
 secret, not the value. So does an allowlist or owner id above
-9223372036854775807, the largest the server reads.
+9223372036854775807, the largest the server reads. The four `STAGING_R2_*`
+values are checked in the same step, before anything is sent to the VM
+(tested by `.github/scripts/deploy-settings-test.sh`).
 
 If the client ID or the secret is missing, the server runs with login
 unavailable: `/me` reports `login_available:false` and guests still play.
@@ -404,6 +406,21 @@ re-run of the latest deploy run: Actions › deploy-staging › the latest run �
 Re-run all jobs), which fetches the quiz and imports it (M3 plan, open
 question 4). A re-run picks up the newest quiz only while its commit is the
 head of `main` (see "Which commit is published").
+
+## Container logs
+
+Every service in `deploy/staging/compose.yml` uses Docker's `json-file` log
+driver with rotation: `max-size: 10m` and `max-file: 3`, so each container
+keeps at most 3 files of about 10 MB, at most about 180 MB for the six
+services.
+The oldest lines are dropped; `docker compose logs` shows only what is left.
+`.github/scripts/compose-logs-test.sh` (run by `ci`) fails if a service has
+no limit.
+
+A change to these options applies only to a container that is created again:
+`up -d` recreates the services it names whose configuration changed, the
+database included (a short restart; the data stays in its volume), and the
+old container's log goes away with it.
 
 ## Backups
 
