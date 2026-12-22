@@ -1,18 +1,18 @@
 # M9 · Moderation and Privacy Implementation Plan
 
-> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Question 9 was decided by the owner on 2026-12-22. Questions 1 and 8 are still open. Written on 2026-12-22 against `main` at b2e2fc2.
+> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Question 9 and the contact address of question 1 were decided by the owner on 2026-12-22. Question 8 and the controller's name (question 1) are still open. Written on 2026-12-22 against `main` at b2e2fc2.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev 2 and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
 ## Questions for the owner
 
-The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review, except question 9, which the owner decided. Questions 1 and 8 are still open: only the owner answers them.
+The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review, except question 9 and the contact address of question 1, which the owner decided. Question 8 and the controller's name (question 1) are still open: only the owner answers them.
 
 ### Answers (2026-12-22)
 
 | Question | Answer | State |
 |---|---|---|
-| 1. Name and contact in the policy | The contact is an address of the project's own, never the owner's personal e-mail (owner, 2026-12-22). The exact address and the controller's name are missing | Open; only Task 21 waits |
+| 1. Name and contact in the policy | Contact: `privacy@lambdaria.dev`, one address for privacy and moderation. The controller's name is missing | Contact decided by the owner on 2026-12-22; name open, only Task 21 waits |
 | 2. Who moderates | The recommendation | Decided |
 | 3. Ban lengths | The recommendation | Decided |
 | 4. What a banned player keeps | The recommendation | Decided |
@@ -25,7 +25,7 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 
 ### The questions
 
-1. **Who signs the privacy policy, and which contact address does it show?** Both legal drafts still say "TO BE FILLED BY THE OWNER". The laws ask for the controller's identity and contact (GDPR Art. 13(1)(a), LGPD Art. 9 III and IV). The repository is public, so whatever goes there is public. **Decided by the owner on 2026-12-22:** the contact is an address of the project's own, never your personal e-mail. **Still open:** the exact address (such as `privacy@…` on the project's domain) and the controller's name; the recommendation is your name. Until then the drafts keep the blank, and only Task 21 waits.
+1. **Who signs the privacy policy, and which contact address does it show?** Both legal drafts still say "TO BE FILLED BY THE OWNER". The laws ask for the controller's identity and contact (GDPR Art. 13(1)(a), LGPD Art. 9 III and IV). The repository is public, so whatever goes there is public. **Decided by the owner on 2026-12-22:** the contact is `privacy@lambdaria.dev`, one address for privacy and moderation, on the domain you already own. Your personal e-mail never appears in the repository. Turning the address on is your step before Task 21. **Still open:** the controller's name shown in the policy; the recommendation is your name. Until then the drafts keep the blank, and only Task 21 waits.
 2. **Who moderates?** **Recommendation:** you are the owner, set by configuration on the server. You appoint and remove moderators in the panel, and only adults you know. Moderators handle reports, mute for up to 7 days and ban for up to 30 days. Only you can ban for longer, lift someone else's sanction and decide appeals.
 3. **How long can a ban last?** The spec says "for a set time", but the terms draft also says "we may end an account". **Recommendation:** fixed choices only. Mute: 1 hour, 24 hours or 7 days. Ban: 1, 7 or 30 days, plus 1 year for you alone. No permanent ban and no "end the account" button in version 1; Task 21 removes that sentence from the terms.
 4. **What can a banned player still do?** **Recommendation:** sign in only to see the reason and the end date, send one appeal, download their data and delete the account. They can still play as a guest, who cannot chat. Blocking guest play would only stop people who do not clear their cookies.
@@ -576,7 +576,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Content:**
 - **Records of processing** (GDPR Art. 30; LGPD has its own rule, to confirm): for each table, what it holds, why, on which basis, for how long, who receives it. It must match the migrations, table by table.
-- **Requests by e-mail:** how the owner checks that the person owns the account (sign in, never a document), and the deadlines: GDPR one month (Art. 12(3)); LGPD up to 15 days for the full statement of access (Art. 19 II). We work to 15 days.
+- **Requests by e-mail** (to `privacy@lambdaria.dev`): how the owner checks that the person owns the account (sign in, never a document), and the deadlines: GDPR one month (Art. 12(3)); LGPD up to 15 days for the full statement of access (Art. 19 II). We work to 15 days.
 - **Incident:** contain, change the keys (names only, never values), write down what happened, decide whether to notify. GDPR: the authority within 72 hours where feasible, unless a risk is unlikely (Art. 33), and the people when the risk is high (Art. 34). LGPD: the ANPD and the people (Art. 48); three business days under Resolução CD/ANPD 15/2024, to confirm. Every incident is recorded, notified or not.
 
 - [ ] **Step 1: Write both.**
@@ -586,13 +586,18 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 21: The policy and the terms (docs, client)
 
-**Visual:** QA and Designer (long text at 360 px). Starts after Tasks 14, 15, 17, 18 and 19. **Owner action: question 1 (still open), and the owner reads and approves both texts. The merge waits for the owner.**
+**Visual:** QA and Designer (long text at 360 px). Starts after Tasks 14, 15, 17, 18 and 19. **Owner action: the step below, the controller's name (question 1, still open), and the owner reads and approves both texts. The merge waits for the owner.**
+
+**Owner step, before this task:** `privacy@lambdaria.dev` is on and tested.
+- Turn on Cloudflare Email Routing (free) for `lambdaria.dev` and forward the address to a mailbox. The mailbox's address stays in the Cloudflare dashboard: never in the repository, a PR or a log.
+- Test it: a message sent from another account arrives. Tell the Tech Lead "contact ok", without the mailbox's address.
+- Email Routing only forwards. A reply goes out [from the mailbox it was forwarded to](https://developers.cloudflare.com/email-routing/postmaster/), so a reply from a personal mailbox shows the personal address. **Recommendation:** forward to a free mailbox made only for the project.
 
 **Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates), `crates/shared/src/account.rs` (`TERMS_VERSION`), and Task 19's summary keys.
 
-**The privacy policy gains:** controller and contact; each purpose with its legal basis (GDPR Arts. 6 and 13(1)(c); LGPD Arts. 7 and 9); who processes data for us, named from what is deployed (hosting, Cloudflare, GitHub sign-in); that data is stored in Brazil and that providers may process it elsewhere (GDPR Arts. 13(1)(f) and 44–49); reports, sanctions, appeals and their periods; the ban mark; who can read a report; that a person takes the decisions; the rights of each law and how to use them.
+**The privacy policy gains:** controller and contact (`privacy@lambdaria.dev`); what happens to a message sent there (it shows us the sender's address, which the game itself never collects); each purpose with its legal basis (GDPR Arts. 6 and 13(1)(c); LGPD Arts. 7 and 9); who processes data for us, named from what is deployed (hosting, Cloudflare, GitHub sign-in); that data is stored in Brazil and that providers may process it elsewhere (GDPR Arts. 13(1)(f) and 44–49); reports, sanctions, appeals and their periods; the ban mark; who can read a report; that a person takes the decisions; the rights of each law and how to use them.
 
-**The terms gain:** the rules by category, the sanctions and their lengths, who decides, how to appeal, how abuse of reporting is handled, the contact; and lose "we may also end an account" (question 3).
+**The terms gain:** the rules by category, the sanctions and their lengths, who decides, how to appeal, how abuse of reporting is handled, the same contact; and lose "we may also end an account" (question 3).
 
 **Style:** plain words, in the drafts' voice, PT and EN saying the same thing. The "not reviewed by a lawyer" note stays, in both languages, and so does the test in `legal.rs` that requires it. Cite an article only after reading it at the official source; what is not confirmed is left out. State no compliance that this plan lists as unconfirmed.
 
