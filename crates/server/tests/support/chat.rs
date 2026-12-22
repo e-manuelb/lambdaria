@@ -127,7 +127,7 @@ impl Drop for PausedClock {
 
 /// Keeps Tokio's paused clock from moving on its own while the test waits
 /// for the network or the database, so only `tokio::time::advance` moves
-/// it (as in `tests/plaza.rs`).
+/// it (as in `tests/it/plaza.rs`).
 ///
 /// It gives up after 60 real seconds, so a stuck test fails instead of
 /// hanging. The limit must be far above what a slow machine needs: once it

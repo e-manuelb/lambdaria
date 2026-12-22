@@ -140,7 +140,7 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
   - `work_dir_and_user_are_normalized`;
   - `java_and_rust_collection_unchanged`.
 
-  Integration tests in `tests/run.rs`, `#[ignore]` unless `bash` 5.2 and `unshare` are available; `shell-examples` runs them with `--ignored shell_`:
+  Integration tests in `tests/it/run.rs`, `#[ignore]` unless `bash` 5.2 and `unshare` are available; `shell-examples` runs them with `--ignored shell_`:
   - `shell_example_runs_and_matches` (a pipe with `sort | uniq -c`);
   - `shell_exit_status_matches` (`false; echo $?`);
   - `shell_stderr_redirection_matches` (`2>&1` order);
@@ -167,7 +167,7 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 - Every test passes, including the ignored ones in `shell-examples`; all `content.yml` jobs and `ci` are green.
 - **Commands QA Lambdaria runs from a clean checkout** (Linux with bash 5.2, as a normal user):
   - `cargo test -p lambdaria-content --locked`;
-  - `cargo test -p lambdaria-content --locked --test run -- --ignored shell_`;
+  - `cargo test -p lambdaria-content --locked --test it -- --ignored run::shell_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/shell-content --track shell --lang en`, every fixture matching;
   - the same command run 3 times gives identical output;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track shell`, which reports 0 run examples and 4 transcripts skipped, and passes;

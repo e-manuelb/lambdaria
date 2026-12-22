@@ -122,7 +122,7 @@ Alternatives that lost:
 - **Rule:** a new table with an account column must choose its
   `ON DELETE`: `CASCADE` for the account's own data, `SET NULL` for
   evidence others need. It must also add its rows to the export, and its
-  table to the privacy tests (`tests/privacy.rs`, `rows_naming`).
+  table to the privacy tests (`tests/it/privacy.rs`, `rows_naming`).
 - A deleted player's lines stay in reports about others for up to 30
   days, without a name. The privacy policy (Task 18) must say so.
   *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*

@@ -157,7 +157,7 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - `oneshot` takes the router by value. To send several requests, `clone` it: clones share the state kept behind an `Arc`, which is how one test follows a change across two calls.
 - Build the router and its state inside each test, with a function like `app()`. A router shared across tests makes them depend on the order they run.
 - Test the refusals: 404 for an unregistered path, 422 for a body that does not fit the type.
-- See it in Lambdaria: `health.rs`, in `crates/server/tests/`, sends `GET /health` through the router with `oneshot`.
+- See it in Lambdaria: `health.rs`, in `crates/server/tests/it/`, sends `GET /health` through the router with `oneshot`.
 - See Rust Book ch. 11.
 ```
 
@@ -554,7 +554,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - The macro needs the sqlx `macros` feature and a `DATABASE_URL` whose user may create databases. With the `migrate` feature it applies the `migrations/` folder to each new database; `migrations = false` turns that off, as in the second example.
 - The first example does it by hand: each test calls `pool.begin()`, creates what it needs and never calls `commit`. At the end, `Drop` undoes everything, even the `CREATE TABLE`.
 - The manual way fails for code that opens its own connection or commits. A database per test has no such hole.
-- See it in Lambdaria: `review.rs`, in `crates/server/tests/`, marks its tests with `#[sqlx::test]`.
+- See it in Lambdaria: `review.rs`, in `crates/server/tests/it/`, marks its tests with `#[sqlx::test]`.
 - See Rust Book ch. 11.
 ```
 
@@ -696,7 +696,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - To test code that depends on Tokio timers, Tokio has a paused clock: `#[tokio::test(start_paused = true)]` or `tokio::time::pause()`. While it is paused, `tokio::time::advance` moves time forward at once, and a `sleep` of an hour ends in no real time. It needs the `test-util` feature, which `full` leaves out, so it goes in the dev-dependencies: `tokio = { version = "1", features = ["test-util"] }`. The pin used by these examples has no `test-util`, so they show the same idea by hand.
 - The paused clock moves only the timers of Tokio. `SystemTime::now()` and the `now()` of the database stay on real time. When the code reads those, use a clock trait, as in chapter 3.
 - A fake you drive by hand, like the channel of ticks in the second example, needs no feature: the test is the clock.
-- See it in Lambdaria: `start_paused` in `crates/server/tests/ws.rs`, and `test-util` in `crates/server/Cargo.toml`.
+- See it in Lambdaria: `start_paused` in `crates/server/tests/it/ws.rs`, and `test-util` in `crates/server/Cargo.toml`.
 - See Rust Book ch. 17.
 ```
 

@@ -288,7 +288,7 @@ pub(crate) async fn signed_in(
 /// [`signed_in`], but a banned account passes too. Only for what a ban does
 /// not take away: seeing one's own account and ban (`GET /me`), its data
 /// (`GET /me/export`) and deleting it (`POST /me/delete`).
-/// `tests/ban.rs` fails for any other route under `/me` or `/mod` that lets
+/// `tests/it/ban.rs` fails for any other route under `/me` or `/mod` that lets
 /// a ban through.
 pub(crate) async fn signed_in_even_banned(
     pool: Option<&PgPool>,

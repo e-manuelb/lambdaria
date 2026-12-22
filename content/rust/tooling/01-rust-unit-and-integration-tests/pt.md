@@ -44,7 +44,7 @@ desc = "Um bloco de código num comentário `///` de uma biblioteca é compilado
 - Em `assert_eq!(left, right)` o relatório chama o primeiro valor de `left` e o segundo de `right`. Use a mesma ordem em todos os testes, valor encontrado primeiro e esperado depois, para os relatórios se lerem sempre igual.
 - A última linha resume: passaram, falharam, ignorados. As falhas são impressas de novo sob `failures:`. O código de saída é 0 quando tudo está verde e 101 quando um teste falhou, e é isso que um passo de CI lê.
 - Um teste que só chama o código e não afirma nada passa sempre que o código não dá panic. A armadilha mostra um.
-- Veja no Lambdaria: cada arquivo de `crates/content/tests/` é um conjunto de funções `#[test]`, e cada uma é uma linha no relatório do `cargo test`.
+- Veja no Lambdaria: cada arquivo de `crates/content/tests/it/` é um conjunto de funções `#[test]`, e cada uma é uma linha no relatório do `cargo test`.
 - Veja o Rust Book, cap. 11 (escrevendo testes).
 ```
 
@@ -314,7 +314,7 @@ porto/
 ```
 
 - O executor destas lições compila um binário por exemplo, então uma pasta `tests/` não pode ser rodada aqui, e você não vê saída para ela. O primeiro exemplo abaixo roda um módulo de apoio dividido por dois módulos de teste, e o segundo mostra onde a fronteira do `pub` barra quem chama.
-- Veja no Lambdaria: `crates/content/tests/` tem um arquivo por área (`run.rs`, `quiz.rs`, `lessons.rs`) e uma pasta `common` que todos incluem com `mod common;`.
+- Veja no Lambdaria: `crates/content/tests/it/` tem um arquivo por área (`run.rs`, `quiz.rs`, `lessons.rs`) e uma pasta `common`; o `main.rs` dali declara todos com `mod`, então o Cargo compila um só crate de teste.
 - Veja o Rust Book, cap. 11 (testes de integração).
 ````
 
@@ -433,7 +433,7 @@ error: could not compile `so_o_publico` (bin "so_o_publico") due to 1 previous e
 - Um teste pode devolver `Result<(), E>` quando `E` implementa `Debug`: `Ok(())` passa, `Err(e)` falha. Assim o `?` funciona num teste, mas não junto com `should_panic`.
 - `#[ignore]` tira o teste da execução comum, e o relatório o conta como `ignored`. `#[ignore = "motivo"]` imprime o motivo. Serve para quem precisa de um serviço.
 - Ignorado quer dizer não rodado. `cargo test -- --ignored` roda só eles. Um CI que nunca pede por eles nunca os roda.
-- Veja no Lambdaria: os testes `#[ignore]` de `crates/content/tests/run.rs` rodam no workflow de conteúdo com `--ignored`.
+- Veja no Lambdaria: os testes `#[ignore]` de `crates/content/tests/it/run.rs` rodam no workflow de conteúdo com `--ignored`.
 - Veja o Rust Book, cap. 11 (controlando os testes).
 ```
 
@@ -570,7 +570,7 @@ pub fn arredonda_para_dez(quilos: u32) -> u32 {
 }
 ```
 
-- Veja no Lambdaria: a opção `--ignored` está na nota no topo de `crates/content/tests/run.rs`, e é por ela que o workflow de conteúdo alcança esses testes.
+- Veja no Lambdaria: a opção `--ignored` está na nota no topo de `crates/content/tests/it/run.rs`, e é por ela que o workflow de conteúdo alcança esses testes.
 - Veja o Rust Book, cap. 11 (controlando como os testes rodam), e o cap. 14 para os comentários de documentação.
 ````
 

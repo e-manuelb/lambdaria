@@ -93,7 +93,7 @@ Alternatives that lost:
   `crates/shared/src/protocol.rs`, `crates/server/src/boss.rs`,
   `crates/server/src/ws.rs` (`on_boss`, `start_boss`, `boss_answer`,
   `boss_won`); tests in `crates/shared/src/battle.rs`,
-  `crates/server/src/boss.rs` and `crates/server/tests/boss.rs`.
+  `crates/server/src/boss.rs` and `crates/server/tests/it/boss.rs`.
 
 ## Boss lines, counters, ticket header and code options (M4 Task 3, 2026-12-09)
 
@@ -154,7 +154,7 @@ still travels only in `BossResult`, after the player answered.
   `crates/shared/src/battle.rs` (`left_in_phase`),
   `crates/server/src/boss.rs` (`ticket`, `locked_line`, `Fight::turn`),
   `crates/server/src/ws.rs` (`locked_line`); tests in
-  `crates/server/tests/boss.rs` (with the fixtures in
+  `crates/server/tests/it/boss.rs` (with the fixtures in
   `crates/server/tests/fixtures/boss-items`), `crates/shared/src/study.rs`
   and `crates/server/src/boss.rs`.
 

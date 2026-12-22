@@ -397,7 +397,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "csharp"` accepted);
   - `crates/content/src/main.rs` (`--track csharp` in the parser, the usage text and the error message; a test that today expects `--track csharp` to fail is changed to expect success);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `csharp-content` tree, like the Go one).
 - Modify `.github/workflows/content.yml`: the new job `csharp-examples`, `csharp` in `TRACKS` and the track pattern of `.github/scripts/content-scope.sh` (and its test script), the `scope` job's outputs (`csharp`, `csharp_masters`), the header comment, and `--skip csharp_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "C# (C6 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -493,7 +493,7 @@ pub trait Runner {
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - `actions/cache` for the NuGet packages folder and the compile cache, keyed on `global.json`, `Directory.Packages.props` and `packages.lock.json` plus the hash of the content's `meta.toml` files, with a restore key, so later runs start warm;
   - a "versions" step printing `dotnet --info` (SDK, runtimes, OS), the ICU version (`dpkg -s libicu74 | grep Version` or the Dev's equivalent) and `psql --version`;
-  - the C# runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored csharp_ --skip shell_`), then `run-examples content --track csharp --lang pt`, then `--lang en`, each with `--masters "$MASTERS"` when set;
+  - the C# runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::csharp_ --skip shell_`), then `run-examples content --track csharp --lang pt`, then `--lang en`, each with `--masters "$MASTERS"` when set;
   - `timeout-minutes: 25`;
   - the other jobs skip the C# tests (`--skip csharp_`). The prefix `csharp_` is not a substring of any existing test name (checked by the Dev with `cargo test -- --list`; choice 23);
   - the existing path filters already cover `crates/content/data/**`; the `concurrency` group already cancels superseded PR runs.
@@ -554,7 +554,7 @@ pub trait Runner {
   - `missing_dotnet_or_wrong_sdk_is_an_error`;
   - `database_pins_need_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless the pinned SDK (and `DATABASE_URL` for the database fixtures) is present. `csharp-examples` runs them with `--ignored csharp_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless the pinned SDK (and `DATABASE_URL` for the database fixtures) is present. `csharp-examples` runs them with `--ignored csharp_`. They cover:
   - `csharp_example_runs_and_matches` (top-level statements with string interpolation);
   - `csharp_unhandled_exception_matches` (an `InvalidOperationException` with the normalized stack and exit code);
   - `csharp_compile_error_matches` (`CS0103`);
@@ -593,7 +593,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (with the pinned SDK installed, for example with `dotnet-install.sh --jsonfile crates/content/data/csharp-examples/global.json`):
   - `cargo test -p lambdaria-content --locked`;
   - `(cd crates/content/data/csharp-examples && dotnet --version && dotnet restore pins.csproj --locked-mode)`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored csharp_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::csharp_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/csharp-content --track csharp --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track csharp`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.

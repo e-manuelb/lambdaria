@@ -84,7 +84,7 @@ and each client only hears about its own room (spec 12.2).
   (`seat_at`, `door_at`, `spawn_of`), `crates/server/src/room.rs`
   (`use_door`, `sit`, `stand_up`), `crates/server/src/rooms.rs`
   (`go_through`, `Membership::use_door`), `crates/server/src/ws.rs`;
-  tests in `crates/server/tests/ws.rs`.
+  tests in `crates/server/tests/it/ws.rs`.
 
 ## Notes
 

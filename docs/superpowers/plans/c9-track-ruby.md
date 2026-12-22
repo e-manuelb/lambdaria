@@ -447,7 +447,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "ruby"` accepted);
   - `crates/content/src/main.rs` (`--track ruby` in the parser, the usage text and the error message; the Task 0 test that expects `--track ruby` to fail now expects success);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `ruby-content` tree, like the Go one).
 - Modify `.github/workflows/content.yml`: the new job `ruby-examples`, `ruby` in the `scope` job's outputs, `ruby` in `TRACKS` and `track_pattern` of `.github/scripts/content-scope.sh` (with a case in `content-scope-test.sh`), the header comment, and `--skip ruby_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "Ruby (C9 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -538,7 +538,7 @@ pub trait Runner {
   - the same pinned `postgres` service image and health check as `rust-examples`, with `DATABASE_URL` set the same way;
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - a "versions" step printing `ruby -v`, `ruby -e 'puts RUBY_DESCRIPTION'`, `bundle -v`, `bundle exec rubocop -V` and `psql --version`;
-  - the Ruby runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored ruby_`), then `run-examples content --track ruby --lang pt`, then `--lang en`;
+  - the Ruby runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::ruby_`), then `run-examples content --track ruby --lang pt`, then `--lang en`;
   - `timeout-minutes: 20`;
   - the other jobs skip the Ruby tests (`--skip ruby_`). The prefix `ruby_` matches no existing test name (checked 2026-12-14).
 - **Budget.** The project's budget is US$ 5–10 a month and this adds nothing to it:
@@ -589,7 +589,7 @@ pub trait Runner {
   - `missing_ruby_or_wrong_release_is_an_error`;
   - `pg_pin_needs_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless Ruby at the pinned release (and `DATABASE_URL` for the database fixtures) is present. `ruby-examples` runs them with `--ignored ruby_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless Ruby at the pinned release (and `DATABASE_URL` for the database fixtures) is present. `ruby-examples` runs them with `--ignored run::ruby_`. They cover:
   - `ruby_example_runs_and_matches` (string interpolation and `p`);
   - `ruby_exception_example_matches` (a `NoMethodError` on `nil`, with `error_highlight` and the normalized backtrace);
   - `ruby_syntax_error_matches` (a missing `end`, Prism's message);
@@ -624,7 +624,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (with Ruby 4.0.10 installed, for example with `rbenv install 4.0.10`):
   - `cargo test -p lambdaria-content --locked`;
   - `(cd crates/content/data/ruby-examples && ruby -v && bundle install --frozen && bundle exec rubocop -V)`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored ruby_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::ruby_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/ruby-content --track ruby --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track ruby`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
