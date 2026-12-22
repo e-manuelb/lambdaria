@@ -35,7 +35,7 @@ desc = "A step that timed out may have happened; the compensation has to reach i
 ```md
 # The registry book
 - A school enrolment: create the account, create the mailbox, send the welcome. Dying between the 2nd and 3rd step leaves half a student.
-- **Durable execution** engines (Temporal, Restate, AWS Step Functions) keep the progress outside your process.
+- **Durable execution** engines (Temporal, Restate, Azure Durable Functions) keep the progress outside your process.
 - **Activity**: the step that talks to the world. **Workflow**: the code that decides the order.
 - **Replay**: the engine runs the workflow again. For each activity already in the history, it returns the result without calling it.
 - What is stored is the history, not the stack or the thread.
@@ -125,10 +125,10 @@ start, recorded=2
 
 ```md
 # The same path, every time
-- The engine compares what the code asks now with what the history recorded. If they differ, it stops the run with a **non-determinism** error.
+- The engine compares what the code asks now with what the history recorded. If they differ, the run stops advancing with a **non-determinism** error.
 - Sources of drift: clock, dice, random ids, environment variable, configuration, database, network, order between threads.
 - Rule: the workflow decides; whoever looks outside is an activity, or the engine's own function for it (time, dice, id).
-- Changing code: adding, removing or reordering calls breaks replay for runs already started. Engines offer **version** markers in the code for this.
+- Changing code: adding, removing or reordering calls breaks replay for runs already started. Some engines offer **version** markers in the code; others keep the old code serving the old runs.
 ```
 
 ## Drift.java

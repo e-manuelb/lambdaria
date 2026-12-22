@@ -35,7 +35,7 @@ desc = "Um passo que estourou o tempo pode ter acontecido; a compensação preci
 ```md
 # O livro do cartório
 - Matrícula em uma escola: criar conta, criar caixa de e-mail, mandar boas-vindas. Cair entre o 2º e o 3º passo deixa um aluno pela metade.
-- Motores de **execução durável** (Temporal, Restate, AWS Step Functions) guardam o andamento fora do seu processo.
+- Motores de **execução durável** (Temporal, Restate, Azure Durable Functions) guardam o andamento fora do seu processo.
 - **Atividade**: o passo que fala com o mundo. **Workflow**: o código que decide a ordem.
 - **Replay**: o motor executa o workflow de novo. Para cada atividade já no histórico, entrega o resultado sem chamá-la.
 - O que se guarda é o histórico, não a pilha nem a thread.
@@ -125,10 +125,10 @@ inicio, gravados=2
 
 ```md
 # O mesmo caminho, sempre
-- O motor compara o que o código pede agora com o que o histórico registrou. Se divergir, ele para a execução com um erro de **não determinismo**.
+- O motor compara o que o código pede agora com o que o histórico registrou. Se divergir, a execução para de avançar com um erro de **não determinismo**.
 - Fontes de divergência: relógio, sorteio, ids aleatórios, variável de ambiente, configuração, banco, rede, ordem entre threads.
 - Regra: o workflow decide; quem olha para fora é uma atividade, ou a função do motor feita para isso (hora, sorteio, id).
-- Mudança no código: acrescentar, tirar ou reordenar chamadas quebra o replay de quem já começou. Para isso o motor oferece marcas de **versão** no código.
+- Mudança no código: acrescentar, tirar ou reordenar chamadas quebra o replay de quem já começou. Alguns motores oferecem marcas de **versão** no código; outros mantêm o código antigo atendendo as execuções antigas.
 ```
 
 ## Desvio.java
