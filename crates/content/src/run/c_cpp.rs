@@ -26,7 +26,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -35,7 +34,6 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
 use regex::Regex;
-use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -361,8 +359,9 @@ impl CCppCommand {
     /// - `clang-tidy --checks=<list> <file> -- <cc>`
     /// - `<cc> -Wall -Wextra -g -fsanitize=address,undefined [extra] -o tests <file> && ./tests`
     ///
-    /// `$(pkg-config --cflags --libs libpq)` goes after `<file>`, and the
-    /// running shapes may start with one assignment of `ENV_PREFIXES`.
+    /// `$(pkg-config --cflags --libs libpq)` goes after `<file>`. In a
+    /// running shape, one assignment of `ENV_PREFIXES` may come before the
+    /// program (`<build> && VAR=x ./app`), as a reader's shell takes it.
     // Book ch. 6 (`match`) and ch. 19 (patterns): slice patterns pick the
     // shape by its words.
     pub fn parse(command: &str, language: Language) -> Result<CCppCommand, RunError> {
@@ -372,8 +371,20 @@ impl CCppCommand {
         };
         let replaced = command.replace(LIBPQ_FLAGS, LIBPQ_WORD);
         let mut words: Vec<&str> = replaced.split_whitespace().collect();
-        let env = match words.first().and_then(|word| word.split_once('=')) {
-            Some((name, value)) => {
+        // A variable before the compiler would reach the build in a shell,
+        // not the program: the reader and the runner would differ.
+        if words.first().is_some_and(|word| word.contains('=')) {
+            return Err(bad(
+                "a variable goes before the program: `<build> && VAR=x ./app`".to_string(),
+            ));
+        }
+        let assignment = words
+            .iter()
+            .position(|word| *word == "&&")
+            .map(|and| and + 1)
+            .and_then(|at| Some((at, words.get(at)?.split_once('=')?)));
+        let env = match assignment {
+            Some((at, (name, value))) => {
                 let plain = !value.is_empty()
                     && value
                         .chars()
@@ -384,8 +395,9 @@ impl CCppCommand {
                         ENV_PREFIXES.join(", ")
                     )));
                 }
-                words.remove(0);
-                Some((name.to_string(), value.to_string()))
+                let env = (name.to_string(), value.to_string());
+                words.remove(at);
+                Some(env)
             }
             None => None,
         };
@@ -401,14 +413,14 @@ impl CCppCommand {
                             .all(|c| c.is_ascii_alphanumeric() || "_.,*-".contains(c))
                 })
                 .ok_or_else(|| bad("expected `--checks=<list>`".to_string()))?;
-            if rest != compiler.as_slice() || env.is_some() || file.starts_with('-') {
+            if rest != compiler.as_slice() || file.starts_with('-') {
                 return Err(bad(format!(
                     "expected `clang-tidy --checks=<list> <file> -- {}`",
                     compiler.join(" ")
                 )));
             }
             return Ok(CCppCommand {
-                env,
+                env: None,
                 mode: Mode::Tidy {
                     checks: checks.to_string(),
                 },
@@ -463,9 +475,6 @@ impl CCppCommand {
             _ => return Err(bad("not one of the C and C++ command shapes".to_string())),
         };
         let extra = extra_flags(&flags[mode.flags().len()..]).map_err(bad)?;
-        if env.is_some() && !mode.runs() {
-            return Err(bad("a variable is only for a command that runs".to_string()));
-        }
         Ok(CCppCommand {
             env,
             mode,
@@ -930,6 +939,22 @@ impl CCppRunner {
         command
     }
 
+    /// The command of an example's program (or of Valgrind). With
+    /// `no_core_file`, `prlimit` (util-linux) starts it with a core file
+    /// limit of 0: a program that crashes on purpose must not fill the disk.
+    /// Only this child gets the limit, not the tool and what it runs later.
+    /// `prlimit` replaces itself with the program, which keeps the name
+    /// written here, the process group and the way it ends.
+    fn program_command(&self, program: &str, folder: &Path, no_core_file: bool) -> Command {
+        if no_core_file {
+            let mut command = self.command("prlimit", folder);
+            command.args(["--core=0", program]);
+            command
+        } else {
+            self.command(program, folder)
+        }
+    }
+
     /// The compiler of `language`, ready for its arguments.
     fn compiler(&self, language: Language, folder: &Path) -> Command {
         self.command(self.llvm.tool(language.driver()), folder)
@@ -1159,7 +1184,8 @@ impl CCppRunner {
     fn process(&self, prepared: &Prepared) -> Command {
         let folder = &prepared.folder;
         let command = &prepared.plan.command;
-        let program = folder.join(command.mode.program());
+        // Only Linux has `prlimit`; the examples need Linux anyway.
+        let limit = cfg!(target_os = "linux");
         // Book ch. 6 (`match`): one command line per mode.
         let mut process = match &command.mode {
             Mode::Compile => {
@@ -1176,15 +1202,13 @@ impl CCppRunner {
                 tidy
             }
             Mode::Valgrind => {
-                let mut valgrind = self.command("valgrind", folder);
+                let mut valgrind = self.program_command("valgrind", folder, limit);
                 valgrind.args(["--leak-check=full", "--error-exitcode=1", "./app"]);
                 valgrind
             }
+            // The name the program sees is the one of the command.
             Mode::Sanitized | Mode::Optimized | Mode::Race | Mode::Test => {
-                let mut run = self.command(&program, folder);
-                // The name the program sees is the one of the command.
-                run.arg0(format!("./{}", command.mode.program()));
-                run
+                self.program_command(&format!("./{}", command.mode.program()), folder, limit)
             }
         };
         if command.mode.runs() {
@@ -1225,21 +1249,22 @@ impl CCppRunner {
     }
 
     fn paths(&self) -> Paths {
+        // A tool may print a folder as given or with its links resolved.
+        let mut roots: Vec<String> = [&self.root, &self.cache]
+            .into_iter()
+            .flat_map(|folder| [Some(folder.clone()), fs::canonicalize(folder).ok()])
+            .flatten()
+            .map(|folder| folder.display().to_string())
+            .filter(|folder| !folder.is_empty())
+            .collect();
+        // The longest first, for a folder inside another one.
+        roots.sort_by_key(|root| std::cmp::Reverse(root.len()));
+        roots.dedup();
         Paths {
             llvm: Some(self.llvm.root.display().to_string()),
+            roots,
         }
     }
-}
-
-/// No core files: a program that crashes on purpose must not fill the disk,
-/// and bash then prints `Segmentation fault` without `(core dumped)`.
-fn no_core_files() -> Result<(), RunError> {
-    let limit = Rlimit {
-        current: Some(0),
-        maximum: getrlimit(Resource::Core).maximum,
-    };
-    setrlimit(Resource::Core, limit)
-        .map_err(|err| RunError::CCpp(format!("could not set the core file limit: {err}")))
 }
 
 // Book ch. 18 (trait objects): `CCppRunner` is one more `Box<dyn Runner>`;
@@ -1296,7 +1321,6 @@ impl Runner for CCppRunner {
             })
             .collect::<Result<HashMap<usize, Plan>, RunError>>()?;
         self.llvm = self.locate()?;
-        no_core_files()?;
         let deadline = Instant::now() + PREPARE_LIMIT;
         self.root = std::path::absolute(work).map_err(|err| RunError::io(work, &err))?;
         for folder in ["home", "tmp"] {
@@ -1714,20 +1738,49 @@ mod tests {
 
     #[test]
     fn env_prefix_must_be_on_the_list() {
-        let run = "-g -fsanitize=address,undefined -o app a.c && ./app";
-        let command = parse(&format!("ASAN_OPTIONS=detect_leaks=0 {CC} {run}")).unwrap();
+        let build = format!("{CC} -g -fsanitize=address,undefined -o app a.c");
+        let command = parse(&format!("{build} && ASAN_OPTIONS=detect_leaks=0 ./app")).unwrap();
         assert_eq!(
             command.env,
             Some(("ASAN_OPTIONS".to_string(), "detect_leaks=0".to_string()))
         );
+        let valgrind = format!(
+            "{CC} -g -O0 -o app a.c && MALLOC_PERTURB_=1 valgrind --leak-check=full \
+             --error-exitcode=1 ./app"
+        );
+        assert!(parse(&valgrind).unwrap().env.is_some());
         for bad in [
-            format!("LD_PRELOAD=x.so {CC} {run}"),
-            format!("ASAN_OPTIONS='a b' {CC} {run}"),
-            format!("ASAN_OPTIONS=log_path=/tmp/x {CC} {run}"),
+            format!("{build} && LD_PRELOAD=x.so ./app"),
+            format!("{build} && ASAN_OPTIONS='a b' ./app"),
+            format!("{build} && ASAN_OPTIONS=log_path=/tmp/x ./app"),
             format!("MALLOC_PERTURB_=1 {CC} -o app a.c"),
         ] {
             assert!(parse(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn variable_before_the_compiler_is_rejected_with_the_correct_form() {
+        for command in [
+            format!(
+                "ASAN_OPTIONS=detect_leaks=0 {CC} -g -fsanitize=address,undefined -o app a.c && ./app"
+            ),
+            format!(
+                "MALLOC_PERTURB_=1 {CC} -g -O0 -o app a.c && valgrind --leak-check=full --error-exitcode=1 ./app"
+            ),
+        ] {
+            let error = parse(&command).unwrap_err().to_string();
+            assert!(error.contains("<build> && VAR=x ./app"), "{error}");
+        }
+    }
+
+    #[test]
+    fn only_the_program_gets_no_core_file() {
+        let runner = CCppRunner::new(PathBuf::from("clang"), PathBuf::new());
+        let command = runner.program_command("./app", Path::new("."), true);
+        assert_eq!(command.get_program(), "prlimit");
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["--core=0", "./app"]);
     }
 
     #[test]

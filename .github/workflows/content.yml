@@ -891,7 +891,7 @@ jobs:
         id: llvm
         with:
           path: ~/llvm
-          key: llvm-${{ runner.os }}-${{ hashFiles('crates/content/data/c-cpp-examples/toolchain.toml') }}
+          key: llvm-${{ runner.os }}-${{ hashFiles('crates/content/data/c-cpp-examples/toolchain.toml', '.github/workflows/content.yml') }}
 
       # The whole archive is verified, then only what the examples use is
       # extracted (the rest would fill the Actions cache).

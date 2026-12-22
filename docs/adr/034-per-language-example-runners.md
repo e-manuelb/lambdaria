@@ -1389,9 +1389,14 @@ The flags come from a list: `-Werror`, `-Wconversion`, `-Wsign-conversion`,
 `-Wshadow`, `-Wformat=2`, `-pedantic`, `-pthread`, `-fno-exceptions`,
 `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_<NONE|FAST|EXTENSIVE|DEBUG>`,
 `-D_FORTIFY_SOURCE=3` and `-I include`. `$(pkg-config --cflags --libs libpq)`
-goes after `<file>` and needs the `libpq` dep. A running command may start
-with one of `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `TSAN_OPTIONS` or
-`MALLOC_PERTURB_` with a plain value. An example with `deps` needs a command.
+goes after `<file>` and needs the `libpq` dep. A running command may set one
+of `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `TSAN_OPTIONS` or `MALLOC_PERTURB_`, with
+a plain value, before the program: `<build> && VAR=x ./app` (Valgrind:
+`<build> && VAR=x valgrind ... ./app`). A shell gives the variable to the
+command it precedes, so this is the only form where the reader gets what the
+runner checks; a variable before the compiler is an error that shows the
+form. Compile and tidy commands take none. An example with `deps` needs a
+command.
 
 The runner builds and runs the program itself, not through a shell. A tidy
 run gets `--config={}`, so no `.clang-tidy` file of the machine is read.
@@ -1439,18 +1444,23 @@ and `LD_LIBRARY_PATH` with the folder of libc++. Running programs also get
 `ASAN_OPTIONS=color=never:detect_leaks=1:abort_on_error=0`,
 `UBSAN_OPTIONS=color=never:print_stacktrace=0:halt_on_error=1` and
 `TSAN_OPTIONS=color=never:halt_on_error=0`; the command's variable is added
-after them. The core file limit is 0. Process groups, timeouts and signals
+after them. The program (or Valgrind) starts through `prlimit --core=0`, so a
+crash writes no core file and the limit of the tool itself does not change.
+Process groups, timeouts and signals
 are the shared ones ("Hardening"). An example with the `libpq` pin gets a
 fresh database `ex_<index>`, dropped afterwards, as `DATABASE_URL`.
 
 ### Normalization
 
 Applied to the actual and the recorded output: the LLVM folder becomes
-`$LLVM`; the absolute folder of the example's file, of the pinned headers
+`$LLVM`; the runner's work and cache folders are removed as written, so
+spaces or brackets in their names do not matter; the absolute folder of the example's file, of the pinned headers
 (`include/...`) and of `app` or `tests` is removed; the linker's temporary
 object names lose their random part; `==123==` becomes `==N==`; `pid=` and
-`tid=` become `=N`; build ids are removed; in reports of a tool, every
-`0x...` becomes `0x0`. The Valgrind banner is dropped. A sanitizer stack
+`tid=` become `=N`; build ids are removed; in the lines of a tool's report
+that hold addresses (`==N==` lines, stack frames, access and location lines,
+`runtime error:`, `SUMMARY:`, linker sections), every `0x...` becomes `0x0`,
+and what the program prints stays as it is. The Valgrind banner is dropped. A sanitizer stack
 keeps the frames in the example's file and the frame before the first of
 them, the others become one `    ...` line, and an AddressSanitizer report
 ends at its `SUMMARY:` line.
@@ -1469,7 +1479,9 @@ it is `running` or `finished` follow the scheduler. **A race example orders
 its accesses in time**: the main thread sleeps (`thrd_sleep`, at least 20
 times what the other thread needs) before its own access. ThreadSanitizer
 does not count a sleep as synchronization, so it still reports the race, and
-the report was the same in every run.
+the report was the same in every run. The sleep only orders the report: it is
+neither synchronization nor a fix for the race, and the lesson says so to the
+student. Keeping the mode with this rule is the Tech Lead's decision.
 
 Job time on the four-CPU `ubuntu-24.04` runner:
 

@@ -2884,6 +2884,64 @@ fn ccpp_example_does_not_see_the_tools_variables() {
     assert_eq!(run_ccpp(&[example], "ccpp-environment"), [Verdict::Match]);
 }
 
+/// A sanitized C++ example with `code` instead of the fixture's.
+fn ccpp_written(code: &str, expected: &str) -> Example {
+    let mut example = ccpp_example("vector.cpp");
+    example.code = code.to_string();
+    example.expected = expected.to_string();
+    example
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_endless_program_times_out() {
+    let example = ccpp_written("int main() {\n    for (;;) {\n    }\n}\n", "");
+    assert_eq!(run_ccpp(&[example], "ccpp-timeout"), [Verdict::TimedOut]);
+}
+
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_output_flood_is_stopped() {
+    let example = ccpp_written(
+        "#include <cstdio>\n\nint main() {\n    for (;;) {\n        \
+         std::puts(\"flood flood flood flood flood flood flood flood\");\n    }\n}\n",
+        "",
+    );
+    assert_eq!(run_ccpp(&[example], "ccpp-flood"), [Verdict::TooMuchOutput]);
+}
+
+/// A process the example leaves behind is killed with its group.
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_surviving_grandchild_is_killed() {
+    let mut example = ccpp_written(
+        "#include <cstdio>\n#include <unistd.h>\n\nint main() {\n    \
+         const pid_t child = fork();\n    if (child == 0) {\n        sleep(300);\n        \
+         return 0;\n    }\n    std::printf(\"%d\\n\", static_cast<int>(child));\n}\n",
+        "",
+    );
+    let (actual, _) = ccpp_mismatch(example.clone(), "ccpp-grandchild");
+    example.expected = actual;
+    let pid = example.expected.trim();
+    assert!(
+        pid.parse::<i32>().is_ok(),
+        "the pid of the grandchild: {pid}"
+    );
+    assert_dead(pid);
+}
+
+/// The warnings saved with a build fail it again when the cache is warm.
+#[test]
+#[ignore = "needs the pinned LLVM on x86-64 Linux; the content workflow runs it"]
+fn ccpp_saved_warnings_fail_on_a_warm_cache() {
+    let example = ccpp_written("int main() {\n    int unused = 0;\n}\n", "");
+    for name in ["ccpp-warning-cold", "ccpp-warning-warm"] {
+        let (actual, why) = ccpp_mismatch(example.clone(), name);
+        assert!(why.contains("warnings"), "{name}: {why}");
+        assert!(actual.contains("unused variable"), "{name}: {actual}");
+    }
+}
+
 /// The stability gate of a mode: the same program twenty times.
 fn ccpp_is_stable(file: &str, name: &str) {
     let examples = vec![ccpp_example(file); 20];
@@ -2970,6 +3028,8 @@ fn workflow_runs_the_ccpp_job() {
         "crates/content/data/c-cpp-examples/pins.toml",
         "crates/content/data/c-cpp-examples/.clang-format",
         "sha256sum -c",
+        // The LLVM cache key covers the extraction list, which is here.
+        "hashFiles('crates/content/data/c-cpp-examples/toolchain.toml', '.github/workflows/content.yml')",
         c_cpp::CACHE_VAR,
         "--ignored run::ccpp_",
         "--track c-cpp --lang pt",

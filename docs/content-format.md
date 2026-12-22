@@ -870,8 +870,12 @@ After `-Wextra` and the mode's flags, a command may add `-Werror`,
 `-Wconversion`, `-Wsign-conversion`, `-Wshadow`, `-Wformat=2`, `-pedantic`,
 `-pthread`, `-fno-exceptions`,
 `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_<NONE|FAST|EXTENSIVE|DEBUG>`,
-`-D_FORTIFY_SOURCE=3` and `-I include`; a running command may start with one
-`ASAN_OPTIONS=`, `UBSAN_OPTIONS=`, `TSAN_OPTIONS=` or `MALLOC_PERTURB_=`.
+`-D_FORTIFY_SOURCE=3` and `-I include`. A running command may set one of
+`ASAN_OPTIONS=`, `UBSAN_OPTIONS=`, `TSAN_OPTIONS=` or `MALLOC_PERTURB_=`
+before the program, as in `<build> && VAR=x ./app` (in Valgrind mode,
+`<build> && VAR=x valgrind ... ./app`), so a reader who types the command gets
+what the runner checked. Before the compiler it is an error, and compile and
+tidy commands take none.
 
 `files.deps` takes pin names: `doctest`, `json` (nlohmann/json), `httplib`
 (cpp-httplib) and `libpq`; an example with `deps` needs a `files.command`
@@ -881,13 +885,16 @@ with the `libpq` dep gets a fresh database, in `DATABASE_URL`.
 
 Every file must pass `clang-format` with the committed `.clang-format`, and
 outside `c-cpp/c-fundamentals` a running example must build without warnings.
-Paths, process ids and addresses are normalized, and sanitizer reports are
+Paths, process ids and the addresses in report lines are normalized (what the
+program prints stays as it is), and sanitizer reports are
 cut to the frames of the example's file, so a lesson may paste what a
 terminal shows. The varies key is `c-cpp`.
 
 A race example orders its two accesses in time (`thrd_sleep` in the main
 thread before its own access): between unordered threads, which one the
-report names first changes from run to run.
+report names first changes from run to run. The sleep only orders the report:
+it is neither synchronization nor a fix for the race, and the lesson must tell
+the student so.
 
 ```cpp
 #include <print>

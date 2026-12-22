@@ -11,22 +11,51 @@ use regex::Regex;
 pub struct Paths {
     /// The LLVM install, shown as `$LLVM`.
     pub llvm: Option<String>,
+    /// The runner's own folders (work and cache), removed as written, so
+    /// that spaces, brackets or quotes in their names do not matter.
+    pub roots: Vec<String>,
 }
 
 /// The pinned headers, which live in an `include/` folder of the example.
 const HEADERS: &str = r"doctest\.h|json\.hpp|httplib\.h";
 
-/// Whether `text` holds a report of a tool (a sanitizer, Valgrind or the
-/// linker): only those hold addresses that change between runs.
-fn is_diagnostic(text: &str) -> bool {
+/// The lines of a tool's report (a sanitizer, Valgrind or the linker) that
+/// hold addresses, which change between runs. Every other line is what the
+/// program printed and stays as it is. The choice is made line by line, so it
+/// is the same for stdout or stderr alone and for the two recorded together.
+const REPORT_LINE: &str = concat!(
+    r"^==N==|runtime error:|^0x[0-9a-f]+: note:|^\s*#\d+ |^SUMMARY: ",
+    r"|^(READ|WRITE) of size \d+ at |^0x[0-9a-f]+ is located |^Address 0x[0-9a-f]+ is ",
+    r"|^\s+(Previous )?([Aa]tomic )?([Rr]ead|[Ww]rite) of size \d+ at ",
+    r"|^\s+Location is |^\s+Mutex M\d+ |\(\.text[\w.]*\+0x",
+);
+
+/// Replaces every address of the report lines with `0x0`.
+fn zero_addresses(text: &str) -> String {
+    let report = Regex::new(REPORT_LINE).expect("a valid pattern");
+    let address = Regex::new(r"0x[0-9a-fA-F]+").expect("a valid pattern");
+    // Book ch. 13 (iterators): `map` then `collect` rebuilds the text.
+    text.split('\n')
+        .map(|line| {
+            if report.is_match(line) {
+                address.replace_all(line, "0x0")
+            } else {
+                line.into()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The rules that take the runner's folder `root` out of a path: the folder
+/// of an example, of a build or of temporary files, under it.
+fn root_rules(root: &str) -> [(String, &'static str); 2] {
+    let folder = format!(r"{}/(?:ex-\d+|builds/[\w-]+|tmp)/", regex::escape(root));
     [
-        "Sanitizer",
-        "runtime error:",
-        "ERROR SUMMARY:",
-        "undefined reference",
+        // The linker's temporary object files lose their random part.
+        (format!(r"{folder}([\w.]+)-[0-9a-f]{{6}}\.o\b"), "${1}.o"),
+        (folder, ""),
     ]
-    .iter()
-    .any(|marker| text.contains(marker))
 }
 
 /// Applies `rules` (pattern, replacement) one after the other.
@@ -52,7 +81,13 @@ pub fn normalize_output(text: &str, file_name: &str, paths: &Paths) -> String {
     let file = regex::escape(file_name);
     // Any absolute folder, after the start of the text, a space or a bracket.
     let folder = r#"(?P<before>^|[\s('"`])(?:/[^/\s:()'"`]+)+/"#;
-    let mut rules = vec![
+    // The known folders go first, whatever characters they have.
+    let mut rules: Vec<(String, &str)> = paths
+        .roots
+        .iter()
+        .flat_map(|root| root_rules(root))
+        .collect();
+    rules.extend([
         (
             format!(r"(?m){folder}(?P<name>{file})\b"),
             "${before}${name}",
@@ -74,11 +109,8 @@ pub fn normalize_output(text: &str, file_name: &str, paths: &Paths) -> String {
         (r"==\d+==".to_string(), "==N=="),
         (r"\b(pid|tid)=\d+".to_string(), "${1}=N"),
         (r" \(BuildId: [0-9a-f]+\)".to_string(), ""),
-    ];
-    if is_diagnostic(&text) {
-        rules.push((r"0x[0-9a-fA-F]+".to_string(), "0x0"));
-    }
-    let text = replace(&text, &rules);
+    ]);
+    let text = zero_addresses(&replace(&text, &rules));
     cut_report(&drop_valgrind_banner(&text), file_name)
 }
 
@@ -167,6 +199,7 @@ mod tests {
     fn paths_are_normalized() {
         let paths = Paths {
             llvm: Some("/home/r/llvm".to_string()),
+            ..Paths::default()
         };
         let text = "/tmp/w/ex-0/a.c:7:12: error: x\n/home/r/llvm/include/c++/v1/print:3\n\
                     /tmp/w/ex-0/include/json.hpp:9:1\n/usr/include/stdio.h:1\n\
@@ -175,6 +208,44 @@ mod tests {
             normalize_output(text, "a.c", &paths),
             "a.c:7:12: error: x\n$LLVM/include/c++/v1/print:3\ninclude/json.hpp:9:1\n\
              /usr/include/stdio.h:1\n/usr/bin/ld: a.o: in function"
+        );
+    }
+
+    #[test]
+    fn known_folders_with_spaces_and_brackets_are_removed() {
+        for root in ["/home/a b/c", "/home/x (y)/'q'"] {
+            let paths = Paths {
+                llvm: None,
+                roots: vec![root.to_string()],
+            };
+            let text = format!(
+                "{root}/ex-0/a.c:7:12: error: x\n{root}/ex-0/include/json.hpp:9:1\n\
+                 (BuildId: ab) ({root}/builds/tmp-1-0-ff/app+0x1)\n\
+                 /usr/bin/ld: {root}/tmp/a-1f2e3d.o: in function"
+            );
+            assert_eq!(
+                normalize_output(&text, "a.c", &paths),
+                "a.c:7:12: error: x\ninclude/json.hpp:9:1\n\
+                 (BuildId: ab) (app+0x1)\n/usr/bin/ld: a.o: in function",
+                "{root}"
+            );
+        }
+    }
+
+    #[test]
+    fn program_addresses_stay_beside_a_report() {
+        let stdout = "p = 0x1234";
+        let stderr = "a.c:3:5: runtime error: load of address 0x55aa\n\
+                      0x55aa: note: pointer points here";
+        let recorded = normalized(&format!("{stdout}\n{stderr}"));
+        assert_eq!(
+            recorded,
+            format!("{}\n{}", normalized(stdout), normalized(stderr))
+        );
+        assert_eq!(
+            recorded,
+            "p = 0x1234\na.c:3:5: runtime error: load of address 0x0\n\
+             0x0: note: pointer points here"
         );
     }
 
