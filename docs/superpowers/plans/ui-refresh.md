@@ -17,7 +17,7 @@
 
 ## Product decisions
 
-Taken by the Tech Lead under the owner's delegation of 2026-12-22, and open to the owner's review.
+Each one was decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review.
 
 1. **Light and Night follow the world.** Night from 19:00 and Light from 06:00, in the player's own clock, together with the sky. The profile's Appearance tab can fix one of the two. The choice (Automatic, Light, Night) is kept in that browser.
 2. **"Responder" confirms the answer in lessons and reviews.** Today the first tap already answers; now the player picks an option and then presses the button, so a slip of the finger is not an answer. Right, wrong and "try again" stay the same. Tapping the line with a bug, and the boss battle, stay as they are.
@@ -32,7 +32,7 @@ Taken by the Tech Lead under the owner's delegation of 2026-12-22, and open to t
    | the other player's track on their card | the client does not receive it | nothing |
    | a ticket "esperando você · os testes falharam" | the server sends only "open", with no reason (`IncidentState::Open`) | "esperando você" and the link to the issue |
 
-4. **The three open fonts are the only exception to "No third-party game art, names or assets, ever".** They are free and open (SIL Open Font License 1.1). Task 3 writes the exception in the roadmap's rule.
+4. **Pixelify Sans, Space Grotesk and Share Tech Mono are the only exception to "No third-party game art, names or assets, ever".** They are free and open (SIL Open Font License 1.1), and our own origin serves them. Task 3 writes the exception in the roadmap's rule.
 
 ## Technical decisions
 
@@ -60,6 +60,7 @@ Taken by the Tech Lead under the owner's delegation of 2026-12-22, and open to t
 - **Accessibility:** text contrast of at least 4.5:1 in both themes (WCAG 2.1, 1.4.3), and 3:1 for the edge of a field, a check box and the focus ring (1.4.11). State never depends on colour alone. Focus is always visible. Names, roles and live regions stay as they are today or get better. `prefers-reduced-motion` is respected.
 - **Weight:** the release `.wasm` stays within ADR 037 (1,048,576 B gzip), and each PR states the number and the change. The fonts together stay within 60 KB.
 - **Privacy:** no new request to a third party.
+- **Legal texts:** a PR that changes `docs/legal/` waits for the owner's own merge. Only Task 23 does. Every other task keeps the names that the policy and the terms quote.
 - **Done means** `ci` green and QA approved the PR head. Every task marked **Visual** also needs "Designer approved the PR head" on the same SHA, with these shots next to the reference: desktop 1000×800 and one phone (360×800 or 390×844), each in PT and EN and in Light and Night. The other phone size is checked for overflow only.
 - **While the milestone runs, staging mixes old and new screens.** A screen not yet migrated keeps its dark look in both themes, and it must stay readable.
 
@@ -118,7 +119,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 | `src/ui/battle.rs`, `src/arena.rs` | battle and arena door | 5, 16 |
 | `src/ui/{entry,legal}.rs` | entry and legal pages | 20 |
 | `src/i18n.rs`: the `KEYS` list, `every_new_key_in_pt_and_en`, `room_names`, `lesson_plurals_and_mixed_args` | any key renamed or removed | every task |
-| `docs/legal/privacy.{pt,en}.md`, section 3 | tells the player to open the "Project" button and tab in "build mode" | 18 |
+| `docs/legal/privacy.{pt,en}.md`, section 3 | tells the player to open the "Project" button and tab in "build mode" | 23 only |
 | `docs/manual-tests/*.md` | steps that quote old labels | each task fixes its lines; 22 reads them all |
 
 `locales_have_same_keys` stays green in every PR. It does not see a key that no code uses; Task 21 adds that check.
@@ -149,6 +150,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 | 20 | Entry, first sign-in and legal pages | yes | 4 |
 | 21 | Old styles out, and one reading of all texts | yes | 5 to 20 |
 | 22 | Staging check | yes | 21 |
+| 23 | Workshop names, in the interface and the policy (the owner merges) | yes | 18, 19 |
 
 **In parallel after Task 4:** 5, 6, 7, 8, 10, 11, 12, 13, 17, 18 and 20 are independent. Each has its own style file and its own `ui/` files; `main.ftl` and `app.rs` are the only meeting points. With one Dev, go in the table's order, which unblocks M5 and M9 first.
 
@@ -242,7 +244,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 - [ ] Top left: the place's name and how many people are there ("Praça Lambda · 12 por aqui"), in place of "Conectado (protocolo 2)". The name is the one the minimap uses (`place_label`).
 - [ ] The count is the players in your room, you included, without those already fading out. It comes from what the client has; the server sends nothing new. Alone, it says so in words ("só você por aqui").
 - [ ] Connecting, disconnected and "reload the page" take the count's place. Only these are announced to screen readers: someone coming or going must not be read aloud each time.
-- [ ] Lessons, Backpack and Workshop with icon and text; the reviews badge stays. Wave and Dance keep their pressed state and the wave's draining bar.
+- [ ] Lessons, Backpack and Project with icon and text (the Project button takes the workshop's hammer; its new name comes in Task 23); the reviews badge stays. Wave and Dance keep their pressed state and the wave's draining bar.
 - [ ] On a phone the HUD, the minimap and the gestures never overlap, in PT and EN, with a long island name.
 - [ ] Notices, the door notice, the boat hint, the arena door's plate and the "you are playing in another window" notice use the shared parts.
 
@@ -334,6 +336,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 - [ ] **Aparência:** Automatic, Light and Night. The change is seen at once and survives a reload. M5 Task 2 adds the character editor here.
 - [ ] **Segurança:** who you blocked, with "Desbloquear", and signing out.
 - [ ] **Seus dados:** download, privacy policy, terms and deleting the account, with today's confirmation.
+- [ ] The policy and the terms send the player to the "account menu". The round button keeps that accessible name, so the path they describe stays true.
 - [ ] No action is lost and no request changes: same routes, same confirmations, same errors.
 - [ ] `account_menu.rs` keeps the round button and the opening. Its rules move with their tests, so that M5 and M9 add a tab file instead of editing one long file.
 - [ ] Guests still have no account menu; their interface follows the sky.
@@ -464,12 +467,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Visual.** Starts after Task 4.
 
-**Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`, `docs/legal/privacy.{pt,en}.md` (names only).
+**Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`, `docs/manual-tests/m4-5-build-mode.md`.
 
-- [ ] "Modo construção" becomes **Oficina** everywhere, with three tabs: **Seu projeto**, **Bancada** (today's "Oficina" tab) and **Plantão**. EN: Workshop, with Your project, Bench and On call.
+- [ ] The screen in the new style, with its three tabs. The bench tab, today "Oficina", becomes **Bancada** (EN: Bench), and the texts that send the player there follow.
+- [ ] **The names the privacy policy quotes stay as they are here:** "Modo construção", the "Projeto" button and tab, and "Desvincular" (EN: "Build mode", "Project", "Unlink"). The mockup's "Oficina" and "Seu projeto" come in Task 23.
 - [ ] The texts lose the jargon: "Verificar meu CI" becomes "Conferir meus testes", and "Falhou" says that the tests failed. The name of GitHub's own button ("Use this template") and commands stay as the player will see them there.
 - [ ] Every refusal, the busy and the "too soon" answers keep their meaning and their time.
-- [ ] Section 3 of the privacy policy explains how to unlink with the old names ("Project" button, "Project" tab, "build mode"). Change only those names, in PT and EN, in this same PR, so that the policy never gives a wrong instruction. What is collected, why and for how long is not touched, so no version is raised. Tell Dev 2, whose M9 Task 21 edits the same files.
 
 **Done when:** today's tests pass; no project, each refusal, a linked project and a complete portfolio were seen.
 
@@ -548,6 +551,23 @@ Checklist, on staging, on desktop, on a real iPhone or Android phone and at 360 
 **Done when:** the list passes on a recorded SHA, QA and the Designer approve, and what is left is on the board.
 
 **Rust Book:** none.
+
+### Task 23: Workshop names, in the interface and the policy
+
+**Visual** (texts only). Starts after Tasks 18 and 19. **The owner merges this PR**, because it changes `docs/legal/`. No other task depends on it, and Task 22 passes with either set of names.
+
+**Files:** modify both `main.ftl`, `docs/legal/privacy.{pt,en}.md`, `src/ui/{build,legal}.rs` (tests, and the page's date), `docs/manual-tests/*.md` where a step quotes an old name.
+
+- [ ] In the interface: the button and the screen become **Oficina** and the "Projeto" tab becomes **Seu projeto** (EN: Workshop, Your project). "Desvincular" stays.
+- [ ] In section 3 of the policy, the same names, in PT and EN, in the same PR, so that the policy never gives a wrong instruction.
+- [ ] What is collected, why and for how long is not touched. The PR shows the policy's diff in its description, for the owner.
+- [ ] M9 Task 21 edits the same files: whichever merges second is rebased, and keeps the new names.
+
+**Tests (host):** `build_labels_match_the_privacy_policy`: the button, the tab and "Desvincular" are read from the Fluent files and must be quoted in the policy of the same language.
+
+**Done when:** the test passes, the Designer approved the texts, and the owner merged.
+
+**Rust Book:** ch. 11 (tests).
 
 ---
 
