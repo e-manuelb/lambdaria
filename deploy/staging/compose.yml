@@ -3,7 +3,8 @@
 # with install.sh (only if Caddy accepts them), writes IMAGE_TAG (the commit
 # SHA) to /opt/lambdaria/.env, fetches the quiz with fetch-quiz.sh, runs
 # `docker compose pull`, then `docker compose run --rm import` (the content
-# import, which must pass before anything restarts), then `docker compose
+# import, which must pass before the server restarts; `run` also recreates
+# `db` first if its configuration changed), then `docker compose
 # up -d server db caddy`, reloads Caddy and then starts the backup services
 # with start-backup.sh, where a failure is only a warning. See docs/deploy.md.
 #
@@ -16,9 +17,20 @@
 # way, and install.sh puts backup.sh in backup/.
 name: lambdaria
 
+# Container logs would otherwise grow until the VM's disk is full. Docker
+# rotates them: each container keeps at most 3 files of 10 MB. Every service
+# uses it (`logging: *logging`; .github/scripts/compose-logs-test.sh checks
+# that none is missing). See docs/deploy.md "Container logs".
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   server:
     image: ghcr.io/e-manuelb/lambdaria-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    logging: *logging
     restart: unless-stopped
     environment:
       LAMBDARIA_BIND: 0.0.0.0:8080
@@ -58,6 +70,7 @@ services:
   # service in `run` enables its profile.
   import:
     image: ghcr.io/e-manuelb/lambdaria-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    logging: *logging
     profiles: ["import"]
     command: ["import", "--content", "/content", "--quiz", "/quiz"]
     environment:
@@ -76,6 +89,7 @@ services:
     # Pinned by digest (the multi-arch index of the tag), the same image as CI
     # and deploy/dev; the VM is ARM (ADR 005).
     image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    logging: *logging
     platform: linux/arm64
     restart: unless-stopped
     # POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB. PostgreSQL reads them
@@ -104,6 +118,7 @@ services:
   # image of our own, and both images stay pinned by digest.
   backup:
     image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    logging: *logging
     platform: linux/arm64
     restart: unless-stopped
     # Not root: the postgres user of the image is enough.
@@ -144,6 +159,7 @@ services:
   # backup problem never blocks the server.
   backup-tools:
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    logging: *logging
     platform: linux/arm64
     entrypoint: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
     volumes:
@@ -157,6 +173,7 @@ services:
 
   caddy:
     image: caddy:2.11.9-alpine
+    logging: *logging
     restart: unless-stopped
     depends_on:
       - server
