@@ -2,7 +2,7 @@
 
 Lambdaria is an open-source browser game for learning to program. This is what the Lambdaria project keeps, and for how long.
 
-- **Playing as a guest:** your progress stays in your own browser, and each finished chapter or beaten boss counts for 30 days. We make no account for you and save nothing about you on our server.
+- **Playing as a guest:** your progress stays in your own browser, and each finished chapter or beaten boss counts for 30 days. We make no account for you and keep none of your progress on our server.
 - **Your browser:** it keeps your settings (such as the theme and the islands you visited) and the exercises you marked as done, until you clear the site's data.
 - **GitHub account:** your GitHub id and login, never your e-mail address or password, and the date your account was made, until you delete your account.
 - **Profile:** your display name, language, track and your character's look, until you delete your account.
@@ -15,9 +15,10 @@ Lambdaria is an open-source browser game for learning to program. This is what t
 - **Moderation history:** when a moderator opens or decides a report, gives or lifts a mute or a ban, or a moderator is added or removed, we record who did it, about whom, what and when. Nothing deletes this history automatically today; the link to a deleted account is removed.
 - **Moderator role:** if you are made a moderator, we keep that until the role is removed or your account is deleted.
 - **Linked GitHub project:** its id, name, main branch and track, when you linked it, whether your profile shows it, and the results we read from GitHub (status, commit, issue number and dates), never your code, until you unlink it or delete your account.
-- **Sign-in session:** a cookie keeps you signed in, for up to 30 days, and we keep a scrambled code of the session with its dates. Signing out deletes it; an expired one is deleted the next time you sign in, or with your account. A second cookie, which lasts 10 minutes, is used while you sign in with GitHub.
+- **Sign-in session:** a cookie keeps you signed in, for up to 30 days, and we keep a scrambled code of the session with its dates. Signing out deletes it; an expired one is deleted when your browser next uses it, the next time you sign in, or with your account. A second cookie, which lasts 10 minutes, is used while you sign in with GitHub.
 - **No ads and no tracking:** the game has no ads, no tracking and no analytics.
-- **Backups:** we make a daily copy of the database and delete each copy once it is more than 30 days old. What was deleted can stay in a copy until then.
+- **IP address:** your connection to the game goes through Cloudflare, which sees your IP address. We do not store it with your account, but it can appear in our server's error logs, which have no fixed end date today.
+- **Backups:** we make a daily copy of the database, stored at Cloudflare. Each new copy that is saved removes the ones more than 30 days old. What was deleted can stay in a copy until then.
 - **A copy of your data:** "Download my data", in the account menu. It leaves out what is about other people, and also the reports made about you and the moderation history about you.
 - **Deleting your data:** "Delete my account", in the account menu, deletes your account and what belongs to it. The lines above say what stays, and for how long.
 - **Contact:** privacy@lambdaria.dev. If you write to us, we see your e-mail address.
