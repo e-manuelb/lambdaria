@@ -54,9 +54,10 @@ impl Refresh {
 
     /// After the answer of request `n`: whether it may be shown, and the
     /// request to send next. If the panel `wrote` meanwhile, the answer may
-    /// be older than that.
+    /// be older than that. An answer past its limit is still good news while
+    /// no newer request was sent.
     pub fn answered(&mut self, n: u32, wrote: bool) -> (bool, Option<u32>) {
-        (self.waits_for(n) && !wrote, self.end(n, wrote))
+        (n == self.last && !wrote, self.end(n, wrote))
     }
 
     /// Request `n` reached its time limit: the request to send next, only if
@@ -856,9 +857,11 @@ mod tests {
     fn a_request_past_its_limit_holds_nothing() {
         let mut refresh = Refresh::default();
         assert_eq!(refresh.ask(), Some(1));
-        // Nobody asked meanwhile: nothing is sent, and its answer is late.
+        // Nobody asked meanwhile: nothing is sent, and its late answer is the
+        // newest there is, unless the panel wrote.
         assert_eq!(refresh.expired(1), None);
         assert_eq!(refresh.answered(1, true), (false, None));
+        assert_eq!(refresh.answered(1, false), (true, None));
         assert_eq!(refresh.ask(), Some(2));
         // Asked meanwhile: the next one goes now.
         assert_eq!(refresh.ask(), None);
