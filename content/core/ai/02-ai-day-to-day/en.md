@@ -208,6 +208,39 @@ scale_2: Rounding necessary
 15 = "Combined with the trap's `unwrap_or_default`, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
 ```
 
+```python name=discount.py
+from decimal import ROUND_HALF_EVEN, Decimal, Inexact, localcontext
+
+print(f"float: {Decimal(0.1)}")
+print(f"str:   {Decimal('0.10')}")
+
+amount = Decimal("19.99")
+raw = amount - amount * Decimal("0.10")
+cents = Decimal("0.01")
+print(f"raw: {raw}")
+print(f"HALF_EVEN: {raw.quantize(cents, rounding=ROUND_HALF_EVEN)}")
+
+with localcontext() as context:
+    context.traps[Inexact] = True
+    try:
+        raw.quantize(cents)
+    except Inexact as e:
+        print(f"with the Inexact trap: {type(e).__name__}")
+```
+
+```output
+float: 0.1000000000000000055511151231257827021181583404541015625
+str:   0.10
+raw: 17.9910
+HALF_EVEN: 17.99
+with the Inexact trap: Inexact
+```
+
+```notes
+3 = "Built from a `float`, the `Decimal` carries the binary error along. Build money from a `str`."
+13 = "By default `quantize` rounds in silence. Trapping `Inexact` turns a lost digit into an error."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -342,6 +375,43 @@ kg=0 capital=false: 0 -> 15
 ```notes
 12 = "The clean version changed kg=0: it used to return 0, now it charges the base."
 23 = "A characterization test doesn't say what is right: it says what changed."
+```
+
+```python name=characterization.py
+# version in production, no tests
+def legacy(kg: int, capital: bool) -> int:
+    if kg <= 0:
+        return 0
+    return (10 if capital else 15) + 2 * kg
+
+
+# "clean" version the assistant returned
+def cleaned(kg: int, capital: bool) -> int:
+    base = 10 if capital else 15
+    return base + 2 * max(kg, 0)
+
+
+# characterization test: pins down what exists
+cases = changed = 0
+for kg in (0, 1, 5):
+    for capital in (True, False):
+        before, after = legacy(kg, capital), cleaned(kg, capital)
+        cases += 1
+        if before != after:
+            changed += 1
+            print(f"kg={kg} capital={capital}: {before} -> {after}")
+print(f"{changed} of {cases} cases changed: do not approve")
+```
+
+```output
+kg=0 capital=True: 0 -> 10
+kg=0 capital=False: 0 -> 15
+2 of 6 cases changed: do not approve
+```
+
+```notes
+11 = "The clean version changed kg=0: it used to return 0, now it charges the base."
+20 = "A characterization test doesn't say what is right: it says what changed."
 ```
 
 ## incidente-pr.txt

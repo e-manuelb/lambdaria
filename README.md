@@ -35,7 +35,7 @@ study material.
 - data export and account deletion from the account menu, chat messages
   deleted after 30 days, and privacy policy and terms pages (drafts, not yet
   reviewed by a lawyer);
-- lessons: the 128 masters of the core and Java tracks, in Portuguese and
+- lessons: the masters of the core and language tracks, in Portuguese and
   English, are imported into PostgreSQL on deploy and served to the game.
   You open the Lessons catalog, talk to a master and study chapter by
   chapter in a pixel-art IDE with notes, side panels and a "Run" terminal

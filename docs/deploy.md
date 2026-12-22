@@ -587,7 +587,7 @@ from GHCR; the package is public, so no login is needed.
 curl https://api-staging.lambdaria.dev/health
 # {"content":"lessons-only","content_version":1,"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}
 curl 'https://api-staging.lambdaria.dev/content/outline?lang=en'
-# the outline: 13 islands across the core and Java tracks
+# the outline: the islands of every track
 ```
 
 `"db"` is `"off"` while the server runs without `DATABASE_URL` (guests
