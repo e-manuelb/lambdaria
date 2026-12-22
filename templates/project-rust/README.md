@@ -66,8 +66,12 @@ Set `LAMBDARIA_SUITES_PATH=stages` to take the suites from your own
 
 After some stages the project screen in Lambdaria offers an incident: it
 opens a new issue of your repository, already filled in with what went wrong
-and with the label `lambdaria-incident:<id>`. Submit it, and the suite in
-`incidents/<id>/` turns on: the check `lambdaria / incident-<id>` fails until
+and with the label `lambdaria-incident:<id>`. The last line of its text is a
+marker, `<!-- lambdaria-incident:<id> -->`, which GitHub does not show: keep
+it, since a new repository may not have the label yet. Either one is enough,
+but the marker counts only in an issue opened by the repository's owner. In a
+repository owned by an organization no author is the owner, so only the label
+counts there. Submit the issue, and the suite in `incidents/<id>/` turns on: the check `lambdaria / incident-<id>` fails until
 your service handles the problem. Fix it, and close the issue (for example
 with `Fixes #12` in the commit message). The check keeps running afterwards,
 as a regression test. Run one locally, with Postgres and Toxiproxy up:

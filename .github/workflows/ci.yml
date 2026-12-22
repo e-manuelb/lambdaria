@@ -278,6 +278,11 @@ jobs:
       - name: Build
         run: cargo build --locked
 
+      # The script that lists the incidents turned on, with a fake `gh`: no
+      # network, a second or two.
+      - name: Test the active incidents script
+        run: ../../.github/scripts/active-incidents-test.sh
+
       # The template's own unit tests (the service and the stage helpers).
       # A fresh checkout has no suites in stage-tests/tests/ yet, so no
       # stage runs here.

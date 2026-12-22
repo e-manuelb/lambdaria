@@ -58,7 +58,7 @@ mkdir -p "$dest"
 rm -f "$dest"/stage_*.rs "$dest"/incident_*.rs
 
 # Dormant suites: copied here, but the CI runs one only when an issue of the
-# repository carries its label (see .github/workflows/lambdaria.yml).
+# repository asks for it (see active-incidents.sh).
 for suite in "$stages_dir"/../incidents/*/incident_*.rs; do
   if [ -f "$suite" ]; then
     cp "$suite" "$dest/"
