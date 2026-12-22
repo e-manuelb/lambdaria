@@ -10,7 +10,7 @@ this folder is licensed under [CC BY-SA 4.0](LICENSE).
 
 C0 is done: the core track and the Java track are complete in Portuguese
 (PT) and English (EN). `i18n.toml` lists the islands whose English the
-check enforces, which is all 13.
+check enforces, which is all 54.
 
 ```text
 content/
