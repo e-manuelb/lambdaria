@@ -1,6 +1,6 @@
 # M4.6 · New Interface Implementation Plan
 
-> **Status:** to approve. The owner chose the style on 2026-12-22 ("cosy tech", with Light and Night). No code task starts before this plan is approved.
+> **Status:** approved by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The owner chose the style on the same day ("cosy tech", with Light and Night).
 
 > **For agentic workers:** the Tech Lead delegates tasks to the Dev bots. QA validates code, and the Designer reviews every PR that changes anything visible (spec section 15). Steps use checkbox (`- [ ]`) syntax.
 
@@ -15,10 +15,13 @@
 
 **Visual references:** the owner-approved mockup and its brief are in `~/OpenBot/Shared/lambdaria-design/briefs/ui-refresh/` (`estilo4-icones-v2.html`, `LEIA.md`). The mockup shows five screens on a desktop only. Task 1 completes it, and its result is the reference for every other task. The mockup's code is a draft and is not copied.
 
-## Open questions for the owner
+## Product decisions
 
-1. **Should a question need a confirmation before it counts?** In the mockup the player picks an option and then presses "Responder". Today the first tap already answers. Recommendation: **yes, in lessons and reviews**, so that a slip of the finger is not an answer. Right, wrong and "try again" stay the same. Tapping the line with a bug, and the boss battle, stay as they are.
-2. **The mockup shows things the game does not have.** Recommendation: **leave them out of M4.6** and show what exists.
+Taken by the Tech Lead under the owner's delegation of 2026-12-22, and open to the owner's review.
+
+1. **Light and Night follow the world.** Night from 19:00 and Light from 06:00, in the player's own clock, together with the sky. The profile's Appearance tab can fix one of the two. The choice (Automatic, Light, Night) is kept in that browser.
+2. **"Responder" confirms the answer in lessons and reviews.** Today the first tap already answers; now the player picks an option and then presses the button, so a slip of the finger is not an answer. Right, wrong and "try again" stay the same. Tapping the line with a bug, and the boss battle, stay as they are.
+3. **What the game does not have stays out of M4.6.** The screens show what exists:
 
    | In the mockup | Today | M4.6 shows |
    |---|---|---|
@@ -29,13 +32,12 @@
    | the other player's track on their card | the client does not receive it | nothing |
    | a ticket "esperando você · os testes falharam" | the server sends only "open", with no reason (`IncidentState::Open`) | "esperando você" and the link to the issue |
 
-3. **Third-party fonts.** The roadmap says "No third-party game art, names or assets, ever". The three chosen fonts are third-party, free and open (SIL Open Font License 1.1). Recommendation: **accept fonts as the only exception**, and write it in the roadmap's rule (Task 3).
+4. **The three open fonts are the only exception to "No third-party game art, names or assets, ever".** They are free and open (SIL Open Font License 1.1). Task 3 writes the exception in the roadmap's rule.
 
-## Decisions
+## Technical decisions
 
 | # | Decision | Why |
 |---|---|---|
-| U0 | The interface follows the world's time: Night from 19:00, Light from 06:00, in the player's own clock. The profile's Appearance tab can fix Light or Night. | Confirmed by the Tech Lead on 2026-12-22, under the owner's delegation. The world already uses that clock. |
 | U1 | Colours are CSS custom properties. `data-theme="light"` or `"night"` on `<html>` picks the set. A component never names a colour. | One place to change; the switch needs no redraw in Leptos. ADR in Task 3. |
 | U2 | Rust decides the theme from the scene's own rule (`Fade::at(hour).night >= 0.5`), never a second copy of the hours. | Sky and interface cannot disagree. ADR in Task 3. |
 | U3 | The choice lives in `localStorage` (`lambdaria.theme.v1`), not in the account. | No server work, no new personal data. A blocked storage means Automatic. |
@@ -45,7 +47,7 @@
 | U7 | Panel frames are painted by layers behind the content. The panel itself is not clipped. | `clip-path` on the panel, as in the mockup, also cuts the focus ring, the glow and the shadow. |
 | U8 | The minimap shows about 31 × 24 tiles, at 6 pixels per tile. | See below. |
 
-**Why 6 pixels and not 3 (U8).** The brief asks for "about 3 pixels per tile, against about 1 today". The code already draws 2 per tile in the plaza (40 × 40 tiles) and 3 on an island (48 × 36). At 3, a 188 × 142 map would still fit the whole plaza, so there would be no zoom. The mockup used an invented, larger world. Six keeps what the owner asked for: the area around the player, with roofs, windows and doors that can be recognised. Task 1 confirms the number with a picture of the real plaza.
+**Why 6 pixels and not 3 (U8).** The brief asks for "about 3 pixels per tile, against about 1 today". The code already draws 2 per tile in the plaza (40 × 40 tiles) and 3 on an island (48 × 36). At 3, a 188 × 142 map would still fit the whole plaza, so there would be no zoom. The mockup used an invented, larger world. Six keeps what the owner asked for: the area around the player, with roofs, windows and doors that can be recognised. The number is settled by Task 1's picture of the real plaza.
 
 ## Global constraints
 
@@ -192,7 +194,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Visual.** Starts after Tasks 1 and 2. **Conflict risk:** `index.html`, `app.rs`.
 
-**Files:** create `crates/client/src/theme.rs`, `crates/client/styles/tokens.css`, `crates/client/fonts/` (three `.woff2`, their three licence texts and a short `README.md`), `tools/fonts/subset.sh`, two ADRs; modify `src/{app,scene,main}.rs`, `styles/base.css`, `index.html`, `_headers`, the roadmap's asset rule (question 3).
+**Files:** create `crates/client/src/theme.rs`, `crates/client/styles/tokens.css`, `crates/client/fonts/` (three `.woff2`, their three licence texts and a short `README.md`), `tools/fonts/subset.sh`, two ADRs; modify `src/{app,scene,main}.rs`, `styles/base.css`, `index.html`, `_headers`, the roadmap's asset rule (product decision 4).
 
 - [ ] `theme.rs`, plain Rust tested on the host: `Choice { Auto, Light, Night }`, `Theme { Light, Night }`, `theme_for(choice, is_night) -> Theme`, and reading and writing the choice through `storage::Store`. An unknown stored value counts as `Auto`.
 - [ ] The scene tells the page when `is_night` changes, as it does with `Hud`; the page sets `data-theme` on `<html>`. `?hour=H` in a debug build changes both. Screens without the world (entry, legal pages) follow the same clock.
@@ -397,12 +399,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 ### Task 14: Questions and exercises
 
-**Visual.** Starts after Task 13, and after the answer to question 1.
+**Visual.** Starts after Task 13.
 
 **Files:** modify `src/ui/ide/{judge,mod}.rs`, `src/ui/review.rs` where it shares the question card, `styles/ide.css`, both `main.ftl`.
 
 - [ ] The question card: portrait and master, "pergunta 3 de 5", code, options A to D and "Errar não tira vida: o mestre explica o porquê." That line shows in lessons and reviews only: in the battle a mistake does cost health.
-- [ ] If question 1 is "yes": choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
+- [ ] Choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
 - [ ] Right and wrong with icon and words, never colour alone. The explanation is announced to screen readers, as today.
 - [ ] Traps (tap the line) and incidents keep their way of answering.
 - [ ] The page never holds the right answer before the server's verdict, as today.
@@ -480,7 +482,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 **Files:** modify `src/ui/{incidents,workshop}.rs`, `src/incidents.rs`, `styles/build.css`, both `main.ftl`.
 
 - [ ] Incidents become **chamados**: "Quero um chamado", "novo", "esperando você", "resolvido". EN: "ticket", "Give me a ticket".
-- [ ] An open ticket says "esperando você" and offers "Ver a issue #15". The mockup's "os testes falharam" and "Ver o que falhou" are left out: `IncidentState::Open` covers both an issue not solved yet and a test run that has not passed, and the client cannot tell them apart (question 2).
+- [ ] An open ticket says "esperando você" and offers "Ver a issue #15". The mockup's "os testes falharam" and "Ver o que falhou" are left out: `IncidentState::Open` covers both an issue not solved yet and a test run that has not passed, and the client cannot tell them apart (product decision 3).
 - [ ] The label `lambdaria-incident:<id>` and the "Fixes #n" rule do not change: GitHub and the server read them (ADR 044).
 - [ ] The bench (Python exercises) uses Task 13's editor: download prompt with the size, run, pass, fail, error and time limit.
 
