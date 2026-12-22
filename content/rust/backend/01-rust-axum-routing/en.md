@@ -126,6 +126,10 @@ GET /greeting -> 200 OK allow=None
 22 = "The 405 carries an `allow` header. The 404 carries none."
 ```
 
+## incidente-app.log
+
+{{quiz:c1-incident-1}}
+
 # Extractors: `Path`, `Query` and `Json`
 
 - Extractors are handler arguments that axum builds from the request.
@@ -292,6 +296,10 @@ async fn main() {
 38 = "JSON cut in the middle: 400."
 39 = "Another `content-type`: 415."
 ```
+
+## incidente-balsas.log
+
+{{quiz:c2-incident-1}}
 
 # `State` with `Arc`
 

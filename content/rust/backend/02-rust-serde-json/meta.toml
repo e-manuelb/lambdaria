@@ -63,6 +63,12 @@ lang = "rust"
 command = "cargo run --bin campo_desconhecido"
 deps = ["serde", "serde_json"]
 
+[[chapters.files]]
+name = "incidente-cobranca.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 prerequisites = ["rust-structs-enums-match"]
@@ -151,3 +157,9 @@ name = "incidente-campo.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-caixa.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
