@@ -311,8 +311,8 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 - **Spectators:** ongoing duels can be watched in the Arena.
 
 ### 8.5 Studying together
-- **Presence:** on the map, players see who is online and at which master.
-- **Shared lessons:** a player can join the same lesson as someone else. The lesson has a room chat and an "ask for help" button that notifies whoever is there. Reading stays individual.
+- **Presence:** on the map, players see who is online and at which master, except someone who turned on "Study on my own" in the lesson. It is off by default [owner, 2026-12-22].
+- **Shared lessons:** a player can join the same lesson as someone else. The lesson has a room chat and an "ask for help" button that notifies whoever is there, and also the players in the same room who have finished that master, at most once every 10 minutes per person [owner, 2026-12-22]. Reading stays individual.
 
 ### 8.6 Group battle
 - **Format:** 2 to 4 players fight a boss together, with shared health.
