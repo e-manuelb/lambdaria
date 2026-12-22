@@ -167,6 +167,10 @@ null
 17 = "A number default for a number result."
 ```
 
+## incident-receipt.log
+
+{{quiz:c2-incident-1}}
+
 # The double bang
 
 - `!!` says "this is not null, trust me", and throws if it is.

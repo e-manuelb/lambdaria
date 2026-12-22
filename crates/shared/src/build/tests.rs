@@ -420,3 +420,47 @@ fn new_issue_url_encodes_every_value() {
          &body=a%2Bb%0Ac&labels=lambdaria-incident%3Aslow-db"
     );
 }
+
+#[test]
+fn the_incident_link_carries_the_label_and_the_marker() {
+    let repo = RepoRef {
+        owner: "octo".to_string(),
+        name: "tickets".to_string(),
+    };
+    assert_eq!(
+        incident_issue_url(&repo, "Slow", "It waits.", "slow-db"),
+        "https://github.com/octo/tickets/issues/new?title=Slow\
+         &body=It%20waits.%0A%0A%3C%21--%20lambdaria-incident%3Aslow-db%20--%3E\
+         &labels=lambdaria-incident%3Aslow-db"
+    );
+}
+
+#[test]
+fn marked_incidents_reads_only_exact_markers() {
+    let found =
+        |body: &str| -> Vec<String> { marked_incidents(body).map(str::to_string).collect() };
+    assert_eq!(
+        incident_marker("slow-db"),
+        "<!-- lambdaria-incident:slow-db -->"
+    );
+    assert_eq!(found(&incident_marker("slow-db")), ["slow-db"]);
+    // Anywhere in the text, with the line endings a browser form sends.
+    assert_eq!(
+        found("Story.\r\n\r\n<!-- lambdaria-incident:a -->\r\nNotes <!-- lambdaria-incident:b -->"),
+        ["a", "b"]
+    );
+    // One left unclosed does not hide, or join, the next.
+    assert_eq!(
+        found("<!-- lambdaria-incident:<!-- lambdaria-incident:a -->"),
+        ["a"]
+    );
+    for body in [
+        "",
+        "lambdaria-incident:a",
+        "<!--lambdaria-incident:a-->",
+        "<!-- lambdaria-incident:a",
+        "<!-- Lambdaria-Incident:a -->",
+    ] {
+        assert!(found(body).is_empty(), "{body}");
+    }
+}

@@ -82,6 +82,10 @@ OVERNIGHT: overnight, 1 days, fee 30
 15 = "The default `toString` of a constant is its `name`."
 ```
 
+## incident-shipping.log
+
+{{quiz:c1-incident-1}}
+
 # Sealed classes and interfaces
 
 - A sealed type lists all its direct subtypes, and they live in the same package and module.
@@ -380,3 +384,7 @@ fun main() {
 9 = "`else` takes `Voucher`, and the compiler stays silent."
 13 = "A voucher pays no fee, and nothing said so on purpose."
 ```
+
+## incident-role.log
+
+{{quiz:c5-incident-1}}

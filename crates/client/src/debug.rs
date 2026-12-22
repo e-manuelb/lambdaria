@@ -1890,7 +1890,7 @@ fn oncall_demo(
     use crate::ui::incidents::OfferPhase;
     use lambdaria_shared::build::{
         BuildScreen, IncidentPreview, IncidentState, IncidentView, OfferRefused, RepoRef,
-        incident_label, new_issue_url,
+        incident_issue_url,
     };
 
     let pick = |pt: &str, en: &str| match lang {
@@ -1925,7 +1925,7 @@ fn oncall_demo(
             needs_stage,
             state,
             link: (state == IncidentState::Offered)
-                .then(|| new_issue_url(&repo, &title, &story, &incident_label(id))),
+                .then(|| incident_issue_url(&repo, &title, &story, id)),
             closed_issue: (state == IncidentState::Closed).then_some(12),
             title: Some(title),
         }

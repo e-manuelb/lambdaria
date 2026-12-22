@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::build::{
     BuildProfile, CheckRun, IncidentState, Insignia, LinkRefused, MAX_STAGE, RepoRef, StageMap,
-    StageState, StageView, earned, incident_check_name, incident_label, passing_stages, project_xp,
+    StageState, StageView, earned, incident_check_name, passing_stages, project_xp,
     stage_check_name,
 };
 use lambdaria_shared::content::{IslandRef, Track};
@@ -142,11 +142,12 @@ pub(crate) fn waiting_incidents(results: &[StoredResult]) -> Vec<WaitingIncident
 
 /// What a check saves for the waiting incidents (the close rule, spec §9).
 ///
-/// An incident's issues are those with its exact label, created after the
-/// offer. It is fixed when one of them is closed and the latest accepted
-/// run of its check, on the default branch's head, passed and started after
-/// that issue was created. With an issue but no such proof it is open. With
-/// no issue it gets nothing, so its saved state stays.
+/// An incident's issues are those tied to its exact id (by the label, or by
+/// the owner's marker: see [`Issue::incidents`]), created after the offer.
+/// It is fixed when one of them is closed and the latest accepted run of
+/// its check, on the default branch's head, passed and started after that
+/// issue was created. With an issue but no such proof it is open. With no
+/// issue it gets nothing, so its saved state stays.
 pub(crate) fn incident_results(
     waiting: &[WaitingIncident<'_>],
     issues: &[Issue],
@@ -156,13 +157,13 @@ pub(crate) fn incident_results(
     waiting
         .iter()
         .filter_map(|incident| {
-            let label = incident_label(incident.id);
             // RFC 3339 times in UTC sort as text in time order. An issue
             // number too big for the column pairs with nothing.
             let mine: Vec<(i32, &Issue)> = issues
                 .iter()
                 .filter(|issue| {
-                    issue.labels.contains(&label) && issue.created_at.as_str() > incident.offered_at
+                    issue.incidents.iter().any(|id| id == incident.id)
+                        && issue.created_at.as_str() > incident.offered_at
                 })
                 .filter_map(|issue| Some((i32::try_from(issue.number).ok()?, issue)))
                 .collect();
@@ -448,7 +449,7 @@ mod tests {
         Issue {
             number,
             open,
-            labels: vec!["lambdaria-incident:slow-db".to_string()],
+            incidents: vec!["slow-db".to_string()],
             created_at: created_at.to_string(),
             closed_at: None,
         }

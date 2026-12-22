@@ -77,6 +77,10 @@ Ruby is worth 80
 11 = "Destructuring takes `name` first and `gold` second."
 ```
 
+## incident-cart.log
+
+{{quiz:c1-incident-1}}
+
 # Equality
 
 - `==` asks whether the contents are equal, and `===` whether it is the same object.
@@ -206,6 +210,10 @@ Integer[]
 12 = "An `int[]`, with no boxes."
 13 = "An `Integer[]`, one box per slot."
 ```
+
+## incident-memory.log
+
+{{quiz:c3-incident-1}}
 
 # Value classes
 

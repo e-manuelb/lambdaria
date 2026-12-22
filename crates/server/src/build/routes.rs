@@ -18,9 +18,9 @@ use axum::{Json, http};
 use lambdaria_content::incident::IncidentStory;
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::build::{
-    BuildScreen, CheckRefused, INCIDENT_LABEL_PREFIX, IncidentOffer, IncidentPreview,
-    IncidentState, IncidentView, LinkRefused, OfferRefused, ProjectView, RepoRef, StageState,
-    incident_label, new_issue_url, parse_repo_url,
+    BuildScreen, CheckRefused, IncidentOffer, IncidentPreview, IncidentState, IncidentView,
+    LinkRefused, OfferRefused, ProjectView, RepoRef, StageState, incident_issue_url,
+    parse_repo_url,
 };
 use lambdaria_shared::content::{IslandRef, Lang, Track};
 use lambdaria_shared::protocol::PlayerId;
@@ -401,7 +401,7 @@ async fn check_project(
         // off, GitHub down) loses only the incidents' news, and they keep
         // their saved state until the next check.
         match github
-            .issues(&mut permit, owner, name, INCIDENT_LABEL_PREFIX, since)
+            .issues(&mut permit, owner, name, repo.owner_id, since)
             .await
         {
             Ok(issues) => {
@@ -493,8 +493,7 @@ async fn offer_incident(
 /// GitHub's new-issue page for `incident` in `repo`. The offer and the
 /// screen both answer it, so it is built in one place.
 fn issue_page(repo: &RepoRef, incident: &IncidentStory) -> String {
-    let label = incident_label(&incident.id);
-    new_issue_url(repo, &incident.title, &incident.story, &label)
+    incident_issue_url(repo, &incident.title, &incident.story, &incident.id)
 }
 
 /// `POST /me/build/unlink` with `{"track"}`: forgets the project and its
