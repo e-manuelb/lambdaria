@@ -1,0 +1,168 @@
+id = "js-browser-and-web-apis"
+order = 4
+techniques = ["check-which-runtime-has-the-api", "delegate-events-to-a-parent", "use-the-async-api-for-slow-work"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#e0ac8a"
+hair = "#2b2f3a"
+shirt = "#2f6f7a"
+pants = "#3a3346"
+hat = "#d9d2c3"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["js-npm-and-packages"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "quadro.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "fatias.js"
+role = "example"
+lang = "javascript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "montar.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "delegar.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "formulario.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "armadilha_menu.js"
+role = "trap"
+lang = "javascript"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "endereco.ts"
+role = "example"
+lang = "typescript"
+command = "node endereco.ts"
+
+[[chapters.files]]
+name = "copia.ts"
+role = "example"
+lang = "typescript"
+command = "node copia.ts"
+
+[[chapters.files]]
+name = "local.ts"
+role = "example"
+lang = "typescript"
+command = "node local.ts"
+
+[[chapters.files]]
+name = "canal.ts"
+role = "example"
+lang = "typescript"
+command = "node canal.ts"
+
+[[chapters.files]]
+name = "incidente_copia.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "travado.ts"
+role = "example"
+lang = "typescript"
+command = "node travado.ts"
+
+[[chapters.files]]
+name = "no_pool.ts"
+role = "example"
+lang = "typescript"
+command = "node no_pool.ts"
+
+[[chapters.files]]
+name = "arquivos.ts"
+role = "example"
+lang = "typescript"
+command = "node arquivos.ts"
+
+[[chapters.files]]
+name = "incidente_saude.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "onde.ts"
+role = "example"
+lang = "typescript"
+command = "node onde.ts"
+
+[[chapters.files]]
+name = "detectar.ts"
+role = "example"
+lang = "typescript"
+command = "node detectar.ts"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente_servidor.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "armadilha_precos.ts"
+role = "trap"
+lang = "typescript"
+slot = "c5-trap-1"

@@ -47,6 +47,13 @@ impl Fade {
         }
     }
 
+    /// Whether it is night more than day: the one rule for everything that
+    /// is either light or dark (the sea, the battle's stage, the theme of
+    /// the interface).
+    pub fn is_night(&self) -> bool {
+        self.night >= 0.5
+    }
+
     /// How opaque the day pictures are drawn, or `None` in full night,
     /// when the night pictures cover them completely.
     pub fn day_alpha(&self) -> Option<f64> {

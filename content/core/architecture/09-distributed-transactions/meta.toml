@@ -102,6 +102,20 @@ slot = "c5-incident-1"
 
 [[chapters]]
 index = 6
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FormasDaSaga.java"
+role = "example"
+lang = "java"
+command = "java FormasDaSaga.java"
+
+[[chapters]]
+index = 7
 extra = true
 
 [[chapters.files]]

@@ -83,6 +83,12 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin contrato_em_debug"
 
+[[chapters.files]]
+name = "incidente-alinhamento.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 
@@ -135,3 +141,9 @@ name = "excecao_estreita.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin excecao_estreita"
+
+[[chapters.files]]
+name = "incidente-auditoria.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -34,6 +34,12 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin uma_copia_por_tipo"
 
+[[chapters.files]]
+name = "incidente-mixagem.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 prerequisites = ["rust-structs-enums-match"]
@@ -141,3 +147,9 @@ name = "casca_fina.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin casca_fina"
+
+[[chapters.files]]
+name = "incidente-tamanho.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

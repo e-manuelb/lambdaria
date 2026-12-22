@@ -1,0 +1,141 @@
+id = "go-testing-basics"
+order = 2
+techniques = ["compare-got-with-an-independent-want", "run-every-case-as-a-subtest", "mark-helpers-with-t-helper"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#14100d"
+shirt = "#3f7f5f"
+pants = "#3b3b3b"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-errors-as-values"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preco_test.go"
+role = "example"
+lang = "go"
+command = "go test -v preco_test.go"
+
+[[chapters.files]]
+name = "relatorio_test.go"
+role = "example"
+lang = "go"
+command = "go test -v relatorio_test.go"
+
+[[chapters.files]]
+name = "incidente_verde.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "frete_test.go"
+role = "example"
+lang = "go"
+command = "go test -v -run /limi frete_test.go"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "auxiliar_test.go"
+role = "example"
+lang = "go"
+command = "go test auxiliar_test.go"
+
+[[chapters.files]]
+name = "limpeza_test.go"
+role = "example"
+lang = "go"
+command = "go test -v limpeza_test.go"
+
+[[chapters.files]]
+name = "ambiente_test.go"
+role = "example"
+lang = "go"
+command = "go test -v ambiente_test.go"
+
+[[chapters.files]]
+name = "armadilha_auxiliar_test.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_laco.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "iniciais_test.go"
+role = "example"
+lang = "go"
+command = "go test -v iniciais_test.go"
+
+[[chapters.files]]
+name = "defasado_test.go"
+role = "example"
+lang = "go"
+command = "go test defasado_test.go"
+
+[[chapters.files]]
+name = "incidente_exemplo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cobertura.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "cobertura_saida.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "principal_test.go"
+role = "example"
+lang = "go"
+command = "go test -v principal_test.go"

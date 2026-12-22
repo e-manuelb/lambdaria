@@ -1198,7 +1198,7 @@ The counts are estimates from the C0 tagging table and the masters on `main` on 
 
 **Files:**
 - Create `docs/manual-tests/c7-php-track.md`, the checklist below, rerun by QA Conteúdo whenever PHP content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C7 · PHP: done", lets the next track in the order take the freed slot, and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

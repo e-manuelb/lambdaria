@@ -1,4 +1,4 @@
 id = "http-security"
-order = 5
+order = 6
 atlas_regions = ["cidadela"]
 bosses = ["citadel-impostor"]

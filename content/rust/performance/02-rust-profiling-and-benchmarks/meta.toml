@@ -103,6 +103,12 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin orcamento_alocacoes"
 
+[[chapters.files]]
+name = "incidente-orcamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
 [[chapters]]
 index = 5
 extra = true
@@ -123,3 +129,9 @@ name = "rodadas_ruidosas.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin rodadas_ruidosas"
+
+[[chapters.files]]
+name = "incidente-barreira.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

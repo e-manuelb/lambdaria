@@ -8,48 +8,45 @@ this folder is licensed under [CC BY-SA 4.0](LICENSE).
 
 ## What is here
 
-C0 is done: the core track and the Java track are complete in Portuguese
-(PT) and English (EN). `i18n.toml` lists the islands whose English the
-check enforces, which is all 13.
+`i18n.toml` lists the islands whose English (EN) the check requires to be
+complete, next to the Portuguese (PT).
 
 ```text
 content/
 ├── core/                      the shared core track
 │   ├── track.toml, pt.toml, en.toml
-│   └── <island>/              12 islands
+│   └── <island>/              one folder per island
 │       ├── island.toml, pt.toml, en.toml
 │       └── <NN>-<master-id>/
 │           ├── meta.toml      neutral data: chapters, techniques, tags
 │           ├── pt.md          the lesson in Portuguese
 │           └── en.md          the lesson in English
-├── java/                      the Java track, same layout, 2 islands (jvm, spring)
-├── rust/                      the Rust track, same layout, 8 islands
-├── kotlin/                    the Kotlin track, same layout, 8 islands (all 8 have masters)
-├── js-ts/                     the JavaScript and TypeScript track, same layout, 8 islands (islands 1 to 6 have masters)
-├── go/                        the Go track, same layout, 8 islands (islands 1 to 6 have masters)
-├── python/                    the Python track, same layout, 8 islands (all 8 have masters)
+├── java/                      the Java track, same layout
+├── rust/                      the Rust track, same layout
+├── kotlin/                    the Kotlin track, same layout
+├── js-ts/                     the JavaScript and TypeScript track, same layout
+├── go/                        the Go track, same layout
+├── python/                    the Python track, same layout
 │   └── workshop/              practice exercises in the browser, not an island
+├── project/                   production incidents of the track projects, not a track
 ├── GLOSSARY.md                recurring terms, island names and honorifics
 ├── TRANSLATING.md             how to translate a lesson
 ├── i18n.toml                  the islands whose English must be complete
 └── LICENSE
 ```
 
-Counts, from `lambdaria-content stats` (the same for PT and EN):
+No totals are written here, so that pull requests adding content do not
+conflict with each other. To count tracks, islands, masters, chapters,
+techniques and example files, run this from the repository root (add `--json`
+for JSON):
 
-| What | Count |
-|---|---|
-| Tracks | 7 |
-| Islands | 54 (12 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS, 8 Go, 8 Python) |
-| Masters | 295 |
-| Chapters | 1460 |
-| Extra chapters | 292 |
-| Techniques | 949 |
-| Example files | 1926 |
-| Recorded outputs (per language) | 652 (459 Java and 189 Rust, run by `run-examples`; 4 shell) |
+```sh
+cargo run -p lambdaria-content -- stats content
+```
 
-The questions, traps, incidents and bosses are counted by the same command
-when it can see the private repository; they are not stored here.
+The questions, traps, incidents and bosses of the assessment are not stored
+here; `stats --content content --quiz <dir>` counts them too when you have
+the private repository.
 
 ## Play a change locally
 

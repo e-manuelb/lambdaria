@@ -1,0 +1,151 @@
+/* The interface's colours, once for Light and once for Night (M4.6 Task 3,
+   ADR 051). src/theme.rs puts `data-theme` on <html>. New styles use these
+   names and never a colour of their own; the contrast of each pair is
+   checked by `token_pairs_meet_contrast` in src/theme.rs. The older files
+   keep their colours until their own task. */
+:root {
+  /* Fonts (styles/fonts.css). A letter a font lacks falls to the next. */
+  --font-title: "Pixelify Sans", system-ui, sans-serif;
+  --font-text: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "Lambdaria Mono", ui-monospace, monospace;
+}
+[data-theme="light"] {
+  /* The browser's own controls and scroll bars. */
+  --scheme: light;
+  /* Panels: background, secondary button or card, under the pointer, code. */
+  --bg: #fffbf2;
+  --bg-2: #fff6e4;
+  --bg-hover: #fdecc9;
+  --bg-code: #f4efe4;
+  /* Text. */
+  --text: #2b2620;
+  --muted: #6b6255;
+  --title: #94540a;
+  --link: #13675f;
+  /* Outlines: panel, secondary button, separator (decorative), text field. */
+  --edge: #bf7e1e;
+  --edge-btn: #bf7e1e;
+  --line: #ecd3a6;
+  --field-edge: #2a8f84;
+  /* The main button. */
+  --pri: #f0b85a;
+  --pri-hover: #f7c875;
+  --pri-press: #dca245;
+  --on-pri: #2a1c05;
+  --edge-pri: #a86d14;
+  /* The second accent, and the focus ring. */
+  --teal: #1f8f83;
+  --teal-text: #11605a;
+  --teal-bg: #e6f6f3;
+  --focus: #11605a;
+  /* States: right, wrong, warning, disabled. */
+  --ok: #2b6820;
+  --ok-bg: #ecf7e6;
+  --danger: #a93220;
+  --danger-bg: #fdecea;
+  --danger-edge: #c0442e;
+  --warn: #855200;
+  --warn-bg: #fdf0cf;
+  --off-text: #736a5c;
+  --off-bg: #f3eee2;
+  --off-edge: #d8d0bf;
+  /* Icons. */
+  --ico-line: var(--text);
+  --ico-fill: #e0a040;
+  --ico-metal: #aab4c1;
+  --ico-wood: #8a5426;
+  /* A panel's shadow or glow, and the veil behind a dialog. */
+  --shadow: drop-shadow(0 5px 10px rgba(120, 80, 20, 0.26));
+  --scrim: rgba(60, 42, 20, 0.38);
+  /* Code, over --bg-code: the highlighted line, then keyword, type, string,
+     number, function, annotation, comment and variable. */
+  --ed-hl: #f9e8bd;
+  --syn-k: #a8331a;
+  --syn-ty: #754d00;
+  --syn-s: #2b6820;
+  --syn-n: #6b34b0;
+  --syn-f: #155a8c;
+  --syn-an: #9c2066;
+  --syn-c: #665e50;
+  --syn-v: #2b2620;
+  /* Log lines: info, warning, error, time. */
+  --lv-i: #155a8c;
+  --lv-w: #754d00;
+  --lv-e: #a93220;
+  --ts: #665e50;
+  /* Player names in the chat. */
+  --name-1: #a8431f;
+  --name-2: #2b7040;
+  --name-3: #6f3fa8;
+  --name-4: #1c6690;
+}
+[data-theme="night"] {
+  /* The browser's own controls and scroll bars. */
+  --scheme: dark;
+  /* Panels: background, secondary button or card, under the pointer, code. */
+  --bg: #101524;
+  --bg-2: #171e30;
+  --bg-hover: #222b42;
+  --bg-code: #0b101b;
+  /* Text. */
+  --text: #f1ead9;
+  --muted: #a9b1c4;
+  --title: #f0b85a;
+  --link: #9ff0e4;
+  /* Outlines: panel, secondary button, separator (decorative), text field. */
+  --edge: #f0b85a;
+  --edge-btn: #9c7d4c;
+  --line: #3f392f;
+  --field-edge: #3f9d92;
+  /* The main button. */
+  --pri: #f0b85a;
+  --pri-hover: #ffcd7a;
+  --pri-press: #d99f42;
+  --on-pri: #1a1710;
+  --edge-pri: #ffd794;
+  /* The second accent, and the focus ring. */
+  --teal: #5fd3c2;
+  --teal-text: #9ff0e4;
+  --teal-bg: #12262d;
+  --focus: #5fd3c2;
+  /* States: right, wrong, warning, disabled. */
+  --ok: #8be08b;
+  --ok-bg: #16281f;
+  --danger: #ff8f7a;
+  --danger-bg: #2c1b24;
+  --danger-edge: #ff8f7a;
+  --warn: #ffcd7a;
+  --warn-bg: #2a2314;
+  --off-text: #8e97ab;
+  --off-bg: #151b2a;
+  --off-edge: #3a4258;
+  /* Icons. */
+  --ico-line: var(--text);
+  --ico-fill: #f0b85a;
+  --ico-metal: #c9d2de;
+  --ico-wood: #b4743c;
+  /* A panel's shadow or glow, and the veil behind a dialog. */
+  --shadow: drop-shadow(0 0 12px rgba(240, 184, 90, 0.28));
+  --scrim: rgba(5, 8, 16, 0.55);
+  /* Code, over --bg-code: the highlighted line, then keyword, type, string,
+     number, function, annotation, comment and variable. */
+  --ed-hl: #1f2740;
+  --syn-k: #ff8f6b;
+  --syn-ty: #f2c14a;
+  --syn-s: #9ad67a;
+  --syn-n: #c9a7ff;
+  --syn-f: #8fd0ff;
+  --syn-an: #ff8fc0;
+  --syn-c: #9a93ab;
+  --syn-v: #f1ead9;
+  /* Log lines: info, warning, error, time. */
+  --lv-i: #8fd0ff;
+  --lv-w: #f2c14a;
+  --lv-e: #ff8f7a;
+  --ts: #9aa3b8;
+  /* Player names in the chat. */
+  --name-1: #ff8f6b;
+  --name-2: #7fd69a;
+  --name-3: #c9a7ff;
+  --name-4: #8fd0ff;
+}

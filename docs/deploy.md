@@ -12,8 +12,9 @@ Every commit on `main` that passes `ci` is deployed to staging by
 The client's `dist/` also carries two files that Trunk copies from
 `crates/client/` and Wrangler reads instead of publishing:
 `.assetsignore` (keeps Trunk's `.trunk-lock` out of the upload) and `_headers`
-(the hashed `.wasm` and `.js` are cached for a year as `immutable`; the page
-itself is `no-cache`, so a deploy shows up on the next load).
+(the hashed `.wasm` and `.js`, the hashed `.css` in `/styles/*` and the fonts,
+`/fonts/*.woff2`, are cached for a year as `immutable`; the page itself is
+`no-cache`, so a deploy shows up on the next load).
 
 The jobs run in this order: image, server, client. The client goes last so a
 new client never talks to an old server. The image job retries a failed push
@@ -587,7 +588,7 @@ from GHCR; the package is public, so no login is needed.
 curl https://api-staging.lambdaria.dev/health
 # {"content":"lessons-only","content_version":1,"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}
 curl 'https://api-staging.lambdaria.dev/content/outline?lang=en'
-# the outline: 13 islands across the core and Java tracks
+# the outline: the islands of every track
 ```
 
 `"db"` is `"off"` while the server runs without `DATABASE_URL` (guests

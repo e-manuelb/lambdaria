@@ -31,6 +31,37 @@ pub fn entry_visible(guest: bool, screen: Option<&BuildScreen>, workshop: &[Trac
     !guest && (has_project || !workshop.is_empty())
 }
 
+/// The `GET /me/build` requests: one on its way at a time.
+#[derive(Default)]
+pub struct Refresh {
+    busy: bool,
+    again: bool,
+}
+
+impl Refresh {
+    /// Whether to send now. If one is on its way, another follows it: the
+    /// server may have read that one before the latest news.
+    pub fn ask(&mut self) -> bool {
+        // Book ch. 4 (`&mut`): `replace` sets the flag, gives the old one.
+        self.again = std::mem::replace(&mut self.busy, true);
+        !self.again
+    }
+
+    /// After an answer: whether it may be shown, and whether to send again.
+    /// If the panel `wrote` meanwhile, the answer may be older than that.
+    pub fn answered(&mut self, wrote: bool) -> (bool, bool) {
+        self.busy = std::mem::take(&mut self.again) || wrote;
+        (!wrote, self.busy)
+    }
+}
+
+/// The part of the screen about `track`: all that its tabs draw.
+pub fn only(mut screen: BuildScreen, track: Track) -> BuildScreen {
+    screen.projects.retain(|p| p.track == track);
+    screen.available_tracks.retain(|t| *t == track);
+    screen
+}
+
 /// The tracks the panel offers, once each, in the game's track order: the
 /// account's own track (`mine`), the ones with a linked project and the
 /// ones with workshop exercises. Another track's project to link is never
@@ -765,5 +796,34 @@ mod tests {
             let url = guide_url(&project, &guide_file(path, lang));
             assert_eq!(url, format!("{blob}/{file}"));
         }
+    }
+
+    #[test]
+    fn refresh_sends_one_request_at_a_time() {
+        let mut refresh = Refresh::default();
+        assert!(refresh.ask());
+        assert_eq!(refresh.answered(false), (true, false));
+        // Opened twice more while one is on its way: one more, after it.
+        assert!(refresh.ask());
+        assert!(!refresh.ask() && !refresh.ask());
+        assert_eq!(refresh.answered(false), (true, true));
+        // The panel wrote meanwhile: the answer is dropped, not the news.
+        // Opened again as well: still only one more.
+        assert!(!refresh.ask());
+        assert_eq!(refresh.answered(true), (false, true));
+        assert_eq!(refresh.answered(false), (true, false));
+        assert!(refresh.ask());
+    }
+
+    #[test]
+    fn another_tracks_news_changes_nothing_here() {
+        let mut screen = BuildScreen {
+            available_tracks: vec![Track::Go, Track::Rust],
+            ..BuildScreen::default()
+        };
+        let before = only(screen.clone(), Track::Go);
+        with_linked(&mut screen, project(Track::Rust, Vec::new()));
+        assert_eq!(only(screen.clone(), Track::Go), before);
+        assert_eq!(only(screen.clone(), Track::Rust).projects, screen.projects);
     }
 }

@@ -21,6 +21,7 @@ desc = "Collections hold only objects: List<Integer>, never List<int>; Java wrap
 
 [track_titles]
 rust = "Rust for algorithms"
+python = "Python for algorithms"
 +++
 
 # Every idea has a class
@@ -212,6 +213,97 @@ grade: 42
 ## armadilha.rs
 
 {{quiz:c1-trap-2}}
+
+# Every idea has a type {track=python}
+
+- Algorithms give the idea and Python gives the type: a hash table is dict, a set is set, a growable array is list, a queue is deque, smallest-first is a list run by heapq.
+- When in doubt, list, dict and deque.
+- Everything is an object: a list holds references, so an int goes in as it is, with no wrapper.
+- A queue is append + popleft on a deque; a stack is append + pop on a list. I never use a list as a queue.
+- A dict key or a set item must be hashable: a tuple works, a list doesn't.
+
+## ideia.md
+
+```md
+# Every idea has a type
+- The algorithm gives the idea; the built-ins and the standard library already ship the type.
+- **When in doubt:** `list`, `dict` and `deque`. For smallest-first, a `list` run by `heapq`.
+- **Read without failing:** `d.get(k, default)`. `d.setdefault(k, value)` also stores the value when the key is missing.
+- `deque` is a queue: `append` on the right, `popleft` on the left.
+- A `list` is a stack: `append` and `pop` at the end.
+- `dict` keys and `set` items must be **hashable**: `str`, `int` and `tuple` work; a `list` raises TypeError.
+```
+
+```notes
+3 = "heapq works on a plain list: heappush and heappop keep the smallest at position 0."
+```
+
+```panel
+kind = "table"
+title = "Idea → Python"
+header = ["Idea", "Type"]
+rows = [
+  ["array", "`list`"],
+  ["hash table", "`dict`"],
+  ["set", "`set`"],
+  ["queue", "`deque`: `append` / `popleft`"],
+  ["stack", "`list`: `append` / `pop`"],
+  ["priority queue", "`heapq`: the smallest comes out"],
+  ["graph", "`dict[str, list[str]]`"],
+]
+```
+
+## type_choice.py
+
+```python
+import heapq
+from collections import deque
+
+# queue: enters at the right, leaves from the left
+queue = deque()
+queue.append("Alice")
+queue.append("Bob")
+print("queue out:", queue.popleft())
+
+# stack: append and pop on the same end of a list
+stack = []
+stack.append("plate 1")
+stack.append("plate 2")
+print("stack out:", stack.pop())
+
+# smallest first: heapq keeps the smallest at position 0
+heap = []
+for n in (5, 1, 3):
+    heapq.heappush(heap, n)
+print("smallest:", heapq.heappop(heap))
+
+# dict: name -> price
+prices = {"apple": 0.67}
+print("egg:", prices.get("egg", 0.0))
+
+# an int goes in as it is: everything is an object already
+grades = [42]
+print("grade:", grades[0])
+```
+
+```output
+queue out: Alice
+stack out: plate 2
+smallest: 1
+egg: 0.0
+grade: 42
+```
+
+```notes
+14 = "`pop` takes the last one in: a stack."
+19 = "The list itself is the heap: only position 0 is sure to be the smallest."
+24 = "A missing key gives the default, not a KeyError."
+27 = "An int is already an object: no wrapper to write."
+```
+
+## armadilha.py
+
+{{quiz:c1-trap-3}}
 
 # Same object or same value
 
@@ -409,6 +501,103 @@ NaN == NaN: false
 
 {{quiz:c2-incident-2}}
 
+# Same object or same value {track=python}
+
+- == asks for the same value (it calls __eq__); is asks for the same object.
+- A value from outside (request, file, database) is often a new object: is can give False for equal values.
+- CPython 3.15 reuses the ints from -5 to 1024, so is passes with small ids in the test and fails with large ones in production. I use ==, and is only for None.
+- A frozen dataclass gets __eq__ and __hash__ by value and works in a set. A plain class compares by identity.
+- nan == nan is False, yet nan in [nan] is True: a container checks identity first.
+
+## ideia.md
+
+```md
+# Same object or same value
+- `==` asks **"does it have the same value?"**: it calls `__eq__`.
+- `is` asks **"is it the same object?"**. Keep it for `None`.
+- CPython 3.15 reuses the small ints, from -5 to 1024; other equal values may be separate objects.
+- A class without `__eq__` compares by identity: two equal SKUs stay as two items in a `set`.
+- `@dataclass(frozen=True)` writes `__eq__` and `__hash__` from the fields.
+- `float("nan") == float("nan")` is `False`.
+```
+
+```notes
+4 = "An implementation detail: before 3.15 the range stopped at 256. Never rely on it."
+6 = "Equal objects must have equal hashes: the two methods go together."
+```
+
+```panel
+kind = "table"
+title = "What each comparison asks"
+header = ["Expression", "Asks", "Use"]
+rows = [
+  ["`a == b`", "same value", "data"],
+  ["`a is b`", "same object", "`None`"],
+  ["`x in items`", "identity, then `==`", "membership"],
+  ["class without `__eq__`", "same object", "identity only"],
+]
+```
+
+## equality.py
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Item:
+    sku: str
+
+
+class OldItem:
+    def __init__(self, sku):
+        self.sku = sku
+
+
+# int() builds the number at run time, as input from outside would
+a, b = int("1024"), int("1024")
+print("1024 is 1024:", a is b)
+c, d = int("1025"), int("1025")
+print("1025 is 1025:", c is d)
+print("1025 == 1025:", c == d)
+
+word = "".join(["Mag", "gie"])
+literal = "Maggie"
+print("text ==:", word == literal, "| is:", word is literal)
+
+new_items = {Item("A1"), Item("A1")}
+print("dataclass:", len(new_items))
+old_items = {OldItem("A1"), OldItem("A1")}
+print("plain class:", len(old_items))
+
+nan = float("nan")
+print("nan == nan:", nan == nan, "| in a list:", nan in [nan])
+```
+
+```output
+1024 is 1024: True
+1025 is 1025: False
+1025 == 1025: True
+text ==: True | is: False
+dataclass: 1
+plain class: 2
+nan == nan: False | in a list: True
+```
+
+```notes
+17 = "Two objects: the cache stops at 1024 in CPython 3.15."
+27 = "Without `__eq__`, the set compares identity: both stay."
+31 = "`in` checks identity before ==, so the same nan is found."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-3}}
+
 # What the compiler lets through
 
 - map.get on a missing key returns null, and unwrapping null into an int throws NullPointerException. I use getOrDefault.
@@ -585,6 +774,91 @@ kept: [("B", false)]
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-2}}
+
+# No compiler: what Python lets through {track=python}
+
+- Nothing checks types before the run: a type hint is documentation, nothing enforces it.
+- int grows without overflowing; fixed-size integers (a database column, NumPy) don't.
+- / gives a float and // floors: -7 // 2 is -4. Money is an int of cents or Decimal.
+- get on a missing key gives None without a word; d[k] raises KeyError.
+- Removing from a list while looping over it skips items, with no error. I build a new list.
+- A default [] is created once, at def time, and every call shares it.
+
+## ideia.md
+
+```md
+# No compiler: what Python lets through
+- **Type hints are not checked** at run time.
+- `int` never overflows; a database integer column does.
+- `7 / 2` gives 3.5; `//` floors. `float` gets `0.1 + 0.2` wrong: money is an `int` of cents or `Decimal`.
+- `d.get(k)` gives `None` when the key is missing; `d[k]` raises KeyError.
+- Removing from a `list` inside its own `for` skips items silently. Build a new list.
+- `def f(items=[])`: the `[]` is created **once** and shared by every call. Use `None` and create it inside.
+```
+
+```notes
+2 = "Tools such as mypy or pyright check the hints before the run, outside the interpreter."
+6 = "The loop walks by position: after a removal, the next item slides into a position already visited."
+```
+
+```panel
+kind = "table"
+title = "Problem → cause → fix"
+header = ["Problem", "Cause", "Fix"]
+rows = [
+  ["KeyError", "missing key", "`get` with a default"],
+  ["items left behind", "remove inside the `for`", "build a new list"],
+  ["list that remembers calls", "default `[]`", "default `None`"],
+]
+```
+
+## limits.py
+
+```python
+sale = 1_100_000_000  # cents
+total = sale + sale
+print(f"sum:     {total}")
+print(f"2**64:   {2**64}")
+print(f"7 / 2  = {7 / 2}")
+print(f"7 // 2 = {7 // 2}")
+print(f"-7 // 2 = {-7 // 2}")
+print(f"0.1 + 0.2 = {0.1 + 0.2}")
+
+stock = {"A1": 5}
+print("get Z9:", stock.get("Z9"))
+
+# removing while iterating: no error, one item escapes
+orders = ["cancel", "cancel", "keep"]
+for order in orders:
+    if order == "cancel":
+        orders.remove(order)
+print("after the loop:", orders)
+```
+
+```output
+sum:     2200000000
+2**64:   18446744073709551616
+7 / 2  = 3.5
+7 // 2 = 3
+-7 // 2 = -4
+0.1 + 0.2 = 0.30000000000000004
+get Z9: None
+after the loop: ['cancel', 'keep']
+```
+
+```notes
+4 = "No overflow: the int takes as many digits as it needs."
+7 = "`//` rounds down, not toward zero."
+17 = "The second \"cancel\" slid into position 0 and was never visited."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-3}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-3}}
 
 # Going deeper: what the interviewer digs into
 
@@ -771,5 +1045,94 @@ rows = [
   ["`range(x..).next()`", "the smallest key ≥ x"],
   ["`range(..x)`", "everything before x"],
   ["`range(a..b)`", "from a (inclusive) to b (exclusive)"],
+]
+```
+
+# Deeper: list, deque and bisect {track=python}
+
+- A list is an array of references: reading position i is O(1), but insert(0, x) and pop(0) shift everyone, O(n).
+- deque works at both ends in O(1), but reaching the middle by index costs O(n): it is a queue, not a list.
+- append is amortized O(1): the list grows in proportion to its size, so moves become rare.
+- On a sorted list, bisect finds a position in O(log n). bisect_left stops before equal items, bisect_right after them.
+- insort keeps the list sorted but still shifts items: O(n). A dict only does exact lookup.
+
+## ideia.md
+
+```md
+# Where the Big O table lies
+- By the table, a linked list inserts in the middle in O(1). But reaching position i costs O(n).
+- The standard library has no plain linked list: `deque` links **blocks** of items.
+- `deque`: O(1) at both ends; an index near the middle walks the blocks, O(n).
+- `list`: contiguous references, good for the CPU (Central Processing Unit) cache.
+- `list.insert(0, x)` and `pop(0)` shift everyone.
+- `bisect.bisect_left(a, x)`: the first position with `a[i] >= x`. `bisect_right`: after the equal ones.
+- `bisect.insort(a, x)` inserts and keeps the order: O(log n) to find, O(n) to shift.
+```
+
+```notes
+4 = "Blocks of 64 items in CPython: an implementation detail."
+7 = "The list must already be sorted, as in any binary search."
+```
+
+```panel
+kind = "table"
+title = "What the Big O table doesn't show"
+caption = "For a queue, `deque`; to read by position, `list`."
+header = ["", "list", "deque"]
+rows = [
+  ["memory", "one block of references", "linked blocks"],
+  ["read position i", "O(1)", "O(n) near the middle"],
+  ["insert or remove at the front", "O(n)", "O(1)"],
+  ["insert or remove at the end", "amortized O(1)", "O(1)"],
+]
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-3}}
+
+## ranges.py
+
+```python
+import bisect
+
+# minimum weight (kg) -> shipping price
+limits = [0, 5, 10]
+prices = [10.0, 18.0, 25.0]
+
+i = bisect.bisect_right(limits, 7) - 1
+print(f"7 kg: bracket {limits[i]}, R$ {prices[i]}")
+print("next:", limits[bisect.bisect_left(limits, 7)])
+print("before 10:", limits[: bisect.bisect_left(limits, 10)])
+print("0 to 10:", limits[bisect.bisect_left(limits, 0) : bisect.bisect_left(limits, 10)])
+
+# insort keeps the list sorted, but it still shifts the items after the spot
+bisect.insort(limits, 8)
+print("after insort:", limits)
+```
+
+```output
+7 kg: bracket 5, R$ 18.0
+next: 10
+before 10: [0, 5]
+0 to 10: [0, 5]
+after insort: [0, 5, 8, 10]
+```
+
+```notes
+7 = "The last limit ≤ 7: `bisect_right`, then one step back."
+11 = "Includes the start and excludes the end, like every slice."
+14 = "Finding the spot is O(log n); shifting the rest is O(n)."
+```
+
+```panel
+kind = "table"
+title = "Range questions on a sorted list"
+header = ["Call", "Question"]
+rows = [
+  ["`bisect_right(a, x) - 1`", "the position of the last item ≤ x"],
+  ["`bisect_left(a, x)`", "the position of the first item ≥ x"],
+  ["`a[:bisect_left(a, x)]`", "everything before x"],
+  ["`insort(a, x)`", "insert x in order"],
 ]
 ```

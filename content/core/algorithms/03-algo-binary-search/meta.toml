@@ -33,6 +33,11 @@ track = "rust"
 name = "busca_binaria.rs"
 command = "cargo run --bin busca_binaria"
 
+[[chapters.files.variants]]
+track = "python"
+name = "busca_binaria.py"
+command = "python3 busca_binaria.py"
+
 [[chapters.files]]
 name = "incidente-busca-cliente.log"
 role = "incident"
@@ -57,6 +62,11 @@ command = "java OrdenarCompensa.java"
 track = "rust"
 name = "ordenar_compensa.rs"
 command = "cargo run --bin ordenar_compensa"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ordenar_compensa.py"
+command = "python3 ordenar_compensa.py"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -110,6 +120,32 @@ name = "primeira_ocorrencia.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin primeira_ocorrencia"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-3"
+
+[[chapters.variants.files]]
+name = "meio_sem_estouro.py"
+role = "example"
+lang = "python"
+command = "python3 meio_sem_estouro.py"
+
+[[chapters.variants.files]]
+name = "primeira_ocorrencia.py"
+role = "example"
+lang = "python"
+command = "python3 primeira_ocorrencia.py"
 
 [[chapters]]
 index = 4

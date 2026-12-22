@@ -63,7 +63,9 @@ cargo tree -p lambdaria-shared -e normal   # purity: must not list the crates ab
 - **The server is the judge:** never trust the client for answers, scores,
   positions or permissions. Answers never reach the client
   ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
-- **No third-party art:** all art is pixel art drawn by code.
+- **No third-party art:** all art is pixel art drawn by code. The only
+  exception is the interface's open fonts
+  ([ADR 052](docs/adr/052-self-hosted-fonts.md)).
 - **Visible changes:** a pull request that changes anything visible is
   reviewed against [spec section 11](docs/superpowers/specs/2026-12-03-lambdaria-design.md#11-visual-style-owner)
   and its references; include screenshots in the pull request.

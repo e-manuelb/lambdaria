@@ -286,6 +286,10 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 31 = "The test reads `sack.kilos` directly. A child module may see its parent's private items."
 ```
 
+## incident-release.log
+
+{{quiz:c2-incident-1}}
+
 # `tests/`, the public API and helpers
 
 - A `.rs` file in `tests/` is a crate of its own that uses your library from outside.
@@ -679,3 +683,7 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; 
 11 = "A passing test's output is captured and never shown."
 17 = "A failing test's output is printed together with its failure."
 ```
+
+## incident-badges.log
+
+{{quiz:c5-incident-1}}

@@ -244,6 +244,10 @@ built under: debug
 3 = "The executable sits in `debug`, inside the shared `target/`."
 ```
 
+## incident-invoices.log
+
+{{quiz:c2-incident-1}}
+
 # Features: additive, defaults and optional dependencies
 
 - A feature is a named switch in `[features]`.
@@ -516,3 +520,7 @@ duplicate: itoa 1.0 and 0.4
 ## incidente-ci.log
 
 {{quiz:c5-incident-1}}
+
+## incident-package.log
+
+{{quiz:c5-incident-2}}
