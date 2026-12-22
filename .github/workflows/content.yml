@@ -22,7 +22,7 @@ name: content
 # runs only when the content, the content tool or this workflow changes.
 on:
   push:
-    branches: [main]
+    branches: [main, feat/content-c-cpp-runner]
     paths:
       - "content/**"
       # Also covers crates/content/tests/golden/** and data/**.
