@@ -604,10 +604,10 @@
   background: var(--bg-code);
 }
 .ui-progress::-webkit-progress-value {
-  background: var(--pri);
+  background: var(--bar-fill);
 }
 .ui-progress::-moz-progress-bar {
-  background: var(--pri);
+  background: var(--bar-fill);
 }
 
 /* ---- Answer option ---- */
