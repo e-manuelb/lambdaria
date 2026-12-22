@@ -2936,7 +2936,9 @@ fn ccpp_surviving_grandchild_is_killed() {
 fn ccpp_saved_warnings_fail_on_a_warm_cache() {
     // Outside the first C island, where warnings fail an example.
     let mut example = ccpp_example("speed.c");
-    example.code = "int main(void) {\n    int unused = 0;\n}\n".to_string();
+    example.code = "#include <stdio.h>\n\nint main(void) {\n    int unused = 0;\n    \
+                    puts(\"done\");\n}\n"
+        .to_string();
     for name in ["ccpp-warning-cold", "ccpp-warning-warm"] {
         let (actual, why) = ccpp_mismatch(example.clone(), name);
         assert!(why.contains("warnings"), "{name}: {why}");
