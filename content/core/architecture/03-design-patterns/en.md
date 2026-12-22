@@ -555,6 +555,304 @@ shallow: [date, cost]
 
 {{quiz:c5-trap-1}}
 
+# Behavioral patterns for backend
+
+- Chain of Responsibility passes the request through links; each one handles, forwards or stops it, and order changes what happens.
+- State writes in one place which transitions of an order are valid, and refuses the others.
+- Command turns an intention into data: it fits a queue, can be delivered twice and needs an idempotent handler.
+
+
+## ideia.md
+
+```md
+# Who handles it, what is allowed, what was asked
+- **Chain of Responsibility**: Spring Security filters, `HandlerInterceptor` and middleware. Each link lets it go on, or not.
+- **State**: a payment "refunded" before "paid" is a bug. A table or `enum` of transitions, in one place.
+- **Command**: "send the receipt for order P1" becomes a record with the ids. CQRS uses the same word for its write side; reads go another way.
+- A job may arrive twice: the handler checks the state.
+- **Mediator**: one object coordinates the others, which do not know each other.
+- **Visitor**: on your own `sealed` types, a pattern `switch` usually suffices.
+```
+
+## Chain.java
+
+```java
+import java.util.*;
+import java.util.function.Function;
+
+public class Chain {
+    record Request(String user, String path,
+        int calls) {}
+
+    interface Link {
+        String handle(Request r,
+            Function<Request, String> next);
+    }
+
+    static final Link AUTH = (r, next) ->
+        r.user() == null ? "401" : next.apply(r);
+    static final Link RATE_LIMIT = (r, next) ->
+        r.calls() > 100 ? "429" : next.apply(r);
+    static final Link LOG = (r, next) -> {
+        String status = next.apply(r);
+        System.out.println("  log " + r.path()
+            + " " + status);
+        return status;
+    };
+
+    static String run(List<Link> links, int i,
+            Request r) {
+        if (i == links.size()) return "200";
+        return links.get(i).handle(r,
+            forwarded -> run(links, i + 1, forwarded));
+    }
+
+    public static void main(String[] args) {
+        var anonymous = new Request(null, "/balance", 1);
+        var greedy = new Request("bea", "/balance", 101);
+        System.out.println("log first");
+        var a = List.of(LOG, AUTH, RATE_LIMIT);
+        System.out.println(run(a, 0, anonymous));
+        System.out.println(run(a, 0, greedy));
+        System.out.println("log after auth");
+        var b = List.of(AUTH, LOG, RATE_LIMIT);
+        System.out.println(run(b, 0, anonymous));
+        System.out.println(run(b, 0, greedy));
+    }
+}
+```
+
+```output
+log first
+  log /balance 401
+401
+  log /balance 429
+429
+log after auth
+401
+  log /balance 429
+429
+```
+
+```notes
+39 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
+```
+
+## OrderFlow.java
+
+```java
+import java.util.*;
+
+public class OrderFlow {
+    enum State {
+        CREATED, PAID, SHIPPED, CANCELLED;
+
+        Set<State> nextStates() {
+            return switch (this) {
+                case CREATED -> EnumSet.of(PAID, CANCELLED);
+                case PAID -> EnumSet.of(SHIPPED, CANCELLED);
+                case SHIPPED, CANCELLED ->
+                    EnumSet.noneOf(State.class);
+            };
+        }
+    }
+
+    // a command is plain data: it fits a queue
+    record Command(String order, State target) {}
+
+    static final Map<String, State> orders =
+        new HashMap<>();
+
+    static String execute(Command c) {
+        State current = orders.get(c.order());
+        if (current == c.target()) return "duplicate, ignored";
+        if (!current.nextStates().contains(c.target()))
+            return "rejected: " + current + " -> " + c.target();
+        orders.put(c.order(), c.target());
+        return "ok: " + current + " -> " + c.target();
+    }
+
+    public static void main(String[] args) {
+        orders.put("P1", State.CREATED);
+        var queue = new ArrayDeque<>(List.of(
+            new Command("P1", State.SHIPPED),
+            new Command("P1", State.PAID),
+            new Command("P1", State.PAID),
+            new Command("P1", State.SHIPPED),
+            new Command("P1", State.CANCELLED)));
+        while (!queue.isEmpty())
+            System.out.println(execute(queue.poll()));
+    }
+}
+```
+
+```output
+rejected: CREATED -> SHIPPED
+ok: CREATED -> PAID
+duplicate, ignored
+ok: PAID -> SHIPPED
+rejected: SHIPPED -> CANCELLED
+```
+
+```notes
+18 = "The command carries the id and the target, never the live object: the handler reads the current state."
+25 = "Redelivery: it is already in the target, so there is nothing to do."
+```
+
+## incidente-cota.log
+
+{{quiz:c6-incident-1}}
+
+# Structural patterns: facade and composite
+
+- Facade gives one simple entry to several services; a BFF is a facade made for one kind of client.
+- Composite treats one rule and a group of rules through the same interface, and groups nest.
+- Both have a price: the facade grows into a god class, and the rule tree hides why something failed.
+
+
+## ideia.md
+
+```md
+# One door in front, one tree inside
+- **Facade**: the caller makes one request; the facade orchestrates the services and builds the answer.
+- **BFF** (Backend for Frontend): one backend per client (app, web), in the shape each screen asks for.
+- An optional part being down need not take the whole screen with it.
+- **Composite**: `all`, `any` and the leaves share one interface. It is the base of the Specification pattern.
+- Watch out: "all" of an empty list is true.
+- **Bridge**: splits two dimensions that vary (notification and channel). **Flyweight**: shares the immutable part of many objects.
+```
+
+## Rules.java
+
+```java
+import java.util.*;
+
+public class Rules {
+    record Cart(int cents, boolean firstPurchase,
+        String state) {}
+
+    interface Rule {
+        boolean holds(Cart c);
+    }
+
+    // leaves
+    static Rule atLeast(int v) {
+        return c -> c.cents() >= v;
+    }
+    static Rule inState(String state) {
+        return c -> c.state().equals(state);
+    }
+    static final Rule NEWCOMER = Cart::firstPurchase;
+
+    // composites: each is also a Rule
+    static Rule all(Rule... parts) {
+        return c -> Arrays.stream(parts)
+            .allMatch(r -> r.holds(c));
+    }
+    static Rule any(Rule... parts) {
+        return c -> Arrays.stream(parts)
+            .anyMatch(r -> r.holds(c));
+    }
+
+    public static void main(String[] args) {
+        Rule freeShipping = any(
+            atLeast(20_000),
+            all(NEWCOMER, inState("SP")));
+        var carts = List.of(
+            new Cart(25_000, false, "BA"),
+            new Cart(5_000, true, "SP"),
+            new Cart(5_000, true, "BA"));
+        for (var c : carts)
+            System.out.println(c.state() + " "
+                + c.cents() + " "
+                + freeShipping.holds(c));
+        System.out.println("empty all(): "
+            + all().holds(carts.get(2)));
+    }
+}
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+empty all(): true
+```
+
+```notes
+21 = "A group returns the same interface as a leaf: you can put a group inside a group."
+42 = "Vacuous truth: with no rule at all, the cart gets free shipping."
+```
+
+## HomeScreen.java
+
+```java
+import java.util.*;
+import java.util.function.Supplier;
+
+public class HomeScreen {
+    record Response(String greeting, int openOrders,
+        List<String> suggestions) {}
+
+    static class Facade {
+        final Supplier<String> profile;
+        final Supplier<List<String>> orders;
+        final Supplier<List<String>> showcase;
+
+        Facade(Supplier<String> profile,
+                Supplier<List<String>> orders,
+                Supplier<List<String>> showcase) {
+            this.profile = profile;
+            this.orders = orders;
+            this.showcase = showcase;
+        }
+
+        Response home() {
+            List<String> suggestions;
+            try {
+                suggestions = showcase.get();
+            } catch (RuntimeException e) {
+                suggestions = List.of(); // optional
+            }
+            return new Response("Hi, " + profile.get(),
+                orders.get().size(), suggestions);
+        }
+    }
+
+    public static void main(String[] args) {
+        var facade = new Facade(
+            () -> "Lia",
+            () -> List.of("P7", "P9"),
+            () -> {
+                throw new IllegalStateException("down");
+            });
+        System.out.println(facade.home());
+    }
+}
+```
+
+```output
+Response[greeting=Hi, Lia, openOrders=2, suggestions=[]]
+```
+
+```notes
+26 = "Only the showcase is optional; profile and orders still propagate the failure."
+```
+
+```panel
+kind = "list"
+title = "Before you add the facade"
+items = [
+  "If it only forwards one call, it simplifies nothing.",
+  "Business rules stay in the services, not in the facade.",
+  "One facade per use case or client, not one for the whole system.",
+]
+```
+
+## armadilha-fachada.java
+
+{{quiz:c7-trap-1}}
+
 # Going deeper: what the interviewer digs into
 
 - A @Component filter inside the security chain runs twice.

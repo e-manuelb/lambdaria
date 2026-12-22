@@ -359,6 +359,98 @@ no proxy: 198.51.100.9
 
 {{quiz:c1-trap-4}}
 
+# Two halves: the proxy tells, your code trusts {track=js-ts}
+
+- Nginx terminates TLS and forwards to your Node server in plain HTTP. To your code, the one that connected is Nginx.
+- The client's IP and the https only arrive in X-Forwarded-*. Nginx sends them, and your code decides whether to believe them.
+- The client writes the 1st IP of X-Forwarded-For. I read from right to left and trust only the proxies on my list.
+
+## ideia.md
+
+```md
+# The doorman and the two halves
+- **Nginx** is the **reverse proxy**: it terminates **TLS** (Transport Layer Security) and forwards to your server.
+- To your code, the one that connected is Nginx (10.0.0.5), over `http`: in Node, it is `req.socket.remoteAddress`.
+- The client's **IP** (Internet Protocol) and the `https` only arrive in `X-Forwarded-For` and `-Proto`.
+- Half 1: Nginx sends (`proxy_set_header ... $scheme`).
+- Half 2: your handler reads, only when `remoteAddress` is a proxy on your list.
+```
+
+```notes
+2 = "A reverse proxy works for the server. A regular (forward) one works for the client."
+5 = "`$proxy_add_x_forwarded_for` only appends the connecting IP to the **end** of the list. The start comes from the client."
+```
+
+```panel
+kind = "list"
+title = "Whom to trust"
+items = [
+  "Check who connected against your list. If it is not there, ignore every X-Forwarded-*.",
+  "Read from right to left and stop at the first IP you do not trust.",
+  "In Fastify, `trustProxy` takes the list of your proxies; `true` trusts anyone.",
+]
+```
+
+## trusted_proxy.ts
+
+```typescript
+import { isIP } from "node:net";
+
+// the only proxies allowed to speak for a client
+const proxies = new Set(["10.0.0.5", "10.0.0.6"]);
+
+// peer: req.socket.remoteAddress, who opened it
+// xff: req.headers["x-forwarded-for"]
+function clientIp(peer: string, xff = ""): string {
+  if (!proxies.has(peer)) {
+    return peer; // not our proxy: header ignored
+  }
+  let current = peer;
+  for (const hop of xff.split(",").reverse()) {
+    const ip = hop.trim();
+    if (!isIP(ip)) break;
+    current = ip;
+    if (!proxies.has(current)) {
+      break; // the first that is not ours is the client
+    }
+  }
+  return current;
+}
+
+const [proxy, direct] = ["10.0.0.5", "198.51.100.9"];
+console.log("one proxy:", clientIp(proxy, "200.150.10.7"));
+console.log(
+  "client forged:",
+  clientIp(proxy, "1.2.3.4, 200.150.10.7"),
+);
+console.log(
+  "two proxies:",
+  clientIp(proxy, "200.150.10.7, 10.0.0.6"),
+);
+console.log("no proxy:", clientIp(direct, "1.2.3.4"));
+```
+
+```output
+one proxy: 200.150.10.7
+client forged: 200.150.10.7
+two proxies: 200.150.10.7
+no proxy: 198.51.100.9
+```
+
+```notes
+4 = "On a server listening on IPv4 and IPv6, the peer arrives as `::ffff:10.0.0.5`: the list must match that form."
+10 = "Not your proxy: ignore the header."
+13 = "The nearest proxy wrote the last item."
+```
+
+## armadilha.ts
+
+{{quiz:c1-trap-5}}
+
+## incidente-login.log
+
+{{quiz:c1-incident-5}}
+
 # 502, 504, 499: who wrote the error
 
 - 500 is from Spring. 502 and 504 are written by the proxy, and the reason is in Nginx's error.log.
@@ -771,6 +863,78 @@ func main() {
 37 = "Refused or went down: 502. Without an `ErrorHandler`, `ReverseProxy` answers 502 even for a timeout."
 ```
 
+```typescript name=mini_proxy.ts
+import { once } from "node:events";
+import { createServer, request, Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+async function start(server: Server): Promise<number> {
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  return (server.address() as AddressInfo).port;
+}
+
+const internal = createServer((req, res) => {
+  const ip = req.headers["x-forwarded-for"];
+  const proto = req.headers["x-forwarded-proto"];
+  const delay = req.url === "/slow" ? 3000 : 0;
+  const timer = setTimeout(
+    () => res.end(`app saw IP=${ip} proto=${proto}`),
+    delay,
+  );
+  res.on("close", () => clearTimeout(timer));
+});
+const target = await start(internal);
+
+const proxy = createServer((req, res) => {
+  const out = request({
+    host: "127.0.0.1",
+    port: target,
+    path: req.url,
+    agent: false, // a new connection per request
+    signal: AbortSignal.timeout(1000),
+    headers: {
+      "x-forwarded-for": "200.150.10.7",
+      "x-forwarded-proto": "https",
+    },
+  });
+  out.on("response", (back) => {
+    res.writeHead(back.statusCode!);
+    back.pipe(res);
+  });
+  out.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.name === "AbortError") {
+      res.writeHead(504).end("Gateway Timeout");
+    } else {
+      res.writeHead(502).end(`Bad Gateway: ${error.code}`);
+    }
+  });
+  out.end();
+});
+const base = `http://127.0.0.1:${await start(proxy)}`;
+
+async function call(path: string): Promise<void> {
+  const r = await fetch(base + path);
+  console.log(`${path} -> ${r.status} | ${await r.text()}`);
+}
+
+await call("/orders");
+await call("/slow");
+internal.close(); // deploy, OOM, crash
+await call("/orders");
+proxy.close();
+```
+
+```output
+/orders -> 200 | app saw IP=200.150.10.7 proto=https
+/slow -> 504 | Gateway Timeout
+/orders -> 502 | Bad Gateway: ECONNREFUSED
+```
+
+```notes
+40 = "Gave up waiting: 504."
+42 = "Refused or went down: 502. A `request` failure arrives in the `error` event, and `code` says why."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -1001,6 +1165,53 @@ fewer connections  requests [30 20 10]  worst wait [1 1 5] ticks
 21 = "Round robin: each one's turn, without looking at the load."
 24 = "Least connections: switches to whoever has the fewest requests in progress."
 33 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
+```
+
+```typescript name=load_balancer.ts
+// ticks to serve: app-3 is 5x slower
+const duration = [1, 1, 5];
+
+function run(name: string, fewest: boolean): void {
+  const ends: number[][] = [[], [], []];
+  const freeAt = [0, 0, 0];
+  const total = [0, 0, 0];
+  const worst = [0, 0, 0];
+  for (let t = 0; t < 60; t++) {
+    // 1 request per tick
+    let target = t % 3; // each one in turn
+    if (fewest) {
+      const active = ends.map(
+        (f) => f.filter((end) => end > t).length,
+      );
+      const min = Math.min(...active);
+      if (active[target] > min) target = active.indexOf(min);
+    }
+    const end = Math.max(t, freeAt[target]) + duration[target];
+    freeAt[target] = end;
+    ends[target].push(end);
+    total[target]++;
+    worst[target] = Math.max(worst[target], end - t);
+  }
+  const list = (v: number[]) => `[${v.join(", ")}]`;
+  console.log(
+    `${name} requests ${list(total)}`,
+    ` worst wait ${list(worst)} ticks`,
+  );
+}
+
+run("round robin       ", false);
+run("fewer connections ", true);
+```
+
+```output
+round robin        requests [20, 20, 20]  worst wait [1, 1, 43] ticks
+fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
+```
+
+```notes
+11 = "Round robin: each one's turn, without looking at the load."
+17 = "Least connections: switches to whoever has the fewest requests in progress."
+23 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
 ```
 
 ## upstream.conf
@@ -1329,6 +1540,63 @@ ring: 24% moved
 11 = "`hash/maphash` takes a random seed: two instances would disagree. `hash/fnv` gives the same number everywhere."
 44 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
 52 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
+```
+
+```typescript name=hash_ring.ts
+import { createHash } from "node:crypto";
+
+// the same number in any process
+function hash(text: string): number {
+  const digest = createHash("sha1").update(text).digest();
+  return digest.readUInt32BE(0);
+}
+
+type Point = { at: number; server: number };
+
+function build(n: number): Point[] {
+  const ring: Point[] = [];
+  for (let s = 0; s < n; s++) {
+    for (let v = 0; v < 100; v++) {
+      ring.push({ at: hash(`srv${s}#${v}`), server: s });
+    }
+  }
+  return ring.sort((a, b) => a.at - b.at);
+}
+
+// 1st point clockwise (binary search)
+function owner(ring: Point[], key: string): number {
+  const h = hash(key);
+  let [lo, hi] = [0, ring.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ring[mid].at < h) lo = mid + 1;
+    else hi = mid;
+  }
+  return ring[lo % ring.length].server; // wraps around
+}
+
+const [with3, with4] = [build(3), build(4)];
+let plain = 0;
+let steady = 0;
+for (let i = 0; i < 10_000; i++) {
+  const key = `tenant-${i}`;
+  if (hash(key) % 3 !== hash(key) % 4) plain++;
+  if (owner(with3, key) !== owner(with4, key)) steady++;
+}
+const pct = (n: number) => Math.floor(n / 100);
+console.log(`hash % N: ${pct(plain)}% of the keys moved`);
+console.log(`ring: ${pct(steady)}% moved`);
+```
+
+```output
+hash % N: 75% of the keys moved
+ring: 26% moved
+```
+
+```notes
+5 = "A hash with a random seed would make two instances disagree. SHA-1 (Secure Hash Algorithm) gives the same number everywhere."
+30 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
+38 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
 ```
 
 ```panel

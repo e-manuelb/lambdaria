@@ -107,6 +107,58 @@ slot = "c5-trap-1"
 
 [[chapters]]
 index = 6
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cadeia.java"
+role = "example"
+lang = "java"
+command = "java Cadeia.java"
+
+[[chapters.files]]
+name = "FluxoPedido.java"
+role = "example"
+lang = "java"
+command = "java FluxoPedido.java"
+
+[[chapters.files]]
+name = "incidente-cota.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters]]
+index = 7
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Regras.java"
+role = "example"
+lang = "java"
+command = "java Regras.java"
+
+[[chapters.files]]
+name = "TelaInicial.java"
+role = "example"
+lang = "java"
+command = "java TelaInicial.java"
+
+[[chapters.files]]
+name = "armadilha-fachada.java"
+role = "trap"
+lang = "java"
+slot = "c7-trap-1"
+
+[[chapters]]
+index = 8
 extra = true
 
 [[chapters.files]]
