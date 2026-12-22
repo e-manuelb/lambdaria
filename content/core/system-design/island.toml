@@ -1,4 +1,4 @@
 id = "system-design"
-order = 10
+order = 11
 atlas_regions = ["metropole"]
 bosses = ["metro-black-friday"]

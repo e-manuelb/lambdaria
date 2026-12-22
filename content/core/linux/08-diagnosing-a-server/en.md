@@ -72,16 +72,19 @@ systemctl --failed --no-pager
  14:32:07 up 41 days,  3:12,  1 user,  load average: 7.82, 6.95, 4.10
 4
                total        used        free      shared  buff/cache   available
-Mem:           7.8Gi       2.1Gi       311Mi       1.0Mi       5.4Gi       5.5Gi
+Mem:           7.8Gi       4.1Gi       311Mi       1.0Mi       3.7Gi       3.7Gi
 Swap:          2.0Gi          0B       2.0Gi
 Filesystem      Size  Used Avail Use% Mounted on
-/dev/vda1        40G   40G     0 100% /
+/dev/vda1        40G   38G     0 100% /
+  UNIT LOAD ACTIVE SUB DESCRIPTION
+
 0 loaded units listed.
 ```
 
 ```notes
 2 = "Load 7.82 on 4 cores: saturation. Several tasks per core waiting."
 4 = "Free memory is low, but available is high: not the problem. Ch. 2 shows why."
+5 = "38G of 40G used, none available: the rest is what ext4 reserves for root."
 ```
 
 ```panel
@@ -235,14 +238,14 @@ Read from the **first** error: the lines after it are often consequences.
 ```
 
 ```notes
-3 = "-p without sudo shows only your own processes."
+3 = "Without sudo, ss hides other users' processes."
 ```
 
 ## ports.sh
 
 ```bash
-# Transcript: it needs a real listening service
-ss -ltnp 'sport = :8080'
+# Transcript: it needs a real listening service, and sudo to name another user's process
+sudo ss -ltnp 'sport = :8080'
 ```
 
 ```output

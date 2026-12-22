@@ -1,4 +1,4 @@
 id = "delivery"
-order = 3
+order = 4
 atlas_regions = ["estaleiro"]
 bosses = ["shipyard-merge"]
