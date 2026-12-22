@@ -135,7 +135,7 @@ start is short for npm start: true
 # Versions and the lockfile
 - A version is `MAJOR.MINOR.PATCH`: breaking changes, new features, fixes. It is a promise by the author, not a guarantee.
 - `^1.4.2` accepts any `1.x.y` from `1.4.2` on. `~1.4.2` accepts only patches. `1.4.2` is exact.
-- Below `1.0.0` the caret is stricter: `^0.3.1` stays inside `0.3`.
+- Below `1.0.0` the caret is stricter: `^0.3.1` stays inside `0.3`, and `^0.0.3` is only `0.0.3`.
 - A range of `*` or `latest` accepts any version, breaking ones included.
 - `package-lock.json` records the exact version and integrity hash of every package, the indirect ones too.
 - `npm install` resolves the ranges and may rewrite the lock.
@@ -158,6 +158,7 @@ const parse = (v: string) => v.split(".").map(Number) as Version;
 function caret(base: string, candidate: string): boolean {
   const [a, b, c] = parse(base);
   const [x, y, z] = parse(candidate);
+  if (a === 0 && b === 0) return x === 0 && y === 0 && z === c;
   if (a === 0) return x === 0 && y === b && z >= c;
   return x === a && (y > b || (y === b && z >= c));
 }
@@ -166,6 +167,7 @@ for (const v of ["1.4.3", "1.9.0", "2.0.0", "1.4.1"]) {
   console.log(`^1.4.2 ${v} ${caret("1.4.2", v)}`);
 }
 console.log(`^0.3.1 0.4.0 ${caret("0.3.1", "0.4.0")}`);
+console.log(`^0.0.3 0.0.4 ${caret("0.0.3", "0.0.4")}`);
 ```
 
 ```output
@@ -174,11 +176,13 @@ console.log(`^0.3.1 0.4.0 ${caret("0.3.1", "0.4.0")}`);
 ^1.4.2 2.0.0 false
 ^1.4.2 1.4.1 false
 ^0.3.1 0.4.0 false
+^0.0.3 0.0.4 false
 ```
 
 ```notes
-7 = "The zero case is narrower."
-8 = "Same major, at least this much."
+7 = "Below 0.1.0, only itself."
+8 = "The zero case is narrower."
+9 = "Same major, at least this much."
 ```
 
 ## caret.ts

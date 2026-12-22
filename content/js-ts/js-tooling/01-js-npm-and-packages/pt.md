@@ -135,7 +135,7 @@ start também roda com npm start: true
 # Versões e o lockfile
 - Uma versão é `MAJOR.MINOR.PATCH`: quebras, recursos novos, correções. É uma promessa do autor, não uma garantia.
 - `^1.4.2` aceita qualquer `1.x.y` a partir de `1.4.2`. `~1.4.2` aceita só correções. `1.4.2` é exato.
-- Abaixo de `1.0.0` o circunflexo é mais rígido: `^0.3.1` fica dentro de `0.3`.
+- Abaixo de `1.0.0` o circunflexo é mais rígido: `^0.3.1` fica dentro de `0.3`, e `^0.0.3` é só `0.0.3`.
 - Uma faixa `*` ou `latest` aceita qualquer versão, inclusive as que quebram.
 - `package-lock.json` registra a versão exata e o hash de integridade de cada pacote, inclusive os indiretos.
 - `npm install` resolve as faixas e pode reescrever o lock.
@@ -158,6 +158,7 @@ const ler = (v: string) => v.split(".").map(Number) as Versao;
 function circunflexo(base: string, candidata: string): boolean {
   const [a, b, c] = ler(base);
   const [x, y, z] = ler(candidata);
+  if (a === 0 && b === 0) return x === 0 && y === 0 && z === c;
   if (a === 0) return x === 0 && y === b && z >= c;
   return x === a && (y > b || (y === b && z >= c));
 }
@@ -166,6 +167,7 @@ for (const v of ["1.4.3", "1.9.0", "2.0.0", "1.4.1"]) {
   console.log(`^1.4.2 ${v} ${circunflexo("1.4.2", v)}`);
 }
 console.log(`^0.3.1 0.4.0 ${circunflexo("0.3.1", "0.4.0")}`);
+console.log(`^0.0.3 0.0.4 ${circunflexo("0.0.3", "0.0.4")}`);
 ```
 
 ```output
@@ -174,11 +176,13 @@ console.log(`^0.3.1 0.4.0 ${circunflexo("0.3.1", "0.4.0")}`);
 ^1.4.2 2.0.0 false
 ^1.4.2 1.4.1 false
 ^0.3.1 0.4.0 false
+^0.0.3 0.0.4 false
 ```
 
 ```notes
-7 = "O caso zero é mais estreito."
-8 = "Mesmo maior, no mínimo isto."
+7 = "Abaixo de 0.1.0, só ela mesma."
+8 = "O caso zero é mais estreito."
+9 = "Mesmo maior, no mínimo isto."
 ```
 
 ## circunflexo.ts

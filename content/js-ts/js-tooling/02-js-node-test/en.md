@@ -31,7 +31,7 @@ desc = "`t.plan(n)` fails the test when fewer assertions than expected ran, so a
 ```md
 # A first test
 - `node:test` ships with Node: no package to install. `test(name, fn)` declares one test.
-- `node:assert/strict` compares strictly: `assert.equal` means `===`-like, with no type coercion.
+- `node:assert/strict` compares strictly: `assert.equal` uses `Object.is`, with no type coercion.
 - `node --test` finds and runs test files. A file named `*.test.ts` is picked up.
 - The `spec` reporter prints one line per test and a summary.
 - A test passes when its function returns, or its promise resolves, without throwing.

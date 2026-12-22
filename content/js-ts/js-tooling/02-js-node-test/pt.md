@@ -31,7 +31,7 @@ desc = "`t.plan(n)` reprova o teste quando rodam menos verificações que o espe
 ```md
 # O primeiro teste
 - `node:test` vem com o Node: não há pacote para instalar. `test(nome, fn)` declara um teste.
-- `node:assert/strict` compara de forma estrita: `assert.equal` é como `===`, sem converter tipos.
+- `node:assert/strict` compara de forma estrita: `assert.equal` usa `Object.is`, sem converter tipos.
 - `node --test` acha e roda os arquivos de teste. Um arquivo `*.test.ts` é encontrado.
 - O relator `spec` imprime uma linha por teste e um resumo.
 - Um teste passa quando a função retorna, ou a promise resolve, sem lançar.
