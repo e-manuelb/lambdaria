@@ -4,7 +4,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use lambdaria_shared::content::Track;
+use lambdaria_shared::content::{Lang, Track};
 
 use crate::gaps::GapCheck;
 use crate::run::RunnerKind;
@@ -56,6 +56,16 @@ pub enum ErrorKind {
     // Not a `TooLong`: that one counts the words of a text, and this one
     // the bytes of the encoded link.
     LinkTooLong { bytes: usize, limit: usize },
+    /// An incident with no summary in `lang`, or a blank one.
+    SummaryMissing { lang: Lang },
+    /// An incident's summary in `lang` that has a line break.
+    SummaryLineBreak { lang: Lang },
+    /// An incident's summary in `lang` that is too long for its row.
+    SummaryTooLong {
+        lang: Lang,
+        chars: usize,
+        limit: usize,
+    },
     /// The English file or text is missing.
     MissingEn,
     /// A lesson slot with no trap or incident in lambdaria-quiz.
@@ -215,6 +225,19 @@ impl fmt::Display for ErrorKind {
             ErrorKind::LinkTooLong { bytes, limit } => write!(
                 f,
                 "the issue link has {bytes} bytes (limit {limit}): shorten the title or the story (encoded, a space or symbol takes 3 bytes and an accented letter 6)"
+            ),
+            ErrorKind::SummaryMissing { lang } => {
+                write!(f, "the summary in `{lang}` is missing or blank")
+            }
+            ErrorKind::SummaryLineBreak { lang } => {
+                write!(
+                    f,
+                    "the summary in `{lang}` has a line break: it is one line"
+                )
+            }
+            ErrorKind::SummaryTooLong { lang, chars, limit } => write!(
+                f,
+                "the summary in `{lang}` has {chars} characters (limit {limit})"
             ),
             ErrorKind::MissingEn => f.write_str("English version missing"),
             ErrorKind::SlotWithoutQuiz(slot) => {

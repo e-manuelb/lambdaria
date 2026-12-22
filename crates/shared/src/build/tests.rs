@@ -241,20 +241,50 @@ fn incident_fields_are_optional_both_ways() {
         (&incident.title, &incident.link, incident.closed_issue),
         (&None, &None, None)
     );
+    assert_eq!(incident.summary, None);
 
     // This server's answer, read by an old client: the same incident, and
     // the new fields are skipped.
     project.incidents[0].title = Some("The ticket list".to_string());
+    project.incidents[0].summary = Some("The list takes seconds to open.".to_string());
     project.incidents[0].link = Some("https://github.com/octo/tickets/issues/new".to_string());
     project.not_offered = vec![IncidentPreview {
         id: "retry-storm".to_string(),
         title: "Every client retries at once".to_string(),
         needs_stage: 3,
+        summary: Some("Your service keeps calling.".to_string()),
     }];
     let json = serde_json::to_string(&project).unwrap();
+    // The texts are on the wire, so the old client did skip them.
+    assert_eq!(json.matches(r#""summary":"#).count(), 2, "{json}");
     assert_eq!(
         serde_json::from_str::<OldProjectView>(&json).unwrap(),
         serde_json::from_str::<OldProjectView>(old).unwrap()
+    );
+}
+
+/// The previews had a title from the start; the summary came later.
+#[derive(Debug, PartialEq, Deserialize)]
+struct OldIncidentPreview {
+    id: String,
+    title: String,
+    needs_stage: u8,
+}
+
+#[test]
+fn a_preview_summary_is_optional_both_ways() {
+    let old = r#"{"id":"retry-storm","title":"Retry storm","needs_stage":3}"#;
+    let mut preview: IncidentPreview = serde_json::from_str(old).unwrap();
+    assert_eq!(preview.summary, None);
+    // An absent summary is left out, not sent as `null`.
+    assert_eq!(serde_json::to_string(&preview).unwrap(), old);
+
+    preview.summary = Some("Your service keeps calling.".to_string());
+    let new = serde_json::to_string(&preview).unwrap();
+    assert!(new.contains(r#""summary":"Your service keeps calling.""#));
+    assert_eq!(
+        serde_json::from_str::<OldIncidentPreview>(&new).unwrap(),
+        serde_json::from_str::<OldIncidentPreview>(old).unwrap()
     );
 }
 
@@ -299,6 +329,7 @@ fn shapes_round_trip_json() {
             needs_stage: 3,
             state: IncidentState::Open { issue: 12 },
             title: Some("The ticket list takes 9 seconds".to_string()),
+            summary: Some("People wait and click again.".to_string()),
             link: None,
             closed_issue: None,
         }],
@@ -306,6 +337,7 @@ fn shapes_round_trip_json() {
             id: "retry-storm".to_string(),
             title: "Every client retries at once".to_string(),
             needs_stage: 3,
+            summary: None,
         }],
         last_check: Some("2026-12-20T10:05:00Z".to_string()),
     };

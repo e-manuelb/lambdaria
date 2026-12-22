@@ -9,7 +9,7 @@ A importação do help desk antigo rodou durante a noite. Funcionou: a tabela `t
 
 ## O que o check faz
 
-O check `lambdaria / incident-unbounded-query` sobe o seu serviço num banco novo, cria um ticket pela API e copia essa linha um milhão de vezes direto na tabela `tickets`. As cópias deixam de fora as colunas que o banco preenche sozinho (colunas identity e colunas com default), então os ids precisam vir do banco. Depois um segundo usuário, com três tickets, e o cliente grande, filtrando por `status=closed` (um ticket), pedem suas listas cinquenta vezes cada. Passa quando:
+O check `lambdaria / incident-unbounded-query` sobe o seu serviço num banco novo, cria um ticket pela API e copia essa linha um milhão de vezes direto na tabela `tickets`. As cópias deixam de fora as colunas que o banco preenche sozinho (colunas identity e colunas com default), então os ids precisam vir do banco. Depois um segundo usuário, com três tickets, e o cliente grande, filtrando por `status=closed` (um ticket), pedem suas listas cinquenta vezes cada. Antes disso, o cliente grande pede uma vez `GET /tickets?limit=20` (o `limit` vem da etapa 2), e essa primeira página precisa vir cheia, com 20 tickets. Passa quando:
 
 - toda lista traz os itens certos;
 - todas essas requisições juntas levam **menos de 1,5 segundo**.

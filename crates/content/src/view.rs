@@ -32,7 +32,9 @@ use crate::quiz::Boss;
 /// next to the outline (`bundle::StoredOutline`).
 ///
 /// 6 (M4.5 Task 18): the on-call incidents are stored there too.
-pub const BUNDLE_FORMAT_VERSION: u32 = 6;
+///
+/// 8: each on-call incident carries its one-line summary.
+pub const BUNDLE_FORMAT_VERSION: u32 = 8;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).
