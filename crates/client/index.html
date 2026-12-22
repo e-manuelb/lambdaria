@@ -5540,6 +5540,15 @@
         position: relative;
         min-height: 100%;
       }
+      /* The space after the last line is inside the field, so a tap there
+         lands in it and the focus bar goes down to the terminal. */
+      .ide.ws .ed {
+        padding-bottom: 0;
+      }
+      .ide.ws .ed > div {
+        box-sizing: border-box;
+        padding-bottom: 56px;
+      }
       .ide.ws .edt textarea {
         position: absolute;
         inset: 0 0 0 48px;
@@ -5591,6 +5600,13 @@
         .bm .exr .smark span,
         .ide-h .dchip.hd {
           display: none;
+        }
+        .ide.ws .ed > div {
+          padding-bottom: 64px;
+        }
+        /* Room above "Mark as done", whose border is drawn outside it. */
+        .ide.ws .term .drw-h {
+          min-height: 55px;
         }
         .ide.ws .edt textarea {
           inset: 0 0 0 40px;

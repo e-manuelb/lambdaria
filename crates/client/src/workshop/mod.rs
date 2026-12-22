@@ -10,6 +10,7 @@
 //! times out (or fails in the worker) terminates its worker, and the next
 //! run starts a new one; Pyodide's files then come from the browser cache.
 
+pub mod indent;
 pub mod outcome;
 pub mod panel;
 

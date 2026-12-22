@@ -640,6 +640,7 @@ workshop-download-failed-body = Confira a conexão e tente de novo.
 workshop-retry = Tentar de novo
 workshop-ide-title = Oficina · { $title }
 workshop-statement = Enunciado
+workshop-editor-keys = Tab indenta o código. Para sair do campo pelo teclado, aperte Esc e depois Tab.
 workshop-mark-done = Marcar como feito
 workshop-mark-hint = Os testes precisam passar antes
 workshop-running = Rodando os testes…
