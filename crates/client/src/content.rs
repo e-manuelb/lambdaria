@@ -49,6 +49,12 @@ pub fn techniques_url(base: &str, lang: Lang) -> String {
     format!("{base}/content/techniques?lang={}", lang.tag())
 }
 
+/// `GET {base}/content/workshop/{track}?lang=`: the track's workshop
+/// exercises, an empty list when it has none (M4.5 Task 17).
+pub fn workshop_url(base: &str, track: Track, lang: Lang) -> String {
+    format!("{base}/content/workshop/{}?lang={}", track.id(), lang.tag())
+}
+
 /// Reads the answer of a content route as `T` (an [`Outline`] or a
 /// [`LessonView`]).
 // Book ch. 10 (generics): one function for both routes; the caller picks
@@ -183,15 +189,18 @@ pub fn pick_chapter(chapter: &ChapterView, track: Option<Track>) -> &ChapterView
     chapter.for_track(track)
 }
 
-pub use browser::{fetch_lesson, fetch_outline, fetch_techniques};
+pub use browser::{fetch_lesson, fetch_outline, fetch_techniques, fetch_workshop};
 
 /// The `fetch` calls. Not unit-tested: they only move bytes between the
 /// browser and the functions above.
 mod browser {
-    use lambdaria_shared::content::MasterId;
+    use lambdaria_shared::content::{MasterId, Track};
     use lambdaria_shared::lesson::{LessonView, Outline, TechniqueView};
+    use lambdaria_shared::workshop::ExerciseView;
 
-    use super::{ContentError, Lang, lesson_url, outline_url, read_answer, techniques_url};
+    use super::{
+        ContentError, Lang, lesson_url, outline_url, read_answer, techniques_url, workshop_url,
+    };
     use crate::api::{ApiError, get_public};
 
     // Book ch. 17 (async): each call awaits the browser's `fetch` without
@@ -223,6 +232,18 @@ mod browser {
         lang: Lang,
     ) -> Result<Vec<TechniqueView>, ContentError> {
         let (status, body) = get_public(&techniques_url(base, lang))
+            .await
+            .map_err(network)?;
+        read_answer(status, &body)
+    }
+
+    /// The workshop exercises of `track` in `lang`.
+    pub async fn fetch_workshop(
+        base: &str,
+        track: Track,
+        lang: Lang,
+    ) -> Result<Vec<ExerciseView>, ContentError> {
+        let (status, body) = get_public(&workshop_url(base, track, lang))
             .await
             .map_err(network)?;
         read_answer(status, &body)
@@ -314,6 +335,10 @@ mod tests {
         assert_eq!(
             outline_url("http://h", Lang::Pt),
             "http://h/content/outline?lang=pt"
+        );
+        assert_eq!(
+            workshop_url("http://h", Track::Python, Lang::Pt),
+            "http://h/content/workshop/python?lang=pt"
         );
     }
 

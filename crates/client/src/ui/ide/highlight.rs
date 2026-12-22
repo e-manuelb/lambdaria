@@ -1,6 +1,6 @@
 //! Syntax colours for the IDE's code (M3 Task 16): one small hand-written
 //! tokenizer per language that occurs in `content/` (`java`, `kotlin`,
-//! `sql`, `bash`, `yaml`, `json`, `log` and `text`; `md` has its own line
+//! `sql`, `bash`, `yaml`, `json`, `python`, `log` and `text`; `md` has its own line
 //! styling in `mdline.rs`). An unknown language is shown plain.
 //!
 //! Each line becomes a list of pieces, a colour and its text; the colours
@@ -66,6 +66,7 @@ pub enum Code {
     Bash,
     Yaml,
     Json,
+    Python,
     Log,
     /// `text`, or a language without a tokenizer.
     Plain,
@@ -81,6 +82,7 @@ impl Code {
             "bash" | "sh" => Code::Bash,
             "yaml" => Code::Yaml,
             "json" => Code::Json,
+            "python" => Code::Python,
             "log" => Code::Log,
             _ => Code::Plain,
         }
@@ -193,6 +195,12 @@ const BASH: &[&str] = &[
     "case", "do", "done", "echo", "elif", "else", "esac", "export", "fi", "for", "function", "if",
     "in", "local", "return", "then", "while",
 ];
+const PYTHON: &[&str] = &[
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
+    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
+    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+    "with", "yield",
+];
 const JSON: &[&str] = &["false", "null", "true"];
 
 /// What one language's tokenizer looks for.
@@ -205,11 +213,11 @@ struct Rules {
     line_comment: &'static str,
     /// `/* … */` comments, which may span lines.
     block_comments: bool,
-    /// `"""` text blocks, which may span lines (Java, Kotlin).
+    /// `"""` text blocks, which may span lines (Java, Kotlin, Python).
     text_blocks: bool,
     /// A capitalized word is a type (Java, Kotlin).
     types: bool,
-    /// `@Name` is an annotation (Java, Kotlin).
+    /// `@Name` is an annotation (Java, Kotlin) or a decorator (Python).
     annotations: bool,
     /// A shell line: `$VAR`, flags and the command word.
     shell: bool,
@@ -258,6 +266,14 @@ const fn rules(code: Code) -> Rules {
             keywords: JSON,
             block_comments: false,
             keys: true,
+            ..base
+        },
+        Code::Python => Rules {
+            keywords: PYTHON,
+            line_comment: "#",
+            block_comments: false,
+            text_blocks: true,
+            annotations: true,
             ..base
         },
         Code::Yaml | Code::Log | Code::Plain => base,
@@ -769,6 +785,52 @@ mod tests {
                 p(Kind::Var, "${USER}"),
                 p(Kind::Var, "$1"),
                 p(Kind::Comment, "# done"),
+            ]
+        );
+    }
+
+    #[test]
+    fn python_docstrings_comments_and_calls() {
+        let lines = colored(
+            concat!(
+                "@cache\n",
+                "def total(prices):  # cents\n",
+                "    \"\"\"Adds them,\n",
+                "    all of them.\"\"\"\n",
+                "    return sum(prices) // 2 or None\n",
+                "    raise KeyError('a # b')\n",
+            ),
+            "python",
+        );
+        assert_eq!(lines[0], [p(Kind::Annot, "@cache")]);
+        assert_eq!(
+            lines[1],
+            [
+                p(Kind::Keyword, "def"),
+                p(Kind::Func, "total"),
+                p(Kind::Comment, "# cents"),
+            ]
+        );
+        // The docstring spans two lines.
+        assert_eq!(lines[2], [p(Kind::Str, "\"\"\"Adds them,")]);
+        assert_eq!(lines[3], [p(Kind::Str, "    all of them.\"\"\"")]);
+        // `//` divides here; it does not start a comment.
+        assert_eq!(
+            lines[4],
+            [
+                p(Kind::Keyword, "return"),
+                p(Kind::Func, "sum"),
+                p(Kind::Num, "2"),
+                p(Kind::Keyword, "or"),
+                p(Kind::Keyword, "None"),
+            ]
+        );
+        assert_eq!(
+            lines[5],
+            [
+                p(Kind::Keyword, "raise"),
+                p(Kind::Func, "KeyError"),
+                p(Kind::Str, "'a # b'"),
             ]
         );
     }

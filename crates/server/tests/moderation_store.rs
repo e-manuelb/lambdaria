@@ -132,6 +132,36 @@ async fn owner_from_github_id(pool: PgPool) {
     );
 }
 
+/// Another provider's user can have the very id the owner has at GitHub:
+/// that is someone else.
+#[sqlx::test]
+async fn an_id_from_another_provider_is_not_the_owner(pool: PgPool) {
+    let ana = account(&pool, "Ana").await;
+    let bia = account(&pool, "Bia").await;
+    let owner_id = github_id(&pool, ana).await;
+    let owners: Owners = [owner_id].into_iter().collect();
+    // GitHub is the only provider so far, and a CHECK says so. It goes in
+    // this test's own database, as the migration of a second one would do.
+    sqlx::query("ALTER TABLE auth_identities DROP CONSTRAINT auth_identities_provider_check")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE auth_identities SET provider = 'other', provider_user_id = $2::bigint::text
+         WHERE account_id = $1",
+    )
+    .bind(bia)
+    .bind(owner_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(role_of(&pool, &owners, bia).await.unwrap(), None);
+    assert_eq!(
+        role_of(&pool, &owners, ana).await.unwrap(),
+        Some(Role::Owner)
+    );
+}
+
 #[sqlx::test]
 async fn moderator_from_table(pool: PgPool) {
     let ana = account(&pool, "Ana").await;
@@ -397,6 +427,26 @@ async fn a_moderator_cannot_replace_a_longer_sanction_by_someone_else(pool: PgPo
         "{refused:?}"
     );
     assert_eq!(snapshot(&pool).await, before);
+}
+
+/// Once lifted, someone else's longer sanction no longer stands in the way,
+/// although its end is still in the future.
+#[sqlx::test]
+async fn a_lifted_longer_sanction_does_not_block_a_shorter_one(pool: PgPool) {
+    let ana = account(&pool, "Ana").await;
+    let moderator = account(&pool, "Mod").await;
+    let other = account(&pool, "Other").await;
+    let longer = apply_now(&pool, &ban(ana, other, SanctionLength::Days30))
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(lift(&mut tx, longer).await.unwrap());
+    tx.commit().await.unwrap();
+
+    let shorter = apply_now(&pool, &ban(ana, moderator, SanctionLength::Day1))
+        .await
+        .unwrap();
+    assert_eq!(active_ids(&pool).await, vec![shorter]);
 }
 
 /// Makes `clock_timestamp()` answer a fixed time in this transaction, so

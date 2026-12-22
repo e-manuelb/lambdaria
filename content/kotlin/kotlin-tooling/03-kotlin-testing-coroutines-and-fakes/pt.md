@@ -641,6 +641,10 @@ Test run finished after 0 ms
 44 = "Um item que não está no dublê dá 404."
 ```
 
+## incidente-pedido.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: testes instáveis e fluxos
 
 - Um teste instável dá resultados diferentes para o mesmo código.
@@ -735,3 +739,7 @@ depois: [21, 23]
 22 = "Um coletor no escopo de fundo é cancelado quando o teste termina."
 25 = "A segunda leitura vence em 500, então já entrou."
 ```
+
+## incidente-painel.log
+
+{{quiz:c5-incident-1}}

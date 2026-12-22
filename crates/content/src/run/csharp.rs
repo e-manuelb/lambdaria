@@ -2023,15 +2023,15 @@ mod tests {
             .unwrap();
         assert_eq!(verdict, Verdict::TimedOut);
         let pid = fs::read_to_string(root.join("bin/dotnet.pid")).unwrap();
-        // `kill -0` only asks whether the process exists. A killed process
-        // stays listed until its new parent collects it, hence the retries.
-        let alive = || {
-            Command::new("kill")
-                .args(["-0", pid.trim()])
-                .stderr(std::process::Stdio::null())
-                .status()
-                .unwrap()
-                .success()
+        // A killed process stays listed, as a zombie, until its new parent
+        // collects it (in a container that may be never): that is not alive.
+        let pid_number = pid.trim().parse().expect("a process id");
+        let alive = || match fs::read_to_string(format!("/proc/{pid_number}/stat")) {
+            Ok(stat) => !stat.contains(") Z "),
+            Err(_) if Path::new("/proc").is_dir() => false,
+            // No `/proc` (macOS): ask the system.
+            Err(_) => rustix::process::Pid::from_raw(pid_number)
+                .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok()),
         };
         let started = Instant::now();
         while alive() && started.elapsed() < Duration::from_secs(5) {

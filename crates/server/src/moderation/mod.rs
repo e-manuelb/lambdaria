@@ -1,9 +1,11 @@
 //! Moderation in the database (M9 Task 4): who may moderate, and the
 //! sanctions in [`sanctions`].
 //!
-//! Nothing here is enforced yet and no route calls it: the chat mute, the
-//! ban and the panel come in later tasks of the M9 plan. The rules both
-//! sides share are in `lambdaria_shared::moderation`.
+//! The chat enforces sanctions (M9 Task 5): `chat::store` refuses a message
+//! from an account under one, and `ws.rs` tells the player. The ban at
+//! sign-in and the panel, whose routes will give sanctions, come in later
+//! tasks of the M9 plan. The rules both sides share are in
+//! `lambdaria_shared::moderation`.
 //!
 //! The database answers as it is now, each time: a role is never kept in
 //! memory, so a removed moderator has none from the next question on.
