@@ -69,7 +69,11 @@ pub async fn server(pool: &PgPool) -> (Router, FakeGitHub) {
 /// [`server`], with `server_pool` as the router's pool: a test that also
 /// serves the router on a socket passes `support::server_pool(&pool)`.
 pub async fn server_with(pool: &PgPool, server_pool: PgPool) -> (Router, FakeGitHub) {
-    let catalog = catalog(pool).await;
+    server_over(server_pool, catalog(pool).await).await
+}
+
+/// [`server_with`], over a catalog already loaded.
+pub async fn server_over(server_pool: PgPool, catalog: Arc<Catalog>) -> (Router, FakeGitHub) {
     let fake = FakeGitHub::new(60, RESET);
     let api = fake.serve().await;
     let settings = Settings {

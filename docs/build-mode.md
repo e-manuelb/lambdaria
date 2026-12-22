@@ -315,8 +315,9 @@ its own `template.yml`, and its track needs a `project.toml` here.
 ## `project.toml`
 
 `content/<track>/project.toml` is what gives a track a project: the template,
-and the island each stage follows. A stage earns its insignia only once the
-player has won that island. Only the Rust track has the file
+and, for each stage, the island it follows, its guide, its name and its
+summary. A stage earns its insignia only once the player has won that
+island. Only the Rust track has the file
 ([`content/rust/project.toml`](../content/rust/project.toml), shown below
 without its header comment). **Do not merge one before the track's template
 repository is published**: the game would offer a project that nobody can
@@ -331,45 +332,117 @@ n = 0
 island = "rust/fundamentals"
 guide = "stages/0/README.md"
 
+[stage.title]
+pt = "O esqueleto roda"
+en = "The skeleton runs"
+
+[stage.summary]
+pt = "Ponha o serviço para rodar na sua máquina e veja o primeiro teste passar, nela e no GitHub Actions."
+en = "Get the service running on your machine and see its first test pass, there and on GitHub Actions."
+
 [[stage]]
 n = 1
 island = "core/http-security"
 guide = "stages/1/README.md"
+
+[stage.title]
+pt = "Chamados"
+en = "Tickets"
+
+[stage.summary]
+pt = "Crie, leia, liste, altere e apague chamados. Responda com os códigos de status certos e recuse entrada ruim com um erro claro."
+en = "Create, read, list, update and delete tickets. Answer with the right status codes and refuse bad input with a clear error."
 
 [[stage]]
 n = 2
 island = "core/http-security"
 guide = "stages/2/README.md"
 
+[stage.title]
+pt = "Páginas e repetições seguras"
+en = "Pages and safe retries"
+
+[stage.summary]
+pt = "Entregue a lista de chamados em páginas e deixe o cliente repetir um pedido sem criar o chamado duas vezes."
+en = "Serve the ticket list in pages, and let a client repeat a request without creating the ticket twice."
+
 [[stage]]
 n = 3
 island = "core/data"
 guide = "stages/3/README.md"
+
+[stage.title]
+pt = "Um banco de dados de verdade"
+en = "A real database"
+
+[stage.summary]
+pt = "Leve os dados para o PostgreSQL, com migrations e um índice. Um lote de chamados é gravado inteiro ou não é gravado."
+en = "Move the data into PostgreSQL, with migrations and an index. A batch of tickets is saved whole or not at all."
 
 [[stage]]
 n = 4
 island = "core/http-security"
 guide = "stages/4/README.md"
 
+[stage.title]
+pt = "Quem está pedindo"
+en = "Who is asking"
+
+[stage.summary]
+pt = "Crie usuários com tokens, mostre a cada um só os próprios chamados e limite o que um cliente pode mandar."
+en = "Add users with tokens, show each one only their own tickets and limit what a client may send."
+
 [[stage]]
 n = 5
 island = "core/architecture"
 guide = "stages/5/README.md"
+
+[stage.title]
+pt = "Avisando os outros"
+en = "Telling others"
+
+[stage.summary]
+pt = "Publique cada mudança de chamado como um evento, sem perder nenhum. Aceite eventos repetidos ou fora de ordem."
+en = "Publish every ticket change as an event, without losing any. Accept events that arrive twice or out of order."
 
 [[stage]]
 n = 6
 island = "core/scale-observability"
 guide = "stages/6/README.md"
 
+[stage.title]
+pt = "Quando o banco se comporta mal"
+en = "When the database misbehaves"
+
+[stage.summary]
+pt = "Responda rápido e com clareza quando o banco estiver lento ou fora do ar, e dê tempo para ele se recuperar."
+en = "Answer fast and clearly when the database is slow or down, and give it time to recover."
+
 [[stage]]
 n = 7
 island = "core/scale-observability"
 guide = "stages/7/README.md"
 
+[stage.title]
+pt = "Enxergar o que o serviço faz"
+en = "See what the service is doing"
+
+[stage.summary]
+pt = "Faça cada requisição deixar uma linha de log em JSON, números para um painel e um trace id, sem segredos no log."
+en = "Make every request leave a JSON log line, numbers for a dashboard and a trace id, with no secrets in the logs."
+
 [[stage]]
 n = 8
 island = "rust/performance"
 guide = "stages/8/README.md"
+
+[stage.title]
+pt = "Fechar a trilha"
+en = "Close the track"
+
+[stage.summary]
+pt = "Confira que tudo o que você construiu funciona junto, como um serviço só, e explique o seu design no DESIGN.md."
+en = "Check that everything you built works together as one service, and explain your design in DESIGN.md."
 ```
 
 Each stage follows the first island its guide names. For another track, take
@@ -383,6 +456,8 @@ names none: it uses the track's first island).
 | `n` | Every number from 0 to 8, each exactly once |
 | `island` | `<track>/<island id>`, of this track or of `core` |
 | `guide` | A relative path inside the template: not empty, no leading `/`, `..`, `\` or `:`. It names the English guide; every template must also have the Portuguese version beside it, `README.pt.md` for each stage, because the game opens that one for players in Portuguese and no check verifies that it exists |
+| `[stage.title]` | The stage's name, `pt` and `en`, both required: one line, at most 40 characters. Take the guide's heading, without "Stage N": the game adds the number |
+| `[stage.summary]` | What the stage asks for, `pt` and `en`, both required: one or two sentences in one line, at most 140 characters. Say only what the guide asks, with the guide's own words for things |
 
 No other key is allowed. Check it with
 `cargo run -p lambdaria-content --locked -- check content`. Its messages start
@@ -416,6 +491,9 @@ reaches nobody until it has a new tag:
    default branch, so until the tag exists its CI cannot download the suites.
 3. In this repository, set `template_version` in the track's `project.toml`
    to the same tag.
+4. If the stage's guide changed its heading or what it asks, update that
+   stage's `[stage.title]` and `[stage.summary]` there too, in both
+   languages. No check compares them with the guide.
 
 A project made earlier stays on its own tag, and runs the old suites, until
 its owner changes `template_version` in its `lambdaria.toml`. That change
