@@ -103,6 +103,10 @@ Serializer for class 'Crate' is not found.
 10 = "The first line of the message names the class."
 ```
 
+## incident-shipment.log
+
+{{quiz:c1-incident-1}}
+
 # Json settings and defaults
 
 - `Json { ... }` builds a reader and writer with its own rules.
@@ -266,6 +270,10 @@ unknown kind
 31 = "Static type `Move`: no `kind` is written."
 33 = "A name no case has is an error."
 ```
+
+## incident-rename.log
+
+{{quiz:c3-incident-1}}
 
 # Versioned messages
 

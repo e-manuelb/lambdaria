@@ -150,3 +150,9 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc -cp "libs/*" n_mais_um.kt -d out && java -cp "out:libs/*" N_mais_umKt'
 deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "incidente-migracao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

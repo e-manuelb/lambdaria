@@ -33,6 +33,12 @@ lang = "kotlin"
 command = 'kotlinc -cp "libs/*" sem_anotacao.kt -d out && java -cp "out:libs/*" Sem_anotacaoKt'
 deps = ["serialization-json"]
 
+[[chapters.files]]
+name = "incidente-remessa.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -69,6 +75,12 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc -cp "libs/*" comandos.kt -d out && java -cp "out:libs/*" ComandosKt'
 deps = ["serialization-json"]
+
+[[chapters.files]]
+name = "incidente-renome.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
 
 [[chapters]]
 index = 4

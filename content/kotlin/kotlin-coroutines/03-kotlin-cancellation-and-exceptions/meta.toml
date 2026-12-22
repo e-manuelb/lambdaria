@@ -34,6 +34,12 @@ lang = "kotlin"
 command = 'kotlinc -cp "libs/*" laco_respeita.kt -d out && java -cp "out:libs/*" Laco_respeitaKt'
 deps = ["coroutines"]
 
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 

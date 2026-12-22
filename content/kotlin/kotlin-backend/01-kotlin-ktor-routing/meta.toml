@@ -126,6 +126,12 @@ lang = "kotlin"
 command = 'kotlinc -cp "libs/*" restrito.kt -d out && java -cp "out:libs/*" RestritoKt'
 deps = ["ktor-server", "ktor-test"]
 
+[[chapters.files]]
+name = "incidente-folha.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
 [[chapters]]
 index = 5
 extra = true
@@ -141,3 +147,9 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc -cp "libs/*" motor.kt -d out && java -cp "out:libs/*" MotorKt'
 deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "incidente-escala.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

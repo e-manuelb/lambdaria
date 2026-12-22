@@ -103,6 +103,10 @@ Serializer for class 'Caixote' is not found.
 10 = "A primeira linha da mensagem nomeia a classe."
 ```
 
+## incidente-remessa.log
+
+{{quiz:c1-incident-1}}
+
 # Ajustes do Json e valores padrão
 
 - `Json { ... }` monta um leitor e escritor com regras próprias.
@@ -266,6 +270,10 @@ tipo desconhecido
 31 = "Tipo estático `Mover`: nenhum `tipo` é escrito."
 33 = "Um nome que nenhum caso tem é um erro."
 ```
+
+## incidente-renome.log
+
+{{quiz:c3-incident-1}}
 
 # Mensagens versionadas
 

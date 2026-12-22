@@ -663,3 +663,11 @@ sessions left: 0
 29 = "And always unregisters, even on an error."
 39 = "The test raises the event that a real stop would raise."
 ```
+
+## incident-binary.log
+
+{{quiz:c5-incident-1}}
+
+## incident-guessing.log
+
+{{quiz:c5-incident-2}}

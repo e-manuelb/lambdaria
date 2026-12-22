@@ -678,3 +678,7 @@ join: 6 potions, statements: 1
 33 = "One query for the shops, then one more for each of them."
 38 = "A join reads both tables in one statement."
 ```
+
+## incident-migration.log
+
+{{quiz:c5-incident-1}}

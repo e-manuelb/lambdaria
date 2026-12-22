@@ -193,6 +193,10 @@ both started
 
 {{quiz:c2-trap-1}}
 
+## incident-page.log
+
+{{quiz:c2-incident-1}}
+
 # Structured concurrency
 
 - A coroutine started in a scope is a child of that scope.
@@ -385,6 +389,10 @@ threads used: 1
 7 = "Each coroutine reports the thread it ran on."
 9 = "The ten thousand ran on a single thread."
 ```
+
+## incident-threads.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: GlobalScope and why scopes replace it
 

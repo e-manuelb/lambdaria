@@ -678,3 +678,7 @@ join: 6 pocoes, comandos: 1
 33 = "Uma consulta para as lojas e mais uma para cada uma delas."
 38 = "Um join lê as duas tabelas num só comando."
 ```
+
+## incidente-migracao.log
+
+{{quiz:c5-incident-1}}
