@@ -22,7 +22,7 @@ Alternatives that lost: Google Fonts, for the reason above; the full files, for 
 
 - **Rule:** a new or updated font goes through `subset.sh`, never copied in by hand, and its licence is read for a reserved name.
 - A letter a font lacks is drawn by the system font: the list is in `crates/client/fonts/README.md`.
-- Space Grotesk loads with the page, whose base uses it. The other two load when a screen first uses them.
+- The browser asks for a font only when some text uses it. The screens still in the old look use the system font, so each font is first requested when a migrated screen needs it.
 
 ## Links
 
