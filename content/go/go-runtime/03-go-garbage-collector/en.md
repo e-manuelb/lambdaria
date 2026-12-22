@@ -35,6 +35,7 @@ desc = "The cleanup gets a separate argument and does not bring the object back.
 - In the sweep, whatever has no mark becomes free space again.
 - Almost all the work runs alongside the program; there are only short pauses.
 - `runtime.GC` forces a collection; `runtime.MemStats` counts collections.
+- The JVM collector is generational (see `jvm-gc`); Go does not separate objects by age.
 ```
 
 ```panel
@@ -75,7 +76,7 @@ forced collections: 3
 ```
 
 ```notes
-10 = "Turns off automatic collections so we count only ours."
+10 = "No automatic collections during the test."
 ```
 
 # Green Tea and the pacer
@@ -195,6 +196,7 @@ limit in bytes: 67108864
 - `runtime.AddCleanup` schedules a function for after the object dies. It gets a separate argument, never the object itself, and runs on a runtime goroutine.
 - The older `runtime.SetFinalizer` hands you the object, which may come back to life; prefer `AddCleanup`. Neither promises a time: close resources with `defer`.
 - `unique.Make` returns the same handle for equal values, and lets go of what nobody uses.
+- In Rust, `Rc` counts owners and `Weak` watches without owning; `weak.Pointer` plays the part of `Weak`.
 ```
 
 ## weak.go

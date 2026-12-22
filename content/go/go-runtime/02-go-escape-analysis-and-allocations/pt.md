@@ -38,6 +38,7 @@ desc = "`sync.Pool` reusa buffers curtos; não é cache e some nas coletas."
 - No heap, o coletor de lixo precisa achá-lo e liberá-lo.
 - O compilador decide: se não consegue provar que o valor morre com a função, ele escapa.
 - `go build -gcflags=-m` mostra a decisão. `new` ou `&` não escolhem o lugar; o destino do valor sim.
+- Em Rust, `Box` põe o valor no heap porque você pediu (veja `rust-smart-pointers`); em Go, quem decide é o compilador.
 ```
 
 ```panel

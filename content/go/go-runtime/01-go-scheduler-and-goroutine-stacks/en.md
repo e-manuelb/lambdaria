@@ -209,7 +209,7 @@ parent: exit status 2
 
 ```md
 # Reading a dump
-- When a program crashes, the runtime prints the goroutines. `GOTRACEBACK=all` asks for every one; without it the report is shorter.
+- When a program crashes, the runtime prints the goroutines. On a panic, without `GOTRACEBACK=all` only the failing goroutine is shown.
 - Each block starts with the number, the state and, in Go 1.27, the labels set with `pprof.Do`.
 - The state says what it waits for: `chan receive`, `chan send`, `sync.Mutex.Lock`, `sync.WaitGroup.Wait`.
 - If nothing can move any more, the runtime stops with a deadlock.

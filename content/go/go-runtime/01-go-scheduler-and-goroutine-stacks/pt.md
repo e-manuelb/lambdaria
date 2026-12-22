@@ -209,7 +209,7 @@ pai: exit status 2
 
 ```md
 # Lendo um despejo
-- Quando o programa quebra, o runtime imprime as goroutines. `GOTRACEBACK=all` pede todas; sem ele, o relatório é mais curto.
+- Quando o programa quebra, o runtime imprime as goroutines. Num pânico, sem `GOTRACEBACK=all` só aparece a goroutine que quebrou.
 - Cada bloco começa com o número, o estado e, no Go 1.27, os rótulos postos com `pprof.Do`.
 - O estado diz o que ela espera: `chan receive`, `chan send`, `sync.Mutex.Lock`, `sync.WaitGroup.Wait`.
 - Se nada pode mais andar, o runtime para com um deadlock.

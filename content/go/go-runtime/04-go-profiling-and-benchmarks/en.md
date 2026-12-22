@@ -21,7 +21,7 @@ desc = "A single timing misleads; repeat and look at what is stable."
 
 [techniques.keep-pprof-off-the-public-port]
 name = "Keep pprof off the public port"
-desc = "Profiles leak secrets; serve them on a port only the team reaches."
+desc = "Profiles reveal the inside of the service; serve them on a port only the team reaches."
 +++
 
 # Benchmarks with b.Loop
@@ -151,6 +151,8 @@ go test -run '^$' -bench . -benchmem -count 10 join2_test.go >after.txt
 ```
 
 ```output
+goos: linux
+goarch: arm64
         │ before.txt  │             after.txt              │
         │  allocs/op  │ allocs/op   vs base                │
 Join-14   22.000 ± 0%   1.000 ± 0%  -95.45% (p=0.000 n=10)
@@ -173,7 +175,7 @@ Join-14   22.000 ± 0%   1.000 ± 0%  -95.45% (p=0.000 n=10)
 - `go test` writes profiles with `-cpuprofile` and `-memprofile`; `go tool pprof -top` lists them.
 - `flat` is the cost of the function itself; `cum` includes what it calls.
 - In a service, the import `_ "net/http/pprof"` registers `/debug/pprof/` on the default mux.
-- Profiles show internal names, the command line and pieces of memory: use your own mux on the public port and serve pprof on another, only for the team.
+- Profiles show internal names, file paths, the command line and how the program allocates: use your own mux on the public port and serve pprof on another, only for the team.
 ```
 
 ## profile_test.go

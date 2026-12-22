@@ -35,6 +35,7 @@ desc = "A limpeza recebe um argumento separado, sem trazer o objeto de volta."
 - Na varredura, o que ficou sem marca volta a ser espaço livre.
 - Quase todo o trabalho roda junto com o programa; há só paradas curtas.
 - `runtime.GC` força uma coleta; `runtime.MemStats` conta as coletas.
+- O coletor da JVM é geracional (veja `jvm-gc`); o do Go não separa os objetos por idade.
 ```
 
 ```panel
@@ -75,7 +76,7 @@ coletas forcadas: 3
 ```
 
 ```notes
-10 = "Desliga as coletas automáticas para contar só as nossas."
+10 = "Sem coletas automáticas durante o teste."
 ```
 
 # Green Tea e o ritmo
@@ -195,6 +196,7 @@ limite em bytes: 67108864
 - `runtime.AddCleanup` agenda uma função para depois que o objeto morre. Ela recebe um argumento à parte, nunca o próprio objeto, e roda numa goroutine do runtime.
 - O antigo `runtime.SetFinalizer` entrega o objeto, que pode voltar à vida; prefira `AddCleanup`. Nenhum dos dois garante hora: feche recursos com `defer`.
 - `unique.Make` devolve um mesmo identificador para valores iguais, e solta o que ninguém usa.
+- Em Rust, `Rc` conta donos e `Weak` observa sem ser dono; `weak.Pointer` faz o papel de `Weak`.
 ```
 
 ## fraco.go

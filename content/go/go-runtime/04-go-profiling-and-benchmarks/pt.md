@@ -21,7 +21,7 @@ desc = "Uma rodada de tempo engana; repita e olhe o que é estável."
 
 [techniques.keep-pprof-off-the-public-port]
 name = "Tirar o pprof da porta pública"
-desc = "Os perfis contam segredos; sirva-os em porta só para a equipe."
+desc = "Os perfis revelam o serviço por dentro; sirva-os em porta só para a equipe."
 +++
 
 # Benchmarks com b.Loop
@@ -151,8 +151,10 @@ go test -run '^$' -bench . -benchmem -count 10 junta2_test.go >depois.txt
 ```
 
 ```output
-        │  antes.txt  │             depois.txt             │
-        │  allocs/op  │ allocs/op   vs base                │
+goos: linux
+goarch: arm64
+          │  antes.txt  │             depois.txt             │
+          │  allocs/op  │ allocs/op   vs base                │
 Juntar-14   22.000 ± 0%   1.000 ± 0%  -95.45% (p=0.000 n=10)
 ```
 
@@ -173,7 +175,7 @@ Juntar-14   22.000 ± 0%   1.000 ± 0%  -95.45% (p=0.000 n=10)
 - `go test` grava perfis com `-cpuprofile` e `-memprofile`; `go tool pprof -top` os lista.
 - `flat` é o custo da própria função; `cum` inclui o que ela chama.
 - Num serviço, o import `_ "net/http/pprof"` registra `/debug/pprof/` no mux padrão.
-- Os perfis mostram nomes internos, a linha de comando e trechos de memória: use um mux próprio na porta pública e sirva o pprof em outra, só para a equipe.
+- Os perfis mostram nomes internos, caminhos de arquivos, a linha de comando e como o programa aloca: use um mux próprio na porta pública e sirva o pprof em outra, só para a equipe.
 ```
 
 ## perfil_test.go
