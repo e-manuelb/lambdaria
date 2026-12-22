@@ -359,7 +359,7 @@ resolve: proprio 15, com filhos 180
 # Contando alocações com um alocador global
 - Um tempo muda com a máquina, mas quantas vezes o código pede memória ao alocador não. Quando a alocação é o custo, contar vence cronometrar: o número é exato, então um teste pode afirmá-lo.
 - Um alocador global é um tipo que implementa `GlobalAlloc`, registrado com `#[global_allocator]` num `static`. O nosso repassa tudo ao `System` e soma 1 a um contador atômico em `alloc` e em `realloc`. A trait é `unsafe`, porque um alocador defeituoso quebra todas as alocações do programa.
-- Leia o contador antes da tarefa e depois dela: a diferença é o número de chamadas. O primeiro exemplo cresce um `Vec` com 100 pushes e obtém 6 chamadas: a primeira alocação e depois cinco realocações conforme o buffer cresce (4, 8, 16, 32, 64, 128 itens). Com `Vec::with_capacity(100)`, é 1.
+- Leia o contador antes da tarefa e depois dela: a diferença é o número de chamadas. O primeiro exemplo cresce um `Vec` com 100 pushes e obtém 6 chamadas: a primeira alocação e depois cinco realocações (4, 8, 16, 32, 64, 128 itens). Com `Vec::with_capacity(100)`, é 1.
 - O segundo exemplo monta 50 rótulos. `format!` cria uma `String` nova a cada vez: 50 chamadas. Reusar uma só `String` com `clear` e `write!` custa 0 chamadas novas. A última linha transforma isso num orçamento; num teste, a mesma comparação quebra o build quando alguém põe uma alocação no laço.
 - Cuidado: o contador é global, então alocações de outras threads contam. Meça trabalho de uma thread só e tome as leituras em volta da tarefa, não de um `println!`, que pode alocar.
 - Veja o Rust Book, cap. 20.
@@ -504,6 +504,10 @@ dentro do orcamento de 1: true
 54 = "50 rótulos, 50 chamadas ao alocador."
 ```
 
+## incidente-orcamento.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: ruído e estatística em benchmarks
 
 - Duas rodadas do mesmo código nunca concordam: o ruído só soma tempo.
@@ -614,3 +618,7 @@ primeira rodada de cada: velha 142, nova 104
 33 = "Faixas que se sobrepõem: nenhuma diferença provada."
 34 = "Uma rodada só de cada aponta para o lado errado."
 ```
+
+## incidente-barreira.log
+
+{{quiz:c5-incident-1}}

@@ -149,6 +149,36 @@ T=2 confirmed 30.2%, banana 1.36%
 14 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
 ```
 
+```python name=temperature.py
+from math import exp
+
+SCORE = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3]
+# 0 confirmed ... 6 banana
+
+
+def prob(t: float) -> list[float]:
+    if t == 0:  # T = 0: take the highest
+        return [1.0] + [0.0] * (len(SCORE) - 1)
+    weights = [exp(score / t) for score in SCORE]
+    total = sum(weights)
+    return [w / total for w in weights]
+
+
+for t in (0, 1, 2):
+    p = prob(t)
+    print(f"T={t} confirmed {p[0]:.1%}, banana {p[6]:.2%}")
+```
+
+```output
+T=0 confirmed 100.0%, banana 0.00%
+T=1 confirmed 44.0%, banana 0.09%
+T=2 confirmed 30.2%, banana 1.36%
+```
+
+```notes
+10 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probability of each token at T = 1"
@@ -333,6 +363,58 @@ question: do you sell fridges?
 36 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
 ```
 
+```python name=rag.py
+from math import hypot
+
+# dimensions: [card, return, delivery]
+BASE = {
+    "help-03": [2, 1, 0],
+    "help-05": [0, 0, 3],
+    "help-08": [0, 1, 0],
+}
+
+
+def cos(a: list[int], b: list[int]) -> float:
+    norm = hypot(*a) * hypot(*b)
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / norm if norm else 0.0
+
+
+def search(question: str, vector: list[int]) -> None:
+    print(f"question: {question}")
+    found = 0
+    for key, chunk in BASE.items():
+        score = cos(vector, chunk)
+        keep = score >= 0.3  # threshold
+        found += keep
+        label = "goes to the prompt" if keep else "stays out"
+        print(f"  {key} {score:.3f} {label}")
+    if not found:
+        print("  no context: say you don't know")
+
+
+search("invoice refund", [1, 1, 0])
+search("do you sell fridges?", [0, 0, 0])
+```
+
+```output
+question: invoice refund
+  help-03 0.949 goes to the prompt
+  help-05 0.000 stays out
+  help-08 0.707 goes to the prompt
+question: do you sell fridges?
+  help-03 0.000 stays out
+  help-05 0.000 stays out
+  help-08 0.000 stays out
+  no context: say you don't know
+```
+
+```notes
+5 = "3 dimensions named by hand; a real model has thousands."
+22 = "No universal threshold: calibrate it per model, with known answers."
+30 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -477,6 +559,51 @@ recall@3 = 0.80
 ```notes
 17 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
 31 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
+```
+
+```python name=recall_k.py
+from typing import NamedTuple
+
+
+class Case(NamedTuple):
+    question: str
+    right: str  # the right chunk
+    ranking: list[str]  # what the search returned
+
+
+GOLDEN = [
+    Case("money back", "help-03", ["help-04", "help-03", "help-08"]),
+    Case("boleto deadline", "help-02", ["help-02", "help-01", "help-05"]),
+    Case("change size", "help-08", ["help-08", "help-06", "help-03"]),
+    Case("cancel order", "help-06", ["help-06", "help-08", "help-05"]),
+    Case("error E-1042 on boleto", "help-09",
+         ["help-02", "help-01", "help-05"]),
+]
+
+
+def recall(k: int) -> None:
+    ok = 0
+    for case in GOLDEN:
+        if case.right in case.ranking[:k]:
+            ok += 1
+        elif k == 3:
+            print(f"failed: {case.question}")
+    print(f"recall@{k} = {ok / len(GOLDEN):.2f}")
+
+
+recall(1)
+recall(3)
+```
+
+```output
+recall@1 = 0.60
+failed: error E-1042 on boleto
+recall@3 = 0.80
+```
+
+```notes
+15 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
+23 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
 ```
 
 ## incidente-embedding.log
@@ -656,6 +783,72 @@ I couldn't find that order.
 41 = "With no cap, a model that keeps asking for a tool becomes an expensive loop."
 ```
 
+```python name=tool_loop.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Ask:
+    order_id: str
+
+
+@dataclass
+class Reply:
+    text: str
+
+
+@dataclass
+class Say:
+    text: str
+
+
+# order id -> (customer, status)
+ORDERS = {"4512": (77, "in transit"), "9001": (12, "delivered")}
+
+
+# fake model: asks for the tool, then speaks
+def model(chat: list, order_id: str) -> Ask | Say:
+    if not chat:
+        return Ask(order_id)
+    reply = chat[-1]
+    if reply.text.startswith("error"):
+        return Say("I couldn't find that order.")
+    return Say(f"Your order: {reply.text}")
+
+
+def lookup(order_id: str, logged_in: int) -> str:
+    order = ORDERS.get(order_id)
+    if order is None or order[0] != logged_in:
+        return "error: not found"
+    return order[1]
+
+
+def serve(order_id: str, logged_in: int) -> None:
+    chat = []
+    for _ in range(5):
+        match model(chat, order_id):
+            case Say(text):
+                print(text)
+                return
+            case Ask(asked) as ask:
+                chat += [ask, Reply(lookup(asked, logged_in))]
+
+
+serve("4512", 77)
+serve("9001", 77)
+```
+
+```output
+Your order: in transit
+I couldn't find that order.
+```
+
+```notes
+33 = "`logged_in` comes from the authenticated session. Only the id comes from the model, and it is untrusted input."
+36 = "It answers \"not found\", not \"forbidden\": it doesn't leak that the order exists."
+42 = "With no cap, a model that keeps asking for a tool becomes an expensive loop."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -737,6 +930,42 @@ not converted: missing field `summary` at line 1 column 37
 ```notes
 14 = "To have the provider enforce the schema, send the JSON Schema in the call. Without support, the schema goes in the prompt, and serde still checks the shape."
 16 = "Valid JSON can still be wrong: urgency 9 converted without an error. What stops it is your validation."
+```
+
+```python name=triage.py
+from pydantic import BaseModel, ValidationError
+
+
+class Ticket(BaseModel):
+    category: str
+    urgency: int  # 1..5, checked by hand
+    summary: str
+
+
+print(Ticket.model_json_schema()["required"])
+reply = """{"category": "PAYMENT", "urgency": 9,
+            "summary": "boleto paid and not cleared"}"""
+ticket = Ticket.model_validate_json(reply)
+print(f"converted: {ticket!r}")
+if not 1 <= ticket.urgency <= 5:
+    print("rejected: outside 1..5")
+try:
+    Ticket.model_validate_json('{"category": "PAYMENT", "urgency": 2}')
+except ValidationError as e:
+    error = e.errors()[0]
+    print(f"not converted: {error['msg']} {error['loc']}")
+```
+
+```output
+['category', 'urgency', 'summary']
+converted: Ticket(category='PAYMENT', urgency=9, summary='boleto paid and not cleared')
+rejected: outside 1..5
+not converted: Field required ('summary',)
+```
+
+```notes
+10 = "To have the provider enforce the schema, send `model_json_schema()` in the call. Without support, it goes in the prompt, and pydantic still checks the shape."
+15 = "Valid JSON can still be wrong: urgency 9 converted without an error. What stops it is your validation."
 ```
 
 # Going deeper: what the interviewer digs into

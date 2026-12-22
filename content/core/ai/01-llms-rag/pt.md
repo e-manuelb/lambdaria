@@ -149,6 +149,36 @@ T=2 confirmado 30.2%, banana 1.36%
 14 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
 ```
 
+```python name=temperatura.py
+from math import exp
+
+NOTAS = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3]
+# 0 confirmado ... 6 banana
+
+
+def prob(t: float) -> list[float]:
+    if t == 0:  # T = 0: fica com a maior
+        return [1.0] + [0.0] * (len(NOTAS) - 1)
+    pesos = [exp(nota / t) for nota in NOTAS]
+    soma = sum(pesos)
+    return [w / soma for w in pesos]
+
+
+for t in (0, 1, 2):
+    p = prob(t)
+    print(f"T={t} confirmado {p[0]:.1%}, banana {p[6]:.2%}")
+```
+
+```output
+T=0 confirmado 100.0%, banana 0.00%
+T=1 confirmado 44.0%, banana 0.09%
+T=2 confirmado 30.2%, banana 1.36%
+```
+
+```notes
+10 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probabilidade de cada token com T = 1"
@@ -333,6 +363,58 @@ pergunta: vendem geladeira?
 36 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
 ```
 
+```python name=rag.py
+from math import hypot
+
+# dimensões: [cartão, devolução, entrega]
+BASE = {
+    "ajuda-03": [2, 1, 0],
+    "ajuda-05": [0, 0, 3],
+    "ajuda-08": [0, 1, 0],
+}
+
+
+def cos(a: list[int], b: list[int]) -> float:
+    norm = hypot(*a) * hypot(*b)
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / norm if norm else 0.0
+
+
+def buscar(pergunta: str, vetor: list[int]) -> None:
+    print(f"pergunta: {pergunta}")
+    achados = 0
+    for chave, trecho in BASE.items():
+        nota = cos(vetor, trecho)
+        entra = nota >= 0.3  # limiar
+        achados += entra
+        rotulo = "vai ao prompt" if entra else "fica"
+        print(f"  {chave} {nota:.3f} {rotulo}")
+    if not achados:
+        print("  sem contexto: diga que não sabe")
+
+
+buscar("reembolso da fatura", [1, 1, 0])
+buscar("vendem geladeira?", [0, 0, 0])
+```
+
+```output
+pergunta: reembolso da fatura
+  ajuda-03 0.949 vai ao prompt
+  ajuda-05 0.000 fica
+  ajuda-08 0.707 vai ao prompt
+pergunta: vendem geladeira?
+  ajuda-03 0.000 fica
+  ajuda-05 0.000 fica
+  ajuda-08 0.000 fica
+  sem contexto: diga que não sabe
+```
+
+```notes
+5 = "Aqui são 3 dimensões nomeadas à mão. Um modelo real gera centenas a milhares, que ninguém sabe nomear."
+22 = "O 0,3 é do brinquedo: não existe limiar universal. Você calibra por modelo, com perguntas de resposta conhecida."
+30 = "ajuda-03 fala de estorno no cartão e vence sem nenhuma palavra em comum com a pergunta."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -477,6 +559,51 @@ recall@3 = 0.80
 ```notes
 17 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
 31 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
+```
+
+```python name=recall_k.py
+from typing import NamedTuple
+
+
+class Caso(NamedTuple):
+    pergunta: str
+    certo: str  # o trecho certo
+    ranking: list[str]  # o que a busca devolveu
+
+
+OURO = [
+    Caso("dinheiro de volta", "ajuda-03", ["ajuda-04", "ajuda-03", "ajuda-08"]),
+    Caso("prazo do boleto", "ajuda-02", ["ajuda-02", "ajuda-01", "ajuda-05"]),
+    Caso("trocar tamanho", "ajuda-08", ["ajuda-08", "ajuda-06", "ajuda-03"]),
+    Caso("cancelar pedido", "ajuda-06", ["ajuda-06", "ajuda-08", "ajuda-05"]),
+    Caso("erro E-1042 no boleto", "ajuda-09",
+         ["ajuda-02", "ajuda-01", "ajuda-05"]),
+]
+
+
+def recall(k: int) -> None:
+    ok = 0
+    for caso in OURO:
+        if caso.certo in caso.ranking[:k]:
+            ok += 1
+        elif k == 3:
+            print(f"falhou: {caso.pergunta}")
+    print(f"recall@{k} = {ok / len(OURO):.2f}")
+
+
+recall(1)
+recall(3)
+```
+
+```output
+recall@1 = 0.60
+falhou: erro E-1042 no boleto
+recall@3 = 0.80
+```
+
+```notes
+15 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
+23 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
 ```
 
 ## incidente-embedding.log
@@ -656,6 +783,72 @@ Não achei esse pedido.
 41 = "Sem teto, um modelo que pede ferramenta sem parar vira um loop caro."
 ```
 
+```python name=loop_de_ferramentas.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Pedir:
+    id_pedido: str
+
+
+@dataclass
+class Retorno:
+    texto: str
+
+
+@dataclass
+class Falar:
+    texto: str
+
+
+# id do pedido -> (cliente, status)
+PEDIDOS = {"4512": (77, "em trânsito"), "9001": (12, "entregue")}
+
+
+# modelo falso: pede a ferramenta, depois fala
+def modelo(conversa: list, id_pedido: str) -> Pedir | Falar:
+    if not conversa:
+        return Pedir(id_pedido)
+    retorno = conversa[-1]
+    if retorno.texto.startswith("erro"):
+        return Falar("Não achei esse pedido.")
+    return Falar(f"Seu pedido: {retorno.texto}")
+
+
+def consultar(id_pedido: str, logado: int) -> str:
+    pedido = PEDIDOS.get(id_pedido)
+    if pedido is None or pedido[0] != logado:
+        return "erro: não encontrado"
+    return pedido[1]
+
+
+def atender(id_pedido: str, logado: int) -> None:
+    conversa = []
+    for _ in range(5):
+        match modelo(conversa, id_pedido):
+            case Falar(texto):
+                print(texto)
+                return
+            case Pedir(pedido) as pedir:
+                conversa += [pedir, Retorno(consultar(pedido, logado))]
+
+
+atender("4512", 77)
+atender("9001", 77)
+```
+
+```output
+Seu pedido: em trânsito
+Não achei esse pedido.
+```
+
+```notes
+33 = "O `logado` vem da sessão autenticada. Do modelo só vem o id, e ele é entrada não confiável."
+36 = "Responde \"não encontrado\", e não \"proibido\": não vaza que o pedido existe."
+42 = "Sem teto, um modelo que pede ferramenta sem parar vira um loop caro."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -737,6 +930,42 @@ não convertido: missing field `resumo` at line 1 column 41
 ```notes
 14 = "Para o provedor impor o schema, envie o JSON Schema na chamada. Sem suporte, o schema vai no prompt, e o serde ainda confere o formato."
 16 = "JSON válido pode estar errado: urgencia 9 converteu sem erro. Quem barra é a sua validação."
+```
+
+```python name=triagem.py
+from pydantic import BaseModel, ValidationError
+
+
+class Chamado(BaseModel):
+    categoria: str
+    urgencia: int  # 1..5, conferido à mão
+    resumo: str
+
+
+print(Chamado.model_json_schema()["required"])
+resposta = """{"categoria": "PAGAMENTO", "urgencia": 9,
+               "resumo": "boleto pago e não compensado"}"""
+chamado = Chamado.model_validate_json(resposta)
+print(f"convertido: {chamado!r}")
+if not 1 <= chamado.urgencia <= 5:
+    print("recusado: fora de 1..5")
+try:
+    Chamado.model_validate_json('{"categoria": "PAGAMENTO", "urgencia": 2}')
+except ValidationError as e:
+    error = e.errors()[0]
+    print(f"não convertido: {error['msg']} {error['loc']}")
+```
+
+```output
+['categoria', 'urgencia', 'resumo']
+convertido: Chamado(categoria='PAGAMENTO', urgencia=9, resumo='boleto pago e não compensado')
+recusado: fora de 1..5
+não convertido: Field required ('resumo',)
+```
+
+```notes
+10 = "Para o provedor impor o schema, envie `model_json_schema()` na chamada. Sem suporte, ele vai no prompt, e o pydantic ainda confere o formato."
+15 = "JSON válido pode estar errado: urgencia 9 converteu sem erro. Quem barra é a sua validação."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -70,7 +70,7 @@ connection C ─┘ <───── frames, "you won" ────────�
 
 **Spec:** `docs/superpowers/specs/2026-12-03-lambdaria-design.md` sections 6.5, 6.6, 7.3, 8.6, 9 and 13. ADRs 010, 020, 027, 030, 033, 035, 037, 039, 040, 045.
 
-**Visual references:** the boss battle screen of M4.6 (its Task 16) is the base. Task 2 draws what is new in `~/OpenBot/Shared/lambdaria-design/briefs/m8-group-battle/`.
+**Visual references:** the boss battle screen of M4.6 is the base: its stage (Task 16A) and its screen (Task 16B), with the duel camera the owner chose on 2026-12-22 (`~/OpenBot/Shared/lambdaria-design/briefs/ui-refresh/batalha-duelo/`, `LEIA.md` and `ref-grupo-desktop.png`). Task 2 draws what is new in `~/OpenBot/Shared/lambdaria-design/briefs/m8-group-battle/`; its fight screens (`d-turn-*`, `d-won*`, `d-defeat*`) are being redrawn for that camera (board row 815).
 
 ## New decisions
 
@@ -93,7 +93,7 @@ Technical choices settled here, so no task has to reopen them:
 
 ## Global Constraints
 
-- **Starts after** the approval and after M9's server tasks that change `ws.rs`, on Dev 2. Tasks 1 to 3 touch no shared file and can start before. Tasks 8 to 10 need M4.6's Task 16 merged. Nothing needs M5.
+- **Starts after** the approval and after M9's server tasks that change `ws.rs`, on Dev 2. Tasks 1 to 3 touch no shared file and can start before. Tasks 8 to 10 need M4.6's Task 16B merged. Nothing needs M5.
 - **Carried over from M0–M4.5:** the `shared` purity rule; English in the repository, PT only in `pt` Fluent files and `docs/legal/*.pt.md`; teaching comments `// Book ch. N (topic): ...`; every visible text is a Fluent key, in both languages; no AI attribution in titles, bodies or comments, and the commit trailer of the model that wrote it.
 - **No answer leaves early.** The right technique or option is sent only in the result of its own turn. No message, log or error carries it before, and "how many options can still be removed" is computed without telling which.
 - **The server decides** who is in the group, whose turn it is, the clock, the helps and the victory.
@@ -149,14 +149,15 @@ Technical choices settled here, so no task has to reopen them:
 - [ ] The rules screen with "Start" and "Fight with others".
 - [ ] The sign in the arena: open, full, fighting; several at once; how to tap it on a phone.
 - [ ] The lobby: members, free places, start (leader), leave, remove (leader), and the wait for a second player.
-- [ ] The battle: the group's faces with name, helps and coffee left, whose turn it is, the clock, and a check on who already earned the victory. "Your turn" must be impossible to miss, without colour alone.
+- [ ] The battle, with the duel camera: the boss up on the right; up to four players on the near platform, from behind, each with a name tag; "VEZ" on the one whose turn it is, who is also the target of the blow; ✓ on who already earned the victory; one plate, "Vida do grupo". Also the helps and coffee each one has left, and the clock. "Your turn" must be impossible to miss, without colour alone.
+- [ ] Every other state of the fight (a result, a passed turn, someone leaving, only one left, the endings) on the same stage, on a computer and on a phone, where the tags are smaller and there is no balloon.
 - [ ] Someone else's turn: the same question, not clickable, with "Help" and how many are left. A removed option.
 - [ ] The result for everyone: who answered, what they picked, the right one, the why, "Continue" and who is still reading.
 - [ ] Passed turn, a player leaving, an away player removed, only one left.
 - [ ] Victory, victory that does not count for you (with the reason), defeat, "Again with the same group".
 - [ ] One line for each refusal, the plaza line of question 9, and a key table with every new text in PT and EN.
 
-**Done when:** the reference is approved and the brief lists every state above.
+**Done when:** the reference is approved with the duel camera, the brief lists every state above, and no screen of the fight keeps the old top.
 
 ---
 
@@ -260,7 +261,7 @@ Technical choices settled here, so no task has to reopen them:
 
 ### Task 8: Forming a group (client)
 
-**Visual:** QA and Designer. Starts after Tasks 2 and 6 and M4.6's Task 16. **Conflict risk:** `app.rs`, `scene.rs`, `main.ftl`.
+**Visual:** QA and Designer. Starts after Tasks 2 and 6 and M4.6's Task 16B. **Conflict risk:** `app.rs`, `scene.rs`, `main.ftl`.
 
 **Files:** create `crates/client/src/study/group.rs` and `ui/group.rs`; modify `arena.rs`, `scene.rs`, `app.rs`, `ui/battle.rs`, both `main.ftl`.
 
@@ -275,11 +276,14 @@ Technical choices settled here, so no task has to reopen them:
 
 ### Task 9: The group fight (client)
 
-**Visual:** QA and Designer. Starts after Tasks 7 and 8. **Conflict risk:** `app.rs`, `main.ftl`.
+**Visual:** QA and Designer. Starts after Tasks 7 and 8, and after the redrawn fight screens of Task 2 (board row 815) are approved. **Conflict risk:** `app.rs`, `main.ftl`.
 
-**Files:** modify `crates/client/src/ui/battle.rs`, `study/group.rs`, both `main.ftl`; add component files next to `ui/battle.rs` if it grows.
+**Files:** modify `crates/client/src/ui/battle.rs`, `study/group.rs`, `styles/battle.css`, both `main.ftl`; add component files next to `ui/battle.rs` if it grows.
 
-- [ ] Reuse the solo screen's parts: card, options, health, boss life, result. Add the group's strip, whose turn, the clock, help, removed options, "who is still reading", and the endings.
+- [ ] **Reuse M4.6's stage** (`render/battle_stage.rs`), which already takes one to four players: everyone still in the fight on the near platform, from behind, with the look that `GroupState` brings. No second drawing of the stage.
+- [ ] **On the stage:** a name tag over each player; "VEZ" on the one whose turn it is, and the boss's blow goes to them; ✓ on who already earned the victory; one plate, "Vida do grupo", in place of the player's. A mistake shakes the player who answered. Whoever leaves steps off the platform, and the others keep their places until the next turn.
+- [ ] Reuse the solo screen's parts: card, options, boss life, result. Add whose turn, the clock, help, removed options, "who is still reading", the helps and coffee of each one, and the endings.
+- [ ] The tags and the check are also text for screen readers: the stage is a picture, and nothing is told by it alone.
 - [ ] The clock is drawn from the seconds the server sent; at zero the client waits for the server and never passes the turn by itself.
 - [ ] Your turn, a help and the last 20 seconds are announced to screen readers once each, not every second. Reduced motion is respected. Everything works by keyboard.
 - [ ] The room chat stays reachable during other players' turns, on the phone too.
@@ -287,7 +291,7 @@ Technical choices settled here, so no task has to reopen them:
 
 **Rust Book:** ch. 13 (closures in event handlers), ch. 18 (patterns).
 
-**Done when:** four browsers finish a fight, win and lose, with every state of the reference, and the `.wasm` stays under its ceiling.
+**Done when:** four browsers, each with a different look, finish a fight, win and lose, with every state of the reference, in Java and in two other tracks, on a computer and on a phone; the `.wasm` stays under its ceiling; QA and the Designer approved the same SHA.
 
 ### Task 10: The call in the plaza (server, client; can be cut)
 
@@ -307,13 +311,13 @@ Technical choices settled here, so no task has to reopen them:
 
 ## Slice (d): Words and staging
 
-### Task 11: One sentence in the privacy policy (docs)
+### Task 11: One line in the privacy policy (docs)
 
-**Visual:** QA reads both languages at 360 px. Starts after Task 9. **Nothing depends on it, and only the owner merges it.**
+**Not visual:** QA reads both languages. Starts after Task 9 and after M9 Task 21A, which turns the policy into a short list. **Nothing depends on it, and only the owner merges it.**
 
 **Files:** modify `docs/legal/privacy.en.md` and `privacy.pt.md`.
 
-- [ ] Say that in a group battle the other players of the group see your name, your character and what you answer, and that we store only the victory. M8 collects nothing new, so this is for clarity.
+- [ ] One line in the list: in a group battle your group sees your name, your character and what you answer, and we keep only the victory.
 - [ ] Follow M9's rule for a changed policy (announced, not accepted again), if it is merged.
 
 **Done when:** the owner merges it. M8 can close without it, and the final report says so.
@@ -350,7 +354,7 @@ Technical choices settled here, so no task has to reopen them:
 
 - **Start together:** 1, 2 and 3. None touches a file the other Dev uses.
 - **Server line:** 3 → 4 and 5 (in parallel) → 6 → 7.
-- **Client line:** 8 (after 2, 6 and M4.6's Task 16) → 9 (after 7) → 10.
+- **Client line:** 8 (after 2, 6 and M4.6's Task 16B) → 9 (after 7) → 10.
 - **Last:** 11 (the owner's merge) and 12. Task 12 does not wait for 11.
 - With one Dev, the order is the numbers. Task 7 can be built while Task 8 waits for its review.
 - **Safe while the other Dev has `protocol.rs` or `ws.rs` open:** 1, 2, 3 and 5.

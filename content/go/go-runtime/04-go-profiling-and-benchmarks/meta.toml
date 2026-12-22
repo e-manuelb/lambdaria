@@ -1,0 +1,131 @@
+id = "go-profiling-and-benchmarks"
+order = 4
+techniques = ["read-the-pprof-before-rewriting", "measure-with-b-loop", "compare-allocations-not-one-timing", "keep-pprof-off-the-public-port"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#f0c4a0"
+hair = "#1c1a18"
+shirt = "#2f4f7a"
+pants = "#5a4a32"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-slices-and-maps", "go-net-http-servers", "go-escape-analysis-and-allocations"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "junta_test.go"
+role = "example"
+lang = "go"
+command = "go test -run '^$' -bench . -benchtime 1000x -benchmem junta_test.go"
+
+[[chapters.files]]
+name = "armadilha_laco_test.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "junta2_test.go"
+role = "example"
+lang = "go"
+command = "go test -run '^$' -bench . -benchtime 1000x -benchmem junta2_test.go"
+
+[[chapters.files]]
+name = "comparar.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "incidente_uma_rodada.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "perfil_test.go"
+role = "example"
+lang = "go"
+command = "go test -v perfil_test.go"
+
+[[chapters.files]]
+name = "perfil.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "rotas.go"
+role = "example"
+lang = "go"
+command = "go run rotas.go"
+
+[[chapters.files]]
+name = "incidente_acesso.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "juncao_test.go"
+role = "example"
+lang = "go"
+command = "go test -v juncao_test.go"
+
+[[chapters.files]]
+name = "busca.go"
+role = "example"
+lang = "go"
+command = "go run busca.go"
+
+[[chapters.files]]
+name = "incidente_quadratico.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "perfis.go"
+role = "example"
+lang = "go"
+command = "go run perfis.go"

@@ -155,6 +155,48 @@ lista: 1 seta, 2 saltos ate pao
 23 = "O novo aponta para o antigo primeiro: ninguém sai do lugar."
 ```
 
+```python name=gavetas.py
+from dataclasses import dataclass
+
+
+@dataclass(slots=True)
+class No:
+    item: str
+    proximo: "No | None" = None
+
+
+# array: inserir no início empurra todos
+arr = ["café", "pão", "ovos", None]
+empurroes = 0
+for i in (2, 1, 0):
+    arr[i + 1] = arr[i]
+    empurroes += 1
+arr[0] = "leite"
+print(f"array: {empurroes} empurrões, arr[2] = {arr[2]}")
+
+# lista: inserir no início muda 1 seta
+inicio = No("café", No("pão", No("ovos")))
+inicio = No("leite", inicio)
+
+# ler a posição 2: seguir as setas
+atual = inicio
+saltos = 0
+for _ in range(2):
+    atual = atual.proximo
+    saltos += 1
+print(f"lista: 1 seta, {saltos} saltos até {atual.item}")
+```
+
+```output
+array: 3 empurrões, arr[2] = pão
+lista: 1 seta, 2 saltos até pão
+```
+
+```notes
+13 = "De trás para a frente, senão um item escreve por cima do vizinho."
+21 = "O nó novo aponta para o antigo primeiro: ninguém se mexe."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -363,6 +405,91 @@ rows = [
 
 {{quiz:c2-incident-2}}
 
+# A list por dentro {track=python}
+
+- Uma list cheia muda para um bloco maior: append é O(1) amortizado.
+- pop(0) empurra todos; fila é um deque.
+
+## ideia.md
+
+```md
+# A list por dentro
+- Uma **list** é um array de referências, mais o tamanho e uma folga de capacidade.
+- Encheu? Um bloco maior, e as referências mudam para ele: O(n), cada vez mais raro.
+- O CPython cresce cerca de **1/8** por vez: muitos appends por mudança, **O(1) amortizado**.
+- Sabe quantos são? `[None] * n` cria todas as vagas de uma vez.
+- `insert(0, x)` e `pop(0)` empurram todos: fila numa list vira O(n²).
+- **deque**: blocos ligados entre si. `popleft` e `appendleft` são O(1).
+```
+
+```notes
+2 = "A list guarda referências de 8 bytes, não os objetos: eles ficam em outro lugar."
+4 = "O fator é detalhe de implementação: conte só com o custo amortizado."
+```
+
+```panel
+kind = "flow"
+title = "Uma fila num deque"
+steps = [
+  "`append(x)` à direita",
+  "`popleft()` à esquerda",
+  "o bloco da ponta encheu",
+  "um bloco novo é ligado",
+]
+```
+
+## crescimento.py
+
+```python
+import sys
+
+N = 1_000_000
+
+
+# quantas vezes a lista mudou para um bloco maior até chegar a N
+def trocas(itens):
+    total, tamanho = 0, sys.getsizeof(itens)
+    for i in range(N):
+        itens.append(i)
+        if sys.getsizeof(itens) != tamanho:
+            total, tamanho = total + 1, sys.getsizeof(itens)
+    return total
+
+
+print(f"append em []: {trocas([])} trocas")
+
+vagas = [None] * N
+tamanho = sys.getsizeof(vagas)
+for i in range(N):
+    vagas[i] = i
+print(f"[None] * N: o tamanho mudou: {sys.getsizeof(vagas) != tamanho}")
+```
+
+```output
+append em []: 86 trocas
+[None] * N: o tamanho mudou: False
+```
+
+```notes
+11 = "O tamanho em bytes só muda quando a list realoca."
+18 = "Todas as vagas existem desde o começo: preencher não muda nada de lugar."
+```
+
+```panel
+kind = "table"
+title = "1.000.000 de appends no fim"
+header = ["Crescimento", "Realocações", "Itens copiados"]
+rows = [
+  ["~1/8 por vez (CPython)", "86", "algumas vezes n"],
+  ["de 10 em 10", "~100 mil", "~50 bilhões"],
+  ["`[None] * n`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-3}}
+
 # Mexer nas setas
 
 - Inverter uma lista é uma passada com três referências: guardo o seguinte, viro a seta para o anterior e avanço os dois. O(n) de tempo, O(1) de memória.
@@ -569,6 +696,78 @@ ciclo? true
 31 = "Sem ciclo, o rápido acha o fim primeiro."
 ```
 
+```python name=setas.py
+from dataclasses import dataclass
+
+
+@dataclass(slots=True, eq=False)
+class No:
+    item: str
+    proximo: "No | None" = None
+
+
+def inverter(inicio):
+    anterior, atual = None, inicio
+    while atual is not None:
+        seguinte = atual.proximo
+        atual.proximo = anterior
+        anterior, atual = atual, seguinte
+    return anterior
+
+
+def meio(inicio):
+    lenta = rapida = inicio
+    while rapida is not None and rapida.proximo is not None:
+        lenta, rapida = lenta.proximo, rapida.proximo.proximo
+    return lenta
+
+
+def tem_ciclo(inicio):
+    lenta = rapida = inicio
+    while rapida is not None and rapida.proximo is not None:
+        lenta, rapida = lenta.proximo, rapida.proximo.proximo
+        if lenta is rapida:
+            return True
+    return False
+
+
+def mostrar(no):
+    texto = ""
+    while no is not None:
+        texto += f"{no.item} → "
+        no = no.proximo
+    return texto + "∅"
+
+
+inicio = None
+for item in ("suco", "leite", "ovos", "pão", "café"):
+    inicio = No(item, inicio)
+inicio = inverter(inicio)
+print(mostrar(inicio))
+print(f"meio: {meio(inicio).item}")
+print(f"ciclo? {tem_ciclo(inicio)}")
+
+ultimo = inicio
+while ultimo.proximo is not None:
+    ultimo = ultimo.proximo
+ultimo.proximo = inicio.proximo  # café → leite
+print(f"ciclo? {tem_ciclo(inicio)}")
+```
+
+```output
+suco → leite → ovos → pão → café → ∅
+meio: ovos
+ciclo? False
+ciclo? True
+```
+
+```notes
+4 = "eq=False: um nó só é igual a ele mesmo, guarde o que guardar."
+16 = "O antigo último é o novo início."
+22 = "Anda dois: ganha um nó por passo."
+28 = "Sem ciclo, a rápida acha o None antes."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -675,6 +874,71 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-2}}
+
+## ciclo.md
+
+```md
+# Onde o ciclo começa
+- `a`: do início ao começo do ciclo. `b`: do começo ao encontro. `c`: do encontro de volta ao começo.
+- No encontro, o lento andou `a + b`; o rápido, o dobro: `2(a + b)`.
+- A diferença, `a + b`, são voltas inteiras: `a + b = k(b + c)`, logo `a = c + (k − 1)` voltas.
+- Volto um ponteiro ao início e ando os dois de 1 em 1: após `a` passos, os dois estão no começo do ciclo.
+```
+
+```notes
+5 = "Quem ficou no encontro anda c e mais voltas inteiras: chega ao mesmo nó que quem saiu do início."
+```
+
+```panel
+kind = "flow"
+title = "Os três trechos"
+steps = [
+  "início",
+  "a passos",
+  "b passos",
+  "c passos",
+]
+```
+
+# Mais fundo: o preço de cada passo e onde o ciclo começa {track=python}
+
+- Inserir no meio é O(n) nas duas: a list move as referências seguintes numa cópia em bloco; uma estrutura ligada anda nó a nó, com um cache miss por salto.
+- Por item, a list guarda uma referência de 8 bytes; um nó ligado é mais um objeto, 48 bytes mesmo com __slots__.
+- Depois do encontro de Floyd, volto um ponteiro ao início e ando os dois de 1 em 1: eles se encontram no começo do ciclo.
+
+## ideia.md
+
+```md
+# O preço de cada passo
+- O Big O conta passos, não o preço de cada passo.
+- Inserir no meio é O(n) nas duas.
+- `list.insert` empurra as referências com `memmove`: cópia em bloco, que a CPU faz muito rápido.
+- Uma estrutura ligada anda nó a nó, e cada salto pode ser um **cache miss**: uma ida à memória principal.
+- Numa lista ligada escrita em Python, cada item precisa de um **objeto nó** além do valor.
+- `__slots__` (`@dataclass(slots=True)`) tira o `dict` de cada objeto e encolhe o nó.
+- Mais objetos são mais memória e mais controle para o interpretador.
+```
+
+```notes
+6 = "`sys.getsizeof` no CPython 3.15 de 64 bits: 48 bytes para um nó com dois slots; uma referência de list ocupa 8."
+```
+
+```panel
+kind = "table"
+title = "Por item guardado"
+caption = "O valor em si custa o mesmo nas duas."
+header = ["", "list", "nós ligados"]
+rows = [
+  ["memória", "~8 B (referência)", "~48 B (nó com dois slots)"],
+  ["sobra", "folga de capacidade", "1 objeto por item"],
+  ["ler a posição i", "O(1)", "O(n)"],
+  ["inserir no meio", "O(n), cópia em bloco", "O(n), um salto por nó"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-3}}
 
 ## ciclo.md
 

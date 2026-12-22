@@ -53,6 +53,26 @@ role = "trap"
 lang = "rust"
 slot = "c1-trap-2"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "tipos.py"
+role = "example"
+lang = "python"
+command = "python3 tipos.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-3"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -105,6 +125,32 @@ name = "incidente-dono.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-2"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "igualdade.py"
+role = "example"
+lang = "python"
+command = "python3 igualdade.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-dono.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-3"
 
 [[chapters]]
 index = 3
@@ -159,6 +205,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-2"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "limites.py"
+role = "example"
+lang = "python"
+command = "python3 limites.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -200,3 +272,23 @@ name = "faixas.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin faixas"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-3"
+
+[[chapters.variants.files]]
+name = "faixas.py"
+role = "example"
+lang = "python"
+command = "python3 faixas.py"

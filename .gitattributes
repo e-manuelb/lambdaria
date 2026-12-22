@@ -1,0 +1,3 @@
+# The fonts' licences, byte for byte as published (tools/fonts/subset.sh
+# checks them), whatever their line endings.
+crates/client/fonts/*-OFL.txt -text

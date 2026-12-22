@@ -441,6 +441,251 @@ barrado: status desconhecido: chargeback_opened
 30 = "Centavos viram `BigDecimal` com 2 casas: `amount_cents` não passa da fronteira."
 ```
 
+# A regra que não é de ninguém: serviço de domínio
+
+- Um serviço de domínio guarda uma regra que precisa de vários objetos e não cabe em nenhuma raiz; ele não tem estado.
+- O serviço de aplicação só carrega, chama, salva e abre a transação; a decisão fica no domínio.
+- Um serviço não torna a regra imediata: pedidos concorrentes ainda precisam de um agregado ou de uma trava.
+
+## ideia.md
+
+```md
+# Um juiz para dois times
+A regra "quem pode transferir para quem" não é de nenhuma carteira, então um juiz a guarda.
+- **Serviço de domínio**: sem estado, com nome do negócio (`PoliticaDeTransferencia`).
+- **Serviço de aplicação**: `@Transactional`, repositórios, eventos. Sem `if` de negócio.
+- Limite de crédito entre contas: o serviço recebe os totais e **decide**; o agregado `LinhaDeCredito` ainda protege gastos simultâneos.
+- Tente antes a raiz ou um objeto de valor: serviço para tudo deixa as entidades vazias.
+```
+
+```panel
+kind = "table"
+title = "Qual serviço?"
+header = ["", "Domínio", "Aplicação"]
+rows = [
+  ["Decide regra de negócio", "sim", "não"],
+  ["Abre a transação", "não", "sim"],
+  ["Guarda estado", "não", "não"],
+]
+```
+
+## RegraTransferencia.java
+
+```java
+public class RegraTransferencia {
+    record Conta(String dono, int saldo) {}
+
+    // serviço de domínio: regra, sem estado
+    static class PoliticaDeTransferencia {
+        String avaliar(Conta de, Conta para, int valor) {
+            if (de.dono().equals(para.dono()))
+                return "mesmo dono";
+            if (de.saldo() < valor)
+                return "saldo insuficiente";
+            return "permitida";
+        }
+    }
+
+    public static void main(String[] args) {
+        var politica = new PoliticaDeTransferencia();
+        var ana = new Conta("ana", 5000);
+        var bia = new Conta("bia", 100);
+        System.out.println(
+            politica.avaliar(ana, bia, 3000));
+        System.out.println(
+            politica.avaliar(bia, ana, 3000));
+    }
+}
+```
+
+```output
+permitida
+saldo insuficiente
+```
+
+```notes
+6 = "Sem campo: a mesma instância atende todos os pedidos."
+```
+
+## armadilha-servico.java
+
+{{quiz:c5-trap-1}}
+
+# Um repositório por agregado
+
+- Existe um repositório para cada raiz, nunca para cada tabela; ele carrega e salva o agregado inteiro.
+- No JPA, cascade e orphanRemoval ficam dentro do agregado; entre agregados só existe o id.
+- Lazy com a sessão fechada falha (o `open-in-view` esconde isso em requisições web): busque o que a raiz precisa ao carregar.
+
+## ideia.md
+
+```md
+# A pasta inteira, não folhas soltas
+O arquivo entrega a pasta completa e a recebe completa.
+- `PedidoRepository` sim; `ItemDoPedidoRepository` não: item salvo sozinho pula as regras da raiz.
+- Dentro: `cascade = ALL` e `orphanRemoval = true`, então tirar da lista apaga a linha.
+- Entre agregados: nunca faça cascade para outra raiz; apagar levaria dados alheios.
+- `LazyInitializationException`: a sessão fechou. Use `join fetch` ou um entity graph.
+- Relatório não pede repositório por tabela: consulte um modelo de leitura.
+```
+
+```panel
+kind = "table"
+title = "Cascade por fronteira"
+header = ["Relação", "Mapeamento"]
+rows = [
+  ["raiz e seus filhos", "cascade ALL, orphanRemoval"],
+  ["para outra raiz", "um id, sem cascade"],
+]
+```
+
+## AgregadoInteiro.java
+
+```java
+import java.util.*;
+
+public class AgregadoInteiro {
+    static class Lista {
+        final String id;
+        final List<String> faixas;
+
+        Lista(String id, List<String> faixas) {
+            this.id = id;
+            this.faixas = new ArrayList<>(faixas);
+        }
+    }
+
+    // um repositório da raiz; nenhum das faixas
+    static class Listas {
+        Map<String, List<String>> linhas =
+            new HashMap<>();
+
+        void salvar(Lista l) {
+            linhas.put(l.id, List.copyOf(l.faixas));
+        }
+
+        Lista porId(String id) {
+            return new Lista(id, linhas.get(id));
+        }
+    }
+
+    public static void main(String[] args) {
+        var repo = new Listas();
+        repo.salvar(new Lista("p1",
+            List.of("intro", "solo", "outro")));
+        var lida = repo.porId("p1");
+        lida.faixas.remove("solo");
+        System.out.println("antes de salvar:  "
+            + repo.porId("p1").faixas);
+        repo.salvar(lida);
+        System.out.println("depois de salvar: "
+            + repo.porId("p1").faixas);
+    }
+}
+```
+
+```output
+antes de salvar:  [intro, solo, outro]
+depois de salvar: [intro, outro]
+```
+
+```notes
+14 = "O repositório fala em listas, nunca em faixas soltas."
+```
+
+## incidente-cascade.log
+
+{{quiz:c6-incident-1}}
+
+# Nascer válido: fábricas
+
+- Uma fábrica cria o agregado inteiro num passo, para as invariantes valerem desde o nascimento.
+- Um método na raiz serve quando ela é dona do contexto; uma fábrica separada, quando criar exige outros objetos ou escolhas.
+- A criação valida as regras de hoje e gera eventos; a reconstituição só remonta o que está gravado.
+
+## ideia.md
+
+```md
+# Certidão de nascimento sai uma vez
+Mostrar a certidão de novo não é um novo nascimento.
+- `new Pedido()` mais cinco setters deixa um pedido pela metade que alguém pode salvar.
+- **Método de fábrica na raiz**: `leilao.darLance(...)` cria o lance com as regras do leilão.
+- **Fábrica separada**: muitos colaboradores, ou vários tipos a escolher.
+- **Reconstituição** (do banco) não pode gerar evento de "criado" nem aplicar o limite de hoje a registro antigo.
+```
+
+```panel
+kind = "table"
+title = "Criar ou restaurar"
+header = ["", "Criar", "Restaurar"]
+rows = [
+  ["Valida as regras de hoje", "sim", "não"],
+  ["Gera evento", "sim", "não"],
+]
+```
+
+## NascerECarregar.java
+
+```java
+import java.util.*;
+
+public class NascerECarregar {
+    static class Emprestimo {
+        final String livro;
+        final int dias;
+        final List<String> eventos = new ArrayList<>();
+
+        private Emprestimo(String livro, int dias) {
+            this.livro = livro;
+            this.dias = dias;
+        }
+
+        // criação: valida as regras de hoje
+        static Emprestimo abrir(String livro, int dias) {
+            if (dias > 14)
+                throw new IllegalArgumentException(
+                    "no máximo 14 dias");
+            var novo = new Emprestimo(livro, dias);
+            novo.eventos.add("EmprestimoAberto");
+            return novo;
+        }
+
+        // reconstituição: isso já aconteceu
+        static Emprestimo restaurar(String livro, int dias) {
+            return new Emprestimo(livro, dias);
+        }
+    }
+
+    public static void main(String[] args) {
+        var out = System.out;
+        out.println("novo: "
+            + Emprestimo.abrir("Duna", 7).eventos);
+        out.println("carregado: "
+            + Emprestimo.restaurar("Duna", 30).eventos);
+        try {
+            Emprestimo.abrir("Duna", 30);
+        } catch (IllegalArgumentException e) {
+            out.println("recusado: " + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+novo: [EmprestimoAberto]
+carregado: []
+recusado: no máximo 14 dias
+```
+
+```notes
+15 = "Único jeito de criar um empréstimo: valida e registra o evento."
+25 = "Sem validar, sem evento: o empréstimo já existe."
+```
+
+## armadilha-fabrica.java
+
+{{quiz:c7-trap-1}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Regra que atravessa agregados não cabe numa raiz: e-mail único vira UNIQUE no banco traduzido para erro de domínio, ou um agregado de reserva com o e-mail como id.

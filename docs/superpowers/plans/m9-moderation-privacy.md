@@ -1,33 +1,33 @@
 # M9 · Moderation and Privacy Implementation Plan
 
-> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Questions 1 and 9 are still open. Written on 2026-12-22 against `main` at b2e2fc2.
+> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The owner closed questions 1 and 9 on 2026-12-22. Question 8 is still open. Written on 2026-12-22 against `main` at b2e2fc2.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev 2 and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
 ## Questions for the owner
 
-The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Questions 1 and 9 are still open: only the owner answers them.
+The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review, except questions 1 and 9, which the owner closed. Question 8 is still open: only the owner answers it.
 
 ### Answers (2026-12-22)
 
 | Question | Answer | State |
 |---|---|---|
-| 1. Name and contact in the policy | None yet | Open; Task 21 waits |
+| 1. Name and contact in the policy | "The Lambdaria project" and `privacy@lambdaria.dev`, one address for privacy and moderation. No person is named | Closed on 2026-12-22: the contact by the owner, no name by the Tech Lead |
 | 2. Who moderates | The recommendation | Decided |
 | 3. Ban lengths | The recommendation | Decided |
 | 4. What a banned player keeps | The recommendation | Decided |
 | 5. Delete and sign up again | The recommendation | Decided |
 | 6. How long reports are kept | The recommendation | Decided; one open gap in ADR 048 |
 | 7. What the reporter hears | The recommendation | Decided |
-| 8. Players aged 16 and 17 | 16+ stays on staging, where only invited people sign in | Final answer due before M10 |
-| 9. Paying a lawyer | None yet | Open |
+| 8. Players aged 16 and 17 | None yet. Recommendation: minimum age 18 at launch. Staging stays 16+, where only invited people sign in | Open; the owner decides before M10 |
+| 9. Paying a lawyer | No lawyer and no spending on legal review; short, generic texts | Decided by the owner on 2026-12-22 |
 | 10. "Report this question" | The recommendation | Decided |
 
 ### The questions
 
-1. **Who signs the privacy policy, and which contact address does it show?** Both legal drafts still say "TO BE FILLED BY THE OWNER". The laws ask for the controller's identity and contact (GDPR Art. 13(1)(a), LGPD Art. 9 III and IV). The repository is public, so whatever goes there is public. **Recommendation:** your name as controller and a dedicated address on the project's domain (such as `privacy@…`), never your personal e-mail. Only Task 21 waits for this.
+1. **Who signs the privacy policy, and which contact address does it show?** **Closed on 2026-12-22.** The owner decided the contact: `privacy@lambdaria.dev`, one address for privacy and moderation, on the domain you already own. Your personal e-mail never appears in the repository. The Tech Lead decided that no person is named: the texts say "the Lambdaria project". Turning the address on is your step in Task 21A.
 2. **Who moderates?** **Recommendation:** you are the owner, set by configuration on the server. You appoint and remove moderators in the panel, and only adults you know. Moderators handle reports, mute for up to 7 days and ban for up to 30 days. Only you can ban for longer, lift someone else's sanction and decide appeals.
-3. **How long can a ban last?** The spec says "for a set time", but the terms draft also says "we may end an account". **Recommendation:** fixed choices only. Mute: 1 hour, 24 hours or 7 days. Ban: 1, 7 or 30 days, plus 1 year for you alone. No permanent ban and no "end the account" button in version 1; Task 21 removes that sentence from the terms.
+3. **How long can a ban last?** The spec says "for a set time", but the terms draft also says "we may end an account". **Recommendation:** fixed choices only. Mute: 1 hour, 24 hours or 7 days. Ban: 1, 7 or 30 days, plus 1 year for you alone. No permanent ban and no "end the account" button in version 1; Task 21A removes that sentence from the terms.
 4. **What can a banned player still do?** **Recommendation:** sign in only to see the reason and the end date, send one appeal, download their data and delete the account. They can still play as a guest, who cannot chat. Blocking guest play would only stop people who do not clear their cookies.
 5. **What if a banned player deletes the account and signs up again?** **Recommendation:** keep a scrambled code of their GitHub id, only until the ban ends, and refuse the new sign-in until then. The policy says so. Without it, any ban lasts as long as it takes to click "Delete my account".
 6. **How long do we keep reports?** Today everything goes 30 days after the report, even one nobody read. **Recommendation:**
@@ -41,8 +41,8 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 
    Ordinary chat messages stay at 30 days.
 7. **What does the person who reported hear back?** **Recommendation:** "we took action" or "we found no broken rule", in a short list in their account menu. Never who decided, nor what the sanction was.
-8. **Players aged 16 and 17.** Brazil's ECA Digital (Lei 15.211/2025, in force since March 2026) may cover the game, because teenagers can use it and it has a chat. Read plainly, Art. 21 asks for parental consent over chat by default, and Art. 24 asks for accounts of teenagers "de até 16 anos" to be linked to a guardian's. **Recommendation:** keep 16+ on staging, where only invited people sign in, and settle this with a lawyer before the public launch (M10). If the answer is that 16 and 17 need guardian accounts, raise the minimum to 18 instead of building them.
-9. **Do we pay a lawyer to review the policy, the terms and question 8?** This is the only item in M9 that could cost money. **Recommendation:** yes, once, before M10, with the list in "Legal points to confirm" below. M9 ends without it, and the texts keep the "draft, not reviewed by a lawyer" note until then.
+8. **Players aged 16 and 17.** Brazil's ECA Digital (Lei 15.211/2025, in force since March 2026) may cover the game, because teenagers can use it and it has a chat. Read plainly, Art. 21 asks for parental consent over chat by default, and Art. 24 asks for accounts of teenagers "de até 16 anos" to be linked to a guardian's. **Still open; you decide before the public launch (M10), without a lawyer. Recommendation:** a minimum age of 18 at launch, which avoids both points instead of building guardian accounts. Staging stays 16+, where only invited people sign in. Nothing in M9 changes the age rule in the code.
+9. **Do we pay a lawyer to review the policy, the terms and question 8?** **Decided by the owner on 2026-12-22: no lawyer, no spending on legal review.** The game is open source and non-profit. The policy and the terms become short and generic, in plain words, with no notice about review, no law articles and no promise of compliance. They never say the opposite of what the game does (Tasks 21A and 21B). The owner merges them.
 10. **A "report this question" button in lessons?** M3 left it for M9. **Recommendation:** yes, as the last and smallest slice (Tasks 22 to 24). It can be cut without touching the rest.
 
 ---
@@ -58,7 +58,8 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 - reading a player's chat outside a report: the panel has no chat browser and no player search;
 - moderating guests, who cannot chat;
 - direct messages between friends: M5 proposes them (its Task 10) and the owner has not approved them yet. M9 does not build, promise or depend on them; it only leaves the room listed under "Room for direct messages";
-- the lawyer's review and the public launch (M10).
+- any review by a lawyer (question 9: there will be none);
+- the public launch (M10).
 
 **Architecture:**
 - **`shared`** (stays pure):
@@ -95,7 +96,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 ## Global Constraints
 
 - **The plan is approved** (see Status). The server line needs only M2 (done); the visual tasks also wait for the Task 2 reference. It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
-- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18 and 21) is made ready and approved by QA, but its merge waits for the owner. If possible the legal text goes in a separate PR. For Tasks 7B and 18, where the plan wants text and code together, Dev 2 asks the Tech Lead before splitting.
+- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18, 21A and 21B) is made ready and approved by QA, but its merge waits for the owner. After Task 21A, a task that changes what we keep adds or corrects one line, in PT and EN, in the same PR as the code.
 - **Carried over from M0–M4.5:**
   - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
   - English in the repository; PT text only in `pt` Fluent files and `docs/legal/*.pt.md`;
@@ -108,7 +109,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - **The database clock decides** every start, end and expiry (`now()` in SQL), as the chat already does.
 - **Fail closed.** A database error while reading a ban or a role never gives an account more than it had: the WebSocket falls back to a guest, as today; an HTTP route answers 500; the panel stays shut.
 - **No real person in tests or screenshots.** Invented accounts only; staging test reports are made between test accounts.
-- **Budget: US$ 0 added.** No new service. The lawyer (question 9) is the owner's decision and blocks nothing here.
+- **Budget: US$ 0 added.** No new service, and no spending on legal review (question 9).
 - **No new crate expected.** `hmac`, `sha2` and `getrandom` are already dependencies. A task that wants another asks the Tech Lead first.
 - **Size ceiling (ADR 037):** the release `.wasm` stays at most **1,048,576 B gzip**. Every client PR states the number and the change since `main`; a jump over 30 KB is explained. The panel ships to everyone, so it reuses the existing components. If it does not fit, the task stops and asks the Tech Lead.
 - **Migrations:** the next free number at merge time (0017 today), expand-only, never edited after merge. A new table with an account column picks its `ON DELETE`, joins the export or documents why not, and joins `rows_naming` in `tests/it/privacy.rs` (ADR 028).
@@ -125,12 +126,12 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
   | `crates/server/src/safety.rs` | 9 |
   | `crates/server/src/ws.rs` | 5, 6, 9, 19 |
   | `crates/server/src/rooms.rs` | 5, 6, 15 |
-  | `docs/legal/` | 7, 18, 21 |
+  | `docs/legal/` | 7B, 18, 21A, 21B |
   | `crates/server/src/auth/{mod,routes,profile}.rs` | 6, 11, 13, 15, 17, 19 |
   | `crates/server/src/privacy.rs` and `tests/it/privacy.rs` | 4, 9, 13, 15, 17, 18, 23 |
   | `crates/client/src/ui/account_menu.rs` and `locales/*/main.ftl` | 9 to 15, 19, 24 |
 
-  Tasks 1 to 3, 8, 10 to 12, 14, 16, 20 to 22 and 24 touch none of `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs` and the migrations, so they are the safe ones while the other Dev has those files open.
+  Tasks 1 to 3, 8, 10 to 12, 14, 16, 20, 21A, 21B, 22 and 24 touch none of `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs` and the migrations, so they are the safe ones while the other Dev has those files open.
 
   Rules: small PRs, rebased on the day they merge; new enum variants and routes go at the end of their list; Fluent keys go in their own `# Moderation` section; the second PR to merge renumbers its migration **before** the merge, never after. When both Devs need `protocol.rs` or a migration in the same week, the Tech Lead decides who goes first.
 - **Done means all of these pass:**
@@ -298,7 +299,15 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `ws.rs`.
 
-**Files:** create `crates/server/src/moderation/{history,reports,routes}.rs`, `crates/server/tests/it/moderation.rs`, `crates/server/tests/logs/moderation_logs.rs`; modify `lib.rs`, `ws.rs`, `build/routes.rs`.
+**Two PRs:** 7A has everything below except hold and release, and does not touch `docs/legal/`. 7B has hold and release, the purge that skips a held report, and the policy's line; it starts after Task 21A.
+
+**Held reports (7B), decided by the owner on 2026-12-22:** a held report stays until the owner releases it, even if an account in it is deleted. Its content is encrypted, with the key outside the database and the repository, and it loses the link to the deleted account. Only the owner opens it. 7B records this in an ADR, which closes the gap in ADR 048.
+
+**Files (7A):** create `crates/server/src/moderation/{history,reports,routes}.rs`, `crates/server/tests/it/moderation.rs`, `crates/server/tests/logs/moderation_logs.rs`; modify `lib.rs`, `ws.rs`, `build/routes.rs`.
+
+**Files (7B):** modify `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
+
+**Merge:** 7B touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
 **Routes** (all `Cache-Control: no-store`; every `POST` behind `check_origin`; 401 signed out, 403 without a role):
 
@@ -309,6 +318,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 | `POST /mod/reports/{id}/decide` | A `Decision`. |
 | `POST /mod/sanctions/{id}/lift` | The moderator who gave it, or the owner. |
 | `GET /mod/history?before=<id>` | Moderators see their own actions; the owner sees all. |
+| `POST /mod/reports/{id}/hold` and `/release` | Owner only: keep a report past its purge (ADR 048, child safety). In this same PR (7B), today's purge learns to skip a held report, and the policy gains one line: a serious report may be kept longer, encrypted, even if the account is deleted. |
 
 **What a report shows:** category, time, room, details; the context lines with sender names; the reported player's current name, account age in days, and past sanctions (kind, rule, dates); the reporter's name and how many of their reports were dismissed in 30 days, so abuse of reporting is visible. Never a login, a GitHub id or an account id: the panel names things by report and sanction id.
 
@@ -513,7 +523,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Files:** create `docs/moderation.md`, `docs/manual-tests/m9-moderation-privacy.md` (moderation half).
 
-**The handbook:** which rule means what, with invented examples; a suggested ladder (warn by name reset or a short mute, then longer); how to write the message; when to call the owner; never discuss a case in the public chat. **Child safety:** the owner is told at once, the report is held (`/hold`), nothing is copied to chats or personal devices, and the owner reports to the authority. The channel to use in Brazil is on the list to confirm, with ECA Digital Art. 27.
+**The handbook:** which rule means what, with invented examples; a suggested ladder (warn by name reset or a short mute, then longer); how to write the message; when to call the owner; never discuss a case in the public chat. **Child safety:** the owner is told at once, the report is held (`/hold`), nothing is copied to chats or personal devices, and the owner reports to the authority. The channel to use in Brazil is still to be read at the official source, with ECA Digital Art. 27 (see "Legal points: working notes").
 
 - [ ] **Step 1: Write both files.**
 - [ ] **Step 2: Run the moderation half on staging** with three test accounts (owner, moderator, player). It stays inside the login allowlist.
@@ -550,7 +560,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Not visual:** QA only. Starts after Tasks 13 and 17. **Conflict risk:** `lib.rs`, `main.rs`, `chat.rs`, `privacy.rs`, migration.
 
-**Files:** create `crates/server/src/retention.rs`, `crates/server/tests/it/retention.rs`, migration `NNNN_retention.sql` (`account_deletions(account_id, deleted_at)`); modify `chat.rs` (its purge moves out), `privacy.rs`, `lib.rs`, `main.rs`, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md` (the periods in sections 5 and 6 only).
+**Files:** create `crates/server/src/retention.rs`, `crates/server/tests/it/retention.rs`, migration `NNNN_retention.sql` (`account_deletions(account_id, deleted_at)`); modify `chat.rs` (its purge moves out), `privacy.rs`, `lib.rs`, `main.rs`, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md` (only the periods in its lines).
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
@@ -595,7 +605,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Content:**
 - **Records of processing** (GDPR Art. 30; LGPD has its own rule, to confirm): for each table, what it holds, why, on which basis, for how long, who receives it. It must match the migrations, table by table.
-- **Requests by e-mail:** how the owner checks that the person owns the account (sign in, never a document), and the deadlines: GDPR one month (Art. 12(3)); LGPD up to 15 days for the full statement of access (Art. 19 II). We work to 15 days.
+- **Requests by e-mail** (to `privacy@lambdaria.dev`): how the owner checks that the person owns the account (sign in, never a document), and the deadlines: GDPR one month (Art. 12(3)); LGPD up to 15 days for the full statement of access (Art. 19 II). We work to 15 days.
 - **Incident:** contain, change the keys (names only, never values), write down what happened, decide whether to notify. GDPR: the authority within 72 hours where feasible, unless a risk is unlikely (Art. 33), and the people when the risk is high (Art. 34). LGPD: the ANPD and the people (Art. 48); three business days under Resolução CD/ANPD 15/2024, to confirm. Every incident is recorded, notified or not.
 
 - [ ] **Step 1: Write both.**
@@ -603,23 +613,59 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Done when:** QA matched the records against every table in the migrations.
 
-### Task 21: The policy and the terms (docs, client)
+### Task 21A: Short policy and terms, for what the game does today (docs, client)
 
-**Visual:** QA and Designer (long text at 360 px). Starts after Tasks 14, 15, 17, 18 and 19. **Owner action: question 1 (still open), and the owner reads and approves both texts. The merge waits for the owner.**
+**Visual:** QA and Designer (both pages, 360 px, PT and EN). Starts after Task 8, before Task 7B. **Conflict risk:** `docs/legal/`. **The owner reads both texts and merges.**
 
-**Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates), `crates/shared/src/account.rs` (`TERMS_VERSION`), and Task 19's summary keys.
+**Owner step, before the merge:** `privacy@lambdaria.dev` is on and tested.
+- Turn on Cloudflare Email Routing (free) for `lambdaria.dev` and forward the address to a mailbox. The mailbox's address stays in the Cloudflare dashboard: never in the repository, a PR or a log.
+- Test it: a message sent from another account arrives. Tell the Tech Lead "contact ok", without the mailbox's address.
+- Email Routing only forwards. A reply goes out [from the mailbox it was forwarded to](https://developers.cloudflare.com/email-routing/postmaster/), so a reply from a personal mailbox shows the personal address. **Recommendation:** forward to a free mailbox made only for the project.
 
-**The privacy policy gains:** controller and contact; each purpose with its legal basis (GDPR Arts. 6 and 13(1)(c); LGPD Arts. 7 and 9); who processes data for us, named from what is deployed (hosting, Cloudflare, GitHub sign-in); that data is stored in Brazil and that providers may process it elsewhere (GDPR Arts. 13(1)(f) and 44–49); reports, sanctions, appeals and their periods; the ban mark; who can read a report; that a person takes the decisions; the rights of each law and how to use them.
+**Files:** rewrite `docs/legal/{privacy,terms}.{en,pt}.md`; modify `crates/client/src/ui/legal.rs` (the notice box, the dates, the tests), `crates/client/styles/legal.css` (`.draft`), `crates/shared/src/account.rs` (`TERMS_VERSION`, ADR 049), `README.md` ("drafts" goes), `docs/manual-tests/m2-accounts-chat.md` (A7, which expects the notice).
 
-**The terms gain:** the rules by category, the sanctions and their lengths, who decides, how to appeal, how abuse of reporting is handled, the contact; and lose "we may also end an account" (question 3).
+**Style of both texts:** generic, short, in plain words, as open-source projects usually write them. PT and EN say the same. No draft or review notice, no blank to fill, no law articles and no promise of compliance. Nobody is named: "the Lambdaria project" and the contact.
 
-**Style:** plain words, in the drafts' voice, PT and EN saying the same thing. Keep the "not reviewed by a lawyer" note until question 9 is done. State no compliance that this plan lists as unconfirmed.
+**The policy is a list, one line each,** with only what is on `main`, and for how long:
+- a guest: progress stays in the browser;
+- the GitHub account: its id and login, never the e-mail address or the password;
+- name, language, track and the character's look;
+- the confirmation of being 16 or older, and the terms accepted;
+- progress in the lessons;
+- chat messages: 30 days;
+- reports, with a copy of the reported messages and the ones just before: 30 days, even if the reported account is deleted;
+- who you muted and blocked;
+- the mutes and bans you received, and why (stored since Task 7A);
+- the linked GitHub project: its name, results and dates, until you unlink it;
+- the sign-in session and its cookie: up to 30 days; no ads and no tracking;
+- backups: up to 30 days after the account is deleted;
+- how to get a copy ("Download my data") and how to delete everything else ("Delete my account"), both in the account menu;
+- the contact, `privacy@lambdaria.dev`; whoever writes to it shows us their e-mail address.
 
-- [ ] **Step 1: Write**, then check each sentence against the code or the records of Task 20.
-- [ ] **Step 2: Raise the versions.** On staging, this is the first real run of Task 19.
-- [ ] **Step 3: Commit.** `docs(legal): moderation, retention and rights in the policy and terms`
+It names no button of the build mode, so the interface can rename them.
 
-**Done when:** no "TO BE FILLED" is left, a test forbids it, the PT and EN section numbers match, and the owner approved the text.
+**The terms, one line each:** 16 or older; the chat rules; who breaks them can be muted or banned for a set time; the licences of the code; no warranty; you can delete the account ("Delete my account"); the contact. "We may also end an account" goes (question 3).
+
+- [ ] **Step 1: Failing tests** in `legal.rs`. `legal_pages_exist_in_pt_and_en` now forbids the notice and both blanks ("TO BE FILLED BY THE OWNER", "A PREENCHER PELO DONO") and requires the contact. `page_splits_into_notice_title_and_body` loses the notice, and `legal_pages_have_same_headings_in_both_languages` loses its minimum number of sections. `menu_labels_match_the_privacy_policy` stays as it is.
+- [ ] **Step 2: Write,** checking each line against the migrations and `privacy.rs`. A line that the code does not confirm is corrected, not softened.
+- [ ] **Step 3: Commit.** `docs(legal): short privacy policy and terms`
+
+**Done when:** the tests pass, QA matched each line with the code, the Designer approved the PR head, the address answers, and the owner merged.
+
+**Rust Book:** ch. 11 (tests).
+
+### Task 21B: The policy and the terms at the end of M9 (docs, client)
+
+**Visual:** QA and Designer (360 px, PT and EN). Starts after Tasks 14, 15, 17, 18, 19 and 20, and after 23 if that slice is not cut. **The owner reads both texts and merges.**
+
+**Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates); if the terms change, `crates/shared/src/account.rs` (`TERMS_VERSION`) and Task 19's summary keys.
+
+- [ ] **Step 1: Check** every line against the code and the records of Task 20.
+- [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted; appeals, whose text goes with the account; question reports (90 days after closing, or 1 year after they were sent), if that slice is not cut.
+- [ ] **Step 3: Raise `TERMS_VERSION` if the terms changed.** On staging, that is the first real run of Task 19.
+- [ ] **Step 4: Commit.** `docs(legal): sanctions and appeals in the policy and terms`
+
+**Done when:** no line says less or more than the code does, the tests of Task 21A pass, and the owner merged.
 
 ---
 
@@ -697,16 +743,16 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 - [ ] **Commit.** `docs: M9 staging check`
 
-**Done when:** QA and the Designer signed the list, and the Tech Lead sent the owner the summary, with "Legal points to confirm" for M10.
+**Done when:** QA and the Designer signed the list, and the Tech Lead sent the owner the summary, with question 8, for M10.
 
 ---
 
 ## Order and parallel work
 
 - **Start:** 1. Task 2 comes after the M4.6 reference; the server line does not wait for it.
-- **Server line:** 3 → 4 → 5 → 6 → 7A. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17. 7B waits for the owner and holds up nothing.
+- **Server line:** 3 → 4 → 5 → 6 → 7A. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17. 7B comes after 21A.
 - **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7A and 9) → 12 → 14 → 15 → 16.
-- **Privacy line:** 17 → 18 → 20; 19 after 10; 21 waits for the owner's answer to question 1, and its merge waits for the owner.
+- **Privacy line:** 17 → 18 → 20; 19 after 10; 21A right after 8 and before 7B; 21B at the end, after 20. The owner merges 7B, 18, 21A and 21B.
 - **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7A is merged; Task 23 also needs 18 (the retention job).
 - **Last:** 25.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
@@ -723,27 +769,28 @@ M5's draft proposes direct messages between friends, reportable with a copy of t
 | Ban (Task 6) | `signed_in` and the seat close every account feature | Nothing |
 | Retention (Task 18) | A list of rules, one line per table | One line, 30 days |
 | Export and deletion (Task 17) | Nothing new; ADR 028's rule for a new table applies | Its own rows, sent messages only |
-| Policy and terms (Task 21) | "Chat" is one section with one paragraph per kind of chat, and only room chat is written | Its paragraph, approved by the owner. If M9's Task 19 is merged, changed terms are asked again |
+| Policy (Tasks 21A and 21B) | A list with one line per thing we keep, and only room chat is in it | One line, merged by the owner |
 
 The policy says nothing about direct messages until they exist.
 
-## Legal points to confirm
+## Legal points: working notes
 
-We are not lawyers. The ECA Digital, the Marco Civil article, the DSA articles and the main GDPR and LGPD articles were read on 2026-12-22; the ANPD resolutions come from search results, and the articles on legal bases and transfers are cited by number only. Nothing in the game or the policy may claim them as settled.
+Notes for whoever plans question 8 and M10. They are not part of the policy or the terms, which cite no law and promise no compliance, and no task copies them there. We are not lawyers. The ECA Digital, the Marco Civil article, the DSA articles and the main GDPR and LGPD articles were read on 2026-12-22; the ANPD resolutions come from search results, and the articles on legal bases and transfers are cited by number only. None of these points is settled.
 
 | Point | Source | What M9 does meanwhile |
 |---|---|---|
 | Is a 16+ learning game "of probable access" by teenagers, so that the ECA Digital applies? | Lei 15.211/2025, Art. 1 | Acts as if the reporting parts apply |
-| Parental consent for chat, and guardian-linked accounts "de até 16 anos" | Same, Arts. 21 and 24 | Not built; question 8 |
+| Parental consent for chat, and guardian-linked accounts "de até 16 anos" | Same, Arts. 21 and 24 | Not built; question 8, still open |
 | Is a declared age enough? Art. 9 bans it for content unfit for minors, which we do not have | Same, Art. 9 | Keeps the 16+ declaration |
 | Reporting apparent child abuse to the authorities: channel, form and what to keep | Same, Arts. 27 and 28 | Hold button and handbook |
 | Complaint channel, answer to the reporter, review of penalties, transparency numbers | Lei 14.852/2024, Art. 16, through ECA Digital Art. 21 | First three built; numbers not published |
 | Does the EU's DSA reach a free hobby game, and does the small-enterprise exemption help? It covers Art. 20, not Arts. 11 to 18 | Regulation (EU) 2022/2065, Arts. 11–19 | Follows the idea of Art. 16 (notices) and Art. 17 (reasons given to the player) |
 | Representatives in the EU and in Brazil | GDPR Art. 27; DSA Art. 13; ECA Digital Art. 40 | None named |
-| Data protection officer, or the small-agent exemption with a contact channel | LGPD Art. 41; Resolução CD/ANPD 2/2022 | Contact channel (question 1) |
+| Data protection officer, or the small-agent exemption with a contact channel | LGPD Art. 41; Resolução CD/ANPD 2/2022 | Contact address (question 1) |
+| Identity of the controller in the policy | GDPR Art. 13(1)(a); LGPD Art. 9 III and IV | Names the project and its contact, not a person |
 | Must we keep access records for 6 months? The text speaks of companies acting for profit | Marco Civil, Art. 15 | Keeps no IP records |
-| Legal basis for the ban mark and for evidence kept after a deletion | GDPR Arts. 6(1)(f) and 17; LGPD Arts. 7 and 16 | Short, dated, and stated in the policy |
-| International transfers, for a server in Brazil and providers elsewhere | GDPR Arts. 44–49; LGPD Arts. 33–36 | Stated in the policy |
+| Legal basis for the ban mark and for evidence kept after a deletion | GDPR Arts. 6(1)(f) and 17; LGPD Arts. 7 and 16 | Short and dated |
+| International transfers, for a server in Brazil and providers elsewhere | GDPR Arts. 44–49; LGPD Arts. 33–36 | Nothing yet |
 
 ## Choices made where the spec is silent
 

@@ -381,6 +381,80 @@ task 2 ran on pool-1-thread-1
 
 {{quiz:c4-incident-1}}
 
+# Overload that feeds itself
+
+- Metastable failure: the trigger is gone and the system stays down, because its own reaction keeps the load up.
+- Self-inflicted load: thundering herd, cache stampede, retries, blocked threads, a big tier calling a small one, unbounded result sets.
+- Fail fast before spending work, and put a governor on automation that can destroy.
+
+## idea.md
+
+```md
+# The trigger left, the jam stayed
+A blocked avenue reopens, but every driver honks and turns around at once: still jammed.
+- **Sustaining loop**: timeouts cause retries, retries cause more timeouts, and finished work is thrown away.
+- **Thundering herd**: everyone wakes at the same instant (reconnect, midnight job). Spread them out.
+- **Unbalanced capacities**: 300 threads in front of 20 behind.
+- **Governor**: a speed limit on automation, so a bug cannot remove half the fleet in a minute.
+- Getting out usually means **cutting load** below normal until the backlog clears.
+```
+
+```panel
+kind = "table"
+title = "Useful answers per second"
+header = ["Retries", "Second 3", "Second 12"]
+rows = [
+  ["5", "0", "0: never recovers"],
+  ["0", "0", "80: recovered"],
+]
+```
+
+## Metastable.java
+
+```java
+import java.util.*;
+
+public class Metastable {
+    static void run(int maxRetries) {
+        // one {bornAt, attempt} per request waiting
+        var queue = new ArrayDeque<int[]>();
+        var report = new StringBuilder();
+        for (int s = 1; s <= 12; s++) {
+            int capacity = s == 3 ? 0 : 100; // a blip
+            for (int i = 0; i < 80; i++)
+                queue.add(new int[] {s, 0});
+            int useful = 0;
+            var retries = new ArrayList<int[]>();
+            while (capacity-- > 0 && !queue.isEmpty()) {
+                int[] r = queue.poll();
+                if (s - r[0] < 1) useful++;
+                else if (r[1] < maxRetries) // gave up
+                    retries.add(new int[] {s, r[1] + 1});
+            }
+            queue.addAll(retries);
+            report.append(useful).append(' ');
+        }
+        System.out.println("retries " + maxRetries
+            + ": " + report.toString().trim());
+    }
+
+    public static void main(String[] args) {
+        run(5);
+        run(0);
+    }
+}
+```
+
+```output
+retries 5: 80 80 0 20 0 0 0 0 0 0 0 0
+retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+9 = "A blip: during second 3 nothing is served."
+16 = "An answer for a request older than this second is wasted: the caller left."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Virtual threads remove the 200-thread ceiling, not the problem: the limit moves to Hikari, memory and the dependency. I use SemaphoreBulkhead.

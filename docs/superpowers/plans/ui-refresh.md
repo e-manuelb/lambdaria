@@ -11,13 +11,13 @@
 - lesson, boss, track, chat and moderation rules;
 - the server, the protocol and the database: no task here touches `crates/server`, `crates/shared` or a migration;
 - the friends screens (M5) and the moderation screens (M9), which are built in the new style from the start;
-- the insignias' own drawings (`render/insignia.rs`), and the boss's drawing on its canvas.
+- the insignias' own drawings (`render/insignia.rs`), and the boss's figure (`render/boss.rs`): the battle gets a new stage around it, not a new boss.
 
-**Visual references:** the owner-approved mockup and its brief are in `~/OpenBot/Shared/lambdaria-design/briefs/ui-refresh/` (`estilo4-icones-v2.html`, `LEIA.md`). The mockup shows five screens on a desktop only. Task 1 completes it, and its result is the reference for every other task. The mockup's code is a draft and is not copied.
+**Visual references:** the owner-approved mockup and its brief are in `~/OpenBot/Shared/lambdaria-design/briefs/ui-refresh/` (`estilo4-icones-v2.html`, `LEIA.md`). The mockup shows five screens on a desktop only. Task 1 completes it, and its result is the reference for every other task. The battle has its own approved mockup, `batalha-duelo/` (product decision 5): it replaces the top of the first `d-battle-*` screens, which the Designer redraws (board row 815). The mockups' code is a draft and is not copied.
 
 ## Product decisions
 
-Each one was decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review.
+Decisions 1 to 4 were made by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Decision 5 is the owner's own.
 
 1. **Light and Night follow the world.** Night from 19:00 and Light from 06:00, in the player's own clock, together with the sky. The profile's Appearance tab can fix one of the two. The choice (Automatic, Light, Night) is kept in that browser.
 2. **"Responder" confirms the answer in lessons and reviews.** Today the first tap already answers; now the player picks an option and then presses the button, so a slip of the finger is not an answer. Right, wrong and "try again" stay the same. Tapping the line with a bug, and the boss battle, stay as they are.
@@ -33,6 +33,7 @@ Each one was decided by the Tech Lead under the owner's delegation of 2026-12-22
    | a ticket "esperando você · os testes falharam" | the server sends only "open", with no reason (`IncidentState::Open`) | "esperando você" and the link to the issue |
 
 4. **Pixelify Sans, Space Grotesk and Share Tech Mono are the only exception to "No third-party game art, names or assets, ever".** They are free and open (SIL Open Font License 1.1), and our own origin serves them. Task 3 writes the exception in the roadmap's rule.
+5. **The battle is filmed like a duel** (owner, 2026-12-22). It is a screen of its own: the boss far away, up on the right, on a platform; the player close to the camera, down on the left, from behind; each one's life plate on the opposite side; the questions in the panel below. The group battle (M8) and the duel (M6) use the same camera. The rules of the fight do not change.
 
 ## Technical decisions
 
@@ -46,6 +47,7 @@ Each one was decided by the Tech Lead under the owner's delegation of 2026-12-22
 | U6 | Icons are rows of characters in Rust, as `ui/pixel.rs` already does, but filled with classes instead of fixed colours. | They follow the theme, stay sharp and need no image files. |
 | U7 | Panel frames are painted by layers behind the content. The panel itself is not clipped. | `clip-path` on the panel, as in the mockup, also cuts the focus ring, the glow and the shadow. |
 | U8 | The minimap shows about 31 × 24 tiles, at 6 pixels per tile. | See below. |
+| U9 | The battle's stage is one drawing module, `render/battle_stage.rs`, that knows no rule and no message: it is given who stands where, and draws. The far side takes a boss or a player; the near side, one to four players. | M4.6, M8 and M6 share the camera, so it is built once. ADR in Task 16A. |
 
 **Why 6 pixels and not 3 (U8).** The brief asks for "about 3 pixels per tile, against about 1 today". The code already draws 2 per tile in the plaza (40 × 40 tiles) and 3 on an island (48 × 36). At 3, a 188 × 142 map would still fit the whole plaza, so there would be no zoom. The mockup used an invented, larger world. Six keeps what the owner asked for: the area around the player, with roofs, windows and doors that can be recognised. The number is settled by Task 1's picture of the real plaza.
 
@@ -60,7 +62,7 @@ Each one was decided by the Tech Lead under the owner's delegation of 2026-12-22
 - **Accessibility:** text contrast of at least 4.5:1 in both themes (WCAG 2.1, 1.4.3), and 3:1 for the edge of a field, a check box and the focus ring (1.4.11). State never depends on colour alone. Focus is always visible. Names, roles and live regions stay as they are today or get better. `prefers-reduced-motion` is respected.
 - **Weight:** the release `.wasm` stays within ADR 037 (1,048,576 B gzip), and each PR states the number and the change. The fonts together stay within 60 KB.
 - **Privacy:** no new request to a third party.
-- **Legal texts:** a PR that changes `docs/legal/` waits for the owner's own merge. Only Task 23 does. Every other task keeps the names that the policy and the terms quote.
+- **Legal texts:** a PR that changes `docs/legal/` waits for the owner's own merge. No task here does. Every task keeps the names that the policy and the terms quote; the workshop's names are free once M9 Task 21A is on `main`.
 - **Done means** `ci` green and QA approved the PR head. Every task marked **Visual** also needs "Designer approved the PR head" on the same SHA, with these shots next to the reference: desktop 1000×800 and one phone (360×800 or 390×844), each in PT and EN and in Light and Night. The other phone size is checked for overflow only.
 - **While the milestone runs, staging mixes old and new screens.** A screen not yet migrated keeps its dark look in both themes, and it must stay readable.
 
@@ -69,7 +71,7 @@ Each one was decided by the Tech Lead under the owner's delegation of 2026-12-22
 | File | M4.6 tasks | Also changed by |
 |---|---|---|
 | `crates/client/index.html` | 2, 3 | the open client work of M4.5 (Task 17, chat focus fix) |
-| `crates/client/src/app.rs` | 3, 5, 9, 10 | M4.5, M5, M9 |
+| `crates/client/src/app.rs` | 3, 5, 9, 10, 16B | M4.5, M5, M9 |
 | `crates/client/src/ui/account_menu.rs` | 10 | M5 (2, 7, 9, 11), M9 (10, 11, 14, 19) |
 | `crates/client/src/ui/{player_card,report}.rs` | 7 | M5 (7, 9, 11), M9 (9) |
 | `crates/client/src/ui/chat.rs` | 6 | the chat focus fix and its placeholder, M9 (10) |
@@ -101,8 +103,10 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 | M9 Task 9 (report with a category) | Task 7 |
 | M9 Task 10 (muted and banned player) | Tasks 6 and 10 |
 | M9 Tasks 11, 12 and 14 (moderation panel, appeals) | Tasks 4 and 10 |
-| M9 Tasks 15, 19 and 21 (new name, new terms, legal texts) | Task 20 |
+| M9 Tasks 15, 19 and 21B (new name, new terms, legal texts) | Task 20 |
 | M9 Task 24 (report a question) | Task 14 |
+| M8 Tasks 8 and 9 (group battle) | Task 16B |
+| M6 Task 9 (duel screen) | Tasks 14 and 16A |
 
 ## Tests and documents that name today's texts
 
@@ -116,10 +120,10 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 | `src/ui/player_card.rs`, `src/ui/build_profile.rs`, `src/build_profile.rs` | card and insignias | 7 |
 | `src/ui/account_menu.rs`: `menu_labels_match_the_privacy_policy` | the policy and the terms quote "Baixar meus dados" and "Excluir minha conta" ("Download my data", "Delete my account"): **these labels do not change** | 10 |
 | `src/ui/{dialogue,review,backpack}.rs`, `src/ui/ide/judge.rs` | dialogue, question, review and backpack | 12, 14, 15 |
-| `src/ui/battle.rs`, `src/arena.rs` | battle and arena door | 5, 16 |
+| `src/ui/battle.rs`, `src/arena.rs` | battle and arena door | 5, 16B |
 | `src/ui/{entry,legal}.rs` | entry and legal pages | 20 |
 | `src/i18n.rs`: the `KEYS` list, `every_new_key_in_pt_and_en`, `room_names`, `lesson_plurals_and_mixed_args` | any key renamed or removed | every task |
-| `docs/legal/privacy.{pt,en}.md`, section 3 | tells the player to open the "Project" button and tab in "build mode" | 23 only |
+| `docs/legal/privacy.{pt,en}.md`, section 3 | tells the player to open the "Project" button and tab in "build mode", until M9 Task 21A | none |
 | `docs/manual-tests/*.md` | steps that quote old labels | each task fixes its lines; 22 reads them all |
 
 `locales_have_same_keys` stays green in every PR. It does not see a key that no code uses; Task 21 adds that check.
@@ -143,16 +147,17 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 | 13 | Lesson editor | yes | 4 |
 | 14 | Questions and exercises | yes | 13 |
 | 15 | Backpack and reviews | yes | 14 |
-| 16 | Boss battle | yes | 14 |
+| 16A | The battle stage | yes | the redrawn battle reference (board row 815) |
+| 16B | Boss battle | yes | 14, 16A |
 | 17 | Dock, world map and crossing | yes | 4 |
 | 18 | Workshop: your project | yes | 4 |
 | 19 | Workshop: on call and bench | yes | 13, 18 |
 | 20 | Entry, first sign-in and legal pages | yes | 4 |
 | 21 | Old styles out, and one reading of all texts | yes | 5 to 20 |
 | 22 | Staging check | yes | 21 |
-| 23 | Workshop names, in the interface and the policy (the owner merges) | yes | 18, 19 |
+| 23 | Workshop names, in the interface | yes | 18, 19, M9 Task 21A |
 
-**In parallel after Task 4:** 5, 6, 7, 8, 10, 11, 12, 13, 17, 18 and 20 are independent. Each has its own style file and its own `ui/` files; `main.ftl` and `app.rs` are the only meeting points. With one Dev, go in the table's order, which unblocks M5 and M9 first.
+**In parallel after Task 4:** 5, 6, 7, 8, 10, 11, 12, 13, 17, 18 and 20 are independent. Each has its own style file and its own `ui/` files; `main.ftl` and `app.rs` are the only meeting points. Task 16A meets none of them and can start as soon as its reference is approved, even before Task 4. With one Dev, go in the table's order, which unblocks M5 and M9 first.
 
 ---
 
@@ -431,19 +436,51 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Rust Book:** none new.
 
-### Task 16: Boss battle
+### Task 16A: The battle stage
 
-**Visual.** Starts after Task 14.
+**Visual.** Starts when the redrawn `d-battle-*` screens (board row 815) are approved. It adds no style and no text, so it waits for no other task of this plan.
 
-**Files:** modify `src/ui/battle.rs`, `styles/battle.css`, both `main.ftl`.
+**Files:** create `src/render/battle_stage.rs` (split into a folder if it grows) and the ADR of U9; modify `src/render/mod.rs`, `src/render/topdown/{mod,floors}.rs` (one function that draws a strip of the arena's wall with its banners, taken out of `draw_stone_walls` and `island::wall_banner`), `src/ui/battle.rs` (the debug sheet only), `docs/adr/README.md`.
 
-- [ ] Life bars, coffees, attack cards, techniques, questions, endings and the locked screen in the new style. The boss's stage keeps its drawing and its sky.
-- [ ] A tap answers at once, as today, and the number keys keep working.
+- [ ] **One function draws the whole stage** from plain data, with no DOM, no Fluent key and no message from the server:
+  - the far side, up on the right: a boss (`boss::standing`, transparent around the figure) **or** another player seen from the front;
+  - the near side, down on the left: **one to four** players from behind, larger because they are closer;
+  - day or night, the size, the moment of the animation, and who the blow is aimed at.
+- [ ] **The room:** the arena's own wall and banners at the back, and a brick floor in perspective down to the front, drawn by code and kept in an offscreen canvas per size and per day or night. Stepped oval platforms and shadows, with no blur.
+- [ ] **The player from behind** is today's sprite: `Heading::BackRight` with `Pose::Stand`, from the person's own `Look`. It already exists for every hair, cap, beard and shirt, so nothing here waits for the appearance editor (M5 Tasks 1 and 2). When the editor arrives, the stage shows the new look with no change.
+- [ ] **Moments, in steps, never eased:** the boss's `Attack` with a blow of square pixels that grows along the diagonal to its target; a right answer (`Hit`: white flash and step back); a wrong one (the target shakes; no new sprite); `Defeated` and `Victorious` for the endings. Each is a pure function of the time since it began.
+- [ ] **Reduced motion:** no blow in flight, no shake, no loop: only the final state.
+- [ ] **Sharp pixels:** every figure is drawn at a whole number of device pixels per art pixel, nearest to the reference's size (its 2.5 and 2.4 are not whole on every screen). The Designer approves the sizes that result.
+- [ ] The module also returns where each name tag, the balloon and the "-1" go, so the screens never repeat the layout's numbers.
+- [ ] A debug sheet, like today's `BossSheet`, with: alone, two, three and four players, a player on the far side, every moment, day and night, computer and phone. It is not in the release build.
+- [ ] No image file: the mockup's `arena-*.png` and `sheet.png` are not copied.
+
+**Tests (host):** `one_to_four_players_fit_the_near_platform`, `far_side_takes_a_boss_or_a_player`, `the_blow_ends_at_its_target`, `reduced_motion_shows_only_final_states`, `plates_and_tags_never_cover_a_figure` at 1000×800, 390×844 and 360×800, `figures_use_whole_pixels`. The arena room's own tests in `floors.rs` and `island.rs` pass unchanged.
+
+**Done when:** the tests pass, the Designer approved the sheet next to the reference, and the PR states the `.wasm` and its change (877,010 B gzip on `main` on 2026-12-22, ceiling 1,048,576 B; a jump over 30 KB is explained).
+
+**Rust Book:** ch. 6 (an enum for who stands on the far side), ch. 11 (tests), ch. 13 (iterators over the players).
+
+### Task 16B: Boss battle
+
+**Visual.** Starts after Tasks 14 and 16A.
+
+**Files:** modify `src/ui/battle.rs`, `src/render/boss.rs` (what is left without use), `src/app.rs` and `src/scene.rs` (the player's own look and name go to the battle), `styles/battle.css`, both `main.ftl`.
+
+- [ ] **A screen of its own,** no longer a panel over the plaza: the stage on top (about 54 % of the height on a computer, 39 % on a phone) and the question panel below, in the new style. On a short window the stage shrinks before the question does; the panel scrolls by itself, and the page never does.
+- [ ] **Life plates on the side opposite to each one:** the boss's at the top left (name, a bar in segments, "Chefe da Ilha N · trilha"); the player's at the bottom right (name, green bar, coffees). The numbers are the server's.
+- [ ] **Each turn opens with the attack:** the blow, and the attack's name in a balloon beside the boss. On a phone there is no balloon: the line goes to the panel. The answers work from the first moment and never wait for the animation.
+- [ ] **Right:** the boss is hit and "-1" rises. **Wrong:** the player shakes and the plate loses health. Both are also said in words in the panel and announced, never by movement or colour alone.
+- [ ] Attack cards, techniques, phase 2 questions, coffees, both endings and the locked screen, in the new style, as the redrawn reference has them.
+- [ ] The stage's day or night is the world's, as today. The plates and the panel follow the theme.
+- [ ] Notices such as a lost connection still show over the battle, and closing it gives the focus back to where it was.
+- [ ] A tap answers at once, as today, and the number keys, `C`, Enter and Esc keep working.
 - [ ] Decide with the Designer the notes of board row 630 (locked screen, ticket header, code options below the fold), since the screen is being redrawn.
+- [ ] The boss's old square stage goes away where nothing uses it any more. The portrait of the catalog and the figure on the arena's dais do not change.
 
-**Done when:** today's tests pass; a victory and a defeat were played on Java and on two other tracks.
+**Done when:** today's tests pass (an assertion about the old layout is rewritten, never deleted); a victory and a defeat were played on **Java and on two other tracks**, on a computer and on a phone, one of them with reduced motion; two accounts with different looks each saw their own character from behind; QA and the Designer approved the same SHA.
 
-**Rust Book:** none new.
+**Rust Book:** ch. 5 (structs for what the stage is given).
 
 ### Task 17: Dock, world map and crossing
 
@@ -470,7 +507,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 **Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`, `docs/manual-tests/m4-5-build-mode.md`.
 
 - [ ] The screen in the new style, with its three tabs. The bench tab, today "Oficina", becomes **Bancada** (EN: Bench), and the texts that send the player there follow.
-- [ ] **The names the privacy policy quotes stay as they are here:** "Modo construção", the "Projeto" button and tab, and "Desvincular" (EN: "Build mode", "Project", "Unlink"). The mockup's "Oficina" and "Seu projeto" come in Task 23.
+- [ ] **The names today's privacy policy quotes stay as they are here:** "Modo construção", the "Projeto" button and tab, and "Desvincular" (EN: "Build mode", "Project", "Unlink"). The mockup's "Oficina" and "Seu projeto" come in Task 23.
 - [ ] The texts lose the jargon: "Verificar meu CI" becomes "Conferir meus testes", and "Falhou" says that the tests failed. The name of GitHub's own button ("Use this template") and commands stay as the player will see them there.
 - [ ] Every refusal, the busy and the "too soon" answers keep their meaning and their time.
 
@@ -552,20 +589,18 @@ Checklist, on staging, on desktop, on a real iPhone or Android phone and at 360 
 
 **Rust Book:** none.
 
-### Task 23: Workshop names, in the interface and the policy
+### Task 23: Workshop names, in the interface
 
-**Visual** (texts only). Starts after Tasks 18 and 19. **The owner merges this PR**, because it changes `docs/legal/`. No other task depends on it, and Task 22 passes with either set of names.
+**Visual** (texts only). Starts after Tasks 18 and 19 and after M9 Task 21A, whose short policy no longer quotes these buttons. It does not touch `docs/legal/` and does not wait for the owner. No other task depends on it, and Task 22 passes with either set of names.
 
-**Files:** modify both `main.ftl`, `docs/legal/privacy.{pt,en}.md`, `src/ui/{build,legal}.rs` (tests, and the page's date), `docs/manual-tests/*.md` where a step quotes an old name.
+**Files:** modify both `main.ftl`, `src/ui/build.rs` (tests), `docs/manual-tests/*.md` where a step quotes an old name.
 
-- [ ] In the interface: the button and the screen become **Oficina** and the "Projeto" tab becomes **Seu projeto** (EN: Workshop, Your project). "Desvincular" stays.
-- [ ] In section 3 of the policy, the same names, in PT and EN, in the same PR, so that the policy never gives a wrong instruction.
-- [ ] What is collected, why and for how long is not touched. The PR shows the policy's diff in its description, for the owner.
-- [ ] M9 Task 21 edits the same files: whichever merges second is rebased, and keeps the new names.
+- [ ] The button and the screen become **Oficina** and the "Projeto" tab becomes **Seu projeto** (EN: Workshop, Your project). "Desvincular" stays.
+- [ ] Check that no legal text quotes an old name.
 
-**Tests (host):** `build_labels_match_the_privacy_policy`: the button, the tab and "Desvincular" are read from the Fluent files and must be quoted in the policy of the same language.
+**Tests (host):** `workshop_names_in_both_languages` (new) reads the button and the tab from the Fluent files. `menu_labels_match_the_privacy_policy` passes unchanged: the policy still quotes "Download my data" and "Delete my account".
 
-**Done when:** the test passes, the Designer approved the texts, and the owner merged.
+**Done when:** the tests pass and the Designer approved the texts.
 
 **Rust Book:** ch. 11 (tests).
 

@@ -1,0 +1,139 @@
+id = "js-mocks-timers-and-fakes"
+order = 3
+techniques = ["mock-the-timers-not-the-wait", "pass-the-clock-as-a-parameter", "give-each-test-fresh-state"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c58c66"
+hair = "#8c8c8c"
+shirt = "#5a3f66"
+pants = "#2f3b45"
+hat = "#b4552d"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-cancellation-and-timeouts", "js-fastify-routes-and-schemas", "js-node-test"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "simulacros.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec simulacros.test.ts"
+
+[[chapters.files]]
+name = "sequencia.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec sequencia.test.ts"
+
+[[chapters.files]]
+name = "incidente_chamadas.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "prazo.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec prazo.test.ts"
+
+[[chapters.files]]
+name = "batimento.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec batimento.test.ts"
+
+[[chapters.files]]
+name = "armadilha_espera.test.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relogio.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec relogio.test.ts"
+
+[[chapters.files]]
+name = "caixa.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec caixa.test.ts"
+
+[[chapters.files]]
+name = "incidente_relogio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotas.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec rotas.test.ts"
+deps = ["fastify"]
+
+[[chapters.files]]
+name = "esquema.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec esquema.test.ts"
+deps = ["fastify"]
+
+[[chapters.files]]
+name = "incidente_rotas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "novo.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec novo.test.ts"
