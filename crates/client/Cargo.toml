@@ -42,6 +42,10 @@ web-sys = { version = "0.3", features = [
   "Event",
   "EventTarget",
   "HtmlCanvasElement",
+  # `execCommand` and the selection of the workshop's code field
+  # (src/ui/ide/workshop.rs).
+  "HtmlDocument",
+  "HtmlTextAreaElement",
   # The top-down pictures are painted pixel by pixel in Rust and handed to
   # a canvas once, as image data (src/render/topdown/cache.rs).
   "ImageData",
@@ -66,6 +70,10 @@ web-sys = { version = "0.3", features = [
   "RequestInit",
   "Response",
   "Headers",
+  # The caret's line in the workshop's code field, kept in view
+  # (src/ui/ide/workshop.rs).
+  "ScrollIntoViewOptions",
+  "ScrollLogicalPosition",
   # The first-login form's submit event (src/ui/first_login.rs).
   # A guest's signed receipts kept in `localStorage` (src/storage.rs).
   "Storage",

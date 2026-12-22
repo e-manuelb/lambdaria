@@ -4,7 +4,10 @@
 
 use lambdaria_shared::workshop::RunOutcome;
 use leptos::attr::custom::custom_attribute;
+use leptos::ev::KeyboardEvent;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{HtmlDocument, HtmlTextAreaElement, ScrollIntoViewOptions, ScrollLogicalPosition};
 
 use super::highlight::{Code, Highlighter};
 use super::mdline::{Block, md_line};
@@ -17,6 +20,7 @@ use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
 use crate::ui::workshop::{Opened, Workshop, exercise_number};
 use crate::workshop::RUN_TIMEOUT;
+use crate::workshop::indent::{Edit, EditKey, edit, line_at};
 use crate::workshop::panel::{Ended, RunState, Shelf, statement};
 
 /// The names of the two tabs, as the reference shows them in both
@@ -173,10 +177,55 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
             });
         }
     };
-    let on_input = move |ev| {
-        let typed = event_target_value(&ev);
+    let keep = move |typed: String| {
         id.with_value(|id| ws.keep_draft(id, typed.clone()));
         code.set(typed);
+    };
+    // Esc was the last key: the next Tab leaves the field, as in any other
+    // field, so the keyboard is not trapped in the code.
+    let released = StoredValue::new(false);
+    let on_key = move |ev: KeyboardEvent| {
+        let key = ev.key();
+        if matches!(
+            key.as_str(),
+            "Shift" | "Control" | "Alt" | "AltGraph" | "Meta" | "CapsLock"
+        ) {
+            return;
+        }
+        let was_released = released.get_value();
+        released.set_value(false);
+        // 229: a key the input method (accents, Asian scripts) has taken.
+        let composing = ev.is_composing() || ev.key_code() == 229;
+        if composing || ev.ctrl_key() || ev.alt_key() || ev.meta_key() {
+            return;
+        }
+        let key = match key.as_str() {
+            // The second Esc goes on to the window, which closes the
+            // exercise. A key held down is still the first one.
+            "Escape" if !was_released || ev.repeat() => {
+                released.set_value(true);
+                ev.stop_propagation();
+                return;
+            }
+            "Tab" if was_released => return,
+            "Tab" if ev.shift_key() => EditKey::ShiftTab,
+            "Tab" => EditKey::Tab,
+            // On-screen keyboards keep their own Enter.
+            "Enter" if !touch_first() => EditKey::Enter,
+            _ => return,
+        };
+        ev.prevent_default();
+        let field: HtmlTextAreaElement = event_target(&ev);
+        let offset = |at: Result<Option<u32>, _>| at.ok().flatten().unwrap_or(0) as usize;
+        let selection = offset(field.selection_start())..offset(field.selection_end());
+        if let Some(edit) = edit(&field.value(), selection, key) {
+            if !type_edit(&field, &edit) {
+                keep(field.value());
+            }
+            if edit.selection.is_empty() {
+                show_line(field, edit.selection.start);
+            }
+        }
     };
     let editor = move || {
         if on_tests.get() {
@@ -191,7 +240,13 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                 <textarea aria-label=CODE_FILE spellcheck="false" autocomplete="off"
                     autocapitalize="off"
                     {..custom_attribute("autocorrect", "off")}
-                    prop:value=code.get_untracked() on:input=on_input></textarea>
+                    aria-describedby="ws-keys"
+                    prop:value=code.get_untracked()
+                    on:input=move |ev| keep(event_target_value(&ev))
+                    on:keydown=on_key
+                    on:pointerdown=move |_| released.set_value(false)
+                    on:blur=move |_| released.set_value(false)></textarea>
+                <p id="ws-keys" hidden>{t(l, "workshop-editor-keys")}</p>
             </div>
         }
         .into_any()
@@ -288,6 +343,62 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
         </div>
     }
     .into_any()
+}
+
+/// Whether the main pointer is a finger, so typing is on a screen keyboard.
+fn touch_first() -> bool {
+    window()
+        .match_media("(pointer: coarse)")
+        .ok()
+        .flatten()
+        .is_some_and(|m| m.matches())
+}
+
+/// Makes `edit` in the field. `false` when the browser sent no `input`
+/// event for it, so the caller has to keep the new text itself.
+fn type_edit(field: &HtmlTextAreaElement, edit: &Edit) -> bool {
+    let (start, end) = (edit.range.start as u32, edit.range.end as u32);
+    // A selection made upwards (Shift+Up) keeps growing upwards.
+    let direction = field.selection_direction().ok().flatten();
+    let _ = field.set_selection_range(start, end);
+    // Setting `value` would empty the browser's undo list. `execCommand` is
+    // old, but it is the only way to change a field as typing does: Ctrl+Z
+    // takes it back, and the field sends `input`.
+    let command = if edit.text.is_empty() {
+        "delete"
+    } else {
+        "insertText"
+    };
+    let typed = document()
+        .unchecked_into::<HtmlDocument>()
+        .exec_command_with_show_ui_and_value(command, false, &edit.text)
+        .unwrap_or(false);
+    if !typed {
+        let _ = field.set_range_text_with_start_and_end(&edit.text, start, end);
+    }
+    let Edit { selection, .. } = edit;
+    let _ = field.set_selection_range_with_direction(
+        selection.start as u32,
+        selection.end as u32,
+        direction.as_deref().unwrap_or("none"),
+    );
+    typed
+}
+
+/// Scrolls the caret's line into view, as typing does; `execCommand` does
+/// not. On the next frame, when the coloured lines have the new text.
+fn show_line(field: HtmlTextAreaElement, caret: usize) {
+    request_animation_frame(move || {
+        let nth = line_at(&field.value(), caret) + 1;
+        let line = field
+            .parent_element()
+            .and_then(|e| e.query_selector(&format!(".l:nth-child({nth})")).ok()?);
+        if let Some(line) = line {
+            let nearest = ScrollIntoViewOptions::new();
+            nearest.set_block(ScrollLogicalPosition::Nearest);
+            line.scroll_into_view_with_scroll_into_view_options(&nearest);
+        }
+    });
 }
 
 /// Python code as numbered, coloured lines. Unlike a lesson's lines, the

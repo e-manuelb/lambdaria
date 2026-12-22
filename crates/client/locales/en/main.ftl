@@ -643,6 +643,7 @@ workshop-download-failed-body = Check your connection and try again.
 workshop-retry = Try again
 workshop-ide-title = Workshop · { $title }
 workshop-statement = Task
+workshop-editor-keys = Tab indents. To leave the field with the keyboard, press Esc, then Tab.
 workshop-mark-done = Mark as done
 workshop-mark-hint = The tests have to pass first
 workshop-running = Running the tests…
