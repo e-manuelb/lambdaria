@@ -50,14 +50,13 @@ SUMMARY: AddressSanitizer: heap-use-after-free uaf.c:9:27 in main
 
 ```c
 #include <stdio.h>
+#include <stdlib.h>
 
 int main(void) {
-    int coins[4] = {1, 2, 3, 4};
-    int total = 0;
-    for (int i = 0; i <= 4; i++) {
-        total += coins[i];
-    }
-    printf("total: %d\n", total);
+    int* coins = calloc(4, sizeof *coins);
+    printf("last: %d\n", coins[3]);
+    printf("past: %d\n", coins[4]);
+    free(coins);
 }
 ```
 

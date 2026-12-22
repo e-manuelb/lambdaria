@@ -244,7 +244,10 @@ pub fn normalize_output(text: &str, file_name: &str, paths: &Paths, source: Sour
                 in_banner = false;
                 kept.push(Line::Report(text));
             }
-            Line::Program(_) => kept.push(Line::Program(text)),
+            Line::Program(_) => {
+                in_banner = false;
+                kept.push(Line::Program(text));
+            }
         }
     }
     cut_report(&kept, file_name)
@@ -412,6 +415,12 @@ mod tests {
             normalized(text),
             "==N== HEAP SUMMARY:\n==N== ERROR SUMMARY: 0 errors"
         );
+    }
+
+    #[test]
+    fn an_empty_valgrind_line_after_program_output_stays() {
+        let text = "==9== Command: ./app\n==9== \nfirst: 1\n==9== \n==9== HEAP SUMMARY:";
+        assert_eq!(normalized(text), "first: 1\n==N== \n==N== HEAP SUMMARY:");
     }
 
     #[test]
