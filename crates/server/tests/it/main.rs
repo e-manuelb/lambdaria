@@ -24,6 +24,7 @@ mod chat_mute;
 mod content;
 mod db;
 mod health;
+mod moderation;
 mod moderation_store;
 mod plaza;
 mod privacy;
