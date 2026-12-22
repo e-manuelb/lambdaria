@@ -25,6 +25,7 @@ mod safety;
 mod scene;
 mod storage;
 mod study;
+mod theme;
 mod typing;
 mod ui;
 mod visited;
@@ -32,6 +33,11 @@ mod workshop;
 mod world;
 
 fn main() {
+    // Before anything is drawn, so no screen starts in the other theme.
+    theme::show(theme::theme_for(
+        theme::saved_choice(),
+        scene::page_is_night(),
+    ));
     // `?insigniaSheet` (debug.rs): every insignia on one page, not the game.
     #[cfg(debug_assertions)]
     {

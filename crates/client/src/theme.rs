@@ -1,0 +1,357 @@
+//! Light and Night, the two looks of the interface (M4.6 Task 3, ADR 051):
+//! which one shows, and the player's choice, kept in this browser.
+//!
+//! The theme follows the sky by default. The scene says when it is night
+//! (`Fade::is_night`); no hour is written here. The page gets
+//! `data-theme="light"` or `"night"` on `<html>`, and `styles/tokens.css`
+//! has the colours of each.
+
+use crate::storage::{Browser, StorageError, Store};
+
+/// Where the choice is kept in the browser's storage.
+const KEY: &str = "lambdaria.theme.v1";
+
+/// What the player chose.
+// Book ch. 6 (enums): three choices but only two looks, so each has a type
+// of its own and a `match` has to say what "automatic" means.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Choice {
+    /// Light by day and Night by night, with the sky of the world.
+    #[default]
+    Auto,
+    Light,
+    Night,
+}
+
+impl Choice {
+    /// The word kept in the storage. It never changes, or saved choices are
+    /// lost.
+    fn word(self) -> &'static str {
+        match self {
+            Choice::Auto => "auto",
+            Choice::Light => "light",
+            Choice::Night => "night",
+        }
+    }
+
+    /// The choice a stored word stands for, if it is one of ours.
+    fn from_word(word: &str) -> Option<Choice> {
+        // Book ch. 13 (iterators): `find` compares with the words above, so
+        // they are written once.
+        [Choice::Auto, Choice::Light, Choice::Night]
+            .into_iter()
+            .find(|choice| choice.word() == word)
+    }
+}
+
+/// The look on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Light,
+    Night,
+}
+
+impl Theme {
+    /// The value of `data-theme` that `styles/tokens.css` answers to.
+    fn name(self) -> &'static str {
+        match self {
+            Theme::Light => "light",
+            Theme::Night => "night",
+        }
+    }
+}
+
+/// The look for `choice` while the sky is `is_night`.
+pub fn theme_for(choice: Choice, is_night: bool) -> Theme {
+    // Book ch. 6 (`match`): a fixed choice never looks at the sky.
+    match choice {
+        Choice::Light => Theme::Light,
+        Choice::Night => Theme::Night,
+        Choice::Auto if is_night => Theme::Night,
+        Choice::Auto => Theme::Light,
+    }
+}
+
+/// The choice kept in `store`. Storage that is blocked or fails, nothing
+/// stored and a word this client does not know all mean automatic: the game
+/// works the same, so there is nothing to tell the player.
+// Book ch. 10 (generics): any `Store` will do, the browser's or the tests'.
+fn read_choice<S: Store>(store: Result<S, StorageError>) -> Choice {
+    // Book ch. 9 (falling back on a `Result`): `and_then` goes on only after
+    // a success, and `unwrap_or_default` turns what is missing into `Auto`.
+    store
+        .and_then(|s| s.get(KEY))
+        .ok()
+        .flatten()
+        .and_then(|word| Choice::from_word(&word))
+        .unwrap_or_default()
+}
+
+/// Keeps `choice` in `store`, for the next visit.
+// The profile's Appearance tab is its first caller (M4.6 Task 10). `expect`
+// complains once the function is used, so this line cannot be forgotten.
+#[cfg_attr(not(test), expect(dead_code))]
+pub fn save_choice(store: &mut impl Store, choice: Choice) -> Result<(), StorageError> {
+    store.set(KEY, choice.word())
+}
+
+/// The choice kept in this browser.
+pub fn saved_choice() -> Choice {
+    read_choice(Browser::open())
+}
+
+/// Puts `theme` on the page: `data-theme` on `<html>`.
+pub fn show(theme: Theme) {
+    let html = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element());
+    if let Some(html) = html {
+        // It fails only for an invalid attribute name, and this one is fixed.
+        let _ = html.set_attribute("data-theme", theme.name());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use super::*;
+    use crate::render::life::top::Fade;
+    use crate::storage::Memory;
+
+    #[test]
+    fn auto_follows_the_sky() {
+        assert_eq!(theme_for(Choice::Auto, false), Theme::Light);
+        assert_eq!(theme_for(Choice::Auto, true), Theme::Night);
+        // Through the scene's own rule, around both changes of the day.
+        let at = |hour: f64| theme_for(Choice::Auto, Fade::at(hour).is_night());
+        assert_eq!(at(18.0), Theme::Light);
+        assert_eq!(at(18.98), Theme::Light);
+        assert_eq!(at(19.0), Theme::Night);
+        assert_eq!(at(20.0), Theme::Night);
+        assert_eq!(at(0.0), Theme::Night);
+        assert_eq!(at(5.98), Theme::Night);
+        assert_eq!(at(6.02), Theme::Light);
+    }
+
+    #[test]
+    fn fixed_choice_ignores_the_sky() {
+        for is_night in [false, true] {
+            assert_eq!(theme_for(Choice::Light, is_night), Theme::Light);
+            assert_eq!(theme_for(Choice::Night, is_night), Theme::Night);
+        }
+    }
+
+    #[test]
+    fn saved_choice_comes_back() {
+        for choice in [Choice::Auto, Choice::Light, Choice::Night] {
+            let mut store = Memory::default();
+            assert_eq!(save_choice(&mut store, choice), Ok(()));
+            assert!(store.values.contains_key("lambdaria.theme.v1"));
+            assert_eq!(read_choice(Ok(store)), choice);
+        }
+    }
+
+    #[test]
+    fn bad_stored_value_is_auto() {
+        assert_eq!(read_choice(Ok(Memory::default())), Choice::Auto);
+        for bad in ["", "dark", "Night", " night", "\"night\"", "1"] {
+            let mut store = Memory::default();
+            store.values.insert(KEY.to_string(), bad.to_string());
+            assert_eq!(read_choice(Ok(store)), Choice::Auto, "{bad:?}");
+        }
+    }
+
+    /// A store that opens but answers nothing.
+    struct Broken;
+
+    impl Store for Broken {
+        fn get(&self, _: &str) -> Result<Option<String>, StorageError> {
+            Err(StorageError::Read)
+        }
+        fn set(&mut self, _: &str, _: &str) -> Result<(), StorageError> {
+            Err(StorageError::Write)
+        }
+        fn remove(&mut self, _: &str) -> Result<(), StorageError> {
+            Err(StorageError::Write)
+        }
+    }
+
+    #[test]
+    fn blocked_storage_is_auto() {
+        let blocked: Result<Memory, StorageError> = Err(StorageError::Unavailable);
+        assert_eq!(read_choice(blocked), Choice::Auto);
+        assert_eq!(read_choice(Ok(Broken)), Choice::Auto);
+        // Saving tells the caller, who can say the choice will not last.
+        assert_eq!(
+            save_choice(&mut Broken, Choice::Night),
+            Err(StorageError::Write)
+        );
+    }
+
+    /// A file of this crate, read when the test runs.
+    fn read(path: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// The tokens of one theme in `tokens.css`, name to value.
+    fn tokens(css: &str, theme: Theme) -> BTreeMap<String, String> {
+        let start = format!("[data-theme=\"{}\"] {{", theme.name());
+        let (_, rest) = css.split_once(&start).expect("the theme's block");
+        let (block, _) = rest.split_once('}').expect("the end of the block");
+        // Comments go first: one may hold a `:` or a `;`.
+        let mut plain = String::new();
+        for (i, part) in block.split("/*").enumerate() {
+            let code = match i {
+                0 => part,
+                _ => part.split_once("*/").expect("the end of the comment").1,
+            };
+            plain.push_str(code);
+        }
+        plain
+            .split(';')
+            .filter_map(|line| line.split_once(':'))
+            .map(|(name, value)| (name.trim().to_string(), value.trim().to_string()))
+            .collect()
+    }
+
+    /// How light a `#rrggbb` colour is, 0 to 1 (WCAG 2.1, relative
+    /// luminance).
+    fn luminance(color: &str) -> f64 {
+        let hex = color.strip_prefix('#').filter(|h| h.len() == 6);
+        let hex = hex.unwrap_or_else(|| panic!("{color} is not #rrggbb"));
+        let channel = |at: usize| {
+            let v = u8::from_str_radix(&hex[at..at + 2], 16).expect("a hex colour");
+            let v = f64::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
+    }
+
+    /// The WCAG contrast ratio, 1 to 21.
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// Text and the backgrounds it is used on, from the approved table.
+    const TEXT: &[(&str, &[&str])] = &[
+        (
+            "text",
+            &[
+                "bg",
+                "bg-2",
+                "bg-hover",
+                "bg-code",
+                "ok-bg",
+                "danger-bg",
+                "teal-bg",
+            ],
+        ),
+        ("muted", &["bg", "bg-2", "bg-hover", "bg-code", "off-bg"]),
+        ("title", &["bg", "bg-2"]),
+        ("link", &["bg", "bg-2"]),
+        ("on-pri", &["pri", "pri-hover", "pri-press"]),
+        ("teal-text", &["teal-bg", "bg", "bg-2"]),
+        ("ok", &["ok-bg", "bg"]),
+        ("danger", &["danger-bg", "bg", "bg-2"]),
+        ("warn", &["warn-bg", "bg"]),
+        ("off-text", &["off-bg", "bg"]),
+        ("name-1", &["bg"]),
+        ("name-2", &["bg"]),
+        ("name-3", &["bg"]),
+        ("name-4", &["bg"]),
+        ("syn-k", &["bg-code", "ed-hl"]),
+        ("syn-ty", &["bg-code", "ed-hl"]),
+        ("syn-s", &["bg-code", "ed-hl"]),
+        ("syn-n", &["bg-code", "ed-hl"]),
+        ("syn-f", &["bg-code", "ed-hl"]),
+        ("syn-an", &["bg-code", "ed-hl"]),
+        ("syn-c", &["bg-code", "ed-hl"]),
+        ("syn-v", &["bg-code", "ed-hl"]),
+        ("lv-i", &["bg-code", "ed-hl"]),
+        ("lv-w", &["bg-code", "ed-hl"]),
+        ("lv-e", &["bg-code", "ed-hl"]),
+        ("ts", &["bg-code", "ed-hl"]),
+    ];
+
+    /// Outlines, the focus ring and state marks, which need less.
+    const EDGES: &[(&str, &[&str])] = &[
+        ("focus", &["bg", "bg-2"]),
+        ("field-edge", &["bg", "bg-2", "bg-code"]),
+        ("edge", &["bg"]),
+        ("ok", &["bg"]),
+        ("danger-edge", &["bg"]),
+    ];
+
+    #[test]
+    fn token_pairs_meet_contrast() {
+        let css = read("styles/tokens.css");
+        // Book ch. 8 (vectors): every bad pair is collected, so one run
+        // shows them all.
+        let mut bad = Vec::new();
+        for theme in [Theme::Light, Theme::Night] {
+            let tokens = tokens(&css, theme);
+            let color = |name: &str| {
+                tokens
+                    .get(&format!("--{name}"))
+                    .unwrap_or_else(|| panic!("{theme:?} has no --{name}"))
+            };
+            for (pairs, least) in [(TEXT, 4.5), (EDGES, 3.0)] {
+                for (front, backs) in pairs {
+                    for back in *backs {
+                        let ratio = contrast(color(front), color(back));
+                        if ratio < least {
+                            bad.push(format!("{theme:?} {front} on {back}: {ratio:.2} < {least}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// A colour in one theme only would be missing in the other.
+    #[test]
+    fn both_themes_have_the_same_tokens() {
+        let css = read("styles/tokens.css");
+        let names = |theme| tokens(&css, theme).into_keys().collect::<Vec<_>>();
+        assert_eq!(names(Theme::Light), names(Theme::Night));
+    }
+
+    /// Each address in `fonts.css` is a file, and each font file is used
+    /// (`tools/fonts/subset.sh` writes both; `--verify` looks inside them).
+    #[test]
+    fn font_addresses_match_the_files() {
+        let css = read("styles/fonts.css");
+        let mut named: Vec<&str> = css
+            .split("url(\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        named.sort_unstable();
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        let mut files: Vec<String> = std::fs::read_dir(folder)
+            .expect("the fonts folder")
+            .map(|entry| entry.expect("a file").file_name())
+            .filter_map(|name| name.into_string().ok())
+            .filter(|name| name.ends_with(".woff2"))
+            .map(|name| format!("/fonts/{name}"))
+            .collect();
+        files.sort_unstable();
+        assert_eq!(named, files);
+        assert_eq!(files.len(), 3);
+        // And the tokens ask for the families by those names.
+        let tokens = read("styles/tokens.css");
+        for family in ["Pixelify Sans", "Space Grotesk", "Lambdaria Mono"] {
+            assert!(css.contains(&format!("font-family: \"{family}\";")));
+            assert!(tokens.contains(&format!(": \"{family}\", ")));
+        }
+    }
+}

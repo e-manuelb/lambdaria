@@ -189,6 +189,10 @@ pub struct Scene {
     /// last value sent, so it is only sent again when it changes.
     set_hud: WriteSignal<Hud>,
     hud: Cell<Hud>,
+    /// Tells the page when the sky turns to night or to day, for the theme
+    /// of the interface (`theme.rs`), and the last value sent, if any.
+    set_night: WriteSignal<bool>,
+    night: Cell<Option<bool>>,
     /// In a `RefCell`, so the entry screen's language choice can replace
     /// them (`set_lang`) while the scene already runs behind it.
     texts: RefCell<Texts>,
@@ -331,6 +335,17 @@ fn clock_hour() -> f64 {
     f64::from(date.get_hours()) + f64::from(date.get_minutes()) / 60.0
 }
 
+/// Whether it is night on this page now, before there is a scene: the same
+/// clock and the same rule as [`Scene::is_night`], `?hour=H` included.
+pub fn page_is_night() -> bool {
+    let query = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    // Book ch. 6 (`Option`): the forced hour if there is one, else the clock.
+    let hour = night::hour_override(&query).unwrap_or_else(clock_hour);
+    Fade::at(hour).is_night()
+}
+
 /// Whether the page's tab is hidden (another tab, or a minimised window).
 fn tab_hidden() -> bool {
     web_sys::window()
@@ -418,6 +433,7 @@ impl Scene {
         let SceneHud {
             set_room,
             set_hud,
+            set_night,
             lang,
             on_pick,
             on_dock,
@@ -442,6 +458,8 @@ impl Scene {
             set_room,
             set_hud,
             hud: Cell::new(Hud::default()),
+            set_night,
+            night: Cell::new(None),
             texts: RefCell::new(Texts::new(lang)),
             map: Cell::new(map),
             map_id: Cell::new(id),
@@ -1365,6 +1383,7 @@ impl Scene {
         self.world.borrow_mut().tick(now);
         self.draw(now);
         self.update_hud(now);
+        self.update_night(now);
         self.request_frame();
     }
 
@@ -1406,10 +1425,21 @@ impl Scene {
         }
     }
 
+    /// Tells the page when night falls or ends. Every frame, on any screen:
+    /// the world is drawn behind the entry and legal pages too.
+    fn update_night(&self, now: f64) {
+        let night = self.is_night(now);
+        // Book ch. 6 (`Option`): `None` differs from both, so the first
+        // frame always sends.
+        if self.night.replace(Some(night)) != Some(night) {
+            self.set_night.set(night);
+        }
+    }
+
     /// Whether it is night more than day now (the boss battle's stage
     /// follows the plaza's sky).
     pub fn is_night(&self, now: f64) -> bool {
-        Fade::at(self.hour(now)).night >= 0.5
+        Fade::at(self.hour(now)).is_night()
     }
 
     /// The hour for the night: forced by `?hour=H` in a debug build, or the
@@ -1453,7 +1483,7 @@ impl Scene {
         }
         #[cfg(debug_assertions)]
         if self.debug.borrow().art_sheet {
-            let key = Some((w, h, Fade::at(self.hour(now)).night >= 0.5));
+            let key = Some((w, h, Fade::at(self.hour(now)).is_night()));
             let mut debug = self.debug.borrow_mut();
             if debug.art_sheet_drawn != key
                 && let (Some(ctx), Some((_, _, night))) = (context(&self.canvas), key)
@@ -1477,7 +1507,7 @@ impl Scene {
     /// and objects are drawn into their caches, so landing shows it at once.
     fn draw_sea(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
         let fade = Fade::at(self.hour(now));
-        let night = fade.night >= 0.5;
+        let night = fade.is_night();
         let crossing = self.crossing.borrow();
         let Some(voyage) = crossing.voyage() else {
             return;
@@ -2978,6 +3008,8 @@ pub struct SceneHud {
     pub set_room: WriteSignal<RoomKind>,
     /// The gesture buttons and the door notice.
     pub set_hud: WriteSignal<Hud>,
+    /// Whether it is night, for the theme of the interface.
+    pub set_night: WriteSignal<bool>,
     pub lang: Lang,
     /// A tap on another player opens their card; any other tap closes it.
     pub on_pick: Callback<Option<Picked>>,

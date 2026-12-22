@@ -27,6 +27,11 @@
          Web Worker, served at /workshop/python-worker.js. src/workshop/
          starts it; `_headers` gives it the strict policy of ADR 043. -->
     <link data-trunk rel="copy-dir" href="workshop" />
+    <!-- The fonts and their licences (ADR 052), served at /fonts/. Trunk does
+         not rewrite the addresses inside a CSS file, so the hash in each
+         name comes from tools/fonts/subset.sh, which also writes
+         styles/fonts.css. -->
+    <link data-trunk rel="copy-dir" href="fonts" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- The game's styles, one file per area. The order matters: between two
          rules of the same weight the later one wins, so a file may rely on
@@ -34,6 +39,8 @@
          rules must win. Trunk copies each one to /styles/ in dist/ with a
          hash of its content in the name, which `_headers` lets browsers keep
          forever. -->
+    <link data-trunk rel="css" href="styles/fonts.css" data-target-path="styles" />
+    <link data-trunk rel="css" href="styles/tokens.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/base.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/hud.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/chat.css" data-target-path="styles" />
