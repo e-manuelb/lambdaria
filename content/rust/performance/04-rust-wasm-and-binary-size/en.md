@@ -125,17 +125,17 @@ a 32-bit address space: 4 GiB
 
 ````md
 # wasm-bindgen, web-sys and Leptos
-- A WebAssembly function takes and returns numbers. wasm-bindgen generates glue on both sides, so Rust can call JavaScript and JavaScript can call Rust with text, closures and objects. That glue is code in your download.
-- Crossing has a price. A number goes as itself. A `&str` is copied into or out of the module's memory, and converted between Rust's UTF-8 and JavaScript's UTF-16. The first example counts both sides.
-- `web-sys` holds generated bindings to the Web APIs: `Window`, `Storage`, `WebSocket`. Each API sits behind its own cargo feature, off by default:
+- WebAssembly functions take and return numbers. wasm-bindgen generates glue on both sides for text, closures and objects.
+- Crossing has a price. A number goes as itself. A `&str` is copied and converted between UTF-8 and UTF-16.
+- `web-sys` binds `Window`, `Storage`, `WebSocket` and more, each behind a cargo feature:
 
 ```toml
 web-sys = { version = "0.3", features = ["Storage", "Window"] }
 ```
 
-- Leptos works above all this. You write `view!` and signals, and it reaches the page through the same `web-sys`.
-- Keep browser calls in a few small modules behind a trait. The rules above them then run on a map in memory in `cargo test`. The second example is that seam.
-- See it in Lambdaria: ADR 008 asks for a thin layer. `crates/client/src/storage.rs` has a `Store` trait, with `Browser` over `web_sys::Storage` in the game and a map in the tests.
+- Leptos reaches the page through the same `web-sys`.
+- Keep browser calls behind a trait, so the rules run on an in-memory map in `cargo test`.
+- See it in Lambdaria: the `Store` trait in `crates/client/src/storage.rs`.
 - See Rust Book ch. 14.
 ````
 

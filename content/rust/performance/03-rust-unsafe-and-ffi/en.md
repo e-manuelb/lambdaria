@@ -253,17 +253,17 @@ warning: `safety_contract` (bin "safety_contract") generated 1 warning
 
 ````md
 # Undefined behavior and Miri
-- Undefined behavior is not "a crash". It is a broken promise to the compiler, which optimizes as if the promise held. Afterwards anything may happen: the right output, a wrong one, or a crash far from the cause.
-- In `unsafe` code, the usual causes are: an out-of-bounds or dangling access, a misaligned read, an invalid value (a `bool` that is not 0 or 1), two live `&mut` to the same data, and a data race.
-- So running the program is a weak test. The first example shows the defined side: `get` answers `None` and indexing panics with a message. An unchecked read at the same index defines nothing.
-- Miri is an interpreter that tracks every pointer and allocation, and stops at the first operation that is UB. It is slow and sees only the paths your tests take, so run it on the tests. No example prints its output.
+- Undefined behavior is a broken promise to the compiler, so anything may happen afterwards.
+- Usual causes: out-of-bounds or dangling access, misaligned read, invalid value (a `bool` that is not 0 or 1), two live `&mut`, data race.
+- Running the program is a weak test. `get` answers `None` and indexing panics; an unchecked read defines nothing.
+- Miri interprets the program and stops at the first UB. It sees only the paths your tests take.
 
 ```bash
 rustup toolchain install nightly --component miri
 cargo +nightly miri test
 ```
 
-- The second example puts `debug_assert!` at the start of an `unsafe fn`: a debug build panics with a clear message when the contract breaks, and release pays nothing.
+- A `debug_assert!` in an `unsafe fn` panics in debug builds; release pays nothing.
 - See Rust Book ch. 20.1.
 ````
 
@@ -343,10 +343,10 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ```md
 # `extern "C"` behind a safe wrapper
-- In the 2024 edition you declare C functions in an `unsafe extern "C"` block, with C-compatible types such as `c_char` and `i32`. The system C library has `strlen` and `abs`. The compiler cannot see C code, so every call is `unsafe`, and the declaration is a promise.
-- Declare it once, in one small module, and expose a safe function that builds valid arguments and checks preconditions. The first example uses a `CString`, which ends with a NUL byte and refuses one inside.
-- The second example wraps `abs`, which is undefined in C for the smallest `i32`, so the wrapper returns `None` first.
-- For structs shared with C, use `#[repr(C)]`: fields keep their order, with the padding C adds, as the third example prints. `repr(packed)` removes padding, and `repr(transparent)` is for a wrapper of one field.
+- In the 2024 edition you declare C functions in an `unsafe extern "C"` block, with C-compatible types such as `c_char` and `i32`. The system C library has `strlen` and `abs`; The compiler cannot see C, so every call is `unsafe`, and the declaration is a promise.
+- Declare it once, in one module, and expose a safe function that builds valid arguments and checks preconditions. The first example uses a `CString`, which ends with a NUL byte and refuses one inside.
+- The second wraps `abs`, which is undefined in C for the smallest `i32`, so the wrapper returns `None` first.
+- For structs shared with C, use `#[repr(C)]`: fields keep their order, with C padding, as the third example prints. `repr(packed)` removes padding, and `repr(transparent)` is for a wrapper of one field.
 - See Rust Book ch. 20.1.
 ```
 

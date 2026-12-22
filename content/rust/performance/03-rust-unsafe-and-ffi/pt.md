@@ -253,17 +253,17 @@ warning: `contrato_seguranca` (bin "contrato_seguranca") generated 1 warning
 
 ````md
 # Comportamento indefinido e Miri
-- Comportamento indefinido não é "uma queda". É uma promessa quebrada ao compilador, que otimiza como se ela valesse. Depois, qualquer coisa pode acontecer: a saída certa, uma errada, ou uma queda longe da causa.
-- Em código `unsafe`, as causas usuais são: um acesso fora dos limites ou pendente, uma leitura desalinhada, um valor inválido (um `bool` que não é 0 nem 1), dois `&mut` vivos para os mesmos dados e uma corrida de dados.
-- Por isso rodar o programa é um teste fraco. O primeiro exemplo mostra o lado definido: `get` responde `None` e a indexação entra em pânico. Uma leitura sem conferência no mesmo índice não define nada.
-- O Miri é um interpretador que acompanha cada ponteiro e cada alocação, e para na primeira operação que é UB. É lento e só vê os caminhos que os seus testes percorrem. Nenhum exemplo imprime a saída dele.
+- Comportamento indefinido é uma promessa quebrada ao compilador; depois, qualquer coisa pode acontecer.
+- Causas usuais: acesso fora dos limites ou pendente, leitura desalinhada, valor inválido (um `bool` que não é 0 nem 1), dois `&mut` vivos, corrida de dados.
+- Rodar é um teste fraco. `get` responde `None` e a indexação entra em pânico; uma leitura sem conferência não define nada.
+- O Miri interpreta o programa e para na primeira UB. Só vê os caminhos dos seus testes.
 
 ```bash
 rustup toolchain install nightly --component miri
 cargo +nightly miri test
 ```
 
-- O segundo exemplo põe um `debug_assert!` no começo de uma `unsafe fn`: a build de debug entra em pânico quando o contrato quebra, e a de release não paga nada.
+- Um `debug_assert!` numa `unsafe fn` dá pânico no debug; o release não paga nada.
 - Veja o Rust Book, cap. 20.1.
 ````
 
@@ -343,9 +343,9 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ```md
 # `extern "C"` atrás de um invólucro seguro
-- Na edição 2024 você declara funções C num bloco `unsafe extern "C"`, com tipos compatíveis com C, como `c_char` e `i32`. A biblioteca C do sistema tem `strlen` e `abs`. O compilador não enxerga código C, então toda chamada é `unsafe`, e a declaração é uma promessa.
-- Declare-a uma vez, num módulo pequeno, e exponha uma função segura que monta argumentos válidos e confere as pré-condições. O primeiro exemplo usa um `CString`, que termina com um byte NUL e recusa um no meio.
-- O segundo exemplo envolve `abs`, indefinida em C para o menor `i32`, então o invólucro devolve `None` antes.
+- Na edição 2024 você declara funções C num bloco `unsafe extern "C"`, com tipos compatíveis com C, como `c_char` e `i32`. A biblioteca C do sistema tem `strlen` e `abs`. O compilador não enxerga C, então toda chamada é `unsafe`, e a declaração é uma promessa.
+- Declare-a num módulo pequeno e exponha uma função segura que monta argumentos válidos e confere as pré-condições. O primeiro exemplo usa um `CString`, que termina com um byte NUL e recusa um no meio.
+- O segundo envolve `abs`, indefinida em C para o menor `i32`, então o invólucro devolve `None` antes.
 - Para structs compartilhadas com C, use `#[repr(C)]`: ordem dos campos e preenchimento do C, como o terceiro exemplo imprime. `repr(packed)` remove o preenchimento, e `repr(transparent)` serve a um invólucro de um campo só.
 - Veja o Rust Book, cap. 20.1.
 ```

@@ -46,11 +46,11 @@ desc = "Uma função genérica é construída de novo para cada tipo, então um 
 
 ```md
 # Genéricos e `dyn`: quem paga pela chamada
-- Uma função genérica é compilada uma vez para cada tipo concreto com que é usada. Isso é a monomorfização: o compilador escreve uma cópia para `Saca` e outra para `Barril`.
-- A chamada a uma cópia é direta, então o otimizador pode fazê-la inline. A abstração não custa nada na execução, só tamanho de código: mais tipos, mais cópias.
-- Um `dyn Carga` esconde o tipo. Uma referência a ele é um ponteiro gordo: o endereço do valor e o endereço de uma tabela de métodos, a vtable. Cada chamada lê a tabela, então não pode virar inline.
-- Use um genérico quando o tipo é conhecido onde você escreve o código, sobretudo num caminho quente. Use `dyn` quando uma coleção precisa guardar tipos diferentes. Os tamanhos aqui valem para uma máquina de 64 bits.
-- Veja no Lambdaria: o `search` em `crates/shared/src/path.rs` recebe a estimativa como `impl Fn(TilePos) -> Option<usize>`. O `find_path` e o `crates/shared/src/walk.rs` passam closures diferentes, então existem duas cópias do `search`.
+- Uma função genérica é compilada uma vez para cada tipo concreto: é a monomorfização.
+- Uma chamada direta pode virar inline. O preço é tamanho de código, não execução.
+- Um `dyn Carga` esconde o tipo. Uma referência a ele é um ponteiro gordo: o endereço do valor e o da vtable, uma tabela de métodos. A chamada lê a tabela e não vira inline.
+- Prefira um genérico num caminho quente. Os tamanhos valem para 64 bits.
+- Veja no Lambdaria: o `search` em `crates/shared/src/path.rs` recebe a estimativa como `impl Fn`.
 - Veja o Rust Book, cap. 10 (genéricos) e cap. 18 (objetos de trait).
 ```
 

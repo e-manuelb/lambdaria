@@ -46,11 +46,11 @@ desc = "A generic function is built again for every type, so a long body costs b
 
 ```md
 # Generics and `dyn`: who pays for the call
-- A generic function is compiled once for each concrete type it is used with. That is monomorphization: the compiler writes a copy for `Sack` and another for `Barrel`.
-- A call to a copy is direct, so the optimizer may inline it. The abstraction costs nothing at run time, only code size: more types, more copies.
-- A `dyn Load` hides the type. A reference to it is a fat pointer: the address of the value and the address of a table of methods, the vtable. Each call reads the table, so it cannot be inlined.
-- Use a generic when the type is known where you write the code, above all in a hot path. Use `dyn` when one collection must hold different types. Sizes here are for a 64-bit machine.
-- See it in Lambdaria: `search` in `crates/shared/src/path.rs` takes its estimate as `impl Fn(TilePos) -> Option<usize>`. `find_path` and `crates/shared/src/walk.rs` pass different closures, so two copies of `search` exist.
+- A generic function is compiled once for each concrete type: that is monomorphization.
+- A direct call may be inlined. The price is code size, not run time.
+- A `dyn Load` hides the type. A reference to it is a fat pointer: the value's address and the vtable's, a table of methods. Calls read the table, so they cannot be inlined.
+- Prefer a generic on a hot path. Sizes here are for a 64-bit machine.
+- See it in Lambdaria: `search` in `crates/shared/src/path.rs` takes its estimate as `impl Fn`.
 - See the Rust Book, ch. 10 (generics) and ch. 18 (trait objects).
 ```
 
