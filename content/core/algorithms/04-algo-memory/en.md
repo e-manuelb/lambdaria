@@ -194,7 +194,7 @@ list: 1 arrow, 2 hops to bread
 
 ```notes
 13 = "Back to front, or an item overwrites its neighbor."
-22 = "The new node points to the old first one: nobody moves."
+21 = "The new node points to the old first one: nobody moves."
 ```
 
 ## armadilha.java

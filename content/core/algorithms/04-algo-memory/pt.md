@@ -194,7 +194,7 @@ lista: 1 seta, 2 saltos até pão
 
 ```notes
 13 = "De trás para a frente, senão um item escreve por cima do vizinho."
-22 = "O nó novo aponta para o antigo primeiro: ninguém se mexe."
+21 = "O nó novo aponta para o antigo primeiro: ninguém se mexe."
 ```
 
 ## armadilha.java
