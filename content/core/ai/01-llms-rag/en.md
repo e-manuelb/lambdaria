@@ -226,6 +226,36 @@ T=2 confirmed 30.2%, banana 1.36%
 19 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
 ```
 
+```typescript name=temperature.ts
+// 0 confirmed ... 6 banana
+const scores = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3];
+
+function prob(t: number): number[] {
+  if (t === 0) {
+    // T = 0: keep the highest
+    const top = Math.max(...scores);
+    return scores.map((score) => (score === top ? 1 : 0));
+  }
+  const weights = scores.map((score) => Math.exp(score / t));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  return weights.map((w) => w / sum);
+}
+
+for (const t of [0, 1, 2]) {
+  const p = prob(t);
+  console.log(
+    `T=${t} confirmed ${(100 * p[0]).toFixed(1)}%,`,
+    `banana ${(100 * p[6]).toFixed(2)}%`,
+  );
+}
+```
+
+```output
+T=0 confirmed 100.0%, banana 0.00%
+T=1 confirmed 44.0%, banana 0.09%
+T=2 confirmed 30.2%, banana 1.36%
+```
+
 ```panel
 kind = "bars"
 title = "Probability of each token at T = 1"
@@ -535,6 +565,61 @@ question: do you sell fridges?
 51 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
 ```
 
+```typescript name=rag.ts
+type Vector = number[]; // [card, return, delivery]
+
+const base: { id: string; vector: Vector }[] = [
+  { id: "help-03", vector: [2, 1, 0] },
+  { id: "help-05", vector: [0, 0, 3] },
+  { id: "help-08", vector: [0, 1, 0] },
+];
+
+function cos(a: Vector, b: Vector): number {
+  const dot = (x: Vector, y: Vector) =>
+    x.reduce((sum, v, i) => sum + v * y[i], 0);
+  const norms = Math.sqrt(dot(a, a) * dot(b, b));
+  return norms === 0 ? 0 : dot(a, b) / norms;
+}
+
+function search(question: string, v: Vector): void {
+  console.log("question:", question);
+  let found = 0;
+  for (const chunk of base) {
+    const score = cos(v, chunk.vector);
+    let label = "stays out";
+    if (score >= 0.3) {
+      // threshold
+      label = "goes to the prompt";
+      found++;
+    }
+    console.log(`  ${chunk.id} ${score.toFixed(3)} ${label}`);
+  }
+  if (found === 0) {
+    console.log("  no context: say you don't know");
+  }
+}
+
+search("invoice refund", [1, 1, 0]);
+search("do you sell fridges?", [0, 0, 0]);
+```
+
+```output
+question: invoice refund
+  help-03 0.949 goes to the prompt
+  help-05 0.000 stays out
+  help-08 0.707 goes to the prompt
+question: do you sell fridges?
+  help-03 0.000 stays out
+  help-05 0.000 stays out
+  help-08 0.000 stays out
+  no context: say you don't know
+```
+
+```notes
+22 = "The 0.3 is the toy's own: calibrate yours per model, with questions of known answer."
+34 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -781,6 +866,47 @@ recall@3 = 0.80
 ```notes
 23 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
 36 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
+```
+
+```typescript name=recall_k.ts
+// question, the right chunk, what search returned
+const golden = [
+  ["money back", "help-03",
+    ["help-04", "help-03", "help-08"]],
+  ["boleto due date", "help-02",
+    ["help-02", "help-01", "help-05"]],
+  ["change size", "help-08",
+    ["help-08", "help-06", "help-03"]],
+  ["cancel order", "help-06",
+    ["help-06", "help-08", "help-05"]],
+  ["error E-1042 on boleto", "help-09",
+    ["help-02", "help-01", "help-05"]],
+] as const;
+
+function recall(k: number): void {
+  let ok = 0;
+  for (const [question, right, ranking] of golden) {
+    const top: readonly string[] = ranking.slice(0, k);
+    if (top.includes(right)) ok++;
+    else if (k === 3) console.log("failed:", question);
+  }
+  const rate = (ok / golden.length).toFixed(2);
+  console.log(`recall@${k} = ${rate}`);
+}
+
+recall(1);
+recall(3);
+```
+
+```output
+recall@1 = 0.60
+failed: error E-1042 on boleto
+recall@3 = 0.80
+```
+
+```notes
+11 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
+19 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
 ```
 
 ## incidente-embedding.log
@@ -1105,6 +1231,62 @@ I couldn't find that order.
 49 = "No cap, and a looping model gets expensive."
 ```
 
+```typescript name=tool_loop.ts
+type Message =
+  | { kind: "ask"; id: string }
+  | { kind: "result"; text: string }
+  | { kind: "say"; text: string };
+
+const orders = new Map([
+  ["4512", { customer: 77, status: "in transit" }],
+  ["9001", { customer: 12, status: "delivered" }],
+]);
+
+// fake model: asks for the tool, then speaks
+function model(chat: Message[], id: string): Message {
+  const last = chat.at(-1);
+  if (last?.kind !== "result") return { kind: "ask", id };
+  const text = last.text.startsWith("error")
+    ? "I couldn't find that order."
+    : `Your order: ${last.text}`;
+  return { kind: "say", text };
+}
+
+function lookup(id: string, loggedIn: number): string {
+  const order = orders.get(id);
+  // loggedIn is from the session; id is the model's
+  if (order?.customer !== loggedIn) {
+    return "error: not found";
+  }
+  return order.status;
+}
+
+function serve(id: string, loggedIn: number): void {
+  const chat: Message[] = [];
+  // capped: a looping model gets expensive
+  for (let turn = 0; turn < 5; turn++) {
+    const out = model(chat, id);
+    chat.push(out);
+    if (out.kind === "say") {
+      console.log(out.text);
+      return;
+    }
+    if (out.kind === "ask") {
+      const text = lookup(out.id, loggedIn);
+      chat.push({ kind: "result", text });
+    }
+  }
+}
+
+serve("4512", 77);
+serve("9001", 77);
+```
+
+```output
+Your order: in transit
+I couldn't find that order.
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1272,6 +1454,45 @@ unknown field: json: unknown field "priority"
 ```notes
 26 = "Urgency 9 converts fine: validate it yourself."
 30 = "A missing field stays zero, no error: check it."
+```
+
+```typescript name=triage.ts
+import { z } from "zod";
+
+const Ticket = z.strictObject({
+  category: z.string(),
+  urgency: z.int(), // 1..5, checked by hand
+  summary: z.string(),
+});
+
+// the model gets the schema, zod checks the answer
+console.log(z.toJSONSchema(Ticket).required);
+
+function convert(answer: string): void {
+  const read = Ticket.safeParse(JSON.parse(answer));
+  if (!read.success) {
+    for (const { path, code } of read.error.issues) {
+      console.log("not converted:", code, path);
+    }
+    return;
+  }
+  console.log("converted:", JSON.stringify(read.data));
+  // valid JSON can be wrong: validate it yourself
+  if (read.data.urgency < 1 || read.data.urgency > 5) {
+    console.log("rejected: outside 1..5");
+  }
+}
+
+convert(`{"category": "PAYMENT", "urgency": 9,
+  "summary": "boleto paid and not cleared"}`);
+convert(`{"category": "PAYMENT", "urgency": 2}`);
+```
+
+```output
+[ 'category', 'urgency', 'summary' ]
+converted: {"category":"PAYMENT","urgency":9,"summary":"boleto paid and not cleared"}
+rejected: outside 1..5
+not converted: invalid_type [ 'summary' ]
 ```
 
 # Going deeper: what the interviewer digs into

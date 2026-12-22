@@ -304,6 +304,54 @@ cents: rounding necessary
 44 = "Combined with the trap's ignored error, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
 ```
 
+```typescript name=discount.ts
+// money as an integer: value × 10^4
+const scale = 10_000n;
+
+function text(v: bigint, places: number): string {
+  const p = 10n ** BigInt(places);
+  const rest = String(v % p).padStart(places, "0");
+  return `${v / p}.${rest}`;
+}
+
+function halfEven(v: bigint): bigint {
+  const [q, r] = [v / 100n, v % 100n];
+  const up = r > 50n || (r === 50n && q % 2n === 1n);
+  return up ? q + 1n : q;
+}
+
+function cents(v: bigint): bigint {
+  if (v % 100n !== 0n) throw new Error("rounding necessary");
+  return v / 100n;
+}
+
+console.log("number:", (0.1).toFixed(55));
+console.log("integer:", text(scale / 10n, 4));
+
+const value = 19n * scale + 9900n; // 19.99
+const raw = value - (value * 10n) / 100n;
+console.log("raw:", text(raw, 4));
+console.log("HALF_EVEN:", text(halfEven(raw), 2));
+try {
+  cents(raw);
+} catch (error) {
+  console.log("cents:", (error as Error).message);
+}
+```
+
+```output
+number: 0.1000000000000000055511151231257827021181583404541015625
+integer: 0.1000
+raw: 17.9910
+HALF_EVEN: 17.99
+cents: rounding necessary
+```
+
+```notes
+21 = "`number` carries the binary error along. Money is a `bigint` or a decimal library, never a `number`."
+29 = "Combined with the trap's swallowed error, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -534,6 +582,54 @@ kg=0 capital=false: 0 -> 15
 ```notes
 15 = "The clean version changed kg=0: it used to return 0, now it charges the base."
 28 = "A characterization test doesn't say what is right: it says what changed."
+```
+
+```typescript name=characterization.ts
+// version in production, no tests
+function legacy(kg: number, capital: boolean): number {
+  if (kg <= 0) return 0;
+  return base(capital) + 2 * kg;
+}
+
+// "clean" version the assistant returned
+function clean(kg: number, capital: boolean): number {
+  return base(capital) + 2 * Math.max(kg, 0);
+}
+
+function base(capital: boolean): number {
+  return capital ? 10 : 15;
+}
+
+let cases = 0;
+let changed = 0;
+
+// characterization test: pins down what exists
+function check(kg: number, capital: boolean): void {
+  const [a, n] = [legacy(kg, capital), clean(kg, capital)];
+  cases++;
+  if (a === n) return;
+  changed++;
+  console.log(`kg=${kg} capital=${capital}: ${a} -> ${n}`);
+}
+
+for (const kg of [0, 1, 5]) {
+  check(kg, true);
+  check(kg, false);
+}
+console.log(
+  `${changed} of ${cases} cases changed: do not approve`,
+);
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 of 6 cases changed: do not approve
+```
+
+```notes
+9 = "The clean version changed kg=0: it used to return 0, now it charges the base."
+20 = "A characterization test doesn't say what is right: it says what changed."
 ```
 
 ## incidente-pr.txt

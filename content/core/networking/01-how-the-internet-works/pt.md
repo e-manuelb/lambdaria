@@ -171,6 +171,29 @@ reaproveitada: 34 ms
 15 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
 ```
 
+```typescript name=primeiro_byte.ts
+const rtt = 34; // ms, ida e volta
+
+// TTFB (Time To First Byte): tempo até o 1º byte
+function ttfb(tcp: number, tls: number, http: number): number {
+  return rtt * (tcp + tls + http);
+}
+
+console.log(`nova, TLS 1.3: ${ttfb(1, 1, 1)} ms`);
+console.log(`nova, TLS 1.2: ${ttfb(1, 2, 1)} ms`);
+console.log(`reaproveitada: ${ttfb(0, 0, 1)} ms`);
+```
+
+```output
+nova, TLS 1.3: 102 ms
+nova, TLS 1.2: 136 ms
+reaproveitada: 34 ms
+```
+
+```notes
+9 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -347,6 +370,44 @@ recusada: true
 
 ```notes
 25 = "Chegou na hora: veio um RST (reset, reiniciar) do TCP."
+```
+
+```typescript name=recusa.ts
+import { once } from "node:events";
+import { connect, createServer } from "node:net";
+import type { AddressInfo } from "node:net";
+
+const servidor = createServer().listen(0, "127.0.0.1");
+await once(servidor, "listening");
+const { port } = servidor.address() as AddressInfo;
+
+const conexao = connect(port, "127.0.0.1");
+await once(conexao, "connect");
+console.log("no ar: conectou");
+conexao.destroy();
+servidor.close(); // servidor fechado: ninguém mais escuta
+
+const outra = connect({ port, host: "127.0.0.1" });
+outra.setTimeout(2000, () =>
+  outra.destroy(new Error("tempo esgotado")),
+);
+try {
+  await once(outra, "connect");
+} catch (erro) {
+  const { syscall, code } = erro as NodeJS.ErrnoException;
+  console.log("caiu:", syscall);
+  console.log("código:", code);
+}
+```
+
+```output
+no ar: conectou
+caiu: connect
+código: ECONNREFUSED
+```
+
+```notes
+16 = "Aqui o prazo é nosso: `setTimeout` conta o silêncio no socket, e `destroy` desiste."
 ```
 
 ```panel
@@ -645,6 +706,55 @@ um cliente compartilhado: 1 conexao
 37 = "Aqui as chamadas são em sequência. Com chamadas simultâneas, aumente `MaxIdleConnsPerHost`: o padrão guarda só 2 conexões ociosas por destino."
 ```
 
+```typescript name=conexoes.ts
+import { once } from "node:events";
+import { Agent, createServer, get } from "node:http";
+import type { AddressInfo } from "node:net";
+
+const portas = new Set<number | undefined>();
+const servidor = createServer((pedido, resposta) => {
+  portas.add(pedido.socket.remotePort);
+  resposta.end("ok");
+}).listen(0, "127.0.0.1");
+await once(servidor, "listening");
+const { port } = servidor.address() as AddressInfo;
+
+function buscar(agent: Agent): Promise<void> {
+  return new Promise((pronto, falhou) => {
+    get({ port, host: "127.0.0.1", agent }, (resposta) => {
+      resposta.resume(); // leia tudo, ou não reaproveita
+      resposta.on("end", pronto);
+    }).on("error", falhou);
+  });
+}
+
+for (let i = 0; i < 8; i++) {
+  const novo = new Agent({ keepAlive: true });
+  await buscar(novo);
+  novo.destroy();
+}
+console.log(`agent novo por chamada: ${portas.size} conexões`);
+
+portas.clear();
+const unico = new Agent({ keepAlive: true });
+for (let i = 0; i < 8; i++) await buscar(unico);
+console.log(`um agent compartilhado: ${portas.size} conexão`);
+
+unico.destroy();
+servidor.close();
+```
+
+```output
+agent novo por chamada: 8 conexões
+um agent compartilhado: 1 conexão
+```
+
+```notes
+7 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
+23 = "Um `Agent` novo é um pool novo e vazio: 8 chamadas, 8 conexões. Um `get` sem `agent` dividiria o `http.globalAgent`."
+30 = "Aqui as chamadas são em sequência. Chamadas simultâneas abrem mais conexões, e `maxSockets` põe o teto por destino."
+```
+
 # Prazos e incidentes
 
 - Todo cliente tem connect e read timeout abaixo do prazo de quem chama; sem eles, um parceiro lento prende as threads.
@@ -936,6 +1046,55 @@ prazo: true
 16 = "**Connect timeout**: o discador limita abrir a conexão TCP. O handshake TLS tem o seu, `TLSHandshakeTimeout`."
 18 = "**Prazo total**: `Client.Timeout` conta conectar, redirecionar e ler o corpo."
 56 = "Um prazo vencido chega em `err` e responde como timeout e como `context.DeadlineExceeded`. Um 4xx ou 5xx não é erro: confira o `StatusCode`."
+```
+
+```typescript name=cliente_http.ts
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+const limiteMs = 1000;
+
+async function buscar(url: string): Promise<string> {
+  const resposta = await fetch(url, {
+    signal: AbortSignal.timeout(limiteMs),
+  });
+  if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
+  return resposta.text();
+}
+
+const servidor = createServer((pedido, resposta) => {
+  const espera = pedido.url === "/lento" ? 3000 : 0;
+  const timer = setTimeout(
+    () => resposta.end("R$ 19,90"),
+    espera,
+  );
+  resposta.on("close", () => clearTimeout(timer));
+}).listen(0, "127.0.0.1");
+await once(servidor, "listening");
+const { port } = servidor.address() as AddressInfo;
+const base = `http://127.0.0.1:${port}`;
+
+console.log("rapido:", await buscar(`${base}/rapido`));
+try {
+  await buscar(`${base}/lento`);
+} catch (erro) {
+  console.log(`lento: desistiu, limite ${limiteMs} ms`);
+  console.log("erro:", (erro as Error).name);
+}
+servidor.close();
+```
+
+```output
+rapido: R$ 19,90
+lento: desistiu, limite 1000 ms
+erro: TimeoutError
+```
+
+```notes
+8 = "**Connect timeout**: o `fetch` do Node já desiste de conectar em cerca de 10 s."
+9 = "**Prazo total**: o sinal conta conectar, redirecionar e ler o corpo."
+11 = "Um 4xx ou 5xx não rejeita a promise: confira `ok`. Um prazo vencido rejeita com `TimeoutError`."
 ```
 
 ```panel
