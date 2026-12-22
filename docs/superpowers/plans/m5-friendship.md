@@ -2,34 +2,34 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-03-lambdaria-design.md` (sections 6.1, 6.4, 8.1 to 8.3, 9 and 11)
 
-**Status:** complete plan, waiting for the owner's approval. The appearance editor (Tasks 1 and 2) was scoped by the owner on 2026-12-21; the friendship tasks (3 to 12) were written on 2026-12-22. No task begins before the approval, nor before M4.5 closes. The milestone order does not change.
+**Status:** approved by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The appearance editor (Tasks 1 and 2) was scoped by the owner on 2026-12-21; the friendship tasks (3 to 12) were written on 2026-12-22. No task begins before M4.5 closes. The visual tasks (2, 3, 7, 9 and 11) come after the parts of M4.6 ([`ui-refresh.md`](ui-refresh.md)) named in the task order, and are born in its style. The server tasks do not wait for M4.6.
 
-## Open questions for the owner
+## Decisions on the two open points
 
-Approving the plan approves decisions F1 to F9 below. Two points are still open:
+Both decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review, as this plan recommended.
 
-1. **What do the "20 requests waiting for an answer" of F6 count?** Recommendation: the requests a player has **sent**, with a declined one still counted until it expires. If declining freed a place, the sender could work out that they were turned down, which F3 promises not to tell.
-2. **Can a player still report a direct message after removing or blocking the friend?** Task 10 hides the conversation from both at that moment, so the message can no longer be pointed at. Recommendation: the removal and block confirmations offer "Report" first, and the conversation stays hidden afterwards, as written.
+1. **What the "20 requests waiting for an answer" of F6 count:** the requests a player has **sent**, with a declined one still counted until it expires. If declining freed a place, the sender could work out that they were turned down, which F3 promises not to tell.
+2. **Reporting a direct message after removing or blocking the friend:** Task 10 hides the conversation from both at that moment, so the message can no longer be pointed at. So the removal and block confirmations offer "Report" first, and the conversation stays hidden afterwards, as written.
 
 ## Task order
 
 | Order | Task | Depends on |
 |---|---|---|
-| before Task 2 | Design reference for the appearance editor, approved by the owner | — |
+| before Task 2 | Design reference for the appearance editor, approved by the owner | M4.6 Task 1 |
 | 1 | Appearance: choose and change the look, server and protocol | M4.5 closed |
-| 2 | Appearance: the editor in the profile form and the account menu | Task 1, the design reference |
-| 3 | Design reference for the friendship screens (Designer), approved by the owner | — |
+| 2 | Appearance: the editor in the first-login form and the profile's Appearance tab | Task 1, the design reference, M4.6 Tasks 4, 10 and 20 |
+| 3 | Design reference for the friendship screens (Designer), approved by the owner | M4.6 Task 1 |
 | 4 | Friendships in the database: rules, requests, block, export (server) | M4.5 closed |
 | 5 | Friendship messages: ask, answer, remove, and the live list (protocol and server) | Task 4 |
 | 6 | Presence: who is online and where (server) | Task 5 |
-| 7 | The friends panel, the card button and the minimap marks (client) | Tasks 3, 5, 6 |
+| 7 | The friends panel, the card button and the minimap marks (client) | Tasks 3, 5, 6, M4.6 Tasks 5, 7, 8 and 10 |
 | 8 | Invites: "come to where I am" (server) | Task 6 |
-| 9 | Invites (client) | Tasks 3, 7, 8 |
+| 9 | Invites (client) | Tasks 3, 7, 8, M4.6 Tasks 5, 7 and 17 |
 | 10 | Direct messages between friends (server) | Task 5 |
-| 11 | Direct messages (client) | Tasks 3, 7, 10 |
+| 11 | Direct messages (client) | Tasks 3, 7, 10, M4.6 Tasks 6 and 7 |
 | 12 | Docs, manual test and staging check for all of M5 | all of the above |
 
-Tasks 4 to 6 and 8 are one line of work, and 10 can run beside 6 or 8 once 5 is merged. Task 3 (Designer) can run from the approval on, beside any other. Tasks 1 and 4 are independent, but both change `ws.rs` and `privacy.rs`; with one Dev they go in order.
+Tasks 4 to 6 and 8 are one line of work, and 10 can run beside 6 or 8 once 5 is merged. Task 3 (Designer) can run as soon as the M4.6 reference is approved, beside any other. Tasks 1 and 4 are independent, but both change `ws.rs` and `privacy.rs`; with one Dev they go in order.
 
 **Files shared with M9**, which runs at the same time on Dev 2:
 
@@ -76,11 +76,11 @@ The editor goes first because it needs nothing from friendship and is small. It 
 
 **Needs:** the design reference approved by the owner.
 
-- [ ] One editor component, used in two places: the first-login profile form and a new entry in the account menu.
-- [ ] In the profile form it starts from a random look. A "Randomize" button ("Sortear") draws another one, in both places. In the account menu it starts from the current look.
+- [ ] One editor component, used in two places: the first-login profile form and the Appearance tab of the profile (M4.6 Task 10).
+- [ ] In the profile form it starts from a random look. A "Randomize" button ("Sortear") draws another one, in both places. In the profile tab it starts from the current look.
 - [ ] Controls for the seven fields of `Look`, and none for anything else.
 - [ ] A live preview drawn by the game's own character renderer, in the style of spec section 11: all eight directions, standing and walking. It respects the reduced-motion setting.
-- [ ] From the account menu, nothing is sent until the player saves; cancel keeps the old look. The 5-second refusal and a network failure show a clear message and keep the choices.
+- [ ] From the profile tab, nothing is sent until the player saves; cancel keeps the old look. The 5-second refusal and a network failure show a clear message and keep the choices.
 - [ ] Keyboard and touch both work, at phone width too. Colour options have text labels, not colour alone. All text is in PT and EN.
 - [ ] Guests do not see the entry.
 
@@ -113,7 +113,7 @@ The editor goes first because it needs nothing from friendship and is small. It 
 - **A slow or busy friends list never disconnects a player.** The room's outbox holds 64 messages (`Settings::outbox`) and a full one closes the connection. Friend news from the account's seat (`Rooms::notify`) does not use it, but its channel has no limit and a slow socket delays both, so friend news is merged and sent at most once per second per connection.
 - Migrations are expand-only, use the next free number at merge time, and cascade from `accounts`. New ADRs also take the next free number: the M9 plan reserves 046 to 050.
 - English in the repository, teaching comments with the Rust Book chapter, no fixed visible text (Fluent keys in PT and EN), the `.wasm` ceiling of ADR 037, and each client PR states its size.
-- **Done means** `ci` green and QA approved the PR head. Visual tasks also need the Designer on the same SHA, with desktop 1000×800 and phones 360×800 and 390×844, in PT and EN.
+- **Done means** `ci` green and QA approved the PR head. Visual tasks also need the Designer on the same SHA, with desktop 1000×800 and phones 360×800 and 390×844, in PT and EN, in Light and Night.
 - M5 changes no lesson, boss or track rule. Tasks 6, 8 and 9 touch islands, so QA tests them on Java and at least two other tracks that have content.
 
 ## Task 3: friendship design reference (Designer)
