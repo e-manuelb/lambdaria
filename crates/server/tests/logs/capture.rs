@@ -36,6 +36,8 @@ pub fn capture() -> (DefaultGuard, Captured) {
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(Level::TRACE)
         .with_ansi(false)
+        // The time of a line has digits that could look like an id.
+        .without_time()
         .with_writer(move || writer.clone())
         .finish();
     (tracing::subscriber::set_default(subscriber), captured)

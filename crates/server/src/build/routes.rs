@@ -1,7 +1,8 @@
 //! The build routes (M4.5 Tasks 7 and 18): the project screen, link,
 //! "Check my CI", the on-call incident offer, unlink, profile visibility, and the public build profile.
 //!
-//! Every `/me/build` route needs a session; the screen and the profile
+//! Every `/me/build` route needs a session, and a ban closes them all but
+//! two: a banned player may still hide the page and unlink the project. The screen and the profile
 //! read only the database, and only link and check call GitHub, through
 //! the shared rate guard (ADR 042). A build result is shown, never used:
 //! nothing here writes progress, lesson XP, ratings or gates (ADR 045).
@@ -32,7 +33,7 @@ use super::github::{CALLS_PER_CHECK, CALLS_WITH_ISSUES, GitHubError};
 use super::rules::{self, LAMBDARIA_WORKFLOW};
 use super::store::{self, NewProject, Project, ResultKind, StoreError, StoredResult};
 use crate::AppState;
-use crate::auth::{Account, AuthError, signed_in};
+use crate::auth::{Account, AuthError, signed_in, signed_in_even_banned};
 use crate::content::store::{Catalog, lang_of};
 use crate::progress;
 use crate::safety::Who;
@@ -498,12 +499,14 @@ fn issue_page(repo: &RepoRef, incident: &IncidentStory) -> String {
 
 /// `POST /me/build/unlink` with `{"track"}`: forgets the project and its
 /// results. 204 whether or not there was one.
+///
+/// Open to a banned player: it only removes what they made public.
 async fn unlink(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<StatusCode, BuildError> {
-    let account = signed_in(state.pool.as_ref(), &headers).await?;
+    let account = signed_in_even_banned(state.pool.as_ref(), &headers).await?;
     let TrackForm { track } = form(&body)?;
     store::unlink(pool(&state)?, account.id, track).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -511,13 +514,22 @@ async fn unlink(
 
 /// `POST /me/build/visibility` with `{"track", "show"}`: whether the
 /// repository link shows on the public profile. 404 without a project.
+///
+/// A banned player may hide it, and only that: anything else, a body that
+/// does not read included, is refused as on every closed route.
 async fn visibility(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<StatusCode, BuildError> {
-    let account = signed_in(state.pool.as_ref(), &headers).await?;
-    let VisibilityForm { track, show } = form(&body)?;
+    let account = signed_in_even_banned(state.pool.as_ref(), &headers).await?;
+    let asked: Result<VisibilityForm, BuildError> = form(&body);
+    // Book ch. 6 (`matches!`): true for this one shape, false for any other.
+    let hides = matches!(asked, Ok(VisibilityForm { show: false, .. }));
+    if account.banned && !hides {
+        return Err(AuthError::Banned.into());
+    }
+    let VisibilityForm { track, show } = asked?;
     if store::set_visibility(pool(&state)?, account.id, track, show).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
