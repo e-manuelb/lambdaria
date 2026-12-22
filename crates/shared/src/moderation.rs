@@ -263,8 +263,10 @@ pub enum ReportPlace {
     /// A room of the game.
     Room { name: RoomName },
     /// A place this version does not know.
-    // `serde(other)`: any unknown `"type"` reads as this variant, so a tab
-    // opened before a new kind of place was added still shows the report.
+    // `serde(other)`: an unknown `"type"` reads as this variant, so an old
+    // tab can still show a report made in a place added later. This covers
+    // the tag only: a `Room` whose room kind or language is unknown still
+    // fails to decode, as everywhere else a `RoomName` is sent.
     #[serde(other)]
     Other,
 }
