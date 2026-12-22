@@ -520,7 +520,7 @@ has no `--only`, whatever `--lang` and `--masters` say.
 These are the steps of the `template` job of the template repository's
 [`template.yml`](https://github.com/lambdaria/lambdaria-project-rust/blob/main/.github/workflows/template.yml),
 in order. You need `jq`, Docker is not needed, and the service's port is
-chosen by the suite.
+chosen by the suite. Clone the template outside this repository's folder.
 
 ```sh
 git clone https://github.com/lambdaria/lambdaria-project-rust
@@ -549,7 +549,7 @@ with `LAMBDARIA_SUITES_PATH=stages scripts/fetch-suites.sh`, then run
 `cargo test -p stage-tests --test stage_3` (or `--test incident_slow_database`).
 From stage 3 the suites need Postgres, and from stage 6 Toxiproxy. This
 Postgres takes port 5432, as the game's development database does: stop that
-one first (`docker compose -f deploy/dev/compose.yml stop`).
+one first (in this repository, `docker compose -f deploy/dev/compose.yml stop`).
 
 In the clone:
 
