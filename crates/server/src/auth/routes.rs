@@ -8,13 +8,18 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use lambdaria_shared::moderation::OwnSanction;
 use lambdaria_shared::protocol::Lang;
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 
 use super::oauth_state::{self, LoginStart, STATE_TTL};
 use super::session::Token;
-use super::{Account, AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in};
+use super::{
+    Account, AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in_even_banned,
+};
 use crate::AppState;
+use crate::moderation::sanctions::{self, ActiveSanctions};
 use crate::privacy::{self, PrivacyError};
 
 /// `GET /me`, `POST /me/profile`, `GET /me/export`, `POST /me/delete`,
@@ -57,15 +62,26 @@ pub(crate) struct MeView {
     needs_profile: bool,
     /// Whether the GitHub login works on this server.
     login_available: bool,
+    /// The ban the account is under, with its rule and the message to the
+    /// player, or `null`.
+    ban: Option<OwnSanction>,
+    /// The same for a chat mute. An older client ignores both fields.
+    mute: Option<OwnSanction>,
 }
 
 impl MeView {
-    /// The view of `account`; `login_available` as in [`AppState`].
-    pub(crate) fn new(account: Account, login_available: bool) -> MeView {
+    /// The view of `account`, with its sanctions as they are now;
+    /// `login_available` as in [`AppState`].
+    pub(crate) async fn load(
+        pool: &PgPool,
+        account: Account,
+        login_available: bool,
+    ) -> Result<MeView, AuthError> {
+        let ActiveSanctions { mute, ban } = sanctions::active(pool, account.id).await?;
         // Book ch. 4 (ownership): asked before the fields below move out
         // of `account`.
         let needs_profile = account.needs_profile();
-        MeView {
+        Ok(MeView {
             id: account.id,
             login: account.login,
             name: account.display_name,
@@ -73,7 +89,9 @@ impl MeView {
             track: account.track,
             needs_profile,
             login_available,
-        }
+            ban,
+            mute,
+        })
     }
 }
 
@@ -84,13 +102,14 @@ struct SignedOutView {
     login_available: bool,
 }
 
-/// `GET /me`: the signed-in account, or 401 with `login_available`.
+/// `GET /me`: the signed-in account, banned or not, or 401 with
+/// `login_available`.
 // Book ch. 9 (? in handlers): the handler returns `Result`, and axum turns
 // an `Err(AuthError)` into a response through `IntoResponse`, so `?`
 // answers 500 by itself. "Not signed in" is matched first, to add a body.
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AuthError> {
     let login_available = state.login_available();
-    let account = match signed_in(state.pool.as_ref(), &headers).await {
+    let account = match signed_in_even_banned(state.pool.as_ref(), &headers).await {
         Ok(account) => account,
         Err(AuthError::NotSignedIn) => {
             let body = Json(SignedOutView { login_available });
@@ -98,11 +117,15 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Respons
         }
         Err(error) => return Err(error),
     };
-    Ok(Json(MeView::new(account, login_available)).into_response())
+    // A signed-in account always comes with a pool.
+    let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
+    let view = MeView::load(pool, account, login_available).await?;
+    Ok(Json(view).into_response())
 }
 
 /// `POST /auth/logout`: ends the session, if there is one, and deletes the
-/// cookie. Always 204, so signing out twice is not an error.
+/// cookie. Always 204, so signing out twice is not an error. It never looks
+/// at the account, so a banned player signs out like anyone else.
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AuthError> {
     if let (Some(pool), Some(token)) = (state.pool.as_ref(), session::token_from(&headers)) {
         session::delete(pool, &token).await?;
@@ -127,7 +150,7 @@ async fn export(
     if from_other_origin(&headers, state.settings.client_origin.as_deref()) {
         return Err(PrivacyError::OtherOrigin);
     }
-    let account = signed_in(state.pool.as_ref(), &headers).await?;
+    let account = signed_in_even_banned(state.pool.as_ref(), &headers).await?;
     // A signed-in account always comes with a pool.
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
     // `None`: deleted between the session check and the export.
@@ -171,7 +194,7 @@ async fn delete(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PrivacyError> {
-    let account = signed_in(state.pool.as_ref(), &headers).await?;
+    let account = signed_in_even_banned(state.pool.as_ref(), &headers).await?;
     let confirmed = serde_json::from_slice::<DeleteForm>(&body).is_ok_and(|form| form.confirm);
     if !confirmed {
         return Err(PrivacyError::NotConfirmed);

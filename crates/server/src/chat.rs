@@ -191,7 +191,7 @@ mod tests {
     use lambdaria_shared::protocol::Lang;
 
     use super::*;
-    use crate::moderation::sanctions::chat_state;
+    use crate::moderation::sanctions::{Standing, standing};
 
     /// The rule itself, with no connection in the way: an active mute or ban
     /// stops the insert, and one that ended or was lifted does not.
@@ -235,8 +235,9 @@ mod tests {
             let stored = store(&pool, "plaza:pt:1", account, &text).await.unwrap();
             assert_eq!(stored.is_some(), may_write, "{case}");
             // What the player is told agrees with what the insert does.
-            let hold = chat_state(&pool, account).await.unwrap();
-            assert_eq!(hold.is_none(), may_write, "{case}");
+            let told = standing(&pool, account).await.unwrap();
+            let told_free = told == Standing::Allowed { mute: None };
+            assert_eq!(told_free, may_write, "{case}");
             // Someone else's sanction changes nothing.
             let other = store(&pool, "plaza:pt:1", free, &text).await.unwrap();
             assert!(other.is_some(), "{case}");

@@ -73,6 +73,11 @@ pub enum Ended {
     Deleted,
     /// A newer connection of the account took this one's place (ADR 039).
     Replaced,
+    /// The account is under a ban (M9 Task 6). The connection finds it in
+    /// the database, at its join or after a [`Notice::Sanctions`]. The seats
+    /// keep no mark of it, unlike a deletion: once the ban is over, the
+    /// account just plays again.
+    Banned,
 }
 
 /// News for the connection holding an account's seat, from outside it
@@ -84,8 +89,9 @@ pub enum Notice {
     /// `IslandOpened` per island in `opened`.
     Claimed { opened: BTreeSet<IslandRef> },
     /// A moderator gave the account a sanction, or lifted one (M9 Task 5):
-    /// the connection reads its sanctions again. The notice carries none of
-    /// them, so what counts is always what the database says.
+    /// the connection reads its sanctions again, and a ban ends it. The
+    /// notice carries none of them, so what counts is always what the
+    /// database says.
     Sanctions,
 }
 

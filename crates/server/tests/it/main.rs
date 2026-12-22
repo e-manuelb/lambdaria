@@ -12,6 +12,7 @@
 mod support;
 
 mod auth;
+mod ban;
 mod blocks;
 mod boss;
 mod build;

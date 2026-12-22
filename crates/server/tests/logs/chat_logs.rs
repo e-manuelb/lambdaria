@@ -1,5 +1,6 @@
 //! Chat logs carry counts only, never the text, the names or the logins
-//! (M2 Task 9, Review Focus 5).
+//! (M2 Task 9, Review Focus 5), and those of a mute or a ban never whose it
+//! is or what it says (M9).
 
 use std::time::Duration;
 
@@ -26,12 +27,21 @@ async fn wait_for_logs(captured: &Captured, text: &str, times: usize) {
 
 #[sqlx::test]
 async fn logs_never_contain_text(pool: PgPool) {
+    // Account ids that cannot be in a log by chance, set before the capture
+    // starts, as this statement names one.
+    sqlx::query("ALTER TABLE accounts ALTER COLUMN id RESTART WITH 918273640")
+        .execute(&pool)
+        .await
+        .unwrap();
+
     let (_guard, captured) = capture();
 
     const TEXT: &str = "zebra-umbrella-4417";
     let (_, ana) = account(&pool, "Anastacia", Lang::Pt, 0).await;
     let (_, bia) = account(&pool, "Bianca", Lang::Pt, 0).await;
     let (caro_id, caro) = account(&pool, "Carolina", Lang::Pt, 0).await;
+    let (duda_id, duda) = account(&pool, "Eduarda", Lang::Pt, 0).await;
+    assert!(duda_id > 918_273_600);
     let (addr, notifier) = spawn_server_and_notifier(settings(), Some(pool.clone())).await;
     let mut a = join(addr, Some(&ana), Lang::Pt).await;
     let mut b = join(addr, Some(&bia), Lang::Pt).await;
@@ -65,15 +75,25 @@ async fn logs_never_contain_text(pool: PgPool) {
     // A mute, whose message to the player is as private as the chat, met by
     // a connection that was never told of it.
     let mut c = join(addr, Some(&caro), Lang::Pt).await;
-    sqlx::query(
-        "INSERT INTO sanctions (account_id, kind, rule, message, starts_at, ends_at)
-         VALUES ($1, 'chat_mute', 'spam', $2, now(), now() + interval '1 hour')",
-    )
-    .bind(caro_id)
-    .bind(TEXT)
-    .execute(&pool)
-    .await
-    .unwrap();
+    // And a ban, which ends the connection it finds and makes the next one
+    // a guest's.
+    let d = join(addr, Some(&duda), Lang::Pt).await;
+    for (id, kind) in [(caro_id, "chat_mute"), (duda_id, "ban")] {
+        sqlx::query(
+            "INSERT INTO sanctions (account_id, kind, rule, message, starts_at, ends_at)
+             VALUES ($1, $2, 'spam', $3, now(), now() + interval '1 hour')",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(TEXT)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    assert!(notifier.sanctions_changed(duda_id));
+    wait_for_logs(&captured, "closing a connection of a banned account", 1).await;
+    let banned = join(addr, Some(&duda), Lang::Pt).await;
+    assert_eq!(banned.access, ChatAccess::Guest);
     assert!(matches!(
         say_and_read(&mut c, TEXT).await,
         ServerMsg::ChatRefused {
@@ -94,7 +114,7 @@ async fn logs_never_contain_text(pool: PgPool) {
     assert!(notifier.sanctions_changed(caro_id));
     wait_for_logs(&captured, "sanctions again failed", 1).await;
     // The counts are logged when a connection ends.
-    drop((a, b, c, guest));
+    drop((a, b, c, d, banned, guest));
     wait_for_logs(&captured, "chat counts", 4).await;
 
     let logs = captured.text();
@@ -104,7 +124,18 @@ async fn logs_never_contain_text(pool: PgPool) {
     assert!(logs.contains("guest=1"), "{logs}");
     assert!(logs.contains("invalid=1"), "{logs}");
     assert!(logs.contains("muted=1"), "{logs}");
-    for secret in [TEXT, "zebra", "Anastacia", "Bianca", "Carolina"] {
+    // A ban is a rule doing its job, not an error.
+    assert!(!logs.contains("joining as a guest"), "{logs}");
+    // `9182736` starts every account id here.
+    for secret in [
+        TEXT,
+        "zebra",
+        "9182736",
+        "Anastacia",
+        "Bianca",
+        "Carolina",
+        "Eduarda",
+    ] {
         assert!(!logs.contains(secret), "{secret:?} in the logs:\n{logs}");
     }
     // No account id next to a chat line either. sqlx's own lines are left
