@@ -9,6 +9,7 @@
 mod common;
 
 mod atlas;
+mod bias;
 mod further_reading;
 mod gaps;
 mod incidents;
