@@ -470,7 +470,6 @@
   box-shadow: none;
   background: var(--off-bg);
 }
-.ui-input:has(:disabled)::before,
 .ui-input > input:disabled,
 .ui-input > input:disabled::placeholder {
   color: var(--off-text);
