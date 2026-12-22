@@ -33,7 +33,12 @@
 //! `crates/content/data/csharp-examples/global.json` on `PATH` and need
 //! nuget.org (or a warm package cache), and the PostgreSQL one also
 //! `DATABASE_URL` and `psql`; the workflow runs them in its `csharp-examples`
-//! job. The shell ones (named `shell_...`) run the examples of
+//! job. The PHP ones (named `php_...`) run the examples of
+//! `fixtures/php-content` with the image, extensions and Composer of
+//! `crates/content/data/php-examples/php-version.toml` and need Packagist (or
+//! a warm Composer cache), and the PostgreSQL one also `DATABASE_URL` and
+//! `psql`; the workflow runs them in its `php-examples` job. The shell ones
+//! (named `shell_...`) run the examples of
 //! `fixtures/shell-content` with bash 5.2 in the sandbox (Linux, `unshare`,
 //! started as root with `LAMBDARIA_SHELL_USER` naming an unprivileged user);
 //! the workflow runs them in its `shell-examples` job.
@@ -42,14 +47,15 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use common::{Harness, copy_dir, edit, fresh_dir};
 use lambdaria_content::error::RunError;
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, CSharpRunner, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PythonRunner,
-    Runner, RunnerKind, RustRunner, ShellRunner, Verdict, csharp, go, js_ts, kotlin, python, rust,
-    shell,
+    self, CSharpRunner, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PhpRunner,
+    PythonRunner, Runner, RunnerKind, RustRunner, ShellRunner, Verdict, csharp, go, js_ts, kotlin,
+    php, python, rust, shell,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -2223,4 +2229,316 @@ fn workflow_runs_the_shell_examples_in_the_sandbox() {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
     assert!(text.contains(&format!("\"{}\"", shell::BASH_RELEASE)));
+}
+
+// The PHP runner (ADR 034, "PHP"), against `fixtures/php-content`.
+
+fn php_fixture() -> PathBuf {
+    common::fixtures().join("php-content")
+}
+
+/// The PT PHP examples of the PHP fixture whose master key starts with
+/// `master` and whose file name is one of `files` (all when empty).
+fn php_examples(master: &str, files: &[&str]) -> Vec<Example> {
+    let tree = lesson::load_tree(&php_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .filter(|example| example.kind == RunnerKind::Track(Track::Php))
+        .filter(|example| example.master.starts_with(master))
+        .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
+        .collect()
+}
+
+fn php_runners() -> Vec<Box<dyn Runner>> {
+    vec![Box::new(PhpRunner::new(
+        PathBuf::from("php"),
+        php::cache_dir(),
+    ))]
+}
+
+/// Runs PHP examples with the `php` on `PATH` and returns
+/// `(file name, verdict)`.
+fn run_php(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
+    run_examples(&mut php_runners(), examples, name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// Asserts that each of `files` in `master` matches its recorded output.
+fn php_matches(master: &str, files: &[&str], name: &str) {
+    let examples = php_examples(master, files);
+    let expected: Vec<(&str, Verdict)> = files.iter().map(|file| (*file, Verdict::Match)).collect();
+    assert_eq!(run_php(&examples, name), named(&expected));
+}
+
+/// The first example of `master` with `file`, with its code replaced.
+fn php_example_with(master: &str, file: &str, code: &str, output: &str) -> Example {
+    let mut example = php_examples(master, &[file]).remove(0);
+    example.code = code.to_string();
+    example.expected = output.to_string();
+    example
+}
+
+const PHP_BASICS: &str = "php/php-fundamentals/01";
+const PHP_CHECKS: &str = "php/php-tooling/01";
+const PHP_PROCESSES: &str = "php/php-tooling/02";
+const PHP_LIBRARIES: &str = "php/php-tooling/03";
+const PHP_DATABASE: &str = "php/php-tooling/04";
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_example_runs_and_matches() {
+    php_matches(PHP_BASICS, &["hello.php"], "php-runs");
+    // A wrong recorded output is a mismatch.
+    let mut examples = php_examples(PHP_BASICS, &["hello.php"]);
+    examples[0].expected.insert(0, '!');
+    let verdicts = run_php(&examples, "php-wrong-output");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_type_error_matches() {
+    php_matches(PHP_BASICS, &["type_error.php"], "php-type-error");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_warning_matches() {
+    php_matches(PHP_BASICS, &["warning.php"], "php-warning");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_parse_error_lint_matches() {
+    php_matches(PHP_BASICS, &["parse.php"], "php-parse-error");
+    // A file that does not parse fails when it is not recorded as such.
+    let example = php_example_with(PHP_BASICS, "hello.php", "<?php echo (1;\n", "1");
+    let verdicts = run_php(&[example], "php-parse-unrecorded");
+    match &verdicts[0].1 {
+        Verdict::Mismatch { stderr, .. } => assert!(stderr.contains("php -l"), "{stderr}"),
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_undeclared_package_fails() {
+    // Without the `psr7` pin, using Nyholm stops the run.
+    let mut examples = php_examples(PHP_LIBRARIES, &["handler.php"]);
+    examples[0].deps = vec!["log".to_string()];
+    let dir = fresh_dir("php-undeclared");
+    let result = run::run(&mut php_runners(), &examples, &dir.join("work"), |_, _| {});
+    let message = result.expect_err("the run stops").to_string();
+    assert!(message.contains("Nyholm\\Psr7"), "{message}");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_phpstan_mode_matches() {
+    php_matches(PHP_CHECKS, &["finding.php"], "php-phpstan");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_phpstan_check_fails_a_run_example() {
+    // It runs and prints the right thing, but level 8 finds the `?int`.
+    let code = "<?php\n\ndeclare(strict_types=1);\n\n\
+                function half(int $cents): int\n{\n    \
+                return $cents > 0 ? intdiv($cents, 2) : null;\n}\n\n\
+                echo half(150), PHP_EOL;\n";
+    let mut example = php_example_with(PHP_PROCESSES, "fiber.php", code, "75");
+    let verdicts = run_php(std::slice::from_ref(&example), "php-phpstan-fails");
+    match &verdicts[0].1 {
+        Verdict::Mismatch { stderr, actual, .. } => {
+            assert!(stderr.contains("PHPStan"), "{stderr}");
+            assert!(actual.contains("should return int"), "{actual}");
+        }
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+    // The fundamentals island is not analysed.
+    example.master = "php/php-fundamentals/01-hello".to_string();
+    let verdicts = run_php(&[example], "php-phpstan-fundamentals");
+    assert_eq!(verdicts[0].1, Verdict::Match);
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_phpunit_mode_matches() {
+    php_matches(PHP_CHECKS, &["PriceTest.php"], "php-phpunit");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_fiber_example_matches() {
+    php_matches(PHP_PROCESSES, &["fiber.php"], "php-fiber");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_pcntl_fork_example_matches() {
+    php_matches(PHP_PROCESSES, &["fork.php"], "php-fork");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_psr15_handler_example_matches() {
+    php_matches(PHP_LIBRARIES, &["handler.php"], "php-handler");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_eloquent_sqlite_example_matches() {
+    php_matches(PHP_LIBRARIES, &["orm.php"], "php-eloquent");
+}
+
+#[test]
+#[ignore = "needs the pinned PHP, Composer, psql and DATABASE_URL; the content workflow runs it"]
+fn php_postgres_example_gets_a_fresh_database() {
+    // Twice: `CREATE TABLE` would fail on the database of the first run.
+    for round in ["php-database", "php-database-again"] {
+        php_matches(PHP_DATABASE, &["orders.php"], round);
+        // Dropped afterwards.
+        assert!(!database_exists(&run::database_name(0)));
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_variables_outside_the_list_do_not_reach_the_example() {
+    // Cargo sets this one for every test, so this process has it.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let code = "<?php\n\nvar_export(getenv('CARGO_MANIFEST_DIR'));\necho PHP_EOL;\n";
+    let example = php_example_with(PHP_BASICS, "hello.php", code, "false");
+    assert_eq!(
+        run_php(&[example], "php-env"),
+        named(&[("hello.php", Verdict::Match)])
+    );
+}
+
+/// Whether the process `pid` is still running. A killed process whose parent
+/// has not collected it yet (a zombie) is not running.
+fn process_alive(pid: &str) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        // The state is the first field after the name, which is in brackets.
+        Ok(stat) => !stat
+            .rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z')),
+        Err(_) if Path::new("/proc").is_dir() => false,
+        // No `/proc` (macOS): ask the system.
+        Err(_) => pid
+            .parse()
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok()),
+    }
+}
+
+/// Runs one PHP example with its own `timeout`, after a normal preparation.
+fn run_php_with_timeout(example: &Example, name: &str, timeout: Duration) -> Verdict {
+    let dir = fresh_dir(name);
+    let work = dir.join("work");
+    let out = dir.join("out");
+    std::fs::create_dir_all(&work).expect("the work folder");
+    std::fs::create_dir_all(&out).expect("the output folder");
+    let mut runner = PhpRunner::new(PathBuf::from("php"), php::cache_dir());
+    runner.prepare(&[(0, example)], &work).expect("prepared");
+    runner.run(0, example, &out, timeout).expect("it runs")
+}
+
+/// Waits a little for the processes named in `pids` to die.
+fn assert_dead(pids: &str) {
+    assert!(!pids.trim().is_empty(), "no process id was recorded");
+    for pid in pids.split_whitespace() {
+        let started = Instant::now();
+        while process_alive(pid) && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!process_alive(pid), "process {pid} is still running");
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_looping_example_times_out_and_dies() {
+    let pids = fresh_dir("php-loop-pid").join("pids");
+    let code = format!(
+        "<?php\n\nfile_put_contents('{}', getmypid());\nwhile (random_int(0, 1) >= 0) {{\n}}\n",
+        pids.display()
+    );
+    let example = php_example_with(PHP_BASICS, "hello.php", &code, "never");
+    let started = Instant::now();
+    let verdict = run_php_with_timeout(&example, "php-loop", Duration::from_secs(2));
+    assert_eq!(verdict, Verdict::TimedOut);
+    assert!(started.elapsed() < Duration::from_secs(60));
+    assert_dead(&std::fs::read_to_string(&pids).expect("the example wrote its id"));
+}
+
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_forked_child_does_not_survive_the_example() {
+    let pids = fresh_dir("php-fork-pid").join("pids");
+    // One ending per case: a normal finish and a fatal error.
+    for (end, output) in [
+        ("echo 'parent done', PHP_EOL;", "parent done"),
+        ("throw new RuntimeException('boom');", "never"),
+    ] {
+        let code = format!(
+            "<?php\n\n$child = pcntl_fork();\nif ($child === 0) {{\n    sleep(1234);\n    exit(0);\n}}\nfile_put_contents('{}', $child);\n{end}\n",
+            pids.display()
+        );
+        let example = php_example_with(PHP_BASICS, "hello.php", &code, output);
+        let verdict = run_php_with_timeout(&example, "php-orphan", Duration::from_secs(20));
+        assert_eq!(verdict.fails(), output == "never", "{verdict:?}");
+        assert_dead(&std::fs::read_to_string(&pids).expect("the example wrote the id"));
+    }
+}
+
+/// `run-examples --track php` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs the pinned PHP, Composer, psql and DATABASE_URL; the content workflow runs it"]
+fn php_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(php_fixture())
+            .args(["--track", "php", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+        assert!(stdout.contains("12 examples, 12 match"), "{lang}: {stdout}");
+    }
+}
+
+/// The `content` workflow's PHP job runs the PHP tests and both languages in
+/// the image of `php-version.toml`, and the other jobs skip the PHP tests.
+#[test]
+fn workflow_runs_the_composer_job() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workflow = data.join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    let version = std::fs::read_to_string(data.join("data/php-examples/php-version.toml"))
+        .expect("the pin file is there");
+    let image = version
+        .lines()
+        .find_map(|line| line.strip_prefix("image = "))
+        .expect("an image pin")
+        .trim_matches('"');
+    for needle in [
+        "php-examples:",
+        "needs.scope.outputs.php == 'true'",
+        image,
+        "docker-php-ext-install",
+        php::CACHE_VAR,
+        "--ignored php_",
+        "--track php --lang pt",
+        "--track php --lang en",
+        "--skip php_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
+    assert!(!php::PREPARE_LIMIT.is_zero());
 }

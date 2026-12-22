@@ -337,12 +337,16 @@ pub fn run_in_group(
         }
         thread::sleep(POLL);
     };
-    kill_group(group);
+    let killed = kill_group(group);
     let Some(status) = status else {
-        // Ignored on purpose: the group was just killed.
+        // So `wait` cannot block if the group kill failed; ignored because
+        // the group was normally just killed.
+        let _ = child.kill();
         let _ = child.wait();
+        killed?;
         return Ok(Outcome::TimedOut);
     };
+    killed?;
     let text = fs::read(output)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .map_err(|err| RunError::io(output, &err))?;

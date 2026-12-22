@@ -1,0 +1,3 @@
+# Synthetic test fixture for the PHP runner. Islands whose English must be
+# complete.
+islands = ["php/php-fundamentals", "php/php-tooling", "core/money"]

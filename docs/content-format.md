@@ -47,7 +47,8 @@ are skipped, but `ci` still reports success. The `content` workflow runs the
 examples of the track touched (`java-examples` for `content/java/`,
 `rust-examples` for `content/rust/`, `kotlin-examples` for
 `content/kotlin/`, `python-examples` for `content/python/`, `js-ts-examples`
-for `content/js-ts/`, `go-examples` for `content/go/`); a changed core master runs every track that has code in
+for `content/js-ts/`, `go-examples` for `content/go/`, `csharp-examples` for
+`content/csharp/`, `php-examples` for `content/php/`); a changed core master runs every track that has code in
 it. The `shell-examples` job runs every shell example on every run of the
 workflow (they are few and quick). Each job runs only the masters the pull request changed (`run-examples
 --masters`), or its full set when an island or track file changed; the
@@ -226,8 +227,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for C#, `dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` or `dotnet build <File>.cs`; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. C#: pin names only, such as `["npgsql", "xunit"]`, each from `crates/content/data/csharp-examples/pins.toml`, whose packages `Directory.Packages.props` pins and `packages.lock.json` hashes; the base class library is always there. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for C#, `dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` or `dotnet build <File>.cs`; for PHP, `php [-d name=value]... <file>`, `php -l <file>`, `vendor/bin/phpunit <file>` or `vendor/bin/phpstan analyse --level <n> <file>`; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. C#: pin names only, such as `["npgsql", "xunit"]`, each from `crates/content/data/csharp-examples/pins.toml`, whose packages `Directory.Packages.props` pins and `packages.lock.json` hashes; the base class library is always there. PHP: pin names only, such as `["psr7", "phpunit"]`, each from `extra.lambdaria-pins` in `crates/content/data/php-examples/composer.json`, installed from its `composer.lock`; PHP's own extensions are always there. They belong to the file's own language (`files.lang`). |
 | `files.transcript` | no | `example` only, any track: `true` marks a **transcript**, shown with its output but never run (see Shell examples and transcripts). Its first code line must be a comment starting with `# Transcript` in `en.md` (`# Transcrição` in `pt.md`), and it must have an output. |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
@@ -788,6 +789,57 @@ default one is the machine's. Examples with a database dep get a fresh
 database in `ConnectionStrings__Default`. The varies key is `csharp`.
 
 The `content` workflow runs the C# examples in a job of their own, in PT
+and EN.
+
+**PHP.** Each `php` block of an `example` file that has an `output` runs
+on the PHP release of `crates/content/data/php-examples/php-version.toml`
+([ADR 034](adr/034-per-language-example-runners.md), "PHP"), always as
+`php -n -c <that folder's php.ini>`, so no setting of the machine is read.
+The easiest way to have it is the image named there, with
+`docker-php-ext-install pdo_pgsql pcntl bcmath intl` and the pinned
+Composer on `PATH` (or named by `LAMBDARIA_COMPOSER_PHAR`). The file name is
+the `##` heading: letters, digits and `_`, starting with a letter, ending in
+`.php`; a test file ends in `Test.php`. `files.command` picks the mode, and
+its file must be the heading's:
+
+| Command | Compared with `output` |
+|---|---|
+| `php <file>` (the default), with up to three `-d name=value` before the file | stdout; stderr after it when the output shows a `Warning:`, `Notice:`, `Deprecated:`, `Fatal error:` or `Parse error:` line. Exit code 0, or 255 for a fatal or parse error, or `N` when the output ends with `exit status N`. |
+| `php -l <file>` | stderr then stdout. Exit code 0 with `No syntax errors detected`, else 255. |
+| `vendor/bin/phpunit <file>Test.php`, with `--filter <name>` or `--testdox` | stdout. Exit code 0, 1 with `FAILURES!`, 2 with `ERRORS!`. Needs the `phpunit` dep. |
+| `vendor/bin/phpstan analyse --level <0-10 or max> <file>` | stdout. Exit code 0 with `[OK] No errors`, else 1. |
+
+The `-d` names are `error_reporting`, `display_errors`, `zend.assertions`,
+`memory_limit`, `opcache.enable_cli`, `opcache.jit`,
+`opcache.jit_buffer_size`, `precision`, `session.use_strict_mode`,
+`session.cookie_httponly` and `session.cookie_samesite`; a value holds only
+letters, digits, `_`, `.` and `-`.
+
+An example with `deps` starts with
+`require __DIR__ . '/vendor/autoload.php';` and may only name PHP's own
+classes, its own namespaces and the namespaces of its pins. A `new` with a
+class name built at run time needs ` # dynamic-class` at the end of
+`files.command`. Every file is linted, and run and test examples outside
+`php/php-fundamentals` must pass PHPStan at level 8. An example with the
+`pdo-pgsql` dep gets a fresh database: `getenv('DATABASE_URL')` is a PDO DSN,
+with `getenv('DB_USER')` and `getenv('DB_PASSWORD')`. Absolute paths are
+removed, and object handles, resource ids, PHPUnit's time and memory and the
+size in "Allowed memory size exhausted" are normalized. The varies key is
+`php`.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+$pdo = new PDO(
+    (string) getenv('DATABASE_URL'),
+    (string) getenv('DB_USER'),
+    (string) getenv('DB_PASSWORD'),
+);
+```
+
+The `content` workflow runs the PHP examples in a job of their own, in PT
 and EN.
 
 **Shell examples and transcripts.** An `example` file with `lang =

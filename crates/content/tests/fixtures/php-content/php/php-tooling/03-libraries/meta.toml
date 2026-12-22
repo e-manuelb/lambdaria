@@ -1,0 +1,18 @@
+id = "libraries"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "handler.php"
+role = "example"
+lang = "php"
+deps = ["psr7"]
+
+[[chapters.files]]
+name = "orm.php"
+role = "example"
+lang = "php"
+deps = ["laravel"]
