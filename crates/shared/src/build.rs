@@ -224,6 +224,33 @@ pub struct IncidentView {
     /// The stage the project must have passed before this incident.
     pub needs_stage: u8,
     pub state: IncidentState,
+    /// The title in the player's language; `None` from a server older than
+    /// this field.
+    // Book ch. 6 (`Option`): the fields added after the first release are
+    // optional, and `#[serde(default)]` reads a missing one as `None`, so
+    // an old and a new side of the wire still understand each other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// While the incident is only offered: GitHub's new-issue page, filled
+    /// in ([`new_issue_url`]), so its link survives a page reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// The number of a closed incident's issue ([`IncidentState::Closed`]
+    /// carries none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_issue: Option<u32>,
+}
+
+/// One incident of the catalog the project has not been offered yet. The
+/// client compares `needs_stage` with the stages passed to show it as
+/// available or locked; the server checks again when it is asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncidentPreview {
+    pub id: String,
+    /// The title in the player's language.
+    pub title: String,
+    /// The stage the project must have passed before this incident.
+    pub needs_stage: u8,
 }
 
 /// One linked project, as the project screen shows it.
@@ -242,6 +269,11 @@ pub struct ProjectView {
     pub stages: Vec<StageView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub incidents: Vec<IncidentView>,
+    /// The catalog's incidents not in `incidents` yet, in catalog order. A
+    /// list of its own, not a new [`IncidentState`]: a client that does not
+    /// know the field skips it, but could not read an unknown state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_offered: Vec<IncidentPreview>,
     /// When CI was last read (RFC 3339, UTC); `None` before the first
     /// check.
     #[serde(default, skip_serializing_if = "Option::is_none")]

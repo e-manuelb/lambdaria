@@ -1,7 +1,7 @@
 //! Build mode's panel (M4.5 Task 10): the Project tab, where a player
 //! links a GitHub repository made from the track's template and follows
-//! its stages, beside the Workshop and On call tabs (placeholders until
-//! Tasks 17 and 20).
+//! its stages, beside the Workshop tab (a placeholder until Task 17) and
+//! the On call tab (`ui/incidents.rs`).
 //!
 //! The look follows the approved reference
 //! `docs/superpowers/specs/assets/m4-5-build-mode/index.html`
@@ -23,20 +23,21 @@ use crate::build::{
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
 use crate::render::insignia;
+use crate::ui::incidents::{OfferPhase, incidents_view, no_project_view as oncall_no_project};
 use crate::ui::legal::date_text;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
 
 /// "Opens in a new tab": an arrow out of a box.
-const EXT_ICON: &str =
+pub(super) const EXT_ICON: &str =
     r#"<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17 14v5.5H4.5V7H10"/>"#;
 /// Two chain links, on the Link button.
 const LINK_ICON: &str = r#"<path d="M10 14a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 0 0-5-5L12 7"/><path d="M14 10a3.5 3.5 0 0 0-5 0l-3.5 3.5a3.5 3.5 0 0 0 5 5L12 17"/>"#;
 /// A round arrow, on "Check my CI".
 const AGAIN_ICON: &str = r#"<path d="M19 8a7.5 7.5 0 1 0 .8 6"/><path d="M19.5 3.5v5h-5"/>"#;
 const CLOCK_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>"#;
-const WARN_ICON: &str = r#"<path d="M12 3.8 21.2 19.5H2.8z"/><path d="M12 9.5v4.8"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>"#;
-const PASSED_ICON: &str =
+pub(super) const WARN_ICON: &str = r#"<path d="M12 3.8 21.2 19.5H2.8z"/><path d="M12 9.5v4.8"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>"#;
+pub(super) const PASSED_ICON: &str =
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
 const FAILED_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>"#;
 const NOT_CHECKED_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>"#;
@@ -86,6 +87,7 @@ pub struct Start {
     pub url: String,
     pub link: LinkPhase,
     pub check: CheckPhase,
+    pub offer: OfferPhase,
     /// The unlink confirmation is open.
     pub confirm: bool,
 }
@@ -94,16 +96,17 @@ pub struct Start {
 /// (or plain data that is `Copy`), so the struct is `Copy` and each
 /// closure below takes its own copy.
 // Book ch. 5 (structs) and ch. 13 (closures): one value to move into the
-// closures instead of eight separate captures.
+// closures instead of many separate captures.
 #[derive(Clone, Copy)]
-struct Ctx {
-    lang: Lang,
-    screen: RwSignal<Option<BuildScreen>>,
-    track: RwSignal<Option<Track>>,
-    tab: RwSignal<BuildTab>,
+pub(super) struct Ctx {
+    pub(super) lang: Lang,
+    pub(super) screen: RwSignal<Option<BuildScreen>>,
+    pub(super) track: RwSignal<Option<Track>>,
+    pub(super) tab: RwSignal<BuildTab>,
     url: RwSignal<String>,
     link: RwSignal<LinkPhase>,
     check: RwSignal<CheckPhase>,
+    pub(super) offer: RwSignal<OfferPhase>,
     confirm: RwSignal<bool>,
     /// The browser's clock, in minutes ahead of UTC.
     offset: i32,
@@ -138,7 +141,7 @@ fn when_time_comes(utc: &str, then: impl FnOnce() + 'static) {
 pub fn gh_link(lang: Lang, text: String, href: String, class: &'static str) -> impl IntoView {
     let label = t_args(lang, "build-external", &[("label", Arg::Text(&text))]);
     view! {
-        <a class=class href=href target="_blank" rel="noopener" aria-label=label>
+        <a class=class href=href target="_blank" rel="noopener noreferrer" aria-label=label>
             <span>{text}</span>
             <Icon paths=EXT_ICON />
         </a>
@@ -175,6 +178,7 @@ pub fn Build(
         url: RwSignal::new(start.url),
         link: RwSignal::new(start.link),
         check: RwSignal::new(start.check),
+        offer: RwSignal::new(start.offer),
         confirm: RwSignal::new(start.confirm),
         offset: utc_offset_minutes(),
         login: StoredValue::new(login),
@@ -248,6 +252,7 @@ fn track_chip(ctx: Ctx, track: Track, several: bool) -> AnyView {
                     ctx.track.set(Some(track));
                     ctx.link.set(LinkPhase::Idle);
                     ctx.check.set(CheckPhase::Idle);
+                    settle_offer(ctx);
                 }>
                 <i style=style></i>
                 {name}
@@ -262,6 +267,14 @@ fn track_chip(ctx: Ctx, track: Track, several: bool) -> AnyView {
             </span>
         }
         .into_any()
+    }
+}
+
+/// Forgets how the last offer ended. One still running stays: it settles
+/// by itself, and until then no other may start.
+fn settle_offer(ctx: Ctx) {
+    if ctx.offer.get_untracked() != OfferPhase::Offering {
+        ctx.offer.set(OfferPhase::Idle);
     }
 }
 
@@ -307,23 +320,10 @@ fn body(ctx: Ctx) -> AnyView {
                 </p>
             }
             .into_any(),
-            // Task 20 lists the incidents; for now only what the tab is.
-            BuildTab::OnCall => {
-                if matches!(tab_of(ctx, screen, track), ProjectTab::Linked(_)) {
-                    view! { <p class="intro">{t(l, "oncall-intro")}</p> }.into_any()
-                } else {
-                    view! {
-                        <div class="empty oc">
-                            <p>{t(l, "oncall-no-project")}</p>
-                            <button class="btn primary" type="button"
-                                on:click=move |_| ctx.tab.set(BuildTab::Project)>
-                                {t(l, "oncall-go-project")}
-                            </button>
-                        </div>
-                    }
-                    .into_any()
-                }
-            }
+            BuildTab::OnCall => match tab_of(ctx, screen, track) {
+                ProjectTab::Linked(project) => incidents_view(ctx, project),
+                _ => oncall_no_project(ctx),
+            },
         }
     }
 }
@@ -438,7 +438,7 @@ fn not_linked_view(ctx: Ctx, track: Track, track_name: &str, busy_until: Option<
                 <div class="stb">
                     <h3>{t(l, "build-step-create")}</h3>
                     <p>{hint}</p>
-                    <a class="btn ghost gh" href=generate_url(track) target="_blank" rel="noopener"
+                    <a class="btn ghost gh" href=generate_url(track) target="_blank" rel="noopener noreferrer"
                         aria-label=create_label>
                         <span>{create}</span>
                         <Icon paths=EXT_ICON />
@@ -552,6 +552,7 @@ fn check(ctx: Ctx, track: Track) {
                     }
                 });
                 ctx.check.set(CheckPhase::Idle);
+                settle_offer(ctx);
             }
             Err(BuildRefusal::Check(refused)) => {
                 if let Some(at) = check_retry_at(&refused) {

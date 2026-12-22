@@ -98,6 +98,16 @@ impl Catalog {
         find(lang).or_else(|| find(Lang::Pt))
     }
 
+    /// Every on-call incident of this version in `lang`, or in Portuguese
+    /// when `lang` has none, in catalog order.
+    pub fn incidents(&self, lang: Lang) -> &[IncidentStory] {
+        self.incidents
+            .get(&lang)
+            .or_else(|| self.incidents.get(&Lang::Pt))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     /// One master's lesson in `lang`, parsed, or in Portuguese when `lang`
     /// has none. A study session reads it once, when a chapter starts.
     pub fn lesson_view(&self, master: &MasterId, lang: Lang) -> Option<LessonView> {
