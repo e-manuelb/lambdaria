@@ -358,6 +358,7 @@ fn Fields(lang: Lang) -> impl IntoView {
             {shown("typed", "", field("Lia", false, false))}
             {shown("error", "", field("Lia", true, false))}
             {shown("disabled", "", field("", false, true))}
+            {shown("disabled, error", "", field("Lia", true, true))}
             {shown("label hidden", "", {
                 let value = RwSignal::new(String::new());
                 view! {

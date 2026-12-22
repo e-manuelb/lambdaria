@@ -150,13 +150,37 @@ pub fn Tooltip(
     // Esc puts the tooltip away without moving the focus; it may be over
     // something the player wants to read.
     let hidden = RwSignal::new(false);
+    // With the focus elsewhere the key never passes through this element, so
+    // the window listens too, but only while the pointer is here.
+    // Book ch. 6 (Option): `take` leaves `None` behind, so a listener is
+    // removed once and there is never a second one.
+    let on_window = StoredValue::new(None::<WindowListenerHandle>);
+    let stop_listening = move || {
+        if let Some(listener) = on_window.try_update_value(Option::take).flatten() {
+            listener.remove();
+        }
+    };
+    let listen = move || {
+        stop_listening();
+        on_window.set_value(Some(window_event_listener(ev::keydown, move |e| {
+            if e.key() == "Escape" {
+                hidden.set(true);
+            }
+        })));
+    };
+    // The button can leave the page under the pointer: no `mouseleave` then.
+    on_cleanup(stop_listening);
     view! {
         <span
             class="ui-tipped"
             class:ui-quiet=hidden
             on:keydown=move |e| if e.key() == "Escape" { hidden.set(true) }
             on:focusin=move |_| hidden.set(false)
-            on:mouseleave=move |_| hidden.set(false)
+            on:mouseenter=move |_| listen()
+            on:mouseleave=move |_| {
+                stop_listening();
+                hidden.set(false);
+            }
         >
             {children()}
             <span class=side.class() aria-hidden="true">{move || text.get()}</span>
@@ -988,13 +1012,20 @@ mod tests {
                 assert!(steps || part.contains(".ui-"), "{selector}");
             }
         }
-        for old in [
-            include_str!("../../styles/base.css"),
-            include_str!("../../styles/hud.css"),
-            include_str!("../../styles/battle.css"),
-            include_str!("../../styles/build.css"),
-        ] {
-            assert!(!old.contains(".ui-"));
+        // Every other file, also one that does not exist yet.
+        // Book ch. 9 (expect): a file that cannot be read must fail the test.
+        let styles = concat!(env!("CARGO_MANIFEST_DIR"), "/styles");
+        let mut others = 0;
+        for entry in std::fs::read_dir(styles).expect("the styles folder") {
+            let path = entry.expect("a file of the folder").path();
+            let is_css = path.extension().is_some_and(|end| end == "css");
+            if !is_css || path.ends_with("parts.css") {
+                continue;
+            }
+            let old = std::fs::read_to_string(&path).expect("a style file");
+            assert!(!old.contains(".ui-"), "{}", path.display());
+            others += 1;
         }
+        assert!(others > 0, "no other style file in {styles}");
     }
 }

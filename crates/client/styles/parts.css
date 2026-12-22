@@ -464,6 +464,7 @@
 }
 .ui-input:has(:disabled) {
   border-color: var(--off-edge);
+  box-shadow: none;
   background: var(--off-bg);
 }
 .ui-input:has(:disabled)::before,
@@ -577,6 +578,7 @@
 }
 .ui-check > :disabled ~ * {
   --ico-line: var(--off-text);
+  --ico-fill: transparent;
   color: var(--off-text);
 }
 .ui-check > :disabled + .ui-box,
