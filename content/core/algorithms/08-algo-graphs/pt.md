@@ -154,6 +154,48 @@ pilha (DFS): thom
 11 = "Marca ao tirar: peggy, amiga de alice e de bob, entra duas vezes na fila. Marcar ao enfileirar evita."
 ```
 
+```python name=vendedor.py
+from collections import deque
+
+grafo = {
+    "voce": ["alice", "bob", "claire"],
+    "alice": ["peggy"],
+    "bob": ["anuj", "peggy"],
+    "claire": ["thom", "jonny"],
+    "anuj": [], "peggy": [], "thom": [], "jonny": [],
+}
+# alice é amiga direta; thom, de 2º grau
+vende = {"alice", "thom"}
+
+
+def procura(fila):
+    espera = deque(grafo["voce"])
+    vistos = set()
+    while espera:
+        p = espera.popleft() if fila else espera.pop()
+        if p in vistos:
+            continue  # já visto
+        vistos.add(p)
+        if p in vende:
+            return p
+        espera.extend(grafo[p])
+    return "ninguém"
+
+
+print(f"fila (BFS):  {procura(True)}")
+print(f"pilha (DFS): {procura(False)}")
+```
+
+```output
+fila (BFS):  alice
+pilha (DFS): thom
+```
+
+```notes
+18 = "Da frente é BFS; do fim seria DFS."
+21 = "Marca na saída: peggy entra duas vezes na fila."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -302,6 +344,49 @@ piano: 35 via livro -> lp -> bateria -> piano
 ```notes
 20 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
 28 = "Entrada velha: a fila não atualiza preço, então ponho de novo e ignoro o repetido."
+```
+
+```python name=dijkstra.py
+import heapq
+import math
+
+g = {
+    "livro": {"poster": 0, "lp": 5},
+    "poster": {"baixo": 30, "bateria": 35},
+    "lp": {"baixo": 15, "bateria": 20},
+    "baixo": {"piano": 20},
+    "bateria": {"piano": 10},
+    "piano": {},
+}
+
+custos, pais, fechados = {"livro": 0}, {}, set()
+fila = [(0, "livro")]
+while fila:
+    custo, u = heapq.heappop(fila)
+    if u in fechados:
+        continue
+    fechados.add(u)
+    for v, peso in g[u].items():
+        novo = custo + peso
+        if novo < custos.get(v, math.inf):
+            custos[v] = novo
+            pais[v] = u
+            heapq.heappush(fila, (novo, v))
+
+rota, n = [], "piano"
+while n is not None:
+    rota.insert(0, n)
+    n = pais.get(n)
+print(f"piano: {custos['piano']} via {' → '.join(rota)}")
+```
+
+```output
+piano: 35 via livro → lp → bateria → piano
+```
+
+```notes
+19 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
+17 = "Entrada velha: a fila não atualiza preço, então reponho e ignoro a repetida."
 ```
 
 ## armadilha.java
@@ -480,6 +565,60 @@ ciclo: sobraram ["app", "api", "infra", "dominio"]
 56 = "Sair do ciclo é tirar uma seta: o que os dois usam vai para um terceiro."
 ```
 
+```python name=kahn.py
+from collections import deque
+
+
+def ordem(deps):
+    pendentes = {m: len(ds) for m, ds in deps.items()}
+    libera = {m: [] for m in deps}
+    for m, ds in deps.items():
+        for d in ds:
+            libera[d].append(m)
+    prontos = deque(m for m in deps if pendentes[m] == 0)
+    feitos = []
+    while prontos:
+        m = prontos.popleft()
+        feitos.append(m)
+        for x in libera[m]:
+            pendentes[x] -= 1
+            if pendentes[x] == 0:
+                prontos.append(x)
+    return feitos
+
+
+def build(deps):
+    o = ordem(deps)
+    if len(o) == len(deps):
+        print(f"build: [{', '.join(o)}]")
+    else:
+        resto = [m for m in deps if m not in o]
+        print(f"ciclo: sobraram [{', '.join(resto)}]")
+
+
+# módulo -> do que ele depende
+deps = {
+    "app": ["api", "infra"],
+    "api": ["dominio"],
+    "infra": ["dominio"],
+    "dominio": [],
+}
+build(deps)
+deps["dominio"] = ["app"]
+build(deps)
+```
+
+```output
+build: [dominio, api, infra, app]
+ciclo: sobraram [app, api, infra, dominio]
+```
+
+```notes
+5 = "Pendências = setas que chegam: quantos módulos precisam vir antes. A stdlib tem o `graphlib` para isso."
+24 = "A detecção de ciclo sai de graça: basta comparar os tamanhos."
+39 = "Uma seta a mais fecha a volta dominio, app, api, dominio. Ninguém fica com zero."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -619,6 +758,51 @@ pedido -> pagamento -> pedido
 ```notes
 9 = "Cinza = ainda no caminho atual: back edge, e isso é ciclo. É o bean \"currently in creation\" do Spring."
 18 = "Preto: chegar aqui de outro ramo não é volta. No 1º teste, pagamento já está preto."
+```
+
+```python name=ciclo.py
+def tem_ciclo(u, g, cor, trilha):
+    cor[u] = 1  # cinza: no caminho atual
+    trilha.append(u)
+    for v in g[u]:
+        if cor[v] == 1:
+            trilha.append(v)
+            return True
+        if cor[v] == 0 and tem_ciclo(v, g, cor, trilha):
+            return True
+    trilha.pop()
+    cor[u] = 2  # preto: terminado
+    return False
+
+
+def testar(nomes, setas):
+    g = [[] for _ in nomes]
+    for a, b in setas:
+        g[a].append(b)
+    cor, trilha = [0] * len(nomes), []
+    for u in range(len(nomes)):
+        if cor[u] == 0 and tem_ciclo(u, g, cor, trilha):
+            volta = trilha[trilha.index(trilha[-1]) :]
+            print(" → ".join(nomes[x] for x in volta))
+            return
+    print("sem ciclo")
+
+
+beans = ["controller", "pedido", "pagamento"]
+# o controller usa os dois; o pedido usa o pagamento
+testar(beans, [(0, 1), (0, 2), (1, 2)])
+# e agora o pagamento usa o pedido de volta
+testar(beans, [(0, 1), (1, 2), (2, 1)])
+```
+
+```output
+sem ciclo
+pedido → pagamento → pedido
+```
+
+```notes
+2 = "Cinza = ainda no caminho atual: uma aresta de volta até ele é ciclo."
+11 = "Preto: chegar nele por outro ramo não é volta. No 1º teste, o pagamento já está preto."
 ```
 
 ```panel
