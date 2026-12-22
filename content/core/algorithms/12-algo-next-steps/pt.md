@@ -171,6 +171,59 @@ BTreeSet, primeiro > 5: Some(6)
 40 = "B-tree do std: se balanceia sozinha, e range(6..) acha o próximo maior sem varrer."
 ```
 
+```python name=arvore.py
+from bisect import bisect_right
+from dataclasses import dataclass
+
+
+@dataclass
+class No:
+    chave: int
+    esquerda: "No | None" = None  # menores
+    direita: "No | None" = None  # maiores
+
+
+# "maior ou menor?" até achar um galho vazio
+def inserir(no, chave):
+    if no is None:
+        return No(chave)
+    if chave < no.chave:
+        no.esquerda = inserir(no.esquerda, chave)
+    elif chave > no.chave:
+        no.direita = inserir(no.direita, chave)
+    return no
+
+
+# altura = máximo de perguntas numa busca
+def altura(no):
+    if no is None:
+        return 0
+    return 1 + max(altura(no.esquerda), altura(no.direita))
+
+
+ordens = [[1, 2, 3, 4, 5, 6, 7], [4, 2, 6, 1, 3, 5, 7]]
+for ordem in ordens:
+    raiz = None
+    for chave in ordem:
+        raiz = inserir(raiz, chave)
+    print(f"{ordem} -> altura {altura(raiz)}")
+
+# a stdlib não tem árvore balanceada: lista ordenada + bisect
+chaves = sorted(ordens[0])
+print("lista ordenada, primeiro > 5:", chaves[bisect_right(chaves, 5)])
+```
+
+```output
+[1, 2, 3, 4, 5, 6, 7] -> altura 7
+[4, 2, 6, 1, 3, 5, 7] -> altura 3
+lista ordenada, primeiro > 5: 6
+```
+
+```notes
+31 = "Os mesmos 7 números, só muda a ordem."
+38 = "`bisect` busca rápido; inserir é O(n)."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -328,6 +381,44 @@ oi nos: nenhuma
 ```notes
 4 = "Só para a saída sair em ordem. HashSet também serve."
 20 = "Fica só com o que está nos dois conjuntos: é o E da busca."
+```
+
+```python name=indice.py
+from collections import defaultdict
+
+# palavra → páginas onde aparece
+indice = defaultdict(set)
+
+
+def adicionar(pagina, texto):
+    for palavra in texto.split():
+        indice[palavra].add(pagina)
+
+
+# busca "E": só páginas com todas as palavras
+def buscar(consulta):
+    primeira, *resto = (indice.get(p, set()) for p in consulta.split())
+    return primeira.intersection(*resto)
+
+
+adicionar("A", "oi tudo bem por lá")
+adicionar("B", "oi aqui é o adit")
+adicionar("C", "lá vamos nós")
+for consulta in ("oi", "oi adit", "oi nós"):
+    paginas = buscar(consulta)
+    # sorted só para a saída vir em ordem
+    print(f"{consulta}: {sorted(paginas) if paginas else 'nenhuma'}")
+```
+
+```output
+oi: ['A', 'B']
+oi adit: ['B']
+oi nós: nenhuma
+```
+
+```notes
+15 = "Fica só o que está em todos os conjuntos: é o E da busca."
+24 = "Conjunto não tem ordem: o `sorted` é só para a saída repetir."
 ```
 
 # Certeza ou memória: filtro de Bloom
@@ -533,6 +624,63 @@ memoria: 16 bytes, para 1 ou 1 milhao
 58 = "Com 50 itens, 86 das 128 lâmpadas estão acesas: as k de um item novo já foram acesas por outros. É o alarme falso."
 ```
 
+```python name=bloom.py
+from hashlib import blake2b
+from math import exp
+
+M = 128  # lâmpadas (bits)
+K = 3  # funções hash
+
+
+def posicoes(texto):
+    resumo = blake2b(texto.encode(), digest_size=16).digest()
+    h1 = int.from_bytes(resumo[:8])
+    h2 = int.from_bytes(resumo[8:]) | 1
+    return [(h1 + i * h2) % M for i in range(K)]
+
+
+def guardar(lampadas, texto):
+    for p in posicoes(texto):
+        lampadas |= 1 << p
+    return lampadas
+
+
+def talvez_contenha(lampadas, texto):
+    # basta uma apagada; todas acesas: provavelmente sim
+    return all(lampadas >> p & 1 for p in posicoes(texto))
+
+
+palavra = "wikipedia.org"
+print("lâmpadas", posicoes(palavra))
+lampadas = guardar(0, palavra)  # um inteiro de 128 bits é o painel
+achou = talvez_contenha(lampadas, "netflix.com")
+print("netflix.com:", "provavelmente sim" if achou else "com certeza não")
+for i in range(1, 50):
+    lampadas = guardar(lampadas, f"site{i}.com.br")
+falsos = sum(talvez_contenha(lampadas, f"teste{i}.org")
+             for i in range(1000))
+conta = (1 - exp(-K * 50 / M)) ** K
+print(f"lâmpadas acesas: {lampadas.bit_count()} de {M}")
+print(f"alarme falso medido: {falsos / 1000:.1%}".replace(".", ","))
+print(f"alarme falso pela conta: {conta:.1%}".replace(".", ","))
+print(f"memória: {M // 8} bytes, para 1 ou 1 milhão")
+```
+
+```output
+lâmpadas [73, 12, 79]
+netflix.com: com certeza não
+lâmpadas acesas: 85 de 128
+alarme falso medido: 27,3%
+alarme falso pela conta: 32,9%
+memória: 16 bytes, para 1 ou 1 milhão
+```
+
+```notes
+12 = "Dois hashes geram os k: h1 + i·h2."
+23 = "Basta uma apagada para ter certeza."
+37 = "Com 50 itens, 85 das 128 lâmpadas estão acesas: as k de um item novo já foram acesas por outros. É o alarme falso."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -719,6 +867,52 @@ login da ana: true
 70 = "Só os 8 primeiros bytes, em hexadecimal, para caber na tela."
 ```
 
+```python name=senhas.py
+import hashlib
+import hmac
+import secrets
+
+
+def sha256(texto):
+    return hashlib.sha256(texto.encode()).hexdigest()[:16]
+
+
+# lento de propósito; o sal sorteado fica guardado junto do hash
+def hash_lento(senha, sal=None):
+    sal = sal or secrets.token_bytes(16)
+    chave = hashlib.scrypt(senha.encode(), salt=sal, n=2**14, r=8, p=1)
+    return f"scrypt$14${sal.hex()}${chave.hex()}"
+
+
+def conferir(senha, guardado):
+    sal = bytes.fromhex(guardado.split("$")[2])
+    return hmac.compare_digest(hash_lento(senha, sal), guardado)
+
+
+senha = "laranja123"  # ana e bia
+print("SHA ana:", sha256(senha))
+print("SHA bia:", sha256(senha))
+
+ana, bia = hash_lento(senha), hash_lento(senha)
+print(f"lento: {ana[:10]}...")
+print("ana igual a bia?", ana == bia)
+print("login da ana:", conferir(senha, ana))
+```
+
+```output
+SHA ana: 5391cf64932e26fe
+SHA bia: 5391cf64932e26fe
+lento: scrypt$14$...
+ana igual a bia? False
+login da ana: True
+```
+
+```notes
+7 = "Só os 16 primeiros caracteres em hexadecimal, para caber na tela."
+12 = "O sal sorteado fica guardado junto do hash, para o `conferir` refazer a conta."
+13 = "n=2^14 define o custo de CPU e memória: dobrar dobra o tempo de quem ataca, e o seu."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A rubro-negra garante que o caminho mais longo tenha no máximo o dobro do mais curto: altura até ~2 log n, ainda O(log n).
@@ -841,6 +1035,40 @@ com o triplo de itens: 44%
 3 = "Na prática, uma crate pronta de filtro de Bloom faz essa conta."
 11 = "O k ideal é ~0,7 × bits por item."
 23 = "A conta da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
+```
+
+```python name=dimensionar.py
+from math import exp, log
+
+
+def bits(itens, erro):
+    return -itens * log(erro) / log(2) ** 2
+
+
+itens = 100_000_000  # esperados
+for erro in (0.1, 0.01, 0.001):
+    m = bits(itens, erro)
+    k = round(m / itens * log(2))
+    print(f"{erro:5.1%}: {m / itens:4.1f} bits/item, k={k:2}, "
+          f"{m / 8 / 1e6:3.0f} MB".replace(".", ","))
+
+# planejado para 1%, mas chegou o triplo
+m, k = bits(itens, 0.01), 7
+erro = (1 - exp(-k * 3 * itens / m)) ** k
+print(f"com o triplo de itens: {erro:.0%}")
+```
+
+```output
+10,0%:  4,8 bits/item, k= 3,  60 MB
+ 1,0%:  9,6 bits/item, k= 7, 120 MB
+ 0,1%: 14,4 bits/item, k=10, 180 MB
+com o triplo de itens: 44%
+```
+
+```notes
+4 = "Na prática, uma biblioteca pronta de filtro de Bloom faz essa conta."
+11 = "O k ideal é ~0,7 × bits por item."
+17 = "A fórmula da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
 ```
 
 ## incidente-bloom.log

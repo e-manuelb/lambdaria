@@ -196,6 +196,63 @@ stack (DFS): thom
 21 = "Marks on removal: peggy enters the queue twice."
 ```
 
+```go name=seller.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+var graph = map[string][]string{
+	"you":    {"alice", "bob", "claire"},
+	"alice":  {"peggy"},
+	"bob":    {"anuj", "peggy"},
+	"claire": {"thom", "jonny"},
+}
+
+// alice is a direct friend; thom, 2nd degree
+var sells = map[string]bool{"alice": true, "thom": true}
+
+func search(queue bool) string {
+	waiting := slices.Clone(graph["you"])
+	seen := map[string]bool{}
+	for len(waiting) > 0 {
+		var p string
+		if queue {
+			p, waiting = waiting[0], waiting[1:]
+		} else {
+			last := len(waiting) - 1
+			p, waiting = waiting[last], waiting[:last]
+		}
+		if seen[p] {
+			continue // already seen
+		}
+		seen[p] = true
+		if sells[p] {
+			return p
+		}
+		waiting = append(waiting, graph[p]...)
+	}
+	return "nobody"
+}
+
+func main() {
+	fmt.Println("queue (BFS):", search(true))
+	fmt.Println("stack (DFS):", search(false))
+}
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+24 = "BFS takes from the front (queue); DFS, from the end (stack)."
+29 = "peggy enters twice: marking on enqueue avoids it."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -387,6 +444,87 @@ piano: 35 via book → lp → drums → piano
 ```notes
 19 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
 17 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
+```
+
+```go name=dijkstra.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type edge struct {
+	to     string
+	weight int
+}
+
+type node struct {
+	id   string
+	cost int
+}
+
+// queue is a min-heap by cost
+type queue []node
+
+func (q queue) Len() int           { return len(q) }
+func (q queue) Less(i, j int) bool { return q[i].cost < q[j].cost }
+func (q queue) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
+func (q *queue) Push(x any)        { *q = append(*q, x.(node)) }
+
+func (q *queue) Pop() any {
+	old := *q
+	last := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return last
+}
+
+var graph = map[string][]edge{
+	"book":   {{"poster", 0}, {"lp", 5}},
+	"poster": {{"bass", 30}, {"drums", 35}},
+	"lp":     {{"bass", 15}, {"drums", 20}},
+	"bass":   {{"piano", 20}},
+	"drums":  {{"piano", 10}},
+}
+
+func main() {
+	costs := map[string]int{"book": 0}
+	parents := map[string]string{}
+	closed := map[string]bool{}
+	q := &queue{{"book", 0}}
+	for q.Len() > 0 {
+		u := heap.Pop(q).(node)
+		if closed[u.id] {
+			continue
+		}
+		closed[u.id] = true
+		for _, e := range graph[u.id] {
+			cost := u.cost + e.weight
+			if old, ok := costs[e.to]; !ok || cost < old {
+				costs[e.to] = cost
+				parents[e.to] = u.id
+				heap.Push(q, node{e.to, cost})
+			}
+		}
+	}
+	route := []string{"piano"}
+	for p, ok := parents["piano"]; ok; p, ok = parents[p] {
+		route = append(route, p)
+	}
+	slices.Reverse(route)
+	fmt.Println("piano:", costs["piano"], "via", strings.Join(route, " -> "))
+}
+```
+
+```output
+piano: 35 via book -> lp -> drums -> piano
+```
+
+```notes
+53 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
+59 = "Stale entry: container/heap does not update prices, so I add it again and ignore the repeat."
 ```
 
 ## armadilha.java
@@ -619,6 +757,87 @@ cycle: left over [app, api, infra, domain]
 39 = "One more arrow closes the loop domain, app, api, domain. Nobody is left with zero."
 ```
 
+```go name=kahn.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type module struct {
+	name string
+	deps []string
+}
+
+func order(mods []module) []string {
+	pending := map[string]int{}
+	unlocks := map[string][]string{}
+	var ready, done []string
+	for _, m := range mods {
+		pending[m.name] = len(m.deps)
+		for _, d := range m.deps {
+			unlocks[d] = append(unlocks[d], m.name)
+		}
+		if len(m.deps) == 0 {
+			ready = append(ready, m.name)
+		}
+	}
+	for len(ready) > 0 {
+		m := ready[0]
+		ready = ready[1:]
+		done = append(done, m)
+		for _, x := range unlocks[m] {
+			pending[x]--
+			if pending[x] == 0 {
+				ready = append(ready, x)
+			}
+		}
+	}
+	return done
+}
+
+func build(mods []module) {
+	done := order(mods)
+	if len(done) == len(mods) {
+		fmt.Println("build:", done)
+		return
+	}
+	var left []string
+	for _, m := range mods {
+		if !slices.Contains(done, m.name) {
+			left = append(left, m.name)
+		}
+	}
+	fmt.Println("cycle: left over", left)
+}
+
+func main() {
+	// module -> what it depends on
+	mods := []module{
+		{"app", []string{"api", "infra"}},
+		{"api", []string{"domain"}},
+		{"infra", []string{"domain"}},
+		{"domain", nil},
+	}
+	build(mods)
+	mods[3].deps = []string{"app"}
+	build(mods)
+}
+```
+
+```output
+build: [domain api infra app]
+cycle: left over [app api infra domain]
+```
+
+```notes
+18 = "Pending = incoming arrows: how many modules must come first."
+42 = "Cycle detection comes for free: just compare the sizes."
+64 = "One more arrow closes the loop domain, app, api, domain. Nobody is left with zero."
+65 = "To leave the cycle, remove an arrow: what both use moves to a third."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -803,6 +1022,82 @@ order → payment → order
 ```notes
 2 = "Gray = still on the current path: a back edge to it is a cycle."
 11 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
+```
+
+```go name=cycle.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const (
+	white = iota
+	gray
+	black
+)
+
+type search struct {
+	graph [][]int
+	color []int
+	trail []int
+}
+
+func (s *search) hasCycle(u int) bool {
+	s.color[u] = gray
+	s.trail = append(s.trail, u)
+	for _, v := range s.graph[u] {
+		if s.color[v] == gray {
+			s.trail = append(s.trail, v)
+			return true
+		}
+		if s.color[v] == white && s.hasCycle(v) {
+			return true
+		}
+	}
+	s.trail = s.trail[:len(s.trail)-1]
+	s.color[u] = black
+	return false
+}
+
+func test(names []string, arrows [][2]int) {
+	s := &search{graph: make([][]int, len(names)), color: make([]int, len(names))}
+	for _, a := range arrows {
+		s.graph[a[0]] = append(s.graph[a[0]], a[1])
+	}
+	for u := range names {
+		if s.color[u] == white && s.hasCycle(u) {
+			end := s.trail[len(s.trail)-1]
+			var path []string
+			for _, x := range s.trail[slices.Index(s.trail, end):] {
+				path = append(path, names[x])
+			}
+			fmt.Println(strings.Join(path, " -> "))
+			return
+		}
+	}
+	fmt.Println("no cycle")
+}
+
+func main() {
+	beans := []string{"controller", "order", "payment"}
+	// controller uses both; order uses payment
+	test(beans, [][2]int{{0, 1}, {0, 2}, {1, 2}})
+	// and now payment uses order back
+	test(beans, [][2]int{{0, 1}, {1, 2}, {2, 1}})
+}
+```
+
+```output
+no cycle
+order -> payment -> order
+```
+
+```notes
+25 = "Gray = still on the current path: a back edge, and that's a cycle."
+34 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
 ```
 
 ```panel

@@ -152,6 +152,39 @@ troco 6: guloso [4, 1, 1], minimo 2
 37 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
 ```
 
+```python name=troco.py
+def guloso(valor, moedas):
+    dadas = []
+    for moeda in moedas:  # da maior p/ a menor
+        quantas, valor = divmod(valor, moeda)
+        dadas += [moeda] * quantas
+    return dadas
+
+
+# gabarito: menor[v] = menos moedas para v
+def minimo(valor, moedas):
+    menor = [0]
+    for v in range(1, valor + 1):
+        menor.append(1 + min(menor[v - m] for m in moedas if m <= v))
+    return menor[valor]
+
+
+for valor, moedas in [(90, [100, 50, 25, 10, 5, 1]), (6, [4, 3, 1])]:
+    print(f"troco {valor}: guloso {guloso(valor, moedas)}, "
+          f"mínimo {minimo(valor, moedas)}")
+```
+
+```output
+troco 90: guloso [50, 25, 10, 5], mínimo 4
+troco 6: guloso [4, 1, 1], mínimo 2
+```
+
+```notes
+3 = "As moedas precisam vir da maior para a menor; o `divmod` leva todas de uma moeda de uma vez."
+13 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+17 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
 # A regra certa e a prova
 
 - Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
@@ -308,6 +341,47 @@ Armadilha 2: fim 3, inicio 3, curta 2
 ```notes
 14 = "A ordenação domina: O(n log n). O laço depois é O(n)."
 18 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
+```
+
+```python name=agenda.py
+from operator import itemgetter
+
+
+def agenda(aulas, regra):
+    livre_desde, marcadas = 0, 0
+    for _, inicio, fim in sorted(aulas, key=regra):
+        if inicio >= livre_desde:
+            marcadas += 1
+            livre_desde = fim
+    return marcadas
+
+
+def testar(nome, aulas):
+    pelo_fim = agenda(aulas, itemgetter(2))
+    pelo_inicio = agenda(aulas, itemgetter(1))
+    curta = agenda(aulas, lambda a: a[2] - a[1])
+    print(f"{nome}: fim {pelo_fim}, início {pelo_inicio}, curta {curta}")
+
+
+# (nome, início, fim), minutos desde 0h: 8h = 480
+testar("Armadilha 1", [
+    ("Palestra", 480, 780), ("Química", 510, 570), ("Física", 570, 630),
+    ("História", 630, 690), ("Geografia", 690, 750),
+])
+testar("Armadilha 2", [
+    ("Biologia", 480, 660), ("Reunião", 630, 690),
+    ("Filosofia", 660, 840), ("Redação", 840, 900),
+])
+```
+
+```output
+Armadilha 1: fim 4, início 1, curta 4
+Armadilha 2: fim 3, início 3, curta 2
+```
+
+```notes
+6 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+7 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 
 ```panel

@@ -35,6 +35,11 @@ track = "python"
 name = "tabela_hash.py"
 command = "python3 tabela_hash.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "tabela_hash.go"
+command = "go run tabela_hash.go"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -89,6 +94,26 @@ name = "armadilha.py"
 role = "trap"
 lang = "python"
 slot = "c2-trap-3"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "crescimento.go"
+role = "example"
+lang = "go"
+command = "go run crescimento.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-4"
 
 [[chapters]]
 index = 3
@@ -151,6 +176,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contrato.go"
+role = "example"
+lang = "go"
+command = "go run contrato.go"
+
+[[chapters.variants.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-4"
+
 [[chapters]]
 index = 4
 
@@ -174,6 +219,11 @@ command = "cargo run --bin usos"
 track = "python"
 name = "usos.py"
 command = "python3 usos.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "usos.go"
+command = "go run usos.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -211,3 +261,8 @@ command = "cargo run --bin mod_vs_anel"
 track = "python"
 name = "mod_vs_anel.py"
 command = "python3 mod_vs_anel.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "mod_vs_anel.go"
+command = "go run mod_vs_anel.go"

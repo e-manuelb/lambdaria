@@ -152,6 +152,39 @@ change 6: greedy [4, 1, 1], minimum 2
 37 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
 ```
 
+```python name=change.py
+def greedy(amount, coins):
+    given = []
+    for coin in coins:  # largest to smallest
+        count, amount = divmod(amount, coin)
+        given += [coin] * count
+    return given
+
+
+# answer key: fewest[v] = fewest coins for v
+def minimum(amount, coins):
+    fewest = [0]
+    for v in range(1, amount + 1):
+        fewest.append(1 + min(fewest[v - c] for c in coins if c <= v))
+    return fewest[amount]
+
+
+for amount, coins in [(90, [100, 50, 25, 10, 5, 1]), (6, [4, 3, 1])]:
+    print(f"change {amount}: greedy {greedy(amount, coins)}, "
+          f"minimum {minimum(amount, coins)}")
+```
+
+```output
+change 90: greedy [50, 25, 10, 5], minimum 4
+change 6: greedy [4, 1, 1], minimum 2
+```
+
+```notes
+3 = "The coins must come from largest to smallest; `divmod` takes all of one coin at once."
+13 = "This is **DP** (Dynamic Programming): each amount uses smaller answers. O(amount × coins). Details in the next master."
+17 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
+```
+
 # The right rule and the proof
 
 - To fit the most meetings into one room, I sort by end time and take the next one that starts when the room is already free: O(n log n), because of the sort.
@@ -308,6 +341,47 @@ Trap 2: end 3, start 3, shortest 2
 ```notes
 14 = "The sort dominates: O(n log n). The loop after it is O(n)."
 18 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
+```
+
+```python name=schedule.py
+from operator import itemgetter
+
+
+def schedule(lessons, rule):
+    free_from, booked = 0, 0
+    for _, start, end in sorted(lessons, key=rule):
+        if start >= free_from:
+            booked += 1
+            free_from = end
+    return booked
+
+
+def test(name, lessons):
+    by_end = schedule(lessons, itemgetter(2))
+    by_start = schedule(lessons, itemgetter(1))
+    shortest = schedule(lessons, lambda a: a[2] - a[1])
+    print(f"{name}: end {by_end}, start {by_start}, shortest {shortest}")
+
+
+# (name, start, end), minutes since midnight: 8:00 = 480
+test("Trap 1", [
+    ("Talk", 480, 780), ("Chemistry", 510, 570), ("Physics", 570, 630),
+    ("History", 630, 690), ("Geography", 690, 750),
+])
+test("Trap 2", [
+    ("Biology", 480, 660), ("Meeting", 630, 690),
+    ("Philosophy", 660, 840), ("Writing", 840, 900),
+])
+```
+
+```output
+Trap 1: end 4, start 1, shortest 4
+Trap 2: end 3, start 3, shortest 2
+```
+
+```notes
+6 = "The sort dominates: O(n log n). The loop after it is O(n)."
+7 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 ```
 
 ```panel

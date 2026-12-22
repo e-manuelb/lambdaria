@@ -143,6 +143,40 @@ pop  fact(3) = 6
 3 = "Base case and recursion on one line: fact(3) pauses here, and the `x *` only runs when fact(2) returns."
 ```
 
+```go name=call_stack.go
+package main
+
+import "fmt"
+
+func fact(x int, indent string) int {
+	fmt.Printf("%spush fact(%d)\n", indent, x)
+	r := 1
+	if x > 1 {
+		r = x * fact(x-1, indent+"  ")
+	}
+	fmt.Printf("%spop  fact(%d) = %d\n", indent, x, r)
+	return r
+}
+
+func main() {
+	fact(3, "")
+}
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+8 = "Base case: at 1 the `if` is skipped and nobody else is called."
+9 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -407,6 +441,104 @@ explicit stack: 100000
 29 = "Only for the demo: catching it doesn't fix the deep recursion."
 ```
 
+# A stack that grows {track=go}
+
+- The goroutine stack grows, but only up to a ceiling.
+- Depth from outside data needs a cap, or a loop with a slice.
+- A trace repeating one cycle: recursion with no base case.
+
+## ideia.md
+
+```md
+# The stack has a ceiling
+- Each goroutine has its own stack: it starts at a few KB and **grows** when needed.
+- The limit is **1 GB** by default on 64-bit (`debug.SetMaxStack` changes it).
+- Past it: **`fatal error: stack overflow`**. Not a panic: `recover` doesn't see it.
+- Go doesn't eliminate tail calls: each level keeps a frame.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with a slice"],
+  ["nested third-party data", "unbounded", "loop or depth cap"],
+]
+```
+
+## incidente-categoria.log
+
+{{quiz:c2-incident-4}}
+
+## nested_sum.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"runtime/debug"
+)
+
+func recursive(list []any) int {
+	total := 0
+	for _, e := range list {
+		switch v := e.(type) {
+		case int:
+			total += v
+		case []any:
+			total += recursive(v)
+		}
+	}
+	return total
+}
+
+func explicit(root []any) int {
+	pending := []any{root}
+	total := 0
+	for len(pending) > 0 {
+		e := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		switch v := e.(type) {
+		case int:
+			total += v
+		case []any:
+			pending = append(pending, v...)
+		}
+	}
+	return total
+}
+
+func main() {
+	// SetMaxStack returns the previous limit: read it and put it back
+	limit := debug.SetMaxStack(1 << 30)
+	debug.SetMaxStack(limit)
+	fmt.Println("stack limit in bytes:", limit)
+
+	// [1, [1, [1, ...]]] with 100,000 levels
+	root := []any{1}
+	for range 99_999 {
+		root = []any{1, root}
+	}
+	fmt.Println("recursive:", recursive(root))
+	fmt.Println("explicit stack:", explicit(root))
+}
+```
+
+```output
+stack limit in bytes: 1000000000
+recursive: 100000
+explicit stack: 100000
+```
+
+```notes
+15 = "100,000 levels: the goroutine's stack just grows, and nothing fails."
+26 = "The call stack's pop, on the heap."
+39 = "1 GB, the default."
+```
+
 # Fibonacci: the cost is time, not stack
 
 - fib(n) = fib(n-1) + fib(n-2) calls twice per call and redoes the same work: exponential time, close to O(2ⁿ).
@@ -616,6 +748,73 @@ fib_with_loop(90) = 2880067194370816120
 5 = "Two calls: the tree doubles at each level."
 11 = "`int` has no ceiling: the result stays exact."
 20 = "Already computed? Just read it. In real code, `functools.cache` keeps this dict for you."
+```
+
+```go name=fibonacci.go
+package main
+
+import "fmt"
+
+var calls int
+
+func fib(n int) int {
+	calls++
+	if n < 2 {
+		return n // base case
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+func fibWithLoop(n int) int {
+	a, b := 0, 1
+	for range n {
+		a, b = b, a+b
+	}
+	return a
+}
+
+var notebook = map[int]int{}
+
+func fibMemo(n int) int {
+	calls++
+	if n < 2 {
+		return n
+	}
+	if known, ok := notebook[n]; ok {
+		return known
+	}
+	answer := fibMemo(n-1) + fibMemo(n-2)
+	notebook[n] = answer
+	return answer
+}
+
+func main() {
+	fmt.Println(" n |   answer |   plain | memo | loop")
+	for _, n := range []int{10, 20, 30} {
+		calls = 0
+		r := fib(n)
+		plain := calls
+		calls = 0
+		clear(notebook)
+		fibMemo(n)
+		fmt.Printf("%2d | %8d | %7d | %4d | %d\n", n, r, plain, calls, n)
+	}
+	fmt.Println("fibWithLoop(90) =", fibWithLoop(90))
+}
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibWithLoop(90) = 2880067194370816120
+```
+
+```notes
+7 = "`int` has 64 bits here; in 32 bits, fib(47) would not fit."
+12 = "Two calls: the tree doubles at each level."
+30 = "Already computed? Just read it: each fib(k) is computed once."
 ```
 
 # Deeper: what the interviewer digs into

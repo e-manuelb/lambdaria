@@ -165,6 +165,47 @@ total: R$ 3500
 30 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
 ```
 
+```python name=mochila.py
+nomes = ["Violão", "Rádio", "Notebook"]
+pesos = [1, 4, 3]
+valores = [1500, 3000, 2000]
+capacidade = 4
+
+# linha 0 e coluna 0 ficam com zero
+tabela = [[0] * (capacidade + 1)]
+for nome, peso, valor in zip(nomes, pesos, valores):
+    acima = tabela[-1]
+    linha = acima.copy()  # (A) sem o item
+    for w in range(peso, capacidade + 1):
+        # (B) item + melhor da sobra
+        linha[w] = max(acima[w], valor + acima[w - peso])
+    tabela.append(linha)
+    print(f"{nome:<9}" + "".join(f"{celula:6}" for celula in linha[1:]))
+
+# caminho de volta: mudou? o item entrou
+w = capacidade
+for i in range(len(nomes), 0, -1):
+    if tabela[i][w] != tabela[i - 1][w]:
+        print("leva", nomes[i - 1])
+        w -= pesos[i - 1]
+print(f"total: R$ {tabela[-1][capacidade]}")
+```
+
+```output
+Violão     1500  1500  1500  1500
+Rádio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violão
+total: R$ 3500
+```
+
+```notes
+10 = "Sem este item: o melhor que as linhas de cima já acharam neste espaço."
+13 = "A sobra é lida em `acima`: a linha de cima ainda não usou este item."
+20 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
+```
+
 ```panel
 kind = "table"
 title = "A receita aplicada à mochila"
@@ -328,6 +369,46 @@ hish x fish  subseq=3 substring=3 edicao=1
 27 = "Edição: paga 1 e fica com a operação mais barata."
 ```
 
+```python name=palavras.py
+from itertools import product
+
+
+def comparar(a, b):
+    m, n = len(a), len(b)
+    seq = [[0] * (n + 1) for _ in range(m + 1)]
+    sub = [[0] * (n + 1) for _ in range(m + 1)]
+    # a distância de edição começa com o custo de esvaziar cada prefixo
+    ed = [[i + j if 0 in (i, j) else 0 for j in range(n + 1)]
+          for i in range(m + 1)]
+    for i, j in product(range(1, m + 1), range(1, n + 1)):
+        if a[i - 1] == b[j - 1]:
+            seq[i][j] = seq[i - 1][j - 1] + 1
+            sub[i][j] = sub[i - 1][j - 1] + 1
+            ed[i][j] = ed[i - 1][j - 1]
+        else:
+            seq[i][j] = max(seq[i - 1][j], seq[i][j - 1])
+            sub[i][j] = 0
+            ed[i][j] = 1 + min(ed[i - 1][j - 1], ed[i - 1][j], ed[i][j - 1])
+    maior = max(map(max, sub))
+    print(f"{a} x {b}  subseq={seq[m][n]} substring={maior} edição={ed[m][n]}")
+
+
+for par in [("fosh", "fish"), ("fosh", "fort"), ("hish", "fish")]:
+    comparar(*par)
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edição=1
+fosh x fort  subseq=2 substring=2 edição=2
+hish x fish  subseq=3 substring=3 edição=1
+```
+
+```notes
+17 = "Subsequência: não ganha letra, mas não perde o que já tinha."
+18 = "Substring: o pedaço colado foi interrompido."
+19 = "Edição: paga 1 e fica com a operação mais barata."
+```
+
 ```panel
 kind = "list"
 title = "No backend"
@@ -477,6 +558,45 @@ celulas da tabela: 16004
 15 = "Cada item é um nível de pilha: com itens demais, a pilha estoura."
 ```
 
+```python name=mochila_memo.py
+from functools import cache
+
+PESOS = (1000, 4000, 3000)  # g
+VALORES = (1500, 3000, 2000)
+
+
+# melhor valor com os i primeiros itens em w
+@cache
+def melhor(i, w):
+    if i == 0 or w == 0:
+        return 0  # borda
+    peso = PESOS[i - 1]
+    resultado = melhor(i - 1, w)  # (A)
+    if peso <= w:
+        resultado = max(resultado, VALORES[i - 1] + melhor(i - 1, w - peso))
+    return resultado
+
+
+capacidade = 4000
+print(f"melhor: R$ {melhor(len(PESOS), capacidade)}")
+# chamadas no cache, bordas inclusas (i == 0 ou w == 0)
+estados = melhor.cache_info().currsize
+print(f"chamadas no cache: {estados}")
+print(f"células da tabela: {(len(PESOS) + 1) * (capacidade + 1):,}".replace(",", "."))
+```
+
+```output
+melhor: R$ 3500
+chamadas no cache: 10
+células da tabela: 16.004
+```
+
+```notes
+3 = "A mesma mochila, em gramas: a tabela teria 4.001 colunas por linha."
+8 = "O `@cache` anota cada resposta, com os argumentos como chave: na repetição, devolve sem recalcular."
+15 = "Cada item é um nível de pilha: com perto de mil itens, o Python lança `RecursionError`."
+```
+
 # Quando a tabela não cabe
 
 - Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
@@ -606,6 +726,37 @@ melhor: R$ 3500
 9 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
 11 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
 21 = "A resposta: o maior v com min_peso[v] <= cap."
+```
+
+```python name=mochila_por_valor.py
+from math import inf
+
+# pesos em mg, valores em centenas de R$
+pesos = [1_000_000, 4_000_000, 3_000_000]
+valores = [15, 30, 20]
+capacidade = 4_000_000
+soma = sum(valores)
+
+# min_peso[v]: menor peso que soma valor v
+min_peso = [0] + [inf] * soma
+for peso, valor in zip(pesos, valores):
+    for v in range(soma, valor - 1, -1):
+        min_peso[v] = min(min_peso[v], min_peso[v - valor] + peso)
+
+melhor = max(v for v, p in enumerate(min_peso) if p <= capacidade)
+print(f"colunas: {soma + 1} em vez de {capacidade + 1:,}".replace(",", "."))
+print(f"melhor: R$ {melhor * 100}")
+```
+
+```output
+colunas: 66 em vez de 4.000.001
+melhor: R$ 3500
+```
+
+```notes
+10 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+12 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+15 = "A resposta: o maior v com min_peso[v] <= capacidade."
 ```
 
 ## ideia.md

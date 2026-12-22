@@ -37,6 +37,11 @@ track = "python"
 name = "selecao.py"
 command = "python3 selecao.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "selecao.go"
+command = "go run selecao.go"
+
 [[chapters]]
 index = 2
 
@@ -67,6 +72,11 @@ track = "python"
 name = "pivo_sorteado.py"
 command = "python3 pivo_sorteado.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "pivo_sorteado.go"
+command = "go run pivo_sorteado.go"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -96,6 +106,11 @@ command = "cargo run --bin merge_sort"
 track = "python"
 name = "merge_sort.py"
 command = "python3 merge_sort.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "merge_sort.go"
+command = "go run merge_sort.go"
 
 [[chapters]]
 index = 4
@@ -152,6 +167,32 @@ role = "example"
 lang = "python"
 command = "python3 pedidos.py"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "pedidos.go"
+role = "example"
+lang = "go"
+command = "go run pedidos.go"
+
+[[chapters.variants.files]]
+name = "incidente-busca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
 [[chapters]]
 index = 5
 extra = true
@@ -176,3 +217,8 @@ command = "cargo run --bin merge_k"
 track = "python"
 name = "merge_k.py"
 command = "python3 merge_k.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "merge_k.go"
+command = "go run merge_k.go"

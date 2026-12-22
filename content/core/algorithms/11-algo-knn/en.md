@@ -184,6 +184,48 @@ K=15: grapefruit (3x12)
 45 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
 ```
 
+```python name=neighbors.py
+from math import dist
+
+
+ORANGES = [
+    (9.7, 4.9), (9.8, 5.4), (10.8, 3.5), (6.6, 4.0), (7.3, 4.7),
+    (6.3, 3.8), (7.5, 6.0), (5.6, 5.0), (6.2, 4.5), (9.1, 2.2),
+    (7.3, 3.5), (9.0, 3.4), (9.7, 4.4), (9.7, 2.6), (12.2, 6.4),
+]
+GRAPEFRUITS = [
+    (10.2, 8.9), (12.7, 4.8), (13.4, 5.6), (13.2, 5.6), (13.5, 8.1),
+    (12.2, 6.8), (14.9, 7.7), (12.9, 7.0), (11.7, 7.3), (12.8, 6.6),
+    (12.4, 6.3), (10.3, 6.9), (12.7, 6.2), (13.9, 7.3), (8.6, 4.6),
+]
+FRUITS = ([(p, "orange") for p in ORANGES]
+          + [(p, "grapefruit") for p in GRAPEFRUITS])
+
+
+def knn(query, k):
+    nearest = sorted(FRUITS, key=lambda f: dist(f[0], query))[:k]
+    oranges = sum(kind == "orange" for _, kind in nearest)
+    vote = "orange" if oranges > k - oranges else "grapefruit"
+    return f"{vote} ({oranges}x{k - oranges})"
+
+
+for k in (1, 3, 5, 15):
+    print(f"K={k}: {knn((12.0, 6.2), k)}")
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+7 = "The last orange is the stray one (12.2; 6.4), in the middle of the grapefruits. The new fruit lands right next to it."
+19 = "Sorting everything is O(n log n). Ch. 3 does better."
+26 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
+```
+
 # The ruler decides who is a neighbor
 
 - The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
@@ -338,6 +380,62 @@ norm: grapefruit (1x4)
 ```notes
 27 = "Min and max come from the known fruits, the history. The query fruit goes through the same ruler."
 36 = "Nothing changed in the fruit, only the unit, and the answer flipped."
+```
+
+```python name=scale.py
+from math import dist
+
+# (size cm, redness 0-10)
+ORANGES = [
+    (9.7, 4.9), (9.8, 5.4), (10.8, 3.5), (6.6, 4.0), (7.3, 4.7),
+    (6.3, 3.8), (7.5, 6.0), (5.6, 5.0), (6.2, 4.5), (9.1, 2.2),
+    (7.3, 3.5), (9.0, 3.4), (9.7, 4.4), (9.7, 2.6), (12.2, 6.4),
+]
+GRAPEFRUITS = [
+    (10.2, 8.9), (12.7, 4.8), (13.4, 5.6), (13.2, 5.6), (13.5, 8.1),
+    (12.2, 6.8), (14.9, 7.7), (12.9, 7.0), (11.7, 7.3), (12.8, 6.6),
+    (12.4, 6.3), (10.3, 6.9), (12.7, 6.2), (13.9, 7.3), (8.6, 4.6),
+]
+FRUITS = ([(p, "orange") for p in ORANGES]
+          + [(p, "grapefruit") for p in GRAPEFRUITS])
+
+
+def knn(query, k, rulers):
+    def measure(point):
+        return tuple(ruler(x) for ruler, x in zip(rulers, point))
+
+    target = measure(query)
+    nearest = sorted(FRUITS, key=lambda f: dist(measure(f[0]), target))[:k]
+    oranges = sum(kind == "orange" for _, kind in nearest)
+    vote = "orange" if oranges > k - oranges else "grapefruit"
+    return f"{vote} ({oranges}x{k - oranges})"
+
+
+def min_max(column):
+    low, high = min(column), max(column)
+    return lambda x: (x - low) / (high - low)
+
+
+def same(x):
+    return x
+
+
+sizes, colors = zip(*(point for point, _ in FRUITS))
+fruit = (9.0, 8.0)
+print("cm:  ", knn(fruit, 5, (same, same)))
+print("mm:  ", knn(fruit, 5, (lambda x: x * 10, same)))
+print("norm:", knn(fruit, 5, (min_max(sizes), min_max(colors))))
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+30 = "Min and max come from the known fruits, the history. The query fruit goes through the same ruler."
+41 = "Nothing changed in the fruit, only the unit, and the answer flipped."
 ```
 
 ## incidente-similares.log
@@ -550,6 +648,50 @@ votes: 4 orange x 1 grapefruit
 60 = "Leaves from the farthest to the nearest: it is the max-heap order."
 ```
 
+```python name=neighbors_heap.py
+import heapq
+from math import sqrt
+
+# the mystery fruit: 10.4 cm, redness 5.4
+X, Y = 10.4, 5.4
+KNOWN = [
+    (9.8, 5.4, "orange"), (12.7, 6.2, "grapefruit"),
+    (9.7, 4.9, "orange"), (9.7, 4.4, "orange"),
+    (10.3, 6.9, "grapefruit"), (10.8, 3.5, "orange"),
+]
+K = 5
+
+# heapq is a min-heap: store -distance² so the farthest stays on top
+heap = []
+for cm, color, kind in KNOWN:
+    d2 = (cm - X) ** 2 + (color - Y) ** 2  # no root, same order
+    heapq.heappush(heap, (-d2, kind))
+    if len(heap) > K:  # went past K? the worst (the top) leaves
+        heapq.heappop(heap)
+
+oranges = 0
+while heap:  # leaves from the farthest to the nearest
+    negative, kind = heapq.heappop(heap)
+    oranges += kind == "orange"
+    print(f"{kind} at {sqrt(-negative):.2f}")
+print(f"votes: {oranges} orange x {K - oranges} grapefruit")
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 1.22
+orange at 0.86
+orange at 0.60
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+16 = "No square root: if a < b, √a < √b. The root only comes in to print."
+17 = "The negative distance turns the min-heap into a max-heap: the farthest stays on top."
+22 = "Leaves from the farthest to the nearest: it is the max-heap order."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -688,6 +830,38 @@ d=1000 far/near = 1.13
 40 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
 ```
 
+```python name=dimensions.py
+from math import dist
+from random import Random
+
+
+# 1,000 random points and a query
+def ratio(d):
+    rnd = Random(42)
+
+    def point():
+        return [rnd.random() for _ in range(d)]
+
+    query = point()
+    distances = [dist(query, point()) for _ in range(1000)]
+    return max(distances) / min(distances)
+
+
+for d in (2, 10, 100, 1000):
+    print(f"d={d:<4} far/near = {ratio(d):.2f}")
+```
+
+```output
+d=2    far/near = 322.01
+d=10   far/near = 3.90
+d=100  far/near = 1.44
+d=1000 far/near = 1.10
+```
+
+```notes
+14 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
+```
+
 # Going deeper: millions of vectors
 
 - With tens of millions of vectors, brute force O(n·d) blows the latency; an ANN index looks at only a fraction and trades a little recall for speed.
@@ -815,6 +989,34 @@ doc2: |q-d|^2=0.3834  2-2cos=0.3834
 
 ```notes
 25 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```python name=unit_vectors.py
+from math import hypot, sumprod
+
+
+# vector divided by its own length: |v| = 1
+def unit(*v):
+    length = hypot(*v)
+    return [x / length for x in v]
+
+
+q = unit(3, 4, 0)
+docs = [unit(4, 3, 0), unit(0, 1, 1), unit(1, 1, 1)]
+for i, doc in enumerate(docs):
+    d2 = sum((a - b) ** 2 for a, b in zip(q, doc))
+    cos = sumprod(q, doc)
+    print(f"doc{i}: |q-d|²={d2:.4f}  2-2cos={2 - 2 * cos:.4f}")
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+7 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel
