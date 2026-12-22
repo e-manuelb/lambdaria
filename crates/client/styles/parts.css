@@ -434,7 +434,8 @@
   /* The same with no words for a screen reader, where that is known. */
   content: "λ" / "";
   color: var(--teal);
-  font: 400 16px / 1 var(--font-mono);
+  /* The one of the project's fonts with Greek letters. */
+  font: 600 16px / 1 var(--font-title);
 }
 /* The ring goes around the whole box, not the text alone. */
 .ui-input:focus-within {
@@ -486,8 +487,9 @@
 .ui-error > .ui-glyph > .ui-ico {
   margin-top: 6px;
 }
-/* iOS zooms into a field with smaller letters. */
-@media (max-width: 699px) {
+/* iOS zooms into a field with smaller letters, also with the phone on its
+   side, which is wider than 699px. */
+@media (max-width: 699px), (pointer: coarse) {
   .ui-input > input {
     font-size: 16px;
   }
