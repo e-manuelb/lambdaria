@@ -1485,10 +1485,17 @@ student. Keeping the mode with this rule is the Tech Lead's decision.
 
 Job time on the four-CPU `ubuntu-24.04` runner:
 
-- warm (all caches restored): 1 min 51 s, under the 2 min budget;
-- cold (nothing cached): about 4 min 30 s, an estimate (a first green run of
-  5 min 41 s minus its temporary recording step of 77 s), of which the LLVM
-  download and extraction take 2 min 45 s; the budget is 6 min.
+- warm (all caches restored): 1 min 19 s, under the 2 min budget;
+- only the LLVM cache empty: 2 min 56 s, of which the LLVM download and
+  extraction take 1 min 49 s;
+- cold (nothing cached): not measured on the job as it is now. An earlier,
+  slower form of the job gives about 4 min 30 s (a first green run of
+  5 min 41 s minus its temporary recording step of 77 s), with 2 min 45 s
+  for the LLVM download and extraction; the budget is 6 min.
+
+Two choices keep the warm job short: the timeout test gives its run a limit
+of 2 s instead of the runner's 30 s, and the example steps run the dev build
+of the tool, which the tests have already compiled.
 
 Per example, measured on the fixtures: a C build takes 0.05 to 0.3 s, a C++
 build 1.6 to 2.2 s, and 5 to 11 s with `doctest.h`, `json.hpp` or
