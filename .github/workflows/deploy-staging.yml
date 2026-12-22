@@ -9,18 +9,19 @@ on:
     types: [completed]
     branches: [main]
 
-# One deploy at a time; a running deploy is never cancelled. (A newer run
-# waiting in the queue replaces an older waiting one.)
+# One deploy at a time; a running deploy is never cancelled. A newer run
+# waiting in the queue replaces an older waiting one, which GitHub shows as
+# cancelled. A run whose `ci` did not succeed (a cancelled one, mostly) gets
+# a group of its own: in the shared group it would replace a waiting deploy
+# of a green commit and then do nothing.
 #
-# A run deploys only the commit that is the head of main, checked twice:
-# by the `fresh` job before the image is built, and again in the `server`
-# job before anything on the VM changes. The `ci` run of an older commit
-# can finish after main has moved on; its image has an older content/ than
-# the newest quiz the VM fetches, so the import could refuse the pair
-# (docs/deploy.md "Stale commits are skipped"). A skipped run is green and
-# shows a warning; the run of the newer commit deploys it.
+# A run publishes its commit unless staging already has a newer one
+# (.github/scripts/deploy-gate.sh, docs/deploy.md "Which commit is
+# published"). One that publishes nothing fails, never a green run.
 concurrency:
-  group: deploy-staging
+  group: >-
+    ${{ github.event.workflow_run.conclusion == 'success' && 'deploy-staging'
+    || format('deploy-staging-idle-{0}', github.run_id) }}
   cancel-in-progress: false
 
 # Each job asks for exactly the permissions it needs.
@@ -42,38 +43,12 @@ env:
   WRANGLER_VERSION: 4.170.0
 
 jobs:
-  # Is SHA still the head of main? A failure to read the head fails the
-  # run instead of skipping it silently.
-  fresh:
-    name: still the head of main
+  image:
+    name: server image (linux/arm64)
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      fresh: ${{ steps.head.outputs.fresh }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
-          persist-credentials: false
-
-      - name: Compare with the head of main
-        id: head
-        run: |
-          result=$(.github/scripts/deploy-is-head.sh)
-          echo "$result"
-          grep -E '^fresh=(true|false)$' <<< "$result" >> "$GITHUB_OUTPUT"
-
-  image:
-    name: server image (linux/arm64)
-    needs: fresh
-    # Skipped (and so `server` and `client` too) when main moved on.
-    if: needs.fresh.outputs.fresh == 'true'
     # Native ARM runner: no QEMU emulation, which makes Rust builds very slow.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -116,58 +91,35 @@ jobs:
       contents: read
       # Lets the VM pull the image with this job's short-lived token.
       packages: read
-    outputs:
-      # `true` only when the re-check below found SHA still the head.
-      deployed: ${{ steps.recheck.outputs.fresh }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
+          # The full history, to compare SHA with the published commit.
+          fetch-depth: 0
           persist-credentials: false
 
-      # The host, user and keys come only from secrets and go only into
-      # files, never into the log. StrictHostKeyChecking=yes refuses any host
-      # key other than the one in STAGING_SSH_KNOWN_HOSTS.
       - name: Configure SSH
         env:
           SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
           SSH_USER: ${{ secrets.STAGING_SSH_USER }}
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          install -m 600 /dev/null ~/.ssh/staging_key
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/staging_key
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          {
-            echo "Host staging"
-            echo "  HostName ${SSH_HOST}"
-            echo "  User ${SSH_USER}"
-            echo "  IdentityFile ~/.ssh/staging_key"
-            echo "  IdentitiesOnly yes"
-            echo "  StrictHostKeyChecking yes"
-            echo "  UserKnownHostsFile ~/.ssh/known_hosts"
-            echo "  LogLevel ERROR"
-          } > ~/.ssh/config
-          chmod 600 ~/.ssh/config
+        run: .github/scripts/staging-ssh.sh
 
-      # The image build takes minutes, and main can move meanwhile: check
-      # again, here, right before the first step that touches the VM. If
-      # main moved on, every step that uploads, installs, fetches the quiz,
-      # imports, restarts or checks the server is skipped (each has the
-      # `if` below), so is the `client` job, and the run stays green with
-      # the warning: the newer run deploys its commit.
-      - name: Re-check that this is still the head of main
-        id: recheck
+      # Before the first step that changes the VM. If SHA may not be
+      # published, this fails and every step below, and the client job, is
+      # skipped.
+      - name: Check that this commit may be published
+        id: gate
         run: |
-          result=$(.github/scripts/deploy-is-head.sh)
+          result=$(.github/scripts/deploy-gate.sh) || { echo "$result"; exit 1; }
           echo "$result"
-          grep -E '^fresh=(true|false)$' <<< "$result" >> "$GITHUB_OUTPUT"
+          grep -E '^quiz_before=[0-9]*$' <<< "$result" >> "$GITHUB_OUTPUT"
 
       # New files go to .incoming/ first, never straight into place, so a bad
       # certificate or Caddyfile can't break the running Caddy.
       - name: Upload stack files and origin certificate
-        if: steps.recheck.outputs.fresh == 'true'
         env:
           ORIGIN_CERT: ${{ secrets.STAGING_ORIGIN_CERT }}
           ORIGIN_KEY: ${{ secrets.STAGING_ORIGIN_KEY }}
@@ -192,7 +144,6 @@ jobs:
       # The owners' pattern has no `*`, as in the server: it would make every
       # player an owner. That secret is optional: without it, nobody is one.
       - name: Upload the server settings
-        if: steps.recheck.outputs.fresh == 'true'
         env:
           GH_CLIENT_ID: ${{ secrets.STAGING_GITHUB_CLIENT_ID }}
           GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
@@ -240,7 +191,6 @@ jobs:
       # any letters and digits there, and a bucket name is lowercase
       # letters, digits and hyphens.
       - name: Upload the backup settings
-        if: steps.recheck.outputs.fresh == 'true'
         env:
           R2_ACCOUNT_ID: ${{ secrets.STAGING_R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
@@ -277,7 +227,6 @@ jobs:
       # throwaway container; only then are the files moved into place. On
       # failure this step fails and the running stack is left as it was.
       - name: Validate and install the configuration
-        if: steps.recheck.outputs.fresh == 'true'
         run: |
           ssh staging 'cd /opt/lambdaria && bash install.sh'
           # shellcheck disable=SC2029 # SHA is meant to expand here, not on the VM.
@@ -288,7 +237,6 @@ jobs:
       # (docs/deploy.md "The quiz"). A public key is not a secret; only the
       # .pub file is read here, never the private key.
       - name: Show the quiz deploy key (public)
-        if: steps.recheck.outputs.fresh == 'true'
         run: |
           ssh staging 'cd /opt/lambdaria && cat quiz-key.pub && ssh-keygen -lf quiz-key.pub'
 
@@ -296,8 +244,12 @@ jobs:
       # quiz/ as it was and succeeds; the import then writes lessons only.
       # Any other failure (a changed GitHub host key, no network) fails here.
       - name: Fetch the quiz
-        if: steps.recheck.outputs.fresh == 'true'
-        run: ssh staging 'cd /opt/lambdaria && bash fetch-quiz.sh'
+        env:
+          # Empty, or the commit time of SHA when main is already past it.
+          QUIZ_BEFORE: ${{ steps.gate.outputs.quiz_before }}
+        run: |
+          # shellcheck disable=SC2029 # QUIZ_BEFORE (digits) expands here.
+          ssh staging "cd /opt/lambdaria && QUIZ_BEFORE='${QUIZ_BEFORE}' bash fetch-quiz.sh"
 
       # The token reaches the VM only on stdin, for `docker login`, and the VM
       # logs out again whatever happens, so no usable credential stays there.
@@ -314,7 +266,6 @@ jobs:
       # containers of services no longer in compose.yml, so the backup
       # containers are left alone here.
       - name: Pull, import the content and restart
-        if: steps.recheck.outputs.fresh == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -336,14 +287,12 @@ jobs:
       # script prints its diagnostics (container state, OOM kill, logs,
       # memory; no settings or secrets) and this step only warns.
       - name: Start the backup service
-        if: steps.recheck.outputs.fresh == 'true'
         run: |
           if ! ssh staging 'bash -s' < deploy/staging/start-backup.sh; then
             echo "::warning::The backup service did not start; see the diagnostics above. The server is not affected."
           fi
 
       - name: Check /health through Cloudflare
-        if: steps.recheck.outputs.fresh == 'true'
         run: |
           # The expected version is read from the code being deployed, so a
           # protocol bump needs no edit here.
@@ -359,7 +308,6 @@ jobs:
       # The staging image is a release build without the `dev-login`
       # feature (ADR 023): the dev login route must not exist there.
       - name: Check there is no dev login
-        if: steps.recheck.outputs.fresh == 'true'
         run: |
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
             --retry 5 --retry-delay 3 "${API_URL}/auth/dev?login=check")
@@ -374,8 +322,6 @@ jobs:
     name: client (Cloudflare Worker)
     # After the server, so the new client never talks to an old server.
     needs: server
-    # Skipped when the server job's re-check found main had moved on.
-    if: needs.server.outputs.deployed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -412,6 +358,25 @@ jobs:
 
       - name: Check asset sizes
         run: tools/runtimes/check-sizes.sh crates/client/dist
+
+      # "Re-run failed jobs" can run this job of an old run on its own, so
+      # it checks that the server still runs this commit.
+      - name: Configure SSH
+        env:
+          SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
+          SSH_USER: ${{ secrets.STAGING_SSH_USER }}
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+        run: .github/scripts/staging-ssh.sh
+
+      - name: Check that the server still runs this commit
+        env:
+          REQUIRE_PUBLISHED: "1"
+        run: .github/scripts/deploy-gate.sh
+
+      - name: Remove SSH files
+        if: always()
+        run: rm -rf ~/.ssh
 
       - name: Deploy to the Worker
         working-directory: crates/client

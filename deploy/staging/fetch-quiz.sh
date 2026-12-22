@@ -9,9 +9,13 @@
 #   - github_known_hosts, GitHub's published host keys, with
 #     StrictHostKeyChecking=yes: any other host key stops the fetch.
 #
-# The first time it makes a shallow clone into a temporary directory inside
-# the container and copies it into quiz/ only once the clone succeeded; after
-# that it fetches the newest commit of main (depth 1) and resets to it.
+# The first time it clones main into a temporary directory inside the
+# container and copies it into quiz/ only once the clone succeeded; after
+# that it fetches main and resets to it.
+#
+# QUIZ_BEFORE (Unix seconds, or empty) picks an older quiz: the newest commit
+# of main not after that time. The deploy sets it when it publishes a commit
+# that main has already passed, so old content doesn't meet a newer quiz.
 #
 # Until the owner adds quiz-key.pub as a deploy key of lambdaria-quiz, GitHub
 # refuses the key. That is expected, not an error: the script prints one
@@ -30,6 +34,11 @@ cd "${LAMBDARIA_DIR:-/opt/lambdaria}"
 git_image=alpine/git:v2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec
 repo=git@github.com:e-manuelb/lambdaria-quiz.git
 branch=main
+before=${QUIZ_BEFORE:-}
+if ! [[ "$before" =~ ^[0-9]*$ ]]; then
+  echo "::error::QUIZ_BEFORE must be Unix seconds or empty"
+  exit 1
+fi
 
 for file in quiz-key github_known_hosts; do
   if [ ! -s "$file" ]; then
@@ -53,15 +62,28 @@ set -eu
 umask 022
 git="git -c safe.directory=/quiz"
 if [ -d /quiz/.git ]; then
-  $git -C /quiz fetch --quiet --depth 1 origin "$BRANCH"
+  # An earlier deploy left a shallow clone: get the history once.
+  if [ "$($git -C /quiz rev-parse --is-shallow-repository)" = true ]; then
+    $git -C /quiz fetch --quiet --unshallow origin "$BRANCH"
+  else
+    $git -C /quiz fetch --quiet origin "$BRANCH"
+  fi
   $git -C /quiz reset --quiet --hard "origin/$BRANCH"
   $git -C /quiz clean --quiet -ffdx
 elif [ -n "$(ls -A /quiz)" ]; then
   echo "quiz/ is not empty and is not a clone; empty it by hand (docs/deploy.md)" >&2
   exit 2
 else
-  git clone --quiet --depth 1 --single-branch --branch "$BRANCH" "$REPO" /tmp/quiz
+  git clone --quiet --single-branch --branch "$BRANCH" "$REPO" /tmp/quiz
   cp -a /tmp/quiz/. /quiz/
+fi
+if [ -n "$BEFORE" ]; then
+  commit=$($git -C /quiz rev-list -1 --first-parent --before="@$BEFORE" "origin/$BRANCH")
+  if [ -z "$commit" ]; then
+    echo "no quiz commit is as old as the deployed commit" >&2
+    exit 3
+  fi
+  $git -C /quiz reset --quiet --hard "$commit"
 fi
 chown -R "$OWNER" /quiz
 git -c safe.directory=/quiz -C /quiz log -1 --format="quiz at %h (%cs)"
@@ -78,6 +100,7 @@ docker run --rm \
   --volume "$PWD/quiz:/quiz" \
   --env "REPO=$repo" \
   --env "BRANCH=$branch" \
+  --env "BEFORE=$before" \
   --env "OWNER=$(id -u):$(id -g)" \
   --env "GIT_SSH_COMMAND=ssh -i /run/quiz/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/quiz/known_hosts" \
   --entrypoint sh "$git_image" -c "$inner" \
@@ -96,5 +119,5 @@ if grep -Eq 'Permission denied \(publickey\)|ERROR: Repository not found' "$log_
 fi
 
 cat "$log_dir/git.log" >&2
-echo "::error::fetching the quiz failed (exit ${status}); quiz/ was left as it was"
+echo "::error::fetching the quiz failed (exit ${status}); nothing is imported"
 exit 1

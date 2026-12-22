@@ -179,7 +179,7 @@ expose the account name.
 | `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
 | `quiz-key` | `install.sh`, **once**, on the first deploy with the content import; never overwritten (mode 600). The private half of the quiz deploy key; it never leaves the VM and is never printed |
 | `quiz-key.pub` | `install.sh`, together with `quiz-key` (mode 644). The public half, printed by each deploy |
-| `quiz/` | `fetch-quiz.sh`, on each deploy: a shallow clone of `e-manuelb/lambdaria-quiz` `main`, mounted read-only at `/quiz` in the import. Empty until the deploy key is authorized |
+| `quiz/` | `fetch-quiz.sh`, on each deploy: a clone of `e-manuelb/lambdaria-quiz` `main` (or an older commit of it, see "Which commit is published"), mounted read-only at `/quiz` in the import. Empty until the deploy key is authorized |
 | `fetch-quiz.sh` | each deploy, from `deploy/staging/`, after validation (mode 755) |
 | `github_known_hosts` | each deploy, from `deploy/staging/`, after validation (mode 644): GitHub's published SSH host keys, the only ones `fetch-quiz.sh` accepts |
 
@@ -271,10 +271,11 @@ printed) and authorize the new public key as above.
 `fetch-quiz.sh` runs `git` in `alpine/git` pinned by digest (the same image
 as the key), with the key and `github_known_hosts` mounted read-only and
 `StrictHostKeyChecking=yes`: a GitHub host key other than the published ones
-stops the fetch and fails the deploy. The first time it makes a shallow
-clone of `main` in a temporary directory and copies it into `quiz/` only
-when the clone succeeded; after that it runs `git fetch --depth 1 origin
-main`, `git reset --hard origin/main` and `git clean -ffdx`. The files belong
+stops the fetch and fails the deploy. The first time it clones `main` into a
+temporary directory and copies it into `quiz/` only when the clone
+succeeded; after that it runs `git fetch origin main`, `git reset --hard
+origin/main` and `git clean -ffdx`. With `QUIZ_BEFORE` set, it then resets
+to the newest commit of `main` not after that time. The files belong
 to the `deploy` user and are readable by the import (uid 10001 in the image).
 
 If GitHub rotates a host key, the fetch fails with "REMOTE HOST
@@ -312,48 +313,52 @@ counted until the deploy that brings its public folder. Every other check
 error still stops the deploy. `check-quiz` in the quiz CI still treats such
 an entry as an error (ADR 029).
 
-### Stale commits are skipped
+### Which commit is published
 
 deploy-staging runs once for every `ci` run on `main`, and deploys the
-commit that run tested. When two merges land close together, the `ci` run
-of the older commit can finish after `main` has moved on. Its image carries
-the older `content/`, but `fetch-quiz.sh` always fetches the newest quiz
-`main`; content pairs merge quiz first, so the import could see a new quiz
-with old content and refuse it (as happened for the deploys of `dea55eb`
-and `c136dce`). Even when the import accepts, the run would put staging
-back to an older commit for a few minutes.
+commit that run tested. Merges come faster than `ci` finishes, so by then
+`main` has usually moved on; the run publishes its commit anyway. In the
+`server` job, before anything on the VM changes,
+`.github/scripts/deploy-gate.sh` reads the published commit (the image tag of
+the server container on the VM) and allows the commit only if it is that
+commit or a descendant of it. So staging never goes back, and every published
+commit has a green `ci`.
 
-So a run deploys a commit only while it is still the head of `main`
-(`.github/scripts/deploy-is-head.sh`, which asks `git ls-remote` for the
-head). It checks twice:
+**The quiz matches the commit.** If the commit is the head of `main`, the
+deploy fetches the newest quiz `main`. If `main` has moved on, it fetches the
+newest quiz commit not after the commit time of the deployed commit
+(`QUIZ_BEFORE`). Content pairs merge quiz first, so that quiz holds the pair
+of the deployed content and not those merged later. This is a time rule, not
+a recorded pairing: a quiz merged before the deployed commit whose public
+pull request merged after it is still included. A new master or boss is then
+skipped by the import; any other mismatch makes the import refuse, the run
+fails, and staging keeps what it had until the next green commit.
 
-- **Before the image** (the `fresh` job). If `main` moved on, `image`,
-  `server` and `client` are skipped.
-- **Again in the `server` job**, before the first step that touches the VM
-  (the image build takes minutes). If `main` moved on meanwhile, the
-  uploads, the configuration install, "Fetch the quiz", "Pull, import the
-  content and restart", the backup start, the health checks and the whole
-  `client` job are skipped. The VM keeps running what it ran.
+**A run that publishes nothing is never green:**
 
-Either way the run ends **green**, with a warning on its summary page
-(Actions › deploy-staging › the run › Annotations):
-`Skipping the staging deploy of <sha>: main is now at <head>; the run of
-the newer commit deploys it.` Nothing needs doing: the `ci` run of the
-newer commit triggers its own deploy, which waits for this one
-(`concurrency`). If that newer commit's `ci` fails, nothing deploys until
-the next green commit on `main`, as for any failing commit.
+| Run shows | Why |
+|---|---|
+| skipped | the `ci` run did not succeed |
+| cancelled | a newer run replaced it while it waited in the queue |
+| failed, "Not published: ..." | the commit is older than the published one, or the published commit or the head of `main` could not be read |
+| failed, another step | the deploy itself failed |
 
-If the head cannot be read (GitHub unreachable), the check fails the run
-instead of skipping it, so a broken deploy never looks like a skipped one.
-The script's tests (`.github/scripts/deploy-is-head-test.sh`, with a fake
-`git`) run in the `ci` workflow. To try it by hand:
+The client job checks again, right before the upload, that the server still
+runs its commit, so "Re-run failed jobs" on an old run cannot publish an old
+client. If the VM has no server container (a new or rebuilt VM), only the
+head of `main` is published: re-run its deploy.
 
-```sh
-SHA=$(git ls-remote https://github.com/e-manuelb/lambdaria.git refs/heads/main | cut -f1) \
-  GITHUB_REPOSITORY=e-manuelb/lambdaria .github/scripts/deploy-is-head.sh
-# ... is the head of main.
-# fresh=true
-```
+**How often staging updates.** `ci` and deploy-staging each use a GitHub
+concurrency group, which holds one running and one waiting run; a newer run
+replaces the waiting one. With merges every 10 minutes, `ci` on `main` still
+runs one commit after another, so a result arrives about every `ci` duration
+(22 to 35 minutes), and each green one is published a few minutes later,
+within the hour. Runs whose `ci` did not succeed use their own group, so
+they never replace a waiting deploy. A `ci` run that fails delays staging by
+one more run.
+
+The gate's tests (`.github/scripts/deploy-gate-test.sh`, with a fake `ssh`
+and `git ls-remote`) run in the `ci` workflow.
 
 ### The import check in the quiz CI
 
@@ -387,20 +392,14 @@ this way: the quiz pull request is then checked against its paired public
 pull request, not against an old `main`. On a push to quiz `main`, the
 checks run against public `main`.
 
-**Possible follow-up: pinning the quiz.** The deploy could fetch the quiz at
-a commit known to match the deployed public commit, instead of the newest
-quiz `main`. Nothing records that mapping today, so it would need a new pin
-(for example a file in this repository naming the quiz commit, updated by
-each content pair) and a rule for quiz-only changes. With stale deploys
-skipped and pairs checked in the quiz CI, it is not needed for now.
-
 ### A quiz-only change
 
 A commit to `lambdaria-quiz` triggers nothing here. It goes live with the
 **next staging deploy** (the next merge to `main` of this repository, or a
 re-run of the latest deploy run: Actions › deploy-staging › the latest run ›
 Re-run all jobs), which fetches the quiz and imports it (M3 plan, open
-question 4).
+question 4). A re-run picks up the newest quiz only while its commit is the
+head of `main` (see "Which commit is published").
 
 ## Backups
 
@@ -559,9 +558,9 @@ lambdaria-import-run-…`).
 commit (`git revert <sha>`, or GitHub's "Revert" button on the merged PR) and
 merge it once its CI is green. The revert becomes the head of `main`, so its
 deploy runs like any other and puts server and client back together. Do not
-re-run the deploy of an older commit: the "still the head of `main`" check
-([Stale commits are skipped](#stale-commits-are-skipped)) skips its jobs, and
-the run ends green without deploying anything.
+re-run the deploy of an older commit: it is older than the published one, so
+the run fails with "Not published" ([Which commit is
+published](#which-commit-is-published)) and changes nothing.
 
 **Manual, server only** (the image must still be on the VM or in GHCR):
 
