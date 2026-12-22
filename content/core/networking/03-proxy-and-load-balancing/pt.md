@@ -251,7 +251,7 @@ sem proxy: 198.51.100.9
 
 - O Nginx termina o TLS e repassa ao seu servidor Go em HTTP puro. Para o seu código, quem conectou foi o Nginx.
 - O IP do cliente e o https só chegam nos X-Forwarded-*. O Nginx os envia, e o seu código decide se acredita.
-- O 1º IP do X-Forwarded-For é o cliente que escreve. Leio da direita para a esquerda e confio só nos proxies da minha lista.
+- Quem escreve o 1º IP do X-Forwarded-For é o cliente. Leio da direita para a esquerda e confio só nos proxies da minha lista.
 
 ## ideia.md
 

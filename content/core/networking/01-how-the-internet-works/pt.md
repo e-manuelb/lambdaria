@@ -641,6 +641,7 @@ um cliente compartilhado: 1 conexao
 
 ```notes
 27 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
+29 = "Aqui as chamadas são em sequência. Com chamadas simultâneas, aumente `MaxIdleConnsPerHost`: o padrão guarda só 2 conexões ociosas por destino."
 32 = "Um `Transport` novo é um pool novo e vazio: 8 chamadas, 8 conexões. Um `&http.Client{}` sem `Transport` dividiria o `http.DefaultTransport`."
 ```
 
