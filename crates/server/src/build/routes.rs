@@ -470,7 +470,7 @@ async fn offer_incident(
             let needs_stage = incident.needs_stage;
             let won = islands_won(pool, catalog, account).await?;
             let passed = catalog.project(track).is_some_and(|track_project| {
-                rules::stage_views(track_project, &results, &won)
+                rules::stage_views(track_project, &results, &won, lang)
                     .iter()
                     .any(|stage| {
                         stage.n == needs_stage && matches!(stage.state, StageState::Passed { .. })
@@ -579,8 +579,8 @@ async fn islands_won(
     Ok(rules::islands_won(outline, &progress))
 }
 
-/// The language the account reads the incidents in; Portuguese when it has
-/// none saved.
+/// The language the account reads the stages and incidents in; Portuguese when it
+/// has none saved.
 fn account_lang(account: &Account) -> Lang {
     account
         .lang
@@ -590,7 +590,7 @@ fn account_lang(account: &Account) -> Lang {
 }
 
 /// `project` as the screen shows it, with its saved results and the
-/// incidents' titles in `lang`.
+/// texts of its stages and incidents in `lang`.
 async fn project_view(
     pool: &PgPool,
     catalog: &Catalog,
@@ -603,7 +603,7 @@ async fn project_view(
     // A track whose project left the catalog shows no stages.
     let stages = catalog
         .project(project.track)
-        .map(|track_project: &TrackProject| rules::stage_views(track_project, &results, won))
+        .map(|track_project: &TrackProject| rules::stage_views(track_project, &results, won, lang))
         .unwrap_or_default();
     let incidents = incident_views(catalog, lang, &repo, &results);
     let not_offered = not_offered(catalog, lang, &results);
