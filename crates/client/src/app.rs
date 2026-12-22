@@ -60,9 +60,7 @@ use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
-use crate::ui::notices::{
-    MAX_PHONE, MAX_WIDE, Notice as Progressed, NoticeAction, NoticeStack, Notices,
-};
+use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices, max_notices};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
 use crate::ui::replaced::ReplacedNotice;
@@ -140,6 +138,14 @@ fn card_profile(loaded: &Option<(PlayerId, BuildProfile)>, id: PlayerId) -> Opti
         .as_ref()
         .filter(|(of, _)| *of == id)
         .map(|(_, profile)| profile)
+}
+
+/// The window's width and height in CSS pixels right now.
+fn window_size() -> (f64, f64) {
+    // Book ch. 6 (`Option`): `and_then` goes on only with a number.
+    let px = |side: Result<JsValue, JsValue>| side.ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let window = window();
+    (px(window.inner_width()), px(window.inner_height()))
 }
 
 fn wide_now() -> bool {
@@ -591,7 +597,17 @@ pub fn App() -> impl IntoView {
     // `net.rs`; this effect only reacts to the status it reports, and the
     // `Welcome` after it restarts the chapter (`ChapterPlay::on_server`).
     Effect::new(move |_| {
-        if status.get() == ConnStatus::Disconnected {
+        let status = status.get();
+        // Any way of not being connected, a takeover too: the count waits
+        // for the next `Welcome`.
+        if !matches!(status, ConnStatus::Connected { .. }) {
+            scene_slot.with_value(|scene| {
+                if let Some(scene) = scene {
+                    scene.connection_lost();
+                }
+            });
+        }
+        if status == ConnStatus::Disconnected {
             chapter_play.update(|p| {
                 if let Some(p) = p {
                     p.on_disconnect();
@@ -2506,6 +2522,14 @@ pub fn App() -> impl IntoView {
             .collect::<Vec<_>>()
             .join(" ")
     };
+    // How many progress notices fit; turning the phone changes it.
+    let size = RwSignal::new(window_size());
+    let on_resize = window_event_listener(leptos::ev::resize, move |_| size.set(window_size()));
+    on_cleanup(move || on_resize.remove());
+    let max_shown = Memo::new(move |_| {
+        let (w, h) = size.get();
+        max_notices(w, h)
+    });
     let on_gesture = Callback::new(move |gesture: Gesture| {
         scene_slot.with_value(|slot| {
             if let Some(scene) = slot {
@@ -2556,7 +2580,7 @@ pub fn App() -> impl IntoView {
             {menu_view}
             <ToastLine lang=lang shown=toast stay_ms=toast_ms />
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
-                max=Signal::derive(move || if is_wide() { MAX_WIDE } else { MAX_PHONE })
+                max=max_shown.into()
                 panel_open=Signal::derive(move || lessons.with(Option::is_some)) />
             {replaced_view}
             {legal_view}

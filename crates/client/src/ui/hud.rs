@@ -15,6 +15,7 @@ use crate::net::ConnStatus;
 use crate::ui::chat::page_now_ms;
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Button, DrainBar, Mark, Notice, Panel};
+use crate::ui::toast::kept;
 
 /// What the player must know about the connection, with its mark; `None`
 /// while all is well.
@@ -175,7 +176,7 @@ pub fn DoorLine(
 ) -> impl IntoView {
     let shown = Memo::new(move |_| hud.with(|h| h.door));
     let notice = move || {
-        let (mark, text) = match shown.get()? {
+        Some(match shown.get()? {
             DoorNotice::Opening => (Mark::Loading, t(lang.get(), "door-entering")),
             // Book ch. 6 (`Option`): the refusal's reason while it is
             // fresh, else the generic line.
@@ -185,13 +186,17 @@ pub fn DoorLine(
                     .map_or_else(|| t(lang.get(), "door-rejected"), str::to_string);
                 (Mark::Icon(Icon::Warn), text)
             }
-        };
-        Some(view! { <Notice mark=mark live=false>{text}</Notice> })
+        })
     };
+    let drawn = Memo::new(move |before| kept(before, notice()));
     view! {
         <div class="toast" class:show=move || shown.with(Option::is_some) role="status"
             aria-live="polite">
-            {notice}
+            {move || {
+                drawn.get().map(|(mark, text)| {
+                    view! { <Notice mark=mark live=false>{text}</Notice> }
+                })
+            }}
         </div>
     }
 }

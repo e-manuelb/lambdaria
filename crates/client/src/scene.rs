@@ -1025,6 +1025,14 @@ impl Scene {
         self.crossing.borrow_mut().disconnected();
     }
 
+    /// The connection dropped: the count of players goes at once, without
+    /// waiting for a frame (a hidden tab has none), so the old one cannot
+    /// show between the reconnect and its `Welcome`.
+    pub fn connection_lost(&self) {
+        self.world.borrow_mut().connection_lost();
+        self.update_hud(now_ms());
+    }
+
     /// Moves the crossing along at `now`; once it lands, its held messages
     /// go to the app. The `borrow_mut` ends before the callback runs, since
     /// the messages come back into the scene.

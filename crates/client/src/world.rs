@@ -746,6 +746,9 @@ pub struct World {
     hidden: HashSet<PlayerId>,
     /// Who is typing, and until when their dots last (ms).
     typing: HashMap<PlayerId, f64>,
+    /// The connection dropped after the last `Welcome`: the players are
+    /// still drawn, but who is here now is unknown.
+    lost: bool,
 }
 
 impl World {
@@ -761,6 +764,7 @@ impl World {
             // reconnect leaves no ghosts behind.
             ServerMsg::Welcome { you, players, .. } => {
                 self.you = Some(you);
+                self.lost = false;
                 self.prediction.reset();
                 // A new room: no bubbles from the last one. The server
                 // sends this room's hidden list right after.
@@ -1084,11 +1088,20 @@ impl World {
         self.you
     }
 
+    /// The connection dropped. What is drawn stays; only the count goes,
+    /// until the next `Welcome` says who is here.
+    pub fn connection_lost(&mut self) {
+        self.lost = true;
+    }
+
     /// How many players are in your room, you included; `None` before
-    /// `Welcome`, when nobody is known yet.
+    /// `Welcome`, when nobody is known yet, and from a drop to the next one.
     pub fn here(&self) -> Option<u32> {
         // Book ch. 6 (`?` on an `Option`): with no `you` there is no room.
         self.you?;
+        if self.lost {
+            return None;
+        }
         // Book ch. 8 (hash maps) and ch. 13 (iterators): `values` walks the
         // players, `filter` drops who already left and only still fades out
         // on the screen, and `count` uses the iterator up.
@@ -1238,6 +1251,27 @@ mod tests {
         let new_room = std::iter::once(view(ANA, tile(1, 1))).chain(others);
         w.apply(welcome(new_room.collect()), 20.0);
         assert_eq!(w.here(), Some(121));
+    }
+
+    #[test]
+    fn no_count_between_a_drop_and_the_next_welcome() {
+        let mut w = room();
+        w.apply(joined(view(BIA, tile(3, 3))), 0.0);
+        assert_eq!(w.here(), Some(2));
+        w.connection_lost();
+        assert_eq!(w.here(), None);
+        // The world is still drawn as it was, and a late frame of the old
+        // room does not bring the count back.
+        assert_eq!(w.drawn(1.0).len(), 2);
+        assert_eq!(w.you(), Some(ANA));
+        w.apply(ServerMsg::Left { id: BIA }, 2.0);
+        assert_eq!(w.here(), None);
+        w.apply(welcome(vec![view(ANA, tile(10, 10))]), 10.0);
+        assert_eq!(w.here(), Some(1));
+        // Dropping before any `Welcome` is nothing special.
+        let mut new = World::new();
+        new.connection_lost();
+        assert_eq!(new.here(), None);
     }
 
     #[test]

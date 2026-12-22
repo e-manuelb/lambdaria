@@ -84,6 +84,16 @@ pub fn show(slot: RwSignal<Option<Shown>>, toast: Toast) {
     slot.set(Some(Shown { toast, n }));
 }
 
+/// What a notice line draws: the notice that shows `now` or, once it is
+/// gone, the one from `before`, so its text is still there while the line
+/// fades out (`.toast` in `styles/hud.css`, which then hides it from screen
+/// readers too). For a `Memo`, which gives its last value as `before`.
+pub fn kept<T: Clone>(before: Option<&Option<T>>, now: Option<T>) -> Option<T> {
+    // Book ch. 6 and 13 (`Option`, closures): `or_else` runs its closure
+    // only when there is no notice now.
+    now.or_else(|| before.cloned().flatten())
+}
+
 /// The notice line. It hides itself [`TOAST_MS`] after each new notice
 /// (or `stay_ms`, for the debug views that photograph it).
 #[component]
@@ -106,11 +116,12 @@ pub fn ToastLine(
             );
         }
     });
+    let drawn = Memo::new(move |before| kept(before, shown.get()));
     view! {
         <div class="toast safety" class:show=move || shown.with(Option::is_some) role="status"
             aria-live="polite">
             {move || {
-                shown.get().map(|Shown { toast, .. }| {
+                drawn.get().map(|Shown { toast, .. }| {
                     view! {
                         <Notice mark=Mark::Icon(toast.icon()) live=false>
                             {toast.text(lang.get())}
@@ -125,6 +136,16 @@ pub fn ToastLine(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notice_keeps_its_text_while_it_fades() {
+        // The value a memo of `kept` goes through as the notice comes and
+        // goes: only a new one replaces the text.
+        assert_eq!(kept(None::<&Option<u8>>, None), None);
+        assert_eq!(kept(Some(&None), Some(1)), Some(1));
+        assert_eq!(kept(Some(&Some(1)), None), Some(1));
+        assert_eq!(kept(Some(&Some(1)), Some(2)), Some(2));
+    }
 
     #[test]
     fn toast_texts_in_both_languages() {
