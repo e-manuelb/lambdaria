@@ -186,6 +186,10 @@ error: could not compile `mixed` (bin "mixed") due to 1 previous error
 2 = "The function returns an `Option`, but `parse` gives a `Result`. The two kinds of `?` do not mix."
 ```
 
+## incidente-porta-sumida.log
+
+{{quiz:c2-incident-1}}
+
 # Error conversion through `From`
 
 - `?` converts the error with `From` before it returns.
@@ -466,3 +470,7 @@ Ok(105)
 ## armadilha.rs
 
 {{quiz:c5-trap-1}}
+
+## incidente-estoque-nao-compila.log
+
+{{quiz:c5-incident-1}}
