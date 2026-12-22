@@ -147,7 +147,10 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Arquivista | Archivist | |
 | Astrônomo | Astronomer | |
 | Calculista | Structural Engineer | the engineer who sizes beams and loads |
+| Calibrador | Calibrator | |
+| Capataz | Foreman | as `Mestre de Obras`: a work-site boss |
 | Capitã | Captain | |
+| Carpinteiro | Carpenter | |
 | Carroceiro | Carter | |
 | Cartógrafa | Cartographer |  |
 | Cartógrafo | Cartographer | |
@@ -165,6 +168,7 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Dona | Ms. | a respectful "Mrs." before a first name; used by 14 NPCs |
 | Dra. | Dr. | |
 | Embaixador | Ambassador | |
+| Encanador | Plumber | |
 | Engenheira | Engineer | |
 | Enxertador | Grafter | |
 | Escriba | Scribe | |
@@ -205,6 +209,7 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Sinaleiro | Signalman | |
 | Síndico | Building Manager | |
 | Sorveteira | Ice-Cream Maker | |
+| Tecelã | Weaver | |
 | Técnico | Technician | |
 | Tesoureiro | Treasurer | |
 | Urbanista | Urban Planner | |
@@ -371,9 +376,11 @@ qualifier (above) is translated.
 | Haruki | Haruki | |
 | Henrik Dahl | Henrik Dahl | Career |
 | Inês | Inês | |
+| Ingrid Halvorsen | Ingrid Halvorsen | Career |
 | Kai | Kai | |
 | Kenji do Bonsai | Kenji of the Bonsai | |
 | Maggie Okafor | Maggie Okafor | Career |
+| Marcus Adeyemi | Marcus Adeyemi | Career |
 | Margot Lefèvre | Margot Lefèvre | Career |
 | Midori do Novelo | Midori of the Yarn | |
 | Nádia Barqueira | Nádia Barqueira | `Barqueira` is her nickname-surname |
