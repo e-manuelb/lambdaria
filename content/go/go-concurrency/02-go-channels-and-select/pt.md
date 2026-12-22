@@ -97,7 +97,7 @@ func main() {
 
 ```notes
 6 = "Um canal que não leva dado, só um sinal."
-14 = "A escrita em `total` é visível daqui."
+14 = "A escrita em `soma` é visível daqui."
 ```
 
 # Buffer, close e range
