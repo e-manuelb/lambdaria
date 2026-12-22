@@ -955,8 +955,8 @@ strict ===: false
 ```
 
 ```notes
-8 = "Same content, two objects: the Set keeps both."
-15 = "`===` says false, yet the Set finds it."
+9 = "Same content, two objects: the Set keeps both."
+14 = "`===` says false, yet the Set finds it."
 17 = "`==` converts the string to a number first."
 ```
 

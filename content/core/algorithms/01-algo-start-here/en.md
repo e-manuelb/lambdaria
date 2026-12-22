@@ -751,8 +751,8 @@ Set: 20000 steps, 3333 common
 ```
 
 ```notes
-16 = "One pass: O(n). This is where you pay the memory."
-21 = "Each lookup goes straight to the slot: O(1) on average."
+14 = "One pass: O(n). This is where you pay the memory."
+19 = "Each lookup goes straight to the slot: O(1) on average."
 ```
 
 # Going deeper: what the interviewer digs into

@@ -279,8 +279,8 @@ lista: 1 seta, 2 saltos ate pao
 ```
 
 ```notes
-9 = "De trás para frente, senão um item apaga o vizinho."
-22 = "O nó novo aponta para o antigo primeiro: ninguém anda."
+7 = "De trás para frente, senão um item apaga o vizinho."
+18 = "O nó novo aponta para o antigo primeiro: ninguém anda."
 ```
 
 ## armadilha.java
@@ -1170,8 +1170,8 @@ ciclo? true
 
 ```notes
 7 = "Guarde o próximo nó antes de virar a seta."
-23 = "O rápido dá dois passos a cada passo do lento."
-24 = "`===` pergunta se é o mesmo nó, não conteúdo igual."
+21 = "O rápido dá dois passos a cada passo do lento."
+22 = "`===` pergunta se é o mesmo nó, não conteúdo igual."
 ```
 
 ## armadilha.java

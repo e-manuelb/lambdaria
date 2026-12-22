@@ -292,8 +292,8 @@ last of 1000000: 20 guesses
 ```
 
 ```notes
-7 = "`Math.floor`: `/` on numbers keeps the fraction, and an index like 2.5 reads `undefined`."
-20 = "`Array.from` builds 1..n from the length."
+6 = "`Math.floor`: `/` on numbers keeps the fraction, and an index like 2.5 reads `undefined`."
+19 = "`Array.from` builds 1..n from the length."
 ```
 
 ## incidente-busca-cliente.log

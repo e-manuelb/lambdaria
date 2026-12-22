@@ -1104,7 +1104,7 @@ caption = "O `/lento` leva 3 s; o read timeout de 1 s desiste em 1 s."
 header = ["Prazo", "Sem ele"]
 rows = [
   ["connect", "o SO desiste em ~2 min, reenviando SYN (synchronize, sincronizar); fetch do Node: ~10 s"],
-  ["read", "a chamada fica presa"],
+  ["read", "espera minutos, ou para sempre"],
 ]
 ```
 

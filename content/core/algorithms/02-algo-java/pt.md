@@ -955,8 +955,8 @@ Set acha NaN: true
 ```
 
 ```notes
-8 = "Mesmo conteúdo, dois objetos: o Set guarda os dois."
-15 = "O `===` diz false, mas o Set o acha."
+9 = "Mesmo conteúdo, dois objetos: o Set guarda os dois."
+14 = "O `===` diz false, mas o Set o acha."
 17 = "O `==` converte a string em número antes."
 ```
 

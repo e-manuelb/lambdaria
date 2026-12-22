@@ -1104,7 +1104,7 @@ caption = "`/slow` takes 3 s; the 1 s read timeout gives up in 1 s."
 header = ["Deadline", "Without it"]
 rows = [
   ["connect", "the OS gives up after ~2 min, resending SYN (synchronize); Node fetch: ~10 s"],
-  ["read", "the call stays stuck"],
+  ["read", "it waits minutes, or forever"],
 ]
 ```
 

@@ -279,8 +279,8 @@ list: 1 arrow, 2 hops to bread
 ```
 
 ```notes
-9 = "Back to front, or an item overwrites its neighbor."
-22 = "The new node points to the old first one: nobody moves."
+7 = "Back to front, or an item overwrites its neighbor."
+18 = "The new node points to the old first one: nobody moves."
 ```
 
 ## armadilha.java
@@ -1170,8 +1170,8 @@ cycle? true
 
 ```notes
 7 = "Save the next node before turning the arrow."
-23 = "The fast one takes two steps for each step of the slow one."
-24 = "`===` asks whether it is the same node, not equal content."
+21 = "The fast one takes two steps for each step of the slow one."
+22 = "`===` asks whether it is the same node, not equal content."
 ```
 
 ## armadilha.java

@@ -751,8 +751,8 @@ Set: 20000 passos, 3333 comuns
 ```
 
 ```notes
-16 = "Uma passada: O(n). É aqui que você paga a memória."
-21 = "Cada consulta vai direto à gaveta: O(1) em média."
+14 = "Uma passada: O(n). É aqui que você paga a memória."
+19 = "Cada consulta vai direto à gaveta: O(1) em média."
 ```
 
 # Mais fundo: o que o entrevistador cava

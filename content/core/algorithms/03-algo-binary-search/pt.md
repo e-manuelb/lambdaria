@@ -292,8 +292,8 @@ ultimo de 1000000: 20 chutes
 ```
 
 ```notes
-7 = "`Math.floor`: `/` entre números guarda a fração, e um índice como 2.5 lê `undefined`."
-20 = "`Array.from` monta 1..n a partir do tamanho."
+6 = "`Math.floor`: `/` entre números guarda a fração, e um índice como 2.5 lê `undefined`."
+19 = "`Array.from` monta 1..n a partir do tamanho."
 ```
 
 ## incidente-busca-cliente.log
