@@ -1118,6 +1118,32 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), RunError> {
     Ok(())
 }
 
+/// The folder one example's classes run from: `own`, a copy in the run's
+/// work folder, or `cached` itself. A program can ask where its class came
+/// from, and the JVM answers URL-encoded, so the copy is used only when its
+/// path reads the same encoded: the cache's path may have a space or an
+/// accent (the user's home), and so may `TMPDIR`.
+fn run_classes(cached: &Path, own: PathBuf) -> Result<PathBuf, RunError> {
+    copy_dir(cached, &own)?;
+    // The JVM follows symbolic links before it builds the URL.
+    let real = own.canonicalize().map_err(|err| RunError::io(&own, &err))?;
+    Ok(if url_safe(&real) {
+        own
+    } else {
+        cached.to_path_buf()
+    })
+}
+
+/// Whether `path` has no character the JVM escapes in a `file:` URL.
+fn url_safe(path: &Path) -> bool {
+    // Book ch. 8 (strings): a path need not be UTF-8, so `to_str` returns
+    // an `Option`, and `bytes` walks the text one byte at a time.
+    path.to_str().is_some_and(|text| {
+        text.bytes()
+            .all(|byte| byte.is_ascii_graphic() && !b"\"#%<>?[\\]^`{|}".contains(&byte))
+    })
+}
+
 /// Stores one example's compile in the cache under `key`: written into a
 /// folder of this process first, then renamed, so a cut-off run never
 /// leaves half an entry.
@@ -1520,10 +1546,6 @@ impl Runner for KotlinRunner {
                 },
             );
         }
-        // Each example runs from a copy of its classes in the run's work
-        // folder. A program can ask where its class came from, and the JVM
-        // answers URL-encoded: the cache's path may have a space or an
-        // accent (the user's home), the work folder's does not.
         // Book ch. 8 (hash maps): `iter_mut` lends each value to be changed.
         for (index, prepared) in self.prepared.iter_mut() {
             if prepared.compiled.exit == 0 {
@@ -1531,8 +1553,7 @@ impl Runner for KotlinRunner {
                     .root
                     .join(super::rust::member_name(*index))
                     .join("run-classes");
-                copy_dir(&prepared.compiled.classes, &own)?;
-                prepared.compiled.classes = own;
+                prepared.compiled.classes = run_classes(&prepared.compiled.classes, own)?;
             }
         }
         Ok(())
@@ -1673,6 +1694,25 @@ mod tests {
             file_name: "preco.kt",
             root,
         }
+    }
+
+    #[test]
+    fn classes_do_not_move_to_a_folder_the_jvm_would_encode() {
+        let base =
+            std::env::temp_dir().join(format!("lambdaria-kt-classes-{}", std::process::id()));
+        let cached = base.join("cached");
+        fs::create_dir_all(&cached).expect("cache entry");
+        fs::write(cached.join("Door.class"), "x").expect("class");
+
+        for name in ["k tmp", "ktmp\u{e9}", "a%b", "a#b"] {
+            let ran_from = run_classes(&cached, base.join(name).join("run-classes"));
+            assert_eq!(ran_from.expect("folder"), cached, "{name}");
+        }
+
+        // A relative name keeps this half independent of `TMPDIR`; `+` is
+        // common in macOS temporary folders and is not encoded.
+        assert!(url_safe(Path::new("/var/folders/a+b_c/T/run-classes")));
+        fs::remove_dir_all(&base).expect("cleanup");
     }
 
     #[test]
