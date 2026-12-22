@@ -1152,7 +1152,7 @@ The counts are read from the C0 tagging table, as in C1–C5. The Conteúdo bot 
 
 **Files:**
 - Create `docs/manual-tests/c8-c-cpp-track.md`, the checklist below, rerun by QA Conteúdo whenever C/C++ content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C8 · C/C++: done", and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**
