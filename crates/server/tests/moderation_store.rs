@@ -238,7 +238,7 @@ async fn an_active_sanction_reads_back(pool: PgPool) {
     assert_eq!(
         active(&pool, ana).await.unwrap(),
         ActiveSanctions {
-            muted_until: None,
+            mute: None,
             ban: Some(OwnSanction {
                 kind: SanctionKind::Ban,
                 rule: ReportCategory::Harassment,
@@ -353,8 +353,9 @@ async fn a_mute_and_a_ban_are_active_together(pool: PgPool) {
     apply_now(&pool, &mute).await.unwrap();
     assert_eq!(active_ids(&pool).await.len(), 2);
     let now_active = active(&pool, ana).await.unwrap();
-    assert!(now_active.muted_until.is_some());
-    assert!(now_active.ban.is_some());
+    // Each reads back as its own kind.
+    assert_eq!(now_active.mute.unwrap().kind, SanctionKind::ChatMute);
+    assert_eq!(now_active.ban.unwrap().kind, SanctionKind::Ban);
 }
 
 #[sqlx::test]

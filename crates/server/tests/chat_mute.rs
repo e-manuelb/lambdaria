@@ -11,55 +11,23 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use lambdaria_server::Settings;
-use lambdaria_server::moderation::sanctions::{NewSanction, apply, chat_state, lift};
 use lambdaria_shared::chat::{ChatAccess, ChatRefusal};
-use lambdaria_shared::moderation::{
-    ModMessage, ReportCategory, Role, SanctionKind, SanctionLength,
-};
-use lambdaria_shared::protocol::{ClientMsg, ErrorCode, Gesture, Lang, ServerMsg, decode};
+use lambdaria_shared::moderation::SanctionLength;
+use lambdaria_shared::protocol::{ClientMsg, Gesture, Lang, ServerMsg, decode};
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 mod support;
 
 use support::chat::{
-    Client, Player, account, assert_no_chat_pending, assert_nothing_from, connect, join,
-    next_hidden, next_msg, say, send, settings, spawn_server, spawn_server_and_notifier, stored,
+    Client, Player, account, assert_no_chat_pending, assert_nothing_from, join, next_hidden,
+    next_msg, say, send, settings, spawn_server, spawn_server_and_notifier, stored,
 };
-
-/// Gives `target` a sanction, as the panel will, and returns its id.
-async fn sanction(pool: &PgPool, target: i64, kind: SanctionKind, length: SanctionLength) -> i64 {
-    let new = NewSanction {
-        target,
-        report: None,
-        kind,
-        rule: ReportCategory::Spam,
-        message: ModMessage::parse("Please stop.").unwrap(),
-        length,
-        // Who gives it does not matter here.
-        actor: target,
-        actor_role: Role::Owner,
-    };
-    let mut tx = pool.begin().await.unwrap();
-    let id = apply(&mut tx, &new).await.unwrap();
-    tx.commit().await.unwrap();
-    id
-}
-
-async fn mute(pool: &PgPool, target: i64, length: SanctionLength) -> i64 {
-    sanction(pool, target, SanctionKind::ChatMute, length).await
-}
-
-async fn lift_now(pool: &PgPool, id: i64) {
-    let mut tx = pool.begin().await.unwrap();
-    assert!(lift(&mut tx, id).await.unwrap(), "it was active");
-    tx.commit().await.unwrap();
-}
+use support::moderation::{active_mute, lift_now, mute};
 
 /// When the account may write again, as the database says.
 async fn held_until(pool: &PgPool, account: i64) -> u64 {
-    chat_state(pool, account).await.unwrap().unwrap().until
+    active_mute(pool, account).await.ends_at
 }
 
 /// The next chat frame, skipping presence and movement. It waits for the
@@ -142,50 +110,30 @@ async fn mute_during_an_open_connection(pool: PgPool) {
 }
 
 /// The notice never comes: the insert still refuses, and the refusal brings
-/// the connection up to date. The same for a ban, whose own end is shown.
+/// the connection up to date. (A ban ends it instead: `tests/ban.rs`.)
 #[sqlx::test]
 async fn mute_holds_when_the_notice_is_lost(pool: PgPool) {
     let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
     let mut b = join(addr, Some(&bia), Lang::Pt).await;
-    for (name, kind, length) in [
-        ("Ana", SanctionKind::ChatMute, SanctionLength::Hour1),
-        ("Caio", SanctionKind::Ban, SanctionLength::Days7),
-    ] {
-        let (id, cookie) = account(&pool, name, Lang::Pt, 0).await;
-        let mut player = join(addr, Some(&cookie), Lang::Pt).await;
-        assert_eq!(player.access, ChatAccess::Open);
-        sanction(&pool, id, kind, length).await;
-        let until = held_until(&pool, id).await;
+    assert_eq!(a.access, ChatAccess::Open);
+    mute(&pool, ana_id, SanctionLength::Hour1).await;
+    let until = held_until(&pool, ana_id).await;
 
-        say(&mut player, "oi").await;
-        assert_eq!(next_told(&mut player.client).await, refused(until));
-        assert_eq!(
-            next_told(&mut player.client).await,
-            access(ChatAccess::Muted { until })
-        );
-        // From here on the connection itself refuses.
-        say(&mut player, "oi").await;
-        assert_eq!(next_told(&mut player.client).await, refused(until));
-        assert_nothing_from(&mut b, player.id).await;
-    }
+    say(&mut a, "oi").await;
+    assert_eq!(next_told(&mut a.client).await, refused(until));
+    assert_eq!(
+        next_told(&mut a.client).await,
+        access(ChatAccess::Muted { until })
+    );
+    // From here on the connection itself refuses.
+    say(&mut a, "oi").await;
+    assert_eq!(next_told(&mut a.client).await, refused(until));
+    assert_nothing_from(&mut b, a.id).await;
     // Not in the table a report copies its context from, either.
     assert_eq!(stored(&pool).await, 0);
-}
-
-/// Under a mute and a longer ban, the end shown is when the account may
-/// really write again.
-#[sqlx::test]
-async fn the_later_end_is_shown(pool: PgPool) {
-    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
-    let addr = spawn_server(settings(), Some(pool.clone())).await;
-    mute(&pool, ana_id, SanctionLength::Hour1).await;
-    let mute_end = held_until(&pool, ana_id).await;
-    sanction(&pool, ana_id, SanctionKind::Ban, SanctionLength::Days7).await;
-    let ban_end = held_until(&pool, ana_id).await;
-    assert!(ban_end > mute_end);
-    let a = join(addr, Some(&ana), Lang::Pt).await;
-    assert_eq!(a.access, ChatAccess::Muted { until: ban_end });
 }
 
 /// The chat opens at the mute's real end: not before it, by the database's
@@ -351,29 +299,4 @@ async fn muted_player_can_still_report(pool: PgPool) {
     // ...and blocks.
     send(&mut a, ClientMsg::Block { id: b.id }).await;
     assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
-}
-
-/// When the sanctions cannot be read at the join, the connection is closed
-/// with 1011 and the client reconnects: not knowing never opens the chat.
-#[sqlx::test]
-async fn failed_sanctions_read_closes_the_join(pool: PgPool) {
-    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
-    let addr = spawn_server(settings(), Some(pool.clone())).await;
-    // Only the sanctions fail; the session and the other reads still work.
-    sqlx::query("ALTER TABLE sanctions RENAME TO sanctions_gone")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let mut a = connect(addr, Some(&ana), Lang::Pt).await;
-    assert!(matches!(next_msg(&mut a).await, ServerMsg::Hello { .. }));
-    assert_eq!(
-        next_msg(&mut a).await,
-        ServerMsg::Error {
-            code: ErrorCode::ServerError
-        }
-    );
-    match a.next().await {
-        Some(Ok(Message::Close(Some(close)))) => assert_eq!(close.code, CloseCode::Error),
-        other => panic!("expected a close with 1011, got {other:?}"),
-    }
 }

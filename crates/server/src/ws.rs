@@ -38,7 +38,7 @@ use tokio::sync::mpsc;
 use crate::auth::{self, AuthError};
 use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
-use crate::moderation::sanctions::{self, ChatHold};
+use crate::moderation::sanctions::{self, ChatHold, Standing};
 use crate::receipt::{self, KeyStore};
 use crate::room::{Command, DoorRefused};
 use crate::rooms::{Ended, Membership, Notice, Rooms, Seat};
@@ -48,6 +48,11 @@ use crate::{AppState, boss, chat, filter, progress, study};
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
 pub const CLOSE_PROTOCOL_MISMATCH: u16 = CLOSE_NO_RECONNECT;
+
+/// The close reason, with [`CLOSE_NO_RECONNECT`], of a connection whose
+/// account is banned (M9 Task 6). A client that does not know it stops and
+/// asks for a reload, as for a version mismatch.
+const CLOSE_REASON_BANNED: &str = "banned";
 
 /// How long the server waits, after sending its Close frame, for the
 /// client's Close to come back (RFC 6455 section 5.5.1). See
@@ -100,8 +105,8 @@ enum Player {
 struct Writer {
     account: i64,
     pool: PgPool,
-    /// A moderator's mute or ban (M9 Task 5); `None` without one, or once it
-    /// is over. Read by `handle` once the connection holds the account's
+    /// A moderator's mute (M9 Task 5); `None` without one, or once it is
+    /// over. Read by `handle` once the connection holds the account's
     /// seat. Only what the player is told: `chat::store` asks the database
     /// again for every message.
     mute: Option<Wait>,
@@ -194,7 +199,9 @@ pub async fn upgrade(
             // signed-in account always comes with a database).
             _ => Player::Guest { lang: query.lang() },
         },
-        Err(AuthError::NotSignedIn) => Player::Guest { lang: query.lang() },
+        // A banned account plays as a guest until the ban ends: the answer
+        // to a rule, not a failure, so nothing is logged.
+        Err(AuthError::NotSignedIn | AuthError::Banned) => Player::Guest { lang: query.lang() },
         // A database error must not lock anyone out: join as a guest.
         Err(error) => {
             tracing::error!("session lookup failed, joining as a guest: {error}");
@@ -846,9 +853,17 @@ async fn handle(
             // After the seat too: a sanction given or lifted from here on
             // sends a notice to this connection, which then reads again,
             // and an earlier one is already in this answer. Closed on
-            // failure, as above: not knowing never opens the chat.
-            match sanctions::chat_state(&writer.pool, writer.account).await {
-                Ok(hold) => writer.mute = hold.map(Wait::from),
+            // failure, as above: not knowing never lets a ban in, nor opens
+            // the chat.
+            // Book ch. 16 (shared state): `upgrade` saw no ban, but one may
+            // have been stored since. Whatever the order of the two tasks,
+            // either this read sees it or the notice comes to this seat.
+            match sanctions::standing(&writer.pool, writer.account).await {
+                Ok(Standing::Allowed { mute }) => writer.mute = mute.map(Wait::from),
+                Ok(Standing::Banned) => {
+                    refuse_banned(socket, seat, write_timeout).await;
+                    return;
+                }
                 Err(error) => {
                     tracing::error!("reading sanctions at join failed, closing: {error}");
                     refuse_join(socket, seat, write_timeout).await;
@@ -1007,6 +1022,10 @@ impl Session {
                 // instead of reconnecting and taking the seat back.
                 tracing::info!("closing a connection replaced by a newer one");
                 self.close(CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED).await;
+            }
+            Ended::Banned => {
+                tracing::info!("closing a connection of a banned account");
+                self.close(CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED).await;
             }
         }
         Next::Close
@@ -1481,15 +1500,18 @@ impl Session {
     }
 
     /// The database refused a message this connection had let through: the
-    /// account is under a sanction whose notice never came. Reads it, and
-    /// tells the sender why and that the chat is closed.
+    /// account is under a sanction whose notice never came. Reads it: a ban
+    /// ends the connection, and under a mute the sender is told why and that
+    /// the chat is closed.
     async fn refuse_sanctioned(&mut self) -> Next {
-        self.reload_sanctions().await;
+        if let Next::Close = self.reload_sanctions().await {
+            return Next::Close;
+        }
         let access = self.chat.access(tokio::time::Instant::now());
         let Some(reason) = access.refusal() else {
-            // The sanction ended in the meantime, or could not be read. The
-            // message was not stored either way: the sender may try again
-            // in a second, and the database decides again.
+            // The sanction ended in the meantime, but the message was not
+            // stored: the sender may try again in a second, and the database
+            // decides again.
             return self
                 .refuse_say(ChatRefusal::SlowDown {
                     retry_after_secs: 1,
@@ -1502,22 +1524,27 @@ impl Session {
         self.send(&ServerMsg::ChatAccess { access }).await
     }
 
-    /// Reads the account's mute or ban again. If that fails, the connection
-    /// keeps what it knew, so an error never opens a closed chat. Returns
-    /// whether it was read.
-    async fn reload_sanctions(&mut self) -> bool {
+    /// Reads the account's sanctions again: keeps its mute, or ends the
+    /// connection under a ban. If the read fails, the account may be banned,
+    /// so the connection closes with 1011, as a failed join does; the client
+    /// reconnects, and everything is read again.
+    async fn reload_sanctions(&mut self) -> Next {
         let Some(writer) = &mut self.chat.writer else {
-            return false;
+            return Next::Continue;
         };
-        match sanctions::chat_state(&writer.pool, writer.account).await {
-            Ok(hold) => {
-                writer.mute = hold.map(Wait::from);
-                true
+        match sanctions::standing(&writer.pool, writer.account).await {
+            Ok(Standing::Allowed { mute }) => {
+                writer.mute = mute.map(Wait::from);
+                Next::Continue
             }
+            Ok(Standing::Banned) => self.end(Ended::Banned).await,
             // A fixed text, with no detail of the account or its sanction.
             Err(_) => {
-                tracing::error!("reading a player's sanctions again failed");
-                false
+                tracing::error!("reading a player's sanctions again failed, closing");
+                if let Next::Continue = self.reply_error(ErrorCode::ServerError).await {
+                    self.close(close_code::ERROR, "try again").await;
+                }
+                Next::Close
             }
         }
     }
@@ -2144,8 +2171,8 @@ impl Session {
                 self.send_opened(opened).await
             }
             Notice::Sanctions => {
-                if !self.reload_sanctions().await {
-                    return Next::Continue;
+                if let Next::Close = self.reload_sanctions().await {
+                    return Next::Close;
                 }
                 let access = self.chat.access(tokio::time::Instant::now());
                 self.send(&ServerMsg::ChatAccess { access }).await
@@ -2290,6 +2317,22 @@ async fn refuse_join(mut socket: WebSocket, seat: Seat, timeout: Duration) {
         close_socket(&mut socket, close_code::ERROR, "try again", timeout).await;
         finish_close(&mut socket).await;
     }
+}
+
+/// Ends a connection whose account was banned between the lookup and the
+/// seat: no welcome and no progress, and it never entered a room. The seat
+/// is freed first, as in [`refuse_join`].
+async fn refuse_banned(mut socket: WebSocket, seat: Seat, timeout: Duration) {
+    drop(seat);
+    tracing::info!("refusing a connection of a banned account");
+    close_socket(
+        &mut socket,
+        CLOSE_NO_RECONNECT,
+        CLOSE_REASON_BANNED,
+        timeout,
+    )
+    .await;
+    finish_close(&mut socket).await;
 }
 
 /// Sends a Close frame with `code`, giving up after `timeout`.
@@ -2571,7 +2614,10 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let hold = sanctions::chat_state(&pool, ana).await.unwrap().unwrap();
+        let standing = sanctions::standing(&pool, ana).await.unwrap();
+        let Standing::Allowed { mute: Some(hold) } = standing else {
+            panic!("expected a mute, got {standing:?}");
+        };
         let until = hold.until;
 
         // Given in between: the lookup saw no mute, and the player is muted.
@@ -2713,39 +2759,103 @@ mod tests {
         }
     }
 
-    /// When the sanctions cannot be read again after a notice, the chat
-    /// stays as it was: an error never opens it, and nothing is sent.
+    /// The sanctions cannot be read again after a notice, or after the
+    /// database refused a message: the account may be banned, so the
+    /// connection ends with 1011, and the client reconnects. Nothing about
+    /// the chat is told, so an error never opens it.
     #[tokio::test]
-    async fn failed_reread_keeps_the_mute() {
-        let rooms = Arc::new(Rooms::new(Settings::default()));
-        let (socket, mut client) = socket_pair().await;
-        let member = rooms.join(Lang::Pt);
-        let mut session = session(socket, Arc::clone(&rooms), member);
-        session.chat = chat_of(tokio::time::Instant::now(), Some(3_600), None);
+    async fn failed_reread_closes_the_connection() {
+        for after_a_notice in [true, false] {
+            let rooms = Arc::new(Rooms::new(Settings::default()));
+            let (socket, mut client) = socket_pair().await;
+            let member = rooms.join(Lang::Pt);
+            let mut session = session(socket, Arc::clone(&rooms), member);
+            session.chat = chat_of(tokio::time::Instant::now(), Some(3_600), None);
 
-        let next = session.on_notice(Notice::Sanctions).await;
-        assert!(matches!(next, Next::Continue));
-        // The refusal is the first frame, so no access was sent before it.
-        let next = session.on_say("oi").await;
-        assert!(matches!(next, Next::Continue));
-        assert_eq!(
-            next_msg(&mut client).await,
-            ServerMsg::ChatRefused {
-                reason: ChatRefusal::Muted { until: 3_600 }
-            }
-        );
+            let next = if after_a_notice {
+                session.on_notice(Notice::Sanctions).await
+            } else {
+                session.refuse_sanctioned().await
+            };
+            assert!(matches!(next, Next::Close));
+            expect_server_error(&mut client).await;
+        }
     }
 
-    /// The database refused a message, but the reason cannot be read: the
-    /// sender hears "try again", never a mute with an invented end.
-    #[tokio::test]
-    async fn an_unread_refusal_asks_to_try_again() {
+    /// The client is told `ServerError`, then closed with 1011.
+    async fn expect_server_error(
+        client: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) {
+        assert_eq!(
+            next_msg(client).await,
+            ServerMsg::Error {
+                code: ErrorCode::ServerError
+            }
+        );
+        match client.next().await {
+            Some(Ok(tungstenite::Message::Close(Some(frame)))) => {
+                assert_eq!(u16::from(frame.code), close_code::ERROR);
+            }
+            other => panic!("expected the close frame, got {other:?}"),
+        }
+    }
+
+    /// Only the sanctions cannot be read once the connection holds the seat:
+    /// not knowing whether the account is banned never lets it in.
+    #[sqlx::test]
+    async fn failed_sanctions_read_closes_the_join(pool: PgPool) {
+        sqlx::query("ALTER TABLE sanctions RENAME TO sanctions_gone")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, mut client) = socket_pair().await;
+        let player = Player::Account {
+            name: "Ana".to_string(),
+            look: crate::guest::look(),
+            lang: Lang::Pt,
+            track: None,
+            writer: Writer {
+                account: 7,
+                pool,
+                mute: None,
+                wait: None,
+                needs_lesson: false,
+            },
+        };
+        let task = tokio::spawn(handle(
+            socket,
+            Arc::clone(&rooms),
+            Arc::new(ChatBuckets::new(5, Duration::from_secs(10))),
+            Arc::default(),
+            None,
+            Arc::new(KeyStore::new(None)),
+            player,
+        ));
+        let hello = next_msg(&mut client).await;
+        assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
+        expect_server_error(&mut client).await;
+        assert!(!rooms.holds_seat(7));
+        // Gone before the test ends, so its database can be dropped.
+        drop(client);
+        task.await.unwrap();
+    }
+
+    /// The database refused a message, but the sanction is over by the time
+    /// it is read: the sender hears "try again", never a mute with an
+    /// invented end.
+    #[sqlx::test]
+    async fn a_refusal_already_over_asks_to_try_again(pool: PgPool) {
         let rooms = Arc::new(Rooms::new(Settings::default()));
         let (socket, mut client) = socket_pair().await;
         let member = rooms.join(Lang::Pt);
         let mut session = session(socket, Arc::clone(&rooms), member);
         session.chat = chat_of(tokio::time::Instant::now(), None, None);
-        session.chat.writer.as_mut().unwrap().needs_lesson = false;
+        let writer = session.chat.writer.as_mut().unwrap();
+        writer.needs_lesson = false;
+        writer.pool = pool;
 
         let next = session.refuse_sanctioned().await;
         assert!(matches!(next, Next::Continue));
