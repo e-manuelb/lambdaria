@@ -12,6 +12,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::content::{IslandRef, Track};
+use crate::url::percent_encode;
 
 /// The last stage of a track project; stages run from 0 to 8.
 pub const MAX_STAGE: u8 = 8;
@@ -89,10 +90,16 @@ pub fn parse_repo_url(text: &str) -> Result<RepoRef, BadRepoUrl> {
     }
 }
 
+/// The longest user or organization name GitHub allows, in characters.
+pub const MAX_OWNER_LEN: usize = 39;
+
+/// The longest repository name GitHub allows, in characters.
+pub const MAX_REPO_NAME_LEN: usize = 100;
+
 /// A GitHub user or organization name: 1 to 39 ASCII letters, digits and
 /// single hyphens, neither first nor last.
 fn is_valid_owner(owner: &str) -> bool {
-    (1..=39).contains(&owner.len())
+    (1..=MAX_OWNER_LEN).contains(&owner.len())
         && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         && !owner.starts_with('-')
         && !owner.ends_with('-')
@@ -102,7 +109,7 @@ fn is_valid_owner(owner: &str) -> bool {
 /// A GitHub repository name: 1 to 100 ASCII letters, digits, `-`, `_` and
 /// `.`, except `.` and `..`.
 fn is_valid_repo_name(name: &str) -> bool {
-    (1..=100).contains(&name.len())
+    (1..=MAX_REPO_NAME_LEN).contains(&name.len())
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
@@ -159,14 +166,85 @@ pub struct StageView {
     pub guide: Option<String>,
 }
 
+/// The name of the check run that proves incident `id` is fixed, such as
+/// `"lambdaria / incident-slow-database"`.
+pub fn incident_check_name(id: &str) -> String {
+    format!("lambdaria / incident-{id}")
+}
+
+/// What every incident label starts with; the incident's id follows.
+pub const INCIDENT_LABEL_PREFIX: &str = "lambdaria-incident:";
+
+/// The label that ties a GitHub issue to incident `id`, such as
+/// `"lambdaria-incident:slow-database"`.
+pub fn incident_label(id: &str) -> String {
+    format!("{INCIDENT_LABEL_PREFIX}{id}")
+}
+
+/// What surrounds the id in an incident's marker, [`incident_marker`].
+const INCIDENT_MARKER_START: &str = "<!-- lambdaria-incident:";
+const INCIDENT_MARKER_END: &str = " -->";
+
+/// The HTML comment that ties a GitHub issue to incident `id` from inside
+/// its text, such as `"<!-- lambdaria-incident:slow-database -->"`. GitHub
+/// does not show it. It is there because the repository may not have the
+/// label yet, and GitHub does not promise to create it from the link.
+pub fn incident_marker(id: &str) -> String {
+    format!("{INCIDENT_MARKER_START}{id}{INCIDENT_MARKER_END}")
+}
+
+/// The ids of the exact markers in an issue's `body`. Anyone can write one:
+/// the caller must know who the author is before it trusts them.
+// Book ch. 8 (string slices): `split` cuts the text at every marker start,
+// and what comes before the first one is skipped. Each id is a slice
+// borrowed from `body`; nothing is copied.
+// Book ch. 6 (Option): a start with no end after it gives `None`, which
+// `filter_map` drops.
+pub fn marked_incidents(body: &str) -> impl Iterator<Item = &str> {
+    body.split(INCIDENT_MARKER_START)
+        .skip(1)
+        .filter_map(|rest| rest.split_once(INCIDENT_MARKER_END))
+        .map(|(id, _)| id)
+}
+
+/// The page the game opens for incident `id`: [`new_issue_url`] with its
+/// label, and its marker as the last paragraph after the story.
+pub fn incident_issue_url(repo: &RepoRef, title: &str, story: &str, id: &str) -> String {
+    let body = format!("{story}\n\n{}", incident_marker(id));
+    new_issue_url(repo, title, &body, &incident_label(id))
+}
+
+/// GitHub's new-issue page of `repo`, filled in with this title, body and
+/// label. Only the player submits it: the game never writes to GitHub.
+// Book ch. 8 (strings): a query is `name=value` pairs joined by `&`, so a
+// `&`, `#` or line break inside a value must be percent-encoded. The names
+// are ours and safe; every value goes through `percent_encode`, which
+// appends to the same growing `String`.
+pub fn new_issue_url(repo: &RepoRef, title: &str, body: &str, label: &str) -> String {
+    let mut url = String::from("https://github.com/");
+    percent_encode(&repo.owner, &mut url);
+    url.push('/');
+    percent_encode(&repo.name, &mut url);
+    url.push_str("/issues/new?title=");
+    percent_encode(title, &mut url);
+    url.push_str("&body=");
+    percent_encode(body, &mut url);
+    url.push_str("&labels=");
+    percent_encode(label, &mut url);
+    url
+}
+
 /// Where an incident stands (spec §9).
+// Book ch. 6 (enums): only an open incident has an issue to show, so only
+// `Open` carries its number: `{"kind":"open","issue":12}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IncidentState {
     /// Offered by the game; the player has not opened the issue yet.
     Offered,
-    /// The issue is open on GitHub.
-    Open,
+    /// Issue number `issue` exists, and the fix is not proven yet: the
+    /// issue is still open, or its check run has not passed.
+    Open { issue: u32 },
     /// The issue is closed and the incident's check run passed.
     Closed,
 }
@@ -179,6 +257,40 @@ pub struct IncidentView {
     /// The stage the project must have passed before this incident.
     pub needs_stage: u8,
     pub state: IncidentState,
+    /// The title in the player's language; `None` from a server older than
+    /// this field.
+    // Book ch. 6 (`Option`): the fields added after the first release are
+    // optional, and `#[serde(default)]` reads a missing one as `None`, so
+    // an old and a new side of the wire still understand each other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// What people see going wrong, in one line and in the player's
+    /// language; `None` from a server older than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// While the incident is only offered: GitHub's new-issue page, filled
+    /// in ([`new_issue_url`]), so its link survives a page reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// The number of a closed incident's issue ([`IncidentState::Closed`]
+    /// carries none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_issue: Option<u32>,
+}
+
+/// One incident of the catalog the project has not been offered yet. The
+/// client compares `needs_stage` with the stages passed to show it as
+/// available or locked; the server checks again when it is asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncidentPreview {
+    pub id: String,
+    /// The title in the player's language.
+    pub title: String,
+    /// The stage the project must have passed before this incident.
+    pub needs_stage: u8,
+    /// As in [`IncidentView::summary`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 /// One linked project, as the project screen shows it.
@@ -197,6 +309,11 @@ pub struct ProjectView {
     pub stages: Vec<StageView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub incidents: Vec<IncidentView>,
+    /// The catalog's incidents not in `incidents` yet, in catalog order. A
+    /// list of its own, not a new [`IncidentState`]: a client that does not
+    /// know the field skips it, but could not read an unknown state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_offered: Vec<IncidentPreview>,
     /// When CI was last read (RFC 3339, UTC); `None` before the first
     /// check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -258,6 +375,41 @@ impl fmt::Display for LinkRefused {
 }
 
 impl std::error::Error for LinkRefused {}
+
+/// Why the server refused to offer an incident (spec §9). Nothing was
+/// stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OfferRefused {
+    /// The catalog has no such incident.
+    NoIncident,
+    /// The project has not passed stage `needs_stage` yet (or that stage
+    /// still waits for its island).
+    StageNotPassed { needs_stage: u8 },
+    /// The player already fixed this incident in this project.
+    AlreadyClosed,
+}
+
+impl fmt::Display for OfferRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OfferRefused::NoIncident => f.write_str("no such incident"),
+            OfferRefused::StageNotPassed { needs_stage } => {
+                write!(f, "stage {needs_stage} has not passed yet")
+            }
+            OfferRefused::AlreadyClosed => f.write_str("the incident is already fixed"),
+        }
+    }
+}
+
+impl std::error::Error for OfferRefused {}
+
+/// The answer to an accepted offer: the page to open, from
+/// [`incident_issue_url`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncidentOffer {
+    pub url: String,
+}
 
 /// Why the server refused to read CI now (spec §5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

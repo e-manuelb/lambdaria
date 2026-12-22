@@ -167,6 +167,10 @@ null
 17 = "Um padrão numérico para um resultado numérico."
 ```
 
+## incidente-aviso.log
+
+{{quiz:c2-incident-1}}
+
 # O duplo ponto de exclamação
 
 - `!!` diz "isto não é null, confie em mim", e lança erro se for.

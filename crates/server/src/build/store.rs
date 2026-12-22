@@ -16,7 +16,11 @@ use crate::privacy::TIME_FORMAT;
 
 /// The status of a stage whose check run passed.
 pub const STATUS_PASSED: &str = "passed";
-/// The status of an incident the player fixed.
+/// The status of an incident the game offered, before its issue is seen.
+pub const STATUS_OFFERED: &str = "offered";
+/// The status of an incident whose issue exists and is not fixed yet.
+pub const STATUS_OPEN: &str = "open";
+/// The status of an incident the player fixed. It is final.
 pub const STATUS_FIXED: &str = "fixed";
 
 /// Why the store refused a write.
@@ -298,7 +302,9 @@ pub async fn set_visibility(
 }
 
 /// Saves `results` for `project`: one row per kind and item, so a newer
-/// result replaces the older one. All of them or none are saved.
+/// result replaces the older one. All of them or none are saved. A fixed
+/// incident stays fixed: a check that started before the fix was saved and
+/// ends after it changes nothing.
 pub async fn save_results(
     pool: &PgPool,
     project: i64,
@@ -317,7 +323,8 @@ pub async fn save_results(
                  commit_sha = excluded.commit_sha,
                  issue_number = excluded.issue_number,
                  offered_at = COALESCE(build_results.offered_at, excluded.offered_at),
-                 checked_at = now()",
+                 checked_at = now()
+             WHERE build_results.kind <> 'incident' OR build_results.status <> $8",
         )
         .bind(project)
         .bind(result.kind.as_str())
@@ -326,10 +333,28 @@ pub async fn save_results(
         .bind(&result.commit_sha)
         .bind(result.issue_number)
         .bind(result.offered_at_now)
+        .bind(STATUS_FIXED)
         .execute(&mut *tx)
         .await?;
     }
     tx.commit().await
+}
+
+/// Records incident `id` as offered now. A row that is already there, in
+/// any state, is left exactly as it is.
+pub async fn offer_incident(pool: &PgPool, project: i64, id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO build_results (project_id, kind, item, status, offered_at)
+         VALUES ($1, $2, $3, $4, now())
+         ON CONFLICT (project_id, kind, item) DO NOTHING",
+    )
+    .bind(project)
+    .bind(ResultKind::Incident.as_str())
+    .bind(id)
+    .bind(STATUS_OFFERED)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Every stored result of `project`, by kind and item.

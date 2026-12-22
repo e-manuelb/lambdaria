@@ -210,6 +210,10 @@ error: could not compile `missing_arm` (bin "missing_arm") due to 1 previous err
 3 = "A `match` on a `Result` must cover `Err` too. The compiler names the pattern that is missing."
 ```
 
+## incidente-divisao-por-zero.log
+
+{{quiz:c2-incident-1}}
+
 # `unwrap` and `expect`, and where they belong
 
 - `unwrap` gives the value, or panics with the bare error; `expect` adds your sentence.
@@ -497,3 +501,7 @@ caught a panic and went on
 4 = "Without this line the default hook still prints the panic message on stderr."
 5 = "`catch_unwind` turns a panic into an `Err`, but it is a last resort, not a way to handle failures that are expected."
 ```
+
+## incidente-processo-abortado.log
+
+{{quiz:c5-incident-1}}

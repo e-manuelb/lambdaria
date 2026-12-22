@@ -95,7 +95,9 @@ content_file() {
   folder=${folder%%/*}
   # A file inside a master folder, content/<folder>/<island>/<NN-master>/...,
   # names that master; its key is the path without `content/`.
-  if [[ $file =~ ^content/([^/]+/[^/]+/[^/]+)/ ]]; then
+  # A track's workshop/<exercise>/ has the same depth but is no master: its
+  # key stays empty.
+  if [[ $file != content/*/workshop/* && $file =~ ^content/([^/]+/[^/]+/[^/]+)/ ]]; then
     key=${BASH_REMATCH[1]}
   fi
   if [ "$folder" = core ]; then

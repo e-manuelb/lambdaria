@@ -208,8 +208,13 @@ mod tests {
                     id: id.to_string(),
                     needs_stage: 3,
                     state: IncidentState::Closed,
+                    title: None,
+                    summary: None,
+                    link: None,
+                    closed_issue: None,
                 })
                 .collect(),
+            not_offered: Vec::new(),
             last_check: None,
         }
     }

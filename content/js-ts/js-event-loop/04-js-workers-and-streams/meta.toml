@@ -1,0 +1,118 @@
+id = "js-workers-and-streams"
+order = 4
+techniques = ["move-cpu-work-to-a-worker", "transfer-large-buffers-to-workers", "respect-backpressure-with-pipeline"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#6e4a34"
+hair = "#111111"
+shirt = "#d98c2b"
+pants = "#3b3b50"
+hat = "#8a3b5c"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["js-promises-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "soma_worker.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "em_ordem.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_hash.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "transferir.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "contador_compartilhado.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_copia.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "buffer_cheio.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_enxurrada.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "gritar.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "ler_pedacos.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "web_stream.ts"
+role = "example"
+lang = "typescript"

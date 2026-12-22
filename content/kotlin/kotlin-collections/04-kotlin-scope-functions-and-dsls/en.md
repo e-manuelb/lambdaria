@@ -120,6 +120,10 @@ none
 9 = "With a value, `?.let` gives the block's result."
 ```
 
+## incident-alert.log
+
+{{quiz:c1-incident-1}}
+
 # Lambdas with receiver
 
 - A lambda with receiver has a type like `Pack.() -> Unit`.
@@ -556,3 +560,7 @@ fun main() {
 4 = "A new list is built and `names` points to it."
 9 = "The mutable list changes in place, so `view` sees `Di`."
 ```
+
+## incident-notices.log
+
+{{quiz:c5-incident-1}}

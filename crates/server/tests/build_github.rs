@@ -92,7 +92,7 @@ async fn reserve_of_ten_is_never_spent() {
     // the guard lets in only those it can finish above the reserve.
     let mut checks = 0;
     for account in 1..=100 {
-        if let Ok(mut permit) = github.begin_check(account) {
+        if let Ok(mut permit) = github.begin_check(account, CALLS_PER_CHECK) {
             run_check(&github, &mut permit).await;
             checks += 1;
         }
@@ -134,7 +134,7 @@ async fn busy_names_reset_time() {
         Some(GitHubError::GitHubBusy { retry_at: reset_at })
     );
     assert_eq!(
-        github.begin_check(1).err(),
+        github.begin_check(1, CALLS_PER_CHECK).err(),
         Some(GitHubError::GitHubBusy { retry_at: reset_at })
     );
     assert_eq!(fake.call_count(), 1);
@@ -150,7 +150,7 @@ async fn check_refused_when_budget_cannot_cover_it() {
     assert_eq!(github.budget(), RESERVE + CALLS_PER_CHECK);
 
     // 13 left: one check fits exactly, and holds its three calls.
-    let mut permit = github.begin_check(1).unwrap();
+    let mut permit = github.begin_check(1, CALLS_PER_CHECK).unwrap();
     assert_eq!(permit.left(), CALLS_PER_CHECK);
     // Meanwhile nothing else may take them: not a single call, not a
     // second check.
@@ -159,7 +159,7 @@ async fn check_refused_when_budget_cannot_cover_it() {
         Err(GitHubError::GitHubBusy { .. })
     ));
     assert!(matches!(
-        github.begin_check(2),
+        github.begin_check(2, CALLS_PER_CHECK),
         Err(GitHubError::GitHubBusy { .. })
     ));
     // So the check never stops halfway.
@@ -181,7 +181,7 @@ async fn check_refused_when_budget_cannot_cover_it() {
     single_call(&github).await;
     assert_eq!(github.budget(), RESERVE + 2);
     assert_eq!(
-        github.begin_check(1).err(),
+        github.begin_check(1, CALLS_PER_CHECK).err(),
         Some(GitHubError::GitHubBusy { retry_at: reset_at })
     );
     assert_eq!(fake.call_count(), 1);
@@ -195,15 +195,15 @@ async fn check_refused_when_budget_cannot_cover_it() {
 #[tokio::test(start_paused = true)]
 async fn one_check_per_account_per_two_minutes() {
     let (_fake, github, clock) = setup(HOURLY_LIMIT, NOW + 3_600);
-    drop(github.begin_check(1).unwrap());
+    drop(github.begin_check(1, CALLS_PER_CHECK).unwrap());
     // Account 1 waits until two minutes after its check; account 2 does not.
     assert_eq!(
-        github.begin_check(1).err(),
+        github.begin_check(1, CALLS_PER_CHECK).err(),
         Some(GitHubError::TooSoon {
             retry_at: NOW + 120
         })
     );
-    drop(github.begin_check(2).unwrap());
+    drop(github.begin_check(2, CALLS_PER_CHECK).unwrap());
 
     // Book ch. 11 (a paused clock): `start_paused` stops Tokio's clock, so
     // `advance` moves it by exactly the time asked, with no real waiting.
@@ -211,14 +211,14 @@ async fn one_check_per_account_per_two_minutes() {
     tokio::time::advance(Duration::from_secs(119)).await;
     clock.advance(119);
     assert_eq!(
-        github.begin_check(1).err(),
+        github.begin_check(1, CALLS_PER_CHECK).err(),
         Some(GitHubError::TooSoon {
             retry_at: NOW + 120
         })
     );
     tokio::time::advance(Duration::from_secs(1)).await;
     clock.advance(1);
-    assert!(github.begin_check(1).is_ok());
+    assert!(github.begin_check(1, CALLS_PER_CHECK).is_ok());
 }
 
 #[tokio::test(start_paused = true)]
@@ -325,7 +325,7 @@ async fn budget_resets_after_reset_time() {
     assert_eq!(fake.call_count(), 1);
 
     fake.set_budget(HOURLY_LIMIT, NOW + 600 + 3_600);
-    let mut permit = github.begin_check(1).unwrap();
+    let mut permit = github.begin_check(1, CALLS_PER_CHECK).unwrap();
     run_check(&github, &mut permit).await;
     drop(permit);
     assert_eq!(github.budget(), HOURLY_LIMIT - 3);

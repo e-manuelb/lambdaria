@@ -1,0 +1,123 @@
+id = "go-generics"
+order = 3
+techniques = ["constrain-with-tilde-for-named-types", "require-comparable-for-keys", "interface-over-generic-for-behavior"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#c68642"
+hair = "#3b2f2f"
+shirt = "#4a6b3a"
+pants = "#37352f"
+hat = "#a8743a"
+
+[[chapters]]
+index = 1
+prerequisites = ["go-interfaces", "go-slices-and-maps"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mapear.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "inferencia.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "restricoes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "sem_til.go"
+role = "example"
+lang = "go"
+command = "go build sem_til.go"
+
+[[chapters.files]]
+name = "armadilha_centavos.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_chave.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pilha.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "metodo_generico.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_interface.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "auto_referencia.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "so_comportamento.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_ajudante.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apelido.go"
+role = "example"
+lang = "go"

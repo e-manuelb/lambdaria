@@ -354,6 +354,10 @@ failed: error occurred while decoding column "keeper": unexpected null; try deco
 27 = "It compiled and the query ran. The mismatch shows up only while decoding the rows."
 ```
 
+## incidente-lista-de-marujos.log
+
+{{quiz:c3-incident-1}}
+
 # Transactions: `begin`, `commit` and rollback
 
 - Without a transaction, each command is committed by itself.

@@ -1,0 +1,6 @@
+id = "retry-storm"
+needs_stage = 5
+
+[summary]
+pt = "O time que recebe os seus eventos teve uma queda e diz que o seu serviço não parou de bater na porta."
+en = "The team that receives your events had an outage and says your service kept knocking."

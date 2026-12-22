@@ -1,5 +1,5 @@
-//! The build routes (M4.5 Task 7): the project screen, link, "Check my
-//! CI", unlink, profile visibility, and the public build profile.
+//! The build routes (M4.5 Tasks 7 and 18): the project screen, link,
+//! "Check my CI", the on-call incident offer, unlink, profile visibility, and the public build profile.
 //!
 //! Every `/me/build` route needs a session; the screen and the profile
 //! read only the database, and only link and check call GitHub, through
@@ -15,22 +15,25 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, http};
+use lambdaria_content::incident::IncidentStory;
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::build::{
-    BuildScreen, CheckRefused, LinkRefused, ProjectView, StageState, parse_repo_url,
+    BuildScreen, CheckRefused, IncidentOffer, IncidentPreview, IncidentState, IncidentView,
+    LinkRefused, OfferRefused, ProjectView, RepoRef, StageState, incident_issue_url,
+    parse_repo_url,
 };
-use lambdaria_shared::content::{IslandRef, Track};
+use lambdaria_shared::content::{IslandRef, Lang, Track};
 use lambdaria_shared::protocol::PlayerId;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sqlx::PgPool;
 
-use super::github::GitHubError;
+use super::github::{CALLS_PER_CHECK, CALLS_WITH_ISSUES, GitHubError};
 use super::rules::{self, LAMBDARIA_WORKFLOW};
-use super::store::{self, NewProject, Project, StoreError};
+use super::store::{self, NewProject, Project, ResultKind, StoreError, StoredResult};
 use crate::AppState;
-use crate::auth::{AuthError, signed_in};
-use crate::content::store::Catalog;
+use crate::auth::{Account, AuthError, signed_in};
+use crate::content::store::{Catalog, lang_of};
 use crate::progress;
 use crate::safety::Who;
 
@@ -41,6 +44,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/me/build", get(screen))
         .route("/me/build/link", post(link))
         .route("/me/build/check", post(check))
+        .route("/me/build/incident/offer", post(offer))
         .route("/me/build/unlink", post(unlink))
         .route("/me/build/visibility", post(visibility))
         .route("/build/profile/{handle}", get(profile))
@@ -65,6 +69,8 @@ pub(crate) enum BuildError {
     Link(LinkRefused),
     /// The check was refused; GitHub may not have been called.
     Check(CheckRefused),
+    /// The incident was not offered; nothing was stored.
+    Offer(OfferRefused),
     /// GitHub did not give a usable answer.
     GitHub(GitHubError),
     /// The database failed.
@@ -123,6 +129,13 @@ impl IntoResponse for BuildError {
                 };
                 (status, Json(refused)).into_response()
             }
+            BuildError::Offer(refused) => {
+                let status = match refused {
+                    OfferRefused::AlreadyClosed => StatusCode::CONFLICT,
+                    _ => StatusCode::UNPROCESSABLE_ENTITY,
+                };
+                (status, Json(refused)).into_response()
+            }
             BuildError::GitHub(error) => {
                 // `GitHubError` carries no request data: no repository name.
                 tracing::warn!("build: {error}");
@@ -158,6 +171,13 @@ struct LinkForm {
 #[derive(Deserialize)]
 struct TrackForm {
     track: Track,
+}
+
+/// The body of `POST /me/build/incident/offer`.
+#[derive(Deserialize)]
+struct OfferForm {
+    track: Track,
+    id: String,
 }
 
 /// The body of `POST /me/build/visibility`.
@@ -199,7 +219,7 @@ async fn screen(
     let linked = store::projects_of(pool, account.id).await?;
     let mut projects = Vec::with_capacity(linked.len());
     for project in linked {
-        projects.push(project_view(pool, catalog, &won, project).await?);
+        projects.push(project_view(pool, catalog, account_lang(&account), &won, project).await?);
     }
     let available_tracks = Track::ALL
         .into_iter()
@@ -222,7 +242,7 @@ async fn link(
 ) -> Result<Json<ProjectView>, BuildError> {
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     let LinkForm { track, url } = form(&body)?;
-    let result = link_project(&state, account.id, track, &url).await;
+    let result = link_project(&state, account.id, account_lang(&account), track, &url).await;
     tracing::info!(outcome = outcome(&result, "linked"), "build link");
     result.map(Json)
 }
@@ -230,6 +250,7 @@ async fn link(
 async fn link_project(
     state: &AppState,
     account: i64,
+    lang: Lang,
     track: Track,
     url: &str,
 ) -> Result<ProjectView, BuildError> {
@@ -269,12 +290,13 @@ async fn link_project(
     )
     .await?;
     let won = islands_won(pool, catalog, account).await?;
-    project_view(pool, catalog, &won, project).await
+    project_view(pool, catalog, lang, &won, project).await
 }
 
 /// `POST /me/build/check` with `{"track"}`: reads the CI of the default
-/// branch's head (at most 3 calls), saves the stage results and answers
-/// the project as the screen shows it. One log line per check, with its
+/// branch's head (at most 3 calls, and one more for the issues while an
+/// incident is offered or open), saves the results and answers the project
+/// as the screen shows it. One log line per check, with its
 /// outcome and the budget left; never the account or the repository.
 async fn check(
     State(state): State<AppState>,
@@ -283,7 +305,7 @@ async fn check(
 ) -> Result<Json<ProjectView>, BuildError> {
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     let TrackForm { track } = form(&body)?;
-    let result = check_project(&state, account.id, track).await;
+    let result = check_project(&state, account.id, account_lang(&account), track).await;
     let passed = result.as_ref().map_or(0, |project| {
         project
             .stages
@@ -308,6 +330,7 @@ async fn check(
 async fn check_project(
     state: &AppState,
     account: i64,
+    lang: Lang,
     track: Track,
 ) -> Result<ProjectView, BuildError> {
     let pool = pool(state)?;
@@ -318,9 +341,20 @@ async fn check_project(
     let repo_ref = rules::repo_ref(&project.full_name).ok_or(BuildError::Database)?;
     let (owner, name) = (repo_ref.owner.as_str(), repo_ref.name.as_str());
 
+    let saved = store::results(pool, project.id).await?;
+    let waiting = rules::waiting_incidents(&saved);
+    // The issues are read from the oldest offer on. `None`: no incident
+    // waits, so nothing is asked.
+    // Book ch. 13 (iterators): `min` of an empty iterator is `None`.
+    let since = waiting.iter().map(|incident| incident.offered_at).min();
+    let calls = match since {
+        Some(_) => CALLS_WITH_ISSUES,
+        None => CALLS_PER_CHECK,
+    };
+
     let github = &state.build_github;
     // The permit gives back, when dropped, any call this check skips.
-    let mut permit = github.begin_check(account).map_err(refused)?;
+    let mut permit = github.begin_check(account, calls).map_err(refused)?;
     // The repository is still there, public, and the same one (a deleted
     // and recreated repository has a new id).
     let repo = match github.repo(&mut permit, owner, name).await {
@@ -344,28 +378,122 @@ async fn check_project(
         }
         Err(other) => return Err(BuildError::GitHub(other)),
     };
-    let results = match runs.first() {
-        // No CI on the head yet: nothing to save.
-        None => Vec::new(),
+    // The suites the template's workflow produced; a run from any other
+    // workflow does not count, whatever its name.
+    let accepted: BTreeSet<u64> = match runs.first() {
+        // No CI on the head yet: no suite.
+        None => BTreeSet::new(),
         Some(head) => {
             let workflows = github
                 .workflow_runs(&mut permit, owner, name, &head.head_sha)
                 .await
                 .map_err(BuildError::GitHub)?;
-            // The suites the template's workflow produced; a stage run from
-            // any other workflow does not count.
-            let accepted: BTreeSet<u64> = workflows
+            workflows
                 .iter()
                 .filter(|workflow| workflow.path == LAMBDARIA_WORKFLOW)
                 .map(|workflow| workflow.check_suite_id)
-                .collect();
-            rules::stage_results(&runs, &accepted)
+                .collect()
         }
     };
+    let mut results = rules::stage_results(&runs, &accepted);
+    if let Some(since) = since {
+        // The stages are already known: a failed issues read (issues turned
+        // off, GitHub down) loses only the incidents' news, and they keep
+        // their saved state until the next check.
+        match github
+            .issues(&mut permit, owner, name, repo.owner_id, since)
+            .await
+        {
+            Ok(issues) => {
+                results.extend(rules::incident_results(&waiting, &issues, &runs, &accepted))
+            }
+            // `GitHubError` carries no request data: no repository name.
+            Err(error) => tracing::warn!("build check: issues not read: {error}"),
+        }
+    }
     drop(permit);
     store::save_results(pool, project.id, &results).await?;
     let won = islands_won(pool, catalog, account).await?;
-    project_view(pool, catalog, &won, project).await
+    project_view(pool, catalog, lang, &won, project).await
+}
+
+/// `POST /me/build/incident/offer` with `{"track", "id"}`: records the
+/// incident as offered and answers GitHub's new-issue page, filled in with
+/// its story in the account's language. The player opens the issue; the
+/// server never writes to GitHub, and this route does not even read it.
+async fn offer(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<IncidentOffer>, BuildError> {
+    let account = signed_in(state.pool.as_ref(), &headers).await?;
+    let OfferForm { track, id } = form(&body)?;
+    let result = offer_incident(&state, account.id, track, &id, account_lang(&account)).await;
+    tracing::info!(
+        outcome = outcome(&result, "offered"),
+        "build incident offer"
+    );
+    result.map(Json)
+}
+
+/// Offering again is safe in every state: an incident offered or open gets
+/// the same page and its row does not change (the player may have closed
+/// the tab, or deleted the issue), and a fixed one is refused.
+async fn offer_incident(
+    state: &AppState,
+    account: i64,
+    track: Track,
+    id: &str,
+    lang: Lang,
+) -> Result<IncidentOffer, BuildError> {
+    let pool = pool(state)?;
+    let catalog = catalog(state)?;
+    let project = store::project(pool, account, track)
+        .await?
+        .ok_or(BuildError::NotLinked)?;
+    let incident = catalog
+        .incident(id, lang)
+        .ok_or(BuildError::Offer(OfferRefused::NoIncident))?;
+    let results = store::results(pool, project.id).await?;
+    let saved = results
+        .iter()
+        .find(|result| result.kind == ResultKind::Incident && result.item == id);
+    // Book ch. 6 (match guards): what is saved decides first; only a new
+    // offer looks at the stage.
+    match saved {
+        Some(result) if result.status == store::STATUS_FIXED => {
+            return Err(BuildError::Offer(OfferRefused::AlreadyClosed));
+        }
+        Some(_) => {}
+        None => {
+            let needs_stage = incident.needs_stage;
+            let won = islands_won(pool, catalog, account).await?;
+            let passed = catalog.project(track).is_some_and(|track_project| {
+                rules::stage_views(track_project, &results, &won)
+                    .iter()
+                    .any(|stage| {
+                        stage.n == needs_stage && matches!(stage.state, StageState::Passed { .. })
+                    })
+            });
+            if !passed {
+                return Err(BuildError::Offer(OfferRefused::StageNotPassed {
+                    needs_stage,
+                }));
+            }
+            store::offer_incident(pool, project.id, id).await?;
+        }
+    }
+    // The repository comes from the stored link, never from the request.
+    let repo = rules::repo_ref(&project.full_name).ok_or(BuildError::Database)?;
+    Ok(IncidentOffer {
+        url: issue_page(&repo, incident),
+    })
+}
+
+/// GitHub's new-issue page for `incident` in `repo`. The offer and the
+/// screen both answer it, so it is built in one place.
+fn issue_page(repo: &RepoRef, incident: &IncidentStory) -> String {
+    incident_issue_url(repo, &incident.title, &incident.story, &incident.id)
 }
 
 /// `POST /me/build/unlink` with `{"track"}`: forgets the project and its
@@ -439,10 +567,22 @@ async fn islands_won(
     Ok(rules::islands_won(outline, &progress))
 }
 
-/// `project` as the screen shows it, with its saved results.
+/// The language the account reads the incidents in; Portuguese when it has
+/// none saved.
+fn account_lang(account: &Account) -> Lang {
+    account
+        .lang
+        .as_deref()
+        .and_then(lang_of)
+        .unwrap_or(Lang::Pt)
+}
+
+/// `project` as the screen shows it, with its saved results and the
+/// incidents' titles in `lang`.
 async fn project_view(
     pool: &PgPool,
     catalog: &Catalog,
+    lang: Lang,
     won: &BTreeSet<IslandRef>,
     project: Project,
 ) -> Result<ProjectView, BuildError> {
@@ -453,6 +593,8 @@ async fn project_view(
         .project(project.track)
         .map(|track_project: &TrackProject| rules::stage_views(track_project, &results, won))
         .unwrap_or_default();
+    let incidents = incident_views(catalog, lang, &repo, &results);
+    let not_offered = not_offered(catalog, lang, &results);
     Ok(ProjectView {
         track: project.track,
         repo,
@@ -460,9 +602,67 @@ async fn project_view(
         linked_at: project.linked_at,
         show_on_profile: project.show_on_profile,
         stages,
-        incidents: Vec::new(),
+        incidents,
+        not_offered,
         last_check: rules::last_check(&results),
     })
+}
+
+/// The incidents offered to a project so far. One that left the catalog
+/// is not shown, though its insignia stays earned.
+fn incident_views(
+    catalog: &Catalog,
+    lang: Lang,
+    repo: &RepoRef,
+    results: &[StoredResult],
+) -> Vec<IncidentView> {
+    results
+        .iter()
+        .filter(|result| result.kind == ResultKind::Incident)
+        .filter_map(|result| {
+            let incident = catalog.incident(&result.item, lang)?;
+            let state = rules::incident_state(result);
+            // Only an offer still needs its page, and only a closed
+            // incident's number is missing from its state.
+            let (link, closed_issue) = match state {
+                IncidentState::Offered => (Some(issue_page(repo, incident)), None),
+                IncidentState::Open { .. } => (None, None),
+                IncidentState::Closed => {
+                    (None, result.issue_number.and_then(|n| n.try_into().ok()))
+                }
+            };
+            Some(IncidentView {
+                id: result.item.clone(),
+                needs_stage: incident.needs_stage,
+                state,
+                title: Some(incident.title.clone()),
+                summary: incident.summary.clone(),
+                link,
+                closed_issue,
+            })
+        })
+        .collect()
+}
+
+/// The catalog's incidents with no saved row in this project, locked ones
+/// included: the client shows them, [`offer_incident`] judges them.
+fn not_offered(catalog: &Catalog, lang: Lang, results: &[StoredResult]) -> Vec<IncidentPreview> {
+    let saved = |id: &str| {
+        results
+            .iter()
+            .any(|result| result.kind == ResultKind::Incident && result.item == id)
+    };
+    catalog
+        .incidents(lang)
+        .iter()
+        .filter(|incident| !saved(&incident.id))
+        .map(|incident| IncidentPreview {
+            id: incident.id.clone(),
+            title: incident.title.clone(),
+            needs_stage: incident.needs_stage,
+            summary: incident.summary.clone(),
+        })
+        .collect()
 }
 
 /// The account's GitHub user id, from its login identity; `None` for an
@@ -480,7 +680,7 @@ async fn github_user_id(pool: &PgPool, account: i64) -> Result<Option<i64>, Buil
     Ok(row.and_then(|(id,)| id.parse().ok()))
 }
 
-/// A short name for how a link or a check ended (`ok` when it went
+/// A short name for how a link, a check or an offer ended (`ok` when it went
 /// through), for the logs: never a name or an id.
 fn outcome<T>(result: &Result<T, BuildError>, ok: &'static str) -> &'static str {
     match result {
@@ -503,6 +703,11 @@ fn outcome<T>(result: &Result<T, BuildError>, ok: &'static str) -> &'static str 
             CheckRefused::TooSoon { .. } => "too_soon",
             CheckRefused::GitHubBusy { .. } => "github_busy",
             CheckRefused::Relink => "relink",
+        },
+        Err(BuildError::Offer(refused)) => match refused {
+            OfferRefused::NoIncident => "no_incident",
+            OfferRefused::StageNotPassed { .. } => "stage_not_passed",
+            OfferRefused::AlreadyClosed => "already_closed",
         },
         Err(BuildError::GitHub(_)) => "github_error",
         Err(BuildError::Database) => "database_error",

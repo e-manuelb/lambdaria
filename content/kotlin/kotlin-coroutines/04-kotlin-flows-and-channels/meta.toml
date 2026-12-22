@@ -133,3 +133,15 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc -cp "libs/*" amortecer.kt -d out && java -cp "out:libs/*" AmortecerKt'
 deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-cotacoes.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-alertas.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

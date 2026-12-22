@@ -23,6 +23,7 @@ pub mod dock;
 pub mod entry;
 pub mod first_login;
 pub mod ide;
+pub mod incidents;
 pub mod legal;
 pub mod message_menu;
 pub mod notices;

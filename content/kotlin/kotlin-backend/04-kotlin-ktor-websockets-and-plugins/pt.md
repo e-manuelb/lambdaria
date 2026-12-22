@@ -663,3 +663,11 @@ sessoes restantes: 0
 29 = "E sempre se desregistra, mesmo com erro."
 39 = "O teste levanta o evento que uma parada de verdade levantaria."
 ```
+
+## incidente-chat.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-acesso.log
+
+{{quiz:c5-incident-2}}

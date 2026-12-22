@@ -301,6 +301,10 @@ fun main() {
 6 = "`shl` and `to` are infix functions from the standard library."
 ```
 
+## incident-score.log
+
+{{quiz:c3-incident-1}}
+
 # Extension functions and properties
 
 - `fun Type.name()` adds a function to a type you do not own.
@@ -471,3 +475,7 @@ wrong_receiver.kt:5:16: error: candidate 'fun String.shout(): String' is inappli
 ```notes
 5 = "`shout` exists, but only for `String`, so the compiler rejects it for an `Int`."
 ```
+
+## incident-package.log
+
+{{quiz:c5-incident-1}}

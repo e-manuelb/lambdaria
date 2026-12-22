@@ -23,6 +23,11 @@
 //! yet is skipped with a warning instead of failing. The quiz CI runs it, so
 //! a pair the deploy would refuse is caught before it merges.
 //!
+//! `run-examples` also checks the Python workshop exercises, when the run
+//! covers Python and has no `--only`: `solution.py` passes `tests.py` and
+//! `start.py` does not. They belong to no master, so `--masters` does not
+//! filter them.
+//!
 //! `run-examples --masters` runs only the examples of the named masters
 //! (`core/ai/01-llms-rag,java/jvm/01-java-code-to-jvm`); the `content`
 //! workflow passes the masters a pull request changed. A key that names no
@@ -40,8 +45,10 @@ use std::time::Instant;
 use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::cross::QuizOnly;
+use lambdaria_content::error::RunError;
 use lambdaria_content::gaps::{self, GapCheck};
-use lambdaria_content::run::{self, RunnerKind, Verdict, rust, shell};
+use lambdaria_content::run::workshop::WorkshopRunner;
+use lambdaria_content::run::{self, RunnerKind, Verdict, python, rust, shell};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::varies::VariesList;
 use lambdaria_content::{atlas, bundle, cross, lesson, pair, quiz};
@@ -107,7 +114,12 @@ const USAGE: &str = "usage:
                                                  <track>/<island>/<NN>-<master-id>
                                                  (core/ai/01-llms-rag); an unknown key is a warning
                                                  and is skipped, and an empty selection exits 0.
-                                                 Exit 1 on any mismatch, timeout or stale list entry";
+                                                 The workshop exercises (<track>/workshop/) are
+                                                 checked too when the run covers Python and has no
+                                                 --only, whatever the --masters: solution.py passes
+                                                 tests.py and start.py does not. Exit 1 on any
+                                                 mismatch, timeout, stale list entry or exercise
+                                                 with a problem";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -454,6 +466,20 @@ fn run_examples(
             return ExitCode::FAILURE;
         }
     }
+    // The exercises have one Python source for both languages and belong to
+    // no master, so neither `lang` nor `masters` matters to them.
+    let covers_python = track.is_none_or(|track| track == RunnerKind::Track(Track::Python));
+    let exercises_ok = if covers_python && only.is_none() {
+        match check_exercises(&tree) {
+            Ok(ok) => ok,
+            Err(err) => {
+                eprintln!("error: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        true
+    };
     let mut runners = run::runners();
     runners.retain(|runner| track.is_none_or(|track| runner.kind() == track));
     let mut examples = run::collect(&tree, lang, only);
@@ -491,13 +517,14 @@ fn run_examples(
             );
         }
         // A changed master may have no examples in this track or language
-        // (no Java code, no `en.md` yet): nothing to run is a pass.
+        // (no Java code, no `en.md` yet): nothing to run is a pass, unless
+        // an exercise has a problem.
         if examples.is_empty() {
             println!(
                 "lambdaria-content run-examples {} ({lang}): no examples to run for the selected masters",
                 dir.display()
             );
-            return ExitCode::SUCCESS;
+            return exit_code(exercises_ok);
         }
     }
     // Collecting nothing at all is a mistake (a wrong folder or filter). A
@@ -585,11 +612,44 @@ fn run_examples(
         run::JAVA_SOURCE,
         started.elapsed().as_secs_f64()
     );
-    if failed == 0 {
+    exit_code(failed == 0 && exercises_ok)
+}
+
+fn exit_code(ok: bool) -> ExitCode {
+    if ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Runs every workshop exercise of `tree` and prints each problem; whether
+/// there was none. A tree without exercises needs no Python and prints
+/// nothing.
+fn check_exercises(tree: &lesson::ContentTree) -> Result<bool, RunError> {
+    let exercises: Vec<_> = tree.tracks.iter().flat_map(|t| &t.exercises).collect();
+    if exercises.is_empty() {
+        return Ok(true);
+    }
+    let work = env::temp_dir().join(format!("lambdaria-workshop-{}", std::process::id()));
+    let runner = WorkshopRunner::prepare(PathBuf::from("uv"), python::cache_dir(), &work)?;
+    let mut bad = 0;
+    for exercise in &exercises {
+        let problems = runner.check(exercise)?;
+        for problem in &problems {
+            eprintln!("EXERCISE {}: {problem}", exercise.dir.display());
+        }
+        if !problems.is_empty() {
+            bad += 1;
+        }
+    }
+    // Leftovers in the temporary folder harm nobody.
+    let _ = std::fs::remove_dir_all(&work);
+    println!(
+        "lambdaria-content run-examples: {} workshop exercises, {bad} with problems",
+        exercises.len()
+    );
+    Ok(bad == 0)
 }
 
 /// `text` with every line indented, for the mismatch report.

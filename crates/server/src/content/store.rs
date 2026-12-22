@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use lambdaria_content::bundle::{Assessment, BossAssessment, MasterAssessment, StoredOutline};
+use lambdaria_content::incident::IncidentStory;
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::content::{Lang, MasterId, TechniqueId, Track};
 use lambdaria_shared::lesson::{LessonView, Outline, TechniqueView};
+use lambdaria_shared::workshop::ExerciseView;
 use sqlx::PgPool;
 
 use super::ContentState;
@@ -31,6 +33,11 @@ pub struct Catalog {
     /// Portuguese outline (M4.5 build mode). A track without a project
     /// file is not here.
     projects: BTreeMap<Track, TrackProject>,
+    /// The on-call incidents of each language, by id (M4.5 build mode).
+    incidents: HashMap<Lang, Vec<IncidentStory>>,
+    /// Every track's workshop exercises per language, as the route sends
+    /// them (M4.5 build mode); `[]` for a track that has none.
+    workshops: HashMap<(Track, Lang), Bytes>,
     lessons: HashMap<(MasterId, Lang), Bytes>,
     /// Every master's techniques per language, built at load time from the
     /// lessons, for the backpack.
@@ -72,6 +79,12 @@ impl Catalog {
         self.techniques.get(&lang)
     }
 
+    /// The workshop exercises of `track` in `lang`, as a JSON array, empty
+    /// for a track without exercises.
+    pub fn workshop(&self, track: Track, lang: Lang) -> Option<&Bytes> {
+        self.workshops.get(&(track, lang))
+    }
+
     /// The private half, if the version has it.
     pub fn assessment(&self) -> Option<&Assessment> {
         self.assessment.as_ref()
@@ -86,6 +99,23 @@ impl Catalog {
     /// The project of `track`, if its content has a `project.toml`.
     pub fn project(&self, track: Track) -> Option<&TrackProject> {
         self.projects.get(&track)
+    }
+
+    /// The on-call incident `id` in `lang`, or in Portuguese when `lang`
+    /// has none; `None` for an incident that is not in this version.
+    pub fn incident(&self, id: &str, lang: Lang) -> Option<&IncidentStory> {
+        let find = |lang| self.incidents.get(&lang)?.iter().find(|i| i.id == id);
+        find(lang).or_else(|| find(Lang::Pt))
+    }
+
+    /// Every on-call incident of this version in `lang`, or in Portuguese
+    /// when `lang` has none, in catalog order.
+    pub fn incidents(&self, lang: Lang) -> &[IncidentStory] {
+        self.incidents
+            .get(&lang)
+            .or_else(|| self.incidents.get(&Lang::Pt))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
     }
 
     /// One master's lesson in `lang`, parsed, or in Portuguese when `lang`
@@ -184,19 +214,35 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
         .collect();
     // The Portuguese document gives both the outline the rules read and
     // the project part (the import refuses a bundle whose languages carry
-    // different ones, `import::check_projects_agree`); a document stored
-    // before the project part existed reads as no projects.
-    let (rules, projects) = match outlines.get(&Lang::Pt) {
-        Some(json) => {
-            let stored =
-                serde_json::from_slice::<StoredOutline>(json).map_err(|error| LoadError::Json {
-                    what: format!("content_outline ({}) of version {version}", Lang::Pt),
-                    error,
-                })?;
-            (Some(stored.outline), stored.projects)
+    // different ones, `import::check_projects_agree`); each document gives
+    // the incidents and the workshop exercises in its own language. A
+    // document stored before any of them existed reads as none.
+    let mut rules = None;
+    let mut projects = BTreeMap::new();
+    let mut incidents = HashMap::new();
+    let mut workshops = HashMap::new();
+    for (&lang, json) in &outlines {
+        let stored =
+            serde_json::from_slice::<StoredOutline>(json).map_err(|error| LoadError::Json {
+                what: format!("content_outline ({lang}) of version {version}"),
+                error,
+            })?;
+        incidents.insert(lang, stored.project_incidents);
+        for track in Track::ALL {
+            // Book ch. 4 (slices): a track without exercises borrows an
+            // empty slice, so both cases become the same JSON array.
+            let exercises: &[ExerciseView] = stored.workshop.get(&track).map_or(&[], Vec::as_slice);
+            let json = serde_json::to_vec(exercises).map_err(|error| LoadError::Json {
+                what: format!("the workshop of {track} ({lang}) of version {version}"),
+                error,
+            })?;
+            workshops.insert((track, lang), Bytes::from(json));
         }
-        None => (None, BTreeMap::new()),
-    };
+        if lang == Lang::Pt {
+            rules = Some(stored.outline);
+            projects = stored.projects;
+        }
+    }
 
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT master_id, lang, view::text FROM content_lessons WHERE version_id = $1",
@@ -245,8 +291,10 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
     Ok(Some(Catalog {
         version,
         outlines,
+        workshops,
         rules,
         projects,
+        incidents,
         lessons,
         techniques,
         assessment,

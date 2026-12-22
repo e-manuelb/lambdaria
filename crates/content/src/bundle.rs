@@ -13,12 +13,14 @@ use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, TechniqueId, Track};
 use lambdaria_shared::lesson::{ChapterView, LessonView, Outline, PanelView, asked_in_version};
+use lambdaria_shared::workshop::ExerciseView;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::check::{self, I18nStatus};
 use crate::cross::{self, Baselines, QuizOnly};
 use crate::error::{ContentError, ErrorKind};
+use crate::incident::{self, Incident, IncidentStory};
 use crate::lesson::{self, ContentTree};
 use crate::project::{self, TrackProject};
 use crate::quiz::{
@@ -26,6 +28,7 @@ use crate::quiz::{
     QuizPanel, QuizTree, Text, TrapText,
 };
 use crate::view;
+use crate::workshop;
 
 /// One content version, ready to be written.
 #[derive(Debug)]
@@ -43,6 +46,12 @@ pub struct Bundle {
     /// The project part: each track's checked `project.toml`. A track
     /// without the file is not in the map (M4.5 build mode).
     pub projects: BTreeMap<Track, TrackProject>,
+    /// The on-call incidents, by id, in both languages (M4.5 build mode).
+    pub incidents: Vec<Incident>,
+    /// Each track's workshop exercises, per language and already in the
+    /// shape the route serves, so without their solutions (M4.5 build
+    /// mode).
+    pub workshop: BTreeMap<Lang, BTreeMap<Track, Vec<ExerciseView>>>,
     /// The quiz masters and bosses left out because `content/` does not
     /// have them yet, one warning each. Always empty with
     /// [`QuizOnly::Error`].
@@ -73,7 +82,9 @@ pub struct LessonEntry {
 /// these documents).
 ///
 /// The projects are public data, like the outline: the template name, the
-/// stage-to-island map and the guide paths, all from `content/`.
+/// stage-to-island map and the guide paths, all from `content/`. So are
+/// the on-call incidents and the workshop exercises, which come in the
+/// document's language only. An exercise's solution is not here.
 // Book ch. 10 (serde attributes): `flatten` writes the outline's own keys
 // at the top level, so the document still reads as a plain `Outline` and a
 // server or a client that does not know `projects` ignores it. `default`
@@ -86,6 +97,13 @@ pub struct StoredOutline {
     pub outline: Outline,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub projects: BTreeMap<Track, TrackProject>,
+    /// Not the quiz's incidents, which are private: these are the stories
+    /// the game puts in a player's GitHub issue.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project_incidents: Vec<IncidentStory>,
+    /// Each track's workshop exercises, in the order to show them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub workshop: BTreeMap<Track, Vec<ExerciseView>>,
 }
 
 /// What the import log reports for each language: counts only (ADR 015).
@@ -113,6 +131,8 @@ impl Bundle {
         Some(StoredOutline {
             outline: views.outline.clone(),
             projects: self.projects.clone(),
+            project_incidents: incident::stories(&self.incidents, lang),
+            workshop: self.workshop.get(&lang).cloned().unwrap_or_default(),
         })
     }
 
@@ -520,6 +540,11 @@ pub fn build(
         views,
         assessment: quiz_tree.as_ref().map(assessment),
         projects: project::projects(&tree),
+        workshop: Lang::ALL
+            .into_iter()
+            .map(|lang| (lang, workshop::views(&tree, lang)))
+            .collect(),
+        incidents: tree.incidents,
         skipped,
     })
 }

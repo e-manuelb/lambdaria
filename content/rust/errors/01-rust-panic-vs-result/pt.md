@@ -210,6 +210,10 @@ error: could not compile `braco_faltando` (bin "braco_faltando") due to 1 previo
 3 = "Um `match` sobre um `Result` precisa cobrir o `Err` também. O compilador nomeia o padrão que falta."
 ```
 
+## incidente-divisao-por-zero.log
+
+{{quiz:c2-incident-1}}
+
 # `unwrap` e `expect`, e onde eles cabem
 
 - O `unwrap` dá o valor ou entra em pânico; o `expect` acrescenta a sua frase.
@@ -497,3 +501,7 @@ peguei um pânico e segui em frente
 4 = "Sem esta linha o hook padrão ainda imprime a mensagem do pânico no stderr."
 5 = "`catch_unwind` transforma um pânico num `Err`, mas é último recurso, não um jeito de tratar falhas esperadas."
 ```
+
+## incidente-processo-abortado.log
+
+{{quiz:c5-incident-1}}

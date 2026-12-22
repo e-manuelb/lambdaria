@@ -1,0 +1,6 @@
+id = "pool-exhaustion"
+needs_stage = 6
+
+[summary]
+pt = "Abrir um ticket falha ou leva vários segundos, e o serviço inteiro parece morto."
+en = "Opening a ticket fails or takes many seconds, and the whole service looks dead."

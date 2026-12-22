@@ -91,6 +91,12 @@ lang = "rust"
 command = "cargo run --bin nulo_inesperado"
 deps = ["sqlx", "tokio"]
 
+[[chapters.files]]
+name = "incidente-lista-de-marujos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 prerequisites = ["transactions-acid"]

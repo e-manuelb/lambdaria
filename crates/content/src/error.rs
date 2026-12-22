@@ -4,7 +4,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use lambdaria_shared::content::Track;
+use lambdaria_shared::content::{Lang, Track};
 
 use crate::gaps::GapCheck;
 use crate::run::RunnerKind;
@@ -50,6 +50,20 @@ pub enum ErrorKind {
     TooLong {
         what: String,
         words: usize,
+        limit: usize,
+    },
+    /// An incident whose prefilled issue link is longer than GitHub takes.
+    // Not a `TooLong`: that one counts the words of a text, and this one
+    // the bytes of the encoded link.
+    LinkTooLong { bytes: usize, limit: usize },
+    /// An incident with no summary in `lang`, or a blank one.
+    SummaryMissing { lang: Lang },
+    /// An incident's summary in `lang` that has a line break.
+    SummaryLineBreak { lang: Lang },
+    /// An incident's summary in `lang` that is too long for its row.
+    SummaryTooLong {
+        lang: Lang,
+        chars: usize,
         limit: usize,
     },
     /// The English file or text is missing.
@@ -101,6 +115,8 @@ pub enum ErrorKind {
     },
     /// A track's `project.toml` breaks a rule (M4.5 build mode).
     Project(ProjectProblem),
+    /// A workshop exercise breaks a rule (M4.5 build mode).
+    Workshop(WorkshopProblem),
 }
 
 /// What is wrong with one `[[further_reading]]` entry.
@@ -186,6 +202,92 @@ impl fmt::Display for ProjectProblem {
     }
 }
 
+/// What is wrong with a workshop exercise, besides a missing file or a key.
+// Book ch. 9 (errors with own types): the caller matches on the variant;
+// the words live only in `Display`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorkshopProblem {
+    /// `runtime` is not one the browser can run.
+    UnknownRuntime(String),
+    /// `runtime` is a real one, but not the one of the exercise's track, so
+    /// the exercise could merge without being run.
+    RuntimeOfOtherTrack { runtime: String, track: Track },
+    /// `island` is not an island of the content tree.
+    UnknownIsland(String),
+    /// `island` exists, but in another track than the exercise.
+    IslandOfOtherTrack(String),
+    /// The statement does not start with a `# Title` line and a text.
+    NoTitle,
+    /// `tests.py` has no top-level `def test_...`: nothing would run.
+    NoTopLevelTest,
+    /// `tests.py` has something that keeps the check from telling whether
+    /// it has a test. It may have one, so this is not `NoTopLevelTest`.
+    UnreadableTests(Unreadable),
+}
+
+/// What the check of `tests.py` does not try to read
+/// (`workshop::has_top_level_test`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unreadable {
+    /// The file starts with a byte order mark, which Python refuses too.
+    ByteOrderMark,
+    /// An f-string (or t-string) whose `{}` hold more than simple code.
+    FormatString,
+    /// A line with nothing but a backslash.
+    BlankContinuation,
+    /// A function's name with a non-ASCII letter where `test_` would be:
+    /// Python reads some of those as the plain letter.
+    FunctionName,
+}
+
+impl fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Unreadable::ByteOrderMark => {
+                "the file starts with a byte order mark; save it as UTF-8 without one"
+            }
+            Unreadable::FormatString => {
+                "the check cannot read this f-string; inside its `{}` use no triple quote, backslash, comment or string with braces, and no quote after a `:`, or put the value in a variable first"
+            }
+            Unreadable::BlankContinuation => {
+                "the check cannot read a line with only a backslash; remove the line"
+            }
+            Unreadable::FunctionName => {
+                "the check cannot tell whether this function's name starts with `test_`; write the start of the name in ASCII letters"
+            }
+        })
+    }
+}
+
+impl fmt::Display for WorkshopProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WorkshopProblem::UnknownRuntime(id) => {
+                write!(f, "`{id}` is not a workshop runtime (only `python`)")
+            }
+            WorkshopProblem::RuntimeOfOtherTrack { runtime, track } => write!(
+                f,
+                "runtime `{runtime}` does not belong to track {track}, whose pull requests do not run it; the exercise goes in the workshop of the runtime's own track"
+            ),
+            WorkshopProblem::UnknownIsland(key) => write!(
+                f,
+                "`{key}` is not an island (`island` is `<track>/<island>`)"
+            ),
+            WorkshopProblem::IslandOfOtherTrack(key) => write!(
+                f,
+                "`{key}` belongs to another track; an exercise follows an island of its own track"
+            ),
+            WorkshopProblem::NoTitle => {
+                f.write_str("expected a `# Title` line and then the statement")
+            }
+            WorkshopProblem::NoTopLevelTest => f.write_str(
+                "no top-level `def test_...`; a test inside a class or a block, async, assigned or imported does not run",
+            ),
+            WorkshopProblem::UnreadableTests(what) => write!(f, "{what}"),
+        }
+    }
+}
+
 impl fmt::Display for ErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -208,6 +310,23 @@ impl fmt::Display for ErrorKind {
             ErrorKind::TooLong { what, words, limit } => {
                 write!(f, "{what} has {words} words (limit {limit})")
             }
+            ErrorKind::LinkTooLong { bytes, limit } => write!(
+                f,
+                "the issue link has {bytes} bytes (limit {limit}): shorten the title or the story (encoded, a space or symbol takes 3 bytes and an accented letter 6)"
+            ),
+            ErrorKind::SummaryMissing { lang } => {
+                write!(f, "the summary in `{lang}` is missing or blank")
+            }
+            ErrorKind::SummaryLineBreak { lang } => {
+                write!(
+                    f,
+                    "the summary in `{lang}` has a line break: it is one line"
+                )
+            }
+            ErrorKind::SummaryTooLong { lang, chars, limit } => write!(
+                f,
+                "the summary in `{lang}` has {chars} characters (limit {limit})"
+            ),
             ErrorKind::MissingEn => f.write_str("English version missing"),
             ErrorKind::SlotWithoutQuiz(slot) => {
                 write!(f, "slot `{slot}` has no trap or incident in lambdaria-quiz")
@@ -263,6 +382,7 @@ impl fmt::Display for ErrorKind {
                 "master `{master}`, further reading entry {entry}: {problem}"
             ),
             ErrorKind::Project(problem) => write!(f, "project: {problem}"),
+            ErrorKind::Workshop(problem) => write!(f, "workshop: {problem}"),
         }
     }
 }

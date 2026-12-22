@@ -124,7 +124,8 @@
 //!   `private`, `not-yours`, `wrong-template`, `already-linked`,
 //!   `no-project-for-track`), `linked`, `checking`, `too-soon`, `busy`,
 //!   `relink`, `unlink-confirm`, `visible-on`, `complete`, `workshop-only`
-//!   (a Python player) or `oncall`; `no-project-java` is a Java player
+//!   (a Python player), `oncall` (a catalog with no incident) or
+//!   `oncall-<state>` (M4.5 Task 20, see `oncall_demo`); `no-project-java` is a Java player
 //!   while only Rust has a project file. `hud` shows the HUD with the Project button and no panel;
 //!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
 //!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
@@ -135,6 +136,12 @@
 //!
 //! - `?insigniaSheet` (M4.5 Task 11): instead of the game, a page with every
 //!   insignia, earned and not earned, at both sizes.
+//!
+//! - `?workshop` (M4.5 Task 14): instead of the game, an empty page with
+//!   `window.lambdariaWorkshop(code, tests)`, which runs Python through the
+//!   workshop runner (`crate::workshop::run_python`) and resolves with the
+//!   `RunOutcome` as JSON, for checking the runner by hand or from a
+//!   DevTools script before the workshop panel exists (Task 17).
 //!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
@@ -1620,6 +1627,7 @@ pub fn has_build_demo(query: &str) -> bool {
 pub fn build_demo(
     query: &str,
     now: i64,
+    lang: Lang,
 ) -> Option<(
     lambdaria_shared::build::BuildScreen,
     Vec<Track>,
@@ -1634,6 +1642,12 @@ pub fn build_demo(
     let state = param(query, "build")?;
     if state == "guest" {
         return None;
+    }
+    if let Some((screen, start)) = state
+        .strip_prefix("oncall-")
+        .and_then(|state| oncall_demo(state, lang))
+    {
+        return Some((screen, Vec::new(), Some(start)));
     }
     let sha = || "4f2c9e1".to_string();
     // Stage n of the linked project: 0 and 1 passed, 2 failed, 3 passed
@@ -1661,6 +1675,7 @@ pub fn build_demo(
         show_on_profile: shown,
         stages: (0..=8).map(|n| stage(n, complete)).collect(),
         incidents: Vec::new(),
+        not_offered: Vec::new(),
         last_check: Some(utc_text(now - 60)),
     };
     let not_linked = BuildScreen {
@@ -1833,6 +1848,10 @@ fn profile_screen(passed: u8, shown: bool, fixed: bool) -> lambdaria_shared::bui
             id: "slow-query".to_string(),
             needs_stage: 3,
             state: IncidentState::Closed,
+            title: None,
+            summary: None,
+            link: None,
+            closed_issue: None,
         }]
     } else {
         Vec::new()
@@ -1849,10 +1868,165 @@ fn profile_screen(passed: u8, shown: bool, fixed: bool) -> lambdaria_shared::bui
             show_on_profile: shown,
             stages,
             incidents,
+            not_offered: Vec::new(),
             last_check: None,
         }],
         ..BuildScreen::default()
     }
+}
+
+/// The On call tab of `?build=oncall-<state>` (M4.5 Task 20): `no-project`,
+/// `list` (closed, open, offered and locked), `available`, `empty` (every
+/// incident locked), `none-left`, `offering`, `stage-refused`, `stale`,
+/// `offline`, `error` (how an offer ends) or `long` (long titles). The
+/// summaries are the real ones, from `content/project/incidents/`.
+fn oncall_demo(
+    state: &str,
+    lang: Lang,
+) -> Option<(
+    lambdaria_shared::build::BuildScreen,
+    crate::ui::build::Start,
+)> {
+    use crate::api::ApiError;
+    use crate::ui::build::{BuildTab, Start};
+    use crate::ui::incidents::OfferPhase;
+    use lambdaria_shared::build::{
+        BuildScreen, IncidentPreview, IncidentState, IncidentView, OfferRefused, RepoRef,
+        incident_issue_url,
+    };
+
+    let pick = |pt: &str, en: &str| match lang {
+        Lang::Pt => pt.to_string(),
+        Lang::En => en.to_string(),
+    };
+    let previews = vec![
+        IncidentPreview {
+            id: "unbounded-query".to_string(),
+            title: pick("Consulta sem limite", "Unbounded query"),
+            needs_stage: 2,
+            summary: Some(pick(
+                "Um cliente pequeno, com três tickets, reclama que a lista leva segundos para abrir.",
+                "A small customer, with three tickets, complains that the list takes seconds to open.",
+            )),
+        },
+        IncidentPreview {
+            id: "pool-exhausted".to_string(),
+            title: pick("Pool de conexões esgotado", "Connection pool exhausted"),
+            needs_stage: 6,
+            summary: Some(pick(
+                "Abrir um ticket falha ou leva vários segundos, e o serviço inteiro parece morto.",
+                "Opening a ticket fails or takes many seconds, and the whole service looks dead.",
+            )),
+        },
+        IncidentPreview {
+            id: "dup-events".to_string(),
+            title: pick("Eventos duplicados", "Duplicate events"),
+            needs_stage: 5,
+            summary: Some(pick(
+                "Na sexta à tarde, muitos clientes receberam cada notificação duas vezes.",
+                "On Friday afternoon, many customers got every notification twice.",
+            )),
+        },
+    ];
+    let seen = |id: &str,
+                title: String,
+                summary: Option<String>,
+                needs_stage: u8,
+                state: IncidentState| {
+        let repo = RepoRef {
+            owner: ACCOUNT_LOGIN.to_string(),
+            name: "tickets-rust".to_string(),
+        };
+        let story = pick("São 3 da manhã.", "It is 3 in the morning.");
+        IncidentView {
+            id: id.to_string(),
+            needs_stage,
+            state,
+            link: (state == IncidentState::Offered)
+                .then(|| incident_issue_url(&repo, &title, &story, id)),
+            closed_issue: (state == IncidentState::Closed).then_some(12),
+            title: Some(title),
+            summary,
+        }
+    };
+    let closed = seen(
+        "slow-db",
+        pick("Banco lento", "Slow database"),
+        Some(pick(
+            "Os tickets demoram uma eternidade para abrir. Não há erros: as pessoas esperam e clicam de novo.",
+            "Tickets take forever to open. There are no errors: people wait, click again and wait more.",
+        )),
+        3,
+        IncidentState::Closed,
+    );
+    let open = seen(
+        "retry-storm",
+        pick("Tempestade de novas tentativas", "Retry storm"),
+        Some(pick(
+            "O time que recebe os seus eventos teve uma queda e diz que o seu serviço não parou de bater na porta.",
+            "The team that receives your events had an outage and says your service kept knocking.",
+        )),
+        3,
+        IncidentState::Open { issue: 15 },
+    );
+    let on_call = |passed: u8, incidents: Vec<IncidentView>, previews: &[IncidentPreview]| {
+        let mut screen = profile_screen(passed, false, false);
+        screen.projects[0].incidents = incidents;
+        screen.projects[0].not_offered = previews.to_vec();
+        screen
+    };
+    let offered = |incident: &IncidentPreview| {
+        seen(
+            &incident.id,
+            incident.title.clone(),
+            incident.summary.clone(),
+            incident.needs_stage,
+            IncidentState::Offered,
+        )
+    };
+    // Stages 0 to 3 passed: the first preview is available, the others
+    // are locked.
+    let available = on_call(4, vec![closed.clone(), open.clone()], &previews);
+    let list = on_call(4, vec![closed, open, offered(&previews[0])], &previews[1..]);
+    let (screen, offer) = match state {
+        "no-project" => (
+            BuildScreen {
+                available_tracks: vec![Track::Rust],
+                ..BuildScreen::default()
+            },
+            OfferPhase::Idle,
+        ),
+        "list" => (list, OfferPhase::Idle),
+        "available" => (available, OfferPhase::Idle),
+        "empty" => (on_call(1, Vec::new(), &previews), OfferPhase::Idle),
+        "none-left" => (list, OfferPhase::NoneLeft),
+        "offering" => (available, OfferPhase::Offering),
+        "stage-refused" => (
+            list,
+            OfferPhase::Refused(OfferRefused::StageNotPassed { needs_stage: 5 }),
+        ),
+        "stale" => (available, OfferPhase::Refused(OfferRefused::AlreadyClosed)),
+        "offline" => (available, OfferPhase::Failed(ApiError::Network)),
+        "error" => (available, OfferPhase::Failed(ApiError::Status(500))),
+        "long" => {
+            let mut long = previews;
+            for incident in &mut long {
+                incident.title = pick(
+                    "A fila de pedidos cresce sem parar desde a última publicação e o serviço de pagamentos_assíncronos_com_retentativas_e_confirmação responde em dobro",
+                    "The order queue has been growing without end since the last release and the asynchronous_payments_with_retries_and_confirmation service answers twice",
+                );
+            }
+            let first = offered(&long[0]);
+            (on_call(4, vec![first], &long[1..]), OfferPhase::Idle)
+        }
+        _ => return None,
+    };
+    let start = Start {
+        tab: BuildTab::OnCall,
+        offer,
+        ..Start::default()
+    };
+    Some((screen, start))
 }
 
 /// `?cardBuild=<n>` (M4.5 Task 11): the build profile a player card shows
@@ -1903,6 +2077,37 @@ pub fn insignia_sheet_asked(query: &str) -> bool {
         .trim_start_matches('?')
         .split('&')
         .any(|pair| pair == "insigniaSheet")
+}
+
+/// Whether the page asks for `?workshop` (M4.5 Task 14).
+pub fn workshop_asked(query: &str) -> bool {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| pair == "workshop")
+}
+
+/// `?workshop` (M4.5 Task 14): puts `window.lambdariaWorkshop(code, tests)`
+/// on the page. It returns a promise of the run's `RunOutcome` as JSON.
+pub fn install_workshop_hook() {
+    use wasm_bindgen::JsValue;
+    use wasm_bindgen::prelude::Closure;
+    use wasm_bindgen_futures::future_to_promise;
+    use wasm_bindgen_futures::js_sys::{Promise, Reflect};
+
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let hook = Closure::<dyn Fn(String, String) -> Promise>::new(|code: String, tests: String| {
+        future_to_promise(async move {
+            let outcome = crate::workshop::run_python(&code, &tests).await;
+            let json = serde_json::to_string(&outcome).unwrap_or_default();
+            Ok(JsValue::from_str(&json))
+        })
+    });
+    // The hook lives as long as the page, so its closure is handed to JS
+    // for good (`into_js_value`) instead of being kept in Rust.
+    let _ = Reflect::set(&window, &"lambdariaWorkshop".into(), &hook.into_js_value());
 }
 
 /// `?insigniaSheet` (M4.5 Task 11): instead of the game, every insignia

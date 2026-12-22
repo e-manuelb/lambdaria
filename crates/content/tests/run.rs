@@ -49,7 +49,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::{copy_dir, edit, fresh_dir};
+use common::{Harness, copy_dir, edit, fresh_dir};
+use lambdaria_content::error::RunError;
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
     self, CSharpRunner, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PhpRunner,
@@ -1038,6 +1039,8 @@ fn workflow_runs_the_python_job() {
         "crates/content/data/python-examples/.python-version",
         "uv lock --check",
         python::CACHE_VAR,
+        // The workshop's harness, which the Python tests run (M4.5 Task 15).
+        "- \"crates/client/workshop/harness.py\"",
         "--ignored python_",
         "--track python --lang pt",
         "--track python --lang en",
@@ -1063,6 +1066,179 @@ fn python_run_examples_on_the_fixture_passes() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(output.status.success(), "{lang}: {stdout}{stderr}");
         assert!(stdout.contains("15 examples, 15 match"), "{lang}: {stdout}");
+    }
+}
+
+/// The workshop exercises (M4.5 Task 15) on the pinned CPython. The module's
+/// name starts with `python_`, so the workflow's Python job runs these tests
+/// and the other jobs skip them.
+mod python_workshop {
+    use lambdaria_content::run::workshop::{ExerciseProblem, WorkshopRunner};
+    use lambdaria_content::workshop::Exercise;
+    use lambdaria_shared::workshop::RunOutcome;
+
+    use super::*;
+
+    /// The exercises of the Python fixture, in folder order.
+    fn exercises() -> Vec<Exercise> {
+        let tree = lesson::load_tree(&python_fixture()).expect("the fixture loads");
+        tree.tracks
+            .into_iter()
+            .flat_map(|track| track.exercises)
+            .collect()
+    }
+
+    fn runner(name: &str) -> WorkshopRunner {
+        let work = common::fresh_dir(&format!("python-workshop-{name}"));
+        WorkshopRunner::prepare(PathBuf::from("uv"), python::cache_dir(), &work)
+            .expect("uv and the pinned CPython")
+    }
+
+    /// Without the pinned uv the check is an error, never "the start
+    /// fails, good". This one needs no uv, so it always runs.
+    #[test]
+    fn a_missing_interpreter_is_an_error() {
+        let work = common::fresh_dir("python-workshop-no-uv");
+        let result = WorkshopRunner::prepare(PathBuf::from("/no/such/uv"), work.clone(), &work);
+        assert!(
+            matches!(result, Err(RunError::Toolchain { .. })),
+            "a missing uv must be a toolchain error"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn solution_must_pass() {
+        let runner = runner("solution");
+        for exercise in exercises() {
+            assert_eq!(runner.check(&exercise).unwrap(), [], "{}", exercise.id);
+        }
+
+        let mut wrong = exercises().remove(0);
+        wrong.solution = "def total(prices):\n    return 1\n".to_string();
+        let fail = RunOutcome::Fail {
+            test: "test_adds_the_prices".to_string(),
+            message: "assert total([1500, 2500]) == 4000".to_string(),
+        };
+        assert_eq!(
+            runner.check(&wrong).unwrap(),
+            [ExerciseProblem::SolutionDoesNotPass(fail)]
+        );
+    }
+
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn start_must_fail() {
+        let runner = runner("start");
+        let mut done = exercises().remove(0);
+        done.start = done.solution.clone();
+        assert_eq!(runner.check(&done).unwrap(), [ExerciseProblem::StartPasses]);
+        // Raising, stopping the interpreter's way or not defining the
+        // function at all: none passes, so each is a good start.
+        for start in ["raise SystemExit(0)\n", "", "def total(prices): ...\n"] {
+            done.start = start.to_string();
+            assert_eq!(runner.check(&done).unwrap(), [], "{start:?}");
+        }
+    }
+
+    /// The start "fails" such tests too, so they are a problem of their
+    /// own, and the only one reported.
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn tests_that_do_not_compile_are_their_own_problem() {
+        let runner = runner("syntax");
+        let mut broken = exercises().remove(0);
+        broken.tests = "def test_a():\n    assert total([]) ==\n".to_string();
+        let problems = runner.check(&broken).unwrap();
+        assert!(
+            matches!(&problems[..], [ExerciseProblem::TestsDoNotCompile(message)]
+                if message.starts_with("SyntaxError")),
+            "{problems:?}"
+        );
+    }
+
+    /// A program that ends without an answer tells nothing about the tests.
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn a_run_without_an_answer_is_a_problem() {
+        let runner = runner("no-answer");
+        let mut gone = exercises().remove(0);
+        gone.start = "import os\nos._exit(0)\n".to_string();
+        let problems = runner.check(&gone).unwrap();
+        assert!(
+            matches!(
+                &problems[..],
+                [ExerciseProblem::NoAnswer {
+                    file: "start.py",
+                    ..
+                }]
+            ),
+            "{problems:?}"
+        );
+    }
+
+    /// The harness the browser worker runs, on the table that the Rust
+    /// check answers in `tests/workshop.rs`.
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn the_harness_and_the_check_agree() {
+        let runner = runner("agree");
+        let answer = |name: &str, tests: &str| match runner.run_tests("", tests).unwrap() {
+            RunOutcome::Pass => Harness::HasTest,
+            RunOutcome::Error { message } if message.contains("no top-level test function") => {
+                Harness::NoTest
+            }
+            RunOutcome::Error { message } if message.starts_with("SyntaxError") => {
+                Harness::SyntaxError
+            }
+            outcome => panic!("{name}: {outcome:?}"),
+        };
+        for &(name, tests, has_test) in common::TOP_LEVEL_TEST_CASES {
+            let expected = if has_test {
+                Harness::HasTest
+            } else {
+                Harness::NoTest
+            };
+            assert_eq!(answer(name, tests), expected, "{name}");
+        }
+        for &(name, tests, expected, ..) in common::UNREADABLE_CASES {
+            assert_eq!(answer(name, tests), expected, "{name}");
+        }
+    }
+
+    /// `run-examples --track python` checks the exercises too, even when
+    /// `--masters` leaves no example to run, and fails on a bad one.
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn run_examples_checks_the_exercises() {
+        let root = common::fresh_dir("python-workshop-run-examples");
+        common::copy_dir(&python_fixture(), &root);
+        let run = || {
+            let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+                .arg("run-examples")
+                .arg(&root)
+                .args(["--track", "python", "--masters", "core/none/01-none"])
+                .output()
+                .expect("lambdaria-content runs");
+            let text = [output.stdout, output.stderr].concat();
+            (output.status.success(), String::from_utf8(text).unwrap())
+        };
+        let (ok, text) = run();
+        assert!(ok, "{text}");
+        assert!(
+            text.contains("2 workshop exercises, 0 with problems"),
+            "{text}"
+        );
+
+        let exercise = root.join("python/workshop/02-seat-label");
+        std::fs::copy(exercise.join("solution.py"), exercise.join("start.py")).unwrap();
+        let (ok, text) = run();
+        assert!(!ok, "{text}");
+        assert!(text.contains("02-seat-label"), "{text}");
+        assert!(
+            text.contains("2 workshop exercises, 1 with problems"),
+            "{text}"
+        );
     }
 }
 

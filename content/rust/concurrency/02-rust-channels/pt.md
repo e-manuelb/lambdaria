@@ -304,6 +304,10 @@ descarregou: 21
 15 = "O consumidor lento dita o ritmo."
 ```
 
+## incidente-importacao.log
+
+{{quiz:c3-incident-1}}
+
 # `mpsc` e `oneshot` do Tokio
 
 - O `mpsc::channel(n)` do Tokio é limitado, e `send(..).await` espera um lugar livre.
@@ -537,3 +541,7 @@ esperando, sem ler: 5000
 ## incidente-memoria.log
 
 {{quiz:c5-incident-1}}
+
+## incidente-reserva.log
+
+{{quiz:c5-incident-2}}

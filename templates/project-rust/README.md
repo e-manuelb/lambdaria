@@ -31,9 +31,10 @@ docker compose up -d                    # Postgres and Toxiproxy, for later stag
 |---|---|
 | `src/` | your service (`main.rs` starts it, `lib.rs` has the routes) |
 | `stages/<n>/` | the guide (`README.md`, `README.pt.md`) and the suite of stage `n` |
+| `incidents/<id>/` | the dormant suite of an on-call incident |
 | `stages/openapi.yaml` | the HTTP contract the suites of stages 0 to 8 check |
 | `stage-tests/` | helpers the suites use to start your service, give it a database and a token, and call it over HTTP |
-| `scripts/fetch-suites.sh` | puts the official suites into `stage-tests/tests/` |
+| `scripts/fetch-suites.sh` | puts the official stage and incident suites into `stage-tests/tests/` |
 | `lambdaria.toml` | the track and the template version (the pinned tag) |
 | `docker-compose.yml` | Postgres and Toxiproxy for the later stages |
 | `.github/workflows/lambdaria.yml` | the CI that reports each stage |
@@ -60,6 +61,28 @@ Stages 6 to 8 also need Toxiproxy: `docker compose up -d postgres toxiproxy`.
 
 Set `LAMBDARIA_SUITES_PATH=stages` to take the suites from your own
 `stages/` folder instead.
+
+## Incidents (on call)
+
+After some stages the project screen in Lambdaria offers an incident: it
+opens a new issue of your repository, already filled in with what went wrong
+and with the label `lambdaria-incident:<id>`. The last line of its text is a
+marker, `<!-- lambdaria-incident:<id> -->`, which GitHub does not show: keep
+it, since a new repository may not have the label yet. Either one is enough,
+but the marker counts only in an issue opened by the repository's owner. In a
+repository owned by an organization no author is the owner, so only the label
+counts there. Submit the issue, and the suite in `incidents/<id>/` turns on: the check `lambdaria / incident-<id>` fails until
+your service handles the problem. Fix it, and close the issue (for example
+with `Fixes #12` in the commit message). The check keeps running afterwards,
+as a regression test. Run one locally, with Postgres and Toxiproxy up:
+
+```sh
+scripts/fetch-suites.sh
+cargo test -p stage-tests --test incident_slow_database
+```
+
+A plain `cargo test --workspace` after fetching the suites runs every
+incident suite, offered or not.
 
 ## How the CI reports
 

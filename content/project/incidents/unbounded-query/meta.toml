@@ -1,0 +1,6 @@
+id = "unbounded-query"
+needs_stage = 4
+
+[summary]
+pt = "Um cliente pequeno, com três tickets, reclama que a lista leva segundos para abrir."
+en = "A small customer, with three tickets, complains that the list takes seconds to open."

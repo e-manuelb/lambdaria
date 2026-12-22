@@ -120,6 +120,7 @@ chat-input = Mensagem para a praça
 chat-input-room = Mensagem para a sala
 chat-placeholder = Escreva uma mensagem
 chat-placeholder-desktop = Enter para conversar
+chat-placeholder-desktop-focused = Esc para voltar a andar
 chat-send = Enviar
 chat-joined = { $name } chegou na praça
 chat-joined-room = { $name } chegou na sala
@@ -561,8 +562,8 @@ crossing-to = Rumo à { $place }
 crossing-route-aria = Travessia: { $pct } %
 
 # M4.5 Task 10: build mode's project screen (reference `m4-5-build-mode`,
-# keys.md). The Workshop and On call tabs show only their opening line
-# until their own tasks.
+# keys.md). The Workshop tab shows only its opening line until its own
+# task.
 hud-build = Projeto
 hud-build-label = Modo construção (tecla P)
 build-title = Modo construção
@@ -622,6 +623,23 @@ workshop-intro = Exercícios curtos de { $track } que rodam aqui no seu navegado
 oncall-intro = Incidentes de treino no seu próprio projeto. Cada um vira uma issue no seu repositório; você conserta e fecha com um commit.
 oncall-no-project = Vincule seu projeto na aba Projeto para receber incidentes.
 oncall-go-project = Abrir a aba Projeto
+# The incident list (M4.5 Task 20).
+oncall-give-me = Me dá um incidente
+oncall-how-title = Como funciona
+oncall-how-1 = O Lambdaria abre o GitHub com a issue já preenchida e a etiqueta { $label }.
+oncall-how-2 = Você confere e cria a issue com o seu próprio clique.
+oncall-how-3 = Conserte e feche com um commit que diga “Fixes #n”. Com o CI verde, o incidente fecha.
+oncall-needs = Pede a etapa { $n }
+oncall-state-closed = Resolvido
+oncall-state-open = Esperando você · CI vermelho
+oncall-state-offered = Oferecido
+oncall-state-locked = Trancado até a etapa { $n }
+oncall-open-issue = Abrir a issue no GitHub
+oncall-view-issue = Ver a issue #{ $n }
+oncall-empty = Passe a etapa { $n } para receber incidentes.
+oncall-none-left = Nenhum incidente novo agora. Passe a próxima etapa para liberar outros.
+oncall-no-catalog = Os incidentes desta trilha ainda estão sendo preparados.
+oncall-stale = A lista estava desatualizada. Tente de novo.
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
 # XP in the account menu and on a player card.
 insignia-stage = Insígnia da etapa { $n }: { $title }

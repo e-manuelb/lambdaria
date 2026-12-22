@@ -1,4 +1,4 @@
 id = "js-errors"
 order = 4
 atlas_regions = []
-bosses = []
+bosses = ["js-unhandled-rejection"]

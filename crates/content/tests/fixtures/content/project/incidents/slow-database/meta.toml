@@ -1,0 +1,7 @@
+# An invented incident for the tests.
+id = "slow-database"
+needs_stage = 0
+
+[summary]
+pt = "A lista de ingressos está lenta & piorando."
+en = "The list of tickets is slow & getting slower."

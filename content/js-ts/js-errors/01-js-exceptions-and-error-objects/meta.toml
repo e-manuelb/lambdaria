@@ -1,0 +1,133 @@
+id = "js-exceptions-and-error-objects"
+order = 1
+techniques = ["throw-error-objects-with-cause", "narrow-unknown-in-catch", "release-with-using-or-finally"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0b48f"
+hair = "#8a5a44"
+shirt = "#a23b3b"
+pants = "#33384a"
+hat = "#d9a441"
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "explosao.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "texto.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "classes.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "causa.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_causa.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "finalmente.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "desconhecido.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "estreitar.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_continua.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "descarte.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "agregado.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_arquivo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "valores.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "ausente.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_nan.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

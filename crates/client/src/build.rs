@@ -357,6 +357,11 @@ pub fn repo_url(repo: &RepoRef) -> String {
     format!("https://github.com/{}/{}", repo.owner, repo.name)
 }
 
+/// The page of issue number `issue` of a repository.
+pub fn issue_url(repo: &RepoRef, issue: u32) -> String {
+    format!("{}/issues/{issue}", repo_url(repo))
+}
+
 /// A stage guide's page on GitHub, on the project's default branch.
 pub fn guide_url(project: &ProjectView, path: &str) -> String {
     format!(
@@ -435,6 +440,7 @@ mod tests {
             show_on_profile: false,
             stages,
             incidents: Vec::new(),
+            not_offered: Vec::new(),
             last_check: None,
         }
     }
@@ -726,6 +732,10 @@ mod tests {
         assert_eq!(
             guide_url(&linked, "stages/2/README.md"),
             "https://github.com/lia-dev/tickets-rust/blob/main/stages/2/README.md"
+        );
+        assert_eq!(
+            issue_url(&linked.repo, 12),
+            "https://github.com/lia-dev/tickets-rust/issues/12"
         );
     }
 }
