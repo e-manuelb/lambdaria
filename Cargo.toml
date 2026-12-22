@@ -17,6 +17,18 @@ repository = "https://github.com/e-manuelb/lambdaria"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Book ch. 14.1 (release profiles): `cargo build` and `cargo test` use the
+# `dev` profile (`test` inherits it). Full debug information is most of what
+# fills `target/`: our own crates keep only the line tables, which is what a
+# panic backtrace needs to name the file and the line, and dependencies
+# (matched by `"*"`, see below) keep none. To step through variables in a
+# debugger, run with `CARGO_PROFILE_DEV_DEBUG=true`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Book ch. 14 (release profiles): a profile is a set of compiler settings;
 # `--release` picks `release`. The browser client ships as WebAssembly,
 # where download size matters more than the last bit of speed, so it gets

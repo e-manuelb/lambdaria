@@ -57,7 +57,7 @@ a database.
 - Code: `crates/server/src/db.rs` (`connect`, `migrate`, `status`),
   `crates/server/migrations/`, `database_url` in
   `crates/server/src/config.rs`, `app_with` and `health` in
-  `crates/server/src/lib.rs`, `crates/server/tests/db.rs`,
+  `crates/server/src/lib.rs`, `crates/server/tests/it/db.rs`,
   `deploy/dev/compose.yml` and the `services` block of
   `.github/workflows/ci.yml`.
 

@@ -205,7 +205,7 @@ the real cap and reads the server logs.
 - The logs show only counts: no names, positions or message contents.
 
 The same rule with a cap of 2 runs in CI:
-`cargo test -p lambdaria-server --test plaza fifty_first_goes_to_plaza_2`.
+`cargo test -p lambdaria-server --test it plaza::fifty_first_goes_to_plaza_2`.
 
 ## 7. Visual comparison
 
@@ -283,4 +283,4 @@ real deploy: server first, then client (`docs/deploy.md`).
   the plaza.
 
 The server side of this is also covered in CI by
-`m0_tab_is_told_to_reload` in `crates/server/tests/ws.rs`.
+`m0_tab_is_told_to_reload` in `crates/server/tests/it/ws.rs`.
