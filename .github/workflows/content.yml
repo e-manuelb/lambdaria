@@ -151,7 +151,9 @@ jobs:
       # js-ts-examples job, the Go ones (`golang_...`) in the go-examples
       # job, the shell ones (`shell_...`) in the shell-examples job.
       - name: Run tests (with Java)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
+        # A block, because YAML reads ": " in a plain value as a new key.
+        run: |
+          cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
