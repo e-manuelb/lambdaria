@@ -20,6 +20,7 @@ use crate::lesson::{
 };
 use crate::project;
 use crate::reading::{self, PublisherAllowlist};
+use crate::workshop;
 
 /// Word limit of a chapter, as in the Atlas `medir-mestre.js`.
 pub const CHAPTER_WORDS: usize = 550;
@@ -146,6 +147,7 @@ pub fn lessons(tree: &ContentTree, i18n: &I18nStatus) -> Report {
     }
     check_projects(tree, &mut report);
     incident::check(tree, &mut report);
+    workshop::check(tree, &mut report);
     report
 }
 
@@ -190,7 +192,7 @@ fn unique_ids(tree: &ContentTree, report: &mut Report) {
 }
 
 /// Reports every id that appears more than once.
-fn duplicates(
+pub(crate) fn duplicates(
     what: &'static str,
     ids: impl Iterator<Item = (String, PathBuf)>,
     report: &mut Report,
