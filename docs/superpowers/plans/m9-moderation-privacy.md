@@ -86,7 +86,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 | ADR | Decision |
 |---|---|
-| 046 · Moderation roles | The owner comes from `LAMBDARIA_OWNERS` (GitHub numeric ids; empty means nobody, and `*` is refused). Moderators are rows the owner adds in the panel. The role is read from the database on every request, so a removal works at once. Nobody acts on themself, the owner or another moderator; only the owner acts on a moderator. |
+| 046 · Moderation roles | The owner comes from `LAMBDARIA_OWNERS` (GitHub numeric ids; empty means nobody, and `*` is refused). Moderators are rows the owner adds in the panel. The role is read from the database on every request, so a removal works at once. Nobody acts on themself, the owner or another moderator; only the owner acts on a moderator. One exception: the owner may dismiss a report about the owner. |
 | 047 · Timed sanctions | Every sanction starts from a report, has a category, a message the player reads, and an end. The database is the authority: the message insert itself checks the mute, and the account load itself checks the ban. The live notice only makes the screen quick. |
 | 048 · Moderation evidence and retention | The table of question 6; the ban mark of question 5; what the export shows and hides; child safety reports can be held for the authorities. Amends ADRs 027 and 028. |
 | 049 · Accepting new terms | An account whose `terms_version` is not the current one plays as a guest until it accepts, the same path as an unfinished profile. The privacy policy is announced, not accepted. |
@@ -237,7 +237,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - Otherwise a new sanction of the same kind replaces the active one: the old row gets `lifted_at` in the same transaction, so at most one of each kind is active. Two at once are serialized by a lock on the account's row.
 - The export gains `sanctions` (kind, rule, message, dates) and `is_moderator`. It never holds the moderator, the report or the reporter. A moderator's own export lists the kind and time of their actions, without the target.
 
-- [ ] **Step 1: Failing tests.** `no_owners_means_no_role`, `owner_from_github_id`, `malformed_owners_refused`, `moderator_from_table`, `a_new_ban_replaces_the_old_one`, `two_bans_at_once_leave_one_active`, `ended_and_lifted_do_not_count`, `deleting_an_account_keeps_the_history_without_it`, `export_shows_sanctions_without_moderator_or_reporter`; extend `rows_naming`.
+- [ ] **Step 1: Failing tests.** `no_owners_means_no_role`, `owner_from_github_id`, `malformed_owners_refused`, `moderator_from_table`, `a_new_ban_replaces_the_old_one`, `a_moderator_cannot_replace_a_longer_sanction_by_someone_else`, `the_owner_replaces_any_sanction`, `two_bans_at_once_leave_one_active`, `ended_and_lifted_do_not_count`, `deleting_an_account_keeps_the_history_without_it`, `export_shows_sanctions_without_moderator_or_reporter`; extend `rows_naming`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): moderation roles, sanctions and history`
 
@@ -318,14 +318,14 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Behavior:**
 - A decision is one transaction: `UPDATE reports ... WHERE id = $1 AND status = 'open'`, the sanction, the history row. The second moderator gets 409 `already_decided`.
-- The server checks `may_sanction`, that the target is not the actor, the owner or (for a moderator) another moderator, and that the account still exists (else only `Dismiss`, reason `account_gone`).
+- The server checks `may_sanction`, that the target is not the actor, the owner or (for a moderator) another moderator, and that the account still exists (else only `Dismiss`, reason `account_gone`). One exception: the owner may `Dismiss` a report about the owner.
 - After the commit, and only then, the live connection is told (`Notice::Sanctions` or `Ended::Banned`).
 - A moderator does not see reports about themself, in the queue or by id (404). The owner sees them. Only the owner sees a report about the owner, and can only dismiss it.
 - Moderators may also report a player and then decide that report; both steps are in the history. This is how a moderator acts on something they saw, with its context saved.
 - `ResetName` is accepted from Task 15 on; before that it answers 400.
 - Statuses: `open`, `dismissed`, `acted`. Rows from before M9 are `open`.
 
-- [ ] **Step 1: Failing tests.** `player_and_guest_get_403_and_401`, `removed_moderator_is_refused_at_once`, `queue_order_and_pages`, `detail_has_no_login_or_account_id`, `viewing_is_recorded_once`, `two_moderators_one_decision`, `cannot_act_on_self_owner_or_moderator`, `moderator_cannot_exceed_their_lengths`, `reported_moderator_cannot_see_it`, `deleted_target_only_dismiss`, `lift_only_own_or_owner`, `held_report_is_not_purged`, `other_origin_refused`, and in the log test `no_text_name_or_id_in_logs`.
+- [ ] **Step 1: Failing tests.** `player_and_guest_get_403_and_401`, `removed_moderator_is_refused_at_once`, `queue_order_and_pages`, `detail_has_no_login_or_account_id`, `viewing_is_recorded_once`, `two_moderators_one_decision`, `cannot_act_on_self_owner_or_moderator`, `moderator_cannot_exceed_their_lengths`, `reported_moderator_cannot_see_it`, `report_about_the_owner_only_dismissed_by_the_owner`, `deleted_target_only_dismiss`, `lift_only_own_or_owner`, `held_report_is_not_purged`, `other_origin_refused`, and in the log test `no_text_name_or_id_in_logs`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): moderation routes`
 
