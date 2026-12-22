@@ -33,6 +33,12 @@ role = "example"
 lang = "rust"
 command = "cargo build --bin lista_sem_tamanho"
 
+[[chapters.files]]
+name = "incidente-metodo-nao-encontrado.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -98,6 +104,12 @@ name = "estreitando.rs"
 role = "example"
 lang = "rust"
 command = "cargo build --bin estreitando"
+
+[[chapters.files]]
+name = "incidente-lugares-errados.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
 
 [[chapters]]
 index = 5

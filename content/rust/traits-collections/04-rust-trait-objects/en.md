@@ -156,6 +156,10 @@ error: could not compile `unsized_list` (bin "unsized_list") due to 1 previous e
 13 = "A bare `dyn Plug` has no known size, so it cannot be a parameter or a `Vec` item: put it behind a pointer, `&dyn Plug` or `Box<dyn Plug>`."
 ```
 
+## incidente-metodo-nao-encontrado.log
+
+{{quiz:c1-incident-1}}
+
 # Static vs dynamic dispatch
 
 - A generic call is resolved at build time: one copy of the code per type.
@@ -548,6 +552,10 @@ error: could not compile `narrowing` (bin "narrowing") due to 1 previous error
 ```notes
 3 = "There is no `From<i32>` for `u8`, since it could lose data. `u8::try_from(big)` is the honest way."
 ```
+
+## incidente-lugares-errados.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: `Display` vs `Debug`, operator traits and `Deref` as inheritance
 
