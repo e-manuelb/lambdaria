@@ -73,7 +73,7 @@ pub fn TitleBar(
             {icon.map(|icon| view! { <Glyph icon=icon /> })}
             <h2 class="ui-title" id=id>{move || title.get()}</h2>
             {children.map(|children| children())}
-            <IconButton icon=Icon::X label=close_label on_press=on_close />
+            <IconButton icon=Icon::Close label=close_label on_press=on_close />
         </div>
     }
 }
@@ -280,12 +280,19 @@ fn tab_key(key: &str, at: usize, count: usize) -> Option<usize> {
     }
 }
 
+/// Whether a key pressed on a tab stops there. The game listens to the
+/// arrows on the window (Up, Down and Shift with an arrow too), and the
+/// character must not walk behind the panel. A `shortcut` (Ctrl, Alt or Meta
+/// held) is the browser's.
+fn stays_in_tabs(key: &str, shortcut: bool) -> bool {
+    !shortcut && key.starts_with("Arrow")
+}
+
 /// A row of tabs and the panel of the open one. `children` is the panel's
 /// content and follows `open` by itself.
 ///
 /// Only the open tab is in the Tab order; the arrows, Home and End move
-/// between them (`tab_key`), and the key goes no further, so the character
-/// does not walk behind the panel.
+/// between them (`tab_key`), and no arrow goes further (`stays_in_tabs`).
 // Book ch. 10 (generics and trait bounds): each screen names its tabs with
 // an enum of its own. `T` stands for any of them, and the bounds say what is
 // needed here: copied into closures and compared with the open one.
@@ -318,8 +325,12 @@ where
     };
     let row = NodeRef::<html::Div>::new();
     let on_key = move |e: ev::KeyboardEvent| {
-        // Alt+Left and the like belong to the browser.
-        if e.ctrl_key() || e.meta_key() || e.alt_key() || e.shift_key() {
+        let shortcut = e.ctrl_key() || e.meta_key() || e.alt_key();
+        if stays_in_tabs(&e.key(), shortcut) {
+            e.stop_propagation();
+        }
+        // Only the plain keys move between the tabs.
+        if shortcut || e.shift_key() {
             return;
         }
         let Some(next) = tab_key(&e.key(), at.get_untracked(), keys.len()) else {
@@ -704,6 +715,19 @@ mod tests {
         }
     }
 
+    /// The game listens to the arrows on the window, also with Shift.
+    #[test]
+    fn arrows_on_a_tab_never_move_the_character() {
+        for key in ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] {
+            assert!(stays_in_tabs(key, false), "{key}");
+            // With Ctrl, Alt or Meta it is the browser's.
+            assert!(!stays_in_tabs(key, true), "{key}");
+        }
+        for key in ["Enter", " ", "Tab", "Escape", "a", ""] {
+            assert!(!stays_in_tabs(key, false), "{key:?}");
+        }
+    }
+
     #[test]
     fn tab_keys_without_tabs_do_nothing() {
         for key in ["ArrowRight", "ArrowLeft", "Home", "End"] {
@@ -743,6 +767,17 @@ mod tests {
         assert_eq!(values(&html, "tabindex"), ["0", "-1", "-1", "0"]);
         // No tab at all is an empty row, not a crash.
         assert_eq!(values(&tabs_html(0, 0), "tabindex"), ["0"]);
+    }
+
+    /// `Icon::X` says "wrong"; the way out has its own drawing.
+    #[test]
+    fn title_bar_closes_with_the_close_icon() {
+        let html = view! {
+            <TitleBar title=text("Chat") close_label=text("Close") on_close=nothing() />
+        }
+        .to_html();
+        assert!(html.contains(&crate::ui::icon::svg(Icon::Close)), "{html}");
+        assert!(!html.contains(&crate::ui::icon::svg(Icon::X)), "{html}");
     }
 
     #[test]

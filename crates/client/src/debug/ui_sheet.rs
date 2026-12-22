@@ -44,6 +44,9 @@ const SHEET_CSS: &str = "
 .uis .g > div, .uis .c > div { min-width: 0; }
 .uis .c { display: grid; gap: 12px 10px;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.uis .down > div > div { display: flex; gap: 12px; }
+.uis .squares { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 4px;
+  text-align: center; }
 .uis small { display: block; margin-bottom: 4px; color: var(--muted);
   font: 400 12px/1.4 var(--font-mono); }
 .uis .icons { display: grid; gap: 12px 4px; text-align: center;
@@ -120,7 +123,7 @@ fn Everything(theme: &'static str, lang: Lang) -> impl IntoView {
             </div>
         }
     };
-    // Each kind shows its tooltip on another side.
+    // Above or below, where a narrow phone has room for the tooltip.
     let square = move |kind: ButtonKind, tip: TipSide| {
         let one = move |disabled: bool, busy: bool| {
             view! { <IconButton icon=Icon::Map label=text("minimap-show") on_press=nothing kind
@@ -130,6 +133,23 @@ fn Everything(theme: &'static str, lang: Lang) -> impl IntoView {
             {LOOKS.map(|(name, class)| shown(name, class, one(false, false))).collect_view()}
             {shown("disabled", "", one(true, false))}
             {shown("aria-busy", "", one(false, true))}
+        }
+    };
+
+    let down = move |kind: ButtonKind| {
+        let pair = move || {
+            view! {
+                <Button label=text("gesture-wave") on_press=nothing kind icon=Icon::Wave
+                    pressed=true />
+                <IconButton icon=Icon::Map label=text("minimap-show") on_press=nothing kind
+                    pressed=true tip=TipSide::Left />
+            }
+        };
+        view! {
+            <h3>{format!("Stays down: {kind:?}")}</h3>
+            <div class="c down">
+                {LOOKS.map(|(name, class)| shown(name, class, pair())).collect_view()}
+            </div>
         }
     };
 
@@ -146,12 +166,13 @@ fn Everything(theme: &'static str, lang: Lang) -> impl IntoView {
         {buttons(ButtonKind::Main, "gesture-wave", Icon::Wave)}
         {buttons(ButtonKind::Danger, "account-delete", Icon::Trash)}
         <h3>"Icon button: Secondary, Main, Danger"</h3>
-        <div class="g">
+        <div class="squares">
             {square(ButtonKind::Secondary, TipSide::Below)}
-            {square(ButtonKind::Main, TipSide::Right)}
-            {square(ButtonKind::Danger, TipSide::Left)}
+            {square(ButtonKind::Main, TipSide::Above)}
+            {square(ButtonKind::Danger, TipSide::Below)}
         </div>
-        <h3>"Stays down, icon over text, shortcut"</h3>
+        {[ButtonKind::Secondary, ButtonKind::Main, ButtonKind::Danger].map(down).collect_view()}
+        <h3>"Press to try: stays down, icon over text, shortcut"</h3>
         <div class="g">
             {shown("aria-pressed", "", view! {
                 <Button label=text("gesture-wave") icon=Icon::Wave pressed=waving shortcut="1"
@@ -420,9 +441,15 @@ fn Choices(lang: Lang, theme: &'static str) -> impl IntoView {
             {shown("hover", "is-hover", still("hover", false, false, None))}
             {shown("focus", "is-focus", still("focus", false, false, None))}
             {shown("chosen", "", still("chosen", true, false, None))}
+            {shown("chosen, hover", "is-hover", still("chosen-hover", true, false, None))}
             {shown("disabled", "", still("disabled", false, true, None))}
             {shown("right", "", still("right", true, true, Some(Verdict::Right)))}
             {shown("wrong", "", still("wrong", true, true, Some(Verdict::Wrong)))}
+            // Not disabled: the pointer changes nothing here either.
+            {shown("right, hover", "is-hover",
+                still("right-hover", true, false, Some(Verdict::Right)))}
+            {shown("wrong, hover", "is-hover",
+                still("wrong-hover", true, false, Some(Verdict::Wrong)))}
         </div>
     }
 }

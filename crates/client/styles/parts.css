@@ -131,6 +131,7 @@
   font-size: 14px;
   font-weight: 500;
   line-height: 1.2;
+  white-space: nowrap;
 }
 .ui-btn::before,
 .ui-btn::after {
@@ -162,14 +163,6 @@
   --ico-fill: color-mix(in srgb, var(--danger) 35%, transparent);
   color: var(--danger);
 }
-/* A button that stays down: the outline is twice as thick. */
-.ui-btn[aria-pressed="true"] {
-  --ui-edge: var(--edge);
-  --ui-face: var(--bg-hover);
-}
-.ui-btn[aria-pressed="true"]::after {
-  inset: 2px;
-}
 /* A finger leaves no pointer behind, so only a mouse lights a part up. */
 @media (hover: hover) {
   .ui-btn:hover {
@@ -185,6 +178,24 @@
     --ui-face: color-mix(in srgb, var(--danger) 18%, var(--bg));
   }
 }
+/* A button that stays down has the face of a press, each kind its own, and
+   an outline twice as thick. After hover, which would hide that outline on
+   the main button in Night. */
+.ui-btn[aria-pressed="true"] {
+  --ui-edge: var(--edge);
+  --ui-face: var(--bg-hover);
+}
+.ui-btn.ui-main[aria-pressed="true"] {
+  --ui-edge: var(--edge-pri);
+  --ui-face: var(--pri-press);
+}
+.ui-btn.ui-danger[aria-pressed="true"] {
+  --ui-edge: var(--danger);
+  --ui-face: color-mix(in srgb, var(--danger) 22%, var(--bg));
+}
+.ui-btn[aria-pressed="true"]::after {
+  inset: 2px;
+}
 .ui-btn:active {
   top: 1px;
   --ui-face: var(--bg-hover);
@@ -192,8 +203,9 @@
 .ui-btn.ui-main:active {
   --ui-face: var(--pri-press);
 }
+/* With more red the text on it, red too, falls under 4.5:1. */
 .ui-btn.ui-danger:active {
-  --ui-face: color-mix(in srgb, var(--danger) 26%, var(--bg));
+  --ui-face: color-mix(in srgb, var(--danger) 22%, var(--bg));
 }
 .ui-btn:focus-visible {
   outline: 2px solid var(--focus);
@@ -287,7 +299,7 @@
   padding: 4px var(--s2);
   background: var(--text);
   color: var(--bg);
-  font: 400 var(--fs-label) / var(--lh) var(--font-mono);
+  font: 400 var(--fs-label) / normal var(--font-mono);
   font-variant-ligatures: none;
   pointer-events: none;
 }
@@ -375,7 +387,7 @@
   border: 1px solid var(--teal);
   background: var(--teal-bg);
   color: var(--teal-text);
-  font: 400 var(--fs-label) / var(--lh) var(--font-mono);
+  font: 400 var(--fs-label) / normal var(--font-mono);
   font-variant-ligatures: none;
   white-space: nowrap;
 }
@@ -624,8 +636,9 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* `:where` weighs nothing, so the choice and the verdict below win. */
 @media (hover: hover) {
-  .ui-opt:hover > :enabled + .ui-face {
+  .ui-opt:where(:hover) > :where(:enabled) + .ui-face {
     border-color: var(--edge);
     background: var(--bg-hover);
   }

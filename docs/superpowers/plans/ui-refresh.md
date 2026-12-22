@@ -223,7 +223,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** create `crates/client/src/ui/icon.rs`, `crates/client/src/ui/parts.rs`, `crates/client/styles/parts.css`; modify `src/ui/{mod,pixel}.rs`, `src/debug.rs`.
 
-- [x] `icon.rs`: `enum Icon` with the Task 1 set, each a grid of characters, drawn by `pixel::pix`. Characters map to classes (stroke, fill, metal, danger), so the theme colours them. `pix` gains a class-based palette and keeps the fixed one for pictures that need it.
+- [x] `icon.rs`: `enum Icon` with the Task 1 set, each a grid of characters, drawn by `pixel::pix`. Characters map to classes (line, fill, metal, wood), so the theme colours them; a danger button paints the same classes in its own colours. `pix` gains a class-based palette and keeps the fixed one for pictures that need it.
 - [x] `parts.rs`: Leptos components for panel, sheet, title bar with close, button, icon button, tabs, chip, field, switch, progress bar and option. The battle, the editor and the questions write HTML as text: they use the same classes and an `icon::svg(...)` function.
 - [x] The frame of U7, with the focus ring whole on every part.
 - [x] Tabs follow the usual keyboard pattern: arrows move, Home and End jump, and only the open tab is in the Tab order.
