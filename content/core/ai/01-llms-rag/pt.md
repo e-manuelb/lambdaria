@@ -226,6 +226,36 @@ T=2 confirmado 30.2%, banana 1.36%
 19 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
 ```
 
+```typescript name=temperatura.ts
+// 0 confirmado ... 6 banana
+const notas = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3];
+
+function prob(t: number): number[] {
+  if (t === 0) {
+    // T = 0: fica com a maior
+    const maior = Math.max(...notas);
+    return notas.map((nota) => (nota === maior ? 1 : 0));
+  }
+  const pesos = notas.map((nota) => Math.exp(nota / t));
+  const soma = pesos.reduce((a, b) => a + b, 0);
+  return pesos.map((peso) => peso / soma);
+}
+
+for (const t of [0, 1, 2]) {
+  const p = prob(t);
+  console.log(
+    `T=${t} confirmado ${(100 * p[0]).toFixed(1)}%,`,
+    `banana ${(100 * p[6]).toFixed(2)}%`,
+  );
+}
+```
+
+```output
+T=0 confirmado 100.0%, banana 0.00%
+T=1 confirmado 44.0%, banana 0.09%
+T=2 confirmado 30.2%, banana 1.36%
+```
+
 ```panel
 kind = "bars"
 title = "Probabilidade de cada token com T = 1"
@@ -535,6 +565,61 @@ pergunta: vendem geladeira?
 51 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
 ```
 
+```typescript name=rag.ts
+type Vetor = number[]; // [cartão, devolução, entrega]
+
+const base: { id: string; vetor: Vetor }[] = [
+  { id: "ajuda-03", vetor: [2, 1, 0] },
+  { id: "ajuda-05", vetor: [0, 0, 3] },
+  { id: "ajuda-08", vetor: [0, 1, 0] },
+];
+
+function cos(a: Vetor, b: Vetor): number {
+  const escalar = (x: Vetor, y: Vetor) =>
+    x.reduce((soma, v, i) => soma + v * y[i], 0);
+  const normas = Math.sqrt(escalar(a, a) * escalar(b, b));
+  return normas === 0 ? 0 : escalar(a, b) / normas;
+}
+
+function buscar(pergunta: string, v: Vetor): void {
+  console.log("pergunta:", pergunta);
+  let achados = 0;
+  for (const trecho of base) {
+    const nota = cos(v, trecho.vetor);
+    let rotulo = "fica";
+    if (nota >= 0.3) {
+      // limiar
+      rotulo = "vai ao prompt";
+      achados++;
+    }
+    console.log(`  ${trecho.id} ${nota.toFixed(3)} ${rotulo}`);
+  }
+  if (achados === 0) {
+    console.log("  sem contexto: diga que não sabe");
+  }
+}
+
+buscar("reembolso da fatura", [1, 1, 0]);
+buscar("vendem geladeira?", [0, 0, 0]);
+```
+
+```output
+pergunta: reembolso da fatura
+  ajuda-03 0.949 vai ao prompt
+  ajuda-05 0.000 fica
+  ajuda-08 0.707 vai ao prompt
+pergunta: vendem geladeira?
+  ajuda-03 0.000 fica
+  ajuda-05 0.000 fica
+  ajuda-08 0.000 fica
+  sem contexto: diga que não sabe
+```
+
+```notes
+22 = "O 0.3 é do brinquedo: calibre o seu por modelo, com perguntas de resposta conhecida."
+34 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -781,6 +866,47 @@ recall@3 = 0.80
 ```notes
 23 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
 36 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
+```
+
+```typescript name=recall_k.ts
+// pergunta, o trecho certo, o que a busca devolveu
+const ouro = [
+  ["dinheiro de volta", "ajuda-03",
+    ["ajuda-04", "ajuda-03", "ajuda-08"]],
+  ["prazo do boleto", "ajuda-02",
+    ["ajuda-02", "ajuda-01", "ajuda-05"]],
+  ["trocar tamanho", "ajuda-08",
+    ["ajuda-08", "ajuda-06", "ajuda-03"]],
+  ["cancelar pedido", "ajuda-06",
+    ["ajuda-06", "ajuda-08", "ajuda-05"]],
+  ["erro E-1042 no boleto", "ajuda-09",
+    ["ajuda-02", "ajuda-01", "ajuda-05"]],
+] as const;
+
+function recall(k: number): void {
+  let ok = 0;
+  for (const [pergunta, certo, ranking] of ouro) {
+    const topo: readonly string[] = ranking.slice(0, k);
+    if (topo.includes(certo)) ok++;
+    else if (k === 3) console.log("falhou:", pergunta);
+  }
+  const taxa = (ok / ouro.length).toFixed(2);
+  console.log(`recall@${k} = ${taxa}`);
+}
+
+recall(1);
+recall(3);
+```
+
+```output
+recall@1 = 0.60
+falhou: erro E-1042 no boleto
+recall@3 = 0.80
+```
+
+```notes
+11 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
+19 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
 ```
 
 ## incidente-embedding.log
@@ -1105,6 +1231,62 @@ Pedido nao encontrado.
 49 = "Sem teto, um modelo em loop fica caro."
 ```
 
+```typescript name=loop_de_ferramentas.ts
+type Mensagem =
+  | { tipo: "pedir"; id: string }
+  | { tipo: "retorno"; texto: string }
+  | { tipo: "falar"; texto: string };
+
+const compras = new Map([
+  ["4512", { cliente: 77, status: "em trânsito" }],
+  ["9001", { cliente: 12, status: "entregue" }],
+]);
+
+// modelo falso: pede a ferramenta, depois fala
+function modelo(conversa: Mensagem[], id: string): Mensagem {
+  const ultima = conversa.at(-1);
+  if (ultima?.tipo !== "retorno") return { tipo: "pedir", id };
+  const texto = ultima.texto.startsWith("erro")
+    ? "Pedido não encontrado."
+    : `Seu pedido: ${ultima.texto}`;
+  return { tipo: "falar", texto };
+}
+
+function consultar(id: string, logado: number): string {
+  const compra = compras.get(id);
+  // logado vem da sessão; o id veio do modelo
+  if (compra?.cliente !== logado) {
+    return "erro: não encontrado";
+  }
+  return compra.status;
+}
+
+function atender(id: string, logado: number): void {
+  const conversa: Mensagem[] = [];
+  // com teto: um modelo em loop fica caro
+  for (let volta = 0; volta < 5; volta++) {
+    const saida = modelo(conversa, id);
+    conversa.push(saida);
+    if (saida.tipo === "falar") {
+      console.log(saida.texto);
+      return;
+    }
+    if (saida.tipo === "pedir") {
+      const texto = consultar(saida.id, logado);
+      conversa.push({ tipo: "retorno", texto });
+    }
+  }
+}
+
+atender("4512", 77);
+atender("9001", 77);
+```
+
+```output
+Seu pedido: em trânsito
+Pedido não encontrado.
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1272,6 +1454,45 @@ campo a mais: json: unknown field "prioridade"
 ```notes
 26 = "Urgência 9 converte sem erro: só a sua validação segura."
 30 = "Campo ausente fica zero, sem erro: confira você."
+```
+
+```typescript name=triagem.ts
+import { z } from "zod";
+
+const Chamado = z.strictObject({
+  categoria: z.string(),
+  urgencia: z.int(), // 1..5, conferido à mão
+  resumo: z.string(),
+});
+
+// o schema vai ao modelo e o zod confere a volta
+console.log(z.toJSONSchema(Chamado).required);
+
+function converter(resposta: string): void {
+  const lido = Chamado.safeParse(JSON.parse(resposta));
+  if (!lido.success) {
+    for (const { path, code } of lido.error.issues) {
+      console.log("não convertido:", code, path);
+    }
+    return;
+  }
+  console.log("convertido:", JSON.stringify(lido.data));
+  // JSON válido pode estar errado: valide você
+  if (lido.data.urgencia < 1 || lido.data.urgencia > 5) {
+    console.log("recusado: fora de 1..5");
+  }
+}
+
+converter(`{"categoria": "PAGAMENTO", "urgencia": 9,
+  "resumo": "boleto pago e não compensado"}`);
+converter(`{"categoria": "PAGAMENTO", "urgencia": 2}`);
+```
+
+```output
+[ 'categoria', 'urgencia', 'resumo' ]
+convertido: {"categoria":"PAGAMENTO","urgencia":9,"resumo":"boleto pago e não compensado"}
+recusado: fora de 1..5
+não convertido: invalid_type [ 'resumo' ]
 ```
 
 # Mais fundo: o que o entrevistador cava

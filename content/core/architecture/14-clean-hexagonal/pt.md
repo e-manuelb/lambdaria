@@ -252,6 +252,94 @@ rows = [
 
 {{quiz:c4-incident-1}}
 
+# SOLID sem dogma
+
+- Cada letra previne um bug concreto; diga qual antes de aplicar.
+- Aplicada em excesso, cada uma vira indireção que ninguém pede: interfaces de uma implementação só, classes de um método.
+- O sinal para aplicar é a dor de mudar ou testar o código, não o desenho bonito.
+
+
+## idea.md
+
+```md
+# Cinco letras, cinco bugs
+- **S**, responsabilidade única: uma classe muda por um motivo. Excesso: o fluxo se espalha em dez arquivos.
+- **O**, aberto/fechado: caso novo não reescreve o que funciona. Excesso: pontos de extensão que ninguém usa.
+- **L**, substituição de Liskov: o subtipo cumpre a promessa do tipo. Excesso: proibir toda herança.
+- **I**, segregação de interfaces: ninguém depende do que não usa. Excesso: uma interface por método.
+- **D**, inversão de dependência: a regra não conhece o banco. Excesso: interface para tudo, inclusive um record.
+```
+
+```panel
+kind = "table"
+title = "O bug que cada uma evita"
+header = ["Letra", "Bug"]
+rows = [
+  ["S", "mudar o relatório quebra o cálculo do imposto"],
+  ["O", "o tipo novo esquecido num dos vários if"],
+  ["L", "o lote que para no meio por uma exceção do subtipo"],
+  ["I", "o método obrigatório que só lança exceção"],
+  ["D", "a regra que só se testa com o banco ligado"],
+]
+```
+
+## Substituicao.java
+
+```java
+import java.util.*;
+
+public class Substituicao {
+    static class Conta {
+        protected int saldo = 100;
+
+        void sacar(int v) {
+            saldo -= v;
+        }
+    }
+
+    // herda o tipo, quebra a promessa
+    static class Poupanca extends Conta {
+        @Override
+        void sacar(int v) {
+            throw new UnsupportedOperationException(
+                "carência");
+        }
+    }
+
+    static void cobrarTarifa(List<Conta> contas) {
+        for (Conta c : contas) {
+            c.sacar(10);
+            System.out.println("tarifa ok, saldo "
+                + c.saldo);
+        }
+    }
+
+    public static void main(String[] args) {
+        try {
+            cobrarTarifa(List.of(new Conta(),
+                new Poupanca(), new Conta()));
+        } catch (UnsupportedOperationException e) {
+            System.out.println("lote parou: "
+                + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+tarifa ok, saldo 90
+lote parou: carência
+```
+
+```notes
+16 = "Compila: o tipo diz que sacar existe, e o subtipo responde com exceção."
+23 = "A terceira conta nunca é cobrada: o laço morre na segunda."
+```
+
+## armadilha-solid.java
+
+{{quiz:c5-trap-1}}
+
 # Mais fundo: manter a regra, e o seu preço
 
 - Vigie a regra com uma fitness function, como em Características de arquitetura, ou ela vai erodir.

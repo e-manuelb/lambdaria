@@ -252,6 +252,94 @@ rows = [
 
 {{quiz:c4-incident-1}}
 
+# SOLID without dogma
+
+- Each letter prevents a concrete bug; name it before you apply the letter.
+- Overdone, each becomes indirection nobody asked for: one-implementation interfaces, one-method classes.
+- The signal to apply one is the pain of changing or testing the code, not a pretty diagram.
+
+
+## idea.md
+
+```md
+# Five letters, five bugs
+- **S**, single responsibility: a class changes for one reason. Overdone: one flow spreads across ten files.
+- **O**, open/closed: a new case does not rewrite what works. Overdone: extension points nobody uses.
+- **L**, Liskov substitution: the subtype keeps the type's promise. Overdone: banning all inheritance.
+- **I**, interface segregation: nobody depends on what they do not use. Overdone: one interface per method.
+- **D**, dependency inversion: the rule does not know the database. Overdone: an interface for everything, even a record.
+```
+
+```panel
+kind = "table"
+title = "The bug each one prevents"
+header = ["Letter", "Bug"]
+rows = [
+  ["S", "changing the report breaks the tax calculation"],
+  ["O", "the new type forgotten in one of several ifs"],
+  ["L", "the batch that stops halfway on a subtype's exception"],
+  ["I", "the mandatory method that only throws"],
+  ["D", "the rule you can test only with the database up"],
+]
+```
+
+## Substitution.java
+
+```java
+import java.util.*;
+
+public class Substitution {
+    static class Account {
+        protected int balance = 100;
+
+        void withdraw(int v) {
+            balance -= v;
+        }
+    }
+
+    // inherits the type, breaks the promise
+    static class SavingsAccount extends Account {
+        @Override
+        void withdraw(int v) {
+            throw new UnsupportedOperationException(
+                "locked period");
+        }
+    }
+
+    static void chargeFee(List<Account> accounts) {
+        for (Account c : accounts) {
+            c.withdraw(10);
+            System.out.println("fee ok, balance "
+                + c.balance);
+        }
+    }
+
+    public static void main(String[] args) {
+        try {
+            chargeFee(List.of(new Account(),
+                new SavingsAccount(), new Account()));
+        } catch (UnsupportedOperationException e) {
+            System.out.println("batch stopped: "
+                + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+fee ok, balance 90
+batch stopped: locked period
+```
+
+```notes
+16 = "It compiles: the type says withdraw exists, and the subtype answers with an exception."
+23 = "The third account is never charged: the loop dies on the second."
+```
+
+## armadilha-solid.java
+
+{{quiz:c5-trap-1}}
+
 # Going deeper: keeping the rule, and its price
 
 - Guard the rule with a fitness function, as in Architecture characteristics, or it will erode.

@@ -75,6 +75,26 @@ slot = "c4-incident-1"
 
 [[chapters]]
 index = 5
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Substituicao.java"
+role = "example"
+lang = "java"
+command = "java Substituicao.java"
+
+[[chapters.files]]
+name = "armadilha-solid.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters]]
+index = 6
 extra = true
 prerequisites = ["architecture-characteristics#4"]
 
