@@ -1113,6 +1113,8 @@ mod python_workshop {
         let fail = RunOutcome::Fail {
             test: "test_adds_the_prices".to_string(),
             message: "assert total([1500, 2500]) == 4000".to_string(),
+            failed: 2,
+            total: 2,
         };
         assert_eq!(
             runner.check(&wrong).unwrap(),
@@ -1171,6 +1173,83 @@ mod python_workshop {
         );
     }
 
+    /// The counts the workshop's screen shows: every test runs, and the
+    /// first one that does not pass is the one reported.
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn every_test_is_counted() {
+        let runner = runner("counts");
+        let run = |tests: &str| runner.run_tests("", tests).unwrap();
+        let (good, bad, raises) = (
+            "def test_good():\n    assert True\n",
+            "def test_bad():\n    assert 1 == 2\n",
+            "def test_raises():\n    raise KeyError('k')\n",
+        );
+        let fail = |failed, total| RunOutcome::Fail {
+            test: "test_bad".to_string(),
+            message: "assert 1 == 2".to_string(),
+            failed,
+            total,
+        };
+        assert_eq!(run(good), RunOutcome::Pass { total: 1 });
+        assert_eq!(run(&[good, bad].concat()), fail(1, 2));
+        // The tests after the first failure still run and still count.
+        assert_eq!(run(&[bad, good].concat()), fail(1, 2));
+        // An exception after a failed test is one more test that failed...
+        assert_eq!(run(&[bad, raises, good].concat()), fail(2, 3));
+        // ...and before one, it is what stopped the code.
+        assert_eq!(
+            run(&[raises, bad].concat()),
+            RunOutcome::Error {
+                message: "KeyError: 'k'".to_string()
+            }
+        );
+    }
+
+    /// The player's code words the messages, so the harness cuts a long
+    /// one, always between two characters, and marks the cut.
+    #[test]
+    #[ignore = "needs uv 0.13.7; the content workflow runs it"]
+    fn long_messages_are_cut() {
+        const LIMIT: usize = 2000;
+        let runner = runner("long-messages");
+        let failed = |assertion: &str| {
+            let tests = format!("def test_a():\n    {assertion}\n");
+            match runner.run_tests("", &tests).unwrap() {
+                RunOutcome::Fail { message, .. } => message,
+                outcome => panic!("{assertion}: {outcome:?}"),
+            }
+        };
+        // Book ch. 8 (strings): "é" is 2 bytes and "😀" is 4 (and two units
+        // in JavaScript), but each is one character to Python and `chars`.
+        let at_limit = "é😀".repeat(LIMIT / 2);
+        assert_eq!(failed("assert False, 'é😀' * 1000"), at_limit);
+        let one_over = failed("assert False, 'é😀' * 1000 + 'x'");
+        assert_eq!(one_over, format!("{at_limit} […]"));
+
+        // An exception, with its name before the text; 5 MB of it.
+        let code = "raise ValueError('é😀' * 1_000_000)\n";
+        let RunOutcome::Error { message } = runner.run_tests(code, "").unwrap() else {
+            panic!("an exception is an error");
+        };
+        assert!(message.starts_with("ValueError: é😀"));
+        assert!(message.ends_with(" […]"));
+        assert_eq!(message.chars().count(), LIMIT + 4);
+
+        // An exception whose text cannot be made still has an answer.
+        let broken = "class E(AssertionError):\n    def __str__(self): raise KeyError\n";
+        let tests = "def test_a():\n    raise E()\n";
+        assert_eq!(
+            runner.run_tests(broken, tests).unwrap(),
+            RunOutcome::Fail {
+                test: "test_a".to_string(),
+                message: "raise E()".to_string(),
+                failed: 1,
+                total: 1,
+            }
+        );
+    }
+
     /// The harness the browser worker runs, on the table that the Rust
     /// check answers in `tests/workshop.rs`.
     #[test]
@@ -1178,7 +1257,7 @@ mod python_workshop {
     fn the_harness_and_the_check_agree() {
         let runner = runner("agree");
         let answer = |name: &str, tests: &str| match runner.run_tests("", tests).unwrap() {
-            RunOutcome::Pass => Harness::HasTest,
+            RunOutcome::Pass { .. } => Harness::HasTest,
             RunOutcome::Error { message } if message.contains("no top-level test function") => {
                 Harness::NoTest
             }
