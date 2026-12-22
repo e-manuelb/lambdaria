@@ -229,6 +229,10 @@ party of 2 (max 4)
 4 = "No space before the brace, and a type named like a function."
 ```
 
+## incident-checkout.log
+
+{{quiz:c2-incident-1}}
+
 # KDoc and Dokka
 
 - KDoc is the comment `/** ... */` before a declaration.
@@ -445,3 +449,7 @@ opt_in_missing.kt:8:13: error: the trial API may change without notice.
 ## trap-suppress.kt
 
 {{quiz:c5-trap-1}}
+
+## incident-freight.log
+
+{{quiz:c5-incident-1}}

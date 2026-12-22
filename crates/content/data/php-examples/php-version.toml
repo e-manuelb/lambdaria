@@ -1,0 +1,19 @@
+# The PHP release every PHP example runs on (ADR 034, "PHP"). Changing
+# anything here is a `chore(content):` PR by the Dev.
+php = "8.5.14"
+# The official image the `php-examples` CI job runs in, pinned by digest.
+image = "php:8.5.14-cli-trixie@sha256:190ab2c0f358e58b04db4878a65d9364368bf8af51ee4ba456e2da1d4c1610a4"
+# Composer, and the SHA-256 getcomposer.org publishes for its composer.phar.
+composer = "2.11.4"
+composer_sha256 = "564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de"
+# The extensions built from the PHP source with `docker-php-ext-install`.
+built = ["pdo_pgsql", "pcntl", "bcmath", "intl"]
+# Every module `php -n -c php.ini -m` must list: no more, no less.
+extensions = [
+  "bcmath", "Core", "ctype", "curl", "date", "dom", "fileinfo", "filter",
+  "hash", "iconv", "intl", "json", "lexbor", "libxml", "mbstring", "mysqlnd",
+  "openssl", "pcntl", "pcre", "PDO", "pdo_pgsql", "pdo_sqlite", "Phar",
+  "posix", "random", "readline", "Reflection", "session", "SimpleXML",
+  "sodium", "SPL", "sqlite3", "standard", "tokenizer", "uri", "xml",
+  "xmlreader", "xmlwriter", "Zend OPcache", "zlib",
+]

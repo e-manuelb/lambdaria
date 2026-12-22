@@ -48,7 +48,8 @@ pub use crate::world::{Barred, Place};
 /// [`RoomKind::Island`] and [`RoomKind::Arena`], an optional `place` in
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
 /// [`ClientMsg::Sail`], [`ServerMsg::SailRefused`] and
-/// [`ServerMsg::DoorRefused`].
+/// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`] and
+/// [`ChatRefusal::Muted`].
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -444,7 +445,8 @@ pub enum ServerMsg {
         at: u64,
     },
     /// Whether you may write in the chat. Sent after each `Welcome`, and
-    /// again when it changes (a new account's wait ends).
+    /// again when it changes (a new account's wait ends, or a moderator's
+    /// mute starts or ends).
     ChatAccess { access: ChatAccess },
     /// Your last chat message was refused, and nobody else got it.
     ChatRefused { reason: ChatRefusal },
@@ -1225,6 +1227,18 @@ mod tests {
             },
             r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"needs_lesson"}}}"#,
         );
+        pinned(
+            ServerMsg::ChatAccess {
+                access: ChatAccess::Muted { until: 9 },
+            },
+            r#"{"v":2,"msg":{"type":"chat_access","access":{"kind":"muted","until":9}}}"#,
+        );
+        pinned(
+            ServerMsg::ChatRefused {
+                reason: ChatRefusal::Muted { until: 9 },
+            },
+            r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"muted","until":9}}}"#,
+        );
         // A server from before M3 Task 13 sends no `needs_lesson`.
         assert_eq!(
             decode::<ServerMsg>(
@@ -1281,6 +1295,78 @@ mod tests {
             (r#"{"kind":"guest"}"#, OldChatAccess::Guest),
         ] {
             assert_eq!(serde_json::from_str::<OldChatAccess>(wire).ok(), Some(old));
+        }
+    }
+
+    /// What a tab opened before M9 Task 5 makes of a mute: neither frame
+    /// decodes, so it drops both. Its field stays open and its messages are
+    /// refused without a text, until the page is reloaded.
+    #[test]
+    fn old_client_drops_the_new_variant() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        enum OldChatAccess {
+            Open,
+            Guest,
+            NewAccount { opens_at: u64, needs_lesson: bool },
+            NeedsLesson,
+        }
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        enum OldChatRefusal {
+            Guest,
+            NewAccount { opens_at: u64 },
+            SlowDown { retry_after_secs: u32 },
+            Invalid,
+            NeedsLesson,
+        }
+        // Book ch. 9 (Result): the unknown `kind` is an ordinary decoding
+        // error, which the client answers by ignoring the frame.
+        let access = serde_json::to_string(&ChatAccess::Muted { until: 9 }).unwrap();
+        assert!(serde_json::from_str::<OldChatAccess>(&access).is_err());
+        let refusal = serde_json::to_string(&ChatRefusal::Muted { until: 9 }).unwrap();
+        assert!(serde_json::from_str::<OldChatRefusal>(&refusal).is_err());
+        // The frames it already knew are unchanged.
+        for (new, old) in [
+            (ChatAccess::Open, OldChatAccess::Open),
+            (ChatAccess::Guest, OldChatAccess::Guest),
+            (
+                ChatAccess::NewAccount {
+                    opens_at: 9,
+                    needs_lesson: true,
+                },
+                OldChatAccess::NewAccount {
+                    opens_at: 9,
+                    needs_lesson: true,
+                },
+            ),
+            (ChatAccess::NeedsLesson, OldChatAccess::NeedsLesson),
+        ] {
+            let wire = serde_json::to_string(&new).unwrap();
+            assert_eq!(serde_json::from_str::<OldChatAccess>(&wire).ok(), Some(old));
+        }
+        for (new, old) in [
+            (ChatRefusal::Guest, OldChatRefusal::Guest),
+            (
+                ChatRefusal::NewAccount { opens_at: 9 },
+                OldChatRefusal::NewAccount { opens_at: 9 },
+            ),
+            (
+                ChatRefusal::SlowDown {
+                    retry_after_secs: 2,
+                },
+                OldChatRefusal::SlowDown {
+                    retry_after_secs: 2,
+                },
+            ),
+            (ChatRefusal::Invalid, OldChatRefusal::Invalid),
+            (ChatRefusal::NeedsLesson, OldChatRefusal::NeedsLesson),
+        ] {
+            let wire = serde_json::to_string(&new).unwrap();
+            assert_eq!(
+                serde_json::from_str::<OldChatRefusal>(&wire).ok(),
+                Some(old)
+            );
         }
     }
 

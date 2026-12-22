@@ -21,12 +21,13 @@ use crate::api::ApiError;
 /// exercises. `screen` is `None` until `GET /me/build` answered (or when
 /// it failed): then there is nothing to show yet.
 pub fn entry_visible(guest: bool, screen: Option<&BuildScreen>, workshop: &[Track]) -> bool {
-    if guest {
+    // The panel cannot show anything without the account's screen, so the
+    // exercises alone do not open it before that answer.
+    let Some(screen) = screen else {
         return false;
-    }
-    let has_project =
-        screen.is_some_and(|s| !s.projects.is_empty() || !s.available_tracks.is_empty());
-    has_project || !workshop.is_empty()
+    };
+    let has_project = !screen.projects.is_empty() || !screen.available_tracks.is_empty();
+    !guest && (has_project || !workshop.is_empty())
 }
 
 /// The tracks the panel offers, once each, in the game's track order: the
@@ -67,29 +68,29 @@ pub enum ProjectTab<'a> {
     Linked(&'a ProjectView),
     /// The track has a project and nothing is linked: create and link.
     NotLinked,
-    /// The account's own track has no project (and no workshop exercises):
-    /// the tab says so, with nothing to create or link.
+    /// The track has no project, and no workshop exercises that this page
+    /// knows of: the tab says the project has not opened yet.
     NoProject,
-    /// The track has only workshop exercises: the tab is dormant.
+    /// The track has only workshop exercises: the tab is dormant and sends
+    /// the player to the Workshop.
     Dormant,
 }
 
-/// The Project tab of `track`, for the account whose own track is `mine`,
-/// when `workshop` lists the tracks with workshop exercises.
+/// The Project tab of `track`, when `workshop` lists the tracks with
+/// workshop exercises.
 pub fn project_tab<'a>(
     screen: &'a BuildScreen,
     track: Track,
-    mine: Option<Track>,
     workshop: &[Track],
 ) -> ProjectTab<'a> {
     if let Some(project) = screen.projects.iter().find(|p| p.track == track) {
         ProjectTab::Linked(project)
     } else if screen.available_tracks.contains(&track) {
         ProjectTab::NotLinked
-    } else if mine == Some(track) && !workshop.contains(&track) {
-        ProjectTab::NoProject
-    } else {
+    } else if workshop.contains(&track) {
         ProjectTab::Dormant
+    } else {
+        ProjectTab::NoProject
     }
 }
 
@@ -468,25 +469,28 @@ mod tests {
     }
 
     #[test]
+    fn hidden_for_guest() {
+        // The Workshop tab is inside the panel, and a guest has no way in,
+        // even when exercises exist.
+        assert!(!entry_visible(true, None, &[Track::Python]));
+        assert!(!entry_visible(
+            true,
+            Some(&BuildScreen::default()),
+            &[Track::Python]
+        ));
+    }
+
+    #[test]
     fn project_entry_shows_with_workshop_only() {
         let screen = BuildScreen::default();
         // Only workshop exercises: the entry shows...
         assert!(entry_visible(false, Some(&screen), &[Track::Python]));
-        assert!(entry_visible(false, None, &[Track::Python]));
+        // (not before the account's screen is here: the panel needs it)
+        assert!(!entry_visible(false, None, &[Track::Python]));
         // ...the panel offers that track, with a dormant Project tab.
         assert_eq!(tracks(&screen, &[Track::Python], None), vec![Track::Python]);
         assert_eq!(
-            project_tab(&screen, Track::Python, None, &[Track::Python]),
-            ProjectTab::Dormant
-        );
-        // On the account's own track too: it has workshop exercises.
-        assert_eq!(
-            project_tab(
-                &screen,
-                Track::Python,
-                Some(Track::Python),
-                &[Track::Python]
-            ),
+            project_tab(&screen, Track::Python, &[Track::Python]),
             ProjectTab::Dormant
         );
         // A track with a project to link is not dormant; a linked one
@@ -501,13 +505,9 @@ mod tests {
             tracks(&mixed, &[Track::Python, Track::Rust], Some(Track::Go)),
             vec![Track::Python, Track::Go, Track::Rust]
         );
-        let mine = Some(Track::Go);
+        assert_eq!(project_tab(&mixed, Track::Go, &[]), ProjectTab::NotLinked);
         assert_eq!(
-            project_tab(&mixed, Track::Go, mine, &[]),
-            ProjectTab::NotLinked
-        );
-        assert_eq!(
-            project_tab(&mixed, Track::Rust, mine, &[]),
+            project_tab(&mixed, Track::Rust, &[]),
             ProjectTab::Linked(&rust)
         );
         // The panel opens on the account's track when it is offered.
@@ -540,24 +540,23 @@ mod tests {
     }
 
     #[test]
-    fn own_track_without_project_says_so() {
+    fn track_without_project_or_exercises_says_so() {
         let screen = BuildScreen {
             available_tracks: vec![Track::Rust],
             ..BuildScreen::default()
         };
-        let java = Some(Track::Java);
         assert_eq!(
-            project_tab(&screen, Track::Java, java, &[]),
+            project_tab(&screen, Track::Java, &[Track::Python]),
             ProjectTab::NoProject
         );
-        // Someone else's track without a project is only dormant, and a
-        // track with a project file is still to link.
+        // With exercises it is dormant, and a track with a project file is
+        // still to link.
         assert_eq!(
-            project_tab(&screen, Track::Go, java, &[Track::Go]),
+            project_tab(&screen, Track::Go, &[Track::Go]),
             ProjectTab::Dormant
         );
         assert_eq!(
-            project_tab(&screen, Track::Rust, java, &[]),
+            project_tab(&screen, Track::Rust, &[]),
             ProjectTab::NotLinked
         );
     }

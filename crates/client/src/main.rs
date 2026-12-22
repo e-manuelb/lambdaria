@@ -28,9 +28,6 @@ mod study;
 mod typing;
 mod ui;
 mod visited;
-// Until the workshop panel (M4.5 Task 17) calls it, only the debug
-// `?workshop` hook uses the runner, so release builds would warn.
-#[cfg_attr(not(debug_assertions), allow(dead_code))]
 mod workshop;
 mod world;
 

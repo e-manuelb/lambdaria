@@ -507,8 +507,9 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 /// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
 ///   and its lines in other reports' copies, with the link to it nulled,
 ///   until their own 30-day purge. Its sanctions and the moderation
-///   history, both what it did and what was done to it, stay the same way
-///   (migration 0017).
+///   history, both what it did and what was done to it, also stay with the
+///   link nulled (migration 0017). Nothing purges those two yet: their
+///   purge arrives with Task 18 of the M9 plan.
 pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, sqlx::Error> {
     // Book ch. 9 (? in a transaction): if any step fails, `?` returns and
     // `tx` is dropped without `commit`, so sqlx rolls everything back.

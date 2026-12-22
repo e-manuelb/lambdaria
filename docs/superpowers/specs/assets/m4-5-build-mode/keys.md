@@ -31,6 +31,7 @@ Generated from `keys.js` by `tools/keys-md.mjs`. Both `pt` and `en` exist for ev
 | `build-refused-already-linked` | Você já tem um projeto de { $track } vinculado. Desvincule o atual antes de vincular outro. | You already have a { $track } project linked. Unlink it before linking another one. | link refused: AlreadyLinked |
 | `build-refused-no-project` | A trilha { $track } ainda não tem projeto para vincular. | The { $track } track has no project to link yet. | link refused: NoProjectForTrack |
 | `build-dormant` | O projeto desta trilha ainda não abriu. Enquanto isso, pratique na Oficina. | This track’s project has not opened yet. Meanwhile, practise in the Workshop. | Project tab when the track has no project yet |
+| `build-dormant-only` | O projeto desta trilha ainda não abriu. | This track’s project has not opened yet. | Project tab when the track has neither a project nor exercises |
 | `build-open-workshop` | Abrir a Oficina | Open the Workshop | Project tab (dormant) button |
 | `build-branch` | branch { $branch } | branch { $branch } | header card |
 | `build-linked-on` | vinculado em { $date } | linked on { $date } | header card |
@@ -74,6 +75,11 @@ Generated from `keys.js` by `tools/keys-md.mjs`. Both `pt` and `en` exist for ev
 | `workshop-download-mobile` | Você está no celular: isso pode gastar seus dados móveis. | You are on a phone: this may use your mobile data. | download prompt, phones only |
 | `workshop-download` | Baixar | Download | download prompt button |
 | `workshop-not-now` | Agora não | Not now | download prompt button |
+| `workshop-empty` | Esta trilha ainda não tem exercícios na Oficina. | This track has no Workshop exercises yet. | Workshop tab with no exercises |
+| `workshop-download-failed-title` | O download falhou | The download failed | download card after a failure |
+| `workshop-download-failed-body` | Confira a conexão e tente de novo. | Check your connection and try again. | download card after a failure |
+| `workshop-retry` | Tentar de novo | Try again | download card after a failure |
+| `workshop-mark-not-kept` | Este navegador não deixou guardar a marca: ela some ao recarregar. | This browser did not let us keep the mark: it goes away on reload. | IDE terminal, under a pass just marked, when localStorage is blocked |
 | `workshop-downloading` | Baixando { $track }… | Downloading { $track }… | download progress |
 | `workshop-progress` | { $got } de { $size } MB | { $got } of { $size } MB | download progress |
 | `workshop-ide-title` | Oficina · { $title } | Workshop · { $title } | IDE title bar |
@@ -85,7 +91,6 @@ Generated from `keys.js` by `tools/keys-md.mjs`. Both `pt` and `en` exist for ev
 | `workshop-run-idle` | Toque em Executar para rodar os testes de { $file }. | Tap Run to run the tests for { $file }. | IDE terminal before the first run |
 | `workshop-run-pass` | { $passed } de { $total } testes passaram | { $passed } of { $total } tests passed | IDE terminal result |
 | `workshop-run-fail` | { $failed -> [one] 1 teste falhou *[other] { $failed } testes falharam } | { $failed -> [one] 1 test failed *[other] { $failed } tests failed } | IDE terminal result |
-| `workshop-expected` | esperado { $want }, veio { $got } | expected { $want }, got { $got } | IDE terminal failing test line |
 | `workshop-run-error` | O código parou com um erro: | The code stopped with an error: | IDE terminal result |
 | `workshop-run-timeout` | Parado após { $s } s: o código demorou demais (laço infinito?) | Stopped after { $s } s: the code took too long (endless loop?) | IDE terminal result |
 | `workshop-marked-toast` | Exercício marcado como feito neste navegador. | Exercise marked as done in this browser. | IDE status line after Mark as done |

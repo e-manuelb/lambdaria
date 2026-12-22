@@ -83,6 +83,10 @@ pub enum Notice {
     /// connection reads its progress again and sends it, then one
     /// `IslandOpened` per island in `opened`.
     Claimed { opened: BTreeSet<IslandRef> },
+    /// A moderator gave the account a sanction, or lifted one (M9 Task 5):
+    /// the connection reads its sanctions again. The notice carries none of
+    /// them, so what counts is always what the database says.
+    Sanctions,
 }
 
 /// Every account's seat: who plays it now, and the accounts deleted.
@@ -327,9 +331,10 @@ impl Rooms {
     pub fn take_seat(self: &Arc<Self>, account: i64) -> Seat {
         let (end, ended) = oneshot::channel();
         // Book ch. 16 (message passing): an unbounded channel, as for the
-        // rooms' inboxes. Notices come from the account's own requests,
-        // which each wait on the database first, and the connection
-        // handles them as they come, so the queue stays short.
+        // rooms' inboxes. Notices come from the account's own requests and
+        // from moderators' decisions, which each wait on the database
+        // first, and the connection handles them as they come, so the
+        // queue stays short.
         let (notices, notice_rx) = mpsc::unbounded_channel();
         let number = self.next_seat.fetch_add(1, Ordering::Relaxed);
         let now = tokio::time::Instant::now();
@@ -367,6 +372,10 @@ impl Rooms {
     /// Sends `notice` to the connection holding the seat of `account`, if
     /// one does. Returns whether one did: with none, the news is simply
     /// not needed, as the next connection reads everything at its join.
+    ///
+    /// That holds for a connection still joining too: it takes the seat
+    /// first and reads after, so a change is either in what it reads or in
+    /// a notice waiting for it.
     pub fn notify(&self, account: i64, notice: Notice) -> bool {
         let seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
         // Book ch. 16 (message passing): the request only puts the notice

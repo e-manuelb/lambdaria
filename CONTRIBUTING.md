@@ -308,6 +308,12 @@ Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are
 never published ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
 
+## Build mode
+
+The workshop exercises, the project templates and the on-call incidents have
+their own guide, [docs/build-mode.md](docs/build-mode.md): it adds an
+exercise step by step and lists the checks of each part.
+
 ## Island maps
 
 Islands, arenas and the plaza are text maps in `crates/shared/maps/`. To add

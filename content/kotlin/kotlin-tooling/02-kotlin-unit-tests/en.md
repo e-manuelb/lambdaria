@@ -104,6 +104,10 @@ Test run finished after 0 ms
 
 {{quiz:c1-trap-1}}
 
+## incident-refund.log
+
+{{quiz:c1-incident-1}}
+
 # assertFailsWith and assertNotNull
 
 - `assertFailsWith<Type> { ... }` proves that the block throws.
@@ -664,3 +668,7 @@ Test run finished after 0 ms
 17 = "Runs before each test and leaves a fresh backpack."
 23 = "The first test sees only the torch, with nothing another test touched."
 ```
+
+## incident-voucher.log
+
+{{quiz:c5-incident-1}}

@@ -229,6 +229,10 @@ grupo de 2 (maximo 4)
 4 = "Sem espaço antes da chave, e um tipo com nome de função."
 ```
 
+## incidente-fechamento.log
+
+{{quiz:c2-incident-1}}
+
 # KDoc e Dokka
 
 - KDoc é o comentário `/** ... */` antes de uma declaração.
@@ -445,3 +449,7 @@ opt_in_falta.kt:8:13: error: a API de teste pode mudar sem aviso.
 ## armadilha-suprime.kt
 
 {{quiz:c5-trap-1}}
+
+## incidente-frete.log
+
+{{quiz:c5-incident-1}}
