@@ -3055,9 +3055,9 @@ pub fn start(
 
     // Clicks and taps move on release, and only if the press was a tap:
     // a drag, a long press or a pinch moves nothing (`input::Taps`). On a
-    // touch screen `touch-action: none` (index.html) keeps the browser from
-    // scrolling or zooming; `prevent_default` also stops the text selection
-    // and focus changes a press would start.
+    // touch screen `touch-action: none` (styles/base.css) keeps the browser
+    // from scrolling or zooming; `prevent_default` also stops the text
+    // selection and focus changes a press would start.
     let at = |e: &PointerEvent| (f64::from(e.offset_x()), f64::from(e.offset_y()));
     let s = Rc::clone(&scene);
     listen(&scene.canvas, "pointerdown", move |e: PointerEvent| {

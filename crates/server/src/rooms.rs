@@ -963,7 +963,7 @@ mod tests {
     }
 
     /// The fixture plaza with a dock and the JVM island and arena, as in
-    /// `tests/world.rs`.
+    /// `tests/it/world.rs`.
     fn dock_maps() -> &'static lambdaria_shared::map::MapSet {
         use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, MapSet};
         static MAPS: std::sync::OnceLock<MapSet> = std::sync::OnceLock::new();

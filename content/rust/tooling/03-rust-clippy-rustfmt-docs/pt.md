@@ -378,6 +378,10 @@ warning: `crase_na_doc` (bin "crase_na_doc") generated 2 warnings (run `cargo cl
 3 = "Dois nomes sem crases: um com sublinhado, um em CamelCase."
 ```
 
+## incidente-docs.log
+
+{{quiz:c3-incident-1}}
+
 # Um pipeline de CI: fmt, clippy, test, build
 
 - Um pipeline roda seus comandos numa ordem fixa, numa máquina limpa.
@@ -610,3 +614,7 @@ warning: `escopo_do_lint` (bin "escopo_do_lint") generated 2 warnings
 7 = "Este `allow` diz o porquê, então o lint fica quieto."
 11 = "O `unwrap` é apontado."
 ```
+
+## incidente-repertorio.log
+
+{{quiz:c5-incident-1}}

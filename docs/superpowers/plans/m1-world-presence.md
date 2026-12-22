@@ -174,7 +174,7 @@
 **Files:**
 - Create `crates/server/src/room.rs` (the room task) and `crates/server/src/rooms.rs` (the directory of plaza instances).
 - Modify `ws.rs`.
-- Test in `crates/server/tests/plaza.rs`.
+- Test in `crates/server/tests/it/plaza.rs`.
 - Create `docs/adr/010-rooms-as-tasks.md` and `docs/adr/012-guest-identity.md`.
 
 **Behavior:**

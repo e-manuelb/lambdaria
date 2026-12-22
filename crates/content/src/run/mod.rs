@@ -38,7 +38,7 @@
 //! comparison, the timeout and the loop that hands each example to the
 //! runner of its track, and the database of an example that needs one. The
 //! pure helpers are unit-tested next to them; the runs themselves are covered
-//! by `tests/run.rs`, which needs a JDK 25, the pinned Rust toolchain, for
+//! by `tests/it/run.rs`, which needs a JDK 25, the pinned Rust toolchain, for
 //! Kotlin Maven, for Python the pinned uv, for JavaScript/TypeScript the
 //! pinned Node.js, and for Go the pinned Go toolchain.
 //!

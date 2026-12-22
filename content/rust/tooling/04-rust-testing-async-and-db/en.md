@@ -30,19 +30,19 @@ desc = "A test waits for what it needs (a channel message, a join) with a `timeo
 
 # `#[tokio::test]`
 
-- The test harness runs plain functions, and a plain `#[test]` cannot be `async`.
-- `#[tokio::test]` builds a runtime for the test and runs the body on it.
-- The default runtime has one thread, and `flavor = "multi_thread"` asks for more.
+- A plain `#[test]` cannot be `async`.
+- `#[tokio::test]` builds a runtime and runs the body on it.
+- One thread by default; `flavor = "multi_thread"` asks for more.
 
 ## ideia.md
 
 ```md
 # `#[tokio::test]`
-- The harness calls each test as an ordinary function and knows nothing about futures. An `async fn` marked `#[test]` does not build: calling it only creates a future that nobody polls.
-- `#[tokio::test]` rewrites the function. It builds a runtime, runs the body to the end with `block_on`, and returns. A panic or a failed `assert_eq!` fails the test as usual. It needs the `macros` and `rt` features, which `full` includes.
-- Each test gets a new runtime, so no task from one test reaches another. When the body ends, the runtime is dropped and every task still running is cancelled. A test that spawns work must wait for it, with the `JoinHandle` or a channel.
-- The default runtime has a single thread. `flavor = "multi_thread"` with `worker_threads` asks for a pool, and a test needs it only when the code under test needs real parallelism.
-- See it in Lambdaria: the tests in `crates/server/tests/` are `async` and start with `#[tokio::test]`.
+- The harness calls each test as an ordinary function. A `#[test]` `async fn` does not build: calling it only creates a future that nobody polls.
+- `#[tokio::test]` rewrites the function: it builds a runtime and runs the body to the end with `block_on`. A panic still fails the test. It needs `macros` and `rt`, both in `full`.
+- Each test gets a new runtime. When the body ends, the runtime is dropped and every running task is cancelled, so a test that spawns work must wait for it, with the `JoinHandle` or a channel.
+- The default runtime has a single thread. `flavor = "multi_thread"` with `worker_threads` asks for a pool, needed only for real parallelism.
+- See it in Lambdaria: `ws.rs`, in `crates/server/tests/it/`, uses `#[tokio::test]`.
 - See Rust Book ch. 11 and 17.
 ```
 
@@ -141,6 +141,10 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 22 = "The test collects the task's result before it ends."
 ```
 
+## incident-hang.log
+
+{{quiz:c1-incident-1}}
+
 # Testing Axum handlers with `oneshot`
 
 - A `Router` is a service, so a test can call it in process, with no port.
@@ -157,7 +161,7 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - `oneshot` takes the router by value. To send several requests, `clone` it: clones share the state kept behind an `Arc`, which is how one test follows a change across two calls.
 - Build the router and its state inside each test, with a function like `app()`. A router shared across tests makes them depend on the order they run.
 - Test the refusals: 404 for an unregistered path, 422 for a body that does not fit the type.
-- See it in Lambdaria: `health.rs`, in `crates/server/tests/`, sends `GET /health` through the router with `oneshot`.
+- See it in Lambdaria: `health.rs`, in `crates/server/tests/it/`, sends `GET /health` through the router with `oneshot`.
 - See Rust Book ch. 11.
 ```
 
@@ -554,7 +558,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - The macro needs the sqlx `macros` feature and a `DATABASE_URL` whose user may create databases. With the `migrate` feature it applies the `migrations/` folder to each new database; `migrations = false` turns that off, as in the second example.
 - The first example does it by hand: each test calls `pool.begin()`, creates what it needs and never calls `commit`. At the end, `Drop` undoes everything, even the `CREATE TABLE`.
 - The manual way fails for code that opens its own connection or commits. A database per test has no such hole.
-- See it in Lambdaria: `review.rs`, in `crates/server/tests/`, marks its tests with `#[sqlx::test]`.
+- See it in Lambdaria: `review.rs`, in `crates/server/tests/it/`, marks its tests with `#[sqlx::test]`.
 - See Rust Book ch. 11.
 ```
 
@@ -691,12 +695,12 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```md
 # Going deeper: controlling time and flaky tests
-- A flaky test passes on one run and fails on the next, with the same code. It is almost always one of four causes: the test waits for real time; two tests share state (a database, a file, a global); the test assumes an order between tasks that nothing guarantees; or it depends on the machine (load, clock, ports).
-- A `sleep` followed by "it should be done by now" is the commonest. A slow machine breaks it, a fast one wastes the time. Wait for the event: a `JoinHandle`, or a channel. Wrap the wait in a `timeout` large enough never to fire on a good run, so a hang becomes a failure and not a stuck job.
-- To test code that depends on Tokio timers, Tokio has a paused clock: `#[tokio::test(start_paused = true)]` or `tokio::time::pause()`. While it is paused, `tokio::time::advance` moves time forward at once, and a `sleep` of an hour ends in no real time. It needs the `test-util` feature, which `full` leaves out, so it goes in the dev-dependencies: `tokio = { version = "1", features = ["test-util"] }`. The pin used by these examples has no `test-util`, so they show the same idea by hand.
+- A flaky test passes on one run and fails on the next, with the same code, usually for one of four causes: real time; shared state (a database, a file, a global); an order between tasks that nothing guarantees; or the machine (load, clock, ports).
+- The commonest is a `sleep` that hopes the work is done: slow machines break it, fast ones waste time. Wait for the event, a `JoinHandle` or a channel, inside a `timeout` that never fires on a good run, so a hang fails.
+- Tokio has a paused clock for its timers: `#[tokio::test(start_paused = true)]` or `tokio::time::pause()`. While paused, `tokio::time::advance` moves time at once. It needs the `test-util` feature, which `full` leaves out: `tokio = { version = "1", features = ["test-util"] }` in the dev-dependencies. The pin used here lacks it, so the examples show the idea by hand.
 - The paused clock moves only the timers of Tokio. `SystemTime::now()` and the `now()` of the database stay on real time. When the code reads those, use a clock trait, as in chapter 3.
-- A fake you drive by hand, like the channel of ticks in the second example, needs no feature: the test is the clock.
-- See it in Lambdaria: `start_paused` in `crates/server/tests/ws.rs`, and `test-util` in `crates/server/Cargo.toml`.
+- A fake you drive by hand, like the channel of ticks below, needs no feature.
+- See it in Lambdaria: `start_paused` in `crates/server/tests/it/ws.rs`, and `test-util` in `crates/server/Cargo.toml`.
 - See Rust Book ch. 17.
 ```
 
@@ -823,3 +827,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 37 = "In the test, the test is the tide: one send is one tick."
 40 = "Five ticks, two strokes, and no waiting at all."
 ```
+
+## incident-flaky-run.log
+
+{{quiz:c5-incident-1}}

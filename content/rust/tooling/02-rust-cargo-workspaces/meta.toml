@@ -52,6 +52,12 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin pasta_comum"
 
+[[chapters.files]]
+name = "incidente-faturas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 
@@ -124,3 +130,9 @@ name = "incidente-ci.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-pacote.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

@@ -99,7 +99,7 @@ quiz.
 - Code: `crates/content/src/bundle.rs`, `crates/server/src/content/`
   (`import.rs`, `store.rs`, and `routes.rs` for the public routes of M3
   Task 7), migration `0010_content_store.sql`, tests in
-  `crates/server/tests/import.rs` and `content.rs`.
+  `crates/server/tests/logs/import.rs` and `tests/it/content.rs`.
 
 ## Links
 
