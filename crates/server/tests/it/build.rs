@@ -3,6 +3,7 @@
 //! 127.0.0.1; no test reaches the network.
 
 use axum::http::StatusCode;
+use lambdaria_server::content::store::ContentStore;
 use lambdaria_server::progress;
 use lambdaria_shared::content::{BossId, IslandRef, Track};
 use lambdaria_shared::moderation::SanctionLength;
@@ -16,8 +17,8 @@ use sqlx::PgPool;
 // in the helpers the test files share.
 use crate::support;
 use crate::support::build::{
-    LAMBDARIA_WORKFLOW, RESET, RUST_TEMPLATE, Run, account, get, link_rust, post, post_from,
-    repo_path, serve_ci, serve_repo, server, server_with, stage,
+    LAMBDARIA_WORKFLOW, RESET, RUST_TEMPLATE, Run, account, catalog, get, link_rust, post,
+    post_from, repo_path, serve_ci, serve_repo, server, server_over, server_with, stage,
 };
 
 /// The commit the CI tests read.
@@ -316,6 +317,82 @@ async fn check_marks_passed_stages(pool: PgPool) {
     let (_, screen) = get(&app, Some(&cookie), "/me/build").await;
     assert_eq!(screen["projects"][0]["stages"], project["stages"]);
     assert_eq!(fake.call_count(), 4);
+}
+
+/// Each stage comes with its texts in the account's language, and with its
+/// island even while that is not won (the guide waits for it).
+#[sqlx::test]
+async fn stages_speak_the_players_language(pool: PgPool) {
+    let (app, fake) = server(&pool).await;
+    let (id, cookie) = account(&pool, "ana", 5_001).await;
+    win_networking(&pool, id).await;
+    serve_good_repo(&fake, 5_001);
+
+    let project = link_rust(&app, &cookie, "octo", "tickets").await;
+    let won = stage(&project, 0);
+    assert_eq!(won["title"], "Title 0");
+    assert_eq!(won["summary"], "Summary of stage 0.");
+    assert_eq!(won["island"], "core/networking");
+    assert_eq!(won["guide"], "stages/0/README.md");
+    let not_won = stage(&project, 1);
+    assert_eq!(not_won["title"], "Title 1");
+    assert_eq!(not_won["island"], "rust/ownership");
+    assert!(not_won.get("guide").is_none(), "{not_won}");
+
+    sqlx::query("UPDATE accounts SET lang = 'pt' WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, screen) = get(&app, Some(&cookie), "/me/build").await;
+    let not_won = stage(&screen["projects"][0], 1);
+    assert_eq!(not_won["title"], "Título 1");
+    assert_eq!(not_won["summary"], "Resumo da etapa 1.");
+}
+
+/// A new server over content an older one imported: it starts, keeps the
+/// project, and the stages have no title or summary.
+#[sqlx::test]
+async fn content_stored_without_stage_texts_still_loads(pool: PgPool) {
+    catalog(&pool).await;
+    // Take the two keys out of every stored stage, as they were never there.
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT lang, outline::text FROM content_outline")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(rows.len(), 2);
+    for (lang, outline) in rows {
+        let mut outline: Value = serde_json::from_str(&outline).unwrap();
+        for stage in outline["projects"]["rust"]["stages"]
+            .as_array_mut()
+            .unwrap()
+        {
+            let stage = stage.as_object_mut().unwrap();
+            assert!(stage.remove("title").is_some());
+            assert!(stage.remove("summary").is_some());
+        }
+        sqlx::query("UPDATE content_outline SET outline = $1::jsonb WHERE lang = $2")
+            .bind(outline.to_string())
+            .bind(lang)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let old = ContentStore::load_active(&pool)
+        .await
+        .expect("the older content loads");
+    let (app, fake) = server_over(pool.clone(), old).await;
+    let (_, cookie) = account(&pool, "ana", 5_001).await;
+    serve_good_repo(&fake, 5_001);
+    let project = link_rust(&app, &cookie, "octo", "tickets").await;
+    assert_eq!(project["stages"].as_array().unwrap().len(), 9);
+    let first = stage(&project, 0);
+    // Absent, not empty.
+    assert!(first.get("title").is_none(), "{first}");
+    assert!(first.get("summary").is_none(), "{first}");
+    assert_eq!(first["island"], "core/networking");
 }
 
 #[sqlx::test]

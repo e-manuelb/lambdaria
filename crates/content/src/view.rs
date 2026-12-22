@@ -36,7 +36,9 @@ use crate::quiz::Boss;
 /// 7 (M4.5 Task 15): so are the workshop exercises, without solutions.
 ///
 /// 8: each on-call incident carries its one-line summary.
-pub const BUNDLE_FORMAT_VERSION: u32 = 8;
+///
+/// 9 (M4.6 Task 18): so does each project stage, with its title.
+pub const BUNDLE_FORMAT_VERSION: u32 = 9;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).

@@ -1,6 +1,7 @@
 //! A track's project file, `content/<track>/project.toml` (M4.5 build
 //! mode): the template repository the player's project is made from and
-//! which island each stage of the project follows.
+//! each stage of the project: its name and summary, and the island it
+//! follows.
 //!
 //! The file is optional: a track without it has no project. The loader
 //! reads it as a [`ProjectFile`] (`lesson::load_tree`); [`validate`] checks
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path};
 
 use lambdaria_shared::build::MAX_STAGE;
-use lambdaria_shared::content::{IslandRef, Track};
+use lambdaria_shared::content::{IslandRef, Lang, Track};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ProjectProblem;
@@ -20,6 +21,14 @@ use crate::lesson::ContentTree;
 
 /// The file's name inside a track folder.
 pub const FILE_NAME: &str = "project.toml";
+
+/// Character limit of a stage's title: about two lines beside the stage's
+/// icon and state on a 360 px screen.
+pub const STAGE_TITLE_CHARS: usize = 40;
+
+/// Character limit of a stage's summary: three or four lines of small text
+/// on a 360 px screen, enough for one or two short sentences.
+pub const STAGE_SUMMARY_CHARS: usize = 140;
 
 /// `project.toml` as written. The checks run on it in [`validate`].
 #[derive(Debug, Clone, Deserialize)]
@@ -43,6 +52,16 @@ pub struct StageEntry {
     pub island: String,
     /// The stage's guide, relative to the template repository's root.
     pub guide: String,
+    /// The `[stage.title]` table: the stage's name, without its number, in
+    /// one line per language.
+    // A missing text is an empty map or a missing key here, which the
+    // check names, not a TOML error that stops at the first problem.
+    #[serde(default)]
+    pub title: BTreeMap<Lang, String>,
+    /// The `[stage.summary]` table: what the stage asks for, in one or two
+    /// sentences per language.
+    #[serde(default)]
+    pub summary: BTreeMap<Lang, String>,
 }
 
 /// A track's project, checked: what the bundle carries per track.
@@ -60,6 +79,17 @@ pub struct ProjectStage {
     pub n: u8,
     pub island: IslandRef,
     pub guide: String,
+    /// The stage's name in every language; empty only in a document stored
+    /// before stages had one.
+    // Book ch. 10 (traits): serde's derive writes the `Deserialize` impl,
+    // and `default` tells it to use `BTreeMap`'s `Default`, an empty map,
+    // when the key is absent. A server that does not know these two keys
+    // ignores them, so a rollback reads the new document too.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub title: BTreeMap<Lang, String>,
+    /// What the stage asks for, in every language; empty as `title` is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub summary: BTreeMap<Lang, String>,
 }
 
 /// The template repository a track's project must be made from.
@@ -109,6 +139,14 @@ pub fn validate(
         if !is_relative_guide(&entry.guide) {
             problems.push(ProjectProblem::GuideNotRelative { stage: entry.n });
         }
+        for (field, texts, limit) in [
+            ("title", &entry.title, STAGE_TITLE_CHARS),
+            ("summary", &entry.summary, STAGE_SUMMARY_CHARS),
+        ] {
+            for lang in Lang::ALL {
+                problems.extend(text_problems(entry.n, field, texts, limit, lang));
+            }
+        }
         match by_number.entry(entry.n) {
             Entry::Occupied(_) => problems.push(ProjectProblem::DuplicateStage(entry.n)),
             Entry::Vacant(vacant) => {
@@ -117,6 +155,8 @@ pub fn validate(
                         n: entry.n,
                         island,
                         guide: entry.guide.clone(),
+                        title: entry.title.clone(),
+                        summary: entry.summary.clone(),
                     });
                 }
             }
@@ -179,6 +219,39 @@ fn is_relative_guide(guide: &str) -> bool {
         && Path::new(guide)
             .components()
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+}
+
+/// What is wrong with one of the stage's texts in `lang`.
+fn text_problems(
+    stage: u8,
+    field: &'static str,
+    texts: &BTreeMap<Lang, String>,
+    limit: usize,
+    lang: Lang,
+) -> Vec<ProjectProblem> {
+    // Book ch. 6 (`Option`): `get` gives `None` for a missing language,
+    // which reads as an empty text here: both are the same problem.
+    let text = texts.get(&lang).map_or("", String::as_str);
+    if text.trim().is_empty() {
+        return vec![ProjectProblem::StageTextMissing { stage, field, lang }];
+    }
+    let mut problems = Vec::new();
+    if text.contains(['\n', '\r']) {
+        problems.push(ProjectProblem::StageTextLineBreak { stage, field, lang });
+    }
+    // Book ch. 8 (strings): `chars` counts characters; `len` would count
+    // bytes, and an accented letter takes two of them.
+    let chars = text.chars().count();
+    if chars > limit {
+        problems.push(ProjectProblem::StageTextTooLong {
+            stage,
+            field,
+            lang,
+            chars,
+            limit,
+        });
+    }
+    problems
 }
 
 /// Every island of the tree.

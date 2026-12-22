@@ -165,6 +165,21 @@ pub struct StageView {
     /// won).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guide: Option<String>,
+    /// The stage's name in the player's language, without its number;
+    /// `None` from a server or content older than this field.
+    // Book ch. 6 (`Option`): as in [`IncidentView::title`], a field added
+    // later is optional, so an old and a new side still understand each
+    // other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// What the stage asks for, in one or two sentences and in the
+    /// player's language; `None` as `title` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// The island the stage follows, won or not; `None` from a server
+    /// older than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island: Option<IslandRef>,
 }
 
 /// The name of the check run that proves incident `id` is fixed, such as

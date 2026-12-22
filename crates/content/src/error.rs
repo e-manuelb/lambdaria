@@ -170,6 +170,27 @@ pub enum ProjectProblem {
     IslandOfOtherTrack(String),
     /// `guide` is not a relative path inside the template repository.
     GuideNotRelative { stage: u8 },
+    /// A stage's `field` (`"title"` or `"summary"`) is not there in `lang`,
+    /// or is blank.
+    StageTextMissing {
+        stage: u8,
+        field: &'static str,
+        lang: Lang,
+    },
+    /// A stage's `field` in `lang` has a line break.
+    StageTextLineBreak {
+        stage: u8,
+        field: &'static str,
+        lang: Lang,
+    },
+    /// A stage's `field` in `lang` is too long for a phone's screen.
+    StageTextTooLong {
+        stage: u8,
+        field: &'static str,
+        lang: Lang,
+        chars: usize,
+        limit: usize,
+    },
 }
 
 impl fmt::Display for ProjectProblem {
@@ -197,6 +218,24 @@ impl fmt::Display for ProjectProblem {
             ProjectProblem::GuideNotRelative { stage } => write!(
                 f,
                 "stage {stage}: `guide` must be a relative path inside the template (no leading `/`, no `..`, not a URL)"
+            ),
+            ProjectProblem::StageTextMissing { stage, field, lang } => write!(
+                f,
+                "stage {stage}: the {field} in `{lang}` is missing or blank"
+            ),
+            ProjectProblem::StageTextLineBreak { stage, field, lang } => write!(
+                f,
+                "stage {stage}: the {field} in `{lang}` has a line break: it is one line"
+            ),
+            ProjectProblem::StageTextTooLong {
+                stage,
+                field,
+                lang,
+                chars,
+                limit,
+            } => write!(
+                f,
+                "stage {stage}: the {field} in `{lang}` has {chars} characters (limit {limit})"
             ),
         }
     }
