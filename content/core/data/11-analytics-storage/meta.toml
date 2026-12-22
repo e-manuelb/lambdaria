@@ -1,0 +1,100 @@
+id = "analytics-storage"
+order = 11
+techniques = ["store-by-column", "skip-by-layout", "give-data-an-owner", "rebuild-from-the-record"]
+
+[npc_look]
+skin = "#e0b08a"
+hair = "#8c8c8c"
+shirt = "#3d5a40"
+pants = "#3b3027"
+glasses = true
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Runs.java"
+role = "example"
+lang = "java"
+command = "java Runs.java"
+
+[[chapters.files]]
+name = "incidente-edicoes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["analytics-storage#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RowGroups.java"
+role = "example"
+lang = "java"
+command = "java RowGroups.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-consulta.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["analytics-storage#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RawFiles.java"
+role = "example"
+lang = "java"
+command = "java RawFiles.java"
+
+[[chapters.files]]
+name = "incidente-pastas.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["analytics-storage#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rerun.java"
+role = "example"
+lang = "java"
+command = "java Rerun.java"
+
+[[chapters.files]]
+name = "incidente-correcao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
