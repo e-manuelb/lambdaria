@@ -521,6 +521,74 @@ on 2026-10-04: 380.00
 
 {{quiz:c5-incident-1}}
 
+# Saga design: three choices
+
+- A saga is shaped by three choices: how steps talk (sync or async), what the user sees (atomic or eventual) and who drives (orchestration or choreography).
+- Sync ties the availability of all steps together; async swaps that for delay and repeated messages.
+- Atomic-looking consistency costs compensations and hidden in-between states, and is hardest without a driver.
+
+## idea.md
+
+```md
+# Three switches, eight shapes
+- **Talk**: a call that waits (sync) or a message left in a queue (async).
+- **Consistency**: "all or nothing" to the user (atomic) or "it settles soon" (eventual).
+- **Driver**: one orchestrator, or each service reacting.
+- My names: **switchboard** (sync, atomic, orchestrated): easy to follow, everyone must be up.
+- **Relay race** (async, eventual, choreographed): very loose, hard to see.
+- **Blind tug-of-war** (async, atomic, choreographed): avoid it; nobody knows when "all" happened.
+```
+
+```panel
+kind = "table"
+title = "What each choice costs"
+header = ["Choice", "You gain", "You pay"]
+rows = [
+  ["Sync", "an answer right away", "availability multiplies down"],
+  ["Atomic", "a simple promise", "compensation and hidden states"],
+  ["Choreography", "no center", "flow spread out"],
+]
+```
+
+## SagaShapes.java
+
+```java
+public class SagaShapes {
+    public static void main(String[] args) {
+        double up = 0.999; // each service
+        int steps = 4;
+
+        // sync: all must answer in the same call
+        double sync = Math.pow(up, steps);
+        System.out.println("sync chain:  "
+            + Math.round(sync * 10000) / 100.0 + "%");
+
+        // async: only the entry and the queue
+        double async = up * 0.9999;
+        System.out.println("async entry: "
+            + Math.round(async * 10000) / 100.0 + "%");
+
+        // three yes/no choices
+        System.out.println("shapes: " + 2 * 2 * 2);
+    }
+}
+```
+
+```output
+sync chain:  99.6%
+async entry: 99.89%
+shapes: 8
+```
+
+```notes
+6 = "The same 99.9% for each service: the point is how they add up."
+14 = "The queue is one more piece that must be up."
+```
+
+## ticket-design.txt
+
+{{quiz:c7-incident-1}}
+
 # Going deeper: what the interviewer digs into
 
 - Append-only doesn't prevent double spending: the append carries the expected version, and the store refuses if the stream moved. The loser reloads and validates again.

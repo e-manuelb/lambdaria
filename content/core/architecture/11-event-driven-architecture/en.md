@@ -502,6 +502,93 @@ adding the CRM, who changes:
 
 {{quiz:c4-incident-1}}
 
+# Command, event, query and one writer
+
+- A command asks one owner to do something and may be refused; an event states a fact that already happened; a query asks and changes nothing.
+- Single writer: each piece of data has one service that changes it and publishes its events, numbered in one sequence.
+- Others that want a change send that owner a command.
+
+## idea.md
+
+```md
+# Ask, tell or look
+"Close the window" is a request. "The window was closed" is news. "Is it open?" is only a look.
+- **Command**: imperative (`ReserveSeat`), one receiver, can say no.
+- **Event**: past tense (`SeatReserved`), any number of readers, nobody refuses it.
+- **Query**: returns data, has no side effect.
+- **Single writer**: the price has one owner. Two writers mean two version counters that cannot be compared.
+- A command hidden in an event (`PleaseSendEmail`) ties the publisher to one reader.
+```
+
+```panel
+kind = "table"
+title = "Three kinds of message"
+header = ["Kind", "Name", "Who answers"]
+rows = [
+  ["Command", "imperative", "one owner, may refuse"],
+  ["Event", "past tense", "nobody has to"],
+  ["Query", "question", "returns data"],
+]
+```
+
+## SingleWriter.java
+
+```java
+import java.util.*;
+
+public class SingleWriter {
+    record PriceChanged(int version, int cents) {}
+
+    static int copy(List<PriceChanged> events) {
+        int version = 0, cents = 0;
+        for (var e : events)
+            if (e.version() > version) {
+                version = e.version();
+                cents = e.cents();
+            }
+        return cents;
+    }
+
+    public static void main(String[] args) {
+        // two writers, each with its own counter
+        var catalog = new PriceChanged(2, 900);
+        var promo = new PriceChanged(2, 700);
+        System.out.println("two writers:");
+        System.out.println("  search: "
+            + copy(List.of(catalog, promo)));
+        System.out.println("  cart:   "
+            + copy(List.of(promo, catalog)));
+
+        // one writer: promo sends a command to it
+        var first = new PriceChanged(2, 900);
+        var second = new PriceChanged(3, 700);
+        System.out.println("single writer:");
+        System.out.println("  search: "
+            + copy(List.of(first, second)));
+        System.out.println("  cart:   "
+            + copy(List.of(second, first)));
+    }
+}
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+19 = "Both say version 2, so each copy keeps whichever came first."
+28 = "One owner numbers 2 then 3: every copy ends the same."
+```
+
+## trap-command.java
+
+{{quiz:c6-trap-1}}
+
 # Going deeper: what the interviewer digs into
 
 - Lag growing on a single partition, with the same exception: a poison message retried in place. ErrorHandlingDeserializer plus DefaultErrorHandler with DeadLetterPublishingRecoverer send the record to the DLT, and the partition moves.

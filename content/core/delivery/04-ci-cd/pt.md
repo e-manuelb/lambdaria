@@ -448,6 +448,84 @@ flag que não existe: false
 
 {{quiz:c4-trap-1}}
 
+# Lançamento escuro e um repositório ou vários
+
+- Lançamento escuro (dark launch): o caminho novo roda com tráfego real, a resposta é comparada e jogada fora, sem efeito colateral.
+- É fazer deploy sem release; a execução em paralelo leva essa comparação até o caminho antigo poder sair.
+- Monorepo faz uma mudança entre projetos num commit; multirepo separa os times e versiona o que compartilham. Nenhum publica dois serviços juntos.
+
+## ideia.md
+
+```md
+# Ensaio de luz apagada
+O cozinheiro novo faz o mesmo pedido no fundo; o cliente recebe o prato do antigo.
+- A resposta antiga vai para o cliente; a nova só é **comparada**.
+- Nada de gravação, e-mail ou cobrança no caminho escuro, senão acontecem duas vezes.
+- Custa carga extra: amostre se precisar.
+- **Monorepo**: um commit muda a biblioteca e quem a usa; o CI precisa construir só o que mudou.
+- **Multirepo**: cada time tem o seu ritmo; a biblioteca comum sai com versão.
+- De um jeito ou de outro, antigo e novo convivem durante a publicação.
+```
+
+```panel
+kind = "table"
+title = "Jeitos de testar código novo"
+header = ["Técnica", "Quem vê a resposta nova"]
+rows = [
+  ["Lançamento escuro", "ninguém"],
+  ["Canary", "uma fatia dos clientes"],
+  ["Release por flag", "quem você escolher"],
+]
+```
+
+## LancamentoEscuro.java
+
+```java
+import java.util.*;
+
+public class LancamentoEscuro {
+    static int freteAntigo(int gramas) {
+        return gramas <= 1000 ? 1500 : 2500;
+    }
+
+    static int freteNovo(int gramas) {
+        return gramas < 1000 ? 1500 : 2500;
+    }
+
+    public static void main(String[] args) {
+        int diferencas = 0;
+        var exibidos = new ArrayList<Integer>();
+        for (int gramas : new int[] {300, 1000, 1800}) {
+            int frete = freteAntigo(gramas);
+            int escuro = freteNovo(gramas); // ninguém vê
+            if (escuro != frete) {
+                diferencas++;
+                System.out.println("difere em "
+                    + gramas + " g: antigo " + frete
+                    + ", novo " + escuro);
+            }
+            exibidos.add(frete);
+        }
+        System.out.println("cliente viu: " + exibidos);
+        System.out.println("diferenças: " + diferencas);
+    }
+}
+```
+
+```output
+difere em 1000 g: antigo 1500, novo 2500
+cliente viu: [1500, 1500, 2500]
+diferenças: 1
+```
+
+```notes
+17 = "O resultado novo é calculado e nunca devolvido."
+```
+
+## armadilha-escuro.java
+
+{{quiz:c6-trap-1}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Flyway na subida de cada pod amarra a migration ao startup. Prefiro um Job antes do rollout, com spring.flyway.enabled=false na app.

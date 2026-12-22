@@ -441,6 +441,251 @@ blocked: unknown status: chargeback_opened
 30 = "Cents become `BigDecimal` with 2 decimal places: `amount_cents` does not cross the boundary."
 ```
 
+# The rule that belongs to nobody: domain service
+
+- A domain service holds a business rule that needs several objects and fits in no single aggregate root; it has no state.
+- The application service only loads, calls, saves and opens the transaction; the decision stays in the domain.
+- A service does not make a rule immediate: concurrent requests still need one aggregate or a lock.
+
+## idea.md
+
+```md
+# A referee for two teams
+The rule "who may transfer to whom" belongs to neither wallet, so a referee holds it.
+- **Domain service**: stateless, named in the business language (`TransferPolicy`).
+- **Application service**: `@Transactional`, repositories, events. No business `if`.
+- Credit limit across accounts: the service receives the totals and **decides**; a `CreditLine` aggregate still guards simultaneous spends.
+- First try the root or a value object: a service for everything leaves entities empty.
+```
+
+```panel
+kind = "table"
+title = "Which service?"
+header = ["", "Domain", "Application"]
+rows = [
+  ["Decides business rules", "yes", "no"],
+  ["Opens the transaction", "no", "yes"],
+  ["Keeps state", "no", "no"],
+]
+```
+
+## TransferRule.java
+
+```java
+public class TransferRule {
+    record Wallet(String owner, int balance) {}
+
+    // domain service: a business rule, no state
+    static class TransferPolicy {
+        String check(Wallet from, Wallet to, int cents) {
+            if (from.owner().equals(to.owner()))
+                return "same owner";
+            if (from.balance() < cents)
+                return "not enough balance";
+            return "allowed";
+        }
+    }
+
+    public static void main(String[] args) {
+        var policy = new TransferPolicy();
+        var ana = new Wallet("ana", 5000);
+        var bia = new Wallet("bia", 100);
+        System.out.println(
+            policy.check(ana, bia, 3000));
+        System.out.println(
+            policy.check(bia, ana, 3000));
+    }
+}
+```
+
+```output
+allowed
+not enough balance
+```
+
+```notes
+6 = "No field: the same instance can serve every request."
+```
+
+## trap-service.java
+
+{{quiz:c6-trap-1}}
+
+# One repository per aggregate
+
+- A repository exists for each aggregate root, never for each table; it loads and saves the whole aggregate.
+- In JPA, cascade and orphanRemoval stay inside the aggregate; across aggregates there is only an id.
+- Lazy loading outside the transaction fails: fetch what the root needs when you load it.
+
+## idea.md
+
+```md
+# The whole folder, not loose sheets
+The archive hands you the complete folder and takes it back complete.
+- `OrderRepository` yes; `OrderItemRepository` no: an item saved alone skips the root's rules.
+- Inside: `cascade = ALL` and `orphanRemoval = true`, so removing from the list deletes the row.
+- Across: never cascade to another root; deleting it would take someone else's data.
+- `LazyInitializationException`: the session closed. Use a `join fetch` or an entity graph.
+- Reports need no repository per table: query a read model.
+```
+
+```panel
+kind = "table"
+title = "Cascade by boundary"
+header = ["Relation", "Mapping"]
+rows = [
+  ["root to its children", "cascade ALL, orphanRemoval"],
+  ["to another root", "an id, no cascade"],
+]
+```
+
+## WholeAggregate.java
+
+```java
+import java.util.*;
+
+public class WholeAggregate {
+    static class Playlist {
+        final String id;
+        final List<String> tracks;
+
+        Playlist(String id, List<String> tracks) {
+            this.id = id;
+            this.tracks = new ArrayList<>(tracks);
+        }
+    }
+
+    // one repository for the root; none for tracks
+    static class Playlists {
+        Map<String, List<String>> rows =
+            new HashMap<>();
+
+        void save(Playlist p) {
+            rows.put(p.id, List.copyOf(p.tracks));
+        }
+
+        Playlist byId(String id) {
+            return new Playlist(id, rows.get(id));
+        }
+    }
+
+    public static void main(String[] args) {
+        var repo = new Playlists();
+        repo.save(new Playlist("p1",
+            List.of("intro", "solo", "outro")));
+        var loaded = repo.byId("p1");
+        loaded.tracks.remove("solo");
+        System.out.println("before save: "
+            + repo.byId("p1").tracks);
+        repo.save(loaded);
+        System.out.println("after save:  "
+            + repo.byId("p1").tracks);
+    }
+}
+```
+
+```output
+before save: [intro, solo, outro]
+after save:  [intro, outro]
+```
+
+```notes
+14 = "The repository speaks in lists, never in single tracks."
+```
+
+## incident-cascade.log
+
+{{quiz:c7-incident-1}}
+
+# Born valid: factories
+
+- A factory creates a whole aggregate in one step, so its invariants hold from birth.
+- A method on a root fits when that root owns the context; a separate factory fits when creation needs other objects or choices.
+- Creation checks today's rules and raises events; reconstitution only rebuilds what storage holds.
+
+## idea.md
+
+```md
+# A birth certificate is issued once
+Showing the certificate again later is not a new birth.
+- `new Order()` plus five setters leaves a half-built order anyone can save.
+- **Factory method on the root**: `auction.placeBid(...)` creates a bid with the auction's rules.
+- **Separate factory**: many collaborators, or several kinds to choose.
+- **Reconstitution** (from the database) must not fire "created" events or apply today's limits to old records.
+```
+
+```panel
+kind = "table"
+title = "Create or restore"
+header = ["", "Create", "Restore"]
+rows = [
+  ["Checks today's rules", "yes", "no"],
+  ["Raises an event", "yes", "no"],
+]
+```
+
+## BirthAndLoad.java
+
+```java
+import java.util.*;
+
+public class BirthAndLoad {
+    static class Loan {
+        final String book;
+        final int days;
+        final List<String> events = new ArrayList<>();
+
+        private Loan(String book, int days) {
+            this.book = book;
+            this.days = days;
+        }
+
+        // creation: checks the rules of today
+        static Loan open(String book, int days) {
+            if (days > 14)
+                throw new IllegalArgumentException(
+                    "at most 14 days");
+            var loan = new Loan(book, days);
+            loan.events.add("LoanOpened");
+            return loan;
+        }
+
+        // reconstitution: it already happened
+        static Loan restore(String book, int days) {
+            return new Loan(book, days);
+        }
+    }
+
+    public static void main(String[] args) {
+        var out = System.out;
+        out.println("new: "
+            + Loan.open("Dune", 7).events);
+        out.println("loaded: "
+            + Loan.restore("Dune", 30).events);
+        try {
+            Loan.open("Dune", 30);
+        } catch (IllegalArgumentException e) {
+            out.println("refused: " + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+new: [LoanOpened]
+loaded: []
+refused: at most 14 days
+```
+
+```notes
+13 = "The only way to make a new loan: it checks and records the event."
+23 = "No check, no event: the loan already exists."
+```
+
+## trap-factory.java
+
+{{quiz:c8-trap-1}}
+
 # Going deeper: what the interviewer digs into
 
 - A rule that crosses aggregates does not fit in one root: unique email becomes a UNIQUE in the database translated into a domain error, or a reservation aggregate with the email as id.

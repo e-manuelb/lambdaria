@@ -521,6 +521,74 @@ em 2026-10-04: 380.00
 
 {{quiz:c5-incident-1}}
 
+# Desenhar a saga: três escolhas
+
+- A saga tem três escolhas: como os passos conversam (síncrono ou assíncrono), o que o usuário vê (atômico ou eventual) e quem conduz (orquestração ou coreografia).
+- O síncrono amarra a disponibilidade de todos os passos; o assíncrono troca isso por atraso e mensagens repetidas.
+- Consistência com cara de atômica custa compensações e estados escondidos, e é mais difícil sem quem conduza.
+
+## ideia.md
+
+```md
+# Três chaves, oito formas
+- **Conversa**: chamada que espera (síncrona) ou mensagem deixada numa fila (assíncrona).
+- **Consistência**: "tudo ou nada" para o usuário (atômica) ou "já já acerta" (eventual).
+- **Quem conduz**: um orquestrador, ou cada serviço reagindo.
+- Meus nomes: **mesa telefônica** (síncrona, atômica, orquestrada): fácil de seguir, todos precisam estar de pé.
+- **Revezamento** (assíncrona, eventual, coreografada): bem solta, difícil de enxergar.
+- **Cabo de guerra às cegas** (assíncrona, atômica, coreografada): evite; ninguém sabe quando o "tudo" aconteceu.
+```
+
+```panel
+kind = "table"
+title = "O que cada escolha custa"
+header = ["Escolha", "Ganha", "Paga"]
+rows = [
+  ["Síncrona", "resposta na hora", "disponibilidade se multiplica para baixo"],
+  ["Atômica", "promessa simples", "compensação e estados escondidos"],
+  ["Coreografia", "sem centro", "fluxo espalhado"],
+]
+```
+
+## FormasDaSaga.java
+
+```java
+public class FormasDaSaga {
+    public static void main(String[] args) {
+        double no_ar = 0.999; // cada serviço
+        int passos = 4;
+
+        // síncrono: todos respondem na mesma chamada
+        double sinc = Math.pow(no_ar, passos);
+        System.out.println("cadeia síncrona:    "
+            + Math.round(sinc * 10000) / 100.0 + "%");
+
+        // assíncrono: só a entrada e a fila
+        double assinc = no_ar * 0.9999;
+        System.out.println("entrada assíncrona: "
+            + Math.round(assinc * 10000) / 100.0 + "%");
+
+        // três escolhas de dois lados
+        System.out.println("formas: " + 2 * 2 * 2);
+    }
+}
+```
+
+```output
+cadeia síncrona:    99.6%
+entrada assíncrona: 99.89%
+formas: 8
+```
+
+```notes
+6 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
+14 = "A fila é mais uma peça que precisa estar de pé."
+```
+
+## incidente-desenho.txt
+
+{{quiz:c7-incident-1}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Só acrescentar não evita o gasto em dobro: o append leva a versão esperada, e o store recusa se o stream andou. Quem perde recarrega e valida de novo.

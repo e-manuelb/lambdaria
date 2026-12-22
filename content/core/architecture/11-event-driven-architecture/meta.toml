@@ -93,6 +93,26 @@ slot = "c4-incident-1"
 
 [[chapters]]
 index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "UmSoEscritor.java"
+role = "example"
+lang = "java"
+command = "java UmSoEscritor.java"
+
+[[chapters.files]]
+name = "armadilha-comando.java"
+role = "trap"
+lang = "java"
+slot = "c6-trap-1"
+
+[[chapters]]
+index = 6
 extra = true
 
 [[chapters.files]]

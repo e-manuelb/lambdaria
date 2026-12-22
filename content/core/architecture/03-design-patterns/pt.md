@@ -467,6 +467,94 @@ lines = [
 
 {{quiz:c4-incident-1}}
 
+# O resto da família criacional
+
+- Uma fábrica estática tem nome (of, valueOf); um factory method deixa a subclasse escolher a classe; uma abstract factory devolve uma família que combina.
+- Um bean do Spring é um singleton gerenciado; um estático feito à mão é estado global que o teste não troca.
+- Um protótipo é copiado; uma cópia rasa ainda compartilha as listas mutáveis.
+
+## ideia.md
+
+```md
+# Quem decide o que nasce
+- **Fábrica estática** (`Dinheiro.deReais(3)`): um nome claro. Dispense quando o construtor já basta.
+- **Factory method**: um `novoLeitor()` abstrato que cada subclasse preenche. Dispense com um só produto.
+- **Abstract factory**: uma por provedor de pagamento, devolvendo o cliente *e* o verificador de assinatura, para não misturar. Dispense com um produto só.
+- **Singleton**: deixe com o contêiner. Dispense o `getInstance()`.
+- **Prototype**: copie um objeto configurado. Dispense se montar é barato.
+```
+
+```panel
+kind = "table"
+title = "Qual é a necessidade"
+header = ["Necessidade", "Padrão"]
+rows = [
+  ["um construtor mais claro", "fábrica estática"],
+  ["objetos que combinam", "abstract factory"],
+  ["uma cópia para ajustar", "protótipo"],
+]
+```
+
+## Criacao.java
+
+```java
+import java.util.*;
+
+public class Criacao {
+    record Dinheiro(long centavos) {
+        // fábrica estática: nome e unidade
+        static Dinheiro deReais(long reais) {
+            return new Dinheiro(reais * 100);
+        }
+    }
+
+    static class Relatorio {
+        final List<String> colunas;
+
+        Relatorio(List<String> colunas) {
+            this.colunas = colunas;
+        }
+
+        Relatorio copiaRasa() { // protótipo
+            return new Relatorio(colunas);
+        }
+
+        Relatorio copiaFunda() {
+            return new Relatorio(
+                new ArrayList<>(colunas));
+        }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Dinheiro.deReais(3));
+        var base = new Relatorio(
+            new ArrayList<>(List.of("data")));
+        var segura = base.copiaFunda();
+        segura.colunas.add("taxa");
+        System.out.println("funda: "
+            + base.colunas);
+        var arriscada = base.copiaRasa();
+        arriscada.colunas.add("custo");
+        System.out.println("rasa:  "
+            + base.colunas);
+    }
+}
+```
+
+```output
+Dinheiro[centavos=300]
+funda: [data]
+rasa:  [data, custo]
+```
+
+```notes
+17 = "A mesma lista nos dois objetos: a armadilha do protótipo."
+```
+
+## armadilha-familia.java
+
+{{quiz:c6-trap-1}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Filtro @Component dentro da cadeia de segurança roda duas vezes.

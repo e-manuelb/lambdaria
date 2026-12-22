@@ -467,6 +467,94 @@ lines = [
 
 {{quiz:c4-incident-1}}
 
+# The rest of the creational family
+
+- A static factory has a name (of, valueOf); a factory method lets a subclass choose the class; an abstract factory returns a matching family.
+- A Spring bean is a managed singleton; a hand-written static one is global state that tests cannot swap.
+- A prototype is copied; a shallow copy still shares the mutable lists.
+
+## idea.md
+
+```md
+# Who decides what gets born
+- **Static factory** (`Money.ofReais(3)`): a clear name. Skip it when a constructor is plain enough.
+- **Factory method**: an abstract `newParser()` that each subclass fills. Skip it with a single product.
+- **Abstract factory**: one per payment provider, returning its client *and* its signature checker, so they never mix. Skip it for one product.
+- **Singleton**: let the container do it. Skip `getInstance()`.
+- **Prototype**: copy a configured object. Skip it if building is cheap.
+```
+
+```panel
+kind = "table"
+title = "Name the need"
+header = ["Need", "Pattern"]
+rows = [
+  ["a clearer constructor", "static factory"],
+  ["matching objects", "abstract factory"],
+  ["a copy to tweak", "prototype"],
+]
+```
+
+## Creational.java
+
+```java
+import java.util.*;
+
+public class Creational {
+    record Money(long cents) {
+        // static factory: a name and a unit
+        static Money ofReais(long reais) {
+            return new Money(reais * 100);
+        }
+    }
+
+    static class Report {
+        final List<String> columns;
+
+        Report(List<String> columns) {
+            this.columns = columns;
+        }
+
+        Report shallowCopy() { // prototype
+            return new Report(columns);
+        }
+
+        Report deepCopy() {
+            return new Report(
+                new ArrayList<>(columns));
+        }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Money.ofReais(3));
+        var base = new Report(
+            new ArrayList<>(List.of("date")));
+        var safe = base.deepCopy();
+        safe.columns.add("tax");
+        System.out.println("deep:    "
+            + base.columns);
+        var risky = base.shallowCopy();
+        risky.columns.add("cost");
+        System.out.println("shallow: "
+            + base.columns);
+    }
+}
+```
+
+```output
+Money[cents=300]
+deep:    [date]
+shallow: [date, cost]
+```
+
+```notes
+17 = "Same list in both objects: the trap of prototype."
+```
+
+## trap-family.java
+
+{{quiz:c6-trap-1}}
+
 # Going deeper: what the interviewer digs into
 
 - A @Component filter inside the security chain runs twice.
