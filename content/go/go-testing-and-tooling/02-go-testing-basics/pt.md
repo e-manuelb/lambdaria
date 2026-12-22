@@ -488,14 +488,14 @@ go tool cover -html=c.out
 
 ```text
 $ go test -coverprofile=c.out ./...
-ok  	example.com/shop	0.181s	coverage: 66.7% of statements
+ok  	example.com/loja	0.181s	coverage: 66.7% of statements
 $ go tool cover -func=c.out
-example.com/shop/fee.go:3:	Fee		66.7%
+example.com/loja/taxa.go:3:	Taxa		66.7%
 total:				(statements)	66.7%
 ```
 
 ```notes
-5 = "Um dos caminhos de `Fee` nunca rodou."
+5 = "Um dos caminhos de `Taxa` nunca rodou."
 ```
 
 ## principal_test.go

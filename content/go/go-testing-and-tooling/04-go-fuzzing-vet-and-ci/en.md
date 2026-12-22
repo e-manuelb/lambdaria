@@ -180,6 +180,7 @@ ok	command-line-arguments	0.000s
 
 ```text
 $ go test -fuzz=FuzzPercent -fuzztime=10s
+...
 fuzz: minimizing 29-byte failing input file
 --- FAIL: FuzzPercent (0.12s)
     --- FAIL: FuzzPercent (0.00s)
@@ -188,10 +189,11 @@ fuzz: minimizing 29-byte failing input file
     Failing input written to testdata/fuzz/FuzzPercent/0c250a816889e0a0
     To re-run:
     go test -run=FuzzPercent/0c250a816889e0a0
+...
 ```
 
 ```notes
-5 = "Negative numbers were never considered."
+6 = "Negative numbers were never considered."
 ```
 
 ## corpus.txt
@@ -381,6 +383,7 @@ steps = [
 ## gate.sh
 
 ```bash
+set -e
 unformatted=$(gofmt -l .)
 test -z "$unformatted" || { echo "$unformatted"; exit 1; }
 go vet ./...
@@ -389,7 +392,7 @@ govulncheck ./...
 ```
 
 ```notes
-2 = "Turns the list into a failing step."
+3 = "Turns the list into a failing step."
 ```
 
 ## ci.yml
@@ -400,6 +403,7 @@ steps:
   - uses: actions/setup-go@v5
     with:
       go-version-file: go.mod
+  - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
   - run: sh gate.sh
 ```
 

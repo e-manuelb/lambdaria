@@ -331,7 +331,7 @@ example.test/imposto v1.0.0
 ```text
 $ go mod why -m example.test/tide
 # example.test/tide
-example.com/shop
+example.com/loja
 example.test/tide
 ```
 

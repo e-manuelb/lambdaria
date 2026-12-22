@@ -180,6 +180,7 @@ ok	command-line-arguments	0.000s
 
 ```text
 $ go test -fuzz=FuzzPercentual -fuzztime=10s
+...
 fuzz: minimizing 30-byte failing input file
 --- FAIL: FuzzPercentual (0.13s)
     --- FAIL: FuzzPercentual (0.00s)
@@ -188,10 +189,11 @@ fuzz: minimizing 30-byte failing input file
     Failing input written to testdata/fuzz/FuzzPercentual/0c250a816889e0a0
     To re-run:
     go test -run=FuzzPercentual/0c250a816889e0a0
+...
 ```
 
 ```notes
-5 = "Ninguém tinha pensado em negativos."
+6 = "Ninguém tinha pensado em negativos."
 ```
 
 ## entrada_salva.txt
@@ -337,10 +339,10 @@ etiquetas.go:9:2: struct field tag `json:nome` not compatible with reflect.Struc
 
 ```text
 $ go test
-# example.com/shop
-# [example.com/shop]
+# example.com/loja
+# [example.com/loja]
 ./tag_test.go:9:24: fmt.Sprintf format %d reads arg #2, but call has 1 arg
-FAIL	example.com/shop [build failed]
+FAIL	example.com/loja [build failed]
 ```
 
 ```notes
@@ -381,6 +383,7 @@ steps = [
 ## portao.sh
 
 ```bash
+set -e
 sem_formato=$(gofmt -l .)
 test -z "$sem_formato" || { echo "$sem_formato"; exit 1; }
 go vet ./...
@@ -389,7 +392,7 @@ govulncheck ./...
 ```
 
 ```notes
-2 = "Transforma a lista num passo que falha."
+3 = "Transforma a lista num passo que falha."
 ```
 
 ## ci.yml
@@ -400,6 +403,7 @@ steps:
   - uses: actions/setup-go@v5
     with:
       go-version-file: go.mod
+  - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
   - run: sh portao.sh
 ```
 
