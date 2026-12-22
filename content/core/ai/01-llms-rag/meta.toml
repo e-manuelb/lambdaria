@@ -37,6 +37,11 @@ track = "python"
 name = "temperatura.py"
 command = "python3 temperatura.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "temperatura.go"
+command = "go run temperatura.go"
+
 [[chapters.files]]
 name = "incidente-transacao.log"
 role = "incident"
@@ -66,6 +71,11 @@ command = "cargo run --bin rag"
 track = "python"
 name = "rag.py"
 command = "python3 rag.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "rag.go"
+command = "go run rag.go"
 
 [[chapters.files]]
 name = "incidente-politica.log"
@@ -97,6 +107,11 @@ track = "python"
 name = "recall_k.py"
 command = "python3 recall_k.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "recall_k.go"
+command = "go run recall_k.go"
+
 [[chapters.files]]
 name = "incidente-embedding.log"
 role = "incident"
@@ -127,6 +142,11 @@ track = "python"
 name = "loop_de_ferramentas.py"
 command = "python3 loop_de_ferramentas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "loop_de_ferramentas.go"
+command = "go run loop_de_ferramentas.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -151,6 +171,11 @@ track = "python"
 name = "triagem.py"
 command = "python3 triagem.py"
 deps = ["pydantic"]
+
+[[chapters.files.variants]]
+track = "go"
+name = "triagem.go"
+command = "go run triagem.go"
 
 [[chapters]]
 index = 5

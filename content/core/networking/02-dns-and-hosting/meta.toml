@@ -36,6 +36,11 @@ track = "python"
 name = "resolvedor.py"
 command = "python3 resolvedor.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "resolvedor.go"
+command = "go run resolvedor.go"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -114,6 +119,32 @@ name = "incidente-failover-banco.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-3"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cache_de_dns.go"
+role = "example"
+lang = "go"
+command = "go run cache_de_dns.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-failover-banco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
 
 [[chapters]]
 index = 3
