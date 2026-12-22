@@ -336,7 +336,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
   - account deletion;
   - chat messages kept for 30 days for moderation [proposal].
 - **Secrets:** GitHub OAuth, database and Cloudflare credentials live only in environment variables. Never in code, logs or commits.
-- **Moderation and privacy (M9):** see the [plan](../plans/m9-moderation-privacy.md) and ADRs [046](../../adr/046-moderation-roles.md), [047](../../adr/047-timed-sanctions.md), [048](../../adr/048-moderation-evidence-retention.md), [049](../../adr/049-accepting-new-terms.md) and [050](../../adr/050-question-reports.md), decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review; questions 1 (name and contact in the policy) and 9 (lawyer) are still open.
+- **Moderation and privacy (M9):** see the [plan](../plans/m9-moderation-privacy.md) and ADRs [046](../../adr/046-moderation-roles.md), [047](../../adr/047-timed-sanctions.md), [048](../../adr/048-moderation-evidence-retention.md), [049](../../adr/049-accepting-new-terms.md) and [050](../../adr/050-question-reports.md), decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review; question 8 (players aged 16 and 17, before M10) is still open. The contact for privacy and moderation is `privacy@lambdaria.dev` [owner, 2026-12-22]. The policy and the terms are short and generic, in plain words, with no law articles and no promise of compliance, and never say the opposite of what the game does; no lawyer reviews them [owner, 2026-12-22].
 - **The server decides** everything that scores or grants permission: answers, scores, positions, paths, and who is in which room.
 
 ## 10. Languages

@@ -19,7 +19,7 @@ The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 b
 - **Change 2.** **Which questions?** The spec named a private duel bank (section 7.3), and M3 left the choice for M6. The lesson questions of masters both players have finished. Both have met them, so it is fair, and the duel becomes a review. A bank only for duels would be new content for every master; it can come later without changing the rules.
 - **Change 3.** **Does entering the Arena join the queue by itself?** The spec said yes, but people also go in to watch. No. Inside, one button says "Find an opponent". The place in the queue stays while the player walks around the world. Starting a lesson, a review or a boss fight gives it up.
 - **Change 5.** **Chat between the two players?** Spec 8.2 listed a duel room chat. Not in version 1. The rounds leave no time to type, the opponent is often a stranger, and it would be one more chat to moderate. The two existing gestures (wave and dance) are shown on the duel screen instead.
-- **Change 8.** **What do we store?** The spec listed duels and ratings among the stored data. Less than that: per account, the rating and how many queue duels were won, drawn and lost. No list of duels, no opponent, no answers. The privacy policy gets a sentence about it, so that task waits for the owner's merge; the rest of M6 does not.
+- **Change 8.** **What do we store?** The spec listed duels and ratings among the stored data. Less than that: per account, the rating and how many queue duels were won, drawn and lost. No list of duels, no opponent, no answers. The privacy policy gets one line about it, so that task waits for the owner's merge; the rest of M6 does not.
 
 ## Product decisions
 
@@ -341,7 +341,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 - [ ] One table, one row per account: rating, won, drawn and lost, nothing else; `ON DELETE CASCADE`; expand-only. The previous server image runs on the new schema.
 - [ ] A finished queue duel updates both rows in one transaction, outside the duel task. If the save fails, neither changes, and the players still see their result.
 - [ ] The row joins the export and `rows_naming` (ADR 028).
-- [ ] The policy says what we keep about duels, for what, and that it goes with the account. It also says that opponents and spectators see your name, your character and your score.
+- [ ] The policy's list (short since M9 Task 21A) gains one line, in PT and EN: your duel rating and how many queue duels you won, drew and lost, until you delete the account.
 - [ ] Tests: win, draw, forfeit, cancelled, an invited duel (nothing stored), an account deleted during a duel, two duels ending at the same moment.
 
 **Rust Book:** ch. 9 (errors), ch. 17 (async).

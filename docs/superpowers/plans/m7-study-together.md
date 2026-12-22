@@ -20,7 +20,7 @@ Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the
 - **Decision 5.** **What can guests and new accounts do?** Both are seen in the lesson, read its chat and can ask for help, because the request is a fixed sentence. Writing follows today's rules: never for guests (spec 8.1), and only after the waiting time for new accounts (spec 9). The first lesson is where help matters most.
 - **Decision 6.** **Reviews and boss fights?** Not shared and not shown. A review checks what you remember alone, and M8 is the shared fight.
 - **Decision 7.** **Can people give answers away in the chat?** Yes, and no filter would stop it. Accept it. Each player's options come in their own order, so "it is B" helps nobody, and lessons give no ranking. The help request never carries the question's text.
-- **Decision 8.** **What do we store?** Only the chat lines, for 30 days, as in every room. Who studied with whom, help requests and the state "at this master" live in memory and are never saved. The privacy policy gets one clarifying sentence; it waits for the owner's merge and nothing depends on it.
+- **Decision 8.** **What do we store?** Only the chat lines, for 30 days, as in every room. Who studied with whom, help requests and the state "at this master" live in memory and are never saved. Nothing new is stored, so the privacy policy does not change.
 - **Decision 9.** **The group exercises** of `core-curriculum-gaps.md` (event storming room, evaluation room, architecture kata). Not in M7. Each needs new content, its own rules and a screen of its own. First we see whether people study together; then they get a plan of their own, written after M7 and M8, with the exercises and puzzles left out of M6 and M8.
 
 ---
@@ -99,7 +99,6 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
   | `crates/server/src/{room,rooms}.rs` | 5, 8 |
   | `crates/server/src/{chat,safety}.rs` | 6 |
   | `crates/client/src/{app,scene}.rs`, `locales/*/main.ftl` | 8 to 11 |
-  | `docs/legal/` | 12 |
 
   No task touches `main.rs` or adds a migration. Small PRs, rebased on the day they merge; new enum variants go at the end; Fluent keys in their own `# Studying together` section. All the messages are in Task 3, so `protocol.rs` is open only once.
 - **Done means all of these pass:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` (and the client for `wasm32-unknown-unknown`), `cargo test --workspace` with `DATABASE_URL`, `trunk build --release`, `ci`, and QA's approval. **Visual tasks** also need the Designer's approval on the same SHA, with screenshots at 1000×800, 360×800 and 390×844, in PT and EN, Light and Night.
@@ -295,22 +294,15 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ---
 
-## Slice (c): Policy and staging
+## Slice (c): Staging
 
-### Task 12: One clarifying sentence in the policy (docs)
+### Task 12: cut
 
-**Not visual:** QA only. Can be written at any time; it merges once Task 9 is on `main`, so the text is true. **It changes `docs/legal/`, so the owner merges it. Nothing depends on it:** it describes no new stored data.
-
-**Files:** modify `docs/legal/privacy.{en,pt}.md`.
-
-- [ ] Chat includes the chat inside lessons, with the same 30 days and the same reports.
-- [ ] Other players can see which lesson you have open, unless you choose to study on your own; we do not save it.
-
-**Done when:** the owner merged it.
+It added a sentence to the privacy policy. M7 stores nothing new, and since M9 Task 21A the policy only lists what we keep. The number stays free, so the others do not change.
 
 ### Task 13: M7 on staging and the full checklist (docs)
 
-**Visual:** the Designer walks the screens once more. Starts after Tasks 1 to 11. If Task 12 still waits for the owner, the report says so.
+**Visual:** the Designer walks the screens once more. Starts after Tasks 1 to 11.
 
 **Files:** create `docs/manual-tests/m7-study-together.md`; update the roadmap, `README.md` and `CHANGELOG.md`.
 
@@ -338,12 +330,12 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ## Order and parallel work
 
-- **Start together:** 1, 2 and 3; 12 can be written at any time.
+- **Start together:** 1, 2 and 3.
 - **Server line:** 3 → 4 → 5, 6 and 7. The three touch `ws.rs`, so they merge one at a time.
 - **Client line:** 9 (after 2, 6 and 7) → 10, 8 and 11.
 - **Last:** 13.
 - **Before M5 is ready:** everything except 11 and 13. If M5 is late, Task 13 runs without the friends lines and they are checked with Task 11.
-- **Safe while the other Dev has `protocol.rs` or `ws.rs` open:** 1, 2, 10 and 12.
+- **Safe while the other Dev has `protocol.rs` or `ws.rs` open:** 1, 2 and 10.
 - **With M6 (duel) and M8 (group battle):** all three add a task with a bounded channel per member and one more branch in the connection's loop. Whoever comes later copies the shape already on `main`; nothing else is shared, and none waits for another.
 - **With M9 (moderation):** its chat mute and its list of places a report can come from must know the lesson chat. Whichever merges second adds the missing line.
 
