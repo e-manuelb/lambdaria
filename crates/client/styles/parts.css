@@ -476,6 +476,9 @@
   color: var(--off-text);
   -webkit-text-fill-color: var(--off-text);
 }
+.ui-input:has(:disabled)::before {
+  background: var(--off-text);
+}
 .ui-error {
   display: flex;
   align-items: center;
