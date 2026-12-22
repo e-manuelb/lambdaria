@@ -442,10 +442,11 @@ Client `https://staging.lambdaria.dev`, server
     `96624416e8daedff4e8e3da0597e289ddf530741`, which holds #349 and #351 but
     not #352 (open at the time of that run); `/health` answered
     `"content":"ok"`, protocol 2. PR #352 is merged since, as
-    `276e92731e78cc293ccf0d4101145acb860b99d0`, and no deploy with it was seen
-    yet: the newest published SHA is
-    `7932178c43b7ed5f14774a345169f862e6786a62` (run 51007703179), which does
-    not hold it. The final SHA is still to be recorded.
+    `276e92731e78cc293ccf0d4101145acb860b99d0`. Run 51011997125 published
+    `33d49b9c35aa9c833f0dceba0bf7879abe806dbf`, the first SHA seen on staging
+    that holds it (the check prints `yes`); `/health` answered
+    `"content":"ok"`, protocol 2. D5 may run from here on. The run with the
+    accounts records its own SHA at its start and end.
 
 - [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
   Portuguese, B in English).*
@@ -527,10 +528,8 @@ Client `https://staging.lambdaria.dev`, server
     "Não verificada" ("Not checked"), never "Falhou" ("Failed"). Needs PR #352
     in the tested SHA (D1). A stage saved as failed before the fix keeps that
     until the next check.
-  - Note: Waiting for the owner: account A and repository R1. It also needs a
-    staging deploy that holds PR #352 (merged as
-    `276e92731e78cc293ccf0d4101145acb860b99d0`); no such deploy is recorded
-    yet. Not run.
+  - Note: Waiting for the owner: account A and repository R1. Staging holds
+    PR #352 since `33d49b9` (D1). Not run.
 
 - **D6 An incident, from offer to insignia: NOT-RUN on staging.** *Who: one
   account (A).*
@@ -659,7 +658,7 @@ Client `https://staging.lambdaria.dev`, server
     a chapter, the boss, the Java track, `m4-world-map-tracks.md` B). On
     staging QA saw only the common core's track.
 
-- [ ] **D12 Sizes as served.** *Who: anyone.*
+- [P] **D12 Sizes as served.** *Who: anyone.*
   - Steps:
     `W=$(curl -s https://staging.lambdaria.dev/ | grep -o 'lambdaria-client-[0-9a-f]*_bg\.wasm' | head -1)`,
     then `curl -s https://staging.lambdaria.dev/$W | gzip -9c | wc -c`. For
@@ -673,7 +672,8 @@ Client `https://staging.lambdaria.dev`, server
     download card shows.
   - Note: 2026-12-22, on `96624416`: `.wasm` 877,906 B (gzip -9). Pyodide:
     13,530,536 B in five files, as the card says; 6,333,993 B on the wire.
-    Measure the `.wasm` again on the final SHA.
+    Measured again on `33d49b9`, the first deploy with PR #352: `.wasm`
+    877,906 B, the same 13,530,536 B of Pyodide, 6,334,234 B on the wire.
 
 - **D13 Rollback rehearsal: NOT-RUN.** *Who: nobody in this run; the manual
   path is the owner's.* The deploy refuses a commit older than
@@ -760,18 +760,18 @@ State of M4.5 (2026-12-22): code complete, real-account checks pending.
 | C2 | P | QA, `e6aac0e` |
 | C3 | P | QA, `e6aac0e` |
 | C4 | P | QA, `e6aac0e` |
-| D1 | Pending | Newest published SHA `7932178`, without #352 (merged as `276e927`); the final SHA is to be recorded after its deploy |
+| D1 | Pending | `33d49b9` published, with #352; the run with the accounts records its own start and end |
 | D2 | Waiting for the owner | Accounts and test repositories |
 | D3 | Waiting for the owner | Account and test repository |
 | D4 | Waiting for the owner | Account and test repository; the log half is the owner's |
-| D5 | Waiting for the owner | Account and test repository; needs a deploy that holds #352 |
+| D5 | Waiting for the owner | Account and test repository; staging holds #352 since `33d49b9` |
 | D6 | NOT-RUN | Not run on staging (many hours of play); separate local run with real GitHub; does not hold M4.6 |
 | D7 | Waiting for the owner | Accounts and test repository |
 | D8 | Waiting for the owner | Accounts and test repository |
 | D9 | Waiting for the owner | Accounts and test repositories |
 | D10 | Pending | Staging: Java and Python, PT, desktop (`96624416`). Local, emulated phone (`276e927`): Java and Kotlin pass |
 | D11 | Partial | QA, guest, staging `96624416` |
-| D12 | Pending | Within the ceiling at `96624416`; measure again on the final SHA |
+| D12 | P | `.wasm` 877,906 B at `33d49b9`, within the ceiling |
 | D13 | NOT-RUN | The deploy refuses older commits; the manual path waits for the owner |
 | D14 | P | |
 | D15 | Waiting for the owner | Accounts and test repositories |
