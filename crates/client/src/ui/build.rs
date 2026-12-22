@@ -24,7 +24,9 @@ use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
 use crate::render::insignia;
 use crate::ui::ide::workshop::exercise_view;
-use crate::ui::incidents::{OfferPhase, incidents_view, no_project_view as oncall_no_project};
+use crate::ui::incidents::{
+    OfferPhase, incidents_view, no_project_view as oncall_no_project, take_focus,
+};
 use crate::ui::legal::date_text;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
@@ -217,7 +219,7 @@ pub fn Build(
     let close = move |_| on_close.run(());
     let tab_button = move |which: BuildTab, key: &'static str| {
         view! {
-            <button class="tab" role="tab" type="button"
+            <button id=key class="tab" role="tab" type="button"
                 aria-selected=move || (ctx.tab.get() == which).to_string()
                 on:click=move |_| ctx.tab.set(which)>
                 {t(l, key)}
@@ -325,6 +327,9 @@ fn body(ctx: Ctx, shown: Memo<Option<(Track, BuildScreen)>>) -> AnyView {
     };
     let l = ctx.lang;
     let tab = ctx.tab.get();
+    if tab == BuildTab::Project {
+        keep_focus();
+    }
     let screen = &screen;
     {
         let name = t(l, &format!("track-{}", track.id()));
@@ -360,6 +365,23 @@ fn body(ctx: Ctx, shown: Memo<Option<(Track, BuildScreen)>>) -> AnyView {
             },
         }
     }
+}
+
+/// Before the Project tab is redrawn: if the steps to link leave with the
+/// focus, it goes to the tab's button: that names what the player sees now,
+/// and the new content follows the tabs.
+fn keep_focus() {
+    // The page still shows the old steps here. While linking, the field is
+    // disabled, and the browser already took the focus off it.
+    let held = document().query_selector(".bm .steps :focus, .bm #repo-url:disabled");
+    if !matches!(held, Ok(Some(_))) {
+        return;
+    }
+    request_animation_frame(|| {
+        if document().get_element_by_id("repo-url").is_none() {
+            take_focus("build-tab-project");
+        }
+    });
 }
 
 /// The Project tab of `track` for this panel's account.
