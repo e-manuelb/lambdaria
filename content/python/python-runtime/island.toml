@@ -1,4 +1,4 @@
 id = "python-runtime"
 order = 8
 atlas_regions = []
-bosses = []
+bosses = ["python-hot-loop"]

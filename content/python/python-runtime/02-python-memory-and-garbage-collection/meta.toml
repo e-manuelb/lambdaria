@@ -1,0 +1,125 @@
+id = "python-memory-and-garbage-collection"
+order = 2
+techniques = ["refcounting-frees-at-once", "weak-references-for-caches", "slots-for-many-small-objects", "tracemalloc-for-growth"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#5b5b5b"
+shirt = "#3c5a78"
+pants = "#2b2b33"
+hat = "#4a6b3a"
+beard = true
+beard_color = "#5b5b5b"
+
+[[chapters]]
+index = 1
+prerequisites = ["python-names-and-mutability", "python-classes-and-dunder-methods"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contar_referencias.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "morte_imediata.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ciclo.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "cache_fraco.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_cache_de_fichas.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_ciclo_na_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanhos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "slots.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_total_de_memoria.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_milhoes_de_pontos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "onde_cresce.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_memoria_sobe.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "imortais.py"
+role = "example"
+lang = "python"
