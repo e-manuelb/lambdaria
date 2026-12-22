@@ -1,0 +1,147 @@
+id = "go-fuzzing-vet-and-ci"
+order = 4
+techniques = ["fuzz-parsers-and-keep-the-failing-input", "run-go-vet-beyond-what-go-test-runs", "gate-ci-on-gofmt-and-race"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#b9825a"
+hair = "#5a3a22"
+shirt = "#557a2f"
+pants = "#3d3128"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-goroutines-and-sync", "go-testing-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cortar_test.go"
+role = "example"
+lang = "go"
+command = "go test -v cortar_test.go"
+
+[[chapters.files]]
+name = "incidente_sementes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "percentual_test.go"
+role = "example"
+lang = "go"
+command = "go test -v percentual_test.go"
+
+[[chapters.files]]
+name = "execucao_fuzz.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "entrada_salva.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente_parser.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "medidor.go"
+role = "example"
+lang = "go"
+command = "go vet medidor.go"
+
+[[chapters.files]]
+name = "cancelar.go"
+role = "example"
+lang = "go"
+command = "go vet cancelar.go"
+
+[[chapters.files]]
+name = "vet_no_teste.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "armadilha_formato.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "portao.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "ci.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "modernizar.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "visitas_test.go"
+role = "example"
+lang = "go"
+command = "go test -v visitas_test.go"
+
+[[chapters.files]]
+name = "incidente_corrida.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lint.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "doc.txt"
+role = "example"
+lang = "text"

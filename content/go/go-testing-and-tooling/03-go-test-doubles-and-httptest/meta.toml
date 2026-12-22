@@ -1,0 +1,124 @@
+id = "go-test-doubles-and-httptest"
+order = 3
+techniques = ["fake-the-dependency-behind-a-small-interface", "test-timeouts-on-synctest-fake-time", "shuffle-and-repeat-to-catch-flaky-tests"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#b0b0b0"
+shirt = "#7a3f5f"
+pants = "#2e3440"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-context-and-cancellation", "go-net-http-servers", "go-testing-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "boasvindas_test.go"
+role = "example"
+lang = "go"
+command = "go test -v boasvindas_test.go"
+
+[[chapters.files]]
+name = "incidente_duble.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estoque_test.go"
+role = "example"
+lang = "go"
+command = "go test -v estoque_test.go"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reserva_test.go"
+role = "example"
+lang = "go"
+command = "go test -v reserva_test.go"
+
+[[chapters.files]]
+name = "eco_test.go"
+role = "example"
+lang = "go"
+command = "go test -v eco_test.go"
+
+[[chapters.files]]
+name = "armadilha_espera_test.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_lento.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "golden_test.go"
+role = "example"
+lang = "go"
+command = "go test -v golden_test.go"
+
+[[chapters.files]]
+name = "prazo_test.go"
+role = "example"
+lang = "go"
+command = "go test -v prazo_test.go"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "chaves_test.go"
+role = "example"
+lang = "go"
+command = "go test -v chaves_test.go"
+
+[[chapters.files]]
+name = "shuffle.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente_ordem.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
