@@ -40,10 +40,10 @@ desc = "Uma rejeição que ninguém trata encerra o processo. Para uma chamada q
 ```
 
 ```notes
-3 = "Um throw numa função `async` rejeita a promise dela."
-4 = "`await` transforma a rejeição de volta em throw."
-5 = "A mesma regra do `catch` no mestre anterior."
-6 = "Tratadores sempre rodam depois."
+4 = "Um throw numa função `async` rejeita a promise dela."
+5 = "`await` transforma a rejeição de volta em throw."
+6 = "A mesma regra do `catch` no mestre anterior."
+7 = "Tratadores sempre rodam depois."
 ```
 
 ## rejeitada.ts
@@ -70,9 +70,9 @@ finally
 
 ```notes
 4 = "`reject` é o `throw` assíncrono."
-7 = "Pulado: a promise falhou."
-8 = "A falha é tratada aqui."
-10 = "A linha síncrona vem primeiro."
+8 = "Pulado: a promise falhou."
+9 = "A falha é tratada aqui."
+11 = "A linha síncrona vem primeiro."
 ```
 
 ## tentar.ts
@@ -335,8 +335,8 @@ ainda rodando
 ```notes
 2 = "A primeira falha vence, e o resto é descartado."
 3 = "Um registro por promise, em ordem."
-5 = "Escolha pelo que uma falha significa para o todo."
-6 = "Um teste em `status` estreita o tipo."
+4 = "Escolha pelo que uma falha significa para o todo."
+5 = "Um teste em `status` estreita o tipo."
 ```
 
 ## todas.ts
@@ -364,8 +364,8 @@ all rejeitou: chat caiu
 ```
 
 ```notes
-6 = "Uma tarefa falha entre três."
-8 = "`all` falha por inteiro, e os dois valores se vão."
+7 = "Uma tarefa falha entre três."
+9 = "`all` falha por inteiro, e os dois valores se vão."
 13 = "`allSettled` ainda tem os três desfechos."
 ```
 
@@ -392,8 +392,8 @@ console.log(carregados, falhas);
 
 ```notes
 5 = "Uma promise por id; nenhuma pode rejeitar o conjunto."
-8 = "Teste o `status` primeiro: agora `r.value` existe."
-9 = "O outro ramo tem `r.reason`."
+9 = "Teste o `status` primeiro: agora `r.value` existe."
+10 = "O outro ramo tem `r.reason`."
 ```
 
 ## incidente_painel.log

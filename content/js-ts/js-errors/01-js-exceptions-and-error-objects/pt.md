@@ -39,7 +39,7 @@ desc = "A limpeza que fica depois da linha arriscada é pulada quando ela lança
 ```
 
 ```notes
-2 = "O topo da saída nomeia a linha que lançou."
+2 = "Sem `catch`, o processo inteiro termina."
 3 = "A pilha se lê do quadro de cima para baixo."
 4 = "Criado onde é lançado, então monte-o ali."
 5 = "Uma string não leva rastro."
@@ -141,10 +141,10 @@ object Error: disco cheio
 ```
 
 ```notes
-2 = "O nome padrão é `Error`."
-3 = "Campos ficam no objeto."
-4 = "A original viaja com o erro novo."
-5 = "Sem `cause`, o rastro acaba aqui."
+3 = "O nome padrão é `Error`."
+4 = "Campos ficam no objeto."
+5 = "A original viaja com o erro novo."
+6 = "Sem `cause`, o rastro acaba aqui."
 ```
 
 ## classes.ts
@@ -273,7 +273,7 @@ falhou
 
 ```notes
 5 = "O valor de retorno espera o `finally` rodar."
-7 = "`catch` sem nome, quando o valor não é preciso."
+6 = "`catch` sem nome, quando o valor não é preciso."
 10 = "Roda nos dois caminhos, depois de decidido o `return`."
 ```
 
@@ -392,8 +392,8 @@ alcapao
 ```notes
 2 = "Só tipos; o campo é definido no construtor."
 7 = "O método que o `using` chama no fim do escopo."
-13 = "Aberto primeiro, fechado por último."
-16 = "O throw vem depois do andar, antes de apagar os lampiões."
+12 = "Aberto primeiro, fechado por último."
+15 = "O throw vem depois do andar, antes de apagar os lampiões."
 20 = "Os lampiões já estavam apagados quando o `catch` rodou."
 ```
 
@@ -456,10 +456,10 @@ true 2
 ```
 
 ```notes
-2 = "Três jeitos comuns de dizer \"não achei\"."
-3 = "O `NaN` se espalha em silêncio."
-4 = "Decida no ponto da chamada."
-6 = "O mesmo objetivo em Rust e num script Node."
+3 = "Três jeitos comuns de dizer \"não achei\"."
+4 = "O `NaN` se espalha em silêncio."
+5 = "Decida no ponto da chamada."
+7 = "O mesmo objetivo em Rust e num script Node."
 ```
 
 ## valores.ts

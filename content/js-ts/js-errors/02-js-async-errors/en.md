@@ -40,10 +40,10 @@ desc = "A rejection nobody handles ends the process. For a call you do not await
 ```
 
 ```notes
-3 = "A throw in an `async` function rejects its promise."
-4 = "`await` turns a rejection back into a throw."
-5 = "Same rule as `catch` in the last master."
-6 = "Handlers always run later."
+4 = "A throw in an `async` function rejects its promise."
+5 = "`await` turns a rejection back into a throw."
+6 = "Same rule as `catch` in the last master."
+7 = "Handlers always run later."
 ```
 
 ## rejected.ts
@@ -70,9 +70,9 @@ finally
 
 ```notes
 4 = "`reject` is the async `throw`."
-7 = "Skipped: the promise failed."
-8 = "The failure is handled here."
-10 = "The synchronous line comes first."
+8 = "Skipped: the promise failed."
+9 = "The failure is handled here."
+11 = "The synchronous line comes first."
 ```
 
 ## try.ts
@@ -335,8 +335,8 @@ still running
 ```notes
 2 = "The first failure wins, and the rest is dropped."
 3 = "One record per promise, in order."
-5 = "Pick by what a failure means to the whole."
-6 = "A test on `status` narrows the type."
+4 = "Pick by what a failure means to the whole."
+5 = "A test on `status` narrows the type."
 ```
 
 ## all.ts
@@ -364,8 +364,8 @@ all rejected: chat is down
 ```
 
 ```notes
-6 = "One failing job among three."
-8 = "`all` fails as a whole, and the two values are gone."
+7 = "One failing job among three."
+9 = "`all` fails as a whole, and the two values are gone."
 13 = "`allSettled` still has all three outcomes."
 ```
 
@@ -392,8 +392,8 @@ console.log(loaded, failed);
 
 ```notes
 5 = "A promise for each id; none of them can reject the whole."
-8 = "Test `status` first: now `r.value` exists."
-9 = "The other branch has `r.reason`."
+9 = "Test `status` first: now `r.value` exists."
+10 = "The other branch has `r.reason`."
 ```
 
 ## incident_panel.log

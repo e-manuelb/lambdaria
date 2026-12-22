@@ -42,8 +42,8 @@ desc = "Verifique cada campo e junte os problemas numa lista, em vez de parar no
 ```notes
 2 = "Uma falha que quem chama deve esperar."
 3 = "Uma tag separa os dois casos."
-6 = "Uma tag `kind` dentro do erro."
-7 = "`value` só existe depois da checagem."
+4 = "Uma tag `kind` dentro do erro."
+5 = "`value` só existe depois da checagem."
 ```
 
 ## resultado.ts
@@ -208,7 +208,7 @@ console.log(lerJson("{"));
 ```
 
 ```notes
-2 = "Uma função para o mapa inteiro."
+3 = "Uma função para o mapa inteiro."
 4 = "Quem chama recebe uma mensagem segura."
 5 = "Embrulhe com `cause`, não traduza ainda."
 6 = "Sem `cause`, sem raiz no log."

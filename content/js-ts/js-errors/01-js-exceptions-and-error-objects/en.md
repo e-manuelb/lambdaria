@@ -39,7 +39,7 @@ desc = "Cleanup that sits after the risky line is skipped when it throws. Put it
 ```
 
 ```notes
-2 = "The top of the output names the line that threw."
+2 = "With no `catch`, the whole process ends."
 3 = "The stack is read from the top frame down."
 4 = "Created where it is thrown, so build it there."
 5 = "A string carries no trail."
@@ -141,10 +141,10 @@ object Error: disk full
 ```
 
 ```notes
-2 = "The default name is `Error`."
-3 = "Fields go on the object."
-4 = "The original travels with the new error."
-5 = "Without `cause`, the trail ends here."
+3 = "The default name is `Error`."
+4 = "Fields go on the object."
+5 = "The original travels with the new error."
+6 = "Without `cause`, the trail ends here."
 ```
 
 ## classes.ts
@@ -273,7 +273,7 @@ failed
 
 ```notes
 5 = "The return value waits until `finally` has run."
-7 = "`catch` without a name, when the value is not needed."
+6 = "`catch` without a name, when the value is not needed."
 10 = "Runs on both paths, after the `return` is decided."
 ```
 
@@ -392,8 +392,8 @@ trapdoor
 ```notes
 2 = "Types only; the field is set in the constructor."
 7 = "The method that `using` calls at the end of the scope."
-13 = "Opened first, closed last."
-16 = "The throw comes after the walking, before the lamps are snuffed."
+12 = "Opened first, closed last."
+15 = "The throw comes after the walking, before the lamps are snuffed."
 20 = "The lamps were out before the `catch` ran."
 ```
 
@@ -456,10 +456,10 @@ true 2
 ```
 
 ```notes
-2 = "Three common ways to say \"not found\"."
-3 = "`NaN` spreads quietly."
-4 = "Decide at the point of the call."
-6 = "Same goal in Rust, and in a Node script."
+3 = "Three common ways to say \"not found\"."
+4 = "`NaN` spreads quietly."
+5 = "Decide at the point of the call."
+7 = "Same goal in Rust, and in a Node script."
 ```
 
 ## values.ts

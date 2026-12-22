@@ -42,8 +42,8 @@ desc = "Check every field and gather the problems in a list, instead of stopping
 ```notes
 2 = "A failure the caller should expect."
 3 = "One tag splits the two cases."
-6 = "A `kind` tag inside the error."
-7 = "`value` exists only after the check."
+4 = "A `kind` tag inside the error."
+5 = "`value` exists only after the check."
 ```
 
 ## result.ts
@@ -208,7 +208,7 @@ console.log(parseJson("{"));
 ```
 
 ```notes
-2 = "One function for the whole map."
+3 = "One function for the whole map."
 4 = "The caller gets a safe message."
 5 = "Wrap with `cause`, do not translate yet."
 6 = "No `cause`, no root in the log."
