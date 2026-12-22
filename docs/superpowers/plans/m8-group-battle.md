@@ -307,13 +307,13 @@ Technical choices settled here, so no task has to reopen them:
 
 ## Slice (d): Words and staging
 
-### Task 11: One sentence in the privacy policy (docs)
+### Task 11: One line in the privacy policy (docs)
 
-**Visual:** QA reads both languages at 360 px. Starts after Task 9. **Nothing depends on it, and only the owner merges it.**
+**Not visual:** QA reads both languages. Starts after Task 9 and after M9 Task 21A, which turns the policy into a short list. **Nothing depends on it, and only the owner merges it.**
 
 **Files:** modify `docs/legal/privacy.en.md` and `privacy.pt.md`.
 
-- [ ] Say that in a group battle the other players of the group see your name, your character and what you answer, and that we store only the victory. M8 collects nothing new, so this is for clarity.
+- [ ] One line in the list: in a group battle your group sees your name, your character and what you answer, and we keep only the victory.
 - [ ] Follow M9's rule for a changed policy (announced, not accepted again), if it is merged.
 
 **Done when:** the owner merges it. M8 can close without it, and the final report says so.
