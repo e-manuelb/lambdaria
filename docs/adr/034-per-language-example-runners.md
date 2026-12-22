@@ -1343,9 +1343,12 @@ C++23 with libc++ (`clang++ -std=c++23 -stdlib=libc++`). The file name ends in
 `toolchain.toml` pins the official **LLVM 23.1.8** archive
 `LLVM-23.1.8-Linux-X64.tar.xz` by SHA-256: `clang`, `clang++`,
 `clang-format`, `clang-tidy`, `llvm-symbolizer`, the sanitizer runtimes and
-libc++, so compiler and standard library move together. glibc, **Valgrind
-3.22** and **libpq 16** come from the `ubuntu-24.04` runner image. A different
-version of any of them, or a machine that is not x86-64 Linux, is an error.
+libc++, so compiler and standard library move together. glibc comes from the
+`ubuntu-24.04` runner image; **Valgrind 3.22** and **libpq 16** are Ubuntu's
+packages for that release. The image also carries the PostgreSQL project's
+apt repository, whose `libpq` moves to each new major version, so the job
+prefers Ubuntu's `libpq5`, `libpq-dev` and client. A different version of any
+of them, or a machine that is not x86-64 Linux, is an error.
 The archive has every component, so the fallback (the `apt.llvm.org`
 packages for `noble` at the same release, with the exact `clang --version`
 compared) is not used.
@@ -1456,7 +1459,31 @@ The varies list takes `track = "c-cpp"`.
 
 ### Stability and job time
 
-@STABILITY@
+The stability gates ran each mode's fixture 20 times in one job. The
+optimized mode printed the same every time and is kept.
+
+The race mode is kept with an authoring rule. The first fixture had two
+threads writing with no order between them, and 1 report in 20 differed:
+which thread did the "previous write", which one is named first and whether
+it is `running` or `finished` follow the scheduler. **A race example orders
+its accesses in time**: the main thread sleeps (`thrd_sleep`, at least 20
+times what the other thread needs) before its own access. ThreadSanitizer
+does not count a sleep as synchronization, so it still reports the race, and
+the report was the same in every run.
+
+Job time on the four-CPU `ubuntu-24.04` runner:
+
+- warm (all caches restored): 1 min 51 s, under the 2 min budget;
+- cold (nothing cached): about 4 min 30 s, of which the LLVM download and
+  extraction take 2 min 45 s; the budget is 6 min.
+
+Per example, measured on the fixtures: a C build takes 0.05 to 0.3 s, a C++
+build 1.6 to 2.2 s, and 5 to 11 s with `doctest.h`, `json.hpp` or
+`httplib.h`. A run takes 0.01 to 0.15 s (sanitized, optimized, race, test),
+0.02 to 0.03 s (compile), 0.23 s (tidy) or 0.42 s (Valgrind). For a full
+track of about 190 examples per language, runs add under 1 min for both
+languages and the warm job stays under 3 min, inside the 10 min budget.
+Precompiled headers are not needed.
 
 ### Alternatives rejected
 

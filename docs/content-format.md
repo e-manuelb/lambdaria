@@ -885,6 +885,10 @@ Paths, process ids and addresses are normalized, and sanitizer reports are
 cut to the frames of the example's file, so a lesson may paste what a
 terminal shows. The varies key is `c-cpp`.
 
+A race example orders its two accesses in time (`thrd_sleep` in the main
+thread before its own access): between unordered threads, which one the
+report names first changes from run to run.
+
 ```cpp
 #include <print>
 
