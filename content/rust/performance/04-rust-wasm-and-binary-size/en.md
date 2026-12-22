@@ -35,7 +35,7 @@ desc = "Compare the `gzip -9` size, which is what the player downloads, and grou
 ````md
 # Targets and `wasm32-unknown-unknown`
 - `cargo build` makes code for the machine you sit at, the host. `--target <triple>` asks for another. A triple reads cpu-vendor-system, as in `x86_64-unknown-linux-gnu`, sometimes plus an ABI. The first example splits three.
-- `wasm32-unknown-unknown` is WebAssembly: pointers of 32 bits, so a module addresses at most 4 GiB, and no system at all. `std` still compiles, but whatever needs an operating system (files, threads, sockets, the clock) is a stub that fails or panics. The browser's functions come in through wasm-bindgen.
+- `wasm32-unknown-unknown` is WebAssembly: pointers of 32 bits, so a module addresses at most 4 GiB, and no system at all. `std` still compiles, but whatever needs an operating system (files, threads, sockets and the like) is a stub that fails or panics. The browser's functions come in through wasm-bindgen.
 - Install the target once; output goes under `target/wasm32-unknown-unknown/`. Not run here:
 
 ```bash
