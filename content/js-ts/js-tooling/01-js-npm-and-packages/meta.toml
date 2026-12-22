@@ -1,0 +1,152 @@
+id = "js-npm-and-packages"
+order = 1
+techniques = ["install-from-the-lockfile", "bound-every-version-range", "block-untrusted-install-scripts"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#b07a55"
+hair = "#3a2a1c"
+shirt = "#6b5530"
+pants = "#2f3a30"
+hat = "#8c6b3f"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "package.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "listas.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "roteiros.ts"
+role = "example"
+lang = "typescript"
+command = "node roteiros.ts"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "faixas.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "circunflexo.ts"
+role = "example"
+lang = "typescript"
+command = "node circunflexo.ts"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente_deriva.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha_manifesto.json"
+role = "trap"
+lang = "json"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "resolver.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "embutidos.ts"
+role = "example"
+lang = "typescript"
+command = "node embutidos.ts"
+
+[[chapters.files]]
+name = "exportacoes.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "incidente_caminho.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ganchos.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "revisar_scripts.ts"
+role = "example"
+lang = "typescript"
+command = "node revisar_scripts.ts"
+
+[[chapters.files]]
+name = "revisao.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente_script.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "subir_versao.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "pacotes.json"
+role = "example"
+lang = "json"

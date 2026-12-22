@@ -41,6 +41,7 @@ See also [`m3-lessons.md`](m3-lessons.md), [`m2-accounts-chat.md`](m2-accounts-c
 [`m1-6-top-down.md`](m1-6-top-down.md) and [`m1-presence.md`](m1-presence.md):
 their parts A and B are rerun in B7. The map grammar and the generic island
 are in [`../maps.md`](../maps.md).
+See also [`m4-5-build-mode.md`](m4-5-build-mode.md), the checks of build mode (M4.5).
 
 Names used below. A place is written on the wire as `"plaza"`,
 `{"island":"java/jvm"}` or `{"arena":"java/jvm"}`. A sail is refused with
