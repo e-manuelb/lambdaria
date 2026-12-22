@@ -195,7 +195,7 @@ djb2      : longest list = 1
 ```notes
 9 = "They all start with \"a\": 97 % 16 = 1. Everything in slot 1."
 15 = "uint32 wraps at 32 bits, always the same way: the machine stays consistent."
-27 = "Go's `map` keeps no order either: for the next key after X, keep a sorted slice and use `slices.BinarySearch`."
+27 = "slots[:] views the array as a slice. The longest list is the most a lookup has to walk."
 ```
 
 ```panel
@@ -831,7 +831,6 @@ duplicate: m2
 7 = "Only lowercase? A [26]int indexed by c - 'a' is a hash table whose function is the letter itself."
 9 = "A missing key reads as 0, so ++ adds 1 in the slot or creates it with 1."
 11 = "The map keeps no order: the string is what gives the order."
-20 = "An LRU here: the map holds each *list.Element of container/list; MoveToFront marks one as just used, Back is the oldest."
 ```
 
 ## armadilha.java
@@ -1066,7 +1065,7 @@ ring: 2196 change node
 ```
 
 ```notes
-41 = "BinarySearch gives the \"next one clockwise\": the sorted slice from ch. 1. Past the end, % wraps to the start."
+41 = "BinarySearch on the sorted slice gives the \"next one clockwise\". Past the end, % wraps to the start."
 ```
 
 ```panel

@@ -195,7 +195,7 @@ djb2    : maior listinha = 1
 ```notes
 9 = "Todos começam com \"a\": 97 % 16 = 1. Tudo na gaveta 1."
 15 = "O uint32 dá a volta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
-27 = "O `map` do Go também não guarda ordem: para a próxima chave depois de X, mantenha um slice ordenado e use `slices.BinarySearch`."
+27 = "slots[:] vê o array como slice. A maior listinha é o máximo que uma busca percorre."
 ```
 
 ```panel
@@ -831,7 +831,6 @@ duplicada: m2
 7 = "Só minúsculas? Um [26]int indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
 9 = "Chave ausente vale 0, então o ++ soma 1 na gaveta ou a cria com 1."
 11 = "O map não guarda ordem: quem dá a ordem é a string."
-20 = "Um LRU aqui: o map guarda cada *list.Element de container/list; MoveToFront marca o recém-usado, Back é o mais antigo."
 ```
 
 ## armadilha.java
@@ -1066,7 +1065,7 @@ anel: 2164 mudam de no
 ```
 
 ```notes
-41 = "O BinarySearch dá o \"próximo no sentido horário\": o slice ordenado do cap. 1. Passou do fim, o % volta ao começo."
+41 = "O BinarySearch no slice ordenado dá o \"próximo no sentido horário\". Passou do fim, o % volta ao começo."
 ```
 
 ```panel
