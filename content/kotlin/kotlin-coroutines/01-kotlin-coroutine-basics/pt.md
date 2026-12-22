@@ -193,6 +193,10 @@ os dois comecaram
 
 {{quiz:c2-trap-1}}
 
+## incidente-pagina.log
+
+{{quiz:c2-incident-1}}
+
 # Concorrência estruturada
 
 - Uma corrotina iniciada num escopo é filha desse escopo.
@@ -385,6 +389,10 @@ threads usadas: 1
 7 = "Cada corrotina informa a thread em que rodou."
 9 = "As dez mil rodaram numa única thread."
 ```
+
+## incidente-rastreador.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: GlobalScope e por que escopos o substituem
 

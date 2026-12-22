@@ -546,3 +546,11 @@ seen: [1, 4]
 21 = "`buffer(10)` lets the source run ahead of the collector."
 27 = "`conflate()` drops values the collector was too late for."
 ```
+
+## incident-feed.log
+
+{{quiz:c5-incident-1}}
+
+## incident-alerts.log
+
+{{quiz:c5-incident-2}}

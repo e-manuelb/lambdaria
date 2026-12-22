@@ -581,6 +581,10 @@ panel called
 19 = "Installed in the group, not in the application."
 ```
 
+## incident-payroll.log
+
+{{quiz:c4-incident-1}}
+
 # Extra: embeddedServer and the engine
 
 - `embeddedServer(Netty, port = 8080) { module() }` builds a real server.
@@ -640,3 +644,7 @@ started: no
 16 = "The engine is Netty's."
 17 = "`start` was never called."
 ```
+
+## incident-roster.log
+
+{{quiz:c5-incident-1}}

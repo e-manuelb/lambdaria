@@ -546,3 +546,11 @@ vistos: [1, 4]
 21 = "`buffer(10)` deixa a origem correr à frente do coletor."
 27 = "`conflate()` descarta valores para os quais o coletor chegou tarde."
 ```
+
+## incidente-cotacoes.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-alertas.log
+
+{{quiz:c5-incident-2}}

@@ -306,6 +306,10 @@ c: end
 6 = "Each coroutine starts only when the one before ends."
 ```
 
+## incident-login.log
+
+{{quiz:c3-incident-1}}
+
 # Shared mutable state
 
 - Coroutines on a multi-threaded dispatcher run at the same time.
@@ -395,6 +399,10 @@ with atomic: 1000000
 15 = "The atomic does the same job in one step."
 20 = "Both counters reach the full total."
 ```
+
+## incident-tickets.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: thread confinement, and why synchronized does not fit
 
