@@ -34,3 +34,7 @@ sha2 = { version = "0.11", default-features = false }
 # example started, without the `kill` program (slim images have none) and
 # without `unsafe`. Only the `process` part is built.
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
+# Lets the tool react to Ctrl-C and `SIGTERM` without `unsafe`, to stop the
+# process groups it started. Only the `iterator` part is built; the crate
+# under it (`signal-hook-registry`) is already in Cargo.lock through tokio.
+signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }

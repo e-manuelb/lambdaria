@@ -458,6 +458,12 @@ fn run_examples(
     track: Option<RunnerKind>,
     masters: Option<&[String]>,
 ) -> ExitCode {
+    // Examples run in process groups of their own: stopping the tool has to
+    // stop them too.
+    if let Err(err) = run::stop_on_signal() {
+        eprintln!("error: cannot watch for signals: {err}");
+        return ExitCode::FAILURE;
+    }
     let tree = match lesson::load_tree(dir) {
         Ok(tree) => tree,
         Err(errors) => {
@@ -597,16 +603,42 @@ fn run_examples(
                 };
                 eprintln!("TIMEOUT {place} ({}): over {limit}", example.file_name);
             }
+            Verdict::TooMuchOutput => {
+                failed += 1;
+                eprintln!(
+                    "TOO MUCH OUTPUT {place} ({}): more than {} MiB on stdout or stderr; the program was stopped",
+                    example.file_name,
+                    run::OUTPUT_LIMIT / (1024 * 1024)
+                );
+            }
+            Verdict::DidNotFinish {
+                code,
+                actual,
+                stderr,
+            } => {
+                failed += 1;
+                eprintln!(
+                    "FAILED {place} ({}): did not finish cleanly ({}); its output varies by machine and is not compared",
+                    example.file_name,
+                    run::exit_text(*code)
+                );
+                eprintln!("  output:\n{}", indent(actual));
+                if !stderr.trim().is_empty() && !actual.contains(stderr.trim()) {
+                    eprintln!("  stderr:\n{}", indent(stderr));
+                }
+            }
             Verdict::Mismatch {
                 code,
+                expected_exit,
                 expected,
                 actual,
                 stderr,
             } => {
                 failed += 1;
                 eprintln!(
-                    "MISMATCH {place} ({}), exit code {code:?}",
-                    example.file_name
+                    "MISMATCH {place} ({}): {}",
+                    example.file_name,
+                    expected_exit.against(*code)
                 );
                 eprintln!("  expected:\n{}", indent(expected));
                 eprintln!("  actual:\n{}", indent(actual));
