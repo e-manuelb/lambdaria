@@ -382,8 +382,11 @@ Client `https://staging.lambdaria.dev`, server
   sailing to a Rust island). Start with the boss `rust-compiler-gate` not
   beaten.
 - **Account B** (English): a second GitHub account, also allowed, in a second
-  browser.
-- **A guest**, in a third browser profile.
+  browser. Its track is Rust again after D10.
+- **Account C** (Portuguese): a third allowed account, in a third browser, only
+  to open A's player card (D7, D8). A plaza and its islands hold players of one
+  language, so B never meets A.
+- **A guest**, in one more browser profile, in Portuguese for D8 (`?lang=pt`).
 - **Repositories.** A project repository must be public, owned by the same
   GitHub account that signed in (an organization's repository is never
   accepted), and made from the template with "Use this template". One project
@@ -401,7 +404,9 @@ Client `https://staging.lambdaria.dev`, server
   A link costs 1 call and a check 3, or 4 with an incident offered or open. Do
   not repeat links and checks without need.
 - **Order:** D1, D12; then B: D10, D2, D9 (English); then A: D2, D3, D5, D4,
-  D8, D6, D7, D9 (Portuguese); D11 and D15 at any time.
+  D8, D6, D7, D9 (Portuguese); D11 at any time. Take the D15 screenshots
+  during each item: D3 (waiting), D6 (offered, open) and all linked, incident
+  and insignia states are gone after D7.
 
 ### Items
 
@@ -509,11 +514,11 @@ Client `https://staging.lambdaria.dev`, server
     "Insígnia de incidente: Plantão: um milhão de tickets". If the job is
     green before the fix, record it: the red half is not proven.
 
-- [ ] **D7 Export, then unlink.** *Who: one account (A). Run after D6 and D8:
-  it removes the results.*
+- [ ] **D7 Export, then unlink.** *Who: account A, and C for the card. Run
+  after D6 and D8: it removes the results.*
   - Steps: account menu, "Baixar meus dados"; look at `build_projects` and
     `build_results` in the file. In Project, "Desvincular" and then
-    "Cancelar"; again, and confirm. Download the data again. B opens A's
+    "Cancelar"; again, and confirm. Download the data again. C opens A's
     player card.
   - Expected: before, `build_projects` lists R1 (track, full name, default
     branch, profile switch, link date) and `build_results` its stages and
@@ -525,11 +530,11 @@ Client `https://staging.lambdaria.dev`, server
     (`crates/server/tests/privacy.rs`) and `unlink_removes_results`
     (`crates/server/tests/build_store.rs`).
 
-- [ ] **D8 Profile visibility and the player card.** *Who: two accounts, and
-  a guest. After D3, so A has an insignia.*
+- [ ] **D8 Profile visibility and the player card.** *Who: accounts A and C,
+  and a guest. After D3, so A has an insignia.*
   - Steps: A keeps the switch "Mostrar o link do repositório no meu perfil"
-    off. B and A stand on the same place; B opens A's card, and the guest
-    does too. A turns the switch on; close and open the card again; then off.
+    off. A, C and the guest stand in the same place; C opens A's card, and
+    the guest does too. A turns the switch on; close and open the card again; then off.
   - Expected: off by default, with "Desligado: só você vê o link."; A's menu
     then says "O link do repositório está escondido.". The card shows A's
     insignias and project XP, apart from lesson XP, and the repository link
@@ -549,7 +554,8 @@ Client `https://staging.lambdaria.dev`, server
   before linking R4).*
   - Steps: with the track Java (chosen at the first sign-in, or set by sailing
     to the Java island), open the panel on Project and on "On call". Repeat
-    with the track Kotlin (sail to its first island).
+    with the track Kotlin (sail to its first island). Then sail to
+    `rust/fundamentals`: it sets the track back to Rust, which D2 needs.
   - Expected: Project shows "This track’s project has not opened yet."; "On
     call" shows "Link your project in the Project tab to get incidents." and
     its button leads to the Project tab. No blank panel, no text key, no Rust
@@ -559,7 +565,7 @@ Client `https://staging.lambdaria.dev`, server
     tabs show the right text and the button to the Project tab (Python also
     offers the Workshop). Pending: English, the Kotlin track and a phone.
 
-- [ ] **D11 The earlier checklists.** *Who: a guest; accounts A and B; the
+- [ ] **D11 The earlier checklists.** *Who: a guest; the accounts; the
   owner for the optional parts.*
   - Steps: rerun on this SHA:
     [`m1-presence.md`](m1-presence.md) items 1 to 4 (guests),
@@ -568,8 +574,10 @@ Client `https://staging.lambdaria.dev`, server
     [`m3-lessons.md`](m3-lessons.md) B and
     [`m4-world-map-tracks.md`](m4-world-map-tracks.md) B (guest). The local
     items of those files (server restart, the 51st guest, part A) are not
-    staging checks. Their part C (owner) is optional; the rollback rehearsal
-    of `m2-accounts-chat.md` D stays not run (see D13).
+    staging checks. Their part C (owner) is optional. Leave out the rollback
+    rehearsals (`m2-accounts-chat.md` D, and B10 of the M3 and M4 files: see
+    D13), and B7 (the old isometric view) and B8 (an old size limit: see D12)
+    of `m2-accounts-chat.md`.
   - Expected: every item that passed before passes now.
 
 - [ ] **D12 Sizes as served.** *Who: anyone.*
@@ -607,8 +615,9 @@ Client `https://staging.lambdaria.dev`, server
   - Note: 2026-12-22, code of `7932178`: all pass, with every test named
     above.
 
-- [ ] **D15 Designer screenshots.** *Who: accounts A and B, and a guest.*
-  - Steps: at the tested SHA, desktop 1000x800 and phones 390x844 and 360x800,
+- [ ] **D15 Designer screenshots.** *Who: accounts A, B and C, and a guest.*
+  - Steps: during the items above, before D7 removes the states, at the tested
+    SHA, desktop 1000x800 and phones 390x844 and 360x800,
     day and night, PT and EN:
     - the HUD with the "Project" button (account) and without it (guest);
     - the Project tab: no project, a refused link, linked (waiting, passed,
