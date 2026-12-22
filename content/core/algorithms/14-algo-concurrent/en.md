@@ -626,7 +626,7 @@ Distinct IDs: 4000 of 4000
 44 = "Exact here because the threads already ended. During the writes, it would not be."
 ```
 
-## incidente-ids.log
+## incidente-stats.log
 
 {{quiz:c3-incident-3}}
 

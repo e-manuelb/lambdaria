@@ -142,7 +142,7 @@ lang = "python"
 command = "python3 contadores.py"
 
 [[chapters.variants.files]]
-name = "incidente-ids.log"
+name = "incidente-stats.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-3"

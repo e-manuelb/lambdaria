@@ -626,7 +626,7 @@ IDs distintos: 4000 de 4000
 44 = "Exato aqui porque as threads já terminaram. Durante as escritas, não seria."
 ```
 
-## incidente-ids.log
+## incidente-stats.log
 
 {{quiz:c3-incident-3}}
 
