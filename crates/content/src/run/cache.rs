@@ -15,16 +15,22 @@ use std::path::{Path, PathBuf};
 pub(super) fn cache_dir(var: &str, name: &str) -> PathBuf {
     // Book ch. 12 (environment variables): `var_os` gives an `OsString`, so
     // a path that is not valid UTF-8 is kept as it is.
-    let dir = match env::var_os(var) {
-        Some(dir) => PathBuf::from(dir),
-        None => default_dir(
+    resolve(env::var_os(var), || {
+        default_dir(
             name,
             cfg!(target_os = "macos"),
             env::var_os("XDG_CACHE_HOME"),
             env::var_os("HOME"),
             &env::temp_dir(),
-        ),
-    };
+        )
+    })
+}
+
+/// The rule of [`cache_dir`], given the variable's value: a set value wins
+/// over `default`, and the result is made absolute.
+// Book ch. 13 (closures): `default` runs only when there is no value.
+fn resolve(value: Option<OsString>, default: impl FnOnce() -> PathBuf) -> PathBuf {
+    let dir = value.map_or_else(default, PathBuf::from);
     std::path::absolute(&dir).unwrap_or(dir)
 }
 
@@ -71,6 +77,29 @@ mod tests {
             home.map(OsString::from),
             Path::new("/tmp"),
         )
+    }
+
+    fn fallback() -> PathBuf {
+        env::temp_dir().join("default")
+    }
+
+    #[test]
+    fn a_set_variable_wins_over_the_default() {
+        let set = env::temp_dir().join("from the variable");
+        assert_eq!(resolve(Some(set.clone().into()), fallback), set);
+    }
+
+    #[test]
+    fn a_relative_value_becomes_absolute() {
+        assert_eq!(
+            resolve(Some("some/cache".into()), fallback),
+            env::current_dir().unwrap().join("some/cache")
+        );
+    }
+
+    #[test]
+    fn an_unset_variable_uses_the_default() {
+        assert_eq!(resolve(None, fallback), fallback());
     }
 
     #[test]

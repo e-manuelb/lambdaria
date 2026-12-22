@@ -1752,6 +1752,37 @@ mod tests {
         );
     }
 
+    /// `run` itself, with a shell script as the environment's interpreter
+    /// that prints paths inside the environment to both streams.
+    #[cfg(unix)]
+    #[test]
+    fn run_hides_the_environment_path_in_both_streams() {
+        let root = scratch("hide-env");
+        let env = root.join("a cache/env");
+        script(
+            &env.join("bin/python3"),
+            &format!(
+                "echo '{env}/out.txt'\n\
+                 echo 'Traceback (most recent call last):' >&2\n\
+                 echo '{env}/err.txt' >&2\n\
+                 exit 1",
+                env = env.display()
+            ),
+        );
+        let mut runner = PythonRunner::new(PathBuf::from("uv"), root.join("a cache"));
+        runner
+            .prepared
+            .insert(0, prepared("python3 main.py", &[], &env));
+        let mut example = example("main.py", None, &[]);
+        example.expected =
+            "/env/out.txt\nTraceback (most recent call last):\n/env/err.txt\n".to_string();
+        let verdict = runner
+            .run(0, &example, &root.join("work"), Duration::from_secs(30))
+            .unwrap();
+        assert!(matches!(verdict, Verdict::Match), "{verdict:?}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn sqlalchemy_pin_needs_database_url() {
         let table = pins().unwrap().table;
