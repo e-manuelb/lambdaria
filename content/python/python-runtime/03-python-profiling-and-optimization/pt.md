@@ -31,7 +31,7 @@ desc = "Para montar um texto longo, junte os pedaços numa lista e use `\"\".joi
 # Primeiro, o perfil
 - Antes de reescrever qualquer coisa, rode o perfil: `python3 -m cProfile -s ncalls programa.py`.
 - As colunas são `ncalls` (chamadas), `tottime` (tempo na própria função), `cumtime` (tempo com o que ela chama) e o local da função.
-- `-s ncalls` ordena por chamadas; `-s cumtime` mostra os ramos mais caros.
+- `-s ncalls` ordena por chamadas; `-s cumtime` mostra os ramos mais caros. Empates saem numa ordem que pode variar, então o exemplo abaixo lê as contagens com `pstats` e imprime só as funções do arquivo.
 - Os tempos mudam a cada rodada e máquina; as contagens de chamadas são estáveis para a mesma entrada. Por isso as aulas zeram os tempos.
 - Uma função chamada muito mais vezes do que você esperava costuma ser um laço dentro de outro.
 - Meça com dados do tamanho real. Uma entrada minúscula esconde o problema.
@@ -46,6 +46,10 @@ desc = "Para montar um texto longo, junte os pedaços numa lista e use `\"\".joi
 ## placar.py
 
 ```python
+import cProfile
+import pstats
+
+
 def normalizar(nome):
     return nome.strip().lower()
 
@@ -61,32 +65,26 @@ def contar(vitorias, jogadores):
 
 
 vitorias = ["Ana ", "bia", "ANA"] * 20
-print(contar(vitorias, ["ana", "bia", "caio", "duda"]))
+perfil = cProfile.Profile()
+print(perfil.runcall(contar, vitorias, ["ana", "bia", "caio", "duda"]))
+linhas = pstats.Stats(perfil).stats.items()
+chamadas = [(dados[1], nome) for (arquivo, _, nome), dados in linhas if arquivo != "~"]
+for total, nome in sorted(chamadas, reverse=True):
+    print(total, nome)
 ```
 
 ```output
 60
-         1747 function calls in 0.000 seconds
-
-   Ordered by: call count
-
-   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
-      480    0.000    0.000    0.000    0.000 {method 'lower' of 'str' objects}
-      480    0.000    0.000    0.000    0.000 {method 'strip' of 'str' objects}
-      480    0.000    0.000    0.000    0.000 placar.py:1(normalizar)
-      240    0.000    0.000    0.000    0.000 placar.py:5(mesmo)
-       61    0.000    0.000    0.000    0.000 placar.py:10(<genexpr>)
-        1    0.000    0.000    0.000    0.000 {built-in method builtins.exec}
-        1    0.000    0.000    0.000    0.000 {built-in method builtins.print}
-        1    0.000    0.000    0.000    0.000 {built-in method builtins.sum}
-        1    0.000    0.000    0.000    0.000 {method 'disable' of '_lsprof.Profiler' objects}
-        1    0.000    0.000    0.000    0.000 placar.py:9(contar)
-        1    0.000    0.000    0.000    0.000 placar.py:1(<module>)
+480 normalizar
+240 mesmo
+61 <genexpr>
+1 contar
 ```
 
 ```notes
-6 = "Normaliza os dois a cada par."
-11 = "Laço dentro de laço."
+10 = "Normaliza os dois a cada par."
+15 = "Laço dentro de laço."
+23 = "`~` marca as funções embutidas."
 ```
 
 ## incidente_otimizacao_errada.log
@@ -166,9 +164,10 @@ def somar(quantos):
 
 perfil = profiling.tracing.Profile()
 perfil.runcall(somar, 50)
-for (_, _, nome), dados in pstats.Stats(perfil).stats.items():
-    if nome in ("quadrado", "somar"):
-        print(nome, dados[1])
+linhas = pstats.Stats(perfil).stats
+chamadas = {nome: dados[1] for (_, _, nome), dados in linhas.items()}
+print("somar", chamadas["somar"])
+print("quadrado", chamadas["quadrado"])
 print(cProfile.Profile is profiling.tracing.Profile)
 ```
 
@@ -180,7 +179,7 @@ True
 
 ```notes
 15 = "Perfila só esta chamada."
-19 = "Mesma classe."
+20 = "Mesma classe."
 ```
 
 # Ganhos de complexidade
@@ -392,7 +391,7 @@ print(info.misses, info.hits)
 import math
 import sys
 
-print("math" in sys.builtin_module_names)
+print("sys" in sys.builtin_module_names)
 print(type(math.sqrt).__name__)
 print(type(len).__name__)
 ```

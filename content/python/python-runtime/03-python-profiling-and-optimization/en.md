@@ -31,7 +31,7 @@ desc = "To build a long string, collect the pieces in a list and call `\"\".join
 # First, the profile
 - Before rewriting anything, run the profile: `python3 -m cProfile -s ncalls program.py`.
 - The columns are `ncalls` (calls), `tottime` (time in the function itself), `cumtime` (time including what it calls) and where the function is.
-- `-s ncalls` sorts by calls; `-s cumtime` shows the most expensive branches.
+- `-s ncalls` sorts by calls; `-s cumtime` shows the most expensive branches. Ties come out in an order that may vary, so the example below reads the counts with `pstats` and prints only the functions of the file.
 - Times change with each run and machine; call counts are stable for the same input. That is why the lessons zero the times.
 - A function called far more often than you expected is usually a loop inside a loop.
 - Measure with data of real size. A tiny input hides the problem.
@@ -46,6 +46,10 @@ desc = "To build a long string, collect the pieces in a list and call `\"\".join
 ## scoreboard.py
 
 ```python
+import cProfile
+import pstats
+
+
 def normalize(name):
     return name.strip().lower()
 
@@ -61,32 +65,26 @@ def count_wins(wins, players):
 
 
 wins = ["Ana ", "bia", "ANA"] * 20
-print(count_wins(wins, ["ana", "bia", "caio", "duda"]))
+profiler = cProfile.Profile()
+print(profiler.runcall(count_wins, wins, ["ana", "bia", "caio", "duda"]))
+rows = pstats.Stats(profiler).stats.items()
+calls = [(data[1], name) for (path, _, name), data in rows if path != "~"]
+for total, name in sorted(calls, reverse=True):
+    print(total, name)
 ```
 
 ```output
 60
-         1747 function calls in 0.000 seconds
-
-   Ordered by: call count
-
-   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
-      480    0.000    0.000    0.000    0.000 {method 'lower' of 'str' objects}
-      480    0.000    0.000    0.000    0.000 {method 'strip' of 'str' objects}
-      480    0.000    0.000    0.000    0.000 scoreboard.py:1(normalize)
-      240    0.000    0.000    0.000    0.000 scoreboard.py:5(same_player)
-       61    0.000    0.000    0.000    0.000 scoreboard.py:10(<genexpr>)
-        1    0.000    0.000    0.000    0.000 {built-in method builtins.exec}
-        1    0.000    0.000    0.000    0.000 {built-in method builtins.print}
-        1    0.000    0.000    0.000    0.000 {built-in method builtins.sum}
-        1    0.000    0.000    0.000    0.000 {method 'disable' of '_lsprof.Profiler' objects}
-        1    0.000    0.000    0.000    0.000 scoreboard.py:9(count_wins)
-        1    0.000    0.000    0.000    0.000 scoreboard.py:1(<module>)
+480 normalize
+240 same_player
+61 <genexpr>
+1 count_wins
 ```
 
 ```notes
-6 = "Normalizes both for every pair."
-11 = "A loop inside a loop."
+10 = "Normalizes both for every pair."
+15 = "A loop inside a loop."
+23 = "`~` marks built-in functions."
 ```
 
 ## wrong_target_incident.log
@@ -166,9 +164,10 @@ def add_up(count):
 
 profiler = profiling.tracing.Profile()
 profiler.runcall(add_up, 50)
-for (_, _, name), data in pstats.Stats(profiler).stats.items():
-    if name in ("square", "add_up"):
-        print(name, data[1])
+rows = pstats.Stats(profiler).stats
+calls = {name: data[1] for (_, _, name), data in rows.items()}
+print("add_up", calls["add_up"])
+print("square", calls["square"])
 print(cProfile.Profile is profiling.tracing.Profile)
 ```
 
@@ -180,7 +179,7 @@ True
 
 ```notes
 15 = "Profiles just this call."
-19 = "Same class."
+20 = "Same class."
 ```
 
 # Complexity wins
@@ -392,7 +391,7 @@ print(info.misses, info.hits)
 import math
 import sys
 
-print("math" in sys.builtin_module_names)
+print("sys" in sys.builtin_module_names)
 print(type(math.sqrt).__name__)
 print(type(len).__name__)
 ```

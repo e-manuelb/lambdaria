@@ -24,7 +24,6 @@ lang = "md"
 name = "placar.py"
 role = "example"
 lang = "python"
-command = "python3 -m cProfile -s ncalls placar.py"
 
 [[chapters.files]]
 name = "incidente_otimizacao_errada.log"
