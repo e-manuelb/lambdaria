@@ -777,7 +777,7 @@ kept: [("B", false)]
 
 # No compiler: what Python lets through {track=python}
 
-- Nothing checks types before the run: a type hint is documentation, and "15" * 3 gives "151515" with no error.
+- Nothing checks types before the run: a type hint is documentation, nothing enforces it.
 - int grows without overflowing; fixed-size integers (a database column, NumPy) don't.
 - / gives a float and // floors: -7 // 2 is -4. Money is an int of cents or Decimal.
 - get on a missing key gives None without a word; d[k] raises KeyError.
@@ -788,7 +788,7 @@ kept: [("B", false)]
 
 ```md
 # No compiler: what Python lets through
-- **Type hints are not checked** at run time: `price: int` accepts `"15"`, and `"15" * 3` gives `"151515"`.
+- **Type hints are not checked** at run time: `price: int` accepts `"15"` without any error.
 - `int` never overflows; a database integer column does.
 - `7 / 2` gives 3.5; `//` floors. `float` gets `0.1 + 0.2` wrong: money is an `int` of cents or `Decimal`.
 - `d.get(k)` gives `None` when the key is missing; `d[k]` raises KeyError.

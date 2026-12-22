@@ -777,7 +777,7 @@ ficaram: [("B", false)]
 
 # Sem compilador: o que o Python deixa passar {track=python}
 
-- Nada confere tipos antes de rodar: a anotação de tipo é documentação, e "15" * 3 dá "151515" sem erro.
+- Nada confere tipos antes de rodar: a anotação de tipo é documentação, nada a obriga.
 - int cresce sem estourar; inteiro de tamanho fixo (coluna do banco, NumPy) não.
 - / dá float e // arredonda para baixo: -7 // 2 é -4. Dinheiro é int de centavos ou Decimal.
 - get numa chave ausente dá None sem avisar; d[k] levanta KeyError.
@@ -788,7 +788,7 @@ ficaram: [("B", false)]
 
 ```md
 # Sem compilador: o que o Python deixa passar
-- **Anotações de tipo não são conferidas** na execução: `preco: int` aceita `"15"`, e `"15" * 3` dá `"151515"`.
+- **Anotações de tipo não são conferidas** na execução: `preco: int` aceita `"15"` sem erro nenhum.
 - `int` nunca estoura; uma coluna inteira do banco estoura.
 - `7 / 2` dá 3.5; `//` arredonda para baixo. `float` erra `0.1 + 0.2`: dinheiro é `int` de centavos ou `Decimal`.
 - `d.get(k)` dá `None` quando a chave falta; `d[k]` levanta KeyError.
