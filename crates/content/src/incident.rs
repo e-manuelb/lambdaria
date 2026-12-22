@@ -2,9 +2,10 @@
 //! build mode spec §9): the on-call incidents the game offers to a linked
 //! project. The same list serves every track.
 //!
-//! Each folder has a `meta.toml` (the id and the stage the project must
-//! have passed) and the title and story in `pt.md` and `en.md`. The game
-//! puts both texts in a prefilled GitHub issue. The tests that prove a fix
+//! Each folder has a `meta.toml` (the id, the stage the project must have
+//! passed and a one-line summary for the game's list) and the title and
+//! story in `pt.md` and `en.md`. The game puts the title and the story in a
+//! prefilled GitHub issue. The tests that prove a fix
 //! live in the track's template repository, never here.
 
 use std::collections::BTreeMap;
@@ -33,6 +34,9 @@ pub const STORY_WORDS: usize = 400;
 /// links of more than about 8 KB.
 pub const ISSUE_LINK_BYTES: usize = 8_000;
 
+/// Character limit of a summary, which shares its row with the title.
+pub const SUMMARY_CHARS: usize = 120;
+
 /// One incident folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Incident {
@@ -52,6 +56,13 @@ pub struct IncidentMeta {
     pub id: String,
     /// The stage the project must have passed, 0 to 8.
     pub needs_stage: u8,
+    /// The `[summary]` table: what people see going wrong, in one line per
+    /// language. Never the cause or the fix, which the player has to find.
+    // Book ch. 8 (hash maps): a map keyed by language can lack one, so a
+    // missing text is a value the check names, not a TOML error that stops
+    // at the first problem.
+    #[serde(default)]
+    pub summary: BTreeMap<Lang, String>,
 }
 
 /// `pt.md` or `en.md`: a `# Title` line, then the story in Markdown.
@@ -68,6 +79,9 @@ pub struct IncidentStory {
     pub needs_stage: u8,
     pub title: String,
     pub story: String,
+    /// `None` only in a document stored before incidents had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 /// Loads every incident under `dir` (`content/project/`), by id. A tree
@@ -94,6 +108,7 @@ pub(crate) fn load(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<Incident> 
 fn load_incident(dir: PathBuf, errors: &mut Vec<ContentError>) -> Option<Incident> {
     // Read all three files before giving up, so one run reports every
     // problem of the folder.
+    let before = errors.len();
     let meta = read_toml(&dir, "meta.toml", errors);
     let mut texts = BTreeMap::new();
     for (lang, name) in [(Lang::Pt, "pt.md"), (Lang::En, "en.md")] {
@@ -103,11 +118,19 @@ fn load_incident(dir: PathBuf, errors: &mut Vec<ContentError>) -> Option<Inciden
     }
     // Book ch. 6 (`?` on `Option`): no `meta.toml`, no incident; the reason
     // is already in `errors`.
-    Some(Incident {
+    let incident = Incident {
         meta: meta?,
         dir,
         texts,
-    })
+    };
+    if errors.len() > before {
+        // A tree with a load error never reaches `check`, so what was read
+        // of this folder is checked here.
+        let mut report = Report::default();
+        check_incident(&incident, &mut report);
+        errors.append(&mut report.errors);
+    }
+    Some(incident)
 }
 
 fn load_text(
@@ -145,56 +168,93 @@ pub(crate) fn parse_text(source: &str) -> Option<IncidentText> {
     })
 }
 
-/// Checks each incident: its folder's name, its stage, the length of
-/// its stories and the size of its issue links.
+/// Checks every incident of a tree that loaded.
 pub(crate) fn check(tree: &ContentTree, report: &mut Report) {
     for incident in &tree.incidents {
-        let IncidentMeta { id, needs_stage } = &incident.meta;
-        let meta_path = incident.dir.join("meta.toml");
-        let folder = folder_name(&incident.dir);
-        if folder != *id {
-            report.error(
-                &meta_path,
-                None,
-                ErrorKind::Naming(format!("id `{id}` is not the folder's name, `{folder}`")),
-            );
-        }
-        if *needs_stage > MAX_STAGE {
-            report.error(
-                &meta_path,
-                None,
-                ErrorKind::Structure(format!(
-                    "needs_stage is {needs_stage}, but the last stage is {MAX_STAGE}"
-                )),
-            );
-        }
-        for (lang, text) in &incident.texts {
-            let path = incident.dir.join(format!("{}.md", lang.code()));
-            let words = text.story.split_whitespace().count();
-            if words > STORY_WORDS {
-                report.error(
-                    &path,
-                    None,
-                    ErrorKind::TooLong {
-                        what: "the story".to_string(),
-                        words,
-                        limit: STORY_WORDS,
-                    },
-                );
-            }
-            let bytes = issue_link_bytes(id, text);
-            if bytes > ISSUE_LINK_BYTES {
-                report.error(
-                    &path,
-                    None,
-                    ErrorKind::LinkTooLong {
-                        bytes,
-                        limit: ISSUE_LINK_BYTES,
-                    },
-                );
-            }
+        check_incident(incident, report);
+    }
+}
+
+/// Checks one incident: its folder's name, its stage, its summaries, the
+/// length of its stories and the size of its issue links.
+fn check_incident(incident: &Incident, report: &mut Report) {
+    let IncidentMeta {
+        id,
+        needs_stage,
+        summary,
+    } = &incident.meta;
+    let meta_path = incident.dir.join("meta.toml");
+    let folder = folder_name(&incident.dir);
+    if folder != *id {
+        report.error(
+            &meta_path,
+            None,
+            ErrorKind::Naming(format!("id `{id}` is not the folder's name, `{folder}`")),
+        );
+    }
+    if *needs_stage > MAX_STAGE {
+        report.error(
+            &meta_path,
+            None,
+            ErrorKind::Structure(format!(
+                "needs_stage is {needs_stage}, but the last stage is {MAX_STAGE}"
+            )),
+        );
+    }
+    for lang in Lang::ALL {
+        let text = summary.get(&lang).map_or("", String::as_str);
+        for kind in summary_problems(lang, text) {
+            report.error(&meta_path, None, kind);
         }
     }
+    for (lang, text) in &incident.texts {
+        let path = incident.dir.join(format!("{}.md", lang.code()));
+        let words = text.story.split_whitespace().count();
+        if words > STORY_WORDS {
+            report.error(
+                &path,
+                None,
+                ErrorKind::TooLong {
+                    what: "the story".to_string(),
+                    words,
+                    limit: STORY_WORDS,
+                },
+            );
+        }
+        let bytes = issue_link_bytes(id, text);
+        if bytes > ISSUE_LINK_BYTES {
+            report.error(
+                &path,
+                None,
+                ErrorKind::LinkTooLong {
+                    bytes,
+                    limit: ISSUE_LINK_BYTES,
+                },
+            );
+        }
+    }
+}
+
+/// What is wrong with a summary; a missing one comes as `""`.
+fn summary_problems(lang: Lang, text: &str) -> Vec<ErrorKind> {
+    if text.trim().is_empty() {
+        return vec![ErrorKind::SummaryMissing { lang }];
+    }
+    let mut problems = Vec::new();
+    if text.contains(['\n', '\r']) {
+        problems.push(ErrorKind::SummaryLineBreak { lang });
+    }
+    // Book ch. 8 (strings): `len` would count bytes, and an accented letter
+    // takes two of them; `chars` counts what the reader sees as letters.
+    let chars = text.chars().count();
+    if chars > SUMMARY_CHARS {
+        problems.push(ErrorKind::SummaryTooLong {
+            lang,
+            chars,
+            limit: SUMMARY_CHARS,
+        });
+    }
+    problems
 }
 
 /// The size of the link the game would open for this incident, in the
@@ -223,6 +283,7 @@ pub(crate) fn stories(incidents: &[Incident], lang: Lang) -> Vec<IncidentStory> 
                 needs_stage: incident.meta.needs_stage,
                 title: text.title.clone(),
                 story: text.story.clone(),
+                summary: incident.meta.summary.get(&lang).cloned(),
             })
         })
         .collect()
