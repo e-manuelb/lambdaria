@@ -11,7 +11,7 @@ use std::process::Command;
 use lambdaria_content::bundle::{self, StoredOutline};
 use lambdaria_content::check;
 use lambdaria_content::cross::QuizOnly;
-use lambdaria_content::error::{ErrorKind, WorkshopProblem};
+use lambdaria_content::error::{ContentError, ErrorKind, WorkshopProblem};
 use lambdaria_content::lesson;
 use lambdaria_content::run;
 use lambdaria_content::stats::Stats;
@@ -157,14 +157,25 @@ fn the_island_must_exist_in_the_track() {
 /// (`run.rs`) runs through the harness itself.
 #[test]
 fn top_level_test_rule() {
-    for (name, source, expected) in common::TOP_LEVEL_TEST_CASES {
-        assert_eq!(has_top_level_test(source), expected, "{name}:\n{source}");
+    for &(name, source, expected) in common::TOP_LEVEL_TEST_CASES {
+        assert_eq!(
+            has_top_level_test(source),
+            Ok(expected),
+            "{name}:\n{source}"
+        );
+    }
+    for &(name, source, _, line, what) in common::UNREADABLE_CASES {
+        assert_eq!(
+            has_top_level_test(source),
+            Err((line, what)),
+            "{name}:\n{source}"
+        );
     }
 }
 
 #[test]
 fn tests_without_a_top_level_test_are_refused() {
-    for (name, source, expected) in common::TOP_LEVEL_TEST_CASES {
+    for &(name, source, expected) in common::TOP_LEVEL_TEST_CASES {
         let (root, exercise) = copy("no-tests");
         let tests = exercise.join("tests.py");
         fs::write(&tests, source).unwrap();
@@ -175,6 +186,48 @@ fn tests_without_a_top_level_test_are_refused() {
             assert_eq!(only_error(&root), (tests, problem), "{name}");
         }
     }
+}
+
+/// The message names the file and the line and says what to write instead;
+/// it never says that there is no test.
+#[test]
+fn tests_the_check_cannot_read_are_refused_as_such() {
+    for &(name, source, _, line, what) in common::UNREADABLE_CASES {
+        let (root, exercise) = copy("unreadable-tests");
+        let tests = exercise.join("tests.py");
+        fs::write(&tests, source).unwrap();
+        let errors = check::run(&root).errors;
+        let kind = ErrorKind::Workshop(WorkshopProblem::UnreadableTests(what));
+        let expected = ContentError::new(&tests, Some(line), kind);
+        assert_eq!(errors, [expected], "{name}");
+        let message = errors[0].to_string();
+        assert!(message.contains(&format!("tests.py:{line}: ")), "{message}");
+        assert!(!message.contains("no top-level"), "{message}");
+    }
+}
+
+/// The content job runs the exercises of the Python track only, so one
+/// under another track would merge without a run.
+#[test]
+fn a_runtime_of_another_track_is_refused() {
+    let (root, exercise) = copy("runtime-track");
+    let moved = root.join("core/workshop/01-ticket-total");
+    common::copy_dir(&exercise, &moved);
+    fs::remove_dir_all(&exercise).unwrap();
+    let meta = moved.join("meta.toml");
+    common::edit(&meta, "python/python-basics", "core/money");
+    let errors = check::run(&root).errors;
+    let problem = WorkshopProblem::RuntimeOfOtherTrack {
+        runtime: "python".to_string(),
+        track: Track::Core,
+    };
+    let expected = ContentError::new(meta, None, ErrorKind::Workshop(problem));
+    assert_eq!(errors, [expected]);
+    let message = errors[0].to_string();
+    for part in ["01-ticket-total/meta.toml", "`python`", "track core"] {
+        assert!(message.contains(part), "{message}");
+    }
+    // The same exercise under python is the fixture itself, which passes.
 }
 
 /// The folder is no island for the tools that walk the tree.

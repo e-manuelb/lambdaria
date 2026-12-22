@@ -23,7 +23,7 @@ use lambdaria_shared::workshop::{ExerciseView, Runtime};
 use serde::Deserialize;
 
 use crate::check::{self, Report};
-use crate::error::{ContentError, ErrorKind, WorkshopProblem};
+use crate::error::{ContentError, ErrorKind, Unreadable, WorkshopProblem};
 use crate::incident;
 use crate::lesson::{ContentTree, folder_name, kebab_id, read_file, read_toml, subdirs};
 use crate::project;
@@ -87,6 +87,21 @@ fn load_exercise(dir: PathBuf, track: Track, errors: &mut Vec<ContentError>) -> 
         }
         runtime
     });
+    // Each track's content job runs only its own exercises, so one in the
+    // wrong track would merge without ever being run.
+    if let (Some(meta), Some(runtime)) = (&meta, runtime)
+        && track_of(runtime) != track
+    {
+        let problem = WorkshopProblem::RuntimeOfOtherTrack {
+            runtime: meta.runtime.clone(),
+            track,
+        };
+        errors.push(ContentError::new(
+            dir.join("meta.toml"),
+            None,
+            ErrorKind::Workshop(problem),
+        ));
+    }
     let mut statements = BTreeMap::new();
     for (lang, name) in [(Lang::Pt, "pt.md"), (Lang::En, "en.md")] {
         if let Some(text) = load_file(&dir, name, errors) {
@@ -110,6 +125,15 @@ fn load_exercise(dir: PathBuf, track: Track, errors: &mut Vec<ContentError>) -> 
         tests: tests?,
         solution: solution?,
     })
+}
+
+/// The one track whose exercises use `runtime`.
+// Book ch. 6 (`match`): with no `_` arm, a new runtime does not compile
+// until it has a track here.
+fn track_of(runtime: Runtime) -> Track {
+    match runtime {
+        Runtime::Python => Track::Python,
+    }
 }
 
 fn load_file(dir: &Path, name: &'static str, errors: &mut Vec<ContentError>) -> Option<String> {
@@ -154,12 +178,14 @@ pub(crate) fn check(tree: &ContentTree, report: &mut Report) {
                 );
             }
         }
-        if !has_top_level_test(&exercise.tests) {
-            report.error(
-                exercise.dir.join("tests.py"),
-                None,
-                ErrorKind::Workshop(WorkshopProblem::NoTopLevelTest),
-            );
+        let problem = match has_top_level_test(&exercise.tests) {
+            Ok(true) => None,
+            Ok(false) => Some((None, WorkshopProblem::NoTopLevelTest)),
+            Err((line, what)) => Some((Some(line), WorkshopProblem::UnreadableTests(what))),
+        };
+        if let Some((line, problem)) = problem {
+            let path = exercise.dir.join("tests.py");
+            report.error(path, line, ErrorKind::Workshop(problem));
         }
     }
 }
@@ -190,69 +216,216 @@ fn resolve_island(
 }
 
 /// Whether the Python source `tests` has a test the harness would run: a
-/// plain `def test_...` directly in the module.
+/// plain `def test_...` directly in the module. The error is the line, from
+/// 1, and what is there that this function does not read.
 ///
 /// The harness (`crates/client/workshop/harness.py`) asks Python's own
-/// parser; `check content` must work without Python, so this reads just
-/// enough of the source. A `def` directly in a module starts a line, with
-/// no indentation, and the only other places where a line can start with
-/// one are a comment and a string, so those are skipped. A table of cases
-/// (`tests/common/mod.rs`) runs through both, so they cannot drift apart.
-pub fn has_top_level_test(tests: &str) -> bool {
-    let mut rest = tests;
+/// parser and has the last word. `check content` must work without Python,
+/// so this reads just enough of the source, and never guesses: for valid
+/// Python, `Ok(true)` means that the harness finds a test, `Ok(false)` that
+/// it finds none, and what could go either way is an error. A table of
+/// cases (`tests/common/mod.rs`) runs through both, so they cannot drift
+/// apart. When a new case is hard to read, refuse it instead of growing
+/// this into a parser.
+///
+/// A `def` directly in a module starts a line, with no indentation. The
+/// other places where a line can start with one are a string and the line
+/// after a backslash, so those are followed.
+pub fn has_top_level_test(tests: &str) -> Result<bool, (usize, Unreadable)> {
+    if tests.starts_with('\u{feff}') {
+        return Err((1, Unreadable::ByteOrderMark));
+    }
+    // Python also ends a line at CRLF and at a lone CR.
+    let source = tests.replace("\r\n", "\n").replace('\r', "\n");
+    // Book ch. 13 (closures): it borrows `source` to turn what is left to
+    // read into a line number.
+    let line_of = |rest: &str| source[..source.len() - rest.len()].matches('\n').count() + 1;
+    let mut rest = source.as_str();
     let mut line_start = true;
-    loop {
-        if line_start && starts_a_test(rest) {
-            return true;
+    let mut doubtful_name = None;
+    // Book ch. 8 (strings): a `&str` is UTF-8, so the scan moves by `char`
+    // and slices only after a whole one.
+    while let Some(c) = rest.chars().next() {
+        if line_start {
+            line_start = false;
+            let code = rest.trim_start_matches(BLANKS);
+            if code.starts_with("\\\n") {
+                // The next line would take its indentation from this one.
+                return Err((line_of(code), Unreadable::BlankContinuation));
+            }
+            // A form feed sets the indentation back to zero.
+            let indentation = &rest[..rest.len() - code.len()];
+            if (indentation.is_empty() || indentation.ends_with('\u{c}'))
+                && let Some(name) = function_name(code)
+            {
+                if name.starts_with("test_") {
+                    return Ok(true);
+                }
+                if may_read_as_test(name) {
+                    doubtful_name.get_or_insert(line_of(code));
+                }
+            }
+            rest = code;
+            continue;
         }
-        // Book ch. 8 (strings): a `&str` is UTF-8, so the scan moves by
-        // `char` and slices only after a whole one.
-        let Some(c) = rest.chars().next() else {
-            return false;
+        let word_end = rest
+            .find(|c: char| !c.is_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        let (word, after_word) = rest.split_at(word_end);
+        rest = if after_word.starts_with(['"', '\'']) {
+            // The letters right before a quote say what kind of string it is.
+            match word.to_ascii_lowercase().as_str() {
+                "f" | "fr" | "rf" | "t" | "tr" | "rt" => after_format_string(after_word)
+                    .map_err(|at| (line_of(at), Unreadable::FormatString))?,
+                _ => after_string(after_word),
+            }
+        } else if !word.is_empty() {
+            after_word
+        } else {
+            line_start = c == '\n';
+            match c {
+                '#' => &rest[rest.find('\n').unwrap_or(rest.len())..],
+                // With the line end after it: the line goes on.
+                '\\' => skip(rest, 2),
+                _ => skip(rest, 1),
+            }
         };
-        line_start = c == '\n';
-        rest = match c {
-            '#' => &rest[rest.find('\n').unwrap_or(rest.len())..],
-            '"' | '\'' => after_string(rest, c),
-            _ => &rest[c.len_utf8()..],
-        };
+    }
+    // Only now: a certain test elsewhere in the file settles the question.
+    match doubtful_name {
+        Some(line) => Err((line, Unreadable::FunctionName)),
+        None => Ok(false),
     }
 }
 
-/// Whether `line` starts with `def`, blanks and a name in `test_...`.
-fn starts_a_test(line: &str) -> bool {
-    line.strip_prefix("def").is_some_and(|after| {
-        let name = after.trim_start_matches([' ', '\t']);
-        name.len() < after.len() && name.starts_with("test_")
-    })
+/// What Python skips between two words of a line: space, tab, form feed.
+const BLANKS: [char; 3] = [' ', '\t', '\u{c}'];
+
+/// `text` without its first `count` characters.
+fn skip(text: &str, count: usize) -> &str {
+    text.char_indices()
+        .nth(count)
+        .map_or("", |(at, _)| &text[at..])
 }
 
-/// What follows the string literal that `source` starts with; `quote` is
-/// its first character. A one-line string that is not closed ends with its
-/// line, so a mistake there does not hide the rest of the file.
-fn after_string(source: &str, quote: char) -> &str {
-    let triple = quote.to_string().repeat(3);
-    let (delimiter, one_line) = if source.starts_with(&triple) {
-        (triple.as_str(), false)
+/// The source from the function's name on, if `code` starts with `def`,
+/// blanks (or a backslash and a line end) and something else.
+fn function_name(code: &str) -> Option<&str> {
+    let after = code.strip_prefix("def")?;
+    let mut name = after.trim_start_matches(BLANKS);
+    while let Some(next_line) = name.strip_prefix("\\\n") {
+        name = next_line.trim_start_matches(BLANKS);
+    }
+    (name.len() < after.len()).then_some(name)
+}
+
+/// Whether Python could read the start of `name` as `test_` although it is
+/// not written so: it takes a full-width letter, for example, as the plain
+/// one. An ASCII letter is always itself.
+fn may_read_as_test(name: &str) -> bool {
+    name.chars()
+        .zip("test_".chars())
+        .find(|(found, wanted)| found != wanted)
+        .is_some_and(|(found, _)| !found.is_ascii())
+}
+
+/// The quotes that open the string `source` starts with: three or one.
+fn delimiter(source: &str) -> &str {
+    if source.starts_with("\"\"\"") || source.starts_with("'''") {
+        &source[..3]
     } else {
-        (&triple[..1], true)
-    };
+        &source[..1]
+    }
+}
+
+/// What follows the plain string literal that `source` starts with. A
+/// one-line string that is not closed ends with its line, so a mistake
+/// there does not hide the rest of the file.
+fn after_string(source: &str) -> &str {
+    let delimiter = delimiter(source);
     let mut rest = &source[delimiter.len()..];
-    while let Some(c) = rest.chars().next() {
+    while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix(delimiter) {
             return after;
         }
-        if one_line && c == '\n' {
+        if delimiter.len() == 1 && rest.starts_with('\n') {
             return rest;
         }
         // A backslash and the character after it, in a raw string too.
-        let skipped = if c == '\\' { 2 } else { 1 };
-        rest = rest
-            .char_indices()
-            .nth(skipped)
-            .map_or("", |(at, _)| &rest[at..]);
+        rest = skip(rest, if rest.starts_with('\\') { 2 } else { 1 });
     }
     rest
+}
+
+/// What follows the f-string (or t-string) that `source` starts with, its
+/// letters left out. The error is the place that cannot be read.
+fn after_format_string(source: &str) -> Result<&str, &str> {
+    let delimiter = delimiter(source);
+    let mut rest = &source[delimiter.len()..];
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix(delimiter) {
+            return Ok(after);
+        }
+        if delimiter.len() == 1 && rest.starts_with('\n') {
+            return Ok(rest);
+        }
+        // `{{` is a brace as text. A backslash does not change what a brace
+        // after it means.
+        rest = if rest.starts_with("{{") {
+            skip(rest, 2)
+        } else if let Some(field) = rest.strip_prefix('{') {
+            after_field(field)?
+        } else if rest.starts_with('\\') && !rest[1..].starts_with(['{', '}']) {
+            skip(rest, 2)
+        } else {
+            skip(rest, 1)
+        };
+    }
+    Err(rest)
+}
+
+/// What follows the `{...}` of an f-string, `source` being what comes after
+/// its `{`: code, and after a `:` the format, which is text again. The
+/// error is the place that cannot be read.
+fn after_field(source: &str) -> Result<&str, &str> {
+    let mut rest = source;
+    let mut open = 1;
+    let mut in_format = false;
+    while let Some(c) = rest.chars().next() {
+        match c {
+            '\\' => return Err(rest),
+            // A comment, except in a format such as `{n:#x}`.
+            '#' if !in_format || open > 1 => return Err(rest),
+            '"' | '\'' | '\n' if in_format => return Err(rest),
+            '"' | '\'' => {
+                rest = after_simple_string(rest).ok_or(rest)?;
+                continue;
+            }
+            ':' if open == 1 => in_format = true,
+            '{' => open += 1,
+            '(' | '[' if !in_format => open += 1,
+            '}' => open -= 1,
+            ')' | ']' if !in_format => open -= 1,
+            _ => {}
+        }
+        rest = skip(rest, 1);
+        if open == 0 {
+            return Ok(rest);
+        }
+    }
+    Err(rest)
+}
+
+/// What follows the string that `source` starts with, inside the `{}` of an
+/// f-string. `None` when it is not a simple one: with braces, for example,
+/// it may be an f-string itself.
+fn after_simple_string(source: &str) -> Option<&str> {
+    let quote = delimiter(source);
+    if quote.len() == 3 {
+        return None;
+    }
+    let (text, after) = source[1..].split_once(quote)?;
+    (!text.contains(['\\', '{', '}', '\n'])).then_some(after)
 }
 
 /// Every track's exercises in `lang`, as the route serves them. This is

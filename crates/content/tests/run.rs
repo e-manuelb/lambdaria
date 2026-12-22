@@ -43,7 +43,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::{copy_dir, edit, fresh_dir};
+use common::{Harness, copy_dir, edit, fresh_dir};
 use lambdaria_content::error::RunError;
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
@@ -1177,17 +1177,26 @@ mod python_workshop {
     #[ignore = "needs uv 0.13.7; the content workflow runs it"]
     fn the_harness_and_the_check_agree() {
         let runner = runner("agree");
-        for (name, tests, has_test) in common::TOP_LEVEL_TEST_CASES {
-            let outcome = runner.run_tests("", tests).unwrap();
-            if has_test {
-                assert_eq!(outcome, RunOutcome::Pass, "{name}");
-            } else {
-                assert!(
-                    matches!(&outcome, RunOutcome::Error { message }
-                        if message.contains("no top-level test function")),
-                    "{name}: {outcome:?}"
-                );
+        let answer = |name: &str, tests: &str| match runner.run_tests("", tests).unwrap() {
+            RunOutcome::Pass => Harness::HasTest,
+            RunOutcome::Error { message } if message.contains("no top-level test function") => {
+                Harness::NoTest
             }
+            RunOutcome::Error { message } if message.starts_with("SyntaxError") => {
+                Harness::SyntaxError
+            }
+            outcome => panic!("{name}: {outcome:?}"),
+        };
+        for &(name, tests, has_test) in common::TOP_LEVEL_TEST_CASES {
+            let expected = if has_test {
+                Harness::HasTest
+            } else {
+                Harness::NoTest
+            };
+            assert_eq!(answer(name, tests), expected, "{name}");
+        }
+        for &(name, tests, expected, ..) in common::UNREADABLE_CASES {
+            assert_eq!(answer(name, tests), expected, "{name}");
         }
     }
 

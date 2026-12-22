@@ -199,6 +199,9 @@ impl fmt::Display for ProjectProblem {
 pub enum WorkshopProblem {
     /// `runtime` is not one the browser can run.
     UnknownRuntime(String),
+    /// `runtime` is a real one, but not the one of the exercise's track, so
+    /// no content job would ever run the exercise.
+    RuntimeOfOtherTrack { runtime: String, track: Track },
     /// `island` is not an island of the content tree.
     UnknownIsland(String),
     /// `island` exists, but in another track than the exercise.
@@ -207,6 +210,43 @@ pub enum WorkshopProblem {
     NoTitle,
     /// `tests.py` has no top-level `def test_...`: nothing would run.
     NoTopLevelTest,
+    /// `tests.py` has something that keeps the check from telling whether
+    /// it has a test. It may have one, so this is not `NoTopLevelTest`.
+    UnreadableTests(Unreadable),
+}
+
+/// What the check of `tests.py` does not try to read
+/// (`workshop::has_top_level_test`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unreadable {
+    /// The file starts with a byte order mark, which Python refuses too.
+    ByteOrderMark,
+    /// An f-string (or t-string) whose `{}` hold more than simple code.
+    FormatString,
+    /// A line with nothing but a backslash.
+    BlankContinuation,
+    /// A function's name with a non-ASCII letter where `test_` would be:
+    /// Python reads some of those as the plain letter.
+    FunctionName,
+}
+
+impl fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Unreadable::ByteOrderMark => {
+                "the file starts with a byte order mark; save it as UTF-8 without one"
+            }
+            Unreadable::FormatString => {
+                "the check cannot read this f-string; inside its `{}` use no triple quote, backslash, comment or string with braces, and no quote after a `:`, or put the value in a variable first"
+            }
+            Unreadable::BlankContinuation => {
+                "the check cannot read a line with only a backslash; remove the line"
+            }
+            Unreadable::FunctionName => {
+                "the check cannot tell whether this function's name starts with `test_`; write the start of the name in ASCII letters"
+            }
+        })
+    }
 }
 
 impl fmt::Display for WorkshopProblem {
@@ -215,6 +255,10 @@ impl fmt::Display for WorkshopProblem {
             WorkshopProblem::UnknownRuntime(id) => {
                 write!(f, "`{id}` is not a workshop runtime (only `python`)")
             }
+            WorkshopProblem::RuntimeOfOtherTrack { runtime, track } => write!(
+                f,
+                "runtime `{runtime}` does not belong to track {track}, so nothing would check this exercise; it goes in the workshop of the runtime's own track"
+            ),
             WorkshopProblem::UnknownIsland(key) => write!(
                 f,
                 "`{key}` is not an island (`island` is `<track>/<island>`)"
@@ -229,6 +273,7 @@ impl fmt::Display for WorkshopProblem {
             WorkshopProblem::NoTopLevelTest => f.write_str(
                 "no top-level `def test_...`; a test inside a class or a block, async, assigned or imported does not run",
             ),
+            WorkshopProblem::UnreadableTests(what) => write!(f, "{what}"),
         }
     }
 }

@@ -12,6 +12,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use lambdaria_content::error::Unreadable;
+
 /// The `tests/fixtures` folder.
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -58,8 +60,9 @@ pub fn line_of(path: &Path, needle: &str) -> usize {
 /// One table, two readers: `check content`'s rule in Rust
 /// (`tests/workshop.rs`) and the harness itself on the pinned CPython
 /// (`tests/run.rs`) must both answer what the last column says, so neither
-/// can change alone.
-pub const TOP_LEVEL_TEST_CASES: [(&str, &str, bool); 18] = [
+/// can change alone. What the check refuses to read is in
+/// [`UNREADABLE_CASES`].
+pub const TOP_LEVEL_TEST_CASES: &[(&str, &str, bool)] = &[
     ("a plain function", "def test_a():\n    pass\n", true),
     (
         "after other code",
@@ -118,4 +121,234 @@ pub const TOP_LEVEL_TEST_CASES: [(&str, &str, bool); 18] = [
         false,
     ),
     ("in a comment", "# def test_a():\n#def test_b():\n", false),
+    (
+        "CRLF line ends",
+        "X = 1\r\ndef test_a():\r\n    pass\r\n",
+        true,
+    ),
+    (
+        "lone CR line ends",
+        "X = 1\rdef test_a():\r    pass\r",
+        true,
+    ),
+    (
+        "a comment ended by a lone CR",
+        "# a comment\rdef test_a():\r    pass\r",
+        true,
+    ),
+    (
+        "a string continued before a CRLF",
+        "X = 'a\\\r\ndef test_a(): \\\r\n'\r\n",
+        false,
+    ),
+    (
+        "a test after a string continued before a CRLF",
+        "X = 'a\\\r\nb'\r\ndef test_a():\r\n    pass\r\n",
+        true,
+    ),
+    (
+        "a form feed before def",
+        "X = 1\n\u{c}def test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "a form feed after the indentation, which it cancels",
+        "X = 1\n    \u{c}def test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "a form feed before the indentation of a method",
+        "class A:\n\u{c}    def test_a(self):\n        pass\n",
+        false,
+    ),
+    (
+        "a form feed after def",
+        "def\u{c}test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "def, a backslash and the name on the next line",
+        "def \\\ntest_a():\n    pass\n",
+        true,
+    ),
+    (
+        "def, a backslash and the name on the next line, CRLF",
+        "def\\\r\n  test_a():\r\n    pass\r\n",
+        true,
+    ),
+    (
+        "async, a backslash and def on the next line",
+        "async \\\ndef test_a():\n    pass\n",
+        false,
+    ),
+    (
+        "a backslash at the end of a line of code",
+        "X = 1 + \\\n    2\nassert X == 3, \\\n    'sum'\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "a backslash at the end of a comment",
+        "# a comment \\\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "non-ASCII text in strings, comments and names",
+        "# preço é ótimo\nX = 'ação 😀 ｔest_'\ndef média():\n    '''Média.'''\ndef test_ação():\n    pass\n",
+        true,
+    ),
+    (
+        "a full-width name and then a plain test",
+        "def ｔest_b():\n    pass\ndef test_a():\n    pass\n",
+        true,
+    ),
+    ("only a non-ASCII helper", "def média():\n    pass\n", false),
+    (
+        "a plain f-string",
+        "X = 1\nY = f'{X} and {X!r:>10} and {X:#x}, {{braces}} {{\\''\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "an f-string with a string in its braces",
+        "D = {'a': 1}\nX = f\"{D['a']} {D[\"a\"]} {D.get('b', '')}\"\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "an f-string with nested braces",
+        "W = 5\nX = f'{W:{W}} {W:>{W}.{W}f} {[W][0:1]} { {W: 1}[W] }'\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "an f-string with a quote as text",
+        "X = f\"it's {1} o'clock\" rf'\\'{1}\\{2}'\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "triple quotes as text in the braces of an f-string",
+        "X = f\"{\"'''\"}\"\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "a triple-quoted f-string",
+        "X = f'''\ndef test_a():\n    {1}\n    {\n        2\n    }\n'''\n",
+        false,
+    ),
+    (
+        "a test after a triple-quoted f-string",
+        "X = F\"\"\"\n'{1}' \"{2}\" \\N{BULLET}\n\"\"\"\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "a plain string after a keyword that ends in f",
+        "X = 1 if'{'else 2\ndef test_a():\n    pass\n",
+        true,
+    ),
+    (
+        "a plain string with braces and quotes",
+        "X = '{\"' + r\"{'\"\ndef test_a():\n    pass\n",
+        true,
+    ),
+];
+
+/// What the harness answers for a source of [`UNREADABLE_CASES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Harness {
+    HasTest,
+    NoTest,
+    SyntaxError,
+}
+
+/// Tests sources that the check refuses because it does not read them: what
+/// the harness answers, then the line and the construct the check names.
+pub const UNREADABLE_CASES: &[(&str, &str, Harness, usize, Unreadable)] = &[
+    (
+        "a byte order mark",
+        "\u{feff}def test_a():\n    pass\n",
+        Harness::SyntaxError,
+        1,
+        Unreadable::ByteOrderMark,
+    ),
+    (
+        "a triple quote in the braces of an f-string",
+        "X = f\"{'''\ndef test_a():\n'''}\"\n",
+        Harness::NoTest,
+        1,
+        Unreadable::FormatString,
+    ),
+    (
+        "a triple quote in nested f-strings",
+        "X = f\"{f'{\"\"\"\ndef test_a():\n\"\"\"}'}\"\n",
+        Harness::NoTest,
+        1,
+        Unreadable::FormatString,
+    ),
+    (
+        "a triple quote in an f-string, then a test",
+        "X = 1\nY = f\"{'''\n'''}\"\ndef test_a():\n    pass\n",
+        Harness::HasTest,
+        2,
+        Unreadable::FormatString,
+    ),
+    (
+        "a nested f-string with braces",
+        "X = f\"{f'{1}'}\"\ndef test_a():\n    pass\n",
+        Harness::HasTest,
+        1,
+        Unreadable::FormatString,
+    ),
+    (
+        "a backslash in the braces of an f-string",
+        "X = f\"{'\\''}\"\ndef test_a():\n    pass\n",
+        Harness::HasTest,
+        1,
+        Unreadable::FormatString,
+    ),
+    (
+        "a comment in the braces of an f-string",
+        "X = f'''{\n    1 # '''\n}'''\ndef test_a():\n    pass\n",
+        Harness::HasTest,
+        2,
+        Unreadable::FormatString,
+    ),
+    (
+        "a quote in the format of an f-string",
+        "X = f\"{1:'>5}\"\ndef test_a():\n    pass\n",
+        Harness::HasTest,
+        1,
+        Unreadable::FormatString,
+    ),
+    (
+        "a triple quote in a t-string",
+        "X = t\"{'''\ndef test_a():\n'''}\"\n",
+        Harness::NoTest,
+        1,
+        Unreadable::FormatString,
+    ),
+    (
+        "an indented line with only a backslash",
+        "class A:\n    X = 1\n    \\\ndef test_a(): pass\n",
+        Harness::NoTest,
+        3,
+        Unreadable::BlankContinuation,
+    ),
+    (
+        "a line with only a backslash",
+        "\\\ndef test_a():\n    pass\n",
+        Harness::HasTest,
+        1,
+        Unreadable::BlankContinuation,
+    ),
+    (
+        "a full-width name",
+        "X = 1\ndef ｔｅｓｔ＿a():\n    pass\n",
+        Harness::HasTest,
+        2,
+        Unreadable::FunctionName,
+    ),
+    (
+        "one full-width letter in a name",
+        "def tesｔ_a():\n    pass\n",
+        Harness::HasTest,
+        1,
+        Unreadable::FunctionName,
+    ),
 ];

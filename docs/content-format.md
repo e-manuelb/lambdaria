@@ -906,6 +906,9 @@ runtime = "python"               # the only runtime today
 
 - All six files are required: `meta.toml`, `pt.md`, `en.md`, `start.py`,
   `tests.py` and `solution.py`. An unknown key or runtime is refused.
+- The runtime must be the one of the exercise's track: `python` only under
+  `content/python/`. Each track's content job runs only that track, so an
+  exercise elsewhere would merge without ever being run.
 - The folder is `<NN>-<id>`; `NN`, two digits, is only the order. An `id` is
   used once in the whole tree and, like every id, is never renamed.
 - `pt.md` and `en.md` start with `# Title`; the rest is the statement in
@@ -915,6 +918,18 @@ runtime = "python"               # the only runtime today
   `if`, `for`, `try` or `with`, and an imported or assigned name do not
   count. Without at least one test the exercise is refused, because "no test
   failed" must not read as a pass.
+- Some constructs in `tests.py` are refused because the check, which works
+  without Python, does not read them. The error names the line and what to
+  write instead, and never says that there is no test. They are:
+  - an f-string whose `{}` hold a triple quote, a backslash, a comment, a
+    string with braces (so also most nested f-strings), or a quote after the
+    `:` of a format. `f"{prices['a']:>10}"` is fine; otherwise put the value
+    in a variable first;
+  - a line with nothing but a backslash;
+  - a function whose name has a non-ASCII letter where `test_` would be, when
+    the file has no other test. Accents after `test_`, in helpers such as
+    `média`, in strings and in comments are fine;
+  - a byte order mark at the start of the file, which Python refuses too.
 - The player's code runs first, then the tests, in the same namespace, so a
   test calls the player's functions without importing them. Only the
   standard library is there.
@@ -929,7 +944,10 @@ that ends without an answer, are problems of their own and never count as
 "the start fails".
 
 That check and the browser run the same harness,
-`crates/client/workshop/harness.py`. The interpreter is not the same: the
+`crates/client/workshop/harness.py`, which has the last word on what a test
+is. For a `tests.py` that is valid Python, what `check` accepts the harness
+accepts as having a test; what `check` cannot read it refuses with one of the
+messages above. Whether the file is valid Python only `run-examples` tells. The interpreter is not the same: the
 browser's Pyodide has its own Python version, which may be older than the
 pinned CPython, so keep to syntax and library functions that both have.
 
