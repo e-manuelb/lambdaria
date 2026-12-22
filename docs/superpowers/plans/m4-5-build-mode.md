@@ -366,7 +366,7 @@
 **Behavior:**
 - Only the core files (`pyodide.mjs`, `pyodide.asm.js`, `pyodide.asm.wasm`, `python_stdlib.zip`, `pyodide-lock.json`); no extra packages (exercises use the standard library only). The latest stable Pyodide at the time of the task, pinned; a checksum mismatch fails the build.
 - `check-sizes.sh` fails CI if any file in `dist/` exceeds the static-assets Worker's per-file limit (25 MiB at the time of writing; the Dev confirms it in Cloudflare's docs and writes the number in the script). If a Pyodide file is over it, use a smaller Pyodide build; **never a paid or third-party CDN**.
-- `_headers`: `/runtimes/*` with `Cache-Control: public, max-age=31536000, immutable` (the version is in the path); the worker script (Task 14) and `/runtimes/*` with `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'` (if Pyodide needs `'unsafe-eval'` inside the worker, it is added to the worker's policy only, and the ADR note says why).
+- `_headers`: `/runtimes/*` with `Cache-Control: no-cache` (Task 17 changed it from `immutable`: the rule also reaches a 404, see ADR 043); the worker script (Task 14) and `/runtimes/*` with `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'` (if Pyodide needs `'unsafe-eval'` inside the worker, it is added to the worker's policy only, and the ADR note says why).
 - The client `.wasm` does not change; the PR states its size (same as `main`) and the total Pyodide download, compressed as the Worker serves it.
 
 - [ ] **Step 1: Failing check.** `check-sizes.sh` against a dummy file over the limit fails; the checksum step fails on a changed file.

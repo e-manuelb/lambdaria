@@ -4619,7 +4619,7 @@
         padding: 10px 16px 0;
         flex: none;
       }
-      .bm .tchip {
+      :is(.bm, .ide) .tchip {
         display: inline-flex;
         align-items: center;
         gap: 7px;
@@ -4631,7 +4631,7 @@
         box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2a2433, 0 2px 0 0 #2a2433;
         margin: 2px;
       }
-      .bm .tchip i {
+      :is(.bm, .ide) .tchip i {
         display: block;
         width: 14px;
         height: 10px;
@@ -4746,7 +4746,7 @@
         flex: none;
         min-width: 132px;
       }
-      .bm .spin {
+      :is(.bm, .ide) .spin {
         display: inline-block;
         width: 16px;
         height: 16px;
@@ -5372,7 +5372,7 @@
       .bm .tin[aria-invalid="true"] {
         border-color: #ff6a5a;
       }
-      .bm .spin {
+      :is(.bm, .ide) .spin {
         animation: bm-spin 0.9s linear infinite;
       }
       @media (max-width: 699px) {
@@ -5381,7 +5381,221 @@
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .bm .spin {
+        :is(.bm, .ide) .spin {
+          animation: none;
+        }
+      }
+      /* ===== The Workshop (M4.5 Task 17, reference m4-5-build-mode):
+         the list of exercises, then the IDE frame in workshop mode. ===== */
+      .bm .wsh {
+        margin: 0 0 8px;
+        max-width: 680px;
+      }
+      .bm .exl {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-width: 680px;
+      }
+      .bm .exr {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 60px;
+        padding: 6px 8px 6px 12px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 2px solid var(--line);
+      }
+      .bm .exr.done {
+        background: rgba(127, 224, 138, 0.05);
+      }
+      :is(.bm, .ide) .fi,
+      .bm .fico {
+        flex: none;
+        display: block;
+        image-rendering: pixelated;
+      }
+      .bm .et {
+        flex: 1;
+        min-width: 0;
+      }
+      .bm .et b {
+        display: block;
+        font: 700 14px/1.25 var(--mono);
+        color: var(--ink);
+        overflow-wrap: anywhere;
+      }
+      .bm .exr .eo {
+        flex: none;
+        width: auto;
+        min-width: 84px;
+      }
+      .bm .exr .btn.primary.small {
+        box-shadow: 0 2px 0 #8a6d1c;
+      }
+      .bm .lnote {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin: 14px 0 0;
+        max-width: 680px;
+        font: 12.5px/1.45 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .bm .lnote svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        color: var(--info);
+        margin-top: 1px;
+      }
+      .ide.ws:focus {
+        outline: none;
+      }
+      .ide.ws .ide-h .lam {
+        width: auto;
+        height: auto;
+      }
+      .ide .dchip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 36px;
+        padding: 0 12px;
+        background: rgba(127, 224, 138, 0.14);
+        color: #b8f0be;
+        font: 800 13.5px/1 system-ui, sans-serif;
+        white-space: nowrap;
+        margin: 2px;
+      }
+      .ide .dchip svg {
+        width: 16px;
+        height: 16px;
+        color: var(--ok);
+      }
+      .ide-h .dchip.hd {
+        min-height: 28px;
+        font-size: 12px;
+      }
+      .ide.ws .ide-f .where {
+        gap: 10px;
+      }
+      .ide.ws .ide-f .where > span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ide.ws .tg {
+        width: auto;
+        min-width: 52px;
+        padding: 0 4px;
+      }
+      .ide.ws .pbtn:disabled {
+        cursor: not-allowed;
+      }
+      .ide.ws .fr .fs i {
+        width: 8px;
+        height: 8px;
+        background: var(--acc);
+      }
+      .ide.ws .pn pre {
+        margin: 0 0 6px;
+        font: 12px/1.45 var(--mono);
+        color: #e6e0d4;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .ide .ldots i {
+        display: inline-block;
+        width: 4px;
+        height: 4px;
+        margin-left: 4px;
+        background: currentColor;
+        animation: ws-dot 1.2s steps(2) infinite;
+      }
+      .ide .ldots i:nth-child(2) {
+        animation-delay: 0.2s;
+      }
+      .ide .ldots i:nth-child(3) {
+        animation-delay: 0.4s;
+      }
+      @keyframes ws-dot {
+        50% {
+          opacity: 0.2;
+        }
+      }
+      /* The code field: a see-through textarea exactly over the coloured
+         lines. Both must wrap at the same places, so everything that moves
+         a character (font, width, padding, wrapping, tabs) is the same. */
+      .ide.ws .edt {
+        position: relative;
+        min-height: 100%;
+      }
+      .ide.ws .edt textarea {
+        position: absolute;
+        inset: 0 0 0 48px;
+        width: calc(100% - 48px);
+        height: 100%;
+        margin: 0;
+        padding: 0 16px 0 0;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        color: transparent;
+        caret-color: var(--acc);
+        resize: none;
+        overflow: hidden;
+        outline: none;
+      }
+      .ide.ws .edt:focus-within {
+        box-shadow: inset 3px 0 0 var(--acc);
+      }
+      .ide.ws .edt textarea::selection {
+        background: rgba(143, 208, 255, 0.3);
+        color: transparent;
+      }
+      .ide.ws .edt textarea,
+      .ide.ws .l {
+        font: 13.5px/22px var(--mono);
+        letter-spacing: normal;
+        tab-size: 4;
+      }
+      .ide.ws .edt textarea,
+      .ide.ws .l .cx {
+        text-indent: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        word-break: normal;
+      }
+      @media (max-width: 699px) {
+        .bm .exr {
+          gap: 8px;
+          padding: 6px 6px 6px 10px;
+          flex-wrap: wrap;
+        }
+        .bm .exr .smark span,
+        .ide-h .dchip.hd {
+          display: none;
+        }
+        .ide.ws .edt textarea {
+          inset: 0 0 0 40px;
+          width: calc(100% - 40px);
+        }
+        /* iOS zooms the page into a field with smaller letters. */
+        .ide.ws .edt textarea,
+        .ide.ws .l {
+          font-size: 16px;
+          line-height: 24px;
+        }
+        .ide.ws .l .g {
+          font-size: 13px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ide .ldots i {
           animation: none;
         }
       }

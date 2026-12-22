@@ -1,0 +1,536 @@
+//! The Workshop tab (M4.5 Task 17): a track's short exercises, the
+//! download prompt, and the state they share with the exercise's screen
+//! (`ui/ide/workshop.rs`). The rules are in `crate::workshop::panel`.
+//!
+//! The look follows the approved reference
+//! `docs/superpowers/specs/assets/m4-5-build-mode/index.html`
+//! (`?view=build&tab=workshop`).
+
+use std::collections::BTreeMap;
+
+use lambdaria_shared::content::Track;
+use lambdaria_shared::workshop::ExerciseView;
+use leptos::prelude::*;
+use leptos::reactive::spawn_local_scoped_with_cancellation;
+use leptos::task::spawn_local;
+
+use crate::api;
+use crate::content::{ContentError, fetch_workshop};
+use crate::i18n::{Arg, Lang, t, t_args};
+use crate::net::SERVER_URL;
+use crate::storage::{self, Browser};
+use crate::ui::build::{FAILED_ICON, PASSED_ICON, WARN_ICON};
+use crate::ui::ide::judge::INFO_ICON;
+use crate::ui::ide::{FILES_ICON, file_icon, wide};
+use crate::ui::pixel;
+use crate::ui::player_card::Icon;
+use crate::workshop::panel::{
+    Ended, Kept, Opening, RUNTIME_BYTES, RunState, Shelf, megabytes, opening, statement,
+};
+use crate::workshop::{is_ready, prepare, run_python};
+
+/// An arrow down onto a line.
+const DOWNLOAD_ICON: &str = r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>"#;
+/// A phone.
+const PHONE_ICON: &str =
+    r#"<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/>"#;
+
+/// The exercise on screen: which one of its track's list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub track: Track,
+    /// Its place in the list, from 0.
+    pub index: usize,
+    pub exercise: ExerciseView,
+}
+
+/// The download card's phases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Ask,
+    /// This many bytes have arrived.
+    Loading(u64),
+    Failed,
+}
+
+/// The download card, and the exercise that opens after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    pub phase: Phase,
+    pub then: Opened,
+}
+
+/// What the workshop keeps while the page is open. Every field is a handle
+/// to a value the app owns, so the struct is `Copy`.
+#[derive(Clone, Copy)]
+pub struct Workshop {
+    /// The lists fetched, by track and language tag.
+    shelves: RwSignal<BTreeMap<(Track, &'static str), Shelf>>,
+    pub(super) card: RwSignal<Option<Card>>,
+    pub(super) opened: RwSignal<Option<Opened>>,
+    pub(super) run: RwSignal<RunState>,
+    pub(super) kept: RwSignal<Kept>,
+    /// The key of the line under a run once the exercise is marked.
+    pub(super) note: RwSignal<Option<&'static str>>,
+    /// The code typed so far, by exercise id: closing an exercise and
+    /// opening it again does not lose it.
+    drafts: StoredValue<BTreeMap<String, String>>,
+    /// The download or run going on. Cleaning it up cancels it.
+    task: StoredValue<Option<Owner>>,
+}
+
+impl Workshop {
+    pub fn new() -> Workshop {
+        let kept = Browser::open()
+            .and_then(|store| Kept::load(&store))
+            .unwrap_or_else(|e| {
+                storage::warn("workshop marks not read", e);
+                Kept::default()
+            });
+        Workshop {
+            shelves: RwSignal::default(),
+            card: RwSignal::new(None),
+            opened: RwSignal::new(None),
+            run: RwSignal::default(),
+            kept: RwSignal::new(kept),
+            note: RwSignal::new(None),
+            drafts: StoredValue::default(),
+            task: StoredValue::new(None),
+        }
+    }
+
+    /// The tracks known to have exercises (in any language: every exercise
+    /// is written in both).
+    pub fn tracks(self) -> Vec<Track> {
+        self.shelves.with(|shelves| {
+            let mut tracks: Vec<Track> = shelves
+                .iter()
+                .filter(|(_, shelf)| shelf.has_exercises())
+                .map(|((track, _), _)| *track)
+                .collect();
+            // The map is sorted by track, so equal ones are neighbours.
+            tracks.dedup();
+            tracks
+        })
+    }
+
+    /// The list of `track`; `Loading` before anyone asked for it.
+    pub(super) fn shelf(self, track: Track, lang: Lang) -> Shelf {
+        self.shelves.with(|shelves| {
+            let shelf = shelves.get(&(track, lang.tag()));
+            shelf.cloned().unwrap_or(Shelf::Loading)
+        })
+    }
+
+    /// Fetches the list of `track`, unless it is here or on its way. A
+    /// failed one waits for the player's "Try again".
+    pub fn fetch(self, track: Track, lang: Lang) {
+        let key = (track, lang.tag());
+        if self.shelves.with_untracked(|s| s.contains_key(&key)) {
+            return;
+        }
+        self.set_shelf(track, lang, Shelf::Loading);
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            let shelf = match fetch_workshop(&base, track, lang).await {
+                Ok(list) => Shelf::Ready(list),
+                Err(why) => Shelf::Failed(why),
+            };
+            self.set_shelf(track, lang, shelf);
+        });
+    }
+
+    fn fetch_again(self, track: Track, lang: Lang) {
+        self.shelves.update(|s| {
+            s.remove(&(track, lang.tag()));
+        });
+        self.fetch(track, lang);
+    }
+
+    pub fn set_shelf(self, track: Track, lang: Lang, shelf: Shelf) {
+        self.shelves.update(|s| {
+            s.insert((track, lang.tag()), shelf);
+        });
+    }
+
+    /// Opens an exercise, with the download first when it is needed.
+    fn open(self, then: Opened) {
+        let accepted = self.kept.with_untracked(Kept::accepted);
+        match opening(is_ready(), accepted) {
+            Opening::Exercise => self.show(then),
+            Opening::Download => self.download(then),
+            Opening::Ask => self.card.set(Some(Card {
+                phase: Phase::Ask,
+                then,
+            })),
+        }
+    }
+
+    /// Shows an exercise; one that was running stops.
+    pub(super) fn show(self, exercise: Opened) {
+        self.cancel();
+        self.run.set(RunState::Idle);
+        self.note.set(None);
+        self.card.set(None);
+        self.opened.set(Some(exercise));
+    }
+
+    /// The player agreed to the download.
+    fn accept(self, then: Opened) {
+        self.kept.update(Kept::accept);
+        let saved = Browser::open().and_then(|mut store| Kept::save_accepted(&mut store));
+        if let Err(e) = saved {
+            storage::warn("workshop download choice not kept", e);
+        }
+        self.download(then);
+    }
+
+    fn download(self, then: Opened) {
+        let card = move |phase| {
+            let then = then.clone();
+            self.card.set(Some(Card { phase, then }));
+        };
+        card(Phase::Loading(0));
+        self.start(async move {
+            match prepare(|bytes| card(Phase::Loading(bytes))).await {
+                Ok(()) => {
+                    if let Some(card) = self.card.get_untracked() {
+                        self.run.set(RunState::Idle);
+                        self.note.set(None);
+                        self.card.set(None);
+                        self.opened.set(Some(card.then));
+                    }
+                }
+                Err(why) => {
+                    log_load_failure(&why.0);
+                    card(Phase::Failed);
+                }
+            }
+        });
+    }
+
+    /// Runs `code` with the open exercise's tests. A second tap while one
+    /// runs does nothing.
+    pub(super) fn run(self, code: String) {
+        if self.run.with_untracked(|run| *run == RunState::Running) {
+            return;
+        }
+        let Some(tests) = self
+            .opened
+            .with_untracked(|o| o.as_ref().map(|o| o.exercise.tests.clone()))
+        else {
+            return;
+        };
+        self.run.set(RunState::Running);
+        self.note.set(None);
+        self.start(async move {
+            let ended = match run_python(&code, &tests).await {
+                Ok(outcome) => Ended::Outcome(outcome),
+                Err(why) => {
+                    log_load_failure(&why.0);
+                    Ended::LoadFailed
+                }
+            };
+            self.run.set(RunState::Ended { code, ended });
+        });
+    }
+
+    /// Starts the one download or run, cancelling what went on before.
+    fn start(self, task: impl Future<Output = ()> + 'static) {
+        self.cancel();
+        // Book ch. 15 (Drop): cancelling drops the task's future halfway,
+        // and with it the `Running` it holds, which stops the worker.
+        let owner = Owner::new();
+        owner.with(|| spawn_local_scoped_with_cancellation(task));
+        self.task.set_value(Some(owner));
+    }
+
+    fn cancel(self) {
+        if let Some(owner) = self.task.try_update_value(Option::take).flatten() {
+            owner.cleanup();
+        }
+    }
+
+    /// Marks the open exercise as done, if `code` is what passed.
+    pub(super) fn mark_done(self, code: &str) {
+        if !self.run.with_untracked(|run| run.passed(code)) {
+            return;
+        }
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let id = &opened.exercise.id;
+        let kept = self
+            .kept
+            .try_update(|kept| match Browser::open() {
+                Ok(mut store) => kept.mark_done(id, &mut store),
+                Err(e) => {
+                    // Still marked while the page is open.
+                    kept.mark_on_page(id);
+                    Err(e)
+                }
+            })
+            .unwrap_or(Ok(()));
+        self.note.set(Some(match kept {
+            Ok(()) => "workshop-marked-toast",
+            Err(e) => {
+                storage::warn("workshop mark not kept", e);
+                "workshop-mark-not-kept"
+            }
+        }));
+    }
+
+    /// The code to show for `exercise`: what the player typed, or its
+    /// start.
+    pub(super) fn draft(self, exercise: &ExerciseView) -> String {
+        self.drafts.with_value(|drafts| {
+            let typed = drafts.get(&exercise.id);
+            typed.unwrap_or(&exercise.start).clone()
+        })
+    }
+
+    pub(super) fn keep_draft(self, id: &str, code: String) {
+        self.drafts.update_value(|drafts| {
+            drafts.insert(id.to_string(), code);
+        });
+    }
+
+    /// Goes back one step: from the exercise or the download card to the
+    /// list, stopping what ran. `false` when neither was open.
+    pub fn step_back(self) -> bool {
+        let open = self.card.with_untracked(Option::is_some)
+            || self.opened.with_untracked(Option::is_some);
+        if open {
+            self.cancel();
+            self.card.set(None);
+            self.opened.set(None);
+            self.run.set(RunState::Idle);
+        }
+        open
+    }
+
+    /// Puts the workshop in a made-up state (`?build=workshop-...`).
+    #[cfg(debug_assertions)]
+    pub fn demo(self, demo: crate::debug::WorkshopDemo) {
+        self.set_shelf(demo.track, demo.lang, demo.shelf);
+        if demo.done {
+            let id = demo.opened.as_ref().map(|o| o.exercise.id.clone());
+            self.kept
+                .update(|kept| kept.mark_on_page(&id.unwrap_or_default()));
+            self.note.set(Some("workshop-marked-toast"));
+        }
+        if let Some((opened, code)) = demo.opened.clone().zip(demo.code) {
+            self.keep_draft(&opened.exercise.id, code);
+        }
+        self.card.set(demo.card);
+        self.opened.set(demo.opened);
+        self.run.set(demo.run);
+    }
+}
+
+/// Why the runtime did not load, in the browser's console: a file and a
+/// status, never anything about the player.
+fn log_load_failure(why: &str) {
+    web_sys::console::warn_1(&format!("workshop runtime did not load: {why}").into());
+}
+
+/// The Workshop tab for `track`.
+pub(super) fn workshop_view(ws: Workshop, lang: Lang, track: Track) -> AnyView {
+    let list = match ws.shelf(track, lang) {
+        Shelf::Loading => {
+            return view! { <p class="cat-msg" role="status">{t(lang, "lessons-loading")}</p> }
+                .into_any();
+        }
+        Shelf::Failed(why) => return failed_view(ws, lang, track, why),
+        Shelf::Ready(list) if list.is_empty() => {
+            return view! {
+                <div class="empty dorm">
+                    <span class="ins" inner_html=pixel::hammer(4)></span>
+                    <p>{t(lang, "workshop-empty")}</p>
+                </div>
+            }
+            .into_any();
+        }
+        Shelf::Ready(list) => list,
+    };
+    let name = t(lang, &format!("track-{}", track.id()));
+    let done = ws.kept.with(|kept| kept.count_done(&list));
+    let count = [
+        ("done", Arg::Num(done as i64)),
+        ("n", Arg::Num(list.len() as i64)),
+    ];
+    let rows = list
+        .into_iter()
+        .enumerate()
+        .map(|(index, exercise)| {
+            let opened = Opened {
+                track,
+                index,
+                exercise,
+            };
+            exercise_row(ws, lang, opened)
+        })
+        .collect_view();
+    view! {
+        <p class="intro">{t_args(lang, "workshop-intro", &[("track", Arg::Text(&name))])}</p>
+        <div class="wsh">
+            <h3 class="sec-h">
+                <Icon paths=FILES_ICON />
+                <span>{t(lang, "workshop-exercises")}</span>
+                <span class="cnt">{t_args(lang, "workshop-count", &count)}</span>
+            </h3>
+        </div>
+        <ol class="exl">{rows}</ol>
+        <p class="lnote">
+            <Icon paths=INFO_ICON />
+            <span>{t(lang, "workshop-local-note")}</span>
+        </p>
+    }
+    .into_any()
+}
+
+/// "Exercise 01": the number has two digits, so a list lines up.
+pub(super) fn exercise_number(lang: Lang, index: usize) -> String {
+    let n = format!("{:02}", index + 1);
+    t_args(lang, "workshop-exercise-n", &[("n", Arg::Text(&n))])
+}
+
+fn exercise_row(ws: Workshop, lang: Lang, opened: Opened) -> impl IntoView {
+    let title = statement(&opened.exercise.statement).0.to_string();
+    let number = exercise_number(lang, opened.index);
+    let done = ws.kept.with(|kept| kept.is_done(&opened.exercise.id));
+    let open = t(lang, "workshop-open");
+    let label = format!("{open}: {title}");
+    let look = if done { "ghost" } else { "primary" };
+    let mut icon = String::new();
+    file_icon(&mut icon, "python");
+    view! {
+        <li class=if done { "exr done" } else { "exr" }>
+            <span class="fi" inner_html=icon></span>
+            <div class="et">
+                <p class="sey">{number}</p>
+                <b>{title}</b>
+            </div>
+            {done.then(|| view! {
+                <span class="smark ok">
+                    <Icon paths=PASSED_ICON />
+                    <span>{t(lang, "workshop-done")}</span>
+                </span>
+            })}
+            <button class=format!("btn small {look} eo") type="button" aria-label=label
+                on:click=move |_| ws.open(opened.clone())>
+                {open}
+            </button>
+        </li>
+    }
+}
+
+/// The list did not come.
+fn failed_view(ws: Workshop, lang: Lang, track: Track, why: ContentError) -> AnyView {
+    let key = match why {
+        ContentError::Network => "profile-error-network",
+        _ => "study-server-error",
+    };
+    view! {
+        <div class="banner err" role="alert">
+            <Icon paths=WARN_ICON />
+            <span>{t(lang, key)}</span>
+            <button class="btn small ghost" type="button"
+                on:click=move |_| ws.fetch_again(track, lang)>
+                {t(lang, "workshop-retry")}
+            </button>
+        </div>
+    }
+    .into_any()
+}
+
+/// The download card: the question, the progress or the failure.
+pub(super) fn card_view(ws: Workshop, lang: Lang, card: Card) -> impl IntoView {
+    let name = t(lang, &format!("track-{}", card.then.track.id()));
+    let size = megabytes(RUNTIME_BYTES, lang);
+    let track = ("track", Arg::Text(&name));
+    let title = match card.phase {
+        Phase::Ask => t_args(
+            lang,
+            "workshop-download-title",
+            &[track, ("size", Arg::Text(&size))],
+        ),
+        Phase::Loading(_) => t_args(lang, "workshop-downloading", &[track]),
+        Phase::Failed => t(lang, "workshop-download-failed-title"),
+    };
+    let close = move |_| {
+        ws.step_back();
+    };
+    let middle = match card.phase {
+        Phase::Failed => view! {
+            <p class="ferr" role="alert">
+                <Icon paths=FAILED_ICON />
+                <span>{t(lang, "workshop-download-failed-body")}</span>
+            </p>
+        }
+        .into_any(),
+        Phase::Loading(got) => {
+            let parts = [
+                ("got", Arg::Text(&megabytes(got, lang))),
+                ("size", Arg::Text(&size)),
+            ];
+            let progress = t_args(lang, "workshop-progress", &parts);
+            let percent = (got * 100 / RUNTIME_BYTES).min(100);
+            view! {
+                <p>{t(lang, "workshop-download-body")}</p>
+                <div class="pbar" role="progressbar" aria-labelledby="dl-t" aria-valuemin="0"
+                    aria-valuemax="100" aria-valuenow=percent.to_string()
+                    aria-valuetext=progress.clone()>
+                    <i style=format!("width:{percent}%")></i>
+                </div>
+                <p class="pval">{progress}</p>
+            }
+            .into_any()
+        }
+        Phase::Ask => view! { <p>{t(lang, "workshop-download-body")}</p> }.into_any(),
+    };
+    let loading = matches!(card.phase, Phase::Loading(_));
+    let mobile = (!loading && !wide()).then(|| {
+        view! {
+            <p class="mobw">
+                <Icon paths=PHONE_ICON />
+                <span>{t(lang, "workshop-download-mobile")}</span>
+            </p>
+        }
+    });
+    // The button that goes on; there is none while it downloads.
+    let go_key = match card.phase {
+        Phase::Ask => Some("workshop-download"),
+        Phase::Failed => Some("workshop-retry"),
+        Phase::Loading(_) => None,
+    };
+    let then = card.then;
+    let go = go_key.map(|key| {
+        view! {
+            <button class="btn primary" type="button" on:click=move |_| ws.accept(then.clone())>
+                <Icon paths=DOWNLOAD_ICON />
+                {t(lang, key)}
+            </button>
+        }
+    });
+    let cancel_key = if loading {
+        "build-cancel"
+    } else {
+        "workshop-not-now"
+    };
+    view! {
+        <div class="scrim2" on:click=close></div>
+        <div class="cfm dlp" role="dialog" aria-modal="true" aria-labelledby="dl-t">
+            <div class="dlh">
+                <Icon paths=DOWNLOAD_ICON />
+                <h3 id="dl-t">{title}</h3>
+            </div>
+            {middle}
+            {mobile}
+            <div class="row-btns">
+                <button class="btn ghost" type="button" on:click=close>{t(lang, cancel_key)}</button>
+                {go}
+            </div>
+        </div>
+    }
+}
