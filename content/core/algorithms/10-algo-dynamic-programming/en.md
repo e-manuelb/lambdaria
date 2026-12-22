@@ -206,6 +206,66 @@ total: R$ 3500
 20 = "Changed from the one above? Then the item went in: subtract the weight and climb."
 ```
 
+```go name=knapsack.go
+package main
+
+import "fmt"
+
+func main() {
+	name := []string{"Guitar", "Radio", "Laptop"}
+	weight := []int{1, 4, 3}
+	value := []int{1500, 3000, 2000}
+	capacity, n := 4, len(name)
+	// row 0 and column 0 stay zero
+	t := make([][]int, n+1)
+	for i := range t {
+		t[i] = make([]int, capacity+1)
+	}
+	for i := 1; i <= n; i++ {
+		p := weight[i-1]
+		for w := 1; w <= capacity; w++ {
+			a := t[i-1][w] // (A) without the item
+			if p > w {
+				t[i][w] = a
+				continue
+			}
+			// (B) item + best of the leftover
+			b := value[i-1] + t[i-1][w-p]
+			t[i][w] = max(a, b)
+		}
+		fmt.Printf("%-9s", name[i-1])
+		for w := 1; w <= capacity; w++ {
+			fmt.Printf("%6d", t[i][w])
+		}
+		fmt.Println()
+	}
+	// way back: changed? the item went in
+	w := capacity
+	for i := n; i >= 1; i-- {
+		if t[i][w] != t[i-1][w] {
+			fmt.Println("take", name[i-1])
+			w -= weight[i-1]
+		}
+	}
+	fmt.Println("total: R$", t[n][capacity])
+}
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+18 = "Without this item: the best the rows above already found in this space."
+24 = "The leftover is read at i - 1: the row above has not used this item yet."
+36 = "Changed from the one above? Then the item went in: subtract the weight and climb."
+```
+
 ```panel
 kind = "table"
 title = "The recipe applied to the knapsack"
@@ -409,6 +469,71 @@ hish x fish  subseq=3 substring=3 edit=1
 19 = "Edit: pays 1, keeps the cheapest operation."
 ```
 
+```go name=words.go
+package main
+
+import "fmt"
+
+func grid(m, n int) [][]int {
+	t := make([][]int, m+1)
+	for i := range t {
+		t[i] = make([]int, n+1)
+	}
+	return t
+}
+
+func compare(sa, sb string) {
+	a, b := []rune(sa), []rune(sb)
+	m, n := len(a), len(b)
+	seq, sub, ed := grid(m, n), grid(m, n), grid(m, n)
+	for i := 0; i <= m; i++ {
+		ed[i][0] = i
+	}
+	for j := 0; j <= n; j++ {
+		ed[0][j] = j
+	}
+	longest := 0
+	for i := 1; i <= m; i++ {
+		for j := 1; j <= n; j++ {
+			diag := ed[i-1][j-1]
+			up := ed[i-1][j]
+			left := ed[i][j-1]
+			if a[i-1] == b[j-1] {
+				seq[i][j] = seq[i-1][j-1] + 1
+				sub[i][j] = sub[i-1][j-1] + 1
+				ed[i][j] = diag
+			} else {
+				seq[i][j] = max(seq[i-1][j], seq[i][j-1])
+				sub[i][j] = 0
+				ed[i][j] = 1 + min(diag, up, left)
+			}
+			longest = max(longest, sub[i][j])
+		}
+	}
+	fmt.Printf("%s x %s  subseq=%d substring=%d edit=%d\n",
+		sa, sb, seq[m][n], longest, ed[m][n])
+}
+
+func main() {
+	compare("fosh", "fish")
+	compare("fosh", "fort")
+	compare("hish", "fish")
+}
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edit=1
+fosh x fort  subseq=2 substring=2 edit=2
+hish x fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+18 = "Turning \"fos\", the start of fosh, into the empty word: 3 removals."
+34 = "Subsequence: gains no letter, but loses nothing it already had."
+35 = "Substring: the glued piece was interrupted."
+36 = "Edit: pays 1, keeps the cheapest operation."
+```
+
 ```panel
 kind = "list"
 title = "In the backend"
@@ -597,6 +722,57 @@ table cells: 16,004
 15 = "Each item is one stack level: with about a thousand items, Python raises `RecursionError`."
 ```
 
+```go name=knapsack_memo.go
+package main
+
+import "fmt"
+
+var (
+	weights = []int{1000, 4000, 3000} // g
+	values  = []int{1500, 3000, 2000}
+)
+
+type state struct{ i, w int }
+
+// best value with the first i items in w
+func best(i, w int, memo map[state]int) int {
+	if i == 0 || w == 0 {
+		return 0 // edge
+	}
+	k := state{i, w}
+	if v, ok := memo[k]; ok {
+		return v
+	}
+	p := weights[i-1]
+	r := best(i-1, w, memo) // (A)
+	if p <= w {
+		r = max(r, values[i-1]+best(i-1, w-p, memo))
+	}
+	memo[k] = r
+	return r
+}
+
+func main() {
+	capacity, n := 4000, len(weights)
+	memo := map[state]int{}
+	fmt.Println("best: R$", best(n, capacity, memo))
+	fmt.Println("states computed:", len(memo))
+	fmt.Println("table cells:", (n+1)*(capacity+1))
+}
+```
+
+```output
+best: R$ 3500
+states computed: 5
+table cells: 16004
+```
+
+```notes
+6 = "The same knapsack, in grams: the table would have 4,001 columns per row."
+18 = "Already written down? Return it without recomputing."
+22 = "Each item is one stack level: the goroutine stack grows as needed, up to 1 GB by default on 64-bit."
+```
+
 # When the table does not fit
 
 - Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
@@ -757,6 +933,59 @@ best: R$ 3500
 10 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
 12 = "Back to front, like the single row of ch. 3: each item goes in once."
 15 = "The answer: the largest v with min_weight[v] <= capacity."
+```
+
+```go name=knapsack_by_value.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	// weights in mg, values in hundreds of R$
+	weights := []int{1_000_000, 4_000_000, 3_000_000}
+	values := []int{15, 30, 20}
+	capacity := 4_000_000
+	total := 0
+	for _, value := range values {
+		total += value
+	}
+	// minWeight[v]: smallest weight that adds up to value v
+	minWeight := make([]int, total+1)
+	for v := 1; v <= total; v++ {
+		minWeight[v] = math.MaxInt
+	}
+	for i, weight := range weights {
+		for v := total; v >= values[i]; v-- {
+			s := minWeight[v-values[i]]
+			if s == math.MaxInt {
+				continue
+			}
+			minWeight[v] = min(minWeight[v], s+weight)
+		}
+	}
+	best := 0
+	for v, p := range minWeight {
+		if p <= capacity {
+			best = v
+		}
+	}
+	fmt.Printf("columns: %d instead of %d\n", total+1, capacity+1)
+	fmt.Println("best: R$", best*100)
+}
+```
+
+```output
+columns: 66 instead of 4000001
+best: R$ 3500
+```
+
+```notes
+20 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
+23 = "Back to front, like the single row of ch. 3: each item goes in once."
+33 = "The answer: the largest v with minWeight[v] <= capacity."
 ```
 
 ## ideia.md

@@ -185,6 +185,61 @@ change 6: greedy [4, 1, 1], minimum 2
 17 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
 ```
 
+```go name=change.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func greedy(v int, coins []int) []int {
+	var given []int
+	for _, c := range coins { // largest to smallest
+		for v >= c {
+			given = append(given, c)
+			v -= c
+		}
+	}
+	return given
+}
+
+// answer key: fewest[v] = fewest coins for v
+func minimum(amount int, coins []int) int {
+	fewest := make([]int, amount+1)
+	for v := 1; v <= amount; v++ {
+		fewest[v] = math.MaxInt
+		for _, c := range coins {
+			if c <= v {
+				fewest[v] = min(fewest[v], 1+fewest[v-c])
+			}
+		}
+	}
+	return fewest[amount]
+}
+
+func test(amount int, coins []int) {
+	fmt.Printf("change %d: greedy %v, minimum %d\n",
+		amount, greedy(amount, coins), minimum(amount, coins))
+}
+
+func main() {
+	test(90, []int{100, 50, 25, 10, 5, 1})
+	test(6, []int{4, 3, 1})
+}
+```
+
+```output
+change 90: greedy [50 25 10 5], minimum 4
+change 6: greedy [4 1 1], minimum 2
+```
+
+```notes
+10 = "The coins must come from largest to smallest."
+22 = "This is **DP** (Dynamic Programming): each amount uses smaller answers. O(amount × coins). Details in the next master."
+40 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
+```
+
 # The right rule and the proof
 
 - To fit the most meetings into one room, I sort by end time and take the next one that starts when the room is already free: O(n log n), because of the sort.
@@ -382,6 +437,72 @@ Trap 2: end 3, start 3, shortest 2
 ```notes
 6 = "The sort dominates: O(n log n). The loop after it is O(n)."
 7 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
+```
+
+```go name=schedule.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type lesson struct {
+	name  string
+	start int
+	end   int
+}
+
+func schedule(lessons []lesson, rule func(lesson) int) int {
+	order := slices.Clone(lessons)
+	slices.SortStableFunc(order, func(a, b lesson) int {
+		return cmp.Compare(rule(a), rule(b))
+	})
+	freeFrom, n := 0, 0
+	for _, a := range order {
+		if a.start >= freeFrom {
+			n++
+			freeFrom = a.end
+		}
+	}
+	return n
+}
+
+func test(name string, lessons []lesson) {
+	byEnd := schedule(lessons, func(a lesson) int { return a.end })
+	byStart := schedule(lessons, func(a lesson) int { return a.start })
+	shortest := schedule(lessons, func(a lesson) int { return a.end - a.start })
+	fmt.Printf("%s: end %d, start %d, shortest %d\n",
+		name, byEnd, byStart, shortest)
+}
+
+// minutes since midnight: 8:00 = 480, 8:30 = 510
+func main() {
+	test("Trap 1", []lesson{
+		{"Talk", 480, 780},
+		{"Chemistry", 510, 570},
+		{"Physics", 570, 630},
+		{"History", 630, 690},
+		{"Geography", 690, 750},
+	})
+	test("Trap 2", []lesson{
+		{"Biology", 480, 660},
+		{"Meeting", 630, 690},
+		{"Philosophy", 660, 840},
+		{"Writing", 840, 900},
+	})
+}
+```
+
+```output
+Trap 1: end 4, start 1, shortest 4
+Trap 2: end 3, start 3, shortest 2
+```
+
+```notes
+17 = "The sort dominates: O(n log n). The loop after it is O(n)."
+22 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 ```
 
 ```panel

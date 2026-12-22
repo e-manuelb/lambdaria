@@ -206,6 +206,66 @@ total: R$ 3500
 20 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
 ```
 
+```go name=mochila.go
+package main
+
+import "fmt"
+
+func main() {
+	nome := []string{"Violao", "Radio", "Notebook"}
+	peso := []int{1, 4, 3}
+	valor := []int{1500, 3000, 2000}
+	capacidade, n := 4, len(nome)
+	// linha 0 e coluna 0 ficam com zero
+	t := make([][]int, n+1)
+	for i := range t {
+		t[i] = make([]int, capacidade+1)
+	}
+	for i := 1; i <= n; i++ {
+		p := peso[i-1]
+		for w := 1; w <= capacidade; w++ {
+			a := t[i-1][w] // (A) sem o item
+			if p > w {
+				t[i][w] = a
+				continue
+			}
+			// (B) item + melhor da sobra
+			b := valor[i-1] + t[i-1][w-p]
+			t[i][w] = max(a, b)
+		}
+		fmt.Printf("%-9s", nome[i-1])
+		for w := 1; w <= capacidade; w++ {
+			fmt.Printf("%6d", t[i][w])
+		}
+		fmt.Println()
+	}
+	// caminho de volta: mudou? o item entrou
+	w := capacidade
+	for i := n; i >= 1; i-- {
+		if t[i][w] != t[i-1][w] {
+			fmt.Println("leva", nome[i-1])
+			w -= peso[i-1]
+		}
+	}
+	fmt.Println("total: R$", t[n][capacidade])
+}
+```
+
+```output
+Violao     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violao
+total: R$ 3500
+```
+
+```notes
+18 = "Sem este item: o melhor que as linhas de cima já acharam neste espaço."
+24 = "A sobra é lida em i - 1: a linha de cima ainda não usou este item."
+36 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
+```
+
 ```panel
 kind = "table"
 title = "A receita aplicada à mochila"
@@ -409,6 +469,71 @@ hish x fish  subseq=3 substring=3 edição=1
 19 = "Edição: paga 1 e fica com a operação mais barata."
 ```
 
+```go name=palavras.go
+package main
+
+import "fmt"
+
+func tabela(m, n int) [][]int {
+	t := make([][]int, m+1)
+	for i := range t {
+		t[i] = make([]int, n+1)
+	}
+	return t
+}
+
+func comparar(sa, sb string) {
+	a, b := []rune(sa), []rune(sb)
+	m, n := len(a), len(b)
+	seq, sub, ed := tabela(m, n), tabela(m, n), tabela(m, n)
+	for i := 0; i <= m; i++ {
+		ed[i][0] = i
+	}
+	for j := 0; j <= n; j++ {
+		ed[0][j] = j
+	}
+	maior := 0
+	for i := 1; i <= m; i++ {
+		for j := 1; j <= n; j++ {
+			diag := ed[i-1][j-1]
+			cima := ed[i-1][j]
+			esq := ed[i][j-1]
+			if a[i-1] == b[j-1] {
+				seq[i][j] = seq[i-1][j-1] + 1
+				sub[i][j] = sub[i-1][j-1] + 1
+				ed[i][j] = diag
+			} else {
+				seq[i][j] = max(seq[i-1][j], seq[i][j-1])
+				sub[i][j] = 0
+				ed[i][j] = 1 + min(diag, cima, esq)
+			}
+			maior = max(maior, sub[i][j])
+		}
+	}
+	fmt.Printf("%s x %s  subseq=%d substring=%d edicao=%d\n",
+		sa, sb, seq[m][n], maior, ed[m][n])
+}
+
+func main() {
+	comparar("fosh", "fish")
+	comparar("fosh", "fort")
+	comparar("hish", "fish")
+}
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edicao=1
+fosh x fort  subseq=2 substring=2 edicao=2
+hish x fish  subseq=3 substring=3 edicao=1
+```
+
+```notes
+18 = "Transformar \"fos\", o começo de fosh, na palavra vazia custa 3 remoções."
+34 = "Subsequência: não ganha letra, mas não perde o que já tinha."
+35 = "Substring: o pedaço colado foi interrompido."
+36 = "Edição: paga 1 e fica com a operação mais barata."
+```
+
 ```panel
 kind = "list"
 title = "No backend"
@@ -597,6 +722,57 @@ células da tabela: 16.004
 15 = "Cada item é um nível de pilha: com perto de mil itens, o Python lança `RecursionError`."
 ```
 
+```go name=mochila_memo.go
+package main
+
+import "fmt"
+
+var (
+	pesos   = []int{1000, 4000, 3000} // g
+	valores = []int{1500, 3000, 2000}
+)
+
+type estado struct{ i, w int }
+
+// melhor valor com os i primeiros itens em w
+func melhor(i, w int, anotado map[estado]int) int {
+	if i == 0 || w == 0 {
+		return 0 // borda
+	}
+	k := estado{i, w}
+	if v, ok := anotado[k]; ok {
+		return v
+	}
+	p := pesos[i-1]
+	r := melhor(i-1, w, anotado) // (A)
+	if p <= w {
+		r = max(r, valores[i-1]+melhor(i-1, w-p, anotado))
+	}
+	anotado[k] = r
+	return r
+}
+
+func main() {
+	capacidade, n := 4000, len(pesos)
+	anotado := map[estado]int{}
+	fmt.Println("melhor: R$", melhor(n, capacidade, anotado))
+	fmt.Println("estados calculados:", len(anotado))
+	fmt.Println("celulas da tabela:", (n+1)*(capacidade+1))
+}
+```
+
+```output
+melhor: R$ 3500
+estados calculados: 5
+celulas da tabela: 16004
+```
+
+```notes
+6 = "A mesma mochila, em gramas: a tabela teria 4.001 colunas por linha."
+18 = "Anotado? Devolve sem recalcular."
+22 = "Cada item é um nível de pilha: a pilha da goroutine cresce conforme precisa, até 1 GB por padrão em 64 bits."
+```
+
 # Quando a tabela não cabe
 
 - Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
@@ -757,6 +933,59 @@ melhor: R$ 3500
 10 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
 12 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
 15 = "A resposta: o maior v com min_peso[v] <= capacidade."
+```
+
+```go name=mochila_por_valor.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	// pesos em mg, valores em centenas de R$
+	pesos := []int{1_000_000, 4_000_000, 3_000_000}
+	valores := []int{15, 30, 20}
+	capacidade := 4_000_000
+	soma := 0
+	for _, valor := range valores {
+		soma += valor
+	}
+	// minPeso[v]: menor peso que soma valor v
+	minPeso := make([]int, soma+1)
+	for v := 1; v <= soma; v++ {
+		minPeso[v] = math.MaxInt
+	}
+	for i, peso := range pesos {
+		for v := soma; v >= valores[i]; v-- {
+			s := minPeso[v-valores[i]]
+			if s == math.MaxInt {
+				continue
+			}
+			minPeso[v] = min(minPeso[v], s+peso)
+		}
+	}
+	melhor := 0
+	for v, p := range minPeso {
+		if p <= capacidade {
+			melhor = v
+		}
+	}
+	fmt.Printf("colunas: %d em vez de %d\n", soma+1, capacidade+1)
+	fmt.Println("melhor: R$", melhor*100)
+}
+```
+
+```output
+colunas: 66 em vez de 4000001
+melhor: R$ 3500
+```
+
+```notes
+20 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+23 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+33 = "A resposta: o maior v com minPeso[v] <= capacidade."
 ```
 
 ## ideia.md
