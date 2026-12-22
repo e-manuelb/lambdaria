@@ -5,9 +5,12 @@ name: lambdaria
 # check run per stage under that name, which is what Lambdaria reads when
 # you press "Check my CI".
 #
-# Incidents work the same way: an issue of this repository labelled
-# `lambdaria-incident:<id>`, open or closed, turns that incident's suite on,
-# in a job named exactly `lambdaria / incident-<id>`. Closed issues count
+# Incidents work the same way: an issue of this repository, open or closed,
+# turns an incident's suite on, in a job named exactly
+# `lambdaria / incident-<id>`. The issue has the label
+# `lambdaria-incident:<id>`, or the marker `<!-- lambdaria-incident:<id> -->`
+# in its text; the marker counts only if the repository's owner opened the
+# issue, so only the label counts in an organization's repository. Closed issues count
 # too, so the push that closes one still runs its suite, and a fixed
 # incident stays as a regression test.
 #
@@ -206,7 +209,7 @@ jobs:
           suites-path: ${{ inputs.suites_path }}
 
   # Which incidents are on, as a JSON list such as `["slow-database"]`: the
-  # suites the pinned tag has whose label some issue carries.
+  # suites the pinned tag has that some issue asks for, by label or marker.
   incidents:
     name: incidents
     runs-on: ubuntu-latest
@@ -221,29 +224,17 @@ jobs:
           LAMBDARIA_SUITES_PATH: ${{ inputs.suites_path }}
         run: scripts/fetch-suites.sh
 
-      # Reading issues is all this needs (`issues: read`). Only the label
-      # names are read, and only to compare them with the suites' own ids:
-      # no text of an issue reaches a command.
+      # Reading issues is all this needs (`issues: read`). The text of an
+      # issue is untrusted: the script reads it as data only, and nothing of
+      # it may be written here with an expression.
       - name: List the incidents turned on
         id: list
         env:
           GH_TOKEN: ${{ github.token }}
+        # Two lines, so a failing script fails the step.
         run: |
-          # The API's list of issues has pull requests too: left out.
-          labels=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" \
-            --jq '.[] | select(has("pull_request") | not) | .labels[].name')
-          active=()
-          for suite in stage-tests/tests/incident_*.rs; do
-            [ -f "$suite" ] || continue
-            id=$(basename "$suite" .rs)
-            id=${id#incident_}
-            id=${id//_/-}
-            if grep -qxF "lambdaria-incident:$id" <<< "$labels"; then
-              active+=("\"$id\"")
-            fi
-          done
-          list=$(IFS=,; echo "${active[*]-}")
-          echo "active=[$list]" >> "$GITHUB_OUTPUT"
+          active=$(scripts/active-incidents.sh)
+          echo "active=$active" >> "$GITHUB_OUTPUT"
 
   # One job per incident that is on; none when there is none.
   incident:
