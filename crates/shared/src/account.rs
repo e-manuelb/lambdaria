@@ -11,7 +11,7 @@ use crate::text::strip_invisible;
 
 /// The version of the terms of use and privacy policy a profile must
 /// accept. Raising it makes `POST /me/profile` refuse the old version.
-pub const TERMS_VERSION: &str = "2026-12-04";
+pub const TERMS_VERSION: &str = "2026-12-22";
 
 /// Fewest characters in a display name.
 pub const MIN_DISPLAY_NAME_CHARS: usize = 2;

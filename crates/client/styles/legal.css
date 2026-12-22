@@ -1,7 +1,7 @@
 /* A legal page covers the whole window and scrolls by itself: the
    header with the logo, "Back to the game", the title, the date,
-   the draft notice in a dashed box, and the text in a column of
-   550 px (about 68 characters of 17 px text). */
+   and the text in a column of 550 px (about 68 characters of
+   17 px text). */
 .legal {
   position: fixed;
   inset: 0;
@@ -83,30 +83,6 @@
   margin: 0 0 18px;
   font: 15px/1.4 system-ui, sans-serif;
   color: #cfc8dc;
-}
-.legal .draft {
-  margin: 0 0 22px;
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 2px dashed #b8962e;
-  background: rgba(255, 215, 94, 0.08);
-  color: #ffe7a3;
-  font: 600 16px/1.45 system-ui, sans-serif;
-}
-.legal .draft svg {
-  width: 22px;
-  height: 22px;
-  flex: none;
-}
-.legal .draft p {
-  margin: 0;
-  color: inherit;
-}
-.legal .draft span {
-  display: block;
 }
 .legal h2 {
   margin: 34px 0 10px;

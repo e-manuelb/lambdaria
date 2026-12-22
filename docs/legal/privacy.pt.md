@@ -1,82 +1,23 @@
-Draft, not reviewed by a lawyer
-
-Rascunho, não revisado por advogado.
-
 # Política de Privacidade
 
-O Lambdaria é um jogo de navegador de código aberto para aprender a programar. Esta política explica, em palavras simples, o que guardamos sobre você e por quê.
+O Lambdaria é um jogo de navegador de código aberto para aprender a programar. Isto é o que o projeto Lambdaria guarda, e por quanto tempo.
 
-## 1. Quem é responsável
-
-Quem responde pelos seus dados (o controlador) é: **A PREENCHER PELO DONO**
-
-Contato para qualquer dúvida ou pedido sobre os seus dados: **A PREENCHER PELO DONO**
-
-## 2. Quais dados coletamos
-
-Se você entra com o GitHub, guardamos:
-
-- o seu id numérico e o seu login do GitHub (só informação pública);
-- o seu nome de exibição, o seu idioma (português ou inglês) e a trilha que você escolheu;
-- o visual do seu personagem;
-- a data em que você confirmou ter 16 anos ou mais e a versão dos termos que você aceitou;
-- o seu progresso nas lições;
-- as mensagens de chat que você envia;
-- as denúncias que você faz e as pessoas que você silencia ou bloqueia;
-- as suas sessões de login (guardamos só um hash embaralhado do token da sessão, nunca o token em si).
-
-**Não coletamos o seu e-mail.** O login com o GitHub não pede nenhuma permissão extra.
-
-Se você joga como convidado, não temos nada para guardar: o seu progresso fica no seu próprio navegador.
-
-## 3. Modo construção e GitHub
-
-O modo construção é só para contas; convidados não o veem. O repositório do projeto é seu: ele é público, fica na sua própria conta do GitHub e segue os termos do GitHub, não os nossos. Se você vincular um repositório de projeto no modo construção, lemos esse repositório no GitHub: apenas informação pública do repositório que você vincular, ou seja, os metadados, as execuções de verificação (check runs), as execuções de workflow e as issues. Lemos para mostrar os resultados das suas etapas e conceder as suas insígnias. Guardamos o id e o nome do repositório, a trilha, a data em que você o vinculou, o status de cada etapa e de cada incidente, e o SHA do commit e as datas desses resultados. Não guardamos o seu código. Guardamos isso até você desvincular o repositório ou excluir a sua conta, e esses dados entram em "Baixar meus dados". Para desvincular, abra o botão "Projeto" (ou aperte P), escolha a aba "Projeto", aperte "Desvincular" e confirme; isso remove o vínculo e os resultados do Lambdaria, e o repositório no GitHub não é alterado. O link do repositório só aparece no seu perfil se você ligar essa opção, que vem desligada por padrão.
-
-## 4. Por que usamos os seus dados
-
-- Para você jogar e manter o seu progresso.
-- Para o chat funcionar.
-- Para moderação: tratar denúncias e manter o jogo seguro e respeitoso.
-- Para segurança: proteger a sua sessão e limitar abusos, como spam.
-
-Não vendemos os seus dados e não os usamos para publicidade.
-
-## 5. Por quanto tempo guardamos
-
-- **Mensagens de chat:** 30 dias; depois são apagadas automaticamente. Guardamos por esse tempo para a moderação.
-- **Dados da conta:** até você apagar a sua conta.
-- **Sessões:** uma sessão termina em no máximo 30 dias.
-- **Backups:** fazemos um backup diário do banco de dados e guardamos cada um por 30 dias. Depois que você apaga a conta, os seus dados ainda podem existir nos backups até eles serem substituídos, em no máximo 30 dias.
-
-## 6. Denúncias
-
-Quando você denuncia uma mensagem, quem modera vê essa mensagem e até 20 mensagens enviadas antes dela na mesma sala, nos 30 minutos anteriores. Copiamos essas mensagens para dentro da denúncia, para que a moderação tenha o contexto mesmo que a autoria apague a conta.
-
-As denúncias e as mensagens copiadas são apagadas após 30 dias. Se a pessoa denunciada apagar a conta, a cópia continua, sem ligação com a conta, até esse limite de 30 dias.
-
-## 7. Cookies
-
-Usamos um cookie de sessão. Ele é necessário para manter você conectado. Um cookie de curta duração também é usado durante o próprio login com o GitHub, para protegê-lo.
-
-Não usamos rastreamento, anúncios nem cookies de análise.
-
-## 8. Onde ficam os seus dados
-
-O servidor do jogo e o banco de dados ficam em São Paulo, no Brasil. Os backups ficam no Cloudflare R2.
-
-## 9. Os seus direitos
-
-Pela LGPD brasileira e pelo GDPR europeu, você pode, em palavras simples: saber o que guardamos sobre você, receber uma cópia, corrigir, pedir a exclusão e se opor ao uso. Você também pode reclamar à autoridade de proteção de dados do seu país.
-
-- **Baixar os seus dados:** menu da conta, "Baixar meus dados".
-- **Apagar a sua conta:** menu da conta, "Excluir minha conta". Isso remove a sua conta e tudo o que ela possui, inclusive as suas mensagens.
-- **Qualquer outro pedido:** fale com o controlador, veja a seção 1.
-
-## 10. Idade
-
-O Lambdaria é para quem tem 16 anos ou mais. Se você for mais jovem, por favor não use o jogo.
-
-## 11. Mudanças nesta política
-
-Podemos mudar esta política. Quando isso acontecer, a nova versão aparece nesta página. Se a mudança for importante, avisaremos no jogo e podemos pedir que você aceite os termos de novo.
+- **Jogando como convidado:** o seu progresso fica no seu próprio navegador, e cada capítulo concluído ou chefe vencido vale por 30 dias. Não criamos conta para você e não salvamos nada sobre você no nosso servidor.
+- **O seu navegador:** ele guarda as suas preferências (como o tema e as ilhas que você visitou) e os exercícios que você marcou como feitos, até você limpar os dados do site.
+- **Conta do GitHub:** o seu id e o seu login do GitHub, nunca o seu e-mail nem a sua senha, e a data em que a conta foi criada, até você excluir a conta.
+- **Perfil:** o seu nome de exibição, idioma, trilha e o visual do seu personagem, até você excluir a conta.
+- **Idade e termos:** quando você confirmou ter 16 anos ou mais, a versão dos termos que você aceitou e quando, até você excluir a conta.
+- **Lições:** os capítulos que você concluiu, os chefes que você venceu e o seu calendário de revisão, até você excluir a conta.
+- **Mensagens de chat:** 30 dias, ou até você excluir a conta, se isso vier antes.
+- **Denúncias:** quem fez, quem foi denunciado, a sala, o que foi escrito na denúncia e uma cópia da mensagem denunciada e das anteriores a ela (ou das últimas mensagens da sala, se nenhuma foi escolhida), por 30 dias depois da denúncia. A moderação lê a denúncia. Se você excluir a conta, as denúncias que você fez são apagadas; as denúncias sobre você, e as suas mensagens copiadas em denúncias de outras pessoas, continuam até o fim desses 30 dias, sem ligação com a sua conta.
+- **Pessoas silenciadas e bloqueadas:** quem você silenciou e bloqueou, até você desfazer ou uma das duas contas ser excluída.
+- **Silenciamentos e banimentos que você recebe:** a regra, a mensagem da moderação e as datas. Hoje nada os apaga automaticamente, e eles continuam depois que você exclui a conta, sem ligação com ela.
+- **Histórico da moderação:** quando alguém da moderação abre ou decide uma denúncia, aplica ou retira um silenciamento ou banimento, ou alguém entra na moderação ou sai dela, registramos quem fez, sobre quem, o quê e quando. Hoje nada apaga esse histórico automaticamente; a ligação com uma conta excluída é removida.
+- **Função de moderação:** se você passar a fazer parte da moderação, guardamos isso até a função ser retirada ou a sua conta ser excluída.
+- **Projeto do GitHub vinculado:** o id, o nome, o branch principal e a trilha, quando você o vinculou, se o seu perfil o mostra e os resultados que lemos no GitHub (situação, commit, número da issue e datas), nunca o seu código, até você desvincular o projeto ou excluir a conta.
+- **Sessão de login:** um cookie mantém você conectado, por até 30 dias, e guardamos um código embaralhado da sessão com as datas dela. Sair da conta apaga esse código; um código vencido é apagado na próxima vez que você entra, ou junto com a conta. Um segundo cookie, que dura 10 minutos, é usado enquanto você entra com o GitHub.
+- **Sem anúncios e sem rastreamento:** o jogo não tem anúncios, rastreamento nem análise de uso.
+- **Backups:** fazemos uma cópia diária do banco de dados e apagamos cada cópia quando ela passa de 30 dias. O que foi apagado pode continuar em uma cópia até lá.
+- **Uma cópia dos seus dados:** "Baixar meus dados", no menu da conta. Ela deixa de fora o que é de outras pessoas, e também as denúncias sobre você e o histórico da moderação sobre você.
+- **Apagar os seus dados:** "Excluir minha conta", no menu da conta, apaga a sua conta e o que pertence a ela. As linhas acima dizem o que continua, e por quanto tempo.
+- **Contato:** privacy@lambdaria.dev. Se você escrever para nós, veremos o seu endereço de e-mail.
