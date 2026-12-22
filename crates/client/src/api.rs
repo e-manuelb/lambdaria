@@ -18,7 +18,9 @@ use lambdaria_shared::Lang;
 use lambdaria_shared::account::{
     MAX_DISPLAY_NAME_CHARS, MIN_DISPLAY_NAME_CHARS, NameError, TERMS_VERSION, Track,
 };
-use lambdaria_shared::build::{BuildProfile, BuildScreen, CheckRefused, LinkRefused, ProjectView};
+use lambdaria_shared::build::{
+    BuildProfile, BuildScreen, CheckRefused, IncidentOffer, LinkRefused, OfferRefused, ProjectView,
+};
 use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
@@ -368,6 +370,34 @@ pub fn project_answer(status: u16, body: &str) -> Result<ProjectView, BuildRefus
         .map_or(Err(BuildRefusal::Failed(ApiError::Status(status))), Err)
 }
 
+/// Why an offer (`POST /me/build/incident/offer`) gave no page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OfferFailure {
+    /// The server refused it, and said why.
+    Refused(OfferRefused),
+    /// No usable answer.
+    Failed(ApiError),
+}
+
+/// Reads the answer of `POST /me/build/incident/offer`.
+pub fn offer_answer(status: u16, body: &str) -> Result<IncidentOffer, OfferFailure> {
+    if status == 200 {
+        return serde_json::from_str(body).map_err(|_| OfferFailure::Failed(ApiError::BadBody));
+    }
+    // Book ch. 6 (match on `Result`): a body that is a refusal is one;
+    // anything else (404 without a project, 500) has only its status.
+    match serde_json::from_str(body) {
+        Ok(refused) => Err(OfferFailure::Refused(refused)),
+        Err(_) => Err(OfferFailure::Failed(ApiError::Status(status))),
+    }
+}
+
+/// The body of `POST /me/build/incident/offer`: the project's track and
+/// the incident's id.
+pub fn offer_body(track: ContentTrack, id: &str) -> String {
+    serde_json::json!({ "track": track, "id": id }).to_string()
+}
+
 /// The body of `POST /me/build/link`: the track and the pasted address,
 /// as typed (the server reads it with `parse_repo_url`).
 pub fn link_body(track: ContentTrack, url: &str) -> String {
@@ -395,7 +425,7 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 
 pub use browser::{
     build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
-    get_build_profile, get_me, get_public, remove_block, save_profile, sign_out,
+    get_build_profile, get_me, get_public, offer_incident, remove_block, save_profile, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -406,9 +436,10 @@ mod browser {
     use web_sys::{Request, RequestCredentials, RequestInit, Response};
 
     use super::{
-        ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow, Me,
-        MeAnswer, ProfileRefusal, ProjectView, blocks_answer, build_answer, build_profile_answer,
-        claim_answer, done, me_answer, profile_refusal, project_answer,
+        ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow,
+        IncidentOffer, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView, blocks_answer,
+        build_answer, build_profile_answer, claim_answer, done, me_answer, offer_answer,
+        profile_refusal, project_answer,
     };
 
     /// `GET {base}/me`.
@@ -490,6 +521,16 @@ mod browser {
             .await
             .map_err(BuildRefusal::Failed)?;
         project_answer(status, &text)
+    }
+
+    /// `POST {base}/me/build/incident/offer` with `body` (`offer_body`):
+    /// GitHub's new-issue page for that incident, or why not.
+    pub async fn offer_incident(base: &str, body: &str) -> Result<IncidentOffer, OfferFailure> {
+        let url = format!("{base}/me/build/incident/offer");
+        let (status, text) = request("POST", &url, Some(body))
+            .await
+            .map_err(OfferFailure::Failed)?;
+        offer_answer(status, &text)
     }
 
     /// `POST {base}/me/build/{route}` (`"unlink"` or `"visibility"`) with
@@ -779,6 +820,45 @@ mod tests {
         let body: serde_json::Value =
             serde_json::from_str(&track_body(ContentTrack::Python)).unwrap();
         assert_eq!(body, serde_json::json!({ "track": "python" }));
+    }
+
+    #[test]
+    fn offer_answers() {
+        assert_eq!(
+            offer_answer(200, r#"{"url":"https://github.com/a/b/issues/new"}"#),
+            Ok(IncidentOffer {
+                url: "https://github.com/a/b/issues/new".into()
+            })
+        );
+        for (status, body, why) in [
+            (404, r#"{"kind":"no_incident"}"#, OfferRefused::NoIncident),
+            (
+                409,
+                r#"{"kind":"stage_not_passed","needs_stage":3}"#,
+                OfferRefused::StageNotPassed { needs_stage: 3 },
+            ),
+            (
+                409,
+                r#"{"kind":"already_closed"}"#,
+                OfferRefused::AlreadyClosed,
+            ),
+        ] {
+            assert_eq!(offer_answer(status, body), Err(OfferFailure::Refused(why)));
+        }
+        assert_eq!(
+            offer_answer(404, ""),
+            Err(OfferFailure::Failed(ApiError::Status(404)))
+        );
+        assert_eq!(
+            offer_answer(200, "{}"),
+            Err(OfferFailure::Failed(ApiError::BadBody))
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&offer_body(ContentTrack::Rust, "slow-db")).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({ "track": "rust", "id": "slow-db" })
+        );
     }
 
     #[test]

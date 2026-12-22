@@ -1311,7 +1311,9 @@ pub fn App() -> impl IntoView {
             // `?build=<state>` (debug.rs): a made-up account and
             // build-mode screen, and the panel in that state.
             let now = (web_sys::js_sys::Date::now() / 1000.0) as i64;
-            if let Some((screen, shops, start)) = crate::debug::build_demo(&query, now) {
+            if let Some((screen, shops, start)) =
+                crate::debug::build_demo(&query, now, lang.get_untracked())
+            {
                 if account.with_untracked(Option::is_none) {
                     account.set(Some(Account {
                         name: crate::debug::ACCOUNT_NAME.to_string(),
