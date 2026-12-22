@@ -641,8 +641,8 @@ one shared client: 1 connection
 
 ```notes
 27 = "Each TCP connection uses a different source port on the client: counting ports is counting connections."
-29 = "The calls here run one after another. With parallel calls, raise `MaxIdleConnsPerHost`: the default keeps only 2 idle connections per host."
 32 = "A new `Transport` is a new, empty pool: 8 calls, 8 connections. A `&http.Client{}` with no `Transport` would share `http.DefaultTransport`."
+37 = "The calls here run one after another. With parallel calls, raise `MaxIdleConnsPerHost`: the default keeps only 2 idle connections per host."
 ```
 
 # Deadlines and incidents
