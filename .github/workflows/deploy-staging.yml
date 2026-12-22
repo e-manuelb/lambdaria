@@ -189,12 +189,15 @@ jobs:
       # or compose's env_file could misread (a newline, `$`, quotes) stops the
       # deploy before anything is written. The allowlist pattern accepts what
       # the server accepts: empty, `*`, or numeric ids separated by commas.
+      # The owners' pattern has no `*`, as in the server: it would make every
+      # player an owner. That secret is optional: without it, nobody is one.
       - name: Upload the server settings
         if: steps.recheck.outputs.fresh == 'true'
         env:
           GH_CLIENT_ID: ${{ secrets.STAGING_GITHUB_CLIENT_ID }}
           GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
           LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
+          OWNERS: ${{ secrets.STAGING_OWNERS }}
         run: |
           # check <env var> <pattern> <secret name>
           check() {
@@ -214,10 +217,12 @@ jobs:
           check GH_CLIENT_ID '[A-Za-z0-9._-]*' STAGING_GITHUB_CLIENT_ID
           check GH_CLIENT_SECRET '[A-Za-z0-9]*' STAGING_GITHUB_CLIENT_SECRET
           check LOGIN_ALLOWLIST '[ \t]*(?:\*|[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_LOGIN_ALLOWLIST
+          check OWNERS '[ \t]*(?:[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_OWNERS
           {
             setting LAMBDARIA_GITHUB_CLIENT_ID GH_CLIENT_ID
             setting LAMBDARIA_GITHUB_CLIENT_SECRET GH_CLIENT_SECRET
             setting LAMBDARIA_LOGIN_ALLOWLIST LOGIN_ALLOWLIST
+            setting LAMBDARIA_OWNERS OWNERS
             # Not secrets. The only origin allowed to POST, open the
             # WebSocket and read the account routes with the cookie (ADR 023).
             echo "LAMBDARIA_CLIENT_ORIGIN=https://staging.lambdaria.dev"

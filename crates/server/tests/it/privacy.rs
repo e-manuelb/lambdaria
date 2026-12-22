@@ -195,6 +195,11 @@ async fn world(pool: &PgPool) -> World {
         .unwrap();
     // Ana's build project (migration 0016).
     build_rows(pool, ana).await;
+    // Moderation (migration 0017): Ana is a moderator, was once muted by
+    // Bia, and once dismissed a report by Caio.
+    moderation_rows(pool, ana, bia, None).await;
+    run(pool, "INSERT INTO moderators (account_id) VALUES ($1)", ana).await;
+    action(pool, "dismissed", ana, caio, None, None).await;
     let ana_line = message(pool, ana, "ana says hi").await;
     let bia_line = message(pool, bia, "bia private words").await;
     // Ana reports Bia; the copy holds both lines.
@@ -284,6 +289,18 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
         (
             "build_projects",
             "SELECT count(*) FROM build_projects WHERE account_id = $1",
+        ),
+        (
+            "moderators",
+            "SELECT count(*) FROM moderators WHERE account_id = $1",
+        ),
+        (
+            "sanctions",
+            "SELECT count(*) FROM sanctions WHERE account_id = $1",
+        ),
+        (
+            "mod_actions",
+            "SELECT count(*) FROM mod_actions WHERE actor_id = $1 OR target_id = $1",
         ),
     ] {
         found.push((table, count(pool, sql, id).await));
@@ -902,4 +919,117 @@ async fn delete_account_removes_build_rows(pool: PgPool) {
     // Bia's project and results stay.
     assert_eq!(count(&pool, PROJECTS, bia).await, 1);
     assert_eq!(count(&pool, RESULTS, bia_project).await, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Moderation (M9 Task 4): the export lists the account's sanctions and, for
+// a moderator, their own actions; neither says anything about anyone else.
+// ---------------------------------------------------------------------------
+
+async fn run(pool: &PgPool, sql: &'static str, id: i64) {
+    sqlx::query(sql).bind(id).execute(pool).await.unwrap();
+}
+
+/// One line of the moderation history.
+async fn action(
+    pool: &PgPool,
+    kind: &str,
+    actor: i64,
+    target: i64,
+    report: Option<i64>,
+    sanction: Option<i64>,
+) {
+    sqlx::query(
+        "INSERT INTO mod_actions (kind, actor_id, target_id, report_id, sanction_id)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(kind)
+    .bind(actor)
+    .bind(target)
+    .bind(report)
+    .bind(sanction)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A lifted mute of `target` by `moderator`, with its history row.
+async fn moderation_rows(pool: &PgPool, target: i64, moderator: i64, report: Option<i64>) {
+    let (sanction,): (i64,) = sqlx::query_as(
+        "INSERT INTO sanctions (account_id, report_id, kind, rule, message,
+                                starts_at, ends_at, lifted_at)
+         VALUES ($1, $2, 'chat_mute', 'spam', 'Please slow down.',
+                 '2026-01-01T10:00:00Z', '2026-01-02T10:00:00Z', '2026-01-01T12:00:00Z')
+         RETURNING id",
+    )
+    .bind(target)
+    .bind(report)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    action(
+        pool,
+        "sanctioned",
+        moderator,
+        target,
+        report,
+        Some(sanction),
+    )
+    .await;
+}
+
+#[sqlx::test]
+async fn export_shows_sanctions_without_moderator_or_reporter(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (moderator, moderator_cookie) = account(&pool, "Moderator", Lang::Pt, 0).await;
+    run(
+        &pool,
+        "INSERT INTO moderators (account_id) VALUES ($1)",
+        moderator,
+    )
+    .await;
+    // Bia reports Ana; the moderator opens the report and mutes Ana.
+    let about_ana = report(&pool, bia, ana, "ana spammed", &[]).await;
+    action(&pool, "viewed", moderator, ana, Some(about_ana), None).await;
+    moderation_rows(&pool, ana, moderator, Some(about_ana)).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    // The whole object, so a field added later has to be decided here.
+    let (text, export) = export_of(&app, &ana_cookie).await;
+    assert_eq!(
+        export["sanctions"],
+        serde_json::json!([{
+            "kind": "chat_mute",
+            "rule": "spam",
+            "message": "Please slow down.",
+            "starts_at": "2026-01-01T10:00:00Z",
+            "ends_at": "2026-01-02T10:00:00Z",
+            "lifted_at": "2026-01-01T12:00:00Z",
+        }])
+    );
+    assert_eq!(export["is_moderator"], false);
+    // What was done to her is not listed as an action, nor is the report.
+    assert_eq!(export["moderation_actions"], serde_json::json!([]));
+    for secret in ["Moderator", "Bia", "ana spammed", "report_id", "viewed"] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+
+    // The moderator's own export: what and when, not about whom.
+    let (text, export) = export_of(&app, &moderator_cookie).await;
+    assert_eq!(export["is_moderator"], true);
+    assert_eq!(export["sanctions"], serde_json::json!([]));
+    let actions = export["moderation_actions"].as_array().unwrap();
+    let kinds: Vec<&str> = actions
+        .iter()
+        .map(|action| action["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["viewed", "sanctioned"]);
+    for action in actions {
+        assert!(action["created_at"].as_str().unwrap().ends_with('Z'));
+        assert_eq!(action.as_object().unwrap().len(), 2, "{action}");
+    }
+    for secret in ["Ana", "Bia", "ana spammed", "Please slow down."] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
 }

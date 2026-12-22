@@ -22,6 +22,7 @@ mod chat;
 mod content;
 mod db;
 mod health;
+mod moderation_store;
 mod plaza;
 mod privacy;
 mod profile;
