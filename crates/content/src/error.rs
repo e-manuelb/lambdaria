@@ -634,6 +634,9 @@ pub enum RunError {
     Php(String),
     /// The install and the checks of the PHP examples went past their limit.
     PhpPrepareTimedOut,
+    /// A preparation step (install, build, check) wrote more than
+    /// `OUTPUT_LIMIT` and was stopped.
+    PrepareTooMuchOutput,
     /// The shell runner will not run here: as root without the CI opt-in,
     /// the opt-in without root, or a sandbox that cannot be set up; with
     /// why.
@@ -851,6 +854,11 @@ impl fmt::Display for RunError {
             }
             RunError::BadPhpExample { example, reason } => write!(f, "{example}: {reason}"),
             RunError::Php(message) => write!(f, "php: {message}"),
+            RunError::PrepareTooMuchOutput => write!(
+                f,
+                "a preparation step of the examples wrote more than {} MiB and was stopped",
+                crate::run::OUTPUT_LIMIT / (1024 * 1024)
+            ),
             RunError::PhpPrepareTimedOut => write!(
                 f,
                 "the install and the checks of the PHP examples took longer than {:?}",

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use lambdaria_shared::workshop::RunOutcome;
 use serde::Deserialize;
 
-use super::python::{PythonRunner, clean_process, inherited_names};
+use super::python::{PythonRunner, clean_process};
 use super::{Outcome, TIMEOUT, run_with_timeout};
 use crate::error::RunError;
 use crate::workshop::Exercise;
@@ -197,7 +197,7 @@ impl WorkshopRunner {
         let answer = folder.join("answer.json");
         // `-I` keeps the script's folder and the user's settings out of the
         // import path; `-B` writes no bytecode.
-        let mut process = clean_process(&self.env, "python3", &inside, &inherited_names());
+        let mut process = clean_process(&self.env, "python3", &inside);
         process.args(["-I", "-B"]);
         for (name, text) in [
             ("driver.py", DRIVER),
@@ -218,6 +218,11 @@ impl WorkshopRunner {
         )?;
         let stderr = match outcome {
             Outcome::TimedOut => return Ok(Run::Ended(RunOutcome::Timeout)),
+            Outcome::TooMuchOutput => {
+                return Ok(Run::Ended(RunOutcome::Error {
+                    message: "the program wrote too much output and was stopped".to_string(),
+                }));
+            }
             Outcome::Finished { stderr, .. } => stderr,
         };
         // Book ch. 9 (error handling): a missing or cut answer is not an

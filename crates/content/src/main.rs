@@ -578,16 +578,26 @@ fn run_examples(
                 };
                 eprintln!("TIMEOUT {place} ({}): over {limit}", example.file_name);
             }
+            Verdict::TooMuchOutput => {
+                failed += 1;
+                eprintln!(
+                    "TOO MUCH OUTPUT {place} ({}): more than {} MiB on stdout or stderr; the program was stopped",
+                    example.file_name,
+                    run::OUTPUT_LIMIT / (1024 * 1024)
+                );
+            }
             Verdict::Mismatch {
                 code,
+                expected_exit,
                 expected,
                 actual,
                 stderr,
             } => {
                 failed += 1;
                 eprintln!(
-                    "MISMATCH {place} ({}), exit code {code:?}",
-                    example.file_name
+                    "MISMATCH {place} ({}): {}",
+                    example.file_name,
+                    expected_exit.against(*code)
                 );
                 eprintln!("  expected:\n{}", indent(expected));
                 eprintln!("  actual:\n{}", indent(actual));

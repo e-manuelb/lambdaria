@@ -88,6 +88,10 @@ jobs:
       - name: Test the deploy guard script
         run: .github/scripts/deploy-gate-test.sh
 
+      # The image push of deploy-staging, with a fake `docker` that hangs.
+      - name: Test the image push step
+        run: .github/scripts/push-image-test.sh
+
       # Installs the toolchain set in rust-toolchain.toml, with rustfmt,
       # clippy and the wasm32-unknown-unknown target.
       - name: Install Rust toolchain

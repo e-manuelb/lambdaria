@@ -49,6 +49,7 @@
 //! the same way, but only has to finish cleanly: its output is not compared.
 
 mod cache;
+mod child;
 pub mod csharp;
 pub mod go;
 pub mod java;
@@ -62,6 +63,7 @@ pub mod workshop;
 
 use std::fmt;
 use std::fs::{self, File};
+use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -238,6 +240,7 @@ pub enum Verdict {
     Mismatch {
         /// The exit code; `None` if the program was killed by a signal.
         code: Option<i32>,
+        expected_exit: Exit,
         expected: String,
         actual: String,
         /// The program's stderr, to explain a compile error or a crash.
@@ -250,6 +253,8 @@ pub enum Verdict {
     /// The program ran longer than `TIMEOUT` (or a Rust build went past the
     /// build limit) and was stopped.
     TimedOut,
+    /// Stopped for writing more than `OUTPUT_LIMIT`.
+    TooMuchOutput,
     /// A listed example whose output varies by machine finished cleanly;
     /// its output was not compared. A warning.
     Varies {
@@ -261,7 +266,10 @@ impl Verdict {
     /// Whether this verdict fails the check. `NeedsNewerJava` and `Varies`
     /// are only warnings.
     pub fn fails(&self) -> bool {
-        matches!(self, Verdict::Mismatch { .. } | Verdict::TimedOut)
+        matches!(
+            self,
+            Verdict::Mismatch { .. } | Verdict::TimedOut | Verdict::TooMuchOutput
+        )
     }
 }
 
@@ -274,6 +282,48 @@ pub enum Outcome {
         stderr: String,
     },
     TimedOut,
+    /// Stopped because stdout or stderr passed `OUTPUT_LIMIT`.
+    TooMuchOutput,
+}
+
+/// The most a run may write to stdout, or to stderr. A recorded output is a
+/// few kilobytes; the room is for the logs of `cargo`, `npm` and `dotnet`.
+pub const OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
+
+/// The exit code a recorded output asks for.
+// Book ch. 6 (enums with data): "this code", "any failure" and "not part of
+// the rule" are three different things, which one `i32` could not say.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Exit {
+    Any,
+    Code(i32),
+    Failure,
+}
+
+impl Exit {
+    /// Whether a program that ended with `code` followed the rule.
+    pub fn allows(self, code: Option<i32>) -> bool {
+        match self {
+            Exit::Any => true,
+            Exit::Code(expected) => code == Some(expected),
+            // Book ch. 6 (`Option`): `is_some_and` is false for `None`.
+            Exit::Failure => code.is_some_and(|code| code != 0),
+        }
+    }
+
+    /// The sentence of a mismatch: what was expected and what came.
+    pub fn against(self, code: Option<i32>) -> String {
+        let actual = match code {
+            Some(code) => format!("exit code {code}"),
+            None => "no exit code (killed by a signal)".to_string(),
+        };
+        match self {
+            Exit::Any => format!("the output differs ({actual})"),
+            _ if self.allows(code) => format!("the output differs ({actual}, as expected)"),
+            Exit::Code(expected) => format!("expected exit code {expected}, got {actual}"),
+            Exit::Failure => format!("expected a non-zero exit code, got {actual}"),
+        }
+    }
 }
 
 /// What a runner reads from a finished run, for `judge`.
@@ -284,6 +334,8 @@ pub struct Reading {
     /// Whether the run ended as the recorded output says (for example, exit
     /// code 101 for a Rust panic). A match needs it.
     pub ends_as_recorded: bool,
+    /// The exit code that rule asks for, for the mismatch report.
+    pub expected_exit: Exit,
     /// Whether the run finished cleanly, for a listed (`varies`) example.
     pub clean: bool,
 }
@@ -454,7 +506,8 @@ fn collect_file(
 }
 
 /// Runs `command` with its stdout and stderr going to the files `stdout`
-/// and `stderr`, and stops it after `timeout`.
+/// and `stderr`, stopping it after `timeout` or past `OUTPUT_LIMIT`. Nothing
+/// it started outlives it.
 ///
 /// Writing to files instead of pipes means nobody has to read while the
 /// program runs (a full pipe would block it), so a simple wait loop on this
@@ -465,47 +518,49 @@ pub fn run_with_timeout(
     stderr: &Path,
     timeout: Duration,
 ) -> Result<Outcome, RunError> {
-    wait_with_timeout(command, stdout, stderr, timeout, Stop::Child)
+    let create = |path: &Path| File::create(path).map_err(|err| RunError::io(path, &err));
+    let ended = wait_contained(
+        command,
+        [create(stdout)?, create(stderr)?],
+        [stdout, stderr],
+        timeout,
+    )?;
+    let code = match ended {
+        Ended::Exited(code) => code,
+        Ended::TimedOut => return Ok(Outcome::TimedOut),
+        Ended::TooMuchOutput => return Ok(Outcome::TooMuchOutput),
+    };
+    match (read_limited(stdout)?, read_limited(stderr)?) {
+        (Some(stdout), Some(stderr)) => Ok(Outcome::Finished {
+            code,
+            stdout,
+            stderr,
+        }),
+        _ => Ok(Outcome::TooMuchOutput),
+    }
 }
 
-/// `run_with_timeout` for a command that starts the program as a child of its
-/// own (`dotnet run` does): the command gets a process group of its own, and
-/// a timeout kills the whole group.
-pub fn run_group_with_timeout(
-    mut command: Command,
-    stdout: &Path,
-    stderr: &Path,
-    timeout: Duration,
-) -> Result<Outcome, RunError> {
-    // Book ch. 10 (traits): `process_group` comes from the `CommandExt`
-    // trait, so the method exists only where the trait is imported.
-    command.process_group(0);
-    wait_with_timeout(command, stdout, stderr, timeout, Stop::Group)
+/// How `wait_contained` saw a program end.
+enum Ended {
+    Exited(Option<i32>),
+    TimedOut,
+    TooMuchOutput,
 }
 
-/// `run_group_with_timeout` that also kills the group when the program ends
-/// by itself, so nothing it started outlives it.
-pub fn run_contained_with_timeout(
-    mut command: Command,
-    stdout: &Path,
-    stderr: &Path,
-    timeout: Duration,
-) -> Result<Outcome, RunError> {
-    command.process_group(0);
-    wait_with_timeout(command, stdout, stderr, timeout, Stop::GroupAlways)
-}
-
-/// What a timeout kills.
-// Book ch. 6 (enums): a named choice reads better at the call than a `bool`.
-#[derive(Debug, Clone, Copy)]
-enum Stop {
-    /// Only the program that was started.
-    Child,
-    /// Its whole process group.
-    Group,
-    /// Its whole process group, and again whatever is left of it when the
-    /// program ends by itself.
-    GroupAlways,
+/// The text of an output file, or `None` when it is over `OUTPUT_LIMIT`.
+/// Never holds more than the limit (and one byte) in memory.
+fn read_limited(path: &Path) -> Result<Option<String>, RunError> {
+    let failed = |err: std::io::Error| RunError::io(path, &err);
+    let mut bytes = Vec::new();
+    // Book ch. 10 (traits): `take` comes from the `Read` trait and wraps the
+    // file in a reader that ends after that many bytes.
+    File::open(path)
+        .map_err(failed)?
+        .take(OUTPUT_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    let fits = bytes.len() as u64 <= OUTPUT_LIMIT;
+    Ok(fits.then(|| String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 /// Kills every process of the group `group` with `SIGKILL`. A group with
@@ -527,48 +582,51 @@ fn kill_group(group: u32) -> Result<(), RunError> {
     }
 }
 
-fn wait_with_timeout(
+/// Starts `command` in a process group of its own, with `outputs` as its
+/// stdout and stderr, and waits while watching the clock and the size of
+/// `files`. The whole group is killed at the end, however it ends, so a
+/// background job or a build server cannot stay behind.
+fn wait_contained(
     mut command: Command,
-    stdout: &Path,
-    stderr: &Path,
+    outputs: [File; 2],
+    files: [&Path; 2],
     timeout: Duration,
-    stop: Stop,
-) -> Result<Outcome, RunError> {
-    let out_file = File::create(stdout).map_err(|err| RunError::io(stdout, &err))?;
-    let err_file = File::create(stderr).map_err(|err| RunError::io(stderr, &err))?;
+) -> Result<Ended, RunError> {
     let program = command.get_program().to_string_lossy().into_owned();
+    let spawn_error = |err: std::io::Error| RunError::Spawn {
+        program: program.clone(),
+        message: err.to_string(),
+    };
+    // Book ch. 8 (arrays): a `[File; 2]` can be taken apart into two
+    // bindings, which each `Stdio` then owns.
+    let [out, err] = outputs;
+    // Book ch. 10 (traits): `process_group` comes from the `CommandExt`
+    // trait, so the method exists only where the trait is imported. With 0
+    // the program leads a new group, and what it starts joins it.
     let mut child = command
+        .process_group(0)
         .stdin(Stdio::null())
-        .stdout(out_file)
-        .stderr(err_file)
+        .stdout(out)
+        .stderr(err)
         .spawn()
-        .map_err(|err| RunError::Spawn {
-            program: program.clone(),
-            message: err.to_string(),
-        })?;
+        .map_err(spawn_error)?;
+    let too_big = || {
+        files
+            .iter()
+            .any(|path| fs::metadata(path).is_ok_and(|file| file.len() > OUTPUT_LIMIT))
+    };
     let started = Instant::now();
-    let status = loop {
+    let ended = loop {
         // `try_wait` returns at once: `Some(status)` if the program has
         // ended, `None` if it is still running.
-        let finished = child.try_wait().map_err(|err| RunError::Spawn {
-            program: program.clone(),
-            message: err.to_string(),
-        })?;
-        if let Some(status) = finished {
-            break status;
+        if let Some(status) = child.try_wait().map_err(spawn_error)? {
+            break Ended::Exited(status.code());
+        }
+        if too_big() {
+            break Ended::TooMuchOutput;
         }
         if started.elapsed() >= timeout {
-            let killed = match stop {
-                Stop::Child => Ok(()),
-                Stop::Group | Stop::GroupAlways => kill_group(child.id()),
-            };
-            // Also kill the program itself, so `wait` cannot block when the
-            // group kill failed. Ignoring these results is deliberate: it
-            // may have ended already, which is fine.
-            let _ = child.kill();
-            let _ = child.wait();
-            killed?;
-            return Ok(Outcome::TimedOut);
+            break Ended::TimedOut;
         }
         // Book ch. 16 (threads): `thread::sleep` pauses only the current
         // thread. The timeout is this thread's own clock: a second
@@ -577,20 +635,16 @@ fn wait_with_timeout(
         // process anyway, so polling every few milliseconds is simpler.
         thread::sleep(POLL);
     };
-    // Before reading, so a process left behind cannot write any more.
-    if let Stop::GroupAlways = stop {
-        kill_group(child.id())?;
+    let killed = kill_group(child.id());
+    if !matches!(ended, Ended::Exited(_)) {
+        // Also kill the program itself, so `wait` cannot block when the
+        // group kill failed. Ignoring these results is deliberate: it may
+        // have ended already, which is fine.
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    let read = |path: &Path| {
-        fs::read(path)
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .map_err(|err| RunError::io(path, &err))
-    };
-    Ok(Outcome::Finished {
-        code: status.code(),
-        stdout: read(stdout)?,
-        stderr: read(stderr)?,
-    })
+    killed?;
+    Ok(ended)
 }
 
 /// The database of the example at `index`, on the server of `DATABASE_URL`.
@@ -652,6 +706,7 @@ pub fn judge(
 ) -> Verdict {
     match outcome {
         Outcome::TimedOut => Verdict::TimedOut,
+        Outcome::TooMuchOutput => Verdict::TooMuchOutput,
         Outcome::Finished {
             code,
             stdout,
@@ -670,6 +725,7 @@ pub fn judge(
                 None if reading.ends_as_recorded && reading.actual == expected => Verdict::Match,
                 _ => Verdict::Mismatch {
                     code,
+                    expected_exit: reading.expected_exit,
                     expected,
                     actual: reading.actual,
                     stderr,
@@ -908,6 +964,108 @@ mod tests {
             })
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A scratch folder with a command's two output files.
+    #[cfg(unix)]
+    fn run_shell(name: &str, script: &str) -> Outcome {
+        let dir = env::temp_dir().join(format!("lambdaria-{name}-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        let outcome = run_with_timeout(
+            command,
+            &dir.join("out"),
+            &dir.join("err"),
+            Duration::from_secs(20),
+        );
+        fs::remove_dir_all(&dir).unwrap();
+        outcome.unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_over_the_limit_stops_the_program() {
+        // `yes` writes for ever, on either stream.
+        for script in ["yes", "yes >&2"] {
+            let started = Instant::now();
+            let outcome = run_shell("flood", script);
+            assert!(matches!(outcome, Outcome::TooMuchOutput), "{script}");
+            assert!(started.elapsed() < Duration::from_secs(15), "{script}");
+        }
+        // A program that ends by itself after writing too much.
+        let script = format!("head -c {} /dev/zero", OUTPUT_LIMIT + 1);
+        assert!(matches!(
+            run_shell("flood-end", &script),
+            Outcome::TooMuchOutput
+        ));
+        let verdict = judge(Outcome::TooMuchOutput, "", None, |_, _, _| unreachable!());
+        assert_eq!(verdict, Verdict::TooMuchOutput);
+        assert!(verdict.fails());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_background_process_does_not_outlive_the_program() {
+        let Outcome::Finished { stdout, .. } = run_shell("orphan", "sleep 30 & echo $!") else {
+            panic!("the script ends at once");
+        };
+        let pid: i32 = stdout.trim().parse().unwrap();
+        let alive = || {
+            // A killed process may wait a moment to be collected (`Z`).
+            let output = Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid.to_string()])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            !state.is_empty() && !state.starts_with('Z')
+        };
+        let started = Instant::now();
+        while alive() && started.elapsed() < Duration::from_secs(5) {
+            thread::sleep(POLL);
+        }
+        assert!(!alive(), "process {pid} is still running");
+    }
+
+    #[test]
+    fn a_wrong_exit_code_names_the_expected_and_the_actual_one() {
+        let finished = Outcome::Finished {
+            code: Some(3),
+            stdout: "hi\n".to_string(),
+            stderr: String::new(),
+        };
+        let verdict = judge(finished, "hi", None, |code, stdout, stderr| {
+            python::read(python::Mode::Run, code, stdout, stderr, "hi")
+        });
+        let Verdict::Mismatch {
+            code,
+            expected_exit,
+            ..
+        } = verdict
+        else {
+            panic!("exit code 3 must not match");
+        };
+        assert_eq!(
+            expected_exit.against(code),
+            "expected exit code 0, got exit code 3"
+        );
+        assert_eq!(
+            Exit::Failure.against(Some(0)),
+            "expected a non-zero exit code, got exit code 0"
+        );
+        assert_eq!(
+            Exit::Code(1).against(None),
+            "expected exit code 1, got no exit code (killed by a signal)"
+        );
+        // Only the text differs: the code is not the complaint.
+        assert_eq!(
+            Exit::Code(0).against(Some(0)),
+            "the output differs (exit code 0, as expected)"
+        );
+        assert_eq!(
+            Exit::Any.against(Some(2)),
+            "the output differs (exit code 2)"
+        );
     }
 
     /// The examples of a fixture tree under `tests/fixtures`, in `lang`, as

@@ -27,16 +27,16 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
 use std::os::unix::fs::chown;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::error::RunError;
 
-use super::kill_group;
-use super::{Example, Outcome, POLL, Reading, Runner, RunnerKind, Verdict, judge, normalize};
+use super::Exit;
+use super::child;
+use super::{Ended, read_limited, wait_contained};
+use super::{Example, Outcome, Reading, Runner, RunnerKind, Verdict, judge, normalize};
 
 /// The bash release the outputs are recorded with (Ubuntu 24.04's).
 pub const BASH_RELEASE: &str = "5.2";
@@ -273,17 +273,17 @@ pub fn command(sandbox: &Sandbox, lab: &Path, file: &str, user: &str) -> Command
     let bash = ["bash", "--noprofile", "--norc", "-c", UMASK_THEN_RUN, file];
     let mut command = match sandbox {
         Sandbox::Isolated { user } => {
-            let mut command = Command::new("unshare");
+            let mut command = child::command("unshare", &[]);
             command.args(["--net", "--", "setpriv", "--reuid", user, "--regid", user]);
             command.args(["--init-groups", "--"]);
             command
         }
         Sandbox::Local { no_network: true } => {
-            let mut command = Command::new("unshare");
+            let mut command = child::command("unshare", &[]);
             command.args(["--net", "--map-current-user", "--"]);
             command
         }
-        Sandbox::Local { no_network: false } => Command::new(bash[0]),
+        Sandbox::Local { no_network: false } => child::command(bash[0], &[]),
     };
     let rest = match sandbox {
         Sandbox::Local { no_network: false } => &bash[1..],
@@ -297,69 +297,34 @@ pub fn command(sandbox: &Sandbox, lab: &Path, file: &str, user: &str) -> Command
     command
 }
 
-/// Runs `command` in a process group of its own, with stdout and stderr
-/// both going to `output` (in the order they were written, as a terminal
-/// shows them), and stops the whole group after `timeout`. Whatever is
-/// still running when the command ends (a background job) is killed too.
+/// Runs `command` with stdout and stderr both going to `output` (in the
+/// order they were written, as a terminal shows them), with the limits and
+/// the process group of `run_with_timeout`: a background job is killed too.
 pub fn run_in_group(
-    mut command: Command,
+    command: Command,
     output: &Path,
     timeout: Duration,
 ) -> Result<Outcome, RunError> {
     let out = File::create(output).map_err(|err| RunError::io(output, &err))?;
     let err = out.try_clone().map_err(|err| RunError::io(output, &err))?;
-    let program = command.get_program().to_string_lossy().into_owned();
-    let spawn_error = |err: std::io::Error| RunError::Spawn {
-        program: program.clone(),
-        message: err.to_string(),
+    let code = match wait_contained(command, [out, err], [output, output], timeout)? {
+        Ended::Exited(code) => code,
+        Ended::TimedOut => return Ok(Outcome::TimedOut),
+        Ended::TooMuchOutput => return Ok(Outcome::TooMuchOutput),
     };
-    // Book ch. 16 (processes and threads): the example is another process,
-    // not a thread of ours. `process_group(0)` makes it the leader of a new
-    // process group, and everything it starts joins that group, so one
-    // `kill` of the group reaches the background jobs too. The timeout is
-    // this thread's own clock, polled with `try_wait`, as in
-    // `run_with_timeout`.
-    let mut child = command
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err)
-        .spawn()
-        .map_err(spawn_error)?;
-    let group = child.id();
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(spawn_error)? {
-            break Some(status);
-        }
-        if started.elapsed() >= timeout {
-            break None;
-        }
-        thread::sleep(POLL);
-    };
-    let killed = kill_group(group);
-    let Some(status) = status else {
-        // So `wait` cannot block if the group kill failed; ignored because
-        // the group was normally just killed.
-        let _ = child.kill();
-        let _ = child.wait();
-        killed?;
-        return Ok(Outcome::TimedOut);
-    };
-    killed?;
-    let text = fs::read(output)
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .map_err(|err| RunError::io(output, &err))?;
-    Ok(Outcome::Finished {
-        code: status.code(),
-        stdout: text,
-        stderr: String::new(),
+    Ok(match read_limited(output)? {
+        Some(stdout) => Outcome::Finished {
+            code,
+            stdout,
+            stderr: String::new(),
+        },
+        None => Outcome::TooMuchOutput,
     })
 }
 
 /// The trimmed stdout of `program args`, or why it failed.
 fn text_of(program: &str, args: &[&str]) -> Result<String, RunError> {
-    let output = Command::new(program)
+    let output = child::command(program, &[])
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -380,7 +345,7 @@ fn text_of(program: &str, args: &[&str]) -> Result<String, RunError> {
 
 /// Whether `program args` runs and exits 0, its output thrown away.
 fn succeeds(program: &str, args: &[&str]) -> bool {
-    Command::new(program)
+    child::command(program, &[])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -425,7 +390,7 @@ fn remove_lab(lab: &Path) -> Result<(), RunError> {
     if fs::remove_dir_all(lab).is_ok() {
         return Ok(());
     }
-    let _ = Command::new("chmod")
+    let _ = child::command("chmod", &[])
         .arg("-R")
         .arg("u+rwx")
         .arg(lab)
@@ -489,7 +454,7 @@ impl Runner for ShellRunner {
     /// pinned release.
     fn check_toolchain(&self) -> Result<(), RunError> {
         Sandbox::detect()?;
-        let version = Command::new("bash")
+        let version = child::command("bash", &[])
             .arg("--version")
             .env("PATH", PATH)
             .stdin(Stdio::null())
@@ -537,6 +502,7 @@ impl Runner for ShellRunner {
                 // A terminal shows only the text, so the text is what must
                 // match; how the script ended does not change the output.
                 ends_as_recorded: true,
+                expected_exit: Exit::Any,
                 clean: code == Some(0),
             },
         ))

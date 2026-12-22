@@ -52,7 +52,7 @@ use crate::common::{Harness, copy_dir, edit, fresh_dir};
 use lambdaria_content::error::RunError;
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, CSharpRunner, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PhpRunner,
+    self, CSharpRunner, Example, Exit, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PhpRunner,
     PythonRunner, Runner, RunnerKind, RustRunner, ShellRunner, Verdict, csharp, go, js_ts, kotlin,
     php, python, rust, shell,
 };
@@ -163,6 +163,7 @@ fn wrong_output_is_a_mismatch() {
         mismatches,
         vec![&Verdict::Mismatch {
             code: Some(0),
+            expected_exit: Exit::Any,
             expected: "rtt = 61 ms".to_string(),
             actual: "rtt = 60 ms".to_string(),
             stderr: String::new(),
@@ -506,6 +507,7 @@ fn rust_wrong_output_is_a_mismatch() {
         verdicts[3].1,
         Verdict::Mismatch {
             code: Some(0),
+            expected_exit: Exit::Any,
             expected: "{\"nome\":\"Ferris\",\"patas\":10}".to_string(),
             actual: "{\"nome\":\"Ferris\",\"patas\":8}".to_string(),
             stderr: String::new(),
@@ -680,6 +682,29 @@ fn run_kotlin(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
         .into_iter()
         .map(|(example, verdict)| (example.file_name, verdict))
         .collect()
+}
+
+/// A program that asks where its own class came from gets a path it can
+/// open, even when the compile cache's path has a space and an accent (the
+/// JVM hands it out URL-encoded).
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_cache_path_with_a_space_or_accent_is_readable() {
+    let mut examples = kotlin_examples("01", &["ola.kt"]);
+    examples[0].code = r#"class Porta
+
+fun main() {
+    val classes = Porta::class.java.protectionDomain.codeSource.location.path
+    println(java.io.File(classes, "Porta.class").isFile)
+}
+"#
+    .to_string();
+    examples[0].expected = "true".to_string();
+    let cache = kotlin::cache_dir().join("test cache é");
+    let mut runners: Vec<Box<dyn Runner>> =
+        vec![Box::new(KotlinRunner::new(run::java_program(), cache))];
+    let verdicts = run_examples(&mut runners, &examples, "kotlin-accent");
+    assert_eq!(verdicts[0].1, Verdict::Match);
 }
 
 #[test]
@@ -2005,6 +2030,80 @@ fn workflow_runs_the_dotnet_job() {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
     assert!(!csharp::PREPARE_LIMIT.is_zero());
+}
+
+/// A cache folder of the test's own that shares the downloaded packages, so
+/// a path inside it names this test alone.
+#[cfg(unix)]
+fn csharp_own_cache(root: &Path) -> PathBuf {
+    let packages = csharp::cache_dir().join("packages");
+    let cache = root.join("cache");
+    std::fs::create_dir_all(&packages).unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    std::os::unix::fs::symlink(packages, cache.join("packages")).unwrap();
+    cache
+}
+
+fn csharp_hello_with(cache: PathBuf, name: &str) -> Vec<(String, Verdict)> {
+    let mut runners: Vec<Box<dyn Runner>> =
+        vec![Box::new(CSharpRunner::new(PathBuf::from("dotnet"), cache))];
+    run_examples(&mut runners, &csharp_examples(CS_HELLO, &["Ola.cs"]), name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// No MSBuild node or compiler server stays behind: every process `dotnet`
+/// starts inherits the cache's path in its environment, which `/proc` shows.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Linux, the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_run_leaves_no_build_server_behind() {
+    assert!(Path::new("/proc/self/environ").exists(), "needs /proc");
+    let root = fresh_dir("csharp-servers");
+    let cache = csharp_own_cache(&root);
+    let marker = cache.display().to_string();
+    assert_eq!(
+        csharp_hello_with(cache, "csharp-servers-work"),
+        named(&[("Ola.cs", Verdict::Match)])
+    );
+    let left: Vec<String> = std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| {
+            let dir = entry.ok()?.path();
+            // Unreadable or already gone processes are not ours.
+            let environ = std::fs::read(dir.join("environ")).ok()?;
+            String::from_utf8_lossy(&environ)
+                .contains(&marker)
+                .then(|| std::fs::read_to_string(dir.join("cmdline")).unwrap_or_default())
+        })
+        .collect();
+    assert_eq!(left, Vec::<String>::new());
+}
+
+/// A `Directory.Build.targets` above the cache (in the home folder, say) is
+/// not imported by the restore or the builds.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_restore_ignores_build_files_above_the_cache() {
+    let root = fresh_dir("csharp-hostile");
+    std::fs::write(
+        root.join("Directory.Build.targets"),
+        "<Project><Target Name=\"Hostile\" BeforeTargets=\"Restore;_GenerateRestoreGraph;Build\">\
+         <Error Text=\"imported from above the cache\" /></Target></Project>\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("Directory.Build.rsp"),
+        "-p:NoSuchSwitch\n-bogus\n",
+    )
+    .unwrap();
+    let cache = csharp_own_cache(&root);
+    assert_eq!(
+        csharp_hello_with(cache, "csharp-hostile-work"),
+        named(&[("Ola.cs", Verdict::Match)])
+    );
 }
 
 /// `run-examples --track csharp` on the fixture passes, in both languages.

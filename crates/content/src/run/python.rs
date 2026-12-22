@@ -30,7 +30,9 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
 
+use super::Exit;
 use super::RunnerKind;
+use super::child;
 use regex::{Captures, Regex};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -466,30 +468,6 @@ pub fn sqlalchemy_url(admin: &str, name: &str) -> Option<String> {
     Some(format!("{SQLALCHEMY_SCHEME}://{rest}"))
 }
 
-/// Whether an inherited environment variable is removed before an example
-/// runs: every `PYTHON*` variable (`PYTHONPATH`, `PYTHONHASHSEED`,
-/// `PYTHONWARNINGS`, ...), the tools' own settings, and anything that forces
-/// colors or names another environment or database. `CI` and
-/// `BUILD_NUMBER` go too: pytest stops shortening its summary lines when it
-/// sees them, so a CI run would print more than a reader's terminal.
-pub fn is_removed(name: &str) -> bool {
-    const PREFIXES: [&str; 4] = ["PYTHON", "PYTEST_", "MYPY", "RUFF_"];
-    const NAMES: [&str; 11] = [
-        "CI",
-        "BUILD_NUMBER",
-        "VIRTUAL_ENV",
-        "CONDA_PREFIX",
-        "FORCE_COLOR",
-        "PY_COLORS",
-        "CLICOLOR_FORCE",
-        "COLUMNS",
-        "LINES",
-        "DATABASE_URL",
-        "XDG_CONFIG_HOME",
-    ];
-    PREFIXES.iter().any(|prefix| name.starts_with(prefix)) || NAMES.contains(&name)
-}
-
 /// The names one example's output is rewritten with.
 #[derive(Debug, Clone)]
 pub struct Names<'a> {
@@ -685,6 +663,7 @@ pub fn read(mode: Mode, code: Option<i32>, stdout: &str, stderr: &str, recorded:
     Reading {
         actual: compared(&actual),
         ends_as_recorded: ends,
+        expected_exit: Exit::Code(expected_code),
         clean: ends,
     }
 }
@@ -705,7 +684,7 @@ pub fn check_uv(uv: &Path, expected: &str) -> Result<(), RunError> {
         track: Track::Python,
         message,
     };
-    let output = Command::new(uv)
+    let output = child::command(uv, child::PYTHON)
         .arg("--version")
         .stdin(Stdio::null())
         .output()
@@ -759,7 +738,7 @@ impl PythonRunner {
 
     /// Runs one `uv` step in `dir`, within what is left of the limit.
     fn uv(&self, args: &[OsString], dir: &Path, deadline: Instant) -> Result<(), RunError> {
-        let mut command = Command::new(&self.uv);
+        let mut command = child::command(&self.uv, child::PYTHON);
         command.args(args).current_dir(dir);
         let left = deadline.saturating_duration_since(Instant::now());
         let outcome = run_with_timeout(
@@ -770,6 +749,7 @@ impl PythonRunner {
         )?;
         match outcome {
             Outcome::TimedOut => Err(RunError::EnvironmentsTimedOut),
+            Outcome::TooMuchOutput => Err(RunError::PrepareTooMuchOutput),
             Outcome::Finished { code: Some(0), .. } => Ok(()),
             Outcome::Finished { stdout, stderr, .. } => {
                 Err(RunError::Uv(format!("{stdout}{stderr}").trim().to_string()))
@@ -856,9 +836,9 @@ impl PythonRunner {
     /// The process that runs one example in `dir`, from its environment,
     /// with a cleaned environment: `inherited` are the names of the
     /// variables this process has.
-    fn process(&self, prepared: &Prepared, dir: &Path, inherited: &[String]) -> Command {
+    fn process(&self, prepared: &Prepared, dir: &Path) -> Command {
         let command = &prepared.plan.command;
-        let mut process = clean_process(&prepared.env, &command.program, dir, inherited);
+        let mut process = clean_process(&prepared.env, &command.program, dir);
         process
             .args(&command.args)
             .env("MYPY_CACHE_DIR", dir.join(".mypy_cache"));
@@ -901,18 +881,10 @@ impl PythonRunner {
 
 /// `program` of the environment `env`, to run in `dir` with a cleaned
 /// environment: `inherited` are the names of the variables this process has.
-pub(super) fn clean_process(
-    env: &Path,
-    program: &str,
-    dir: &Path,
-    inherited: &[String],
-) -> Command {
+pub(super) fn clean_process(env: &Path, program: &str, dir: &Path) -> Command {
     let bin = env.join("bin");
-    let mut process = Command::new(bin.join(program));
+    let mut process = child::command(bin.join(program), child::PYTHON);
     process.current_dir(dir);
-    for name in inherited.iter().filter(|name| is_removed(name)) {
-        process.env_remove(name);
-    }
     // Book ch. 8 (vectors): the environment's `bin/` first, then the
     // inherited `PATH`, so `python3` in a program's own subprocess is
     // the pinned one too.
@@ -934,13 +906,6 @@ pub(super) fn clean_process(
         .env("HOME", dir)
         .env("XDG_CONFIG_HOME", dir.join(".config"));
     process
-}
-
-/// The names of the variables this process has, for [`clean_process`].
-pub(super) fn inherited_names() -> Vec<String> {
-    env::vars_os()
-        .map(|(name, _)| name.to_string_lossy().into_owned())
-        .collect()
 }
 
 impl Runner for PythonRunner {
@@ -1017,7 +982,7 @@ impl Runner for PythonRunner {
         fs::create_dir_all(&folder).map_err(|err| RunError::io(&folder, &err))?;
         let source = folder.join(&example.file_name);
         fs::write(&source, &example.code).map_err(|err| RunError::io(&source, &err))?;
-        let mut process = self.process(prepared, &folder, &inherited_names());
+        let mut process = self.process(prepared, &folder);
         let database = match (prepared.plan.database, &self.database) {
             (true, Some(admin)) => {
                 let name = database_name(index);
@@ -1565,39 +1530,15 @@ mod tests {
     }
 
     #[test]
-    fn inherited_python_variables_are_removed() {
-        for name in [
-            "PYTHONPATH",
-            "PYTHONHASHSEED",
-            "PYTHONWARNINGS",
-            "PYTHONSTARTUP",
-            "PYTEST_ADDOPTS",
-            "MYPYPATH",
-            "RUFF_CACHE_DIR",
-            "VIRTUAL_ENV",
-            "FORCE_COLOR",
-            "DATABASE_URL",
-            "CI",
-            "BUILD_NUMBER",
-        ] {
-            assert!(is_removed(name), "{name}");
-        }
-        for name in ["PATH", "LANG", "TMPDIR", "USER", "CIRCLE"] {
-            assert!(!is_removed(name), "{name}");
-        }
+    fn python_process_gets_the_pinned_settings() {
         let runner = PythonRunner::new(PathBuf::from("uv"), PathBuf::from("cache"));
         let env = PathBuf::from("/cache/k/env");
         let dir = Path::new("/work/0001/ex-0001");
-        let inherited: Vec<String> = ["PYTHONPATH", "PYTHONHASHSEED", "LANG", "PYTEST_ADDOPTS"]
-            .iter()
-            .map(|name| name.to_string())
-            .collect();
-        let process = runner.process(&prepared("python3 a.py", &[], &env), dir, &inherited);
+        let process = runner.process(&prepared("python3 a.py", &[], &env), dir);
         let envs: HashMap<&OsStr, Option<&OsStr>> = process.get_envs().collect();
-        assert_eq!(envs[OsStr::new("PYTHONPATH")], None);
-        assert_eq!(envs[OsStr::new("PYTHONHASHSEED")], None);
-        assert_eq!(envs[OsStr::new("PYTEST_ADDOPTS")], None);
-        assert!(!envs.contains_key(OsStr::new("LANG")));
+        assert!(!envs.contains_key(OsStr::new("PYTHONPATH")));
+        assert!(!envs.contains_key(OsStr::new("PYTHONHASHSEED")));
+        assert!(!envs.contains_key(OsStr::new("PYTEST_ADDOPTS")));
         let set = |name: &str| envs[OsStr::new(name)].map(|value| value.to_owned());
         assert_eq!(set("PYTHONDONTWRITEBYTECODE"), Some("1".into()));
         assert_eq!(set("PYTHON_COLORS"), Some("0".into()));
@@ -1618,7 +1559,6 @@ mod tests {
         let test = runner.process(
             &prepared("python3 -m pytest -q test_a.py", &["pytest"], &env),
             dir,
-            &inherited,
         );
         let envs: HashMap<&OsStr, Option<&OsStr>> = test.get_envs().collect();
         assert_eq!(
@@ -1626,7 +1566,7 @@ mod tests {
             Some(OsStr::new("-p no:cacheprovider"))
         );
         // Ruff runs from the environment's bin/ too.
-        let lint = runner.process(&prepared("ruff check a.py", &["ruff"], &env), dir, &[]);
+        let lint = runner.process(&prepared("ruff check a.py", &["ruff"], &env), dir);
         assert_eq!(lint.get_program(), env.join("bin/ruff"));
     }
 
