@@ -85,8 +85,8 @@ sorted:        3 runs
 ```
 
 ```notes
-9 = "A new run starts only when the value changes."
-19 = "Equal values end up side by side."
+8 = "A new run starts only when the value changes."
+18 = "Equal values end up side by side."
 ```
 
 ## incidente-edicoes.log
@@ -141,7 +141,7 @@ mixed : opened 3 of 3
 ```
 
 ```notes
-10 = "The range only says the value may be inside."
+9 = "The range only says the value may be inside."
 ```
 
 ## armadilha.java
@@ -204,7 +204,7 @@ orders: 3, total: 50
 ```
 
 ```notes
-7 = "The third file was written with a renamed field."
+6 = "The third file was written with a renamed field."
 11 = "Nothing fails; the sum is just smaller."
 ```
 
@@ -256,8 +256,8 @@ replace: [30, 20]
 ```
 
 ```notes
-9 = "The same day is processed twice."
-11 = "Replacing means removing the slice and writing it again."
+8 = "The same day is processed twice."
+10 = "Replacing means removing the slice and writing it again."
 ```
 
 ```panel

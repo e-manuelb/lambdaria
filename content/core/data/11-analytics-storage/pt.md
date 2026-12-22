@@ -85,8 +85,8 @@ ordenada:    3 sequências
 ```
 
 ```notes
-9 = "Uma sequência nova só começa quando o valor muda."
-19 = "Valores iguais ficam lado a lado."
+8 = "Uma sequência nova só começa quando o valor muda."
+18 = "Valores iguais ficam lado a lado."
 ```
 
 ## incidente-edicoes.log
@@ -103,7 +103,7 @@ ordenada:    3 sequências
 
 ```md
 # Pule antes de ler
-- O **particionamento** separa arquivos em pastas por uma coluna, muitas vezes a data: `sales/day=2026-03-17/`. Um filtro nessa coluna abre só as pastas dela.
+- O **particionamento** separa arquivos em pastas por uma coluna, muitas vezes a data: `vendas/dia=2026-03-17/`. Um filtro nessa coluna abre só as pastas dela.
 - Cada row group guarda o **mínimo e o máximo** das colunas. Se o valor procurado está fora do intervalo, o grupo não é lido.
 - O intervalo só ajuda quando valores parecidos foram gravados juntos.
 - Arquivos pequenos demais custam mais para listar e abrir do que para ler; um job que os **compacta** em maiores resolve.
@@ -141,7 +141,7 @@ misturados: abriu 3 de 3
 ```
 
 ```notes
-10 = "O intervalo só diz que o valor pode estar lá."
+9 = "O intervalo só diz que o valor pode estar lá."
 ```
 
 ## armadilha.java
@@ -204,7 +204,7 @@ pedidos: 3, total: 50
 ```
 
 ```notes
-7 = "O terceiro arquivo foi gravado com o campo renomeado."
+6 = "O terceiro arquivo foi gravado com o campo renomeado."
 11 = "Nada falha; a soma só fica menor."
 ```
 
@@ -256,8 +256,8 @@ trocando:  [30, 20]
 ```
 
 ```notes
-9 = "O mesmo dia é processado duas vezes."
-11 = "Trocar é tirar a fatia e gravar de novo."
+8 = "O mesmo dia é processado duas vezes."
+10 = "Trocar é tirar a fatia e gravar de novo."
 ```
 
 ```panel

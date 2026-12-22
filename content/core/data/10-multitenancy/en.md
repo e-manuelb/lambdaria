@@ -135,8 +135,8 @@ birch, by tenant: invoice 1 of birch
 ```
 
 ```notes
-12 = "Every tenant has an invoice number 1."
-13 = "The tenant is part of the key."
+11 = "Every tenant has an invoice number 1."
+12 = "The tenant is part of the key."
 ```
 
 ## policy.sql
@@ -215,8 +215,8 @@ take turns: birch is job 2
 ```
 
 ```notes
-7 = "One job of birch arrives behind 100 of acme."
-15 = "One job from each tenant, in turn."
+6 = "One job of birch arrives behind 100 of acme."
+14 = "One job from each tenant, in turn."
 ```
 
 ## incidente-fila.log
@@ -272,7 +272,7 @@ requests/s per shard: {1=900, 2=100}
 ```
 
 ```notes
-19 = "The data is copied first; this line only changes the address."
+18 = "The data is copied first; this line only changes the address."
 ```
 
 ```panel

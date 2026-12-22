@@ -99,7 +99,7 @@ V8 falhou em cobalt
 ```md
 # Um lugar esquecido é um vazamento
 - Leia o tenant do token verificado. Um id na URL é só um pedido, a conferir.
-- **Cache**, índice de busca, caminho de arquivo e mensagem na fila também precisam dele.
+- O banco não é a única cópia: cache, índice de busca, arquivo e fila também precisam dele.
 - **Row-level security** (RLS): o banco soma a policy a toda consulta da tabela.
 - A policy lê uma configuração. Defina-a **por transação**, pois uma conexão do pool atende vários tenants.
 - O dono pula a policy sem `FORCE`; superusuários e `BYPASSRLS` sempre pulam.
@@ -135,8 +135,8 @@ birch, pelo tenant: fatura 1 de birch
 ```
 
 ```notes
-12 = "Todo tenant tem uma fatura número 1."
-13 = "O tenant faz parte da chave."
+11 = "Todo tenant tem uma fatura número 1."
+12 = "O tenant faz parte da chave."
 ```
 
 ## politica.sql
@@ -215,8 +215,8 @@ em rodízio: birch é o trabalho 2
 ```
 
 ```notes
-7 = "Um trabalho da birch chega atrás de 100 da acme."
-15 = "Um trabalho de cada tenant, na sua vez."
+6 = "Um trabalho da birch chega atrás de 100 da acme."
+14 = "Um trabalho de cada tenant, na sua vez."
 ```
 
 ## incidente-fila.log
@@ -272,7 +272,7 @@ requisições/s por shard: {1=900, 2=100}
 ```
 
 ```notes
-19 = "Os dados são copiados antes; esta linha só muda o endereço."
+18 = "Os dados são copiados antes; esta linha só muda o endereço."
 ```
 
 ```panel
