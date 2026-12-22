@@ -568,7 +568,7 @@ rasa:  [data, custo]
 # Quem trata, o que pode, o que foi pedido
 - **Chain of Responsibility**: filtros do Spring Security, `HandlerInterceptor` e middleware. Cada elo deixa seguir, ou não.
 - **State**: um pagamento "estornado" antes de "pago" é um bug. Tabela ou `enum` com as transições, num lugar só.
-- **Command**: "envie o recibo do pedido P1" vira um registro com os ids. É o lado de escrita do CQRS; a leitura vai por outro caminho.
+- **Command**: "envie o recibo do pedido P1" vira um registro com os ids. O CQRS usa a mesma palavra no lado de escrita; a leitura vai por outro caminho.
 - Um job pode chegar duas vezes: o handler confere o estado.
 - **Mediator**: um objeto coordena os outros, que não se conhecem.
 - **Visitor**: em tipos `sealed` seus, um `switch` de padrões costuma bastar.
@@ -699,7 +699,7 @@ recusado: ENVIADO -> CANCELADO
 25 = "Entrega repetida: já está no alvo, então não há nada a fazer."
 ```
 
-## incidente-fila.log
+## incidente-cota.log
 
 {{quiz:c6-incident-1}}
 
@@ -849,7 +849,7 @@ items = [
 ]
 ```
 
-## armadilha-regras.java
+## armadilha-fachada.java
 
 {{quiz:c7-trap-1}}
 

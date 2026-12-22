@@ -568,7 +568,7 @@ shallow: [date, cost]
 # Who handles it, what is allowed, what was asked
 - **Chain of Responsibility**: Spring Security filters, `HandlerInterceptor` and middleware. Each link lets it go on, or not.
 - **State**: a payment "refunded" before "paid" is a bug. A table or `enum` of transitions, in one place.
-- **Command**: "send the receipt for order P1" becomes a record with the ids. It is the write side of CQRS; reads go another way.
+- **Command**: "send the receipt for order P1" becomes a record with the ids. CQRS uses the same word for its write side; reads go another way.
 - A job may arrive twice: the handler checks the state.
 - **Mediator**: one object coordinates the others, which do not know each other.
 - **Visitor**: on your own `sealed` types, a pattern `switch` usually suffices.
@@ -699,7 +699,7 @@ rejected: SHIPPED -> CANCELLED
 25 = "Redelivery: it is already in the target, so there is nothing to do."
 ```
 
-## incidente-fila.log
+## incidente-cota.log
 
 {{quiz:c6-incident-1}}
 
@@ -849,7 +849,7 @@ items = [
 ]
 ```
 
-## armadilha-regras.java
+## armadilha-fachada.java
 
 {{quiz:c7-trap-1}}
 
