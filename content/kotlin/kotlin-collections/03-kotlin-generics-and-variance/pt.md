@@ -148,6 +148,10 @@ granito pesa 12
 19 = "`Pedra` cumpre os dois limites."
 ```
 
+## incidente-limite.log
+
+{{quiz:c2-incident-1}}
+
 # Variância na declaração
 
 - `out T` diz que o tipo só entrega `T`, e `in T` que só recebe.
@@ -250,6 +254,10 @@ recusa.kt:3:36: error: initializer type mismatch: expected 'MutableList<Any>', a
 ```notes
 3 = "Recusado: uma lista mutável não troca de tipo."
 ```
+
+## incidente-variancia.log
+
+{{quiz:c3-incident-1}}
 
 # Variância no uso e projeções
 

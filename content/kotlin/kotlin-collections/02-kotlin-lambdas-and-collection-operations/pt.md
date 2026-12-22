@@ -422,3 +422,7 @@ fun main() {
 7 = "Cada chamada monta a própria função."
 12 = "Funções são valores, então cabem num mapa."
 ```
+
+## incidente-tentativas.log
+
+{{quiz:c5-incident-1}}

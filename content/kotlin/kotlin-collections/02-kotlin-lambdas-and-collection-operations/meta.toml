@@ -110,3 +110,9 @@ lang = "md"
 name = "ordem_superior.kt"
 role = "example"
 lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-tentativas.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
