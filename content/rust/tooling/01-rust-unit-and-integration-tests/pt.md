@@ -286,6 +286,10 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 31 = "O teste lê `saca.quilos` direto. Um módulo filho enxerga os itens privados do pai."
 ```
 
+## incidente-release.log
+
+{{quiz:c2-incident-1}}
+
 # `tests/`, a API pública e os ajudantes
 
 - Um arquivo `.rs` em `tests/` é um crate à parte que usa a sua biblioteca por fora.
@@ -680,3 +684,7 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; 
 11 = "A saída de um teste que passa é capturada e nunca aparece."
 17 = "A saída de um teste que falha é impressa junto com a falha."
 ```
+
+## incidente-crachas.log
+
+{{quiz:c5-incident-1}}
