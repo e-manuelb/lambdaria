@@ -428,8 +428,10 @@ Client `https://staging.lambdaria.dev`, server
     must come from a later deploy that holds PR #352.
   - Note: 2026-12-22, partial. `deploy-staging` run 51004053506 published
     `96624416e8daedff4e8e3da0597e289ddf530741`, which holds #349 and #351 but
-    not #352 (still open); `/health` answers `"content":"ok"`, protocol 2. The
-    final SHA is still to be recorded.
+    not #352 (open at the time of that run, merged since as
+    `276e92731e78cc293ccf0d4101145acb860b99d0`); `/health` answers
+    `"content":"ok"`, protocol 2. The final SHA is still to be recorded after
+    the deploy of a commit that holds #352.
 
 - [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
   Portuguese, B in English).*
@@ -455,6 +457,8 @@ Client `https://staging.lambdaria.dev`, server
       the “Use this template” button."
     - The good link shows the repository and stages 0 to 8. A refused link
       stores nothing.
+  - Note: Waiting for the owner: accounts A and B and the test repositories
+    are not approved yet. Not run.
 
 - [ ] **D3 Stage 0: waiting for the island, then passed.** *Who: one account
   (A).*
@@ -468,6 +472,7 @@ Client `https://staging.lambdaria.dev`, server
     ("Passed"), with "1 de 9 com insígnia" and "XP de projeto: 100 · fora de
     rankings". Stages 1 to 7 read "Falhou" ("Failed") on the untouched
     template.
+  - Note: Waiting for the owner: account A and repository R1. Not run.
 
 - [ ] **D4 Too soon, and the budget in the log.** *Who: one account for the
   screen; **the owner only** for the log.*
@@ -482,6 +487,8 @@ Client `https://staging.lambdaria.dev`, server
     button is off until then. **Owner half:** the `build check` lines have the
     outcomes `checked` and `too_soon`, the `passed` count and a `budget` of at
     least 10, and no account, login or repository name.
+  - Note: Waiting for the owner: account A, repository R1 and, for the second
+    half, the server log. Not run.
 
 - [ ] **D5 A skipped stage is not a failed one.** *Who: one account (A).*
   - Steps: with stages 1 to 7 failing (the untouched template), look at stage
@@ -490,8 +497,13 @@ Client `https://staging.lambdaria.dev`, server
     "Não verificada" ("Not checked"), never "Falhou" ("Failed"). Needs PR #352
     in the tested SHA (D1). A stage saved as failed before the fix keeps that
     until the next check.
+  - Note: Waiting for the owner: account A and repository R1. It also needs a
+    staging deploy that holds PR #352 (merged as
+    `276e92731e78cc293ccf0d4101145acb860b99d0`); no such deploy is recorded
+    yet. Not run.
 
-- [ ] **D6 An incident, from offer to insignia.** *Who: one account (A).*
+- **D6 An incident, from offer to insignia: NOT-RUN on staging.** *Who: one
+  account (A).*
   - Setup: the offer needs the incident's stage passed with its island won.
     The lowest is `unbounded-query` ("Plantão: um milhão de tickets" / "On
     call: a million tickets"), at stage 4, island `core/http-security`. The
@@ -513,6 +525,14 @@ Client `https://staging.lambdaria.dev`, server
     green on the newest commit): "Resolvido", 50 more project XP, and
     "Insígnia de incidente: Plantão: um milhão de tickets". If the job is
     green before the fix, record it: the red half is not proven.
+  - Note: NOT-RUN on staging: it needs account A with five `core` islands
+    won, many hours of play. The proof with real GitHub moves to a separate
+    run, on a local server with a prepared local database; it does not hold
+    M4.6. The flow is covered by automated tests with a simulated GitHub
+    (`crates/server/tests/build_incidents.rs`), among them
+    `offer_refused_before_stage`, `offer_builds_prefilled_url`,
+    `open_issue_marks_open`, `closed_issue_and_green_check_closes` and
+    `closed_issue_with_red_check_stays_open`.
 
 - [ ] **D7 Export, then unlink.** *Who: account A, and C for the card. Run
   after D6 and D8: it removes the results.*
@@ -529,6 +549,8 @@ Client `https://staging.lambdaria.dev`, server
     themselves are proven by the tests `export_lists_build_rows`
     (`crates/server/tests/privacy.rs`) and `unlink_removes_results`
     (`crates/server/tests/build_store.rs`).
+  - Note: Waiting for the owner: accounts A and C and repository R1. Not
+    run.
 
 - [ ] **D8 Profile visibility and the player card.** *Who: accounts A and C,
   and a guest. After D3, so A has an insignia.*
@@ -540,6 +562,8 @@ Client `https://staging.lambdaria.dev`, server
     insignias and project XP, apart from lesson XP, and the repository link
     only while the switch is on ("Ligado: quem abrir seu perfil vê o link.").
     The guest sees no build section. Project XP is in no ranking.
+  - Note: Waiting for the owner: accounts A and C and repository R1. Not
+    run.
 
 - [ ] **D9 The guide in the player's language.** *Who: two accounts.*
   - Steps: the guide link shows only for the next stage and only when its
@@ -549,6 +573,8 @@ Client `https://staging.lambdaria.dev`, server
   - Expected: B sees "Open the guide (stages/0/README.md)" and A "Abrir o
     guia (stages/0/README.pt.md)"; each opens that file in the player's own
     repository, in that language.
+  - Note: Waiting for the owner: accounts A and B and repositories R1 and R4.
+    Not run.
 
 - [ ] **D10 Tracks without a project (owner's rule).** *Who: one account (B,
   before linking R4).*
@@ -560,10 +586,21 @@ Client `https://staging.lambdaria.dev`, server
     call" shows "Link your project in the Project tab to get incidents." and
     its button leads to the Project tab. No blank panel, no text key, no Rust
     link form.
-  - Note: 2026-12-22, partial, on `96624416`. One Java-track account, in
-    Portuguese, on a desktop: with the Java chip and with the Python chip, both
-    tabs show the right text and the button to the Project tab (Python also
-    offers the Workshop). Pending: English, the Kotlin track and a phone.
+  - Note: 2026-12-22, partial.
+    - Staging, at `96624416`: one Java-track account, in Portuguese, on a
+      desktop. With the Java chip and with the Python chip, both tabs show the
+      right text and the button to the Project tab (Python also offers the
+      Workshop).
+    - **Local, not staging**, at `276e927`, with `dev-login` accounts, a
+      release build of the client and headless Chrome: Java and Kotlin in
+      English at 1000x800; Java and Kotlin in English and in Portuguese on an
+      **emulated** 390x844 phone (touch, scale 3). All six pass: the expected
+      texts, the button leads to the Project tab, no blank panel, no text key,
+      no Rust link form, nothing cut off or overflowing. Each track was chosen
+      at the first sign-in of a new account; no sailing.
+    - Not run: Kotlin in Portuguese on a desktop, a real phone, and English,
+      Kotlin and a phone on staging. The item is not marked: part D is a check
+      of staging, and its text does not allow a local run in its place.
 
 - [ ] **D11 The earlier checklists.** *Who: a guest; the accounts; the
   owner for the optional parts.*
@@ -633,12 +670,17 @@ Client `https://staging.lambdaria.dev`, server
     reason. States that staging cannot produce (busy, portfolio complete) come
     from the debug views `?build=busy` and `?build=complete`, marked as such.
     The Designer approves them.
+  - Note: Waiting for the owner: the screenshots need accounts A, B and C and
+    the test repositories. The incident states of D6 will not come from
+    staging. Not taken.
 
 ---
 
 ## Result
 
 Fill in as the parts are run.
+
+State of M4.5 (2026-12-22): code complete, real-account checks pending.
 
 | Item | Result | Note |
 |---|---|---|
@@ -661,21 +703,21 @@ Fill in as the parts are run.
 | C2 | | |
 | C3 | | |
 | C4 | | |
-| D1 | Pending | Recorded at `96624416`; the final SHA must hold #352 |
-| D2 | | |
-| D3 | | |
-| D4 | | |
-| D5 | | |
-| D6 | | |
-| D7 | | |
-| D8 | | |
-| D9 | | |
-| D10 | Pending | Java and Python pass in PT on a desktop; EN, Kotlin and a phone pending |
+| D1 | Pending | Recorded at `96624416`; #352 is merged (`276e927`), the final SHA is to be recorded after its deploy |
+| D2 | Waiting for the owner | Accounts and test repositories |
+| D3 | Waiting for the owner | Account and test repository |
+| D4 | Waiting for the owner | Account and test repository; the log half is the owner's |
+| D5 | Waiting for the owner | Account and test repository; needs a deploy that holds #352 |
+| D6 | NOT-RUN | Not run on staging (many hours of play); separate local run with real GitHub; does not hold M4.6 |
+| D7 | Waiting for the owner | Accounts and test repository |
+| D8 | Waiting for the owner | Accounts and test repository |
+| D9 | Waiting for the owner | Accounts and test repositories |
+| D10 | Pending | Staging: Java and Python, PT, desktop (`96624416`). Local, emulated phone (`276e927`): Java and Kotlin pass |
 | D11 | | |
 | D12 | Pending | Within the ceiling at `96624416`; measure again on the final SHA |
 | D13 | NOT-RUN | The deploy refuses older commits; the manual path waits for the owner |
 | D14 | P | |
-| D15 | | |
+| D15 | Waiting for the owner | Accounts and test repositories |
 
 ## Defects found
 
@@ -683,6 +725,8 @@ Fill in as the parts are run.
 |---|---|---|---|
 
 Part B (2026-12-22): none found.
+
+D10, local run (2026-12-22, `276e927`): none found.
 
 Non-blocking notes:
 
