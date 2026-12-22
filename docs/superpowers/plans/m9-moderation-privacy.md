@@ -1,31 +1,31 @@
 # M9 · Moderation and Privacy Implementation Plan
 
-> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Questions 1 and 9 are still open. Written on 2026-12-22 against `main` at b2e2fc2.
+> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Question 9 was decided by the owner on 2026-12-22. Questions 1 and 8 are still open. Written on 2026-12-22 against `main` at b2e2fc2.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev 2 and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
 ## Questions for the owner
 
-The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Questions 1 and 9 are still open: only the owner answers them.
+The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review, except question 9, which the owner decided. Questions 1 and 8 are still open: only the owner answers them.
 
 ### Answers (2026-12-22)
 
 | Question | Answer | State |
 |---|---|---|
-| 1. Name and contact in the policy | None yet | Open; Task 21 waits |
+| 1. Name and contact in the policy | The contact is an address of the project's own, never the owner's personal e-mail (owner, 2026-12-22). The exact address and the controller's name are missing | Open; only Task 21 waits |
 | 2. Who moderates | The recommendation | Decided |
 | 3. Ban lengths | The recommendation | Decided |
 | 4. What a banned player keeps | The recommendation | Decided |
 | 5. Delete and sign up again | The recommendation | Decided |
 | 6. How long reports are kept | The recommendation | Decided; one open gap in ADR 048 |
 | 7. What the reporter hears | The recommendation | Decided |
-| 8. Players aged 16 and 17 | 16+ stays on staging, where only invited people sign in | Final answer due before M10 |
-| 9. Paying a lawyer | None yet | Open |
+| 8. Players aged 16 and 17 | None yet. Recommendation: minimum age 18 at launch. Staging stays 16+, where only invited people sign in | Open; the owner decides before M10 |
+| 9. Paying a lawyer | No lawyer, no spending on legal review | Decided by the owner on 2026-12-22 |
 | 10. "Report this question" | The recommendation | Decided |
 
 ### The questions
 
-1. **Who signs the privacy policy, and which contact address does it show?** Both legal drafts still say "TO BE FILLED BY THE OWNER". The laws ask for the controller's identity and contact (GDPR Art. 13(1)(a), LGPD Art. 9 III and IV). The repository is public, so whatever goes there is public. **Recommendation:** your name as controller and a dedicated address on the project's domain (such as `privacy@…`), never your personal e-mail. Only Task 21 waits for this.
+1. **Who signs the privacy policy, and which contact address does it show?** Both legal drafts still say "TO BE FILLED BY THE OWNER". The laws ask for the controller's identity and contact (GDPR Art. 13(1)(a), LGPD Art. 9 III and IV). The repository is public, so whatever goes there is public. **Decided by the owner on 2026-12-22:** the contact is an address of the project's own, never your personal e-mail. **Still open:** the exact address (such as `privacy@…` on the project's domain) and the controller's name; the recommendation is your name. Until then the drafts keep the blank, and only Task 21 waits.
 2. **Who moderates?** **Recommendation:** you are the owner, set by configuration on the server. You appoint and remove moderators in the panel, and only adults you know. Moderators handle reports, mute for up to 7 days and ban for up to 30 days. Only you can ban for longer, lift someone else's sanction and decide appeals.
 3. **How long can a ban last?** The spec says "for a set time", but the terms draft also says "we may end an account". **Recommendation:** fixed choices only. Mute: 1 hour, 24 hours or 7 days. Ban: 1, 7 or 30 days, plus 1 year for you alone. No permanent ban and no "end the account" button in version 1; Task 21 removes that sentence from the terms.
 4. **What can a banned player still do?** **Recommendation:** sign in only to see the reason and the end date, send one appeal, download their data and delete the account. They can still play as a guest, who cannot chat. Blocking guest play would only stop people who do not clear their cookies.
@@ -41,8 +41,8 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 
    Ordinary chat messages stay at 30 days.
 7. **What does the person who reported hear back?** **Recommendation:** "we took action" or "we found no broken rule", in a short list in their account menu. Never who decided, nor what the sanction was.
-8. **Players aged 16 and 17.** Brazil's ECA Digital (Lei 15.211/2025, in force since March 2026) may cover the game, because teenagers can use it and it has a chat. Read plainly, Art. 21 asks for parental consent over chat by default, and Art. 24 asks for accounts of teenagers "de até 16 anos" to be linked to a guardian's. **Recommendation:** keep 16+ on staging, where only invited people sign in, and settle this with a lawyer before the public launch (M10). If the answer is that 16 and 17 need guardian accounts, raise the minimum to 18 instead of building them.
-9. **Do we pay a lawyer to review the policy, the terms and question 8?** This is the only item in M9 that could cost money. **Recommendation:** yes, once, before M10, with the list in "Legal points to confirm" below. M9 ends without it, and the texts keep the "draft, not reviewed by a lawyer" note until then.
+8. **Players aged 16 and 17.** Brazil's ECA Digital (Lei 15.211/2025, in force since March 2026) may cover the game, because teenagers can use it and it has a chat. Read plainly, Art. 21 asks for parental consent over chat by default, and Art. 24 asks for accounts of teenagers "de até 16 anos" to be linked to a guardian's. **Still open; you decide before the public launch (M10), without a lawyer. Recommendation:** a minimum age of 18 at launch, which avoids both points instead of building guardian accounts. Staging stays 16+, where only invited people sign in. Nothing in M9 changes the age rule in the code.
+9. **Do we pay a lawyer to review the policy, the terms and question 8?** **Decided by the owner on 2026-12-22: no lawyer, no spending on legal review.** The game is open source and non-profit. The texts are written with care, cite only what was read at the official source, and keep the honest note that no lawyer reviewed them. The points we could not settle are in "Legal points we read or leave unsaid" below.
 10. **A "report this question" button in lessons?** M3 left it for M9. **Recommendation:** yes, as the last and smallest slice (Tasks 22 to 24). It can be cut without touching the rest.
 
 ---
@@ -58,7 +58,8 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 - reading a player's chat outside a report: the panel has no chat browser and no player search;
 - moderating guests, who cannot chat;
 - direct messages between friends: M5 proposes them (its Task 10) and the owner has not approved them yet. M9 does not build, promise or depend on them; it only leaves the room listed under "Room for direct messages";
-- the lawyer's review and the public launch (M10).
+- any review by a lawyer (question 9: there will be none);
+- the public launch (M10).
 
 **Architecture:**
 - **`shared`** (stays pure):
@@ -108,7 +109,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - **The database clock decides** every start, end and expiry (`now()` in SQL), as the chat already does.
 - **Fail closed.** A database error while reading a ban or a role never gives an account more than it had: the WebSocket falls back to a guest, as today; an HTTP route answers 500; the panel stays shut.
 - **No real person in tests or screenshots.** Invented accounts only; staging test reports are made between test accounts.
-- **Budget: US$ 0 added.** No new service. The lawyer (question 9) is the owner's decision and blocks nothing here.
+- **Budget: US$ 0 added.** No new service, and no spending on legal review (question 9).
 - **No new crate expected.** `hmac`, `sha2` and `getrandom` are already dependencies. A task that wants another asks the Tech Lead first.
 - **Size ceiling (ADR 037):** the release `.wasm` stays at most **1,048,576 B gzip**. Every client PR states the number and the change since `main`; a jump over 30 KB is explained. The panel ships to everyone, so it reuses the existing components. If it does not fit, the task stops and asks the Tech Lead.
 - **Migrations:** the next free number at merge time (0017 today), expand-only, never edited after merge. A new table with an account column picks its `ON DELETE`, joins the export or documents why not, and joins `rows_naming` in `tests/it/privacy.rs` (ADR 028).
@@ -493,7 +494,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Files:** create `docs/moderation.md`, `docs/manual-tests/m9-moderation-privacy.md` (moderation half).
 
-**The handbook:** which rule means what, with invented examples; a suggested ladder (warn by name reset or a short mute, then longer); how to write the message; when to call the owner; never discuss a case in the public chat. **Child safety:** the owner is told at once, the report is held (`/hold`), nothing is copied to chats or personal devices, and the owner reports to the authority. The channel to use in Brazil is on the list to confirm, with ECA Digital Art. 27.
+**The handbook:** which rule means what, with invented examples; a suggested ladder (warn by name reset or a short mute, then longer); how to write the message; when to call the owner; never discuss a case in the public chat. **Child safety:** the owner is told at once, the report is held (`/hold`), nothing is copied to chats or personal devices, and the owner reports to the authority. The channel to use in Brazil is still to be read at the official source, with ECA Digital Art. 27 (see "Legal points we read or leave unsaid").
 
 - [ ] **Step 1: Write both files.**
 - [ ] **Step 2: Run the moderation half on staging** with three test accounts (owner, moderator, player). It stays inside the login allowlist.
@@ -593,7 +594,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **The terms gain:** the rules by category, the sanctions and their lengths, who decides, how to appeal, how abuse of reporting is handled, the contact; and lose "we may also end an account" (question 3).
 
-**Style:** plain words, in the drafts' voice, PT and EN saying the same thing. Keep the "not reviewed by a lawyer" note until question 9 is done. State no compliance that this plan lists as unconfirmed.
+**Style:** plain words, in the drafts' voice, PT and EN saying the same thing. The "not reviewed by a lawyer" note stays, in both languages, and so does the test in `legal.rs` that requires it. Cite an article only after reading it at the official source; what is not confirmed is left out. State no compliance that this plan lists as unconfirmed.
 
 - [ ] **Step 1: Write**, then check each sentence against the code or the records of Task 20.
 - [ ] **Step 2: Raise the versions.** On staging, this is the first real run of Task 19.
@@ -677,7 +678,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 - [ ] **Commit.** `docs: M9 staging check`
 
-**Done when:** QA and the Designer signed the list, and the Tech Lead sent the owner the summary, with "Legal points to confirm" for M10.
+**Done when:** QA and the Designer signed the list, and the Tech Lead sent the owner the summary, with question 8 and what is left in "Legal points we read or leave unsaid", for M10.
 
 ---
 
@@ -707,14 +708,16 @@ M5's draft proposes direct messages between friends, reportable with a copy of t
 
 The policy says nothing about direct messages until they exist.
 
-## Legal points to confirm
+## Legal points we read or leave unsaid
 
-We are not lawyers. The ECA Digital, the Marco Civil article, the DSA articles and the main GDPR and LGPD articles were read on 2026-12-22; the ANPD resolutions come from search results, and the articles on legal bases and transfers are cited by number only. Nothing in the game or the policy may claim them as settled.
+We are not lawyers, and no lawyer will review this (question 9). For each point below, whoever writes the text reads the official source first. What the source makes clear may be stated, with its article; what stays in doubt is left unsaid.
+
+The ECA Digital, the Marco Civil article, the DSA articles and the main GDPR and LGPD articles were read on 2026-12-22; the ANPD resolutions come from search results, and the articles on legal bases and transfers are cited by number only. Until a point is read and clear, nothing in the game or the policy may claim it as settled.
 
 | Point | Source | What M9 does meanwhile |
 |---|---|---|
 | Is a 16+ learning game "of probable access" by teenagers, so that the ECA Digital applies? | Lei 15.211/2025, Art. 1 | Acts as if the reporting parts apply |
-| Parental consent for chat, and guardian-linked accounts "de até 16 anos" | Same, Arts. 21 and 24 | Not built; question 8 |
+| Parental consent for chat, and guardian-linked accounts "de até 16 anos" | Same, Arts. 21 and 24 | Not built; question 8, still open |
 | Is a declared age enough? Art. 9 bans it for content unfit for minors, which we do not have | Same, Art. 9 | Keeps the 16+ declaration |
 | Reporting apparent child abuse to the authorities: channel, form and what to keep | Same, Arts. 27 and 28 | Hold button and handbook |
 | Complaint channel, answer to the reporter, review of penalties, transparency numbers | Lei 14.852/2024, Art. 16, through ECA Digital Art. 21 | First three built; numbers not published |
