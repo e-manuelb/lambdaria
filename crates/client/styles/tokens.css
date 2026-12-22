@@ -1,5 +1,5 @@
-/* The interface's colours, once for Light and once for Night (M4.6 Task 3,
-   ADR 051). src/theme.rs puts `data-theme` on <html>. New styles use these
+/* The interface's sizes and shapes, then its colours, once for Light and
+   once for Night (M4.6 Tasks 3 and 4, ADR 051). src/theme.rs puts `data-theme` on <html>. New styles use these
    names and never a colour of their own; the contrast of each pair is
    checked by `token_pairs_meet_contrast` in src/theme.rs. The older files
    keep their colours until their own task. */
@@ -8,6 +8,48 @@
   --font-title: "Pixelify Sans", system-ui, sans-serif;
   --font-text: "Space Grotesk", system-ui, sans-serif;
   --font-mono: "Lambdaria Mono", ui-monospace, monospace;
+  /* Text sizes: three titles, text, small text, label; then the line. */
+  --fs-h1: 24px;
+  --fs-h2: 20px;
+  --fs-h3: 17px;
+  --fs-body: 15px;
+  --fs-small: 13px;
+  --fs-label: 12px;
+  --lh: 1.4;
+  /* Spaces. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  /* The least side of anything a finger presses. */
+  --touch: 44px;
+  /* A panel's outline; a button's is 1px. */
+  --bw: 2px;
+  --icon-btn: 20px;
+  --icon-title: 24px;
+  /* Stepped corners for `clip-path`, two steps each: 8px on the four corners
+     of a panel, 6px on the top left and bottom right of a button. Used only
+     on the layers behind the content (styles/parts.css). */
+  --step-panel: polygon(
+    0 8px, 4px 8px, 4px 4px, 8px 4px, 8px 0,
+    calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px,
+    calc(100% - 4px) 8px, 100% 8px,
+    100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%,
+    8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px),
+    4px calc(100% - 8px), 0 calc(100% - 8px)
+  );
+  --step-btn: polygon(
+    0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0,
+    100% 0,
+    100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px),
+    calc(100% - 6px) 100%,
+    0 100%
+  );
 }
 [data-theme="light"] {
   /* The browser's own controls and scroll bars. */
@@ -49,9 +91,10 @@
   --off-text: #736a5c;
   --off-bg: #f3eee2;
   --off-edge: #d8d0bf;
-  /* Icons. */
+  /* Icons; `-pri` is the fill on the main button. */
   --ico-line: var(--text);
   --ico-fill: #e0a040;
+  --ico-fill-pri: #fff6dd;
   --ico-metal: #aab4c1;
   --ico-wood: #8a5426;
   /* A panel's shadow or glow, and the veil behind a dialog. */
@@ -119,9 +162,10 @@
   --off-text: #8e97ab;
   --off-bg: #151b2a;
   --off-edge: #3a4258;
-  /* Icons. */
+  /* Icons; `-pri` is the fill on the main button. */
   --ico-line: var(--text);
   --ico-fill: #f0b85a;
+  --ico-fill-pri: #fff6dd;
   --ico-metal: #c9d2de;
   --ico-wood: #b4743c;
   /* A panel's shadow or glow, and the veil behind a dialog. */
