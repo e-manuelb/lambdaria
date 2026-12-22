@@ -223,6 +223,7 @@ consistency across the nine masters; the honorifics are in the table above.
 | Capitã Eclusa | Captain Eclusa | `Eclusa` is a canal lock; kept as her surname |
 | Dona Grua | Ms. Grua | `Grua` is a crane; kept as her surname |
 | Dona Prumo | Ms. Prumo | `Prumo` is a plumb line; kept as her surname |
+| Dona Aurora Tinteiro | Ms. Aurora Tinteiro | `Tinteiro` is an inkwell; kept as her surname |
 | Dona Quilha | Ms. Quilha | `Quilha` is a ship's keel; kept as her surname |
 | Mestra Amarra | Master Amarra | `Mestra` → `Master`, as `Mestre` |
 | Seu Abílio Conferente | Mr. Abílio Conferente | `Conferente` is a tally clerk; kept as part of the name |
