@@ -93,7 +93,7 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 
 | Waiting task | Needs from M4.6 |
 |---|---|
-| M5 Task 2 (appearance editor) | Tasks 4 and 10 |
+| M5 Task 2 (appearance editor, also in the first sign-in) | Tasks 4, 10 and 20 |
 | M5 Task 3 (friendship reference) and M9 Task 2 (moderation reference) | Task 1 |
 | M5 Task 7 (friends panel, card, minimap) | Tasks 5, 7, 8 and 10 |
 | M5 Task 9 (invites) | Tasks 5, 7 and 17 |
@@ -336,7 +336,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 - [ ] **Aparência:** Automatic, Light and Night. The change is seen at once and survives a reload. M5 Task 2 adds the character editor here.
 - [ ] **Segurança:** who you blocked, with "Desbloquear", and signing out.
 - [ ] **Seus dados:** download, privacy policy, terms and deleting the account, with today's confirmation.
-- [ ] The policy and the terms send the player to the "account menu". The round button keeps that accessible name, so the path they describe stays true.
+- [ ] The policy and the terms send the player to the "account menu". The round button keeps its accessible name ("Abrir sua conta") and still leads to both actions, so the path they describe stays true.
 - [ ] No action is lost and no request changes: same routes, same confirmations, same errors.
 - [ ] `account_menu.rs` keeps the round button and the opening. Its rules move with their tests, so that M5 and M9 add a tab file instead of editing one long file.
 - [ ] Guests still have no account menu; their interface follows the sky.
