@@ -1,6 +1,6 @@
 # 027. Mute, block and report
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [048](048-moderation-evidence-retention.md)
 - **Date:** 2026-12-04
 
 ## Context
@@ -131,6 +131,9 @@ Added by M2 Task 12.
 - **Retention:** reports are deleted after 30 days by the hourly chat
   purge (`chat::purge`, no second timer), with their copy, until M9
   decides how long moderation keeps them.
+  *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
+  reports get their own periods, which take effect with M9 Task 18. Until
+  then this 30-day purge runs, except for held reports from Task 7 on.
 - **Logs:** never the details, the copied text, names or ids. A database
   error logs a fixed text (`ReportError`'s `Display`), as a constraint
   error could quote the details; the client then gets no answer, as with
