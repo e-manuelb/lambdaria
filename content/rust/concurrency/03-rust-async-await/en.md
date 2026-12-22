@@ -194,7 +194,7 @@ error: could not compile `await_outside` (bin "await_outside") due to 1 previous
 6 = "`main` is a plain function, so `.await` is an error here."
 ```
 
-## incidente-fotos.log
+## incidente-taxa.log
 
 {{quiz:c2-incident-1}}
 

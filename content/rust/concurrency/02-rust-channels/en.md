@@ -542,6 +542,6 @@ waiting, unread: 5000
 
 {{quiz:c5-incident-1}}
 
-## incidente-consulta.log
+## incidente-reserva.log
 
 {{quiz:c5-incident-2}}

@@ -144,7 +144,7 @@ lang = "log"
 slot = "c5-incident-1"
 
 [[chapters.files]]
-name = "incidente-consulta.log"
+name = "incidente-reserva.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-2"

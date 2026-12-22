@@ -63,7 +63,7 @@ lang = "rust"
 command = "cargo build --bin await_fora"
 
 [[chapters.files]]
-name = "incidente-fotos.log"
+name = "incidente-taxa.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"

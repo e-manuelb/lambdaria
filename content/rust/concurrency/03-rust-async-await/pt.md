@@ -194,7 +194,7 @@ error: could not compile `await_fora` (bin "await_fora") due to 1 previous error
 6 = "`main` é uma função comum, então `.await` é um erro aqui."
 ```
 
-## incidente-fotos.log
+## incidente-taxa.log
 
 {{quiz:c2-incident-1}}
 

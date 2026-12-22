@@ -502,10 +502,10 @@ beat 3
 9 = "The first tick comes at once, and the next ones follow the beat."
 ```
 
+## incidente-desligamento.log
+
+{{quiz:c5-incident-2}}
+
 ## incidente-pedidos.log
 
 {{quiz:c5-incident-1}}
-
-## incidente-parada.log
-
-{{quiz:c5-incident-2}}
