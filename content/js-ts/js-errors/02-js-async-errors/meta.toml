@@ -1,0 +1,123 @@
+id = "js-async-errors"
+order = 2
+techniques = ["await-every-promise-you-start", "allsettled-for-partial-failure", "catch-background-promises"]
+topic = "errors"
+
+[npc_look]
+skin = "#b98767"
+hair = "#1f1f2b"
+shirt = "#2f6b8a"
+pants = "#5a4a3a"
+hat = "#6b8e5a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-exceptions-and-error-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rejeitada.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "tentar.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sem_await.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "retorno.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_foreach.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_pago.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "queda.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "gancho.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_queda.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "todas.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "parcial.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_painel.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "descarte_async.ts"
+role = "example"
+lang = "typescript"
