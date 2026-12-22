@@ -1486,8 +1486,9 @@ student. Keeping the mode with this rule is the Tech Lead's decision.
 Job time on the four-CPU `ubuntu-24.04` runner:
 
 - warm (all caches restored): 1 min 19 s, under the 2 min budget;
-- cold (no LLVM, Cargo or example cache): 3 min 33 s, under the 6 min budget,
-  of which the LLVM download and extraction take 2 min.
+- cold (no LLVM, Cargo or example cache): 3 min 33 s and 4 min 20 s in two
+  runs, under the 6 min budget, of which the LLVM download and extraction
+  take 2 min and 2 min 36 s.
 
 Two choices keep the warm job short: the timeout test gives its run a limit
 of 2 s instead of the runner's 30 s, and the example steps run the dev build
