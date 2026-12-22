@@ -344,10 +344,10 @@ pub(crate) async fn reports_news(pool: &PgPool, account: i64) -> Result<u32, sql
 /// It takes ids, and not a bare "clear all": that would also clear an answer
 /// that arrived after the list was read, and that nobody saw.
 pub(crate) async fn seen(pool: &PgPool, account: i64, ids: &[i64]) -> Result<(), sqlx::Error> {
-    // `SKIP LOCKED`: the deletion of a reported account changes several of
-    // these rows in an order of its own, and waiting for it with some of
-    // them locked here could make a circle. A row that is busy just stays
-    // news until the list is opened again.
+    // `SKIP LOCKED`: this locks the rows as it finds them, while the deletion
+    // of an account and the purge lock theirs by id. Waiting for one of those
+    // with some rows locked here could make a circle. A row that is busy just
+    // stays news until the list is opened again.
     let sql = format!(
         "UPDATE reports SET outcome_seen_at = clock_timestamp()
          WHERE id IN (SELECT id FROM reports

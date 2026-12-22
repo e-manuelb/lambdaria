@@ -346,7 +346,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 7B: Holding a report (server, policy)
 
-**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. Only Task 14 waits for it, to merge.
+**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. Task 14 waits for it, to merge, and so do Tasks 15 and 16, which come after 14 in the client line.
 
 **Open gap:** a held report when the reporter deletes their account (ADR 048). The owner must settle it before this task.
 
@@ -666,7 +666,7 @@ It names no button of the build mode, so the interface can rename them.
 - [ ] **Step 1: Check** every line against the code and the records of Task 20.
 - [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted; question reports (90 days after closing, or 1 year after they were sent), if that slice is not cut.
 - [ ] **Step 3: Raise `TERMS_VERSION` if the terms changed.** On staging, that is the first real run of Task 19.
-- [ ] **Step 4: Commit.** `docs(legal): sanctions and appeals in the policy and terms`
+- [ ] **Step 4: Commit.** `docs(legal): sanctions in the policy and terms`
 
 **Done when:** no line says less or more than the code does, the tests of Task 21A pass, and the owner merged.
 

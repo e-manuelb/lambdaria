@@ -1094,6 +1094,41 @@ async fn deletion_racing_the_purge_of_the_report(pool: PgPool) {
     );
 }
 
+/// The purge locks its reports by id, as the deletion does. The one with the
+/// smaller id is the newer here, so a purge that locks the rows as it finds
+/// them, in the table or by date, has the other one first.
+#[sqlx::test]
+async fn deletion_racing_the_purge_of_two_reports(pool: PgPool) {
+    let c = cast(&pool).await;
+    let first = report(&pool, c.bia.id, c.ana.id).await;
+    let second = report(&pool, c.bia.id, c.ana.id).await;
+    assert!(first < second);
+    run(
+        &pool,
+        "UPDATE reports SET created_at = clock_timestamp() WHERE id = $1",
+        first,
+    )
+    .await;
+    let held = hold(&pool, REPORT_ROW, first).await;
+    let deletion = start_delete(&c.app, &c.ana);
+    until_waiting(&pool, 1).await;
+    let purged = {
+        let pool = pool.clone();
+        tokio::spawn(async move { chat::purge(&pool, Duration::ZERO).await })
+    };
+    until_waiting(&pool, 2).await;
+    held.rollback().await.unwrap();
+    // Both ends before either is judged: Postgres picks which one fails.
+    let deleted = finish(deletion).await;
+    let purged = tokio::time::timeout(LIMIT, purged).await.unwrap().unwrap();
+    let gone = purged.as_ref().map(|purged| purged.reports).ok();
+    assert_eq!((&deleted, gone), (&DONE, Some(2)), "{purged:?}");
+    assert_eq!(
+        scalar::<i64>(&pool, "SELECT count(*) FROM reports").await,
+        0
+    );
+}
+
 /// Two players who reported each other, both sanctioned and with an appeal,
 /// delete their accounts at once.
 #[sqlx::test]
@@ -1423,8 +1458,8 @@ async fn seen_marks_only_ones_own(pool: PgPool) {
     }
 }
 
-/// A report somebody is deciding is skipped, and not waited for: the
-/// deletion of an account locks several, in an order of its own.
+/// A report somebody is deciding is skipped, and not waited for: this
+/// request locks its reports as it finds them, and others lock them by id.
 #[sqlx::test]
 async fn seen_does_not_wait_for_a_busy_report(pool: PgPool) {
     let c = cast(&pool).await;
