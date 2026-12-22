@@ -111,12 +111,10 @@ pub const PROPERTIES: [&str; 4] = [
 
 /// The cache folder: the NuGet packages and the SDK's home. It is
 /// `LAMBDARIA_CSHARP_EXAMPLES_CACHE` when set (the `content` workflow sets
-/// it to the folder it caches), otherwise a folder in the temporary folder.
+/// it to the folder it caches), otherwise `csharp-examples` in the user's
+/// cache folder (`super::cache`).
 pub fn cache_dir() -> PathBuf {
-    match env::var_os(CACHE_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-csharp-examples-cache"),
-    }
+    super::cache::cache_dir(CACHE_VAR, "csharp-examples")
 }
 
 /// Waits for the exclusive use of the files that every run writes in the

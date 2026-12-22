@@ -48,6 +48,7 @@
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
+mod cache;
 pub mod csharp;
 pub mod go;
 pub mod java;
