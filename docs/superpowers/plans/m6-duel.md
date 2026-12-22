@@ -23,7 +23,7 @@ The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 b
 
 ## Product decisions
 
-Approved by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The spec is silent on these six.
+Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The spec is silent on these six.
 
 - **Decision 4.** **Do both have to accept?** The spec says nothing of it. Yes, 15 seconds to accept when the queue finds someone. Otherwise a player who walked away from the computer starts a duel and loses it.
 - **Decision 6.** **Who can you challenge?** A friend who is online, or any account in your room, from their card. Not guests, and not across a mute or a block. After a refusal, the same person cannot invite you again for 10 minutes.
