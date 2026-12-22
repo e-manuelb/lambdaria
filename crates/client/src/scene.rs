@@ -3081,6 +3081,11 @@ pub fn start(
         e.prevent_default();
         let (x, y) = at(&e);
         let tap = s.taps.borrow_mut().up(e.pointer_id(), x, y, now_ms());
+        // The press kept the focus where it was (`prevent_default`), so a
+        // text field still has the keys: give them back to the map. Not on
+        // `pointerdown`: on a phone the keyboard closing moves the map, and
+        // the tap would land on another tile.
+        leave_focus();
         if let Some((x, y)) = tap {
             s.on_point(x, y);
         }
@@ -3164,6 +3169,18 @@ pub fn start(
         }
     });
     Some(scene)
+}
+
+/// Takes the focus off whatever has it (the chat field), so that the keys
+/// walk again.
+pub fn leave_focus() {
+    let active = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .and_then(|el| el.dyn_into::<HtmlElement>().ok());
+    if let Some(el) = active {
+        let _ = el.blur();
+    }
 }
 
 /// Whether a key event is aimed at a text field or other editable element.
