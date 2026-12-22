@@ -31,6 +31,11 @@ track = "rust"
 name = "troco.rs"
 command = "cargo run --bin troco"
 
+[[chapters.files.variants]]
+track = "python"
+name = "troco.py"
+command = "python3 troco.py"
+
 [[chapters]]
 index = 2
 
@@ -55,6 +60,11 @@ command = "java Agenda.java"
 track = "rust"
 name = "agenda.rs"
 command = "cargo run --bin agenda"
+
+[[chapters.files.variants]]
+track = "python"
+name = "agenda.py"
+command = "python3 agenda.py"
 
 [[chapters]]
 index = 3

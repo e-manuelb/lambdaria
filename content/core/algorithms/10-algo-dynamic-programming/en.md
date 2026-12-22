@@ -165,6 +165,47 @@ total: R$ 3500
 30 = "Changed from the one above? Then the item went in: subtract the weight and climb."
 ```
 
+```python name=knapsack.py
+names = ["Guitar", "Radio", "Laptop"]
+weights = [1, 4, 3]
+values = [1500, 3000, 2000]
+capacity = 4
+
+# row 0 and column 0 stay zero
+table = [[0] * (capacity + 1)]
+for name, weight, value in zip(names, weights, values):
+    above = table[-1]
+    row = above.copy()  # (A) without the item
+    for w in range(weight, capacity + 1):
+        # (B) item + best of the leftover
+        row[w] = max(above[w], value + above[w - weight])
+    table.append(row)
+    print(f"{name:<9}" + "".join(f"{cell:6}" for cell in row[1:]))
+
+# way back: changed? the item went in
+w = capacity
+for i in range(len(names), 0, -1):
+    if table[i][w] != table[i - 1][w]:
+        print("take", names[i - 1])
+        w -= weights[i - 1]
+print(f"total: R$ {table[-1][capacity]}")
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+10 = "Without this item: the best the rows above already found in this space."
+13 = "The leftover is read in `above`: the row above has not used this item yet."
+20 = "Changed from the one above? Then the item went in: subtract the weight and climb."
+```
+
 ```panel
 kind = "table"
 title = "The recipe applied to the knapsack"
@@ -328,6 +369,46 @@ hish x fish  subseq=3 substring=3 edit=1
 27 = "Edit: pays 1, keeps the cheapest operation."
 ```
 
+```python name=words.py
+from itertools import product
+
+
+def compare(a, b):
+    m, n = len(a), len(b)
+    seq = [[0] * (n + 1) for _ in range(m + 1)]
+    sub = [[0] * (n + 1) for _ in range(m + 1)]
+    # edit distance starts with the cost of emptying each prefix
+    ed = [[i + j if 0 in (i, j) else 0 for j in range(n + 1)]
+          for i in range(m + 1)]
+    for i, j in product(range(1, m + 1), range(1, n + 1)):
+        if a[i - 1] == b[j - 1]:
+            seq[i][j] = seq[i - 1][j - 1] + 1
+            sub[i][j] = sub[i - 1][j - 1] + 1
+            ed[i][j] = ed[i - 1][j - 1]
+        else:
+            seq[i][j] = max(seq[i - 1][j], seq[i][j - 1])
+            sub[i][j] = 0
+            ed[i][j] = 1 + min(ed[i - 1][j - 1], ed[i - 1][j], ed[i][j - 1])
+    longest = max(map(max, sub))
+    print(f"{a} x {b}  subseq={seq[m][n]} substring={longest} edit={ed[m][n]}")
+
+
+for pair in [("fosh", "fish"), ("fosh", "fort"), ("hish", "fish")]:
+    compare(*pair)
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edit=1
+fosh x fort  subseq=2 substring=2 edit=2
+hish x fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+17 = "Subsequence: gains no letter, but loses nothing it already had."
+18 = "Substring: the glued piece was interrupted."
+19 = "Edit: pays 1, keeps the cheapest operation."
+```
+
 ```panel
 kind = "list"
 title = "In the backend"
@@ -477,6 +558,45 @@ table cells: 16004
 15 = "Each item is one stack level: with too many items, the stack overflows."
 ```
 
+```python name=knapsack_memo.py
+from functools import cache
+
+WEIGHTS = (1000, 4000, 3000)  # g
+VALUES = (1500, 3000, 2000)
+
+
+# best value with the first i items in w
+@cache
+def best(i, w):
+    if i == 0 or w == 0:
+        return 0  # edge
+    weight = WEIGHTS[i - 1]
+    result = best(i - 1, w)  # (A)
+    if weight <= w:
+        result = max(result, VALUES[i - 1] + best(i - 1, w - weight))
+    return result
+
+
+capacity = 4000
+print(f"best: R$ {best(len(WEIGHTS), capacity)}")
+# cached calls, edges (i == 0 or w == 0) included
+states = best.cache_info().currsize
+print(f"cached calls: {states}")
+print(f"table cells: {(len(WEIGHTS) + 1) * (capacity + 1):,}")
+```
+
+```output
+best: R$ 3500
+cached calls: 10
+table cells: 16,004
+```
+
+```notes
+3 = "The same knapsack, in grams: the table would have 4,001 columns per row."
+8 = "`@cache` writes down each answer, keyed by the arguments: called again, it returns without recomputing."
+15 = "Each item is one stack level: with about a thousand items, Python raises `RecursionError`."
+```
+
 # When the table does not fit
 
 - Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
@@ -606,6 +726,37 @@ best: R$ 3500
 9 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
 11 = "Back to front, like the single row of ch. 3: each item goes in once."
 21 = "The answer: the largest v with min_weight[v] <= cap."
+```
+
+```python name=knapsack_by_value.py
+from math import inf
+
+# weights in mg, values in hundreds of R$
+weights = [1_000_000, 4_000_000, 3_000_000]
+values = [15, 30, 20]
+capacity = 4_000_000
+total = sum(values)
+
+# min_weight[v]: smallest weight that adds up to value v
+min_weight = [0] + [inf] * total
+for weight, value in zip(weights, values):
+    for v in range(total, value - 1, -1):
+        min_weight[v] = min(min_weight[v], min_weight[v - value] + weight)
+
+best = max(v for v, w in enumerate(min_weight) if w <= capacity)
+print(f"columns: {total + 1:,} instead of {capacity + 1:,}")
+print(f"best: R$ {best * 100}")
+```
+
+```output
+columns: 66 instead of 4,000,001
+best: R$ 3500
+```
+
+```notes
+10 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
+12 = "Back to front, like the single row of ch. 3: each item goes in once."
+15 = "The answer: the largest v with min_weight[v] <= capacity."
 ```
 
 ## ideia.md

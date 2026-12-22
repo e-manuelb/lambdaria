@@ -184,6 +184,48 @@ K=15: toranja (3x12)
 45 = "K=1 copiou a laranja perdida: sobreajuste. Com K=15, metade das frutas vota, inclusive as longe."
 ```
 
+```python name=vizinhos.py
+from math import dist
+
+
+LARANJAS = [
+    (9.7, 4.9), (9.8, 5.4), (10.8, 3.5), (6.6, 4.0), (7.3, 4.7),
+    (6.3, 3.8), (7.5, 6.0), (5.6, 5.0), (6.2, 4.5), (9.1, 2.2),
+    (7.3, 3.5), (9.0, 3.4), (9.7, 4.4), (9.7, 2.6), (12.2, 6.4),
+]
+TORANJAS = [
+    (10.2, 8.9), (12.7, 4.8), (13.4, 5.6), (13.2, 5.6), (13.5, 8.1),
+    (12.2, 6.8), (14.9, 7.7), (12.9, 7.0), (11.7, 7.3), (12.8, 6.6),
+    (12.4, 6.3), (10.3, 6.9), (12.7, 6.2), (13.9, 7.3), (8.6, 4.6),
+]
+FRUTAS = ([(p, "laranja") for p in LARANJAS]
+          + [(p, "toranja") for p in TORANJAS])
+
+
+def knn(consulta, k):
+    proximas = sorted(FRUTAS, key=lambda f: dist(f[0], consulta))[:k]
+    laranjas = sum(tipo == "laranja" for _, tipo in proximas)
+    voto = "laranja" if laranjas > k - laranjas else "toranja"
+    return f"{voto} ({laranjas}x{k - laranjas})"
+
+
+for k in (1, 3, 5, 15):
+    print(f"K={k}: {knn((12.0, 6.2), k)}")
+```
+
+```output
+K=1: laranja (1x0)
+K=3: toranja (1x2)
+K=5: toranja (1x4)
+K=15: toranja (3x12)
+```
+
+```notes
+7 = "A última laranja é a perdida (12,2; 6,4), no meio das toranjas. A fruta nova cai colada nela."
+19 = "Ordenar tudo é O(n log n). O cap. 3 faz melhor."
+26 = "K=1 copiou a laranja perdida: sobreajuste. Com K=15, metade das frutas vota, inclusive as longe."
+```
+
 # A régua decide quem é vizinho
 
 - A distância soma as diferenças, então a característica de faixa maior manda: trocar cm por mm muda o vizinho, se eu não normalizar.
@@ -338,6 +380,62 @@ norm: toranja (1x4)
 ```notes
 27 = "Min e max vêm das frutas conhecidas, o histórico. A fruta da consulta passa pela mesma régua."
 36 = "Nada mudou na fruta, só a unidade, e a resposta virou."
+```
+
+```python name=escala.py
+from math import dist
+
+# (tamanho cm, vermelhidão 0-10)
+LARANJAS = [
+    (9.7, 4.9), (9.8, 5.4), (10.8, 3.5), (6.6, 4.0), (7.3, 4.7),
+    (6.3, 3.8), (7.5, 6.0), (5.6, 5.0), (6.2, 4.5), (9.1, 2.2),
+    (7.3, 3.5), (9.0, 3.4), (9.7, 4.4), (9.7, 2.6), (12.2, 6.4),
+]
+TORANJAS = [
+    (10.2, 8.9), (12.7, 4.8), (13.4, 5.6), (13.2, 5.6), (13.5, 8.1),
+    (12.2, 6.8), (14.9, 7.7), (12.9, 7.0), (11.7, 7.3), (12.8, 6.6),
+    (12.4, 6.3), (10.3, 6.9), (12.7, 6.2), (13.9, 7.3), (8.6, 4.6),
+]
+FRUTAS = ([(p, "laranja") for p in LARANJAS]
+          + [(p, "toranja") for p in TORANJAS])
+
+
+def knn(consulta, k, reguas):
+    def medir(ponto):
+        return tuple(regua(x) for regua, x in zip(reguas, ponto))
+
+    alvo = medir(consulta)
+    proximas = sorted(FRUTAS, key=lambda f: dist(medir(f[0]), alvo))[:k]
+    laranjas = sum(tipo == "laranja" for _, tipo in proximas)
+    voto = "laranja" if laranjas > k - laranjas else "toranja"
+    return f"{voto} ({laranjas}x{k - laranjas})"
+
+
+def min_max(coluna):
+    menor, maior = min(coluna), max(coluna)
+    return lambda x: (x - menor) / (maior - menor)
+
+
+def igual(x):
+    return x
+
+
+tamanhos, cores = zip(*(ponto for ponto, _ in FRUTAS))
+fruta = (9.0, 8.0)
+print("cm:  ", knn(fruta, 5, (igual, igual)))
+print("mm:  ", knn(fruta, 5, (lambda x: x * 10, igual)))
+print("norm:", knn(fruta, 5, (min_max(tamanhos), min_max(cores))))
+```
+
+```output
+cm:   toranja (2x3)
+mm:   laranja (4x1)
+norm: toranja (1x4)
+```
+
+```notes
+30 = "Min e max vêm das frutas conhecidas, o histórico. A fruta da consulta passa pela mesma régua."
+41 = "Nada mudou na fruta, só a unidade, e a resposta virou."
 ```
 
 ## incidente-similares.log
@@ -550,6 +648,50 @@ votos: 4 laranja x 1 toranja
 60 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
 ```
 
+```python name=vizinhos_heap.py
+import heapq
+from math import sqrt
+
+# a fruta misteriosa: 10,4 cm, vermelhidão 5,4
+X, Y = 10.4, 5.4
+CONHECIDAS = [
+    (9.8, 5.4, "laranja"), (12.7, 6.2, "toranja"),
+    (9.7, 4.9, "laranja"), (9.7, 4.4, "laranja"),
+    (10.3, 6.9, "toranja"), (10.8, 3.5, "laranja"),
+]
+K = 5
+
+# heapq é de mínimo: guardo -distância² para o mais longe ficar no topo
+fila = []
+for cm, cor, tipo in CONHECIDAS:
+    d2 = (cm - X) ** 2 + (cor - Y) ** 2  # sem raiz, mesma ordem
+    heapq.heappush(fila, (-d2, tipo))
+    if len(fila) > K:  # passou de K? sai o pior (o topo)
+        heapq.heappop(fila)
+
+laranjas = 0
+while fila:  # sai do mais longe para o mais perto
+    negativo, tipo = heapq.heappop(fila)
+    laranjas += tipo == "laranja"
+    print(f"{tipo} a {sqrt(-negativo):.2f}".replace(".", ","))
+print(f"votos: {laranjas} laranja x {K - laranjas} toranja")
+```
+
+```output
+laranja a 1,94
+toranja a 1,50
+laranja a 1,22
+laranja a 0,86
+laranja a 0,60
+votos: 4 laranja x 1 toranja
+```
+
+```notes
+16 = "Sem raiz: se a < b, √a < √b. A raiz só entra para imprimir."
+17 = "A distância negativa faz o heap de mínimo virar de máximo: o mais distante fica no topo."
+22 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -688,6 +830,38 @@ d=1000 longe/perto = 1,13
 40 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
 ```
 
+```python name=dimensoes.py
+from math import dist
+from random import Random
+
+
+# 1.000 pontos sorteados e uma consulta
+def razao(d):
+    sorteio = Random(42)
+
+    def ponto():
+        return [sorteio.random() for _ in range(d)]
+
+    consulta = ponto()
+    distancias = [dist(consulta, ponto()) for _ in range(1000)]
+    return max(distancias) / min(distancias)
+
+
+for d in (2, 10, 100, 1000):
+    print(f"d={d:<4} longe/perto = {razao(d):.2f}".replace(".", ","))
+```
+
+```output
+d=2    longe/perto = 322,01
+d=10   longe/perto = 3,90
+d=100  longe/perto = 1,44
+d=1000 longe/perto = 1,10
+```
+
+```notes
+14 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
+```
+
 # Mais fundo: milhões de vetores
 
 - Com dezenas de milhões de vetores, a força bruta O(n·d) estoura a latência; um índice ANN olha só uma fração e troca um pouco de recall por velocidade.
@@ -815,6 +989,34 @@ doc2: |q-d|^2=0,3834  2-2cos=0,3834
 
 ```notes
 25 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```python name=unitarios.py
+from math import hypot, sumprod
+
+
+# vetor dividido pelo próprio tamanho: |v| = 1
+def unitario(*v):
+    tamanho = hypot(*v)
+    return [x / tamanho for x in v]
+
+
+q = unitario(3, 4, 0)
+docs = [unitario(4, 3, 0), unitario(0, 1, 1), unitario(1, 1, 1)]
+for i, doc in enumerate(docs):
+    d2 = sum((a - b) ** 2 for a, b in zip(q, doc))
+    cos = sumprod(q, doc)
+    print(f"doc{i}: |q-d|²={d2:.4f}  2-2cos={2 - 2 * cos:.4f}".replace(".", ","))
+```
+
+```output
+doc0: |q-d|²=0,0800  2-2cos=0,0800
+doc1: |q-d|²=0,8686  2-2cos=0,8686
+doc2: |q-d|²=0,3834  2-2cos=0,3834
+```
+
+```notes
+7 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

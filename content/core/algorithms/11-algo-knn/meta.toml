@@ -30,6 +30,11 @@ track = "rust"
 name = "vizinhos.rs"
 command = "cargo run --bin vizinhos"
 
+[[chapters.files.variants]]
+track = "python"
+name = "vizinhos.py"
+command = "python3 vizinhos.py"
+
 [[chapters]]
 index = 2
 
@@ -48,6 +53,11 @@ command = "java Escala.java"
 track = "rust"
 name = "escala.rs"
 command = "cargo run --bin escala"
+
+[[chapters.files.variants]]
+track = "python"
+name = "escala.py"
+command = "python3 escala.py"
 
 [[chapters.files]]
 name = "incidente-similares.log"
@@ -78,6 +88,11 @@ command = "java VizinhosHeap.java"
 track = "rust"
 name = "vizinhos_heap.rs"
 command = "cargo run --bin vizinhos_heap"
+
+[[chapters.files.variants]]
+track = "python"
+name = "vizinhos_heap.py"
+command = "python3 vizinhos_heap.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -110,6 +125,11 @@ track = "rust"
 name = "dimensoes.rs"
 command = "cargo run --bin dimensoes"
 
+[[chapters.files.variants]]
+track = "python"
+name = "dimensoes.py"
+command = "python3 dimensoes.py"
+
 [[chapters]]
 index = 5
 extra = true
@@ -135,3 +155,8 @@ command = "java Unitarios.java"
 track = "rust"
 name = "unitarios.rs"
 command = "cargo run --bin unitarios"
+
+[[chapters.files.variants]]
+track = "python"
+name = "unitarios.py"
+command = "python3 unitarios.py"
