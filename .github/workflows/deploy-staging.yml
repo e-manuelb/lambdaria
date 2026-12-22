@@ -11,16 +11,21 @@ on:
 
 # One deploy at a time; a running deploy is never cancelled. A newer run
 # waiting in the queue replaces an older waiting one, which GitHub shows as
-# cancelled. A run whose `ci` did not succeed (a cancelled one, mostly) gets
-# a group of its own: in the shared group it would replace a waiting deploy
-# of a green commit and then do nothing.
+# cancelled. Only a run that job `image` will accept (`ci` succeeded, on a
+# push, of this repository) joins that queue. Any other run gets a group of
+# its own: in the shared group it would replace a waiting deploy of a green
+# commit and then do nothing. That covers a cancelled `ci` run, and one for a
+# fork branch called "main".
 #
 # A run publishes its commit unless staging already has a newer one
 # (.github/scripts/deploy-gate.sh, docs/deploy.md "Which commit is
 # published"). One that publishes nothing fails, never a green run.
 concurrency:
   group: >-
-    ${{ github.event.workflow_run.conclusion == 'success' && 'deploy-staging'
+    ${{ github.event.workflow_run.conclusion == 'success'
+    && github.event.workflow_run.event == 'push'
+    && github.event.workflow_run.head_repository.full_name == github.repository
+    && 'deploy-staging'
     || format('deploy-staging-idle-{0}', github.run_id) }}
   cancel-in-progress: false
 
@@ -75,8 +80,22 @@ jobs:
           --tag "${IMAGE}:${SHA}"
           .
 
+      # GHCR sometimes answers "unknown blob" to a push (seen twice on
+      # 2026-12-22); layers already uploaded are skipped on the next try.
       - name: Push
-        run: docker push "${IMAGE}:${SHA}"
+        run: |
+          for attempt in 1 2 3; do
+            if docker push "${IMAGE}:${SHA}"; then
+              exit 0
+            fi
+            echo "::warning::Push attempt ${attempt} of 3 failed"
+            case "$attempt" in
+              1) sleep 15 ;;
+              2) sleep 30 ;;
+            esac
+          done
+          echo "::error::Could not push the image after 3 attempts"
+          exit 1
 
       - name: Log out of GHCR
         if: always()
