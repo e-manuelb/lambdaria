@@ -131,6 +131,9 @@ imported. Alice's cookie is used for the `curl` calls below
 
 ### A2. Staging, dormant
 
+**This section applied before the Rust project went live (PR #349). Part D
+replaces it.**
+
 On the deployed SHA of the slice (a) merge, before the Rust template and its
 project file are published (Task 22). Record the deploy run and its SHA in
 the header.
@@ -304,9 +307,10 @@ debug views, and the whole path with a real repository in D6.
 
 - [P] **C1 The incident rules.** *Who: a developer with the dev database.*
   - Steps: with `DATABASE_URL` set to the dev database, run
-    `cargo test -p lambdaria-server --test build_incidents` and
+    `cargo test -p lambdaria-server --test it build_incidents::` and
     `cargo test -p lambdaria-shared`.
-  - Expected: all pass, and the first run includes:
+  - Expected: all pass, the first run's count is not 0 (a filter that matches
+    nothing also passes), and it includes:
     `offer_refused_before_stage` and
     `offer_refused_while_the_stage_waits_for_its_island` (no offer before the
     stage has its insignia), `offer_builds_prefilled_url` and
@@ -318,17 +322,21 @@ debug views, and the whole path with a real repository in D6.
     `check_from_another_workflow_does_not_count`,
     `marker_by_another_author_does_not_count`,
     `issues_call_only_with_incident_offered` and `budget_covers_issues_call`.
-  - Note: 2026-12-22, code of `7932178`: both commands pass, with every test
-    named above.
+  - Note: 2026-12-22, code of `7932178`: all passed, with every test named
+    above. That code is older than PR #328, so the server tests ran as
+    `--test build_incidents`.
 
-- [ ] **C2 The offer route.** *Who: one local account.*
+- [P] **C2 The offer route.** *Who: one local account.*
   - Steps: with the A1 setup, `POST /me/build/incident/offer`: with no
     cookie; with Alice's cookie and `{}`; with Alice's cookie and
     `{"track":"rust","id":"unbounded-query"}` while she has no project.
-  - Expected: `401`, `400`, `404`. The server log shows `build incident offer`
-    with an outcome, and no account, login or repository name.
+  - Expected: `401`, `400`, `404`. Only the third request writes a
+    `build incident offer` log line (the `401` and the `400` write none), with
+    the outcome `not_linked` and no account, login or repository name.
+  - Note: QA, 2026-12-22, code of `e6aac0e`: `401`, `400`, `404`, and one
+    log line.
 
-- [ ] **C3 The On call screens.** *Who: a local guest.*
+- [P] **C3 The On call screens.** *Who: a local guest.*
   - Steps: with a debug build (`trunk serve`) and the local server, open
     `http://127.0.0.1:8081/?build=oncall-<state>&lang=en` and enter as a
     guest; repeat with `&lang=pt`. The data is made up in
@@ -360,12 +368,15 @@ debug views, and the whole path with a real repository in D6.
     - `oncall-offering`, `oncall-stage-refused`, `oncall-long`: no second
       offer can start while one runs; the refusal names the stage; long
       titles wrap.
+  - Note: QA, 2026-12-22, code of `e6aac0e`: the 12 states in PT and EN, as a
+    guest, with no request to `/me/build`.
 
-- [ ] **C4 On call without a project, real data.** *Who: one local account.*
+- [P] **C4 On call without a project, real data.** *Who: one local account.*
   - Steps: as Alice, with the content imported and no linked project, open
     Project (key P), then the "On call" tab.
   - Expected: the `oncall-no-project` text of C3 and the button that goes to
     the Project tab.
+  - Note: QA, 2026-12-22, code of `e6aac0e`.
 
 ## D. Slices (a) and (c) on staging with the published template
 
@@ -404,7 +415,8 @@ Client `https://staging.lambdaria.dev`, server
   A link costs 1 call and a check 3, or 4 with an incident offered or open. Do
   not repeat links and checks without need.
 - **Order:** D1, D12; then B: D10, D2, D9 (English); then A: D2, D3, D5, D4,
-  D8, D6, D7, D9 (Portuguese); D11 at any time. Take the D15 screenshots
+  D8, D6, D7, D9 (Portuguese); D11 at any time; D16 at a deploy that happens
+  after A links R1 and before D7. Take the D15 screenshots
   during each item: D3 (waiting), D6 (offered, open) and all linked, incident
   and insignia states are gone after D7.
 
@@ -428,10 +440,12 @@ Client `https://staging.lambdaria.dev`, server
     must come from a later deploy that holds PR #352.
   - Note: 2026-12-22, partial. `deploy-staging` run 51004053506 published
     `96624416e8daedff4e8e3da0597e289ddf530741`, which holds #349 and #351 but
-    not #352 (open at the time of that run, merged since as
-    `276e92731e78cc293ccf0d4101145acb860b99d0`); `/health` answers
-    `"content":"ok"`, protocol 2. The final SHA is still to be recorded after
-    the deploy of a commit that holds #352.
+    not #352 (open at the time of that run); `/health` answered
+    `"content":"ok"`, protocol 2. PR #352 is merged since, as
+    `276e92731e78cc293ccf0d4101145acb860b99d0`, and no deploy with it was seen
+    yet: the newest published SHA is
+    `7932178c43b7ed5f14774a345169f862e6786a62` (run 51007703179), which does
+    not hold it. The final SHA is still to be recorded.
 
 - [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
   Portuguese, B in English).*
@@ -457,6 +471,20 @@ Client `https://staging.lambdaria.dev`, server
       the “Use this template” button."
     - The good link shows the repository and stages 0 to 8. A refused link
       stores nothing.
+  - Then try a second project on the same track. The game has no link form
+    once a project is linked, so A runs this in the browser console of the
+    signed-in game tab, with any well-formed repository address:
+
+    ```js
+    fetch('https://api-staging.lambdaria.dev/me/build/link', {
+      method: 'POST',
+      credentials: 'include',
+      body: JSON.stringify({track: 'rust', url: 'https://github.com/<A>/<repo>'}),
+    }).then(async r => console.log(r.status, await r.text()))
+    ```
+
+  - Expected: `409` with `{"kind":"already_linked"}`, without a call to
+    GitHub. After a reload the Project tab still shows R1.
   - Note: Waiting for the owner: accounts A and B and the test repositories
     are not approved yet. Not run.
 
@@ -466,7 +494,9 @@ Client `https://staging.lambdaria.dev`, server
     (tab Actions; if there is no run, "Run workflow" on `lambdaria`), press
     "Verificar meu CI". Then win the island `rust/fundamentals`: finish the
     chapters of the masters its boss asks for, enter the arena and beat the
-    boss. Open the Project panel again.
+    boss. Then reload the page and open the Project panel, or press
+    "Verificar meu CI" (at most one check every 2 minutes). Opening the panel
+    again is not enough: see "Defects found".
   - Expected: first, stage 0 reads "Esperando a ilha" ("Waiting for the
     island"), with no insignia and no XP. After the win it reads "Passou"
     ("Passed"), with "1 de 9 com insígnia" and "XP de projeto: 100 · fora de
@@ -522,14 +552,17 @@ Client `https://staging.lambdaria.dev`, server
     nothing exists in the repository. With the issue open and
     `lambdaria / incident-unbounded-query` red: "Esperando você · CI
     vermelho" and "Ver a issue #{ $n }". After the fix (issue closed, the job
-    green on the newest commit): "Resolvido", 50 more project XP, and
-    "Insígnia de incidente: Plantão: um milhão de tickets". If the job is
+    green on the newest commit): "Resolvido" and 50 more project XP. The
+    insignia is a picture, so read its name in the DevTools Accessibility
+    pane: "Insígnia de incidente: Plantão: um milhão de tickets" on the
+    "Plantão" row, and today "Insígnia de incidente: unbounded-query" in the
+    account menu and on the player card (see "Defects found"). If the job is
     green before the fix, record it: the red half is not proven.
   - Note: NOT-RUN on staging: it needs account A with five `core` islands
     won, many hours of play. The proof with real GitHub moves to a separate
     run, on a local server with a prepared local database; it does not hold
     M4.6. The flow is covered by automated tests with a simulated GitHub
-    (`crates/server/tests/build_incidents.rs`), among them
+    (`crates/server/tests/it/build_incidents.rs`), among them
     `offer_refused_before_stage`, `offer_builds_prefilled_url`,
     `open_issue_marks_open`, `closed_issue_and_green_check_closes` and
     `closed_issue_with_red_check_stays_open`.
@@ -547,8 +580,8 @@ Client `https://staging.lambdaria.dev`, server
     empty in the new file, and the insignias and project XP are gone from A's
     menu and card. This is what can be seen without database access. The rows
     themselves are proven by the tests `export_lists_build_rows`
-    (`crates/server/tests/privacy.rs`) and `unlink_removes_results`
-    (`crates/server/tests/build_store.rs`).
+    (`crates/server/tests/it/privacy.rs`) and `unlink_removes_results`
+    (`crates/server/tests/it/build_store.rs`).
   - Note: Waiting for the owner: accounts A and C and repository R1. Not
     run.
 
@@ -614,8 +647,17 @@ Client `https://staging.lambdaria.dev`, server
     staging checks. Their part C (owner) is optional. Leave out the rollback
     rehearsals (`m2-accounts-chat.md` D, and B10 of the M3 and M4 files: see
     D13), and B7 (the old isometric view) and B8 (an old size limit: see D12)
-    of `m2-accounts-chat.md`.
+    of `m2-accounts-chat.md`. B1 of that file asks for a deploy run whose
+    `headSha` is the tested SHA; that is not reliable (run 51004053506 has the
+    `headSha` `7932178` and published `96624416`), so use the published SHA of
+    D1 there.
   - Expected: every item that passed before passes now.
+  - Note: QA, 2026-12-22, partial, as a guest on staging at `96624416`.
+    `m1-presence.md`: 1 and 4 pass, 2 and 3 partial. `m1-6-top-down.md` T1:
+    partial. `m2-accounts-chat.md`: B2 to B6 pass. `m3-lessons.md` B: partial.
+    The rest was not run (walls and gestures, sitting and leaving, the end of
+    a chapter, the boss, the Java track, `m4-world-map-tracks.md` B). On
+    staging QA saw only the common core's track.
 
 - [ ] **D12 Sizes as served.** *Who: anyone.*
   - Steps:
@@ -644,13 +686,16 @@ Client `https://staging.lambdaria.dev`, server
 - [P] **D14 Not forced on staging: busy and the reserve.** *Who: a developer
   with the dev database.* Spending the server's budget would block real
   players.
-  - Steps: `cargo test -p lambdaria-server --test build_github --test build`.
-  - Expected: all pass, among them `reserve_of_ten_is_never_spent`,
+  - Steps:
+    `cargo test -p lambdaria-server --test it -- build_github:: build::`.
+  - Expected: all pass, the count is not 0, and among them are
+    `reserve_of_ten_is_never_spent`,
     `busy_names_reset_time`, `check_refused_when_budget_cannot_cover_it`,
     `budget_resets_after_reset_time`, `one_check_per_account_per_two_minutes`,
     `check_when_busy_names_reset` and `check_too_soon`.
-  - Note: 2026-12-22, code of `7932178`: all pass, with every test named
-    above.
+  - Note: 2026-12-22, code of `7932178`: all passed, with every test named
+    above. That code is older than PR #328, so they ran as
+    `--test build_github --test build`.
 
 - [ ] **D15 Designer screenshots.** *Who: accounts A, B and C, and a guest.*
   - Steps: during the items above, before D7 removes the states, at the tested
@@ -673,6 +718,18 @@ Client `https://staging.lambdaria.dev`, server
   - Note: Waiting for the owner: the screenshots need accounts A, B and C and
     the test repositories. The incident states of D6 will not come from
     staging. Not taken.
+
+- [ ] **D16 A tab left open during a deploy.** *Who: one account (A).*
+  - Steps: before a merge deploys, sign in, open the Project panel and leave
+    the tab open. After the deploy, without reloading, look at the panel and
+    the connection status, then press "Verificar meu CI". Record both SHAs
+    (D1).
+  - Expected: the tab reconnects by itself ("Sem conexão. Tentando de
+    novo…", then connected) and runs the old client until a reload; a deploy
+    that changed the protocol shows "O jogo foi atualizado. Recarregue a
+    página." instead. The build screen is not asked for again, so it shows
+    what it had. Record what happens to the open panel and to the check.
+  - Note: Waiting for the owner: account A and repository R1. Not run.
 
 ---
 
@@ -700,10 +757,10 @@ State of M4.5 (2026-12-22): code complete, real-account checks pending.
 | B2.7 | P | |
 | B2.8 | Pending | Emulated phone only; real phone and on-screen keyboard PENDING (owner) |
 | C1 | P | |
-| C2 | | |
-| C3 | | |
-| C4 | | |
-| D1 | Pending | Recorded at `96624416`; #352 is merged (`276e927`), the final SHA is to be recorded after its deploy |
+| C2 | P | QA, `e6aac0e` |
+| C3 | P | QA, `e6aac0e` |
+| C4 | P | QA, `e6aac0e` |
+| D1 | Pending | Newest published SHA `7932178`, without #352 (merged as `276e927`); the final SHA is to be recorded after its deploy |
 | D2 | Waiting for the owner | Accounts and test repositories |
 | D3 | Waiting for the owner | Account and test repository |
 | D4 | Waiting for the owner | Account and test repository; the log half is the owner's |
@@ -713,16 +770,19 @@ State of M4.5 (2026-12-22): code complete, real-account checks pending.
 | D8 | Waiting for the owner | Accounts and test repository |
 | D9 | Waiting for the owner | Accounts and test repositories |
 | D10 | Pending | Staging: Java and Python, PT, desktop (`96624416`). Local, emulated phone (`276e927`): Java and Kotlin pass |
-| D11 | | |
+| D11 | Partial | QA, guest, staging `96624416` |
 | D12 | Pending | Within the ceiling at `96624416`; measure again on the final SHA |
 | D13 | NOT-RUN | The deploy refuses older commits; the manual path waits for the owner |
 | D14 | P | |
 | D15 | Waiting for the owner | Accounts and test repositories |
+| D16 | Waiting for the owner | Account and test repository; needs a deploy during the run |
 
 ## Defects found
 
 | Item | Observed | Expected | Severity |
 |---|---|---|---|
+| D3 | The Project panel keeps the old state when reopened: `GET /me/build` is asked only at sign-in (QA, reproduced locally, 2026-12-22) | A reopened panel shows the island just won | Non-blocking; waits for the Tech Lead's decision |
+| D6 | In the account menu and on the player card, the incident insignia's screen-reader name has the id (`unbounded-query`), not the title (found by reading `insignia_label`, `crates/client/src/build_profile.rs`) | The incident's title, as on the "On call" tab | Non-blocking; waits for the Tech Lead's decision |
 
 Part B (2026-12-22): none found.
 
