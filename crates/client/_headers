@@ -6,6 +6,15 @@
 /lambdaria-client-*
   Cache-Control: public, max-age=31536000, immutable
 
+# The game's styles, one file per area: /styles/<area>-<hash>.css. Trunk
+# writes nothing else in this folder (see index.html), so keep files without
+# a hash out of it. Like the rule above, this one also reaches the 404 of a
+# missing file, so a browser could keep that 404 until the file's content,
+# and so its name, changes. We accept that risk: a deploy sends the page and
+# the files it names together.
+/styles/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # The page names the current hashed files, so it must always be checked.
 /
   Cache-Control: no-cache

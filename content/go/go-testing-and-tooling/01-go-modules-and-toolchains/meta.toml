@@ -1,0 +1,148 @@
+id = "go-modules-and-toolchains"
+order = 1
+techniques = ["commit-go-sum-with-go-mod", "import-a-new-major-by-its-new-path", "scan-dependencies-with-govulncheck"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#3b2a1a"
+shirt = "#8a6d3b"
+pants = "#2f2f3a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-packages-and-modules"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "go.mod"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "editar_deps.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "substituir.txt"
+role = "example"
+lang = "text"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "info_build.go"
+role = "example"
+lang = "go"
+deps = ["x-sync"]
+
+[[chapters.files]]
+name = "hash_modulo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "divergencia.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "lista_ignorados.txt"
+role = "trap"
+lang = "text"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escolher_versoes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "upgrades.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "porque.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente_major.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "go.mod"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "linguagem.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "antigo_demais.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente_toolchain.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "go.work"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "varredura.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente_falha.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

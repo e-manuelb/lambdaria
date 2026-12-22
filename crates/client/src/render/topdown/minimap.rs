@@ -23,9 +23,9 @@ pub const WIDE: (i32, i32) = (144, 108);
 pub const NARROW: (i32, i32) = (96, 72);
 /// From this window width on (CSS pixels), the wide minimap is used.
 pub const WIDE_FROM: i32 = 700;
-/// The panel around the canvas, as `index.html` styles it: 12 px from the
-/// window's corner, 6 px of padding, a 2 px border and the title under the
-/// map, up to two 14 px lines (6 + 3 + 2 * 14 + 4). Only the tests measure
+/// The panel around the canvas, as `styles/hud.css` styles it: 12 px from
+/// the window's corner, 6 px of padding, a 2 px border and the title under
+/// the map, up to two 14 px lines (6 + 3 + 2 * 14 + 4). Only the tests measure
 /// it.
 #[cfg(test)]
 const MARGIN: i32 = 12;
