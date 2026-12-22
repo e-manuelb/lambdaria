@@ -135,3 +135,15 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc -cp "libs/*" encerrar.kt -d out && java -cp "out:libs/*" EncerrarKt'
 deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "incidente-chat.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-acesso.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

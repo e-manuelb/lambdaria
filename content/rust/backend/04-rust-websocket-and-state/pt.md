@@ -600,3 +600,11 @@ porta vazia: true
 26 = "Sobrou uma conexão presa."
 27 = "`abort_all` cancela o que restou."
 ```
+
+## incidente-cotacoes.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-leilao.log
+
+{{quiz:c5-incident-2}}

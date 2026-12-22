@@ -34,6 +34,12 @@ lang = "rust"
 command = "cargo run --bin rota_ausente"
 deps = ["axum", "tokio", "tower"]
 
+[[chapters.files]]
+name = "incidente-app.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -62,6 +68,12 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin rejeicoes"
 deps = ["axum", "tokio", "tower", "serde"]
+
+[[chapters.files]]
+name = "incidente-balsas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
 
 [[chapters]]
 index = 3

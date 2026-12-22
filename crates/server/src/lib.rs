@@ -15,6 +15,7 @@ mod filter;
 mod guest;
 mod http_client;
 mod limit;
+pub mod moderation;
 mod privacy;
 pub mod progress;
 pub mod receipt;
@@ -42,7 +43,7 @@ use crate::auth::oauth_state::PendingLogins;
 use crate::build::BuildGitHub;
 use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
-use crate::config::Allowlist;
+use crate::config::{Allowlist, Owners};
 use crate::content::ContentState;
 use crate::content::store::Catalog;
 use crate::limit::ChatBuckets;
@@ -92,6 +93,9 @@ pub struct Settings {
     pub client_origin: Option<String>,
     /// Who may sign in (`LAMBDARIA_LOGIN_ALLOWLIST`); nobody by default.
     pub login_allowlist: Allowlist,
+    /// The owners in moderation (`LAMBDARIA_OWNERS`); nobody by default.
+    /// No route reads it yet (M9 Task 7 will).
+    pub owners: Owners,
     /// How long a session lasts.
     pub session_ttl: Duration,
     /// The GitHub OAuth app (`LAMBDARIA_GITHUB_CLIENT_ID` and
@@ -147,6 +151,7 @@ impl Default for Settings {
             write_timeout: Duration::from_secs(10),
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
+            owners: Owners::default(),
             session_ttl: auth::session::SESSION_TTL,
             github: None,
             new_account_chat_wait: config::DEFAULT_NEW_ACCOUNT_CHAT_WAIT,

@@ -138,6 +138,10 @@ ensureActive: cancelada=true
 29 = "Cancelado, `ensureActive()` lança e o laço termina aqui."
 ```
 
+## incidente-exportacao.log
+
+{{quiz:c1-incident-1}}
+
 # Prazos com withTimeout
 
 - `withTimeout` cancela o bloco depois do prazo e lança `TimeoutCancellationException`.
