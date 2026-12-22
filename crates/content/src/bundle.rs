@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, TechniqueId, Track};
 use lambdaria_shared::lesson::{ChapterView, LessonView, Outline, PanelView, asked_in_version};
+use lambdaria_shared::workshop::ExerciseView;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -27,6 +28,7 @@ use crate::quiz::{
     QuizPanel, QuizTree, Text, TrapText,
 };
 use crate::view;
+use crate::workshop;
 
 /// One content version, ready to be written.
 #[derive(Debug)]
@@ -46,6 +48,10 @@ pub struct Bundle {
     pub projects: BTreeMap<Track, TrackProject>,
     /// The on-call incidents, by id, in both languages (M4.5 build mode).
     pub incidents: Vec<Incident>,
+    /// Each track's workshop exercises, per language and already in the
+    /// shape the route serves, so without their solutions (M4.5 build
+    /// mode).
+    pub workshop: BTreeMap<Lang, BTreeMap<Track, Vec<ExerciseView>>>,
     /// The quiz masters and bosses left out because `content/` does not
     /// have them yet, one warning each. Always empty with
     /// [`QuizOnly::Error`].
@@ -77,7 +83,8 @@ pub struct LessonEntry {
 ///
 /// The projects are public data, like the outline: the template name, the
 /// stage-to-island map and the guide paths, all from `content/`. So are
-/// the on-call incidents, which come in the document's language only.
+/// the on-call incidents and the workshop exercises, which come in the
+/// document's language only. An exercise's solution is not here.
 // Book ch. 10 (serde attributes): `flatten` writes the outline's own keys
 // at the top level, so the document still reads as a plain `Outline` and a
 // server or a client that does not know `projects` ignores it. `default`
@@ -94,6 +101,9 @@ pub struct StoredOutline {
     /// the game puts in a player's GitHub issue.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub project_incidents: Vec<IncidentStory>,
+    /// Each track's workshop exercises, in the order to show them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub workshop: BTreeMap<Track, Vec<ExerciseView>>,
 }
 
 /// What the import log reports for each language: counts only (ADR 015).
@@ -122,6 +132,7 @@ impl Bundle {
             outline: views.outline.clone(),
             projects: self.projects.clone(),
             project_incidents: incident::stories(&self.incidents, lang),
+            workshop: self.workshop.get(&lang).cloned().unwrap_or_default(),
         })
     }
 
@@ -529,6 +540,10 @@ pub fn build(
         views,
         assessment: quiz_tree.as_ref().map(assessment),
         projects: project::projects(&tree),
+        workshop: Lang::ALL
+            .into_iter()
+            .map(|lang| (lang, workshop::views(&tree, lang)))
+            .collect(),
         incidents: tree.incidents,
         skipped,
     })

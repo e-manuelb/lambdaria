@@ -39,6 +39,9 @@
 //! Kotlin Maven, for Python the pinned uv, for JavaScript/TypeScript the
 //! pinned Node.js, and for Go the pinned Go toolchain.
 //!
+//! `workshop.rs` is not a runner of examples: it checks the Python workshop
+//! exercises, their solution and their start, on the same pinned CPython.
+//!
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
@@ -50,6 +53,7 @@ pub mod kotlin;
 pub mod python;
 pub mod rust;
 pub mod shell;
+pub mod workshop;
 
 use std::fmt;
 use std::fs::{self, File};
