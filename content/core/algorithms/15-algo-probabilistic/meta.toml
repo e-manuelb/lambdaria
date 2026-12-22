@@ -30,6 +30,11 @@ track = "rust"
 name = "contagem_min.rs"
 command = "cargo run --bin contagem_min"
 
+[[chapters.files.variants]]
+track = "python"
+name = "contagem_min.py"
+command = "python3 contagem_min.py"
+
 [[chapters.files]]
 name = "incidente-ratelimit.log"
 role = "incident"
@@ -55,6 +60,11 @@ track = "rust"
 name = "espaco_poupado.rs"
 command = "cargo run --bin espaco_poupado"
 
+[[chapters.files.variants]]
+track = "python"
+name = "espaco_poupado.py"
+command = "python3 espaco_poupado.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -79,6 +89,11 @@ command = "java Reservatorio.java"
 track = "rust"
 name = "reservatorio.rs"
 command = "cargo run --bin reservatorio"
+
+[[chapters.files.variants]]
+track = "python"
+name = "reservatorio.py"
+command = "python3 reservatorio.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -120,6 +135,11 @@ command = "java Mesclar.java"
 track = "rust"
 name = "mesclar.rs"
 command = "cargo run --bin mesclar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "mesclar.py"
+command = "python3 mesclar.py"
 
 [[chapters.files]]
 name = "incidente-validar.log"
