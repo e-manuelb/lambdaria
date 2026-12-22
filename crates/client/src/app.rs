@@ -458,7 +458,9 @@ pub fn App() -> impl IntoView {
     // HUD shows the Project button only when one of them has something to
     // show.
     let build = RwSignal::new(None::<BuildScreen>);
-    // Counts the writes to `build`, the panel's own included.
+    // A number that changes when `build` was written since the last read,
+    // by the panel too. A memo runs when it is read, so several writes
+    // between two reads count as one.
     let writes = Memo::new(move |n: Option<&u32>| {
         build.track();
         n.map_or(0, |n| n + 1)
