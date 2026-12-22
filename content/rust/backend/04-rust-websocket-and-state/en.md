@@ -600,3 +600,11 @@ door empty: true
 26 = "One stuck connection is left."
 27 = "`abort_all` cancels what remained."
 ```
+
+## incidente-cotacoes.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-leilao.log
+
+{{quiz:c5-incident-2}}

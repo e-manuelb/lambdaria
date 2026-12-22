@@ -306,6 +306,10 @@ c: fim
 6 = "Cada corrotina só começa quando a anterior termina."
 ```
 
+## incidente-login.log
+
+{{quiz:c3-incident-1}}
+
 # Estado mutável compartilhado
 
 - Corrotinas num despachante com várias threads rodam ao mesmo tempo.
@@ -395,6 +399,10 @@ com atomico: 1000000
 15 = "O atômico faz o mesmo trabalho num passo só."
 20 = "Os dois contadores chegam ao total completo."
 ```
+
+## incidente-ingressos.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: confinamento de thread, e por que synchronized não serve
 

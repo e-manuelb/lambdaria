@@ -354,6 +354,10 @@ falhou: error occurred while decoding column "guardiao": unexpected null; try de
 27 = "Compilou e a consulta rodou. O descompasso só aparece ao ler as linhas."
 ```
 
+## incidente-lista-de-marujos.log
+
+{{quiz:c3-incident-1}}
+
 # Transações: `begin`, `commit` e rollback
 
 - Sem transação, cada comando é confirmado sozinho.
