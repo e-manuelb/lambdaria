@@ -22,6 +22,7 @@ desc = "Coleções só guardam objetos: List<Integer>, nunca List<int>; o Java e
 [track_titles]
 rust = "Rust para algoritmos"
 python = "Python para algoritmos"
+go = "Go para algoritmos"
 +++
 
 # Cada ideia tem uma classe
@@ -304,6 +305,115 @@ nota: 42
 ## armadilha.py
 
 {{quiz:c1-trap-3}}
+
+# Cada ideia tem um tipo {track=go}
+
+- O algoritmo dá a ideia e o Go dá o tipo: tabela hash é map, conjunto é map[T]struct{}, array que cresce é slice, o menor primeiro é container/heap.
+- Na dúvida, slice e map. container/list é uma lista encadeada que quase nunca é necessária.
+- Um slice de int guarda os próprios números, sem caixa e sem embrulho.
+- Fila é append + q[1:]; pilha é append + s[:len(s)-1].
+- Chave de map precisa ser comparável: struct de strings serve, slice não compila.
+
+## ideia.md
+
+```md
+# Cada ideia tem um tipo
+- O algoritmo dá a ideia; a linguagem e a biblioteca padrão dão o tipo.
+- **Na dúvida:** slice e `map`. `container/list` é lista encadeada, raramente necessária.
+- **Conjunto** é `map[T]struct{}`: a struct vazia não ocupa espaço. `map[T]bool` é mais fácil de ler.
+- `v, ok := m[k]` separa chave ausente de um zero guardado.
+- `container/heap` opera sobre o seu tipo com `Len`, `Less`, `Swap`, `Push` e `Pop`; o `Less` decide quem sai primeiro.
+- Chave de `map` precisa ser comparável: slice, map ou função como chave não compila.
+```
+
+```panel
+kind = "table"
+title = "Ideia → Go"
+header = ["Ideia", "Tipo"]
+rows = [
+  ["array", "`[3]int`"],
+  ["array que cresce", "slice: `[]int`"],
+  ["tabela hash", "`map[K]V`"],
+  ["conjunto", "`map[T]struct{}`"],
+  ["fila", "slice: `append` / `q[1:]`"],
+  ["pilha", "slice: `append` / `s[:len(s)-1]`"],
+  ["fila de prioridade", "`container/heap`"],
+  ["grafo", "`map[string][]string`"],
+]
+```
+
+## tipos.go
+
+```go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+)
+
+// minHeap diz ao container/heap como ordenar os ints
+type minHeap []int
+
+func (h minHeap) Len() int           { return len(h) }
+func (h minHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h minHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *minHeap) Push(x any)        { *h = append(*h, x.(int)) }
+func (h *minHeap) Pop() any {
+	antigo := *h
+	ultimo := antigo[len(antigo)-1]
+	*h = antigo[:len(antigo)-1]
+	return ultimo
+}
+
+func main() {
+	// fila: entra no fim, sai pela frente
+	fila := []string{"Alice", "Bob"}
+	fmt.Println("fila sai:", fila[0])
+	fila = fila[1:]
+
+	// pilha: entra e sai pelo fim
+	pilha := []string{"prato 1", "prato 2"}
+	fmt.Println("pilha sai:", pilha[len(pilha)-1])
+	pilha = pilha[:len(pilha)-1]
+
+	// menor primeiro: um heap sobre um slice
+	h := &minHeap{}
+	for _, n := range []int{5, 1, 3} {
+		heap.Push(h, n)
+	}
+	fmt.Println("menor:", heap.Pop(h))
+
+	// tabela hash: nome -> preço
+	precos := map[string]float64{"maçã": 0.67}
+	preco, ok := precos["ovo"]
+	fmt.Println("ovo:", preco, ok)
+
+	// um slice de int guarda os próprios números
+	notas := []int{42}
+	fmt.Println("nota:", notas[0])
+	fmt.Println("sobrou:", fila, pilha)
+}
+```
+
+```output
+fila sai: Alice
+pilha sai: prato 2
+menor: 1
+ovo: 0 false
+nota: 42
+sobrou: [Bob] [prato 1]
+```
+
+```notes
+26 = "Fatiar a partir do 1 deixa o primeiro de fora, sem empurrar ninguém."
+36 = "`heap.Push` acrescenta e depois sobe o item até o lugar dele."
+42 = "Chave ausente devolve o valor zero, e o ok avisa que não estava lá."
+```
+
+## armadilha.go
+
+{{quiz:c1-trap-4}}
 
 # Mesmo objeto ou mesmo valor
 
@@ -598,6 +708,95 @@ nan == nan: False | numa lista: True
 
 {{quiz:c2-incident-3}}
 
+# Mesmo valor ou mesmo endereço {track=go}
+
+- == compara valores: números, strings, arrays e structs de campos comparáveis. Em ponteiros, compara endereços.
+- Slice, map e função só se comparam com nil: use slices.Equal e maps.Equal.
+- Dois valores any só são iguais com o mesmo tipo dinâmico e o mesmo valor.
+- A chave do map segue o mesmo ==: chave ponteiro é o endereço.
+- NaN != NaN: dá para guardar uma chave NaN, mas nunca achar.
+
+## ideia.md
+
+```md
+# Mesmo valor ou mesmo endereço
+- `==` compara `string` pelo texto e struct **campo a campo**.
+- Em ponteiros, `==` pergunta **"é a mesma variável?"**; compare `*p == *q` para os valores.
+- Slice ou `map` só se compara com `nil`: use `slices.Equal` ou `maps.Equal`.
+- Um `any` é igual a outro só se tipo **e** valor baterem: `float64(7)` não é `7`.
+- Comparar dois `any` que guardam slices compila e entra em panic na execução.
+```
+
+```panel
+kind = "table"
+title = "O que o == compara"
+header = ["Tipo", "=="]
+rows = [
+  ["`int`, `string`, `bool`", "valor"],
+  ["struct, array", "campo a campo ou item a item"],
+  ["ponteiro", "endereço"],
+  ["slice, map, função", "só contra `nil`"],
+  ["`any`", "tipo dinâmico e valor"],
+]
+```
+
+## igualdade.go
+
+```go
+package main
+
+import "fmt"
+
+type item struct {
+	sku string
+}
+
+func main() {
+	a, b := "Maggie", string([]byte("Maggie"))
+	fmt.Println("string == string:", a == b)
+
+	x, y := 128, 128
+	fmt.Println("128 == 128:", x == y)
+
+	p, q := &item{"A1"}, &item{"A1"}
+	fmt.Println("ponteiros:", p == q)
+	fmt.Println("valores:", *p == *q)
+
+	var doJSON any = float64(7)
+	var doBanco any = 7
+	fmt.Println("any float64 == any int:", doJSON == doBanco)
+
+	porValor := map[item]bool{{"A1"}: true, {"A1"}: true}
+	fmt.Println("chave struct:", len(porValor))
+	porPonteiro := map[*item]bool{p: true, q: true}
+	fmt.Println("chave ponteiro:", len(porPonteiro))
+}
+```
+
+```output
+string == string: true
+128 == 128: true
+ponteiros: false
+valores: true
+any float64 == any int: false
+chave struct: 1
+chave ponteiro: 2
+```
+
+```notes
+17 = "Dois `&item{...}` criam duas variáveis: mesmo conteúdo, endereços diferentes."
+22 = "Os dois aparecem como 7, mas os tipos diferem, então não são iguais."
+26 = "Dois ponteiros de conteúdo igual são duas chaves."
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-4}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-4}}
+
 # O que o compilador deixa passar
 
 - map.get de uma chave ausente devolve null, e desembrulhar null num int dá NullPointerException. Uso getOrDefault.
@@ -859,6 +1058,104 @@ depois do laço: ['cancelar', 'manter']
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-3}}
+
+# O que o compilador deixa passar {track=go}
+
+- Inteiro de tamanho fixo dá a volta no estouro em execução, sem panic. int32 acaba perto de 2,1 bilhões.
+- Chave ausente no map é lida como valor zero; escrever num map nil entra em panic.
+- 7 / 2 entre ints dá 3, e variáveis float64 erram 0.1 + 0.2. Dinheiro é um número de centavos.
+- A variável do range é uma cópia: atribuir nela não muda nada no slice.
+- Remover do slice dentro do próprio range compila e pula itens: use slices.DeleteFunc.
+
+## ideia.md
+
+```md
+# O que o compilador deixa passar
+- Estouro de variável é silencioso: dá a volta. `int` tem 64 bits em máquina de 64 bits; `int32`, não.
+- `m[k]` de chave ausente é o valor zero; pergunte com `v, ok := m[k]`.
+- `7 / 2` dá 3; em variáveis `float64`, `0.1 + 0.2` não dá 0.3: dinheiro é inteiro de centavos.
+- `for _, x := range s`: `x` é uma cópia. Altere `s[i]`.
+- Remover dentro do laço desloca itens: `slices.DeleteFunc` faz isso numa passada.
+- Um `error` ignorado compila: confira.
+```
+
+```panel
+kind = "table"
+title = "Problema → causa → correção"
+header = ["Problema", "Causa", "Correção"]
+rows = [
+  ["total negativo", "`int32` deu a volta", "`int64`"],
+  ["panic ao escrever", "map `nil`", "`make`"],
+  ["item não muda", "cópia do `range`", "`s[i]`"],
+]
+```
+
+## estouro.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type pedido struct {
+	id        string
+	cancelado bool
+}
+
+func main() {
+	var venda int32 = 1_100_000_000 // centavos
+	fmt.Println("int32:", venda+venda)
+	fmt.Println("int64:", int64(venda)+int64(venda))
+
+	estoque := map[string]int{"A1": 5}
+	qtd, ok := estoque["Z9"]
+	fmt.Println("Z9:", qtd, ok)
+
+	a, b := 0.1, 0.2
+	fmt.Println("7 / 2   =", 7/2)
+	fmt.Println("7 / 2.0 =", 7/2.0)
+	fmt.Println("0.1 + 0.2 =", a+b)
+
+	pedidos := []pedido{{"A", true}, {"B", false}}
+	for _, p := range pedidos {
+		p.cancelado = false // muda só a cópia
+	}
+	fmt.Println("depois do laço:", pedidos)
+
+	pedidos = slices.DeleteFunc(pedidos, func(p pedido) bool {
+		return p.cancelado
+	})
+	fmt.Println("sobraram:", pedidos)
+}
+```
+
+```output
+int32: -2094967296
+int64: 2200000000
+Z9: 0 false
+7 / 2   = 3
+7 / 2.0 = 3.5
+0.1 + 0.2 = 0.30000000000000004
+depois do laço: [{A true} {B false}]
+sobraram: [{B false}]
+```
+
+```notes
+15 = "A soma passa do limite do int32 e sai negativa, sem aviso."
+24 = "O `2.0` torna a divisão de constantes em ponto flutuante."
+29 = "Só a cópia muda: o slice continua com `true`."
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-4}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-4}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -1134,5 +1431,88 @@ rows = [
   ["`bisect_left(a, x)`", "a posição do primeiro item ≥ x"],
   ["`a[:bisect_left(a, x)]`", "tudo antes de x"],
   ["`insort(a, x)`", "inserir x em ordem"],
+]
+```
+
+# Mais fundo: slices, listas e busca ordenada {track=go}
+
+- container/list quase nunca é a resposta: não tem índice, chegar ao item i custa O(n) e os nós ficam espalhados na memória.
+- append é O(1) amortizado: a capacidade cresce em proporção ao tamanho, e as mudanças ficam raras.
+- Num slice ordenado, slices.BinarySearch responde "onde x entraria" em O(log n).
+- slices.Insert mantém a ordem, mas desloca itens: O(n). Map só faz busca exata.
+- Atribuir um slice copia ponteiro, tamanho e capacidade; slices.Clone copia os itens.
+
+## ideia.md
+
+```md
+# Onde a tabela de Big O engana
+- Pela tabela, a lista encadeada insere no meio em O(1). Mas chegar à posição i custa O(n).
+- `container/list` aloca um nó por item, longe um do outro: ruim para o cache da CPU (Central Processing Unit).
+- `append` é O(1) amortizado; inserir na posição 0 desloca todos os itens.
+- `slices.BinarySearch(s, x)` devolve o índice do primeiro item `>= x` e se ele é `x`.
+- `b := a` compartilha o array; `slices.Clone` dá um independente.
+```
+
+```panel
+kind = "table"
+title = "O que a tabela de Big O não mostra"
+header = ["", "slice", "container/list"]
+rows = [
+  ["memória", "um array contíguo", "nós espalhados"],
+  ["item i", "O(1)", "percorrer, O(n)"],
+  ["inserir na frente", "O(n)", "O(1)"],
+]
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-4}}
+
+## faixas.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	// peso mínimo (kg) de cada faixa, sempre ordenado
+	pesos := []int{0, 5, 10}
+	precos := []float64{10, 18, 25}
+
+	i, achou := slices.BinarySearch(pesos, 7)
+	fmt.Println("7 kg:", i, achou)
+	// não achou: a faixa é a que vem logo antes de i
+	fmt.Printf("faixa %d, R$ %.0f\n", pesos[i-1], precos[i-1])
+	fmt.Println("próxima:", pesos[i])
+
+	fim, _ := slices.BinarySearch(pesos, 10)
+	fmt.Println("antes de 10:", pesos[:fim])
+}
+```
+
+```output
+7 kg: 2 false
+faixa 5, R$ 18
+próxima: 10
+antes de 10: [0 5]
+```
+
+```notes
+13 = "7 não está lá: o índice é onde ele entraria, logo depois da faixa que vale."
+19 = "Buscar 10 dá o começo da faixa dele; o slice para antes."
+```
+
+```panel
+kind = "table"
+title = "Perguntas num slice ordenado"
+header = ["Expressão", "Pergunta"]
+rows = [
+  ["`i, ok := slices.BinarySearch(s, x)`", "primeiro item `>= x`"],
+  ["`s[:i]`", "tudo antes de x"],
+  ["`s[i-1]`", "o último item `< x`, se `i > 0`"],
 ]
 ```

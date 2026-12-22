@@ -197,6 +197,62 @@ for n in (100, 200, 1_000_000):
 18 = "Um range calcula qualquer posição na hora: acesso direto, sem montar lista."
 ```
 
+```go name=busca_binaria.go
+package main
+
+import "fmt"
+
+func buscar(lista []int, alvo int) int {
+	baixo, alto := 0, len(lista)-1
+	chutes := 0
+	for baixo <= alto {
+		meio := baixo + (alto-baixo)/2
+		chutes++
+		if lista[meio] == alvo {
+			fmt.Printf("%d chutes\n", chutes)
+			return meio
+		}
+		if lista[meio] > alvo {
+			alto = meio - 1
+		} else {
+			baixo = meio + 1
+		}
+	}
+	return -1
+}
+
+func de1Ate(n int) []int {
+	lista := make([]int, n)
+	for i := range lista {
+		lista[i] = i + 1
+	}
+	return lista
+}
+
+func main() {
+	fmt.Print("63 em 1..100: ")
+	buscar(de1Ate(100), 63)
+
+	// pior caso: buscar o último
+	for _, n := range []int{100, 200, 1_000_000} {
+		fmt.Printf("último de %d: ", n)
+		buscar(de1Ate(n), n)
+	}
+}
+```
+
+```output
+63 em 1..100: 6 chutes
+último de 100: 7 chutes
+último de 200: 8 chutes
+último de 1000000: 20 chutes
+```
+
+```notes
+9 = "Escrito assim, o meio não tem como estourar."
+34 = "`buscar` imprime a contagem sozinha; o índice devolvido não é usado aqui."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -337,6 +393,52 @@ k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
 ```notes
 6 = "k buscas lineares: k · n."
 7 = "Ordenar, O(n log n), mais k buscas binárias de log n."
+```
+
+```go name=ordenar_compensa.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+)
+
+// separador de milhar com ponto, como no Brasil
+func separado(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "." + s[i:]
+	}
+	return s
+}
+
+func main() {
+	n := 1_000_000
+	log := math.Log2(float64(n))
+	for _, k := range []int{1, 20, 1000} {
+		linear := k * n // k buscas lineares
+		// ordena uma vez, depois k buscas binárias
+		ordenar := int(math.Round(float64(n)*log + float64(k)*log))
+		ganha := "ordenar"
+		if linear < ordenar {
+			ganha = "linear"
+		}
+		fmt.Printf("k=%d: %s x %s, ganha %s\n",
+			k, separado(linear), separado(ordenar), ganha)
+	}
+}
+```
+
+```output
+k=1: 1.000.000 x 19.931.589, ganha linear
+k=20: 20.000.000 x 19.931.967, ganha ordenar
+k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
+```
+
+```notes
+22 = "Cada busca linear custa até n passos."
+24 = "Ordenar custa cerca de n log n uma vez; depois cada busca custa log n."
 ```
 
 ```panel
@@ -651,6 +753,106 @@ lines = [
   "Sempre uma **posição** entre 0 e len(a): onde o alvo está, ou onde entraria para manter a ordem.",
   "Ele nunca diz \"não achei\": compare **a[i]** com o alvo, depois de conferir que i está dentro da list.",
 ]
+```
+
+# Escrever sem bug e ler o que a std devolve {track=go}
+
+- Cada linha sai da invariante: se o alvo existe, ele está em [baixo, alto), então o laço usa baixo < alto e corta com meio + 1 e meio.
+- Uma soma de tamanho fixo pode dar a volta: (baixo + alto) / 2 fica negativo além do limite; baixo + (alto - baixo) / 2, não.
+- slices.BinarySearch devolve posição e achou, nunca -1: quando não acha, a posição é onde o alvo entraria.
+- Com itens repetidos, devolve o primeiro; sort.Search acha a primeira posição em que uma condição vira verdadeira.
+
+## ideia.md
+
+```md
+# A invariante escreve o código
+- **Invariante:** se o alvo está lá, está em `[baixo, alto)`. Comece com `alto = len(a)`.
+- `a[meio] < alvo` → `baixo = meio + 1`; senão `alto = meio`.
+- Meio: `baixo + (alto-baixo)/2`. Em `int32`, `(baixo+alto)/2` dá a volta sem panic.
+- `slices.BinarySearch(a, x)` devolve `(i, achou)`; com `achou` falso, `i` é o ponto de inserção.
+- `slices.BinarySearchFunc` busca por um campo, com a sua comparação.
+- `sort.Search(n, f)`: o primeiro `i` em que `f(i)` é verdadeira, ou `n`; `f` tem de ir de falsa a verdadeira.
+- O slice precisa estar ordenado pelo critério da busca: se não estiver, não há erro.
+```
+
+```panel
+kind = "table"
+title = "Como ler (i, achou)"
+header = ["Resultado", "Significado"]
+rows = [
+  ["`(i, true)`", "primeira ocorrência em i"],
+  ["`(i, false)`, `i < len(a)`", "inserir antes de `a[i]`"],
+  ["`(len(a), false)`", "maior que todos os itens"],
+]
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-4}}
+
+## meio_sem_estouro.go
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var baixo, alto int32 = 1_500_000_000, 2_000_000_000
+	soma := (baixo + alto) / 2
+	seguro := baixo + (alto-baixo)/2
+	fmt.Println("(baixo + alto) / 2        =", soma)
+	fmt.Println("baixo + (alto - baixo) / 2 =", seguro)
+}
+```
+
+```output
+(baixo + alto) / 2        = -397483648
+baixo + (alto - baixo) / 2 = 1750000000
+```
+
+```notes
+7 = "A soma passa do limite do int32 antes da divisão."
+8 = "A diferença cabe, e o meio sai certo."
+```
+
+## primeira_ocorrencia.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+)
+
+func main() {
+	a := []int{10, 20, 20, 20, 30}
+
+	i, achou := slices.BinarySearch(a, 20)
+	fmt.Println("20:", i, achou)
+
+	i, achou = slices.BinarySearch(a, 25)
+	fmt.Println("25:", i, achou)
+
+	primeira := sort.Search(len(a), func(i int) bool {
+		return a[i] >= 20
+	})
+	fmt.Println("primeira com sort.Search:", primeira)
+}
+```
+
+```output
+20: 1 true
+25: 4 false
+primeira com sort.Search: 1
+```
+
+```notes
+12 = "20 aparece três vezes: volta a primeira posição."
+15 = "25 não existe: 4 é onde ele entraria."
+18 = "A condição é falsa e depois verdadeira: Search acha a virada."
 ```
 
 # Mais fundo: do índice do banco ao problema sem atalho

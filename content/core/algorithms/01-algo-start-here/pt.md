@@ -194,6 +194,52 @@ O(log n) ganha só +1 passo.
 10 = "Cada volta joga fora metade do que sobrou. Por isso dobrar n custa só +1 volta."
 ```
 
+```go name=contar_passos.go
+package main
+
+import "fmt"
+
+// olhar um por um: até n passos
+func umPorUm(n int) int {
+	return n
+}
+
+// cortar ao meio até sobrar 1 carta
+func aoMeio(n int) int {
+	passos := 1
+	for n > 1 {
+		n /= 2
+		passos++
+	}
+	return passos
+}
+
+func main() {
+	fmt.Println("     n | um por um | ao meio")
+	for n := 16; n <= 256; n *= 2 {
+		fmt.Printf("%6d | %9d | %7d\n", n, umPorUm(n), aoMeio(n))
+	}
+	fmt.Println("n dobrou: O(n) dobra junto.")
+	fmt.Println("O(log n) ganha só +1 passo.")
+}
+```
+
+```output
+     n | um por um | ao meio
+    16 |        16 |       5
+    32 |        32 |       6
+    64 |        64 |       7
+   128 |       128 |       8
+   256 |       256 |       9
+n dobrou: O(n) dobra junto.
+O(log n) ganha só +1 passo.
+```
+
+```notes
+12 = "Começa em 1: conta a última carta virada. 16 cartas, 5 viradas, como no jogo da página."
+14 = "Cada volta descarta metade do que sobrou. Por isso dobrar n custa só +1 volta."
+```
+
 # O que o Big O guarda e o que joga fora
 
 - Big O é a forma do crescimento de tempo ou memória, em geral no pior caso.
@@ -350,6 +396,44 @@ O(n²):      10.000 s
 ```notes
 9 = "log 100.000 ÷ log 1.000 = 5 ÷ 3: só ~1,7x a mais que O(n)."
 10 = "O código não mudou; o n mudou. É o \"na minha máquina funciona\" da página."
+```
+
+```go name=estimar.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	base := 1.0    // s, medido com n0
+	n0 := 1000.0   // no teste
+	n1 := 100000.0 // em produção
+	r := n1 / n0   // n cresceu 100x
+
+	lin := base * r
+	nlog := base * r * math.Log(n1) / math.Log(n0)
+	quad := base * r * r
+
+	fmt.Printf("%-11s %6.0f s\n", "O(n):", lin)
+	fmt.Printf("%-11s %6.0f s\n", "O(n log n):", nlog)
+	fmt.Printf("%-11s %6.0f s\n", "O(n²):", quad)
+	decimos := int(math.Round(quad / 360))
+	fmt.Printf("~%d,%d h no O(n²)\n", decimos/10, decimos%10)
+}
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):       10000 s
+~2,8 h no O(n²)
+```
+
+```notes
+15 = "log 100.000 ÷ log 1.000 = 5 ÷ 3: só ~1,7x a mais que o O(n)."
+12 = "O código não mudou; o n mudou. É o \"na minha máquina funciona\" da página."
 ```
 
 ## incidente-relatorio.log
@@ -516,6 +600,54 @@ set: 6000 passos, 1000 comuns
 ```notes
 12 = "Uma passada: O(n). É aqui que se paga a memória."
 17 = "Cada busca vai direto à gaveta: O(1) em média."
+```
+
+```go name=interseccao.go
+package main
+
+import "fmt"
+
+func main() {
+	var a, b []int
+	for i := 1; i <= 3000; i++ {
+		a = append(a, i*2) // pares
+		b = append(b, i*3) // múltiplos de 3
+	}
+
+	passos, comuns := 0, 0
+	for _, x := range a {
+		for _, y := range b {
+			passos++
+			if x == y {
+				comuns++
+			}
+		}
+	}
+	fmt.Printf("dois laços: %d passos, %d comuns\n", passos, comuns)
+
+	vistos := make(map[int]bool, len(a))
+	for _, x := range a {
+		vistos[x] = true
+	}
+	passos, comuns = len(a), 0
+	for _, y := range b {
+		passos++
+		if vistos[y] {
+			comuns++
+		}
+	}
+	fmt.Printf("set: %d passos, %d comuns\n", passos, comuns)
+}
+```
+
+```output
+dois laços: 9000000 passos, 1000 comuns
+set: 6000 passos, 1000 comuns
+```
+
+```notes
+23 = "Uma passada: O(n). É aqui que se paga a memória."
+30 = "Cada consulta vai direto à gaveta: O(1) em média."
 ```
 
 # Mais fundo: o que o entrevistador cava
