@@ -154,6 +154,48 @@ stack (DFS): thom
 11 = "Marks on removal: peggy, friend of alice and of bob, enters the queue twice. Marking on enqueue avoids it."
 ```
 
+```python name=seller.py
+from collections import deque
+
+graph = {
+    "you": ["alice", "bob", "claire"],
+    "alice": ["peggy"],
+    "bob": ["anuj", "peggy"],
+    "claire": ["thom", "jonny"],
+    "anuj": [], "peggy": [], "thom": [], "jonny": [],
+}
+# alice is a direct friend; thom, 2nd degree
+sells = {"alice", "thom"}
+
+
+def search(queue):
+    waiting = deque(graph["you"])
+    seen = set()
+    while waiting:
+        p = waiting.popleft() if queue else waiting.pop()
+        if p in seen:
+            continue  # already seen
+        seen.add(p)
+        if p in sells:
+            return p
+        waiting.extend(graph[p])
+    return "nobody"
+
+
+print(f"queue (BFS): {search(True)}")
+print(f"stack (DFS): {search(False)}")
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+18 = "Front is BFS; end would be DFS."
+21 = "Marks on removal: peggy enters the queue twice."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -302,6 +344,49 @@ piano: 35 via book -> lp -> drums -> piano
 ```notes
 20 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
 28 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
+```
+
+```python name=dijkstra.py
+import heapq
+import math
+
+g = {
+    "book": {"poster": 0, "lp": 5},
+    "poster": {"bass": 30, "drums": 35},
+    "lp": {"bass": 15, "drums": 20},
+    "bass": {"piano": 20},
+    "drums": {"piano": 10},
+    "piano": {},
+}
+
+costs, parents, closed = {"book": 0}, {}, set()
+queue = [(0, "book")]
+while queue:
+    cost, u = heapq.heappop(queue)
+    if u in closed:
+        continue
+    closed.add(u)
+    for v, weight in g[u].items():
+        new_cost = cost + weight
+        if new_cost < costs.get(v, math.inf):
+            costs[v] = new_cost
+            parents[v] = u
+            heapq.heappush(queue, (new_cost, v))
+
+route, n = [], "piano"
+while n is not None:
+    route.insert(0, n)
+    n = parents.get(n)
+print(f"piano: {costs['piano']} via {' → '.join(route)}")
+```
+
+```output
+piano: 35 via book → lp → drums → piano
+```
+
+```notes
+19 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
+17 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
 ```
 
 ## armadilha.java
@@ -480,6 +565,60 @@ cycle: left over ["app", "api", "infra", "domain"]
 56 = "To leave the cycle, remove an arrow: what both use moves to a third."
 ```
 
+```python name=kahn.py
+from collections import deque
+
+
+def order(deps):
+    pending = {m: len(ds) for m, ds in deps.items()}
+    unlocks = {m: [] for m in deps}
+    for m, ds in deps.items():
+        for d in ds:
+            unlocks[d].append(m)
+    ready = deque(m for m in deps if pending[m] == 0)
+    done = []
+    while ready:
+        m = ready.popleft()
+        done.append(m)
+        for x in unlocks[m]:
+            pending[x] -= 1
+            if pending[x] == 0:
+                ready.append(x)
+    return done
+
+
+def build(deps):
+    o = order(deps)
+    if len(o) == len(deps):
+        print(f"build: [{', '.join(o)}]")
+    else:
+        left = [m for m in deps if m not in o]
+        print(f"cycle: left over [{', '.join(left)}]")
+
+
+# module -> what it depends on
+deps = {
+    "app": ["api", "infra"],
+    "api": ["domain"],
+    "infra": ["domain"],
+    "domain": [],
+}
+build(deps)
+deps["domain"] = ["app"]
+build(deps)
+```
+
+```output
+build: [domain, api, infra, app]
+cycle: left over [app, api, infra, domain]
+```
+
+```notes
+5 = "Pending = incoming arrows: how many modules must come first. The stdlib has `graphlib` for this."
+24 = "Cycle detection comes for free: just compare the sizes."
+39 = "One more arrow closes the loop domain, app, api, domain. Nobody is left with zero."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -619,6 +758,51 @@ order -> payment -> order
 ```notes
 9 = "Gray = still on the current path: a back edge, and that's a cycle. It's Spring's bean \"currently in creation\"."
 18 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
+```
+
+```python name=cycle.py
+def has_cycle(u, g, color, trail):
+    color[u] = 1  # gray: on the current path
+    trail.append(u)
+    for v in g[u]:
+        if color[v] == 1:
+            trail.append(v)
+            return True
+        if color[v] == 0 and has_cycle(v, g, color, trail):
+            return True
+    trail.pop()
+    color[u] = 2  # black: finished
+    return False
+
+
+def test(names, arrows):
+    g = [[] for _ in names]
+    for a, b in arrows:
+        g[a].append(b)
+    color, trail = [0] * len(names), []
+    for u in range(len(names)):
+        if color[u] == 0 and has_cycle(u, g, color, trail):
+            loop = trail[trail.index(trail[-1]) :]
+            print(" → ".join(names[x] for x in loop))
+            return
+    print("no cycle")
+
+
+beans = ["controller", "order", "payment"]
+# controller uses both; order uses payment
+test(beans, [(0, 1), (0, 2), (1, 2)])
+# and now payment uses order back
+test(beans, [(0, 1), (1, 2), (2, 1)])
+```
+
+```output
+no cycle
+order → payment → order
+```
+
+```notes
+2 = "Gray = still on the current path: a back edge to it is a cycle."
+11 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
 ```
 
 ```panel

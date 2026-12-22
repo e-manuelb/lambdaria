@@ -119,6 +119,30 @@ pop  fact(3) = 6
 6 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
 ```
 
+```python name=call_stack.py
+def fact(x, indent):
+    print(f"{indent}push fact({x})")
+    r = 1 if x == 1 else x * fact(x - 1, indent + "  ")
+    print(f"{indent}pop  fact({x}) = {r}")
+    return r
+
+
+fact(3, "")
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+3 = "Base case and recursion on one line: fact(3) pauses here, and the `x *` only runs when fact(2) returns."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -303,6 +327,86 @@ explicit stack: 100000
 22 = "The items move out: nothing deep is left to drop."
 ```
 
+# The stack has a limit {track=python}
+
+- CPython caps recursion depth: 1,000 open calls by default (`sys.getrecursionlimit()`). Past it you get `RecursionError`, an ordinary exception: you can catch it and the process goes on.
+- CPython doesn't eliminate tail calls. Use recursion only with small, bounded depth; a long list or a degenerate tree calls for a loop.
+- With a `list` as a stack, I look after it myself, on the heap, which is much bigger.
+
+## ideia.md
+
+```md
+# The stack has a limit
+- CPython counts the open calls. The default ceiling is **1,000**.
+- Past it: **RecursionError**, a subclass of `RuntimeError`. The frames unwind and the program can go on.
+- `sys.setrecursionlimit(n)` changes the ceiling, for the whole interpreter.
+- CPython doesn't eliminate tail calls: each level is a frame.
+- The **traceback** is the stack printed out, the oldest call first.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with a `list`"],
+  ["nested third-party data", "unbounded", "loop"],
+]
+```
+
+## incidente-respostas.log
+
+{{quiz:c2-incident-3}}
+
+## nested_sum.py
+
+```python
+import sys
+
+
+def recursive(item):
+    total = 0
+    for i in item:
+        total += i if isinstance(i, int) else recursive(i)
+    return total
+
+
+def explicit(root):
+    pending, total = [root], 0
+    while pending:
+        item = pending.pop()
+        if isinstance(item, int):
+            total += item
+        else:
+            pending.extend(item)
+    return total
+
+
+# [1, [1, [1, ...]]] with 100,000 levels
+root = [1]
+for _ in range(99_999):
+    root = [1, root]
+print(f"limit: {sys.getrecursionlimit()}")
+try:
+    print(f"recursive: {recursive(root)}")
+except RecursionError as error:
+    print(f"recursive: {type(error).__name__}")
+print(f"explicit stack: {explicit(root)}")
+```
+
+```output
+limit: 1000
+recursive: RecursionError
+explicit stack: 100000
+```
+
+```notes
+7 = "With no case that stops before the ceiling, a deep input becomes a `RecursionError`."
+14 = "The same role as the call stack's pop, only on the heap."
+29 = "Only for the demo: catching it doesn't fix the deep recursion."
+```
+
 # Fibonacci: the cost is time, not stack
 
 - fib(n) = fib(n-1) + fib(n-2) calls twice per call and redoes the same work: exponential time, close to O(2ⁿ).
@@ -463,6 +567,55 @@ fib_with_loop(90) = 2880067194370816120
 3 = "`u64`: fib(48) no longer fits in a u32."
 8 = "Two calls: the tree doubles at each level."
 24 = "Already computed? Just read it: each fib(k) is computed once."
+```
+
+```python name=fibonacci.py
+def fib(n, calls):
+    calls[0] += 1
+    if n < 2:
+        return n  # base case
+    return fib(n - 1, calls) + fib(n - 2, calls)
+
+
+def fib_with_loop(n):
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a
+
+
+def fib_memo(n, notebook, calls):
+    calls[0] += 1
+    if n < 2:
+        return n
+    if n in notebook:
+        return notebook[n]
+    answer = fib_memo(n - 1, notebook, calls) + fib_memo(n - 2, notebook, calls)
+    notebook[n] = answer
+    return answer
+
+
+print(" n |   answer |   plain | memo | loop")
+for n in (10, 20, 30):
+    plain, memo = [0], [0]
+    result = fib(n, plain)
+    fib_memo(n, {}, memo)
+    print(f"{n:2} | {result:8} | {plain[0]:7} | {memo[0]:4} | {n}")
+print(f"fib_with_loop(90) = {fib_with_loop(90)}")
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fib_with_loop(90) = 2880067194370816120
+```
+
+```notes
+5 = "Two calls: the tree doubles at each level."
+11 = "`int` has no ceiling: the result stays exact."
+20 = "Already computed? Just read it. In real code, `functools.cache` keeps this dict for you."
 ```
 
 # Deeper: what the interviewer digs into

@@ -32,6 +32,11 @@ track = "rust"
 name = "vendedor.rs"
 command = "cargo run --bin vendedor"
 
+[[chapters.files.variants]]
+track = "python"
+name = "vendedor.py"
+command = "python3 vendedor.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -63,6 +68,11 @@ track = "rust"
 name = "dijkstra.rs"
 command = "cargo run --bin dijkstra"
 
+[[chapters.files.variants]]
+track = "python"
+name = "dijkstra.py"
+command = "python3 dijkstra.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -88,6 +98,11 @@ track = "rust"
 name = "kahn.rs"
 command = "cargo run --bin kahn"
 
+[[chapters.files.variants]]
+track = "python"
+name = "kahn.py"
+command = "python3 kahn.py"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -108,6 +123,11 @@ command = "java Ciclo.java"
 track = "rust"
 name = "ciclo.rs"
 command = "cargo run --bin ciclo"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ciclo.py"
+command = "python3 ciclo.py"
 
 [[chapters.files]]
 name = "incidente-subida.log"
