@@ -47,7 +47,7 @@ header = [
 ]
 rows = [
   ["ida e volta", "ler, formatar, ler de novo"],
-  ["invariante", "as partes somam o todo"],
+  ["invariante", "a lista ordenada mantém os mesmos elementos"],
   ["nunca pior", "a saída não é maior que a entrada"],
   ["oráculo", "concorda com uma versão lenta e óbvia"],
   ["não quebra", "só o panic é pego"],

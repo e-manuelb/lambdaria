@@ -47,7 +47,7 @@ header = [
 ]
 rows = [
   ["round trip", "parse, format, parse again"],
-  ["invariant", "the parts add up to the whole"],
+  ["invariant", "a sorted list keeps the same elements"],
   ["never worse", "the output is not longer than the input"],
   ["oracle", "agrees with a slower, obvious version"],
   ["no crash", "only the panic is caught"],
