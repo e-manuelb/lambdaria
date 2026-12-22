@@ -1,0 +1,118 @@
+id = "code-design"
+order = 19
+techniques = ["price-the-next-change", "split-by-reason", "give-values-a-type", "behavior-with-its-data", "one-home-per-rule", "delete-what-nobody-uses", "pin-then-step", "type-per-variant"]
+
+[npc_look]
+skin = "#a8744f"
+hair = "#2e2620"
+shirt = "#8a5a2b"
+pants = "#3d3a34"
+hat = "#c9a66b"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 2
+prerequisites = ["code-design#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Invites.java"
+role = "example"
+lang = "java"
+command = "java Invites.java"
+
+[[chapters.files]]
+name = "incident-booking.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["code-design#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Membership.java"
+role = "example"
+lang = "java"
+command = "java Membership.java"
+
+[[chapters.files]]
+name = "incident-currency.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["code-design#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "LateFee.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["code-design#4"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rental.java"
+role = "example"
+lang = "java"
+command = "java Rental.java"
+
+[[chapters.files]]
+name = "Shipping.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incident-cleanup.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+prerequisites = ["code-design#5"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-rewrite.txt"
+role = "incident"
+lang = "text"
+slot = "c6-incident-1"
