@@ -209,6 +209,7 @@ mod tests {
                     needs_stage: 3,
                     state: IncidentState::Closed,
                     title: None,
+                    summary: None,
                     link: None,
                     closed_issue: None,
                 })

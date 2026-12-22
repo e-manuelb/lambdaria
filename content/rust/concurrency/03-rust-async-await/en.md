@@ -110,6 +110,10 @@ error: could not compile `no_await` (bin "no_await") due to 1 previous error
 7 = "`weigh(4)` is a future, not a `u32`. The compiler suggests `.await`."
 ```
 
+## incidente-lembretes.log
+
+{{quiz:c1-incident-1}}
+
 # A runtime, `#[tokio::main]` and `.await`
 
 - A future needs a runtime to drive it, and the runtime is a library, not part of the language.
@@ -189,6 +193,10 @@ error: could not compile `await_outside` (bin "await_outside") due to 1 previous
 ```notes
 6 = "`main` is a plain function, so `.await` is an error here."
 ```
+
+## incidente-taxa.log
+
+{{quiz:c2-incident-1}}
 
 # `join!`, `spawn` and `select!`
 

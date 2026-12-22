@@ -51,6 +51,8 @@ impl RowState {
 pub struct Row {
     pub id: String,
     pub title: String,
+    /// What people see going wrong; `None` from an older server.
+    pub summary: Option<String>,
     pub needs_stage: u8,
     pub state: RowState,
 }
@@ -75,6 +77,7 @@ pub fn rows(project: &ProjectView) -> Vec<Row> {
             .title
             .clone()
             .unwrap_or_else(|| incident.id.clone()),
+        summary: incident.summary.clone(),
         needs_stage: incident.needs_stage,
         state: match incident.state {
             IncidentState::Closed => RowState::Closed {
@@ -89,6 +92,7 @@ pub fn rows(project: &ProjectView) -> Vec<Row> {
     let unseen = project.not_offered.iter().map(|incident| Row {
         id: incident.id.clone(),
         title: incident.title.clone(),
+        summary: incident.summary.clone(),
         needs_stage: incident.needs_stage,
         state: if stage_passed(project, incident.needs_stage) {
             RowState::Available
@@ -156,14 +160,15 @@ pub fn with_offered(screen: &mut BuildScreen, track: Track, id: &str, url: Strin
     let Some(at) = project.not_offered.iter().position(|i| i.id == id) else {
         return;
     };
-    // Book ch. 4 (ownership): `remove` hands the preview over, so its id
-    // and title move into the new view without a copy.
+    // Book ch. 4 (ownership): `remove` hands the preview over, so its
+    // texts move into the new view without a copy.
     let preview = project.not_offered.remove(at);
     project.incidents.push(IncidentView {
         id: preview.id,
         needs_stage: preview.needs_stage,
         state: IncidentState::Offered,
         title: Some(preview.title),
+        summary: preview.summary,
         link: Some(url),
         closed_issue: None,
     });
@@ -179,6 +184,7 @@ mod tests {
             id: id.into(),
             title: format!("Title of {id}"),
             needs_stage,
+            summary: Some(format!("Summary of {id}")),
         }
     }
 
@@ -188,6 +194,7 @@ mod tests {
             needs_stage: 0,
             state,
             title: Some(format!("Title of {id}")),
+            summary: Some(format!("Summary of {id}")),
             link: None,
             closed_issue: None,
         }
@@ -266,6 +273,8 @@ mod tests {
             (offered.id.as_str(), offered.title.as_str()),
             ("cc", "Title of cc")
         );
+        // The row built after the offer keeps the preview's summary.
+        assert_eq!(offered.summary.as_deref(), Some("Summary of cc"));
         assert_eq!(
             offered.state,
             RowState::Offered {
@@ -295,6 +304,30 @@ mod tests {
         ));
         assert_eq!(first_available(&left), None);
         assert_eq!(none_left_key(&left), "oncall-none-left");
+    }
+
+    #[test]
+    fn every_state_has_its_summary() {
+        let incidents = vec![
+            view("closed", IncidentState::Closed),
+            view("open", IncidentState::Open { issue: 15 }),
+            view("offered", IncidentState::Offered),
+        ];
+        let previews = vec![preview("available", 0), preview("locked", 3)];
+        let mut project = project(incidents, previews);
+        for row in rows(&project) {
+            assert_eq!(row.summary, Some(format!("Summary of {}", row.id)));
+        }
+
+        // An older server sends none, and nothing stands in for it.
+        project.incidents[0].summary = None;
+        project.not_offered[0].summary = None;
+        let without: Vec<String> = rows(&project)
+            .into_iter()
+            .filter(|row| row.summary.is_none())
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(without, ["closed", "available"]);
     }
 
     #[test]

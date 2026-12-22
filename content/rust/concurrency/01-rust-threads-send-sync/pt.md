@@ -118,6 +118,10 @@ error: could not compile `sem_move` (bin "sem_move") due to 1 previous error
 5 = "Sem `move` o closure só empresta `caixas`, e a thread poderia viver mais que ele."
 ```
 
+## incidente-exportacao.log
+
+{{quiz:c1-incident-1}}
+
 # Threads com escopo
 
 - `thread::scope` inicia threads que podem emprestar variáveis locais.
@@ -563,3 +567,7 @@ rotas: ["norte", "leste", "sul"]
 ## incidente-impasse.log
 
 {{quiz:c5-incident-1}}
+
+## incidente-medidor.log
+
+{{quiz:c5-incident-2}}

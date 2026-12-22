@@ -1,2 +1,6 @@
 id = "duplicate-events"
 needs_stage = 5
+
+[summary]
+pt = "Na sexta à tarde, muitos clientes receberam cada notificação duas vezes."
+en = "On Friday afternoon, many customers got every notification twice."

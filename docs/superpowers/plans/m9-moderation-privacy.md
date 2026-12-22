@@ -1,0 +1,714 @@
+# M9 · Moderation and Privacy Implementation Plan
+
+> **Status:** To approve. Written on 2026-12-22 against `main` at b2e2fc2. No code task starts before the owner approves the plan.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev 2 and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
+
+## Open questions for the owner
+
+The spec leaves these open. Each has a recommendation, and the tasks below are written for it. "Approved" with no comment means all the recommendations. The first question also needs a piece of information from you.
+
+1. **Who signs the privacy policy, and which contact address does it show?** Both legal drafts still say "TO BE FILLED BY THE OWNER". The laws ask for the controller's identity and contact (GDPR Art. 13(1)(a), LGPD Art. 9 III and IV). The repository is public, so whatever goes there is public. **Recommendation:** your name as controller and a dedicated address on the project's domain (such as `privacy@…`), never your personal e-mail. Only Task 21 waits for this.
+2. **Who moderates?** **Recommendation:** you are the owner, set by configuration on the server. You appoint and remove moderators in the panel, and only adults you know. Moderators handle reports, mute for up to 7 days and ban for up to 30 days. Only you can ban for longer, lift someone else's sanction and decide appeals.
+3. **How long can a ban last?** The spec says "for a set time", but the terms draft also says "we may end an account". **Recommendation:** fixed choices only. Mute: 1 hour, 24 hours or 7 days. Ban: 1, 7 or 30 days, plus 1 year for you alone. No permanent ban and no "end the account" button in version 1; Task 21 removes that sentence from the terms.
+4. **What can a banned player still do?** **Recommendation:** sign in only to see the reason and the end date, send one appeal, download their data and delete the account. They can still play as a guest, who cannot chat. Blocking guest play would only stop people who do not clear their cookies.
+5. **What if a banned player deletes the account and signs up again?** **Recommendation:** keep a scrambled code of their GitHub id, only until the ban ends, and refuse the new sign-in until then. The policy says so. Without it, any ban lasts as long as it takes to click "Delete my account".
+6. **How long do we keep reports?** Today everything goes 30 days after the report, even one nobody read. **Recommendation:**
+
+   | What | Kept until |
+   |---|---|
+   | Report nobody decided yet | 90 days after it was made |
+   | Report dismissed | 30 days after the decision |
+   | Report that led to a sanction | 90 days after the sanction ends |
+   | Sanction and action history (no chat text) | 1 year after the sanction ends, or after the action |
+
+   Ordinary chat messages stay at 30 days.
+7. **What does the person who reported hear back?** **Recommendation:** "we took action" or "we found no broken rule", in a short list in their account menu. Never who decided, nor what the sanction was.
+8. **Players aged 16 and 17.** Brazil's ECA Digital (Lei 15.211/2025, in force since March 2026) may cover the game, because teenagers can use it and it has a chat. Read plainly, Art. 21 asks for parental consent over chat by default, and Art. 24 asks for accounts of teenagers "de até 16 anos" to be linked to a guardian's. **Recommendation:** keep 16+ on staging, where only invited people sign in, and settle this with a lawyer before the public launch (M10). If the answer is that 16 and 17 need guardian accounts, raise the minimum to 18 instead of building them.
+9. **Do we pay a lawyer to review the policy, the terms and question 8?** This is the only item in M9 that could cost money. **Recommendation:** yes, once, before M10, with the list in "Legal points to confirm" below. M9 ends without it, and the texts keep the "draft, not reviewed by a lawyer" note until then.
+10. **A "report this question" button in lessons?** M3 left it for M9. **Recommendation:** yes, as the last and smallest slice (Tasks 22 to 24). It can be cut without touching the rest.
+
+---
+
+**Goal:** the open chat can be moderated and the privacy promises are true. A player reports with a category; the owner and the moderators they appoint open a panel inside the game, read the report with its context, and dismiss it, reset a name, mute or ban for a set time. The server enforces it at once, on the live connection too. The sanctioned player reads why and until when, and can appeal once; the reporter learns the outcome. Every action is in a history. Reports, sanctions and sessions are erased on a schedule, the export and the deletion cover the new data, a new version of the terms is really accepted again, and the policy and the terms say what the code does. Everything M1–M5 delivered keeps working on staging.
+
+**Already on `main`, not redone here:** room chat with its limit, waiting period and word filter (ADR 025); mute, block and report with a context copy (ADR 027); `GET /me/export` and `POST /me/delete` (ADR 028); the 30-day purge (`chat::spawn_purge`); the legal drafts and their screens (`docs/legal/`, `client/src/ui/legal.rs`); daily backups kept 30 days (`docs/deploy.md`).
+
+**Out of scope:**
+- automatic sanctions and automatic text analysis beyond the word filter: a person takes every decision;
+- IP or device bans and any new tracking: the server stores no IP address and M9 does not start;
+- guardian accounts, identity documents or age estimation (question 8);
+- reading a player's chat outside a report: the panel has no chat browser and no player search;
+- moderating guests, who cannot chat;
+- direct messages between friends: M5 proposes them (its Task 10) and the owner has not approved them yet. M9 does not build, promise or depend on them; it only leaves the room listed under "Room for direct messages";
+- the lawyer's review and the public launch (M10).
+
+**Architecture:**
+- **`shared`** (stays pure):
+  - `moderation.rs` (new): `Role`, `ReportCategory`, `SanctionKind`, `SanctionLength`, the rule `may_sanction(role, kind, length)`, `ModMessage` (the text the player reads) and the JSON shapes of the panel, used by server and client;
+  - `chat.rs`: `Muted { until }` at the end of `ChatAccess` and `ChatRefusal`;
+  - `protocol.rs`: an optional `category` in `ClientMsg::Report`. **Protocol v2, additive only** (ADR 020).
+- **`server`:**
+  - `moderation/` (new): `mod.rs` (roles), `sanctions.rs` (apply, lift, read), `reports.rs` (queue and decisions), `routes.rs` (`/mod/...`), `appeals.rs`;
+  - `auth/`: `signed_in` refuses a banned account; a second function, `signed_in_even_banned`, serves the few routes a banned player keeps;
+  - `ws.rs` and `rooms.rs`: a banned account joins as a guest; a new sanction reaches the live connection through the account's seat (`Rooms::notify`), and a ban ends it;
+  - `retention.rs` (new): the single hourly purge, taking over from `chat::purge`;
+  - migrations, each expand-only: roles and sanctions (Task 4), report category (Task 9), appeals and outcomes (Task 13), name reset (Task 15), deletion list and retention (Tasks 17 and 18), question reports (Task 23).
+- **`client`:** `ui/moderation/` (new, the panel), `ui/sanction.rs` (new, what a sanctioned player sees), additions to `ui/report.rs`, `ui/account_menu.rs` and `ui/legal.rs`.
+- **The panel talks over HTTP**, like build mode. It is request and answer, and it needs no place in a room.
+
+**Spec:** `docs/superpowers/specs/2026-12-03-lambdaria-design.md` sections 7.3 (reporting a question), 9 (safety, moderation and privacy), 12.3, 12.4, 12.5 and 13. ADRs 004, 010, 020, 023, 025, 026, 027, 028, 037.
+
+**Visual references:**
+- **Existing and approved:** the M2 references `m2-accounts-chat-ui` and `m2-accounts-extra` (account menu, player card, report dialog, notices).
+- **Drawn for M9 in Task 2:** `~/OpenBot/Shared/lambdaria-design/briefs/m9-moderation/`. Once approved, it is committed to `docs/superpowers/specs/assets/m9-moderation/` in the first code PR that uses it (Task 9).
+
+## New decisions
+
+Numbers are the next free ones today; whoever merges second renumbers. Task 1 writes all five.
+
+| ADR | Decision |
+|---|---|
+| 046 · Moderation roles | The owner comes from `LAMBDARIA_OWNERS` (GitHub numeric ids, like the login allowlist; empty means nobody). Moderators are rows the owner adds in the panel. The role is read from the database on every request, so a removal works at once. Nobody acts on themself, the owner or another moderator; only the owner acts on a moderator. |
+| 047 · Timed sanctions | Every sanction starts from a report, has a category, a message the player reads, and an end. The database is the authority: the message insert itself checks the mute, and the account load itself checks the ban. The live notice only makes the screen quick. |
+| 048 · Moderation evidence and retention | The table of question 6; the ban mark of question 5; what the export shows and hides; child safety reports can be held for the authorities. Amends ADRs 027 and 028. |
+| 049 · Accepting new terms | An account whose `terms_version` is not the current one plays as a guest until it accepts, the same path as an unfinished profile. The privacy policy is announced, not accepted. |
+| 050 · Question reports | A report about a question stores the question's id and a category, never an answer. The panel shows the id only, because the assessment is private (ADR 004). |
+
+## Global Constraints
+
+- **Starts after** the owner's approval; needs only M2 (done). It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
+- **Carried over from M0–M4.5:**
+  - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
+  - English in the repository; PT text only in `pt` Fluent files and `docs/legal/*.pt.md`;
+  - teaching comments `// Book ch. N (topic): ...` on the Rust concepts each task introduces;
+  - no hardcoded visible text: Fluent keys in `crates/client/locales/{pt,en}/main.ftl`, matching in both;
+  - rooms never await and never touch the database (ADR 010); connections and HTTP handlers do;
+  - the commit trailer `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` (or the model that wrote it), and no AI attribution in titles, bodies or comments.
+- **Logs carry counts and fixed texts only.** Never an account id, a name, a login, a report's text, a moderator's message or an appeal. Each server task that adds a path extends a log test, as `tests/report_logs.rs` does.
+- **The database clock decides** every start, end and expiry (`now()` in SQL), as the chat already does.
+- **Fail closed.** A database error while reading a ban or a role never gives an account more than it had: the WebSocket falls back to a guest, as today; an HTTP route answers 500; the panel stays shut.
+- **No real person in tests or screenshots.** Invented accounts only; staging test reports are made between test accounts.
+- **Budget: US$ 0 added.** No new service. The lawyer (question 9) is the owner's decision and blocks nothing here.
+- **No new crate expected.** `hmac`, `sha2` and `getrandom` are already dependencies. A task that wants another asks the Tech Lead first.
+- **Size ceiling (ADR 037):** the release `.wasm` stays at most **1,048,576 B gzip**. Every client PR states the number and the change since `main`; a jump over 30 KB is explained. The panel ships to everyone, so it reuses the existing components. If it does not fit, the task stops and asks the Tech Lead.
+- **Migrations:** the next free number at merge time (0017 today), expand-only, never edited after merge. A new table with an account column picks its `ON DELETE`, joins the export or documents why not, and joins `rows_naming` in `tests/privacy.rs` (ADR 028).
+- **Rollback:** the previous server image must run on the new schema. New columns are nullable or have a default.
+- **Files the other Dev is likely to touch at the same time** (M5: look, account menu, friendship messages):
+
+  | File | M9 tasks |
+  |---|---|
+  | `crates/shared/src/protocol.rs` | 9 |
+  | `crates/shared/src/chat.rs` | 5 |
+  | `crates/server/migrations/` | 4, 9, 13, 15, 17, 18, 23 |
+  | `crates/server/src/{main,config,lib}.rs` | 4, 7, 18 |
+  | `crates/server/src/chat.rs` | 5, 7, 18 |
+  | `crates/server/src/safety.rs` | 9 |
+  | `crates/server/src/ws.rs` | 5, 6, 9, 19 |
+  | `crates/server/src/rooms.rs` | 5, 6, 15 |
+  | `docs/legal/` | 7, 18, 21 |
+  | `crates/server/src/auth/{mod,routes,profile}.rs` | 6, 11, 13, 15, 17, 19 |
+  | `crates/server/src/privacy.rs` and `tests/privacy.rs` | 4, 9, 13, 15, 17, 18, 23 |
+  | `crates/client/src/ui/account_menu.rs` and `locales/*/main.ftl` | 9 to 15, 19, 24 |
+
+  Tasks 1 to 3, 8, 10 to 12, 14, 16, 20 to 22 and 24 touch none of `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs` and the migrations, so they are the safe ones while the other Dev has those files open.
+
+  Rules: small PRs, rebased on the day they merge; new enum variants and routes go at the end of their list; Fluent keys go in their own `# Moderation` section; the second PR to merge renumbers its migration **before** the merge, never after. When both Devs need `protocol.rs` or a migration in the same week, the Tech Lead decides who goes first.
+- **Done means all of these pass:**
+  - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` (and the client for `wasm32-unknown-unknown`), `cargo test --workspace` with `DATABASE_URL`, `trunk build --release` and `ci`;
+  - **Visual tasks** also need **"Designer approved the PR head"** on the same SHA as QA's approval, with screenshots (1000×800, 360×800 and 390×844, PT and EN) next to the reference;
+  - the Designer task is done when the owner approves the reference (or the Tech Lead under a delegation in force).
+
+## Review Focus
+
+1. **A sanction really holds.** A muted account cannot store a message from any tab, even one opened before the mute, or when the live notice is lost. A banned account has no live seat, no chat, and only its few routes.
+2. **Nobody gets power by accident.** With `LAMBDARIA_OWNERS` empty there is no panel. A removed moderator is refused on the next request. Nobody acts on themself; a moderator never sees a report about themself.
+3. **The reporter is safe.** Nothing the reported player can read (screens, export, errors, timing of the message) names the reporter or proves who it was.
+4. **Two moderators, one report.** Exactly one decision is stored; the other person is told.
+5. **The texts and the code agree.** Each retention period in the policy matches a constant and a test. The export and the deletion cover every new table.
+6. **Logs and URLs carry no personal data.**
+7. **Nothing that works breaks.** The M2 checklist (login, chat, mute, block, report, export, delete) still passes, and tabs open during a deploy recover.
+
+---
+
+## Slice 0: Decisions and reference
+
+### Task 1: ADRs 046–050 (docs)
+
+**Not visual:** QA only. Starts after the approval.
+
+**Files:**
+- Create `docs/adr/046-moderation-roles.md`, `047-timed-sanctions.md`, `048-moderation-evidence-retention.md`, `049-accepting-new-terms.md`, `050-question-reports.md`; modify `docs/adr/README.md`, and add a dated "amended by 048" note to ADRs 027 and 028.
+- Modify the spec's section 9: one pointer to this plan and the owner's answers, marked `[owner]` with the date.
+
+- [ ] **Step 1: Write the ADRs** with the owner's answers, not the recommendations, where they differ.
+- [ ] **Step 2: Update this plan** where an answer changes a task.
+- [ ] **Step 3: Commit.** `docs(adr): moderation roles, sanctions, retention, terms and question reports`
+
+**Done when:** each decision in the table has its ADR and index row, and `ci` is green.
+
+### Task 2: Moderation reference (Designer)
+
+**Visual:** the owner approves. Starts after the approval, in parallel with Task 1.
+
+**Files:** `~/OpenBot/Shared/lambdaria-design/briefs/m9-moderation/` (HTML and PNG), with a table of every text and its Fluent key, PT and EN.
+
+**Screens, each at 1000×800, 360×800 and 390×844:**
+- [ ] The report dialog with its categories, for a message and for a player.
+- [ ] The muted player: the chat box with the end time and "See why".
+- [ ] The banned player: reason, message, end date, appeal, download, delete, play as a guest.
+- [ ] The appeal form, sent and answered. The reporter's "My reports" list.
+- [ ] The panel: queue (with an empty state), one report with its context, the decision form with a confirmation, history, moderators (owner), appeals (owner), question reports.
+- [ ] "Choose a new name" after a reset, and "The terms changed".
+- [ ] The "report this question" button in a lesson.
+
+**Rules for the drawing:** states never depend on colour alone; every control has a label and works by keyboard; a long name and a 200-character message fit at 360 px; the panel shows no more personal data than Task 7 returns.
+
+**Done when:** the owner approves the reference.
+
+---
+
+## Slice (a): Sanctions that hold (server)
+
+### Task 3: Moderation rules and shapes (shared)
+
+**Not visual:** QA only. Starts after Task 1.
+
+**Files:** create `crates/shared/src/moderation.rs`; modify `crates/shared/src/lib.rs`.
+
+**Interfaces:**
+- `Role { Moderator, Owner }`.
+- `ReportCategory { Harassment, Hate, Sexual, ChildSafety, PersonalInfo, Spam, Name, Other }` with stable ids in snake case. A `Rule` for a sanction uses the same list.
+- `SanctionKind { ChatMute, Ban }`; `SanctionLength { Hour1, Hours24, Day1, Days7, Days30, Year1 }` with `as_secs()`; `lengths(kind, role) -> &'static [SanctionLength]`; `may_sanction(role, kind, length) -> bool`.
+- `ModMessage`: 1 to 300 characters, cleaned by `text::clean_line`, like `ReportDetails`.
+- `Decision { Dismiss, ResetName { message }, Sanction { kind, length, rule, message } }`.
+- `ReportPlace { Room { name }, Other }`, read from the stored `room` key; a key it does not know is `Other`, never an error.
+- `ReportSummary`, `ReportDetail`, `ContextLineView`, `SanctionView`, `OwnSanction`, `HistoryEntry`: only the fields Task 7 lists.
+
+**Behavior:** `lengths` is the single source for both the panel's buttons and the server's check, so they cannot disagree.
+
+- [ ] **Step 1: Failing tests.** `mute_lengths_for_each_role`, `only_the_owner_bans_for_a_year`, `mute_never_takes_a_ban_length`, `mod_message_is_cleaned_and_bounded`, `category_ids_are_stable`, `unknown_place_reads_as_other`, `shapes_round_trip_json`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(shared): moderation rules and shapes`
+
+**Done when:** the tests pass and `cargo tree -p lambdaria-shared` is unchanged.
+
+**Rust Book:** ch. 5 (newtype), ch. 6 (enums and match), ch. 10 (deriving traits), ch. 11.
+
+### Task 4: Roles, sanctions and history in the database (server)
+
+**Not visual:** QA only. Starts after Task 3. **Conflict risk:** migration, `config.rs`, `main.rs`, `lib.rs`, `privacy.rs`.
+
+**Files:**
+- Create migration `NNNN_moderation.sql`, `crates/server/src/moderation/{mod,sanctions}.rs`, `crates/server/tests/moderation_store.rs`.
+- Modify `config.rs` (`LAMBDARIA_OWNERS`), `main.rs`, `lib.rs` (`Settings::owners`), `privacy.rs`, `tests/privacy.rs`, `.github/workflows/deploy-staging.yml` and `docs/deploy.md` (a new optional secret, `STAGING_OWNERS`, passed and checked the way `STAGING_LOGIN_ALLOWLIST` is).
+
+**Tables:**
+- `moderators`: `account_id` primary key, `ON DELETE CASCADE`; a random `handle` (as migration 0008 gives mutes and blocks); `created_at`.
+- `reports` gains `decided_at` and `held_at`, both nullable.
+- `sanctions`: `id`; `account_id` `ON DELETE SET NULL`; `report_id` `ON DELETE SET NULL`; `kind`; `rule`; `message`; `starts_at`; `ends_at` not null; `lifted_at`; `ban_mark bytea` null (Task 17). An index on `account_id` for rows not lifted.
+- `mod_actions`, append-only: `id`; `actor_id` and `target_id`, both `ON DELETE SET NULL`; `report_id` and `sanction_id` `ON DELETE SET NULL`; `kind` (`viewed`, `dismissed`, `name_reset`, `sanctioned`, `lifted`, `moderator_added`, `moderator_removed`, `appeal_decided`, `held`, `released`); `created_at`. No free text.
+
+**Interfaces:**
+- `role_of(pool, owners, account) -> Result<Option<Role>, _>`: the owner through `auth_identities` (provider `github`), then `moderators`.
+- `active(pool, account) -> Result<ActiveSanctions, _>` with `muted_until` and `ban`; `apply(tx, NewSanction)`; `lift(tx, id)`.
+
+**Behavior:**
+- `LAMBDARIA_OWNERS` is a list of numeric GitHub ids, parsed like the allowlist. Empty or missing: no owner. A malformed value stops the server at start, as the allowlist does today.
+- A new sanction of the same kind replaces the active one: the old row gets `lifted_at` in the same transaction, so at most one of each kind is active. Two at once are serialized by a lock on the account's row.
+- The export gains `sanctions` (kind, rule, message, dates) and `is_moderator`. It never holds the moderator, the report or the reporter. A moderator's own export lists the kind and time of their actions, without the target.
+
+- [ ] **Step 1: Failing tests.** `no_owners_means_no_role`, `owner_from_github_id`, `malformed_owners_refused`, `moderator_from_table`, `a_new_ban_replaces_the_old_one`, `two_bans_at_once_leave_one_active`, `ended_and_lifted_do_not_count`, `deleting_an_account_keeps_the_history_without_it`, `export_shows_sanctions_without_moderator_or_reporter`; extend `rows_naming`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): moderation roles, sanctions and history`
+
+**Done when:** the tests pass, the migration runs on a copy of the staging schema, and the previous image starts on it.
+
+**Owner action (Ops helps):** set the `STAGING_OWNERS` secret before Task 11's check. A GitHub numeric id is public, but the repository and the CI output do not need to say who the owner is.
+
+**Rust Book:** ch. 9 (errors at start-up), ch. 10 (generics over an executor), ch. 17.
+
+### Task 5: The chat mute (server, protocol)
+
+**Not visual:** QA only. Starts after Task 4. **Conflict risk:** `shared/chat.rs`, `ws.rs`, `rooms.rs`.
+
+**Files:** modify `crates/shared/src/chat.rs`, `crates/server/src/{chat,ws,rooms}.rs`, `moderation/sanctions.rs`; tests in `tests/chat.rs` and `tests/chat_logs.rs`.
+
+**Interfaces:** `ChatAccess::Muted { until: u64 }` and `ChatRefusal::Muted { until: u64 }`, at the end; `Notice::Sanctions` (the connection reads its sanctions again); `sanctions::chat_state(pool, account)`.
+
+**Behavior:**
+- `chat::store` inserts only when no active mute or ban exists, in the same statement (`INSERT ... SELECT ... WHERE NOT EXISTS`, from one shared constant, `sanctions::MAY_WRITE_SQL`). No row back means refused. So a lost notice, a second tab or a race cannot let a message through.
+- After `Welcome`, a muted account gets `ChatAccess::Muted`. The access opens by itself when the mute ends, with the timer the waiting period already uses, and at once when a moderator lifts it.
+- A mute outranks `NewAccount` and `NeedsLesson` on screen; when it ends, those still apply.
+- The typing indicator of a muted player is not sent. Walking, gestures, lessons, reporting and blocking still work.
+- **A tab from before this deploy** cannot read the new variant and drops the frame; its messages are refused without a text until it reloads. The server refuses anyway. A test documents it.
+
+- [ ] **Step 1: Failing tests.** `muted_account_cannot_store`, `mute_during_an_open_connection`, `mute_holds_when_the_notice_is_lost`, `mute_ends_by_itself`, `lift_opens_the_chat_at_once`, `muted_typing_is_silent`, `muted_player_can_still_report`, `old_client_drops_the_new_variant`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): enforce chat mutes`
+
+**Done when:** the tests pass.
+
+**Rust Book:** ch. 6 (exhaustive match on a grown enum), ch. 16 and 17 (channels and tasks).
+
+### Task 6: The ban (server)
+
+**Not visual:** QA only. Starts after Task 5. **Conflict risk:** `auth/mod.rs`, `auth/routes.rs`, `ws.rs`, `rooms.rs`.
+
+**Files:** modify `crates/server/src/auth/{mod,routes}.rs`, `ws.rs`, `rooms.rs`; create `crates/server/tests/ban.rs`.
+
+**Interfaces:** `AuthError::Banned` (403, `{"reason":"banned"}`); `signed_in` (refuses a ban); `signed_in_even_banned`; `Ended::Banned` (close 4001, reason `banned`, which older clients treat as "stop and reload"); `MeView` gains `ban: Option<OwnSanction>` and `mute: Option<OwnSanction>`.
+
+**Behavior:**
+- The account load reads the active ban in the same query. Every route uses `signed_in` and is refused, except `GET /me`, `GET /me/export`, `POST /me/delete`, `POST /auth/logout`, and the appeal route of Task 13. A test walks the router's `/me`, `/me/build` and `/mod` routes, so a new one is closed by default.
+- A banned player can still sign in, or there would be no way to export or delete. The session gives access to those routes only.
+- `/ws` with a banned account joins as a guest, as an unfinished profile does today.
+- When a ban is stored, the account's live connection ends. **Race:** a connection that read the account just before the ban may take the seat just after; so the connection reads the ban once more after `Rooms::take_seat`, and ends itself.
+- When the ban ends, the next request or connection simply works. Progress is untouched.
+
+- [ ] **Step 1: Failing tests.** `ban_closes_the_live_connection`, `ban_racing_a_new_connection`, `banned_joins_as_guest`, `banned_reaches_only_the_listed_routes`, `banned_can_export_and_delete`, `ban_ends_by_itself`, `database_error_never_opens_an_account`, `progress_survives_a_ban`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): enforce bans`
+
+**Done when:** the tests pass.
+
+**Rust Book:** ch. 6, ch. 9 (one error type, one more variant), ch. 16 (races and shared state).
+
+### Task 7: The panel's routes: queue, report, decision, history (server)
+
+**Not visual:** QA only. Starts after Task 6. **Conflict risk:** `lib.rs` (one router merged), `chat.rs`.
+
+**Files:** create `crates/server/src/moderation/{reports,routes}.rs`, `crates/server/tests/{moderation,moderation_logs}.rs`; modify `lib.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
+
+**Routes** (all `Cache-Control: no-store`; every `POST` behind `check_origin`; 401 signed out, 403 without a role):
+
+| Route | Does |
+|---|---|
+| `GET /mod/reports?state=open&before=<id>` | 30 at a time. Child safety first, then the oldest. No message text. |
+| `GET /mod/reports/{id}` | One report with its context. Writes `viewed` to the history, once per moderator and report. |
+| `POST /mod/reports/{id}/decide` | A `Decision`. |
+| `POST /mod/sanctions/{id}/lift` | The moderator who gave it, or the owner. |
+| `GET /mod/history?before=<id>` | Moderators see their own actions; the owner sees all. |
+| `POST /mod/reports/{id}/hold` and `/release` | Owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so. |
+
+**What a report shows:** category, time, room, details; the context lines with sender names; the reported player's current name, account age in days, and past sanctions (kind, rule, dates); the reporter's name and how many of their reports were dismissed in 90 days, so abuse of reporting is visible. Never a login, a GitHub id or an account id: the panel names things by report and sanction id.
+
+**Behavior:**
+- A decision is one transaction: `UPDATE reports ... WHERE id = $1 AND status = 'open'`, the sanction, the history row. The second moderator gets 409 `already_decided`.
+- The server checks `may_sanction`, that the target is not the actor, the owner or (for a moderator) another moderator, and that the account still exists (else only `Dismiss`, reason `account_gone`).
+- After the commit, and only then, the live connection is told (`Notice::Sanctions` or `Ended::Banned`).
+- A moderator does not see reports about themself, in the queue or by id (404). The owner sees them.
+- Moderators may also report a player and then decide that report; both steps are in the history. This is how a moderator acts on something they saw, with its context saved.
+- `ResetName` is accepted from Task 15 on; before that it answers 400.
+- Statuses: `open`, `dismissed`, `acted`. Rows from before M9 are `open`.
+
+- [ ] **Step 1: Failing tests.** `player_and_guest_get_403_and_401`, `removed_moderator_is_refused_at_once`, `queue_order_and_pages`, `detail_has_no_login_or_account_id`, `viewing_is_recorded_once`, `two_moderators_one_decision`, `cannot_act_on_self_owner_or_moderator`, `moderator_cannot_exceed_their_lengths`, `reported_moderator_cannot_see_it`, `deleted_target_only_dismiss`, `lift_only_own_or_owner`, `held_report_is_not_purged`, `other_origin_refused`, and in the log test `no_text_name_or_id_in_logs`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): moderation routes`
+
+**Done when:** the tests pass, and QA has tried each route as guest, player, moderator, banned moderator and owner.
+
+**Rust Book:** ch. 9, ch. 13 (iterators over rows), ch. 17, ch. 18 (an extractor as a trait implementation).
+
+### Task 8: Appointing moderators (server)
+
+**Not visual:** QA only. Starts after Task 7; can run in parallel with Tasks 9 and 10.
+
+**Files:** modify `moderation/{mod,routes}.rs`; tests in `tests/moderation.rs`.
+
+**Behavior:** owner only. `GET /mod/moderators` lists names and dates. `POST /mod/moderators` takes a GitHub login, matches it without case against `auth_identities`, and answers with the display name first; the row is written only with `confirm: true`. The account must exist, have a finished profile and no active ban. `POST /mod/moderators/{handle}/remove` uses a random handle, as mutes and blocks do. Banning a moderator removes the role in the same transaction.
+
+- [ ] **Step 1: Failing tests.** `only_the_owner_appoints`, `unknown_login_is_a_clear_refusal`, `confirm_is_required`, `removal_works_on_the_next_request`, `banning_a_moderator_removes_the_role`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): appoint and remove moderators`
+
+**Done when:** the tests pass.
+
+**Rust Book:** ch. 8 (strings and case), ch. 9.
+
+---
+
+## Slice (b): What people see
+
+### Task 9: Reports with a category (protocol, server, client)
+
+**Visual:** QA and Designer. Starts after Tasks 2 and 4. **Conflict risk:** `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs`, migration.
+
+**Files:** modify `crates/shared/src/protocol.rs`, `crates/server/src/{safety,ws,privacy}.rs`, `crates/client/src/ui/report.rs`, `client/src/net.rs`, both `main.ftl`; create migration `NNNN_report_category.sql` (`reports.category`, nullable) and the reference files in `docs/superpowers/specs/assets/m9-moderation/`; extend `tests/report.rs`.
+
+**Behavior:**
+- `ClientMsg::Report` gains `category: Option<ReportCategory>` with `#[serde(default)]`. A tab from before the deploy sends none, which is stored as null and shown as "not given". The new client always asks for one.
+- The queue puts `ChildSafety` first. The dialog adds one line for it: in immediate danger, call the local emergency service.
+- **Fix (board row 258):** `report-context-note` says "this message and the ones before it" even when a player is reported without a message. That case gets its own text: moderators see the latest messages of the room.
+- The category joins the export of the reporter.
+
+- [ ] **Step 1: Failing tests.** `report_without_category_still_reads`, `category_is_stored_and_exported`, `note_matches_what_is_copied` (message and player).
+- [ ] **Step 2: Implement**, with the reference committed.
+- [ ] **Step 3: Commit.** `feat: report categories`
+
+**Done when:** the tests pass and the Designer approved the PR head.
+
+**Rust Book:** ch. 6 (`Option` for a field an old client lacks).
+
+### Task 10: The muted and the banned player (client)
+
+**Visual:** QA and Designer. Starts after Tasks 2 and 6. **Conflict risk:** `account_menu.rs`, `main.ftl`.
+
+**Files:** create `crates/client/src/ui/sanction.rs`; modify `client/src/{net,api,app}.rs`, `ui/{chat,account_menu,mod}.rs`, both `main.ftl`.
+
+**Behavior:**
+- **Muted:** the chat box is closed with the end time in the player's own timezone and "See why" (rule, message, end, that a person decided it, link to the terms). It opens by itself at the end.
+- **Banned:** on the `banned` close or when `/me` carries a ban, a full screen shows the same facts and the actions of question 4. "Play as a guest" leaves the screen; the account menu keeps a way back to it. The client does not loop on reconnecting.
+- Before Task 14 ships, the appeal button is absent, not dead.
+- Focus moves to the screen's title; a screen reader reads it as a dialog; Escape does not skip it.
+
+- [ ] **Step 1: Failing tests** for the pure parts: `ban_close_stops_reconnecting`, `end_time_text_in_pt_and_en`, `mute_reopens_at_its_end`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(client): show mutes and bans`
+
+**Done when:** the tests pass, the Designer approved the PR head, and QA watched a ban land on an open browser.
+
+**Rust Book:** ch. 6, ch. 13 (closures in views).
+
+### Task 11: The panel: queue, report and decision (client)
+
+**Visual:** QA and Designer. Starts after Tasks 2, 7 and 9. **Conflict risk:** `account_menu.rs`, `main.ftl`.
+
+**Files:** create `crates/client/src/ui/moderation/{mod,queue,report}.rs`; modify `client/src/api.rs`, `ui/{account_menu,mod}.rs`, both `main.ftl`. On the server, `MeView` gains `role: Option<Role>`.
+
+**Behavior:**
+- The account menu shows "Moderation" only with a role. Hiding it is a courtesy: the server refuses anyway.
+- The queue refreshes every 60 s while it is open and the tab is visible, and on demand. Nothing is polled when it is closed.
+- The decision form offers only `lengths(kind, role)`, needs a rule and a message, and shows a final summary to confirm ("Ban Ana for 7 days"). The message box says that the player will read it, and must not name who reported.
+- A 409 shows "already decided" and refreshes. A lost network keeps what was typed.
+- Report text is shown as text, never as markup; links are not clickable.
+
+- [ ] **Step 1: Failing tests** for the pure parts: `form_offers_only_allowed_lengths`, `confirm_text_matches_the_decision`, `conflict_refreshes_the_queue`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(client): moderation queue and decisions`
+
+**Done when:** the tests pass, the Designer approved the PR head, and the `.wasm` size is stated.
+
+**Rust Book:** ch. 7 (splitting a module), ch. 13, ch. 15 (shared state in views).
+
+### Task 12: The panel: history and moderators (client)
+
+**Visual:** QA and Designer. Starts after Tasks 8 and 11.
+
+**Files:** create `ui/moderation/{history,team}.rs`; modify `ui/moderation/mod.rs`, `api.rs`, both `main.ftl`.
+
+**Behavior:** the history in pages, with "Lift" on an active sanction the viewer may lift, and a confirmation. The team page, owner only: add by GitHub login, check the name shown, confirm; remove with a confirmation. A deleted account reads as "deleted account".
+
+- [ ] **Step 1: Failing tests:** `lift_shown_only_when_allowed`, `team_page_only_for_the_owner`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(client): moderation history and team`
+
+**Done when:** the tests pass and the Designer approved the PR head.
+
+**Rust Book:** ch. 13, ch. 18.
+
+### Task 13: Appeals and the reporter's answer (server)
+
+**Not visual:** QA only. Starts after Task 7; can run in parallel with Tasks 9 to 12. **Conflict risk:** migration, `auth/routes.rs`, `privacy.rs`.
+
+**Files:** create `moderation/appeals.rs`, migration `NNNN_appeals.sql` (`sanctions`: `appeal_text`, `appealed_at`, `appeal_outcome`, `appeal_decided_at`; `reports`: `outcome_seen_at`), `tests/appeals.rs`; modify `routes.rs`, `auth/routes.rs`, `privacy.rs`.
+
+**Behavior:**
+- `POST /me/appeal`: one per sanction, 1 to 500 characters, cleaned like chat, only while the sanction is active. Open to a banned player.
+- `GET /mod/appeals` and `POST /mod/appeals/{id}/decide`: owner only; keep, or lift. An appeal is never decided automatically. The player sees "kept" or "lifted".
+- `GET /me/reports`: the player's own reports from the last 90 days with `open`, `acted` or `not_acted`. `/me` gains `reports_news: u32`; `POST /me/reports/seen` clears it. If the reported account is gone, the answer is the same `not_acted` text, so it reveals nothing.
+- The appeal joins the export of its author. `reports_filed` gains `decided_at`; `status` already goes out.
+
+- [ ] **Step 1: Failing tests.** `one_appeal_per_sanction`, `banned_can_appeal`, `cannot_appeal_someone_elses`, `only_the_owner_decides`, `lifting_by_appeal_opens_at_once`, `reporter_sees_outcome_only`, `appeal_in_export`, `no_appeal_text_in_logs`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): appeals and report outcomes`
+
+**Done when:** the tests pass.
+
+**Rust Book:** ch. 5, ch. 9.
+
+### Task 14: Appeals and the reporter's answer (client)
+
+**Visual:** QA and Designer. Starts after Tasks 10, 12 and 13. **Conflict risk:** `account_menu.rs`, `main.ftl`.
+
+**Files:** create `ui/moderation/appeals.rs`; modify `ui/{sanction,account_menu}.rs`, `api.rs`, both `main.ftl`.
+
+**Behavior:** the appeal form on the mute and ban screens, then its state; the owner's appeals page with the report beside it; "My reports" in the account menu with a mark for news.
+
+- [ ] **Step 1: Failing tests:** `appeal_form_hidden_after_sending`, `news_mark_clears_when_opened`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(client): appeals and my reports`
+
+**Done when:** the tests pass and the Designer approved the PR head.
+
+**Rust Book:** ch. 13.
+
+### Task 15: Resetting a display name (server, client)
+
+**Visual:** QA and Designer. Starts after Tasks 11 and 13. **Conflict risk:** migration, `auth/profile.rs` (M5's look also changes it), `rooms.rs`, `privacy.rs`.
+
+**Files:** migration `NNNN_name_reset.sql` (`accounts.name_reset_at` and `name_reset_message`, nullable, both in the export); modify `moderation/reports.rs`, `auth/{mod,profile,routes}.rs`, `privacy.rs`, `rooms.rs`, `ui/first_login.rs`, `ui/moderation/report.rs`, both `main.ftl`; tests in `tests/profile.rs`.
+
+**Behavior:**
+- The offensive name is replaced at once by a neutral one from `guest.rs`, and the live connection is ended with a close that reconnects, so everyone sees the new name.
+- On the next load, the profile form opens on the name with the moderator's message. The player can go on playing under the neutral name. Saving clears both columns, and the filter's name rules apply. The old name is not stored anywhere to compare with: a player who types it again is reported again.
+- The history keeps no copy of the old name. The report's own details may mention it, and go with the report.
+- The new-account wait is not reset (`profile_done_at` stays).
+
+- [ ] **Step 1: Failing tests.** `reset_replaces_the_name_everywhere`, `saving_clears_the_reset`, `reset_keeps_the_chat_wait`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat: reset an offensive display name`
+
+**Done when:** the tests pass and the Designer approved the PR head.
+
+**Rust Book:** ch. 6, ch. 9.
+
+### Task 16: The moderator's handbook and the first staging check (docs)
+
+**Not visual:** QA only. Starts after Tasks 12, 14 and 15.
+
+**Files:** create `docs/moderation.md`, `docs/manual-tests/m9-moderation-privacy.md` (moderation half).
+
+**The handbook:** which rule means what, with invented examples; a suggested ladder (warn by name reset or a short mute, then longer); how to write the message; when to call the owner; never discuss a case in the public chat. **Child safety:** the owner is told at once, the report is held (`/hold`), nothing is copied to chats or personal devices, and the owner reports to the authority. The channel to use in Brazil is on the list to confirm, with ECA Digital Art. 27.
+
+- [ ] **Step 1: Write both files.**
+- [ ] **Step 2: Run the moderation half on staging** with three test accounts (owner, moderator, player). It stays inside the login allowlist.
+- [ ] **Step 3: Commit.** `docs: moderation handbook and manual test`
+
+**Done when:** QA ran the checklist on staging and every line passed.
+
+---
+
+## Slice (c): Privacy that matches the text
+
+### Task 17: Deletion with a sanction, and the ban mark (server)
+
+**Not visual:** QA only. Starts after Task 7. Can run in parallel with slice (b). **Conflict risk:** `privacy.rs`, `auth/routes.rs`.
+
+**Files:** create `crates/server/src/moderation/ban_mark.rs`; modify `privacy.rs`, `auth/{mod,routes}.rs`, `receipt.rs` (only to share the key loader); tests in `tests/{ban,privacy,auth}.rs`.
+
+**Behavior:**
+- When an account with an active ban is deleted, the same transaction writes `sanctions.ban_mark`: HMAC-SHA256 of the provider and the provider's user id (one identity per account today, ADR 026), with its own key in `server_keys`. Everything else goes as in ADR 028.
+- At sign-in, before any row is written, the mark is looked up among active bans. A match gives `LoginRefusal::Banned` (`?login=banned`), with one plain sentence in the client: this GitHub account is banned, for a limited time. The end date stays out, because the reason travels in the address bar. No session and no account are created.
+- The mark is erased when the ban ends or is lifted (Task 18's purge, and `lift`). The owner can lift it from the history, where the target reads "deleted account".
+- The key sits in the same database, so the mark is pseudonymous, not anonymous: it is still personal data. ADR 048 and the policy say so.
+- No mark for mutes: a new account already waits 24 hours and a lesson, and deleting costs all the progress.
+
+- [ ] **Step 1: Failing tests.** `deleting_while_banned_leaves_a_mark`, `marked_id_cannot_sign_in`, `refusal_writes_nothing`, `mark_dies_with_the_ban`, `lifting_clears_it`, `deleting_without_a_ban_leaves_nothing`, `mark_is_not_the_plain_id`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): keep a ban across account deletion`
+
+**Done when:** the tests pass.
+
+**Rust Book:** ch. 9, ch. 10 (a trait for the key source), ch. 11.
+
+### Task 18: One retention job, and restoring a backup safely (server, docs)
+
+**Not visual:** QA only. Starts after Tasks 13 and 17. **Conflict risk:** `lib.rs`, `main.rs`, `chat.rs`, `privacy.rs`, migration.
+
+**Files:** create `crates/server/src/retention.rs`, `crates/server/tests/retention.rs`, migration `NNNN_retention.sql` (`account_deletions(account_id, deleted_at)`); modify `chat.rs` (its purge moves out), `privacy.rs`, `lib.rs`, `main.rs`, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md` (the periods in sections 5 and 6 only).
+
+**Behavior:**
+- One hourly job that runs a list of rules, one per table, each period a named constant: chat 30 days; reports and history as in question 6; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
+- The reporter's deletion still erases their reports (ADR 028), and the sanction stays with its rule and message.
+- **The policy's periods change in this same PR**, so text and code never disagree on `main`.
+- **Restoring a backup brings deleted people back.** `privacy::delete` writes the account's number, and nothing else, to `account_deletions`. The restore steps in `docs/deploy.md` gain: read that table from the damaged database if it still opens; restore; delete those accounts again with one script; run the retention job; only then open the game. If the old database cannot be read, the site says from which date deletions must be asked again.
+
+- [ ] **Step 1: Failing tests.** One per row of question 6's table, at the last day kept and the first day gone; `held_report_survives`, `expired_sessions_are_purged`, `deletion_is_listed_by_number_only`, `replaying_deletions_twice_is_harmless`, `policy_periods_match_the_constants` (reads both legal files).
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Rehearse** the restore on a local copy with invented accounts, and write down the result. Ops reviews the steps.
+- [ ] **Step 4: Commit.** `feat(server): one retention job and safe restores`
+
+**Done when:** the tests pass and the rehearsal is in the PR.
+
+**Rust Book:** ch. 3 (constants), ch. 17 (an interval task).
+
+### Task 19: Accepting new terms (server, client)
+
+**Visual:** QA and Designer. Starts after Task 10. **Conflict risk:** `auth/{mod,profile,routes}.rs`, `ws.rs`, `main.ftl`.
+
+**Today:** `terms_version` is stored, but `Account::needs_profile` does not read it, so raising `TERMS_VERSION` asks nobody.
+
+**Files:** modify `auth/{mod,routes}.rs`, `ws.rs`, `ui/{first_login,legal,entry}.rs`, `client/src/api.rs`, both `main.ftl`; tests in `tests/profile.rs`.
+
+**Behavior:** `Account` loads `terms_version`; `/me` gains `needs_terms`. The client shows "The terms changed", a short summary in Fluent, both documents, and accept, or download my data, or delete my account. `POST /me/terms { version }` refuses any version but the current one. Until then the WebSocket joins as a guest, exactly like an unfinished profile; nothing is lost. A banned player sees the ban first. A change to the policy alone shows one notice, with nothing to accept.
+
+- [ ] **Step 1: Failing tests.** `old_version_needs_terms`, `accepting_restores_the_account`, `stale_version_refused`, `profile_and_wait_untouched`, `export_shows_the_new_version`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat: ask again when the terms change`
+
+**Done when:** the tests pass and the Designer approved the PR head.
+
+**Rust Book:** ch. 6, ch. 9.
+
+### Task 20: Records and the incident runbook (docs)
+
+**Not visual:** QA only. Starts after Task 18.
+
+**Files:** create `docs/privacy/records.md` and `docs/privacy/incident.md`.
+
+**Content:**
+- **Records of processing** (GDPR Art. 30; LGPD has its own rule, to confirm): for each table, what it holds, why, on which basis, for how long, who receives it. It must match the migrations, table by table.
+- **Requests by e-mail:** how the owner checks that the person owns the account (sign in, never a document), and the deadlines: GDPR one month (Art. 12(3)); LGPD up to 15 days for the full statement of access (Art. 19 II). We work to 15 days.
+- **Incident:** contain, change the keys (names only, never values), write down what happened, decide whether to notify. GDPR: the authority within 72 hours where feasible, unless a risk is unlikely (Art. 33), and the people when the risk is high (Art. 34). LGPD: the ANPD and the people (Art. 48); three business days under Resolução CD/ANPD 15/2024, to confirm. Every incident is recorded, notified or not.
+
+- [ ] **Step 1: Write both.**
+- [ ] **Step 2: Commit.** `docs(privacy): records of processing and incident runbook`
+
+**Done when:** QA matched the records against every table in the migrations.
+
+### Task 21: The policy and the terms (docs, client)
+
+**Visual:** QA and Designer (long text at 360 px). Starts after Tasks 14, 15, 17, 18 and 19. **Owner action: question 1, and the owner reads and approves both texts.**
+
+**Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates), `crates/shared/src/account.rs` (`TERMS_VERSION`), and Task 19's summary keys.
+
+**The privacy policy gains:** controller and contact; each purpose with its legal basis (GDPR Arts. 6 and 13(1)(c); LGPD Arts. 7 and 9); who processes data for us, named from what is deployed (hosting, Cloudflare, GitHub sign-in); that data is stored in Brazil and that providers may process it elsewhere (GDPR Arts. 13(1)(f) and 44–49); reports, sanctions, appeals and their periods; the ban mark; who can read a report; that a person takes the decisions; the rights of each law and how to use them.
+
+**The terms gain:** the rules by category, the sanctions and their lengths, who decides, how to appeal, how abuse of reporting is handled, the contact; and lose "we may also end an account", if question 3 is approved.
+
+**Style:** plain words, in the drafts' voice, PT and EN saying the same thing. Keep the "not reviewed by a lawyer" note until question 9 is done. State no compliance that this plan lists as unconfirmed.
+
+- [ ] **Step 1: Write**, then check each sentence against the code or the records of Task 20.
+- [ ] **Step 2: Raise the versions.** On staging, this is the first real run of Task 19.
+- [ ] **Step 3: Commit.** `docs(legal): moderation, retention and rights in the policy and terms`
+
+**Done when:** no "TO BE FILLED" is left, a test forbids it, the PT and EN section numbers match, and the owner approved the text.
+
+---
+
+## Slice (d): Reporting a question (can be cut)
+
+### Task 22: What the question report needs from the content (docs)
+
+**Not visual:** QA only. Starts after Task 7.
+
+- [ ] Write in ADR 050 which id the client holds for a question in a chapter, a review and a boss (`QuestionId` is unique only inside its master; variants share it), and what the content team needs to find it. Confirm with the Conteúdo and QA Conteúdo bots.
+- [ ] **Commit.** `docs(adr): what a question report stores`
+
+**Done when:** QA Conteúdo found three real questions from the stored fields alone, and nothing in the ADR reveals an answer.
+
+### Task 23: Question reports (server)
+
+**Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `privacy.rs`.
+
+**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `tests/question_reports.rs`; modify `routes.rs`, `privacy.rs`, `retention.rs`.
+
+**Behavior:** `POST /me/question-reports` with the ids of Task 22, a category (`wrong_answer`, `unclear`, `typo`, `other`) and up to 300 characters. Accounts only; the server checks that the question exists; one open report per account and question; 10 per hour, apart from player reports. `GET /mod/questions` groups them by question with a count and the texts, without names; `POST /mod/questions/{id}/close`. Own data: `ON DELETE CASCADE`, in the export, purged 90 days after closing, or a year after sending. The server never answers whether the reporter is right.
+
+- [ ] **Step 1: Failing tests.** `unknown_question_refused`, `one_open_report_per_question`, `limit_is_separate`, `answer_never_leaves_the_server`, `export_and_deletion_cover_it`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): question reports`
+
+**Done when:** the tests pass.
+
+**Rust Book:** ch. 8 (grouping in a map), ch. 9.
+
+### Task 24: The question button and its page in the panel (client)
+
+**Visual:** QA and Designer. Starts after Tasks 2, 12 and 23.
+
+**Files:** create `ui/moderation/questions.rs`; modify the lesson's question view (`ui/ide/judge.rs`), `ui/{review,battle}.rs`, `api.rs`, both `main.ftl`.
+
+**Behavior:** a small button **after** the answer, never before, so it cannot be used to stall a timed boss turn. It never pauses the lesson. Guests do not see it.
+
+- [ ] **Step 1: Failing tests:** `button_only_after_the_answer`, `hidden_for_guests`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(client): report a question`
+
+**Done when:** the tests pass and the Designer approved the PR head.
+
+**Rust Book:** ch. 13.
+
+---
+
+## Last: staging
+
+### Task 25: M9 on staging and the full checklist (docs)
+
+**Visual:** the Designer walks the screens once more. Starts after every task above (without 22 to 24 if question 10 is "no").
+
+**Files:** complete `docs/manual-tests/m9-moderation-privacy.md`; update the roadmap, `README.md` and `CHANGELOG.md`.
+
+**Checklist, on `staging.lambdaria.dev`, with invited test accounts, in PT and EN, desktop and phone:**
+- [ ] A player and a guest see no "Moderation" and are refused by its routes.
+- [ ] The owner appoints a moderator, who sees the panel; removed, they are refused on the next click.
+- [ ] A report of a message and one of a player show the right category, context and note.
+- [ ] A 1-hour mute reaches an open chat at once, holds in a second tab, after a reload and after a server restart, and ends by itself.
+- [ ] A ban closes an open game, shows why and until when, and allows export, deletion, one appeal and guest play.
+- [ ] Two moderators open one report: one decision, one clear message.
+- [ ] The owner lifts a ban through an appeal, and the player returns with their progress.
+- [ ] A name reset shows to a second player in the room without a reload.
+- [ ] The reporter reads the outcome, and nothing the reported player can read names the reporter.
+- [ ] A banned test account is deleted and the same GitHub account cannot sign up; after the lift, it can.
+- [ ] The export of the sanctioned player has the sanction, no moderator and no reporter. After a deletion, `rows_naming` finds nothing.
+- [ ] New terms are asked once, and accepting returns the account.
+- [ ] A question report reaches the panel, with no answer in any response.
+- [ ] The policy and the terms open at 360 px, in both languages, with no blank to fill.
+- [ ] Server logs of the session: no name, id, login or text.
+- [ ] The M2 checklist still passes.
+- [ ] **Rollback rehearsal, local:** the image from before M9 starts on the new schema and plays. While it runs, mutes and bans are **not** enforced, and the runbook says so.
+
+- [ ] **Commit.** `docs: M9 staging check`
+
+**Done when:** QA and the Designer signed the list, and the Tech Lead sent the owner the summary, with "Legal points to confirm" for M10.
+
+---
+
+## Order and parallel work
+
+- **Start together:** 1 and 2.
+- **Server line:** 3 → 4 → 5 → 6 → 7. Then 8, 13 and 17 are independent of each other; 18 follows 13 and 17.
+- **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7 and 9) → 12 → 14 → 15 → 16.
+- **Privacy line:** 17 → 18 → 20; 19 after 10; 21 waits for the owner's answer to question 1.
+- **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7 is merged; Task 23 also needs 18 (the retention job).
+- **Last:** 25.
+- With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
+- **With M5:** nothing in M9 needs M5. Both change the profile, the account menu and `protocol.rs`; see the table in Global Constraints. For M5's direct messages, see "Room for direct messages": whichever merges second adds the missing line.
+
+## Room for direct messages
+
+M5's draft proposes direct messages between friends, reportable with a copy of that conversation only, kept 30 days, with the sent ones in the export. It is not approved. Every M9 task passes without it, and these choices keep it cheap to add in either order:
+
+| Where | What M9 leaves ready | What M5 adds, if approved |
+|---|---|---|
+| Panel (Tasks 3, 7, 11) | A report says where it happened as a `ReportPlace`: a room, or `Other`, shown by a generic label. The panel reads only the report's own copy of the context, never the live message table. | A `Direct` place, its label, and the copy when the report is made |
+| Mute (Task 5) | One condition, `sanctions::MAY_WRITE_SQL`, that a message insert uses | The same condition in its own insert |
+| Ban (Task 6) | `signed_in` and the seat close every account feature | Nothing |
+| Retention (Task 18) | A list of rules, one line per table | One line, 30 days |
+| Export and deletion (Task 17) | Nothing new; ADR 028's rule for a new table applies | Its own rows, sent messages only |
+| Policy and terms (Task 21) | "Chat" is one section with one paragraph per kind of chat, and only room chat is written | Its paragraph, approved by the owner. If M9's Task 19 is merged, changed terms are asked again |
+
+The policy says nothing about direct messages until they exist.
+
+## Legal points to confirm
+
+We are not lawyers. The ECA Digital, the Marco Civil article, the DSA articles and the main GDPR and LGPD articles were read on 2026-12-22; the ANPD resolutions come from search results, and the articles on legal bases and transfers are cited by number only. Nothing in the game or the policy may claim them as settled.
+
+| Point | Source | What M9 does meanwhile |
+|---|---|---|
+| Is a 16+ learning game "of probable access" by teenagers, so that the ECA Digital applies? | Lei 15.211/2025, Art. 1 | Acts as if the reporting parts apply |
+| Parental consent for chat, and guardian-linked accounts "de até 16 anos" | Same, Arts. 21 and 24 | Not built; question 8 |
+| Is a declared age enough? Art. 9 bans it for content unfit for minors, which we do not have | Same, Art. 9 | Keeps the 16+ declaration |
+| Reporting apparent child abuse to the authorities: channel, form and what to keep | Same, Arts. 27 and 28 | Hold button and handbook |
+| Complaint channel, answer to the reporter, review of penalties, transparency numbers | Lei 14.852/2024, Art. 16, through ECA Digital Art. 21 | First three built; numbers not published |
+| Does the EU's DSA reach a free hobby game, and does the small-enterprise exemption help? It covers Art. 20, not Arts. 11 to 18 | Regulation (EU) 2022/2065, Arts. 11–19 | Follows the idea of Art. 16 (notices) and Art. 17 (reasons given to the player) |
+| Representatives in the EU and in Brazil | GDPR Art. 27; DSA Art. 13; ECA Digital Art. 40 | None named |
+| Data protection officer, or the small-agent exemption with a contact channel | LGPD Art. 41; Resolução CD/ANPD 2/2022 | Contact channel (question 1) |
+| Must we keep access records for 6 months? The text speaks of companies acting for profit | Marco Civil, Art. 15 | Keeps no IP records |
+| Legal basis for the ban mark and for evidence kept after a deletion | GDPR Arts. 6(1)(f) and 17; LGPD Arts. 7 and 16 | Short, dated, and stated in the policy |
+| International transfers, for a server in Brazil and providers elsewhere | GDPR Arts. 44–49; LGPD Arts. 33–36 | Stated in the policy |
+
+## Choices made where the spec is silent
+
+Each is the simplest and easiest to undo; the owner may change any.
+
+1. **Every sanction needs a report.** There is no "ban this name" box. It keeps the reason and the context together, and the panel needs no player search.
+2. **No private notes about players.** The only free text a moderator writes is the message the player reads, so nothing about a person is hidden from their export.
+3. **Moderators see the reporter's name,** to notice false reports in series. The reported player never does.
+4. **A deleted reporter takes the report with them,** as ADR 028 already decided.
+5. **Sanctions are not announced** in the room or shown on the player card.
+6. **The panel polls once a minute** while open. No push and no e-mail: the owner looks at the queue. If reports pile up unseen, an alert is a later task.
+7. **The word filter stays as it is.** Longer lists are ordinary PRs; masking links or phone numbers would need its own decision.
+8. **No public transparency report** in version 1; the history allows one later.
+9. **A rollback to a pre-M9 image does not enforce sanctions.** Ops rolls forward when one is active.
