@@ -1,0 +1,531 @@
+# M4.6 · New Interface Implementation Plan
+
+> **Status:** to approve. The owner chose the style on 2026-12-22 ("cosy tech", with Light and Night). No code task starts before this plan is approved.
+
+> **For agentic workers:** the Tech Lead delegates tasks to the Dev bots. QA validates code, and the Designer reviews every PR that changes anything visible (spec section 15). Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:** everything drawn over the world gets one look, in a Light and a Night version: HUD, chat, player card, profile, lessons, questions, battle, workshop, backpack, minimap, menus and dialogs. Texts become plain language, with no CI or protocol jargon. What the game does stays the same.
+
+**Out of scope:**
+- characters, maps, tiles, world objects, name labels and speech bubbles over heads;
+- lesson, boss, track, chat and moderation rules;
+- the server, the protocol and the database: no task here touches `crates/server`, `crates/shared` or a migration;
+- the friends screens (M5) and the moderation screens (M9), which are built in the new style from the start;
+- the insignias' own drawings (`render/insignia.rs`), and the boss's drawing on its canvas.
+
+**Visual references:** the owner-approved mockup and its brief are in `~/OpenBot/Shared/lambdaria-design/briefs/ui-refresh/` (`estilo4-icones-v2.html`, `LEIA.md`). The mockup shows five screens on a desktop only. Task 1 completes it, and its result is the reference for every other task. The mockup's code is a draft and is not copied.
+
+## Open questions for the owner
+
+1. **When does the interface change between Light and Night?** The brief proposes: it follows the world, and the profile can fix one of the two. Recommendation: **yes**. The world already uses the player's own clock, so the interface would turn to Night at 19:00 and to Light at 06:00, together with the sky. The choice (Automatic, Light, Night) is kept in that browser.
+2. **Should a question need a confirmation before it counts?** In the mockup the player picks an option and then presses "Responder". Today the first tap already answers. Recommendation: **yes, in lessons and reviews**, so that a slip of the finger is not an answer. Right, wrong and "try again" stay the same. Tapping the line with a bug, and the boss battle, stay as they are.
+3. **The mockup shows things the game does not have.** Recommendation: **leave them out of M4.6** and show what exists.
+
+   | In the mockup | Today | M4.6 shows |
+   |---|---|---|
+   | "1.240 XP de estudo" | there is no study XP, only project XP | nothing |
+   | "Rever o que errei" | mistakes are not stored | "Revisar", when a review is due |
+   | "2 de 5 acertos" | progress is counted in chapters | "2 de 5 capítulos" |
+   | a master "depois do Borrow" | masters of an open island have no order | no lock on masters |
+   | the other player's track on their card | the client does not receive it | nothing |
+   | a ticket "esperando você · os testes falharam" | the server sends only "open", with no reason (`IncidentState::Open`) | "esperando você" and the link to the issue |
+
+4. **Third-party fonts.** The roadmap says "No third-party game art, names or assets, ever". The three chosen fonts are third-party, free and open (SIL Open Font License 1.1). Recommendation: **accept fonts as the only exception**, and write it in the roadmap's rule (Task 3).
+
+## Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| U1 | Colours are CSS custom properties. `data-theme="light"` or `"night"` on `<html>` picks the set. A component never names a colour. | One place to change; the switch needs no redraw in Leptos. ADR in Task 3. |
+| U2 | Rust decides the theme from the scene's own rule (`Fade::at(hour).night >= 0.5`), never a second copy of the hours. | Sky and interface cannot disagree. ADR in Task 3. |
+| U3 | The choice lives in `localStorage` (`lambdaria.theme.v1`), not in the account. | No server work, no new personal data. A blocked storage means Automatic. |
+| U4 | The styles leave `index.html` (7,161 lines, most of them CSS) for one file per area in `crates/client/styles/`. | Two Devs can work on two screens without conflicts. |
+| U5 | Fonts are subset, committed as `.woff2` and served from our own origin. Google Fonts is never called. | No request with the player's address goes to a third party. ADR in Task 3. |
+| U6 | Icons are rows of characters in Rust, as `ui/pixel.rs` already does, but filled with classes instead of fixed colours. | They follow the theme, stay sharp and need no image files. |
+| U7 | Panel frames are painted by layers behind the content. The panel itself is not clipped. | `clip-path` on the panel, as in the mockup, also cuts the focus ring, the glow and the shadow. |
+| U8 | The minimap shows about 31 × 24 tiles, at 6 pixels per tile. | See below. |
+
+**Why 6 pixels and not 3 (U8).** The brief asks for "about 3 pixels per tile, against about 1 today". The code already draws 2 per tile in the plaza (40 × 40 tiles) and 3 on an island (48 × 36). At 3, a 188 × 142 map would still fit the whole plaza, so there would be no zoom. The mockup used an invented, larger world. Six keeps what the owner asked for: the area around the player, with roofs, windows and doors that can be recognised. Task 1 confirms the number with a picture of the real plaza.
+
+## Global constraints
+
+- **English in the repository;** visible text only as Fluent keys in `crates/client/locales/{pt,en}/main.ftl`, in both languages. Teaching comments with the Rust Book chapter.
+- **Each screen's PR rewrites its own texts.** Values and rules never change. A key that no code uses any more is removed in the same PR.
+- **Shape:** stepped pixel corners (8 px on panels, 5 px on buttons), a 2 px amber outline, opaque panels, no `border-radius`.
+- **Type:** Pixelify Sans 600 for titles, Space Grotesk for text, Share Tech Mono for labels and code. `font-variant-ligatures: none`, `font-display: swap`. Letters the subset lacks fall back to the system font, so any player name still shows.
+- **Icons:** 12 × 12 grid (hammer 16 × 16), 20 px in buttons and 24 px in titles, 8 px from the text and centred on the same line.
+- **Shortcuts keep working** (`L`, `B`, `P`, `1`, `2`, Enter) but leave the buttons. They show in the button's tooltip and stay in `aria-keyshortcuts`. The mockup still draws "1" and "2" on the gestures; the brief's rule wins. The number keys of the battle's options stay, because there the number names the option.
+- **Accessibility:** text contrast of at least 4.5:1 in both themes (WCAG 2.1, 1.4.3), and 3:1 for the edge of a field, a check box and the focus ring (1.4.11). State never depends on colour alone. Focus is always visible. Names, roles and live regions stay as they are today or get better. `prefers-reduced-motion` is respected.
+- **Weight:** the release `.wasm` stays within ADR 037 (1,048,576 B gzip), and each PR states the number and the change. The fonts together stay within 60 KB.
+- **Privacy:** no new request to a third party.
+- **Done means** `ci` green and QA approved the PR head. Every task marked **Visual** also needs "Designer approved the PR head" on the same SHA, with these shots next to the reference: desktop 1000×800 and one phone (360×800 or 390×844), each in PT and EN and in Light and Night. The other phone size is checked for overflow only.
+- **While the milestone runs, staging mixes old and new screens.** A screen not yet migrated keeps its dark look in both themes, and it must stay readable.
+
+## Conflicts with other work
+
+| File | M4.6 tasks | Also changed by |
+|---|---|---|
+| `crates/client/index.html` | 2, 3 | the open client work of M4.5 (Task 17, chat focus fix) |
+| `crates/client/src/app.rs` | 3, 5, 9, 10 | M4.5, M5, M9 |
+| `crates/client/src/ui/account_menu.rs` | 10 | M5 (2, 7, 9, 11), M9 (10, 11, 14, 19) |
+| `crates/client/src/ui/{player_card,report}.rs` | 7 | M5 (7, 9, 11), M9 (9) |
+| `crates/client/src/ui/chat.rs` | 6 | the chat focus fix and its placeholder, M9 (10) |
+| `locales/*/main.ftl` | 5 to 21 | all |
+
+No task here touches `protocol.rs`, a migration or the server's `main.rs`.
+
+- **Before Task 2**, the open client PRs of M4.5 (the chat focus fix, its placeholder and the workshop panel) are merged. Task 2 moves every style, so an open PR with styles would have to be redone. Task 1 does not wait.
+- **From Task 2 to Task 4**, no other PR changes client styles. These three are short and go one after the other.
+- **While M4.6 runs, Dev 2 has the server tasks of M9** (3 to 8, 13, 17, 18), which do not meet these files.
+
+**What unblocks the other milestones:**
+
+| Waiting task | Needs from M4.6 |
+|---|---|
+| M5 Task 2 (appearance editor) | Tasks 4 and 10 |
+| M5 Task 3 (friendship reference) and M9 Task 2 (moderation reference) | Task 1 |
+| M5 Task 7 (friends panel, card, minimap) | Tasks 5, 7, 8 and 10 |
+| M5 Task 9 (invites) | Tasks 5, 7 and 17 |
+| M5 Task 11 (direct messages) | Tasks 6 and 7 |
+| M9 Task 9 (report with a category) | Task 7 |
+| M9 Task 10 (muted and banned player) | Tasks 6 and 10 |
+| M9 Tasks 11, 12 and 14 (moderation panel, appeals) | Tasks 4 and 10 |
+| M9 Tasks 15, 19 and 21 (new name, new terms, legal texts) | Task 20 |
+| M9 Task 24 (report a question) | Task 14 |
+
+## Task order
+
+| # | Task | Visual | Depends on |
+|---|---|---|---|
+| 1 | Final reference (Designer) | yes | — |
+| 2 | Styles out of `index.html` | no | M4.5's open client PRs |
+| 3 | Colours, fonts, Light and Night | yes | 1, 2 |
+| 4 | Shared parts and icons | yes | 3 |
+| 5 | HUD, gestures and notices | yes | 4 |
+| 6 | Chat | yes | 4 |
+| 7 | Player card, report and small dialogs | yes | 4 |
+| 8 | Minimap | yes | 4 |
+| 9 | The whole map | yes | 8 |
+| 10 | Profile with tabs | yes | 4 |
+| 11 | Lessons | yes | 4 |
+| 12 | Master dialogue | yes | 4 |
+| 13 | Lesson editor | yes | 4 |
+| 14 | Questions and exercises | yes | 13 |
+| 15 | Backpack and reviews | yes | 14 |
+| 16 | Boss battle | yes | 14 |
+| 17 | Dock, world map and crossing | yes | 4 |
+| 18 | Workshop: your project | yes | 4 |
+| 19 | Workshop: on call and bench | yes | 13, 18 |
+| 20 | Entry, first sign-in and legal pages | yes | 4 |
+| 21 | Old styles out, and one reading of all texts | yes | 5 to 20 |
+| 22 | Staging check | yes | 21 |
+
+**In parallel after Task 4:** 5, 6, 7, 8, 10, 11, 12, 13, 17, 18 and 20 are independent. Each has its own style file and its own `ui/` files; `main.ftl` and `app.rs` are the only meeting points. With one Dev, go in the table's order, which unblocks M5 and M9 first.
+
+---
+
+## Foundation
+
+### Task 1: Final reference (Designer)
+
+**Visual:** approved by the owner, or by the Tech Lead under a delegation in force. Starts at once.
+
+**Files:** `~/OpenBot/Shared/lambdaria-design/briefs/ui-refresh/final/`; the approved version is committed to `docs/superpowers/specs/assets/ui-refresh/` and `docs/images/ui-refresh/` in Task 3.
+
+- [ ] **Colour table** for Light and Night: background, text, muted text, title, outline, line, main button, label, right, wrong, warning, field, code, syntax colours and focus ring. Each pair has its measured contrast.
+- [ ] Fix the Light colours that miss the target. Measured on the mockup: the field's edge has 1.54:1 and an option's edge 1.55:1. The teal already used for labels (`#1f8f83`) has 3.83:1 and would serve. The amber outline (2.43:1) is decoration and may stay. Title (4.64:1) and muted text (4.59:1) pass on the panel's background only, not on a darker one.
+- [ ] **Parts, in every state** (rest, hover, pressed, focus, disabled, selected, loading): panel, sheet, button, main button, danger button, icon button, tab, chip, field, check box, switch, progress bar, option, list row, notice, tooltip.
+- [ ] **Icons:** the full set, as 12 × 12 grids of characters that Task 4 can copy. At least: book, backpack, diagonal hammer (16 × 16, metal head and wooden handle, never the "T" shape the owner refused), waving hand, notes, muted speaker, block, flag, padlock, bell, hourglass, lightning, magnifier, download arrow, external link, close, back, check, expand, settings, chat, send, map, person.
+- [ ] **Every screen of Tasks 5 to 20** on desktop and on a phone. The mockup has no phone view and lacks the battle, the editor, the backpack, the dock, the entry, the legal pages, the dialogs and the notices.
+- [ ] **The minimap over the real plaza** at 6 pixels per tile, on desktop and on a phone, by day and by night, and the whole map open.
+- [ ] A long name, a long place and the longest PT and EN text at 360 px.
+- [ ] **A text table** with each changed Fluent key: today's text and the new one, PT and EN.
+
+**Done when:** the reference is approved.
+
+**Rust Book:** none (design).
+
+### Task 2: Styles out of `index.html`
+
+**Not visual:** QA only. Starts when the open client PRs of M4.5 are merged. **Conflict risk:** `index.html`.
+
+**Files:** create `crates/client/styles/{base,hud,chat,card,profile,lessons,ide,battle,backpack,dock,build,entry,legal}.css`; modify `crates/client/index.html`, `_headers` and the comments in `src/` that point at the styles in `index.html`.
+
+- [ ] Move the rules without changing one. Keep their order across the files, because the order decides ties.
+- [ ] Trunk adds the files to the page (`<link data-trunk rel="css" …>`) with a content hash in the name. `_headers` lets browsers keep them for good, as it does for `/lambdaria-client-*`. Check the real names in `dist/` before writing the rule.
+- [ ] Check that a new deploy never shows a new page with old styles: the page is always revalidated and names the hashed files.
+- [ ] Shots before and after of the plaza, the lessons, the editor, the battle and the project screen, at 1000×800 and 390×844, are identical apart from what moves.
+
+**Done when:** `index.html` has no game styles left, the shots match and staging serves the files with the right headers.
+
+**Rust Book:** none.
+
+### Task 3: Colours, fonts, Light and Night
+
+**Visual.** Starts after Tasks 1 and 2. **Conflict risk:** `index.html`, `app.rs`.
+
+**Files:** create `crates/client/src/theme.rs`, `crates/client/styles/tokens.css`, `crates/client/fonts/` (three `.woff2`, their three licence texts and a short `README.md`), `tools/fonts/subset.sh`, two ADRs; modify `src/{app,scene,main}.rs`, `styles/base.css`, `index.html`, `_headers`, the roadmap's asset rule (question 4).
+
+- [ ] `theme.rs`, plain Rust tested on the host: `Choice { Auto, Light, Night }`, `Theme { Light, Night }`, `theme_for(choice, is_night) -> Theme`, and reading and writing the choice through `storage::Store`. An unknown stored value counts as `Auto`.
+- [ ] The scene tells the page when `is_night` changes, as it does with `Hud`; the page sets `data-theme` on `<html>`. `?hour=H` in a debug build changes both. Screens without the world (entry, legal pages) follow the same clock.
+- [ ] `color-scheme` follows the theme, so that scroll bars and native controls match.
+- [ ] `tokens.css` holds the Task 1 colour table and nothing else holds colours. A test reads the file and checks each text and edge pair of the table against its contrast target.
+- [ ] Fonts: `subset.sh` takes the official files (pinned version and SHA-256) and writes subsets with Latin and Latin Extended letters, digits and the punctuation the game uses. Google's own Latin subsets of the three add up to about 38 KB, so 60 KB leaves room.
+- [ ] **Licence.** All three use the SIL Open Font License 1.1: its text goes with the files. Share Tech Mono reserves the name "Share" (condition 3 of the licence): a modified file may not use it, and a subset is a modified file. The script therefore renames that font inside the file to "Lambdaria Mono". The Tech Lead confirms this reading before the merge.
+- [ ] Only the page's base (background, font, focus ring) uses the new look yet. Screens not migrated keep theirs.
+
+**Tests (host):** `auto_follows_the_sky`, `fixed_choice_ignores_the_sky`, `bad_stored_value_is_auto`, `blocked_storage_is_auto`, `token_pairs_meet_contrast`.
+
+**Done when:** the tests pass; with `?hour=18` and `?hour=20` the base changes with the sky; the network panel shows no third-party request; font sizes and `.wasm` size are in the PR.
+
+**Rust Book:** ch. 6 (enums and `match`), ch. 9 (falling back on a `Result`), ch. 10 (traits: the `Store` seam).
+
+### Task 4: Shared parts and icons
+
+**Visual.** Starts after Task 3.
+
+**Files:** create `crates/client/src/ui/icon.rs`, `crates/client/src/ui/parts.rs`, `crates/client/styles/parts.css`; modify `src/ui/{mod,pixel}.rs`, `src/debug.rs`.
+
+- [ ] `icon.rs`: `enum Icon` with the Task 1 set, each a grid of characters, drawn by `pixel::pix`. Characters map to classes (stroke, fill, metal, danger), so the theme colours them. `pix` gains a class-based palette and keeps the fixed one for pictures that need it.
+- [ ] `parts.rs`: Leptos components for panel, sheet, title bar with close, button, icon button, tabs, chip, field, switch, progress bar and option. The battle, the editor and the questions write HTML as text: they use the same classes and an `icon::svg(...)` function.
+- [ ] The frame of U7, with the focus ring whole on every part.
+- [ ] Tabs follow the usual keyboard pattern: arrows move, Home and End jump, and only the open tab is in the Tab order.
+- [ ] A debug page (`?uiSheet`, debug builds only, like `?artSheet`) with every part, state and icon.
+- [ ] Every touch target is at least 44 × 44 px on a phone.
+
+**Tests (host):** `every_icon_grid_is_square`, `icon_uses_only_known_characters`, `decorative_icon_is_hidden_from_readers`, `tab_keys_move_and_wrap`.
+
+**Done when:** the tests pass and the sheet matches the reference in both themes.
+
+**Rust Book:** ch. 6 (enums), ch. 10 (generics), ch. 17 (which type owns the state).
+
+---
+
+## Over the world
+
+### Task 5: HUD, gestures and notices
+
+**Visual.** Starts after Task 4. **Conflict risk:** `app.rs`.
+
+**Files:** modify `src/{app,hud,world,scene}.rs`, `src/ui/{notices,toast,replaced}.rs`, `styles/hud.css`, both `main.ftl`.
+
+- [ ] Top left: the place's name and how many people are there ("Praça Lambda · 12 por aqui"), in place of "Conectado (protocolo 2)". The name is the one the minimap uses (`place_label`).
+- [ ] The count is the players in your room, you included, without those already fading out. It comes from what the client has; the server sends nothing new. Alone, it says so in words ("só você por aqui").
+- [ ] Connecting, disconnected and "reload the page" take the count's place. Only these are announced to screen readers: someone coming or going must not be read aloud each time.
+- [ ] Lessons, Backpack and Workshop with icon and text; the reviews badge stays. Wave and Dance keep their pressed state and the wave's draining bar.
+- [ ] On a phone the HUD, the minimap and the gestures never overlap, in PT and EN, with a long island name.
+- [ ] Notices, the door notice, the boat hint, the arena door's plate and the "you are playing in another window" notice use the shared parts.
+
+**Tests (host):** `count_includes_you`, `count_skips_players_fading_out`, `offline_text_replaces_the_count`, `alone_has_its_own_text`.
+
+**Done when:** the tests pass, and with two browsers the count changes on arrival, exit and a door trip.
+
+**Rust Book:** ch. 8 (maps), ch. 13 (iterators: `filter` and `count`).
+
+### Task 6: Chat
+
+**Visual.** Starts after Task 4, and after the chat focus fix and its placeholder. **Conflict risk:** `chat.rs`.
+
+**Files:** modify `src/ui/{chat,message_menu}.rs`, `src/chat_log.rs`, `styles/chat.css`, both `main.ftl`.
+
+- [ ] Panel, sheet and collapsed button in the new style. The field starts with a teal `λ`, which is decoration: it is not part of the text or of its label.
+- [ ] The three waits in plain words: "Você poderá escrever aqui amanhã, depois do 1º capítulo." The day and hour come from the server's `opens_at` in the player's clock: "hoje às 18:40" or "amanhã às 9:15". The hour is always there, so "amanhã" never promises too much.
+- [ ] A new account that still misses its first chapter gets a "Estudar" button, which opens the lessons.
+- [ ] Focus, Enter and Esc behave exactly as before this task, and the keyboard on a phone still leaves the field visible.
+
+**Tests (host):** `wait_says_today_or_tomorrow_with_the_hour`, `wait_over_midnight`, `study_button_only_when_a_chapter_is_missing`.
+
+**Done when:** the tests pass, and the chat part of `m2-accounts-chat.md` passes with an account, a new account and a guest.
+
+**Rust Book:** ch. 6 (`match` on the wait), ch. 11 (tests).
+
+### Task 7: Player card, report and small dialogs
+
+**Visual.** Starts after Task 4. **Conflict risk:** `player_card.rs`, `report.rs`.
+
+**Files:** modify `src/ui/{player_card,report,build_profile}.rs`, `styles/card.css`, both `main.ftl`.
+
+- [ ] Portrait, name, where they are, insignias, project XP and the repository link when its owner shows it.
+- [ ] The main button "Acenar para Enzo" sends the ordinary wave, which everyone in the room sees, and closes the card. It obeys the same pause as the HUD's button (`GestureGate`) and is disabled when that one is.
+- [ ] Mute, Block and Report in three equal columns, icon over text. The accessible name keeps the player's name ("Silenciar Enzo").
+- [ ] The blocked player's card and the guest's card keep today's actions (`card_model` does not change).
+- [ ] The report dialog, with the same fields. M9 Task 9 adds the categories.
+
+**Tests (host):** today's `card_model` tests pass unchanged, plus `card_wave_obeys_the_gate`.
+
+**Done when:** the tests pass; muting, blocking, reporting and undoing work from the card and from the chat line's menu.
+
+**Rust Book:** ch. 13 (closures), ch. 15 (`Rc`, where the gate is shared).
+
+### Task 8: Minimap
+
+**Visual.** Starts after Task 4.
+
+**Files:** modify `src/render/topdown/{minimap,palette}.rs`, `src/scene.rs`, `src/app.rs` (the `Minimap` view), `styles/hud.css`, both `main.ftl`.
+
+- [ ] A view of about 31 × 24 tiles around the player (6 pixels per tile), in whole pixels. At the map's edge the view stops, and a small room is centred.
+- [ ] Drawn as a map: striped roofs, windows, doors, the plaza's chequered floor, fountain, benches, flowers, beach, waves, pier and boat. All of it comes from the map's tiles and objects, so every island works with no drawing of its own.
+- [ ] The still part is drawn once per map, time of day and biome, as today. Each frame copies only the visible piece and draws the dots.
+- [ ] You: an amber dot with a white edge. Others: teal. Masters, doors, bosses and the boat keep their marks, still told apart by shape as well as by colour.
+- [ ] At night the map darkens and the windows light up, following the same `is_night`.
+- [ ] Below the map: the place's name, a button to enlarge (it opens Task 9's view and stays hidden until then) and one to hide the map. Two actions need two real buttons; today the whole panel is one.
+- [ ] Measure the time per frame before and after on the plaza and on an island. It does not grow by more than 0.5 ms on the Dev's machine, and both numbers go in the PR.
+
+**Tests (host):** `view_follows_the_player`, `view_stops_at_the_edges`, `small_room_is_centred`, `whole_pixels_everywhere`, `every_map_draws`, and today's marker tests.
+
+**Done when:** the tests pass, and the minimap was seen in the plaza, the study room, the JVM island, a generic island of two other tracks and both arenas.
+
+**Rust Book:** ch. 3 (integer arithmetic), ch. 10 (the `Paint` trait), ch. 13 (iterators).
+
+### Task 9: The whole map
+
+**Visual.** Starts after Task 8. **Conflict risk:** `app.rs`.
+
+**Files:** create `src/ui/place_map.rs`; modify `src/{app,scene,input}.rs`, `styles/hud.css`, both `main.ftl`.
+
+- [ ] "Ampliar" opens the place you are in, whole, at the largest whole number of pixels per tile that fits, with the same drawing as Task 8 and a short legend.
+- [ ] It is a dialog: Esc and the close button leave it, focus goes back to where it was, and the world's keys do nothing while it is open.
+- [ ] It only shows. A tap on it does not walk. The dots move while it is open.
+- [ ] It is not the world map of the archipelagos, which stays at the dock (Task 17).
+
+**Tests (host):** `whole_map_fits_each_screen`, `legend_names_every_mark`.
+
+**Done when:** the tests pass, and it opens and closes by keyboard and by touch in the plaza and on an island.
+
+**Rust Book:** ch. 7 (modules: one drawing, two views).
+
+### Task 10: Profile with tabs
+
+**Visual.** Starts after Task 4. **Conflict risk:** `account_menu.rs`, `app.rs`.
+
+**Files:** create `src/ui/profile/{mod,you,appearance,security,data}.rs`; modify `src/ui/{account_menu,build_profile,mod}.rs`, `src/{app,theme}.rs`, `styles/profile.css`, both `main.ftl`.
+
+- [ ] **Você:** avatar, name, "entrou com GitHub", track and how many islands are done, project XP, insignias, the repository, and who you muted, with "Voltar a ouvir".
+- [ ] **Aparência:** Automatic, Light and Night. The change is seen at once and survives a reload. M5 Task 2 adds the character editor here.
+- [ ] **Segurança:** who you blocked, with "Desbloquear", and signing out.
+- [ ] **Seus dados:** download, privacy policy, terms and deleting the account, with today's confirmation.
+- [ ] No action is lost and no request changes: same routes, same confirmations, same errors.
+- [ ] `account_menu.rs` keeps the round button and the opening. Its rules move with their tests, so that M5 and M9 add a tab file instead of editing one long file.
+- [ ] Guests still have no account menu; their interface follows the sky.
+
+**Tests (host):** today's account menu tests move and pass, plus `muted_and_blocked_go_to_their_tabs`, `theme_choice_applies_and_is_saved`.
+
+**Done when:** the tests pass, and the account part of `m2-accounts-chat.md` passes, including download and deletion on a test account.
+
+**Rust Book:** ch. 7 (splitting a module), ch. 6 (one tab per variant).
+
+---
+
+## Studying
+
+### Task 11: Lessons
+
+**Visual.** Starts after Task 4.
+
+**Files:** modify `src/ui/catalog.rs`, `styles/lessons.css`, both `main.ftl`.
+
+- [ ] The islands' trail on the left (done, current, open, locked), and the masters and the boss of the chosen island on the right. On a phone, the trail comes first and the island opens below it or as a second step, as the reference draws.
+- [ ] The first open island that is not finished is chosen on opening. The player can choose any other; a locked one says what opens it.
+- [ ] Each master with progress in chapters, "Continuar lição" or "Começar", and "Revisar" when its review is due.
+- [ ] Tabs for the core, your track and the others. The guest's note and the way to sign in stay.
+- [ ] States come from `shared::progress`, as today. Nothing new is locked or opened.
+
+**Tests (host):** today's state tests pass unchanged, plus `opens_on_the_first_unfinished_island`, `opens_on_the_last_when_all_are_done`.
+
+**Done when:** the tests pass, checked on the core, on Java and on two other tracks, with a new account and a guest.
+
+**Rust Book:** ch. 13 (`find` on an iterator), ch. 4 (borrowing the outline).
+
+### Task 12: Master dialogue
+
+**Visual.** Starts after Task 4.
+
+**Files:** modify `src/ui/{dialogue,npc}.rs`, `styles/lessons.css`, both `main.ftl`.
+
+- [ ] Portrait, name, speech in quotes, the chapter list with its states, the extra chapter, the techniques gained, further reading and "Abrir no Atlas".
+- [ ] The boatman's and the other characters' dialogues use the same panel.
+- [ ] The steps and their order do not change.
+
+**Done when:** today's tests pass; a first visit, a return, a finished master and a due review were seen on two tracks.
+
+**Rust Book:** ch. 6 (`match` on the step).
+
+### Task 13: Lesson editor
+
+**Visual.** Starts after Task 4.
+
+**Files:** modify `src/ui/ide/{mod,editor,panels,terminal,mdline,html}.rs`, `styles/ide.css`, both `main.ftl`.
+
+- [ ] Frame, file list, editor, notes, terminal and the phone's drawers in the new style. The editor's own variables (`--ide-*`) take their values from `tokens.css`.
+- [ ] **Light has its own syntax colours**, each at least 4.5:1 on the code's background, also on a highlighted line. `ui/ide/highlight.rs` keeps its classes; only the styles change.
+- [ ] Diagrams and panels of the lessons (`bc-*`, tables, diffs) are readable in Light.
+- [ ] Layout, scrolling, typing effect and keyboard stay as they are.
+
+**Tests (host):** Task 3's contrast test covers the syntax colours on both backgrounds.
+
+**Done when:** one chapter in each language the game highlights was seen in both themes, and today's tests pass.
+
+**Rust Book:** none new.
+
+### Task 14: Questions and exercises
+
+**Visual.** Starts after Task 13, and after the answer to question 2.
+
+**Files:** modify `src/ui/ide/{judge,mod}.rs`, `src/ui/review.rs` where it shares the question card, `styles/ide.css`, both `main.ftl`.
+
+- [ ] The question card: portrait and master, "pergunta 3 de 5", code, options A to D and "Errar não tira vida: o mestre explica o porquê." That line shows in lessons and reviews only: in the battle a mistake does cost health.
+- [ ] If question 2 is "yes": choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
+- [ ] Right and wrong with icon and words, never colour alone. The explanation is announced to screen readers, as today.
+- [ ] Traps (tap the line) and incidents keep their way of answering.
+- [ ] The page never holds the right answer before the server's verdict, as today.
+
+**Tests (host):** `choosing_sends_nothing`, `answer_sends_once`, `choice_can_change_before_answering`, `lost_connection_clears_the_choice`, and today's judge tests.
+
+**Done when:** the tests pass, and a whole chapter was finished with a mistake on the way, by mouse, by keyboard and by touch.
+
+**Rust Book:** ch. 6 (`Option` for the choice), ch. 11 (tests).
+
+### Task 15: Backpack and reviews
+
+**Visual.** Starts after Task 14.
+
+**Files:** modify `src/ui/{backpack,review,pixel}.rs`, `styles/backpack.css`, both `main.ftl`.
+
+- [ ] Techniques by island, the reviews tab, the empty backpack, the review itself and its two endings with the ladder.
+- [ ] The technique tokens keep each island's colours and stay visible on the light background.
+
+**Done when:** today's tests pass; empty, few and many techniques, a late review and both endings were seen.
+
+**Rust Book:** none new.
+
+### Task 16: Boss battle
+
+**Visual.** Starts after Task 14.
+
+**Files:** modify `src/ui/battle.rs`, `styles/battle.css`, both `main.ftl`.
+
+- [ ] Life bars, coffees, attack cards, techniques, questions, endings and the locked screen in the new style. The boss's stage keeps its drawing and its sky.
+- [ ] A tap answers at once, as today, and the number keys keep working.
+- [ ] Decide with the Designer the notes of board row 630 (locked screen, ticket header, code options below the fold), since the screen is being redrawn.
+
+**Done when:** today's tests pass; a victory and a defeat were played on Java and on two other tracks.
+
+**Rust Book:** none new.
+
+### Task 17: Dock, world map and crossing
+
+**Visual.** Starts after Task 4.
+
+**Files:** modify `src/ui/{dock,crossing}.rs`, `src/ui/dock/map.rs`, `src/render/worldmap.rs` (frame, labels and banners only), `styles/dock.css`, both `main.ftl`.
+
+- [ ] Destination panel, track tabs, quick return, the world map with its legend, the crossing band and the arrival band.
+- [ ] The OpenStreetMap credit stays wherever the map shows (the licence asks for it).
+- [ ] The map's own colours stay. Labels and banners are readable in both themes.
+
+**Done when:** today's tests pass; a trip out and back, a track switch, a locked island and a guest's refusal were seen.
+
+**Rust Book:** none new.
+
+---
+
+## The workshop, and the doors to the game
+
+### Task 18: Workshop: your project
+
+**Visual.** Starts after Task 4.
+
+**Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`.
+
+- [ ] "Modo construção" becomes **Oficina** everywhere, with three tabs: **Seu projeto**, **Bancada** (today's "Oficina" tab) and **Plantão**. EN: Workshop, with Your project, Bench and On call.
+- [ ] The texts lose the jargon: "Verificar meu CI" becomes "Conferir meus testes", and "Falhou" says that the tests failed. The name of GitHub's own button ("Use this template") and commands stay as the player will see them there.
+- [ ] Every refusal, the busy and the "too soon" answers keep their meaning and their time.
+- [ ] The legal texts keep their own words. If they name the old "build mode", list it in the PR for M9 Task 21.
+
+**Done when:** today's tests pass; no project, each refusal, a linked project and a complete portfolio were seen.
+
+**Rust Book:** none new.
+
+### Task 19: Workshop: on call and bench
+
+**Visual.** Starts after Tasks 13 and 18, and after M4.5 Tasks 17 and 20 with their follow-ups.
+
+**Files:** modify `src/ui/{incidents,workshop}.rs`, `src/incidents.rs`, `styles/build.css`, both `main.ftl`.
+
+- [ ] Incidents become **chamados**: "Quero um chamado", "novo", "esperando você", "resolvido". EN: "ticket", "Give me a ticket".
+- [ ] An open ticket says "esperando você" and offers "Ver a issue #15". The mockup's "os testes falharam" and "Ver o que falhou" are left out: `IncidentState::Open` covers both an issue not solved yet and a test run that has not passed, and the client cannot tell them apart (question 3).
+- [ ] The label `lambdaria-incident:<id>` and the "Fixes #n" rule do not change: GitHub and the server read them (ADR 044).
+- [ ] The bench (Python exercises) uses Task 13's editor: download prompt with the size, run, pass, fail, error and time limit.
+
+**Tests (host):** `open_ticket_never_claims_a_failure`, and today's state tests with the new keys.
+
+**Done when:** the tests pass, and every state of a ticket and of an exercise was seen.
+
+**Rust Book:** ch. 6 (`match` from state to text).
+
+### Task 20: Entry, first sign-in and legal pages
+
+**Visual.** Starts after Task 4.
+
+**Files:** modify `src/ui/{entry,first_login,legal}.rs`, `src/ui/mod.rs` (logo, language choice, banner), `styles/{entry,legal}.css`, both `main.ftl`.
+
+- [ ] The entry card, the 16+ box, the login errors, the first sign-in and the policy and terms pages.
+- [ ] The words about age, consent, privacy and terms do not change. Only their look does.
+- [ ] Long legal text is comfortable at 360 px in both themes.
+
+**Done when:** today's tests pass; the entry, each login error, a first sign-in and both legal pages were seen in PT and EN.
+
+**Rust Book:** none new.
+
+---
+
+## Closing
+
+### Task 21: Old styles out, and one reading of all texts
+
+**Visual.** Starts after Tasks 5 to 20.
+
+**Files:** `crates/client/styles/*`, `src/ui/*`, both `main.ftl`.
+
+- [ ] Remove the rules, icons and Fluent keys that nothing uses.
+- [ ] A test fails when a colour appears in a style file other than `tokens.css`, when `border-radius` appears, or when a Fluent key is used by no code. Exceptions are listed in the test with their reason.
+- [ ] The Designer reads every PT and EN text once, in order: same words for the same thing, no jargon, no gender for other players.
+- [ ] Record the `.wasm`, style and font sizes against the start of M4.6.
+
+**Done when:** the test passes with a short exception list, and the Designer approved the texts.
+
+**Rust Book:** ch. 11 (tests that read the project's own files).
+
+### Task 22: Staging check
+
+**Visual:** the Designer walks every screen. Starts after Task 21.
+
+**Files:** create `docs/manual-tests/ui-refresh.md`; modify the README's screenshots, `CHANGELOG.md` and the roadmap row.
+
+Checklist, on staging, on desktop, on a real iPhone or Android phone and at 360 px:
+- [ ] Light by day and Night after 19:00, with the sky; the change while a panel is open keeps the panel and what was typed.
+- [ ] A fixed theme survives a reload, a door, a trip and a new sign-in in the same browser.
+- [ ] A new account: entry, first sign-in, plaza, chat wait, first lesson with a mistake, first master, boss, island opened.
+- [ ] A guest: entry, reading the chat, one lesson, backpack, the way to sign in.
+- [ ] Two accounts: count, wave from the card, mute, block, report, undo.
+- [ ] The workshop: link, check, ticket, bench exercise, unlink.
+- [ ] The dock: a trip and a track switch, on Java and two other tracks. The minimap and the whole map in each place.
+- [ ] Keyboard only: every panel opens, closes and gives the focus back; the ring is always visible.
+- [ ] A screen reader (VoiceOver): HUD, chat, card, a question and its result.
+- [ ] Zoom at 200 %, reduced motion, and a slow connection where the fonts arrive late.
+- [ ] The network panel shows no request to a third party.
+- [ ] Part of each earlier checklist (M2, M3, M4, M4.5) that crosses a changed screen.
+
+**Done when:** the list passes on a recorded SHA, QA and the Designer approve, and what is left is on the board.
+
+**Rust Book:** none.
+
+---
+
+## Review focus
+
+1. **Nothing changed but the look and the words.** The rule tests pass unmodified: card actions, lesson states, locks, refusals.
+2. **Light is a real theme,** not an inverted dark one: code, diagrams, focus and disabled states are readable.
+3. **No jargon and no false promise** in the texts: "amanhã" with its hour, "os testes falharam" only for a stage check that failed, never for a ticket.
+4. **Accessibility did not go back:** names, live regions, keyboard, 44 px targets.
+5. **Weight and privacy:** `.wasm` within the ceiling, fonts within 60 KB, no third-party request.
+6. **Small PRs.** A task that passes about 800 changed lines, not counting moved ones, is split and the Tech Lead is told.
