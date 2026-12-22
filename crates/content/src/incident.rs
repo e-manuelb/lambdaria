@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lambdaria_shared::build::MAX_STAGE;
+use lambdaria_shared::build::{
+    MAX_OWNER_LEN, MAX_REPO_NAME_LEN, MAX_STAGE, RepoRef, incident_label, new_issue_url,
+};
 use lambdaria_shared::content::Lang;
 use serde::{Deserialize, Serialize};
 
@@ -22,9 +24,14 @@ use crate::lesson::{ContentTree, folder_name, kebab_id, read_file, read_toml, su
 pub(crate) const PROJECT_DIR: &str = "project";
 const INCIDENTS_DIR: &str = "incidents";
 
-/// Word limit of a story. The whole story travels percent-encoded in a
-/// link, and GitHub refuses links of more than about 8 KB.
+/// Word limit of a story, to keep it a short read. It does not bound the
+/// link the story travels in: [`ISSUE_LINK_BYTES`] does.
 pub const STORY_WORDS: usize = 400;
+
+/// Size limit of an incident's prefilled issue link, in bytes. The title,
+/// the story and the label travel percent-encoded in it, and GitHub refuses
+/// links of more than about 8 KB.
+pub const ISSUE_LINK_BYTES: usize = 8_000;
 
 /// One incident folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,8 +145,8 @@ fn parse_text(source: &str) -> Option<IncidentText> {
     })
 }
 
-/// Checks each incident: its folder's name, its stage and the length of
-/// its stories.
+/// Checks each incident: its folder's name, its stage, the length of
+/// its stories and the size of its issue links.
 pub(crate) fn check(tree: &ContentTree, report: &mut Report) {
     for incident in &tree.incidents {
         let IncidentMeta { id, needs_stage } = &incident.meta;
@@ -162,10 +169,11 @@ pub(crate) fn check(tree: &ContentTree, report: &mut Report) {
             );
         }
         for (lang, text) in &incident.texts {
+            let path = incident.dir.join(format!("{}.md", lang.code()));
             let words = text.story.split_whitespace().count();
             if words > STORY_WORDS {
                 report.error(
-                    incident.dir.join(format!("{}.md", lang.code())),
+                    &path,
                     None,
                     ErrorKind::TooLong {
                         what: "the story".to_string(),
@@ -174,8 +182,32 @@ pub(crate) fn check(tree: &ContentTree, report: &mut Report) {
                     },
                 );
             }
+            let bytes = issue_link_bytes(id, text);
+            if bytes > ISSUE_LINK_BYTES {
+                report.error(
+                    &path,
+                    None,
+                    ErrorKind::LinkTooLong {
+                        bytes,
+                        limit: ISSUE_LINK_BYTES,
+                    },
+                );
+            }
         }
     }
+}
+
+/// The size of the link the game would open for this incident, in the
+/// repository with the longest names GitHub allows: if that one fits, the
+/// link of every player's repository fits.
+fn issue_link_bytes(id: &str, text: &IncidentText) -> usize {
+    let longest_repo = RepoRef {
+        owner: "o".repeat(MAX_OWNER_LEN),
+        name: "r".repeat(MAX_REPO_NAME_LEN),
+    };
+    // Book ch. 8 (strings): `len` counts bytes, not characters. An encoded
+    // link is plain ASCII, so here the two are the same number.
+    new_issue_url(&longest_repo, &text.title, &text.story, &incident_label(id)).len()
 }
 
 /// `incidents` in `lang`, for the importer.

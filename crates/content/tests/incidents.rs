@@ -11,7 +11,7 @@ use lambdaria_content::bundle::{self, StoredOutline};
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::error::ErrorKind;
-use lambdaria_content::incident::STORY_WORDS;
+use lambdaria_content::incident::{ISSUE_LINK_BYTES, STORY_WORDS};
 use lambdaria_content::lesson;
 use lambdaria_shared::content::Lang;
 
@@ -122,6 +122,69 @@ fn a_story_has_a_word_limit() {
         matches!(kind, ErrorKind::TooLong { words, .. } if words == STORY_WORDS + 1),
         "{kind:?}"
     );
+}
+
+/// The size of `slow-database`'s link without its title and story, for the
+/// longest owner (39) and repository name (100). Counted by hand, not with
+/// `new_issue_url`, so a check that measured another link would fail here.
+const LINK_FRAME: usize = "https://github.com/".len()
+    + 39
+    + "/".len()
+    + 100
+    + "/issues/new?title=&body=&labels=lambdaria-incident%3Aslow-database".len();
+
+/// Writes a text whose link has exactly `bytes` bytes. Plain letters take
+/// one byte each, and the story is a single word.
+fn write_link_of(bytes: usize, file: &Path) {
+    let title = "Long";
+    let story = "a".repeat(bytes - LINK_FRAME - title.len());
+    fs::write(file, format!("# {title}\n\n{story}\n")).unwrap();
+}
+
+#[test]
+fn a_link_of_exactly_the_limit_passes_and_one_byte_more_fails() {
+    // Each language is measured on its own, and the error names its file.
+    for name in ["pt.md", "en.md"] {
+        let (root, incident) = copy("link-edge");
+        let file = incident.join(name);
+        write_link_of(ISSUE_LINK_BYTES, &file);
+        let report = check::run(&root);
+        assert!(report.is_ok(), "{:?}", report.errors);
+
+        write_link_of(ISSUE_LINK_BYTES + 1, &file);
+        let (path, kind) = only_error(&root);
+        assert_eq!(path, file);
+        assert_eq!(
+            kind,
+            ErrorKind::LinkTooLong {
+                bytes: 8_001,
+                limit: 8_000
+            }
+        );
+        let message = kind.to_string();
+        assert!(message.contains("8001 bytes (limit 8000)"), "{message}");
+    }
+}
+
+#[test]
+fn a_story_within_the_word_limit_can_pass_the_link_limit() {
+    let (root, incident) = copy("link-story");
+    // 400 words of code: few letters, many symbols of 3 bytes each.
+    let story = "{&[x]}; ".repeat(STORY_WORDS);
+    fs::write(incident.join("en.md"), format!("# Code\n\n{story}\n")).unwrap();
+    let (path, kind) = only_error(&root);
+    assert_eq!(path, incident.join("en.md"));
+    assert!(matches!(kind, ErrorKind::LinkTooLong { .. }), "{kind:?}");
+}
+
+#[test]
+fn a_title_alone_can_pass_the_link_limit() {
+    let (root, incident) = copy("link-title");
+    let title = "é".repeat(ISSUE_LINK_BYTES / 6);
+    fs::write(incident.join("pt.md"), format!("# {title}\n\nCurta.\n")).unwrap();
+    let (path, kind) = only_error(&root);
+    assert_eq!(path, incident.join("pt.md"));
+    assert!(matches!(kind, ErrorKind::LinkTooLong { .. }), "{kind:?}");
 }
 
 #[test]
