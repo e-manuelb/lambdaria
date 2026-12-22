@@ -25,7 +25,7 @@ use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
-use crate::build::{Refresh, entry_visible};
+use crate::build::{REFRESH_LIMIT, Refresh, entry_visible};
 use crate::build_profile::{own_profile, reported_repo};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
@@ -473,6 +473,9 @@ pub fn App() -> impl IntoView {
         n.map_or(0, |n| n + 1)
     });
     let refresh = StoredValue::new(Refresh::default());
+    // The number of the request to send, from a caller or from the timer of
+    // one that hung.
+    let turn = RwSignal::new(None::<u32>);
     // Asks for the project screen; the one shown stays until the answer, or
     // if it fails.
     let load_build = move || {
@@ -480,14 +483,26 @@ pub fn App() -> impl IntoView {
         if crate::debug::has_build_demo(&window().location().search().unwrap_or_default()) {
             return;
         }
-        if account.with_untracked(Option::is_none)
-            || refresh.try_update_value(Refresh::ask) != Some(true)
-        {
+        if account.with_untracked(Option::is_none) {
             return;
         }
+        if let Some(n) = refresh.try_update_value(Refresh::ask).flatten() {
+            turn.set(Some(n));
+        }
+    };
+    Effect::new(move |_| {
+        let mut next = turn.get();
         spawn_local(async move {
-            let mut more = true;
-            while more {
+            // Book ch. 19 (patterns): the loop goes on while there is a number.
+            while let Some(n) = next {
+                set_timeout(
+                    move || {
+                        if let Some(n) = refresh.try_update_value(|r| r.expired(n)).flatten() {
+                            turn.set(Some(n));
+                        }
+                    },
+                    std::time::Duration::from_secs(REFRESH_LIMIT),
+                );
                 let before = writes.get_untracked();
                 let base = api::api_base(SERVER_URL);
                 let mut answer = api::get_build(&base).await.ok();
@@ -505,15 +520,15 @@ pub fn App() -> impl IntoView {
                     }
                 }
                 let wrote = writes.get_untracked() != before;
-                let next = refresh.try_update_value(|r| r.answered(wrote));
-                let (usable, again) = next.unwrap_or_default();
+                let after = refresh.try_update_value(|r| r.answered(n, wrote));
+                let (usable, again) = after.unwrap_or_default();
                 if usable && answer.is_some() && build.with_untracked(|b| *b != answer) {
                     build.set(answer);
                 }
-                more = again;
+                next = again;
             }
         });
-    };
+    });
     let ws = Workshop::new();
     let workshop = Memo::new(move |_| ws.tracks());
     // Build mode on the profile (M4.5 Task 11): the account's own, read
