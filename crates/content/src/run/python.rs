@@ -86,14 +86,11 @@ const SQLALCHEMY_SCHEME: &str = "postgresql+pg8000";
 const COLUMNS: &str = "80";
 
 /// The environment cache: `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` when set (the
-/// `content` workflow sets it to the folder it caches), otherwise a folder
-/// in the system's temporary folder. It is kept after a run, so the next
+/// `content` workflow sets it to the folder it caches), otherwise
+/// `python-examples` in the user's cache folder (`super::cache`). It is kept after a run, so the next
 /// run builds only the environments it lacks.
 pub fn cache_dir() -> PathBuf {
-    match env::var_os(CACHE_VAR) {
-        Some(dir) => PathBuf::from(dir),
-        None => env::temp_dir().join("lambdaria-python-examples-cache"),
-    }
+    super::cache::cache_dir(CACHE_VAR, "python-examples")
 }
 
 /// The parts of `pyproject.toml` the runner reads.
@@ -524,6 +521,18 @@ pub fn normalize_paths(text: &str, names: &Names) -> String {
     library_paths(&text)
 }
 
+/// Replaces the environment's folder `env` by `/env`. The cache is under the
+/// home folder, whose name may have a space, and `library_paths` reads paths
+/// without spaces only.
+fn hide_environment(text: &str, env: &Path) -> String {
+    let mut text = text.to_string();
+    // As in `normalize_paths`: the real path first, then the one given.
+    if let Ok(real) = env.canonicalize() {
+        text = text.replace(&format!("{}/", real.display()), "/env/");
+    }
+    text.replace(&format!("{}/", env.display()), "/env/")
+}
+
 /// Paths into a `site-packages` folder → `.../site-packages/`, and into the
 /// standard library → `.../lib/python3.15/`, so a frame inside FastAPI or
 /// `asyncio` reads the same on every machine.
@@ -875,13 +884,18 @@ impl PythonRunner {
         )
     }
 
-    /// Takes `work` as this run's folder and makes sure the cache exists,
-    /// both as absolute paths: the programs run in other folders.
+    /// Takes `work` as this run's folder and makes sure it and the cache
+    /// exist, both as absolute paths: the programs run in other folders.
+    /// `uv` writes its `uv.out` in the run's folder, so it must be there
+    /// even when nothing else has made it (the workshop check).
     fn open(&mut self, work: &Path) -> Result<(), RunError> {
         self.root = std::path::absolute(work).map_err(|err| RunError::io(work, &err))?;
         self.cache =
             std::path::absolute(&self.cache).map_err(|err| RunError::io(&self.cache, &err))?;
-        fs::create_dir_all(&self.cache).map_err(|err| RunError::io(&self.cache, &err))
+        for dir in [&self.root, &self.cache] {
+            fs::create_dir_all(dir).map_err(|err| RunError::io(dir, &err))?;
+        }
+        Ok(())
     }
 }
 
@@ -1053,8 +1067,8 @@ impl Runner for PythonRunner {
                 read(
                     mode,
                     code,
-                    &normalize_paths(stdout, &names),
-                    &normalize_paths(stderr, &names),
+                    &normalize_paths(&hide_environment(stdout, &prepared.env), &names),
+                    &normalize_paths(&hide_environment(stderr, &prepared.env), &names),
                     &example.expected,
                 )
             },
@@ -1706,6 +1720,67 @@ mod tests {
             assert!(check_uv(&old, "0.13.7").is_ok());
             fs::remove_dir_all(&root).unwrap();
         }
+    }
+
+    /// The workshop check asks for an environment before anything has made
+    /// the run's folder, and on an empty cache `uv` has to run.
+    #[cfg(unix)]
+    #[test]
+    fn empty_cache_and_new_work_folder_build_the_environment() {
+        let root = scratch("cold");
+        let uv = root.join("uv");
+        script(&uv, &format!("echo 'uv {}'", pins().unwrap().uv));
+        let cache = root.join("a/b/c");
+        let work = root.join("work");
+        let env = PythonRunner::new(uv, cache.clone())
+            .bare_environment(&work)
+            .unwrap();
+        assert!(env.starts_with(&cache), "{env:?}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_environment_under_a_folder_with_spaces_is_normalized() {
+        let env = Path::new("/Users/Jo Doe/Library/Caches/lambdaria/python-examples/k/env");
+        let text = format!(
+            "  File \"{}/lib/python3.15/site-packages/fastapi/routing.py\", line 9\n",
+            env.display()
+        );
+        assert_eq!(
+            library_paths(&hide_environment(&text, env)),
+            "  File \".../site-packages/fastapi/routing.py\", line 9\n"
+        );
+    }
+
+    /// `run` itself, with a shell script as the environment's interpreter
+    /// that prints paths inside the environment to both streams.
+    #[cfg(unix)]
+    #[test]
+    fn run_hides_the_environment_path_in_both_streams() {
+        let root = scratch("hide-env");
+        let env = root.join("a cache/env");
+        script(
+            &env.join("bin/python3"),
+            &format!(
+                "echo '{env}/out.txt'\n\
+                 echo 'Traceback (most recent call last):' >&2\n\
+                 echo '{env}/err.txt' >&2\n\
+                 exit 1",
+                env = env.display()
+            ),
+        );
+        let mut runner = PythonRunner::new(PathBuf::from("uv"), root.join("a cache"));
+        runner
+            .prepared
+            .insert(0, prepared("python3 main.py", &[], &env));
+        let mut example = example("main.py", None, &[]);
+        example.expected =
+            "/env/out.txt\nTraceback (most recent call last):\n/env/err.txt\n".to_string();
+        let verdict = runner
+            .run(0, &example, &root.join("work"), Duration::from_secs(30))
+            .unwrap();
+        assert!(matches!(verdict, Verdict::Match), "{verdict:?}");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

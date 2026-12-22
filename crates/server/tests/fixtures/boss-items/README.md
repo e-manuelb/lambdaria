@@ -1,4 +1,4 @@
-Synthetic boss fixtures (M4 Task 3). `tests/boss.rs` lays this tree over
+Synthetic boss fixtures (M4 Task 3). `tests/it/boss.rs` lays this tree over
 the boss fixtures (`tests/fixtures/boss`, itself over the study fixtures)
 and replaces the lag wraith with a longer fight: two attacks (a ticket with
 a key and a severity, and a stack trace) and two phase 2 items (a plain

@@ -1,22 +1,22 @@
 # M7 · Studying Together Implementation Plan
 
-> **Status:** Partly approved; questions 1 and 2 wait for the owner; no code task starts before. Written on 2026-12-22 against `main` at 6847c5e.
+> **Status:** Approved. The two spec changes were accepted by the owner on 2026-12-22; the other decisions were decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. Written on 2026-12-22 against `main` at 6847c5e.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
-The spec (8.5) fixes the frame: on the map, players see who is online and at which master; a player can join the same lesson as someone else; the lesson has a room chat and an "ask for help" button that notifies whoever is there; reading stays individual. Questions 1 and 2 below are still open, and the tasks follow their recommendations. Points 3 to 9 are decided and keep their numbers.
+The spec (8.5) fixes the frame: on the map, players see who is online and at which master; a player can join the same lesson as someone else; the lesson has a room chat and an "ask for help" button that notifies whoever is there; reading stays individual. Points 1 and 2 below changed the spec, which now says the same. All points keep the numbers the plan was first reviewed with.
 
-## Open questions for the owner: these change the spec
+## Spec changes accepted by the owner on 2026-12-22
 
-1. **Can someone study without being seen?** The spec says players see who is at which master, with no exception. **Recommendation:** yes, a switch "Study on my own" in the lesson, off by default and remembered in that browser. With it on, nobody sees which lesson you are in, and you have no lesson chat and no help button. Some people do not want others to see what they are still learning.
-2. **Who hears a request for help?** The spec says whoever is in the lesson. With few players online, that is often nobody. **Recommendation:** also tell the accounts in the same room (plaza, island or study room) that have finished that master, with one line and a "Go help" button. Each person gets at most one such line every 10 minutes, and none during a lesson, a review or a boss fight. This is Task 8 alone, so it can be cut.
+- **Change 1.** **Can someone study without being seen?** The spec said players see who is at which master, with no exception. Yes, a switch "Study on my own" in the lesson, off by default and remembered in that browser. With it on, nobody sees which lesson you are in, and you have no lesson chat and no help button. Some people do not want others to see what they are still learning.
+- **Change 2.** **Who hears a request for help?** The spec said whoever is in the lesson. With few players online, that is often nobody. Also tell the accounts in the same room (plaza, island or study room) that have finished that master, with one line and a "Go help" button. Each person gets at most one such line every 10 minutes, and none during a lesson, a review or a boss fight. This is Task 8 alone.
 
 ## Product decisions
 
 Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. On these the spec is silent, or the answer follows it.
 
 - **Decision 3.** **Who shares a lesson?** Everyone who has the same master open and plays in the same language, in any plaza copy and wherever they stand, since lessons also open from the Lessons button. It is automatic: open the lesson and you are with the others. Up to 20 people; the next one starts a second group. Chapters may differ, and the list shows each person's.
-- **Decision 4.** **Does the friends list show the master too?** M5 left this for M7 (its decision F7). Yes, "studying Threads", for accepted friends, unless question 1's switch is on.
+- **Decision 4.** **Does the friends list show the master too?** M5 left this for M7 (its decision F7). Yes, "studying Threads", for accepted friends, unless change 1's switch is on.
 - **Decision 5.** **What can guests and new accounts do?** Both are seen in the lesson, read its chat and can ask for help, because the request is a fixed sentence. Writing follows today's rules: never for guests (spec 8.1), and only after the waiting time for new accounts (spec 9). The first lesson is where help matters most.
 - **Decision 6.** **Reviews and boss fights?** Not shared and not shown. A review checks what you remember alone, and M8 is the shared fight.
 - **Decision 7.** **Can people give answers away in the chat?** Yes, and no filter would stop it. Accept it. Each player's options come in their own order, so "it is B" helps nobody, and lessons give no ranking. The help request never carries the question's text.
@@ -67,7 +67,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 | ADR | Decision |
 |---|---|
 | Lesson circles | Decisions 3, 5, 6 and 7; why a circle is its own task and not a room; what a member shows to the others |
-| Who sees what you study | Questions 1 and 2, decisions 4 and 8; in memory only; what a mute and a block hide |
+| Who sees what you study | Changes 1 and 2, decisions 4 and 8; in memory only; what a mute and a block hide |
 
 **Settled here, so no task reopens it:**
 
@@ -77,11 +77,11 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 - **Mute and block:** a member you do not hear is left out of your list, your counts, the marks you see and your chat. A block does it both ways, as in ADR 027. Nothing on screen says that someone was left out.
 - **No history:** you read what is written from the moment you join.
 - **Ask for help:** one tap, with the master, the chapter and the step (reading, trap, incident or question number) filled in by the server. One open request per person; a new one after 2 minutes. It ends when the player taps "Got it", moves on to another step or leaves.
-- **Leaving:** closing the lesson, starting a review or a boss fight, turning question 1's switch on, or losing the connection. The client joins again when it is back, with the chapter it restarts.
+- **Leaving:** closing the lesson, starting a review or a boss fight, turning change 1's switch on, or losing the connection. The client joins again when it is back, with the chapter it restarts.
 
 ## Global Constraints
 
-- **Starts after** the approval. Only Task 11 needs M5 (its Tasks 6 and 7). The client tasks need M4.6's Tasks 6 and 11 to 13. Tasks 1 to 7 need neither.
+- **Can start now:** the plan is approved. Only Task 11 needs M5 (its Tasks 6 and 7). The client tasks need M4.6's Tasks 6 and 11 to 13. Tasks 1 to 7 need neither.
 - **Carried over from M0–M4.5:** the `shared` purity rule; English in the repository, PT only in `pt` Fluent files and `docs/legal/*.pt.md`; teaching comments `// Book ch. N (topic): ...`; every visible text is a Fluent key, in both languages; no AI attribution in titles, bodies or comments, and the commit trailer of the model that wrote it.
 - **The lesson comes first.** Nothing here covers the code, steals the keyboard focus or delays an answer. If the circle fails, the lesson goes on without it.
 - **The quiz never leaks.** No circle message carries a question, an option, a pick or a result.
@@ -119,18 +119,18 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ### Task 1: The two ADRs (docs)
 
-**Not visual:** QA only. Starts after the owner answers questions 1 and 2.
+**Not visual:** QA only. Can start now.
 
-**Files:** create the two ADRs in `docs/adr/`; modify `docs/adr/README.md`; change the spec's 8.5 (and 8.3 for decision 4) where an answer changes it, marked `[owner]` with the date.
+**Files:** create the two ADRs in `docs/adr/`; modify `docs/adr/README.md`. The spec's 8.5 already carries the owner's two changes.
 
-- [ ] Write them with the answers given, not the recommendations, where they differ, and update this plan where an answer changes a task.
+- [ ] Write them from the changes and decisions at the top of this plan, saying who decided each.
 - [ ] **Commit.** `docs(adr): lesson circles and who sees what you study`
 
-**Done when:** each answer above is in an ADR and `ci` is green.
+**Done when:** each change and decision above is in an ADR and `ci` is green.
 
 ### Task 2: Reference (Designer)
 
-**Visual:** approved by the owner, or by the Tech Lead under a delegation in force. Starts after the approval and M4.6's Task 1. In parallel with Tasks 1 and 3 to 7.
+**Visual:** approved by the owner, or by the Tech Lead under a delegation in force. Starts after M4.6's Task 1. In parallel with Tasks 1 and 3 to 7.
 
 **Output:** `~/OpenBot/Shared/lambdaria-design/briefs/m7-study-together/`, desktop 1000×800 and phone 360×800, Light and Night.
 
@@ -151,7 +151,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ### Task 3: Rules and messages (shared)
 
-**Not visual:** QA only. Starts after the approval, in parallel with Tasks 1 and 2. **Conflict risk:** `protocol.rs`.
+**Not visual:** QA only. Can start now, in parallel with Tasks 1 and 2. **Conflict risk:** `protocol.rs`.
 
 **Files:** create `crates/shared/src/circle.rs`; modify `crates/shared/src/{lib,protocol}.rs`.
 
@@ -230,7 +230,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ### Task 8: Help from the room (server, client)
 
-**Visual:** QA and Designer. Starts after Tasks 2, 5, 7 and 9. **Only if question 2 is a yes.** **Conflict risk:** `room.rs`, `ws.rs`, `app.rs`, `main.ftl`.
+**Visual:** QA and Designer. Starts after Tasks 2, 5, 7 and 9. **Conflict risk:** `room.rs`, `ws.rs`, `app.rs`, `main.ftl`.
 
 **Files:** modify `crates/server/src/{room,ws}.rs`, `tests/circle.rs`, `crates/client/src/ui/notices.rs`, both `main.ftl`.
 
@@ -299,7 +299,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ### Task 12: One clarifying sentence in the policy (docs)
 
-**Not visual:** QA only. Starts after the owner answers questions 1 and 2. **It changes `docs/legal/`, so the owner merges it. Nothing depends on it:** it describes no new stored data.
+**Not visual:** QA only. Can be written at any time; it merges once Task 9 is on `main`, so the text is true. **It changes `docs/legal/`, so the owner merges it. Nothing depends on it:** it describes no new stored data.
 
 **Files:** modify `docs/legal/privacy.{en,pt}.md`.
 
@@ -338,7 +338,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 ## Order and parallel work
 
-- **Start together:** 1, 2 and 3; 12 at any time.
+- **Start together:** 1, 2 and 3; 12 can be written at any time.
 - **Server line:** 3 → 4 → 5, 6 and 7. The three touch `ws.rs`, so they merge one at a time.
 - **Client line:** 9 (after 2, 6 and 7) → 10, 8 and 11.
 - **Last:** 13.

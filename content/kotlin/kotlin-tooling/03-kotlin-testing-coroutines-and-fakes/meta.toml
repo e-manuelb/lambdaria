@@ -133,6 +133,12 @@ lang = "kotlin"
 command = 'kotlinc -cp "libs/*" LojaRotaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class LojaRotaTest'
 deps = ["kotlin-test-junit5", "junit-console", "coroutines", "ktor-server", "ktor-test"]
 
+[[chapters.files]]
+name = "incidente-pedido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
 [[chapters]]
 index = 5
 extra = true
@@ -155,3 +161,9 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc -cp "libs/*" fluxo_lista.kt -d out && java -cp "out:libs/*" Fluxo_listaKt'
 deps = ["coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "incidente-painel.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

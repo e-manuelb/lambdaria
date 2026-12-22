@@ -120,7 +120,7 @@ cargo test -p lambdaria-server --features dev-login
 
 ### Database tests
 
-The tests in `crates/server/tests/db.rs` use `#[sqlx::test]`: each one
+The tests in `crates/server/tests/it/db.rs` use `#[sqlx::test]`: each one
 creates a fresh database on the PostgreSQL that `DATABASE_URL` points to,
 and drops it afterwards. Without `DATABASE_URL` they fail instead of being
 skipped, so a run that missed them never looks green. CI starts its own
@@ -299,14 +299,23 @@ a missing toolchain is an error; `--track java`, `--track rust` or
   the same folder (the first run needs the network). Examples with the
   `pg` pin also need `psql` and `DATABASE_URL`, as for Rust.
 
-The runner's own tests: `cargo test -p lambdaria-content --test run --
---ignored --skip rust_ --skip sqlx_ --skip kotlin_` for Java, `... --
---ignored rust_ sqlx_ --skip kotlin_` for Rust, and `... -- --ignored
-kotlin_` for Kotlin, and `... -- --ignored js_ts_` for JavaScript/TypeScript.
+The runner's own tests are the `run` module of the content crate's test
+binary: `cargo test -p lambdaria-content --test it -- --ignored run::
+--skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_
+--skip golang_ --skip csharp_ --skip shell_` for Java, `... -- --ignored
+run::rust_ run::sqlx_
+run::run_examples_on_the_rust_` for Rust, `... -- --ignored run::kotlin_` for Kotlin,
+and `... -- --ignored run::js_ts_` for JavaScript/TypeScript.
 
 Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are
 never published ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
+
+## Build mode
+
+The workshop exercises, the project templates and the on-call incidents have
+their own guide, [docs/build-mode.md](docs/build-mode.md): it adds an
+exercise step by step and lists the checks of each part.
 
 ## Island maps
 

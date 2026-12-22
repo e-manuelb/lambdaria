@@ -349,7 +349,7 @@ function termBody() {
   const cmd = `<span class="pr">$</span> <span class="cm">python -m pytest testes.py</span>\n`;
   if (STATE === 'workshop-ide') return `<span class="idle">${esc(tr('workshop-run-idle', { file: 'solucao.py' }))}</span>`;
   if (STATE === 'run-running') return cmd + `<span class="idle">${esc(tr('workshop-running'))}</span><span class="ldots" aria-hidden="true"><i></i><i></i><i></i></span>`;
-  if (STATE === 'run-fail') return cmd + `testes.py ...F\n<span class="bad">✗ test_ignora_pontuacao: ${esc(tr('workshop-expected', { want: "{'oi': 2}", got: "{'oi,': 1, 'oi': 1}" }))}</span>\n` +
+  if (STATE === 'run-fail') return cmd + `testes.py ...F\n<span class="bad">✗ test_ignora_pontuacao: assert contar("Oi, oi") == {'oi': 2}</span>\n` +
     `<span class="bad">${esc(tr('workshop-run-fail', { failed: 1 }))}</span> · ${esc(tr('workshop-run-pass', { passed: 3, total: 4 }))}`;
   if (STATE === 'run-error') return cmd + `<span class="bad">${esc(tr('workshop-run-error'))}</span>\n  File "solucao.py", line 4, in contar_palavras\n<span class="bad">NameError: name 'contagen' is not defined</span>`;
   if (STATE === 'run-timeout') return cmd + `testes.py ..\n<span class="hint">${esc(tr('workshop-run-timeout', { s: 5 }))}</span>`;

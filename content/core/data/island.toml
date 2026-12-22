@@ -1,4 +1,4 @@
 id = "data"
-order = 4
+order = 5
 atlas_regions = ["biblioteca"]
 bosses = ["library-n1"]

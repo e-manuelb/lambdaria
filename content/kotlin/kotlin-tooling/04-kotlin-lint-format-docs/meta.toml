@@ -52,6 +52,12 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc bagunca.kt -include-runtime -d bagunca.jar && java -jar bagunca.jar'
 
+[[chapters.files]]
+name = "incidente-fechamento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 
@@ -113,3 +119,9 @@ name = "armadilha-suprime.kt"
 role = "trap"
 lang = "kotlin"
 slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-frete.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

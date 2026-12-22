@@ -136,7 +136,7 @@ after the pause: other
 - `runBlocking` has one thread, so a second coroutine cannot start until the first lets go.
 - When a call must block, move it: `withContext(Dispatchers.IO) { ... }`. The caller's thread stays free.
 - The examples print only the order of lines.
-- Compare Lambdaria's Rust: `tokio::task::spawn_blocking` does the same job, and `hold_the_clock` in `crates/server/tests/ws.rs` uses it for a blocking wait.
+- Compare Lambdaria's Rust: `tokio::task::spawn_blocking` does the same job, and `hold_the_clock` in `crates/server/tests/it/ws.rs` uses it for a blocking wait.
 - See the Kotlin docs, "Coroutine context and dispatchers".
 ```
 
@@ -306,6 +306,10 @@ c: end
 6 = "Each coroutine starts only when the one before ends."
 ```
 
+## incident-login.log
+
+{{quiz:c3-incident-1}}
+
 # Shared mutable state
 
 - Coroutines on a multi-threaded dispatcher run at the same time.
@@ -395,6 +399,10 @@ with atomic: 1000000
 15 = "The atomic does the same job in one step."
 20 = "Both counters reach the full total."
 ```
+
+## incident-tickets.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: thread confinement, and why synchronized does not fit
 

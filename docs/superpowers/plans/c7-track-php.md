@@ -388,7 +388,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "php"` accepted);
   - `crates/content/src/main.rs` (`--track php` in the parser, the usage text and the error message; the test that today expects `--track php` to fail is changed to expect success);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `php-content` tree, like the Go one).
 - Modify `.github/workflows/content.yml` and `.github/scripts/content-scope.sh` (plus its test): the new job `php-examples`, `php` in the scope script's `TRACKS` and in the `scope` job's outputs (`php`, `php_masters`), the header comment, and `--skip php_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "PHP (C7 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -474,7 +474,7 @@ pub trait Runner {
   - the repository's Rust toolchain through `rustup` (installed in the container with the official script), and `Swatinem/rust-cache`, to build the content tool;
   - `actions/cache` for `$LAMBDARIA_PHP_EXAMPLES_CACHE` (Composer's cache and the installed `vendor/`), keyed on `composer.lock` and `php-version.toml`, with a restore key;
   - a "versions" step printing `php -v`, `php -n -m`, `composer --version` and `psql --version`;
-  - the PHP runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored php_ --skip shell_ --skip golang_`), then `run-examples content --track php --lang pt`, then `--lang en`;
+  - the PHP runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::php_ --skip shell_ --skip golang_`), then `run-examples content --track php --lang pt`, then `--lang en`;
   - `timeout-minutes: 20`;
   - the other jobs skip the PHP tests (`--skip php_`). The prefix `php_` is not inside any existing test name (checked by `cargo test -- --list | grep php_` in the PR, which must list only the new tests); if it is, the Dev picks `phpx_` and records it (choice 23);
   - the existing path filters already cover `crates/content/data/**`; the `concurrency` group already cancels superseded PR runs.
@@ -529,7 +529,7 @@ pub trait Runner {
   - `missing_php_wrong_release_or_extension_is_an_error`;
   - `pdo_pgsql_needs_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless PHP at the pinned release with the required extensions (and `DATABASE_URL` for the database fixture) is present. `php-examples` runs them with `--ignored php_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless PHP at the pinned release with the required extensions (and `DATABASE_URL` for the database fixture) is present. `php-examples` runs them with `--ignored run::php_`. They cover:
   - `php_example_runs_and_matches` (a hello-world with `printf`);
   - `php_type_error_matches` (a `TypeError` under `strict_types`, uncaught, exit 255, normalized trace);
   - `php_warning_matches` (an undefined array key warning on stderr after stdout);
@@ -565,7 +565,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (inside `php:8.5.13-cli-trixie` with the four extensions added, or any PHP 8.5.13 with the required extensions, plus the pinned Composer):
   - `cargo test -p lambdaria-content --locked`;
   - `(cd crates/content/data/php-examples && php -n -v && php -n -m && composer validate --strict)`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored php_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::php_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/php-content --track php --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track php`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
@@ -1027,7 +1027,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. testing a PSR-15 handler in-process, and a repository against SQLite in memory with the real SQL;
   5. extra: contract tests that run the fake and the real implementation through the same test.
 - **Traps:** a mock that asserts on every internal call. **Incidents:** a test suite that broke on every refactor because of mocks; a test that failed only around midnight.
-- **See it in:** no Lambdaria link. Compare: the fakes and test helpers in `crates/server/tests/ws.rs`.
+- **See it in:** no Lambdaria link. Compare: the fakes and test helpers in `crates/server/tests/it/ws.rs`.
 - **Reference:** PHPUnit manual "Test Doubles"; PSR-20, Clock.
 - **Prerequisites:** Tasks 27 and 33.
 
@@ -1198,7 +1198,7 @@ The counts are estimates from the C0 tagging table and the masters on `main` on 
 
 **Files:**
 - Create `docs/manual-tests/c7-php-track.md`, the checklist below, rerun by QA Conteúdo whenever PHP content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C7 · PHP: done", lets the next track in the order take the freed slot, and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

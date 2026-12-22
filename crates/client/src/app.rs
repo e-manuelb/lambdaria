@@ -65,6 +65,7 @@ use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
 use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
+use crate::ui::workshop::Workshop;
 use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
 use crate::visited;
 
@@ -127,8 +128,8 @@ pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> R
 }
 
 /// The phone's gesture buttons, from the screen's bottom in CSS pixels:
-/// 52 px squares 12 px above the edge (`.gest` in `index.html`), plus a
-/// gap.
+/// 52 px squares 12 px above the edge (`.gest` in `styles/hud.css`), plus
+/// a gap.
 pub const GESTURE_STRIP: f64 = 72.0;
 
 /// How much of the screen's bottom the camera keeps the map out of: the
@@ -186,7 +187,7 @@ struct ArenaView {
 ///
 /// `title` is the place's name under the map (`place_label`); a long one
 /// wraps to two lines at the panel's width and stops there with an
-/// ellipsis (`index.html`).
+/// ellipsis (`styles/hud.css`).
 #[component]
 fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
@@ -202,8 +203,8 @@ fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>)
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            // A long name is cut to two lines (`index.html`); `title`
-            // keeps it whole for a hover and for assistive technology.
+            // A long name is cut to two lines (`styles/hud.css`);
+            // `title` keeps it whole for a hover and for assistive technology.
             <span class="mt" title=move || title.get()>{move || title.get()}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
             <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -453,10 +454,12 @@ pub fn App() -> impl IntoView {
     let track = RwSignal::new(None::<ContentTrack>);
     // Build mode (M4.5 Task 10): the answer of `GET /me/build` for an
     // account (`None` before it, for a guest, or when it failed), and the
-    // tracks with workshop exercises (Task 17; none yet). The HUD shows
-    // the Project button only when one of them has something to show.
+    // workshop's state with the tracks that have exercises (Task 17). The
+    // HUD shows the Project button only when one of them has something to
+    // show.
     let build = RwSignal::new(None::<BuildScreen>);
-    let workshop = RwSignal::new(Vec::<ContentTrack>::new());
+    let ws = Workshop::new();
+    let workshop = Memo::new(move |_| ws.tracks());
     // Build mode on the profile (M4.5 Task 11): the account's own, read
     // from its project screen, and the open card's, from
     // `GET /build/profile/{handle}` with the id it is for.
@@ -1311,7 +1314,7 @@ pub fn App() -> impl IntoView {
             // `?build=<state>` (debug.rs): a made-up account and
             // build-mode screen, and the panel in that state.
             let now = (web_sys::js_sys::Date::now() / 1000.0) as i64;
-            if let Some((screen, shops, start)) =
+            if let Some((screen, shop, start)) =
                 crate::debug::build_demo(&query, now, lang.get_untracked())
             {
                 if account.with_untracked(Option::is_none) {
@@ -1326,7 +1329,9 @@ pub fn App() -> impl IntoView {
                     track.set(Some(ContentTrack::Rust));
                 }
                 build.set(Some(screen));
-                workshop.set(shops);
+                if let Some(shop) = shop {
+                    ws.demo(shop);
+                }
                 if let Some(start) = start {
                     lessons.set(Some(Lessons::Build(Box::new(start))));
                 }
@@ -1405,6 +1410,12 @@ pub fn App() -> impl IntoView {
         #[cfg(debug_assertions)]
         if crate::debug::has_build_demo(&window().location().search().unwrap_or_default()) {
             return;
+        }
+        // The tracks that may have exercises, for the same button: the ones
+        // a browser can run (only Python today) and the account's own.
+        ws.fetch(ContentTrack::Python, chosen);
+        if let Some(mine) = track.get_untracked() {
+            ws.fetch(mine, chosen);
         }
         spawn_local(async move {
             if let Ok(screen) = api::get_build(&api::api_base(SERVER_URL)).await {
@@ -2023,6 +2034,10 @@ pub fn App() -> impl IntoView {
             close_legal();
             return;
         }
+        // An open exercise or download card closes before its panel.
+        if ws.step_back() {
+            return;
+        }
         if lessons.with_untracked(Option::is_some) {
             close_lessons.run(());
             return;
@@ -2260,7 +2275,7 @@ pub fn App() -> impl IntoView {
                     .with_untracked(|a| a.as_ref().map(|a| a.login.clone()).unwrap_or_default());
                 view! {
                     <Build lang=lang.get_untracked() screen=build
-                        workshop=workshop.get_untracked() mine=mine login=login start=*start
+                        workshop=workshop ws=ws mine=mine login=login start=*start
                         on_close=close_lessons />
                 }
                 .into_any()
@@ -2324,7 +2339,7 @@ pub fn App() -> impl IntoView {
     // The plate is centred on the boat but kept inside the screen: about
     // 124 px is half its width plus a margin (`names::HINT_HALF_W`), so a
     // phone never cuts it. `--x` is the mast, where the arrow stays
-    // (index.html); the scene lifts `y` over the name tags.
+    // (styles/dock.css); the scene lifts `y` over the name tags.
     let hint_style = move || {
         hint_at.get().map_or_else(String::new, |(x, y)| {
             format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px")
@@ -2576,7 +2591,7 @@ pub fn App() -> impl IntoView {
             <Minimap lang=lang title=minimap_place canvas=minimap />
             <Gestures lang=lang hud=hud scene=scene_slot />
             // The notice of a refused door, above the buttons; it fades in
-            // and out with CSS (index.html).
+            // and out with CSS (styles/hud.css).
             <div class="toast" class:show=move || hud.get().door_refused role="status"
                 aria-live="polite">
                 // Book ch. 6 (`Option`): the refusal's reason while it is

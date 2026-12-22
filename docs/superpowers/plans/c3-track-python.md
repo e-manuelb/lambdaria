@@ -368,7 +368,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "python"` accepted);
   - `crates/content/src/main.rs` (`--track python` in the parser, the usage text and the error message, which today says "is not java or rust");
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `python-content` tree, like the Rust one).
 - Modify `.github/workflows/content.yml`: the new job `python-examples`, the header comment, and `--skip python_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "Python (C3 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -402,7 +402,7 @@ pub trait Runner {
   - `files.deps` lists **pin names only** (`deps = ["fastapi", "pytest"]`), as Rust lists crate names. An unknown name stops the run.
   - Each pin name is one dependency group of `pyproject.toml`. Resolution is transitive (FastAPI pulls Starlette, AnyIO, Pydantic and more), and the one `uv.lock` holds every group.
   - **Each example's environment holds only its own pins.** For each distinct set of pin names in the run, `prepare` creates one virtual environment: `uv export --locked --no-default-groups --group <pin>... --no-emit-project --format requirements.txt` (which writes every package with its hashes), then `uv venv --python <pinned>` and `uv pip install --require-hashes --no-deps -r <that file>`. An undeclared `import fastapi` fails with `ModuleNotFoundError`, as an undeclared `use` fails to compile in Rust. Examples with no pins share one bare environment.
-  - **A cache.** Environments are keyed by the hash of the pin set, the lock, `.python-version` and the uv release, under `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` (default: a folder in the system's temporary folder). uv's own package cache (`UV_CACHE_DIR`) makes a cold environment take seconds. Two runs at once must not share the environment folder.
+  - **A cache.** Environments are keyed by the hash of the pin set, the lock, `.python-version` and the uv release, under `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` (default: `lambdaria/python-examples` in the user's cache folder). uv's own package cache (`UV_CACHE_DIR`) makes a cold environment take seconds. Two runs at once must not share the environment folder.
   - Any hash mismatch or package missing from the lock stops the run and names it. Adding or bumping a library is a Dev PR that updates the table and the lock together (`uv lock`).
   - **The initial table** covers the curriculum:
     - `fastapi` (`fastapi`, plus `httpx` for `TestClient`);
@@ -452,7 +452,7 @@ pub trait Runner {
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - `actions/cache` for `$LAMBDARIA_PYTHON_EXAMPLES_CACHE`, keyed on the three pin files with a restore key, so later runs start warm;
   - a "versions" step printing `uv --version`, the pinned `python3 -VV` and `psql --version`;
-  - the Python runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored python_`), then `run-examples content --track python --lang pt`, then `--lang en`;
+  - the Python runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::python_`), then `run-examples content --track python --lang pt`, then `--lang en`;
   - `timeout-minutes: 20`;
   - the other jobs skip the `python_` tests (`--skip python_`), as `java-examples` skips the Rust ones;
   - the existing path filters already cover `crates/content/data/**`; the `concurrency` group already cancels superseded PR runs.
@@ -504,7 +504,7 @@ pub trait Runner {
   - `missing_uv_or_wrong_release_is_an_error`;
   - `sqlalchemy_pin_needs_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless uv with the pinned release (and `DATABASE_URL` for the database fixture) is present. `python-examples` runs them with `--ignored python_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless uv with the pinned release (and `DATABASE_URL` for the database fixture) is present. `python-examples` runs them with `--ignored python_`. They cover:
   - `python_example_runs_and_matches` (a hello-world with an f-string);
   - `python_traceback_example_matches` (an uncaught `ValueError` from `int("abc")`, with PEP 657 carets);
   - `python_syntax_error_matches` (a missing colon, the real message and pointer);
@@ -541,7 +541,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (with uv installed at the pinned release, for example `curl -LsSf https://astral.sh/uv/<release>/install.sh | sh`):
   - `cargo test -p lambdaria-content --locked`;
   - `(cd crates/content/data/python-examples && uv python install && uv lock --check)`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored python_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::python_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/python-content --track python --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track python`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
@@ -1165,7 +1165,7 @@ The counts are read from the C0 tagging table, as in C1 and C2. The Conteúdo bo
 
 **Files:**
 - Create `docs/manual-tests/c3-python-track.md`, the checklist below, rerun by QA Conteúdo whenever Python content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C3 · Python: done", keeps the owner's track order (JS/TS next), and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

@@ -311,8 +311,8 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 - **Spectators:** ongoing duels can be watched in the Arena.
 
 ### 8.5 Studying together
-- **Presence:** on the map, players see who is online and at which master.
-- **Shared lessons:** a player can join the same lesson as someone else. The lesson has a room chat and an "ask for help" button that notifies whoever is there. Reading stays individual.
+- **Presence:** on the map, players see who is online and at which master, except someone who turned on "Study on my own" in the lesson. It is off by default [owner, 2026-12-22].
+- **Shared lessons:** a player can join the same lesson as someone else. The lesson has a room chat and an "ask for help" button that notifies whoever is there, and also the players in the same room who have finished that master, at most once every 10 minutes per person [owner, 2026-12-22]. Reading stays individual.
 
 ### 8.6 Group battle
 - **Format:** 2 to 4 players fight a boss together, with shared health.
@@ -336,6 +336,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
   - account deletion;
   - chat messages kept for 30 days for moderation [proposal].
 - **Secrets:** GitHub OAuth, database and Cloudflare credentials live only in environment variables. Never in code, logs or commits.
+- **Moderation and privacy (M9):** see the [plan](../plans/m9-moderation-privacy.md) and ADRs [046](../../adr/046-moderation-roles.md), [047](../../adr/047-timed-sanctions.md), [048](../../adr/048-moderation-evidence-retention.md), [049](../../adr/049-accepting-new-terms.md) and [050](../../adr/050-question-reports.md), decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review; questions 1 (name and contact in the policy) and 9 (lawyer) are still open.
 - **The server decides** everything that scores or grants permission: answers, scores, positions, paths, and who is in which room.
 
 ## 10. Languages

@@ -44,7 +44,7 @@ desc = "A code block in a `///` comment of a library is compiled and run by `car
 - In `assert_eq!(left, right)` the report calls the first value `left` and the second `right`. Keep one order in every test, found value first and expected value second, so the reports read the same way.
 - The last line sums it up: passed, failed, ignored. The failures are printed again under `failures:`. The exit code is 0 when everything is green and 101 when a test failed, and that is what a CI step reads.
 - A test that only calls the code and asserts nothing passes whenever the code does not panic. The trap file shows one.
-- See it in Lambdaria: each file of `crates/content/tests/` is a set of `#[test]` functions, and each one is a line in the report of `cargo test`.
+- See it in Lambdaria: each file of `crates/content/tests/it/` is a set of `#[test]` functions, and each one is a line in the report of `cargo test`.
 - See the Rust Book, ch. 11 (writing tests).
 ```
 
@@ -286,6 +286,10 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 31 = "The test reads `sack.kilos` directly. A child module may see its parent's private items."
 ```
 
+## incident-release.log
+
+{{quiz:c2-incident-1}}
+
 # `tests/`, the public API and helpers
 
 - A `.rs` file in `tests/` is a crate of its own that uses your library from outside.
@@ -314,7 +318,7 @@ harbor/
 ```
 
 - The runner of these lessons builds one binary per example, so a `tests/` folder cannot be run here, and you see no output for it. The first example below runs one helper module shared by two test modules, and the second shows where the boundary of `pub` stops a caller.
-- See it in Lambdaria: `crates/content/tests/` has one file per area (`run.rs`, `quiz.rs`, `lessons.rs`) and a `common` folder that all of them include with `mod common;`.
+- See it in Lambdaria: `crates/content/tests/it/` has one file per area (`run.rs`, `quiz.rs`, `lessons.rs`) and a `common` folder; its `main.rs` declares all of them with `mod`, so Cargo builds a single test crate.
 - See the Rust Book, ch. 11 (integration tests).
 ````
 
@@ -433,7 +437,7 @@ error: could not compile `public_only` (bin "public_only") due to 1 previous err
 - A test may return `Result<(), E>` when `E` implements `Debug`: `Ok(())` passes, `Err(e)` fails. So `?` works in a test, but not together with `should_panic`.
 - `#[ignore]` leaves the test out of the ordinary run, and the report counts it as `ignored`. `#[ignore = "reason"]` prints the reason. It fits a test that needs a service.
 - Ignored means not run. `cargo test -- --ignored` runs only them. A CI that never asks for them never runs them.
-- See it in Lambdaria: the `#[ignore]` tests in `crates/content/tests/run.rs` run in the content workflow with `--ignored`.
+- See it in Lambdaria: the `#[ignore]` tests in `crates/content/tests/it/run.rs` run in the content workflow with `--ignored`.
 - See the Rust Book, ch. 11 (controlling how tests run).
 ```
 
@@ -569,7 +573,7 @@ pub fn round_up_to_ten(kilos: u32) -> u32 {
 }
 ```
 
-- See it in Lambdaria: the `--ignored` flag is in the note at the top of `crates/content/tests/run.rs`, and it is how the content workflow reaches those tests.
+- See it in Lambdaria: the `--ignored` flag is in the note at the top of `crates/content/tests/it/run.rs`, and it is how the content workflow reaches those tests.
 - See the Rust Book, ch. 11 (controlling how tests run), and ch. 14 for doc comments.
 ````
 
@@ -679,3 +683,7 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; 
 11 = "A passing test's output is captured and never shown."
 17 = "A failing test's output is printed together with its failure."
 ```
+
+## incident-badges.log
+
+{{quiz:c5-incident-1}}

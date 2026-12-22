@@ -1,6 +1,6 @@
 # 028. Personal data: export and deletion
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [048](048-moderation-evidence-retention.md)
 - **Date:** 2026-12-04
 
 ## Context
@@ -58,6 +58,10 @@ expand-only within M2 (ADR 022).
     (`reports.reported_id`) and its lines in other reports' copies
     (`report_messages.account_id`), with the link nulled, until their own
     30-day purge (ADR 027);
+    *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
+    evidence will follow its periods instead of 30 days (from M9 Task 18).
+    Deleting an account with an active ban will leave a ban mark, and the
+    same identity cannot sign in again until the ban ends (Task 17).
   - after the commit, every open WebSocket connection of the account is
     closed with code 1000 (`Rooms::close_account`), and the answer is
     204 with the session cookie cleared (`Max-Age=0`, the same attributes
@@ -118,9 +122,12 @@ Alternatives that lost:
 - **Rule:** a new table with an account column must choose its
   `ON DELETE`: `CASCADE` for the account's own data, `SET NULL` for
   evidence others need. It must also add its rows to the export, and its
-  table to the privacy tests (`tests/privacy.rs`, `rows_naming`).
+  table to the privacy tests (`tests/it/privacy.rs`, `rows_naming`).
 - A deleted player's lines stay in reports about others for up to 30
   days, without a name. The privacy policy (Task 18) must say so.
+  *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
+  the 30 days will give way to its periods (M9 Task 18), and the new
+  moderation tables will join the export.
 - The client's account menu (Task 18) uses both routes: it asks for a
   confirmation before sending `{"confirm": true}`, and after the 204 it
   forgets the account and reconnects as a guest.

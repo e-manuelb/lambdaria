@@ -685,6 +685,7 @@ async fn github_user_id(pool: &PgPool, account: i64) -> Result<Option<i64>, Buil
 fn outcome<T>(result: &Result<T, BuildError>, ok: &'static str) -> &'static str {
     match result {
         Ok(_) => ok,
+        Err(BuildError::Auth(AuthError::Banned)) => "banned",
         Err(BuildError::Auth(_)) => "not_signed_in",
         Err(BuildError::BadRequest) => "bad_request",
         Err(BuildError::NotLinked) => "not_linked",

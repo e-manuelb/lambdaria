@@ -95,7 +95,7 @@
 **Files:**
 - Create: `crates/server/src/lib.rs` (`pub fn app() -> axum::Router`), `crates/server/src/ws.rs`, `crates/server/src/config.rs`
 - Modify: `crates/server/src/main.rs` (reads config, starts tracing, serves `app()`, graceful shutdown on SIGTERM and Ctrl-C)
-- Test: `crates/server/tests/ws.rs` (integration; binds `127.0.0.1:0` and connects with `tokio-tungstenite`)
+- Test: `crates/server/tests/it/ws.rs` (integration; binds `127.0.0.1:0` and connects with `tokio-tungstenite`)
 
 **Interfaces:**
 - Consumes: the `protocol` module from Task 2.
@@ -109,7 +109,7 @@
     - on `Malformed`, it sends `Error{BadMessage}` and keeps the connection open;
     - on `Version`, it sends `Error{ProtocolMismatch}` and closes with close code `4001`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/ws.rs` (`#[tokio::test]`):
+- [ ] **Step 1: Write the failing tests** in `tests/it/ws.rs` (`#[tokio::test]`):
   - `health_reports_version_and_protocol`: GET `/health` returns status 200 and the body contains `"protocol":1`.
   - `hello_then_pong`: after connecting, the first frame decodes to `Hello { protocol: 1, .. }`. After sending `Ping{nonce:42}`, the next frame is `Pong{nonce:42}`.
   - `garbage_keeps_connection`: send `"{{{"`, receive `Error{BadMessage}`, then `Ping{nonce:1}` still gets `Pong{nonce:1}`.

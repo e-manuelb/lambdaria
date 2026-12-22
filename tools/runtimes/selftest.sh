@@ -8,6 +8,10 @@
 #    and a file of exactly 25 MiB pass.
 # 2. fetch-pyodide.sh --verify: the fetched files pass; a copy with one
 #    byte changed fails, and so does a copy with a file missing.
+# 3. The sizes written in workshop/python-worker.js (the client's own test
+#    ties the size on the screen to them) are those of the fetched files.
+# 4. worker-test.mjs: the worker speaks while bytes arrive, gives the full
+#    size once when every file is in, and cuts a long error. Needs node.
 #
 # Fetches Pyodide first if needed (idempotent). Exits 1 on the first
 # expectation that does not hold. Runs on the bash 3.2 that macOS ships.
@@ -74,5 +78,22 @@ if "$here/fetch-pyodide.sh" --verify "$work/missing"; then
   fail "a missing file was accepted"
 fi
 echo "ok: the missing file was refused, as expected"
+
+echo "== sizes in python-worker.js"
+worker="$repo_root/crates/client/workshop/python-worker.js"
+for file in "$fetched"/*; do
+  name=$(basename "$file")
+  size=$(($(wc -c <"$file")))
+  grep -Fqx "  \"$name\": $size," "$worker" ||
+    fail "python-worker.js does not give $name its size, $size bytes"
+done
+count=$(grep -Ec '^  "[a-z_.-]+": [0-9]+,$' "$worker")
+[ "$count" = "$(ls "$fetched" | wc -l | tr -d ' ')" ] ||
+  fail "python-worker.js lists $count files, not the fetched ones"
+echo "ok: the worker expects the size of every fetched file"
+
+echo "== python-worker.js, with stand-ins for the browser"
+command -v node >/dev/null 2>&1 || fail "node is not installed"
+node "$here/worker-test.mjs" "$worker" || fail "the worker's progress or errors are wrong"
 
 echo "selftest passed"

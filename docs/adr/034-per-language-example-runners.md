@@ -258,7 +258,7 @@ trait (unchanged). Its data is in `crates/content/data/kotlin-examples/`.
   the same SHA-256, or the run stops and names it. The lock holds what the
   compiler, each pin alone and all pins together resolve to; it is
   generated, never edited by hand
-  (`LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test run -- --ignored kotlin_lock`),
+  (`LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test it -- --ignored run::kotlin_lock`),
   and the `kotlin_lock_matches_the_pin_table` test fails when it is stale.
   A combination of pins can in principle resolve a version that no pin
   alone and not all pins together give (Maven's nearest-wins rule); the
@@ -279,8 +279,8 @@ trait (unchanged). Its data is in `crates/content/data/kotlin-examples/`.
   (the plan suggested compiling them one by one when judged; the batch is
   faster and gives the same diagnostics). The whole compile has its own
   limit, 15 minutes (`COMPILE_LIMIT`); past it, the run stops.
-- A compile cache (`$LAMBDARIA_KOTLIN_EXAMPLES_CACHE`, default a folder
-  in the system's temporary folder) keeps each example's classes,
+- A compile cache (`$LAMBDARIA_KOTLIN_EXAMPLES_CACHE`, default
+  `kotlin-examples` in the user's cache folder) keeps each example's classes,
   diagnostics and exit code under a key of the compiler version, the pin
   table and lock, the file name, the code, the pins and the command. An
   unchanged example is not compiled again. The `content` workflow caches
@@ -407,8 +407,8 @@ trait (unchanged). Its data is in `crates/content/data/python-examples/`.
   environment. An undeclared `import fastapi` fails with
   `ModuleNotFoundError`, as the reader's would.
 - **The cache.** Environments are kept under
-  `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` (default: a folder in the system's
-  temporary folder), each keyed on a SHA-256 of a format tag, the uv
+  `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` (default: `python-examples` in the
+  user's cache folder), each keyed on a SHA-256 of a format tag, the uv
   release, the CPython release, the lock and the pin set. An environment is
   built in a folder of its own (`<key>.partial-<pid>-<n>`), marked `ready`
   and renamed; only a `ready` one is used, and read-only, so two runs at
@@ -835,7 +835,7 @@ test names and Cargo's filters match substrings.
   `GOMEMLIMIT`, `GOMAXPROCS` and `GOTRACEBACK`, with a plain value
   (`GOTRACEBACK=all go run dump.go`).
 - **The build cache** is `$LAMBDARIA_GO_EXAMPLES_CACHE` when set (the job
-  sets it and caches it), otherwise a folder in the system's temporary
+  sets it and caches it), otherwise `go-examples` in the user's cache
   folder, kept between runs: `GOCACHE` is its `build/` and `GOMODCACHE`
   its `mod/`. `go run` builds into it, so a second run rebuilds only what
   changed. `prepare` runs `go clean -testcache`, so a test example always
@@ -954,6 +954,15 @@ for the masters it changed. The other jobs skip the `golang_` tests.
   player does not see.
 - **A container per example:** slower, and one more image to pin, as for
   Rust.
+
+## Default cache folders (2026-12-22)
+
+The Python, Kotlin, Go and C# caches default to `<lang>-examples` under
+`lambdaria/` in the user's cache folder: `~/Library/Caches` on macOS,
+elsewhere `$XDG_CACHE_HOME` or `~/.cache`; without a usable home folder,
+the temporary folder. The temporary folder was the default before, but macOS
+deletes old files there one by one, which left environments half installed.
+The `LAMBDARIA_*_EXAMPLES_CACHE` variables still win, so CI is unchanged.
 
 ## C# (C6 Task 1, 2026-12-14)
 
@@ -1090,10 +1099,11 @@ A shell example can do anything its user can, so where it runs matters:
   profile or rc file. The folder is the working folder.
 - **Process group.** The example leads a process group of its own
   (`CommandExt::process_group(0)`), and after it ends, or at the 30 s
-  timeout, the whole group gets `SIGKILL` (`kill -s KILL -- -<pgid>`), so a
-  background job (`sleep 300 &`) does not outlive the run. Then the folder
-  is removed. No `unsafe` and no new dependency: the standard library and
-  the system's `kill`, `unshare`, `setpriv`, `id` and `mktemp`.
+  timeout, the whole group gets `SIGKILL` (the `kill_process_group` system
+  call, through the `rustix` crate), so a background job (`sleep 300 &`)
+  does not outlive the run. Then the folder is removed. No `unsafe`: the
+  standard library, `rustix` and the system's `unshare`, `setpriv`, `id` and
+  `mktemp`.
 - **Locally:** the tool refuses to run shell examples as root without the
   opt-in (so `sudo run-examples ... --track shell` refuses before anything
   runs), and refuses the opt-in when not root (only root can switch user).
@@ -1158,6 +1168,121 @@ test `neutral_bash_question_in_core_is_accepted` keeps it that way.
 - **Comparing stdout and stderr separately:** a terminal interleaves them,
   and the redirection lessons are about that order.
 
+## PHP (C7 Task 1, 2026-12-21)
+
+The runner of `php` blocks, `crates/content/src/run/php.rs` (`PhpRunner`).
+Its data is in `crates/content/data/php-examples/`; its integration tests use
+the prefix `php_`, run by the `php-examples` job of the `content` workflow.
+The `Runner` trait did not change.
+
+### The release and the version policy
+
+`php-version.toml` pins PHP **8.5.14**, the official image
+`php:8.5.14-cli-trixie` by digest, the exact list of modules `php -m` must
+print, the four extensions built on top of the image with
+`docker-php-ext-install` (`pdo_pgsql`, `pcntl`, `bcmath`, `intl`) and
+Composer **2.11.4** with the SHA-256 of its `composer.phar`. A missing or an
+extra module is an error. PHP always runs as `php -n -c php.ini`, with the
+committed `php.ini`: every error on stderr, `memory_limit = 128M`, UTC,
+`precision = 14`, `serialize_precision = -1`, no OPcache on the CLI, and the
+`extension=` lines.
+
+The release, the extensions, Composer, the lock, `php.ini` and
+`phpstan.neon` change only in a dedicated `chore(content):` pull request that
+reruns every PHP example, at most once per content milestone, except a
+security patch of the same minor release. Content pull requests never change
+them.
+
+### Pins, lock and the name check
+
+`composer.json` holds every package at an exact version and, in
+`extra.lambdaria-pins`, the namespaces each pin name allows; `composer.lock`
+holds each package's `dist` reference. `prepare` installs the lock once per
+run, after checking the hash of `composer.phar`, without scripts or plugins;
+only Composer's download cache survives between runs. An example's folder
+`ex-<index>/` has a `vendor` symlink to that install when the example has
+`deps`.
+
+The autoloader can load every installed class, so isolation is a check:
+`scan.php` reads each file with PHP's `PhpToken` and reports the qualified
+names, `require` targets and `new $class` sites. PHP's own names, the file's
+namespaces and the prefixes of its pins pass; anything else stops the run.
+A `new` with a name built at run time needs the comment `# dynamic-class` in
+`files.command`. The check reads names, not strings, so it keeps authors
+honest but is no sandbox.
+
+### Commands
+
+`php [-d name=value]{0,3} <file>`, `php -l <file>`,
+`vendor/bin/phpunit <file>Test.php [--filter name | --testdox]` and
+`vendor/bin/phpstan analyse --level <0-10|max> <file>`, with the `-d` names
+of [the content format](../content-format.md). The runner adds
+`--no-configuration --do-not-record-test-run-history` to PHPUnit and
+`--configuration`, `--no-progress` and `--memory-limit=512M` to PHPStan.
+PHPUnit exits with 1 for failures and 2 for errors.
+
+### Checks in `prepare`
+
+One `php -l` over every file (except lint examples and recorded parse
+errors). PHPStan at level 8 (`treatPhpDocTypesAsCertain: false`, no
+baseline) over run and test examples outside `php/php-fundamentals`: **one
+process per example**, in parallel, each with its own result cache. A single
+batch does not work, because examples declare the same class names. A finding
+fails that example, without running it.
+
+### Processes
+
+Each example leads a process group of its own, which gets `SIGKILL` when the
+example ends, fails or times out, so a `pcntl_fork` child does not outlive it.
+The kill is a system call (`rustix`): the PHP image has no `kill` program.
+
+### Environment, database and normalization
+
+The environment of PHP and Composer is built from a list (`env_clear`, then
+`PATH`, `HOME`, `LANG=C.UTF-8`, `TZ=UTC`, `NO_COLOR=1`; Composer adds its
+own `COMPOSER_*`), so nothing else of the machine or the job is visible to an
+example. An example with the `pdo-pgsql` pin gets a fresh database
+`ex_<index>`, dropped afterwards, as `DATABASE_URL`
+(`pgsql:host=...;port=...;dbname=ex_<index>`), `DB_USER` and `DB_PASSWORD`.
+
+Applied to the actual and the recorded output: absolute paths of the
+heading's file and of `vendor/` are removed; `object(Name)#3` becomes `#N`;
+`resource(5)` and `Resource id #5` become `N`; PHPUnit's closing line becomes
+`Time: 00:00, Memory: N MB`; the tried size of an exhausted memory limit
+becomes `N`. Blank lines at the start are dropped (PHP writes one before a
+message). PHP prints `Warning:` and `Fatal error:` without the `PHP ` prefix
+with these settings; the runner accepts both.
+
+The varies list takes `track = "php"`.
+
+### Job time
+
+On the `php-examples` job with the fixtures: 3 min 51 s with every cache
+empty, 1 min 53 s warm. The built extensions, the Cargo dependencies and
+Composer's downloads are cached; the job runs the tool from the debug build
+the tests already made.
+
+Per example, measured on 30 copies of one fixture per mode in the pinned
+image on 4 CPUs, warm: `php -l` 0.06 s, a run 0.27 s, PHPUnit 0.33 s, a
+database example 0.37 s, `phpstan analyse` 0.78 s (cold adds about 3 s per
+run, the Composer download). A full track of about 190 examples in the
+slowest mode alone projects to 2.5 minutes per language.
+
+### Alternatives rejected
+
+- **`shivammathur/setup-php` on the runner host:** it installs the newest
+  patch of a minor line, so the exact release cannot be pinned, and its
+  extension set follows its own builds.
+- **One `composer install` per pin set:** many installs per run for no gain;
+  the name check gives the same honesty with one.
+- **A container per example:** slower, and the job already runs inside the
+  pinned image.
+- **A framework skeleton (`laravel/laravel`) as a pin:** a whole app per
+  example and `artisan` in every output; the standalone components teach the
+  same ideas in one file.
+- **PHPBench for benchmark outputs:** a timing is not a fact; lessons print
+  counts instead.
+
 ## Links
 
 - Spec, section 7.1.
@@ -1171,6 +1296,8 @@ test `neutral_bash_question_in_core_is_accepted` keeps it that way.
   table, the lock and the batch compile driver.
 - `crates/content/data/python-examples/`: the uv and CPython pins, the pin
   table (dependency groups) and the lock.
+- `crates/content/data/php-examples/`: the PHP, image and Composer pins,
+  `php.ini`, the pin table, the lock and the name check.
 - `crates/content/data/js-ts-examples/`: the Node.js and npm pins, the
   pin table (`lambdariaPins` in `package.json`), the lock and the shared
   `tsconfig.json`, ESLint and Prettier configs.

@@ -385,7 +385,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "go"` accepted);
   - `crates/content/src/main.rs` (`--track go` in the parser, the usage text and the error message; the test that today expects `--track go` to fail is changed to expect success);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `go-content` tree, like the Rust one).
 - Modify `.github/workflows/content.yml`: the new job `go-examples`, `go` in the `scope` job of the CI path filter, the header comment, and `--skip golang_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "Go (C5 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -455,7 +455,7 @@ pub trait Runner {
   - **race reports:** the report keeps its structure (`WARNING: DATA RACE`, `Write at`/`Read at`/`Previous write at` lines, function names with file and line, `Goroutine N (running) created at:`, `Found N data race(s)`, `exit status 66`) with addresses and ids normalized as above.
 - **Stability gates.** Race mode and benchmark mode are kept only if their output is the same every time: the Dev runs each fixture 20 times in CI; if any normalized line differs, that mode is dropped, its outputs in lessons become `text` blocks without an output check, and the ADR says why. Scheduler-dependent outputs (which goroutine is reported first) are fixed in the fixtures by making one goroutine finish before the other starts racing, where the race detector still reports the race (its happens-before tracking does not need the accesses to overlap in time).
 - **The timeout.** 30 s per example **run** (`TIMEOUT`, as for the other runners). `go mod download` and the warm-up build of the standard library in `prepare` have their own limit, 10 minutes for the whole set. Builds count against the example's timeout only in compile-error and escape-analysis mode, where the build is the run.
-- **The build cache.** `GOCACHE` lives under `$LAMBDARIA_GO_EXAMPLES_CACHE` (default: a folder in the system's temporary folder), keyed implicitly by Go itself on toolchain and inputs, so a warm run rebuilds only changed examples. Two runs at once may share it (Go's cache is safe for concurrent use); the module cache is read-only after `prepare`.
+- **The build cache.** `GOCACHE` lives under `$LAMBDARIA_GO_EXAMPLES_CACHE` (default: `lambdaria/go-examples` in the user's cache folder), keyed implicitly by Go itself on toolchain and inputs, so a warm run rebuilds only changed examples. Two runs at once may share it (Go's cache is safe for concurrent use); the module cache is read-only after `prepare`.
 - **The database.** When an example's pins include `pgx`, the runner creates a fresh database `ex_<index>` with `psql` on the server of `DATABASE_URL`, passes its URL (`postgres://user:password@host:port/ex_<index>`) to the program as `DATABASE_URL`, and drops it afterwards. The Dev reuses the shared `psql`, `database_name` and `database_url` helpers (moved to `mod.rs` by an earlier runner, or moved here). Without `DATABASE_URL`, the run stops before the first build and names the example.
 - **The varies list.** An entry may say `track = "go"`. Entries without `track` still mean `java`.
 - **The other runners do not change.** `run-examples content --track java`, `--track rust` (and `--track kotlin`, `--track python`, `--track js-ts`, once merged) report the same counts and warnings as on `main`.
@@ -472,7 +472,7 @@ pub trait Runner {
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - `actions/cache` for `$LAMBDARIA_GO_EXAMPLES_CACHE`, keyed on `go.mod`, `go.sum` and the hash of the Go blocks' `meta.toml` files, with a restore key, so later runs start warm;
   - a "versions" step printing `go version`, `go env GOVERSION GOTOOLCHAIN` and `psql --version`;
-  - the Go runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored golang_`), then `run-examples content --track go --lang pt`, then `--lang en`;
+  - the Go runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_`), then `run-examples content --track go --lang pt`, then `--lang en`;
   - `timeout-minutes: 20`;
   - the other jobs skip the Go tests (`--skip golang_`). The test prefix is `golang_`, not `go_`, because cargo's filters match substrings and `go_` is inside other names (`cargo_status_lines_are_dropped`, any `algo_` test) (choice 23);
   - the existing path filters already cover `crates/content/data/**`; the `concurrency` group already cancels superseded PR runs.
@@ -531,7 +531,7 @@ pub trait Runner {
   - `missing_go_or_wrong_release_is_an_error`;
   - `pgx_pin_needs_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless Go at the pinned release (and `DATABASE_URL` for the database fixture) is present. `go-examples` runs them with `--ignored golang_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless Go at the pinned release (and `DATABASE_URL` for the database fixture) is present. `go-examples` runs them with `--ignored golang_`. They cover:
   - `golang_example_runs_and_matches` (a hello-world with `fmt.Printf`);
   - `golang_panic_example_matches` (an index out of range, with the normalized stack and `exit status 2`);
   - `golang_compile_error_matches` (`declared and not used`);
@@ -570,7 +570,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (with Go installed at the pinned release, for example from go.dev/dl):
   - `cargo test -p lambdaria-content --locked`;
   - `(cd crates/content/data/go-examples && go env GOVERSION && go mod verify && go mod tidy -diff)`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored golang_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::golang_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/go-content --track go --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track go`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
@@ -1197,7 +1197,7 @@ The counts are read from the C0 tagging table, as in C1–C3. The Conteúdo bot 
 
 **Files:**
 - Create `docs/manual-tests/c5-go-track.md`, the checklist below, rerun by QA Conteúdo whenever Go content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C5 · Go: done", lets the next track in the order take the freed slot, and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

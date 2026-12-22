@@ -3,12 +3,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/shared", "crates/server", "crates/client", "crates/content"]
-# Book ch. 14.3 (workspaces): `exclude` keeps a folder out of this
-# workspace. The project templates under templates/ are workspaces of their
-# own (their own Cargo.lock and dependencies), so the game's `cargo build`
-# and `cargo test --workspace` never compile them; CI builds them in a
-# separate job.
-exclude = ["templates"]
 
 # Values that member crates inherit with `field.workspace = true`.
 [workspace.package]
@@ -22,6 +16,18 @@ repository = "https://github.com/e-manuelb/lambdaria"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Book ch. 14.1 (release profiles): `cargo build` and `cargo test` use the
+# `dev` profile (`test` inherits it). Full debug information is most of what
+# fills `target/`: our own crates keep only the line tables, which is what a
+# panic backtrace needs to name the file and the line, and dependencies
+# (matched by `"*"`, see below) keep none. To step through variables in a
+# debugger, run with `CARGO_PROFILE_DEV_DEBUG=true`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # Book ch. 14 (release profiles): a profile is a set of compiler settings;
 # `--release` picks `release`. The browser client ships as WebAssembly,

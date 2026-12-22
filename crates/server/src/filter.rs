@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn filtered_name_is_refused() {
-        // The profile route refuses these (see `tests/profile.rs`); names
+        // The profile route refuses these (see `tests/it/profile.rs`); names
         // are checked word by word, with `_ - .` and spaces between.
         for name in [
             "idiota",

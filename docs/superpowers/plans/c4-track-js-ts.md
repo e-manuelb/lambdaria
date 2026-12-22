@@ -380,7 +380,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "js-ts"` accepted);
   - `crates/content/src/main.rs` (`--track js-ts` in the parser, the usage text and the error message);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `js-ts-content` tree, like the Rust one, with both `javascript` and `typescript` blocks).
 - Modify `.github/workflows/content.yml`: the new job `js-ts-examples`, the header comment, and `--skip js_ts_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "JavaScript/TypeScript (C4 Task 1, <date>)" (choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -463,7 +463,7 @@ pub trait Runner {
   - the same pinned `postgres` service image and health check as `rust-examples`, with `DATABASE_URL` set the same way;
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - a "versions" step printing `node --version`, `npm --version`, the pinned `tsc --version` and `psql --version`;
-  - the JS/TS runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_`), then `run-examples content --track js-ts --lang pt`, then `--lang en`;
+  - the JS/TS runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::js_ts_`), then `run-examples content --track js-ts --lang pt`, then `--lang en`;
   - `timeout-minutes: 20`;
   - the other jobs skip the `js_ts_` tests (`--skip js_ts_`), as `java-examples` skips the Rust ones.
 - **Fits the content-only CI path filter.** The path-filter task (ahead of this one in the Dev's queue) makes a content-only PR run only `check content`, `check-quiz` and the examples job of the language it touches. `js-ts-examples` joins that rule: it runs when the diff touches `content/js-ts/**`, any content file that holds a `javascript` or `typescript` block (the core variants), `crates/content/src/run/**`, `crates/content/data/js-ts-examples/**` or `content.yml`, and on every push to `main` the filter already runs in full. The Dev follows the exact mechanism that task chose and adds the `js-ts` entry the same way the other languages have theirs; a C4 content PR must not start the Java, Rust, Kotlin or Python jobs.
@@ -519,7 +519,7 @@ pub trait Runner {
   - `pg_pin_needs_database_url`;
   - `type_stripping_needs_no_flag_or_warning`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless the pinned Node (and `DATABASE_URL` for the database fixture) is present. `js-ts-examples` runs them with `--ignored js_ts_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless the pinned Node (and `DATABASE_URL` for the database fixture) is present. `js-ts-examples` runs them with `--ignored js_ts_`. They cover:
   - `js_ts_javascript_example_runs_and_matches` (an ES module with a template literal);
   - `js_ts_typescript_example_runs_and_matches` (an annotated function run by type stripping);
   - `js_ts_uncaught_error_matches` (a `TypeError` from reading a property of `undefined`, with Node's source line and caret);
@@ -557,7 +557,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (with the pinned Node installed, for example through a version manager reading `crates/content/data/js-ts-examples/.node-version`):
   - `cargo test -p lambdaria-content --locked`;
   - `(cd crates/content/data/js-ts-examples && npm ci --ignore-scripts && npx tsc --version)`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::js_ts_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/js-ts-content --track js-ts --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track js-ts`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
@@ -1110,7 +1110,7 @@ The counts are read from the C0 tagging table, as in C1–C3. The Conteúdo bot 
 
 **Files:**
 - Create `docs/manual-tests/c4-js-ts-track.md`, the checklist below, rerun by QA Conteúdo whenever JS/TS content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C4 · JS/TS: done", keeps the owner's track order (Go next), and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

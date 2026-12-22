@@ -339,7 +339,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (an optional `track` key);
   - `crates/content/src/main.rs` (`--track`);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/`.
 - Modify `.github/workflows/content.yml`.
 - Create `docs/adr/034-per-language-example-runners.md`, and add its row to `docs/adr/README.md`.
@@ -445,7 +445,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
   - `timeout_applies_to_run_not_build`;
   - `missing_toolchain_is_an_error`.
   
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless the pinned toolchain (and `DATABASE_URL` for the sqlx fixture) is present. `content.yml` runs them with `--ignored`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless the pinned toolchain (and `DATABASE_URL` for the sqlx fixture) is present. `content.yml` runs them with `--ignored`. They cover:
   - `rust_example_runs_and_matches`;
   - `rust_compile_error_matches`;
   - `rust_test_mode_matches`;
@@ -957,7 +957,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   4. `should_panic(expected)`, tests that return `Result`, `#[ignore]`;
   5. extra: doc tests and test filters.
 - **Traps:** a test with no assertion. **Incidents:** a CI log where ignored tests never run.
-- **See it in:** `crates/content/tests/`; the `#[ignore]` tests in `crates/content/tests/run.rs`.
+- **See it in:** `crates/content/tests/`; the `#[ignore]` tests in `crates/content/tests/it/run.rs`.
 - **Rust Book:** ch. 11.
 
 **Task 35 · 02 `rust-cargo-workspaces`**
@@ -1138,7 +1138,7 @@ The counts are read from the C0 tagging table. The Conteúdo bot confirms them a
 
 **Files:**
 - Create `docs/manual-tests/c1-rust-track.md`, the checklist below, rerun by QA whenever Rust content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md`.
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md`.
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 becomes "C1 · Rust: done", keeps the owner's track order (Kotlin next), and links the manual test.
 
 **Staging checklist (QA, on the recorded SHA):**

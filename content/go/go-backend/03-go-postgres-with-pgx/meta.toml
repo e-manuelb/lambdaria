@@ -1,0 +1,140 @@
+id = "go-postgres-with-pgx"
+order = 3
+techniques = ["placeholders-never-formatted-sql", "commit-a-use-case-in-one-transaction", "put-a-deadline-on-every-query"]
+topic = "backend"
+
+[npc_look]
+skin = "#c68642"
+hair = "#3b3b3b"
+shirt = "#2f6f8f"
+pants = "#3a2f2a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["relational-sql", "go-context-and-cancellation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conectar.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "sem_servidor.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters]]
+index = 2
+prerequisites = ["go-wrapping-and-inspecting-errors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "buscar.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "dado.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "armadilha_sql.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_ausente.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "listar.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "transferir.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "incidente_pool.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["orm-jpa-n1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "prazo.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "contar.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "incidente_consultas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "padrao.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]
+
+[[chapters.files]]
+name = "migrar.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]

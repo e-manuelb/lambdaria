@@ -368,7 +368,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Modify:
   - `crates/content/src/varies.rs` (`track = "c-cpp"` accepted);
   - `crates/content/src/main.rs` (`--track c-cpp` in the parser, the usage text and the error message; a test that expects `--track c-cpp` to fail is changed to expect success);
-  - `crates/content/tests/run.rs`;
+  - `crates/content/tests/it/run.rs`;
   - synthetic fixtures under `crates/content/tests/fixtures/` (a `c-cpp-content` tree, like the Go one).
 - Modify `.github/workflows/content.yml` and `.github/scripts/content-scope.sh` (with its test): the new job `c-cpp-examples`, `c-cpp` in `TRACKS` and in the track pattern, its two outputs in the `scope` job, the header comment, and `--skip ccpp_` in the other jobs' test steps.
 - Update `docs/adr/034-per-language-example-runners.md` with a dated section "C and C++ (C8 Task 1, <date>)" (Choice 11), and its row text in `docs/adr/README.md` if the title changes.
@@ -446,7 +446,7 @@ pub trait Runner {
   - the repository's Rust toolchain and `Swatinem/rust-cache`, to build the content tool;
   - `actions/cache` for `$LAMBDARIA_C_CPP_EXAMPLES_CACHE` (built binaries and downloaded headers), keyed on `toolchain.toml`, `pins.toml`, `.clang-format` and the hash of the content's `meta.toml` files, with a restore key;
   - a "versions" step printing `clang --version`, `clang-tidy --version`, `valgrind --version`, `pkg-config --modversion libpq` and `psql --version`;
-  - the runner's integration tests (`cargo test -p lambdaria-content --locked --test run -- --ignored ccpp_`), then `run-examples content --track c-cpp --lang pt`, then `--lang en`, each with `--masters "$MASTERS"` when set;
+  - the runner's integration tests (`cargo test -p lambdaria-content --locked --test it -- --ignored run::ccpp_`), then `run-examples content --track c-cpp --lang pt`, then `--lang en`, each with `--masters "$MASTERS"` when set;
   - `timeout-minutes: 25`;
   - the other jobs skip these tests (`--skip ccpp_`). The prefix is `ccpp_`, not `c_` or `cpp_`, because cargo's filters match substrings and `c_` is inside many names (`basic_`, `sync_`, `generic_`) (Choice 23);
   - the existing path filters already cover `crates/content/data/**`; the `concurrency` group already cancels superseded PR runs.
@@ -496,7 +496,7 @@ pub trait Runner {
   - `missing_or_wrong_toolchain_is_an_error`;
   - `libpq_dep_needs_database_url`.
 
-  The runs themselves are integration tests in `tests/run.rs`, `#[ignore]` unless the pinned toolchain (and `DATABASE_URL` for the database fixture) is present. `c-cpp-examples` runs them with `--ignored ccpp_`. They cover:
+  The runs themselves are integration tests in `tests/it/run.rs`, `#[ignore]` unless the pinned toolchain (and `DATABASE_URL` for the database fixture) is present. `c-cpp-examples` runs them with `--ignored run::ccpp_`. They cover:
   - `ccpp_c_example_runs_and_matches` (a `printf` hello);
   - `ccpp_cpp_example_runs_and_matches` (`std::println` with a vector);
   - `ccpp_asan_heap_use_after_free_matches`;
@@ -534,7 +534,7 @@ pub trait Runner {
 - **Commands QA Lambdaria runs from a clean checkout** (on x86-64 Linux, Ubuntu 24.04 or its container, with the pinned LLVM archive extracted and on `PATH`, and `valgrind libpq-dev pkg-config` installed):
   - `cargo test -p lambdaria-content --locked`;
   - `clang --version` matches `toolchain.toml`;
-  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test run -- --ignored ccpp_`;
+  - with `DATABASE_URL` set to a local PostgreSQL: `cargo test -p lambdaria-content --locked --test it -- --ignored run::ccpp_`;
   - `cargo run -p lambdaria-content --release --locked -- run-examples crates/content/tests/fixtures/c-cpp-content --track c-cpp --lang en`, which reports every fixture as matching;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track c-cpp`, which reports 0 examples and passes;
   - `cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt`, with the same summary as `main`.
@@ -1152,7 +1152,7 @@ The counts are read from the C0 tagging table, as in C1–C5. The Conteúdo bot 
 
 **Files:**
 - Create `docs/manual-tests/c8-c-cpp-track.md`, the checklist below, rerun by QA Conteúdo whenever C/C++ content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C8 · C/C++: done", and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

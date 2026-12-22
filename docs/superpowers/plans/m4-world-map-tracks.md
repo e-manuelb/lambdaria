@@ -93,7 +93,7 @@
 **Not visual:** QA only. M3 gaps (board row 442), needed by M4's dock panel and arena.
 
 **Files:**
-- Modify `crates/shared/src/protocol.rs`, `crates/shared/src/progress.rs` (a pure `newly_opened(outline, before, after) -> BTreeSet<IslandRef>`), `crates/server/src/boss.rs`, `crates/server/src/auth/routes.rs` (claim), `crates/server/src/rooms.rs` (a notice to the seat holder); tests in `crates/server/tests/boss.rs`, `receipts.rs`; a dated note in `docs/adr/031-progress-unlocking-review-receipts.md`.
+- Modify `crates/shared/src/protocol.rs`, `crates/shared/src/progress.rs` (a pure `newly_opened(outline, before, after) -> BTreeSet<IslandRef>`), `crates/server/src/boss.rs`, `crates/server/src/auth/routes.rs` (claim), `crates/server/src/rooms.rs` (a notice to the seat holder); tests in `crates/server/tests/it/boss.rs`, `receipts.rs`; a dated note in `docs/adr/031-progress-unlocking-review-receipts.md`.
 
 **Interfaces:**
 - `ServerMsg::IslandOpened { island: IslandRef }`, one per island a victory opened, after the `Progress` frame (guests: after `BossOver`).
@@ -116,7 +116,7 @@
 **Not visual:** QA only (the client shows them in Task 15). M3 gap (board row 442).
 
 **Files:**
-- Modify `crates/shared/src/study.rs` (`BossView`, `BossLines`), `crates/shared/src/protocol.rs`, `crates/content/src/view.rs` or the assessment builder (wherever the boss's lines and ticket fields are read; the Dev checks the quiz format of ADR 015), `crates/server/src/boss.rs`; tests in `crates/server/tests/boss.rs`; a dated note in `docs/adr/033-solo-boss-battle.md`.
+- Modify `crates/shared/src/study.rs` (`BossView`, `BossLines`), `crates/shared/src/protocol.rs`, `crates/content/src/view.rs` or the assessment builder (wherever the boss's lines and ticket fields are read; the Dev checks the quiz format of ADR 015), `crates/server/src/boss.rs`; tests in `crates/server/tests/it/boss.rs`; a dated note in `docs/adr/033-solo-boss-battle.md`.
 
 **Interfaces:**
 - `BossStarted` gains `lines: Option<BossLines { start, phase2, defeat, victory }>` in the player's language.
@@ -143,7 +143,7 @@
 **Visual** (texts in the backpack's reviews tab and the review's ending). Done also needs "Designer approved the PR head" (same SHA as QA). Reference: `m3-backpack-review` (already approved). M3 gap (board row 442). **Not on the critical path:** if M4 runs long, this task moves to the next plan.
 
 **Files:**
-- Modify `crates/shared/src/progress.rs` / `study.rs`, `crates/server/src/progress.rs`, `study.rs`; `crates/client/src/ui/backpack.rs`, `ui/review.rs`, both `main.ftl` (keys already in the M3 reference); tests in `crates/server/tests/review.rs` and the client's unit tests.
+- Modify `crates/shared/src/progress.rs` / `study.rs`, `crates/server/src/progress.rs`, `study.rs`; `crates/client/src/ui/backpack.rs`, `ui/review.rs`, both `main.ftl` (keys already in the M3 reference); tests in `crates/server/tests/it/review.rs` and the client's unit tests.
 
 **Interfaces:**
 - `ProgressView` gains `reviews_late: BTreeMap<MasterId, u16>` (days late, 0 = due today; `#[serde(default)]`); `reviews_due` stays for older clients.
@@ -221,7 +221,7 @@
 **Not visual:** QA only (WebSocket test client). Tests use a fixture plaza with a dock (`crates/server/tests/fixtures/plaza-dock.map`); the real plaza gets its boat in Task 10.
 
 **Files:**
-- Modify `crates/server/src/rooms.rs` (places per plaza instance), `room.rs` (`Command::Sail`, gated `UseDoor`), `ws.rs` (`Sail`, the access check with the connection's progress), `chat.rs` (`room_key` with the place, e.g. `island:java/jvm:pt:1`), `limit.rs`; tests in `crates/server/tests/world.rs`; dated note in `docs/adr/020-interiors-as-rooms.md`; complete ADR 040.
+- Modify `crates/server/src/rooms.rs` (places per plaza instance), `room.rs` (`Command::Sail`, gated `UseDoor`), `ws.rs` (`Sail`, the access check with the connection's progress), `chat.rs` (`room_key` with the place, e.g. `island:java/jvm:pt:1`), `limit.rs`; tests in `crates/server/tests/it/world.rs`; dated note in `docs/adr/020-interiors-as-rooms.md`; complete ADR 040.
 
 **Behavior:**
 - **Rooms.** A plaza instance keeps its places in a `BTreeMap<Place, Interior>`; an island or arena room opens on its first entry, speaks the plaza's language, counts in the plaza's cap, and is dropped with the plaza (ADR 020's rules).
@@ -244,7 +244,7 @@
 **Not visual:** QA only. Only if open question 13 is accepted; otherwise it leaves the plan.
 
 **Files:**
-- Modify `crates/server/src/ws.rs` (after an accepted `Sail`), `crates/server/src/auth/profile.rs` (or wherever `/me`'s track is written); `crates/client/src/api.rs`; tests in `crates/server/tests/world.rs`.
+- Modify `crates/server/src/ws.rs` (after an accepted `Sail`), `crates/server/src/auth/profile.rs` (or wherever `/me`'s track is written); `crates/client/src/api.rs`; tests in `crates/server/tests/it/world.rs`.
 
 **Behavior:**
 - An accepted `Sail` to an island of a language track (not the core) sets the account's track to it, with no migration (the M2 column). `/me` and the next chapter's code variants follow (M3 choice 13, ADR 035). The core leaves it unchanged. Guests: nothing stored on the server.
@@ -431,7 +431,7 @@
 **Visual.** Done also needs "Designer approved the PR head" (same SHA as QA). Reference: Task 1 (generic layout). Only if open question 12 is accepted.
 
 **Files:**
-- Create `crates/shared/maps/island_generic.map`, `arena_generic.map`; modify `crates/shared/src/world.rs` (`map_of` for every other island), `crates/client/src/render/topdown/palette.rs` (a biome tint per track and for the core); tests in `crates/shared/src/map/tests.rs` and `crates/server/tests/world.rs`.
+- Create `crates/shared/maps/island_generic.map`, `arena_generic.map`; modify `crates/shared/src/world.rs` (`map_of` for every other island), `crates/client/src/render/topdown/palette.rs` (a biome tint per track and for the core); tests in `crates/shared/src/map/tests.rs` and `crates/server/tests/it/world.rs`.
 
 **Behavior:**
 - Every island in the outline without its own map uses the generic island and arena, tinted by its track's biome (spec 6.1, no logos). The room is still per island (`Place` carries the island), so two generic islands never share a room.

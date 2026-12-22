@@ -52,6 +52,12 @@ role = "example"
 lang = "kotlin"
 command = 'kotlinc subida.kt -include-runtime -d subida.jar && java -jar subida.jar'
 
+[[chapters.files]]
+name = "incidente-deposito.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 
@@ -78,6 +84,12 @@ name = "caminho_de_classes.kt"
 role = "example"
 lang = "kotlin"
 command = 'kotlinc caminho_de_classes.kt -include-runtime -d caminho_de_classes.jar && java -jar caminho_de_classes.jar'
+
+[[chapters.files]]
+name = "incidente-mapas.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
 
 [[chapters]]
 index = 4

@@ -1,0 +1,7 @@
+# The PHPStan configuration every PHP example is analysed with (ADR 034,
+# "PHP"). No baseline: a finding is fixed in the example.
+parameters:
+    level: 8
+    treatPhpDocTypesAsCertain: false
+    parallel:
+        maximumNumberOfProcesses: 1

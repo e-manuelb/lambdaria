@@ -35,13 +35,16 @@ study material.
 - data export and account deletion from the account menu, chat messages
   deleted after 30 days, and privacy policy and terms pages (drafts, not yet
   reviewed by a lawyer);
-- lessons: the 128 masters of the core and Java tracks, in Portuguese and
+- lessons: the masters of the core and language tracks, in Portuguese and
   English, are imported into PostgreSQL on deploy and served to the game.
   You open the Lessons catalog, talk to a master and study chapter by
   chapter in a pixel-art IDE with notes, side panels and a "Run" terminal
   ([how to run it with lessons](CONTRIBUTING.md#run-the-game-with-lessons)).
   The questions, traps and bosses are in a private repository, so a local
   game is lessons only;
+- the Workshop of build mode: players with an account solve short Python
+  exercises and run their visible tests in the browser; nothing is sent to
+  the server ([how to add one](docs/build-mode.md#add-a-workshop-exercise));
 - CI on every pull request, and an automatic deploy of `main` to staging.
 
 Live staging build: **<https://staging.lambdaria.dev>**
@@ -88,6 +91,13 @@ delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md))
   algorithms and more) and the Java track are lessons today; Rust, Kotlin,
   Python, JavaScript/TypeScript, Go, Ruby, C#, C/C++ and PHP are
   planned (Swift moved to after v1, 2026-12-14) (spec section 7).
+- **Build mode** (partly real): the Workshop has Python exercises (see
+  Status). Projects built stage by stage in a repository of your own, and
+  incidents to fix in them, are open for the Rust track, from the
+  [Rust template](https://github.com/lambdaria/lambdaria-project-rust); no
+  other track has a project yet
+  ([contributor guide](docs/build-mode.md),
+  [spec](docs/superpowers/specs/2026-12-13-build-mode-design.md)).
 - **Social play** (planned): friends, quiz duels, studying together and group
   boss battles (spec section 8). GitHub login, chat, mute, block and report
   are already real (see Status).

@@ -648,7 +648,7 @@ Career needs no batch: its EN comes from the Atlas (Task 7). Task 7's QA review 
 
 **Files:**
 - `content/i18n.toml`: every island is listed, and the file says EN is complete for all of C0.
-- Update `content/README.md`: the tree, the counts, and attribution ("converted from the Atlas RPG by its author").
+- Update `content/README.md`: the tree and attribution ("converted from the Atlas RPG by its author").
 - Update `AGENTS.md` (the layout table: `crates/content`, `content/` no longer "planned").
 - Update `CHANGELOG.md` and `docs/superpowers/plans/2026-12-03-roadmap.md` (C0 → done).
 - Update `docs/adr/003-content-in-git-imported-to-postgres.md` (Consequences: the lesson files and the converter exist now; the importer is still M3).

@@ -124,7 +124,8 @@
 //!   `private`, `not-yours`, `wrong-template`, `already-linked`,
 //!   `no-project-for-track`), `linked`, `checking`, `too-soon`, `busy`,
 //!   `relink`, `unlink-confirm`, `visible-on`, `complete`, `workshop-only`
-//!   (a Python player), `oncall` (a catalog with no incident) or
+//!   (a Python player), `workshop-<state>` (M4.5 Task 17, see
+//!   `workshop_demo`), `oncall` (a catalog with no incident) or
 //!   `oncall-<state>` (M4.5 Task 20, see `oncall_demo`); `no-project-java` is a Java player
 //!   while only Rust has a project file. `hud` shows the HUD with the Project button and no panel;
 //!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
@@ -1620,7 +1621,7 @@ pub fn has_build_demo(query: &str) -> bool {
     param(query, "build").is_some()
 }
 
-/// The `?build=` view (M4.5 Task 10): the screen, the workshop tracks and
+/// The `?build=` view (M4.5 Task 10): the screen, the workshop's state and
 /// how the panel opens (`None`: it stays closed). `now` is the browser's
 /// clock in unix seconds, for the "try again at" times. `None` without
 /// `?build=`, and for `guest`, which changes nothing.
@@ -1630,7 +1631,7 @@ pub fn build_demo(
     lang: Lang,
 ) -> Option<(
     lambdaria_shared::build::BuildScreen,
-    Vec<Track>,
+    Option<WorkshopDemo>,
     Option<crate::ui::build::Start>,
 )> {
     use crate::build::utc_text;
@@ -1647,7 +1648,16 @@ pub fn build_demo(
         .strip_prefix("oncall-")
         .and_then(|state| oncall_demo(state, lang))
     {
-        return Some((screen, Vec::new(), Some(start)));
+        return Some((screen, None, Some(start)));
+    }
+    if let Some(state) = state.strip_prefix("workshop-")
+        && let Some(demo) = workshop_demo(state, lang)
+    {
+        let start = Start {
+            tab: BuildTab::Workshop,
+            ..Start::default()
+        };
+        return Some((BuildScreen::default(), Some(demo), Some(start)));
     }
     let sha = || "4f2c9e1".to_string();
     // Stage n of the linked project: 0 and 1 passed, 2 failed, 3 passed
@@ -1698,35 +1708,27 @@ pub fn build_demo(
         ..Start::default()
     };
     let (screen, workshop, start) = match state {
-        "hud" => (not_linked, Vec::new(), None),
-        "none" => (not_linked, Vec::new(), Some(Start::default())),
-        "none-filled" => (not_linked, Vec::new(), Some(typed(mine, LinkPhase::Idle))),
-        "linking" => (
-            not_linked,
-            Vec::new(),
-            Some(typed(mine, LinkPhase::Linking)),
-        ),
+        "hud" => (not_linked, None, None),
+        "none" => (not_linked, None, Some(Start::default())),
+        "none-filled" => (not_linked, None, Some(typed(mine, LinkPhase::Idle))),
+        "linking" => (not_linked, None, Some(typed(mine, LinkPhase::Linking))),
         "bad-url" => (
             not_linked,
-            Vec::new(),
+            None,
             Some(refused("github.com/lia-dev", LinkRefused::BadUrl)),
         ),
         "not-found" => (
             not_linked,
-            Vec::new(),
+            None,
             Some(refused(
                 "https://github.com/lia-dev/tickets-rsut",
                 LinkRefused::NotFound,
             )),
         ),
-        "private" => (
-            not_linked,
-            Vec::new(),
-            Some(refused(mine, LinkRefused::Private)),
-        ),
+        "private" => (not_linked, None, Some(refused(mine, LinkRefused::Private))),
         "not-yours" => (
             not_linked,
-            Vec::new(),
+            None,
             Some(refused(
                 "https://github.com/rafa-dev/tickets-rust",
                 LinkRefused::NotYours,
@@ -1734,7 +1736,7 @@ pub fn build_demo(
         ),
         "wrong-template" => (
             not_linked,
-            Vec::new(),
+            None,
             Some(refused(
                 "https://github.com/lia-dev/my-api",
                 LinkRefused::WrongTemplate {
@@ -1744,59 +1746,59 @@ pub fn build_demo(
         ),
         "already-linked" => (
             not_linked,
-            Vec::new(),
+            None,
             Some(refused(mine, LinkRefused::AlreadyLinked)),
         ),
         "no-project-for-track" => (
             not_linked,
-            Vec::new(),
+            None,
             Some(refused(mine, LinkRefused::NoProjectForTrack)),
         ),
-        "linked" => (linked(false, false), Vec::new(), Some(Start::default())),
+        "linked" => (linked(false, false), None, Some(Start::default())),
         "checking" => (
             linked(false, false),
-            Vec::new(),
+            None,
             Some(checking(CheckPhase::Checking)),
         ),
         "too-soon" => (
             linked(false, false),
-            Vec::new(),
+            None,
             Some(checking(CheckPhase::Refused(CheckRefused::TooSoon {
                 retry_at: utc_text(now + 120),
             }))),
         ),
         "busy" => (
             linked(false, false),
-            Vec::new(),
+            None,
             Some(checking(CheckPhase::Refused(CheckRefused::GitHubBusy {
                 retry_at: utc_text(now + 1800),
             }))),
         ),
         "relink" => (
             linked(false, false),
-            Vec::new(),
+            None,
             Some(checking(CheckPhase::Refused(CheckRefused::Relink))),
         ),
         "unlink-confirm" => (
             linked(false, false),
-            Vec::new(),
+            None,
             Some(Start {
                 confirm: true,
                 ..Start::default()
             }),
         ),
-        "visible-on" => (linked(false, true), Vec::new(), Some(Start::default())),
-        "complete" => (linked(true, false), Vec::new(), Some(Start::default())),
+        "visible-on" => (linked(false, true), None, Some(Start::default())),
+        "complete" => (linked(true, false), None, Some(Start::default())),
         // The player's Java track has no project file; only Rust has one.
-        "no-project-java" => (not_linked, Vec::new(), Some(Start::default())),
+        "no-project-java" => (not_linked, None, Some(Start::default())),
         "workshop-only" => (
             BuildScreen::default(),
-            vec![Track::Python],
+            workshop_demo("list", lang),
             Some(Start::default()),
         ),
         "oncall" => (
             linked(false, false),
-            Vec::new(),
+            None,
             Some(Start {
                 tab: BuildTab::OnCall,
                 ..Start::default()
@@ -1805,12 +1807,157 @@ pub fn build_demo(
         // The account menu's build section (M4.5 Task 11), with
         // `&social&account` to open the menu: no insignia yet, one (the
         // link hidden), or all eleven (the link shown).
-        "profile-0" => (profile_screen(0, false, false), Vec::new(), None),
-        "profile-1" => (profile_screen(1, false, false), Vec::new(), None),
-        "profile-all" => (profile_screen(9, true, true), Vec::new(), None),
+        "profile-0" => (profile_screen(0, false, false), None, None),
+        "profile-1" => (profile_screen(1, false, false), None, None),
+        "profile-all" => (profile_screen(9, true, true), None, None),
         _ => return None,
     };
     Some((screen, workshop, start))
+}
+
+/// A made-up state of the workshop (M4.5 Task 17).
+pub struct WorkshopDemo {
+    pub track: Track,
+    pub lang: Lang,
+    pub shelf: crate::workshop::panel::Shelf,
+    pub card: Option<crate::ui::workshop::Card>,
+    pub opened: Option<crate::ui::workshop::Opened>,
+    /// What the player typed in the open exercise.
+    pub code: Option<String>,
+    pub run: crate::workshop::panel::RunState,
+    /// The open exercise is marked as done.
+    pub done: bool,
+}
+
+/// `?build=workshop-<state>`: `list`, `empty`, `loading`, `offline`, the
+/// download card (`ask`, `downloading`, `download-failed`) or an exercise
+/// (`ide`, `running`, `pass`, `done`, `fail`, `fail-long`, `error`,
+/// `timeout`, `reload-failed`). Nothing is fetched or run for them.
+fn workshop_demo(state: &str, lang: Lang) -> Option<WorkshopDemo> {
+    use crate::content::ContentError;
+    use crate::ui::workshop::{Card, Opened, Phase};
+    use crate::workshop::panel::{Ended, RunState, Shelf};
+    use lambdaria_shared::workshop::{ExerciseView, RunOutcome, Runtime};
+
+    // The first two of the test exercises.
+    let exercise = |id: &str, title: &str, text: &str, start: &str, tests: &str| ExerciseView {
+        id: id.to_string(),
+        island: IslandRef::new(Track::Python, "python-basics").expect("a kebab-case id"),
+        runtime: Runtime::Python,
+        statement: format!("# {title}\n\n{text}\n"),
+        start: start.to_string(),
+        tests: tests.to_string(),
+    };
+    let pick = |pt: &'static str, en: &'static str| match lang {
+        Lang::Pt => pt,
+        Lang::En => en,
+    };
+    let list = vec![
+        exercise(
+            "ticket-total",
+            pick("Total dos ingressos", "Ticket total"),
+            pick(
+                "Escreva `total(prices)`: a soma dos preços, em centavos.",
+                "Write `total(prices)`: the sum of the prices, in cents.",
+            ),
+            "def total(prices):\n    raise NotImplementedError\n",
+            "def test_adds_the_prices():\n    assert total([1500, 2500]) == 4000\n",
+        ),
+        exercise(
+            "seat-label",
+            pick("Etiqueta do assento", "Seat label"),
+            "`seat_label(row, seat)`",
+            "def seat_label(row, seat):\n    return f\"{row}-{seat}\"\n",
+            "def test_two_digit_seats_stay():\n    assert seat_label(\"B\", 12) == \"B-12\"\n",
+        ),
+    ];
+    let opened = Opened {
+        track: Track::Python,
+        index: 0,
+        exercise: list[0].clone(),
+    };
+    let code = "def total(prices):\n    return sum(prices)\n".to_string();
+    let mut demo = WorkshopDemo {
+        track: Track::Python,
+        lang,
+        shelf: Shelf::Ready(list),
+        card: None,
+        opened: None,
+        code: Some(code.clone()),
+        run: RunState::Idle,
+        done: false,
+    };
+    let card = |phase| {
+        Some(Card {
+            phase,
+            then: opened.clone(),
+        })
+    };
+    let fail = |message: &str| {
+        Ended::Outcome(RunOutcome::Fail {
+            test: "test_adds_the_prices".to_string(),
+            message: message.to_string(),
+            failed: 1,
+            total: 4,
+        })
+    };
+    let ended = match state {
+        "list" => return Some(demo),
+        "empty" => {
+            demo.shelf = Shelf::Ready(Vec::new());
+            return Some(demo);
+        }
+        "loading" => {
+            demo.shelf = Shelf::Loading;
+            return Some(demo);
+        }
+        "offline" => {
+            demo.shelf = Shelf::Failed(ContentError::Network);
+            return Some(demo);
+        }
+        "ask" => {
+            demo.card = card(Phase::Ask);
+            return Some(demo);
+        }
+        "downloading" => {
+            demo.card = card(Phase::Loading(4_300_000));
+            return Some(demo);
+        }
+        "download-failed" => {
+            demo.card = card(Phase::Failed);
+            return Some(demo);
+        }
+        "ide" => {
+            demo.opened = Some(opened);
+            demo.code = None;
+            return Some(demo);
+        }
+        "running" => {
+            demo.opened = Some(opened);
+            demo.run = RunState::Running;
+            return Some(demo);
+        }
+        "pass" => Ended::Outcome(RunOutcome::Pass { total: 4 }),
+        "done" => {
+            demo.done = true;
+            Ended::Outcome(RunOutcome::Pass { total: 4 })
+        }
+        "fail" => fail("assert total([1500, 2500]) == 4000"),
+        "fail-long" => fail(&format!(
+            "assert total([{}]) == {}",
+            "1500, ".repeat(20),
+            "123456789".repeat(8)
+        )),
+        "error" => Ended::Outcome(RunOutcome::Error {
+            message: "NameError: name 'prise' is not defined".to_string(),
+        }),
+        "timeout" => Ended::Outcome(RunOutcome::Timeout),
+        "reload-failed" => Ended::LoadFailed,
+        _ => return None,
+    };
+    demo.opened = Some(opened);
+    demo.run = RunState::Ended { code, ended };
+    Some(demo)
 }
 
 /// The account's track in a `?build=` view: Java for `no-project-java`
@@ -1819,7 +1966,7 @@ pub fn build_demo(
 pub fn build_demo_track(query: &str) -> Option<Track> {
     match param(query, "build")? {
         "no-project-java" => Some(Track::Java),
-        "workshop-only" => Some(Track::Python),
+        state if state.starts_with("workshop-") => Some(Track::Python),
         _ => None,
     }
 }
@@ -2100,9 +2247,13 @@ pub fn install_workshop_hook() {
     };
     let hook = Closure::<dyn Fn(String, String) -> Promise>::new(|code: String, tests: String| {
         future_to_promise(async move {
-            let outcome = crate::workshop::run_python(&code, &tests).await;
-            let json = serde_json::to_string(&outcome).unwrap_or_default();
-            Ok(JsValue::from_str(&json))
+            match crate::workshop::run_python(&code, &tests).await {
+                Ok(outcome) => {
+                    let json = serde_json::to_string(&outcome).unwrap_or_default();
+                    Ok(JsValue::from_str(&json))
+                }
+                Err(failed) => Err(JsValue::from_str(&failed.0)),
+            }
         })
     });
     // The hook lives as long as the page, so its closure is handed to JS

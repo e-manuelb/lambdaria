@@ -29,6 +29,7 @@ pub mod judge;
 pub mod mdline;
 pub mod panels;
 pub mod terminal;
+pub mod workshop;
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -52,15 +53,17 @@ use panels::panel_html;
 use terminal::{RUN_TICK_MS, Run, term_html};
 
 /// A tick: done.
-const CHECK_ICON: &str = r#"<path d="M5 12.5 10 17 19 7.5" style="stroke-width:3"/>"#;
+pub(crate) const CHECK_ICON: &str = r#"<path d="M5 12.5 10 17 19 7.5" style="stroke-width:3"/>"#;
 /// A small filled square: the current file.
 const SQUARE_ICON: &str =
     r#"<rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/>"#;
-const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
+pub(crate) const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
 pub(crate) const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
-const FILES_ICON: &str = r#"<path d="M3.5 6.5h6l2 2h9V19h-17z"/>"#;
-const NOTES_ICON: &str = r#"<path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>"#;
-const TERM_ICON: &str = r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
+pub(crate) const FILES_ICON: &str = r#"<path d="M3.5 6.5h6l2 2h9V19h-17z"/>"#;
+pub(crate) const NOTES_ICON: &str =
+    r#"<path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>"#;
+pub(crate) const TERM_ICON: &str =
+    r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
 use judge::INFO_ICON;
 const SKIP_ICON: &str = r#"<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>"#;
 const DOWN_ICON: &str = r#"<path d="M6 9l6 6 6-6"/>"#;
@@ -538,7 +541,7 @@ impl IdeState {
 
 /// Whether the window is wide (the desktop layout); a phone gets the
 /// drawers.
-fn wide() -> bool {
+pub(crate) fn wide() -> bool {
     window()
         .inner_width()
         .ok()
@@ -549,8 +552,9 @@ fn wide() -> bool {
 /// The colour of a file icon's band, by language.
 fn icon_band(lang: &str) -> &'static str {
     match lang {
-        "md" | "quiz" => "#ffd75e",
+        "md" | "quiz" | "test" => "#ffd75e",
         "java" => "#ff8f6b",
+        "python" => "#7fe0c0",
         "kotlin" => "#c9a7ff",
         "sql" => "#8fd0ff",
         "bash" | "sh" => "#9ad67a",
@@ -563,7 +567,7 @@ fn icon_band(lang: &str) -> &'static str {
 
 /// Writes a pixel page with a band in the language's colour (`quiz` for
 /// `quiz.sh`, with its mark).
-fn file_icon(out: &mut String, lang: &str) {
+pub(crate) fn file_icon(out: &mut String, lang: &str) {
     out.push_str(concat!(
         r#"<svg class="fico" width="16" height="20" viewBox="0 0 8 10" shape-rendering="crispEdges" aria-hidden="true">"#,
         r##"<path d="M0 0h6v1h1v1h1v8H0z" fill="#120f18"/><path d="M1 1h4v2h2v6H1z" fill="#e9e3f2"/>"##,

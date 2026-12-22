@@ -1,0 +1,51 @@
+# The Rust track's project (build mode, ADR 042): the public template a
+# player's repository is made from, the tag its official suites come from,
+# and the island each stage follows (the first one its guide names). The
+# rules are in docs/build-mode.md.
+template = "lambdaria/lambdaria-project-rust"
+template_version = "v1"
+
+[[stage]]
+n = 0
+island = "rust/fundamentals"
+guide = "stages/0/README.md"
+
+[[stage]]
+n = 1
+island = "core/http-security"
+guide = "stages/1/README.md"
+
+[[stage]]
+n = 2
+island = "core/http-security"
+guide = "stages/2/README.md"
+
+[[stage]]
+n = 3
+island = "core/data"
+guide = "stages/3/README.md"
+
+[[stage]]
+n = 4
+island = "core/http-security"
+guide = "stages/4/README.md"
+
+[[stage]]
+n = 5
+island = "core/architecture"
+guide = "stages/5/README.md"
+
+[[stage]]
+n = 6
+island = "core/scale-observability"
+guide = "stages/6/README.md"
+
+[[stage]]
+n = 7
+island = "core/scale-observability"
+guide = "stages/7/README.md"
+
+[[stage]]
+n = 8
+island = "rust/performance"
+guide = "stages/8/README.md"

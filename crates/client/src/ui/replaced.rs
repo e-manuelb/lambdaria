@@ -5,7 +5,7 @@
 //!
 //! No new look: the entry screen's card over the darkened plaza, its
 //! logo and title, an information banner and its primary button
-//! (`entry.rs`, styles in `index.html`).
+//! (`entry.rs`, styles in `styles/entry.css`).
 
 use leptos::prelude::*;
 
