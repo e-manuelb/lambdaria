@@ -32,6 +32,11 @@ track = "rust"
 name = "vendedor.rs"
 command = "cargo run --bin vendedor"
 
+[[chapters.files.variants]]
+track = "go"
+name = "vendedor.go"
+command = "go run vendedor.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -63,6 +68,11 @@ track = "rust"
 name = "dijkstra.rs"
 command = "cargo run --bin dijkstra"
 
+[[chapters.files.variants]]
+track = "go"
+name = "dijkstra.go"
+command = "go run dijkstra.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -88,6 +98,11 @@ track = "rust"
 name = "kahn.rs"
 command = "cargo run --bin kahn"
 
+[[chapters.files.variants]]
+track = "go"
+name = "kahn.go"
+command = "go run kahn.go"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -108,6 +123,11 @@ command = "java Ciclo.java"
 track = "rust"
 name = "ciclo.rs"
 command = "cargo run --bin ciclo"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ciclo.go"
+command = "go run ciclo.go"
 
 [[chapters.files]]
 name = "incidente-subida.log"

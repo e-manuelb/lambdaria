@@ -149,6 +149,55 @@ djb2    : maior listinha = 1
 8 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
 ```
 
+```go name=tabela_hash.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func primeiraLetra(s string, n int) int {
+	return int(s[0]) % n
+}
+
+func djb2(s string, n int) int {
+	var h uint32 = 5381
+	for i := range len(s) {
+		h = h*33 + uint32(s[i])
+	}
+	return int(h % uint32(n))
+}
+
+func encher(nome string, gaveta func(string, int) int) {
+	itens := []string{"abacate", "abacaxi", "alface", "alho",
+		"amora", "arroz", "azeite", "aveia"}
+	var gavetas [16]int
+	for _, s := range itens {
+		gavetas[gaveta(s, len(gavetas))]++
+	}
+	fmt.Printf("%s: maior listinha = %d\n", nome, slices.Max(gavetas[:]))
+}
+
+func main() {
+	fmt.Println("8 itens em 16 gavetas: fator", 8.0/16.0)
+	encher("1a letra", primeiraLetra)
+	encher("djb2    ", djb2)
+}
+```
+
+```output
+8 itens em 16 gavetas: fator 0.5
+1a letra: maior listinha = 8
+djb2    : maior listinha = 1
+```
+
+```notes
+9 = "Todos começam com \"a\": 97 % 16 = 1. Tudo na gaveta 1."
+15 = "O uint32 dá a volta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
+27 = "O `map` do Go também não guarda ordem: para a próxima chave depois de X, mantenha um slice ordenado e use `slices.BinarySearch`."
+```
+
 ```panel
 kind = "list"
 title = "Máquinas que não servem"
@@ -288,6 +337,77 @@ capacidade: [112]
 ## armadilha.rs
 
 {{quiz:c2-trap-2}}
+
+# Cheio demais: crescer e refazer o hash {track=go}
+
+- Um map do Go cresce quando uma tabela passa de 7/8 das gavetas ocupadas; a capacidade não aparece.
+- Crescer refaz o hash de todo item da tabela. Passou de 1024 gavetas, ela se divide em duas: insert O(1) amortizado.
+- make(map[K]V, n) reserva espaço. O(1) é o caso médio: todas as chaves no mesmo lugar dá O(n).
+
+## ideia.md
+
+```md
+# Cheio demais: cresça e refaça o hash
+- Um **map** guarda as entradas em **grupos** de 8 gavetas; o hash diz onde olhar primeiro.
+- **Fator de carga** = itens ÷ gavetas. Uma tabela do Go cresce quando passa de **7/8**.
+- Até 1024 gavetas, a tabela dobra e **refaz o hash de todo item**. Depois disso, divide-se em duas.
+- Custa O(n) para uma tabela, mas é raro: **O(1) amortizado**, como no `append`.
+- `make(map[string]int, n)` recebe uma **dica** contada em itens, não em gavetas.
+- O(1) é o **caso médio**: se toda chave cai no mesmo lugar, a busca é **O(n)**.
+- Os itens mudam de lugar ao crescer, por isso `&m[k]` não compila.
+```
+
+```notes
+3 = "Por que não 1,0? Quase cheio, a busca confere muitos grupos. 7/8 troca memória por tempo."
+4 = "Dividir limita o trabalho de um insert: o map inteiro nunca é refeito de uma vez."
+```
+
+## crescimento.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+// guardado para o mapa morar de fato no heap
+var ultimo map[int]int
+
+// alocacoes no heap para por n entradas num mapa com esta dica
+func alocacoes(dica, n int) float64 {
+	return testing.AllocsPerRun(20, func() {
+		m := make(map[int]int, dica)
+		for i := range n {
+			m[i] = i
+		}
+		ultimo = m
+	})
+}
+
+func main() {
+	for _, n := range []int{100, 500} {
+		fmt.Printf("%d entradas: sem dica %v, com dica %v\n",
+			n, alocacoes(0, n), alocacoes(n, n))
+	}
+}
+```
+
+```output
+100 entradas: sem dica 11, com dica 4
+500 entradas: sem dica 17, com dica 4
+```
+
+```notes
+14 = "O mesmo laço nas duas vezes: só a dica muda."
+13 = "Faz a média das alocações no heap por execução, mesmo fora de um teste."
+25 = "Sem a dica, cada crescimento aloca uma tabela nova e refaz o hash do que já estava lá."
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-3}}
 
 # hashCode escolhe a gaveta, equals decide
 
@@ -473,6 +593,88 @@ chave mudou: false (len 1)
 
 {{quiz:c3-incident-2}}
 
+# A chave compara com == {track=go}
+
+- Chave de map precisa de ==: o Go calcula o hash do que o == compara, sem hashCode nem equals.
+- Chave struct compara campo a campo; chave ponteiro compara o endereço, não o conteúdo.
+- Slice, map e func não podem ser chave. A ordem do range é aleatória: ordene as chaves para mostrar.
+
+## ideia.md
+
+```md
+# Chaves comparáveis, ordem aleatória
+- O tipo da chave precisa de `==`. O runtime calcula o hash do que o `==` compara: você não escreve a função.
+- Chave **struct** compara campo a campo: dois valores iguais acham a mesma entrada.
+- Chave **ponteiro** compara endereços: um segundo `&CPF{...}` é outra chave.
+- Chave slice, map ou func não compila; dentro de uma chave `any`, dá panic.
+- O map guarda uma cópia da chave: mudar a sua variável depois não move a entrada.
+- A ordem do `range` é aleatória de propósito: use `slices.Sorted(maps.Keys(m))`.
+- Cada map tem sua semente aleatória; numa tabela sua, o `hash/maphash` dá essa defesa.
+```
+
+```notes
+2 = "Duas chaves podem ter o mesmo hash: o map ainda confirma com ==."
+```
+
+```panel
+kind = "flow"
+title = "O que m[k] faz"
+steps = [
+  "hash de `k` com a semente do map",
+  "escolhe o grupo",
+  "compara com `==`",
+  "valor ou valor zero",
+]
+```
+
+## contrato.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type CPF struct{ Numero string }
+
+func main() {
+	porValor := map[CPF]bool{{"123"}: true}
+	fmt.Println("chave struct:", porValor[CPF{"123"}])
+
+	porPonteiro := map[*CPF]bool{&CPF{"123"}: true}
+	fmt.Println("chave ponteiro:", porPonteiro[&CPF{"123"}])
+
+	estoque := map[string]int{"leite": 4, "ovos": 2, "arroz": 7}
+	fmt.Println("chaves em ordem:", slices.Sorted(maps.Keys(estoque)))
+
+	var caixa any = []string{"a"}
+	defer func() { fmt.Println("recuperado:", recover()) }()
+	porAny := map[any]int{}
+	porAny[caixa] = 1
+}
+```
+
+```output
+chave struct: true
+chave ponteiro: false
+chaves em ordem: [arroz leite ovos]
+recuperado: runtime error: hash of unhashable type []string
+```
+
+```notes
+12 = "CPF é o documento de identificação fiscal brasileiro. Campos iguais, mesma chave."
+15 = "Dois valores separados com o mesmo texto: os endereços diferem, e o segundo não é achado."
+19 = "maps.Keys entrega em ordem aleatória; Sorted coleta e ordena."
+24 = "O compilador aceita any como chave; um slice dentro dele dá panic na execução."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-3}}
+
 # Já vi, conta e cache
 
 - Três usos resolvem quase tudo: "já vi?" com HashSet, "quantos?" com merge e cache.
@@ -584,6 +786,52 @@ duplicada: m2
 4 = "Só minúsculas? Um int[26] indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
 6 = "Soma 1 na gaveta da chave, ou cria com 1."
 8 = "O HashMap não guarda ordem: quem dá a ordem é a String."
+```
+
+```go name=usos.go
+package main
+
+import "fmt"
+
+// indice do primeiro caractere que aparece uma vez, ou -1
+func primeiroUnico(s string) int {
+	conta := map[rune]int{}
+	for _, c := range s {
+		conta[c]++
+	}
+	for i, c := range s {
+		if conta[c] == 1 {
+			return i
+		}
+	}
+	return -1
+}
+
+func main() {
+	vistos := map[string]bool{}
+	for _, id := range []string{"m1", "m2", "m3", "m2"} {
+		if vistos[id] {
+			fmt.Println("duplicada:", id)
+		}
+		vistos[id] = true
+	}
+
+	s := "aabbcdc"
+	i := primeiroUnico(s)
+	fmt.Printf("1o unico: '%c' no indice %d\n", s[i], i)
+}
+```
+
+```output
+duplicada: m2
+1o unico: 'd' no indice 5
+```
+
+```notes
+7 = "Só minúsculas? Um [26]int indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
+9 = "Chave ausente vale 0, então o ++ soma 1 na gaveta ou a cria com 1."
+11 = "O map não guarda ordem: quem dá a ordem é a string."
+20 = "Um LRU aqui: o map guarda cada *list.Element de container/list; MoveToFront marca o recém-usado, Back é o mais antigo."
 ```
 
 ## armadilha.java
@@ -745,6 +993,80 @@ anel: 2164 mudam de no
 
 ```notes
 25 = "range(h..) é o \"próximo no sentido horário\": o mesmo mapa ordenado do cap. 1. Passou do fim, volta ao começo."
+```
+
+```go name=mod_vs_anel.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// espalha os bits (MurmurHash3)
+func mix(s string) uint32 {
+	var h uint32
+	for i := range len(s) {
+		h = h*31 + uint32(s[i])
+	}
+	h ^= h >> 16
+	h *= 0x85ebca6b
+	h ^= h >> 13
+	h *= 0xc2b2ae35
+	return h ^ (h >> 16)
+}
+
+type Anel struct {
+	pontos []uint32 // em ordem
+	dono   map[uint32]int
+}
+
+// 100 pontos por servidor no anel
+func novoAnel(n int) Anel {
+	a := Anel{dono: map[uint32]int{}}
+	for no := range n {
+		for v := range 100 {
+			p := mix(fmt.Sprintf("%d#%d", no, v))
+			a.pontos = append(a.pontos, p)
+			a.dono[p] = no
+		}
+	}
+	slices.Sort(a.pontos)
+	return a
+}
+
+func (a Anel) buscar(k string) int {
+	i, _ := slices.BinarySearch(a.pontos, mix(k))
+	return a.dono[a.pontos[i%len(a.pontos)]]
+}
+
+func main() {
+	a4, a5 := novoAnel(4), novoAnel(5)
+	const n = 10_000
+	porMod, porAnel := 0, 0
+	for i := range n {
+		k := fmt.Sprintf("pedido:%d", i)
+		if mix(k)%4 != mix(k)%5 {
+			porMod++
+		}
+		if a4.buscar(k) != a5.buscar(k) {
+			porAnel++
+		}
+	}
+	fmt.Println("4 -> 5 nos,", n, "chaves")
+	fmt.Println("% n :", porMod, "mudam de no")
+	fmt.Println("anel:", porAnel, "mudam de no")
+}
+```
+
+```output
+4 -> 5 nos, 10000 chaves
+% n : 7989 mudam de no
+anel: 2164 mudam de no
+```
+
+```notes
+41 = "O BinarySearch dá o \"próximo no sentido horário\": o slice ordenado do cap. 1. Passou do fim, o % volta ao começo."
 ```
 
 ```panel

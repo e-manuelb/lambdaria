@@ -149,6 +149,55 @@ djb2      : longest list = 1
 8 = "Cuts to 32 bits, always the same way: the machine stays consistent."
 ```
 
+```go name=hash_table.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func firstLetter(s string, n int) int {
+	return int(s[0]) % n
+}
+
+func djb2(s string, n int) int {
+	var h uint32 = 5381
+	for i := range len(s) {
+		h = h*33 + uint32(s[i])
+	}
+	return int(h % uint32(n))
+}
+
+func fill(name string, slot func(string, int) int) {
+	items := []string{"avocado", "apple", "almond", "anise",
+		"acorn", "arugula", "asparagus", "artichoke"}
+	var slots [16]int
+	for _, s := range items {
+		slots[slot(s, len(slots))]++
+	}
+	fmt.Printf("%s: longest list = %d\n", name, slices.Max(slots[:]))
+}
+
+func main() {
+	fmt.Println("8 items in 16 slots: factor", 8.0/16.0)
+	fill("1st letter", firstLetter)
+	fill("djb2      ", djb2)
+}
+```
+
+```output
+8 items in 16 slots: factor 0.5
+1st letter: longest list = 8
+djb2      : longest list = 1
+```
+
+```notes
+9 = "They all start with \"a\": 97 % 16 = 1. Everything in slot 1."
+15 = "uint32 wraps at 32 bits, always the same way: the machine stays consistent."
+27 = "Go's `map` keeps no order either: for the next key after X, keep a sorted slice and use `slices.BinarySearch`."
+```
+
 ```panel
 kind = "list"
 title = "Machines that don't work"
@@ -288,6 +337,77 @@ capacity: [112]
 ## armadilha.rs
 
 {{quiz:c2-trap-2}}
+
+# Full: grow and rehash {track=go}
+
+- A Go map grows when a table passes 7/8 of its slots used; you don't see a capacity.
+- Growing hashes every entry of that table again. Past 1024 slots it splits in two, so inserts stay amortized O(1).
+- make(map[K]V, n) makes room up front. O(1) is the average case: all keys in one place is O(n).
+
+## ideia.md
+
+```md
+# Full: grow and rehash
+- A **map** keeps entries in **groups** of 8 slots; the hash picks where to look first.
+- **Load factor** = entries ÷ slots. A Go table grows when it passes **7/8**.
+- Up to 1024 slots, the table doubles and **hashes every entry again**. Past that, it splits in two.
+- That costs O(n) for one table, but rarely: **amortized O(1)**, like `append`.
+- `make(map[string]int, n)` takes a **hint** counted in entries, not slots.
+- O(1) is the **average case**: if every key lands in one place, a lookup is **O(n)**.
+- Entries move when it grows, so `&m[k]` doesn't compile.
+```
+
+```notes
+3 = "Why not 1.0? Almost full, a lookup checks many groups. 7/8 trades memory for time."
+4 = "Splitting limits the work of one insert: the whole map is never rehashed at once."
+```
+
+## growth.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+// kept so that the map really lives on the heap
+var last map[int]int
+
+// heap allocations to put n entries in a map made with this hint
+func allocations(hint, n int) float64 {
+	return testing.AllocsPerRun(20, func() {
+		m := make(map[int]int, hint)
+		for i := range n {
+			m[i] = i
+		}
+		last = m
+	})
+}
+
+func main() {
+	for _, n := range []int{100, 500} {
+		fmt.Printf("%d entries: no hint %v, with hint %v\n",
+			n, allocations(0, n), allocations(n, n))
+	}
+}
+```
+
+```output
+100 entries: no hint 11, with hint 4
+500 entries: no hint 17, with hint 4
+```
+
+```notes
+14 = "Same loop both times: only the hint changes."
+13 = "Averages the heap allocations per run, even outside a test."
+25 = "Without a hint, each growth allocates a new table and rehashes what was there."
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-3}}
 
 # hashCode picks the slot, equals decides
 
@@ -473,6 +593,88 @@ key changed: false (len 1)
 
 {{quiz:c3-incident-2}}
 
+# The key compares with == {track=go}
+
+- A map key needs ==: Go hashes what == compares, so you write no hashCode or equals.
+- A struct key compares field by field; a pointer key compares the address, not the contents.
+- Slices, maps and funcs can't be keys. The range order is random: sort the keys to show them.
+
+## ideia.md
+
+```md
+# Comparable keys, random order
+- A key type must support `==`. The runtime hashes what `==` compares: you write no hash function.
+- A **struct** key compares field by field: two equal values find the same entry.
+- A **pointer** key compares addresses: a second `&CPF{...}` is another key.
+- A slice, map or func key doesn't compile; inside an `any` key, it panics.
+- The map keeps a copy of the key: changing your variable later doesn't move the entry.
+- The `range` order is random on purpose: use `slices.Sorted(maps.Keys(m))`.
+- Each map has its own random seed; for your own table, `hash/maphash` gives that defense.
+```
+
+```notes
+2 = "Two keys may share a hash: the map still confirms with ==."
+```
+
+```panel
+kind = "flow"
+title = "What m[k] does"
+steps = [
+  "hash of `k` with the map's seed",
+  "pick the group",
+  "compare with `==`",
+  "value or zero value",
+]
+```
+
+## contract.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type CPF struct{ Number string }
+
+func main() {
+	byValue := map[CPF]bool{{"123"}: true}
+	fmt.Println("struct key:", byValue[CPF{"123"}])
+
+	byPointer := map[*CPF]bool{&CPF{"123"}: true}
+	fmt.Println("pointer key:", byPointer[&CPF{"123"}])
+
+	stock := map[string]int{"rice": 4, "oats": 2, "beans": 7}
+	fmt.Println("sorted keys:", slices.Sorted(maps.Keys(stock)))
+
+	var boxed any = []string{"a"}
+	defer func() { fmt.Println("recovered:", recover()) }()
+	byAny := map[any]int{}
+	byAny[boxed] = 1
+}
+```
+
+```output
+struct key: true
+pointer key: false
+sorted keys: [beans oats rice]
+recovered: runtime error: hash of unhashable type []string
+```
+
+```notes
+12 = "A CPF is a Brazilian taxpayer ID. Equal fields, same key."
+15 = "Two separate values with the same text: the addresses differ, so the second one isn't found."
+19 = "maps.Keys yields in random order; Sorted collects and orders it."
+24 = "The compiler accepts any as a key; a slice inside it panics at run time."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-3}}
+
 # Seen it, count and cache
 
 - Three uses solve almost everything: "seen it?" with HashSet, "how many?" with merge, and cache.
@@ -584,6 +786,52 @@ duplicate: m2
 4 = "Lowercase only? An int[26] indexed by c - 'a' is a hash table whose function is the letter itself."
 6 = "Adds 1 in the key's slot, or creates it with 1."
 8 = "The HashMap keeps no order: the String is what gives the order."
+```
+
+```go name=uses.go
+package main
+
+import "fmt"
+
+// index of the first character that appears once, or -1
+func firstUnique(s string) int {
+	count := map[rune]int{}
+	for _, c := range s {
+		count[c]++
+	}
+	for i, c := range s {
+		if count[c] == 1 {
+			return i
+		}
+	}
+	return -1
+}
+
+func main() {
+	seen := map[string]bool{}
+	for _, id := range []string{"m1", "m2", "m3", "m2"} {
+		if seen[id] {
+			fmt.Println("duplicate:", id)
+		}
+		seen[id] = true
+	}
+
+	s := "aabbcdc"
+	i := firstUnique(s)
+	fmt.Printf("1st unique: '%c' at index %d\n", s[i], i)
+}
+```
+
+```output
+duplicate: m2
+1st unique: 'd' at index 5
+```
+
+```notes
+7 = "Only lowercase? A [26]int indexed by c - 'a' is a hash table whose function is the letter itself."
+9 = "A missing key reads as 0, so ++ adds 1 in the slot or creates it with 1."
+11 = "The map keeps no order: the string is what gives the order."
+20 = "An LRU here: the map holds each *list.Element of container/list; MoveToFront marks one as just used, Back is the oldest."
 ```
 
 ## armadilha.java
@@ -745,6 +993,80 @@ ring: 2196 change node
 
 ```notes
 25 = "range(h..) is the \"next one clockwise\": the same ordered map from ch. 1. Past the end, it wraps to the start."
+```
+
+```go name=mod_vs_ring.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// spreads the bits (MurmurHash3)
+func mix(s string) uint32 {
+	var h uint32
+	for i := range len(s) {
+		h = h*31 + uint32(s[i])
+	}
+	h ^= h >> 16
+	h *= 0x85ebca6b
+	h ^= h >> 13
+	h *= 0xc2b2ae35
+	return h ^ (h >> 16)
+}
+
+type Ring struct {
+	points []uint32 // sorted
+	owner  map[uint32]int
+}
+
+// 100 points per server on the ring
+func newRing(n int) Ring {
+	r := Ring{owner: map[uint32]int{}}
+	for node := range n {
+		for v := range 100 {
+			p := mix(fmt.Sprintf("%d#%d", node, v))
+			r.points = append(r.points, p)
+			r.owner[p] = node
+		}
+	}
+	slices.Sort(r.points)
+	return r
+}
+
+func (r Ring) lookup(k string) int {
+	i, _ := slices.BinarySearch(r.points, mix(k))
+	return r.owner[r.points[i%len(r.points)]]
+}
+
+func main() {
+	r4, r5 := newRing(4), newRing(5)
+	const n = 10_000
+	byMod, byRing := 0, 0
+	for i := range n {
+		k := fmt.Sprintf("order:%d", i)
+		if mix(k)%4 != mix(k)%5 {
+			byMod++
+		}
+		if r4.lookup(k) != r5.lookup(k) {
+			byRing++
+		}
+	}
+	fmt.Println("4 -> 5 nodes,", n, "keys")
+	fmt.Println("% n :", byMod, "change node")
+	fmt.Println("ring:", byRing, "change node")
+}
+```
+
+```output
+4 -> 5 nodes, 10000 keys
+% n : 7955 change node
+ring: 2196 change node
+```
+
+```notes
+41 = "BinarySearch gives the \"next one clockwise\": the sorted slice from ch. 1. Past the end, % wraps to the start."
 ```
 
 ```panel

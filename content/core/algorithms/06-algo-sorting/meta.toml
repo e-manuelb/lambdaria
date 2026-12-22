@@ -32,6 +32,11 @@ track = "rust"
 name = "selecao.rs"
 command = "cargo run --bin selecao"
 
+[[chapters.files.variants]]
+track = "go"
+name = "selecao.go"
+command = "go run selecao.go"
+
 [[chapters]]
 index = 2
 
@@ -57,6 +62,11 @@ track = "rust"
 name = "pivo_sorteado.rs"
 command = "cargo run --bin pivo_sorteado"
 
+[[chapters.files.variants]]
+track = "go"
+name = "pivo_sorteado.go"
+command = "go run pivo_sorteado.go"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -81,6 +91,11 @@ command = "java MergeSort.java"
 track = "rust"
 name = "merge_sort.rs"
 command = "cargo run --bin merge_sort"
+
+[[chapters.files.variants]]
+track = "go"
+name = "merge_sort.go"
+command = "go run merge_sort.go"
 
 [[chapters]]
 index = 4
@@ -123,6 +138,32 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin pedidos"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "pedidos.go"
+role = "example"
+lang = "go"
+command = "go run pedidos.go"
+
+[[chapters.variants.files]]
+name = "incidente-busca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
 [[chapters]]
 index = 5
 extra = true
@@ -142,3 +183,8 @@ command = "java MergeK.java"
 track = "rust"
 name = "merge_k.rs"
 command = "cargo run --bin merge_k"
+
+[[chapters.files.variants]]
+track = "go"
+name = "merge_k.go"
+command = "go run merge_k.go"

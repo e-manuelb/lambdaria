@@ -154,6 +154,63 @@ pilha (DFS): thom
 11 = "Marca ao tirar: peggy, amiga de alice e de bob, entra duas vezes na fila. Marcar ao enfileirar evita."
 ```
 
+```go name=vendedor.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+var grafo = map[string][]string{
+	"voce":  {"alice", "bob", "clara"},
+	"alice": {"peggy"},
+	"bob":   {"anuj", "peggy"},
+	"clara": {"thom", "jonny"},
+}
+
+// alice e amiga direta; thom, de 2o grau
+var vende = map[string]bool{"alice": true, "thom": true}
+
+func procurar(fila bool) string {
+	espera := slices.Clone(grafo["voce"])
+	vistos := map[string]bool{}
+	for len(espera) > 0 {
+		var p string
+		if fila {
+			p, espera = espera[0], espera[1:]
+		} else {
+			fim := len(espera) - 1
+			p, espera = espera[fim], espera[:fim]
+		}
+		if vistos[p] {
+			continue // ja visto
+		}
+		vistos[p] = true
+		if vende[p] {
+			return p
+		}
+		espera = append(espera, grafo[p]...)
+	}
+	return "ninguem"
+}
+
+func main() {
+	fmt.Println("fila (BFS):", procurar(true))
+	fmt.Println("pilha (DFS):", procurar(false))
+}
+```
+
+```output
+fila (BFS): alice
+pilha (DFS): thom
+```
+
+```notes
+24 = "BFS tira da frente (fila); DFS, do fim (pilha)."
+29 = "peggy entra duas vezes: marcar ao enfileirar evita."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -302,6 +359,87 @@ piano: 35 via livro -> lp -> bateria -> piano
 ```notes
 20 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
 28 = "Entrada velha: a fila não atualiza preço, então ponho de novo e ignoro o repetido."
+```
+
+```go name=dijkstra.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type aresta struct {
+	para string
+	peso int
+}
+
+type no struct {
+	id    string
+	custo int
+}
+
+// fila e um heap minimo pelo custo
+type fila []no
+
+func (f fila) Len() int           { return len(f) }
+func (f fila) Less(i, j int) bool { return f[i].custo < f[j].custo }
+func (f fila) Swap(i, j int)      { f[i], f[j] = f[j], f[i] }
+func (f *fila) Push(x any)        { *f = append(*f, x.(no)) }
+
+func (f *fila) Pop() any {
+	antiga := *f
+	ultimo := antiga[len(antiga)-1]
+	*f = antiga[:len(antiga)-1]
+	return ultimo
+}
+
+var grafo = map[string][]aresta{
+	"livro":   {{"poster", 0}, {"lp", 5}},
+	"poster":  {{"baixo", 30}, {"bateria", 35}},
+	"lp":      {{"baixo", 15}, {"bateria", 20}},
+	"baixo":   {{"piano", 20}},
+	"bateria": {{"piano", 10}},
+}
+
+func main() {
+	custos := map[string]int{"livro": 0}
+	pais := map[string]string{}
+	fechados := map[string]bool{}
+	f := &fila{{"livro", 0}}
+	for f.Len() > 0 {
+		u := heap.Pop(f).(no)
+		if fechados[u.id] {
+			continue
+		}
+		fechados[u.id] = true
+		for _, a := range grafo[u.id] {
+			custo := u.custo + a.peso
+			if antigo, ok := custos[a.para]; !ok || custo < antigo {
+				custos[a.para] = custo
+				pais[a.para] = u.id
+				heap.Push(f, no{a.para, custo})
+			}
+		}
+	}
+	rota := []string{"piano"}
+	for p, ok := pais["piano"]; ok; p, ok = pais[p] {
+		rota = append(rota, p)
+	}
+	slices.Reverse(rota)
+	fmt.Println("piano:", custos["piano"], "via", strings.Join(rota, " -> "))
+}
+```
+
+```output
+piano: 35 via livro -> lp -> bateria -> piano
+```
+
+```notes
+53 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
+59 = "Entrada velha: o container/heap não atualiza preços, então adiciono de novo e ignoro a repetida."
 ```
 
 ## armadilha.java
@@ -480,6 +618,87 @@ ciclo: sobraram ["app", "api", "infra", "dominio"]
 56 = "Sair do ciclo é tirar uma seta: o que os dois usam vai para um terceiro."
 ```
 
+```go name=kahn.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type modulo struct {
+	nome string
+	deps []string
+}
+
+func ordenar(mods []modulo) []string {
+	pendentes := map[string]int{}
+	libera := map[string][]string{}
+	var prontos, feitos []string
+	for _, m := range mods {
+		pendentes[m.nome] = len(m.deps)
+		for _, d := range m.deps {
+			libera[d] = append(libera[d], m.nome)
+		}
+		if len(m.deps) == 0 {
+			prontos = append(prontos, m.nome)
+		}
+	}
+	for len(prontos) > 0 {
+		m := prontos[0]
+		prontos = prontos[1:]
+		feitos = append(feitos, m)
+		for _, x := range libera[m] {
+			pendentes[x]--
+			if pendentes[x] == 0 {
+				prontos = append(prontos, x)
+			}
+		}
+	}
+	return feitos
+}
+
+func construir(mods []modulo) {
+	feitos := ordenar(mods)
+	if len(feitos) == len(mods) {
+		fmt.Println("build:", feitos)
+		return
+	}
+	var sobra []string
+	for _, m := range mods {
+		if !slices.Contains(feitos, m.nome) {
+			sobra = append(sobra, m.nome)
+		}
+	}
+	fmt.Println("ciclo: sobraram", sobra)
+}
+
+func main() {
+	// modulo -> do que ele depende
+	mods := []modulo{
+		{"app", []string{"api", "infra"}},
+		{"api", []string{"dominio"}},
+		{"infra", []string{"dominio"}},
+		{"dominio", nil},
+	}
+	construir(mods)
+	mods[3].deps = []string{"app"}
+	construir(mods)
+}
+```
+
+```output
+build: [dominio api infra app]
+ciclo: sobraram [app api infra dominio]
+```
+
+```notes
+18 = "Pendências = setas que chegam: quantos módulos precisam vir antes."
+42 = "A detecção de ciclo sai de graça: basta comparar os tamanhos."
+64 = "Uma seta a mais fecha a volta dominio, app, api, dominio. Ninguém fica com zero."
+65 = "Para sair do ciclo, tire uma seta: o que os dois usam vai para um terceiro."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -619,6 +838,82 @@ pedido -> pagamento -> pedido
 ```notes
 9 = "Cinza = ainda no caminho atual: back edge, e isso é ciclo. É o bean \"currently in creation\" do Spring."
 18 = "Preto: chegar aqui de outro ramo não é volta. No 1º teste, pagamento já está preto."
+```
+
+```go name=ciclo.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const (
+	branco = iota
+	cinza
+	preto
+)
+
+type busca struct {
+	grafo  [][]int
+	cor    []int
+	trilha []int
+}
+
+func (b *busca) temCiclo(u int) bool {
+	b.cor[u] = cinza
+	b.trilha = append(b.trilha, u)
+	for _, v := range b.grafo[u] {
+		if b.cor[v] == cinza {
+			b.trilha = append(b.trilha, v)
+			return true
+		}
+		if b.cor[v] == branco && b.temCiclo(v) {
+			return true
+		}
+	}
+	b.trilha = b.trilha[:len(b.trilha)-1]
+	b.cor[u] = preto
+	return false
+}
+
+func testar(nomes []string, setas [][2]int) {
+	b := &busca{grafo: make([][]int, len(nomes)), cor: make([]int, len(nomes))}
+	for _, s := range setas {
+		b.grafo[s[0]] = append(b.grafo[s[0]], s[1])
+	}
+	for u := range nomes {
+		if b.cor[u] == branco && b.temCiclo(u) {
+			fim := b.trilha[len(b.trilha)-1]
+			var caminho []string
+			for _, x := range b.trilha[slices.Index(b.trilha, fim):] {
+				caminho = append(caminho, nomes[x])
+			}
+			fmt.Println(strings.Join(caminho, " -> "))
+			return
+		}
+	}
+	fmt.Println("sem ciclo")
+}
+
+func main() {
+	beans := []string{"controller", "pedido", "pagamento"}
+	// controller usa os dois; pedido usa pagamento
+	testar(beans, [][2]int{{0, 1}, {0, 2}, {1, 2}})
+	// e agora pagamento usa pedido de volta
+	testar(beans, [][2]int{{0, 1}, {1, 2}, {2, 1}})
+}
+```
+
+```output
+sem ciclo
+pedido -> pagamento -> pedido
+```
+
+```notes
+25 = "Cinza = ainda no caminho atual: uma seta de volta, e isso é um ciclo."
+34 = "Preto: chegar nele por outro ramo não é volta. No 1º teste, pagamento já está preto."
 ```
 
 ```panel
