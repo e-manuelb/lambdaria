@@ -33,6 +33,7 @@ desc = "Build the objects inside the test or in `beforeEach`. State that survive
 - A mock is a stand-in you control, so a test never sends a real message or charges a real card.
 - `t.mock.fn(impl)` creates a function that runs `impl` and remembers each call.
 - `t.mock.method(object, name, impl)` replaces one method of an existing object.
+- With no implementation, `t.mock.method` records calls and the original method still runs.
 - `mock.callCount()` says how many calls happened. `mock.calls[i]` holds `arguments` and `result`.
 - Mocks made through `t.mock` are restored when the test ends. The imported `mock` object is not reset by itself.
 - Check what matters: that the message went out once, to the right person.

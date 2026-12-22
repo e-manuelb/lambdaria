@@ -33,6 +33,7 @@ desc = "Crie os objetos dentro do teste ou no `beforeEach`. Estado que sobrevive
 - Um mock é um substituto que você controla, e o teste nunca manda mensagem nem cobra cartão de verdade.
 - `t.mock.fn(impl)` cria uma função que roda `impl` e lembra de cada chamada.
 - `t.mock.method(objeto, nome, impl)` troca um método de um objeto existente.
+- Sem implementação, `t.mock.method` registra as chamadas e o método original ainda roda.
 - `mock.callCount()` diz quantas chamadas houve. `mock.calls[i]` guarda `arguments` e `result`.
 - Mocks feitos por `t.mock` são desfeitos no fim do teste. O objeto `mock` importado não se desfaz sozinho.
 - Confira o que importa: que a mensagem saiu uma vez, para a pessoa certa.
