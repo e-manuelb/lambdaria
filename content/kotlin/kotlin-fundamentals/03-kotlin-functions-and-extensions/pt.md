@@ -301,6 +301,10 @@ fun main() {
 6 = "`shl` e `to` são funções infixas da biblioteca padrão."
 ```
 
+## incidente-soma.log
+
+{{quiz:c3-incident-1}}
+
 # Funções e propriedades de extensão
 
 - `fun Tipo.nome()` acrescenta uma função a um tipo que não é seu.
@@ -471,3 +475,7 @@ receptor_errado.kt:5:16: error: candidate 'fun String.gritar(): String' is inapp
 ```notes
 5 = "O `gritar` existe, mas só para `String`, então o compilador o recusa para um `Int`."
 ```
+
+## incidente-pacote.log
+
+{{quiz:c5-incident-1}}
