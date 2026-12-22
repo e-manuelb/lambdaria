@@ -30,6 +30,12 @@ name = "anulaveis.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-alerta.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -115,3 +121,9 @@ lang = "kotlin"
 name = "mais_igual.kt"
 role = "example"
 lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-avisos.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

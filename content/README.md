@@ -28,6 +28,7 @@ content/
 ├── js-ts/                     the JavaScript and TypeScript track, same layout, 8 islands (islands 1 to 4 have masters)
 ├── go/                        the Go track, same layout, 8 islands (islands 1 to 4 have masters)
 ├── python/                    the Python track, same layout, 8 islands (all 8 have masters)
+│   └── workshop/              practice exercises in the browser, not an island
 ├── GLOSSARY.md                recurring terms, island names and honorifics
 ├── TRANSLATING.md             how to translate a lesson
 ├── i18n.toml                  the islands whose English must be complete

@@ -272,6 +272,10 @@ fun main() {
 6 = "`getOrPut` stores the list, so the item stays."
 ```
 
+## incident-routes.log
+
+{{quiz:c3-incident-1}}
+
 # Order in collections
 
 - A `List` keeps the order you gave, and a map built with `mapOf` keeps insertion order.
@@ -329,6 +333,10 @@ fun main() {
 8 = "`it` is each name here. `Moss` stays before `Rook`: equal lengths keep their order."
 11 = "Sort a hash map before showing it."
 ```
+
+## incident-export.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: ArrayDeque and choosing
 

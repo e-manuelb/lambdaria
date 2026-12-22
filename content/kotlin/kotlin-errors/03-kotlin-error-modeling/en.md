@@ -89,6 +89,10 @@ no such show
 15 = "No `else`: all three cases are listed."
 ```
 
+## incident-orders.log
+
+{{quiz:c1-incident-1}}
+
 # Domain errors vs bugs
 
 - A domain error is something the user can cause: no seats, no balance.
@@ -172,6 +176,10 @@ bug: amount must be positive, got -5
 12 = "Asking for too much is also a normal case."
 26 = "The catch here only shows the message. A real program would let it surface."
 ```
+
+## incident-sold-out.log
+
+{{quiz:c2-incident-1}}
 
 # Mapping errors at a boundary
 

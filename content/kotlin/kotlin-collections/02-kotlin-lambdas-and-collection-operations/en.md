@@ -422,3 +422,7 @@ fun main() {
 7 = "Each call builds its own function."
 12 = "Functions are values, so they fit in a map."
 ```
+
+## incident-retry.log
+
+{{quiz:c5-incident-1}}
