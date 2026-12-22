@@ -290,8 +290,8 @@ pub(crate) async fn signed_in(
 /// (`GET /me/export`), deleting it (`POST /me/delete`), and taking the build
 /// page off the public profile (`POST /me/build/unlink`, and
 /// `POST /me/build/visibility` to hide it).
-/// `tests/ban.rs` fails for any other route under `/me` or `/mod` that lets
-/// a ban through.
+/// `tests/ban.rs` has every route of the source in a table, and fails for
+/// any other one that lets a ban through.
 pub(crate) async fn signed_in_even_banned(
     pool: Option<&PgPool>,
     headers: &HeaderMap,

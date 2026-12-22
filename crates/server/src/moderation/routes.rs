@@ -27,6 +27,7 @@ use super::sanctions::{self, SanctionError};
 use super::{reports, role_of};
 use crate::AppState;
 use crate::auth::{AuthError, Refusal, signed_in};
+use crate::config::Owners;
 use crate::rooms::Notice;
 
 /// The panel's routes. `lib.rs` puts [`no_store`], the account routes' CORS
@@ -96,7 +97,7 @@ pub(super) enum ModError {
     NotFound,
     /// The role may not give a sanction this long.
     LengthNotAllowed,
-    /// Nobody sanctions themself.
+    /// Nobody sanctions themself, or lifts their own sanction.
     OwnAccount,
     /// Nobody sanctions an owner.
     TargetIsOwner,
@@ -240,10 +241,11 @@ async fn decide(
 
 /// `POST /mod/sanctions/{id}/lift`: ends a sanction now. 204 when it did.
 ///
-/// An owner lifts any, also one of an account that was deleted. A moderator
-/// lifts those they gave, and for every other id, known or not, the answer
-/// is the same 403: a 404 for some would tell that the others exist, and by
-/// elimination that there is one about the moderator or an owner.
+/// An owner lifts any but their own, also one of an account that was
+/// deleted. A moderator lifts those they gave, and for every other id, known
+/// or not, the answer is the same 403: a 404 for some would tell that the
+/// others exist, and by elimination that there is one about the moderator or
+/// an owner.
 async fn lift(
     actor: Actor,
     State(state): State<AppState>,
@@ -251,7 +253,7 @@ async fn lift(
 ) -> Result<StatusCode, ModError> {
     let id = id_of(id)?;
     let mut tx = pool(&state)?.begin().await?;
-    let target = lift_in(&mut tx, actor, id).await?;
+    let target = lift_in(&mut tx, &state.settings.owners, actor, id).await?;
     commit_and_tell(&state, tx, target).await?;
     tracing::info!("a sanction was lifted");
     Ok(StatusCode::NO_CONTENT)
@@ -261,6 +263,7 @@ async fn lift(
 /// account).
 async fn lift_in(
     tx: &mut PgTransaction<'_>,
+    owners: &Owners,
     actor: Actor,
     id: i64,
 ) -> Result<Option<i64>, ModError> {
@@ -283,13 +286,15 @@ async fn lift_in(
         (None, Role::Owner) => return Err(ModError::NotFound),
     };
 
+    // Only an owner gets here: a mute from before they were one (ADR 046).
+    if account == Some(actor.account) {
+        return Err(ModError::OwnAccount);
+    }
+
     // The lock order of `reports.rs`. The two links are read again under the
     // account's lock, because a deletion may have emptied them meanwhile,
     // and the report is locked so that the history can name it.
-    reports::lock_actor(tx, actor).await?;
-    if let Some(account) = account {
-        reports::lock_account(tx, account).await?;
-    }
+    reports::lock_accounts(tx, owners, actor, account).await?;
     let (report,): (Option<i64>,) = sqlx::query_as(
         "SELECT (SELECT id FROM reports WHERE id = sanctions.report_id FOR KEY SHARE)
          FROM sanctions WHERE id = $1",

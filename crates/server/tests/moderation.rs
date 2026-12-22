@@ -11,15 +11,17 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use lambdaria_server::moderation::sanctions::{NewSanction, apply};
 use lambdaria_server::{Settings, app, app_with};
 use lambdaria_shared::moderation::{
-    ContextLineView, HistoryEntry, ModAction, ReportCategory, ReportDetail, ReportPlace,
-    ReportStatus, ReportSummary, SanctionKind, SanctionLength,
+    ContextLineView, HistoryEntry, ModAction, ModMessage, ReportCategory, ReportDetail,
+    ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength,
 };
 use lambdaria_shared::protocol::{ChatAccess, Lang, RoomKind, ServerMsg};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use sqlx::postgres::PgTransaction;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
@@ -161,6 +163,13 @@ fn start_decide(app: &Router, who: &Who, report: i64, decision: Value) -> Runnin
     tokio::spawn(
         async move { call(&app, "POST", &uri, Some(&cookie), &decision.to_string()).await },
     )
+}
+
+/// [`lift`], running on its own.
+fn start_lift(app: &Router, who: &Who, sanction: i64) -> Running {
+    let (app, cookie) = (app.clone(), who.cookie.clone());
+    let uri = format!("/mod/sanctions/{sanction}/lift");
+    tokio::spawn(async move { call(&app, "POST", &uri, Some(&cookie), "").await })
 }
 
 type Running = JoinHandle<(StatusCode, Value)>;
@@ -1010,6 +1019,102 @@ async fn decision_racing_a_deletion(pool: PgPool) {
     }
 }
 
+/// Takes the role of `account` away in `tx`, by a ban or by a removal, with
+/// the account's lock, as whatever does it must take it.
+async fn lose_role(tx: &mut PgTransaction<'_>, account: i64, by_a_ban: bool) {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(account)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+    if by_a_ban {
+        let ban = NewSanction {
+            target: account,
+            report: None,
+            kind: SanctionKind::Ban,
+            rule: ReportCategory::Spam,
+            message: ModMessage::parse("Please stop.").unwrap(),
+            length: SanctionLength::Day1,
+            actor: account,
+            actor_role: Role::Owner,
+        };
+        apply(tx, &ban).await.unwrap();
+    }
+    sqlx::query("DELETE FROM moderators WHERE account_id = $1")
+        .bind(account)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+}
+
+/// The guard let the moderator in, and their ban or removal commits while
+/// the decision waits: they get the guard's own answer, and nothing is
+/// stored.
+#[sqlx::test]
+async fn role_lost_while_deciding(pool: PgPool) {
+    let c = cast(&pool).await;
+    for (who, by_a_ban, reason) in [(&c.moderator, false, "no_role"), (&c.other, true, "banned")] {
+        for decision in [dismiss(), sanction("ban", "day1")] {
+            // The role back, for the second decision.
+            for sql in [
+                "UPDATE sanctions SET lifted_at = now() WHERE account_id = $1",
+                "INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING",
+            ] {
+                run(&pool, sql, who.id).await;
+            }
+
+            let id = report(&pool, c.bia.id, c.ana.id).await;
+            let mut losing = pool.begin().await.unwrap();
+            lose_role(&mut losing, who.id, by_a_ban).await;
+            let running = start_decide(&c.app, who, id, decision);
+            until_waiting(&pool, 1).await;
+            losing.commit().await.unwrap();
+            assert_eq!(finish(running).await, refused(403, reason));
+            assert_eq!(status_of(&pool, id).await, ("open".to_string(), false));
+            let decided: i64 = scalar(
+                &pool,
+                "SELECT count(*) FROM mod_actions WHERE report_id IS NOT NULL",
+            )
+            .await;
+            assert_eq!(decided, 0);
+        }
+    }
+}
+
+/// Two moderators decide about each other at the same moment. Whichever
+/// asks first, neither has one account's lock while it waits for the
+/// other's: PostgreSQL would end one of them, and that is a 500.
+#[sqlx::test]
+async fn crossed_decisions_do_not_deadlock(pool: PgPool) {
+    let c = cast(&pool).await;
+    let about_other = report(&pool, c.bia.id, c.other.id).await;
+    let about_moderator = report(&pool, c.bia.id, c.moderator.id).await;
+    let mut crossed = [(&c.moderator, about_other), (&c.other, about_moderator)];
+    for _ in 0..2 {
+        for account in [c.moderator.id, c.other.id] {
+            let mut held = pool.begin().await.unwrap();
+            sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+                .bind(account)
+                .execute(&mut *held)
+                .await
+                .unwrap();
+            // PostgreSQL gives the lock to them in the order they asked.
+            let mut running = Vec::new();
+            for (n, (who, id)) in (1..).zip(crossed) {
+                running.push(start_decide(&c.app, who, id, sanction("ban", "day1")));
+                until_waiting(&pool, n).await;
+            }
+            held.rollback().await.unwrap();
+            for request in running {
+                assert_eq!(finish(request).await, refused(403, "target_is_moderator"));
+            }
+        }
+        crossed.reverse();
+    }
+    assert_untouched(&pool, about_other).await;
+    assert_untouched(&pool, about_moderator).await;
+}
+
 // ---------------------------------------------------------------------------
 // Lifting
 // ---------------------------------------------------------------------------
@@ -1089,9 +1194,7 @@ async fn lift_racing_a_deletion(pool: PgPool) {
         .execute(&mut *deletion)
         .await
         .unwrap();
-    let (app, cookie) = (c.app.clone(), c.moderator.cookie.clone());
-    let uri = format!("/mod/sanctions/{id}/lift");
-    let running = tokio::spawn(async move { call(&app, "POST", &uri, Some(&cookie), "").await });
+    let running = start_lift(&c.app, &c.moderator, id);
     until_waiting(&pool, 1).await;
     sqlx::query(DELETE_ACCOUNT)
         .bind(c.ana.id)
@@ -1101,6 +1204,58 @@ async fn lift_racing_a_deletion(pool: PgPool) {
     deletion.commit().await.unwrap();
     assert_eq!(finish(running).await, DONE);
     assert_eq!(kinds(&pool).await, ["sanctioned", "lifted"]);
+}
+
+/// As `role_lost_while_deciding`, for a lift of the moderator's own sanction.
+#[sqlx::test]
+async fn role_lost_while_lifting(pool: PgPool) {
+    let c = cast(&pool).await;
+    for (who, by_a_ban, reason) in [(&c.moderator, false, "no_role"), (&c.other, true, "banned")] {
+        let id = given_by(&pool, &c, who).await;
+        let mut losing = pool.begin().await.unwrap();
+        lose_role(&mut losing, who.id, by_a_ban).await;
+        let running = start_lift(&c.app, who, id);
+        until_waiting(&pool, 1).await;
+        losing.commit().await.unwrap();
+        assert_eq!(finish(running).await, refused(403, reason));
+        assert_not_lifted(&pool, id).await;
+    }
+}
+
+/// A mute from before the account became an owner: another owner may lift
+/// it, its own may not.
+#[sqlx::test]
+async fn owner_cannot_lift_their_own_sanction(pool: PgPool) {
+    let c = cast(&pool).await;
+    let report = report(&pool, c.bia.id, c.ana.id).await;
+    let mute = sanction("chat_mute", "days7");
+    assert_eq!(decide(&c.app, &c.moderator, report, &mute).await, DONE);
+    let id = last_sanction(&pool).await;
+    let settings = Settings {
+        owners: [
+            github_id(&pool, c.owner.id).await,
+            github_id(&pool, c.ana.id).await,
+        ]
+        .into_iter()
+        .collect(),
+        ..c.settings.clone()
+    };
+    let two_owners = app_with(settings, Some(pool.clone()));
+    let own_account = refused(403, "own_account");
+    assert_eq!(lift(&two_owners, &c.ana, id).await, own_account);
+    assert_not_lifted(&pool, id).await;
+    assert_eq!(lift(&two_owners, &c.owner, id).await, DONE);
+}
+
+/// The sanction still holds, and the history has no lift.
+async fn assert_not_lifted(pool: &PgPool, sanction: i64) {
+    let holds: bool = sqlx::query_scalar("SELECT lifted_at IS NULL FROM sanctions WHERE id = $1")
+        .bind(sanction)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(holds);
+    assert!(!kinds(pool).await.contains(&"lifted".to_string()));
 }
 
 // ---------------------------------------------------------------------------

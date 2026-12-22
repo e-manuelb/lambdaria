@@ -19,8 +19,8 @@ Spec 9 asks for a moderation panel for the owner and appointed moderators. A rol
 | Mute for up to 7 days | Yes | Yes |
 | Ban for up to 30 days | Yes | Yes |
 | Ban for 1 year | No | Yes |
-| Lift their own sanction | Yes | Yes |
-| Lift someone else's sanction | No | Yes |
+| Lift a sanction they gave | Yes | Yes |
+| Lift a sanction someone else gave | No | Yes |
 | Decide appeals, appoint and remove moderators, hold reports | No | Yes |
 | Act on a moderator | No | Yes |
 

@@ -151,18 +151,54 @@ const SHORTEST_HOLD: Duration = Duration::from_millis(50);
 /// would drop every player at once on a short database fault, and going on
 /// gives nobody more than they had. For a guest, who has no sanctions, it
 /// never completes.
-// Each wait starts when the read before it is over, so a slow database gets
-// fewer questions and never a row of late ones.
+///
+/// `handle` polls this only while nothing else in its loop is going on, so
+/// no connection to the database may be in its hands: it would keep it, or
+/// its place in the pool's queue, for as long as a handler is busy, and that
+/// handler may be waiting for a connection too. So a task of its own does
+/// the read ([`check_standing`]), and this only waits for the answer.
+// Each wait starts when the read before it is over, so a connection has one
+// read going on at most, and a slow database gets fewer questions and never
+// a row of late ones.
 async fn next_standing(account: Option<(PgPool, i64)>, period: Duration) -> Standing {
     let Some((pool, account)) = account else {
         return std::future::pending().await;
     };
     loop {
         tokio::time::sleep(period).await;
-        match sanctions::standing(&pool, account).await {
-            Ok(standing) => return standing,
-            // A fixed text, with no detail of the account.
-            Err(_) => tracing::warn!("checking a player's sanctions failed, trying again later"),
+        // Book ch. 17 (tasks): a spawned task runs whether or not anyone
+        // polls its `JoinHandle`. If the player leaves, it ends by itself
+        // soon after: it has the pool and an id, and nothing of the session.
+        let read = tokio::spawn(check_standing(pool.clone(), account));
+        match read.await {
+            Ok(Ok(standing)) => return standing,
+            // The outer error is a read that panicked or was cancelled. A
+            // fixed text, with no detail of the account.
+            Ok(Err(_)) | Err(_) => {
+                tracing::warn!("checking a player's sanctions failed, trying again later")
+            }
+        }
+    }
+}
+
+/// The longest a check waits for the database's answer. Shorter than the 5
+/// seconds that whoever needs a connection waits for a free one (`db.rs`),
+/// so checks that hang do not make a message or a join fail.
+const CHECK_LIMIT: Duration = Duration::from_secs(2);
+
+/// [`sanctions::standing`] for the periodic check, given up after
+/// [`CHECK_LIMIT`].
+async fn check_standing(pool: PgPool, account: i64) -> Result<Standing, sqlx::Error> {
+    // This wait has the pool's own limit.
+    let mut conn = pool.acquire().await?;
+    let read = sanctions::standing(&mut *conn, account);
+    match tokio::time::timeout(CHECK_LIMIT, read).await {
+        Ok(answer) => answer,
+        Err(_) => {
+            // The pool takes a connection back only once its last query is
+            // over, and this one hangs. Closed, it makes room at once.
+            conn.close_on_drop();
+            Err(sqlx::Error::Io(std::io::ErrorKind::TimedOut.into()))
         }
     }
 }
@@ -985,8 +1021,9 @@ async fn handle(
     let idle = tokio::time::sleep(settings.idle_timeout);
     tokio::pin!(idle);
     // Pinned for the same reason, and one more: whatever else happens in the
-    // loop, this future goes on from where it was, its wait or its read. So a
-    // busy room does not put the check off, and a slow read holds nobody up.
+    // loop, this future goes on from where it was, its wait or its read, so a
+    // busy room does not put the check off. It stands still while a branch
+    // below is at work, which is why the read itself runs in another task.
     let check = next_standing(checked.clone(), settings.sanctions_check);
     tokio::pin!(check);
 
@@ -3001,6 +3038,207 @@ mod tests {
                 called.expect("it tries again");
             }
         }
+    }
+
+    /// Far above any wait in these tests.
+    const LIMIT: Duration = Duration::from_secs(20);
+
+    /// A pool of `size` connections to the test's database, as a server has
+    /// one. Each is closed when it comes back, so none is left to stop sqlx
+    /// from dropping the database.
+    fn pool_of(pool: &PgPool, size: u32) -> PgPool {
+        let options = pool.connect_options().as_ref().clone();
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(size)
+            .acquire_timeout(Duration::from_secs(5))
+            .after_release(|_conn, _meta| Box::pin(async { Ok(false) }))
+            .connect_lazy_with(options)
+    }
+
+    /// Keeps every read of the sanctions waiting until it is rolled back.
+    async fn hold_sanctions(pool: &PgPool) -> sqlx::postgres::PgTransaction<'static> {
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE sanctions IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        held
+    }
+
+    /// Waits until `n` queries of this test's database wait for a lock.
+    async fn until_waiting(pool: &PgPool, n: u32) {
+        let waiting = async {
+            loop {
+                let count: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )
+                .fetch_one(pool)
+                .await
+                .unwrap();
+                if count >= i64::from(n) {
+                    return;
+                }
+            }
+        };
+        tokio::time::timeout(LIMIT, waiting)
+            .await
+            .expect("the checks reach the lock");
+    }
+
+    /// `players` accounts say something while their checks, which wait for a
+    /// lock, have every connection of the pool. Once the lock is free, the
+    /// checks must end although each player's loop is busy with the message,
+    /// and every message must be stored.
+    async fn talk_during_slow_checks(pool: &PgPool, players: u32) {
+        let small = pool_of(pool, players);
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_millis(50),
+            ..Settings::default()
+        }));
+        // One message a minute: an account without a token has a message
+        // that passed the checks, and its handler went on to store it.
+        let buckets = Arc::new(ChatBuckets::new(1, Duration::from_secs(60)));
+        let mut connected = Vec::new();
+        for _ in 0..players {
+            let account: i64 =
+                sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
+                    .fetch_one(pool)
+                    .await
+                    .unwrap();
+            let (socket, mut client) = socket_pair().await;
+            let player = Player::Account {
+                name: "Ana".to_string(),
+                look: crate::guest::look(),
+                lang: Lang::Pt,
+                track: None,
+                writer: Writer {
+                    account,
+                    pool: small.clone(),
+                    mute: None,
+                    wait: None,
+                    needs_lesson: false,
+                },
+            };
+            let task = tokio::spawn(handle(
+                socket,
+                Arc::clone(&rooms),
+                Arc::clone(&buckets),
+                Arc::default(),
+                None,
+                Arc::new(KeyStore::new(None)),
+                player,
+            ));
+            while !matches!(next_msg(&mut client).await, ServerMsg::ChatAccess { .. }) {}
+            connected.push((account, client, task));
+        }
+
+        let held = hold_sanctions(pool).await;
+        until_waiting(pool, players).await;
+        for (_, client, _) in &mut connected {
+            let say = ClientMsg::Say {
+                text: "hello".to_string(),
+            };
+            let frame = tungstenite::Message::text(encode(&say));
+            futures_util::SinkExt::send(client, frame).await.unwrap();
+        }
+        let judged = async {
+            for (account, ..) in &connected {
+                while buckets.check(*account, tokio::time::Instant::now()).is_ok() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            }
+        };
+        tokio::time::timeout(LIMIT, judged)
+            .await
+            .expect("the messages arrive");
+        held.rollback().await.unwrap();
+
+        // Everyone hears a message only after it is stored.
+        for (_, client, _) in &mut connected {
+            let said = async { while !matches!(next_msg(client).await, ServerMsg::Said { .. }) {} };
+            let heard = tokio::time::timeout(LIMIT, said).await;
+            assert!(heard.is_ok(), "a message was lost");
+        }
+        let stored = async {
+            while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM messages")
+                .fetch_one(pool)
+                .await
+                .unwrap()
+                < i64::from(players)
+            {}
+        };
+        let all = tokio::time::timeout(LIMIT, stored).await;
+        assert!(all.is_ok(), "a message was lost");
+        // Gone before the test ends, so its database can be dropped.
+        for (_, client, task) in connected {
+            drop(client);
+            task.await.unwrap();
+        }
+        small.close().await;
+    }
+
+    #[sqlx::test]
+    async fn a_slow_check_does_not_lose_the_players_message(pool: PgPool) {
+        talk_during_slow_checks(&pool, 1).await;
+    }
+
+    /// As many players as the server's pool has connections (`db.rs`).
+    #[sqlx::test]
+    async fn slow_checks_do_not_use_up_the_pool(pool: PgPool) {
+        talk_during_slow_checks(&pool, 10).await;
+    }
+
+    /// A read that hangs is given up, also while nobody asks the check for
+    /// its answer: its connection is free again although the lock is still
+    /// held, and the next check works.
+    #[sqlx::test]
+    async fn a_check_that_hangs_gives_its_connection_back(pool: PgPool) {
+        // Not `pool_of`: this one keeps a connection that comes back, and so
+        // waits for its last query, as the server's pool does.
+        let small = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_lazy_with(pool.connect_options().as_ref().clone());
+        let held = hold_sanctions(&pool).await;
+        let check = next_standing(Some((small.clone(), 7)), Duration::from_millis(1));
+        tokio::pin!(check);
+        tokio::select! {
+            standing = &mut check => panic!("{standing:?}"),
+            () = until_waiting(&pool, 1) => {}
+        }
+        // From here on nothing polls `check`, as when a handler is busy.
+        let free = small.acquire().await;
+        assert!(free.is_ok(), "the check kept its connection");
+        drop(free);
+        held.rollback().await.unwrap();
+        let standing = tokio::time::timeout(LIMIT, check).await;
+        assert_eq!(standing, Ok(Standing::Allowed { mute: None }));
+        small.close().await;
+    }
+
+    /// A read that panics is a failed read: the player stays, and the next
+    /// check works.
+    #[sqlx::test]
+    async fn a_check_that_panics_is_tried_again(pool: PgPool) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let options = pool.connect_options().as_ref().clone();
+        let first = Arc::new(AtomicBool::new(true));
+        let small = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(move |_conn, _meta| {
+                let panics = first.swap(false, Ordering::SeqCst);
+                Box::pin(async move {
+                    assert!(!panics, "on purpose, for this test");
+                    Ok(())
+                })
+            })
+            .connect_lazy_with(options);
+        let check = next_standing(Some((small.clone(), 7)), Duration::from_millis(1));
+        let standing = tokio::time::timeout(LIMIT, check).await;
+        assert_eq!(standing, Ok(Standing::Allowed { mute: None }));
+        small.close().await;
     }
 
     /// The timer fired a hair early: what comes back has almost nothing left,

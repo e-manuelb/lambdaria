@@ -4,10 +4,11 @@
 //! **Who sees what** is part of every query here ([`VISIBLE_SQL`]): to a
 //! moderator, a report about themself or about an owner does not exist.
 //!
-//! **Lock order**, everywhere in the panel: accounts first, then the
-//! report, then the sanction. Deleting an account locks the account and then
-//! touches its reports, so a request that took the report first could wait
-//! for the deletion while the deletion waits for it.
+//! **Lock order**, everywhere in the panel: accounts first, the smaller id
+//! before the larger ([`lock_accounts`]), then the report, then the sanction.
+//! Deleting an account locks the account and then touches its reports, so a
+//! request that took the report first could wait for the deletion while the
+//! deletion waits for it.
 
 use lambdaria_shared::moderation::{
     ContextLineView, Decision, ModAction, ReportDetail, ReportPlace, ReportStatus, ReportSummary,
@@ -19,7 +20,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use super::history::{self, Action, sanction_view, secs};
 use super::role_of;
 use super::routes::{Actor, ModError};
-use super::sanctions::{self, NewSanction};
+use super::sanctions::{self, NewSanction, Standing};
 use crate::auth::AuthError;
 use crate::config::Owners;
 
@@ -104,10 +105,10 @@ async fn reported(
     Ok(row.map(|(reported,)| reported))
 }
 
-/// Locks the accounts of the actor and of the reported player, and then
-/// report `id`, until the transaction ends, and returns the reported
-/// account (`None`: deleted). [`ModError::NotFound`] if the actor may not
-/// see the report.
+/// Locks the accounts of the actor and of the reported player
+/// ([`lock_accounts`], with its refusals), and then report `id`, until the
+/// transaction ends, and returns the reported account (`None`: deleted).
+/// [`ModError::NotFound`] if the actor may not see the report.
 ///
 /// From here on the history can name all three: none can be deleted.
 async fn lock(
@@ -121,10 +122,7 @@ async fn lock(
     let first = reported(&mut **tx, owners, actor, id, "")
         .await?
         .ok_or(ModError::NotFound)?;
-    lock_actor(tx, actor).await?;
-    if let Some(target) = first {
-        lock_account(tx, target).await?;
-    }
+    lock_accounts(tx, owners, actor, first).await?;
     // Book ch. 17 (async): any of these may wait for another transaction.
     // Under READ COMMITTED each statement sees what was committed before it
     // began, so this one sees what that transaction did.
@@ -133,31 +131,41 @@ async fn lock(
         .ok_or(ModError::NotFound)
 }
 
-/// Keeps the actor's account from being deleted until the transaction ends.
-/// An actor who has just deleted it is signed out.
-pub(super) async fn lock_actor(tx: &mut PgTransaction<'_>, actor: Actor) -> Result<(), ModError> {
-    // The weakest lock that does it, and the one a foreign key takes: two
-    // moderators whose requests name each other do not wait in a circle.
-    let there: Option<(i64,)> =
-        sqlx::query_as("SELECT id FROM accounts WHERE id = $1 FOR KEY SHARE")
-            .bind(actor.account)
-            .fetch_optional(&mut **tx)
-            .await?;
-    match there {
-        Some(_) => Ok(()),
-        None => Err(ModError::Auth(AuthError::NotSignedIn)),
-    }
-}
-
-/// Takes the lock of `sanctions::apply` on `account`, if it still exists.
-pub(super) async fn lock_account(
+/// Locks the accounts of the actor and of `target`, if they still exist,
+/// until the transaction ends, and then checks the actor again: the guard
+/// looked before the locks, and a ban or a removal may have come since. The
+/// refusals are the guard's own.
+///
+/// A ban locks the account first, and so must whatever takes a role away, so
+/// from here on either waits for this transaction.
+pub(super) async fn lock_accounts(
     tx: &mut PgTransaction<'_>,
-    account: i64,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT id FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
-        .bind(account)
-        .execute(&mut **tx)
-        .await?;
+    owners: &Owners,
+    actor: Actor,
+    target: Option<i64>,
+) -> Result<(), ModError> {
+    // The lock of `sanctions::apply`. PostgreSQL locks the rows in the order
+    // of the `ORDER BY`, and with one order for everyone, two moderators
+    // whose requests name each other cannot wait in a circle.
+    let locked: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM accounts WHERE id = $1 OR id = $2 ORDER BY id FOR NO KEY UPDATE",
+    )
+    .bind(actor.account)
+    .bind(target)
+    .fetch_all(&mut **tx)
+    .await?;
+    // An actor who has just deleted their account is signed out.
+    if !locked.contains(&actor.account) {
+        return Err(ModError::Auth(AuthError::NotSignedIn));
+    }
+    // The ban first, as in the guard: a banned moderator has no role either.
+    if sanctions::standing(&mut **tx, actor.account).await? == Standing::Banned {
+        return Err(ModError::Auth(AuthError::Banned));
+    }
+    // What follows relies on the role the request came in with.
+    if role_of(&mut **tx, owners, actor.account).await? != Some(actor.role) {
+        return Err(ModError::NoRole);
+    }
     Ok(())
 }
 

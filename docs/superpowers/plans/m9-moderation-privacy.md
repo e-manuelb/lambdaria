@@ -313,6 +313,8 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Behavior:**
 - A decision is one transaction: `UPDATE reports ... WHERE id = $1 AND status = 'open'`, the sanction, the history row. The second moderator gets 409 `already_decided`.
+- A decision and a lift lock the accounts of the actor and the target, the smaller id first, and read the actor's ban and role again under the locks. One lost since the request came in gets the same 403 as at the door (`banned` or `no_role`), and nothing is stored.
+- Nobody lifts their own sanction, not even an owner who got it before becoming one: 403 `own_account`.
 - The server checks `may_sanction`, that the target is not the actor, the owner or (for a moderator) another moderator, and that the account still exists (else only `Dismiss`, reason `account_gone`). One exception: the owner may `Dismiss` a report about the owner. A moderator may not even `Dismiss` a report about another moderator (ADR 046).
 - A ban on a moderator removes the role in the same transaction, with its own `moderator_removed` row in the history. Lifting the ban does not give the role back.
 - After the commit, and only then, the live connection is told (`Notice::Sanctions`; under a ban it then ends with `Ended::Banned`).
@@ -357,9 +359,9 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Files:** modify `moderation/{mod,routes}.rs`; tests in `tests/moderation.rs`.
 
-**Behavior:** owner only. `GET /mod/moderators` lists names and dates. `POST /mod/moderators` takes a GitHub login, matches it without case against `auth_identities`, and answers with the display name first; the row is written only with `confirm: true`. The account must exist, have a finished profile and no active ban. `POST /mod/moderators/{handle}/remove` uses a random handle, as mutes and blocks do. Banning a moderator already removes the role in the same transaction (Task 7A). Appointing locks the account first, as that decision does, so a ban given at the same moment cannot leave a banned moderator.
+**Behavior:** owner only. `GET /mod/moderators` lists names and dates. `POST /mod/moderators` takes a GitHub login, matches it without case against `auth_identities`, and answers with the display name first; the row is written only with `confirm: true`. The account must exist, have a finished profile and no active ban. `POST /mod/moderators/{handle}/remove` uses a random handle, as mutes and blocks do. Banning a moderator already removes the role in the same transaction (Task 7A). Appointing locks the account first, as that decision does, so a ban given at the same moment cannot leave a banned moderator. Removing takes the same lock on the account (`FOR NO KEY UPDATE`) before it deletes the row, so a decision or a lift by that moderator is either stored before the removal or refused.
 
-- [ ] **Step 1: Failing tests.** `only_the_owner_appoints`, `unknown_login_is_a_clear_refusal`, `confirm_is_required`, `removal_works_on_the_next_request`, `appointing_races_a_ban`.
+- [ ] **Step 1: Failing tests.** `only_the_owner_appoints`, `unknown_login_is_a_clear_refusal`, `confirm_is_required`, `removal_works_on_the_next_request`, `removal_races_a_decision`, `appointing_races_a_ban`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): appoint and remove moderators`
 
