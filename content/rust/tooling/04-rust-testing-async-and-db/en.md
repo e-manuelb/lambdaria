@@ -42,7 +42,7 @@ desc = "A test waits for what it needs (a channel message, a join) with a `timeo
 - `#[tokio::test]` rewrites the function: it builds a runtime and runs the body to the end with `block_on`. A panic still fails the test. It needs `macros` and `rt`, both in `full`.
 - Each test gets a new runtime. When the body ends, the runtime is dropped and every running task is cancelled, so a test that spawns work must wait for it, with the `JoinHandle` or a channel.
 - The default runtime has a single thread. `flavor = "multi_thread"` with `worker_threads` asks for a pool, needed only for real parallelism.
-- See it in Lambdaria: the tests in `crates/server/tests/` start with `#[tokio::test]`.
+- See it in Lambdaria: `ws.rs`, in `crates/server/tests/`, uses `#[tokio::test]`.
 - See Rust Book ch. 11 and 17.
 ```
 
@@ -695,7 +695,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```md
 # Going deeper: controlling time and flaky tests
-- A flaky test passes on one run and fails on the next, with the same code, for one of four causes: real time; shared state (a database, a file, a global); an order between tasks that nothing guarantees; or the machine (load, clock, ports).
+- A flaky test passes on one run and fails on the next, with the same code, usually for one of four causes: real time; shared state (a database, a file, a global); an order between tasks that nothing guarantees; or the machine (load, clock, ports).
 - The commonest is a `sleep` that hopes the work is done: slow machines break it, fast ones waste time. Wait for the event, a `JoinHandle` or a channel, inside a `timeout` that never fires on a good run, so a hang fails.
 - Tokio has a paused clock for its timers: `#[tokio::test(start_paused = true)]` or `tokio::time::pause()`. While paused, `tokio::time::advance` moves time at once. It needs the `test-util` feature, which `full` leaves out: `tokio = { version = "1", features = ["test-util"] }` in the dev-dependencies. The pin used here lacks it, so the examples show the idea by hand.
 - The paused clock moves only the timers of Tokio. `SystemTime::now()` and the `now()` of the database stay on real time. When the code reads those, use a clock trait, as in chapter 3.

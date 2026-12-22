@@ -42,7 +42,7 @@ desc = "O teste espera o que precisa (uma mensagem de canal, um join) com um `ti
 - `#[tokio::test]` reescreve a função: monta um runtime e roda o corpo até o fim com `block_on`. Um pânico ainda reprova o teste. Ele precisa de `macros` e `rt`, ambas no `full`.
 - Cada teste ganha um runtime novo. Quando o corpo acaba, o runtime é descartado e toda tarefa rodando é cancelada, então quem lança trabalho precisa esperá-lo, com o `JoinHandle` ou um canal.
 - O runtime padrão tem uma única thread. `flavor = "multi_thread"` com `worker_threads` pede um pool, útil só com paralelismo de verdade.
-- Veja no Lambdaria: os testes de `crates/server/tests/` começam com `#[tokio::test]`.
+- Veja no Lambdaria: o `ws.rs`, em `crates/server/tests/`, usa `#[tokio::test]`.
 - Veja o Rust Book, cap. 11 e 17.
 ```
 
@@ -695,7 +695,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```md
 # Mais fundo: controlando o tempo e testes instáveis
-- Um teste instável passa numa execução e falha na seguinte, com o mesmo código, por uma de quatro causas: tempo real; estado dividido (um banco, um arquivo, um global); uma ordem entre tarefas que nada garante; ou a máquina (carga, relógio, portas).
+- Um teste instável passa numa execução e falha na seguinte, com o mesmo código, em geral por uma de quatro causas: tempo real; estado dividido (um banco, um arquivo, um global); uma ordem entre tarefas que nada garante; ou a máquina (carga, relógio, portas).
 - A mais comum é um `sleep` que torce para o trabalho ter acabado: máquina lenta quebra, rápida desperdiça tempo. Espere o evento, um `JoinHandle` ou um canal, num `timeout` que nunca dispara numa execução boa, e a trava vira falha.
 - O Tokio tem um relógio pausado para os temporizadores dele: `#[tokio::test(start_paused = true)]` ou `tokio::time::pause()`. Pausado, o `tokio::time::advance` leva o tempo adiante de uma vez. Ele precisa da feature `test-util`, que o `full` deixa de fora: `tokio = { version = "1", features = ["test-util"] }` nas dev-dependencies. O pin usado aqui não a tem, então os exemplos mostram a ideia na mão.
 - O relógio pausado move só os temporizadores do Tokio. O `SystemTime::now()` e o `now()` do banco continuam no tempo real. Quando o código lê esses, use um trait de relógio, como no capítulo 3.
