@@ -15,6 +15,12 @@
 /styles/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The fonts: /fonts/<name>-<hash>.woff2. tools/fonts/subset.sh puts the hash
+# in the name and in the CSS, so the same holds for them, the 404 included.
+# The licences beside them have no hash, and this rule does not reach them.
+/fonts/*.woff2
+  Cache-Control: public, max-age=31536000, immutable
+
 # The page names the current hashed files, so it must always be checked.
 /
   Cache-Control: no-cache

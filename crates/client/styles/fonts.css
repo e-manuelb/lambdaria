@@ -1,0 +1,24 @@
+/* Written by tools/fonts/subset.sh: do not edit. The number in each file
+   name is the start of its SHA-256, so a changed font gets a new address
+   and browsers may keep the old one forever (_headers, ADR 052). */
+@font-face {
+  font-family: "Pixelify Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/pixelify-sans-0aa2167e3992da7c.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/space-grotesk-e7f87ac6190b6dbe.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Lambdaria Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/lambdaria-mono-d009c9ea4946799a.woff2") format("woff2");
+}

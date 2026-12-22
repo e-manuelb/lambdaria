@@ -12,8 +12,9 @@ Every commit on `main` that passes `ci` is deployed to staging by
 The client's `dist/` also carries two files that Trunk copies from
 `crates/client/` and Wrangler reads instead of publishing:
 `.assetsignore` (keeps Trunk's `.trunk-lock` out of the upload) and `_headers`
-(the hashed `.wasm` and `.js` are cached for a year as `immutable`; the page
-itself is `no-cache`, so a deploy shows up on the next load).
+(the hashed `.wasm` and `.js`, the hashed `.css` in `/styles/*` and the fonts,
+`/fonts/*.woff2`, are cached for a year as `immutable`; the page itself is
+`no-cache`, so a deploy shows up on the next load).
 
 The jobs run in this order: image, server, client. The client goes last so a
 new client never talks to an old server. The image job retries a failed push
