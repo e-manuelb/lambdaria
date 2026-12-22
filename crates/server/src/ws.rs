@@ -3526,23 +3526,41 @@ mod tests {
         .unwrap();
     }
 
+    /// How long the waits last in the tests that end them with
+    /// [`end_waits`]. Nobody sits through it, so it can be far longer than
+    /// any machine needs to get a test ready. Not the hour of [`sanction`]:
+    /// a mute with the same end would be no news to the player.
+    const LONG_WAIT: Duration = Duration::from_secs(2 * 3_600);
+
+    /// Moves the server's clock past the end of every wait of at most
+    /// [`LONG_WAIT`] that has begun. The test says when a wait ends, so its
+    /// set-up never races the clock.
+    // Book ch. 17 (async): the test and the connections take turns on one
+    // thread, and nothing here awaits a socket, so the clock stands still
+    // only for the jump and then runs on as usual.
+    async fn end_waits() {
+        tokio::time::pause();
+        tokio::time::advance(LONG_WAIT).await;
+        tokio::time::resume();
+    }
+
     /// The waits of several players end together while nobody can read the
     /// sanctions: their mutes, or their waits as new accounts. Every
     /// connection goes on answering with its chat closed, and only as many
     /// reads as may run at once wait in the database. Once the lock is free,
     /// each player is told the truth.
     async fn waits_end_under_a_lock(pool: &PgPool, muted: bool) {
-        const LEFT: Duration = Duration::from_secs(6);
         let small = pool_of(pool, 10);
         let rooms = Arc::new(Rooms::new(Settings {
             sanctions_check: SECOND,
+            // The jump of the clock must not look like a silent client.
+            idle_timeout: 2 * LONG_WAIT,
             ..Settings::default()
         }));
         let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
-        let mut end = tokio::time::Instant::now() + LEFT;
-        let wait = (!muted).then_some(Wait {
+        let wait = (!muted).then(|| Wait {
             opens_at: 10,
-            until: end,
+            until: tokio::time::Instant::now() + LONG_WAIT,
         });
         let mut players = Vec::new();
         for _ in 0..5 {
@@ -3559,12 +3577,10 @@ mod tests {
                  SELECT id, 'chat_mute', 'spam', 'Stop.', now(), ending.at FROM accounts, ending
                  RETURNING ceil(extract(epoch FROM ends_at))::bigint",
             )
-            .bind(LEFT.as_secs_f64())
+            .bind(LONG_WAIT.as_secs_f64())
             .fetch_one(pool)
             .await
             .unwrap();
-            // Not before the mutes end, which is all this is used for.
-            end = tokio::time::Instant::now() + LEFT;
             known = ChatAccess::Muted {
                 until: until.unsigned_abs(),
             };
@@ -3574,13 +3590,21 @@ mod tests {
             }
         }
 
+        // With every turn in the test's hands no check reads, so none is cut
+        // short by the jump of the clock, and nobody hears of an end before
+        // the lock.
+        let turns = rooms.check_turns();
+        let all_turns = turns.acquire_many(CHECKS_AT_ONCE as u32).await.unwrap();
         let mut held = hold_sanctions(pool).await;
-        // A second to spare: nobody was told of an end before the lock.
-        assert!(
-            tokio::time::Instant::now() + SECOND < end,
-            "this machine is too slow for the test"
-        );
-        tokio::time::sleep_until(end).await;
+        if muted {
+            // The database has a clock of its own, which does not jump.
+            sqlx::query("UPDATE sanctions SET ends_at = clock_timestamp()")
+                .execute(&mut *held)
+                .await
+                .unwrap();
+        }
+        end_waits().await;
+        drop(all_turns);
         // Each query that waits counts once: two rounds of them.
         let mut seen = HashSet::new();
         let rounds = async {
@@ -3693,14 +3717,15 @@ mod tests {
                 .after_release(|_conn, _meta| Box::pin(async { Ok(false) }))
                 .connect_lazy_with(pool.connect_options().as_ref().clone());
             let rooms = Arc::new(Rooms::new(Settings {
-                sanctions_check: Duration::from_secs(3_600),
+                // Both still far away after the jump of the clock.
+                sanctions_check: 3 * LONG_WAIT,
+                idle_timeout: 3 * LONG_WAIT,
                 ..Settings::default()
             }));
             let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
-            let end = tokio::time::Instant::now() + 4 * SECOND;
             let wait = Wait {
                 opens_at: 10,
-                until: end,
+                until: tokio::time::Instant::now() + LONG_WAIT,
             };
             let (_, mut client, task) = connect_waiting(&small, &rooms, &buckets, Some(wait)).await;
             let before = reads.load(Ordering::SeqCst);
@@ -3714,10 +3739,8 @@ mod tests {
                     .unwrap();
                 None
             };
-            assert!(
-                tokio::time::Instant::now() < end,
-                "this machine is too slow for the test"
-            );
+            assert_eq!(reads.load(Ordering::SeqCst), before, "asked too early");
+            end_waits().await;
             let asked = async {
                 while reads.load(Ordering::SeqCst) == before {
                     tokio::time::sleep(Duration::from_millis(1)).await;
