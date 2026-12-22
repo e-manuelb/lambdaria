@@ -36,6 +36,11 @@ track = "python"
 name = "troco.py"
 command = "python3 troco.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "troco.go"
+command = "go run troco.go"
+
 [[chapters]]
 index = 2
 
@@ -65,6 +70,11 @@ command = "cargo run --bin agenda"
 track = "python"
 name = "agenda.py"
 command = "python3 agenda.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "agenda.go"
+command = "go run agenda.go"
 
 [[chapters]]
 index = 3

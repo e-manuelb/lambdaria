@@ -185,6 +185,61 @@ troco 6: guloso [4, 1, 1], mínimo 2
 17 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
 ```
 
+```go name=troco.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func guloso(v int, moedas []int) []int {
+	var dadas []int
+	for _, m := range moedas { // da maior p/ a menor
+		for v >= m {
+			dadas = append(dadas, m)
+			v -= m
+		}
+	}
+	return dadas
+}
+
+// gabarito: menor[v] = menos moedas para v
+func minimo(valor int, moedas []int) int {
+	menor := make([]int, valor+1)
+	for v := 1; v <= valor; v++ {
+		menor[v] = math.MaxInt
+		for _, m := range moedas {
+			if m <= v {
+				menor[v] = min(menor[v], 1+menor[v-m])
+			}
+		}
+	}
+	return menor[valor]
+}
+
+func testar(valor int, moedas []int) {
+	fmt.Printf("troco %d: guloso %v, minimo %d\n",
+		valor, guloso(valor, moedas), minimo(valor, moedas))
+}
+
+func main() {
+	testar(90, []int{100, 50, 25, 10, 5, 1})
+	testar(6, []int{4, 3, 1})
+}
+```
+
+```output
+troco 90: guloso [50 25 10 5], minimo 4
+troco 6: guloso [4 1 1], minimo 2
+```
+
+```notes
+10 = "As moedas precisam vir da maior para a menor."
+22 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+40 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
 # A regra certa e a prova
 
 - Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
@@ -382,6 +437,72 @@ Armadilha 2: fim 3, início 3, curta 2
 ```notes
 6 = "A ordenação domina: O(n log n). O laço depois é O(n)."
 7 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
+```
+
+```go name=agenda.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type aula struct {
+	nome   string
+	inicio int
+	fim    int
+}
+
+func agenda(aulas []aula, regra func(aula) int) int {
+	ordem := slices.Clone(aulas)
+	slices.SortStableFunc(ordem, func(a, b aula) int {
+		return cmp.Compare(regra(a), regra(b))
+	})
+	livreDesde, n := 0, 0
+	for _, a := range ordem {
+		if a.inicio >= livreDesde {
+			n++
+			livreDesde = a.fim
+		}
+	}
+	return n
+}
+
+func testar(nome string, aulas []aula) {
+	peloFim := agenda(aulas, func(a aula) int { return a.fim })
+	peloInicio := agenda(aulas, func(a aula) int { return a.inicio })
+	curta := agenda(aulas, func(a aula) int { return a.fim - a.inicio })
+	fmt.Printf("%s: fim %d, inicio %d, curta %d\n",
+		nome, peloFim, peloInicio, curta)
+}
+
+// minutos desde 0h: 8h = 480, 8h30 = 510
+func main() {
+	testar("Armadilha 1", []aula{
+		{"Palestra", 480, 780},
+		{"Quimica", 510, 570},
+		{"Fisica", 570, 630},
+		{"Historia", 630, 690},
+		{"Geografia", 690, 750},
+	})
+	testar("Armadilha 2", []aula{
+		{"Biologia", 480, 660},
+		{"Reuniao", 630, 690},
+		{"Filosofia", 660, 840},
+		{"Redacao", 840, 900},
+	})
+}
+```
+
+```output
+Armadilha 1: fim 4, inicio 1, curta 4
+Armadilha 2: fim 3, inicio 3, curta 2
+```
+
+```notes
+17 = "A ordenação domina: O(n log n) comparações. O laço depois é O(n)."
+22 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 
 ```panel

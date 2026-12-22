@@ -224,6 +224,70 @@ lista ordenada, primeiro > 5: 6
 38 = "`bisect` busca rápido; inserir é O(n)."
 ```
 
+```go name=arvore.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type no struct {
+	chave    int
+	esq, dir *no // menores, maiores
+}
+
+// "maior ou menor?" até achar um galho vazio
+func inserir(n *no, k int) *no {
+	if n == nil {
+		return &no{chave: k}
+	}
+	if k < n.chave {
+		n.esq = inserir(n.esq, k)
+	} else if k > n.chave {
+		n.dir = inserir(n.dir, k)
+	}
+	return n
+}
+
+// altura = máximo de perguntas numa busca
+func altura(n *no) int {
+	if n == nil {
+		return 0
+	}
+	return 1 + max(altura(n.esq), altura(n.dir))
+}
+
+func main() {
+	ordens := [][]int{
+		{1, 2, 3, 4, 5, 6, 7},
+		{4, 2, 6, 1, 3, 5, 7},
+	}
+	for _, ordem := range ordens {
+		var raiz *no
+		for _, k := range ordem {
+			raiz = inserir(raiz, k)
+		}
+		fmt.Println(ordem, "-> altura", altura(raiz))
+	}
+	// a stdlib não tem árvore balanceada: slice ordenado + busca
+	chaves := slices.Sorted(slices.Values(ordens[0]))
+	i, _ := slices.BinarySearch(chaves, 6)
+	fmt.Println("slice ordenado, primeiro > 5:", chaves[i])
+}
+```
+
+```output
+[1 2 3 4 5 6 7] -> altura 7
+[4 2 6 1 3 5 7] -> altura 3
+slice ordenado, primeiro > 5: 6
+```
+
+```notes
+35 = "Os mesmos 7 números, outra ordem."
+48 = "Busca rápida; inserir é O(n)."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -419,6 +483,66 @@ oi nós: nenhuma
 ```notes
 15 = "Fica só o que está em todos os conjuntos: é o E da busca."
 24 = "Conjunto não tem ordem: o `sorted` é só para a saída repetir."
+```
+
+```go name=indice.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// palavra -> conjunto de páginas onde ela aparece
+var indice = map[string]map[string]bool{}
+
+func indexar(pag, txt string) {
+	for _, w := range strings.Fields(txt) {
+		if indice[w] == nil {
+			indice[w] = map[string]bool{}
+		}
+		indice[w][pag] = true
+	}
+}
+
+// busca E: só páginas com todas as palavras
+func buscar(consulta string) map[string]bool {
+	palavras := strings.Fields(consulta)
+	res := maps.Clone(indice[palavras[0]])
+	for _, w := range palavras[1:] {
+		maps.DeleteFunc(res, func(pag string, _ bool) bool {
+			return !indice[w][pag]
+		})
+	}
+	return res
+}
+
+func main() {
+	indexar("A", "oi tudo bem por lá")
+	indexar("B", "oi aqui é o adit")
+	indexar("C", "lá vamos nós")
+	for _, q := range []string{"oi", "oi adit", "oi nós"} {
+		res := buscar(q)
+		if len(res) == 0 {
+			fmt.Println(q + ": nenhuma")
+			continue
+		}
+		fmt.Println(q+":", slices.Sorted(maps.Keys(res)))
+	}
+}
+```
+
+```output
+oi: [A B]
+oi adit: [B]
+oi nós: nenhuma
+```
+
+```notes
+27 = "Fica só com o que está nos dois conjuntos: é o E da busca."
+44 = "Ordenado só para a saída sair em ordem: percorrer um map tem ordem sorteada."
 ```
 
 # Certeza ou memória: filtro de Bloom
@@ -681,6 +805,98 @@ memória: 16 bytes, para 1 ou 1 milhão
 37 = "Com 50 itens, 85 das 128 lâmpadas estão acesas: as k de um item novo já foram acesas por outros. É o alarme falso."
 ```
 
+```go name=bloom.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const (
+	m = 128 // lâmpadas (bits)
+	k = 3   // funções hash
+)
+
+var lampadas [m / 64]uint64
+
+func hash(s string, h uint32) uint32 { // FNV-1a
+	for i := range len(s) {
+		h ^= uint32(s[i])
+		h *= 0x01000193
+	}
+	h ^= h >> 16
+	h *= 0x85ebca6b // mistura
+	h ^= h >> 13
+	h *= 0xc2b2ae35
+	return h ^ (h >> 16)
+}
+
+func posicoes(s string) [k]uint32 {
+	h1 := hash(s, 0x811c9dc5)
+	h2 := hash(s, 0x9747b28c) | 1
+	var p [k]uint32
+	for i := range p {
+		p[i] = (h1 + uint32(i)*h2) % m
+	}
+	return p
+}
+
+func guardar(s string) {
+	for _, p := range posicoes(s) {
+		lampadas[p/64] |= 1 << (p % 64)
+	}
+}
+
+func talvezContenha(s string) bool {
+	for _, p := range posicoes(s) {
+		if lampadas[p/64]&(1<<(p%64)) == 0 {
+			return false
+		}
+	}
+	return true // provavelmente sim
+}
+
+func main() {
+	guardar("wikipedia.org")
+	fmt.Println("lâmpadas", posicoes("wikipedia.org"))
+	resposta := "com certeza não"
+	if talvezContenha("netflix.com") {
+		resposta = "provavelmente sim"
+	}
+	fmt.Println("netflix.com:", resposta)
+	for i := range 49 {
+		guardar(fmt.Sprintf("site%d.com.br", i+1))
+	}
+	falsos := 0
+	for i := range 1000 {
+		if talvezContenha(fmt.Sprintf("teste%d.org", i)) {
+			falsos++
+		}
+	}
+	conta := math.Pow(1-math.Exp(-k*50.0/m), k)
+	t := int(math.Round(conta * 1000))
+	fmt.Printf("alarme falso medido: %d,%d%%\n", falsos/10, falsos%10)
+	fmt.Printf("alarme falso pela conta: %d,%d%%\n", t/10, t%10)
+	fmt.Println("memória:", len(lampadas)*8, "bytes, para 1 ou 1 milhão")
+}
+```
+
+```output
+lâmpadas [78 51 24]
+netflix.com: com certeza não
+alarme falso medido: 31,1%
+alarme falso pela conta: 32,9%
+memória: 16 bytes, para 1 ou 1 milhão
+```
+
+```notes
+13 = "Duas palavras uint64 fazem o papel do BitSet: 128 bits, um por lâmpada."
+32 = "Dois hashes geram os k: h1 + i·h2."
+46 = "Basta uma apagada para ter certeza."
+61 = "Com 50 itens, 86 das 128 lâmpadas estão acesas: as k de um item novo já foram acesas por outros. É o alarme falso."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -913,6 +1129,75 @@ login da ana: True
 13 = "n=2^14 define o custo de CPU e memória: dobrar dobra o tempo de quem ataca, e o seu."
 ```
 
+```go name=senhas.go
+package main
+
+import (
+	"bytes"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"fmt"
+	"log"
+)
+
+// lento de propósito: 600.000 rodadas de HMAC-SHA-256
+const rodadas = 600_000
+
+type registro struct{ sal, chave []byte }
+
+func impressao(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return fmt.Sprintf("%x", h[:8])
+}
+
+func hashLento(senha string, sal []byte) []byte {
+	chave, err := pbkdf2.Key(sha256.New, senha, sal, rodadas, 32)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return chave
+}
+
+func cadastrar(senha string) registro {
+	sal := make([]byte, 16)
+	rand.Read(sal) // nunca devolve erro
+	return registro{sal, hashLento(senha, sal)}
+}
+
+func conferir(senha string, r registro) bool {
+	chave := hashLento(senha, r.sal)
+	return subtle.ConstantTimeCompare(chave, r.chave) == 1
+}
+
+func main() {
+	senha := "laranja123" // ana e bia
+	fmt.Println("SHA ana:", impressao(senha))
+	fmt.Println("SHA bia:", impressao(senha))
+
+	ana, bia := cadastrar(senha), cadastrar(senha)
+	fmt.Printf("lento: pbkdf2$%d$...\n", rodadas)
+	fmt.Println("ana igual a bia?", bytes.Equal(ana.chave, bia.chave))
+	fmt.Println("login da ana:", conferir(senha, ana))
+}
+```
+
+```output
+SHA ana: 5391cf64932e26fe
+SHA bia: 5391cf64932e26fe
+lento: pbkdf2$600000$...
+ana igual a bia? false
+login da ana: true
+```
+
+```notes
+14 = "Cada palpite custa ao atacante as 600.000 rodadas também: dobrar esse número dobra o tempo dele, e o seu. bcrypt e Argon2 ficam fora da biblioteca padrão, em golang.org/x/crypto."
+20 = "Só os 8 primeiros bytes, em hexadecimal, para caber na tela."
+33 = "O sal sorteado fica guardado junto do hash, para conferir refazer a conta."
+39 = "A comparação leva o mesmo tempo onde quer que esteja a primeira diferença."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A rubro-negra garante que o caminho mais longo tenha no máximo o dobro do mais curto: altura até ~2 log n, ainda O(log n).
@@ -1069,6 +1354,52 @@ com o triplo de itens: 44%
 4 = "Na prática, uma biblioteca pronta de filtro de Bloom faz essa conta."
 11 = "O k ideal é ~0,7 × bits por item."
 17 = "A fórmula da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
+```
+
+```go name=dimensionar.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func bits(n, p float64) float64 {
+	return -n * math.Log(p) / (math.Ln2 * math.Ln2)
+}
+
+// uma casa decimal, com vírgula
+func umaCasa(v float64) string {
+	t := int(math.Round(v * 10))
+	return fmt.Sprintf("%d,%d", t/10, t%10)
+}
+
+func main() {
+	n := 100_000_000.0 // itens esperados
+	for _, p := range []float64{0.1, 0.01, 0.001} {
+		m := bits(n, p)
+		k := math.Round(m / n * math.Ln2)
+		fmt.Printf("%4s%%: %4s bits/item, k=%2.0f, %3.0f MB\n",
+			umaCasa(p*100), umaCasa(m/n), k, m/8/1e6)
+	}
+	// planejado para 1%, mas chegou o triplo
+	m, k := bits(n, 0.01), 7.0
+	taxa := math.Pow(1-math.Exp(-k*3*n/m), k)
+	fmt.Printf("com o triplo de itens: %.0f%%\n", taxa*100)
+}
+```
+
+```output
+10,0%:  4,8 bits/item, k= 3,  60 MB
+ 1,0%:  9,6 bits/item, k= 7, 120 MB
+ 0,1%: 14,4 bits/item, k=10, 180 MB
+com o triplo de itens: 44%
+```
+
+```notes
+9 = "Na prática, um módulo pronto de filtro de Bloom faz essa conta."
+22 = "O k ideal é ~0,7 × bits por item."
+28 = "A conta da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
 ```
 
 ## incidente-bloom.log
