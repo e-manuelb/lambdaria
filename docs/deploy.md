@@ -63,6 +63,7 @@ Names only; the owner sets the values in the repository settings
 | `STAGING_GITHUB_CLIENT_ID` | server job | client ID of the staging GitHub OAuth app |
 | `STAGING_GITHUB_CLIENT_SECRET` | server job | client secret of that OAuth app |
 | `STAGING_LOGIN_ALLOWLIST` | server job | who may sign in: GitHub numeric ids separated by commas, or `*` for everyone; empty means nobody |
+| `STAGING_OWNERS` | server job | optional: who owns the server in moderation, as GitHub numeric ids separated by commas (no `*`); missing or empty means nobody |
 | `STAGING_R2_ACCOUNT_ID` | server job | Cloudflare account ID that owns the backup bucket (part of the R2 endpoint) |
 | `STAGING_R2_ACCESS_KEY_ID` | server job | access key ID of the R2 API token (Object Read & Write, limited to the backup bucket) |
 | `STAGING_R2_SECRET_ACCESS_KEY` | server job | secret access key of that token |
@@ -89,10 +90,11 @@ Device Flow off and:
 The server does not send a `redirect_uri`, so GitHub always uses that
 callback URL. Its client ID and secret, and the allowlist, are the three
 `STAGING_GITHUB_*` and `STAGING_LOGIN_ALLOWLIST` secrets above. Each deploy
-writes them to `server.env` on the VM, on stdin only, never in the log; a
-value with an unexpected character (a newline, `$`, quotes, or an allowlist
-entry that is not a number) stops the deploy before anything changes, with
-an error that names the secret, not the value.
+writes them, and `STAGING_OWNERS`, to `server.env` on the VM, on stdin only,
+never in the log; a value with an unexpected character (a newline, `$`,
+quotes, or an allowlist or owners entry that is not a number) stops the
+deploy before anything changes, with an error that names the secret, not the
+value.
 
 If the client ID or the secret is missing, the server runs with login
 unavailable: `/me` reports `login_available:false` and guests still play.
@@ -173,7 +175,7 @@ expose the account name.
 | `backup/backup.sh` | each deploy, from `deploy/staging/`, after validation; `backup/` is mounted read-only in the backup service (mode 644: no secret in it) |
 | `backup.env` | each deploy, from the four `STAGING_R2_*` secrets, after validation (mode 600: `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`, `BACKUP_R2_BUCKET`) |
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
-| `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET` and `STAGING_LOGIN_ALLOWLIST` plus the two fixed values below, after validation (mode 600) |
+| `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET`, `STAGING_LOGIN_ALLOWLIST` and `STAGING_OWNERS` plus the two fixed values below, after validation (mode 600) |
 | `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
 | `quiz-key` | `install.sh`, **once**, on the first deploy with the content import; never overwritten (mode 600). The private half of the quiz deploy key; it never leaves the VM and is never printed |
 | `quiz-key.pub` | `install.sh`, together with `quiz-key` (mode 644). The public half, printed by each deploy |
@@ -510,6 +512,7 @@ next to the OAuth secrets; `compose.yml` loads it with `env_file:`
 |---|---|---|
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
 | `LAMBDARIA_LOGIN_ALLOWLIST` | the secret `STAGING_LOGIN_ALLOWLIST` (empty while unset) | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
+| `LAMBDARIA_OWNERS` | the secret `STAGING_OWNERS` (empty while unset) | The owners in moderation (M9): GitHub numeric ids separated by commas. `*` is refused, and any entry that is not a number stops the server at start. Unset means nobody is an owner. |
 | `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
 | `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON` | unset (on) | Whether a new account must also finish one chapter before it may chat, the lesson half of the wait (spec 9, ADR 025 note of 2026-12-07). Unset, empty or `1`: on; `0`: off; anything else stops the server at start. An account with a stored chat message counts as done. Staging keeps it on, so the rule is tested there too; it is set to `0` only if the owner asks. |
 | `LAMBDARIA_REVIEW_DAY_SECS` | unset | Seconds in one "day" of the spaced-review ladder of 3, 7, 30 and 90 days (ADR 031). Unset: 86 400 (24 h); `0` is refused. Only for local QA, to see a finished master become due in minutes. |
