@@ -1,0 +1,129 @@
+id = "go-websockets-and-shutdown"
+order = 4
+techniques = ["drop-slow-clients-from-a-broadcast", "drain-with-shutdown-before-exit"]
+topic = "backend"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#d9d9d9"
+shirt = "#7a5c2e"
+pants = "#233044"
+hair_style = "long"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-concurrency-patterns", "go-net-http-servers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "eco.go"
+role = "example"
+lang = "go"
+deps = ["websocket"]
+
+[[chapters.files]]
+name = "fechamento.go"
+role = "example"
+lang = "go"
+deps = ["websocket"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sala.go"
+role = "example"
+lang = "go"
+deps = ["websocket"]
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fila.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "limite.go"
+role = "example"
+lang = "go"
+deps = ["websocket"]
+
+[[chapters.files]]
+name = "armadilha_transmissao.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_lento.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "drenar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "avisar.go"
+role = "example"
+lang = "go"
+deps = ["websocket"]
+
+[[chapters.files]]
+name = "incidente_deploy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "balde.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "origem.go"
+role = "example"
+lang = "go"
+deps = ["websocket"]
