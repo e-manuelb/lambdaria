@@ -19,6 +19,6 @@ O Lambdaria é um jogo de navegador de código aberto para aprender a programar.
 - **Sem anúncios e sem rastreamento:** o jogo não tem anúncios, rastreamento nem análise de uso.
 - **Endereço IP:** a sua conexão com o jogo passa pela Cloudflare, que vê o seu endereço IP. Não o guardamos junto da sua conta, mas ele pode aparecer nos registros de erro do nosso servidor, que hoje não têm data certa para serem apagados.
 - **Backups:** fazemos uma cópia diária do banco de dados, guardada na Cloudflare. Cada nova cópia salva remove as que passaram de 30 dias. O que foi apagado pode continuar em uma cópia até lá.
-- **Uma cópia dos seus dados:** "Baixar meus dados", no menu da conta. Ela deixa de fora o que é de outras pessoas, e também as denúncias sobre você e o histórico da moderação sobre você.
+- **Uma cópia dos seus dados:** "Baixar meus dados", no menu da conta. Ela deixa de fora o que é de outras pessoas, as denúncias sobre você, as suas mensagens copiadas em denúncias de outras pessoas e o histórico da moderação sobre você.
 - **Apagar os seus dados:** "Excluir minha conta", no menu da conta, apaga a sua conta e o que pertence a ela. As linhas acima dizem o que continua, e por quanto tempo.
 - **Contato:** privacy@lambdaria.dev. Se você escrever para nós, veremos o seu endereço de e-mail.
