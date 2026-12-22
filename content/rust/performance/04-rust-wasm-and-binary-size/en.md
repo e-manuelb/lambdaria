@@ -34,9 +34,9 @@ desc = "Compare the `gzip -9` size, which is what the player downloads, and grou
 
 ````md
 # Targets and `wasm32-unknown-unknown`
-- `cargo build` makes code for the machine you sit at, the host. `--target <triple>` asks for another. A triple reads cpu-vendor-system, as in `x86_64-unknown-linux-gnu`, and a fourth part sometimes names the ABI. The first example splits three.
-- `wasm32-unknown-unknown` is WebAssembly: pointers of 32 bits, so a module addresses at most 4 GiB, and no system at all. `std` still compiles, but whatever needs an operating system (files, threads, sockets, the clock) is a stub that fails or panics. The browser's own functions come in through wasm-bindgen, next chapter.
-- Install the target once, then pass it to the cargo command. The output goes under `target/wasm32-unknown-unknown/`. These commands are not run here:
+- `cargo build` makes code for the machine you sit at, the host. `--target <triple>` asks for another. A triple reads cpu-vendor-system, as in `x86_64-unknown-linux-gnu`, sometimes plus an ABI. The first example splits three.
+- `wasm32-unknown-unknown` is WebAssembly: pointers of 32 bits, so a module addresses at most 4 GiB, and no system at all. `std` still compiles, but whatever needs an operating system (files, threads, sockets, the clock) is a stub that fails or panics. The browser's functions come in through wasm-bindgen.
+- Install the target once; output goes under `target/wasm32-unknown-unknown/`. Not run here:
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -44,7 +44,7 @@ cargo build --release --target wasm32-unknown-unknown
 cargo clippy --target wasm32-unknown-unknown
 ```
 
-- One source can serve two machines: `#[cfg(target_arch = "wasm32")]` keeps an item in or out of the build. `target_os` is the system, which is `unknown` for this target, so it never reads `wasm32`. `feature = "name"` tests a cargo feature, a switch somebody turns on. The second example has one name with two bodies, and the native run takes the second.
+- One source can serve two machines: `#[cfg(target_arch = "wasm32")]` keeps an item in or out of the build. `target_os` is the system, which is `unknown` for this target, so it never reads `wasm32`. `feature = "name"` tests a cargo feature. The second example has one name with two bodies, and the native run takes the second.
 - See it in Lambdaria: `rust-toolchain.toml` lists the wasm target, CI lints the client with `cargo clippy -p lambdaria-client --target wasm32-unknown-unknown`, and `window_width` in `crates/client/src/ui/dock/map.rs` has one body for the browser and another that returns `None` for the host tests.
 - See Rust Book ch. 14.
 ````
@@ -111,6 +111,10 @@ a 32-bit address space: 4 GiB
 14 = "32-bit pointers reach 2^32 bytes, no more."
 ```
 
+## incident-console.log
+
+{{quiz:c1-incident-1}}
+
 # wasm-bindgen, web-sys and Leptos
 
 - WebAssembly passes only numbers; wasm-bindgen writes the glue for text, closures and JS objects.
@@ -123,15 +127,15 @@ a 32-bit address space: 4 GiB
 # wasm-bindgen, web-sys and Leptos
 - A WebAssembly function takes and returns numbers. wasm-bindgen generates glue on both sides, so Rust can call JavaScript and JavaScript can call Rust with text, closures and objects. That glue is code in your download.
 - Crossing has a price. A number goes as itself. A `&str` is copied into or out of the module's memory, and converted between Rust's UTF-8 and JavaScript's UTF-16. The first example counts both sides.
-- `web-sys` holds generated bindings to the Web APIs: `Window`, `Storage`, `WebSocket`. Each API sits behind its own cargo feature, off by default, so you pay only for the ones you list:
+- `web-sys` holds generated bindings to the Web APIs: `Window`, `Storage`, `WebSocket`. Each API sits behind its own cargo feature, off by default:
 
 ```toml
 web-sys = { version = "0.3", features = ["Storage", "Window"] }
 ```
 
 - Leptos works above all this. You write `view!` and signals, and it reaches the page through the same `web-sys`.
-- Keep browser calls in a few small modules behind a trait. The rules above them then run on a map in memory in `cargo test`, and only one small type needs a browser. The second example is that seam.
-- See it in Lambdaria: ADR 008 asks for a thin layer. `crates/client/src/storage.rs` has a `Store` trait, with `Browser` over `web_sys::Storage` in the game and a map in the tests. The "Shared crate purity" step of `.github/workflows/ci.yml` fails if `lambdaria-shared` depends on `web-sys`.
+- Keep browser calls in a few small modules behind a trait. The rules above them then run on a map in memory in `cargo test`. The second example is that seam.
+- See it in Lambdaria: ADR 008 asks for a thin layer. `crates/client/src/storage.rs` has a `Store` trait, with `Browser` over `web_sys::Storage` in the game and a map in the tests.
 - See Rust Book ch. 14.
 ````
 
@@ -213,6 +217,10 @@ stored: Some("3")
 8 = "A map in memory. In the browser, a type over `web_sys::Storage` takes its place."
 20 = "The rule works with any `Store`, so it runs in `cargo test`."
 ```
+
+## incident-test.log
+
+{{quiz:c2-incident-1}}
 
 # Size profiles
 

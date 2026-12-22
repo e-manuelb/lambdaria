@@ -145,6 +145,10 @@ u64: 8 bytes
 12 = "The fourth call makes the fourth copy."
 ```
 
+## incident-mixer.log
+
+{{quiz:c1-incident-1}}
+
 # Size, alignment and padding
 
 - `size_of` gives the bytes of a type and `align_of` the multiple its address must have.
@@ -315,7 +319,7 @@ LeanEvent: 16 bytes
 - `Option<T>` needs a place to write "nothing". When `T` has a niche, `None` goes there: the null address in `Option<&T>` and `Option<Box<T>>`, so the option costs no byte.
 - A type with no spare value, like `u32`, makes `Option` add a tag, rounded up by the alignment: `Option<u32>` is 8 bytes, `Option<NonZeroU32>` is 4.
 - Niches nest: `Option<Option<bool>>` fits in a byte. The language promises the null-address case for references, `Box` and the `NonZero` types; for `bool` it works today, without a promise.
-- So to say "nothing here", prefer `Option<&T>`, `Option<Box<T>>` and the `NonZero` types to a sentinel like 0 or a separate `bool` field.
+- To say "nothing here", prefer these types to a sentinel like 0 or a separate `bool`.
 - See it in Lambdaria: `State` in `crates/shared/src/path.rs` holds `heading: Option<Dir>`. `Dir` has eight variants in one byte, so `None` takes a spare value.
 ```
 
@@ -641,3 +645,7 @@ ANCHORS AWEIGH!
 9 = "Convert to `&str` at the edge and call the plain function."
 8 = "One line per copy: three types, three shells."
 ```
+
+## incident-size.log
+
+{{quiz:c5-incident-1}}

@@ -32,6 +32,12 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin porta_de_alvo"
 
+[[chapters.files]]
+name = "incidente-console.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -51,6 +57,12 @@ name = "costura_do_store.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin costura_do_store"
+
+[[chapters.files]]
+name = "incidente-teste.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
 
 [[chapters]]
 index = 3

@@ -329,6 +329,10 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 15 = "Esta chamada quebra o contrato, e a build de debug a pega."
 ```
 
+## incidente-alinhamento.log
+
+{{quiz:c3-incident-1}}
+
 # `extern "C"` atrás de um invólucro seguro
 
 - Um bloco `extern "C"` declara uma função de uma biblioteca C.
@@ -527,3 +531,7 @@ None
 1 = "Deny para o crate inteiro."
 4 = "A exceção fica numa função só, com o motivo dela."
 ```
+
+## incidente-auditoria.log
+
+{{quiz:c5-incident-1}}

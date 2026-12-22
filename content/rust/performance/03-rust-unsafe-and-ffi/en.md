@@ -329,6 +329,10 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 15 = "This call breaks the contract, and the debug build catches it."
 ```
 
+## incident-misaligned.log
+
+{{quiz:c3-incident-1}}
+
 # `extern "C"` behind a safe wrapper
 
 - An `extern "C"` block declares a function of a C library.
@@ -527,3 +531,7 @@ None
 1 = "Deny for the whole crate."
 4 = "The exception sits on one function, with its reason."
 ```
+
+## incident-audit.log
+
+{{quiz:c5-incident-1}}

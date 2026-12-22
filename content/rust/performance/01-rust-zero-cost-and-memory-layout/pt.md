@@ -145,6 +145,10 @@ u64: 8 bytes
 12 = "A quarta chamada faz a quarta cópia."
 ```
 
+## incidente-mixagem.log
+
+{{quiz:c1-incident-1}}
+
 # Tamanho, alinhamento e preenchimento
 
 - `size_of` dá os bytes de um tipo e `align_of` o múltiplo que o seu endereço deve ter.
@@ -314,9 +318,9 @@ EventoMagro: 16 bytes
 - Alguns padrões de bits nunca são um valor válido de um tipo: uma referência ou um `Box` nunca é nulo, um `bool` só vale 0 ou 1, um `NonZeroU32` nunca é 0. Cada padrão sobrando é um nicho.
 - O `Option<T>` precisa de um lugar para escrever "nada". Quando o `T` tem um nicho, o `None` vai para lá: o endereço nulo em `Option<&T>` e `Option<Box<T>>`, e a opção não custa byte.
 - Um tipo sem valor sobrando, como `u32`, faz o `Option` acrescentar uma etiqueta, arredondada pelo alinhamento: `Option<u32>` tem 8 bytes, `Option<NonZeroU32>` tem 4.
-- Os nichos se aninham: `Option<Option<bool>>` cabe num byte. A linguagem promete o caso do endereço nulo para referências, `Box` e os tipos `NonZero`; para o `bool` funciona hoje, sem promessa.
-- Então, para dizer "nada aqui", prefira `Option<&T>`, `Option<Box<T>>` e os tipos `NonZero` a uma sentinela como 0 ou a um campo `bool` à parte.
-- Veja no Lambdaria: o `State` em `crates/shared/src/path.rs` guarda `heading: Option<Dir>`. O `Dir` tem oito variantes em um byte, então o `None` ocupa um valor sobrando.
+- Os nichos se aninham: `Option<Option<bool>>` cabe num byte. A linguagem promete o caso do endereço nulo para referências, `Box` e os tipos `NonZero`; no `bool` vale hoje, sem promessa.
+- Para dizer "nada aqui", prefira esses tipos a uma sentinela como 0 ou a um `bool` à parte.
+- Veja no Lambdaria: o `State` em `crates/shared/src/path.rs` guarda `heading: Option<Dir>`. O `Dir` tem oito variantes num byte: sobra valor para o `None`.
 ```
 
 ## nichos.rs
@@ -641,3 +645,7 @@ LEVANTAR ÂNCORA!
 9 = "Converte para `&str` na borda e chama a função comum."
 8 = "Uma linha por cópia: três tipos, três cascas."
 ```
+
+## incidente-tamanho.log
+
+{{quiz:c5-incident-1}}
