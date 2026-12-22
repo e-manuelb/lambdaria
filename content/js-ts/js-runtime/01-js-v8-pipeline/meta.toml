@@ -1,0 +1,143 @@
+id = "js-v8-pipeline"
+order = 1
+techniques = ["read-v8-bytecode-before-guessing", "measure-after-warmup", "keep-argument-types-stable"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#2b2b2b"
+shirt = "#8a4b2a"
+pants = "#343a40"
+hat = "#6c757d"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["js-functions-and-closures"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bytecode.ts"
+role = "example"
+lang = "typescript"
+command = "node --print-bytecode --print-bytecode-filter=total bytecode.ts"
+
+[[chapters.files]]
+name = "preguica.ts"
+role = "example"
+lang = "typescript"
+command = "node --print-bytecode --print-bytecode-filter=area preguica.ts"
+
+[[chapters.files]]
+name = "incidente_listagem.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "niveis.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax niveis.js"
+
+[[chapters.files]]
+name = "mesmo.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax mesmo.js"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desotimizar.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax desotimizar.js"
+
+[[chapters.files]]
+name = "fronteira.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax fronteira.js"
+
+[[chapters.files]]
+name = "armadilha_taxa.js"
+role = "trap"
+lang = "javascript"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_desotimizacao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "aquecer.js"
+role = "example"
+lang = "javascript"
+command = "node --allow-natives-syntax aquecer.js"
+
+[[chapters.files]]
+name = "bancada.ts"
+role = "example"
+lang = "typescript"
+command = "node bancada.ts"
+
+[[chapters.files]]
+name = "armadilha_bancada.js"
+role = "trap"
+lang = "javascript"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_versao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dreno.ts"
+role = "example"
+lang = "typescript"
+command = "node dreno.ts"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"

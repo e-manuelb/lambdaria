@@ -1,4 +1,4 @@
 id = "js-runtime"
 order = 8
 atlas_regions = []
-bosses = []
+bosses = ["js-shape-shifter"]
