@@ -416,8 +416,9 @@ Client `https://staging.lambdaria.dev`, server
     `git merge-base --is-ancestor <merge commit> <published SHA> && echo yes`.
   - Expected: the SHA is recorded in the header at the start and the end of
     the run; `/health` answers `"content":"ok"` and the protocol of that
-    commit (it does not show the SHA); PR #352 is merged and the check prints
-    `yes`. Otherwise do not start the run.
+    commit (it does not show the SHA). While the check does not print `yes`,
+    the other items may run, but D5 may not, and the final SHA in the header
+    must come from a later deploy that holds PR #352.
 
 - [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
   Portuguese, B in English).*
