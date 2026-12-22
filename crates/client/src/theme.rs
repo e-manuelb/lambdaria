@@ -217,21 +217,35 @@ mod tests {
             .collect()
     }
 
+    /// The red, green and blue of a `#rrggbb` colour, 0 to 255 each.
+    fn channels(color: &str) -> [f64; 3] {
+        let hex = color.strip_prefix('#').filter(|h| h.len() == 6);
+        let hex = hex.unwrap_or_else(|| panic!("{color} is not #rrggbb"));
+        [0, 2, 4].map(|at| {
+            let v = u8::from_str_radix(&hex[at..at + 2], 16).expect("a hex colour");
+            f64::from(v)
+        })
+    }
+
+    /// `share` (0 to 1) of `a` and the rest of `b`, as `color-mix` does.
+    fn mix(a: &str, b: &str, share: f64) -> String {
+        let (a, b) = (channels(a), channels(b));
+        let [r, g, b] = [0, 1, 2].map(|i| (a[i] * share + b[i] * (1.0 - share)).round() as u8);
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+
     /// How light a `#rrggbb` colour is, 0 to 1 (WCAG 2.1, relative
     /// luminance).
     fn luminance(color: &str) -> f64 {
-        let hex = color.strip_prefix('#').filter(|h| h.len() == 6);
-        let hex = hex.unwrap_or_else(|| panic!("{color} is not #rrggbb"));
-        let channel = |at: usize| {
-            let v = u8::from_str_radix(&hex[at..at + 2], 16).expect("a hex colour");
-            let v = f64::from(v) / 255.0;
+        let [r, g, b] = channels(color).map(|v| {
+            let v = v / 255.0;
             if v <= 0.04045 {
                 v / 12.92
             } else {
                 ((v + 0.055) / 1.055).powf(2.4)
             }
-        };
-        0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
     /// The WCAG contrast ratio, 1 to 21.
@@ -258,7 +272,10 @@ mod tests {
         ("title", &["bg", "bg-2"]),
         ("link", &["bg", "bg-2"]),
         ("on-pri", &["pri", "pri-hover", "pri-press"]),
-        ("teal-text", &["teal-bg", "bg", "bg-2"]),
+        (
+            "teal-text",
+            &["teal-bg", "bg", "bg-2", "bg-hover", "ok-bg", "danger-bg"],
+        ),
         ("ok", &["ok-bg", "bg"]),
         ("danger", &["danger-bg", "bg", "bg-2"]),
         ("warn", &["warn-bg", "bg"]),
@@ -284,8 +301,9 @@ mod tests {
     /// Outlines, the focus ring and state marks, which need less.
     const EDGES: &[(&str, &[&str])] = &[
         ("focus", &["bg", "bg-2"]),
-        ("field-edge", &["bg", "bg-2", "bg-code"]),
-        ("edge", &["bg"]),
+        ("field-edge", &["bg", "bg-2", "bg-code", "bg-hover"]),
+        ("edge", &["bg", "bg-2"]),
+        ("edge-pri", &["bg", "bg-code"]),
         ("ok", &["bg"]),
         ("danger-edge", &["bg"]),
     ];
@@ -315,6 +333,28 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// The danger button's faces under the pointer and pressed are not tokens:
+    /// `parts.css` mixes `--danger`, which is also the text, into `--bg`.
+    #[test]
+    fn danger_text_reads_on_its_mixed_faces() {
+        let (css, parts) = (read("styles/tokens.css"), read("styles/parts.css"));
+        let shares: Vec<f64> = parts
+            .split("color-mix(in srgb, var(--danger) ")
+            .skip(1)
+            .filter_map(|rest| rest.split_once("%, var(--bg))"))
+            .filter_map(|(share, _)| share.parse().ok())
+            .collect();
+        assert!(shares.len() >= 2, "{shares:?}");
+        for theme in [Theme::Light, Theme::Night] {
+            let tokens = tokens(&css, theme);
+            let (danger, bg) = (&tokens["--danger"], &tokens["--bg"]);
+            for share in &shares {
+                let ratio = contrast(danger, &mix(danger, bg, share / 100.0));
+                assert!(ratio >= 4.5, "{theme:?} {share}%: {ratio:.2}");
+            }
+        }
     }
 
     /// A colour in one theme only would be missing in the other.
