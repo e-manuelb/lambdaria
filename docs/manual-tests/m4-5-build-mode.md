@@ -32,9 +32,9 @@ that half is run.
 (Task 12): local checks, then the staging check before any real project
 file exists. B: slice (b), the workshop (Task 17): the Python exercises
 on staging, on a computer and on a real phone.
-C: slice (c), on call (to be written in later tasks). D: slices (a) and (c)
-live on staging, with the published Rust template (to be written in
-later tasks, Task 23).
+C: slice (c), on call, local, with the simulated GitHub of the tests and the
+debug screens. D: slices (a) and (c) live on staging, with the published
+Rust template and a real public test repository (Task 23).
 
 The build routes (`crates/server/src/build/routes.rs`), all behind a
 session: `GET /me/build` (the project screen), `POST /me/build/link`,
@@ -296,11 +296,318 @@ done marks are only there.
 
 ## C. Slice (c), on call
 
-To be written in later tasks (Task 20 and Task 23).
+Local. A simulated GitHub exists only inside the server tests. A local game
+server asks the address in `LAMBDARIA_GITHUB_API_URL` (GitHub when unset),
+and the repository has no program that serves a simulated GitHub there. So
+the offer, open and close rules are checked by the tests, the screens by the
+debug views, and the whole path with a real repository in D6.
+
+- [ ] **C1 The incident rules.** *Who: a developer with the dev database.*
+  - Steps: with `DATABASE_URL` set to the dev database, run
+    `cargo test -p lambdaria-server --test build_incidents` and
+    `cargo test -p lambdaria-shared`.
+  - Expected: all pass, and the first run includes:
+    `offer_refused_before_stage` and
+    `offer_refused_while_the_stage_waits_for_its_island` (no offer before the
+    stage has its insignia), `offer_builds_prefilled_url` and
+    `offer_speaks_the_players_language`, `offering_again_keeps_the_incident`,
+    `open_issue_marks_open`, `closed_issue_and_green_check_closes`,
+    `closed_issue_with_red_check_stays_open`,
+    `check_older_than_issue_does_not_count`,
+    `issue_older_than_the_offer_does_not_count`,
+    `check_from_another_workflow_does_not_count`,
+    `marker_by_another_author_does_not_count`,
+    `issues_call_only_with_incident_offered` and `budget_covers_issues_call`.
+
+- [ ] **C2 The offer route.** *Who: one local account.*
+  - Steps: with the A1 setup, `POST /me/build/incident/offer`: with no
+    cookie; with Alice's cookie and `{}`; with Alice's cookie and
+    `{"track":"rust","id":"unbounded-query"}` while she has no project.
+  - Expected: `401`, `400`, `404`. The server log shows `build incident offer`
+    with an outcome, and no account, login or repository name.
+
+- [ ] **C3 The On call screens.** *Who: a local guest.*
+  - Steps: with a debug build (`trunk serve`) and the local server, open
+    `http://127.0.0.1:8081/?build=oncall-<state>&lang=en` and enter as a
+    guest; repeat with `&lang=pt`. The data is made up in
+    `crates/client/src/debug.rs` (its incident titles are not the catalog's),
+    and nothing is sent to the server.
+  - Expected, by state (EN / PT):
+    - `oncall-no-project`: "Link your project in the Project tab to get
+      incidents." / "Vincule seu projeto na aba Projeto para receber
+      incidentes.", and the button "Open the Project tab" / "Abrir a aba
+      Projeto".
+    - `oncall-list`: rows "Resolved" / "Resolvido", "Waiting for you · CI
+      red" / "Esperando você · CI vermelho", "Offered" / "Oferecido" with
+      "Open the issue on GitHub" / "Abrir a issue no GitHub", and locked rows
+      "Locked until stage { $n }" / "Trancado até a etapa { $n }".
+    - `oncall-available`: "Give me an incident" / "Me dá um incidente".
+    - `oncall-empty`: "Pass stage { $n } to get incidents." / "Passe a etapa
+      { $n } para receber incidentes."
+    - `oncall-none-left`: "No new incident right now. Pass the next stage to
+      unlock more." / "Nenhum incidente novo agora. Passe a próxima etapa
+      para liberar outros."
+    - `oncall` (no catalog): "Incidents for this track are still being
+      prepared." / "Os incidentes desta trilha ainda estão sendo preparados."
+    - `oncall-stale`: "This list was out of date. Try again." / "A lista
+      estava desatualizada. Tente de novo."
+    - `oncall-offline`: "Could not reach the server. Try again." / "Sem
+      conexão com o servidor. Tente de novo."
+    - `oncall-error`: "Something went wrong on the server. Try again." /
+      "Algo deu errado no servidor. Tente de novo."
+    - `oncall-offering`, `oncall-stage-refused`, `oncall-long`: no second
+      offer can start while one runs; the refusal names the stage; long
+      titles wrap.
+
+- [ ] **C4 On call without a project, real data.** *Who: one local account.*
+  - Steps: as Alice, with the content imported and no linked project, open
+    Project (key P), then the "On call" tab.
+  - Expected: the `oncall-no-project` text of C3 and the button that goes to
+    the Project tab.
 
 ## D. Slices (a) and (c) on staging with the published template
 
-To be written in later tasks (Task 23).
+Client `https://staging.lambdaria.dev`, server
+`https://api-staging.lambdaria.dev`, template
+[`lambdaria/lambdaria-project-rust`](https://github.com/lambdaria/lambdaria-project-rust)
+(tag `v1`). There is no dev login and no shortcut through the game on staging.
+
+### What the run needs
+
+- **Account A** (Portuguese): a GitHub account that the staging login
+  allowlist accepts (the owner sets the list). The game language is chosen at
+  the first sign-in. Its track is Rust (chosen at the first sign-in, or set by
+  sailing to a Rust island). Start with the boss `rust-compiler-gate` not
+  beaten.
+- **Account B** (English): a second GitHub account, also allowed, in a second
+  browser.
+- **A guest**, in a third browser profile.
+- **Repositories.** A project repository must be public, owned by the same
+  GitHub account that signed in (an organization's repository is never
+  accepted), and made from the template with "Use this template". One project
+  per track and account.
+  - A owns R1 (public, from the template), R2 (public, empty or any repository
+    not made from the template) and R3 (private, from the template).
+  - B owns R4 (public, from the template) and R5 (public, not made from the
+    template).
+  - No test repository holds a copied reference solution. Delete them after
+    the run.
+- **For D6 only:** account A with the island `core/http-security` won (see
+  D6). This is many hours of play; plan it before the run.
+- **The owner:** the allowlist, and the server log (D4).
+- **GitHub's budget.** The whole server shares 60 calls an hour and keeps 10.
+  A link costs 1 call and a check 3, or 4 with an incident offered or open. Do
+  not repeat links and checks without need.
+- **Order:** D1, D12; then B: D10, D2, D9 (English); then A: D2, D3, D5, D4,
+  D8, D6, D7, D9 (Portuguese); D11 and D15 at any time.
+
+### Items
+
+- [ ] **D1 The deployed SHA.** *Who: anyone with `gh` access to the
+  repository.*
+  - Steps: find the green `deploy-staging` run
+    (`gh run list --workflow deploy-staging.yml --branch main --json conclusion,databaseId --limit 5`);
+    read the published SHA with
+    `gh run view <id> --log | grep 'lambdaria-server:'` (not the run's
+    `headSha`, which can be a later commit);
+    `curl -s https://api-staging.lambdaria.dev/health`. Then check that the
+    SHA holds the skipped-stage fix, PR #352:
+    `gh pr view 352 --json state,mergeCommit` and
+    `git merge-base --is-ancestor <merge commit> <published SHA> && echo yes`.
+  - Expected: the SHA is recorded in the header at the start and the end of
+    the run; `/health` answers `"content":"ok"` and the protocol of that
+    commit (it does not show the SHA); PR #352 is merged and the check prints
+    `yes`. Otherwise do not start the run.
+
+- [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
+  Portuguese, B in English).*
+  - Steps: in Project, paste in turn, pressing "Vincular" / "Link":
+    `not a url`; the address of a private repository (A: R3); someone else's
+    repository (`https://github.com/lambdaria/lambdaria-project-rust`); a
+    repository of one's own not made from the template (A: R2; B: R5). Then link the good one (A: R1; B: R4).
+  - Expected, in this order:
+    - PT "Isso não parece um endereço de repositório. Use o formato
+      https://github.com/voce/seu-repo." / EN "That does not look like a
+      repository address. Use the form https://github.com/you/your-repo."
+    - Private: the server reads GitHub without a token, so GitHub answers as
+      if the repository did not exist. PT "Não achamos esse repositório.
+      Confira o endereço e se ele já foi criado." / EN "We could not find that
+      repository. Check the address and that it was created." (The "private"
+      text is proven by the test `link_refuses_private`.)
+    - PT "Esse repositório não é seu. O projeto precisa estar na sua própria
+      conta do GitHub (@{ $login })." / EN "That repository is not yours. The
+      project must be in your own GitHub account (@{ $login })."
+    - PT "Esse repositório não foi criado a partir de { $template }. Crie um
+      novo no modelo com o botão “Use this template”." / EN "That repository
+      was not made from { $template }. Create a new one from the template with
+      the “Use this template” button."
+    - The good link shows the repository and stages 0 to 8. A refused link
+      stores nothing.
+
+- [ ] **D3 Stage 0: waiting for the island, then passed.** *Who: one account
+  (A).*
+  - Steps: before A has beaten `rust-compiler-gate`, wait for the CI of R1
+    (tab Actions; if there is no run, "Run workflow" on `lambdaria`), press
+    "Verificar meu CI". Then win the island `rust/fundamentals`: finish the
+    chapters of the masters its boss asks for, enter the arena and beat the
+    boss. Open the Project panel again.
+  - Expected: first, stage 0 reads "Esperando a ilha" ("Waiting for the
+    island"), with no insignia and no XP. After the win it reads "Passou"
+    ("Passed"), with "1 de 9 com insígnia" and "XP de projeto: 100 · fora de
+    rankings". Stages 1 to 7 read "Falhou" ("Failed") on the untouched
+    template.
+
+- [ ] **D4 Too soon, and the budget in the log.** *Who: one account for the
+  screen; **the owner only** for the log.*
+  - Steps: press "Verificar meu CI"; within 2 minutes reload, open the panel
+    and press it again. The owner then runs, on the VM (the server log is not
+    public and only the owner's access reaches it):
+    `ssh deploy@<vm address>`, `cd /opt/lambdaria`,
+    `docker compose logs --since 30m server | grep -E 'build (link|check)'`.
+    A deploy replaces the container, so read it before the next one.
+  - Expected: "Você verificou há pouco. Tente de novo às { $time }." (EN "You
+    checked a moment ago. Try again at { $time }."), with the local time; the
+    button is off until then. **Owner half:** the `build check` lines have the
+    outcomes `checked` and `too_soon`, the `passed` count and a `budget` of at
+    least 10, and no account, login or repository name.
+
+- [ ] **D5 A skipped stage is not a failed one.** *Who: one account (A).*
+  - Steps: with stages 1 to 7 failing (the untouched template), look at stage
+    8, and at its job on GitHub.
+  - Expected: GitHub shows `lambdaria / stage-8` as skipped; the game shows
+    "Não verificada" ("Not checked"), never "Falhou" ("Failed"). Needs PR #352
+    in the tested SHA (D1). A stage saved as failed before the fix keeps that
+    until the next check.
+
+- [ ] **D6 An incident, from offer to insignia.** *Who: one account (A).*
+  - Setup: the offer needs the incident's stage passed with its island won.
+    The lowest is `unbounded-query` ("Plantão: um milhão de tickets" / "On
+    call: a million tickets"), at stage 4, island `core/http-security`. The
+    others are `duplicate-events` and `retry-storm` (stage 5) and
+    `pool-exhaustion` and `slow-database` (stage 6). On the `core` track each
+    island opens only when the one before it is won, so A beats every boss of
+    `core/networking`, `core/algorithms`, `core/delivery`, `core/data` and
+    `core/http-security`, after the chapters those bosses ask for. R1 then
+    needs real code that passes stage 4 and still has the incident's problem.
+  - Steps: check until stage 4 passes; open "Plantão"; press "Me dá um
+    incidente"; press "Abrir a issue no GitHub" and create the issue yourself,
+    keeping the text as filled in; wait for the CI run it starts; after 2
+    minutes or more, press "Verificar meu CI". Fix the problem in a commit
+    with `Fixes #<n>`, push, wait for the CI, check again.
+  - Expected: before the click on GitHub the row reads "Oferecido" and
+    nothing exists in the repository. With the issue open and
+    `lambdaria / incident-unbounded-query` red: "Esperando você · CI
+    vermelho" and "Ver a issue #{ $n }". After the fix (issue closed, the job
+    green on the newest commit): "Resolvido", 50 more project XP, and
+    "Insígnia de incidente: Plantão: um milhão de tickets". If the job is
+    green before the fix, record it: the red half is not proven.
+
+- [ ] **D7 Export, then unlink.** *Who: one account (A). Run after D6 and D8:
+  it removes the results.*
+  - Steps: account menu, "Baixar meus dados"; look at `build_projects` and
+    `build_results` in the file. In Project, "Desvincular" and then
+    "Cancelar"; again, and confirm. Download the data again. B opens A's
+    player card.
+  - Expected: before, `build_projects` lists R1 (track, full name, default
+    branch, profile switch, link date) and `build_results` its stages and
+    incidents with status, commit and dates, and no code. Cancel changes
+    nothing. After the confirmation the link form is back, both lists are
+    empty in the new file, and the insignias and project XP are gone from A's
+    menu and card. This is what can be seen without database access. The rows
+    themselves are proven by the tests `export_lists_build_rows`
+    (`crates/server/tests/privacy.rs`) and `unlink_removes_results`
+    (`crates/server/tests/build_store.rs`).
+
+- [ ] **D8 Profile visibility and the player card.** *Who: two accounts, and
+  a guest. After D3, so A has an insignia.*
+  - Steps: A keeps the switch "Mostrar o link do repositório no meu perfil"
+    off. B and A stand on the same place; B opens A's card, and the guest
+    does too. A turns the switch on; close and open the card again; then off.
+  - Expected: off by default, with "Desligado: só você vê o link."; A's menu
+    then says "O link do repositório está escondido.". The card shows A's
+    insignias and project XP, apart from lesson XP, and the repository link
+    only while the switch is on ("Ligado: quem abrir seu perfil vê o link.").
+    The guest sees no build section. Project XP is in no ranking.
+
+- [ ] **D9 The guide in the player's language.** *Who: two accounts.*
+  - Steps: the guide link shows only for the next stage and only when its
+    island is won. B beats `rust-compiler-gate`, links R4 and looks before the
+    first check. A looks the same way: after D7, link R1 again and do not
+    check.
+  - Expected: B sees "Open the guide (stages/0/README.md)" and A "Abrir o
+    guia (stages/0/README.pt.md)"; each opens that file in the player's own
+    repository, in that language.
+
+- [ ] **D10 Tracks without a project (owner's rule).** *Who: one account (B,
+  before linking R4).*
+  - Steps: with the track Java (chosen at the first sign-in, or set by sailing
+    to the Java island), open the panel on Project and on "On call". Repeat
+    with the track Kotlin (sail to its first island).
+  - Expected: Project shows "This track’s project has not opened yet."; "On
+    call" shows "Link your project in the Project tab to get incidents." and
+    its button leads to the Project tab. No blank panel, no text key, no Rust
+    link form.
+
+- [ ] **D11 The earlier checklists.** *Who: a guest; accounts A and B; the
+  owner for the optional parts.*
+  - Steps: rerun on this SHA:
+    [`m1-presence.md`](m1-presence.md) items 1 to 4 (guests),
+    [`m1-6-top-down.md`](m1-6-top-down.md) T1 (two guests),
+    [`m2-accounts-chat.md`](m2-accounts-chat.md) B (guest),
+    [`m3-lessons.md`](m3-lessons.md) B and
+    [`m4-world-map-tracks.md`](m4-world-map-tracks.md) B (guest). The local
+    items of those files (server restart, the 51st guest, part A) are not
+    staging checks. Their part C (owner) is optional; the rollback rehearsal
+    of `m2-accounts-chat.md` D stays not run (see D13).
+  - Expected: every item that passed before passes now.
+
+- [ ] **D12 Sizes as served.** *Who: anyone.*
+  - Steps:
+    `W=$(curl -s https://staging.lambdaria.dev/ | grep -o 'lambdaria-client-[0-9a-f]*_bg\.wasm' | head -1)`,
+    then `curl -s https://staging.lambdaria.dev/$W | gzip -9c | wc -c`. For
+    Pyodide, with
+    `U=https://staging.lambdaria.dev/runtimes/pyodide/314.0.8`, run
+    `curl -s $U/<file> | wc -c` for `pyodide.mjs`, `pyodide.asm.mjs`,
+    `pyodide.asm.wasm`, `python_stdlib.zip` and `pyodide-lock.json`, and again
+    with `-H 'Accept-Encoding: br, gzip'` for the bytes on the wire.
+  - Expected: the `.wasm` is at most 1,048,576 B (ADR 037); record it in the
+    header. Record the Pyodide totals and compare with the 13.5 MB the
+    download card shows.
+
+- **D13 Rollback rehearsal: NOT-RUN.** *Who: nobody in this run; the manual
+  path is the owner's.* The deploy refuses a commit older than
+  the published one ("Not published", `.github/scripts/deploy-gate.sh`), so
+  re-running an old deploy no longer rolls back. What remains in
+  [`../deploy.md`](../deploy.md) ("Rollback") is a revert PR into `main`, or a
+  manual change of the server on the VM, which waits for the owner's approval.
+  It does not hold M4.5.
+
+- [ ] **D14 Not forced on staging: busy and the reserve.** *Who: a developer
+  with the dev database.* Spending the server's budget would block real
+  players.
+  - Steps: `cargo test -p lambdaria-server --test build_github --test build`.
+  - Expected: all pass, among them `reserve_of_ten_is_never_spent`,
+    `busy_names_reset_time`, `check_refused_when_budget_cannot_cover_it`,
+    `budget_resets_after_reset_time`, `one_check_per_account_per_two_minutes`,
+    `check_when_busy_names_reset` and `check_too_soon`.
+
+- [ ] **D15 Designer screenshots.** *Who: accounts A and B, and a guest.*
+  - Steps: at the tested SHA, desktop 1000x800 and phones 390x844 and 360x800,
+    day and night, PT and EN:
+    - the HUD with the "Project" button (account) and without it (guest);
+    - the Project tab: no project, a refused link, linked (waiting, passed,
+      failed, not checked), too soon, the unlink dialog, the switch off and
+      on, a track with no project;
+    - the Workshop tab, unchanged, once;
+    - "On call": no project, every incident locked, available, offered, open,
+      resolved, and "How it works";
+    - the account menu and the player card: no insignia, a stage insignia, an
+      incident insignia, the link hidden and shown.
+  - Expected: saved under `~/OpenBot/Shared/lambdaria-design/` with a list of
+    file, screen, state and SHA; what could not be captured is listed with the
+    reason. States that staging cannot produce (busy, portfolio complete) come
+    from the debug views `?build=busy` and `?build=complete`, marked as such.
+    The Designer approves them.
 
 ---
 
@@ -325,6 +632,25 @@ Fill in as the parts are run.
 | B2.6 | P | |
 | B2.7 | P | |
 | B2.8 | Pending | Emulated phone only; real phone and on-screen keyboard PENDING (owner) |
+| C1 | | |
+| C2 | | |
+| C3 | | |
+| C4 | | |
+| D1 | | |
+| D2 | | |
+| D3 | | |
+| D4 | | |
+| D5 | | |
+| D6 | | |
+| D7 | | |
+| D8 | | |
+| D9 | | |
+| D10 | | |
+| D11 | | |
+| D12 | | |
+| D13 | NOT-RUN | The deploy refuses older commits; the manual path waits for the owner |
+| D14 | | |
+| D15 | | |
 
 ## Defects found
 
