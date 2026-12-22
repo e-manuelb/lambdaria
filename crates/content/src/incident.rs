@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use lambdaria_shared::build::{
-    MAX_OWNER_LEN, MAX_REPO_NAME_LEN, MAX_STAGE, RepoRef, incident_label, new_issue_url,
+    MAX_OWNER_LEN, MAX_REPO_NAME_LEN, MAX_STAGE, RepoRef, incident_issue_url,
 };
 use lambdaria_shared::content::Lang;
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ const INCIDENTS_DIR: &str = "incidents";
 pub const STORY_WORDS: usize = 400;
 
 /// Size limit of an incident's prefilled issue link, in bytes. The title,
-/// the story and the label travel percent-encoded in it, and GitHub refuses
+/// the story, the marker and the label travel percent-encoded in it, and GitHub refuses
 /// links of more than about 8 KB.
 pub const ISSUE_LINK_BYTES: usize = 8_000;
 
@@ -207,7 +207,7 @@ fn issue_link_bytes(id: &str, text: &IncidentText) -> usize {
     };
     // Book ch. 8 (strings): `len` counts bytes, not characters. An encoded
     // link is plain ASCII, so here the two are the same number.
-    new_issue_url(&longest_repo, &text.title, &text.story, &incident_label(id)).len()
+    incident_issue_url(&longest_repo, &text.title, &text.story, id).len()
 }
 
 /// `incidents` in `lang`, for the importer.

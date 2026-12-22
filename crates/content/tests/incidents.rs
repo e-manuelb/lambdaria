@@ -125,13 +125,15 @@ fn a_story_has_a_word_limit() {
 }
 
 /// The size of `slow-database`'s link without its title and story, for the
-/// longest owner (39) and repository name (100). Counted by hand, not with
-/// `new_issue_url`, so a check that measured another link would fail here.
+/// longest owner (39) and repository name (100). The marker after the story
+/// is part of it. Counted by hand, not with `incident_issue_url`, so a check that measured another link would fail here.
 const LINK_FRAME: usize = "https://github.com/".len()
     + 39
     + "/".len()
     + 100
-    + "/issues/new?title=&body=&labels=lambdaria-incident%3Aslow-database".len();
+    + "/issues/new?title=&body=".len()
+    + "%0A%0A%3C%21--%20lambdaria-incident%3Aslow-database%20--%3E".len()
+    + "&labels=lambdaria-incident%3Aslow-database".len();
 
 /// Writes a text whose link has exactly `bytes` bytes. Plain letters take
 /// one byte each, and the story is a single word.

@@ -214,6 +214,50 @@ fn project_xp_counts_stages_and_incidents() {
     assert_eq!(project_xp(&[]), 0);
 }
 
+/// The incident shapes as the clients before the on-call list knew them.
+#[derive(Debug, PartialEq, Deserialize)]
+struct OldIncidentView {
+    id: String,
+    needs_stage: u8,
+    state: IncidentState,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+struct OldProjectView {
+    #[serde(default)]
+    incidents: Vec<OldIncidentView>,
+}
+
+#[test]
+fn incident_fields_are_optional_both_ways() {
+    // An old server's answer, read by this client: nothing extra.
+    let old = r#"{"track":"rust","repo":{"owner":"octo","name":"tickets"},
+        "default_branch":"main","linked_at":"2026-12-20T10:00:00Z",
+        "incidents":[{"id":"slow-db","needs_stage":3,"state":{"kind":"offered"}}]}"#;
+    let mut project: ProjectView = serde_json::from_str(old).unwrap();
+    assert!(project.not_offered.is_empty());
+    let incident = &project.incidents[0];
+    assert_eq!(
+        (&incident.title, &incident.link, incident.closed_issue),
+        (&None, &None, None)
+    );
+
+    // This server's answer, read by an old client: the same incident, and
+    // the new fields are skipped.
+    project.incidents[0].title = Some("The ticket list".to_string());
+    project.incidents[0].link = Some("https://github.com/octo/tickets/issues/new".to_string());
+    project.not_offered = vec![IncidentPreview {
+        id: "retry-storm".to_string(),
+        title: "Every client retries at once".to_string(),
+        needs_stage: 3,
+    }];
+    let json = serde_json::to_string(&project).unwrap();
+    assert_eq!(
+        serde_json::from_str::<OldProjectView>(&json).unwrap(),
+        serde_json::from_str::<OldProjectView>(old).unwrap()
+    );
+}
+
 #[test]
 fn shapes_round_trip_json() {
     let project = ProjectView {
@@ -254,6 +298,14 @@ fn shapes_round_trip_json() {
             id: "slow-db".to_string(),
             needs_stage: 3,
             state: IncidentState::Open { issue: 12 },
+            title: Some("The ticket list takes 9 seconds".to_string()),
+            link: None,
+            closed_issue: None,
+        }],
+        not_offered: vec![IncidentPreview {
+            id: "retry-storm".to_string(),
+            title: "Every client retries at once".to_string(),
+            needs_stage: 3,
         }],
         last_check: Some("2026-12-20T10:05:00Z".to_string()),
     };
@@ -367,4 +419,48 @@ fn new_issue_url_encodes_every_value() {
         "https://github.com/octo/tickets/issues/new?title=Caf%C3%A9%20%26%20%231\
          &body=a%2Bb%0Ac&labels=lambdaria-incident%3Aslow-db"
     );
+}
+
+#[test]
+fn the_incident_link_carries_the_label_and_the_marker() {
+    let repo = RepoRef {
+        owner: "octo".to_string(),
+        name: "tickets".to_string(),
+    };
+    assert_eq!(
+        incident_issue_url(&repo, "Slow", "It waits.", "slow-db"),
+        "https://github.com/octo/tickets/issues/new?title=Slow\
+         &body=It%20waits.%0A%0A%3C%21--%20lambdaria-incident%3Aslow-db%20--%3E\
+         &labels=lambdaria-incident%3Aslow-db"
+    );
+}
+
+#[test]
+fn marked_incidents_reads_only_exact_markers() {
+    let found =
+        |body: &str| -> Vec<String> { marked_incidents(body).map(str::to_string).collect() };
+    assert_eq!(
+        incident_marker("slow-db"),
+        "<!-- lambdaria-incident:slow-db -->"
+    );
+    assert_eq!(found(&incident_marker("slow-db")), ["slow-db"]);
+    // Anywhere in the text, with the line endings a browser form sends.
+    assert_eq!(
+        found("Story.\r\n\r\n<!-- lambdaria-incident:a -->\r\nNotes <!-- lambdaria-incident:b -->"),
+        ["a", "b"]
+    );
+    // One left unclosed does not hide, or join, the next.
+    assert_eq!(
+        found("<!-- lambdaria-incident:<!-- lambdaria-incident:a -->"),
+        ["a"]
+    );
+    for body in [
+        "",
+        "lambdaria-incident:a",
+        "<!--lambdaria-incident:a-->",
+        "<!-- lambdaria-incident:a",
+        "<!-- Lambdaria-Incident:a -->",
+    ] {
+        assert!(found(body).is_empty(), "{body}");
+    }
 }

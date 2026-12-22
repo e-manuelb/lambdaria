@@ -389,6 +389,10 @@ error: could not compile `soma_sem_tipo` (bin "soma_sem_tipo") due to 1 previous
 3 = "Nada diz que tipo o `sum` deve montar, então o compilador pergunta. `let total: i32` resolve."
 ```
 
+## incidente-pares-trocados.log
+
+{{quiz:c3-incident-1}}
+
 # `collect` em `Vec`, `HashMap`, `String` e `Result`
 
 - `collect` monta uma coleção com os itens, e o tipo de destino decide qual.

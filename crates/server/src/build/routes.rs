@@ -15,10 +15,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, http};
+use lambdaria_content::incident::IncidentStory;
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::build::{
-    BuildScreen, CheckRefused, INCIDENT_LABEL_PREFIX, IncidentOffer, IncidentView, LinkRefused,
-    OfferRefused, ProjectView, StageState, incident_label, new_issue_url, parse_repo_url,
+    BuildScreen, CheckRefused, IncidentOffer, IncidentPreview, IncidentState, IncidentView,
+    LinkRefused, OfferRefused, ProjectView, RepoRef, StageState, incident_issue_url,
+    parse_repo_url,
 };
 use lambdaria_shared::content::{IslandRef, Lang, Track};
 use lambdaria_shared::protocol::PlayerId;
@@ -30,7 +32,7 @@ use super::github::{CALLS_PER_CHECK, CALLS_WITH_ISSUES, GitHubError};
 use super::rules::{self, LAMBDARIA_WORKFLOW};
 use super::store::{self, NewProject, Project, ResultKind, StoreError, StoredResult};
 use crate::AppState;
-use crate::auth::{AuthError, signed_in};
+use crate::auth::{Account, AuthError, signed_in};
 use crate::content::store::{Catalog, lang_of};
 use crate::progress;
 use crate::safety::Who;
@@ -217,7 +219,7 @@ async fn screen(
     let linked = store::projects_of(pool, account.id).await?;
     let mut projects = Vec::with_capacity(linked.len());
     for project in linked {
-        projects.push(project_view(pool, catalog, &won, project).await?);
+        projects.push(project_view(pool, catalog, account_lang(&account), &won, project).await?);
     }
     let available_tracks = Track::ALL
         .into_iter()
@@ -240,7 +242,7 @@ async fn link(
 ) -> Result<Json<ProjectView>, BuildError> {
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     let LinkForm { track, url } = form(&body)?;
-    let result = link_project(&state, account.id, track, &url).await;
+    let result = link_project(&state, account.id, account_lang(&account), track, &url).await;
     tracing::info!(outcome = outcome(&result, "linked"), "build link");
     result.map(Json)
 }
@@ -248,6 +250,7 @@ async fn link(
 async fn link_project(
     state: &AppState,
     account: i64,
+    lang: Lang,
     track: Track,
     url: &str,
 ) -> Result<ProjectView, BuildError> {
@@ -287,7 +290,7 @@ async fn link_project(
     )
     .await?;
     let won = islands_won(pool, catalog, account).await?;
-    project_view(pool, catalog, &won, project).await
+    project_view(pool, catalog, lang, &won, project).await
 }
 
 /// `POST /me/build/check` with `{"track"}`: reads the CI of the default
@@ -302,7 +305,7 @@ async fn check(
 ) -> Result<Json<ProjectView>, BuildError> {
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     let TrackForm { track } = form(&body)?;
-    let result = check_project(&state, account.id, track).await;
+    let result = check_project(&state, account.id, account_lang(&account), track).await;
     let passed = result.as_ref().map_or(0, |project| {
         project
             .stages
@@ -327,6 +330,7 @@ async fn check(
 async fn check_project(
     state: &AppState,
     account: i64,
+    lang: Lang,
     track: Track,
 ) -> Result<ProjectView, BuildError> {
     let pool = pool(state)?;
@@ -397,7 +401,7 @@ async fn check_project(
         // off, GitHub down) loses only the incidents' news, and they keep
         // their saved state until the next check.
         match github
-            .issues(&mut permit, owner, name, INCIDENT_LABEL_PREFIX, since)
+            .issues(&mut permit, owner, name, repo.owner_id, since)
             .await
         {
             Ok(issues) => {
@@ -410,7 +414,7 @@ async fn check_project(
     drop(permit);
     store::save_results(pool, project.id, &results).await?;
     let won = islands_won(pool, catalog, account).await?;
-    project_view(pool, catalog, &won, project).await
+    project_view(pool, catalog, lang, &won, project).await
 }
 
 /// `POST /me/build/incident/offer` with `{"track", "id"}`: records the
@@ -424,12 +428,7 @@ async fn offer(
 ) -> Result<Json<IncidentOffer>, BuildError> {
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     let OfferForm { track, id } = form(&body)?;
-    let lang = account
-        .lang
-        .as_deref()
-        .and_then(lang_of)
-        .unwrap_or(Lang::Pt);
-    let result = offer_incident(&state, account.id, track, &id, lang).await;
+    let result = offer_incident(&state, account.id, track, &id, account_lang(&account)).await;
     tracing::info!(
         outcome = outcome(&result, "offered"),
         "build incident offer"
@@ -487,8 +486,14 @@ async fn offer_incident(
     // The repository comes from the stored link, never from the request.
     let repo = rules::repo_ref(&project.full_name).ok_or(BuildError::Database)?;
     Ok(IncidentOffer {
-        url: new_issue_url(&repo, &incident.title, &incident.story, &incident_label(id)),
+        url: issue_page(&repo, incident),
     })
+}
+
+/// GitHub's new-issue page for `incident` in `repo`. The offer and the
+/// screen both answer it, so it is built in one place.
+fn issue_page(repo: &RepoRef, incident: &IncidentStory) -> String {
+    incident_issue_url(repo, &incident.title, &incident.story, &incident.id)
 }
 
 /// `POST /me/build/unlink` with `{"track"}`: forgets the project and its
@@ -562,10 +567,22 @@ async fn islands_won(
     Ok(rules::islands_won(outline, &progress))
 }
 
-/// `project` as the screen shows it, with its saved results.
+/// The language the account reads the incidents in; Portuguese when it has
+/// none saved.
+fn account_lang(account: &Account) -> Lang {
+    account
+        .lang
+        .as_deref()
+        .and_then(lang_of)
+        .unwrap_or(Lang::Pt)
+}
+
+/// `project` as the screen shows it, with its saved results and the
+/// incidents' titles in `lang`.
 async fn project_view(
     pool: &PgPool,
     catalog: &Catalog,
+    lang: Lang,
     won: &BTreeSet<IslandRef>,
     project: Project,
 ) -> Result<ProjectView, BuildError> {
@@ -576,6 +593,8 @@ async fn project_view(
         .project(project.track)
         .map(|track_project: &TrackProject| rules::stage_views(track_project, &results, won))
         .unwrap_or_default();
+    let incidents = incident_views(catalog, lang, &repo, &results);
+    let not_offered = not_offered(catalog, lang, &results);
     Ok(ProjectView {
         track: project.track,
         repo,
@@ -583,25 +602,63 @@ async fn project_view(
         linked_at: project.linked_at,
         show_on_profile: project.show_on_profile,
         stages,
-        incidents: incident_views(catalog, &results),
+        incidents,
+        not_offered,
         last_check: rules::last_check(&results),
     })
 }
 
 /// The incidents offered to a project so far. One that left the catalog
 /// is not shown, though its insignia stays earned.
-fn incident_views(catalog: &Catalog, results: &[StoredResult]) -> Vec<IncidentView> {
+fn incident_views(
+    catalog: &Catalog,
+    lang: Lang,
+    repo: &RepoRef,
+    results: &[StoredResult],
+) -> Vec<IncidentView> {
     results
         .iter()
         .filter(|result| result.kind == ResultKind::Incident)
         .filter_map(|result| {
-            // The stage is the same in every language.
-            let incident = catalog.incident(&result.item, Lang::Pt)?;
+            let incident = catalog.incident(&result.item, lang)?;
+            let state = rules::incident_state(result);
+            // Only an offer still needs its page, and only a closed
+            // incident's number is missing from its state.
+            let (link, closed_issue) = match state {
+                IncidentState::Offered => (Some(issue_page(repo, incident)), None),
+                IncidentState::Open { .. } => (None, None),
+                IncidentState::Closed => {
+                    (None, result.issue_number.and_then(|n| n.try_into().ok()))
+                }
+            };
             Some(IncidentView {
                 id: result.item.clone(),
                 needs_stage: incident.needs_stage,
-                state: rules::incident_state(result),
+                state,
+                title: Some(incident.title.clone()),
+                link,
+                closed_issue,
             })
+        })
+        .collect()
+}
+
+/// The catalog's incidents with no saved row in this project, locked ones
+/// included: the client shows them, [`offer_incident`] judges them.
+fn not_offered(catalog: &Catalog, lang: Lang, results: &[StoredResult]) -> Vec<IncidentPreview> {
+    let saved = |id: &str| {
+        results
+            .iter()
+            .any(|result| result.kind == ResultKind::Incident && result.item == id)
+    };
+    catalog
+        .incidents(lang)
+        .iter()
+        .filter(|incident| !saved(&incident.id))
+        .map(|incident| IncidentPreview {
+            id: incident.id.clone(),
+            title: incident.title.clone(),
+            needs_stage: incident.needs_stage,
         })
         .collect()
 }

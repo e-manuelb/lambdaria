@@ -514,3 +514,7 @@ true 3
 9 = "`&self` is enough: no `&mut` is needed."
 10 = "`get` copies the value out and `set` writes a new one in: no guard exists."
 ```
+
+## incidente-rc-na-thread.log
+
+{{quiz:c5-incident-1}}
