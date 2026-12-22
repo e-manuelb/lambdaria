@@ -363,7 +363,7 @@ none: use the track's first island).
 | `template_version` | `v` followed by digits, the tag of the template the official suites come from |
 | `n` | Every number from 0 to 8, each exactly once |
 | `island` | `<track>/<island id>`, of this track or of `core` |
-| `guide` | A relative path inside the template: not empty, no leading `/`, `..`, `\` or `:` |
+| `guide` | A relative path inside the template: not empty, no leading `/`, `..`, `\` or `:`. It names the English guide; every template must also have the Portuguese version beside it, `README.pt.md` for each stage, because the game opens that one for players in Portuguese and no check verifies that it exists |
 
 No other key is allowed. Check it with
 `cargo run -p lambdaria-content --locked -- check content`. Its messages start

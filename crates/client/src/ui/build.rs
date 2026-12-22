@@ -797,7 +797,7 @@ fn next_view(ctx: Ctx, project: &ProjectView, stage: &StageView) -> impl IntoVie
     );
     let guide = stage.guide.as_deref().map(|path| {
         let text = t_args(l, "build-open-guide", &[("path", Arg::Text(path))]);
-        gh_link(l, text, guide_url(project, path), "xlink")
+        gh_link(l, text, guide_url(project, path, l), "xlink")
     });
     view! {
         <section class="next">

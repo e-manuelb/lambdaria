@@ -15,6 +15,7 @@ use lambdaria_shared::build::{
 use lambdaria_shared::content::Track;
 
 use crate::api::ApiError;
+use crate::i18n::Lang;
 
 /// Whether the HUD shows the Project button: never for a guest; for an
 /// account, when some track has a project (linked or to link) or workshop
@@ -363,13 +364,20 @@ pub fn issue_url(repo: &RepoRef, issue: u32) -> String {
     format!("{}/issues/{issue}", repo_url(repo))
 }
 
-/// A stage guide's page on GitHub, on the project's default branch.
-pub fn guide_url(project: &ProjectView, path: &str) -> String {
+/// A stage guide's page on GitHub, on the project's default branch, in the
+/// player's language. `path` names the English guide; the Portuguese one
+/// sits beside it, as `README.pt.md` beside `README.md`.
+pub fn guide_url(project: &ProjectView, path: &str, lang: Lang) -> String {
+    // Book ch. 6 (Option): `strip_suffix` gives `None` when the path does
+    // not end in `.md`, and then the path stays as it is.
+    let file = match (lang, path.strip_suffix(".md")) {
+        (Lang::Pt, Some(stem)) => format!("{stem}.pt.md"),
+        _ => path.to_string(),
+    };
     format!(
-        "{}/blob/{}/{}",
+        "{}/blob/{}/{file}",
         repo_url(&project.repo),
-        project.default_branch,
-        path
+        project.default_branch
     )
 }
 
@@ -729,12 +737,28 @@ mod tests {
         assert!(screen.projects.is_empty());
         assert_eq!(screen.available_tracks, vec![Track::Rust]);
         assert_eq!(
-            guide_url(&linked, "stages/2/README.md"),
+            guide_url(&linked, "stages/2/README.md", Lang::En),
             "https://github.com/lia-dev/tickets-rust/blob/main/stages/2/README.md"
         );
         assert_eq!(
             issue_url(&linked.repo, 12),
             "https://github.com/lia-dev/tickets-rust/issues/12"
         );
+    }
+
+    #[test]
+    fn guide_opens_in_the_players_language() {
+        let project = project(Track::Rust, Vec::new());
+        let blob = "https://github.com/lia-dev/tickets-rust/blob/main";
+        for (path, lang, file) in [
+            ("stages/0/README.md", Lang::En, "stages/0/README.md"),
+            ("stages/0/README.md", Lang::Pt, "stages/0/README.pt.md"),
+            ("stages/8/README.md", Lang::En, "stages/8/README.md"),
+            ("stages/8/README.md", Lang::Pt, "stages/8/README.pt.md"),
+            // Not a Markdown file: no translated name to guess.
+            ("stages/8/guide", Lang::Pt, "stages/8/guide"),
+        ] {
+            assert_eq!(guide_url(&project, path, lang), format!("{blob}/{file}"));
+        }
     }
 }
