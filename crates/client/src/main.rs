@@ -27,6 +27,10 @@ mod study;
 mod typing;
 mod ui;
 mod visited;
+// Until the workshop panel (M4.5 Task 17) calls it, only the debug
+// `?workshop` hook uses the runner, so release builds would warn.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+mod workshop;
 mod world;
 
 fn main() {
@@ -38,6 +42,11 @@ fn main() {
             .unwrap_or_default();
         if debug::insignia_sheet_asked(&query) {
             leptos::mount::mount_to_body(debug::InsigniaSheet);
+            return;
+        }
+        // `?workshop` (debug.rs): an empty page with a hook to run Python.
+        if debug::workshop_asked(&query) {
+            debug::install_workshop_hook();
             return;
         }
     }
