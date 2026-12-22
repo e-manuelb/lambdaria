@@ -12,8 +12,9 @@ Every commit on `main` that passes `ci` is deployed to staging by
 The client's `dist/` also carries two files that Trunk copies from
 `crates/client/` and Wrangler reads instead of publishing:
 `.assetsignore` (keeps Trunk's `.trunk-lock` out of the upload) and `_headers`
-(the hashed `.wasm` and `.js` are cached for a year as `immutable`; the page
-itself is `no-cache`, so a deploy shows up on the next load).
+(the hashed `.wasm` and `.js`, the hashed `.css` in `/styles/*` and the fonts,
+`/fonts/*.woff2`, are cached for a year as `immutable`; the page itself is
+`no-cache`, so a deploy shows up on the next load).
 
 The jobs run in this order: image, server, client. The client goes last so a
 new client never talks to an old server. The image job retries a failed push
@@ -95,7 +96,8 @@ writes them, and `STAGING_OWNERS`, to `server.env` on the VM, on stdin only,
 never in the log; a value with an unexpected character (a newline, `$`,
 quotes, or an allowlist or owners entry that is not a number) stops the
 deploy before anything changes, with an error that names the secret, not the
-value.
+value. So does an owner id above 9223372036854775807, the largest the server
+reads.
 
 If the client ID or the secret is missing, the server runs with login
 unavailable: `/me` reports `login_available:false` and guests still play.
@@ -513,7 +515,7 @@ next to the OAuth secrets; `compose.yml` loads it with `env_file:`
 |---|---|---|
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
 | `LAMBDARIA_LOGIN_ALLOWLIST` | the secret `STAGING_LOGIN_ALLOWLIST` (empty while unset) | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
-| `LAMBDARIA_OWNERS` | the secret `STAGING_OWNERS` (empty while unset) | The owners in moderation (M9): GitHub numeric ids separated by commas. `*` is refused, and any entry that is not a number stops the server at start. Unset means nobody is an owner. |
+| `LAMBDARIA_OWNERS` | the secret `STAGING_OWNERS` (empty while unset) | The owners in moderation (M9): GitHub numeric ids separated by commas. `*` is refused, and any entry that is not a number, or is above 9223372036854775807, stops the server at start. Unset means nobody is an owner. |
 | `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
 | `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON` | unset (on) | Whether a new account must also finish one chapter before it may chat, the lesson half of the wait (spec 9, ADR 025 note of 2026-12-07). Unset, empty or `1`: on; `0`: off; anything else stops the server at start. An account with a stored chat message counts as done. Staging keeps it on, so the rule is tested there too; it is set to `0` only if the owner asks. |
 | `LAMBDARIA_REVIEW_DAY_SECS` | unset | Seconds in one "day" of the spaced-review ladder of 3, 7, 30 and 90 days (ADR 031). Unset: 86 400 (24 h); `0` is refused. Only for local QA, to see a finished master become due in minutes. |
@@ -587,7 +589,7 @@ from GHCR; the package is public, so no login is needed.
 curl https://api-staging.lambdaria.dev/health
 # {"content":"lessons-only","content_version":1,"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}
 curl 'https://api-staging.lambdaria.dev/content/outline?lang=en'
-# the outline: 13 islands across the core and Java tracks
+# the outline: the islands of every track
 ```
 
 `"db"` is `"off"` while the server runs without `DATABASE_URL` (guests

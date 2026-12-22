@@ -25,7 +25,7 @@ use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
-use crate::build::entry_visible;
+use crate::build::{REFRESH_LIMIT, Refresh, entry_visible};
 use crate::build_profile::{own_profile, reported_repo};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
@@ -40,6 +40,7 @@ use crate::scene::{self, Scene, SceneHud};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
+use crate::theme::{self, theme_for};
 use crate::ui::account_menu::{
     Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
 };
@@ -128,8 +129,8 @@ pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> R
 }
 
 /// The phone's gesture buttons, from the screen's bottom in CSS pixels:
-/// 52 px squares 12 px above the edge (`.gest` in `index.html`), plus a
-/// gap.
+/// 52 px squares 12 px above the edge (`.gest` in `styles/hud.css`), plus
+/// a gap.
 pub const GESTURE_STRIP: f64 = 72.0;
 
 /// How much of the screen's bottom the camera keeps the map out of: the
@@ -187,7 +188,7 @@ struct ArenaView {
 ///
 /// `title` is the place's name under the map (`place_label`); a long one
 /// wraps to two lines at the panel's width and stops there with an
-/// ellipsis (`index.html`).
+/// ellipsis (`styles/hud.css`).
 #[component]
 fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
@@ -203,8 +204,8 @@ fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>)
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            // A long name is cut to two lines (`index.html`); `title`
-            // keeps it whole for a hover and for assistive technology.
+            // A long name is cut to two lines (`styles/hud.css`);
+            // `title` keeps it whole for a hover and for assistive technology.
             <span class="mt" title=move || title.get()>{move || title.get()}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
             <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -415,6 +416,12 @@ pub fn App() -> impl IntoView {
 
     let (room, set_room) = signal(RoomKind::Plaza);
     let (hud, set_hud) = signal(Hud::default());
+    // Light or Night (`theme.rs`): the saved choice, and the sky as the
+    // scene reports it. `main` already set the theme for the first paint;
+    // this keeps it right while the page stays open.
+    let choice = theme::saved_choice();
+    let (night, set_night) = signal(scene::page_is_night());
+    Effect::new(move |_| theme::show(theme_for(choice, night.get())));
     let scene_slot: SceneSlot = StoredValue::new_local(None);
     let playing = StoredValue::new(false);
 
@@ -458,6 +465,70 @@ pub fn App() -> impl IntoView {
     // HUD shows the Project button only when one of them has something to
     // show.
     let build = RwSignal::new(None::<BuildScreen>);
+    // A number that changes when `build` was written since the last read,
+    // by the panel too. A memo runs when it is read, so several writes
+    // between two reads count as one.
+    let writes = Memo::new(move |n: Option<&u32>| {
+        build.track();
+        n.map_or(0, |n| n + 1)
+    });
+    let refresh = StoredValue::new(Refresh::default());
+    // The number of the request to send, from a caller or from the timer of
+    // one that hung.
+    let turn = RwSignal::new(None::<u32>);
+    // Asks for the project screen; the one shown stays until the answer, or
+    // if it fails.
+    let load_build = move || {
+        #[cfg(debug_assertions)]
+        if crate::debug::has_build_demo(&window().location().search().unwrap_or_default()) {
+            return;
+        }
+        if account.with_untracked(Option::is_none) {
+            return;
+        }
+        if let Some(n) = refresh.try_update_value(Refresh::ask).flatten() {
+            turn.set(Some(n));
+        }
+    };
+    Effect::new(move |_| {
+        let mut next = turn.get();
+        spawn_local(async move {
+            // Book ch. 19 (patterns): the loop goes on while there is a number.
+            while let Some(n) = next {
+                set_timeout(
+                    move || {
+                        if let Some(n) = refresh.try_update_value(|r| r.expired(n)).flatten() {
+                            turn.set(Some(n));
+                        }
+                    },
+                    std::time::Duration::from_secs(REFRESH_LIMIT),
+                );
+                let before = writes.get_untracked();
+                let base = api::api_base(SERVER_URL);
+                let mut answer = api::get_build(&base).await.ok();
+                // An equal answer redraws nothing. News must be of the account
+                // on this page: another tab may have changed the cookie's.
+                let news = |b: &Option<BuildScreen>| answer.is_some() && *b != answer;
+                if build.with_untracked(|b| b.is_some() && news(b)) {
+                    let me = api::get_me(&base).await;
+                    let same = account.with_untracked(|a| match (a, &me) {
+                        (Some(a), Ok(MeAnswer::SignedIn(me))) => a.login == me.login,
+                        _ => false,
+                    });
+                    if !same {
+                        answer = None;
+                    }
+                }
+                let wrote = writes.get_untracked() != before;
+                let after = refresh.try_update_value(|r| r.answered(n, wrote));
+                let (usable, again) = after.unwrap_or_default();
+                if usable && answer.is_some() && build.with_untracked(|b| *b != answer) {
+                    build.set(answer);
+                }
+                next = again;
+            }
+        });
+    });
     let ws = Workshop::new();
     let workshop = Memo::new(move |_| ws.tracks());
     // Build mode on the profile (M4.5 Task 11): the account's own, read
@@ -1417,11 +1488,7 @@ pub fn App() -> impl IntoView {
         if let Some(mine) = track.get_untracked() {
             ws.fetch(mine, chosen);
         }
-        spawn_local(async move {
-            if let Ok(screen) = api::get_build(&api::api_base(SERVER_URL)).await {
-                build.set(Some(screen));
-            }
-        });
+        load_build();
     };
 
     // A master's lesson, fetched when its dialogue opens (spec 12.4) and
@@ -1517,6 +1584,7 @@ pub fn App() -> impl IntoView {
             let to_hud = SceneHud {
                 set_room,
                 set_hud,
+                set_night,
                 lang: lang.get_untracked(),
                 on_pick: Callback::new(move |picked: Option<crate::ui::Picked>| {
                     // Book ch. 6 (`Option::map`): a player becomes a card,
@@ -1800,6 +1868,7 @@ pub fn App() -> impl IntoView {
         pop.set(None);
         menu_open.set(false);
         lessons.set(Some(Lessons::Build(Box::new(start))));
+        load_build();
     };
     // Starts the spaced review of `head` on the server, in the IDE frame;
     // its lesson loads for the chapters of the failed ending.
@@ -2339,7 +2408,7 @@ pub fn App() -> impl IntoView {
     // The plate is centred on the boat but kept inside the screen: about
     // 124 px is half its width plus a margin (`names::HINT_HALF_W`), so a
     // phone never cuts it. `--x` is the mast, where the arrow stays
-    // (index.html); the scene lifts `y` over the name tags.
+    // (styles/dock.css); the scene lifts `y` over the name tags.
     let hint_style = move || {
         hint_at.get().map_or_else(String::new, |(x, y)| {
             format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px")
@@ -2591,7 +2660,7 @@ pub fn App() -> impl IntoView {
             <Minimap lang=lang title=minimap_place canvas=minimap />
             <Gestures lang=lang hud=hud scene=scene_slot />
             // The notice of a refused door, above the buttons; it fades in
-            // and out with CSS (index.html).
+            // and out with CSS (styles/hud.css).
             <div class="toast" class:show=move || hud.get().door_refused role="status"
                 aria-live="polite">
                 // Book ch. 6 (`Option`): the refusal's reason while it is

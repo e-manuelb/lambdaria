@@ -1197,7 +1197,7 @@ The counts are read from the C0 tagging table, as in C1–C3. The Conteúdo bot 
 
 **Files:**
 - Create `docs/manual-tests/c5-go-track.md`, the checklist below, rerun by QA Conteúdo whenever Go content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md` (if the ADR 034 row text changed).
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 gains "C5 · Go: done", lets the next track in the order take the freed slot, and links the manual test.
 
 **Staging checklist (QA Conteúdo, on the recorded SHA):**

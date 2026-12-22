@@ -55,6 +55,16 @@ track = "rust"
 name = "desconto.rs"
 command = "cargo run --bin desconto"
 
+[[chapters.files.variants]]
+track = "python"
+name = "desconto.py"
+command = "python3 desconto.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "desconto.go"
+command = "go run desconto.go"
+
 [[chapters.files]]
 name = "incidente-dependencia.log"
 role = "incident"
@@ -79,6 +89,16 @@ command = "java Caracterizacao.java"
 track = "rust"
 name = "caracterizacao.rs"
 command = "cargo run --bin caracterizacao"
+
+[[chapters.files.variants]]
+track = "python"
+name = "caracterizacao.py"
+command = "python3 caracterizacao.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "caracterizacao.go"
+command = "go run caracterizacao.go"
 
 [[chapters.files]]
 name = "incidente-pr.txt"

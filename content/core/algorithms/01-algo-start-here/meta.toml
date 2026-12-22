@@ -32,6 +32,11 @@ track = "rust"
 name = "contar_passos.rs"
 command = "cargo run --bin contar_passos"
 
+[[chapters.files.variants]]
+track = "python"
+name = "contar_passos.py"
+command = "python3 contar_passos.py"
+
 [[chapters]]
 index = 2
 
@@ -50,6 +55,11 @@ command = "java Estimar.java"
 track = "rust"
 name = "estimar.rs"
 command = "cargo run --bin estimar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "estimar.py"
+command = "python3 estimar.py"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -81,6 +91,11 @@ command = "java Intersecao.java"
 track = "rust"
 name = "interseccao.rs"
 command = "cargo run --bin interseccao"
+
+[[chapters.files.variants]]
+track = "python"
+name = "interseccao.py"
+command = "python3 interseccao.py"
 
 [[chapters]]
 index = 4

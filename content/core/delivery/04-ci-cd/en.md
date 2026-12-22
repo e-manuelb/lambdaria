@@ -448,6 +448,84 @@ flag that doesn't exist: false
 
 {{quiz:c4-trap-1}}
 
+# Dark launch, and one repository or many
+
+- Dark launch: the new path runs on real traffic, its answer is compared and thrown away, and it must have no side effects.
+- It is deploy without release; a parallel run is that comparison carried until the old path can leave.
+- Monorepo makes a change across projects one commit; multirepo keeps teams apart and versions what they share. Neither deploys two services at once.
+
+## idea.md
+
+```md
+# Rehearse with the lights off
+The new cook makes the same order in the back; the customer gets the old cook's plate.
+- Old answer goes to the customer; new one is only **compared**.
+- No writes, e-mails or charges from the dark path, or they happen twice.
+- It costs extra load: sample if needed.
+- **Monorepo**: one commit changes the library and its users; CI must build only what was touched.
+- **Multirepo**: each team has its pace; the shared library is released with a version.
+- Either way, old and new live together during a rollout.
+```
+
+```panel
+kind = "table"
+title = "Ways to try new code"
+header = ["Technique", "Who sees the new answer"]
+rows = [
+  ["Dark launch", "nobody"],
+  ["Canary", "a slice of customers"],
+  ["Flag release", "whoever you choose"],
+]
+```
+
+## DarkLaunch.java
+
+```java
+import java.util.*;
+
+public class DarkLaunch {
+    static int oldFee(int grams) {
+        return grams <= 1000 ? 1500 : 2500;
+    }
+
+    static int newFee(int grams) {
+        return grams < 1000 ? 1500 : 2500;
+    }
+
+    public static void main(String[] args) {
+        int mismatches = 0;
+        var shown = new ArrayList<Integer>();
+        for (int grams : new int[] {300, 1000, 1800}) {
+            int fee = oldFee(grams);
+            int dark = newFee(grams); // never shown
+            if (dark != fee) {
+                mismatches++;
+                System.out.println("differs at "
+                    + grams + " g: old " + fee
+                    + ", new " + dark);
+            }
+            shown.add(fee);
+        }
+        System.out.println("customer saw: " + shown);
+        System.out.println("mismatches: " + mismatches);
+    }
+}
+```
+
+```output
+differs at 1000 g: old 1500, new 2500
+customer saw: [1500, 1500, 2500]
+mismatches: 1
+```
+
+```notes
+17 = "The new result is computed and never returned."
+```
+
+## trap-dark.java
+
+{{quiz:c5-trap-1}}
+
 # Going deeper: what the interviewer digs into
 
 - Flyway at each pod's startup ties the migration to startup. I prefer a Job before the rollout, with spring.flyway.enabled=false in the app.

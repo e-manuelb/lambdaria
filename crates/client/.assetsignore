@@ -4,3 +4,5 @@
 .trunk-lock
 # The placeholder that keeps the runtimes folder in git:
 runtimes/.gitkeep
+# The notes for contributors beside the fonts (the licences are published):
+fonts/README.md

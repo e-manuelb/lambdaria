@@ -208,6 +208,102 @@ escala_2: precisa arredondar
 15 = "Somado ao `unwrap_or_default` da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
 ```
 
+```python name=desconto.py
+from decimal import ROUND_HALF_EVEN, Decimal, Inexact, localcontext
+
+print(f"float: {Decimal(0.1)}")
+print(f"str:   {Decimal('0.10')}")
+
+valor = Decimal("19.99")
+bruto = valor - valor * Decimal("0.10")
+centavos = Decimal("0.01")
+print(f"bruto: {bruto}")
+print(f"HALF_EVEN: {bruto.quantize(centavos, rounding=ROUND_HALF_EVEN)}")
+
+with localcontext() as contexto:
+    contexto.traps[Inexact] = True
+    try:
+        bruto.quantize(centavos)
+    except Inexact as e:
+        print(f"com o trap Inexact: {type(e).__name__}")
+```
+
+```output
+float: 0.1000000000000000055511151231257827021181583404541015625
+str:   0.10
+bruto: 17.9910
+HALF_EVEN: 17.99
+com o trap Inexact: Inexact
+```
+
+```notes
+3 = "Criado de um `float`, o `Decimal` leva o erro binário junto. Crie dinheiro a partir de `str`."
+13 = "Por padrão o `quantize` arredonda calado. O trap de `Inexact` transforma o dígito perdido em erro."
+```
+
+```go name=desconto.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// dinheiro como inteiro: valor * 10^4
+const escala = 10_000
+
+var errArredondar = errors.New("precisa arredondar")
+
+func texto(v int64, casas int) string {
+	p := int64(1)
+	for range casas {
+		p *= 10
+	}
+	return fmt.Sprintf("%d.%0*d", v/p, casas, v%p)
+}
+
+func meioPar(v int64) int64 {
+	q, r := v/100, v%100
+	if r > 50 || (r == 50 && q%2 == 1) {
+		q++
+	}
+	return q
+}
+
+func centavos(v int64) (int64, error) {
+	if v%100 != 0 {
+		return 0, errArredondar
+	}
+	return v / 100, nil
+}
+
+func main() {
+	fmt.Printf("float64: %.55f\n", 0.1)
+	fmt.Println("inteiro:", texto(escala/10, 4))
+
+	valor := int64(19*escala + 9900) // 19,99
+	bruto := valor - valor*10/100
+	fmt.Println("bruto:", texto(bruto, 4))
+	fmt.Println("meio par:", texto(meioPar(bruto), 2))
+	if _, err := centavos(bruto); err != nil {
+		fmt.Println("centavos:", err)
+	}
+}
+```
+
+```output
+float64: 0.1000000000000000055511151231257827021181583404541015625
+inteiro: 0.1000
+bruto: 17.9910
+meio par: 17.99
+centavos: precisa arredondar
+```
+
+```notes
+37 = "`float64` carrega o erro binário junto. Dinheiro é inteiro ou `math/big`, nunca `float64`."
+44 = "Somado ao erro ignorado da armadilha, uma fatura com mais de 2 casas vira uma lista vazia: dois erros que se escondem."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -342,6 +438,102 @@ kg=0 capital=false: 0 -> 15
 ```notes
 12 = "A versão limpa mudou kg=0: antes devolvia 0, agora cobra a base."
 23 = "Teste de caracterização não diz o que é certo: diz o que mudou."
+```
+
+```python name=caracterizacao.py
+# versão em produção, sem testes
+def legado(kg: int, capital: bool) -> int:
+    if kg <= 0:
+        return 0
+    return (10 if capital else 15) + 2 * kg
+
+
+# versão "limpa" que o assistente devolveu
+def limpo(kg: int, capital: bool) -> int:
+    base = 10 if capital else 15
+    return base + 2 * max(kg, 0)
+
+
+# teste de caracterização: trava o que existe
+casos = mudaram = 0
+for kg in (0, 1, 5):
+    for capital in (True, False):
+        antes, depois = legado(kg, capital), limpo(kg, capital)
+        casos += 1
+        if antes != depois:
+            mudaram += 1
+            print(f"kg={kg} capital={capital}: {antes} -> {depois}")
+print(f"{mudaram} de {casos} casos mudaram: não aprovar")
+```
+
+```output
+kg=0 capital=True: 0 -> 10
+kg=0 capital=False: 0 -> 15
+2 de 6 casos mudaram: não aprovar
+```
+
+```notes
+11 = "A versão limpa mudou o kg=0: antes devolvia 0, agora cobra a base."
+20 = "Um teste de caracterização não diz o que está certo: diz o que mudou."
+```
+
+```go name=caracterizacao.go
+package main
+
+import "fmt"
+
+// versao em producao, sem testes
+func legado(kg int, capital bool) int {
+	if kg <= 0 {
+		return 0
+	}
+	return base(capital) + 2*kg
+}
+
+// versao "limpa" que o assistente devolveu
+func limpo(kg int, capital bool) int {
+	return base(capital) + 2*max(kg, 0)
+}
+
+func base(capital bool) int {
+	if capital {
+		return 10
+	}
+	return 15
+}
+
+var casos, mudaram int
+
+// teste de caracterizacao: trava o que existe
+func conferir(kg int, capital bool) {
+	a, n := legado(kg, capital), limpo(kg, capital)
+	casos++
+	if a == n {
+		return
+	}
+	mudaram++
+	fmt.Printf("kg=%d capital=%t: %d -> %d\n", kg, capital, a, n)
+}
+
+func main() {
+	for _, kg := range []int{0, 1, 5} {
+		conferir(kg, true)
+		conferir(kg, false)
+	}
+	fmt.Printf("%d de %d casos mudaram: nao aprovar\n",
+		mudaram, casos)
+}
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 de 6 casos mudaram: nao aprovar
+```
+
+```notes
+15 = "A versão limpa mudou o kg=0: devolvia 0, agora cobra a base."
+28 = "Teste de caracterização não diz o que é certo: diz o que mudou."
 ```
 
 ## incidente-pr.txt

@@ -157,6 +157,46 @@ ultimo de 1000000: 20 chutes
 14 = "O meio já foi olhado: corta com ±1."
 ```
 
+```python name=busca_binaria.py
+def buscar(itens, alvo):
+    baixo, alto = 0, len(itens) - 1
+    chutes = 0
+    while baixo <= alto:
+        meio = (baixo + alto) // 2
+        chutes += 1
+        if itens[meio] == alvo:
+            print(f"{chutes} chutes")
+            return meio
+        if itens[meio] > alvo:
+            alto = meio - 1
+        else:
+            baixo = meio + 1
+    return None
+
+
+print("63 em 1..100: ", end="")
+buscar(range(1, 101), 63)
+
+# pior caso: buscar o último
+for n in (100, 200, 1_000_000):
+    print(f"último de {n}: ", end="")
+    buscar(range(1, n + 1), n)
+```
+
+```output
+63 em 1..100: 6 chutes
+último de 100: 7 chutes
+último de 200: 8 chutes
+último de 1000000: 20 chutes
+```
+
+```notes
+4 = "Enquanto sobrar alguém para olhar."
+5 = "O int do Python nunca estoura, então aqui a soma é segura. Com inteiro de tamanho fixo não é: cap. 3."
+11 = "O meio já foi conferido: corta com ±1."
+18 = "Um range calcula qualquer posição na hora: acesso direto, sem montar lista."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -273,6 +313,30 @@ k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
 ```notes
 18 = "k buscas lineares: k · n."
 19 = "Ordenar, O(n log n), mais k buscas binárias de log n."
+```
+
+```python name=ordenar_compensa.py
+import math
+
+n = 1_000_000
+log = math.log2(n)
+for k in (1, 20, 1000):
+    linear = k * n  # k buscas lineares
+    ordenar = round(n * log + k * log)  # ordena uma vez, depois k buscas
+    ganha = "linear" if linear < ordenar else "ordenar"
+    a, b = (f"{v:,}".replace(",", ".") for v in (linear, ordenar))
+    print(f"k={k}: {a} x {b}, ganha {ganha}")
+```
+
+```output
+k=1: 1.000.000 x 19.931.589, ganha linear
+k=20: 20.000.000 x 19.931.967, ganha ordenar
+k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
+```
+
+```notes
+6 = "k buscas lineares: k · n."
+7 = "Ordenar, O(n log n), mais k buscas binárias de log n."
 ```
 
 ```panel
@@ -492,6 +556,100 @@ title = "O retorno do binary_search"
 lines = [
   "Achou: **Ok(índice)**. Não achou: **Err(ponto de inserção)**, onde inserir para manter a ordem.",
   "Com duplicados, o Ok é de uma ocorrência qualquer. A primeira sai do **partition_point**.",
+]
+```
+
+# Escrever sem bug e ler o que o bisect devolve {track=python}
+
+- Cada linha sai do invariante: se o alvo existe, está entre lo e hi, então laço com < e cortes com mid + 1 e mid.
+- O int do Python nunca estoura, então (lo + hi) // 2 é seguro; num inteiro fixo de 32 bits a soma dá a volta, e lo + (hi - lo) // 2 não.
+- bisect devolve uma posição, nunca -1: confiro se ela está dentro da list e guarda o alvo.
+- bisect_left dá a primeira ocorrência; bisect_right, a posição depois da última.
+
+## ideia.md
+
+```md
+# O invariante escreve o código
+Invariante: **se o alvo existe, está em [lo, hi)**, um intervalo semiaberto.
+Comece com `lo = 0` e `hi = len(a)`: a list inteira.
+`while lo < hi`: o intervalo ainda não está vazio.
+Cortes `lo = mid + 1` e `hi = mid`: `a[mid]` já foi conferido, e o intervalo sempre encolhe.
+Meio: `(lo + hi) // 2`. O `int` do Python nunca estoura; um inteiro de 32 bits (NumPy, C) dá a volta: use `lo + (hi - lo) // 2`.
+Acabou o laço: o alvo não existe. Errar o ±1 dá laço infinito ou item pulado.
+`bisect` roda esse laço por você e devolve o **ponto de inserção**: teste `i < len(a) and a[i] == alvo`.
+```
+
+```notes
+4 = "Com lo == hi o intervalo está vazio: não sobrou item para conferir."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-3}}
+
+## meio_sem_estouro.py
+
+```python
+from ctypes import c_int32
+
+lo, hi = 1_500_000_000, 2_000_000_000  # índices perto do limite do int32
+print("int do Python:", (lo + hi) // 2)
+
+# o que um inteiro fixo de 32 bits (NumPy, C, coluna do banco) guarda
+print("soma int32:", c_int32(lo + hi).value)
+print("meio int32:", c_int32(lo + hi).value // 2)
+
+print("lo + (hi - lo) // 2:", c_int32(lo + (hi - lo) // 2).value)
+```
+
+```output
+int do Python: 1750000000
+soma int32: -794967296
+meio int32: -397483648
+lo + (hi - lo) // 2: 1750000000
+```
+
+```notes
+7 = "`c_int32` guarda só 32 bits, como um int32 do NumPy: a soma fica negativa."
+10 = "A diferença hi - lo é pequena, então essa soma nunca sai da faixa."
+```
+
+## primeira_ocorrencia.py
+
+```python
+from bisect import bisect_left, bisect_right
+
+a = [10, 20, 20, 20, 30]
+i = bisect_left(a, 20)
+print("bisect_left, 20:", i, "achou:", i < len(a) and a[i] == 20)
+print("bisect_right, 20:", bisect_right(a, 20))
+
+j = bisect_left(a, 25)
+print("bisect_left, 25:", j, "achou:", j < len(a) and a[j] == 25)
+
+j = bisect_left(a, 99)
+print("bisect_left, 99:", j, "achou:", j < len(a) and a[j] == 99)
+```
+
+```output
+bisect_left, 20: 1 achou: True
+bisect_right, 20: 4
+bisect_left, 25: 4 achou: False
+bisect_left, 99: 5 achou: False
+```
+
+```notes
+4 = "Com repetidos, o primeiro deles."
+6 = "A posição logo depois do último 20."
+11 = "O 99 cai em len(a), depois do fim da list."
+```
+
+```panel
+kind = "text"
+title = "O que o bisect devolve"
+lines = [
+  "Sempre uma **posição** entre 0 e len(a): onde o alvo está, ou onde entraria para manter a ordem.",
+  "Ele nunca diz \"não achei\": compare **a[i]** com o alvo, depois de conferir que i está dentro da list.",
 ]
 ```
 

@@ -1138,7 +1138,7 @@ The counts are read from the C0 tagging table. The Conteúdo bot confirms them a
 
 **Files:**
 - Create `docs/manual-tests/c1-rust-track.md`, the checklist below, rerun by QA whenever Rust content changes.
-- Update `content/README.md` (tree and counts), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md`.
+- Update `content/README.md` (tree), `CHANGELOG.md`, `AGENTS.md` (if the layout table names tracks) and `docs/adr/README.md`.
 - Update `docs/superpowers/plans/2026-12-03-roadmap.md`: row 7 becomes "C1 · Rust: done", keeps the owner's track order (Kotlin next), and links the manual test.
 
 **Staging checklist (QA, on the recorded SHA):**

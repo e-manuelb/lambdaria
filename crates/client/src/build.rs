@@ -31,6 +31,73 @@ pub fn entry_visible(guest: bool, screen: Option<&BuildScreen>, workshop: &[Trac
     !guest && (has_project || !workshop.is_empty())
 }
 
+/// How long a `GET /me/build` may take, in seconds: the server gives up on a
+/// busy database after 5, and a slow phone network needs some more.
+pub const REFRESH_LIMIT: u64 = 15;
+
+/// The `GET /me/build` requests: one on its way at a time, each with its
+/// number, so that a late answer is known from the one waited for.
+#[derive(Default)]
+pub struct Refresh {
+    last: u32,
+    busy: bool,
+    again: bool,
+}
+
+impl Refresh {
+    /// The request to send now. If one is on its way, another follows it: the
+    /// server may have read that one before the latest news.
+    pub fn ask(&mut self) -> Option<u32> {
+        self.again = self.busy;
+        if self.busy { None } else { self.send() }
+    }
+
+    /// After the answer of request `n`: whether it may be shown, and the
+    /// request to send next. If the panel `wrote` meanwhile, the answer may
+    /// be older than that. An answer past its limit is still good news while
+    /// no newer request was sent.
+    pub fn answered(&mut self, n: u32, wrote: bool) -> (bool, Option<u32>) {
+        (n == self.last && !wrote, self.end(n, wrote))
+    }
+
+    /// Request `n` reached its time limit: the request to send next, only if
+    /// one was asked for meanwhile. A server that hangs is not asked for ever.
+    pub fn expired(&mut self, n: u32) -> Option<u32> {
+        self.end(n, false)
+    }
+
+    fn waits_for(&self, n: u32) -> bool {
+        self.busy && n == self.last
+    }
+
+    /// Ends request `n`, unless it had already ended.
+    fn end(&mut self, n: u32, more: bool) -> Option<u32> {
+        if !self.waits_for(n) {
+            return None;
+        }
+        self.busy = false;
+        // Book ch. 4 (`&mut`): `take` reads the flag and clears it.
+        if std::mem::take(&mut self.again) || more {
+            self.send()
+        } else {
+            None
+        }
+    }
+
+    fn send(&mut self) -> Option<u32> {
+        self.busy = true;
+        self.last += 1;
+        Some(self.last)
+    }
+}
+
+/// The part of the screen about `track`: all that its tabs draw.
+pub fn only(mut screen: BuildScreen, track: Track) -> BuildScreen {
+    screen.projects.retain(|p| p.track == track);
+    screen.available_tracks.retain(|t| *t == track);
+    screen
+}
+
 /// The tracks the panel offers, once each, in the game's track order: the
 /// account's own track (`mine`), the ones with a linked project and the
 /// ones with workshop exercises. Another track's project to link is never
@@ -765,5 +832,60 @@ mod tests {
             let url = guide_url(&project, &guide_file(path, lang));
             assert_eq!(url, format!("{blob}/{file}"));
         }
+    }
+
+    #[test]
+    fn refresh_sends_one_request_at_a_time() {
+        let mut refresh = Refresh::default();
+        assert_eq!(refresh.ask(), Some(1));
+        assert_eq!(refresh.answered(1, false), (true, None));
+        // Opened twice more while one is on its way: one more, after it.
+        assert_eq!(refresh.ask(), Some(2));
+        assert_eq!((refresh.ask(), refresh.ask()), (None, None));
+        assert_eq!(refresh.answered(2, false), (true, Some(3)));
+        // The panel wrote meanwhile: the answer is dropped, not the news.
+        // Opened again as well: still only one more.
+        assert_eq!(refresh.ask(), None);
+        assert_eq!(refresh.answered(3, true), (false, Some(4)));
+        assert_eq!(refresh.answered(4, false), (true, None));
+        // It wrote, and nobody opened the panel again: one more all the same.
+        assert_eq!(refresh.ask(), Some(5));
+        assert_eq!(refresh.answered(5, true), (false, Some(6)));
+    }
+
+    #[test]
+    fn a_request_past_its_limit_holds_nothing() {
+        let mut refresh = Refresh::default();
+        assert_eq!(refresh.ask(), Some(1));
+        // Nobody asked meanwhile: nothing is sent, and its late answer is the
+        // newest there is, unless the panel wrote.
+        assert_eq!(refresh.expired(1), None);
+        assert_eq!(refresh.answered(1, true), (false, None));
+        assert_eq!(refresh.answered(1, false), (true, None));
+        assert_eq!(refresh.ask(), Some(2));
+        // Asked meanwhile: the next one goes now.
+        assert_eq!(refresh.ask(), None);
+        assert_eq!(refresh.expired(2), Some(3));
+        // The late answer neither frees request 3 nor uses up the ask.
+        assert_eq!(refresh.ask(), None);
+        assert_eq!(refresh.answered(2, false), (false, None));
+        assert_eq!(refresh.answered(3, false), (true, Some(4)));
+        // The timer of an answered request does nothing to the next one.
+        assert_eq!(refresh.expired(3), None);
+        assert_eq!(refresh.answered(4, false), (true, None));
+        assert_eq!(refresh.expired(4), None);
+        assert_eq!(refresh.ask(), Some(5));
+    }
+
+    #[test]
+    fn another_tracks_news_changes_nothing_here() {
+        let mut screen = BuildScreen {
+            available_tracks: vec![Track::Go, Track::Rust],
+            ..BuildScreen::default()
+        };
+        let before = only(screen.clone(), Track::Go);
+        with_linked(&mut screen, project(Track::Rust, Vec::new()));
+        assert_eq!(only(screen.clone(), Track::Go), before);
+        assert_eq!(only(screen.clone(), Track::Rust).projects, screen.projects);
     }
 }

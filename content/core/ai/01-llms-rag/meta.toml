@@ -32,6 +32,16 @@ track = "rust"
 name = "temperature.rs"
 command = "cargo run --bin temperature"
 
+[[chapters.files.variants]]
+track = "python"
+name = "temperatura.py"
+command = "python3 temperatura.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "temperatura.go"
+command = "go run temperatura.go"
+
 [[chapters.files]]
 name = "incidente-transacao.log"
 role = "incident"
@@ -56,6 +66,16 @@ command = "java Rag.java"
 track = "rust"
 name = "rag.rs"
 command = "cargo run --bin rag"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rag.py"
+command = "python3 rag.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "rag.go"
+command = "go run rag.go"
 
 [[chapters.files]]
 name = "incidente-politica.log"
@@ -82,6 +102,16 @@ track = "rust"
 name = "recall_k.rs"
 command = "cargo run --bin recall_k"
 
+[[chapters.files.variants]]
+track = "python"
+name = "recall_k.py"
+command = "python3 recall_k.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "recall_k.go"
+command = "go run recall_k.go"
+
 [[chapters.files]]
 name = "incidente-embedding.log"
 role = "incident"
@@ -107,6 +137,16 @@ track = "rust"
 name = "tool_loop.rs"
 command = "cargo run --bin tool_loop"
 
+[[chapters.files.variants]]
+track = "python"
+name = "loop_de_ferramentas.py"
+command = "python3 loop_de_ferramentas.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "loop_de_ferramentas.go"
+command = "go run loop_de_ferramentas.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -125,6 +165,17 @@ track = "rust"
 name = "triage.rs"
 command = "cargo run --bin triage"
 deps = ["serde", "serde_json"]
+
+[[chapters.files.variants]]
+track = "python"
+name = "triagem.py"
+command = "python3 triagem.py"
+deps = ["pydantic"]
+
+[[chapters.files.variants]]
+track = "go"
+name = "triagem.go"
+command = "go run triagem.go"
 
 [[chapters]]
 index = 5

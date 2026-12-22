@@ -328,7 +328,9 @@ check `spots_cover_every_island_masters` says so.
 ## Art
 
 All art is pixel art drawn by code. Do not add third-party game art, names
-or assets, sprite packs or ready-made tile sets.
+or assets, sprite packs or ready-made tile sets. The one exception is the
+interface's open fonts, made by `tools/fonts/subset.sh`
+([ADR 052](docs/adr/052-self-hosted-fonts.md)).
 
 A pull request that changes anything visible is reviewed against
 [section 11 of the design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md#11-visual-style-owner)

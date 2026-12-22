@@ -378,6 +378,10 @@ warning: `doc_backticks` (bin "doc_backticks") generated 2 warnings (run `cargo 
 3 = "Two names without backticks: one with an underscore, one in CamelCase."
 ```
 
+## incident-docs.log
+
+{{quiz:c3-incident-1}}
+
 # A CI pipeline: fmt, clippy, test, build
 
 - A pipeline runs your commands in a fixed order on a clean machine.
@@ -610,3 +614,7 @@ warning: `lint_scopes` (bin "lint_scopes") generated 2 warnings
 7 = "This `allow` says why, so the lint stays quiet."
 11 = "The `unwrap` is flagged."
 ```
+
+## incident-playlist.log
+
+{{quiz:c5-incident-1}}

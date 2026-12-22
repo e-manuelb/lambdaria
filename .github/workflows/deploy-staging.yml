@@ -164,6 +164,8 @@ jobs:
       # the server accepts: empty, `*`, or numeric ids separated by commas.
       # The owners' pattern has no `*`, as in the server: it would make every
       # player an owner. That secret is optional: without it, nobody is one.
+      # An owner id too large for the server would stop it at start, so it
+      # stops the deploy here too.
       - name: Upload the server settings
         env:
           GH_CLIENT_ID: ${{ secrets.STAGING_GITHUB_CLIENT_ID }}
@@ -180,6 +182,21 @@ jobs:
               exit 1
             fi
           }
+          # check_id_size <env var> <secret name>: each id must fit the
+          # server's i64. Compared as text, without the leading zeros: as
+          # numbers, Perl would round them.
+          check_id_size() {
+            # shellcheck disable=SC2016 # Perl code, not shell.
+            if ! perl -e '$max = "9223372036854775807";
+                for (($ENV{$ARGV[0]} // "") =~ /[0-9]+/g) {
+                  s/\A0+//;
+                  exit 1 if length($_) > length($max)
+                    || (length($_) == length($max) && $_ gt $max);
+                }' "$1"; then
+              echo "::error::$2 has an id that is too large; nothing was changed"
+              exit 1
+            fi
+          }
           # setting <server variable> <env var>: prints one NAME=value line.
           setting() {
             # shellcheck disable=SC2016 # Perl code, not shell.
@@ -190,6 +207,7 @@ jobs:
           check GH_CLIENT_SECRET '[A-Za-z0-9]*' STAGING_GITHUB_CLIENT_SECRET
           check LOGIN_ALLOWLIST '[ \t]*(?:\*|[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_LOGIN_ALLOWLIST
           check OWNERS '[ \t]*(?:[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_OWNERS
+          check_id_size OWNERS STAGING_OWNERS
           {
             setting LAMBDARIA_GITHUB_CLIENT_ID GH_CLIENT_ID
             setting LAMBDARIA_GITHUB_CLIENT_SECRET GH_CLIENT_SECRET

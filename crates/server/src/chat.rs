@@ -188,6 +188,7 @@ pub fn spawn_purge(pool: PgPool, retention: Duration) -> tokio::task::JoinHandle
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::content::IslandRef;
+    use lambdaria_shared::moderation::ReportPlace;
     use lambdaria_shared::protocol::Lang;
 
     use super::*;
@@ -274,5 +275,36 @@ mod tests {
         };
         assert_eq!(room_key(&island), "island:java/jvm:pt:1");
         assert_eq!(room_key(&arena), "arena:java/jvm:en:2");
+    }
+
+    /// A report stores `room_key`, and the panel reads it back with
+    /// `ReportPlace::from_key`, in another crate: the two must agree.
+    #[test]
+    fn report_place_reads_every_room_key() {
+        for key in [
+            RoomKind::Plaza,
+            RoomKind::StudyRoom,
+            RoomKind::Island,
+            RoomKind::Arena,
+        ] {
+            // Book ch. 6 (match): a new kind of room does not compile until
+            // it is added here, and so to the list above.
+            let place = match key {
+                RoomKind::Plaza | RoomKind::StudyRoom => None,
+                RoomKind::Island | RoomKind::Arena => {
+                    Some(IslandRef::try_from("java/jvm".to_string()).unwrap())
+                }
+            };
+            for lang in [Lang::Pt, Lang::En] {
+                let name = RoomName {
+                    key,
+                    n: 12,
+                    lang,
+                    place: place.clone(),
+                };
+                let stored = room_key(&name);
+                assert_eq!(ReportPlace::from_key(&stored), ReportPlace::Room { name });
+            }
+        }
     }
 }

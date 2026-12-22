@@ -5,6 +5,7 @@
 use axum::http::StatusCode;
 use lambdaria_server::progress;
 use lambdaria_shared::content::{BossId, IslandRef, Track};
+use lambdaria_shared::moderation::SanctionLength;
 use lambdaria_shared::protocol::Lang;
 use lambdaria_shared::world::{Place, Visitor, may_enter};
 use serde_json::{Value, json};
@@ -519,6 +520,61 @@ async fn visibility_without_project_is_404(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// A banned player may take their page off the profile, and nothing else
+/// here: least of all put it back.
+#[sqlx::test]
+async fn banned_hides_and_unlinks(pool: PgPool) {
+    let (app, fake) = server(&pool).await;
+    let (id, cookie) = account(&pool, "ana", 5_001).await;
+    serve_good_repo(&fake, 5_001);
+    link_rust(&app, &cookie, "octo", "tickets").await;
+    let shown = async || -> Option<bool> {
+        sqlx::query_scalar("SELECT show_on_profile FROM build_projects")
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+    };
+    let visibility =
+        async |body: Value| post(&app, Some(&cookie), "/me/build/visibility", body).await;
+    let show = json!({"track": "rust", "show": true});
+    let hide = json!({"track": "rust", "show": false});
+    let done = (StatusCode::NO_CONTENT, Value::Null);
+    let banned = (StatusCode::FORBIDDEN, json!({"reason": "banned"}));
+    assert_eq!(visibility(show.clone()).await, done);
+    let calls = fake.call_count();
+    support::moderation::ban(&pool, id, SanctionLength::Day1).await;
+
+    assert_eq!(visibility(hide).await, done);
+    assert_eq!(shown().await, Some(false));
+    // Not with `show`, and not by leaving it out.
+    for body in [
+        show,
+        json!({"track": "rust"}),
+        json!({"track": "nope", "show": true}),
+    ] {
+        assert_eq!(visibility(body).await, banned);
+        assert_eq!(shown().await, Some(false));
+    }
+    for (uri, body) in [
+        (
+            "/me/build/link",
+            json!({"track": "rust", "url": "https://github.com/octo/tickets"}),
+        ),
+        ("/me/build/check", json!({"track": "rust"})),
+    ] {
+        assert_eq!(post(&app, Some(&cookie), uri, body).await, banned, "{uri}");
+    }
+    assert_eq!(get(&app, Some(&cookie), "/me/build").await, banned);
+
+    let track = json!({"track": "rust"});
+    assert_eq!(
+        post(&app, Some(&cookie), "/me/build/unlink", track).await,
+        done
+    );
+    assert_eq!(shown().await, None);
+    assert_eq!(fake.call_count(), calls, "GitHub was not asked");
 }
 
 #[sqlx::test]

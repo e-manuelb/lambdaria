@@ -381,6 +381,80 @@ tarefa 2 rodou em pool-1-thread-1
 
 {{quiz:c4-incident-1}}
 
+# A sobrecarga que se alimenta
+
+- Falha metaestável: o gatilho sumiu e o sistema continua no chão, porque a própria reação mantém a carga.
+- Carga que a gente mesmo cria: thundering herd, cache stampede, repetições, threads presas, camada grande chamando uma pequena, resultados sem limite.
+- Falhe rápido antes de gastar trabalho e ponha um governador na automação que pode destruir.
+
+## ideia.md
+
+```md
+# O gatilho foi embora, o engarrafamento ficou
+A avenida reabre, mas todo motorista buzina e dá meia-volta ao mesmo tempo: continua parada.
+- **Ciclo que se sustenta**: timeout gera repetição, repetição gera mais timeout, e o trabalho feito vai para o lixo.
+- **Thundering herd**: todo mundo acorda no mesmo instante (reconexão, tarefa da meia-noite). Espalhe.
+- **Capacidades desbalanceadas**: 300 threads na frente de 20 atrás.
+- **Governador**: limite de velocidade na automação, para um bug não remover metade da frota em um minuto.
+- Sair costuma exigir **cortar carga** abaixo do normal até a fila esvaziar.
+```
+
+```panel
+kind = "table"
+title = "Respostas úteis por segundo"
+header = ["Repetições", "Segundo 3", "Segundo 12"]
+rows = [
+  ["5", "0", "0: não se recupera"],
+  ["0", "0", "80: recuperado"],
+]
+```
+
+## Metaestavel.java
+
+```java
+import java.util.*;
+
+public class Metaestavel {
+    static void rodar(int maxTentativas) {
+        // um {nasceu, tentativa} por pedido na fila
+        var fila = new ArrayDeque<int[]>();
+        var relatorio = new StringBuilder();
+        for (int s = 1; s <= 12; s++) {
+            int capacidade = s == 3 ? 0 : 100; // soluço
+            for (int i = 0; i < 80; i++)
+                fila.add(new int[] {s, 0});
+            int uteis = 0;
+            var repetidos = new ArrayList<int[]>();
+            while (capacidade-- > 0 && !fila.isEmpty()) {
+                int[] r = fila.poll();
+                if (s - r[0] < 1) uteis++;
+                else if (r[1] < maxTentativas) // desistiu
+                    repetidos.add(new int[] {s, r[1] + 1});
+            }
+            fila.addAll(repetidos);
+            relatorio.append(uteis).append(' ');
+        }
+        System.out.println("repetições " + maxTentativas
+            + ": " + relatorio.toString().trim());
+    }
+
+    public static void main(String[] args) {
+        rodar(5);
+        rodar(0);
+    }
+}
+```
+
+```output
+repetições 5: 80 80 0 20 0 0 0 0 0 0 0 0
+repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+9 = "Um soluço: no segundo 3 nada é atendido."
+16 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Virtual threads tiram o teto de 200 threads, não o problema: o limite passa para o Hikari, a memória e a dependência. Uso SemaphoreBulkhead.

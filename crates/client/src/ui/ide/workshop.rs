@@ -233,7 +233,7 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
         }
         // Coloured lines with a see-through text field over them: the
         // field takes the typing, the lines show it. Both wrap at the same
-        // places because they share the font and the width (index.html).
+        // places because they share the font and the width (styles/build.css).
         view! {
             <div class="edt">
                 <div aria-hidden="true" inner_html=move || code.with(|code| code_html(code))></div>

@@ -164,6 +164,201 @@ sem proxy: 198.51.100.9
 
 {{quiz:c1-trap-2}}
 
+# Duas metades: o proxy avisa, seu código confia {track=python}
+
+- O Nginx termina o TLS e repassa ao seu servidor Python em HTTP puro. Para o seu código, quem conectou foi o Nginx.
+- O IP do cliente e o https só chegam nos X-Forwarded-*. O Nginx os envia, e o seu código decide se acredita.
+- O 1º IP do X-Forwarded-For é o cliente que escreve. Leio da direita para a esquerda e confio só nos proxies da minha lista.
+
+## ideia.md
+
+```md
+# O porteiro e as duas metades
+- O **Nginx** é o **reverse proxy**: termina o **TLS** (Transport Layer Security) e repassa ao seu servidor.
+- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: no FastAPI, é o `request.client.host`.
+- O **IP** (Internet Protocol) do cliente e o `https` só chegam em `X-Forwarded-For` e `-Proto`.
+- Metade 1: o Nginx envia (`proxy_set_header ... $scheme`).
+- Metade 2: o servidor os lê, só dos proxies que você listou. No `uvicorn`, essa lista é o `--forwarded-allow-ips`.
+```
+
+```notes
+2 = "O proxy reverso trabalha para o servidor. O proxy comum (forward), para o cliente."
+4 = "`$proxy_add_x_forwarded_for` só acrescenta o IP de quem conectou ao **fim** da lista. O começo vem do cliente."
+```
+
+```panel
+kind = "list"
+title = "Em quem confiar"
+items = [
+  "Compare quem conectou com a sua lista. Se não estiver nela, ignore todos os X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP não confiável.",
+]
+```
+
+## proxy_confiavel.py
+
+```python
+from ipaddress import ip_address
+
+# os únicos proxies que podem falar por um cliente
+PROXIES = {ip_address("10.0.0.5"), ip_address("10.0.0.6")}
+
+
+# par: quem abriu a conexão. xff: o X-Forwarded-For.
+def ip_do_cliente(par: str, xff: str) -> str:
+    atual = ip_address(par)
+    if atual not in PROXIES:
+        return str(atual)  # não é nosso proxy: o header é ficção
+    for salto in reversed(xff.split(",")):  # da direita para a esquerda
+        try:
+            atual = ip_address(salto.strip())
+        except ValueError:
+            break
+        if atual not in PROXIES:
+            break  # o primeiro que não é nosso é o cliente
+    return str(atual)
+
+
+proxy, direto = "10.0.0.5", "198.51.100.9"
+print("um proxy:", ip_do_cliente(proxy, "200.150.10.7"))
+print("cliente forjou:", ip_do_cliente(proxy, "1.2.3.4, 200.150.10.7"))
+print("dois proxies:", ip_do_cliente(proxy, "200.150.10.7, 10.0.0.6"))
+print("sem proxy:", ip_do_cliente(direto, "1.2.3.4"))
+```
+
+```output
+um proxy: 200.150.10.7
+cliente forjou: 200.150.10.7
+dois proxies: 200.150.10.7
+sem proxy: 198.51.100.9
+```
+
+```notes
+11 = "Quem conectou não é um proxy seu: ignoro o header inteiro."
+12 = "O proxy mais próximo escreveu o último item. Os da esquerda vieram de antes, o cliente incluído."
+18 = "O primeiro IP não confiável é o cliente. O `1.2.3.4` forjado fica para trás."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-3}}
+
+## armadilha.py
+
+{{quiz:c1-trap-3}}
+
+# Duas metades: o proxy avisa, seu código confia {track=go}
+
+- O Nginx termina o TLS e repassa ao seu servidor Go em HTTP puro. Para o seu código, quem conectou foi o Nginx.
+- O IP do cliente e o https só chegam nos X-Forwarded-*. O Nginx os envia, e o seu código decide se acredita.
+- Quem escreve o 1º IP do X-Forwarded-For é o cliente. Leio da direita para a esquerda e confio só nos proxies da minha lista.
+
+## ideia.md
+
+```md
+# O porteiro e as duas metades
+- O **Nginx** é o **proxy reverso**: termina o **TLS** (Transport Layer Security) e repassa ao seu servidor.
+- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: no Go, é o IP dentro de `r.RemoteAddr`.
+- O **IP** (Internet Protocol) do cliente e o `https` só chegam no `X-Forwarded-For` e no `-Proto`.
+- Metade 1: o Nginx envia (`proxy_set_header ... $scheme`).
+- Metade 2: o seu handler lê, só quando o IP do `RemoteAddr` é um proxy da sua lista.
+```
+
+```notes
+2 = "O proxy reverso trabalha para o servidor. O comum (forward) trabalha para o cliente."
+4 = "`$proxy_add_x_forwarded_for` só acrescenta o IP de quem conectou ao **fim** da lista. O começo vem do cliente."
+```
+
+```panel
+kind = "list"
+title = "Em quem confiar"
+items = [
+  "Compare quem conectou com a sua lista. Se não estiver nela, ignore todo X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP que não é de confiança.",
+  "`r.Header.Get` devolve só a primeira linha do header: `r.Header.Values` devolve todas.",
+]
+```
+
+## proxy_confiavel.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"strings"
+)
+
+// os unicos proxies que podem falar por um cliente
+var proxies = []netip.Addr{
+	netip.MustParseAddr("10.0.0.5"),
+	netip.MustParseAddr("10.0.0.6"),
+}
+
+func ipDoCliente(r *http.Request) netip.Addr {
+	par := netip.MustParseAddrPort(r.RemoteAddr)
+	atual := par.Addr() // quem abriu a conexao
+	if !slices.Contains(proxies, atual) {
+		return atual // nao e nosso proxy: o header nao vale
+	}
+	xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	for _, salto := range slices.Backward(strings.Split(xff, ",")) {
+		ip, err := netip.ParseAddr(strings.TrimSpace(salto))
+		if err != nil {
+			break
+		}
+		atual = ip
+		if !slices.Contains(proxies, atual) {
+			break // o primeiro que nao e nosso e o cliente
+		}
+	}
+	return atual
+}
+
+func pedido(par, xff string) *http.Request {
+	r := httptest.NewRequest("GET", "/entrar", nil)
+	r.RemoteAddr = par + ":51000"
+	r.Header.Set("X-Forwarded-For", xff)
+	return r
+}
+
+func main() {
+	proxy, direto := "10.0.0.5", "198.51.100.9"
+	fmt.Println("um proxy:",
+		ipDoCliente(pedido(proxy, "200.150.10.7")))
+	fmt.Println("cliente forjou:",
+		ipDoCliente(pedido(proxy, "1.2.3.4, 200.150.10.7")))
+	fmt.Println("dois proxies:",
+		ipDoCliente(pedido(proxy, "200.150.10.7, 10.0.0.6")))
+	fmt.Println("sem proxy:",
+		ipDoCliente(pedido(direto, "1.2.3.4")))
+}
+```
+
+```output
+um proxy: 200.150.10.7
+cliente forjou: 200.150.10.7
+dois proxies: 200.150.10.7
+sem proxy: 198.51.100.9
+```
+
+```notes
+22 = "Não é proxy seu: ignore o header."
+25 = "O proxy mais próximo escreveu o último item."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-4}}
+
+## armadilha.go
+
+{{quiz:c1-trap-4}}
+
 # 502, 504, 499: quem escreveu o erro
 
 - 500 é do Spring. 502 e 504 são escritos pelo proxy, e o motivo está no error.log do Nginx.
@@ -403,6 +598,179 @@ fn main() {
 85 = "Deploy, OOM, crash: ninguém escuta, e o refused vira 502."
 ```
 
+```python name=mini_proxy.py
+import http.client
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def serve(handle):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            status, text = handle(self.path, self.headers)
+            body = text.encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def send(server, path, headers={}, timeout=None) -> tuple[int, str]:
+    host, port = server.server_address
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("GET", path, headers=headers)
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+    finally:
+        conn.close()
+
+
+def app_handle(path, headers) -> tuple[int, str]:
+    if path == "/lento":
+        time.sleep(3)
+    ip = headers["X-Forwarded-For"]
+    proto = headers["X-Forwarded-Proto"]
+    return 200, f"app viu IP={ip} proto={proto}"
+
+
+def proxy_handle(path, headers) -> tuple[int, str]:
+    forwarded = {"X-Forwarded-For": "200.150.10.7",
+                 "X-Forwarded-Proto": "https"}
+    try:
+        return send(app, path, forwarded, timeout=1)
+    except TimeoutError:
+        return 504, "Gateway Timeout"
+    except OSError as e:
+        return 502, f"Bad Gateway: {type(e).__name__}"
+
+
+def call(path: str) -> None:
+    status, text = send(proxy, path)
+    print(f"{path} → {status} | {text}")
+
+
+app = serve(app_handle)
+proxy = serve(proxy_handle)
+call("/pedidos")
+call("/lento")
+app.shutdown()
+app.server_close()  # deploy, OOM, crash
+call("/pedidos")
+proxy.shutdown()
+```
+
+```output
+/pedidos → 200 | app viu IP=200.150.10.7 proto=https
+/lento → 504 | Gateway Timeout
+/pedidos → 502 | Bad Gateway: ConnectionRefusedError
+```
+
+```notes
+48 = "O papel do proxy_read_timeout: 1 s sem resposta e ele desiste."
+50 = "Esperou e desistiu: 504. A app segue dormindo 3 s."
+52 = "Recusou ou caiu: 502."
+65 = "Deploy, OOM, crash: ninguém escuta, e a recusa vira 502."
+```
+
+```go name=mini_proxy.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"time"
+)
+
+func app(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/lento" {
+		select {
+		case <-time.After(3 * time.Second):
+		case <-r.Context().Done(): // o proxy desistiu
+			return
+		}
+	}
+	fmt.Fprintf(w, "app viu IP=%s proto=%s",
+		r.Header.Get("X-Forwarded-For"),
+		r.Header.Get("X-Forwarded-Proto"))
+}
+
+func falhou(w http.ResponseWriter, r *http.Request, err error) {
+	var prazo net.Error
+	if errors.As(err, &prazo) && prazo.Timeout() {
+		w.WriteHeader(http.StatusGatewayTimeout)
+		io.WriteString(w, "Gateway Timeout")
+		return
+	}
+	var op *net.OpError
+	w.WriteHeader(http.StatusBadGateway)
+	if errors.As(err, &op) {
+		fmt.Fprint(w, "Bad Gateway: ", op.Err)
+	}
+}
+
+func chamar(base, caminho string) {
+	r, err := http.Get(base + caminho)
+	if err != nil {
+		panic(err)
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	fmt.Printf("%s -> %d | %s\n", caminho, r.StatusCode, b)
+}
+
+func main() {
+	interno := httptest.NewServer(http.HandlerFunc(app))
+	destino, err := url.Parse(interno.URL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	proxy := httptest.NewServer(&httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(destino)
+			r.Out.Header.Set("X-Forwarded-For", "200.150.10.7")
+			r.Out.Header.Set("X-Forwarded-Proto", "https")
+		},
+		Transport: &http.Transport{
+			ResponseHeaderTimeout: time.Second,
+		},
+		ErrorHandler: falhou,
+	})
+	defer proxy.Close()
+
+	chamar(proxy.URL, "/pedidos")
+	chamar(proxy.URL, "/lento")
+	interno.Close() // deploy, OOM, crash
+	chamar(proxy.URL, "/pedidos")
+}
+```
+
+```output
+/pedidos -> 200 | app viu IP=200.150.10.7 proto=https
+/lento -> 504 | Gateway Timeout
+/pedidos -> 502 | Bad Gateway: connect: connection refused
+```
+
+```notes
+32 = "Desistiu de esperar: 504."
+37 = "Recusou ou caiu: 502. Sem um `ErrorHandler`, o `ReverseProxy` responde 502 até num timeout."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -538,6 +906,101 @@ menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
 12 = "Round robin: a vez de cada um, sem olhar a carga."
 13 = "Least connections: troca para quem tem menos pedidos em andamento."
 24 = "A pior espera da app-3 explode no rodízio: por isso se olha o p99, não a média."
+```
+
+```python name=balanceador.py
+# ticks para atender: app-3 é 5x mais lento
+DURACAO = [1, 1, 5]
+
+
+def ativas(fins: list[int], t: int) -> int:
+    return sum(fim > t for fim in fins)
+
+
+def rodar(nome: str, menos: bool) -> None:
+    livre_em, total, pior = [0] * 3, [0] * 3, [0] * 3
+    fins: list[list[int]] = [[], [], []]
+    for t in range(60):  # 1 pedido/tick
+        alvo = t % 3  # a vez de cada um
+        if menos:
+            alvo = min([alvo, 0, 1, 2], key=lambda i: ativas(fins[i], t))
+        fim = max(t, livre_em[alvo]) + DURACAO[alvo]
+        livre_em[alvo] = fim
+        fins[alvo].append(fim)
+        total[alvo] += 1
+        pior[alvo] = max(pior[alvo], fim - t)
+    print(f"{nome}  pedidos {total}  pior espera {pior} ticks")
+
+
+rodar("round robin     ", False)
+rodar("menos conexões  ", True)
+```
+
+```output
+round robin       pedidos [20, 20, 20]  pior espera [1, 1, 43] ticks
+menos conexões    pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
+```
+
+```notes
+13 = "Round robin: a vez de cada um, sem olhar a carga."
+15 = "Least connections: troca para quem tem menos pedidos em andamento."
+25 = "A pior espera do app-3 explode no revezamento: por isso se olha o p99, não a média."
+```
+
+```go name=balanceador.go
+package main
+
+import "fmt"
+
+// ticks para atender: app-3 e 5x mais lento
+var duracao = [3]int{1, 1, 5}
+
+func ativas(fins []int, t int) (n int) {
+	for _, fim := range fins {
+		if fim > t {
+			n++
+		}
+	}
+	return n
+}
+
+func rodar(nome string, menos bool) {
+	var livreEm, total, pior [3]int
+	var fins [3][]int
+	for t := range 60 { // 1 pedido/tick
+		alvo := t % 3 // a vez de cada um
+		if menos {
+			for i := range 3 {
+				if ativas(fins[i], t) < ativas(fins[alvo], t) {
+					alvo = i
+				}
+			}
+		}
+		fim := max(t, livreEm[alvo]) + duracao[alvo]
+		livreEm[alvo] = fim
+		fins[alvo] = append(fins[alvo], fim)
+		total[alvo]++
+		pior[alvo] = max(pior[alvo], fim-t)
+	}
+	fmt.Println(nome, " pedidos", total,
+		" pior espera", pior, "ticks")
+}
+
+func main() {
+	rodar("round robin     ", false)
+	rodar("menos conexoes  ", true)
+}
+```
+
+```output
+round robin       pedidos [20 20 20]  pior espera [1 1 43] ticks
+menos conexoes    pedidos [30 20 10]  pior espera [1 1 5] ticks
+```
+
+```notes
+21 = "Round robin: a vez de cada um, sem olhar a carga."
+24 = "Least connections: troca para quem tem menos pedidos em andamento."
+33 = "A pior espera do app-3 explode no rodízio: por isso se olha o p99, não a média."
 ```
 
 ## upstream.conf
@@ -743,6 +1206,129 @@ anel: 24% mudaram
 14 = "Esse anel é o ketama do `hash $tenant consistent` do Nginx. O Maglev, do Envoy, espalha mais uniforme."
 35 = "Com `hash % N`, passar de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
 38 = "No anel, só os vizinhos do novo servidor mudam. Um tenant gigante ainda sobrecarrega a instância dele: bounded load transborda."
+```
+
+```python name=hash_anel.py
+from bisect import bisect_left
+
+MASCARA = 2**64 - 1  # int do Python não estoura
+
+
+def hash_estavel(s: str) -> int:
+    h = 0xCBF29CE484222325  # FNV-1a
+    for byte in s.encode():
+        h = ((h ^ byte) * 0x100000001B3) & MASCARA
+    h = ((h ^ (h >> 33)) * 0xFF51AFD7ED558CCD) & MASCARA  # mistura
+    return h ^ (h >> 33)
+
+
+def montar(n: int) -> list[tuple[int, int]]:
+    return sorted(
+        (hash_estavel(f"srv{s}#{v}"), s)
+        for s in range(n)
+        for v in range(100)  # virtuais
+    )
+
+
+def dono(anel: list[tuple[int, int]], chave: str) -> int:
+    i = bisect_left(anel, (hash_estavel(chave),))
+    return anel[i % len(anel)][1]  # fecha o anel
+
+
+com3, com4 = montar(3), montar(4)
+simples = consistente = 0
+for i in range(10_000):
+    chave = f"tenant-{i}"
+    simples += hash_estavel(chave) % 3 != hash_estavel(chave) % 4
+    consistente += dono(com3, chave) != dono(com4, chave)
+print(f"hash % N: {simples // 100}% das chaves mudaram")
+print(f"anel: {consistente // 100}% mudaram")
+```
+
+```output
+hash % N: 75% das chaves mudaram
+anel: 24% mudaram
+```
+
+```notes
+6 = "O `hash()` embutido de uma `str` muda a cada execução do Python: dois processos discordariam."
+31 = "Com `hash % N`, ir de 3 para 4 servidores remapeia quase tudo: o deploy apaga os caches."
+32 = "No anel, só mudam os vizinhos do servidor novo. Um tenant gigante ainda lota a instância: o bounded load transborda."
+```
+
+```go name=hash_anel.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"slices"
+)
+
+func hash(s string) uint64 {
+	f := fnv.New64a()
+	io.WriteString(f, s)
+	h := f.Sum64()
+	h ^= h >> 33 // mistura os bits
+	h *= 0xff51afd7ed558ccd
+	return h ^ (h >> 33)
+}
+
+type ponto struct {
+	em       uint64
+	servidor int
+}
+
+func montar(n int) []ponto {
+	var anel []ponto
+	for s := range n {
+		for v := range 100 { // virtuais
+			chave := fmt.Sprintf("srv%d#%d", s, v)
+			anel = append(anel, ponto{hash(chave), s})
+		}
+	}
+	slices.SortFunc(anel, func(a, b ponto) int {
+		return cmp.Compare(a.em, b.em)
+	})
+	return anel
+}
+
+func dono(anel []ponto, chave string) int {
+	i, _ := slices.BinarySearchFunc(anel, hash(chave),
+		func(p ponto, h uint64) int {
+			return cmp.Compare(p.em, h)
+		})
+	return anel[i%len(anel)].servidor // fecha o anel
+}
+
+func main() {
+	com3, com4 := montar(3), montar(4)
+	simples, consistente := 0, 0
+	for i := range 10_000 {
+		chave := fmt.Sprintf("tenant-%d", i)
+		if hash(chave)%3 != hash(chave)%4 {
+			simples++
+		}
+		if dono(com3, chave) != dono(com4, chave) {
+			consistente++
+		}
+	}
+	fmt.Printf("hash %% N: %d%% das chaves mudaram\n", simples/100)
+	fmt.Printf("anel: %d%% mudaram\n", consistente/100)
+}
+```
+
+```output
+hash % N: 75% das chaves mudaram
+anel: 24% mudaram
+```
+
+```notes
+11 = "`hash/maphash` usa uma semente aleatória: duas instâncias discordariam. `hash/fnv` dá o mesmo número em todo lugar."
+44 = "No anel, só mudam os vizinhos do servidor novo. Um tenant gigante ainda sobrecarrega a instância dele: o bounded load transborda."
+52 = "Com `hash % N`, ir de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
 ```
 
 ```panel

@@ -116,6 +116,61 @@ reaproveitada: 34 ms
 11 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
 ```
 
+```python name=primeiro_byte.py
+RTT = 34  # ms, ida e volta
+
+
+# ttfb = TTFB, Time To First Byte
+# (tempo até o 1º byte) = RTT x esperas
+def ttfb(tcp: int, tls: int, http: int) -> int:
+    return RTT * (tcp + tls + http)
+
+
+print(f"nova, TLS 1.3: {ttfb(1, 1, 1)} ms")
+print(f"nova, TLS 1.2: {ttfb(1, 2, 1)} ms")
+print(f"reaproveitada: {ttfb(0, 0, 1)} ms")
+```
+
+```output
+nova, TLS 1.3: 102 ms
+nova, TLS 1.2: 136 ms
+reaproveitada: 34 ms
+```
+
+```notes
+11 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
+```
+
+```go name=primeiro_byte.go
+package main
+
+import "fmt"
+
+const rtt = 34 // ms, ida e volta
+
+// ttfb = TTFB, Time To First Byte
+// (tempo ate o 1o byte) = rtt x esperas
+func ttfb(tcp, tls, http int) int {
+	return rtt * (tcp + tls + http)
+}
+
+func main() {
+	fmt.Println("nova, TLS 1.3:", ttfb(1, 1, 1), "ms")
+	fmt.Println("nova, TLS 1.2:", ttfb(1, 2, 1), "ms")
+	fmt.Println("reaproveitada:", ttfb(0, 0, 1), "ms")
+}
+```
+
+```output
+nova, TLS 1.3: 102 ms
+nova, TLS 1.2: 136 ms
+reaproveitada: 34 ms
+```
+
+```notes
+15 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -220,6 +275,78 @@ ConnectionRefused
 
 ```notes
 5 = "Na hora, sem esperar 2 s: RST. Isso separa refused de timeout."
+```
+
+```python name=recusa.py
+import socket
+
+with socket.create_server(("127.0.0.1", 0)) as servidor:
+    alvo = servidor.getsockname()
+    with socket.create_connection(alvo):
+        print("no ar: conectou")
+# servidor fechado: ninguém mais escuta
+
+try:
+    socket.create_connection(alvo, timeout=2)  # tempo limite de conexão
+except ConnectionRefusedError as e:
+    print(f"caiu: {type(e).__name__}")
+    print(f"msg: {e.strerror}")
+```
+
+```output
+no ar: conectou
+caiu: ConnectionRefusedError
+msg: Connection refused
+```
+
+```notes
+11 = "Outras camadas: `socket.gaierror` (DNS), `TimeoutError` (silêncio), `ssl.SSLError` (TLS)."
+```
+
+```go name=recusa.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"syscall"
+	"time"
+)
+
+func main() {
+	srv, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	alvo := srv.Addr().String()
+	conn, err := net.Dial("tcp", alvo)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("no ar: conectou")
+	conn.Close()
+	srv.Close() // servidor fechado: ninguem mais escuta
+
+	_, err = net.DialTimeout("tcp", alvo, 2*time.Second)
+	var op *net.OpError
+	if errors.As(err, &op) {
+		fmt.Println("caiu:", op.Op)
+		fmt.Println("msg:", op.Err)
+	}
+	fmt.Println("recusada:", errors.Is(err, syscall.ECONNREFUSED))
+}
+```
+
+```output
+no ar: conectou
+caiu: dial
+msg: connect: connection refused
+recusada: true
+```
+
+```notes
+25 = "Chegou na hora: veio um RST (reset, reiniciar) do TCP."
 ```
 
 ```panel
@@ -409,6 +536,115 @@ um cliente compartilhado: 1 conexão
 57 = "A armadilha na prática: 8 clientes, 8 pools vazios, 8 conexões."
 ```
 
+```python name=conexoes.py
+import http.client
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+portas: set[int] = set()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # mantém a conexão aberta
+
+    def do_GET(self) -> None:
+        portas.add(self.client_address[1])
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+def get(client: http.client.HTTPConnection) -> None:
+    client.request("GET", "/")
+    client.getresponse().read()
+
+
+servidor = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=servidor.serve_forever, daemon=True).start()
+
+clientes = [http.client.HTTPConnection(*servidor.server_address) for _ in range(8)]
+for cliente in clientes:
+    get(cliente)
+print(f"cliente novo por chamada: {len(portas)} conexões")
+
+portas.clear()
+compartilhado = http.client.HTTPConnection(*servidor.server_address)
+for _ in range(8):
+    get(compartilhado)
+print(f"um cliente compartilhado: {len(portas)} conexão")
+servidor.shutdown()
+```
+
+```output
+cliente novo por chamada: 8 conexões
+um cliente compartilhado: 1 conexão
+```
+
+```notes
+9 = "O padrão é HTTP/1.0, que fecha a cada resposta. O keep-alive precisa de 1.1."
+12 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
+29 = "`HTTPConnection` é uma conexão: 8 objetos, 8 conexões, mesmo para o mesmo host."
+```
+
+```go name=conexoes.go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+)
+
+func buscar(c *http.Client, url string) {
+	r, err := c.Get(url)
+	if err != nil {
+		panic(err)
+	}
+	io.Copy(io.Discard, r.Body) // leia tudo, ou nao reaproveita
+	r.Body.Close()
+}
+
+func main() {
+	var mu sync.Mutex
+	portas := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			portas[r.RemoteAddr] = true
+		}))
+	defer srv.Close()
+
+	for range 8 {
+		buscar(&http.Client{Transport: &http.Transport{}}, srv.URL)
+	}
+	fmt.Println("transport novo por chamada:", len(portas), "conexoes")
+
+	clear(portas)
+	unico := &http.Client{Transport: &http.Transport{}}
+	for range 8 {
+		buscar(unico, srv.URL)
+	}
+	fmt.Println("um cliente compartilhado:", len(portas), "conexao")
+}
+```
+
+```output
+transport novo por chamada: 8 conexoes
+um cliente compartilhado: 1 conexao
+```
+
+```notes
+27 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
+32 = "Um `Transport` novo é um pool novo e vazio: 8 chamadas, 8 conexões. Um `&http.Client{}` sem `Transport` dividiria o `http.DefaultTransport`."
+37 = "Aqui as chamadas são em sequência. Com chamadas simultâneas, aumente `MaxIdleConnsPerHost`: o padrão guarda só 2 conexões ociosas por destino."
+```
+
 # Prazos e incidentes
 
 - Todo cliente tem connect e read timeout abaixo do prazo de quem chama; sem eles, um parceiro lento prende as threads.
@@ -561,6 +797,145 @@ causa: WouldBlock
 28 = "**Connect timeout**: limita o TCP e, em HTTPS, o TLS."
 29 = "**Read timeout**: prazo de cada leitura. Em Unix estoura como `WouldBlock`; no Windows, `TimedOut`."
 47 = "Falha de entrada e saída (timeout, refused, reset) chega como `io::Error`; o `ErrorKind` diz qual."
+```
+
+```python name=cliente_http.py
+import http.client
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Frete:
+    def __init__(self, host: str, port: int) -> None:
+        self.host, self.port = host, port
+
+    def get(self, path: str) -> str:
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=2)
+        try:
+            conn.connect()
+            conn.sock.settimeout(1)
+            conn.request("GET", path)
+            return conn.getresponse().read().decode()
+        finally:
+            conn.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path == "/lento":
+            time.sleep(3)
+        body = b"R$ 19,90"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+servidor = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=servidor.serve_forever, daemon=True).start()
+frete = Frete(*servidor.server_address)
+
+print(f"rápido: {frete.get('/rapido')}")
+t0 = time.monotonic()
+try:
+    frete.get("/lento")
+except OSError as e:
+    print(f"lento: desistiu em {round(time.monotonic() - t0)} s")
+    print(f"causa: {type(e).__name__}")
+```
+
+```output
+rápido: R$ 19,90
+lento: desistiu em 1 s
+causa: TimeoutError
+```
+
+```notes
+12 = "**Connect timeout**: limita o TCP e, no HTTPS, o TLS."
+15 = "**Read timeout**: o prazo de cada leitura bloqueante, não da resposta inteira."
+44 = "4xx e 5xx não lançam exceção: confira `status`."
+```
+
+```go name=cliente_http.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"time"
+)
+
+// num servico real: criado uma vez, na partida
+func clienteDeFrete() *http.Client {
+	discador := &net.Dialer{Timeout: 2 * time.Second}
+	return &http.Client{
+		Timeout: time.Second,
+		Transport: &http.Transport{
+			DialContext: discador.DialContext,
+		},
+	}
+}
+
+func buscar(c *http.Client, url string) (string, error) {
+	r, err := c.Get(url)
+	if err != nil {
+		return "", err
+	}
+	defer r.Body.Close()
+	b, err := io.ReadAll(r.Body)
+	return string(b), err
+}
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/lento" {
+				select {
+				case <-time.After(3 * time.Second):
+				case <-r.Context().Done(): // o cliente saiu
+					return
+				}
+			}
+			io.WriteString(w, "R$ 19,90")
+		}))
+	defer srv.Close()
+	frete := clienteDeFrete()
+
+	preco, err := buscar(frete, srv.URL+"/rapido")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("rapido:", preco)
+	if _, err := buscar(frete, srv.URL+"/lento"); err != nil {
+		var ne net.Error
+		fmt.Println("lento: desistiu, limite", frete.Timeout)
+		fmt.Println("timeout:", errors.As(err, &ne) && ne.Timeout())
+		fmt.Println("prazo:",
+			errors.Is(err, context.DeadlineExceeded))
+	}
+}
+```
+
+```output
+rapido: R$ 19,90
+lento: desistiu, limite 1s
+timeout: true
+prazo: true
+```
+
+```notes
+16 = "**Connect timeout**: o discador limita abrir a conexão TCP. O handshake TLS tem o seu, `TLSHandshakeTimeout`."
+18 = "**Prazo total**: `Client.Timeout` conta conectar, redirecionar e ler o corpo."
+56 = "Um prazo vencido chega em `err` e responde como timeout e como `context.DeadlineExceeded`. Um 4xx ou 5xx não é erro: confira o `StatusCode`."
 ```
 
 ```panel

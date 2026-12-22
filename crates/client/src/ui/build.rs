@@ -16,7 +16,7 @@ use leptos::task::spawn_local;
 use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
     Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_file,
-    guide_url, is_complete, link_refusal_key, local_hhmm, local_time, next_stage, pick_track,
+    guide_url, is_complete, link_refusal_key, local_hhmm, local_time, next_stage, only, pick_track,
     project_tab, project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds,
     with_checked, with_linked, with_shown, with_unlinked,
 };
@@ -24,7 +24,9 @@ use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
 use crate::render::insignia;
 use crate::ui::ide::workshop::exercise_view;
-use crate::ui::incidents::{OfferPhase, incidents_view, no_project_view as oncall_no_project};
+use crate::ui::incidents::{
+    OfferPhase, incidents_view, no_project_view as oncall_no_project, take_focus,
+};
 use crate::ui::legal::date_text;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
@@ -189,6 +191,12 @@ pub fn Build(
         workshop,
         ws,
     };
+    // What the body draws: news of another track leaves the address field,
+    // and its focus, alone.
+    let shown = Memo::new(move |_| {
+        let track = ctx.track.get()?;
+        Some((track, only(ctx.screen.get()?, track)))
+    });
     // The list of the track on screen, fetched when it is first shown.
     Effect::new(move |_| {
         if let Some(track) = ctx.track.get() {
@@ -211,7 +219,7 @@ pub fn Build(
     let close = move |_| on_close.run(());
     let tab_button = move |which: BuildTab, key: &'static str| {
         view! {
-            <button class="tab" role="tab" type="button"
+            <button id=key class="tab" role="tab" type="button"
                 aria-selected=move || (ctx.tab.get() == which).to_string()
                 on:click=move |_| ctx.tab.set(which)>
                 {t(l, key)}
@@ -242,7 +250,7 @@ pub fn Build(
                 {tab_button(BuildTab::OnCall, "build-tab-oncall")}
             </div>
             <div class="trow">{chips}</div>
-            <div class="cat-b" role="tabpanel">{move || body(ctx)}</div>
+            <div class="cat-b" role="tabpanel">{move || body(ctx, shown)}</div>
             {move || ctx.confirm.get().then(|| confirm_view(ctx))}
             {move || ws.card.get().map(|card| card_view(ws, l, card))}
         </div>
@@ -312,16 +320,16 @@ fn settle_offer(ctx: Ctx) {
 /// The open tab's body, rebuilt when the screen, the track, the tab or a
 /// request's phase changes (not when the address is typed: the field
 /// keeps its focus).
-fn body(ctx: Ctx) -> AnyView {
-    let Some(track) = ctx.track.get() else {
+fn body(ctx: Ctx, shown: Memo<Option<(Track, BuildScreen)>>) -> AnyView {
+    // A copy of the screen, so the pieces below may read the signal again.
+    let Some((track, screen)) = shown.get() else {
         return ().into_any();
     };
     let l = ctx.lang;
     let tab = ctx.tab.get();
-    // A copy of the screen, so the pieces below may read the signal again.
-    let Some(screen) = ctx.screen.get() else {
-        return ().into_any();
-    };
+    if tab == BuildTab::Project {
+        keep_focus();
+    }
     let screen = &screen;
     {
         let name = t(l, &format!("track-{}", track.id()));
@@ -357,6 +365,23 @@ fn body(ctx: Ctx) -> AnyView {
             },
         }
     }
+}
+
+/// Before the Project tab is redrawn: if the steps to link leave with the
+/// focus, it goes to the tab's button: that names what the player sees now,
+/// and the new content follows the tabs.
+fn keep_focus() {
+    // The page still shows the old steps here. While linking, the field is
+    // disabled, and the browser already took the focus off it.
+    let held = document().query_selector(".bm .steps :focus, .bm #repo-url:disabled");
+    if !matches!(held, Ok(Some(_))) {
+        return;
+    }
+    request_animation_frame(|| {
+        if document().get_element_by_id("repo-url").is_none() {
+            take_focus("build-tab-project");
+        }
+    });
 }
 
 /// The Project tab of `track` for this panel's account.

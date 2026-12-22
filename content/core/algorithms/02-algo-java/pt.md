@@ -21,6 +21,7 @@ desc = "Coleções só guardam objetos: List<Integer>, nunca List<int>; o Java e
 
 [track_titles]
 rust = "Rust para algoritmos"
+python = "Python para algoritmos"
 +++
 
 # Cada ideia tem uma classe
@@ -212,6 +213,97 @@ nota: 42
 ## armadilha.rs
 
 {{quiz:c1-trap-2}}
+
+# Cada ideia tem um tipo {track=python}
+
+- O algoritmo dá a ideia e o Python dá o tipo: tabela hash é dict, conjunto é set, array que cresce é list, fila é deque, menor primeiro é uma list cuidada pelo heapq.
+- Na dúvida, list, dict e deque.
+- Tudo é objeto: a list guarda referências, então um int entra como é, sem embrulho.
+- Fila é append + popleft num deque; pilha é append + pop numa list. Nunca uso list como fila.
+- Chave de dict ou item de set precisa ser hashable: tupla serve, list não.
+
+## ideia.md
+
+```md
+# Cada ideia tem um tipo
+- O algoritmo dá a ideia; os tipos embutidos e a biblioteca padrão já trazem o tipo.
+- **Na dúvida:** `list`, `dict` e `deque`. Para menor primeiro, uma `list` cuidada pelo `heapq`.
+- **Ler sem falhar:** `d.get(k, padrão)`. `d.setdefault(k, valor)` também guarda o valor quando a chave falta.
+- `deque` é fila: `append` à direita, `popleft` à esquerda.
+- A `list` é pilha: `append` e `pop` no fim.
+- Chaves de `dict` e itens de `set` precisam ser **hashable**: `str`, `int` e `tuple` servem; uma `list` dá TypeError.
+```
+
+```notes
+3 = "O heapq trabalha numa list comum: heappush e heappop mantêm o menor na posição 0."
+```
+
+```panel
+kind = "table"
+title = "Ideia → Python"
+header = ["Ideia", "Tipo"]
+rows = [
+  ["array", "`list`"],
+  ["tabela hash", "`dict`"],
+  ["conjunto", "`set`"],
+  ["fila", "`deque`: `append` / `popleft`"],
+  ["pilha", "`list`: `append` / `pop`"],
+  ["fila de prioridade", "`heapq`: sai o menor"],
+  ["grafo", "`dict[str, list[str]]`"],
+]
+```
+
+## tipos.py
+
+```python
+import heapq
+from collections import deque
+
+# fila: entra pela direita, sai pela esquerda
+fila = deque()
+fila.append("Alice")
+fila.append("Bob")
+print("fila sai:", fila.popleft())
+
+# pilha: append e pop na mesma ponta de uma list
+pilha = []
+pilha.append("prato 1")
+pilha.append("prato 2")
+print("pilha sai:", pilha.pop())
+
+# menor primeiro: heapq mantém o menor na posição 0
+heap = []
+for n in (5, 1, 3):
+    heapq.heappush(heap, n)
+print("menor:", heapq.heappop(heap))
+
+# dict: nome -> preço
+precos = {"maçã": 0.67}
+print("ovo:", precos.get("ovo", 0.0))
+
+# um int entra como é: tudo já é objeto
+notas = [42]
+print("nota:", notas[0])
+```
+
+```output
+fila sai: Alice
+pilha sai: prato 2
+menor: 1
+ovo: 0.0
+nota: 42
+```
+
+```notes
+14 = "`pop` tira o último que entrou: pilha."
+19 = "A própria list é o heap: só a posição 0 é garantidamente a menor."
+24 = "Chave ausente devolve o padrão, e não KeyError."
+27 = "O int já é um objeto: não há embrulho para escrever."
+```
+
+## armadilha.py
+
+{{quiz:c1-trap-3}}
 
 # Mesmo objeto ou mesmo valor
 
@@ -409,6 +501,103 @@ NaN == NaN: false
 
 {{quiz:c2-incident-2}}
 
+# Mesmo objeto ou mesmo valor {track=python}
+
+- == pergunta se o valor é o mesmo (chama __eq__); is pergunta se é o mesmo objeto.
+- Um valor vindo de fora (request, arquivo, banco) costuma ser um objeto novo: is pode dar False para valores iguais.
+- O CPython 3.15 reaproveita os ints de -5 a 1024, então is passa com ids pequenos no teste e falha com os grandes em produção. Uso ==, e is só para None.
+- Uma dataclass frozen ganha __eq__ e __hash__ por valor e funciona num set. Uma classe comum compara por identidade.
+- nan == nan é False, mas nan in [nan] é True: o contêiner confere a identidade primeiro.
+
+## ideia.md
+
+```md
+# Mesmo objeto ou mesmo valor
+- `==` pergunta **"tem o mesmo valor?"**: chama `__eq__`.
+- `is` pergunta **"é o mesmo objeto?"**. Deixe-o para `None`.
+- O CPython 3.15 reaproveita os ints pequenos, de -5 a 1024; outros valores iguais podem ser objetos separados.
+- Classe sem `__eq__` compara por identidade: dois SKUs iguais ficam como dois itens num `set`.
+- `@dataclass(frozen=True)` escreve `__eq__` e `__hash__` a partir dos campos.
+- `float("nan") == float("nan")` é `False`.
+```
+
+```notes
+4 = "Detalhe de implementação: antes do 3.15 a faixa parava em 256. Nunca conte com isso."
+6 = "Objetos iguais precisam ter hashes iguais: os dois métodos andam juntos."
+```
+
+```panel
+kind = "table"
+title = "O que cada comparação pergunta"
+header = ["Expressão", "Pergunta", "Use"]
+rows = [
+  ["`a == b`", "mesmo valor", "dados"],
+  ["`a is b`", "mesmo objeto", "`None`"],
+  ["`x in itens`", "identidade, depois `==`", "pertinência"],
+  ["classe sem `__eq__`", "mesmo objeto", "só identidade"],
+]
+```
+
+## igualdade.py
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Item:
+    sku: str
+
+
+class ItemVelho:
+    def __init__(self, sku):
+        self.sku = sku
+
+
+# int() monta o número na execução, como uma entrada de fora
+a, b = int("1024"), int("1024")
+print("1024 is 1024:", a is b)
+c, d = int("1025"), int("1025")
+print("1025 is 1025:", c is d)
+print("1025 == 1025:", c == d)
+
+nome = "".join(["Mag", "gie"])
+literal = "Maggie"
+print("texto ==:", nome == literal, "| is:", nome is literal)
+
+novos = {Item("A1"), Item("A1")}
+print("dataclass:", len(novos))
+velhos = {ItemVelho("A1"), ItemVelho("A1")}
+print("classe comum:", len(velhos))
+
+nan = float("nan")
+print("nan == nan:", nan == nan, "| numa lista:", nan in [nan])
+```
+
+```output
+1024 is 1024: True
+1025 is 1025: False
+1025 == 1025: True
+texto ==: True | is: False
+dataclass: 1
+classe comum: 2
+nan == nan: False | numa lista: True
+```
+
+```notes
+17 = "Dois objetos: o cache para em 1024 no CPython 3.15."
+27 = "Sem `__eq__`, o set compara identidade: ficam os dois."
+31 = "`in` confere a identidade antes do ==, então o mesmo nan é achado."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-3}}
+
 # O que o compilador deixa passar
 
 - map.get de uma chave ausente devolve null, e desembrulhar null num int dá NullPointerException. Uso getOrDefault.
@@ -585,6 +774,91 @@ ficaram: [("B", false)]
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-2}}
+
+# Sem compilador: o que o Python deixa passar {track=python}
+
+- Nada confere tipos antes de rodar: a anotação de tipo é documentação, nada a obriga.
+- int cresce sem estourar; inteiro de tamanho fixo (coluna do banco, NumPy) não.
+- / dá float e // arredonda para baixo: -7 // 2 é -4. Dinheiro é int de centavos ou Decimal.
+- get numa chave ausente dá None sem avisar; d[k] levanta KeyError.
+- Remover de uma list enquanto a percorro pula itens, sem erro. Monto uma list nova.
+- Um padrão [] é criado uma vez, no def, e todas as chamadas compartilham.
+
+## ideia.md
+
+```md
+# Sem compilador: o que o Python deixa passar
+- **Anotações de tipo não são conferidas** na execução.
+- `int` nunca estoura; uma coluna inteira do banco estoura.
+- `7 / 2` dá 3.5; `//` arredonda para baixo. `float` erra `0.1 + 0.2`: dinheiro é `int` de centavos ou `Decimal`.
+- `d.get(k)` dá `None` quando a chave falta; `d[k]` levanta KeyError.
+- Remover de uma `list` dentro do próprio `for` pula itens sem avisar. Monte uma list nova.
+- `def f(itens=[])`: o `[]` é criado **uma vez** e compartilhado por todas as chamadas. Use `None` e crie dentro.
+```
+
+```notes
+2 = "Ferramentas como mypy ou pyright conferem as anotações antes de rodar, fora do interpretador."
+6 = "O laço anda por posição: depois de uma remoção, o próximo item escorrega para uma posição já visitada."
+```
+
+```panel
+kind = "table"
+title = "Problema → causa → correção"
+header = ["Problema", "Causa", "Correção"]
+rows = [
+  ["KeyError", "chave ausente", "`get` com padrão"],
+  ["itens que sobram", "remover dentro do `for`", "montar uma list nova"],
+  ["list que lembra chamadas", "padrão `[]`", "padrão `None`"],
+]
+```
+
+## limites.py
+
+```python
+venda = 1_100_000_000  # centavos
+total = venda + venda
+print(f"soma:    {total}")
+print(f"2**64:   {2**64}")
+print(f"7 / 2  = {7 / 2}")
+print(f"7 // 2 = {7 // 2}")
+print(f"-7 // 2 = {-7 // 2}")
+print(f"0.1 + 0.2 = {0.1 + 0.2}")
+
+estoque = {"A1": 5}
+print("get Z9:", estoque.get("Z9"))
+
+# remover durante a iteração: sem erro, um item escapa
+pedidos = ["cancelar", "cancelar", "manter"]
+for pedido in pedidos:
+    if pedido == "cancelar":
+        pedidos.remove(pedido)
+print("depois do laço:", pedidos)
+```
+
+```output
+soma:    2200000000
+2**64:   18446744073709551616
+7 / 2  = 3.5
+7 // 2 = 3
+-7 // 2 = -4
+0.1 + 0.2 = 0.30000000000000004
+get Z9: None
+depois do laço: ['cancelar', 'manter']
+```
+
+```notes
+4 = "Sem estouro: o int usa quantos dígitos precisar."
+7 = "`//` arredonda para baixo, não em direção ao zero."
+17 = "O segundo \"cancelar\" escorregou para a posição 0 e nunca foi visitado."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-3}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-3}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -771,5 +1045,94 @@ rows = [
   ["`range(x..).next()`", "a menor chave ≥ x"],
   ["`range(..x)`", "tudo antes de x"],
   ["`range(a..b)`", "de a (inclusive) até b (exclusive)"],
+]
+```
+
+# Mais fundo: list, deque e bisect {track=python}
+
+- A list é um array de referências: ler a posição i é O(1), mas insert(0, x) e pop(0) empurram todos, O(n).
+- deque trabalha nas duas pontas em O(1), mas chegar ao meio por índice custa O(n): é uma fila, não uma list.
+- append é O(1) amortizado: a list cresce em proporção ao tamanho, e as mudanças de bloco ficam raras.
+- Numa list ordenada, o bisect acha uma posição em O(log n). bisect_left para antes dos iguais, bisect_right depois.
+- insort mantém a list ordenada, mas ainda empurra itens: O(n). Um dict só faz busca exata.
+
+## ideia.md
+
+```md
+# Onde a tabela de Big O mente
+- Pela tabela, uma lista ligada insere no meio em O(1). Mas chegar à posição i custa O(n).
+- A biblioteca padrão não tem lista ligada comum: o `deque` liga **blocos** de itens.
+- `deque`: O(1) nas duas pontas; um índice perto do meio percorre os blocos, O(n).
+- `list`: referências contíguas, boas para o cache da CPU (Central Processing Unit).
+- `list.insert(0, x)` e `pop(0)` empurram todos.
+- `bisect.bisect_left(a, x)`: a primeira posição com `a[i] >= x`. `bisect_right`: depois dos iguais.
+- `bisect.insort(a, x)` insere mantendo a ordem: O(log n) para achar, O(n) para empurrar.
+```
+
+```notes
+4 = "Blocos de 64 itens no CPython: detalhe de implementação."
+7 = "A list precisa já estar ordenada, como em toda busca binária."
+```
+
+```panel
+kind = "table"
+title = "O que a tabela de Big O não mostra"
+caption = "Para fila, `deque`; para ler por posição, `list`."
+header = ["", "list", "deque"]
+rows = [
+  ["memória", "um bloco de referências", "blocos ligados"],
+  ["ler a posição i", "O(1)", "O(n) perto do meio"],
+  ["inserir ou remover na frente", "O(n)", "O(1)"],
+  ["inserir ou remover no fim", "O(1) amortizado", "O(1)"],
+]
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-3}}
+
+## faixas.py
+
+```python
+import bisect
+
+# peso mínimo (kg) -> preço do frete
+limites = [0, 5, 10]
+precos = [10.0, 18.0, 25.0]
+
+i = bisect.bisect_right(limites, 7) - 1
+print(f"7 kg: faixa {limites[i]}, R$ {precos[i]}")
+print("próxima:", limites[bisect.bisect_left(limites, 7)])
+print("antes de 10:", limites[: bisect.bisect_left(limites, 10)])
+print("de 0 a 10:", limites[bisect.bisect_left(limites, 0) : bisect.bisect_left(limites, 10)])
+
+# insort mantém a lista ordenada, mas ainda empurra os itens depois do ponto
+bisect.insort(limites, 8)
+print("depois do insort:", limites)
+```
+
+```output
+7 kg: faixa 5, R$ 18.0
+próxima: 10
+antes de 10: [0, 5]
+de 0 a 10: [0, 5]
+depois do insort: [0, 5, 8, 10]
+```
+
+```notes
+7 = "O último limite ≤ 7: `bisect_right` e um passo para trás."
+11 = "Inclui o começo e exclui o fim, como toda fatia."
+14 = "Achar o ponto é O(log n); empurrar o resto é O(n)."
+```
+
+```panel
+kind = "table"
+title = "Perguntas de faixa numa list ordenada"
+header = ["Chamada", "Pergunta"]
+rows = [
+  ["`bisect_right(a, x) - 1`", "a posição do último item ≤ x"],
+  ["`bisect_left(a, x)`", "a posição do primeiro item ≥ x"],
+  ["`a[:bisect_left(a, x)]`", "tudo antes de x"],
+  ["`insort(a, x)`", "inserir x em ordem"],
 ]
 ```

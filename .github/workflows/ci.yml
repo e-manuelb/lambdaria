@@ -202,6 +202,11 @@ jobs:
           rm trunk.tar.gz
           trunk --version
 
+      # The interface's fonts (ADR 052): names, licences, checksums, size.
+      - name: Check the fonts
+        if: steps.scope.outputs.full == 'true'
+        run: tools/fonts/subset.sh --verify
+
       # The workshop's Pyodide runtime (ADR 043), copied into dist/ by
       # Trunk. A checksum mismatch fails here, before the build.
       - name: Fetch the Pyodide runtime

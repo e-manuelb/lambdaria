@@ -32,6 +32,16 @@ track = "rust"
 name = "primeiro_byte.rs"
 command = "cargo run --bin primeiro_byte"
 
+[[chapters.files.variants]]
+track = "python"
+name = "primeiro_byte.py"
+command = "python3 primeiro_byte.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "primeiro_byte.go"
+command = "go run primeiro_byte.go"
+
 [[chapters.files]]
 name = "incidente-regiao.log"
 role = "incident"
@@ -56,6 +66,16 @@ command = "java Recusa.java"
 track = "rust"
 name = "recusa.rs"
 command = "cargo run --bin recusa"
+
+[[chapters.files.variants]]
+track = "python"
+name = "recusa.py"
+command = "python3 recusa.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "recusa.go"
+command = "go run recusa.go"
 
 [[chapters.files]]
 name = "incidente-deploy.log"
@@ -88,6 +108,16 @@ track = "rust"
 name = "conexoes.rs"
 command = "cargo run --bin conexoes"
 
+[[chapters.files.variants]]
+track = "python"
+name = "conexoes.py"
+command = "python3 conexoes.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "conexoes.go"
+command = "go run conexoes.go"
+
 [[chapters]]
 index = 4
 
@@ -108,6 +138,16 @@ deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-cor
 track = "rust"
 name = "cliente_http.rs"
 command = "cargo run --bin cliente_http"
+
+[[chapters.files.variants]]
+track = "python"
+name = "cliente_http.py"
+command = "python3 cliente_http.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cliente_http.go"
+command = "go run cliente_http.go"
 
 [[chapters.files]]
 name = "incidente-2.log"
