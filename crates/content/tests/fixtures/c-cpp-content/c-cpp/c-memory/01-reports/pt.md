@@ -25,7 +25,7 @@ int main(void) {
 ```
 
 ```output
-TODO
+TODO AddressSanitizer
 ```
 
 ## overflow.c
@@ -43,7 +43,7 @@ int main(void) {
 ```
 
 ```output
-TODO
+TODO runtime error:
 ```
 
 ## leak.c
@@ -62,7 +62,7 @@ int main(void) { forget(); }
 ```
 
 ```output
-TODO
+TODO LeakSanitizer
 ```
 
 ## memcheck.c
@@ -79,5 +79,23 @@ int main(void) {
 ```
 
 ```output
-TODO
+first: 1
+==N==
+==N== HEAP SUMMARY:
+==N==     in use at exit: 16 bytes in 1 blocks
+==N==   total heap usage: 2 allocs, 1 frees, 4,112 bytes allocated
+==N==
+==N== 16 bytes in 1 blocks are definitely lost in loss record 1 of 1
+==N==    at 0x0: malloc (in /usr/libexec/valgrind/vgpreload_memcheck-amd64-linux.so)
+==N==    by 0x0: main (memcheck.c:5)
+==N==
+==N== LEAK SUMMARY:
+==N==    definitely lost: 16 bytes in 1 blocks
+==N==    indirectly lost: 0 bytes in 0 blocks
+==N==      possibly lost: 0 bytes in 0 blocks
+==N==    still reachable: 0 bytes in 0 blocks
+==N==         suppressed: 0 bytes in 0 blocks
+==N==
+==N== For lists of detected and suppressed errors, rerun with: -s
+==N== ERROR SUMMARY: 1 errors from 1 contexts (suppressed: 0 from 0)
 ```

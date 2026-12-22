@@ -18,7 +18,7 @@ int main(void) { printf("Hello from C\n"); }
 ```
 
 ```output
-TODO
+Hello from C
 ```
 
 ## vector.cpp
@@ -37,5 +37,8 @@ int main() {
 ```
 
 ```output
-TODO
+score 7
+score 9
+score 10
+3 scores
 ```

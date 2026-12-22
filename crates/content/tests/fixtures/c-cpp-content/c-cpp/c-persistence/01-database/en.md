@@ -32,5 +32,5 @@ int main(void) {
 ```
 
 ```output
-TODO
+1 row: lamp
 ```

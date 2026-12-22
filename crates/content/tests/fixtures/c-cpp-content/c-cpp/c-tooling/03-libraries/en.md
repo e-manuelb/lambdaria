@@ -21,7 +21,12 @@ TEST_CASE("add sums two numbers") { CHECK(add(2, 3) == 5); }
 ```
 
 ```output
-TODO
+[doctest] doctest version is "2.5.3"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases: 1 | 1 passed | 0 failed | 0 skipped
+[doctest] assertions: 1 | 1 passed | 0 failed |
+[doctest] Status: SUCCESS!
 ```
 
 ## fail.cpp
@@ -36,7 +41,19 @@ TEST_CASE("add sums two numbers") { CHECK(add(2, 3) == 6); }
 ```
 
 ```output
-TODO
+[doctest] doctest version is "2.5.3"
+[doctest] run with "--help" for options
+===============================================================================
+fail.cpp:6:
+TEST CASE:  add sums two numbers
+
+fail.cpp:6: ERROR: CHECK( add(2, 3) == 6 ) is NOT correct!
+  values: CHECK( 5 == 6 )
+
+===============================================================================
+[doctest] test cases: 1 | 0 passed | 1 failed | 0 skipped
+[doctest] assertions: 1 | 0 passed | 1 failed |
+[doctest] Status: FAILURE!
 ```
 
 ## json.cpp
@@ -53,7 +70,7 @@ int main() {
 ```
 
 ```output
-TODO
+{"name":"lamp","price":12}
 ```
 
 ## http.cpp
@@ -82,5 +99,5 @@ int main() {
 ```
 
 ```output
-TODO
+200 hello
 ```

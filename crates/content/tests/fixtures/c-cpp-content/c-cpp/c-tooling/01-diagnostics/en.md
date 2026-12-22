@@ -16,7 +16,10 @@ int main(void) { return total; }
 ```
 
 ```output
-TODO
+undeclared.c:1:25: error: use of undeclared identifier 'total'
+    1 | int main(void) { return total; }
+      |                         ^~~~~
+1 error generated.
 ```
 
 ## link.c
@@ -28,7 +31,9 @@ int main(void) { return price_of(1); }
 ```
 
 ```output
-TODO
+/usr/bin/ld: link.o: in function `main':
+link.c:(.text+0x0): undefined reference to `price_of'
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
 ```
 
 ## moved.cpp
@@ -45,5 +50,11 @@ int main() {
 ```
 
 ```output
-TODO
+1 warning generated.
+moved.cpp:7:29: warning: 'name' used after it was moved [bugprone-use-after-move]
+    7 |     return static_cast<int>(name.size() + owner.size());
+      |                             ^
+moved.cpp:6:25: note: move occurred here
+    6 |     std::string owner = std::move(name);
+      |                         ^
 ```

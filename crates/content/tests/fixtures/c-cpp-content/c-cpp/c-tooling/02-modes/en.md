@@ -24,7 +24,7 @@ int main(void) {
 ```
 
 ```output
-TODO
+sum = 500500
 ```
 
 ## crash.c
@@ -40,7 +40,8 @@ int main(void) {
 ```
 
 ```output
-TODO
+before
+Segmentation fault
 ```
 
 ## race.c
@@ -63,7 +64,7 @@ int main(void) {
     pthread_create(&second, nullptr, work, nullptr);
     pthread_join(first, nullptr);
     pthread_join(second, nullptr);
-    printf("done\n");
+    printf("done %d\n", counter > 0);
 }
 ```
 
