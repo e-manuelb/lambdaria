@@ -78,6 +78,7 @@ const KEYS: &[&str] = &[
     "chat-input-room",
     "chat-placeholder",
     "chat-placeholder-desktop",
+    "chat-placeholder-desktop-focused",
     "chat-send",
     "chat-joined",
     "chat-joined-room",
