@@ -41,6 +41,11 @@ track = "go"
 name = "resolvedor.go"
 command = "go run resolvedor.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "resolvedor.ts"
+command = "node resolvedor.ts"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -145,6 +150,32 @@ name = "incidente-failover-banco.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-4"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cache_de_dns.ts"
+role = "example"
+lang = "typescript"
+command = "node cache_de_dns.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-5"
+
+[[chapters.variants.files]]
+name = "incidente-failover-banco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-5"
 
 [[chapters]]
 index = 3

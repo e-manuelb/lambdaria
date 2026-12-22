@@ -264,6 +264,53 @@ t=4000s  203.0.113.20  asked [.br, authoritative]
 19 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
 ```
 
+```typescript name=resolver.ts
+type Answer = { value: string; expiresAt: number };
+
+// who is asked, what is stored, the answer and the TTL (s)
+const tree = [
+  ["root", "NS of br.", "a.dns.br", 172800],
+  [".br", "NS of lojaexemplo", "ns1.prov", 3600],
+  ["authoritative", "A api", "203.0.113.20", 60],
+] as const;
+
+const cache = new Map<string, Answer>();
+
+function resolve(now: number): string {
+  const asked: string[] = [];
+  let value = "";
+  for (const [who, key, answer, ttl] of tree) {
+    let stored = cache.get(key);
+    if (!stored || now >= stored.expiresAt) {
+      asked.push(who);
+      stored = { value: answer, expiresAt: now + ttl };
+      cache.set(key, stored);
+    }
+    value = stored.value;
+  }
+  const to = asked.length
+    ? `[${asked.join(", ")}]`
+    : "nobody (cache)";
+  return `${value}  asked ${to}`;
+}
+
+for (const t of [0, 30, 61, 4000]) {
+  console.log(`t=${String(t).padStart(4)}s  ${resolve(t)}`);
+}
+```
+
+```output
+t=   0s  203.0.113.20  asked [root, .br, authoritative]
+t=  30s  203.0.113.20  asked nobody (cache)
+t=  61s  203.0.113.20  asked [authoritative]
+t=4000s  203.0.113.20  asked [.br, authoritative]
+```
+
+```notes
+5 = "Each line is a referral. The resolver stores even the referrals."
+6 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -720,6 +767,108 @@ Worst case: 300 s
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-4}}
+
+# DNS cache in TypeScript {track=js-ts}
+
+- Node's `dns.lookup` keeps no cache: every call asks the system.
+- A pooled connection does not look the name up again.
+- If you cache, set a cap and let the old entry die.
+
+## ideia.md
+
+```md
+# Who keeps the old IP in a Node service
+- `http`, `net` and `fetch` use `dns.lookup`, which always asks the system: no **DNS cache**, no visible **TTL**.
+- The operating system and the resolver may cache, and they respect the TTL.
+- `dns.resolve4` talks straight to the DNS server and, with `{ ttl: true }`, shows the TTL.
+- The `Agent` keeps connections, not names: DNS is only asked when it opens one.
+```
+
+```notes
+2 = "The **TTL** (Time To Live) says for how long the answer may stay cached."
+5 = "`http.globalAgent` closes connections idle for 5 s."
+```
+
+```panel
+kind = "list"
+title = "Where to tune"
+items = [
+  "`Agent`: `keepAlive`, `maxFreeSockets`, `destroy()`.",
+  "`lookup`: an option of `http.request` and `net.connect`, where your cache plugs in.",
+  "`dns.Resolver`: `setServers` picks the DNS server.",
+]
+```
+
+## dns_cache.ts
+
+```typescript
+const recordTtl = 300; // set by the owner
+const maxTtl = 60; // our cap, the record may say more
+
+type Entry = { ip: string; expiresAt: number };
+
+let authoritative = "203.0.113.10";
+let recursive: Entry = { ip: "", expiresAt: 0 };
+let app: Entry = { ip: "", expiresAt: 0 };
+
+function resolve(t: number): [string, string] {
+  if (t < app.expiresAt) {
+    const left = app.expiresAt - t;
+    return [app.ip, `app cache, ${left} s left`];
+  }
+  let source = "asked the authoritative";
+  if (t < recursive.expiresAt) {
+    const left = recursive.expiresAt - t;
+    source = `resolver cache, ${left} s left`;
+  } else {
+    const expiresAt = t + recordTtl;
+    recursive = { ip: authoritative, expiresAt };
+  }
+  // keeps the TTL left, up to the cap
+  const left = Math.min(recursive.expiresAt - t, maxTtl);
+  app = { ip: recursive.ip, expiresAt: t + left };
+  return [app.ip, source];
+}
+
+let seen: number | undefined;
+for (const t of [0, 20, 40, 100, 295, 310, 330]) {
+  if (t === 100) {
+    authoritative = "198.51.100.20";
+    console.log("--- IP changed ---");
+  }
+  const [ip, source] = resolve(t);
+  if (ip === "198.51.100.20") seen ??= t;
+  const time = String(t).padStart(3);
+  console.log(`t=${time}s  ${ip} <- ${source}`);
+}
+console.log(`New IP at t=${seen}s`);
+console.log(`Worst case: ${recordTtl} s`);
+```
+
+```output
+t=  0s  203.0.113.10 <- asked the authoritative
+t= 20s  203.0.113.10 <- app cache, 40 s left
+t= 40s  203.0.113.10 <- app cache, 20 s left
+--- IP changed ---
+t=100s  203.0.113.10 <- resolver cache, 200 s left
+t=295s  203.0.113.10 <- resolver cache, 5 s left
+t=310s  198.51.100.20 <- asked the authoritative
+t=330s  198.51.100.20 <- app cache, 40 s left
+New IP at t=310s
+Worst case: 300 s
+```
+
+```notes
+24 = "Keeps only the TTL left."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-5}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-5}}
 
 # Records and a migration without surprises
 

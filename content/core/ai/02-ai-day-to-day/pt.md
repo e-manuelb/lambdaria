@@ -304,6 +304,54 @@ centavos: precisa arredondar
 44 = "Somado ao erro ignorado da armadilha, uma fatura com mais de 2 casas vira uma lista vazia: dois erros que se escondem."
 ```
 
+```typescript name=desconto.ts
+// dinheiro como inteiro: valor × 10^4
+const escala = 10_000n;
+
+function texto(v: bigint, casas: number): string {
+  const p = 10n ** BigInt(casas);
+  const resto = String(v % p).padStart(casas, "0");
+  return `${v / p}.${resto}`;
+}
+
+function meioPar(v: bigint): bigint {
+  const [q, r] = [v / 100n, v % 100n];
+  const sobe = r > 50n || (r === 50n && q % 2n === 1n);
+  return sobe ? q + 1n : q;
+}
+
+function centavos(v: bigint): bigint {
+  if (v % 100n !== 0n) throw new Error("precisa arredondar");
+  return v / 100n;
+}
+
+console.log("number:", (0.1).toFixed(55));
+console.log("inteiro:", texto(escala / 10n, 4));
+
+const valor = 19n * escala + 9900n; // 19,99
+const bruto = valor - (valor * 10n) / 100n;
+console.log("bruto:", texto(bruto, 4));
+console.log("meio par:", texto(meioPar(bruto), 2));
+try {
+  centavos(bruto);
+} catch (erro) {
+  console.log("centavos:", (erro as Error).message);
+}
+```
+
+```output
+number: 0.1000000000000000055511151231257827021181583404541015625
+inteiro: 0.1000
+bruto: 17.9910
+meio par: 17.99
+centavos: precisa arredondar
+```
+
+```notes
+21 = "`number` carrega o erro binário junto. Dinheiro é `bigint` ou biblioteca decimal, nunca `number`."
+29 = "Somado ao erro engolido da armadilha, uma fatura com mais de 2 casas vira uma lista vazia: dois erros que se escondem."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -534,6 +582,54 @@ kg=0 capital=false: 0 -> 15
 ```notes
 15 = "A versão limpa mudou o kg=0: devolvia 0, agora cobra a base."
 28 = "Teste de caracterização não diz o que é certo: diz o que mudou."
+```
+
+```typescript name=caracterizacao.ts
+// versão em produção, sem testes
+function legado(kg: number, capital: boolean): number {
+  if (kg <= 0) return 0;
+  return base(capital) + 2 * kg;
+}
+
+// versão "limpa" que o assistente devolveu
+function limpo(kg: number, capital: boolean): number {
+  return base(capital) + 2 * Math.max(kg, 0);
+}
+
+function base(capital: boolean): number {
+  return capital ? 10 : 15;
+}
+
+let casos = 0;
+let mudaram = 0;
+
+// teste de caracterização: trava o que existe
+function conferir(kg: number, capital: boolean): void {
+  const [a, n] = [legado(kg, capital), limpo(kg, capital)];
+  casos++;
+  if (a === n) return;
+  mudaram++;
+  console.log(`kg=${kg} capital=${capital}: ${a} -> ${n}`);
+}
+
+for (const kg of [0, 1, 5]) {
+  conferir(kg, true);
+  conferir(kg, false);
+}
+console.log(
+  `${mudaram} de ${casos} casos mudaram: não aprovar`,
+);
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 de 6 casos mudaram: não aprovar
+```
+
+```notes
+9 = "A versão limpa mudou o kg=0: devolvia 0, agora cobra a base."
+20 = "Teste de caracterização não diz o que é certo: diz o que mudou."
 ```
 
 ## incidente-pr.txt
