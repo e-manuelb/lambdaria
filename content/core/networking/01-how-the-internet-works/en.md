@@ -270,7 +270,6 @@ msg: Connection refused
 ```
 
 ```notes
-10 = "At once: a TCP RST (reset) came back."
 11 = "Other layers: `socket.gaierror` (DNS), `TimeoutError` (silence), `ssl.SSLError` (TLS)."
 ```
 

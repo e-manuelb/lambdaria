@@ -270,7 +270,6 @@ msg: Connection refused
 ```
 
 ```notes
-10 = "Na hora: um TCP RST."
 11 = "Outras camadas: `socket.gaierror` (DNS), `TimeoutError` (silêncio), `ssl.SSLError` (TLS)."
 ```
 
