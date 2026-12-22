@@ -6,7 +6,7 @@
 //! `docs/superpowers/specs/assets/m4-5-build-mode/index.html`
 //! (`?view=build&tab=workshop`).
 
-use std::collections::BTreeMap;
+use std::pin::Pin;
 
 use lambdaria_shared::content::Track;
 use lambdaria_shared::workshop::ExerciseView;
@@ -64,8 +64,9 @@ pub struct Card {
 /// to a value the app owns, so the struct is `Copy`.
 #[derive(Clone, Copy)]
 pub struct Workshop {
-    /// The lists fetched, by track and language tag.
-    shelves: RwSignal<BTreeMap<(Track, &'static str), Shelf>>,
+    /// The lists fetched. There are only a few, so a `Vec` that is searched
+    /// does, and a map would add a few KB of code to the `.wasm`.
+    shelves: RwSignal<Vec<(Track, Lang, Shelf)>>,
     pub(super) card: RwSignal<Option<Card>>,
     pub(super) opened: RwSignal<Option<Opened>>,
     pub(super) run: RwSignal<RunState>,
@@ -74,9 +75,11 @@ pub struct Workshop {
     pub(super) note: RwSignal<Option<&'static str>>,
     /// The code typed so far, by exercise id: closing an exercise and
     /// opening it again does not lose it.
-    drafts: StoredValue<BTreeMap<String, String>>,
+    drafts: StoredValue<Vec<(String, String)>>,
     /// The download or run going on. Cleaning it up cancels it.
     task: StoredValue<Option<Owner>>,
+    /// The app's owner, which every task belongs to.
+    app: StoredValue<Owner>,
 }
 
 impl Workshop {
@@ -96,37 +99,40 @@ impl Workshop {
             note: RwSignal::new(None),
             drafts: StoredValue::default(),
             task: StoredValue::new(None),
+            app: StoredValue::new(Owner::current().unwrap_or_default()),
         }
     }
 
     /// The tracks known to have exercises (in any language: every exercise
     /// is written in both).
     pub fn tracks(self) -> Vec<Track> {
-        self.shelves.with(|shelves| {
-            let mut tracks: Vec<Track> = shelves
+        let mut tracks: Vec<Track> = self.shelves.with(|shelves| {
+            shelves
                 .iter()
-                .filter(|(_, shelf)| shelf.has_exercises())
-                .map(|((track, _), _)| *track)
-                .collect();
-            // The map is sorted by track, so equal ones are neighbours.
-            tracks.dedup();
-            tracks
-        })
+                .filter(|(_, _, shelf)| shelf.has_exercises())
+                .map(|(track, ..)| *track)
+                .collect()
+        });
+        // A list may be here in both languages.
+        tracks.sort_unstable();
+        tracks.dedup();
+        tracks
     }
 
     /// The list of `track`; `Loading` before anyone asked for it.
     pub(super) fn shelf(self, track: Track, lang: Lang) -> Shelf {
-        self.shelves.with(|shelves| {
-            let shelf = shelves.get(&(track, lang.tag()));
-            shelf.cloned().unwrap_or(Shelf::Loading)
-        })
+        self.shelves
+            .with(|s| s.iter().find(|s| s.0 == track && s.1 == lang).cloned())
+            .map_or(Shelf::Loading, |(_, _, shelf)| shelf)
     }
 
     /// Fetches the list of `track`, unless it is here or on its way. A
     /// failed one waits for the player's "Try again".
     pub fn fetch(self, track: Track, lang: Lang) {
-        let key = (track, lang.tag());
-        if self.shelves.with_untracked(|s| s.contains_key(&key)) {
+        let known = self
+            .shelves
+            .with_untracked(|s| s.iter().any(|s| s.0 == track && s.1 == lang));
+        if known {
             return;
         }
         self.set_shelf(track, lang, Shelf::Loading);
@@ -142,14 +148,15 @@ impl Workshop {
 
     fn fetch_again(self, track: Track, lang: Lang) {
         self.shelves.update(|s| {
-            s.remove(&(track, lang.tag()));
+            s.retain(|s| s.0 != track || s.1 != lang);
         });
         self.fetch(track, lang);
     }
 
     pub fn set_shelf(self, track: Track, lang: Lang, shelf: Shelf) {
         self.shelves.update(|s| {
-            s.insert((track, lang.tag()), shelf);
+            s.retain(|s| s.0 != track || s.1 != lang);
+            s.push((track, lang, shelf));
         });
     }
 
@@ -191,7 +198,7 @@ impl Workshop {
             self.card.set(Some(Card { phase, then }));
         };
         card(Phase::Loading(0));
-        self.start(async move {
+        self.start(Box::pin(async move {
             match prepare(|bytes| card(Phase::Loading(bytes))).await {
                 Ok(()) => {
                     if let Some(card) = self.card.get_untracked() {
@@ -206,7 +213,7 @@ impl Workshop {
                     card(Phase::Failed);
                 }
             }
-        });
+        }));
     }
 
     /// Runs `code` with the open exercise's tests. A second tap while one
@@ -223,7 +230,7 @@ impl Workshop {
         };
         self.run.set(RunState::Running);
         self.note.set(None);
-        self.start(async move {
+        self.start(Box::pin(async move {
             let ended = match run_python(&code, &tests).await {
                 Ok(outcome) => Ended::Outcome(outcome),
                 Err(why) => {
@@ -232,15 +239,18 @@ impl Workshop {
                 }
             };
             self.run.set(RunState::Ended { code, ended });
-        });
+        }));
     }
 
     /// Starts the one download or run, cancelling what went on before.
-    fn start(self, task: impl Future<Output = ()> + 'static) {
+    fn start(self, task: Pin<Box<dyn Future<Output = ()>>>) {
         self.cancel();
         // Book ch. 15 (Drop): cancelling drops the task's future halfway,
         // and with it the `Running` it holds, which stops the worker.
-        let owner = Owner::new();
+        // The owner is a child of the app's, not of the button that was
+        // tapped: that button goes away when the card changes, and would
+        // take the download with it.
+        let owner = self.app.with_value(Owner::child);
         owner.with(|| spawn_local_scoped_with_cancellation(task));
         self.task.set_value(Some(owner));
     }
@@ -284,14 +294,15 @@ impl Workshop {
     /// start.
     pub(super) fn draft(self, exercise: &ExerciseView) -> String {
         self.drafts.with_value(|drafts| {
-            let typed = drafts.get(&exercise.id);
-            typed.unwrap_or(&exercise.start).clone()
+            let typed = drafts.iter().find(|(id, _)| *id == exercise.id);
+            typed.map_or(&exercise.start, |(_, code)| code).clone()
         })
     }
 
     pub(super) fn keep_draft(self, id: &str, code: String) {
         self.drafts.update_value(|drafts| {
-            drafts.insert(id.to_string(), code);
+            drafts.retain(|(other, _)| other != id);
+            drafts.push((id.to_string(), code));
         });
     }
 

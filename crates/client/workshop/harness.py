@@ -21,7 +21,7 @@ def _assert_line(exc, tests):
     # The failing `assert` line of the tests, for an assert with no message.
     lines = tests.splitlines()
     for frame in reversed(traceback.extract_tb(exc.__traceback__)):
-        if frame.filename == "tests.py" and 0 < frame.lineno <= len(lines):
+        if frame.filename == "testes.py" and 0 < frame.lineno <= len(lines):
             return lines[frame.lineno - 1].strip()
     return "assert"
 
@@ -39,9 +39,9 @@ def lambdaria_run(code, tests):
     """
     namespace = {"__name__": "__main__"}
     try:
-        exec(compile(code, "main.py", "exec"), namespace)
-        tree = ast.parse(tests, "tests.py")
-        exec(compile(tree, "tests.py", "exec"), namespace)
+        exec(compile(code, "solucao.py", "exec"), namespace)
+        tree = ast.parse(tests, "testes.py")
+        exec(compile(tree, "testes.py", "exec"), namespace)
     except BaseException as exc:
         return _error(exc)
     # A dict keeps the order and drops a name defined twice.
