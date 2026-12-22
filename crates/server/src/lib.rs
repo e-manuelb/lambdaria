@@ -94,7 +94,7 @@ pub struct Settings {
     /// Who may sign in (`LAMBDARIA_LOGIN_ALLOWLIST`); nobody by default.
     pub login_allowlist: Allowlist,
     /// The owners in moderation (`LAMBDARIA_OWNERS`); nobody by default.
-    /// No route reads it yet (M9 Task 7 will).
+    /// The panel's routes read it (`moderation::role_of`).
     pub owners: Owners,
     /// How long a session lasts.
     pub session_ttl: Duration,
@@ -251,9 +251,10 @@ pub fn app_with_content(
     app_and_notifier(settings, pool, catalog).0
 }
 
-/// Tells a player's connection that its sanctions changed, from outside the
-/// server's own routes, which have the rooms in their state. Only the tests
-/// need it.
+/// Tells a player's connection that its sanctions changed, when something
+/// other than the server's own routes changed them: the panel's routes tell
+/// it themselves, through the rooms in their state. The tests use it for
+/// sanctions they store directly.
 // Book ch. 5 (the newtype pattern): the rooms stay private to this crate;
 // the wrapper shows the one thing a caller may do with them.
 #[derive(Debug, Clone)]
@@ -302,6 +303,11 @@ pub fn app_and_notifier(
         state.clone(),
         auth::routes::cors,
     ));
+    // The panel's routes too: the same cookie, Origin check and CORS.
+    let mod_routes = moderation::routes::router().layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth::routes::cors,
+    ));
     // The content routes get their own CORS: public, `GET` only and
     // without credentials, so the account routes' cookie rule stays theirs.
     let content_routes = content::routes::router().layer(middleware::from_fn_with_state(
@@ -313,6 +319,7 @@ pub fn app_and_notifier(
         .route("/ws", get(ws::upgrade))
         .merge(account_routes)
         .merge(build_routes)
+        .merge(mod_routes)
         .merge(content_routes)
         // Runs before every route: refuses POSTs and WebSocket upgrades
         // from another site's page.
@@ -320,6 +327,9 @@ pub fn app_and_notifier(
             state.clone(),
             auth::routes::check_origin,
         ))
+        // Outside the check above, so that its refusals under `/mod` are
+        // marked too.
+        .layer(middleware::from_fn(moderation::routes::no_store))
         .with_state(state);
     (router, notifier)
 }

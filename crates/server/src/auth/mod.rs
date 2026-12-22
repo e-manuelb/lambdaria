@@ -108,11 +108,11 @@ impl From<github::ProviderError> for AuthError {
     }
 }
 
-/// The body of a ban's 403, which tells it from the other refusals with
-/// that status.
+/// The body of a refusal that says why, as a ban's 403 does: it tells it
+/// from the other refusals with that status.
 #[derive(Debug, Serialize)]
-struct Refusal {
-    reason: &'static str,
+pub(crate) struct Refusal {
+    pub reason: &'static str,
 }
 
 impl IntoResponse for AuthError {
@@ -287,7 +287,9 @@ pub(crate) async fn signed_in(
 
 /// [`signed_in`], but a banned account passes too. Only for what a ban does
 /// not take away: seeing one's own account and ban (`GET /me`), its data
-/// (`GET /me/export`) and deleting it (`POST /me/delete`).
+/// (`GET /me/export`), deleting it (`POST /me/delete`), and taking the build
+/// page off the public profile (`POST /me/build/unlink`, and
+/// `POST /me/build/visibility` to hide it).
 /// `tests/ban.rs` fails for any other route under `/me` or `/mod` that lets
 /// a ban through.
 pub(crate) async fn signed_in_even_banned(

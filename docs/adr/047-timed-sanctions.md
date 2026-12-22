@@ -21,7 +21,7 @@ Spec 9 asks to mute or ban for a set time, with an action history. A sanction mu
 - **The database is the authority.** The message insert itself checks the mute (Task 5). The account load itself checks the ban, and a connection reads the ban again after taking its seat (Task 6). The live notice only makes the screen quick.
 - **Fail closed:** a database error never gives an account more than it had.
 - **A new sanction of the same kind replaces the active one**, which counts as lifted (Task 4). The exception: a moderator's new sanction is refused when the active one was given by someone else and ends later than the new one would. Otherwise a short sanction from a second report would undo one the moderator may not lift (ADR 046). The owner may replace any.
-- **A banned player** can sign in only to see the reason and the end date, send one appeal, download their data, delete the account and sign out. They can still play as a guest, who cannot chat.
+- **A banned player** can sign in only to see the reason and the end date, send one appeal, download their data, hide their build page, unlink its project, delete the account and sign out. They cannot link, check or show a project. They can still play as a guest, who cannot chat.
 - **One appeal per sanction**, while it is active, decided by the owner only (Task 13). It is never decided automatically.
 - **The reporter** hears "we took action" or "we found no broken rule", never who decided or what the sanction was.
 - **A name reset** (Task 15) is a decision on a report but not a sanction: it has no end.

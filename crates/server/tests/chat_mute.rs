@@ -2,10 +2,10 @@
 //! connection knows; it is told when a mute starts, ends and is lifted; and
 //! it can still walk, report and block.
 //!
-//! No route gives a sanction yet (M9 Task 7), so the tests store one and
-//! send the notice the route will send. They need a PostgreSQL through
-//! `DATABASE_URL`, as in `tests/chat.rs`; each gets a fresh database with
-//! the migrations applied.
+//! The tests store the sanctions themselves and send the notice the panel's
+//! routes send (`tests/moderation.rs` tests those). They need a PostgreSQL
+//! through `DATABASE_URL`, as in `tests/chat.rs`; each gets a fresh database
+//! with the migrations applied.
 
 use std::time::Duration;
 

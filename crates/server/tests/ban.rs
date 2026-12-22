@@ -2,8 +2,8 @@
 //! only what is needed to see the ban, take its data and leave; its live
 //! connection ends; and once the ban is over it plays on as before.
 //!
-//! No route gives a sanction yet (M9 Task 7), so the tests store one and
-//! send the notice the route will send. They need a PostgreSQL through
+//! The tests store the sanctions themselves and send the notice the panel's
+//! routes send (`tests/moderation.rs` tests those). They need a PostgreSQL through
 //! `DATABASE_URL`, as in `tests/chat.rs`; each gets a fresh database with
 //! the migrations applied.
 
@@ -392,17 +392,129 @@ async fn database_error_never_opens_an_account(pool: PgPool) {
 // The routes
 // ---------------------------------------------------------------------------
 
-/// What a ban does not close. Anything else under `/me` or `/mod` must be
-/// refused: a new route is closed unless someone adds it here.
-const OPEN_TO_A_BAN: [(&str, &str); 3] = [
-    ("GET", "/me"),
-    ("GET", "/me/export"),
-    ("POST", "/me/delete"),
-];
+/// Who a route answers.
+// Book ch. 6 (enums): the status travels only with the case that has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// Needs an account, and a banned one gets 403 `banned`.
+    Closed,
+    /// Needs an account, and a banned one is answered too: with this status
+    /// here, so that it is not merely refused for another reason.
+    OpenToABan(StatusCode),
+    /// Needs no account; a ban changes nothing.
+    Public,
+}
 
-/// Every path under `/me` and `/mod` in the server's code, read from its
-/// `.route("...")` calls, as axum cannot list a router's routes.
-fn account_paths() -> Vec<String> {
+/// One request a route answers.
+struct Row {
+    method: &'static str,
+    path: &'static str,
+    body: String,
+    access: Access,
+}
+
+const UNLINK: &str = r#"{"track": "rust"}"#;
+const HIDE: &str = r#"{"track": "rust", "show": false}"#;
+const SHOW: &str = r#"{"track": "rust", "show": true}"#;
+
+/// The route that exists only with `--features dev-login`.
+const DEV_LOGIN: &str = "/auth/dev";
+
+/// Every route of the server. A new one fails the tests below until someone
+/// decides here what a banned account gets from it.
+fn routes() -> Vec<Row> {
+    use Access::{Closed, OpenToABan, Public};
+    let row = |method, path, body: &str, access| Row {
+        method,
+        path,
+        body: body.to_string(),
+        access,
+    };
+    // axum checks a typed body before the handler runs, so the profile needs
+    // one it accepts.
+    vec![
+        row("GET", "/me", "", OpenToABan(StatusCode::OK)),
+        row("GET", "/me/export", "", OpenToABan(StatusCode::OK)),
+        // Without its confirmation, so nobody is deleted here.
+        row(
+            "POST",
+            "/me/delete",
+            "{}",
+            OpenToABan(StatusCode::BAD_REQUEST),
+        ),
+        row("POST", "/me/profile", &profile_body(), Closed),
+        row("GET", "/me/blocks", "", Closed),
+        row("POST", "/me/blocks/{handle}/remove", "{}", Closed),
+        row("POST", "/me/progress/claim", "{}", Closed),
+        row("GET", "/me/build", "", Closed),
+        row("POST", "/me/build/link", "{}", Closed),
+        row("POST", "/me/build/check", "{}", Closed),
+        row("POST", "/me/build/incident/offer", "{}", Closed),
+        row(
+            "POST",
+            "/me/build/unlink",
+            UNLINK,
+            OpenToABan(StatusCode::NO_CONTENT),
+        ),
+        // Hiding the page is open, and there is none to hide here. Showing it
+        // is closed, and so is a body that asks for neither.
+        row(
+            "POST",
+            "/me/build/visibility",
+            HIDE,
+            OpenToABan(StatusCode::NOT_FOUND),
+        ),
+        row("POST", "/me/build/visibility", SHOW, Closed),
+        row("POST", "/me/build/visibility", "{}", Closed),
+        row("GET", "/mod/reports", "", Closed),
+        row("GET", "/mod/reports/{id}", "", Closed),
+        row("POST", "/mod/reports/{id}/decide", "{}", Closed),
+        row("POST", "/mod/sanctions/{id}/lift", "{}", Closed),
+        row("GET", "/mod/history", "", Closed),
+        row("GET", "/build/profile/{handle}", "", Public),
+        row("GET", "/content/outline", "", Public),
+        row("GET", "/content/master/{master_id}", "", Public),
+        row("GET", "/content/techniques", "", Public),
+        row("GET", "/content/workshop/{track}", "", Public),
+        row("GET", "/health", "", Public),
+        // A banned account plays as a guest (`banned_joins_as_guest`).
+        row("GET", "/ws", "", Public),
+        row("GET", "/auth/github/start", "", Public),
+        row("GET", "/auth/github/callback", "", Public),
+        row("GET", DEV_LOGIN, "", Public),
+        // The last one: it ends the session the others need.
+        row(
+            "POST",
+            "/auth/logout",
+            "",
+            OpenToABan(StatusCode::NO_CONTENT),
+        ),
+    ]
+}
+
+/// A profile the route accepts.
+fn profile_body() -> String {
+    json!({"name": "Ana", "lang": "pt", "track": "rust", "accept_terms": TERMS_VERSION}).to_string()
+}
+
+/// The path with a value for each parameter. Any does: a ban is refused
+/// before it counts.
+fn filled(path: &str) -> String {
+    path.split('/')
+        .map(|part| if part.starts_with('{') { "1" } else { part })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Whether this build of the server has the route.
+fn is_built(path: &str) -> bool {
+    path != DEV_LOGIN || cfg!(feature = "dev-login")
+}
+
+/// Every path in the server's code, read from its `.route("...")` calls, as
+/// axum cannot list a router's routes. A path behind a feature is there
+/// whether the feature is on or not.
+fn paths_in_the_source() -> Vec<String> {
     let mut paths = Vec::new();
     let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
     while let Some(dir) = dirs.pop() {
@@ -413,8 +525,13 @@ fn account_paths() -> Vec<String> {
                 continue;
             }
             let source = std::fs::read_to_string(&path).unwrap();
+            // A unit test may build a router of its own; the tests are the
+            // end of their file.
+            let source = source
+                .split_once("#[cfg(test)]\nmod tests {")
+                .map_or(source.as_str(), |(code, _)| code);
             // Ways to add a route that this test would not see.
-            for hidden in [".nest(", ".nest_service(", ".route_service("] {
+            for hidden in [".nest(", ".nest_service(", ".route_service(", ".fallback"] {
                 assert!(
                     !source.contains(hidden),
                     "{}: teach this test to read {hidden}",
@@ -429,25 +546,46 @@ fn account_paths() -> Vec<String> {
                 let Some((route, _)) = literal else {
                     panic!("{}: a route without a literal path", path.display());
                 };
-                let first = route.split('/').nth(1);
-                if matches!(first, Some("me" | "mod")) {
-                    paths.push(route.to_string());
-                }
+                paths.push(route.to_string());
             }
         }
     }
     paths
 }
 
-/// A body the route accepts, where axum checks it before the handler runs.
-fn body_for(path: &str) -> String {
-    match path {
-        "/me/profile" => json!({
-            "name": "Ana", "lang": "pt", "track": "rust", "accept_terms": TERMS_VERSION,
-        })
-        .to_string(),
-        _ => "{}".to_string(),
+/// The table is complete: it has every path of the source, with every method
+/// the path answers, and nothing else.
+#[sqlx::test]
+async fn every_route_is_in_the_table(pool: PgPool) {
+    let app = app(&pool);
+    let rows = routes();
+    let paths = paths_in_the_source();
+    for row in &rows {
+        assert!(
+            paths.iter().any(|path| path == row.path),
+            "{} is in the table and not in the source",
+            row.path
+        );
     }
+    let mut missing = Vec::new();
+    for path in &paths {
+        if !rows.iter().any(|row| row.path == path) {
+            missing.push(path.clone());
+        }
+        if !is_built(path) {
+            continue;
+        }
+        for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+            let (status, _) = call(&app, method, &filled(path), "", "").await;
+            let listed = rows
+                .iter()
+                .any(|row| row.path == path && row.method == method);
+            if status != StatusCode::METHOD_NOT_ALLOWED && !listed {
+                missing.push(format!("{method} {path}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "routes not in the table: {missing:?}");
 }
 
 #[sqlx::test]
@@ -457,47 +595,34 @@ async fn banned_reaches_only_the_listed_routes(pool: PgPool) {
     let app = app(&pool);
     ban(&pool, ana_id, SanctionLength::Days7).await;
 
-    let paths = account_paths();
-    // The reading works: a route of each file is there.
-    for known in ["/me", "/me/blocks/{handle}/remove", "/me/build/link"] {
-        assert!(paths.iter().any(|path| path == known), "{known}: {paths:?}");
-    }
-    let mut open = Vec::new();
-    for path in &paths {
-        // Any value does for a parameter: a ban is refused before it counts.
-        let uri: String = path
-            .split('/')
-            .map(|part| if part.starts_with('{') { "1" } else { part })
-            .collect::<Vec<_>>()
-            .join("/");
-        let body = body_for(path);
-        let mut answered = false;
-        for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
-            let banned = call(&app, method, &uri, &ana, &body).await;
-            if banned.0 == StatusCode::METHOD_NOT_ALLOWED {
-                continue;
+    for row in routes().iter().filter(|row| is_built(row.path)) {
+        let Row {
+            method,
+            path,
+            body,
+            access,
+        } = row;
+        let uri = filled(path);
+        let name = format!("{method} {path} {body}");
+        let banned = call(&app, method, &uri, &ana, body).await;
+        assert_ne!(banned.0, StatusCode::METHOD_NOT_ALLOWED, "{name}");
+        match access {
+            Access::Closed => {
+                assert_eq!(banned, refusal(), "{name}");
+                // It does need an account: it is not a public route that a
+                // ban happens to close.
+                let (status, _) = call(&app, method, &uri, "", body).await;
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{name}");
             }
-            answered = true;
-            if banned != refusal() {
-                open.push((method, path.as_str()));
-                // Open to the ban, not merely refused for another reason:
-                // the empty body is a deletion without its confirmation.
-                let expected = match path.as_str() {
-                    "/me/delete" => StatusCode::BAD_REQUEST,
-                    _ => StatusCode::OK,
-                };
-                assert_eq!(banned.0, expected, "{method} {path}: {}", banned.1);
+            Access::OpenToABan(status) => {
+                assert_eq!(banned.0, *status, "{name}: {}", banned.1);
             }
-            // Someone who is not banned never gets that refusal.
-            let free = call(&app, method, &uri, &bia, &body).await;
-            assert_ne!(free, refusal(), "{method} {path}");
+            Access::Public => assert_ne!(banned, refusal(), "{name}"),
         }
-        assert!(answered, "{path} answers no method this test tries");
+        // Someone who is not banned never gets that refusal.
+        let free = call(&app, method, &uri, &bia, body).await;
+        assert_ne!(free, refusal(), "{name}");
     }
-    open.sort_unstable();
-    let mut expected = OPEN_TO_A_BAN;
-    expected.sort_unstable();
-    assert_eq!(open, expected, "routes a banned account reaches");
 }
 
 /// `/me` says why and until when, in the player's words only.
@@ -534,8 +659,7 @@ async fn me_shows_the_ban_and_the_mute(pool: PgPool) {
     // A muted player who is not banned saves the profile, and its answer is
     // the same view.
     lift_now(&pool, banned).await;
-    let body = body_for("/me/profile");
-    let (status, saved) = call(&app, "POST", "/me/profile", &ana, &body).await;
+    let (status, saved) = call(&app, "POST", "/me/profile", &ana, &profile_body()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(saved, get(&app, "/me", &ana).await.1);
     assert_eq!(saved["mute"], me["mute"]);

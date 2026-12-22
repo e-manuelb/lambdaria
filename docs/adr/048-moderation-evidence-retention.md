@@ -5,7 +5,7 @@
 
 ## Context
 
-Today every report goes after 30 days, even one nobody read (ADR 027), and deleting an account forgets everything about who it was (ADR 028). A ban could then be escaped by deleting the account. M9 Tasks 4, 7, 17 and 18 build it.
+Today every report goes after 30 days, even one nobody read (ADR 027), and deleting an account forgets everything about who it was (ADR 028). A ban could then be escaped by deleting the account. M9 Tasks 4, 7A, 7B, 17 and 18 build it.
 
 ## Decision
 
@@ -19,11 +19,11 @@ Today every report goes after 30 days, even one nobody read (ADR 027), and delet
 | Ordinary chat message | 30 days |
 
 - **A lifted sanction ends when it is lifted**, not on its original date.
-- **Two windows are 30 days**, as long as a dismissed report is kept: the count of a reporter's dismissed reports (Task 7) and the player's list of their own reports (Task 13).
-- **These periods take effect with Task 18**, which also changes the policy. Until then the 30-day purge of ADR 027 runs, except that from Task 7 on it skips held reports.
+- **Two windows are 30 days**, as long as a dismissed report is kept: the count of a reporter's dismissed reports (Task 7A) and the player's list of their own reports (Task 13).
+- **These periods take effect with Task 18**, which also changes the policy. Until then the 30-day purge of ADR 027 runs, except that from Task 7B on it skips held reports.
 - **Ban mark** (Task 17): when an account with an active ban is deleted, the server keeps an HMAC-SHA256 of the provider and the provider's user id, with its own key in `server_keys`. The server refuses a new sign-in with that identity until the ban ends. The mark is pseudonymous and still personal data. It is erased when the ban ends or is lifted. Mutes leave no mark.
 - **Export:** sanctions with kind, rule, message and dates, `is_moderator`, and a moderator's own actions by kind and time (Task 4); the category of the reports the account filed (Task 9); the appeal and when a filed report was decided (Task 13); a name reset's date and message (Task 15). It never holds the moderator, the report behind a sanction, the reporter, or the target of a moderator's action.
-- **Child safety:** a report can be held for the authorities (Task 7), by the owner only, and the purge skips it until released. A reporter's deletion still erases their reports (ADR 028).
+- **Child safety:** a report can be held for the authorities (Task 7B), by the owner only, and the purge skips it until released. A reporter's deletion still erases their reports (ADR 028).
 - **Restores** (Task 18): a list of account deletions, number and date only, kept 30 days, is replayed after restoring a backup.
 
 **This amends ADR 027:** the 30 days for reports. **It amends ADR 028:** a deletion with an active ban leaves a mark; new tables join the export; evidence follows the table above instead of 30 days.
@@ -33,9 +33,9 @@ Alternative that lost: no mark, so that any ban lasts as long as it takes to del
 ## Consequences
 
 - **Rule:** each period will be a named constant with a test, and the policy changes in the same PR.
-- **Known gap, open, for the owner to settle before Task 7:** a held report is still lost if the reporter deletes their account. If the reported player deletes theirs, the report stays, without its link to that account, until its purge.
+- **Known gap, open, for the owner to settle before Task 7B:** a held report is still lost if the reporter deletes their account. If the reported player deletes theirs, the report stays, without its link to that account, until its purge.
 
 ## Links
 
-- [M9 plan](../superpowers/plans/m9-moderation-privacy.md), questions 5 and 6, Tasks 4, 7, 9, 13, 15, 17 and 18.
+- [M9 plan](../superpowers/plans/m9-moderation-privacy.md), questions 5 and 6, Tasks 4, 7A, 7B, 9, 13, 15, 17 and 18.
 - [ADR 027](027-mute-block-report.md), [ADR 028](028-personal-data-export-deletion.md), [ADR 047](047-timed-sanctions.md).
