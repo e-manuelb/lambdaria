@@ -913,10 +913,14 @@ jobs:
           rm "$archive"
           du -sh "$HOME/llvm"
 
+      # The runner image also has the PostgreSQL project's apt repository,
+      # whose libpq moves to each new major: ask for Ubuntu's own packages.
       - name: Install Valgrind and libpq
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends valgrind libpq-dev pkg-config
+          sudo apt-get install -y --no-install-recommends --allow-downgrades \
+            valgrind pkg-config \
+            'libpq5=16.*ubuntu*' 'libpq-dev=16.*ubuntu*' 'postgresql-client-16=16.*ubuntu*'
 
       # ThreadSanitizer cannot place its shadow memory with the kernel's
       # default address randomization.
