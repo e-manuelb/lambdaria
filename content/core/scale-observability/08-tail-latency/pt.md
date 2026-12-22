@@ -143,7 +143,7 @@ lentas para o usuario:  100
 ## ideia.md
 
 ```md
-# A segunda fila
+# Uma cópia da chamada
 - Sem resposta depois do p95, mande a mesma leitura a **outra** réplica. Use a primeira que der certo e cancele a outra.
 - Num dia normal, só cerca de 5 em cada 100 chamadas ganham cópia.
 - **Teto**: limite as cópias a uma fatia do tráfego.
