@@ -28,7 +28,7 @@
 //!   `?map=arena_jvm` (M4 Task 14): the arena door and the dais as that
 //!   progress would show them (`arena_progress`).
 //! - `?doorDelay=<ms>`: the door request goes out this long after the fade
-//!   starts, so the "Entering…" panel of a slow server can be seen.
+//!   starts, so the "Entering…" notice of a slow server can be seen.
 //! - `?tryDoor`: 1.5 s after the plaza's `Welcome`, asks for a door from
 //!   wherever you stand; the server refuses it (it is not a door tile), as
 //!   it would a forged request, and the notice shows.

@@ -16,7 +16,8 @@ const EN_SOURCE: &str = include_str!("../locales/en/main.ftl");
 const KEYS: &[&str] = &[
     "app-title",
     "status-connecting",
-    "status-connected",
+    "hud-here",
+    "hud-alone",
     "status-disconnected",
     "status-must-reload",
     "replaced-notice",
@@ -364,7 +365,6 @@ const KEYS: &[&str] = &[
     "battle-caused-by",
     "battle-key-enter",
     "hud-build",
-    "hud-build-label",
     "build-title",
     "build-tab-project",
     "build-tab-workshop",
@@ -557,10 +557,10 @@ mod tests {
 
     #[test]
     fn t_interpolates() {
-        let text = t_with(Lang::Pt, "status-connected", &[("protocol", 1)]);
-        assert_eq!(text, "Conectado (protocolo 1)");
-        let text = t_with(Lang::En, "status-connected", &[("protocol", 1)]);
-        assert_eq!(text, "Connected (protocol 1)");
+        let text = t_with(Lang::Pt, "hud-here", &[("n", 12)]);
+        assert_eq!(text, "12 por aqui");
+        let text = t_with(Lang::En, "hud-here", &[("n", 12)]);
+        assert_eq!(text, "12 around");
     }
 
     /// The server names rooms with a key and a number (`RoomName` in the

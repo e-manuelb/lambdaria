@@ -181,7 +181,8 @@
 /* A button that stays down has the face of a press, each kind its own, and
    an outline twice as thick. After hover, which would hide that outline on
    the main button in Night. */
-.ui-btn[aria-pressed="true"] {
+.ui-btn[aria-pressed="true"],
+.ui-btn[aria-expanded="true"] {
   --ui-edge: var(--edge);
   --ui-face: var(--bg-hover);
 }
@@ -193,7 +194,8 @@
   --ui-edge: var(--danger);
   --ui-face: color-mix(in srgb, var(--danger) 22%, var(--bg));
 }
-.ui-btn[aria-pressed="true"]::after {
+.ui-btn[aria-pressed="true"]::after,
+.ui-btn[aria-expanded="true"]::after {
   inset: 2px;
 }
 .ui-btn:active {
@@ -227,11 +229,39 @@
   width: var(--touch);
   padding: 0;
 }
-.ui-btn.ui-stacked {
-  flex-direction: column;
-  gap: var(--s1);
-  padding: var(--s2) 2px;
-  font-size: var(--fs-small);
+@media (max-width: 699px), (max-height: 479px) {
+  .ui-btn.ui-stacked {
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s1);
+    font-size: var(--fs-label);
+  }
+}
+/* A count on the button's corner, and the bar of what the button started
+   (`Badge`, `DrainBar`). */
+.ui-badge {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  box-sizing: border-box;
+  min-width: 20px;
+  padding: 0 var(--s1);
+  border: 1px solid var(--bg);
+  background: var(--teal-text);
+  color: var(--bg);
+  font: 700 var(--fs-label) / 18px var(--font-text);
+  text-align: center;
+  pointer-events: none;
+}
+.ui-drain {
+  position: absolute;
+  right: var(--s2);
+  bottom: 5px;
+  left: var(--s2);
+  height: 4px;
+  background: var(--bar-fill);
+  transform-origin: left;
+  pointer-events: none;
 }
 /* Loading: the blocks take the place of the text, which stays there unseen
    and keeps the button's width and its name. */

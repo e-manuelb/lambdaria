@@ -6,14 +6,8 @@
    about 3 s; on a phone it sits under the minimap's row, between the
    HUD's corners. */
 main.crossing .mini,
-main.crossing .gest,
-main.crossing .toast,
 main.crossing section.chat,
-main.crossing .chat-btn,
-main.crossing .acct,
-main.crossing .lsn-row,
-main.crossing .hintp,
-main.crossing .tsts {
+main.crossing .chat-btn {
   display: none;
 }
 #cross {

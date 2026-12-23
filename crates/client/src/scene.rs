@@ -49,12 +49,11 @@ use web_sys::{
     PointerEvent,
 };
 
-use crate::app::minimap_title;
 use crate::arena::{self, Dais, MarkWatch};
 use crate::chat_log::WIDE_PX;
 use crate::crossing::Crossing;
-use crate::door::{self, Answer, DoorTrip, Veil};
-use crate::hud::{self, GestureGate, Hud};
+use crate::door::{self, Answer, DoorTrip, Refusals, Veil};
+use crate::hud::{self, DoorNotice, GestureGate, Hud};
 use crate::i18n::{Lang, t};
 use crate::input::{
     self, Click, Dir, KeyIntent, KeyStep, Keys, Markers, PendingSit, PlayerHit, Seq, SitDue, Tap,
@@ -135,26 +134,11 @@ struct IslandCrew {
     warned: Vec<IslandRef>,
 }
 
-/// The door veil and its panel (HUD sheet, M1.5 Task 3): the veil's dark,
-/// the panel's fill and border, its two lines of text and the dot that
-/// marks the wait.
+/// The door veil's dark (HUD sheet, M1.5 Task 3).
 const VEIL: &str = "#120f18";
-const PANEL_FILL: &str = "rgba(20, 16, 28, 0.78)";
-const PANEL_LINE: &str = "#3a3346";
-const PANEL_TITLE: &str = "#f4efe4";
-const PANEL_TEXT: &str = "#cfc8dc";
-const PANEL_DOT_ON: &str = "#ffd75e";
-const PANEL_DOT_OFF: &str = "rgba(207, 200, 220, 0.4)";
-const PANEL_TITLE_FONT: &str = "600 14px system-ui, -apple-system, sans-serif";
-const PANEL_TEXT_FONT: &str = "400 13px system-ui, -apple-system, sans-serif";
 
 /// The texts the canvas draws, translated once when the scene starts.
 struct Texts {
-    /// "Entering…", under the room's name on the door panel.
-    entering: String,
-    /// Each room's name, for the door panel.
-    plaza: String,
-    study_room: String,
     /// The ferryman's name tag (M4 Task 10).
     ferryman: Rc<str>,
 }
@@ -163,17 +147,6 @@ impl Texts {
     fn new(lang: Lang) -> Texts {
         Texts {
             ferryman: Rc::from(t(lang, "npc-ferryman")),
-            entering: t(lang, "door-entering"),
-            plaza: t(lang, minimap_title(RoomKind::Plaza)),
-            study_room: t(lang, minimap_title(RoomKind::StudyRoom)),
-        }
-    }
-
-    fn room(&self, room: RoomKind) -> &str {
-        match room {
-            // Islands and arenas: see `minimap_title` (M4 Task 9).
-            RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => &self.plaza,
-            RoomKind::StudyRoom => &self.study_room,
         }
     }
 }
@@ -296,8 +269,8 @@ pub struct Scene {
     on_landed: Callback<Vec<ServerMsg>>,
     /// The sea's pictures, made on the first crossing, by day or by night.
     sea: RefCell<Option<SeaArt>>,
-    /// Until when the "the door didn't open" notice shows.
-    toast_until: Cell<f64>,
+    /// For the "the door didn't open" notice.
+    refusals: Cell<Refusals>,
     gestures: Cell<GestureGate>,
     /// The local hour and when it was read (`performance.now()`), so the
     /// clock is read about once a second, not every frame.
@@ -512,7 +485,7 @@ impl Scene {
             crossing: RefCell::new(Crossing::default()),
             on_landed,
             sea: RefCell::new(None),
-            toast_until: Cell::new(f64::NEG_INFINITY),
+            refusals: Cell::new(Refusals::default()),
             gestures: Cell::new(GestureGate::default()),
         })
     }
@@ -1052,6 +1025,14 @@ impl Scene {
         self.crossing.borrow_mut().disconnected();
     }
 
+    /// The connection dropped: the count of players goes at once, without
+    /// waiting for a frame (a hidden tab has none), so the old one cannot
+    /// show between the reconnect and its `Welcome`.
+    pub fn connection_lost(&self) {
+        self.world.borrow_mut().connection_lost();
+        self.update_hud(now_ms());
+    }
+
     /// Moves the crossing along at `now`; once it lands, its held messages
     /// go to the app. The `borrow_mut` ends before the callback runs, since
     /// the messages come back into the scene.
@@ -1315,7 +1296,9 @@ impl Scene {
                 {
                     trip.answer(Answer::Refused, now);
                     self.door.set(Some(trip));
-                    self.toast_until.set(now + door::TOAST_MS);
+                    let mut refusals = self.refusals.get();
+                    refusals.add(now);
+                    self.refusals.set(refusals);
                 }
             }
             _ => {}
@@ -1412,7 +1395,8 @@ impl Scene {
                 wave,
                 dance,
                 wave_left,
-                door_refused: now < self.toast_until.get(),
+                here: world.here(),
+                door: self.door_notice(now),
                 boat_hint: self.boat_hint.get().filter(|_| !self.door_busy()),
                 door_plate: self.door_plate.get().filter(|_| !self.door_busy()),
                 arena_sign: self.arena_sign.get().filter(|_| !self.door_busy()),
@@ -1422,6 +1406,17 @@ impl Scene {
         };
         if next != self.hud.replace(next) {
             self.set_hud.set(next);
+        }
+    }
+
+    /// What the door's notice says at `now`: a door you are waiting for
+    /// comes before the refusal of an earlier one.
+    fn door_notice(&self, now: f64) -> Option<DoorNotice> {
+        let veil = self.door.get().and_then(|trip| trip.veil(now));
+        if veil.is_some_and(|veil| veil.panel) {
+            Some(DoorNotice::Opening)
+        } else {
+            self.refusals.get().showing(now).map(DoorNotice::Refused)
         }
     }
 
@@ -1960,7 +1955,7 @@ impl Scene {
         self.draw_names(&ctx, (&world, &players), &cam, dpr, now);
         ctx.set_global_alpha(1.0);
         if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
-            self.draw_veil(&ctx, veil, dpr, now);
+            self.draw_veil(&ctx, veil, dpr);
         }
         self.draw_minimap(map, &world, &players, now);
     }
@@ -2084,64 +2079,15 @@ impl Scene {
         layout.draw_dots(&mut paint, others, mine, &self.palette);
     }
 
-    /// The door veil over the whole scene (the HUD stays above it, in the
-    /// page), and the panel with the room's name and "Entering…" while
-    /// the server takes long. Drawn in CSS pixels, like the names.
-    fn draw_veil(&self, ctx: &CanvasRenderingContext2d, veil: Veil, dpr: f64, now: f64) {
-        let Some(trip) = self.door.get() else {
-            return;
-        };
+    /// The door veil over the whole scene; the HUD stays above it, in the
+    /// page, with the "Entering…" notice.
+    fn draw_veil(&self, ctx: &CanvasRenderingContext2d, veil: Veil, dpr: f64) {
         let (w, h) = (self.canvas.client_width(), self.canvas.client_height());
         let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
         ctx.set_global_alpha(veil.alpha);
         ctx.set_fill_style_str(VEIL);
         ctx.fill_rect(0.0, 0.0, w.into(), h.into());
         ctx.set_global_alpha(1.0);
-        if !veil.panel {
-            return;
-        }
-        let texts = self.texts.borrow();
-        let room = texts.room(trip.to);
-        let entering = texts.entering.as_str();
-        let width = |font: &str, text: &str| {
-            ctx.set_font(font);
-            ctx.measure_text(text).map_or(0.0, |m| m.width()).ceil() as i32
-        };
-        let text_w = width(PANEL_TITLE_FONT, room).max(width(PANEL_TEXT_FONT, entering));
-        let (x, y, pw) = door::panel_box(w, h, text_w);
-        let (x, y, pw, ph) = (
-            f64::from(x),
-            f64::from(y),
-            f64::from(pw),
-            f64::from(door::PANEL_H),
-        );
-        ctx.set_fill_style_str(PANEL_FILL);
-        rounded_rect(ctx, x, y, pw, ph, 12.0);
-        ctx.fill();
-        ctx.set_line_width(2.0);
-        ctx.set_stroke_style_str(PANEL_LINE);
-        rounded_rect(ctx, x + 1.0, y + 1.0, pw - 2.0, ph - 2.0, 11.0);
-        ctx.stroke();
-        ctx.set_text_align("center");
-        ctx.set_text_baseline("middle");
-        let cx = x + pw / 2.0;
-        ctx.set_font(PANEL_TITLE_FONT);
-        ctx.set_fill_style_str(PANEL_TITLE);
-        let _ = ctx.fill_text(room, cx, y + 22.0);
-        ctx.set_font(PANEL_TEXT_FONT);
-        ctx.set_fill_style_str(PANEL_TEXT);
-        let _ = ctx.fill_text(entering, cx, y + 42.0);
-        // Three dots under the text, one lit in turn, three times a second.
-        let lit = (now / 1000.0 * 3.0) as i64 % 3;
-        for i in 0..3 {
-            ctx.set_fill_style_str(if i == lit {
-                PANEL_DOT_ON
-            } else {
-                PANEL_DOT_OFF
-            });
-            let dx = cx.round() - 14.0 + 10.0 * i as f64;
-            ctx.fill_rect(dx, y + 58.0, 4.0, 4.0);
-        }
     }
 
     /// The target marker, on the ground under the players. It only shows
@@ -2284,13 +2230,13 @@ impl Scene {
         });
         if let Some((x, y)) = self.boat_hint.get() {
             let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).chain(you).collect();
-            let tip = names::hint_clear_of((x, y), view_w, &rects);
+            let tip = names::hint_clear_of((x, y), names::HINT_H, view_w, &rects);
             self.boat_hint.set(Some((x, tip)));
         }
         // So does the arena door's plate (M4 Task 14).
         if let Some((x, y)) = self.door_plate.get() {
             let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).collect();
-            let tip = names::hint_clear_of((x, y), view_w, &rects);
+            let tip = names::hint_clear_of((x, y), names::DOOR_PLATE_H, view_w, &rects);
             self.door_plate.set(Some((x, tip)));
         }
         // The leaders first, under every pill.
@@ -2933,14 +2879,12 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
 /// pixels (the canvas fills the window), and whether the chat panel is
 /// open. A hidden panel has an empty box and is left out.
 fn hud_panels() -> (Vec<Rect>, bool) {
-    // `.acct` is the round account button under the title (M2 Task 18).
-    // `.lsn` is the Lessons button beside it (M3 Task 15), `.bpk` the
-    // Backpack button and `.tsts` the progress notices (M3 Task 18).
-    const PANELS: [&str; 12] = [
-        "main > header",
-        ".acct",
-        ".lsn",
-        ".bpk",
+    // `.place` is the panel with the place's name, `.hud-row` the account,
+    // Lessons, Backpack and Project buttons under it, `.tsts` the progress
+    // notices.
+    const PANELS: [&str; 10] = [
+        ".place",
+        ".hud-row",
         ".tsts",
         ".mini",
         ".gest",
@@ -2950,7 +2894,7 @@ fn hud_panels() -> (Vec<Rect>, bool) {
         // The island's name as you arrive and the dock's hint (M4 Task 13:
         // names never under the HUD, as in the reference's camera rule).
         ".placebn",
-        ".hintp.show",
+        ".plate.show",
     ];
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
         return (Vec::new(), false);

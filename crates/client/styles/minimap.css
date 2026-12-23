@@ -1,0 +1,70 @@
+/* The minimap (HUD sheet of M1.5 Task 3): a button in the top-right
+   corner, 12 px from the edges and the safe area; collapsed, a 44 px
+   button with a map icon. */
+.mini {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 6px 6px 4px;
+  line-height: 1;
+  cursor: pointer;
+  font: inherit;
+  color: #f4efe4;
+  /* Opaque, so the roofs never show through the map (board row 81). */
+  background: #14101c;
+  border: 2px solid #3a3346;
+  border-radius: 12px;
+  -webkit-tap-highlight-color: transparent;
+  width: min-content;
+}
+.mini canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+/* The place's name: the panel is as wide as its map (`min-content`),
+   so a long name ("Arena · Ilha Fundamentos") wraps to a second line
+   instead of widening the panel over the status (M4 reference). A
+   longer one stops at two lines with an ellipsis, so the panel never
+   grows taller (board row 633); the full name is the span's
+   `title`. */
+.mini .mt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-height: 28px;
+  margin-top: 3px;
+  font: 600 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-align: center;
+  white-space: normal;
+}
+.mini .mi {
+  display: none;
+  width: 24px;
+  height: 24px;
+}
+.mini.collapsed {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.mini.collapsed canvas,
+.mini.collapsed .mt {
+  display: none;
+}
+.mini.collapsed .mi {
+  display: block;
+}
+.mini:focus {
+  outline: none;
+}
+.mini:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+}

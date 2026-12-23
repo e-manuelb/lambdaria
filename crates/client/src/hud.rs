@@ -1,7 +1,7 @@
-//! What the HUD shows over the game (HUD sheet, M1.5 Task 3): the wave and
-//! dance buttons and the notice of a refused door. The scene works it out
-//! each frame and hands it to the Leptos view (`app.rs`) only when it
-//! changes.
+//! What the HUD shows over the game: the wave and dance buttons, how many
+//! players are in the room, the door's notice and where the plates point.
+//! The scene works it out each frame and hands it to the Leptos view
+//! (`ui/hud.rs`) only when it changes.
 //!
 //! The buttons follow the server: a gesture is active once the server has
 //! sent it back (`ServerMsg::Gesture` reaches the sender too), never just
@@ -21,9 +21,21 @@ pub const GESTURE_GAP_MS: f64 = 600.0;
 /// One gesture button.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Button {
-    /// Shown in gold: the gesture is going on.
+    /// Stays down: the gesture is going on.
     pub active: bool,
     pub disabled: bool,
+}
+
+/// What the notice of a door says.
+// Book ch. 8 (hash maps): `Hash` with `Eq` lets a value be a key; the view
+// keys the notice's element by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DoorNotice {
+    /// The server is taking long to answer.
+    Opening,
+    /// It did not open. The number is the refusal's own
+    /// (`door::Refusals`), so the same door refused twice is two notices.
+    Refused(u32),
 }
 
 /// Everything the HUD view draws. Whole numbers only, so comparing two of
@@ -35,8 +47,11 @@ pub struct Hud {
     /// How much of the wave is left, in hundredths: the bar under the wave
     /// button drains from 100 to 0 over the wave's 3 seconds.
     pub wave_left: u8,
-    /// The "the door didn't open" notice shows.
-    pub door_refused: bool,
+    /// How many players are in your room, you included; `None` before the
+    /// first `Welcome`.
+    pub here: Option<u32>,
+    /// The door's notice, while it shows.
+    pub door: Option<DoorNotice>,
     /// Where the boat's hint points ("Click the boat to travel"), in CSS
     /// pixels, while the player is near the boat (M4 Task 10).
     pub boat_hint: Option<(i32, i32)>,

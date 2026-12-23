@@ -260,7 +260,11 @@ pub fn Tooltip(
 /// - `pressed` is for a button that stays down (a gesture, a filter).
 /// - `shortcut` goes to the tooltip and `aria-keyshortcuts`, never on the
 ///   button. The key itself is handled by the screen.
-/// - `stacked` puts the icon over the text, as the phone's HUD does.
+/// - `popup` is for a button that opens a window: whether it is open.
+/// - `name` replaces the text for screen readers, when it says less than the
+///   button shows (a badge); it starts with the same words.
+/// - `stacked` puts the icon over the text on a phone.
+/// - `children` goes over the button: a `Badge`, a `DrainBar`.
 #[component]
 pub fn Button(
     #[prop(into)] label: Signal<String>,
@@ -272,16 +276,20 @@ pub fn Button(
     #[prop(optional, into)] pressed: MaybeProp<bool>,
     #[prop(optional)] shortcut: Option<&'static str>,
     #[prop(optional)] tip: TipSide,
+    #[prop(optional, into)] popup: MaybeProp<bool>,
+    #[prop(optional, into)] name: MaybeProp<String>,
     #[prop(optional)] stacked: bool,
+    #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     let shape = if stacked { " ui-stacked" } else { "" };
     let inside = view! {
         {icon.map(|icon| view! { <Glyph icon=icon /> })}
         <span>{move || label.get()}</span>
+        {children.map(|children| children())}
     };
     let button = view! {
         <RawButton class=format!("ui-btn{}{shape}", kind.class()) on_press disabled busy pressed
-            shortcut>
+            shortcut popup name>
             {inside}
         </RawButton>
     };
@@ -321,6 +329,21 @@ pub fn IconButton(
     }
 }
 
+/// A small count on a button's corner. It is for the eye: the button's
+/// `name` says what is counted.
+#[component]
+pub fn Badge(children: Children) -> impl IntoView {
+    view! { <b class="ui-badge" aria-hidden="true">{children()}</b> }
+}
+
+/// The time left of what a button started, along its bottom: `left` goes
+/// from 100 to 0. It is for the eye: `aria-pressed` says it goes on.
+#[component]
+pub fn DrainBar(#[prop(into)] left: Signal<u8>) -> impl IntoView {
+    let width = move || format!("scaleX({:.2})", f64::from(left.get()) / 100.0);
+    view! { <i class="ui-drain" aria-hidden="true" style:transform=width></i> }
+}
+
 /// A press on a button: a busy one drops it, as it is still doing the last.
 fn press(busy: Signal<bool>, on_press: Callback<()>) {
     if !busy.get_untracked() {
@@ -337,6 +360,7 @@ fn RawButton(
     busy: Signal<bool>,
     pressed: MaybeProp<bool>,
     shortcut: Option<&'static str>,
+    #[prop(optional, into)] popup: MaybeProp<bool>,
     #[prop(optional, into)] name: MaybeProp<String>,
     children: Children,
 ) -> impl IntoView {
@@ -349,6 +373,8 @@ fn RawButton(
             aria-busy=move || busy.get().then_some("true")
             aria-disabled=move || busy.get().then_some("true")
             aria-pressed=move || pressed.get().map(|on| on.to_string())
+            aria-haspopup=move || popup.get().map(|_| "dialog")
+            aria-expanded=move || popup.get().map(|open| open.to_string())
             aria-keyshortcuts=shortcut
             on:click=move |_| press(busy, on_press)
         >
@@ -749,7 +775,7 @@ pub enum Mark {
 }
 
 impl Mark {
-    fn view(self) -> AnyView {
+    pub fn view(self) -> AnyView {
         match self {
             Mark::Icon(icon) => view! { <Glyph icon=icon /> }.into_any(),
             Mark::Loading => view! { <Loading /> }.into_any(),
@@ -758,15 +784,20 @@ impl Mark {
 }
 
 /// A short message over the game. Its role has a screen reader say it when
-/// it changes; `urgent` interrupts (a lost connection), the rest wait.
+/// it changes; `urgent` interrupts (a lost connection), the rest wait. A
+/// notice that comes and goes with its text needs `live=false`, inside an
+/// element with the role that is always on the page: a live region only
+/// speaks of changes made after it is there.
 #[component]
 pub fn Notice(
     #[prop(into)] mark: Signal<Mark>,
     #[prop(optional)] urgent: bool,
+    #[prop(default = true)] live: bool,
     children: Children,
 ) -> impl IntoView {
+    let role = if urgent { "alert" } else { "status" };
     view! {
-        <div class="ui-panel ui-notice" role=if urgent { "alert" } else { "status" }>
+        <div class="ui-panel ui-notice" role=live.then_some(role)>
             {move || mark.get().view()}
             <div>{children()}</div>
         </div>
@@ -1097,18 +1128,46 @@ mod tests {
     }
 
     #[test]
+    fn popup_button_says_whether_its_window_is_open() {
+        let button = |popup: Option<bool>| {
+            view! {
+                <Button label=text("Backpack") popup=popup name=text("Backpack, 2 to review")
+                    on_press=nothing()>
+                    <Badge>"2"</Badge>
+                </Button>
+            }
+            .to_html()
+        };
+        let open = button(Some(true));
+        assert_eq!(values(&open, "aria-haspopup"), ["dialog"]);
+        assert_eq!(values(&open, "aria-expanded"), ["true"]);
+        // The badge is hidden, so the name has to say the count.
+        assert_eq!(values(&open, "aria-label"), ["Backpack, 2 to review"]);
+        assert_eq!(values(&open, "aria-hidden"), ["true"]);
+        assert_eq!(values(&button(Some(false)), "aria-expanded"), ["false"]);
+        let plain = button(None);
+        assert!(values(&plain, "aria-haspopup").is_empty(), "{plain}");
+        assert!(values(&plain, "aria-expanded").is_empty(), "{plain}");
+    }
+
+    #[test]
     fn urgent_notice_interrupts() {
         let notice = |urgent: bool| {
             view! { <Notice mark=Mark::Loading urgent=urgent>"text"</Notice> }.to_html()
         };
         assert_eq!(values(&notice(true), "role"), ["alert"]);
         assert_eq!(values(&notice(false), "role"), ["status"]);
+        let html = view! { <Notice mark=Mark::Loading live=false>"text"</Notice> }.to_html();
+        assert!(values(&html, "role").is_empty(), "{html}");
     }
 
     /// `parts.css` without its comments.
     fn css() -> String {
-        include_str!("../../styles/parts.css")
-            .split("/*")
+        without_comments(include_str!("../../styles/parts.css"))
+    }
+
+    fn without_comments(css: &str) -> String {
+        css.split("/*")
             .enumerate()
             .map(|(i, part)| match i {
                 0 => part,
@@ -1118,25 +1177,32 @@ mod tests {
     }
 
     #[test]
-    fn parts_css_names_no_colour() {
-        let css = css();
-        for bad in [
-            "#",
-            "rgb(",
-            "rgba(",
-            "hsl",
-            " white;",
-            " black;",
-            "border-radius",
-        ] {
-            assert!(!css.contains(bad), "parts.css has {bad:?}");
-        }
-        // And every token it reads exists.
+    fn new_css_names_no_colour() {
+        // What `ui/hud.rs` and `app.rs` set on the elements themselves.
+        let set_in_rust = ["--x", "--y", "--half", "--sheet"];
+        let hud = without_comments(include_str!("../../styles/hud.css"));
         let tokens = include_str!("../../styles/tokens.css");
-        for name in css.split("var(").skip(1) {
-            let name = name.split([')', ',']).next().unwrap_or_default();
-            let own = format!("{name}:");
-            assert!(tokens.contains(&own) || css.contains(&own), "{name}");
+        for (file, css) in [("parts.css", css()), ("hud.css", hud)] {
+            for bad in [
+                "#",
+                "rgb(",
+                "rgba(",
+                "hsl",
+                " white;",
+                " black;",
+                "border-radius",
+            ] {
+                assert!(!css.contains(bad), "{file} has {bad:?}");
+            }
+            // And every token it reads exists.
+            for name in css.split("var(").skip(1) {
+                let name = name.split([')', ',']).next().unwrap_or_default();
+                let own = format!("{name}:");
+                assert!(
+                    tokens.contains(&own) || css.contains(&own) || set_in_rust.contains(&name),
+                    "{file}: {name}"
+                );
+            }
         }
     }
 

@@ -1,0 +1,278 @@
++++
+title = "Armazenamento analítico"
+npc = "Recenseador Honório Colunata"
+hello = [
+  "Conto cidades inteiras e nunca abro a mesma casa duas vezes.",
+  "Faça uma pergunta a um milhão de linhas e veja como é pouco o que se precisa ler.",
+]
+after = "Guarde o fato num lugar só. O resto dá para contar de novo."
+
+[techniques.store-by-column]
+name = "Guardar por coluna"
+desc = "Em relatórios de muitas linhas e poucos campos, guarde cada coluna junta e ordenada, para comprimir."
+
+[techniques.skip-by-layout]
+name = "Pular pelo arranjo"
+desc = "Particione e ordene os dados como eles são filtrados, para pastas e grupos inteiros não serem lidos."
+
+[techniques.give-data-an-owner]
+name = "Dar dono ao dado"
+desc = "Cada conjunto de dados tem quem responda pelo sentido, pelo formato e pela qualidade."
+
+[techniques.rebuild-from-the-record]
+name = "Reconstruir do registro"
+desc = "Trate cópias como derivadas: corrija a origem e troque a fatia, sem remendar a cópia."
++++
+
+# Linhas ou colunas
+
+- O banco da aplicação lê e grava poucas linhas inteiras por vez (**OLTP**, processamento de transações).
+- Um relatório lê poucas colunas de milhões de linhas (**OLAP**, processamento analítico).
+- Um **banco colunar** guarda cada coluna junta, e o relatório lê só o que pede.
+
+## ideia.md
+
+```md
+# Arrume os dados para a pergunta
+- Num arranjo por **linha**, os campos de um registro ficam juntos: bom para buscar ou mudar um pedido.
+- Num arranjo por **coluna**, os valores de um campo ficam juntos: somar uma coluna pula as outras.
+- Valores de uma coluna se parecem, então **comprimem** bem: um dicionário para palavras repetidas, ou "BR, 4 vezes" (run-length).
+- Ordenar os dados antes de gravar alonga as sequências.
+- O preço: remontar uma linha inteira toca muitos lugares, e mudar uma linha no lugar é caro.
+- Como um banco de linhas grava no disco está em Armazenamento (B-tree e LSM), em Algoritmos.
+```
+
+```panel
+kind = "table"
+title = "Dois arranjos"
+header = ["", "Linha", "Coluna"]
+rows = [
+  ["Bom em", "um registro, muitos campos", "muitos registros, poucos campos"],
+  ["Atualização", "barata", "cara"],
+  ["Uso típico", "a aplicação", "relatórios"],
+]
+```
+
+## Sequencias.java
+
+```java
+import java.util.*;
+
+public class Sequencias {
+    static int sequencias(List<String> coluna) {
+        int total = 0;
+        String anterior = null;
+        for (var valor : coluna) {
+            if (!valor.equals(anterior)) total++;
+            anterior = valor;
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        var pais = new ArrayList<>(List.of(
+            "BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"));
+        System.out.println("como chegou: " + sequencias(pais) + " sequências");
+        Collections.sort(pais);
+        System.out.println("ordenada:    " + sequencias(pais) + " sequências");
+    }
+}
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+8 = "Uma sequência nova só começa quando o valor muda."
+18 = "Valores iguais ficam lado a lado."
+```
+
+## incidente-edicoes.log
+
+{{quiz:c1-incident-1}}
+
+# Leia menos dos arquivos
+
+- Arquivos analíticos, como Parquet, são divididos em **row groups**, cada um com estatísticas por coluna.
+- Uma consulta pula os grupos e as pastas que não podem ter o que ela quer.
+- O jeito de gravar decide quanto dá para pular.
+
+## ideia.md
+
+```md
+# Pule antes de ler
+- O **particionamento** separa arquivos em pastas por uma coluna, muitas vezes a data: `vendas/dia=2026-03-17/`. Um filtro nessa coluna abre só as pastas dela.
+- Cada row group guarda o **mínimo e o máximo** das colunas. Se o valor procurado está fora do intervalo, o grupo não é lido.
+- O intervalo só ajuda quando valores parecidos foram gravados juntos.
+- Arquivos pequenos demais custam mais para listar e abrir do que para ler; um job que os **compacta** em maiores resolve.
+- Uma coluna com milhões de valores é uma chave de partição ruim: cria milhões de pastinhas.
+```
+
+## GruposDeLinhas.java
+
+```java
+import java.util.*;
+
+public class GruposDeLinhas {
+    static void buscar(String rotulo, int[][] grupos, int dia) {
+        int abertos = 0;
+        for (var grupo : grupos) {
+            int menor = Arrays.stream(grupo).min().getAsInt();
+            int maior = Arrays.stream(grupo).max().getAsInt();
+            if (dia >= menor && dia <= maior) abertos++;
+        }
+        System.out.println(rotulo + ": abriu " + abertos + " de " + grupos.length);
+    }
+
+    public static void main(String[] args) {
+        buscar("por dia   ", new int[][] {
+            {1, 4, 6, 9}, {11, 14, 17, 19}, {21, 23, 26, 29}}, 17);
+        buscar("misturados", new int[][] {
+            {1, 14, 26, 9}, {11, 4, 17, 29}, {21, 23, 6, 19}}, 17);
+    }
+}
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+9 = "O intervalo só diz que o valor pode estar lá."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-consulta.log
+
+{{quiz:c2-incident-1}}
+
+# Warehouse, lake e mesh
+
+- Um **data warehouse** recebe dados já moldados e conferidos.
+- Um **data lake** guarda arquivos crus de qualquer formato e deixa a leitura para quem vier.
+- **Data mesh** trata de quem é o dono do dado, não de onde ele fica.
+
+## ideia.md
+
+```md
+# Onde os analistas leem
+- **Warehouse**: o schema é conferido **na escrita**. As consultas são confiáveis; um formato novo exige mudar a carga primeiro.
+- **Lake**: armazenamento de objetos barato, schema aplicado **na leitura**. Entra qualquer coisa, e um campo mudado pode passar despercebido.
+- Um lake sem catálogo e sem dono vira um pântano: ninguém sabe o que um arquivo quer dizer.
+- **Lakehouse**: formatos de tabela como Apache Iceberg ou Delta Lake dão transações e schema a arquivos do lake.
+- **Data mesh**: cada domínio do negócio publica seus dados como um **produto**, com dono, sobre uma plataforma comum e com regras combinadas entre todos. É um jeito de organizar times.
+```
+
+```panel
+kind = "table"
+title = "Onde o schema é conferido"
+header = ["Lugar", "Conferido", "Risco"]
+rows = [
+  ["Warehouse", "na escrita", "demora a receber o novo"],
+  ["Lake", "na leitura", "dado ruim descoberto tarde"],
+  ["Lakehouse", "na escrita, sobre arquivos", "mais uma camada a operar"],
+]
+```
+
+## ArquivosCrus.java
+
+```java
+import java.util.*;
+
+public class ArquivosCrus {
+    public static void main(String[] args) {
+        var arquivos = List.of(
+            "pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50");
+        int soma = 0;
+        for (var linha : arquivos)
+            for (var par : linha.split(";"))
+                if (par.startsWith("total="))
+                    soma += Integer.parseInt(par.substring(6));
+        System.out.println("pedidos: " + arquivos.size() + ", total: " + soma);
+    }
+}
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+6 = "O terceiro arquivo foi gravado com o campo renomeado."
+11 = "Nada falha; a soma só fica menor."
+```
+
+## incidente-pastas.log
+
+{{quiz:c3-incident-1}}
+
+# Registro e derivado
+
+- O **sistema de registro** guarda o fato primeiro; o resto é **derivado** dele.
+- Dado derivado pode ser jogado fora e construído de novo.
+- Um job que troca a sua fatia pode rodar duas vezes sem dano.
+
+## ideia.md
+
+```md
+# Um lugar diz o que é verdade
+- Para cada fato, dê nome ao **sistema de registro**: o banco de pedidos para pedidos, o ledger para dinheiro.
+- Tabelas do warehouse, índices de busca, caches e relatórios são **derivados**. Podem atrasar, e nunca corrigem a origem.
+- Como dá para reconstruí-los, guarde a entrada crua e o código que a transforma.
+- Um job em lote que falha roda de novo. Se ele **substitui** a fatia que produz (um dia, um mês), a segunda execução dá o mesmo resultado.
+- Manter uma cópia derivada atualizada evento a evento está em Logs, CDC e processamento de streams.
+```
+
+## Reexecucao.java
+
+```java
+import java.util.*;
+
+public class Reexecucao {
+    public static void main(String[] args) {
+        var registros = List.of(30, 20);
+        var anexado = new ArrayList<Integer>();
+        var trocado = new ArrayList<Integer>();
+        for (int vez = 1; vez <= 2; vez++) {
+            anexado.addAll(registros);
+            trocado.clear();
+            trocado.addAll(registros);
+        }
+        System.out.println("anexando:  " + anexado);
+        System.out.println("trocando:  " + trocado);
+    }
+}
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+8 = "O mesmo dia é processado duas vezes."
+10 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```panel
+kind = "flow"
+title = "Do registro ao relatório"
+caption = "Os dados andam num sentido só."
+steps = [
+  "sistema de registro",
+  "cópia crua",
+  "transformação",
+  "tabela derivada",
+  "relatório",
+]
+```
+
+## incidente-correcao.log
+
+{{quiz:c4-incident-1}}
