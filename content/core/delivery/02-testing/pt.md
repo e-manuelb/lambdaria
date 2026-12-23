@@ -293,7 +293,7 @@ steps = [
 
 # O consumidor escreve o contrato
 
-- O teste do consumidor roda contra um substituto do provedor e grava o que enviou e o que leu: esse arquivo é o contrato.
+- O teste do consumidor roda contra um substituto do provedor; o pedido esperado e a resposta que ele declara precisar vão para um arquivo: esse é o contrato.
 - O build do provedor reproduz cada pedido gravado contra o código real e compara as respostas.
 - Um matcher diz quão rígida é a comparação: o valor exato ou só o tipo.
 

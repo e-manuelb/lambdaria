@@ -293,7 +293,7 @@ steps = [
 
 # The consumer writes the contract
 
-- The consumer's test runs against a stand-in for the provider and records what it sent and what it read: that file is the contract.
+- The consumer's test runs against a stand-in for the provider; the request it expects and the response it declares it needs go into a file: that is the contract.
 - The provider's build replays each recorded request against its real code and compares the answers.
 - A matcher says how strict the comparison is: the exact value, or only the type.
 
