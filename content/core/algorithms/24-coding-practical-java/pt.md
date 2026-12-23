@@ -858,7 +858,7 @@ async function emUmaThread(guardaCopia: boolean): Promise<number> {
       total = visto + 1;
     } else {
       await ceder();
-      total += 1; // le e escreve sem await no meio
+      total += 1; // lê e escreve sem await no meio
     }
   }
   await Promise.all(Array.from({ length: 1000 }, somar));
@@ -1210,7 +1210,7 @@ class Balde {
     this.#ultimo = relogio();
   }
 
-  tentar(): boolean { // repoe e gasta, sem await
+  tentar(): boolean { // repõe e gasta, sem await
     const agora = this.#relogio();
     const ganho = (agora - this.#ultimo) * this.#porMs;
     this.#fichas = Math.min(this.#capacidade, this.#fichas + ganho);
@@ -1221,7 +1221,7 @@ class Balde {
   }
 }
 
-let agora = 0; // relogio falso
+let agora = 0; // relógio falso
 const balde = new Balde(5, 2, () => agora);
 
 // P = passou, x = 429
@@ -1693,7 +1693,7 @@ type Acordar = () => void;
 class FilaLimitada<T> {
   readonly #itens: T[] = [];
   readonly #capacidade: number;
-  // duas salas de espera: cada uma guarda quem esta dormindo
+  // duas salas de espera: cada uma guarda quem está dormindo
   readonly #produtores: Acordar[] = [];
   readonly #consumidores: Acordar[] = [];
 
@@ -1727,7 +1727,7 @@ class FilaLimitada<T> {
 
 const fila = new FilaLimitada<string>(1);
 const dorminhoco = fila.tirar(); // fila vazia: ele dorme
-void fila.colocar("A"); // acorda, mas ele ainda nao rodou
+void fila.colocar("A"); // acorda, mas ele ainda não rodou
 const furao = fila.tirar(); // fura a fila e leva o A
 void fila.colocar("B");
 console.log("furao:", await furao, "| dorminhoco:", await dorminhoco);
@@ -2118,7 +2118,7 @@ type Oferta = { loja: string; centavos: number };
 
 async function cotar(loja: string, centavos: number, ms: number,
   signal: AbortSignal, falha = false): Promise<Oferta> {
-  // o sinal chega na propria espera, e a espera para
+  // o sinal chega na própria espera, e a espera para
   await dormir(ms, undefined, { signal });
   if (falha) throw new Error("503");
   return { loja, centavos };
@@ -2144,7 +2144,7 @@ const melhor = ofertas
   .toSorted((a, b) => a.centavos - b.centavos)[0];
 console.log("melhor:", melhor?.loja);
 
-// uma corrida so encerra a espera: quem perdeu continua
+// uma corrida só encerra a espera: quem perdeu continua
 const atrasada = dormir(200, "tarde").then((valor) => {
   console.log("rodou mesmo assim:", valor);
 });
@@ -2527,7 +2527,7 @@ function buscarUmaVez(id: string): Promise<string> {
 
 async function ingenua(id: string): Promise<string> {
   const pendente = emVoo.get(id); // confere...
-  await dormir(10); // um log, digamos: os outros conferem tambem
+  await dormir(10); // um log, digamos: os outros conferem também
   if (pendente) return pendente;
   const nova = carregar(id); // ...e age depois
   emVoo.set(id, nova);
