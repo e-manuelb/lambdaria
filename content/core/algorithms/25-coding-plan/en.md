@@ -207,6 +207,46 @@ reviews on days 3 and 10
 9 = "One review at 3 days and another at 10."
 ```
 
+```go name=plan.go
+package main
+
+import "fmt"
+
+const (
+	minNew    = 40 // estimate
+	minReview = 15 // estimate
+)
+
+func plan(name string, problems, weeks int) {
+	fresh := (problems + weeks - 1) / weeks // per week
+	reviews := fresh * 2                    // 3 and 10 days
+	minutes := fresh*minNew + reviews*minReview
+	fmt.Printf("%-9s %d new + %d rev = %.1f h/week\n",
+		name, fresh, reviews, float64(minutes)/60)
+}
+
+func main() {
+	// weeks of new problems (+1 of review)
+	plan("core", 78, 9)
+	plan("full", 122, 14)
+	plan("light", 78, 14)
+	day := 0 // solved today
+	fmt.Println("reviews on days", day+3, "and", day+10)
+}
+```
+
+```output
+core      9 new + 18 rev = 10.5 h/week
+full      9 new + 18 rev = 10.5 h/week
+light     6 new + 12 rev = 7.0 h/week
+reviews on days 3 and 10
+```
+
+```notes
+11 = "Rounds up: 78 in 9 weeks gives 9 per week, not 8."
+12 = "One review at 3 days and another at 10."
+```
+
 ## incidente-semana.log
 
 {{quiz:c3-incident-1}}

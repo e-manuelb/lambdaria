@@ -241,6 +241,106 @@ ordem: [3, 4]
 42 = "Cheio: sai o nó logo depois da cabeça, o menos recente."
 ```
 
+```go name=lru.go
+package main
+
+import "fmt"
+
+type No struct {
+	chave, valor int
+	ant, prox    *No
+}
+
+type Lru struct {
+	capacidade int
+	indice     map[int]*No
+	// sentinelas: nunca guardam dado
+	inicio, fim *No
+}
+
+func NovoLru(capacidade int) *Lru {
+	if capacidade <= 0 {
+		panic("capacidade > 0")
+	}
+	inicio, fim := &No{}, &No{}
+	inicio.prox, fim.ant = fim, inicio
+	return &Lru{capacidade, map[int]*No{}, inicio, fim}
+}
+
+func soltar(n *No) {
+	n.ant.prox = n.prox
+	n.prox.ant = n.ant
+}
+
+func (l *Lru) porNoFim(n *No) {
+	n.ant, n.prox = l.fim.ant, l.fim
+	l.fim.ant.prox = n
+	l.fim.ant = n
+}
+
+func (l *Lru) Get(chave int) (int, bool) {
+	n, ok := l.indice[chave]
+	if !ok {
+		return 0, false
+	}
+	soltar(n)
+	l.porNoFim(n)
+	return n.valor, true
+}
+
+func (l *Lru) Put(chave, valor int) {
+	if n, ok := l.indice[chave]; ok {
+		n.valor = valor
+		soltar(n)
+		l.porNoFim(n)
+		return
+	}
+	if len(l.indice) == l.capacidade {
+		velho := l.inicio.prox
+		soltar(velho)
+		delete(l.indice, velho.chave)
+	}
+	n := &No{chave: chave, valor: valor}
+	l.indice[chave] = n
+	l.porNoFim(n)
+}
+
+func (l *Lru) Chaves() []int {
+	var chaves []int
+	for n := l.inicio.prox; n != l.fim; n = n.prox {
+		chaves = append(chaves, n.chave)
+	}
+	return chaves
+}
+
+func main() {
+	cache := NovoLru(2)
+	cache.Put(1, 1)
+	cache.Put(2, 2)
+	fmt.Println(cache.Get(1))
+	cache.Put(3, 3) // descarta a 2
+	fmt.Println(cache.Get(2))
+	cache.Put(4, 4) // descarta a 1
+	fmt.Println(cache.Get(1))
+	fmt.Println("ordem:", cache.Chaves())
+}
+```
+
+```output
+1 true
+0 false
+0 false
+ordem: [3 4]
+```
+
+```notes
+21 = "No início, o menos recente; no fim, o mais recente."
+26 = "`ant` é o motivo de a lista ser dupla."
+37 = "Get também escreve: não é thread-safe."
+10 = "`container/list` tem `PushFront`, `MoveToFront`, `MoveToBack` e `Back`."
+55 = "Cheio: sai o menos recente."
+```
+
 ```panel
 kind = "table"
 title = "Na mão x biblioteca"
@@ -477,6 +577,116 @@ contas próprias: 8000
 
 {{quiz:c2-incident-2}}
 
+# O ++ que perde contas {track=go}
+
+- `n++` é ler, somar e gravar; goroutines que o dividem perdem somas sem erro nenhum.
+- Protejo o valor com `sync.Mutex`, uso `atomic.Int64` ou dou a cada goroutine a sua parcial.
+- Teste que passou não prova nada: rodo com `-race` e digo qual é a invariante.
+
+## ideia.md
+
+```md
+# Três passos que parecem um
+`n++` é ler, somar e gravar.
+Duas goroutines leem o mesmo valor e uma soma some, **sem panic**.
+- `go run -race` e `go test -race` acusam acesso sem sincronização que aconteceu de fato naquela execução.
+- Um `Load` atômico seguido de um `Store` atômico continua sendo duas operações.
+- `Add` faz os três passos como um só.
+```
+
+## contadores.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+const operarios, cada = 8, 1000
+
+func rodar(somar func()) {
+	var wg sync.WaitGroup
+	for range operarios {
+		wg.Go(func() {
+			for range cada {
+				somar()
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func semTrava() int64 {
+	var total atomic.Int64
+	var leram, fim sync.WaitGroup
+	leram.Add(operarios)
+	for range operarios {
+		fim.Go(func() {
+			visto := total.Load() // le
+			leram.Done()
+			leram.Wait()           // todas leem antes de escrever
+			total.Store(visto + 1) // escreve
+		})
+	}
+	fim.Wait()
+	return total.Load()
+}
+
+func main() {
+	fmt.Println("ler e depois gravar:", semTrava())
+
+	var mu sync.Mutex
+	comum := 0
+	rodar(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		comum++
+	})
+	fmt.Println("mutex:", comum)
+
+	var total atomic.Int64
+	rodar(func() { total.Add(1) })
+	fmt.Println("Add atomico:", total.Load())
+
+	parciais := make([]int, operarios)
+	var wg sync.WaitGroup
+	for w := range operarios {
+		wg.Go(func() {
+			for range cada {
+				parciais[w]++ // so w mexe nesta posicao
+			}
+		})
+	}
+	wg.Wait()
+	soma := 0
+	for _, t := range parciais {
+		soma += t
+	}
+	fmt.Println("parciais:", soma)
+}
+```
+
+```output
+ler e depois gravar: 1
+mutex: 8000
+Add atomico: 8000
+parciais: 8000
+```
+
+```notes
+29 = "Cada chamada é atômica; o par não é."
+31 = "Força a intercalação ruim, então a perda aparece em toda execução."
+14 = "`wg.Go` inicia a goroutine e a conta: Go 1.25+."
+60 = "Nada é dividido enquanto rodam; a soma vem depois do `Wait`."
+```
+
+## incidente-metricas.log
+
+{{quiz:c2-incident-3}}
+
 # O tempo que o teste controla
 
 - Token bucket repõe na hora do pedido, tempo vezes taxa com teto na capacidade, e repor e gastar ficam no mesmo synchronized.
@@ -659,6 +869,102 @@ t=60,5s PPPPPxx
 ## incidente-relogio.log
 
 {{quiz:c3-incident-2}}
+
+# O tempo que o teste controla {track=go}
+
+- Um token bucket repõe na hora do pedido, tempo passado vezes a taxa, limitado à capacidade; repor e gastar usam o mesmo mutex.
+- `time.Now` traz uma leitura monotônica, então `Sub` é seguro quando o relógio de parede é ajustado.
+- Injeto o relógio como `func() time.Time`, para o teste avançar o tempo sem dormir.
+
+## ideia.md
+
+```md
+# Um balde que enche com o tempo
+Há ficha, ou você espera.
+- **Capacidade** é a maior rajada; **taxa** é o ritmo médio.
+- Reposição preguiçosa: no pedido, some tempo × taxa, limitado à capacidade. Nenhuma goroutine enche o balde.
+- O relógio é uma função passada ao construtor.
+- Um TTL (Time To Live) guarda o prazo junto do valor e o confere na leitura.
+```
+
+## balde.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Balde struct {
+	mu               sync.Mutex
+	capacidade, taxa float64
+	fichas           float64
+	ultimo           time.Time
+	agora            func() time.Time // injetado
+}
+
+func NovoBalde(capacidade, taxa float64,
+	agora func() time.Time) *Balde {
+	return &Balde{capacidade: capacidade, taxa: taxa,
+		fichas: capacidade, ultimo: agora(), agora: agora}
+}
+
+func (b *Balde) Pegar() bool { // repoe e gasta
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t := b.agora()
+	ganho := t.Sub(b.ultimo).Seconds() * b.taxa
+	b.fichas = min(b.capacidade, b.fichas+ganho)
+	b.ultimo = t
+	if b.fichas < 1 {
+		return false
+	}
+	b.fichas--
+	return true
+}
+
+func (b *Balde) Pedidos(n int) string { // P, x = 429
+	var saida strings.Builder
+	for range n {
+		if b.Pegar() {
+			saida.WriteByte('P')
+		} else {
+			saida.WriteByte('x')
+		}
+	}
+	return saida.String()
+}
+
+func main() {
+	relogio := time.Unix(0, 0) // relogio falso
+	b := NovoBalde(5, 2, func() time.Time { return relogio })
+	fmt.Println("t=0s   ", b.Pedidos(7))
+	relogio = relogio.Add(500 * time.Millisecond)
+	fmt.Println("t=0.5s ", b.Pedidos(2))
+	relogio = relogio.Add(60 * time.Second)
+	fmt.Println("t=60.5s", b.Pedidos(7))
+}
+```
+
+```output
+t=0s    PPPPPxx
+t=0.5s  Px
+t=60.5s PPPPPxx
+```
+
+```notes
+15 = "O programa real passa `time.Now`; o teste passa o dele."
+24 = "Repor e gastar acontecem sob o mesmo lock."
+29 = "A capacidade é o teto: 60 s parado não vale mais que 5."
+```
+
+## incidente-relogio.log
+
+{{quiz:c3-incident-3}}
 
 # Esperar sem gastar CPU: a fila bloqueante
 
@@ -945,6 +1251,122 @@ soma: 5050
 
 {{quiz:c4-trap-2}}
 
+# Uma fila que faz esperar {track=go}
+
+- Um mutex e dois `sync.Cond`: quem coloca espera vaga, quem tira espera item.
+- `Wait` solta o lock enquanto dorme, e eu o chamo dentro de um `for`, nunca de um `if`.
+- Um channel com buffer já é uma fila bloqueante; uma requisição usa `select` para não travar para sempre.
+
+## ideia.md
+
+```md
+# Um lock, duas salas de espera
+Um balcão que cabe 2 bandejas: a porta é o mutex, e cada banco é um Cond.
+- `Wait` solta o lock e o pega de volta antes de retornar.
+- Ao acordar, confira a condição de novo: outra goroutine pode ter chegado antes.
+- `defer q.mu.Unlock()` solta o lock mesmo com panic.
+- `select` com um caso `default` recusa na hora em vez de esperar.
+```
+
+## fila_limitada.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+type Fila struct {
+	mu               sync.Mutex
+	temVaga, temItem *sync.Cond
+	itens            []int
+	capacidade       int
+}
+
+func NovaFila(capacidade int) *Fila {
+	q := &Fila{capacidade: capacidade}
+	q.temVaga = sync.NewCond(&q.mu)
+	q.temItem = sync.NewCond(&q.mu)
+	return q
+}
+
+func (q *Fila) Colocar(item int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.itens) == q.capacidade {
+		q.temVaga.Wait()
+	}
+	q.itens = append(q.itens, item)
+	q.temItem.Signal()
+}
+
+func (q *Fila) Tirar() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.itens) == 0 {
+		q.temItem.Wait()
+	}
+	item := q.itens[0]
+	q.itens = q.itens[1:]
+	q.temVaga.Signal()
+	return item
+}
+
+func main() {
+	q := NovaFila(3)
+	q.Colocar(1)
+	q.Colocar(2)
+	q.Tirar()
+	q.Colocar(3)
+	q.Colocar(4)
+	fmt.Println("fifo:", q.Tirar(), q.Tirar(), q.Tirar())
+
+	ch := make(chan string, 1) // a versao pronta
+	ch <- "a"
+	enviado := make(chan struct{})
+	go func() {
+		ch <- "b"
+		close(enviado)
+	}()
+	select {
+	case <-enviado:
+		fmt.Println("produtor: terminou")
+	case <-time.After(200 * time.Millisecond):
+		fmt.Println("produtor: ainda bloqueado")
+	}
+	fmt.Println("tirou:", <-ch)
+	<-enviado
+
+	select {
+	case ch <- "c":
+		fmt.Println("aceito")
+	default:
+		fmt.Println("cheia: recusar com 429")
+	}
+}
+```
+
+```output
+fifo: 2 3 4
+produtor: ainda bloqueado
+tirou: a
+cheia: recusar com 429
+```
+
+```notes
+19 = "Duas salas de espera, uma porta: as duas usam o mesmo mutex."
+26 = "Acordar não garante vaga: outra goroutine pode ter furado a fila."
+30 = "Um item novo: acordar UM consumidor basta."
+71 = "Channel cheio: roda o caso `default` em vez de bloquear."
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-3}}
+
 # Prazo que solta a thread
 
 - Fan-out vai num executor próprio, nunca no commonPool, com completeOnTimeout por chamada e no total, e Optional.empty() como reserva.
@@ -1154,6 +1576,109 @@ melhor: Rapidex
 16 = "Passou de 300 ms, a chamada aguardada é cancelada e sai `TimeoutError`."
 19 = "Fornecedor lento ou quebrado vira oferta vazia."
 23 = "As três chamadas rodam ao mesmo tempo."
+```
+
+# O prazo viaja no contexto {track=go}
+
+- Um `context.WithTimeout` dividido pelo fan-out dá a todas as chamadas o mesmo prazo.
+- O prazo só avisa: cada chamada precisa olhar `ctx.Done()` ou repassar o `ctx`.
+- A chamada que falha ou estoura vira oferta vazia, então uma loja lenta não derruba a resposta.
+
+## ideia.md
+
+```md
+# Cancelar é cooperativo
+- O contexto não mata goroutine: ele fecha o channel `Done`.
+- `http.NewRequestWithContext` e `db.QueryContext` olham esse aviso por você.
+- Um laço ou um `time.Sleep` seu não olha.
+- `defer cancel()` libera o timer assim que você sai.
+- Fan-out ("chamar três serviços e juntar") precisa de um fallback por chamada.
+```
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-3}}
+
+## cotacao.go
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type Preco struct {
+	Loja     string
+	Centavos int
+}
+
+func loja(ctx context.Context, nome string, centavos int,
+	espera time.Duration, falha bool) (Preco, error) {
+	select {
+	case <-time.After(espera):
+	case <-ctx.Done():
+		fmt.Println(nome, "desistiu:", ctx.Err())
+		return Preco{}, ctx.Err()
+	}
+	if falha {
+		return Preco{}, errors.New("503")
+	}
+	return Preco{nome, centavos}, nil
+}
+
+func main() {
+	chamadas := []struct {
+		nome     string
+		centavos int
+		espera   time.Duration
+		falha    bool
+	}{
+		{"Rapidex", 2590, 80 * time.Millisecond, false},
+		{"Cheapo", 1990, 5 * time.Second, false},
+		{"Flaky", 1500, 50 * time.Millisecond, true},
+	}
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 300*time.Millisecond)
+	defer cancel()
+
+	ofertas := make([]*Preco, len(chamadas))
+	var wg sync.WaitGroup
+	for i, c := range chamadas {
+		wg.Go(func() {
+			p, err := loja(ctx, c.nome, c.centavos,
+				c.espera, c.falha)
+			if err == nil {
+				ofertas[i] = &p
+			} // senao, o fallback: nenhuma oferta
+		})
+	}
+	wg.Wait()
+
+	var melhor *Preco
+	for _, p := range ofertas {
+		if p != nil && (melhor == nil || p.Centavos < melhor.Centavos) {
+			melhor = p
+		}
+	}
+	fmt.Println("melhor:", melhor.Loja)
+}
+```
+
+```output
+Cheapo desistiu: context deadline exceeded
+melhor: Rapidex
+```
+
+```notes
+20 = "É isto que faz a chamada parar: ela mesma olha o prazo."
+43 = "Libera o timer mesmo quando todos respondem cedo."
+52 = "Cada goroutine grava só a sua posição."
+56 = "Volta por volta de 300 ms: a chamada lenta desistiu."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -1371,3 +1896,102 @@ respostas: {'cliente-42'}
 ## incidente-replicas.log
 
 {{quiz:c6-incident-2}}
+
+# A fundo: caches, estouros de manada e instâncias {track=go}
+
+- Num LRU até o `Get` escreve, então um `sync.RWMutex` não ajuda; dividir em partes troca a ordem exata por menos contenção.
+- Contra o estouro de manada, o primeiro a chegar registra a carga da chave e os outros esperam num channel.
+- Com várias instâncias, um limite em memória é um limite por cópia: ele vai para o Redis ou o gateway.
+
+## variantes.md
+
+```md
+# Tornando o LRU thread-safe
+- **Um mutex**: correto, e toda goroutine entra na fila dele.
+- **Sharding** (vários LRUs menores) reduz a contenção, mas só aproxima a ordem global.
+- **Single flight**: uma carga em andamento por chave; fechar um channel acorda todos os que esperam nele.
+- Lei de Little, L = λ × W: uma fila de 1.000 itens com consumidor a 200 itens/s faz o último esperar cerca de 5 s.
+```
+
+## incidente-replicas.log
+
+{{quiz:c6-incident-3}}
+
+## single_flight.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type chamada struct {
+	pronto chan struct{}
+	valor  string
+}
+
+var (
+	mu    sync.Mutex
+	emVoo = map[string]*chamada{}
+	idas  atomic.Int64
+)
+
+func carregar(chave string) string { // banco lento
+	idas.Add(1)
+	time.Sleep(300 * time.Millisecond)
+	return "cliente-" + chave
+}
+
+func buscar(chave string) string {
+	mu.Lock()
+	c, esperando := emVoo[chave]
+	if !esperando {
+		c = &chamada{pronto: make(chan struct{})}
+		emVoo[chave] = c
+	}
+	mu.Unlock()
+	if esperando {
+		<-c.pronto
+		return c.valor
+	}
+	defer func() {
+		mu.Lock()
+		delete(emVoo, chave)
+		mu.Unlock()
+		close(c.pronto)
+	}()
+	c.valor = carregar(chave)
+	return c.valor
+}
+
+func main() {
+	largada := make(chan struct{})
+	respostas := make([]string, 50)
+	var wg sync.WaitGroup
+	for i := range respostas {
+		wg.Go(func() {
+			<-largada
+			respostas[i] = buscar("42")
+		})
+	}
+	close(largada)
+	wg.Wait()
+	fmt.Println("pedidos: 50, idas ao banco:", idas.Load())
+	fmt.Println("primeiro e ultimo:", respostas[0], respostas[49])
+}
+```
+
+```output
+pedidos: 50, idas ao banco: 1
+primeiro e ultimo: cliente-42 cliente-42
+```
+
+```notes
+29 = "Procurar e registrar acontecem sob um só lock."
+36 = "Receber de um channel fechado retorna na hora, para qualquer número de esperadores."
+45 = "Só o primeiro carrega, fora do lock."
+```

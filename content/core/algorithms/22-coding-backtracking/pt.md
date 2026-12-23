@@ -142,7 +142,7 @@ func subconjuntos(nums []int) [][]int {
 	var caminho []int
 	var andar func(inicio int)
 	andar = func(inicio int) {
-		saida = append(saida, slices.Clone(caminho)) // cópia
+		saida = append(saida, slices.Clone(caminho)) // copia
 		for i := inicio; i < len(nums); i++ {
 			caminho = append(caminho, nums[i]) // escolhe
 			andar(i + 1)                       // explora
@@ -511,7 +511,7 @@ package main
 
 import "fmt"
 
-// devolve soluções e nós visitados
+// devolve solucoes e nos visitados
 func colocar(n, linha, cols, d1, d2 int) (int, int) {
 	if linha == n {
 		return 1, 1
@@ -535,18 +535,18 @@ func colocar(n, linha, cols, d1, d2 int) (int, int) {
 func main() {
 	for n := 4; n <= 8; n++ {
 		solucoes, nos := colocar(n, 0, 0, 0, 0)
-		fmt.Printf("n=%d: %d soluções, %d nós\n",
+		fmt.Printf("n=%d: %d solucoes, %d nos\n",
 			n, solucoes, nos)
 	}
 }
 ```
 
 ```output
-n=4: 2 soluções, 17 nós
-n=5: 10 soluções, 54 nós
-n=6: 4 soluções, 153 nós
-n=7: 40 soluções, 552 nós
-n=8: 92 soluções, 2057 nós
+n=4: 2 solucoes, 17 nos
+n=5: 10 solucoes, 54 nos
+n=6: 4 solucoes, 153 nos
+n=7: 40 solucoes, 552 nos
+n=8: 92 solucoes, 2057 nos
 ```
 
 ```notes

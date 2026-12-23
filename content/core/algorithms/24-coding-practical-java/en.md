@@ -241,6 +241,106 @@ order: [3, 4]
 42 = "Full: the node right after the head leaves, the least recent."
 ```
 
+```go name=lru.go
+package main
+
+import "fmt"
+
+type Node struct {
+	key, value int
+	prev, next *Node
+}
+
+type Lru struct {
+	capacity int
+	index    map[int]*Node
+	// sentinels: never hold data
+	head, tail *Node
+}
+
+func NewLru(capacity int) *Lru {
+	if capacity <= 0 {
+		panic("capacity > 0")
+	}
+	head, tail := &Node{}, &Node{}
+	head.next, tail.prev = tail, head
+	return &Lru{capacity, map[int]*Node{}, head, tail}
+}
+
+func unlink(n *Node) {
+	n.prev.next = n.next
+	n.next.prev = n.prev
+}
+
+func (l *Lru) addLast(n *Node) {
+	n.prev, n.next = l.tail.prev, l.tail
+	l.tail.prev.next = n
+	l.tail.prev = n
+}
+
+func (l *Lru) Get(key int) (int, bool) {
+	n, ok := l.index[key]
+	if !ok {
+		return 0, false
+	}
+	unlink(n)
+	l.addLast(n)
+	return n.value, true
+}
+
+func (l *Lru) Put(key, value int) {
+	if n, ok := l.index[key]; ok {
+		n.value = value
+		unlink(n)
+		l.addLast(n)
+		return
+	}
+	if len(l.index) == l.capacity {
+		eldest := l.head.next
+		unlink(eldest)
+		delete(l.index, eldest.key)
+	}
+	n := &Node{key: key, value: value}
+	l.index[key] = n
+	l.addLast(n)
+}
+
+func (l *Lru) Keys() []int {
+	var keys []int
+	for n := l.head.next; n != l.tail; n = n.next {
+		keys = append(keys, n.key)
+	}
+	return keys
+}
+
+func main() {
+	cache := NewLru(2)
+	cache.Put(1, 1)
+	cache.Put(2, 2)
+	fmt.Println(cache.Get(1))
+	cache.Put(3, 3) // evicts 2
+	fmt.Println(cache.Get(2))
+	cache.Put(4, 4) // evicts 1
+	fmt.Println(cache.Get(1))
+	fmt.Println("order:", cache.Keys())
+}
+```
+
+```output
+1 true
+0 false
+0 false
+order: [3 4]
+```
+
+```notes
+21 = "Head side: least recent. Tail side: most recent."
+26 = "`prev` is why the list is doubly linked."
+37 = "Get also writes, so it is not thread-safe."
+10 = "`container/list` has `PushFront`, `MoveToFront`, `MoveToBack` and `Back`."
+55 = "Full: the least recent leaves."
+```
+
 ```panel
 kind = "table"
 title = "By hand vs the library"
@@ -477,6 +577,116 @@ own tallies: 8000
 
 {{quiz:c2-incident-2}}
 
+# The ++ that loses counts {track=go}
+
+- `n++` is read, add and write; goroutines that share it lose additions without any error.
+- I protect the value with a `sync.Mutex`, use `atomic.Int64`, or give each goroutine its own tally.
+- A test that passed proves nothing: I run it with `-race` and name the invariant.
+
+## ideia.md
+
+```md
+# Three steps that look like one
+`n++` is read, add and write.
+Two goroutines read the same value and one addition vanishes, **with no panic**.
+- `go run -race` and `go test -race` report unsynchronized access that really happened in that run.
+- An atomic `Load` followed by an atomic `Store` is still two operations.
+- `Add` does the three steps as one.
+```
+
+## counters.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+const workers, each = 8, 1000
+
+func run(add func()) {
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for range each {
+				add()
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func unlocked() int64 {
+	var total atomic.Int64
+	var read, done sync.WaitGroup
+	read.Add(workers)
+	for range workers {
+		done.Go(func() {
+			seen := total.Load() // read
+			read.Done()
+			read.Wait()           // all read before any write
+			total.Store(seen + 1) // write
+		})
+	}
+	done.Wait()
+	return total.Load()
+}
+
+func main() {
+	fmt.Println("load, then store:", unlocked())
+
+	var mu sync.Mutex
+	plain := 0
+	run(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		plain++
+	})
+	fmt.Println("mutex:", plain)
+
+	var total atomic.Int64
+	run(func() { total.Add(1) })
+	fmt.Println("atomic add:", total.Load())
+
+	tallies := make([]int, workers)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			for range each {
+				tallies[w]++ // only w touches this slot
+			}
+		})
+	}
+	wg.Wait()
+	sum := 0
+	for _, t := range tallies {
+		sum += t
+	}
+	fmt.Println("own tallies:", sum)
+}
+```
+
+```output
+load, then store: 1
+mutex: 8000
+atomic add: 8000
+own tallies: 8000
+```
+
+```notes
+29 = "Each call is atomic; the pair is not."
+31 = "Forces the bad interleaving, so the loss shows on every run."
+14 = "`wg.Go` starts the goroutine and counts it: Go 1.25+."
+60 = "No sharing while they run; the sum happens after `Wait`."
+```
+
+## incidente-metricas.log
+
+{{quiz:c2-incident-3}}
+
 # The time the test controls
 
 - A token bucket refills at request time, time times rate capped at the capacity; refilling and spending share one synchronized.
@@ -659,6 +869,102 @@ t=60.5s PPPPPxx
 ## incidente-relogio.log
 
 {{quiz:c3-incident-2}}
+
+# The time the test controls {track=go}
+
+- A token bucket refills at request time, elapsed time times rate, capped at the capacity; refilling and spending share one mutex.
+- `time.Now` carries a monotonic reading, so `Sub` is safe when the wall clock is adjusted.
+- I inject the clock as a `func() time.Time`, so the test advances time without sleeping.
+
+## ideia.md
+
+```md
+# A bucket that fills with time
+There is a token, or you wait.
+- **Capacity** is the largest burst; **rate** is the average pace.
+- Lazy refill: on a request, add time × rate, capped at capacity. No goroutine fills the bucket.
+- The clock is a function passed to the constructor.
+- A TTL (Time To Live) keeps the deadline next to the value and checks it on read.
+```
+
+## bucket.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Bucket struct {
+	mu             sync.Mutex
+	capacity, rate float64
+	tokens         float64
+	last           time.Time
+	now            func() time.Time // injected
+}
+
+func NewBucket(capacity, rate float64,
+	now func() time.Time) *Bucket {
+	return &Bucket{capacity: capacity, rate: rate,
+		tokens: capacity, last: now(), now: now}
+}
+
+func (b *Bucket) TryTake() bool { // refills and spends
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t := b.now()
+	gained := t.Sub(b.last).Seconds() * b.rate
+	b.tokens = min(b.capacity, b.tokens+gained)
+	b.last = t
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
+func (b *Bucket) Requests(n int) string { // P, x = 429
+	var out strings.Builder
+	for range n {
+		if b.TryTake() {
+			out.WriteByte('P')
+		} else {
+			out.WriteByte('x')
+		}
+	}
+	return out.String()
+}
+
+func main() {
+	clock := time.Unix(0, 0) // fake clock
+	b := NewBucket(5, 2, func() time.Time { return clock })
+	fmt.Println("t=0s   ", b.Requests(7))
+	clock = clock.Add(500 * time.Millisecond)
+	fmt.Println("t=0.5s ", b.Requests(2))
+	clock = clock.Add(60 * time.Second)
+	fmt.Println("t=60.5s", b.Requests(7))
+}
+```
+
+```output
+t=0s    PPPPPxx
+t=0.5s  Px
+t=60.5s PPPPPxx
+```
+
+```notes
+15 = "The real program passes `time.Now`; a test passes its own."
+24 = "Refilling and spending happen under the same lock."
+29 = "The capacity is the ceiling: 60 s idle is not worth more than 5."
+```
+
+## incidente-relogio.log
+
+{{quiz:c3-incident-3}}
 
 # Waiting without burning CPU: the blocking queue
 
@@ -945,6 +1251,122 @@ sum: 5050
 
 {{quiz:c4-trap-2}}
 
+# A queue that makes you wait {track=go}
+
+- One mutex and two `sync.Cond`: whoever puts waits for space, whoever takes waits for an item.
+- `Wait` releases the lock while it sleeps, and I call it inside a `for`, never an `if`.
+- A buffered channel is already a blocking queue; a request uses `select` so it never blocks forever.
+
+## ideia.md
+
+```md
+# One lock, two waiting rooms
+A counter that holds 2 trays: the door is the mutex, and each bench is a Cond.
+- `Wait` releases the lock and takes it back before returning.
+- On waking, check the condition again: another goroutine may have got there first.
+- `defer q.mu.Unlock()` releases the lock even on a panic.
+- `select` with a `default` case refuses at once instead of waiting.
+```
+
+## bounded_queue.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+type Queue struct {
+	mu                sync.Mutex
+	notFull, notEmpty *sync.Cond
+	items             []int
+	capacity          int
+}
+
+func NewQueue(capacity int) *Queue {
+	q := &Queue{capacity: capacity}
+	q.notFull = sync.NewCond(&q.mu)
+	q.notEmpty = sync.NewCond(&q.mu)
+	return q
+}
+
+func (q *Queue) Put(item int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.items) == q.capacity {
+		q.notFull.Wait()
+	}
+	q.items = append(q.items, item)
+	q.notEmpty.Signal()
+}
+
+func (q *Queue) Get() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.items) == 0 {
+		q.notEmpty.Wait()
+	}
+	item := q.items[0]
+	q.items = q.items[1:]
+	q.notFull.Signal()
+	return item
+}
+
+func main() {
+	q := NewQueue(3)
+	q.Put(1)
+	q.Put(2)
+	q.Get()
+	q.Put(3)
+	q.Put(4)
+	fmt.Println("fifo:", q.Get(), q.Get(), q.Get())
+
+	ch := make(chan string, 1) // the built-in version
+	ch <- "a"
+	sent := make(chan struct{})
+	go func() {
+		ch <- "b"
+		close(sent)
+	}()
+	select {
+	case <-sent:
+		fmt.Println("producer: done")
+	case <-time.After(200 * time.Millisecond):
+		fmt.Println("producer: still blocked")
+	}
+	fmt.Println("took:", <-ch)
+	<-sent
+
+	select {
+	case ch <- "c":
+		fmt.Println("accepted")
+	default:
+		fmt.Println("full: refuse with 429")
+	}
+}
+```
+
+```output
+fifo: 2 3 4
+producer: still blocked
+took: a
+full: refuse with 429
+```
+
+```notes
+19 = "Two waiting rooms, one door: both use the same mutex."
+26 = "Waking up does not guarantee space: another goroutine may have cut in line."
+30 = "One new item: waking ONE consumer is enough."
+71 = "Full channel: the `default` case runs instead of blocking."
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-3}}
+
 # The deadline that frees the thread
 
 - Fan-out goes on its own executor, never on the commonPool, with completeOnTimeout per call and overall, and Optional.empty() as the fallback.
@@ -1154,6 +1576,109 @@ best: Rapidex
 16 = "Past 300 ms, the awaited call is cancelled and `TimeoutError` comes out."
 19 = "A slow or broken vendor becomes an empty offer."
 23 = "The three calls run at the same time."
+```
+
+# The deadline travels in the context {track=go}
+
+- A `context.WithTimeout` shared by the fan-out gives every call the same deadline.
+- The deadline only signals: each call has to watch `ctx.Done()` or pass the `ctx` on.
+- A call that fails or times out becomes an empty offer, so one slow vendor does not take the response down.
+
+## ideia.md
+
+```md
+# Cancelling is cooperative
+- A context does not kill a goroutine: it closes the `Done` channel.
+- `http.NewRequestWithContext` and `db.QueryContext` watch it for you.
+- A loop or a `time.Sleep` of your own does not.
+- `defer cancel()` releases the timer as soon as you leave.
+- Fan-out ("call three services and join") needs a fallback per call.
+```
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-3}}
+
+## quote.go
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type Price struct {
+	Vendor string
+	Cents  int
+}
+
+func vendor(ctx context.Context, name string, cents int,
+	delay time.Duration, fails bool) (Price, error) {
+	select {
+	case <-time.After(delay):
+	case <-ctx.Done():
+		fmt.Println(name, "gave up:", ctx.Err())
+		return Price{}, ctx.Err()
+	}
+	if fails {
+		return Price{}, errors.New("503")
+	}
+	return Price{name, cents}, nil
+}
+
+func main() {
+	calls := []struct {
+		name  string
+		cents int
+		delay time.Duration
+		fails bool
+	}{
+		{"Rapidex", 2590, 80 * time.Millisecond, false},
+		{"Cheapo", 1990, 5 * time.Second, false},
+		{"Flaky", 1500, 50 * time.Millisecond, true},
+	}
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 300*time.Millisecond)
+	defer cancel()
+
+	offers := make([]*Price, len(calls))
+	var wg sync.WaitGroup
+	for i, c := range calls {
+		wg.Go(func() {
+			p, err := vendor(ctx, c.name, c.cents,
+				c.delay, c.fails)
+			if err == nil {
+				offers[i] = &p
+			} // else: the fallback is no offer
+		})
+	}
+	wg.Wait()
+
+	var best *Price
+	for _, p := range offers {
+		if p != nil && (best == nil || p.Cents < best.Cents) {
+			best = p
+		}
+	}
+	fmt.Println("best:", best.Vendor)
+}
+```
+
+```output
+Cheapo gave up: context deadline exceeded
+best: Rapidex
+```
+
+```notes
+20 = "This is what makes the call stop: it watches the deadline itself."
+43 = "Releases the timer even when everyone answers early."
+52 = "Each goroutine writes only its own slot."
+56 = "Returns around 300 ms: the slow call gave up."
 ```
 
 # Going deeper: what the interviewer digs into
@@ -1371,3 +1896,102 @@ answers: {'customer-42'}
 ## incidente-replicas.log
 
 {{quiz:c6-incident-2}}
+
+# Deeper: caches, stampedes and instances {track=go}
+
+- In an LRU even `Get` writes, so a `sync.RWMutex` does not help; sharding trades exact order for less contention.
+- Against a stampede, the first caller registers the load for the key and the others wait on a channel.
+- With several instances, a limit kept in memory is one limit per copy: it moves to Redis or the gateway.
+
+## variants.md
+
+```md
+# Making the LRU thread-safe
+- **One mutex**: correct, and every goroutine queues on it.
+- **Sharding** (several smaller LRUs) reduces contention, but only approximates the global order.
+- **Single flight**: one load per key in progress; closing a channel wakes everyone who waits on it.
+- Little's law, L = λ × W: a queue of 1,000 items with a consumer at 200 items/s makes the last one wait about 5 s.
+```
+
+## incidente-replicas.log
+
+{{quiz:c6-incident-3}}
+
+## single_flight.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type call struct {
+	done  chan struct{}
+	value string
+}
+
+var (
+	mu       sync.Mutex
+	inFlight = map[string]*call{}
+	trips    atomic.Int64
+)
+
+func load(key string) string { // slow database
+	trips.Add(1)
+	time.Sleep(300 * time.Millisecond)
+	return "customer-" + key
+}
+
+func fetch(key string) string {
+	mu.Lock()
+	c, waiting := inFlight[key]
+	if !waiting {
+		c = &call{done: make(chan struct{})}
+		inFlight[key] = c
+	}
+	mu.Unlock()
+	if waiting {
+		<-c.done
+		return c.value
+	}
+	defer func() {
+		mu.Lock()
+		delete(inFlight, key)
+		mu.Unlock()
+		close(c.done)
+	}()
+	c.value = load(key)
+	return c.value
+}
+
+func main() {
+	start := make(chan struct{})
+	answers := make([]string, 50)
+	var wg sync.WaitGroup
+	for i := range answers {
+		wg.Go(func() {
+			<-start
+			answers[i] = fetch("42")
+		})
+	}
+	close(start)
+	wg.Wait()
+	fmt.Println("requests: 50, database trips:", trips.Load())
+	fmt.Println("first and last:", answers[0], answers[49])
+}
+```
+
+```output
+requests: 50, database trips: 1
+first and last: customer-42 customer-42
+```
+
+```notes
+29 = "Looking and registering happen under one lock."
+36 = "A receive on a closed channel returns at once, for any number of waiters."
+45 = "Only the first caller loads, outside the lock."
+```
