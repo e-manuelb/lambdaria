@@ -360,7 +360,7 @@ pot2: 64=true 96=false -64=false
 
 ```notes
 2 = "A ordem não importa: o par de um número desfaz o que ele fez, mesmo chegando depois."
-6 = "`x > 0` descarta o zero e todos os negativos."
+6 = "`x > 0` descarta o zero e os negativos. Em JS o `&` guarda 32 bits: o teste vale para inteiros abaixo de 2³²."
 ```
 
 ```go name=bits.go
@@ -576,6 +576,7 @@ True
 # Bits na fronteira do JavaScript {track=js-ts}
 
 - Um Buffer é um Uint8Array: itens de 0 a 255; readInt8 lê o sinal.
+- toString("hex") escreve dois dígitos por byte.
 - Flags: int só na borda; dentro, bits com nome (as const).
 - h % n pode ser negativo; h & (n - 1) nunca é (n potência de 2).
 
@@ -586,7 +587,7 @@ True
 - Campo negativo chega em complemento de dois: leia com sinal.
 - O Node recusa `enum`: use um objeto com `as const`.
 - O `%` do JavaScript fica com o sinal do lado esquerdo: `-7 % 4` é -3.
-- Um `number` é exato até 2⁵³ − 1: id de 64 bits pede `bigint` (`22n`).
+- Um `number` é exato até 2⁵³ − 1: id de 64 bits pede `bigint`, escrito como `22n`.
 ```
 
 ```panel

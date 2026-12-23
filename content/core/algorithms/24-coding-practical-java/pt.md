@@ -341,6 +341,101 @@ ordem: [3 4]
 55 = "Cheio: sai o menos recente."
 ```
 
+```typescript name=lru.ts
+class No<K, V> {
+  chave: K;
+  valor: V;
+  // sozinho, o no aponta para si mesmo
+  antes: No<K, V> = this;
+  depois: No<K, V> = this;
+  constructor(chave: K, valor: V) {
+    this.chave = chave;
+    this.valor = valor;
+  }
+}
+
+class Lru<K, V> {
+  readonly #capacidade: number;
+  readonly #indice = new Map<K, No<K, V>>();
+  // uma sentinela fecha o anel: nunca guarda dado
+  readonly #anel = new No(undefined as K, undefined as V);
+
+  constructor(capacidade: number) {
+    if (capacidade <= 0) throw new RangeError("capacidade > 0");
+    this.#capacidade = capacidade;
+  }
+
+  #soltar(no: No<K, V>): void {
+    no.antes.depois = no.depois;
+    no.depois.antes = no.antes;
+  }
+
+  #porNoFim(no: No<K, V>): void {
+    no.antes = this.#anel.antes;
+    no.depois = this.#anel;
+    this.#anel.antes.depois = no;
+    this.#anel.antes = no;
+  }
+
+  get(chave: K): V | undefined {
+    const no = this.#indice.get(chave);
+    if (!no) return undefined;
+    this.#soltar(no);
+    this.#porNoFim(no);
+    return no.valor;
+  }
+
+  put(chave: K, valor: V): void {
+    let no = this.#indice.get(chave);
+    if (no) {
+      no.valor = valor;
+      this.#soltar(no);
+    } else {
+      if (this.#indice.size === this.#capacidade) {
+        const antigo = this.#anel.depois;
+        this.#soltar(antigo);
+        this.#indice.delete(antigo.chave);
+      }
+      no = new No(chave, valor);
+      this.#indice.set(chave, no);
+    }
+    this.#porNoFim(no);
+  }
+
+  chaves(): K[] {
+    const chaves: K[] = [];
+    for (let n = this.#anel.depois; n !== this.#anel; n = n.depois) {
+      chaves.push(n.chave);
+    }
+    return chaves;
+  }
+}
+
+const cache = new Lru<number, number>(2);
+cache.put(1, 1);
+cache.put(2, 2);
+console.log("get(1) =", cache.get(1));
+cache.put(3, 3); // tira o 2
+console.log("get(2) =", cache.get(2));
+cache.put(4, 4); // tira o 1
+console.log("get(1) =", cache.get(1));
+console.log("ordem:", cache.chaves());
+```
+
+```output
+get(1) = 1
+get(2) = undefined
+get(1) = undefined
+ordem: [ 3, 4 ]
+```
+
+```notes
+17 = "Uma sentinela fecha o anel: nenhum `if` para lista vazia ou primeira entrada."
+25 = "Por que duplamente ligada: sem `antes`, eu percorreria o anel atrás do anterior."
+40 = "`get` também escreve: ele move a entrada."
+51 = "Cheio: sai a entrada depois da sentinela, a menos recente."
+```
+
 ```panel
 kind = "table"
 title = "Na mão x biblioteca"
@@ -687,6 +782,116 @@ parciais: 8000
 
 {{quiz:c2-incident-3}}
 
+# O ++ que perde contagens {track=js-ts}
+
+- Uma cópia de um valor compartilhado que atravessa um await envelhece, e gravá-la apaga outras somas.
+- Worker threads rodam em paralelo: num SharedArrayBuffer, `n[0]++` é ler, somar e gravar, então uso `Atomics.add`.
+- Teste que passou não prova nada: eu forço a sobreposição e digo a invariante.
+
+## ideia.md
+
+```md
+# Onde a corrida mora no JavaScript
+Um processo Node roda o seu código em uma **thread**: sem `await` no meio, nada separa uma leitura de uma escrita.
+- Cada `await` deixa outras chamadas rodarem. O que você leu antes pode estar velho depois.
+- **Worker threads** rodam ao mesmo tempo. Objetos comuns são copiados para eles; só um `SharedArrayBuffer` é compartilhado.
+- Nele, `n[0]++` são três passos. `Atomics.add` é um só.
+- **Conferir e depois agir** num `Map` com um `await` no meio é a mesma corrida.
+```
+
+
+```panel
+kind = "table"
+title = "Qual conserto"
+header = ["Onde", "Conserto"]
+rows = [
+  ["Uma thread, valor na memória", "Ler e gravar depois do `await`, não em volta dele"],
+  ["Uma thread, valor no banco", "Deixar o banco somar: `set n = n + 1`"],
+  ["Worker threads", "`Atomics`, ou uma contagem por worker"],
+]
+```
+
+
+## contadores.ts
+
+```typescript
+import { once } from "node:events";
+import { setImmediate as ceder } from "node:timers/promises";
+import { isMainThread, Worker, workerData } from "node:worker_threads";
+
+const WORKERS = 4;
+const CADA = 10_000;
+type Tarefa = { celulas: Int32Array; atomico: boolean };
+
+function somarNoWorker({ celulas, atomico }: Tarefa): void {
+  if (atomico) {
+    for (let i = 0; i < CADA; i++) Atomics.add(celulas, 0, 1);
+    return;
+  }
+  const visto = Atomics.load(celulas, 0); // le
+  // celulas[1] conta quem chegou: todos leem antes de escrever
+  let chegaram = Atomics.add(celulas, 1, 1) + 1;
+  if (chegaram === WORKERS) Atomics.notify(celulas, 1);
+  while (chegaram < WORKERS) {
+    Atomics.wait(celulas, 1, chegaram);
+    chegaram = Atomics.load(celulas, 1);
+  }
+  Atomics.store(celulas, 0, visto + 1); // escreve
+}
+
+async function emWorkers(atomico: boolean): Promise<number> {
+  const celulas = new Int32Array(new SharedArrayBuffer(8));
+  const workerData: Tarefa = { celulas, atomico };
+  const saidas = Array.from({ length: WORKERS }, () =>
+    once(new Worker(new URL(import.meta.url), { workerData }),
+      "exit"));
+  await Promise.all(saidas);
+  return Atomics.load(celulas, 0);
+}
+
+async function emUmaThread(guardaCopia: boolean): Promise<number> {
+  let total = 0;
+  async function somar(): Promise<void> {
+    if (guardaCopia) {
+      const visto = total;
+      await ceder(); // as outras chamadas rodam aqui
+      total = visto + 1;
+    } else {
+      await ceder();
+      total += 1; // le e escreve sem await no meio
+    }
+  }
+  await Promise.all(Array.from({ length: 1000 }, somar));
+  return total;
+}
+
+if (isMainThread) {
+  console.log("copia atravessa o await:", await emUmaThread(true));
+  console.log("sem await no meio:", await emUmaThread(false));
+  console.log("le e depois grava:", await emWorkers(false));
+  console.log("Atomics.add:", await emWorkers(true));
+} else {
+  somarNoWorker(workerData as Tarefa);
+}
+```
+
+```output
+copia atravessa o await: 1
+sem await no meio: 1000
+le e depois grava: 1
+Atomics.add: 40000
+```
+
+```notes
+14 = "Ler, esperar, gravar: a espera é o que deixa todo worker ler o mesmo valor."
+39 = "Esta cópia já está velha quando a chamada volta."
+```
+
+
+## incidente-metricas.log
+
+{{quiz:c2-incident-4}}
+
 # O tempo que o teste controla
 
 - Token bucket repõe na hora do pedido, tempo vezes taxa com teto na capacidade, e repor e gastar ficam no mesmo synchronized.
@@ -965,6 +1170,88 @@ t=60.5s PPPPPxx
 ## incidente-relogio.log
 
 {{quiz:c3-incident-3}}
+
+# O relógio que o teste entrega {track=js-ts}
+
+- O token bucket repõe na hora do pedido, tempo passado vezes taxa, até a capacidade; repor e gastar sem await no meio.
+- `performance.now()` é monotônico; `Date.now()` segue o relógio de parede, que pode pular.
+- Injeto o relógio como função, para o teste avançar o tempo sem esperar.
+
+## ideia.md
+
+```md
+# Um balde que enche com o tempo
+Tem ficha, ou você espera.
+- **Capacidade** é a maior rajada; **taxa** é o ritmo médio.
+- Reposição preguiçosa: no pedido, soma tempo × taxa, até a capacidade. Nenhum timer enche o balde.
+- O relógio é uma função passada ao construtor, com um padrão para produção.
+- Um **TTL** (Time To Live) guarda o prazo junto do valor e o confere na leitura.
+```
+
+
+## balde.ts
+
+```typescript
+type Relogio = () => number; // milissegundos
+
+class Balde {
+  readonly #capacidade: number;
+  readonly #porMs: number;
+  readonly #relogio: Relogio; // injetado
+  #fichas: number;
+  #ultimo: number;
+
+  constructor(capacidade: number, porSegundo: number,
+    relogio: Relogio = () => performance.now()) {
+    this.#capacidade = capacidade;
+    this.#porMs = porSegundo / 1000;
+    this.#relogio = relogio;
+    this.#fichas = capacidade;
+    this.#ultimo = relogio();
+  }
+
+  tentar(): boolean { // repoe e gasta, sem await
+    const agora = this.#relogio();
+    const ganho = (agora - this.#ultimo) * this.#porMs;
+    this.#fichas = Math.min(this.#capacidade, this.#fichas + ganho);
+    this.#ultimo = agora;
+    if (this.#fichas < 1) return false;
+    this.#fichas -= 1;
+    return true;
+  }
+}
+
+let agora = 0; // relogio falso
+const balde = new Balde(5, 2, () => agora);
+
+// P = passou, x = 429
+const pedidos = (n: number): string =>
+  Array.from({ length: n }, () => (balde.tentar() ? "P" : "x"))
+    .join("");
+
+console.log("t=0s   ", pedidos(7));
+agora += 500;
+console.log("t=0.5s ", pedidos(2));
+agora += 60_000;
+console.log("t=60.5s", pedidos(7));
+```
+
+```output
+t=0s    PPPPPxx
+t=0.5s  Px
+t=60.5s PPPPPxx
+```
+
+```notes
+11 = "O padrão é um relógio monotônico; o teste passa o seu."
+19 = "Sem `await` daqui até o fim: dois pedidos não gastam a mesma ficha."
+22 = "A capacidade é o teto: 60 s parado não valem mais que 5."
+```
+
+
+## incidente-relogio.log
+
+{{quiz:c3-incident-4}}
 
 # Esperar sem gastar CPU: a fila bloqueante
 
@@ -1367,6 +1654,114 @@ cheia: recusar com 429
 
 {{quiz:c4-trap-3}}
 
+# Uma fila que faz esperar {track=js-ts}
+
+- Quem põe espera vaga e quem tira espera item: cada um dorme numa promise que o outro lado resolve.
+- A condição vai num `while`: entre acordar e voltar a rodar, outra chamada pode chegar antes.
+- Um pedido não espera para sempre: com a fila cheia, recuso com 429.
+
+## ideia.md
+
+```md
+# Esperar sem travar a thread
+Um balcão com 2 bandejas e dois bancos: um para esperar vaga, outro para esperar bandeja.
+- `await` suspende a função, não a thread: o resto continua rodando.
+- Para dormir, a chamada deixa sua função `resolve` num banco; quem muda a fila chama uma.
+- Resolver não roda o dorminhoco na hora. Ele volta depois que o código atual termina.
+- Por isso ele confere de novo, num `while`.
+```
+
+
+```panel
+kind = "flow"
+title = "Outra chamada fura a fila"
+caption = "Com if, o dorminhoco tiraria de uma fila vazia e receberia undefined."
+steps = [
+  "dorminhoco: espera um item",
+  "produtor: põe A e o acorda",
+  "furão: tira A antes de ele voltar",
+  "dorminhoco: volta, confere, dorme de novo",
+]
+```
+
+
+## fila_limitada.ts
+
+```typescript
+type Acordar = () => void;
+
+class FilaLimitada<T> {
+  readonly #itens: T[] = [];
+  readonly #capacidade: number;
+  // duas salas de espera: cada uma guarda quem esta dormindo
+  readonly #produtores: Acordar[] = [];
+  readonly #consumidores: Acordar[] = [];
+
+  constructor(capacidade: number) {
+    this.#capacidade = capacidade;
+  }
+
+  async colocar(item: T): Promise<void> {
+    while (this.#itens.length === this.#capacidade) {
+      await new Promise<void>((ok) => this.#produtores.push(ok));
+    }
+    this.#itens.push(item);
+    this.#consumidores.shift()?.();
+  }
+
+  async tirar(): Promise<T> {
+    while (this.#itens.length === 0) {
+      await new Promise<void>((ok) => this.#consumidores.push(ok));
+    }
+    const item = this.#itens.shift() as T;
+    this.#produtores.shift()?.();
+    return item;
+  }
+
+  oferecer(item: T): boolean { // nunca espera
+    if (this.#itens.length === this.#capacidade) return false;
+    void this.colocar(item);
+    return true;
+  }
+}
+
+const fila = new FilaLimitada<string>(1);
+const dorminhoco = fila.tirar(); // fila vazia: ele dorme
+void fila.colocar("A"); // acorda, mas ele ainda nao rodou
+const furao = fila.tirar(); // fura a fila e leva o A
+void fila.colocar("B");
+console.log("furao:", await furao, "| dorminhoco:", await dorminhoco);
+
+await fila.colocar("C");
+let entrou = false;
+const produtor = fila.colocar("D").then(() => (entrou = true));
+await new Promise(setImmediate);
+console.log("produtor terminou:", entrou);
+console.log("oferta:", fila.oferecer("E") ? "aceita" : "429");
+console.log("saiu:", await fila.tirar());
+await produtor;
+console.log("produtor terminou:", entrou);
+```
+
+```output
+furao: A | dorminhoco: B
+produtor terminou: false
+oferta: 429
+saiu: C
+produtor terminou: true
+```
+
+```notes
+15 = "Acordar não garante vaga: confira de novo."
+19 = "Um item novo: acordar UM consumidor basta."
+32 = "Recusar cedo impede o acúmulo de crescer."
+```
+
+
+## armadilha.ts
+
+{{quiz:c4-trap-4}}
+
 # Prazo que solta a thread
 
 - Fan-out vai num executor próprio, nunca no commonPool, com completeOnTimeout por chamada e no total, e Optional.empty() como reserva.
@@ -1679,6 +2074,95 @@ melhor: Rapidex
 43 = "Libera o timer mesmo quando todos respondem cedo."
 52 = "Cada goroutine grava só a sua posição."
 56 = "Volta por volta de 300 ms: a chamada lenta desistiu."
+```
+
+# O sinal que para a chamada {track=js-ts}
+
+- Uma corrida contra um timer só encerra a espera: a chamada lenta continua.
+- `AbortSignal.timeout(ms)` dá um prazo que a própria chamada observa.
+- Cada chamada tem seu fallback, e um fornecedor lento não derruba a resposta.
+
+## ideia.md
+
+```md
+# Cancelar é cooperativo
+- Nada mata uma promise de fora: quem faz o trabalho precisa escutar.
+- `fetch` e os timers de `node:timers/promises` aceitam a opção `signal` e param com ela.
+- Um laço seu precisa olhar `signal.aborted` ou chamar `signal.throwIfAborted()`.
+- Fan-out ("chame três serviços e junte"): `Promise.all` rejeita na primeira falha, então trate o erro dentro de cada chamada.
+```
+
+
+```panel
+kind = "table"
+title = "O que para o quê"
+header = ["Mecanismo", "O que ele para"]
+rows = [
+  ["`Promise.race` com timer", "Só a espera"],
+  ["`signal` passado à chamada", "A chamada, se ela escutar"],
+  ["Timeout do servidor ou do banco", "O trabalho do outro lado"],
+]
+```
+
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-4}}
+
+## cotacao.ts
+
+```typescript
+import { setTimeout as dormir } from "node:timers/promises";
+
+type Oferta = { loja: string; centavos: number };
+
+async function cotar(loja: string, centavos: number, ms: number,
+  signal: AbortSignal, falha = false): Promise<Oferta> {
+  // o sinal chega na propria espera, e a espera para
+  await dormir(ms, undefined, { signal });
+  if (falha) throw new Error("503");
+  return { loja, centavos };
+}
+
+async function protegida(loja: string,
+  chamada: (sinal: AbortSignal) => Promise<Oferta>) {
+  try {
+    return await chamada(AbortSignal.timeout(300));
+  } catch (erro) {
+    console.log(loja, "desistiu:", (erro as Error).name);
+    return undefined; // fallback
+  }
+}
+
+const ofertas = await Promise.all([
+  protegida("Rapidex", (s) => cotar("Rapidex", 2590, 80, s)),
+  protegida("Barateza", (s) => cotar("Barateza", 1990, 5000, s)),
+  protegida("Instavel", (s) => cotar("Instavel", 1500, 50, s, true)),
+]);
+const melhor = ofertas
+  .filter((oferta) => oferta !== undefined)
+  .toSorted((a, b) => a.centavos - b.centavos)[0];
+console.log("melhor:", melhor?.loja);
+
+// uma corrida so encerra a espera: quem perdeu continua
+const atrasada = dormir(200, "tarde").then((valor) => {
+  console.log("rodou mesmo assim:", valor);
+});
+console.log("corrida:", await Promise.race([atrasada, dormir(50, "fora")]));
+```
+
+```output
+Instavel desistiu: Error
+Barateza desistiu: AbortError
+melhor: Rapidex
+corrida: fora
+rodou mesmo assim: tarde
+```
+
+```notes
+8 = "A espera rejeita com `AbortError` assim que o sinal dispara."
+16 = "Passados 300 ms o sinal dispara e a espera desiste."
+30 = "`toSorted` devolve um array novo, do mais barato ao mais caro."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -1994,4 +2478,79 @@ primeiro e ultimo: cliente-42 cliente-42
 29 = "Procurar e registrar acontecem sob um só lock."
 36 = "Receber de um channel fechado retorna na hora, para qualquer número de esperadores."
 45 = "Só o primeiro carrega, fora do lock."
+```
+
+# Aprofundando: cache, estouro e processos {track=js-ts}
+
+- Em uma thread, um `get` que só mexe na memória dispensa trava; um await no meio dele traz a corrida de volta.
+- Contra o estouro, guardo a promise da carga antes de qualquer await, e quem chega depois espera por ela.
+- Com vários processos ou instâncias, um limite em memória é um limite por cópia: ele vai para o Redis ou o gateway.
+
+## variantes.md
+
+```md
+# Deixando o LRU seguro
+- **Uma thread**: um `get` ou `put` síncrono roda inteiro. Sem trava.
+- **Worker threads**: cada um tem os próprios objetos, logo o próprio cache. Para dividir um só, uma thread é a dona e responde mensagens.
+- **Single flight**: o `Map` guarda promises, e a entrada sai quando a carga termina.
+- Lei de Little, L = λ × W: fila de 1.000 itens com consumidor a 200 itens/s faz o último esperar uns 5 s.
+```
+
+
+## incidente-replicas.log
+
+{{quiz:c6-incident-4}}
+
+## single_flight.ts
+
+```typescript
+import { setTimeout as dormir } from "node:timers/promises";
+
+let viagens = 0;
+const emVoo = new Map<string, Promise<string>>();
+
+async function carregar(id: string): Promise<string> { // banco lento
+  viagens += 1;
+  await dormir(100);
+  return `cliente-${id}`;
+}
+
+function buscarUmaVez(id: string): Promise<string> {
+  let pendente = emVoo.get(id);
+  if (!pendente) {
+    // guardada antes que outro rode: nenhum await acima
+    pendente = carregar(id).finally(() => emVoo.delete(id));
+    emVoo.set(id, pendente);
+  }
+  return pendente;
+}
+
+async function ingenua(id: string): Promise<string> {
+  const pendente = emVoo.get(id); // confere...
+  await dormir(10); // um log, digamos: os outros conferem tambem
+  if (pendente) return pendente;
+  const nova = carregar(id); // ...e age depois
+  emVoo.set(id, nova);
+  return nova;
+}
+
+async function rodar(busca: (id: string) => Promise<string>) {
+  viagens = 0;
+  emVoo.clear();
+  await Promise.all(Array.from({ length: 50 }, () => busca("42")));
+  return viagens;
+}
+
+console.log("pedidos: 50, idas ao banco:", await rodar(buscarUmaVez));
+console.log("confere, await, grava:", await rodar(ingenua));
+```
+
+```output
+pedidos: 50, idas ao banco: 1
+confere, await, grava: 50
+```
+
+```notes
+16 = "O `finally` tira a entrada tanto no sucesso quanto na falha."
+24 = "Enquanto esta chamada dorme, as outras 49 também acham o mapa vazio."
 ```

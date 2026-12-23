@@ -360,7 +360,7 @@ pow2: 64=true 96=false -64=false
 
 ```notes
 2 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
-6 = "`x > 0` rules out zero and every negative."
+6 = "`x > 0` rules out zero and every negative. In JS `&` keeps 32 bits: the test holds for integers below 2³²."
 ```
 
 ```go name=bits.go
@@ -576,6 +576,7 @@ True
 # Bits at JavaScript's border {track=js-ts}
 
 - A Buffer is a Uint8Array: items are 0 to 255; readInt8 reads a sign.
+- toString("hex") writes two digits per byte.
 - Flags: int only at the border; inside, named bits (as const).
 - h % n can be negative; h & (n - 1) never is (n a power of 2).
 
@@ -586,7 +587,7 @@ True
 - A negative field arrives as two's complement: use a signed read.
 - Node rejects `enum`: use an object with `as const`.
 - JavaScript's `%` takes the sign of the left side, so `-7 % 4` is -3.
-- A `number` is exact up to 2⁵³ − 1: 64-bit ids need `bigint` (`22n`).
+- A `number` is exact up to 2⁵³ − 1: 64-bit ids need `bigint`, written like `22n`.
 ```
 
 ```panel
