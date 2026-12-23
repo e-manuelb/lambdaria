@@ -1470,8 +1470,8 @@ Names, string contents and comments may be translated. What may not differ:
 
 Words of the language are compared as written (`if`, `true`, `None`, `null`,
 `volatile`, `synchronized`, the SQL join words and so on). `and`, `or`, `not`,
-`is` and `in` count only in Python, where they are reserved and where `//`
-divides instead of starting a comment. The language of an item is its track
+`is` and `in` count only in Python, and `match` only in Python and Rust, where
+they are reserved. In Python `//` divides instead of starting a comment. The language of an item is its track
 variant's, else its `lang` in `meta.toml`, else the folder's track (Java for
 the core).
 

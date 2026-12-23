@@ -58,7 +58,7 @@ impl Line {
 /// changes what the code does, so they are compared as written. `new`, `go`
 /// and `final` are left out: they are also the English for `nova`, `ir` and
 /// `ultimo`.
-const KEYWORDS: [&str; 44] = [
+const KEYWORDS: [&str; 43] = [
     "if",
     "else",
     "elif",
@@ -68,7 +68,6 @@ const KEYWORDS: [&str; 44] = [
     "do",
     "loop",
     "switch",
-    "match",
     "case",
     "break",
     "continue",
@@ -105,9 +104,12 @@ const KEYWORDS: [&str; 44] = [
     "CROSS",
 ];
 
-/// Words reserved in Python only. Elsewhere `and`, `or` and `not` are the
-/// English of a plan, and `in` is a fine name for an input.
-const PYTHON_KEYWORDS: [&str; 5] = ["and", "or", "not", "is", "in"];
+/// Words reserved in Python. Elsewhere `and`, `or` and `not` are the English
+/// of a plan, `in` is a fine name for an input and `match` for a function.
+const PYTHON_KEYWORDS: [&str; 6] = ["and", "or", "not", "is", "in", "match"];
+
+/// `match` is reserved in Rust too.
+const RUST_KEYWORDS: [&str; 1] = ["match"];
 
 /// What the reader is inside of when a line ends.
 #[derive(Clone, Copy)]
@@ -118,14 +120,13 @@ enum Open {
     LongText(&'static str),
 }
 
-/// Reads a block into its lines. `language` matters in one place: in Python
-/// `//` divides, everywhere else it starts a comment.
+/// Reads a block into its lines. `language` adds its own reserved words, and
+/// in Python `//` divides where elsewhere it starts a comment.
 pub fn scan(code: &str, language: &str) -> Vec<Line> {
-    let python = language == "python";
     let mut open = Open::Code;
     code.lines()
         .map(|line| {
-            let mut read = scan_line(line, &mut open, python);
+            let mut read = scan_line(line, &mut open, language);
             read.prose = is_prose(line);
             join_names(&mut read.tokens);
             read
@@ -203,7 +204,7 @@ fn join_names(tokens: &mut Vec<Token>) {
 
 // Book ch. 4 (slices): `rest` is a view into `line` that only moves forward,
 // so no text is copied while reading.
-fn scan_line(line: &str, open: &mut Open, python: bool) -> Line {
+fn scan_line(line: &str, open: &mut Open, language: &str) -> Line {
     let mut found = Line::default();
     let mut rest = line;
     // The character before `rest`, to tell `don't` from the start of `'x'`.
@@ -229,7 +230,7 @@ fn scan_line(line: &str, open: &mut Open, python: bool) -> Line {
         let Some(first) = rest.chars().next() else {
             return found;
         };
-        if starts_line_comment(rest, before, !python) {
+        if starts_line_comment(rest, before, language != "python") {
             return found;
         }
         if let Some(after) = rest.strip_prefix("/*") {
@@ -266,7 +267,7 @@ fn scan_line(line: &str, open: &mut Open, python: bool) -> Line {
             let length = rest
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(rest.len());
-            push_word(&mut found, &rest[..length], python);
+            push_word(&mut found, &rest[..length], language);
             length
         } else {
             if !first.is_whitespace() {
@@ -334,10 +335,14 @@ fn number_length(rest: &str) -> usize {
     length
 }
 
-fn push_word(line: &mut Line, word: &str, python: bool) {
-    let only_python: &[&str] = if python { &PYTHON_KEYWORDS } else { &[] };
+fn push_word(line: &mut Line, word: &str, language: &str) {
+    let own: &[&str] = match language {
+        "python" => &PYTHON_KEYWORDS,
+        "rust" => &RUST_KEYWORDS,
+        _ => &[],
+    };
     // Book ch. 13 (iterators): `chain` walks one list and then the other.
-    match KEYWORDS.iter().chain(only_python).find(|k| **k == word) {
+    match KEYWORDS.iter().chain(own).find(|k| **k == word) {
         Some(keyword) => line.tokens.push(Token::Keyword(keyword)),
         None => {
             line.names.push(word.to_string());
@@ -619,7 +624,8 @@ mod tests {
             let code = format!("{keyword};");
             assert_ne!(read(&code, "python"), read("zorb;", "python"), "{keyword}");
         }
-        // Outside Python its own words are names like any other.
+        assert_ne!(read("match;", "rust"), read("zorb;", "rust"));
+        // Where a word is not reserved it is a name like any other.
         for word in PYTHON_KEYWORDS {
             assert_eq!(read(word, "java"), read("zorb", "java"), "{word}");
         }
