@@ -133,7 +133,8 @@ fn read_line(line: &str, language: &str) -> Line {
     // A trailing comment full of words must not turn the statement before it
     // into a sentence.
     let before = &line[..first_mark(line)];
-    found.prose = is_prose(line) && (before.trim().is_empty() || is_prose(before));
+    found.prose =
+        is_prose(line, language) && (before.trim().is_empty() || is_prose(before, language));
     join_names(&mut found.tokens);
     found
 }
@@ -162,6 +163,11 @@ fn without_text(line: &str, language: &str) -> Option<String> {
     while let Some(first) = rest.chars().next() {
         let read = &line[..line.len() - rest.len()];
         if starts_line_comment(read, rest, language) {
+            // On the line that closes a block comment, the marker may be
+            // inside that comment and the code after `*/` still runs.
+            if blocks && rest.contains("*/") {
+                return None;
+            }
             // An odd quote in a "comment" may close a string from above.
             let paired = |mark| rest.matches(mark).count() % 2 == 0;
             return (paired('"') && paired('`')).then_some(kept);
@@ -334,7 +340,16 @@ fn numbers_of(line: &str) -> Vec<String> {
     let mut numbers = Vec::new();
     let mut rest = line;
     while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
-        let mut length = number_length(&rest[start..]);
+        // Book ch. 8 (strings): the whole line up to the digit, because
+        // `rest` no longer holds what came before an earlier number.
+        let read = &line[..line.len() - rest.len() + start];
+        // In `t9Zorb` the word after the digit is the rest of the name,
+        // which may be translated: it is no suffix.
+        let mut length = if in_name(read) && word_follows(&rest[start..]) {
+            digits_length(&rest[start..])
+        } else {
+            number_length(&rest[start..])
+        };
         // `1,5` in Portuguese is `1.5` in English: between digits the two
         // marks are one. Only here: the tokens still tell `f(1,5)` from
         // `f(1.5)`.
@@ -355,8 +370,10 @@ const PROSE_WORDS: usize = 3;
 
 /// A sentence has several plain words in a row and none of the marks a
 /// statement needs.
-fn is_prose(line: &str) -> bool {
-    if has_code_mark(line) {
+fn is_prose(line: &str, language: &str) -> bool {
+    // `//` divides in Python; elsewhere it starts a comment.
+    let floor_division = language == "python" && line.split_whitespace().any(|word| word == "//");
+    if floor_division || has_code_mark(line) {
         return false;
     }
     let mut run = 0;
@@ -369,7 +386,10 @@ fn is_prose(line: &str) -> bool {
 }
 
 /// Operators that prose does not write between two spaces.
-const SPACED_OPERATORS: [&str; 10] = ["<", ">", "<=", ">=", "!=", "+", "*", "/", "&&", "||"];
+const SPACED_OPERATORS: [&str; 25] = [
+    "<", ">", "<=", ">=", "!=", "+", "-", "*", "/", "%", "**", "&&", "||", "&", "|", "^", "&^",
+    "<<", ">>", ">>>", "->", "<-", "?", "?:", "??",
+];
 
 /// The words that open a SQL clause, when written in capitals.
 const SQL_CLAUSES: [&str; 4] = ["SELECT", "FROM", "WHERE", "JOIN"];
@@ -418,15 +438,63 @@ fn join_names(tokens: &mut Vec<Token>) {
     }
 }
 
-/// Digits with their `_`, decimal point and suffix (`10_000`, `1.5`, `5u64`,
-/// `5_i32`). Any other `_` ends the number: in `p99_zorb` the name goes on.
-fn number_length(rest: &str) -> usize {
+/// Whether a digit right after `read` is part of a name. The letter of an
+/// escape such as `\n` or `\x4F` belongs to no name.
+fn in_name(read: &str) -> bool {
+    let mut back = read.chars().rev();
+    match back.next() {
+        Some('n' | 'r' | 't' | 'x' | 'u' | 'U') if back.next() == Some('\\') => false,
+        Some(c) => c.is_alphabetic() || c == '_',
+        None => false,
+    }
+}
+
+/// Whether the digits at the start of `rest` are followed by a capitalised
+/// word (`Zorb`), and not by a unit (`ms`, `M`, `GiB`) or hex (`ffee`, `Fee`).
+fn word_follows(rest: &str) -> bool {
+    // Book ch. 13 (iterators): `take_while` stops at the first non-letter.
+    let after = &rest[digits_length(rest)..];
+    let word: Vec<char> = after.chars().take_while(|c| c.is_alphabetic()).collect();
+    // Book ch. 6 (`matches!` and slice patterns): `Zor..`, or the camel case
+    // of `OfZorb`, whose first word is only two letters long.
+    let capitalised = match word[..] {
+        [first, second, third, ref tail @ ..] if first.is_uppercase() && second.is_lowercase() => {
+            third.is_lowercase()
+                || (third.is_uppercase() && tail.first().is_some_and(|c| c.is_lowercase()))
+        }
+        _ => false,
+    };
+    capitalised && word.iter().any(|c| !c.is_ascii_hexdigit())
+}
+
+/// The digits at the start of `rest`, with `_` and decimal points between
+/// them, and no letters.
+fn digits_length(rest: &str) -> usize {
+    // Book ch. 8 (strings): every byte counted here is ASCII, so the length
+    // is always on a character boundary.
+    let bytes = rest.as_bytes();
+    let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
     let mut length = 0;
-    let mut chars = rest.chars().peekable();
-    while let Some(c) = chars.next() {
-        let next = chars.peek().copied().unwrap_or(' ');
+    while digit(length) || (matches!(bytes.get(length), Some(b'.' | b'_')) && digit(length + 1)) {
+        length += 1;
+    }
+    length
+}
+
+/// A number that starts a word: digits with their `_`, decimal point and
+/// suffix or unit (`10_000`, `1.5`, `10ms`, `0xFF_FF`, `5_i32`). Any other
+/// `_` ends the number: in `42_zorb` a name follows.
+fn number_length(rest: &str) -> usize {
+    let hex = rest.starts_with("0x") || rest.starts_with("0X");
+    let mut length = 0;
+    let mut chars = rest.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let next = chars.peek().map_or(' ', |&(_, next)| next);
         let decimal = c == '.' && next.is_ascii_digit();
-        let grouped = c == '_' && (next.is_ascii_digit() || "uif".contains(next));
+        let grouped = c == '_'
+            && (next.is_ascii_digit()
+                || (hex && next.is_ascii_hexdigit())
+                || is_type_suffix(&rest[at + 1..]));
         if c.is_ascii_alphanumeric() || decimal || grouped {
             length += 1;
         } else {
@@ -434,6 +502,18 @@ fn number_length(rest: &str) -> usize {
         }
     }
     length
+}
+
+/// Whether `rest` starts with a whole Rust number type, as in `5_u64`.
+fn is_type_suffix(rest: &str) -> bool {
+    let word = rest
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .next()
+        .unwrap_or_default();
+    // Book ch. 6 (`if let` and `Option`): `strip_prefix` gives `None` when
+    // the word does not start so.
+    word.strip_prefix(['u', 'i', 'f'])
+        .is_some_and(|size| ["8", "16", "32", "64", "128", "size"].contains(&size))
 }
 
 fn push_word(line: &mut Line, word: &str, language: &str) {
@@ -757,6 +837,148 @@ mod tests {
     #[test]
     fn a_sentence_that_names_a_call_is_still_prose() {
         assert!(line("Use the tool zorb_blip(id) for blips.").prose);
+    }
+
+    #[test]
+    fn a_capitalised_word_after_digits_in_a_name_is_no_suffix() {
+        for (pt, en) in [
+            ("var t9Zorb = 1;", "var t9Blip = 1;"),
+            ("kv7Lontra();", "kv7Walrus();"),
+            ("runQx4OfLontra();", "runQx4OfWalrus();"),
+            ("qq = 42_umbrela + 1;", "qq = 42_umbrella + 1;"),
+            ("qq = 6_inteiro", "qq = 6_integer"),
+            ("qq = 8_fatias", "qq = 8_full"),
+            ("x = wq3Lontra_i32Zorb;", "x = wq3Walrus_i32Blip;"),
+        ] {
+            assert_eq!(line(pt).numbers(), line(en).numbers(), "{pt} / {en}");
+            assert_eq!(line(pt).tokens, line(en).tokens, "{pt} / {en}");
+        }
+    }
+
+    #[test]
+    fn units_short_suffixes_and_hex_after_a_letter_are_compared() {
+        for (pt, en) in [
+            (r#"zz("QT10S");"#, r#"zz("QT10M");"#),
+            (r#"zz("Q1Y2M");"#, r#"zz("Q1Y2D");"#),
+            ("// limite=K10ms", "// limit=K10s"),
+            ("color: #a0ff00;", "color: #a0ee00;"),
+            (r##"zz("#c0ffee")"##, r##"zz("#c0ffed")"##),
+            (r#"zz("a1f3b")"#, r#"zz("a1f3c")"#),
+            (r#"fmt("%n5L")"#, r#"fmt("%n5")"#),
+            // Mixed case hex is no word, and neither is a unit.
+            ("sha b7Fee", "sha b7Fed"),
+            ("zz K5Hz", "zz K5s"),
+            ("zz K5MHz", "zz K5GHz"),
+            ("zz K5GiB", "zz K5MiB"),
+            ("zz K5Gi", "zz K5Mi"),
+            (r"zz\x4Fqq", r"zz\x4Eqq"),
+            (r"zz\n5Mbps", r"zz\n5Kbps"),
+        ] {
+            assert_ne!(line(pt).numbers(), line(en).numbers(), "{pt} / {en}");
+        }
+    }
+
+    #[test]
+    fn a_changed_number_is_read_with_its_suffix() {
+        for (pt, en) in [
+            ("wait(10ms);", "wait(10s);"),
+            ("wait(10ms);", "wait(11ms);"),
+            ("x = 1e5;", "x = 1e6;"),
+            ("x = 0xFF;", "x = 0xFE;"),
+            ("x = 0xFF_AA;", "x = 0xFF_AB;"),
+            ("x = 5L;", "x = 5;"),
+            ("x = 1_000;", "x = 1_001;"),
+            ("x = 5_i32;", "x = 5_i64;"),
+            ("x = 5_usize;", "x = 5_u8;"),
+            ("x = 5_f32;", "x = 5_f64;"),
+            ("zorb(v2);", "zorb(v3);"),
+            ("int64 zz;", "int32 zz;"),
+            ("kv7Zorb();", "kv8Zorb();"),
+            ("42_zorb", "43_zorb"),
+            (r"zz\n5ms", r"zz\n5s"),
+            (r"zz\t7L", r"zz\t7"),
+            ("sha 7q7z", "sha 7p7z"),
+            (r"zz\x4F", r"zz\x4E"),
+            (r"zz\u00e9", r"zz\u00e8"),
+        ] {
+            assert_ne!(line(pt).numbers(), line(en).numbers(), "{pt} / {en}");
+        }
+    }
+
+    #[test]
+    fn every_spaced_operator_makes_a_statement() {
+        for (pt, en) in [
+            (
+                "return zorbs - 1 if ok else zorbs",
+                "return zorbs + 1 if ok else zorbs",
+            ),
+            ("return mask zorb bits % two", "return mask zorb bits / two"),
+            (
+                "return mask zorb bits << two",
+                "return mask zorb bits >> two",
+            ),
+            ("return mask zorb bits | two", "return mask zorb bits & two"),
+            ("return mask zorb bits ^ two", "return mask zorb bits | two"),
+            ("zorb the blip -> two", "zorb the blip - two"),
+            (
+                "return zorb is ok ? one : two",
+                "return zorb is ok ? one ! two",
+            ),
+            ("return zorb to the ** two", "return zorb to the * two"),
+            ("return zorb or the ?? two", "return zorb or the || two"),
+            ("return zorb or the ?: two", "return zorb or the || two"),
+            ("return bits of zorb >>> two", "return bits of zorb >> two"),
+            (
+                "return value from the <- zorbs",
+                "return value from the - zorbs",
+            ),
+            ("return bits of zorb &^ two", "return bits of zorb & two"),
+        ] {
+            let (a, b) = (line(pt), line(en));
+            assert!(!a.prose && !b.prose, "{pt} / {en}");
+            assert_ne!(a.symbols(), b.symbols(), "{pt} / {en}");
+        }
+        // Spelled out, so dropping one from the list fails here.
+        for mark in [
+            "-", "%", "**", "<<", ">>", ">>>", "|", "&", "^", "&^", "->", "<-", "?", "?:", "??",
+        ] {
+            assert!(!line(&format!("zorb the blip {mark} qq")).prose, "{mark}");
+        }
+        let python = |code| scan(code, "python").remove(0);
+        assert!(!python("return zorb and blip // two").prose);
+        assert!(line("return zorb and blip // two").prose);
+    }
+
+    #[test]
+    fn a_line_comment_marker_before_a_closing_block_comment_hides_nothing() {
+        for (language, marker) in [
+            ("java", "//"),
+            ("rust", "//"),
+            ("go", "//"),
+            ("kotlin", "//"),
+            ("js-ts", "//"),
+            ("c-cpp", "//"),
+            ("csharp", "//"),
+            ("php", "//"),
+            ("php", "#"),
+            ("sql", "--"),
+            ("other", "//"),
+        ] {
+            for (pt, en) in [
+                ("if (a < b) {", "if (a > b) {"),
+                ("x = a;", "x = !a;"),
+                ("zz(a, b)", "zz(a)"),
+            ] {
+                let read = |word, code| scan(&format!("; {marker} {word} */ {code}"), language);
+                assert_ne!(
+                    read("nota", pt)[0].symbols(),
+                    read("note", en)[0].symbols(),
+                    "{language} {marker}: {pt}"
+                );
+            }
+        }
+        let tail = |word, op| line(&format!("see // {word} */ if (a {op} b) {{"));
+        assert_ne!(tail("nota", "<").tokens, tail("note", ">").tokens);
     }
 
     #[test]

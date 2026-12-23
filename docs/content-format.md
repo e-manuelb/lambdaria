@@ -1488,7 +1488,7 @@ swapped for another pass. What may not differ:
 | kind | fails when |
 |---|---|
 | `lines` | the code or log has a different number of lines, or one language lacks it |
-| `numbers` | a line holds different numbers, wherever they stand: code, strings, comments, prose or inside a name (`int64`) |
+| `numbers` | a line holds different numbers, wherever they stand: code, strings, comments, prose or inside a name (`int64`). A number keeps the letters glued to it (`10ms`, `5L`, `0xFF`, `#a0ff00`), except a capitalised word inside a name: in `t9Zorb` only `9` counts. Such a word starts like `Zor` or, in camel case, like `OfZ` followed by a lower-case letter, and is not made only of hex digits |
 | `operators` | a code line holds different punctuation or operators |
 | `structure` | a code line holds a different sequence of listed keywords, names (whichever they are) and literals |
 | `quoted` | the PT text quotes, in backticks, a name the EN code has but the PT code does not |
@@ -1517,7 +1517,9 @@ string, make the whole line doubtful.
 A line comment marker counts only in the languages below, at the start of the
 line or right after a space or one of the listed characters, and only if the
 rest of the line holds an even number of `"` and of backticks. A marker glued
-to anything else (`i++//`) leaves the whole line compared:
+to anything else (`i++//`) leaves the whole line compared, and so does, in the
+languages with `/* */`, a marker with `*/` after it on the line, as it may sit
+in the comment that line closes:
 
 | marker | languages | where it starts a comment |
 |---|---|---|
@@ -1532,9 +1534,12 @@ configuration, when it closes on the same line with a space, bracket, `,` or
 also stand at the start of the line or after `; { }`.
 
 `operators` and `structure` skip lines that read as prose in either language:
-three words in a row and no mark of a statement (`{ } = ;`, a call such as
-`zorb(` outside a sentence, a spaced operator, a capitalized SQL clause, a
-Python header ending in `:`). When the line holds `//`, `/*`, `#` or `--` with
+three words in a row and no mark of a statement. The marks are `{ } = ;`, a
+call such as `zorb(` outside a sentence, a capitalized SQL clause, a Python
+header ending in `:`, and one of these operators with a space (or the line's
+edge) on each side: `<` `>` `<=` `>=` `!=` `+` `-` `*` `/` `%` `**` `&&` `||`
+`&` `|` `^` `&^` `<<` `>>` `>>>` `->` `<-` `?` `?:` `??`, and `//` in Python.
+So a sentence with a spaced dash or arrow is compared as code. When the line holds `//`, `/*`, `#` or `--` with
 something before it, that first part must read as prose too.
 
 Known limits, to be read in review:
