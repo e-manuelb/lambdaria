@@ -1482,7 +1482,7 @@ mod tests {
             };
             assert_eq!(category, Some(known));
         }
-        for unknown in [r#""rude""#, r#""Spam""#, r#"" ""#, "3"] {
+        for unknown in [r#""rude""#, r#""Spam""#, r#"" ""#, "3", r#"{"spam":null}"#] {
             assert!(report(unknown).is_err(), "{unknown}");
         }
     }

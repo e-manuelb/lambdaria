@@ -215,6 +215,21 @@ async fn world(pool: &PgPool) -> World {
         ],
     )
     .await;
+    // Two held reports (migration 0020), one by Ana and one about her. What
+    // is sealed does not matter here: `moderation/holding.rs` has the rest.
+    for (n, reporter, reported) in [(9001_i64, ana, bia), (9002, bia, ana)] {
+        sqlx::query(
+            "INSERT INTO held_reports (report_id, reporter_id, reported_id, status, created_at,
+                                       held_at, key_id, nonce, sealed)
+             VALUES ($1, $2, $3, 'open', now(), now(), 'k', decode(repeat('00', 12), 'hex'), '')",
+        )
+        .bind(n)
+        .bind(reporter)
+        .bind(reported)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     // Bia reports Ana; the copy holds both lines too.
     let about_ana = report(
         pool,
@@ -274,6 +289,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
         (
             "report_messages",
             "SELECT count(*) FROM report_messages WHERE account_id = $1",
+        ),
+        (
+            "held_reports",
+            "SELECT count(*) FROM held_reports WHERE reporter_id = $1 OR reported_id = $1",
         ),
         (
             "progress_chapters",
@@ -552,6 +571,9 @@ async fn delete_requires_confirm(pool: PgPool) {
         Some(r#"{"confirm": false}"#),
         Some(r#"{"confirm": "true"}"#),
         Some("confirm"),
+        // serde alone would read a struct from an array.
+        Some("[true]"),
+        Some(" \n[true]"),
     ] {
         let response = send(&app, delete_req(Some(&w.ana_cookie), body)).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body:?}");
@@ -592,6 +614,12 @@ async fn delete_removes_rows_in_every_table(pool: PgPool) {
 
     let rows = rows_naming(&pool, w.ana).await;
     assert!(none_left(&rows), "{rows:?}");
+    // The held reports stay, without the link to her (ADR 054).
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM held_reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(held, 2);
     // The old session no longer signs anyone in.
     let response = send(&app, export_req(Some(&w.ana_cookie), None)).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);

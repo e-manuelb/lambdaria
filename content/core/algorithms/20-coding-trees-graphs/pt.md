@@ -17,15 +17,15 @@ desc = "Fila com quem tem grau de entrada 0; se a ordem final não tem todos os 
 
 [techniques.skip-stale-entry]
 name = "Pular entrada velha"
-desc = "No Dijkstra com PriorityQueue, reinsira ao melhorar e ignore quem sai do heap com distância maior que dist[u]."
+desc = "No Dijkstra com fila de prioridade, reinsira ao melhorar e ignore quem sai do heap com distância maior que dist[u]."
 +++
 
 # Árvore: resolva os filhos, combine no nó
 
 - A DFS resolve a esquerda, a direita e combina no nó: altura = 1 + max(esq, dir), O(n) e pilha O(h).
-- Na BST cada nó respeita todos os ancestrais: passo a faixa (mín, máx) para baixo, com limites long.
-- Na BFS por níveis, leio fila.size() uma vez no começo da volta: é o tamanho do nível.
-- Árvore degenerada estoura a pilha da thread: corrijo com pilha explícita ou BFS, não com -Xss.
+- Na BST cada nó respeita todos os ancestrais: passo a faixa (mín, máx) para baixo, com limites inalcançáveis.
+- Na BFS por níveis, leio o tamanho da fila uma vez no começo da volta: é o tamanho do nível.
+- Árvore degenerada deixa a recursão muito funda: uso pilha explícita ou BFS (no Java, não -Xss).
 
 ## ideia.md
 
@@ -48,7 +48,7 @@ title = "O enunciado diz → pense em"
 header = ["O enunciado diz", "Pense em", "Custo"]
 rows = [
   ["\"Profundidade\", \"diâmetro\", \"é balanceada?\"", "DFS pós-ordem: resolve os filhos, combina", "O(n), pilha O(h)"],
-  ["\"Nível por nível\", \"visão da direita\"", "BFS com fila.size() por nível", "O(n)"],
+  ["\"Nível por nível\", \"visão da direita\"", "BFS com o tamanho da fila por nível", "O(n)"],
   ["\"BST\", \"valide\", \"k-ésimo menor\"", "Em ordem; faixa (mín, máx) para validar", "O(h) a O(n)"],
   ["\"Ancestral comum mais baixo\"", "DFS: cada filho avisa se achou p ou q", "O(n)"],
 ]
@@ -265,6 +265,90 @@ BST valida: False
 36 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor."
 ```
 
+```go name=arvore.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type No struct {
+	val      int
+	esq, dir *No
+}
+
+func folha(v int) *No {
+	return &No{val: v}
+}
+
+func altura(r *No) int {
+	if r == nil {
+		return 0
+	}
+	return 1 + max(altura(r.esq),
+		altura(r.dir))
+}
+
+func porNivel(raiz *No) [][]int {
+	var saida [][]int
+	var fila []*No
+	if raiz != nil {
+		fila = append(fila, raiz)
+	}
+	for len(fila) > 0 {
+		var nivel []int
+		for range len(fila) {
+			x := fila[0]
+			fila = fila[1:]
+			nivel = append(nivel, x.val)
+			if x.esq != nil {
+				fila = append(fila, x.esq)
+			}
+			if x.dir != nil {
+				fila = append(fila, x.dir)
+			}
+		}
+		saida = append(saida, nivel)
+	}
+	return saida
+}
+
+func valida(r *No, min, max int) bool {
+	if r == nil {
+		return true
+	}
+	if r.val <= min || r.val >= max {
+		return false
+	}
+	return valida(r.esq, min, r.val) &&
+		valida(r.dir, r.val, max)
+}
+
+func main() {
+	t := &No{3,
+		&No{5, folha(6), &No{2, folha(7), folha(4)}},
+		&No{1, folha(0), folha(8)}}
+	fmt.Println(porNivel(t))
+	fmt.Println("altura:", altura(t))
+	bst := &No{5, &No{3, nil, folha(6)}, nil}
+	ok := valida(bst, math.MinInt, math.MaxInt)
+	fmt.Println("BST valida:", ok)
+}
+```
+
+```output
+[[3] [5 1] [6 2 0 8] [7 4]]
+altura: 4
+BST valida: false
+```
+
+```notes
+17 = "A pilha cresce até 1 GB (64 bits); depois o programa morre, sem `recover`."
+33 = "`len(fila)`: lido só uma vez."
+56 = "A esquerda herda o nó como teto."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -277,7 +361,7 @@ BST valida: False
 
 - Sem pesos, a BFS dá o menor caminho: visita por camadas de distância, então a 1ª chegada é a mais curta. A DFS pode chegar antes por um caminho longo.
 - Marco visitado ao enfileirar, não ao tirar. Grade é grafo implícito: vizinhos saem de um vetor de direções.
-- Com pesos não negativos troco a fila por um heap: Dijkstra. Como a PriorityQueue não diminui prioridade, reinsiro e pulo a entrada velha.
+- Com pesos não negativos troco a fila por um heap: Dijkstra. Em vez de diminuir a prioridade no lugar, reinsiro e pulo a entrada velha.
 - Com peso negativo o Dijkstra erra, porque um nó fechado nunca é revisto: uso Bellman-Ford, O(V · E).
 
 ## ideia.md
@@ -288,7 +372,7 @@ Pedra no lago: a onda anda em anéis. A BFS visita por camadas de distância, en
 Grade é grafo implícito: os vizinhos saem de um vetor de direções, com limites checados antes.
 **Marque ao enfileirar**, não ao tirar: senão a mesma célula entra várias vezes.
 Pesos ≥ 0: troque a fila por um heap. É o Dijkstra.
-A `PriorityQueue` não diminui prioridade: reinsira e pule a entrada velha (`d > dist[u]`).
+Não diminua prioridade no lugar: reinsira e pule a entrada velha (`d > dist[u]`).
 ```
 
 ```notes
@@ -500,6 +584,95 @@ ao desenfileirar: dist 58, add 1741
 26 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase com a metade do tamanho."
 ```
 
+```go name=grade.go
+package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+type visita struct{ r, c, d int }
+
+func passos(g [][]byte, cedo bool) (int, int) {
+	lins, cols := len(g), len(g[0])
+	dist := make([][]int, lins)
+	for i := range dist {
+		dist[i] = make([]int, cols)
+		for j := range dist[i] {
+			dist[i][j] = -1
+		}
+	}
+	fila := []visita{{0, 0, 0}}
+	adds := 1
+	if cedo {
+		dist[0][0] = 0
+	}
+	dirs := [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+	for len(fila) > 0 {
+		v := fila[0]
+		fila = fila[1:]
+		if !cedo {
+			if dist[v.r][v.c] >= 0 {
+				continue
+			}
+			dist[v.r][v.c] = v.d
+		}
+		if v.r == lins-1 && v.c == cols-1 {
+			return v.d, adds
+		}
+		for _, d := range dirs {
+			r, c := v.r+d[0], v.c+d[1]
+			if r < 0 || r >= lins || c < 0 || c >= cols ||
+				g[r][c] == '#' || dist[r][c] >= 0 {
+				continue
+			}
+			if cedo {
+				dist[r][c] = v.d + 1
+			}
+			fila = append(fila, visita{r, c, v.d + 1})
+			adds++
+		}
+	}
+	return -1, adds
+}
+
+func aberta(n int) [][]byte {
+	g := make([][]byte, n)
+	for i := range g {
+		g[i] = bytes.Repeat([]byte("."), n)
+	}
+	return g
+}
+
+func main() {
+	var p [][]byte
+	for _, linha := range []string{"..#.", ".##.", "....", "#.#."} {
+		p = append(p, []byte(linha))
+	}
+	d, _ := passos(p, true)
+	fmt.Println("4x4:", d)
+	for _, cedo := range []bool{true, false} {
+		d, adds := passos(aberta(30), cedo)
+		quando := "ao tirar"
+		if cedo {
+			quando = "ao enfileirar"
+		}
+		fmt.Printf("%s: dist %d, add %d\n", quando, d, adds)
+	}
+}
+```
+
+```output
+4x4: 6
+ao enfileirar: dist 58, add 900
+ao tirar: dist 58, add 1741
+```
+
+```notes
+44 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase pela metade."
+```
+
 ## Rede.java
 
 ```java
@@ -653,12 +826,83 @@ tempo ate todos: 3
 21 = "Distância primeiro na tupla: o `heapq` compara tuplas a partir do primeiro elemento."
 ```
 
+```go name=rede.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"math"
+	"slices"
+)
+
+type item struct{ no, dist int }
+
+type filaMin []item
+
+func (h filaMin) Len() int           { return len(h) }
+func (h filaMin) Less(i, j int) bool { return h[i].dist < h[j].dist }
+func (h filaMin) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *filaMin) Push(x any)        { *h = append(*h, x.(item)) }
+func (h *filaMin) Pop() any {
+	ultimo := (*h)[len(*h)-1]
+	*h = (*h)[:len(*h)-1]
+	return ultimo
+}
+
+// t[i] = {de, para, peso}
+func tempo(t [][3]int, n, k int) int {
+	adj := make([][]item, n+1)
+	for _, e := range t {
+		adj[e[0]] = append(adj[e[0]], item{e[1], e[2]})
+	}
+	dist := slices.Repeat([]int{math.MaxInt}, n+1)
+	dist[k] = 0
+	pq := &filaMin{{k, 0}}
+	for pq.Len() > 0 {
+		cur := heap.Pop(pq).(item)
+		u := cur.no
+		if cur.dist > dist[u] {
+			fmt.Printf("pulou (%d, %d): dist[%d] ja e %d\n",
+				u, cur.dist, u, dist[u])
+			continue
+		}
+		for _, e := range adj[u] {
+			nd := dist[u] + e.dist
+			if nd < dist[e.no] {
+				dist[e.no] = nd
+				heap.Push(pq, item{e.no, nd})
+			}
+		}
+	}
+	far := slices.Max(dist[1:])
+	if far == math.MaxInt {
+		return -1
+	}
+	return far
+}
+
+func main() {
+	rede := [][3]int{{1, 2, 7}, {1, 3, 2}, {3, 2, 1}}
+	fmt.Println("tempo ate todos:", tempo(rede, 3, 1))
+}
+```
+
+```output
+pulou (2, 7): dist[2] ja e 3
+tempo ate todos: 3
+```
+
+```notes
+36 = "Achar a entrada velha para removê-la é O(n); pular é O(1). `heap.Fix` reordena uma entrada alterada, mas só se você guardar o índice dela."
+```
+
 # Dependências: grau zero e ciclo
 
 - Kahn põe na fila quem tem grau de entrada 0; cada saída baixa o grau dos vizinhos, e quem chega a 0 entra. O(V + E).
 - Se saem menos que V vértices, sobrou um ciclo e não existe ordem. Grafo desconexo não impede.
 - Leio a direção antes de codar: [a, b] em "pré-requisitos" é b antes de a, aresta b → a.
-- Ciclo entre módulos do Maven ou entre beans do Spring é o mesmo problema. A correção é quebrar o ciclo, não esconder.
+- Ciclo entre módulos (no Java, também entre beans do Spring) é o mesmo problema. A correção é quebrar o ciclo, não esconder.
 
 ## ideia.md
 
@@ -668,12 +912,12 @@ Montar um computador: a placa-mãe vem antes do processador. Dependência é are
 Kahn: **grau de entrada** é quantas dependências faltam. Fila com grau 0; cada saída baixa o grau dos vizinhos; quem chega a 0 entra.
 Sobrou vértice fora da ordem? Há um ciclo, e não existe ordem.
 Leia a direção antes de codar: `[a, b]` em "pré-requisitos" é b antes de a, aresta b → a.
-O mesmo problema: ciclo entre módulos é erro de build no Maven, e desde o Boot 2.6 o Spring recusa subir com ciclo entre beans.
+O mesmo problema: ciclo entre módulos quebra o build. No Java, o Maven o recusa, e desde o Boot 2.6 o Spring não sobe com ciclo entre beans.
 ```
 
 ```notes
-4 = "Alternativa: DFS com três cores (branco, cinza, preto). O Spring faz assim: o bean \"em criação\" é o nó cinza visto de novo."
-6 = "A flag libera a referência circular e o @Lazy injeta um proxy: os dois só adiam a criação. As arestas continuam lá."
+4 = "Alternativa: DFS com três cores (branco, cinza, preto). No Java, o Spring faz assim: o bean \"em criação\" é o nó cinza visto de novo."
+6 = "No Java, a flag do Spring libera a referência circular e o @Lazy injeta um proxy: os dois só adiam a criação. As arestas continuam lá."
 ```
 
 ## Katas.java
@@ -808,6 +1052,58 @@ com ciclo: [0, 3], 2 de 4
 ```notes
 9 = "Aresta b → a: b vem antes. Trocar `a` por `b` inverte a ordem inteira."
 20 = "Menos que n elementos: sobrou um ciclo. `graphlib.TopologicalSorter` levanta `CycleError`."
+```
+
+```go name=katas.go
+package main
+
+import "fmt"
+
+// pre[i] = {a, b}: para treinar a, precisa de b
+func ordem(n int, pre [][2]int) []int {
+	adj := make([][]int, n)
+	grau := make([]int, n)
+	for _, p := range pre {
+		adj[p[1]] = append(adj[p[1]], p[0])
+		grau[p[0]]++
+	}
+	var fila, saida []int
+	for i := range n {
+		if grau[i] == 0 {
+			fila = append(fila, i)
+		}
+	}
+	for len(fila) > 0 {
+		u := fila[0]
+		fila = fila[1:]
+		saida = append(saida, u)
+		for _, v := range adj[u] {
+			grau[v]--
+			if grau[v] == 0 {
+				fila = append(fila, v)
+			}
+		}
+	}
+	return saida // menos que n: ha um ciclo
+}
+
+func main() {
+	katas := [][2]int{{1, 0}, {2, 0}, {3, 1}, {3, 2}}
+	fmt.Println("ordem:", ordem(4, katas))
+	ciclo := [][2]int{{1, 0}, {2, 1}, {1, 2}, {3, 0}}
+	o := ordem(4, ciclo)
+	fmt.Printf("com ciclo: %v, %d de 4\n", o, len(o))
+}
+```
+
+```output
+ordem: [0 1 2 3]
+com ciclo: [0 3], 2 de 4
+```
+
+```notes
+10 = "Aresta b → a: b vem antes. Trocar `p[0]` e `p[1]` inverte a ordem toda."
+30 = "Menos que n elementos: sobrou ciclo."
 ```
 
 ## incidente-beans.log
@@ -1058,6 +1354,94 @@ par (5, 3): ja eram iguais
 19 = "A menor pendura na maior: a árvore cresce devagar e o `find` continua curto."
 ```
 
+```go name=cadastros.go
+package main
+
+import "fmt"
+
+type unionFind struct {
+	pai, tam []int
+	grupos   int
+}
+
+func novoUnionFind(n int) *unionFind {
+	uf := &unionFind{make([]int, n), make([]int, n), n}
+	for i := range n {
+		uf.pai[i] = i
+		uf.tam[i] = 1
+	}
+	return uf
+}
+
+func (uf *unionFind) find(x int) int {
+	for uf.pai[x] != x {
+		uf.pai[x] = uf.pai[uf.pai[x]]
+		x = uf.pai[x]
+	}
+	return x
+}
+
+func (uf *unionFind) unir(a, b int) bool {
+	ra, rb := uf.find(a), uf.find(b)
+	if ra == rb {
+		return false
+	}
+	if uf.tam[ra] < uf.tam[rb] {
+		ra, rb = rb, ra
+	}
+	uf.pai[rb] = ra
+	uf.tam[ra] += uf.tam[rb]
+	uf.grupos--
+	return true
+}
+
+type par struct {
+	a, b int
+	por  string
+}
+
+func main() {
+	uf := novoUnionFind(6)
+	pares := []par{{0, 1, "CPF"}, {1, 2, "e-mail"}, {3, 4, "telefone"},
+		{4, 5, "CPF"}, {5, 3, "e-mail"}}
+	for _, p := range pares {
+		if uf.unir(p.a, p.b) {
+			fmt.Printf("%d e %d (%s): %d grupos\n",
+				p.a, p.b, p.por, uf.grupos)
+		} else {
+			fmt.Printf("par (%d, %d): ja eram iguais\n", p.a, p.b)
+		}
+	}
+	indice := map[int]int{}
+	var grupos [][]int
+	for i := range 6 {
+		raiz := uf.find(i)
+		at, visto := indice[raiz]
+		if !visto {
+			at = len(grupos)
+			indice[raiz] = at
+			grupos = append(grupos, nil)
+		}
+		grupos[at] = append(grupos[at], i)
+	}
+	fmt.Println(grupos)
+}
+```
+
+```output
+0 e 1 (CPF): 5 grupos
+1 e 2 (e-mail): 4 grupos
+3 e 4 (telefone): 3 grupos
+4 e 5 (CPF): 2 grupos
+par (5, 3): ja eram iguais
+[[0 1 2] [3 4 5]]
+```
+
+```notes
+21 = "Compressão: cada passo pula um nível, e o caminho encurta para a próxima."
+35 = "O menor pendura no maior: a árvore cresce devagar e o `find` fica curto."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1177,12 +1561,59 @@ sem limite (Dijkstra): 3
 5 = "`dist[:]` faz uma cópia. Sem ela, `ant` é um segundo nome para a mesma lista, então uma rodada usa duas arestas: a busca de 1 parada usa 3 voos."
 ```
 
+```go name=voos.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"slices"
+)
+
+func preco(voos [][3]int, n, src, dst, k int, copia bool) int {
+	dist := slices.Repeat([]int{math.MaxInt}, n)
+	dist[src] = 0
+	for range k + 1 {
+		ant := dist
+		if copia {
+			ant = slices.Clone(dist)
+		}
+		for _, f := range voos {
+			if ant[f[0]] != math.MaxInt && ant[f[0]]+f[2] < dist[f[1]] {
+				dist[f[1]] = ant[f[0]] + f[2]
+			}
+		}
+	}
+	if dist[dst] == math.MaxInt {
+		return -1
+	}
+	return dist[dst]
+}
+
+func main() {
+	v := [][3]int{{0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {0, 3, 10}}
+	fmt.Println("com copia, 1 parada:", preco(v, 4, 0, 3, 1, true))
+	fmt.Println("sem copia, 1 parada:", preco(v, 4, 0, 3, 1, false))
+	fmt.Println("sem limite (Dijkstra):", preco(v, 4, 0, 3, 4, true))
+}
+```
+
+```output
+com copia, 1 parada: 10
+sem copia, 1 parada: 3
+sem limite (Dijkstra): 3
+```
+
+```notes
+15 = "`slices.Clone` faz uma cópia. Sem ela, `ant` e `dist` dividem o mesmo array, e uma rodada usa duas arestas: a busca com 1 parada faz 3 voos."
+```
+
 ```panel
 kind = "list"
 title = "O que mais cavam no caminho mínimo"
 items = [
-  "Reinserção: cada relaxamento que melhora põe uma entrada nova no heap, então ele chega a E entradas. Como E ≤ V², log E ≤ 2 log V. E `remove(Object)` na `PriorityQueue` varre a fila: O(n).",
-  "Pesos só 0 ou 1: a **0-1 BFS** troca o heap por um `ArrayDeque`. Vizinho por aresta 0 tem a mesma distância de quem sai, e entra pela frente; por aresta 1, entra por trás. O deque segue ordenado: O(V + E).",
+  "Reinserção: cada relaxamento que melhora põe uma entrada nova no heap, então ele chega a E entradas. Como E ≤ V², log E ≤ 2 log V. E no Java, `remove(Object)` na `PriorityQueue` varre a fila: O(n).",
+  "Pesos só 0 ou 1: a **0-1 BFS** troca o heap por um deque (no Java, `ArrayDeque`). Vizinho por aresta 0 tem a mesma distância de quem sai, e entra pela frente; por aresta 1, entra por trás. O deque segue ordenado: O(V + E).",
 ]
 ```
 
@@ -1195,7 +1626,7 @@ items = [
 ```md
 # Da trie ao autocompletar
 Trie: um nó por letra e uma marca de fim. Inserir e buscar custam O(L) para uma palavra de L letras.
-Array de 26 filhos: rápido, mas só a-z. `HashMap` de filhos: qualquer alfabeto, mais memória por nó.
+Array de 26 filhos: rápido, mas só a-z. Um map (no Java, `HashMap`) de filhos: qualquer alfabeto, mais memória por nó.
 Top 3 por prefixo: DFS com min-heap de 3, ou lista pré-computada em cada nó (escrita mais cara, leitura O(L)).
 Muitas palavras: radix tree, ou FST (Finite State Transducer, Transdutor de Estados Finitos) como o do Lucene, ou o motor de busca.
 ```

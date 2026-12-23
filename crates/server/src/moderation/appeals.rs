@@ -216,7 +216,7 @@ pub(super) async fn decide(
     if account == actor.account {
         return Err(ModError::OwnAccount);
     }
-    reports::lock_accounts(tx, owners, actor, Some(account)).await?;
+    reports::lock_accounts(tx, owners, actor, [Some(account)]).await?;
 
     // Read again under the lock. A deletion, another decision or a direct
     // lift may have come first, and none can come from here on.

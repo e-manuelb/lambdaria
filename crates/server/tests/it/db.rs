@@ -65,6 +65,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "moderators",
         "sanctions",
         "mod_actions",
+        "held_reports",
         "_sqlx_migrations",
     ] {
         assert!(
@@ -75,7 +76,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
         ]
     );
 }
@@ -88,7 +89,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
         ]
     );
 }
@@ -109,7 +110,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 9999
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 9999
         ]
     );
 
@@ -208,7 +209,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
         ]
     );
 
@@ -464,7 +465,9 @@ async fn moderation_migration_is_expand_only(pool: PgPool) {
     let insert = || sqlx::query(report).bind(reporter).bind(reported);
     insert().execute(&pool).await.unwrap();
 
-    db::migrate(&pool).await.unwrap();
+    // Only 0017: what comes later has its own test.
+    let dir = format!("lambdaria-up-to-0017-moderation-{}", std::process::id());
+    migrator_up_to(17, &dir).await.run(&pool).await.unwrap();
 
     insert().execute(&pool).await.unwrap();
     let after = tables(&pool).await;
@@ -479,4 +482,40 @@ async fn moderation_migration_is_expand_only(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(undecided, 2);
+}
+
+/// Migration 0020 adds one table and touches no other (ADR 054).
+#[sqlx::test(migrations = false)]
+async fn held_reports_migration_is_expand_only(pool: PgPool) {
+    let sql = include_str!("../../migrations/0020_held_reports.sql");
+    let code: String = sql
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let statements: Vec<&str> = code
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let [only] = statements.as_slice() else {
+        panic!("one statement: {statements:?}");
+    };
+    assert!(only.starts_with("CREATE TABLE held_reports ("), "{only}");
+
+    let dir = format!("lambdaria-up-to-0019-{}", std::process::id());
+    let older = migrator_up_to(19, &dir).await;
+    older.run(&pool).await.unwrap();
+    let before = tables(&pool).await;
+    let account = insert_account(&pool).await;
+    // The insert of a server from before 0020, run before and after it.
+    let insert = || {
+        sqlx::query("INSERT INTO reports (reporter_id, room) VALUES ($1, 'plaza')").bind(account)
+    };
+    insert().execute(&pool).await.unwrap();
+    db::migrate(&pool).await.unwrap();
+    insert().execute(&pool).await.unwrap();
+    let after = tables(&pool).await;
+    let added: Vec<&String> = after.iter().filter(|t| !before.contains(t)).collect();
+    assert_eq!(added, ["held_reports"]);
 }
