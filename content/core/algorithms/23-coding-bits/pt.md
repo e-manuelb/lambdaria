@@ -130,6 +130,51 @@ print("-(-2**31) =", -(-(2**31)))
 13 = "Não existe o menor int: todo negativo tem o seu positivo."
 ```
 
+```go name=sinal.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func bin(x int32) string {
+	return fmt.Sprintf("%032b", uint32(x))
+}
+
+func main() {
+	x, um, n := int32(-8), int32(1), 31
+	fmt.Println(bin(x), "=", x)
+	fmt.Println(bin(x>>1), "=", x>>1)
+	logico := uint32(x) >> 1
+	fmt.Println(bin(int32(logico)), "=", logico)
+	fmt.Println("1<<31 =", um<<n)
+	fmt.Println("1<<32 =", um<<(n+1))
+	fmt.Println("int64 1<<32 =", int64(1)<<(n+1))
+	menor := int32(math.MinInt32)
+	fmt.Println("-MIN =", -menor)
+	fmt.Println("^5 =", ^5, "e 7&^2 =", 7&^2)
+}
+```
+
+```output
+11111111111111111111111111111000 = -8
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1<<31 = -2147483648
+1<<32 = 0
+int64 1<<32 = 4294967296
+-MIN = -2147483648
+^5 = -6 e 7&^2 = 5
+```
+
+```notes
+15 = "Num tipo com sinal, de `int8` a `int64`, `>>` copia o sinal. O Go não tem `>>>`."
+16 = "Num tipo sem sinal, de `uint8` a `uint64`, `>>` enche de zeros: converta e desloque."
+19 = "O Go não mascara a distância: 32 ou mais num `int32` não deixa bit algum."
+23 = "O `^` unário inverte os bits, o `~` do texto acima; `x &^ m` apaga os bits de `m`. Em Go, `x&1 == 0` é `(x&1) == 0`."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -249,6 +294,52 @@ uns: 3
 6 = "A ordem não importa: o par de um número desfaz o que ele fez, mesmo chegando depois."
 10 = "`x > 0` tira o zero e todos os negativos."
 19 = "`int.bit_count()` (Python 3.10+) substitui o laço de Kernighan em produção."
+```
+
+```go name=bits.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/bits"
+)
+
+func unico(nums ...int) (r int) {
+	for _, x := range nums {
+		r ^= x // pares somem
+	}
+	return r
+}
+
+func pot2(x int) bool {
+	return x > 0 && x&(x-1) == 0
+}
+
+func main() {
+	fmt.Println("unico(4,1,2,1,2) =", unico(4, 1, 2, 1, 2))
+	x := 0b1011_0000 // 176
+	fmt.Printf("x         = %b\n", x)
+	fmt.Printf("x & (x-1) = %b\n", x&(x-1))
+	fmt.Printf("x & -x    = %b\n", x&-x)
+	fmt.Println("pot2:", pot2(64), pot2(96), pot2(math.MinInt))
+	fmt.Println("uns:", bits.OnesCount(uint(x)))
+}
+```
+
+```output
+unico(4,1,2,1,2) = 4
+x         = 10110000
+x & (x-1) = 10100000
+x & -x    = 10000
+pot2: true false false
+uns: 3
+```
+
+```notes
+11 = "A ordem não importa: o par de um número desfaz o que ele fez, mesmo chegando depois."
+17 = "`x > 0` tira o zero e todos os negativos, inclusive `math.MinInt`."
+27 = "Em produção, `math/bits` substitui o laço de Kernighan. Ele recebe valores sem sinal."
 ```
 
 ## armadilha.java
@@ -415,6 +506,90 @@ True
 
 {{quiz:c3-incident-2}}
 
+# Bits na fronteira do Go {track=go}
+
+- Um byte é um uint8, 0 a 255; int8(b) lê os mesmos bits com sinal.
+- hex.EncodeToString escreve dois dígitos por byte.
+- Flags: int só na fronteira (banco, token, protocolo); no domínio, um tipo nomeado com 1 << iota.
+- O % mantém o sinal de h, então h % n pode ser negativo; com n potência de 2, h & (n - 1) nunca é.
+
+## ideia.md
+
+```md
+# Bytes, flags e restos
+- `byte` é outro nome de `uint8`: não existe byte negativo até você convertê-lo.
+- Um campo que pode ser negativo chega em complemento de dois: converta para `int8`, `int16` etc. ao ler.
+- `const` com `iota` numera as linhas, então `1 << iota` dá um bit próprio a cada flag.
+- O `%` do Go trunca em direção a zero, então `-7 % 4` é -3.
+```
+
+```panel
+kind = "table"
+title = "Em vez de / Use"
+header = ["Em vez de", "Use"]
+rows = [
+  ["Laço de Kernighan", "`bits.OnesCount`"],
+  ["constantes int soltas", "um tipo nomeado com `1 << iota`"],
+  ["deslocar cada byte à mão", "`encoding/binary`"],
+]
+```
+
+## fronteira.go
+
+```go
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+)
+
+type Permissao uint8
+
+const (
+	Ler Permissao = 1 << iota
+	Escrever
+	Apagar
+	Admin
+)
+
+func main() {
+	b := byte(0xF0)
+	fmt.Println(b, "e", int8(b))
+	fmt.Println(hex.EncodeToString([]byte{0xAB, 0x0A}))
+
+	doBanco := Permissao(0b0011)
+	fmt.Println(doBanco&Escrever != 0, doBanco&Admin != 0)
+	fmt.Println(doBanco | Admin)
+
+	h := -1873622913
+	fmt.Println(h%100, h&15, h%16)
+}
+```
+
+```output
+240 e -16
+ab0a
+true false
+11
+-13 15 -1
+```
+
+```notes
+19 = "Os mesmos oito bits, duas leituras."
+11 = "Cada linha desloca uma casa a mais: 1, 2, 4, 8."
+23 = "Uma flag está ligada quando o `&` com ela não dá zero."
+27 = "O `%` mantém o sinal de `h`; o `&` com uma potência de 2 menos um, não."
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-3}}
+
+## incidente-assinatura.log
+
+{{quiz:c3-incident-3}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Trincas não se cancelam no XOR: conto cada posição de bit e tiro % 3.
@@ -510,6 +685,62 @@ print(dois_unicos([-6, 9, 4, 4]))
 4 = "Quem aparece três vezes soma 0 ou 3 na coluna; o único soma 0 ou 1."
 7 = "Num int do Python o bit 31 não é sinal: sem isto, -4 sairia como 4294967292. O laço supõe valores que cabem em 32 bits com sinal."
 14 = "O truque do cap. 2: um bit em que x e y discordam. Os pares iguais caem sempre no mesmo grupo."
+```
+
+```go name=variacoes.go
+package main
+
+import (
+	"fmt"
+	"math/bits"
+)
+
+func unicoEntreTrincas(nums ...int) (r int) {
+	for i := range bits.UintSize {
+		soma := 0
+		for _, x := range nums {
+			soma += x >> i & 1
+		}
+		if soma%3 == 1 {
+			r |= 1 << i
+		}
+	}
+	return r
+}
+
+func doisUnicos(nums ...int) (a, b int) {
+	diff := 0
+	for _, x := range nums {
+		diff ^= x
+	}
+	bit := diff & -diff
+	for _, x := range nums {
+		if x&bit == 0 {
+			a ^= x
+		} else {
+			b ^= x
+		}
+	}
+	return a, b
+}
+
+func main() {
+	fmt.Println(unicoEntreTrincas(2, 2, 3, 2))
+	fmt.Println(unicoEntreTrincas(-4, -4, -4, 7))
+	fmt.Println(doisUnicos(1, 2, 1, 3, 2, 5))
+}
+```
+
+```output
+3
+7
+5 3
+```
+
+```notes
+12 = "Quem aparece três vezes soma 0 ou 3 na coluna; o único soma 0 ou 1."
+15 = "O `int` tem `bits.UintSize` bits e o do topo é o sinal, então os negativos saem certos."
+26 = "O truque do cap. 2: um bit em que x e y discordam. Os pares iguais caem sempre no mesmo grupo."
 ```
 
 ## armadilha.java

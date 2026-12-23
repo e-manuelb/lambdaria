@@ -265,6 +265,59 @@ valid BST: False
 36 = "The left side inherits the node as its ceiling: everything below it must be smaller."
 ```
 
+```typescript name=tree.ts
+type Tree = { val: number; left?: Tree; right?: Tree };
+
+const node = (val: number, left?: Tree, right?: Tree): Tree => ({ val, left, right });
+
+function maxDepth(t?: Tree): number {
+  if (!t) return 0;
+  return 1 + Math.max(maxDepth(t.left), maxDepth(t.right));
+}
+
+function levelOrder(root: Tree): number[][] {
+  const queue = [root];
+  const levels: number[][] = [];
+  let head = 0;
+  while (head < queue.length) {
+    const level: number[] = [];
+    for (let left = queue.length - head; left > 0; left--) {
+      const t = queue[head++];
+      level.push(t.val);
+      if (t.left) queue.push(t.left);
+      if (t.right) queue.push(t.right);
+    }
+    levels.push(level);
+  }
+  return levels;
+}
+
+function isBst(t?: Tree, min = -Infinity, max = Infinity): boolean {
+  if (!t) return true;
+  if (t.val <= min || t.val >= max) return false;
+  return isBst(t.left, min, t.val) && isBst(t.right, t.val, max);
+}
+
+const tree = node(3,
+  node(5, node(6), node(2, node(7), node(4))),
+  node(1, node(0), node(8)));
+console.log(JSON.stringify(levelOrder(tree)));
+console.log(`height: ${maxDepth(tree)}`);
+console.log(`valid BST: ${isBst(node(5, node(3, undefined, node(6))))}`);
+```
+
+```output
+[[3],[5,1],[6,2,0,8],[7,4]]
+height: 4
+valid BST: false
+```
+
+```notes
+7 = "Each call uses the engine's limited call stack. A deep enough chain throws `RangeError`. An explicit stack (an array) keeps the frontier on the heap."
+16 = "Read once, before the loop starts: it is the size of the level. A head index also avoids `shift()`, which moves the items left behind."
+30 = "The left side inherits the node as its ceiling: everything below it must be smaller."
+```
+
 ```go name=tree.go
 package main
 
@@ -584,6 +637,56 @@ on dequeue: dist 58, add 1741
 26 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
 ```
 
+```typescript name=grid.ts
+type Visit = [row: number, col: number, dist: number];
+
+const moves = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+function steps(grid: string[], early: boolean): { dist: number; adds: number } {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const dist = grid.map(() => new Array<number>(cols).fill(-1));
+  const queue: Visit[] = [[0, 0, 0]];
+  if (early) dist[0][0] = 0;
+  for (const [row, col, d] of queue) {
+    if (!early) {
+      if (dist[row][col] >= 0) continue;
+      dist[row][col] = d;
+    }
+    if (row === rows - 1 && col === cols - 1) return { dist: d, adds: queue.length };
+    for (const [dr, dc] of moves) {
+      const r = row + dr;
+      const c = col + dc;
+      if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+      if (grid[r][c] === "#" || dist[r][c] >= 0) continue;
+      if (early) dist[r][c] = d + 1;
+      queue.push([r, c, d + 1]);
+    }
+  }
+  return { dist: -1, adds: queue.length };
+}
+
+const open = (n: number) => new Array<string>(n).fill(".".repeat(n));
+
+console.log(`4x4: ${steps(["..#.", ".##.", "....", "#.#."], true).dist}`);
+for (const early of [true, false]) {
+  const { dist, adds } = steps(open(30), early);
+  const when = early ? "on enqueue" : "on dequeue";
+  console.log(`${when}: dist ${dist}, add ${adds}`);
+}
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+11 = "`for...of` also visits what is pushed during the loop, so the array works as the queue, with no `shift()`."
+22 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+```
+
 ```go name=grid.go
 package main
 
@@ -826,6 +929,76 @@ time to reach all: 3
 21 = "Distance first in the tuple: `heapq` compares tuples from the first element."
 ```
 
+```typescript name=network.ts
+class MinHeap {
+  readonly items: [dist: number, node: number][] = [];
+
+  push(dist: number, node: number): void {
+    let i = this.items.length;
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (this.items[up][0] <= dist) break;
+      this.items[i] = this.items[up];
+      i = up;
+    }
+    this.items[i] = [dist, node];
+  }
+
+  pop(): [dist: number, node: number] {
+    const top = this.items[0];
+    const last = this.items.pop()!;
+    let i = 0;
+    while (2 * i + 1 < this.items.length) {
+      let child = 2 * i + 1;
+      if (this.items[child + 1]?.[0] < this.items[child][0]) child++;
+      if (this.items[child][0] >= last[0]) break;
+      this.items[i] = this.items[child];
+      i = child;
+    }
+    if (this.items.length > 0) this.items[i] = last;
+    return top;
+  }
+}
+
+// each edge is [from, to, weight]
+function timeToAll(edges: number[][], n: number, source: number): number {
+  const adj = Array.from({ length: n + 1 }, (): [number, number][] => []);
+  for (const [from, to, weight] of edges) adj[from].push([to, weight]);
+  const dist = new Array<number>(n + 1).fill(Infinity);
+  dist[source] = 0;
+  const heap = new MinHeap();
+  heap.push(0, source);
+  while (heap.items.length > 0) {
+    const [d, u] = heap.pop();
+    if (d > dist[u]) {
+      console.log(`skipped (${u}, ${d}): dist[${u}] is already ${dist[u]}`);
+      continue;
+    }
+    for (const [v, weight] of adj[u]) {
+      const nd = dist[u] + weight;
+      if (nd < dist[v]) {
+        dist[v] = nd;
+        heap.push(nd, v);
+      }
+    }
+  }
+  const far = Math.max(...dist.slice(1));
+  return far === Infinity ? -1 : far;
+}
+
+console.log(`time to reach all: ${timeToAll([[1, 2, 7], [1, 3, 2], [3, 2, 1]], 3, 1)}`);
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+1 = "JavaScript has no built-in heap: an array where a parent is never larger than its children is enough."
+41 = "Finding the old entry to remove it would scan the heap, O(n). Skipping it on the way out is O(1)."
+```
+
 ```go name=network.go
 package main
 
@@ -1052,6 +1225,40 @@ with cycle: [0, 3], 2 of 4
 ```notes
 9 = "Edge b → a: b comes first. Swapping `a` and `b` flips the whole order."
 20 = "Fewer than n elements: a cycle is left. `graphlib.TopologicalSorter` raises `CycleError`."
+```
+
+```typescript name=katas.ts
+// each pair is [kata, required]: to train a kata, you need the other
+function order(n: number, pairs: number[][]): number[] {
+  const unlocks = Array.from({ length: n }, (): number[] => []);
+  const missing = new Array<number>(n).fill(0);
+  for (const [kata, required] of pairs) {
+    unlocks[required].push(kata);
+    missing[kata]++;
+  }
+  const queue = [...missing.keys()].filter((i) => missing[i] === 0);
+  for (const done of queue) {
+    for (const next of unlocks[done]) {
+      if (--missing[next] === 0) queue.push(next);
+    }
+  }
+  return queue; // fewer than n: there is a cycle
+}
+
+console.log(`order: ${JSON.stringify(order(4, [[1, 0], [2, 0], [3, 1], [3, 2]]))}`);
+const stuck = order(4, [[1, 0], [2, 1], [1, 2], [3, 0]]);
+console.log(`with cycle: ${JSON.stringify(stuck)}, ${stuck.length} of 4`);
+```
+
+```output
+order: [0,1,2,3]
+with cycle: [0,3], 2 of 4
+```
+
+```notes
+6 = "Edge required → kata: the required one comes first. Swapping the two names flips the whole order."
+10 = "The loop also reaches what is pushed while it runs: when it ends, the queue is the order."
+15 = "Fewer than n elements: a cycle is left."
 ```
 
 ```go name=katas.go
@@ -1354,6 +1561,65 @@ pair (5, 3): already the same
 19 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
 ```
 
+```typescript name=accounts.ts
+class UnionFind {
+  readonly parent: number[];
+  readonly size: number[];
+  groups: number;
+
+  constructor(n: number) {
+    this.parent = Array.from({ length: n }, (_, i) => i);
+    this.size = new Array<number>(n).fill(1);
+    this.groups = n;
+  }
+
+  find(x: number): number {
+    while (this.parent[x] !== x) {
+      this.parent[x] = this.parent[this.parent[x]];
+      x = this.parent[x];
+    }
+    return x;
+  }
+
+  union(a: number, b: number): boolean {
+    let big = this.find(a);
+    let small = this.find(b);
+    if (big === small) return false;
+    if (this.size[big] < this.size[small]) [big, small] = [small, big];
+    this.parent[small] = big;
+    this.size[big] += this.size[small];
+    this.groups--;
+    return true;
+  }
+}
+
+const accounts = new UnionFind(6);
+const matches: [number, number, string][] = [
+  [0, 1, "CPF"], [1, 2, "email"], [3, 4, "phone"], [4, 5, "CPF"], [5, 3, "email"],
+];
+for (const [a, b, by] of matches) {
+  console.log(accounts.union(a, b)
+    ? `${a} and ${b} (${by}): ${accounts.groups} groups`
+    : `pair (${a}, ${b}): already the same`);
+}
+const byRoot = Map.groupBy([0, 1, 2, 3, 4, 5], (i) => accounts.find(i));
+console.log(JSON.stringify([...byRoot.values()]));
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0,1,2],[3,4,5]]
+```
+
+```notes
+14 = "Compression: each step skips a level, and the path gets shorter for next time."
+25 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
+```
+
 ```go name=accounts.go
 package main
 
@@ -1559,6 +1825,38 @@ no limit (Dijkstra): 3
 
 ```notes
 5 = "`dist[:]` makes a copy. Without it, `prev` is a second name for the same list, so one round uses two edges: the 1-stop search takes 3 flights."
+```
+
+```typescript name=flights.ts
+type Flight = [from: number, to: number, price: number];
+
+function cheapest(n: number, flights: Flight[], src: number, dst: number,
+  stops: number, copy: boolean): number {
+  const best = new Array<number>(n).fill(Infinity);
+  best[src] = 0;
+  for (let round = 0; round <= stops; round++) {
+    const previous = copy ? [...best] : best;
+    for (const [from, to, price] of flights) {
+      best[to] = Math.min(best[to], previous[from] + price);
+    }
+  }
+  return best[dst] === Infinity ? -1 : best[dst];
+}
+
+const flights: Flight[] = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]];
+console.log(`with copy, 1 stop: ${cheapest(4, flights, 0, 3, 1, true)}`);
+console.log(`without copy, 1 stop: ${cheapest(4, flights, 0, 3, 1, false)}`);
+console.log(`no limit (Dijkstra): ${cheapest(4, flights, 0, 3, 4, true)}`);
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+8 = "`[...best]` makes a copy. Without it, the same round uses two edges: the 1-stop search takes 3 flights."
 ```
 
 ```go name=flights.go

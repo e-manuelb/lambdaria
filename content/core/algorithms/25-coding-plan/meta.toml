@@ -58,6 +58,11 @@ track = "python"
 name = "plano.py"
 command = "python3 plano.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "plano.go"
+command = "go run plano.go"
+
 [[chapters.files]]
 name = "incidente-semana.log"
 role = "incident"

@@ -207,6 +207,35 @@ a
 27 = "`[2]int` vale como chave; um slice `[]int` não."
 ```
 
+```typescript name=anagramas.ts
+function agrupar(palavras: string[]): string[][] {
+  const grupos = new Map<string, string[]>();
+  for (const p of palavras) {
+    const cont = new Array<number>(26).fill(0);
+    for (const c of p) cont[c.charCodeAt(0) - 97] += 1;
+    const chave = cont.join(",");
+    const grupo = grupos.get(chave);
+    if (grupo) grupo.push(p);
+    else grupos.set(chave, [p]);
+  }
+  return [...grupos.values()];
+}
+
+console.log(agrupar(["eat", "tea", "tan", "ate", "nat", "bat"]));
+const m = new Map<number[], string>([[[1, 0], "a"]]);
+console.log(m.get([1, 0]));
+```
+
+```output
+[ [ 'eat', 'tea', 'ate' ], [ 'tan', 'nat' ], [ 'bat' ] ]
+undefined
+```
+
+```notes
+5 = "Índice: a letra."
+16 = "Chave array: vale a referência."
+```
+
 ```panel
 kind = "table"
 title = "Contar letras"
@@ -448,6 +477,48 @@ janela:         2 trechos
 20 = "A premissa: tirar do começo diminui a soma. O −7 quebra isso."
 ```
 
+```typescript name=soma-k.ts
+function prefixo(a: number[], k: number): number {
+  const vistos = new Map<number, number>([[0, 1]]); // prefixo vazio
+  let p = 0;
+  let total = 0;
+  for (const x of a) {
+    p += x;
+    total += vistos.get(p - k) ?? 0;
+    vistos.set(p, (vistos.get(p) ?? 0) + 1);
+  }
+  return total;
+}
+
+function janela(a: number[], k: number): number {
+  let ini = 0;
+  let soma = 0;
+  let total = 0;
+  for (let fim = 0; fim < a.length; fim++) {
+    soma += a[fim];
+    while (soma > k && ini <= fim) soma -= a[ini++];
+    if (soma === k && ini <= fim) total++;
+  }
+  return total;
+}
+
+const golpes = [3, 4, -7, 1, 3, 3, 1, -4];
+console.log(`prefixo + mapa: ${prefixo(golpes, 7)} trechos`);
+console.log(`janela:         ${janela(golpes, 7)} trechos`);
+```
+
+```output
+prefixo + mapa: 4 trechos
+janela:         2 trechos
+```
+
+```notes
+2 = "O prefixo vazio."
+6 = "A soma chega no máximo a 10¹⁴, abaixo de 2^53: não precisa de `BigInt`. O limite de 32 bits do resumo é do Java."
+7 = "Consulta ANTES de registrar."
+19 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -649,6 +720,41 @@ func main() {
 11 = "`[]rune(s)` conta caracteres: `range` numa string dá posições em bytes."
 12 = "Uma repetição anterior à janela não move o início."
 17 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é o que deixa o laço O(n)."
+```
+
+```typescript name=sem-repetir.ts
+function maior(s: string): [number, number] {
+  const ultima = new Map<string, number>();
+  let ini = 0;
+  let melhor = 0;
+  let passos = 0;
+  for (let fim = 0; fim < s.length; fim++) {
+    const v = ultima.get(s[fim]);
+    if (v !== undefined && v >= ini) {
+      passos += v + 1 - ini;
+      ini = v + 1;
+    }
+    ultima.set(s[fim], fim);
+    melhor = Math.max(melhor, fim - ini + 1);
+  }
+  return [melhor, passos];
+}
+
+for (const s of ["abcabcbb", "abba", ""]) {
+  const [r, passos] = maior(s);
+  console.log(`"${s}" -> ${r} (n=${s.length}, inicio andou ${passos})`);
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, inicio andou 7)
+"abba" -> 2 (n=4, inicio andou 2)
+"" -> 0 (n=0, inicio andou 0)
+```
+
+```notes
+8 = "Repetição fora da janela não move o início."
+13 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
 ```
 
 ```panel
@@ -961,6 +1067,60 @@ func main() {
 42 = "Depois de um acerto, os dois laços pulam os repetidos."
 ```
 
+```typescript name=tres-soma.ts
+function doisOrdenado(a: number[], alvo: number): number[] {
+  let esq = 0;
+  let dir = a.length - 1;
+  while (esq < dir) {
+    const soma = a[esq] + a[dir];
+    if (soma === alvo) return [esq + 1, dir + 1];
+    if (soma < alvo) esq++;
+    else dir--;
+  }
+  return [];
+}
+
+function tresSoma(nums: number[]): number[][] {
+  const a = nums.toSorted((x, y) => x - y); // o original fica
+  const saida: number[][] = [];
+  for (let i = 0; i < a.length - 2; i++) {
+    if (i > 0 && a[i] === a[i - 1]) continue;
+    let esq = i + 1;
+    let dir = a.length - 1;
+    while (esq < dir) {
+      const s = a[i] + a[esq] + a[dir];
+      if (s < 0) esq++;
+      else if (s > 0) dir--;
+      else {
+        saida.push([a[i], a[esq], a[dir]]);
+        while (esq < dir && a[esq] === a[esq + 1]) esq++;
+        while (esq < dir && a[dir] === a[dir - 1]) dir--;
+        esq++;
+        dir--;
+      }
+    }
+  }
+  return saida;
+}
+
+console.log(doisOrdenado([2, 7, 11, 15], 9));
+console.log(tresSoma([-1, 0, 1, 2, -1, -4]));
+console.log(tresSoma([0, 0, 0, 0]));
+```
+
+```output
+[ 1, 2 ]
+[ [ -1, -1, 2 ], [ -1, 0, 1 ] ]
+[ [ 0, 0, 0 ] ]
+```
+
+```notes
+8 = "Cada passo descarta um índice para sempre."
+14 = "`toSorted` devolve uma cópia ordenada: o array de quem chamou não muda."
+17 = "Mesmo primeiro número, mesmos trios."
+26 = "Depois do acerto, os dois while passam por cima dos repetidos."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Maior trecho com soma k: o mapa guarda a primeira posição (no Java, putIfAbsent) e começa em {0: -1}.
@@ -1195,4 +1355,49 @@ ajustado: 7
 6 = "O prefixo vazio fica \"antes\" do índice 0."
 13 = "Grava só se a chave é nova: a primeira posição vence."
 24 = "`%` segue o sinal do dividendo: -3 % 5 dá -3. Sem o ajuste, vira outra chave: 4 em vez de 7."
+```
+
+```typescript name=variacoes.ts
+function maiorTrecho(nums: number[], k: number): number {
+  const primeira = new Map<number, number>([[0, -1]]);
+  let p = 0;
+  let melhor = 0;
+  for (let i = 0; i < nums.length; i++) {
+    p += nums[i];
+    const ini = primeira.get(p - k);
+    if (ini !== undefined) melhor = Math.max(melhor, i - ini);
+    if (!primeira.has(p)) primeira.set(p, i);
+  }
+  return melhor;
+}
+
+function divisiveis(nums: number[], k: number, ajusta: boolean): number {
+  const restos = new Map<number, number>([[0, 1]]);
+  let p = 0;
+  let total = 0;
+  for (const x of nums) {
+    p = (p + x) % k;
+    if (ajusta && p < 0) p += k;
+    total += restos.get(p) ?? 0;
+    restos.set(p, (restos.get(p) ?? 0) + 1);
+  }
+  return total;
+}
+
+console.log("maior trecho:", maiorTrecho([1, -1, 5, -2, 3], 3));
+const a = [4, 5, 0, -2, -3, 1];
+console.log("ajustado:", divisiveis(a, 5, true));
+console.log("%:       ", divisiveis(a, 5, false));
+```
+
+```output
+maior trecho: 4
+ajustado: 7
+%:        4
+```
+
+```notes
+2 = "O prefixo vazio fica \"antes\" do índice 0."
+9 = "Só grava se a chave é nova: a primeira posição vale."
+19 = "`%` segue o sinal do dividendo: -3 % 5 dá -3. Sem ajuste vira outra chave: 4 em vez de 7."
 ```

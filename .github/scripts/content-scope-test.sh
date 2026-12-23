@@ -60,6 +60,7 @@ check "core root file runs the full java set" "java=true java_masters= rust=true
 check "golden + core" "java=true java_masters=$key rust=true rust_masters=$key kotlin=true kotlin_masters=$key python=true python_masters=$key js-ts=true js-ts_masters=$key go=true go_masters=$key csharp=false csharp_masters= php=false php_masters= c-cpp=false c-cpp_masters=" $'crates/content/tests/golden/c0-java-views.txt\n'"$core/en.md"
 check "core master + java master" "java=true java_masters=$key,java/jvm/01-a rust=true rust_masters=$key kotlin=true kotlin_masters=$key python=true python_masters=$key js-ts=true js-ts_masters=$key go=true go_masters=$key csharp=false csharp_masters= php=false php_masters= c-cpp=false c-cpp_masters=" "$core/pt.md"$'\ncontent/java/jvm/01-a/pt.md'
 check "i18n.toml runs all" "$full" "content/i18n.toml"
+check "retired ids run nothing" "java=false java_masters= rust=false rust_masters= kotlin=false kotlin_masters= python=false python_masters= js-ts=false js-ts_masters= go=false go_masters= csharp=false csharp_masters= php=false php_masters= c-cpp=false c-cpp_masters=" "content/retired-ids.txt"
 check "crates file runs all" "$full" "crates/server/src/main.rs"
 check "workflow runs all" "$full" ".github/workflows/content.yml"
 check "core master + non-content file runs all" "$full" "$core/pt.md"$'\ncrates/server/src/main.rs'

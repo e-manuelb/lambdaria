@@ -89,7 +89,9 @@ quiz.
 - **Rule:** master, slot, question and boss ids are never renamed or
   reused. Progress, reviews and boss victories (M3 Tasks 9 to 14) point at
   them; a new version with a renamed id would orphan a player's progress.
-  Retire an id and add a new one instead.
+  Retire an id and add a new one instead. CI runs
+  `lambdaria-content check-ids` against the base, and retired ids are kept in
+  the `retired-ids.txt` of each tree (`docs/content-format.md`).
 - A new content version needs a deploy (or a manual import followed by a
   restart): the server reads the catalog once, at startup.
 - A quiz-only change goes live with the next deploy (open question 4 of the
