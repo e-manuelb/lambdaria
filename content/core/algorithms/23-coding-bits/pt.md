@@ -134,7 +134,7 @@ print("-(-2**31) =", -(-(2**31)))
 const bin = (x: number): string =>
   (x >>> 0).toString(2).padStart(32, "0");
 
-console.log((-8).toString(2), "e o que toString(2) mostra para -8");
+console.log((-8).toString(2), "sai de toString(2) com -8");
 console.log(bin(-8), "= -8 em 32 bits");
 console.log(bin(-8 >> 1), "=", -8 >> 1);
 console.log(bin(-8 >>> 1), "=", -8 >>> 1);
@@ -146,7 +146,7 @@ console.log("-MIN =", -menor, "e -MIN | 0 =", -menor | 0);
 ```
 
 ```output
--1000 e o que toString(2) mostra para -8
+-1000 sai de toString(2) com -8
 11111111111111111111111111111000 = -8 em 32 bits
 11111111111111111111111111111100 = -4
 01111111111111111111111111111100 = 2147483644
