@@ -13,6 +13,7 @@
 //! quiz file, the item id, the field, the kind and a line number.
 
 pub mod scan;
+mod strings;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -190,6 +191,10 @@ fn language(tag: &str) -> &'static str {
         "bash" | "sh" | "shell" => "shell",
         "yaml" | "yml" | "toml" | "ini" | "properties" => "config",
         "sql" => "sql",
+        "c" | "cpp" | "c++" | "c-cpp" => "c-cpp",
+        "cs" | "c#" | "csharp" => "csharp",
+        "php" => "php",
+        "rb" | "ruby" => "ruby",
         _ => "other",
     }
 }

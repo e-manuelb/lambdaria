@@ -1504,26 +1504,55 @@ Comment markers depend on that language:
 
 | marker | starts a comment |
 |---|---|
-| `//` | not in Python, shell, SQL or configuration (`yaml`, `toml`, `ini`, `properties`); only at the start of a line or after a space or `; , ( ) { } [ ]`, so never in `://` |
-| `/* */` | not in Python, shell or configuration; only where `//` could, and only if a `*/` follows, so `./*.tmp` or `/api/**` is code |
-| `#` | not in SQL; only when a space follows, and a space or nothing precedes |
-| `--` | when a space follows: at the start of a line (unless the line above ends in `\`) or after `;`; elsewhere only in SQL and in a block with a capitalized SQL clause, as a shell writes `-- ` before a command |
+| `//` | not in Python, Ruby, shell, SQL or configuration (`yaml`, `toml`, `ini`, `properties`); at the start of a line or after a space or `; , ( ) { } [ ]`, and in Rust, Go, Kotlin, JS/TS, C#, C/C++ and PHP after anything but `:` and `\` |
+| `/* */` | not in Python, Ruby, shell or configuration; where `//` could (in SQL too, after anything), and only if a `*/` follows, so `./*.tmp` or `/api/**` is code; nested in Rust and Kotlin |
+| `#` | not in SQL; when a space follows and a space or nothing precedes; also with no space in Python, Ruby and PHP (except `#[`), and at the start of a word in shell and configuration |
+| `--` | when a space follows: at the start of a line (unless the line above ends in `\`) or after `;`; elsewhere only in SQL, where it needs no space, and in a block with a capitalized SQL clause, as a shell writes `-- ` before a command |
 
-A string left open on its line spans lines when a later line closes it (never
-for `'` in Rust). Its text is not compared. A doubled `''` stays inside a
-string, and `""` inside a C# `@"..."`.
+A string goes on below its line only in the forms of this table (the one in
+`parity/strings.rs`), and only when something later closes it. Every other
+string ends with its line. The text of a string is not compared.
+
+| language | may cross lines | a quote inside is written |
+|---|---|---|
+| Java, Python, TOML | `"""` (and `'''` in Python and TOML) | `\"`; nothing escapes in TOML `'''` |
+| Kotlin | `"""` | cannot be |
+| Rust | `"..."`; `r"..."`, `br#"..."#` | `\"`; nothing escapes in a raw string |
+| Go | backticks | cannot be |
+| JS/TS | backticks | with a backslash |
+| shell | `'...'`, `$'...'`, `"..."` | nothing escapes in `'...'`; `\` in the others |
+| PHP | `'...'`, `"..."` | `\` |
+| C# | `"""`, `@"..."`, `$@"..."`, `@$"..."` | `""` in verbatim strings |
+| C/C++ | `R"x(...)x"` | cannot be |
+| SQL | `'...'` | `''` |
+
+In Python, JS/TS and C/C++ a `\` at the end of a line also carries a quoted
+string onto the next one. Outside strings, `\"` and `\'` open nothing. An
+apostrophe after a letter opens no string, except in shell and PHP.
 
 `operators` and `structure` skip lines that read as prose in either language:
 three words in a row and no mark of a statement (`{ } = ;`, a call such as
 `zorb(` outside a sentence, a spaced operator, a capitalized SQL clause, a
 Python header ending in `:`).
 
-Known escapes, to be read in review: numbers inside strings are not compared,
-and a prose line is held only to its numbers. A core item that declares no
-`lang` is read as Java, so in its Python, shell or YAML code a `//` or `/*`
-written after a space may hide what follows (a `/*` only when a `*/` comes
-later), and `#` starts a comment in every language but SQL. Heredocs are not read as strings, so translated text in one can
-be reported.
+Known limits, to be read in review:
+
+- Numbers inside strings are not compared, and a prose line is held only to
+  its numbers.
+- A core item that declares no `lang` is read as Java, so in its Python, shell
+  or YAML code a `//` or `/*` written after a space may hide the rest of its
+  line (a `/*` more, only when a `*/` comes later), and `#` starts a comment
+  in every language but SQL.
+- A string in a form the table does not list (a JS template in a block with no
+  `lang`, a YAML scalar over several lines, any Ruby or C `"..."` string left
+  open) is read as code, so a translation inside it can be reported. The same
+  holds after a `?>` in PHP, after a `"$(... <<` in shell, and in a heredoc
+  body.
+- A lone quote that no rule above explains (in a JavaScript regular
+  expression the reader takes for a division, or in text written where code
+  goes) may be read as the start of a string and hide the lines up to the
+  next quote of its kind. It takes a language whose string crosses lines.
+
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A
 library method can look like a lesson name, so read the line before changing
