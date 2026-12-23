@@ -1088,7 +1088,7 @@ fun main() {
 
 ```notes
 40 = "Como o proxy_read_timeout: desiste após 1 s sem cabeçalhos."
-48 = "Desistiu: 504. A app segue dormindo."
+48 = "Desistiu: 504. A app segue dormindo os seus 3 s."
 51 = "Recusou ou caiu: 502."
 61 = "Deploy, OOM, crash: ninguém escuta, e a recusa vira 502."
 ```

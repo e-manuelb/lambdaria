@@ -385,7 +385,7 @@ setScale(2): Rounding necessary
 
 ```notes
 7 = "Num `Double`, `toBigDecimal()` passa pelo texto dele e dá 0.1. `BigDecimal(0.1)` guarda o erro binário."
-15 = "Somado ao catch da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
+15 = "Somado ao erro engolido da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
 ```
 
 ## incidente-dependencia.log

@@ -385,7 +385,7 @@ setScale(2): Rounding necessary
 
 ```notes
 7 = "On a `Double`, `toBigDecimal()` goes through its text and gives 0.1. `BigDecimal(0.1)` keeps the binary error."
-15 = "Combined with the trap's catch, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
+15 = "Combined with the trap's swallowed error, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
 ```
 
 ## incidente-dependencia.log
