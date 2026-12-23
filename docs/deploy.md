@@ -238,8 +238,11 @@ After a deploy passes its checks, the VM keeps these
 
 The cleanup only removes local tags (`docker rmi` without `-f`): nothing is
 deleted on GHCR, and images with other names and volumes are left alone, so
-old images of the other services stay until removed by hand. If it fails, the
-deploy only warns.
+old images of the other services stay until removed by hand. The cleanup has
+its own time limit: 120 seconds for the script on the VM, and 150 seconds for
+the SSH connection that runs it. If it fails or runs past a limit, the deploy
+only warns and goes on to the client; the images that are left are picked up
+by a later deploy.
 
 ## The database
 
