@@ -218,6 +218,74 @@ put    real 1  estimado 4
 30 = "put: o raro é quem sofre."
 ```
 
+```go name=contagem_min.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+const d, w = 3, 8 // 3 x 8
+
+var sem = [d]byte{5, 17, 41}
+var t [d][w]uint64
+
+func pos(l int, k string) int {
+	// o hash do maphash muda a cada execucao; o do sha256 nao
+	soma := sha256.Sum256(append([]byte{sem[l]}, k...))
+	return int(binary.BigEndian.Uint32(soma[:]) % w)
+}
+
+func somar(k string) {
+	for l := range d {
+		t[l][pos(l, k)]++
+	}
+}
+
+func estimar(k string) uint64 {
+	m := t[0][pos(0, k)]
+	for l := 1; l < d; l++ {
+		m = min(m, t[l][pos(l, k)])
+	}
+	return m
+}
+
+func main() {
+	fluxo := "get get post get put get post" +
+		" del get patch get post head opt"
+	reais := map[string]uint64{}
+	for k := range strings.FieldsSeq(fluxo) {
+		somar(k)
+		reais[k]++
+	}
+	for _, k := range slices.Sorted(maps.Keys(reais)) {
+		fmt.Printf("%-6s real %d  estimado %d\n",
+			k, reais[k], estimar(k))
+	}
+}
+```
+
+```output
+del    real 1  estimado 1
+get    real 6  estimado 6
+head   real 1  estimado 2
+opt    real 1  estimado 1
+patch  real 1  estimado 2
+post   real 3  estimado 3
+put    real 1  estimado 1
+```
+
+```notes
+12 = "Só 8 colunas, para haver colisão."
+32 = "A menor célula tem menos intrusos."
+46 = "head: real 1, estimado 2."
+```
+
 ```panel
 kind = "bars"
 title = "Erro na página (1 milhão de acessos)"
@@ -412,6 +480,76 @@ torta 4 (erro <= 3) - real 1
 16 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
 ```
 
+```go name=espaco_poupado.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const k = 3 // vagas no mural
+
+type vaga struct {
+	item        string
+	conta, erro int
+}
+
+// slice, e nao map: empates saem iguais a cada execucao
+var mural []vaga
+
+func somar(x string) {
+	for i := range mural {
+		if mural[i].item == x {
+			mural[i].conta++
+			return
+		}
+	}
+	if len(mural) < k {
+		mural = append(mural, vaga{item: x, conta: 1})
+		return
+	}
+	menor := 0
+	for i, s := range mural {
+		if s.conta < mural[menor].conta {
+			menor = i
+		}
+	}
+	m := mural[menor].conta
+	mural[menor] = vaga{item: x, conta: m + 1, erro: m}
+}
+
+func main() {
+	fluxo := "cafe pao cafe suco cafe pao" +
+		" cafe suco cafe pao cafe" +
+		" bolo torta cha"
+	reais := map[string]int{}
+	for x := range strings.FieldsSeq(fluxo) {
+		somar(x)
+		reais[x]++
+	}
+	slices.SortFunc(mural, func(a, b vaga) int {
+		return cmp.Compare(a.item, b.item)
+	})
+	for _, s := range mural {
+		fmt.Printf("%-6s %d (erro <= %d) - real %d\n",
+			s.item, s.conta, s.erro, reais[s.item])
+	}
+}
+```
+
+```output
+cafe   6 (erro <= 0) - real 6
+cha    4 (erro <= 3) - real 1
+torta  4 (erro <= 3) - real 1
+```
+
+```notes
+38 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
+```
+
 ```panel
 kind = "list"
 title = "Quem tem garantia"
@@ -600,6 +738,55 @@ maior: 2116
 ```notes
 11 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
 24 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
+```
+
+```go name=reservatorio.go
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+)
+
+// k itens uniformes de um fluxo de n itens
+func reservatorio(n, k int, r *rand.Rand) []int {
+	res := make([]int, k)
+	for i := range n {
+		if i < k {
+			res[i] = i
+		} else if j := r.IntN(i + 1); j < k {
+			res[j] = i
+		}
+	}
+	return res
+}
+
+func main() {
+	r := rand.New(rand.NewPCG(2026, 0))
+	var vezes [100]int
+	for range 200_000 {
+		for _, x := range reservatorio(100, 10, r) {
+			vezes[x]++
+		}
+	}
+	fmt.Println("esperado: 20000 cada")
+	fmt.Println("menor:", slices.Min(vezes[:]))
+	fmt.Println("maior:", slices.Max(vezes[:]))
+	fmt.Println("1o item:", vezes[0], "- ultimo:", vezes[99])
+}
+```
+
+```output
+esperado: 20000 cada
+menor: 19604
+maior: 20250
+1o item: 20250 - ultimo: 19847
+```
+
+```notes
+15 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
+33 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
 ```
 
 ## armadilha.java
@@ -904,6 +1091,96 @@ ajuda      1      1      0
 ```notes
 26 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
 33 = "Semente 2, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 1."
+```
+
+```go name=mesclar.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"strings"
+)
+
+const d, w = 3, 8
+
+type countMin struct {
+	sem byte // escolhe as funcoes hash
+	t   [d][w]uint64
+}
+
+func (c *countMin) pos(l int, k string) int {
+	chave := append([]byte{c.sem, byte(l)}, k...)
+	soma := sha256.Sum256(chave)
+	return int(binary.BigEndian.Uint32(soma[:]) % w)
+}
+
+func (c *countMin) somar(k string) {
+	for l := range d {
+		c.t[l][c.pos(l, k)]++
+	}
+}
+
+func (c *countMin) estimar(k string) uint64 {
+	m := c.t[0][c.pos(0, k)]
+	for l := 1; l < d; l++ {
+		m = min(m, c.t[l][c.pos(l, k)])
+	}
+	return m
+}
+
+func (c *countMin) mesclar(o *countMin) {
+	for l := range d {
+		for i := range w {
+			c.t[l][i] += o.t[l][i]
+		}
+	}
+}
+
+func main() {
+	fluxo := strings.Fields("home busca home pagar" +
+		" home login busca home carrinho" +
+		" home busca pagar home ajuda")
+	unico := &countMin{sem: 3}
+	m1 := &countMin{sem: 3}  // maquina 1
+	m2 := &countMin{sem: 3}  // maquina 2
+	m2x := &countMin{sem: 6} // outra semente
+	for i, k := range fluxo {
+		unico.somar(k)
+		if i%2 == 0 {
+			m1.somar(k)
+		} else {
+			m2.somar(k)
+			m2x.somar(k)
+		}
+	}
+	iguais := &countMin{sem: 3}
+	iguais.mesclar(m1)
+	iguais.mesclar(m2)
+	torto := &countMin{sem: 3}
+	torto.mesclar(m1)
+	torto.mesclar(m2x)
+	fmt.Println("rota   unico mesmas outras")
+	for _, k := range []string{"home", "busca", "pagar", "ajuda"} {
+		fmt.Printf("%-6s %5d %6d %6d\n", k,
+			unico.estimar(k), iguais.estimar(k),
+			torto.estimar(k))
+	}
+}
+```
+
+```output
+rota   unico mesmas outras
+home       6      6      4
+busca      3      3      2
+pagar      2      2      0
+ajuda      1      1      0
+```
+
+```notes
+37 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
+52 = "Semente 6, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
 ```
 
 ```panel
