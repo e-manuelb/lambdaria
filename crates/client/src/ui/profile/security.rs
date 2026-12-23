@@ -27,11 +27,14 @@ pub fn Security(
         state.busy.set(Some(Busy::SignOut));
         state.error.set(None);
         spawn_local(async move {
-            let result = api::sign_out(&api_base(SERVER_URL)).await;
-            state.busy.set(None);
-            match result {
+            match api::sign_out(&api_base(SERVER_URL)).await {
+                // Still busy: no button may ask anything of the ended
+                // session while the page goes to the entry screen.
                 Ok(()) => on_leave.run(Notice::SignedOut),
-                Err(error) => fail(state, on_leave, error, "account-error-sign-out"),
+                Err(error) => {
+                    state.busy.set(None);
+                    fail(state, on_leave, error, "account-error-sign-out");
+                }
             }
         });
     });

@@ -529,6 +529,20 @@ mod tests {
         }
     }
 
+    // The player may be on another tab when it shows, so it names the undo.
+    #[test]
+    fn undo_error_says_which_undo_failed() {
+        for (lang, mute, block) in [
+            (Lang::Pt, "voltar a ouvir", "desbloquear"),
+            (Lang::En, "unmute", "unblock"),
+        ] {
+            let mute_text = t(lang, undo_error(HiddenKind::Mute));
+            assert!(mute_text.contains(mute), "{lang:?} {mute_text}");
+            let block_text = t(lang, undo_error(HiddenKind::Block));
+            assert!(block_text.contains(block), "{lang:?} {block_text}");
+        }
+    }
+
     #[test]
     fn opening_starts_on_the_first_tab_with_nothing_asked() {
         let owner = Owner::new();
