@@ -1,0 +1,105 @@
+id = "multitenancy"
+order = 10
+techniques = ["match-isolation-to-tenant", "carry-the-tenant", "cap-each-tenant", "map-tenant-to-shard"]
+
+[npc_look]
+skin = "#a9714b"
+hair = "#3b2a20"
+shirt = "#7a3b3b"
+pants = "#2e3440"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Upgrade.java"
+role = "example"
+lang = "java"
+command = "java Upgrade.java"
+
+[[chapters.files]]
+name = "incidente-cupom.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["multitenancy#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "InvoiceCache.java"
+role = "example"
+lang = "java"
+command = "java InvoiceCache.java"
+
+[[chapters.files]]
+name = "policy.sql"
+role = "example"
+lang = "sql"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["multitenancy#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Turns.java"
+role = "example"
+lang = "java"
+command = "java Turns.java"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["multitenancy#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Placement.java"
+role = "example"
+lang = "java"
+command = "java Placement.java"
+
+[[chapters.files]]
+name = "incidente-fatura.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

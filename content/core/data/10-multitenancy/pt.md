@@ -1,0 +1,292 @@
++++
+title = "Multitenancy"
+npc = "Hospedeira Zulmira Chaves"
+hello = [
+  "Uma casa, muitos hóspedes, e nenhuma chave abre o quarto do outro.",
+  "Me diga o que eles dividem e eu digo o que pode dar errado.",
+]
+after = "Todo caminho leva o nome do hóspede. O que esquece é o que vaza."
+
+[techniques.match-isolation-to-tenant]
+name = "Isolamento sob medida"
+desc = "Escolha tabelas compartilhadas, schema ou banco pelo que cada cliente precisa e pelo custo de operar."
+
+[techniques.carry-the-tenant]
+name = "Levar o tenant a todo lugar"
+desc = "Tire-o da identidade verificada e ponha-o em toda consulta, chave de cache, mensagem e policy."
+
+[techniques.cap-each-tenant]
+name = "Limite por tenant"
+desc = "Limite taxa e concorrência por tenant, atenda filas em rodízio e meça cada um."
+
+[techniques.map-tenant-to-shard]
+name = "Diretório de tenants"
+desc = "Mantenha um diretório, para alocar ou mudar um cliente grande sem mexer nos outros."
++++
+
+# Onde mora um tenant
+
+- Um **tenant** é um cliente de um sistema que atende vários: uma escola, uma loja, uma empresa.
+- Os dados deles podem dividir tabelas, ter um schema cada um ou um banco cada um.
+- Mais isolamento custa mais por tenant; um mesmo produto pode misturar os três.
+
+## ideia.md
+
+```md
+# Dividir ou separar
+- **Tabelas compartilhadas**: toda linha leva um `tenant_id`. É o mais barato por tenant, e toda consulta precisa filtrar por ele.
+- **Schema por tenant**: as mesmas tabelas repetidas num banco. Uma mudança nas tabelas roda uma vez por schema.
+- **Banco por tenant**: a parede mais forte e um backup próprio. Cada banco traz conexões, monitoramento e custo seus.
+- Enquanto uma mudança roda tenant por tenant, eles ficam em versões diferentes das tabelas, e a mesma aplicação atende todos.
+- Uma mistura comum: clientes pequenos dividem; um grande ou regulado ganha um banco só dele.
+```
+
+```panel
+kind = "table"
+title = "Três arranjos"
+header = ["Arranjo", "Ganha", "Paga"]
+rows = [
+  ["Tabelas compartilhadas", "muitos tenants, custo baixo", "um filtro esquecido vaza dados"],
+  ["Schema para cada", "tabelas separadas", "migrations crescem com os tenants"],
+  ["Banco para cada", "parede forte, restore próprio", "custo e operação por tenant"],
+]
+```
+
+## Atualizacao.java
+
+```java
+import java.util.*;
+
+public class Atualizacao {
+    public static void main(String[] args) {
+        var esquemas = new LinkedHashMap<String, Integer>();
+        for (var tenant : List.of("acme", "birch", "cobalt", "dune"))
+            esquemas.put(tenant, 7);
+        for (var tenant : esquemas.keySet()) {
+            if (tenant.equals("cobalt")) {
+                System.out.println("V8 falhou em " + tenant);
+                break;
+            }
+            esquemas.put(tenant, 8);
+        }
+        System.out.println(esquemas);
+    }
+}
+```
+
+```output
+V8 falhou em cobalt
+{acme=8, birch=8, cobalt=7, dune=7}
+```
+
+```notes
+7 = "Um schema por tenant, todos na versão 7."
+11 = "Uma falha no meio deixa duas versões no ar."
+```
+
+## incidente-cupom.log
+
+{{quiz:c1-incident-1}}
+
+# Leve o tenant a todo lugar
+
+- O tenant vem da identidade autenticada, nunca de um campo do cliente.
+- Consultas, caches, arquivos e mensagens precisam dele.
+- O PostgreSQL pode impor o filtro sozinho com **row-level security**.
+
+## ideia.md
+
+```md
+# Um lugar esquecido é um vazamento
+- Leia o tenant do token verificado. Um id na URL é só um pedido, a conferir.
+- O banco não é a única cópia: cache, índice de busca, arquivo e fila também precisam dele.
+- **Row-level security** (RLS): o banco soma a policy a toda consulta da tabela.
+- A policy lê uma configuração. Defina-a **por transação**, pois uma conexão do pool atende vários tenants.
+- O dono pula a policy sem `FORCE`; superusuários e `BYPASSRLS` sempre pulam.
+- Uma policy é de uma tabela; cópias das linhas têm regras próprias.
+```
+
+## CacheDeFaturas.java
+
+```java
+import java.util.*;
+
+public class CacheDeFaturas {
+    record Chave(String tenant, int numero) {}
+
+    public static void main(String[] args) {
+        var porNumero = new HashMap<Integer, String>();
+        var porTenant = new HashMap<Chave, String>();
+        for (var tenant : List.of("acme", "birch")) {
+            String fatura = "fatura 1 de " + tenant;
+            porNumero.putIfAbsent(1, fatura);
+            porTenant.putIfAbsent(new Chave(tenant, 1), fatura);
+        }
+        System.out.println("birch, pelo número: " + porNumero.get(1));
+        System.out.println("birch, pelo tenant: "
+            + porTenant.get(new Chave("birch", 1)));
+    }
+}
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+11 = "Todo tenant tem uma fatura número 1."
+12 = "O tenant faz parte da chave."
+```
+
+## politica.sql
+
+```sql
+ALTER TABLE faturas ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY um_tenant ON faturas
+  USING (tenant_id = current_setting('app.tenant'));
+
+-- no começo de toda transação
+BEGIN;
+SELECT set_config('app.tenant', 'birch', true);
+SELECT numero, total FROM faturas;  -- só birch
+COMMIT;
+```
+
+```notes
+4 = "Linhas de outros tenants não existem para esta consulta."
+8 = "O terceiro argumento faz valer só até o COMMIT."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-exportacao.log
+
+{{quiz:c2-incident-1}}
+
+# O vizinho barulhento
+
+- Tenants que dividem máquinas dividem CPU, conexões e filas.
+- Limite cada um: requisições por segundo, trabalho simultâneo, armazenamento.
+- Observe latência e consumo por tenant, não só o total.
+
+## ideia.md
+
+```md
+# Um cliente, problema de todos
+- Um **vizinho barulhento** é um tenant cuja carga deixa os outros lentos.
+- Um **rate limit** limita com que frequência as requisições chegam. Um **limite de concorrência** limita quantas rodam ao mesmo tempo: o bulkhead visto em Resiliência, um por tenant.
+- Com uma fila só, a rajada de um tenant passa na frente de todos. **Uma fila por tenant**, atendida em rodízio, conserta a ordem (o Agendador de tarefas, em Design de Sistemas, faz isso).
+- Recuse o excesso com uma resposta clara (429), só para o tenant que o causou.
+- Sem medir por tenant, o total parece bem enquanto um cliente sofre.
+```
+
+## Rodizio.java
+
+```java
+import java.util.*;
+
+public class Rodizio {
+    public static void main(String[] args) {
+        var chegada = new ArrayList<>(Collections.nCopies(100, "acme"));
+        chegada.add("birch");
+        var filas = new LinkedHashMap<String, Deque<String>>();
+        for (var tenant : chegada)
+            filas.computeIfAbsent(tenant, t -> new ArrayDeque<>())
+                .add(tenant);
+        var atendidos = new ArrayList<String>();
+        while (atendidos.size() < chegada.size())
+            for (var fila : filas.values())
+                if (!fila.isEmpty()) atendidos.add(fila.poll());
+        System.out.println("fila única: birch é o trabalho "
+            + (chegada.indexOf("birch") + 1));
+        System.out.println("em rodízio: birch é o trabalho "
+            + (atendidos.indexOf("birch") + 1));
+    }
+}
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+6 = "Um trabalho da birch chega atrás de 100 da acme."
+14 = "Um trabalho de cada tenant, na sua vez."
+```
+
+## incidente-fila.log
+
+{{quiz:c3-incident-1}}
+
+# Tenants divididos em shards
+
+- O tenant costuma ser uma boa shard key.
+- Um **diretório** deixa um tenant mudar sozinho.
+
+## ideia.md
+
+```md
+# Quem vai para onde
+- Sharding está em Replicação, sharding e CAP. Aqui a chave é o tenant.
+- **Hash do id**: nada a guardar, mas você não escolhe o lugar.
+- **Diretório**: tabela de tenant para shard; você escolhe quem vai onde.
+- Mudança: copiar, pausar escritas, aplicar, apontar, liberar.
+- A carga de um shard é o tráfego somado, não o número de tenants.
+- Um tenant maior que um shard é um caso à parte.
+```
+
+## Alocacao.java
+
+```java
+import java.util.*;
+
+public class Alocacao {
+    static final Map<String, Integer> trafego =
+        Map.of("baleia", 900, "acme", 40, "birch", 30, "cobalt", 30);
+
+    static void mostrar(Map<String, Integer> diretorio) {
+        var shards = new TreeMap<Integer, Integer>();
+        trafego.forEach((tenant, rps) ->
+            shards.merge(diretorio.get(tenant), rps, Integer::sum));
+        System.out.println("requisições/s por shard: " + shards);
+    }
+
+    public static void main(String[] args) {
+        var diretorio = new HashMap<>(
+            Map.of("baleia", 1, "acme", 1, "birch", 2, "cobalt", 2));
+        mostrar(diretorio);
+        diretorio.put("acme", 2);
+        mostrar(diretorio);
+    }
+}
+```
+
+```output
+requisições/s por shard: {1=940, 2=60}
+requisições/s por shard: {1=900, 2=100}
+```
+
+```notes
+18 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
+```panel
+kind = "flow"
+title = "Mudar um tenant"
+steps = [
+  "copiar as linhas",
+  "pausar as escritas dele",
+  "aplicar as mudanças",
+  "apontar o diretório",
+  "liberar as escritas",
+]
+```
+
+## incidente-fatura.log
+
+{{quiz:c4-incident-1}}
