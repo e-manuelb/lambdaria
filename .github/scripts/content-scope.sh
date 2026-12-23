@@ -131,7 +131,8 @@ while IFS= read -r file || [ -n "$file" ]; do
         # A root file of content/. Docs and the licence change no example;
         # anything else (i18n.toml) can change them all.
         case "$file" in
-          content/*.md | content/LICENSE) ;;
+          # Docs, the licence and the retired ids.
+          content/*.md | content/LICENSE | content/retired-ids.txt) ;;
           *) all ;;
         esac
         continue
