@@ -38,8 +38,14 @@
   box-sizing: border-box;
   width: 358px;
   height: 320px;
-  /* A phone on its side: under the buttons at the top left. */
-  max-height: calc(100vh - 120px);
+  /* A phone on its side: under the buttons at the top left. Its keyboard
+     leaves a window too short for that, and the panel goes over them: 220px
+     hold the title, a line of two rows, a note and the field. `dvh` is the
+     height you really see. */
+  max-height: max(
+    100vh - 120px,
+    min(220px, 100dvh - 6px - env(safe-area-inset-bottom, 0px))
+  );
 }
 .chat > div {
   display: flex;
@@ -194,6 +200,16 @@
   min-width: 0;
 }
 
+/* Shorter still, the title gives its place to the last line, a note and the
+   field. Only with the focus under it, and not just in the field: a press on
+   Send or on a line's button takes the focus there, and nothing may move
+   under the finger. */
+@media (min-width: 700px) and (max-height: 225px) {
+  .chat:has(.chat-list:focus-within, .chat-foot:focus-within) > div > :first-child {
+    display: none;
+  }
+}
+
 /* Collapsed. */
 .chat-btn {
   position: fixed;
@@ -225,5 +241,16 @@
     padding: 0 calc(var(--s1) + env(safe-area-inset-right, 0px))
       calc(var(--s1) + env(safe-area-inset-bottom, 0px))
       calc(var(--s1) + env(safe-area-inset-left, 0px));
+  }
+}
+/* Too narrow for the text beside Wave: only the icon, and the button keeps its
+   name. In Portuguese the button and its count end at 128px, and Wave starts
+   at the width less 221px: they need 357px to stay 8px apart. */
+@media (max-width: 359px) {
+  .chat-btn button {
+    padding: 0;
+  }
+  .chat-btn button > span:not([aria-hidden]) {
+    display: none;
   }
 }
