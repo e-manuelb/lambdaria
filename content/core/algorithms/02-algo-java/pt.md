@@ -24,6 +24,7 @@ rust = "Rust para algoritmos"
 python = "Python para algoritmos"
 go = "Go para algoritmos"
 js-ts = "JavaScript/TypeScript para algoritmos"
+kotlin = "Kotlin para algoritmos"
 +++
 
 # Cada ideia tem uma classe
@@ -502,6 +503,97 @@ por número: 1 5 10
 
 {{quiz:c1-trap-5}}
 
+# Cada ideia tem um tipo {track=kotlin}
+
+- O algoritmo dá a ideia e o Kotlin dá o tipo: tabela hash é mutableMapOf, conjunto é mutableSetOf, array que cresce é mutableListOf, fila e pilha são ArrayDeque, menor primeiro é a PriorityQueue da JVM.
+- Na JVM, mutableListOf dá um java.util.ArrayList; mutableMapOf e mutableSetOf dão LinkedHashMap e LinkedHashSet, que guardam a ordem de inserção.
+- Na dúvida: lista mutável, mapa mutável e ArrayDeque.
+- List, Set e Map são tipos que só leem; MutableList, MutableSet e MutableMap podem mudar. O que sai do service é o tipo de leitura.
+- Fila é addLast + removeFirst; pilha é addLast + removeLast. IntArray é o int[] da JVM; uma List<Int> guarda objetos Integer.
+
+## ideia.md
+
+```md
+# Cada ideia tem um tipo
+- O algoritmo dá a ideia; a stdlib e a JVM já trazem o tipo.
+- **Na dúvida:** `mutableListOf`, `mutableMapOf` e `ArrayDeque`.
+- **Tipo de leitura para fora:** `fun total(xs: List<Int>)` aceita qualquer lista, e a função não acrescenta nada por `xs`.
+- `IntArray` é `int[]`, sem embrulho. `List<Int>` guarda objetos `Integer`.
+- `java.util.PriorityQueue` entrega o **menor** primeiro.
+```
+
+```notes
+5 = "`List` não promete que ninguém muda a lista: quem a guarda como `MutableList` ainda pode."
+```
+
+```panel
+kind = "table"
+title = "Ideia → Kotlin"
+header = ["Ideia", "Tipo"]
+rows = [
+  ["array", "`IntArray`, `Array<T>`"],
+  ["array que cresce", "`mutableListOf` (`ArrayList`)"],
+  ["tabela hash", "`mutableMapOf` (`LinkedHashMap`)"],
+  ["conjunto", "`mutableSetOf` (`LinkedHashSet`)"],
+  ["fila", "`ArrayDeque`: `addLast` / `removeFirst`"],
+  ["pilha", "`ArrayDeque`: `addLast` / `removeLast`"],
+  ["fila de prioridade", "`PriorityQueue`: sai o menor"],
+  ["grafo", "`Map<String, List<String>>`"],
+]
+```
+
+## tipos.kt
+
+```kotlin
+import java.util.PriorityQueue
+
+fun main() {
+    // fila: entra no fim, sai da frente
+    val fila = ArrayDeque<String>()
+    fila.addLast("Alice")
+    fila.addLast("Bob")
+    println("fila sai: ${fila.removeFirst()}")
+
+    // pilha: entra e sai pela mesma ponta
+    val pilha = ArrayDeque<String>()
+    pilha.addLast("prato 1")
+    pilha.addLast("prato 2")
+    println("pilha sai: ${pilha.removeLast()}")
+
+    // menor primeiro
+    val pendentes = PriorityQueue<Int>()
+    pendentes.add(5)
+    pendentes.add(1)
+    println("menor: ${pendentes.poll()}")
+
+    // tabela hash: nome -> preço
+    val precos = mutableMapOf("maçã" to 0.67)
+    println("ovo: ${precos["ovo"] ?: 0.0}")
+
+    // o tipo diz que pode mudar
+    val notas: MutableList<Int> = mutableListOf()
+    notas.add(42)
+    println("nota: ${notas[0]}")
+}
+```
+
+```output
+fila sai: Alice
+pilha sai: prato 2
+menor: 1
+ovo: 0.0
+nota: 42
+```
+
+```notes
+20 = "`poll` tira o menor; `peek` só olha."
+24 = "Chave ausente: `[]` dá null, e `?:` entrega o padrão."
+```
+
+## armadilha.kt
+
+{{quiz:c1-trap-6}}
+
 # Mesmo objeto ou mesmo valor
 
 - Num objeto, == pergunta "é o mesmo objeto?" e equals pergunta "tem o mesmo valor?". Só num primitivo o == compara valor.
@@ -968,6 +1060,103 @@ Set acha NaN: true
 
 {{quiz:c2-incident-5}}
 
+# Mesmo valor ou mesmo objeto {track=kotlin}
+
+- No Kotlin, == chama equals: "mesmo valor?". === pergunta "é o mesmo objeto?".
+- A String é comparada pelo conteúdo com ==, então texto que vem da requisição ou do banco funciona.
+- Uma data class ganha equals e hashCode pelas propriedades do construtor primário, e serve de chave. Uma classe que não sobrescreve nenhum dos dois compara identidade.
+- Int? é um Integer embrulhado na JVM: === nele passa com 127 e falha com 128. Para comparar valor, uso ==.
+- Num array, == compara identidade: contentEquals compara os elementos. Uma List compara item a item.
+
+## ideia.md
+
+```md
+# Mesmo valor ou mesmo objeto
+- `==` chama `equals` e pergunta **"mesmo valor?"**. `===` pergunta **"mesmo objeto?"**.
+- Uma `String` de fora (requisição, banco) é igual ao literal com `==`.
+- `data class`: `equals` e `hashCode` pelo construtor primário, então serve de chave.
+- `Int?` e `Long?` são embrulhados: o `===` depende do cache da JVM, de -128 a 127.
+- Arrays comparam identidade com `==`; use `contentEquals`.
+```
+
+```notes
+4 = "Uma propriedade declarada no corpo da classe fica fora de `equals` e `hashCode`."
+5 = "Fora da faixa do cache, não espere o mesmo objeto para o mesmo número."
+```
+
+```panel
+kind = "table"
+title = "O que o == compara"
+header = ["Tipo", "==", "==="]
+rows = [
+  ["`Int`, `Long`", "valor", "não use"],
+  ["`String`", "conteúdo", "objeto"],
+  ["`data class`", "propriedades do construtor", "objeto"],
+  ["classe sem sobrescrever", "identidade", "objeto"],
+  ["array", "identidade", "objeto"],
+  ["`List`", "item a item", "objeto"],
+]
+```
+
+## igualdade.kt
+
+```kotlin
+data class Item(val sku: String)
+
+class ItemVelho(val sku: String)
+
+fun main() {
+    val a = "Maggie"
+    val b = listOf("Mag", "gie").joinToString("")
+    println("a == b: ${a == b}")
+    println("a === b: ${a === b}")
+
+    val c: Int? = 127
+    val d: Int? = 127
+    println("127 === 127: ${c === d}")
+    val e: Int? = 128
+    val f: Int? = 128
+    println("128 === 128: ${e === f}")
+    println("128 == 128: ${e == f}")
+
+    println("data class: ${setOf(Item("A1"), Item("A1")).size}")
+    println("class: ${setOf(ItemVelho("A1"), ItemVelho("A1")).size}")
+
+    val x = intArrayOf(1, 2)
+    val y = intArrayOf(1, 2)
+    println("arrays ==: ${x == y}")
+    println("contentEquals: ${x.contentEquals(y)}")
+    println("listas ==: ${listOf(1, 2) == listOf(1, 2)}")
+}
+```
+
+```output
+a == b: true
+a === b: false
+127 === 127: true
+128 === 128: false
+128 == 128: true
+data class: 1
+class: 2
+arrays ==: false
+contentEquals: true
+listas ==: true
+```
+
+```notes
+7 = "Montada em tempo de execução: outro objeto com o mesmo texto."
+16 = "Dois objetos: o cache para em 127."
+20 = "`ItemVelho` não sobrescreve `equals` nem `hashCode`: o set guarda os dois."
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-6}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-6}}
+
 # O que o compilador deixa passar
 
 - map.get de uma chave ausente devolve null, e desembrulhar null num int dá NullPointerException. Uso getOrDefault.
@@ -1407,6 +1596,84 @@ trunc = 3
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-5}}
+
+# O que o compilador barra e o que não barra {track=kotlin}
+
+- Um tipo sem ? não aceita null, e o compilador me obriga a tratar um ?. Com !! eu desligo isso, e um null lança NullPointerException.
+- Int vai até ~2,1 bilhões e dá a volta sem avisar. Somas grandes vão em Long, convertidas antes da conta, e Math.addExact falha em vez de mentir.
+- 7 / 2 entre Int dá 3, e Double erra 0.1 + 0.2. Dinheiro é Long em centavos ou BigDecimal.
+- Uma List não tem add. Para mudar uma cópia, chamo toMutableList().
+- Remover dentro de um for sobre a mesma lista quebra o laço, em geral com ConcurrentModificationException. O caminho seguro é removeAll { }.
+
+## ideia.md
+
+```md
+# O que o compilador barra e o que não barra
+- `String?` pode ser null; `String` não. `!!` lança NullPointerException se for null.
+- `Int` vai até 2.147.483.647 e dá a volta sem avisar: em centavos, uns R$ 21 milhões.
+- `7 / 2` entre `Int` dá 3, e `Double` erra `0.1 + 0.2`. Dinheiro é `Long` em centavos ou `BigDecimal`.
+- `listOf(...)` dá uma `List`: esse tipo não tem `add`.
+- Remover dentro de um `for` sobre a mesma lista costuma lançar ConcurrentModificationException.
+```
+
+```notes
+4 = "`0.1 + 0.2` dá 0.30000000000000004: o `Double` guarda em base 2."
+```
+
+```panel
+kind = "table"
+title = "Erro → causa → correção"
+header = ["Erro", "Causa", "Correção"]
+rows = [
+  ["NullPointerException", "`!!` num null", "`?:` ou `?.`"],
+  ["total negativo", "o `Int` estourou", "`toLong()` / `Math.addExact`"],
+  ["`add` não compila", "o tipo é `List`", "`toMutableList()`"],
+  ["ConcurrentModificationException", "remover dentro do `for`", "`removeAll { }`"],
+]
+```
+
+## estouro.kt
+
+```kotlin
+fun main() {
+    val venda = 1_100_000_000 // centavos
+    val total = venda + venda
+    println("Int:  $total")
+    val certo = venda.toLong() + venda
+    println("Long: $certo")
+    try {
+        Math.addExact(venda, venda)
+    } catch (e: ArithmeticException) {
+        println("addExact: ${e.javaClass.simpleName}: ${e.message}")
+    }
+    println("7 / 2   = ${7 / 2}")
+    println("7 / 2.0 = ${7 / 2.0}")
+    println("0.1 + 0.2 = ${0.1 + 0.2}")
+}
+```
+
+```output
+Int:  -2094967296
+Long: 2200000000
+addExact: ArithmeticException: integer overflow
+7 / 2   = 3
+7 / 2.0 = 3.5
+0.1 + 0.2 = 0.30000000000000004
+```
+
+```notes
+3 = "Passou de 2.147.483.647, volta pelo negativo."
+5 = "A conversão vem antes da soma: a conta inteira roda em `Long`."
+8 = "Explode na hora em vez de gravar um número errado."
+```
+
+## armadilha.kt
+
+{{quiz:c3-trap-6}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-6}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -1863,5 +2130,88 @@ rows = [
   ["`acimaDe(a, x) - 1`", "a posição do último item ≤ x"],
   ["`acimaDe(a, x)`", "a posição do primeiro item > x"],
   ["`splice(i, 0, x)`", "inserir x em ordem"],
+]
+```
+
+# Mais fundo: listas, deques e o mapa ordenado {track=kotlin}
+
+- java.util.LinkedList só ganha ao inserir por um iterador já parado na posição; chegar à posição i custa O(n).
+- Mesmo assim costuma perder: nós espalhados saem do cache da CPU, e cada item é mais um objeto para o coletor de lixo.
+- add no fim de um ArrayList é O(1) amortizado, e add(0, x) empurra tudo. O ArrayDeque do Kotlin é O(1) nas duas pontas.
+- sortedMapOf devolve um SortedMap: tem headMap e subMap, mas não floorKey. Para floorKey e ceilingKey eu declaro um TreeMap.
+
+## ideia.md
+
+```md
+# Onde a tabela de Big O mente
+- Pela tabela, `LinkedList` insere no meio em O(1). Mas chegar à posição i custa O(n).
+- Só ganha ao inserir pelo `ListIterator` já parado ali.
+- Mesmo assim costuma perder: cada nó é um salto na memória, fora do cache da CPU (Central Processing Unit).
+- E cada item é mais um objeto para o GC (Garbage Collector) coletar.
+- O `add` do `ArrayList` é O(1) amortizado: o array cresce ~1,5× e as cópias ficam raras.
+```
+
+```notes
+4 = "O nome técnico é pointer chasing: seguir ponteiro por ponteiro, cada um num lugar da memória."
+```
+
+```panel
+kind = "table"
+title = "O que a tabela de Big O não mostra"
+caption = "Para fila ou pilha, `ArrayDeque`: O(1) nas duas pontas, sobre um array circular."
+header = ["", "ArrayList", "LinkedList"]
+rows = [
+  ["memória", "contígua", "nós espalhados"],
+  ["por item", "1 referência no array", "1 nó com valor, próximo e anterior"],
+  ["ler o próximo", "já veio no cache", "salto na memória"],
+]
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-6}}
+
+## faixas.kt
+
+```kotlin
+import java.util.TreeMap
+
+fun main() {
+    // peso mínimo (kg) -> preço do frete
+    val frete = TreeMap<Int, Double>()
+    frete[0] = 10.0
+    frete[5] = 18.0
+    frete[10] = 25.0
+
+    val faixa = frete.floorKey(7)
+    println("7 kg: faixa $faixa, R$ ${frete[faixa]}")
+    println("próxima: ${frete.ceilingKey(7)}")
+    println("antes de 10: ${frete.headMap(10)}")
+    println("de 0 a 10: ${frete.subMap(0, 10)}")
+}
+```
+
+```output
+7 kg: faixa 5, R$ 18.0
+próxima: 10
+antes de 10: {0=10.0, 5=18.0}
+de 0 a 10: {0=10.0, 5=18.0}
+```
+
+```notes
+10 = "A maior chave ≤ 7: a faixa que vale para 7 kg."
+14 = "Inclui o início e exclui o fim."
+```
+
+```panel
+kind = "table"
+title = "Perguntas de faixa, O(log n)"
+caption = "`TreeMap` é uma árvore rubro-negra, sempre ordenada. O `HashMap` só responde à chave exata."
+header = ["Método", "Pergunta"]
+rows = [
+  ["`floorKey(x)`", "a maior chave ≤ x"],
+  ["`ceilingKey(x)`", "a menor chave ≥ x"],
+  ["`headMap(x)`", "tudo antes de x"],
+  ["`subMap(a, b)`", "de a (inclusive) até b (exclusive)"],
 ]
 ```
