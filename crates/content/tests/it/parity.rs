@@ -307,7 +307,7 @@ fn a_track_variant_is_compared_on_its_own() {
 #[test]
 fn an_original_is_read_in_the_language_it_declares() {
     let tree = tree("parity-declared");
-    add_code(&tree, "c1-p1", "x = 7; // 2", "x = 7; // 3");
+    add_code(&tree, "c1-p1", "x = 7; // um: sim", "x = 7; // one, yes");
     // After a finished statement `//` is a comment even with no language.
     assert_eq!(errors(&check(&tree)), Vec::<String>::new());
     edit(
@@ -315,7 +315,7 @@ fn an_original_is_read_in_the_language_it_declares() {
         "id = \"c1-p1\"\n",
         "id = \"c1-p1\"\nlang = \"python\"\n",
     );
-    one_error(&check(&tree), "item c1-p1 (code), numbers");
+    one_error(&check(&tree), "item c1-p1 (code), operators");
 }
 
 #[test]

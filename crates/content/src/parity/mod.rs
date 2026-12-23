@@ -13,7 +13,6 @@
 //! quiz file, the item id, the field, the kind and a line number.
 
 pub mod scan;
-mod strings;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
