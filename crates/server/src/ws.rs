@@ -311,25 +311,29 @@ async fn take_turn(checker: Checker, mut answer: oneshot::Sender<Result<Found, s
     let _ = answer.send(found);
 }
 
-/// How long PostgreSQL lets one query of a check run, waits for a lock
-/// included. It ends the query itself, so nothing of it stays behind there
+/// How long PostgreSQL lets one query of [`check_standing`] run, waits for a
+/// lock included. It ends the query itself, so nothing of it stays behind there
 /// and its connection is good for the next user. `LOCAL`: only until the end
 /// of the transaction.
 const CHECK_TIMEOUT_SQL: &str = "SET LOCAL statement_timeout = '2s'";
 
-/// The longest a check waits for the database once it has a connection. Only
-/// for a network that went silent, where PostgreSQL's own "too long" never
-/// arrives, so clearly longer than [`CHECK_TIMEOUT_SQL`].
+/// The longest [`check_standing`] waits for the database once it has a
+/// connection. Only for a network that went silent, where PostgreSQL's own
+/// "too long" never arrives, so clearly longer than [`CHECK_TIMEOUT_SQL`].
 ///
-/// What keeps the checks out of everyone's way is not this but their number:
-/// at most [`CHECKS_AT_ONCE`](crate::rooms::CHECKS_AT_ONCE) of the pool's
-/// connections are ever in their hands, however long they hang. The others
-/// stay free for messages and joins, which can still fail for reasons of
-/// their own, such as the same lock.
+/// What keeps the checks ([`take_turn`]) out of everyone's way is not this but
+/// their number: at most [`CHECKS_AT_ONCE`](crate::rooms::CHECKS_AT_ONCE) of
+/// the pool's connections are ever in their hands, however long they hang. The
+/// others stay free for messages and joins, which can still fail for reasons
+/// of their own, such as the same lock. A read in a connection's own loop
+/// (`Session::read_sanctions`) takes no turn: it is rare, only after a notice
+/// or a refused message, and its player waits for it.
 const CHECK_LIMIT: Duration = Duration::from_secs(6);
 
-/// [`sanctions::standing`] for a check, in a transaction that limits how long
-/// it may take.
+/// [`sanctions::standing`] for a connection already playing, in a transaction
+/// that limits how long it may take: for a check, beside the loop, and for
+/// `Session::read_sanctions`, inside it. Running out of time is an error like
+/// any other.
 async fn check_standing(pool: &PgPool, account: i64) -> Result<Standing, sqlx::Error> {
     // This wait has the pool's own limit.
     let mut conn = pool.acquire().await?;
@@ -1761,13 +1765,15 @@ impl Session {
     }
 
     /// Reads the account's sanctions again, here in the loop, and applies
-    /// them. A failed read changes nothing, and the caller decides what it
-    /// means.
+    /// them. Nothing else of this connection runs meanwhile, so the read has
+    /// the time limits of [`check_standing`], but it does not queue for a turn
+    /// behind the checks. A failed read changes nothing, and the caller
+    /// decides what it means.
     async fn read_sanctions(&mut self) -> Result<Next, sqlx::Error> {
         let Some(writer) = &self.chat.writer else {
             return Ok(Next::Continue);
         };
-        let standing = sanctions::standing(&writer.pool, writer.account).await?;
+        let standing = check_standing(&writer.pool, writer.account).await?;
         self.check.outdate();
         let at = tokio::time::Instant::now();
         Ok(self.apply(Found { standing, at }).await)
@@ -1787,9 +1793,9 @@ impl Session {
     }
 
     /// [`Self::read_sanctions`], when something says that they changed. If
-    /// the read fails, the account may be banned, so the connection closes
-    /// with 1011, as a failed join does; the client reconnects, and
-    /// everything is read again.
+    /// the read fails or takes too long, the account may be banned, so the
+    /// connection closes with 1011, as a failed join does; the client
+    /// reconnects, and everything is read again.
     async fn reload_sanctions(&mut self) -> Next {
         match self.read_sanctions().await {
             Ok(next) => next,
@@ -3891,6 +3897,37 @@ mod tests {
         let next = tokio::time::timeout(LIMIT, session.on_check(found)).await;
         assert!(matches!(next, Ok(Next::Continue)), "it reads in the loop");
         assert_eq!(session.chat.told, Some(ChatAccess::Muted { until: 10 }));
+        held.rollback().await.unwrap();
+        small.close().await;
+    }
+
+    /// A notice makes the loop itself read the sanctions, and the table stays
+    /// locked: the read is given up and the connection ends with 1011. All
+    /// the checks' turns are taken, so no check reads here, and the read that
+    /// a notice asks for does not queue behind them.
+    #[sqlx::test]
+    async fn a_reread_that_hangs_closes_the_connection(pool: PgPool) {
+        let small = pool_of(&pool, 2);
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            ..Settings::default()
+        }));
+        let turns = rooms.check_turns();
+        let all = u32::try_from(CHECKS_AT_ONCE).unwrap();
+        let _taken = turns.try_acquire_many(all).unwrap();
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        let (account, mut client, task) = connect_player(&small, &rooms, &buckets).await;
+        // It plays, and everything sent at the join is read.
+        heard_after(&mut client, None).await;
+
+        let held = hold_sanctions(&pool).await;
+        assert!(rooms.notify(account, Notice::Sanctions));
+        until_waiting(&pool, 1).await;
+        tokio::time::timeout(LIMIT, expect_server_error(&mut client))
+            .await
+            .expect("the read is given up while the lock is held");
+        drop(client);
+        task.await.unwrap();
         held.rollback().await.unwrap();
         small.close().await;
     }

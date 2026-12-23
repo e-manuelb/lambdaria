@@ -39,7 +39,9 @@ services:
     # server.env: LAMBDARIA_GITHUB_CLIENT_ID, LAMBDARIA_GITHUB_CLIENT_SECRET
     # and LAMBDARIA_LOGIN_ALLOWLIST (empty when their secret is unset: login
     # unavailable, guests play), LAMBDARIA_OWNERS (empty when its secret is
-    # unset: nobody is an owner), plus two values that are not secrets:
+    # unset: nobody is an owner), LAMBDARIA_HOLD_KEYS (empty when its secret
+    # is unset: no report can be held, ADR 054), plus two values that are
+    # not secrets:
     # LAMBDARIA_CLIENT_ORIGIN=https://staging.lambdaria.dev, the page the
     # client is served from (the server refuses POSTs and WebSocket upgrades
     # from any other origin and allows CORS with credentials only for it,

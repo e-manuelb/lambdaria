@@ -58,7 +58,7 @@ pub(super) async fn appoint(
     // without a lock, and again with one: the account may have been deleted,
     // or signed in after a rename, while this waited.
     let target = account_named(tx, &login).await?;
-    lock_accounts(tx, owners, actor, Some(target)).await?;
+    lock_accounts(tx, owners, actor, [Some(target)]).await?;
     if account_named(tx, &login).await? != target {
         // The login passed from one account to another during this request.
         return Err(ModError::AmbiguousLogin);
@@ -167,7 +167,7 @@ pub(super) async fn remove(
             .fetch_optional(&mut **tx)
             .await?;
     let account = account.ok_or(ModError::NotFound)?;
-    lock_accounts(tx, owners, actor, Some(account)).await?;
+    lock_accounts(tx, owners, actor, [Some(account)]).await?;
     // By the handle and not the account: whoever was removed and appointed
     // again meanwhile has another one, and stays.
     let removed = sqlx::query("DELETE FROM moderators WHERE handle = $1::uuid")

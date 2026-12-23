@@ -437,15 +437,21 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
             account,
         )
         .await?,
-        reports_filed: rows(
-            &mut tx,
+        // Past its usual period, a held report leaves here as if it had been
+        // deleted: the player is not told of the hold (ADR 054).
+        reports_filed: sqlx::query_as(
             "SELECT id, reported_id, room, message_id, category, details, status,
                     to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                     to_char(decided_at AT TIME ZONE 'UTC', $2) AS decided_at,
                     to_char(outcome_seen_at AT TIME ZONE 'UTC', $2) AS outcome_seen_at
-             FROM reports WHERE reporter_id = $1 ORDER BY id",
-            account,
+             FROM reports WHERE reporter_id = $1
+               AND (held_at IS NULL OR created_at > now() - make_interval(secs => $3))
+             ORDER BY id",
         )
+        .bind(account)
+        .bind(TIME_FORMAT)
+        .bind(crate::chat::RETENTION.as_secs_f64())
+        .fetch_all(&mut *tx)
         .await?,
         report_context_lines: rows(
             &mut tx,
@@ -454,6 +460,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
              FROM report_messages AS lines
              JOIN reports ON reports.id = lines.report_id
              WHERE reports.reporter_id = $1 AND lines.account_id = $1
+               AND reports.held_at IS NULL
              ORDER BY lines.report_id, lines.message_id",
             account,
         )
@@ -550,6 +557,9 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 ///   its reviews (migration 0013), its build projects, whose results
 ///   cascade in turn (migration 0016), and its moderator role (migration
 ///   0017);
+/// - the sealed copy of a held report has no link to the report's row, so it
+///   stays until the owner releases it, whoever deletes their account; its
+///   links to the accounts are nulled (migration 0020, ADR 054);
 /// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
 ///   and its lines in other reports' copies, with the link to it nulled,
 ///   until their own 30-day purge. Its sanctions and the moderation

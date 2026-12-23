@@ -380,11 +380,90 @@ duas sementes, mesmo Aa: false
 
 {{quiz:c1-incident-4}}
 
+# O hash que o JavaScript oferece {track=js-ts}
+
+- String em JavaScript não tem hashCode: Map e Set comparam pelo conteúdo e nunca mostram um hash.
+- Na mão, h = 31 * h + c num number pede | 0: depois de 2⁵³, um number perde dígitos baixos sem avisar.
+- Fórmula conhecida deixa qualquer um fabricar colisões; hash igual é suspeita, não prova.
+
+## ideia.md
+
+```md
+# O hash que o JavaScript oferece
+"472" = 4·100 + 7·10 + 2: um **hash polinomial** de base 10. Cada caractere é um dígito.
+String em JavaScript não tem `hashCode`. `Map` e `Set` comparam strings pelo conteúdo e nunca mostram um hash.
+Na mão, base 31: `(31 * h + s.charCodeAt(i)) | 0` guarda 32 bits, como o `int` do Java.
+Sem o `| 0`, o `number` passa de **2⁵³** e **perde dígitos baixos**, sem erro.
+Fórmula pública significa que **colisões podem ser fabricadas**: "Aa" e "BB" dão 2112.
+Isso foi o **HashDoS** de 2011. Para guardar um resumo, use `createHash` (**SHA-256**).
+```
+
+```notes
+4 = "`| 0` corta para um inteiro de 32 bits com sinal."
+```
+
+## hash_polinomial.ts
+
+```typescript
+import { createHash } from "node:crypto";
+
+function hashComoJava(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = (31 * h + s.charCodeAt(i)) | 0;
+  }
+  return h;
+}
+
+console.log("Aa na mao:", hashComoJava("Aa"));
+console.log("BB:", hashComoJava("BB"));
+for (const s of ["AaAa", "AaBB", "BBAa", "BBBB"]) {
+  console.log(`${s}: ${hashComoJava(s)}`);
+}
+
+// 10 pedacos, cada um Aa ou BB: 2^10 strings
+let textos = [""];
+for (let k = 0; k < 10; k++) {
+  textos = textos.flatMap((t) => [t + "Aa", t + "BB"]);
+}
+const hashes = new Set(textos.map((t) => hashComoJava(t)));
+console.log(`${textos.length} strings, ${hashes.size} hash`);
+
+// depois de 2^53, um number nao guarda todo inteiro
+console.log("2**53 + 1:", 2 ** 53 + 1);
+
+// SHA-256 nao tem semente: todo processo tem o mesmo resumo
+const resumo = createHash("sha256").update("Aa").digest("hex");
+console.log("SHA-256 de Aa:", resumo.slice(0, 16));
+```
+
+```output
+Aa na mao: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+2**53 + 1: 9007199254740992
+SHA-256 de Aa: 81acaafba961bb83
+```
+
+```notes
+6 = "Cada passo volta a 32 bits."
+26 = "A conta exata termina em 993."
+29 = "Sem semente: mesmo resumo em todo processo."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-5}}
+
 # Rabin-Karp: a janela que rola
 
 - Rolar a janela custa três contas, O(1): tira quem sai vezes B^(m−1), multiplica por B, soma quem entra, tudo módulo um primo M.
 - Quando os hashes batem, comparo os caracteres. Esperado O(n + m); com muitas colisões, O(n·m).
-- M abaixo de 2³¹ mantém os produtos em 64 bits, e o resto depois da subtração nunca pode ficar negativo.
+- M abaixo de 2³¹ mantém os produtos em inteiros de 64 bits, e o resto depois da subtração nunca pode ficar negativo.
 - Para um padrão só, uso a busca da biblioteca padrão. Rabin-Karp compensa com muitos padrões do mesmo tamanho ou para achar trechos repetidos.
 
 ## ideia.md
@@ -393,7 +472,7 @@ duas sementes, mesmo Aa: false
 # A janela que rola
 Procurar 728 numa fita de dígitos: em vez de reler a janela a cada casa, mantenho o **número da janela**.
 Rolar custa três contas, **O(1)**: tira quem sai × B^(m−1), multiplica por B, soma quem entra.
-Tudo **módulo um primo M** abaixo de 2³¹: os produtos cabem em 64 bits.
+Tudo **módulo um primo M** abaixo de 2³¹: os produtos cabem em inteiros de 64 bits.
 Hash bateu? **Confere** os caracteres: pode ser colisão.
 Esperado **O(n + m)**. Com muitas colisões, volta a **O(n·m)**.
 ```
@@ -601,6 +680,45 @@ pos 7 abra: achou
 6 = "Com M = 13 há muitas colisões; com 1.000.000.007 quase nunca, mas a conferência fica."
 9 = "B^(m−1) é calculado uma vez: é o peso do caractere que sai."
 31 = "O caractere que sai é retirado aqui: a janela o perde sem refazer o hash do resto."
+```
+
+```typescript name=rabin_karp.ts
+const B = 31, M = 13; // M pequeno
+const txt = "abracadabra", pad = "abra";
+const m = pad.length;
+let bm = 1; // B^(m-1) mod M
+for (let i = 1; i < m; i++) bm = (bm * B) % M;
+
+let hp = 0, hj = 0;
+for (let i = 0; i < m; i++) {
+  hp = (hp * B + pad.charCodeAt(i)) % M;
+  hj = (hj * B + txt.charCodeAt(i)) % M;
+}
+
+for (let i = 0; ; i++) {
+  if (hp === hj) {
+    const janela = txt.slice(i, i + m);
+    const veredito = janela === pad ? "achou" : "colisao";
+    console.log(`pos ${i} ${janela}: ${veredito}`);
+  }
+  if (i + m >= txt.length) break;
+  const sai = (txt.charCodeAt(i) * bm) % M;
+  hj = (hj - sai + M) % M;
+  hj = (hj * B + txt.charCodeAt(i + m)) % M;
+}
+```
+
+```output
+pos 0 abra: achou
+pos 1 brac: colisao
+pos 7 abra: achou
+```
+
+```notes
+1 = "Um M pequeno força colisões."
+4 = "Peso do caractere que sai."
+21 = "O `%` mantém o sinal: some `M` antes."
+22 = "Um `number` é exato até 2⁵³: aqui um fator é só B."
 ```
 
 ## armadilha.java
@@ -929,6 +1047,68 @@ por conteudo: 352 de 353 (99.7%)
 ```
 
 
+```typescript name=blocos.ts
+const B = 256, M = 1_000_000_007;
+
+function porConteudo(s: string, w: number, bits: number): string[] {
+  const blocos: string[] = [];
+  let bw = 1; // B^(w-1) mod M
+  for (let i = 1; i < w; i++) bw = (bw * B) % M;
+  const mascara = (1 << bits) - 1;
+  let h = 0, inicio = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (i >= w) {
+      h = (h - ((s.charCodeAt(i - w) * bw) % M) + M) % M;
+    }
+    h = (h * B + s.charCodeAt(i)) % M;
+    if (i + 1 - inicio >= w && (h & mascara) === 0) {
+      blocos.push(s.slice(inicio, i + 1));
+      inicio = i + 1;
+    }
+  }
+  if (inicio < s.length) blocos.push(s.slice(inicio));
+  return blocos;
+}
+
+function fixos(s: string, tam: number): string[] {
+  const blocos: string[] = [];
+  for (let i = 0; i < s.length; i += tam) {
+    blocos.push(s.slice(i, i + tam));
+  }
+  return blocos;
+}
+
+function reuso(v1: string[], v2: string[]): string {
+  const antes = new Set(v1);
+  const r = v2.filter((b) => antes.has(b)).length;
+  const pct = ((100 * r) / v2.length).toFixed(1).replace(".", ",");
+  return `${r} de ${v2.length} (${pct}%)`;
+}
+
+const palavras = ["pedido", "cliente", "pagamento", "status", "valor",
+  "entrega", "nota", "boleto", "pix", "cartao"];
+let semente = 21; // Park-Miller: mesmo texto em toda execucao
+let v1 = "";
+for (let i = 0; i < 4_000; i++) {
+  semente = (semente * 48_271) % 2_147_483_647;
+  v1 += palavras[semente % palavras.length] + " ";
+}
+const v2 = "CABECALHO NOVO " + v1;
+console.log("fixos de 64:", reuso(fixos(v1, 64), fixos(v2, 64)));
+console.log("por conteudo:",
+  reuso(porConteudo(v1, 16, 6), porConteudo(v2, 16, 6)));
+```
+
+```output
+fixos de 64: 0 de 431 (0,0%)
+por conteudo: 348 de 349 (99,7%)
+```
+
+```notes
+14 = "Sem corte antes de `w` bytes desde o último; depois, 6 bits zero são 1 chance em 64."
+40 = "O `Math.random` não aceita semente, então um gerador pequeno dá o mesmo texto em toda execução."
+```
+
 ```panel
 kind = "bars"
 title = "Blocos reaproveitados na versão 2"
@@ -1136,6 +1316,41 @@ func main() {
 ```notes
 14 = "Empurra a letra mais antiga para fora; a máscara corta o que passou dos 20 bits."
 18 = "Uma chave ausente é lida como `false`: não precisa testar antes."
+```
+
+```typescript name=repetidos10.ts
+const CODIGOS: Record<string, number> = { A: 0, C: 1, G: 2, T: 3 };
+
+function repetidos10(s: string): string[] {
+  const k = 10;
+  const mascara = (1 << (2 * k)) - 1;
+  const vistos = new Set<number>();
+  const jaNaResposta = new Set<number>();
+  const resposta: string[] = [];
+  let janela = 0;
+  for (let i = 0; i < s.length; i++) {
+    janela = ((janela << 2) | CODIGOS[s[i]]) & mascara;
+    if (i < k - 1) continue;
+    if (!vistos.has(janela)) {
+      vistos.add(janela);
+    } else if (!jaNaResposta.has(janela)) {
+      jaNaResposta.add(janela);
+      resposta.push(s.slice(i - k + 1, i + 1));
+    }
+  }
+  return resposta;
+}
+
+console.log(repetidos10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"));
+```
+
+```output
+[ 'AAAAACCCCC', 'CCCCCAAAAA' ]
+```
+
+```notes
+11 = "Empurra a letra mais velha para fora; a máscara corta o que passou de 20 bits."
+15 = "Já vista e ainda não listada: essa é a repetição."
 ```
 
 ## incidente-backup.log

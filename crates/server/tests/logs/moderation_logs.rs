@@ -1,9 +1,10 @@
-//! The panel's logs carry no text, no name, no login and no id (M9 Tasks 7A
-//! and 8).
+//! The panel's logs carry no text, no name, no login and no id (M9 Tasks 7A,
+//! 8 and 7B).
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use lambdaria_server::config::HoldKeys;
 use lambdaria_server::moderation::sanctions::NewSanction;
 use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::moderation::{
@@ -15,7 +16,7 @@ use tower::ServiceExt;
 
 use crate::capture::capture;
 use crate::support::chat::{CLIENT_ORIGIN, account, settings};
-use crate::support::moderation::{DETAILS, SAID, github_id, report};
+use crate::support::moderation::{DETAILS, HOLD_KEY, SAID, github_id, report};
 
 const MESSAGE: &str = "pelican-anvil-7714";
 
@@ -173,6 +174,93 @@ async fn no_text_name_login_or_id_in_logs(pool: PgPool) {
     .map(String::from)
     .to_vec();
     for number in [owner, ana, bia, id, again, sanction, owner_github] {
+        secrets.push(number.to_string());
+    }
+    for secret in secrets {
+        let line = logs.lines().find(|line| line.contains(&secret));
+        assert_eq!(line, None, "{secret:?} in the logs");
+    }
+}
+
+/// Holding, opening and releasing a report, and every way they fail, log
+/// neither the content nor who is in it, nor anything of the key.
+#[sqlx::test]
+async fn no_content_id_or_key_of_a_held_report_in_logs(pool: PgPool) {
+    for sql in [
+        "ALTER TABLE accounts ALTER COLUMN id RESTART WITH 730000000001",
+        "ALTER TABLE reports ALTER COLUMN id RESTART WITH 840000000001",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+
+    let (_guard, captured) = capture();
+
+    let (owner, cookie) = account(&pool, "Olga", Lang::Pt, 0).await;
+    let (ana, _) = account(&pool, "Anastacia", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bianca", Lang::Pt, 0).await;
+    let settings = Settings {
+        owners: [github_id(&pool, owner).await].into_iter().collect(),
+        hold_keys: HoldKeys::parse(HOLD_KEY).unwrap(),
+        ..settings()
+    };
+    // As if someone logged the settings.
+    tracing::info!("{:?}", settings.hold_keys);
+    let without_key = Settings {
+        hold_keys: HoldKeys::default(),
+        ..settings.clone()
+    };
+    let without_key = app_with(without_key, Some(pool.clone()));
+    let app = app_with(settings, Some(pool.clone()));
+    let id = report(&pool, bia, ana).await;
+    let uri = format!("/mod/reports/{id}");
+    let (hold, release) = (format!("{uri}/hold"), format!("{uri}/release"));
+    let post = async |app: &Router, uri: &str| call(app, "POST", uri, &cookie, "").await;
+    let open = async |app: &Router| call(app, "GET", &uri, &cookie, "").await;
+
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    assert_eq!(post(&without_key, &hold).await, unavailable);
+    assert_eq!(post(&app, &hold).await, StatusCode::NO_CONTENT);
+    assert_eq!(post(&app, &hold).await, StatusCode::CONFLICT);
+    assert_eq!(open(&app).await, StatusCode::OK);
+    assert_eq!(open(&without_key).await, unavailable);
+    let key_id: String = sqlx::query_scalar("SELECT key_id FROM held_reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(post(&app, &release).await, StatusCode::NO_CONTENT);
+    assert_eq!(post(&app, &hold).await, StatusCode::NO_CONTENT);
+    sqlx::query("UPDATE held_reports SET sealed = '\\x00'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(open(&app).await, StatusCode::INTERNAL_SERVER_ERROR);
+    // An error of the database that quotes the row.
+    sqlx::query("ALTER TABLE held_reports ADD CHECK (report_id < 0) NOT VALID")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let again = report(&pool, bia, ana).await;
+    let failed = post(&app, &format!("/mod/reports/{again}/hold")).await;
+    assert_eq!(failed, StatusCode::INTERNAL_SERVER_ERROR);
+
+    let logs = captured.text();
+    for expected in [
+        "a report was held",
+        "a held report was opened",
+        "a report was released",
+        "a held report failed: no_hold_key",
+        "a held report failed: cannot_open",
+        "a moderation query failed",
+        "HoldKeys",
+    ] {
+        assert!(logs.contains(expected), "{expected:?} is not in the logs");
+    }
+    let mut secrets: Vec<String> = [DETAILS, SAID, "Olga", "Anastacia", "Bianca", &key_id]
+        .map(String::from)
+        .to_vec();
+    // Its first digits are enough to know the key was printed.
+    secrets.push(HOLD_KEY[..12].to_string());
+    for number in [owner, ana, bia, id, again] {
         secrets.push(number.to_string());
     }
     for secret in secrets {
