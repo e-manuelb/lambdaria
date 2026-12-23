@@ -1789,6 +1789,45 @@ fn golang_postgres_example_gets_a_fresh_database() {
     }
 }
 
+/// GitHub keeps 10 GB of caches per repository (the oldest are evicted
+/// first), so pull requests only restore the large ones, and the Go cache
+/// holds nothing that depends on the content.
+#[test]
+fn workflows_save_large_caches_on_main_only() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+    let read =
+        |name: &str| std::fs::read_to_string(root.join(name)).expect("the workflow is there");
+    let content = read("content.yml");
+    let ci = read("ci.yml");
+
+    // Book ch. 8 (strings): each step starts with `- `, so splitting there
+    // gives one piece per step.
+    let steps = content.split("\n      - ").chain(ci.split("\n      - "));
+    for step in steps {
+        if step.contains("uses: actions/cache/save@") {
+            assert!(
+                step.contains("if: github.ref == 'refs/heads/main' &&"),
+                "{step}"
+            );
+        }
+        if step.contains("uses: Swatinem/rust-cache@") {
+            // check-ids runs on pull requests only and never saves.
+            assert!(
+                step.contains("save-if: ${{ github.ref == 'refs/heads/main' }}")
+                    || step.contains("save-if: false"),
+                "{step}"
+            );
+        }
+    }
+
+    let go_key = content
+        .lines()
+        .find(|line| line.trim_start().starts_with("key: go-examples-"))
+        .expect("the Go cache has a key");
+    assert!(!go_key.contains("content/**"), "{go_key}");
+    assert!(!content.contains("restore-keys: go-examples-"));
+}
+
 /// The `content` workflow's Go job runs the Go tests and both languages with
 /// the pinned toolchain, its caches are keyed on the pin files, and the other
 /// jobs skip the Go tests.

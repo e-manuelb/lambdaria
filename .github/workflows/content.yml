@@ -53,6 +53,11 @@ defaults:
   run:
     shell: bash
 
+# Caches: GitHub keeps 10 GB per repository, and a cache saved by a pull
+# request is visible to that pull request only. So the large ones (rust-cache,
+# the Go, Rust, Maven and LLVM folders) are saved by runs on main and only
+# restored by pull requests. A missing cache only makes a job slower: every
+# example still runs.
 env:
   CARGO_TERM_COLOR: always
 
@@ -127,7 +132,13 @@ jobs:
           rustup toolchain install
           rustup show active-toolchain
 
+      # This job runs only on pull requests, so it can never save a cache
+      # main would share: it borrows the one of shell-examples (a release
+      # build of the same tool, which every push to main refreshes).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: shell-examples
+          save-if: false
 
       - name: Check ids against the base
         run: |
@@ -157,12 +168,20 @@ jobs:
           distribution: temurin
           java-version: "25"
 
-      # The examples' Maven dependencies. The key is the list of `deps` in
-      # content/, so the cache is rebuilt only when that list changes.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The examples' Maven dependencies. The key is the distinct `deps`
+      # lines of content/, so an edit that adds no dependency does not save
+      # another copy.
+      - name: Key the Maven cache
+        id: m2-key
+        run: |
+          sum=$(grep -rhE --include=meta.toml '^deps *=' content | LC_ALL=C sort -u | sha256sum)
+          echo "key=m2-deps-${sum%% *}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: m2
         with:
           path: ~/.m2/repository
-          key: m2-${{ hashFiles('content/**/meta.toml') }}
+          key: ${{ steps.m2-key.outputs.key }}
           restore-keys: m2-
 
       - name: Install Rust toolchain
@@ -171,6 +190,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Java version
         run: |
@@ -205,6 +226,13 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang en "${args[@]}"
+
+      # Saved only after every step passed (the default `if` also asks for it).
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2.outputs.cache-primary-key }}
 
   rust-examples:
     name: rust-examples
@@ -246,6 +274,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The examples' own pinned release, read from its file (minimal profile
       # plus clippy). `rustup run` uses it without making it the default.
@@ -259,16 +289,19 @@ jobs:
 
       # The examples' crates and their compiled form, keyed on the files
       # that decide the build. rust-cache keeps only the workspace's own
-      # crates in the registry; this cache saves before it prunes (post
-      # steps run in reverse order), so the examples' crates stay in here.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # crates in the registry; this cache is saved by a step of the job,
+      # before rust-cache prunes in its post step, so the examples' crates
+      # stay in here. Main has no `restore-keys`: what it saves under a new
+      # key is built from nothing, without the previous key's leftovers.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: rust-examples-cache
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/rust-examples-target
           key: rust-examples-${{ hashFiles('crates/content/data/rust-examples/rust-toolchain.toml', 'crates/content/data/rust-examples/Cargo.lock', 'crates/content/data/rust-examples/Cargo.toml') }}
-          restore-keys: rust-examples-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'rust-examples-' || '' }}
 
       - name: Rust and psql versions
         working-directory: crates/content/data/rust-examples
@@ -292,6 +325,15 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang en "${args[@]}"
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.rust-examples-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/rust-examples-target
+          key: ${{ steps.rust-examples-cache.outputs.cache-primary-key }}
 
   kotlin-examples:
     name: kotlin-examples
@@ -337,10 +379,13 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The compiler and the pinned libraries, keyed on the files that pin
       # them (the runner checks every jar against lock.txt anyway).
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kotlin-m2
         with:
           path: ~/.m2/repository
           key: kotlin-m2-${{ hashFiles('crates/content/data/kotlin-examples/kotlin-version.toml', 'crates/content/data/kotlin-examples/pins.toml', 'crates/content/data/kotlin-examples/lock.txt') }}
@@ -381,6 +426,12 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang en "${args[@]}"
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.kotlin-m2.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.kotlin-m2.outputs.cache-primary-key }}
 
   python-examples:
     name: python-examples
@@ -440,6 +491,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The examples' environments, one per set of pins, keyed on the files
       # that decide what is installed in them. The runner keys each entry
@@ -534,6 +587,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The pinned `tsc`, from a throwaway install of the lock in the data
       # folder (the runner installs its own copy in its work folder).
@@ -630,19 +685,46 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # The examples' build and module caches. The key holds the pin files
-      # and the content's meta.toml files; a run with changed content
-      # restores the last cache, and Go's build cache rebuilds only what
-      # changed.
+      # The cache holds only what every run can reuse: the pinned modules,
+      # and the standard library and those modules compiled. The examples'
+      # own builds are left out on purpose: each run works in a new temporary
+      # folder, Go puts that path in the build's cache key, so they were
+      # never reused and only piled up (each linked program is kept too).
       - name: Name the build cache
         run: echo "LAMBDARIA_GO_EXAMPLES_CACHE=$HOME/go-examples-cache" >> "$GITHUB_ENV"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # `v2`: change it when the build commands below change.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-cache
         with:
           path: ~/go-examples-cache
-          key: go-examples-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}-${{ hashFiles('content/**/meta.toml') }}
-          restore-keys: go-examples-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}-
+          key: go-examples-v2-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+
+      # The same settings as the runner (cgo only for `-race`). `-tags pins`
+      # selects pins.go, which imports every pinned module.
+      - name: Compile the standard library and the pins
+        if: steps.go-cache.outputs.cache-hit != 'true'
+        working-directory: crates/content/data/go-examples
+        env:
+          GOFLAGS: -mod=readonly
+        run: |
+          export GOCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/build"
+          export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod"
+          go mod download
+          CGO_ENABLED=0 go build -tags pins std .
+          CGO_ENABLED=1 go build -race -tags pins std .
+          CGO_ENABLED=0 go vet -tags pins .
+          du -sh "$GOCACHE" "$GOMODCACHE"
+
+      # Saved here, before any example runs, so no example's build gets in.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/go-examples-cache
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
       - name: Go and psql versions
         run: |
@@ -711,6 +793,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The NuGet packages the examples restore from. The key holds the pin
       # files, so the cache changes only when a package does; the runner's
@@ -839,6 +923,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Composer's download cache. The key holds the pin files, so it changes
       # only when a package or PHP does.
@@ -912,7 +998,7 @@ jobs:
           echo "LAMBDARIA_C_CPP_EXAMPLES_CACHE=$HOME/c-cpp-examples-cache" >> "$GITHUB_ENV"
           echo "$HOME/llvm/bin" >> "$GITHUB_PATH"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: llvm
         with:
           path: ~/llvm
@@ -938,6 +1024,13 @@ jobs:
           rm "$archive"
           du -sh "$HOME/llvm"
 
+      # Saved right away: the folder is complete once the archive is checked.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.llvm.outputs.cache-hit != 'true'
+        with:
+          path: ~/llvm
+          key: ${{ steps.llvm.outputs.cache-primary-key }}
+
       # The runner image also has the PostgreSQL project's apt repository,
       # whose libpq moves to each new major: ask for Ubuntu's own packages.
       - name: Install Valgrind and libpq
@@ -959,6 +1052,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The built examples and the downloaded headers. The runner keys each
       # build by what goes into it, so a restored cache is only reused for
@@ -1045,6 +1140,8 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Built as the runner user, so only the examples' setup runs as root.
       - name: Build the content tool and its tests
