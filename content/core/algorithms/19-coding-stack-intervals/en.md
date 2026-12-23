@@ -176,6 +176,39 @@ stack operations: 14 (n = 8, max 2n = 16)
 11 = "That is why the stack holds the index: the answer is a distance."
 ```
 
+```typescript name=temperatures.ts
+let ops = 0; // pushes + pops
+
+// days until warmer: the stack holds who is waiting
+function waitForWarmer(t: number[]): number[] {
+  const answer = new Array<number>(t.length).fill(0);
+  const stack: number[] = [];
+  for (let i = 0; i < t.length; i++) {
+    while (stack.length > 0 && t[stack[stack.length - 1]] < t[i]) {
+      const j = stack.pop()!;
+      answer[j] = i - j;
+      ops++;
+    }
+    stack.push(i);
+    ops++;
+  }
+  return answer;
+}
+
+const t = [73, 74, 75, 71, 69, 72, 76, 73];
+console.log(JSON.stringify(waitForWarmer(t)));
+console.log(`stack ops: ${ops} (n = ${t.length}, max 2n = ${2 * t.length})`);
+```
+
+```output
+[1,1,4,2,1,1,0,0]
+stack ops: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+10 = "That is why the stack holds the index: the answer is a distance."
+```
+
 ```panel
 kind = "list"
 title = "The math"
@@ -331,6 +364,39 @@ print(largest_rectangle_area([3, 3, 3]))
 ```notes
 5 = "The added 0 is the sentinel: it knocks out everyone left over."
 8 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
+```
+
+```typescript name=histogram.ts
+function largestRectangle(h: number[]): number {
+  const stack: number[] = [];
+  let best = 0;
+  for (let i = 0; i <= h.length; i++) {
+    // i == n counts as height 0: empties the stack
+    const current = i === h.length ? 0 : h[i];
+    while (stack.length > 0 && h[stack[stack.length - 1]] >= current) {
+      const height = h[stack.pop()!];
+      const left = stack.length > 0 ? stack[stack.length - 1] : -1;
+      best = Math.max(best, height * (i - left - 1));
+    }
+    stack.push(i);
+  }
+  return best;
+}
+
+console.log(largestRectangle([2, 1, 5, 6, 2, 3]));
+console.log(largestRectangle([2, 4]));
+console.log(largestRectangle([3, 3, 3]));
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+6 = "i == n counts as height 0: it knocks out everyone left over."
+9 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
 ```
 
 ## armadilha.java
@@ -492,6 +558,40 @@ input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 ```notes
 4 = "`sorted` returns a new list, so the caller's order stays. It compares the pairs without subtracting."
 5 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
+```
+
+```typescript name=maintenance.ts
+type Range = [start: number, end: number];
+
+function merge(ranges: Range[]): Range[] {
+  const order = ranges.toSorted((a, b) => a[0] - b[0]);
+  const out: Range[] = [];
+  for (const [start, end] of order) {
+    const last = out.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
+}
+
+const input: Range[] = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]];
+console.log(JSON.stringify(merge(input)));
+console.log("touching", JSON.stringify(merge([[1, 4], [4, 5]])));
+console.log("contained", JSON.stringify(merge([[1, 10], [2, 3]])));
+console.log("input:", JSON.stringify(input));
+```
+
+```output
+[[1,6],[8,10],[15,20]]
+touching [[1,5]]
+contained [[1,10]]
+input: [[8,10],[1,3],[2,6],[15,18],[17,20]]
+```
+
+```notes
+1 = "Only a type: the tuple is a plain array at run time."
+4 = "`toSorted` copies and sorts. A `number` does not wrap on subtraction like a 32-bit int."
+8 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
 ```
 
 ```panel
@@ -702,6 +802,72 @@ two lists: 2
 9 = "The room that frees first has already freed: reuse it."
 ```
 
+```typescript name=tatamis.ts
+// min-heap: JavaScript has no built-in one
+function insert(h: number[], v: number): void {
+  let i = h.push(v) - 1;
+  for (let up = (i - 1) >> 1; i > 0 && h[up] > v; up = (i - 1) >> 1) {
+    h[i] = h[up];
+    i = up;
+  }
+  h[i] = v;
+}
+
+function removeMin(h: number[]): void {
+  const v = h.pop()!;
+  if (h.length === 0) return;
+  let i = 0;
+  for (let c = 1; c < h.length; c = 2 * i + 1) {
+    if (c + 1 < h.length && h[c + 1] < h[c]) c++;
+    if (h[c] >= v) break;
+    h[i] = h[c];
+    i = c;
+  }
+  h[i] = v;
+}
+
+type Lesson = [start: number, end: number];
+
+function tatamis(lessons: Lesson[]): number {
+  const ends: number[] = [];
+  for (const [start, end] of lessons.toSorted((a, b) => a[0] - b[0])) {
+    if (ends.length > 0 && ends[0] <= start) removeMin(ends);
+    insert(ends, end);
+  }
+  return ends.length;
+}
+
+// without a heap: starts and ends in sorted arrays
+function twoArrays(lessons: Lesson[]): number {
+  const starts = lessons.map((a) => a[0]).sort((a, b) => a - b);
+  const ends = lessons.map((a) => a[1]).sort((a, b) => a - b);
+  let rooms = 0;
+  let j = 0;
+  for (const s of starts) {
+    if (s >= ends[j]) j++;
+    else rooms++;
+  }
+  return rooms;
+}
+
+const lessons: Lesson[] = [[0, 30], [5, 10], [15, 20], [10, 15]];
+console.log("tatamis:", tatamis(lessons));
+console.log("touching:", tatamis([[1, 5], [5, 9]]));
+console.log("two arrays:", twoArrays(lessons));
+```
+
+```output
+tatamis: 2
+touching: 1
+two arrays: 2
+```
+
+```notes
+2 = "Lifts the new value until its parent is not larger: index 0 holds the smallest."
+29 = "The room that frees first has already freed: reuse it."
+42 = "It does not matter which meeting ended at ends[j], only that one did."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -873,6 +1039,52 @@ circular: [2, -1, 2]
 21 = "The days it used to cover are also covered by the new one."
 ```
 
+```typescript name=span.ts
+function nextGreaterCircular(nums: number[]): number[] {
+  const n = nums.length;
+  const answer = new Array<number>(n).fill(-1);
+  const stack: number[] = [];
+  for (let i = 0; i < 2 * n; i++) {
+    const v = nums[i % n];
+    while (stack.length > 0 && nums[stack[stack.length - 1]] < v) {
+      answer[stack.pop()!] = v;
+    }
+    if (i < n) stack.push(i);
+  }
+  return answer;
+}
+
+class Spanner {
+  #stack: { price: number; span: number }[] = [];
+
+  next(price: number): number {
+    let span = 1;
+    while (this.#stack.length > 0 && this.#stack.at(-1)!.price <= price) {
+      span += this.#stack.pop()!.span;
+    }
+    this.#stack.push({ price, span });
+    return span;
+  }
+}
+
+const s = new Spanner();
+const prices = [100, 80, 60, 70, 60, 75, 85];
+console.log("spans:", prices.map((p) => s.next(p)).join(" "));
+console.log("circular:", nextGreaterCircular([1, 2, 1]));
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [ 2, -1, 2 ]
+```
+
+```notes
+10 = "Only the 1st pass pushes: each index still goes in once."
+16 = "`#` is truly private at run time; the item type is erased."
+20 = "Here <= is on purpose: the span counts days that are smaller OR EQUAL."
+21 = "The days it used to cover are also covered by the new one."
+```
+
 ## ideia.md
 
 ```md
@@ -1016,6 +1228,47 @@ booked 11-12
 
 ```notes
 6 = "`bisect_left` finds where the new start fits, by binary search. Only the two neighbors can collide."
+```
+
+```typescript name=schedule.ts
+type Booking = [from: number, to: number]; // in minutes
+
+// one room: bookings are kept in start order
+function book(room: Booking[], from: number, to: number): boolean {
+  let lo = 0;
+  let hi = room.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (room[mid][0] < from) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0 && room[lo - 1][1] > from) return false;
+  if (lo < room.length && room[lo][0] < to) return false;
+  room.splice(lo, 0, [from, to]);
+  return true;
+}
+
+function hm(m: number): string {
+  const h = Math.floor(m / 60);
+  return m % 60 === 0 ? `${h}` : `${h}:${m % 60}`;
+}
+
+const room: Booking[] = [];
+for (const [from, to] of [[600, 660], [630, 690], [660, 720]]) {
+  const word = book(room, from, to) ? "booked" : "conflict";
+  console.log(`${word} ${hm(from)}-${hm(to)}`);
+}
+```
+
+```output
+booked 10-11
+conflict 10:30-11:30
+booked 11-12
+```
+
+```notes
+7 = "Binary search: finds the first booking starting at from or later. Only the two neighbors can collide."
+14 = "The search is O(log n), but `splice` shifts what comes after: O(n)."
 ```
 
 ```panel

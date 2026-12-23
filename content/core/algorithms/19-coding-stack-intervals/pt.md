@@ -176,6 +176,39 @@ operações de pilha: 14 (n = 8, máx. 2n = 16)
 11 = "Por isso a pilha guarda o índice: a resposta é uma distância."
 ```
 
+```typescript name=temperaturas.ts
+let ops = 0; // pushes + pops
+
+// dias ate esquentar: a pilha guarda quem espera
+function esperar(t: number[]): number[] {
+  const resp = new Array<number>(t.length).fill(0);
+  const pilha: number[] = [];
+  for (let i = 0; i < t.length; i++) {
+    while (pilha.length > 0 && t[pilha[pilha.length - 1]] < t[i]) {
+      const j = pilha.pop()!;
+      resp[j] = i - j;
+      ops++;
+    }
+    pilha.push(i);
+    ops++;
+  }
+  return resp;
+}
+
+const t = [73, 74, 75, 71, 69, 72, 76, 73];
+console.log(JSON.stringify(esperar(t)));
+console.log(`operacoes: ${ops} (n = ${t.length}, max 2n = ${2 * t.length})`);
+```
+
+```output
+[1,1,4,2,1,1,0,0]
+operacoes: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+10 = "Por isso a pilha guarda índice: a resposta é uma distância."
+```
+
 ```panel
 kind = "list"
 title = "A conta"
@@ -331,6 +364,39 @@ print(maior_retangulo([3, 3, 3]))
 ```notes
 5 = "O 0 acrescentado é a sentinela: derruba todo mundo que sobrou."
 8 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
+```
+
+```typescript name=histograma.ts
+function maiorRetangulo(h: number[]): number {
+  const pilha: number[] = [];
+  let melhor = 0;
+  for (let i = 0; i <= h.length; i++) {
+    // i == n vale altura 0: esvazia a pilha
+    const atual = i === h.length ? 0 : h[i];
+    while (pilha.length > 0 && h[pilha[pilha.length - 1]] >= atual) {
+      const altura = h[pilha.pop()!];
+      const esquerda = pilha.length > 0 ? pilha[pilha.length - 1] : -1;
+      melhor = Math.max(melhor, altura * (i - esquerda - 1));
+    }
+    pilha.push(i);
+  }
+  return melhor;
+}
+
+console.log(maiorRetangulo([2, 1, 5, 6, 2, 3]));
+console.log(maiorRetangulo([2, 4]));
+console.log(maiorRetangulo([3, 3, 3]));
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+6 = "i == n vale altura 0: derruba todo mundo que sobrou."
+9 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
 ```
 
 ## armadilha.java
@@ -492,6 +558,40 @@ entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 ```notes
 4 = "O `sorted` devolve uma lista nova, e a ordem de quem chamou fica. Compara os pares sem subtrair."
 5 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
+```
+
+```typescript name=manutencao.ts
+type Faixa = [inicio: number, fim: number];
+
+function mesclar(faixas: Faixa[]): Faixa[] {
+  const ordem = faixas.toSorted((a, b) => a[0] - b[0]);
+  const saida: Faixa[] = [];
+  for (const [inicio, fim] of ordem) {
+    const ult = saida.at(-1);
+    if (ult && inicio <= ult[1]) ult[1] = Math.max(ult[1], fim);
+    else saida.push([inicio, fim]);
+  }
+  return saida;
+}
+
+const entrada: Faixa[] = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]];
+console.log(JSON.stringify(mesclar(entrada)));
+console.log("encostados", JSON.stringify(mesclar([[1, 4], [4, 5]])));
+console.log("contido", JSON.stringify(mesclar([[1, 10], [2, 3]])));
+console.log("entrada:", JSON.stringify(entrada));
+```
+
+```output
+[[1,6],[8,10],[15,20]]
+encostados [[1,5]]
+contido [[1,10]]
+entrada: [[8,10],[1,3],[2,6],[15,18],[17,20]]
+```
+
+```notes
+1 = "Só tipo: a tupla é um array comum quando roda."
+4 = "`toSorted` copia e ordena. `number` não estoura na subtração como um int de 32 bits."
+8 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
 ```
 
 ```panel
@@ -702,6 +802,72 @@ duas listas: 2
 9 = "A sala que vaga primeiro já vagou: reaproveite."
 ```
 
+```typescript name=tatames.ts
+// heap de minimo: JavaScript nao tem um pronto
+function inserir(h: number[], v: number): void {
+  let i = h.push(v) - 1;
+  for (let pai = (i - 1) >> 1; i > 0 && h[pai] > v; pai = (i - 1) >> 1) {
+    h[i] = h[pai];
+    i = pai;
+  }
+  h[i] = v;
+}
+
+function tirarMenor(h: number[]): void {
+  const v = h.pop()!;
+  if (h.length === 0) return;
+  let i = 0;
+  for (let f = 1; f < h.length; f = 2 * i + 1) {
+    if (f + 1 < h.length && h[f + 1] < h[f]) f++;
+    if (h[f] >= v) break;
+    h[i] = h[f];
+    i = f;
+  }
+  h[i] = v;
+}
+
+type Aula = [inicio: number, fim: number];
+
+function tatames(aulas: Aula[]): number {
+  const fins: number[] = [];
+  for (const [inicio, fim] of aulas.toSorted((a, b) => a[0] - b[0])) {
+    if (fins.length > 0 && fins[0] <= inicio) tirarMenor(fins);
+    inserir(fins, fim);
+  }
+  return fins.length;
+}
+
+// sem heap: inicios e fins em arrays ordenados
+function doisArrays(aulas: Aula[]): number {
+  const inicios = aulas.map((a) => a[0]).sort((a, b) => a - b);
+  const fins = aulas.map((a) => a[1]).sort((a, b) => a - b);
+  let salas = 0;
+  let j = 0;
+  for (const s of inicios) {
+    if (s >= fins[j]) j++;
+    else salas++;
+  }
+  return salas;
+}
+
+const aulas: Aula[] = [[0, 30], [5, 10], [15, 20], [10, 15]];
+console.log("tatames:", tatames(aulas));
+console.log("encostadas:", tatames([[1, 5], [5, 9]]));
+console.log("dois arrays:", doisArrays(aulas));
+```
+
+```output
+tatames: 2
+encostadas: 1
+dois arrays: 2
+```
+
+```notes
+2 = "Sobe o novo valor até o pai não ser maior: o índice 0 fica com o menor."
+29 = "A sala que vaga primeiro já vagou: reaproveita."
+42 = "Não importa qual reunião terminou em fins[j], só que alguma terminou."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -873,6 +1039,52 @@ circular: [2, -1, 2]
 21 = "Os dias que ele cobria também são cobertos pelo novo."
 ```
 
+```typescript name=span.ts
+function proximoMaiorCircular(nums: number[]): number[] {
+  const n = nums.length;
+  const resp = new Array<number>(n).fill(-1);
+  const pilha: number[] = [];
+  for (let i = 0; i < 2 * n; i++) {
+    const v = nums[i % n];
+    while (pilha.length > 0 && nums[pilha[pilha.length - 1]] < v) {
+      resp[pilha.pop()!] = v;
+    }
+    if (i < n) pilha.push(i);
+  }
+  return resp;
+}
+
+class Span {
+  #pilha: { preco: number; dias: number }[] = [];
+
+  proximo(preco: number): number {
+    let dias = 1;
+    while (this.#pilha.length > 0 && this.#pilha.at(-1)!.preco <= preco) {
+      dias += this.#pilha.pop()!.dias;
+    }
+    this.#pilha.push({ preco, dias });
+    return dias;
+  }
+}
+
+const s = new Span();
+const precos = [100, 80, 60, 70, 60, 75, 85];
+console.log("spans:", precos.map((p) => s.proximo(p)).join(" "));
+console.log("circular:", proximoMaiorCircular([1, 2, 1]));
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [ 2, -1, 2 ]
+```
+
+```notes
+10 = "Só a 1ª volta empilha: cada índice continua entrando uma vez."
+16 = "`#` é privado de verdade, em execução; o tipo do item é apagado."
+20 = "Aqui é <= de propósito: o span conta dias menores OU IGUAIS."
+21 = "Os dias que ele cobria também são cobertos pelo novo."
+```
+
 ## ideia.md
 
 ```md
@@ -1016,6 +1228,47 @@ reservou 11-12
 
 ```notes
 6 = "O `bisect_left` acha onde o novo início entra, por busca binária. Só os dois vizinhos podem colidir."
+```
+
+```typescript name=agenda.ts
+type Reserva = [inicio: number, fim: number]; // em minutos
+
+// uma sala: as reservas ficam em ordem de inicio
+function reservar(sala: Reserva[], i: number, f: number): boolean {
+  let a = 0;
+  let b = sala.length;
+  while (a < b) {
+    const meio = (a + b) >> 1;
+    if (sala[meio][0] < i) a = meio + 1;
+    else b = meio;
+  }
+  if (a > 0 && sala[a - 1][1] > i) return false;
+  if (a < sala.length && sala[a][0] < f) return false;
+  sala.splice(a, 0, [i, f]);
+  return true;
+}
+
+function hm(m: number): string {
+  const h = Math.floor(m / 60);
+  return m % 60 === 0 ? `${h}` : `${h}:${m % 60}`;
+}
+
+const sala: Reserva[] = [];
+for (const [i, f] of [[600, 660], [630, 690], [660, 720]]) {
+  const palavra = reservar(sala, i, f) ? "reservou" : "conflito";
+  console.log(`${palavra} ${hm(i)}-${hm(f)}`);
+}
+```
+
+```output
+reservou 10-11
+conflito 10:30-11:30
+reservou 11-12
+```
+
+```notes
+7 = "Busca binária: acha a primeira reserva que começa em i ou depois. Só os dois vizinhos podem colidir."
+14 = "A busca é O(log n), mas o `splice` desloca o que vem depois: O(n)."
 ```
 
 ```panel
