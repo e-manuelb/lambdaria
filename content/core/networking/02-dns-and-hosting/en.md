@@ -990,8 +990,7 @@ right after: 203.0.113.10
 kind = "list"
 title = "How to set the time"
 items = [
-  "`Security.setProperty(\"networkaddress.cache.ttl\", \"10\")` as the first line of `main`.",
-  "Or in the container: `JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=10\"`.",
+  "In the container: `JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=10\"`.",
 ]
 ```
 

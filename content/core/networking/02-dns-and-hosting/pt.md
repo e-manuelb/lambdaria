@@ -934,7 +934,7 @@ Pior caso: 300 s
 - Esse cache ignora o **TTL** (Time To Live, tempo de vida) do registro: 30 s para acertos, 10 s para falhas, e `-1` é para sempre.
 - Para mudar o prazo, defina `networkaddress.cache.ttl` antes da 1ª consulta.
 - Quando o nome não está no cache, `getByName` bloqueia a thread, mesmo em `Dispatchers.Default`.
-- `Socket.connect` recebe um `InetSocketAddress`: host e porta.
+- `Socket.connect` usa um `InetSocketAddress` (host e porta) para conectar.
 - Uma conexão já aberta não consulta o DNS de novo.
 ```
 
@@ -990,8 +990,7 @@ logo depois: 203.0.113.10
 kind = "list"
 title = "Como configurar o prazo"
 items = [
-  "`Security.setProperty(\"networkaddress.cache.ttl\", \"10\")` na primeira linha do `main`.",
-  "Ou no contêiner: `JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=10\"`.",
+  "No contêiner: `JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=10\"`.",
 ]
 ```
 
