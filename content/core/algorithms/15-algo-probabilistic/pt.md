@@ -286,6 +286,55 @@ put    real 1  estimado 1
 46 = "head: real 1, estimado 2."
 ```
 
+```typescript name=contagem-min.ts
+import { createHash } from "node:crypto";
+
+const PROFUNDIDADE = 3, LARGURA = 8; // 3 x 8
+const linhas = Array.from(
+  { length: PROFUNDIDADE }, () => new Uint32Array(LARGURA));
+
+// uma função hash por linha: o número da linha entra no digest
+const coluna = (linha: number, chave: string): number =>
+  createHash("sha256").update(`${linha}:${chave}`)
+    .digest().readUInt32BE(0) % LARGURA;
+
+function somar(chave: string): void {
+  linhas.forEach((contadores, linha) =>
+    contadores[coluna(linha, chave)]++);
+}
+
+const estimar = (chave: string): number =>
+  Math.min(...linhas.map(
+    (contadores, linha) => contadores[coluna(linha, chave)]));
+
+const fluxo = ("get get post get put get post" +
+  " del get patch get post head opt").split(" ");
+const reais = new Map<string, number>();
+for (const chave of fluxo) {
+  somar(chave);
+  reais.set(chave, (reais.get(chave) ?? 0) + 1);
+}
+for (const [chave, n] of [...reais].sort()) {
+  console.log(`${chave.padEnd(6)} real ${n}  estimado ${estimar(chave)}`);
+}
+```
+
+```output
+del    real 1  estimado 3
+get    real 6  estimado 6
+head   real 1  estimado 1
+opt    real 1  estimado 1
+patch  real 1  estimado 1
+post   real 3  estimado 3
+put    real 1  estimado 1
+```
+
+```notes
+3 = "Só 8 colunas, para haver colisão."
+19 = "A menor célula tem menos intrusos."
+29 = "del: real 1, estimado 3."
+```
+
 ```panel
 kind = "bars"
 title = "Erro na página (1 milhão de acessos)"
@@ -550,6 +599,49 @@ torta  4 (erro <= 3) - real 1
 38 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
 ```
 
+```typescript name=espaco-poupado.ts
+const VAGAS = 3; // vagas no mural
+
+type Marca = { contagem: number; erro: number };
+const mural = new Map<string, Marca>();
+
+function somar(item: string): void {
+  const marca = mural.get(item);
+  if (marca) {
+    marca.contagem++;
+  } else if (mural.size < VAGAS) {
+    mural.set(item, { contagem: 1, erro: 0 });
+  } else {
+    // sai o menor; a contagem dele vira o erro de quem chega
+    const [menor, { contagem }] = [...mural]
+      .reduce((baixo, outro) =>
+        outro[1].contagem < baixo[1].contagem ? outro : baixo);
+    mural.delete(menor);
+    mural.set(item, { contagem: contagem + 1, erro: contagem });
+  }
+}
+
+const fluxo = ("cafe pao cafe suco cafe pao" +
+  " cafe suco cafe pao cafe" +
+  " bolo torta cha").split(" ");
+fluxo.forEach(somar);
+const reais = Map.groupBy(fluxo, (item) => item);
+for (const [item, { contagem, erro }] of [...mural].sort()) {
+  console.log(`${item.padEnd(5)} ${contagem} (erro ≤ ${erro})` +
+    ` · real ${reais.get(item)?.length}`);
+}
+```
+
+```output
+cafe  6 (erro ≤ 0) · real 6
+cha   4 (erro ≤ 3) · real 1
+torta 4 (erro ≤ 3) · real 1
+```
+
+```notes
+18 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
+```
+
 ```panel
 kind = "list"
 title = "Quem tem garantia"
@@ -787,6 +879,57 @@ maior: 20250
 ```notes
 15 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
 33 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
+```
+
+```typescript name=reservatorio.ts
+// não há Math.random com semente: um gerador curto (mulberry32)
+function gerador(semente: number) {
+  return (limite: number): number => { // inteiro em 0..limite-1
+    semente = (semente + 0x6d2b79f5) | 0;
+    let x = Math.imul(semente ^ (semente >>> 15), semente | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return Math.floor((((x ^ (x >>> 14)) >>> 0) / 2 ** 32) * limite);
+  };
+}
+
+// k itens uniformes de um fluxo, sem saber o tamanho
+function reservatorio<T>(fluxo: Iterable<T>, k: number,
+                         ate: (limite: number) => number): T[] {
+  const amostra: T[] = [];
+  let vistos = 0;
+  for (const item of fluxo) {
+    if (vistos < k) amostra.push(item);
+    else {
+      const j = ate(vistos + 1);
+      if (j < k) amostra[j] = item;
+    }
+    vistos++;
+  }
+  return amostra;
+}
+
+const ate = gerador(2026);
+const ids = Array.from({ length: 100 }, (_, i) => i);
+const vezes = ids.map(() => 0);
+for (let rodada = 0; rodada < 200_000; rodada++) {
+  for (const id of reservatorio(ids, 10, ate)) vezes[id]++;
+}
+console.log("esperado: 20000 cada");
+console.log("menor:", Math.min(...vezes));
+console.log("maior:", Math.max(...vezes));
+console.log(`1º item: ${vezes[0]} · último: ${vezes[99]}`);
+```
+
+```output
+esperado: 20000 cada
+menor: 19750
+maior: 20325
+1º item: 19750 · último: 20013
+```
+
+```notes
+19 = "Sortear entre vistos + 1 é o k/i de 1."
+36 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
 ```
 
 ## armadilha.java
@@ -1181,6 +1324,72 @@ ajuda      1      1      0
 ```notes
 37 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
 52 = "Semente 6, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
+```
+
+```typescript name=mesclar.ts
+import { createHash } from "node:crypto";
+
+const PROFUNDIDADE = 3, LARGURA = 8;
+
+class CountMin {
+  readonly linhas = Array.from({ length: PROFUNDIDADE },
+    () => new Array<number>(LARGURA).fill(0));
+  readonly semente: number; // escolhe as funções hash
+  constructor(semente: number) { this.semente = semente; }
+
+  #coluna(linha: number, chave: string): number {
+    return createHash("sha256").update(`${this.semente}:${linha}:${chave}`)
+      .digest().readUInt32BE(0) % LARGURA;
+  }
+  somar(chave: string): void {
+    this.linhas.forEach((celulas, linha) =>
+      celulas[this.#coluna(linha, chave)]++);
+  }
+  estimar(chave: string): number {
+    return Math.min(...this.linhas.map(
+      (c, linha) => c[this.#coluna(linha, chave)]));
+  }
+  mesclar(...outros: CountMin[]): this {
+    for (const outro of outros) {
+      this.linhas.forEach((celulas, linha) =>
+        outro.linhas[linha].forEach((n, i) => celulas[i] += n));
+    }
+    return this;
+  }
+}
+
+const fluxo = ("home busca home pagar home login busca" +
+  " home carrinho home busca pagar home ajuda").split(" ");
+const unico = new CountMin(3);
+const m1 = new CountMin(3), m2 = new CountMin(3); // duas máquinas
+const m2x = new CountMin(9); // outra semente
+fluxo.forEach((rota, i) => {
+  unico.somar(rota);
+  if (i % 2 === 0) m1.somar(rota);
+  else [m2, m2x].forEach((resumo) => resumo.somar(rota));
+});
+
+const igual = new CountMin(3).mesclar(m1, m2);
+const torto = new CountMin(3).mesclar(m1, m2x);
+console.log("rota   único mesmas outras");
+for (const rota of ["home", "busca", "pagar", "ajuda"]) {
+  const [a, b, c] = [unico, igual, torto]
+    .map((resumo, i) => String(resumo.estimar(rota)).padStart(i ? 6 : 5));
+  console.log(rota.padEnd(6), a, b, c);
+}
+```
+
+```output
+rota   único mesmas outras
+home       6      6      4
+busca      3      3      2
+pagar      2      2      0
+ajuda      1      1      0
+```
+
+```notes
+23 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
+44 = "Semente 9, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
 ```
 
 ```panel
