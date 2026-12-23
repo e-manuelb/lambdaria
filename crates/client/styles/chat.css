@@ -47,10 +47,10 @@
   height: 100%;
 }
 #chat-title {
+  /* The longest study room names take a second line, beside the 44px button. */
   font-size: var(--fs-h3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 /* The list reaches the panel's sides, so the marked line does too. */
 .chat-list {
