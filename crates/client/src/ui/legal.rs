@@ -1,6 +1,6 @@
 //! The privacy policy and the terms of use (M2 Task 18): a page over the
 //! game, in the UI language, opened by the `#privacy` and `#terms` links of
-//! the entry screen, the first-login card and the account menu. "Back"
+//! the entry screen, the first-login card and the profile. "Back"
 //! returns to whatever was under it.
 //!
 //! The texts are the Markdown files in `docs/legal/`, compiled into the

@@ -1,0 +1,60 @@
+//! The "Look" tab: Light, Night, or the one of the sky (`theme.rs`). The
+//! choice shows at once and is kept in this browser.
+
+use leptos::prelude::*;
+
+use super::ErrorLine;
+use crate::i18n::{Lang, t};
+use crate::storage::Browser;
+use crate::theme::{self, Choice};
+use crate::ui::icon::{Glyph, Icon};
+
+/// The Fluent key of a choice's name, and its icon while it is not the
+/// chosen one, which has a tick.
+fn face(choice: Choice) -> (&'static str, Option<Icon>) {
+    match choice {
+        Choice::Auto => ("theme-auto", None),
+        Choice::Light => ("theme-light", Some(Icon::Sun)),
+        Choice::Night => ("theme-night", Some(Icon::Moon)),
+    }
+}
+
+/// The tab.
+#[component]
+pub fn Appearance(lang: RwSignal<Lang>, choice: RwSignal<Choice>) -> impl IntoView {
+    // Whether the last choice could not be kept for the next visit.
+    let lost = RwSignal::new(false);
+    let option = move |this: Choice| {
+        let (name, icon) = face(this);
+        let chosen = move || choice.get() == this;
+        // Real radio buttons under the drawn ones: the browser gives them
+        // the arrows, one stop for Tab, and their names.
+        view! {
+            <label class="prof-choice">
+                <input type="radio" name="theme" prop:checked=chosen
+                    on:change=move |_| {
+                        lost.set(false);
+                        let kept = theme::choose(choice, this, &mut Browser::open());
+                        lost.set(kept.is_err());
+                    } />
+                <span class="ui-btn" class:ui-main=chosen>
+                    {move || {
+                        let icon = if chosen() { Some(Icon::Check) } else { icon };
+                        icon.map(|icon| view! { <Glyph icon=icon /> })
+                    }}
+                    <span>{move || t(lang.get(), name)}</span>
+                </span>
+            </label>
+        }
+    };
+    view! {
+        <div class="prof-half">
+            <h3 id="prof-theme">{move || t(lang.get(), "theme-title")}</h3>
+            <div class="prof-choices" role="radiogroup" aria-labelledby="prof-theme">
+                {Choice::ALL.map(option).collect_view()}
+            </div>
+            <p class="prof-note">{move || t(lang.get(), "theme-hint")}</p>
+            {move || lost.get().then(|| view! { <ErrorLine lang=lang key="theme-not-kept" /> })}
+        </div>
+    }
+}

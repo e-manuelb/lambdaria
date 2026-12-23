@@ -42,9 +42,7 @@ use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
 use crate::theme::{self, theme_for};
-use crate::ui::account_menu::{
-    Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
-};
+use crate::ui::account_menu::{Account, AccountButton};
 use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
 use crate::ui::build::{Build, Start as BuildStart};
@@ -63,6 +61,7 @@ use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices, max_notices};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
+use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_of};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
@@ -353,12 +352,11 @@ pub fn App() -> impl IntoView {
 
     let (room, set_room) = signal(RoomKind::Plaza);
     let (hud, set_hud) = signal(Hud::default());
-    // Light or Night (`theme.rs`): the saved choice, and the sky as the
-    // scene reports it. `main` already set the theme for the first paint;
-    // this keeps it right while the page stays open.
-    let choice = theme::saved_choice();
+    // Light or Night (`theme.rs`): the saved choice, which the profile can
+    // change, and the sky as the scene reports it. The theme follows both
+    // from the effect below the account.
+    let choice = RwSignal::new(theme::saved_choice());
     let (night, set_night) = signal(scene::page_is_night());
-    Effect::new(move |_| theme::show(theme_for(choice, night.get())));
     let scene_slot: SceneSlot = StoredValue::new_local(None);
     let playing = StoredValue::new(false);
 
@@ -377,11 +375,23 @@ pub fn App() -> impl IntoView {
     let report = RwSignal::new(None::<ReportForm>);
     let toast = RwSignal::new(Toasts::default());
 
-    // The account menu (M2 Task 18): the signed-in account (`None` for a
-    // guest), whether the menu is open, and its state.
+    // The profile (M2 Task 18, M4.6 Task 10): the signed-in account (`None`
+    // for a guest), whether its profile is open, the profile's state, and
+    // the button that opens it.
     let account = RwSignal::new(None::<Account>);
-    let menu_open = RwSignal::new(false);
-    let menu_state = MenuState::new();
+    let profile_open = RwSignal::new(false);
+    let profile_state = ProfileState::new();
+    let account_button = NodeRef::<leptos::html::Button>::new();
+    // `main` already set the theme for the first paint; this keeps it right
+    // while the page stays open.
+    Effect::new(move |_| {
+        // While `GET /me` is on its way nobody knows yet, so the saved
+        // choice stays.
+        let known = screen.with(|s| matches!(s, Screen::Entry | Screen::Plaza));
+        let no_account = known && account.with(Option::is_none);
+        let choice = theme::choice_for(no_account, choice.get());
+        theme::show(theme_for(choice, night.get()));
+    });
     // The legal page open over everything, from the `#privacy` and
     // `#terms` links; `opened_here` says a link of this page opened it, so
     // "Back" can step back in the history instead of leaving the site.
@@ -1292,7 +1302,7 @@ pub fn App() -> impl IntoView {
                 if let Some(shown) = shown {
                     toast.update(|t| t.show(shown));
                 }
-                // `account` (M2 Task 18): the account menu, filled in here
+                // `account` (M2 Task 18): the profile, filled in here
                 // instead of by the server; a guest gets a made-up name.
                 if social.account {
                     if account.with_untracked(Option::is_none) {
@@ -1301,14 +1311,20 @@ pub fn App() -> impl IntoView {
                             login: crate::debug::ACCOUNT_LOGIN.to_string(),
                         }));
                     }
-                    menu_state.reset();
-                    menu_state
+                    profile_state.reset();
+                    profile_state
                         .rows
-                        .set(crate::ui::account_menu::Rows::Loaded(social.hidden_rows()));
-                    if let Some(understood) = social.delete {
-                        menu_state.step.set(DeleteStep::Confirming { understood });
+                        .set(crate::ui::profile::Rows::Loaded(social.hidden_rows()));
+                    if let Some(tab) = social.tab {
+                        profile_state.tab.set(tab);
                     }
-                    menu_open.set(true);
+                    if let Some(understood) = social.delete {
+                        profile_state
+                            .step
+                            .set(DeleteStep::Confirming { understood });
+                    }
+                    load_outline();
+                    profile_open.set(true);
                 }
             };
             set_timeout(open, std::time::Duration::from_millis(700));
@@ -1816,18 +1832,28 @@ pub fn App() -> impl IntoView {
         let path = location.pathname().unwrap_or_default();
         let _ = location.set_href(&format!("{path}{query}"));
     });
-    let open_menu = Callback::new(move |()| {
+    let open_profile = Callback::new(move |()| {
         pop.set(None);
-        menu_state.reset();
-        menu_open.set(true);
-        load_rows(menu_state, on_leave);
+        profile_state.reset();
+        profile_open.set(true);
+        load_rows(profile_state, on_leave);
+        // The path needs the islands of the track.
+        if !matches!(outline.get_untracked(), Load::Ready(_)) {
+            load_outline();
+        }
     });
-    let close_menu = Callback::new(move |()| menu_open.set(false));
+    // Closed by the player: the focus goes back to the button it came from.
+    let close_profile = Callback::new(move |()| {
+        profile_open.set(false);
+        if let Some(button) = account_button.get_untracked() {
+            let _ = button.focus();
+        }
+    });
     let on_undone = Callback::new(move |done: Toast| toast.update(|t| t.show(done)));
 
     let open_catalog = move || {
         pop.set(None);
-        menu_open.set(false);
+        profile_open.set(false);
         lessons.set(Some(Lessons::Catalog));
         load_outline();
     };
@@ -1835,7 +1861,7 @@ pub fn App() -> impl IntoView {
     // and islands) and the technique names.
     let open_backpack = move |tab: Tab| {
         pop.set(None);
-        menu_open.set(false);
+        profile_open.set(false);
         lessons.set(Some(Lessons::Backpack(tab)));
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
             load_outline();
@@ -1845,7 +1871,7 @@ pub fn App() -> impl IntoView {
     // Build mode's panel (M4.5 Task 10), on the Project tab.
     let open_build = move |start: BuildStart| {
         pop.set(None);
-        menu_open.set(false);
+        profile_open.set(false);
         lessons.set(Some(Lessons::Build(Box::new(start))));
         load_build();
     };
@@ -2065,7 +2091,7 @@ pub fn App() -> impl IntoView {
                 && legal.with_untracked(Option::is_none)
                 && lessons.with_untracked(Option::is_none)
                 && report.with_untracked(Option::is_none)
-                && !menu_open.get_untracked();
+                && !profile_open.get_untracked();
             if free {
                 match window_key(&e) {
                     KeyIntent::OpenLessons => open_catalog(),
@@ -2092,9 +2118,12 @@ pub fn App() -> impl IntoView {
         }
         pop.set(None);
         report.set(None);
-        match menu_state.step.get_untracked() {
-            DeleteStep::Idle => menu_open.set(false),
-            DeleteStep::Confirming { .. } => menu_state.step.update(|s| *s = s.cancel()),
+        if !profile_open.get_untracked() {
+            return;
+        }
+        match profile_state.step.get_untracked() {
+            DeleteStep::Idle => close_profile.run(()),
+            DeleteStep::Confirming { .. } => profile_state.back_from_delete(),
             DeleteStep::Deleting => {}
         }
     });
@@ -2208,20 +2237,35 @@ pub fn App() -> impl IntoView {
     // The HUD button of an account.
     let account_view = move || {
         let name = account.with(|a| a.as_ref().map(|a| a.name.clone()))?;
-        let open = Signal::derive(move || menu_open.get());
-        Some(view! { <AccountButton lang=lang name=name open=open on_open=open_menu /> })
+        let open = Signal::derive(move || profile_open.get());
+        Some(view! {
+            <AccountButton lang=lang name=name open=open on_open=open_profile
+                button=account_button />
+        })
     };
-    let menu_view = move || {
-        // Rebuilt only when the menu opens or closes.
-        menu_open.get().then(|| {
+    // How far the account's track is, once both the outline and the
+    // progress are here.
+    let path = Signal::derive(move || {
+        let track = track.get()?;
+        Some(outline.with(|outline| match outline {
+            Load::Loading => Load::Loading,
+            Load::Failed => Load::Failed,
+            Load::Ready(outline) => {
+                Load::Ready(study.with(|s| path_of(outline, s.progress(), track)))
+            }
+        }))
+    });
+    let profile_view = move || {
+        // Rebuilt only when the profile opens or closes.
+        profile_open.get().then(|| {
             let account = account.get_untracked().unwrap_or(Account {
                 name: String::new(),
                 login: String::new(),
             });
             view! {
-                <AccountMenu lang=lang account=account state=menu_state wide=is_wide()
-                    on_close=close_menu on_leave=on_leave on_toast=on_undone
-                    profile=Signal::from(own_build) />
+                <Profile lang=lang account=account state=profile_state choice=choice path=path
+                    project=Signal::from(own_build) on_close=close_profile on_leave=on_leave
+                    on_toast=on_undone />
             }
         })
     };
@@ -2515,7 +2559,7 @@ pub fn App() -> impl IntoView {
         if replaced.get() {
             pop.set(None);
             report.set(None);
-            menu_open.set(false);
+            profile_open.set(false);
             lessons.set(None);
         }
     });
@@ -2647,7 +2691,7 @@ pub fn App() -> impl IntoView {
             {arrival_view}
             {pop_view}
             {report_view}
-            {menu_view}
+            {profile_view}
             <ToastLine lang=lang toasts=toast stay_ms=toast_ms />
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
                 max=max_shown.into()

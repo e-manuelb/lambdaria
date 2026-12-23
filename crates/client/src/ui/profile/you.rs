@@ -1,0 +1,188 @@
+//! The "You" tab: how far your track is, your project with its badges, and
+//! who you muted.
+
+use lambdaria_shared::build::BuildProfile;
+use lambdaria_shared::content::Track;
+use lambdaria_shared::lesson::Outline;
+use lambdaria_shared::progress::Progress;
+use leptos::prelude::*;
+
+use super::{ErrorLine, HiddenList, ProfileState, ProfileTab};
+use crate::api::HiddenRow;
+use crate::i18n::{Arg, Lang, t, t_args};
+use crate::ui::build_profile::build_section;
+use crate::ui::catalog::{IslandState, Load, island_states};
+use crate::ui::dock::CURRICULUM;
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::ProgressBar;
+
+/// How far a player is on their track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Path {
+    pub track: Track,
+    /// Islands with every boss beaten.
+    pub done: u32,
+    pub total: u32,
+}
+
+/// The path of an account on `track`. It counts the islands the catalog
+/// calls cleared. The total is the whole track, also the islands still to
+/// come, as the dock tells it (`CURRICULUM`).
+pub fn path_of(outline: &Outline, progress: &Progress, track: Track) -> Path {
+    // Book ch. 6 (`Option`): a track with no content yet is not in the
+    // outline, and then nothing of it is done.
+    let found = outline.tracks.iter().find(|t| t.track == track);
+    let states = found.map_or_else(Vec::new, |t| island_states(outline, t, progress, false));
+    let done = states
+        .iter()
+        .filter(|(_, state)| *state == IslandState::Cleared)
+        .count();
+    Path {
+        track,
+        done: done as u32,
+        total: states.len().max(CURRICULUM) as u32,
+    }
+}
+
+impl Path {
+    /// "Rust track · 3 of 8 islands".
+    fn line(self, lang: Lang) -> String {
+        t_args(
+            lang,
+            "profile-path-line",
+            &[
+                (
+                    "track",
+                    Arg::Text(&t(lang, &format!("track-{}", self.track.id()))),
+                ),
+                ("a", Arg::Num(i64::from(self.done))),
+                ("b", Arg::Num(i64::from(self.total))),
+            ],
+        )
+    }
+}
+
+/// The tab.
+#[component]
+pub fn You(
+    lang: RwSignal<Lang>,
+    state: ProfileState,
+    path: Signal<Option<Load<Path>>>,
+    project: Signal<Option<BuildProfile>>,
+    on_undo: Callback<HiddenRow>,
+) -> impl IntoView {
+    let path_view = move || {
+        let lang_now = lang.get();
+        let inside = match path.get()? {
+            Load::Loading => {
+                view! { <p class="prof-note">{t(lang_now, "account-hidden-loading")}</p> }
+                    .into_any()
+            }
+            Load::Failed => view! { <ErrorLine lang=lang key="profile-path-failed" /> }.into_any(),
+            Load::Ready(path) => {
+                let line = path.line(lang_now);
+                let label = line.clone();
+                view! {
+                    <p>{line}</p>
+                    <ProgressBar label=Signal::derive(move || label.clone())
+                        value=Signal::derive(move || path.done)
+                        max=Signal::derive(move || path.total) />
+                }
+                .into_any()
+            }
+        };
+        Some(view! {
+            <section class="prof-path">
+                <h3>{t(lang_now, "profile-path")}</h3>
+                {inside}
+            </section>
+        })
+    };
+    view! {
+        <div class="prof-cols">
+            <div>
+                {path_view}
+                {move || project.with(|profile| build_section(lang.get(), profile.as_ref()))}
+            </div>
+            <section>
+                <h3><Glyph icon=Icon::Mute /> {move || t(lang.get(), "profile-muted")}</h3>
+                <HiddenList lang=lang state=state tab=ProfileTab::You empty="profile-muted-empty"
+                    on_undo=on_undo />
+            </section>
+        </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::content::{BossId, IslandRef};
+    use lambdaria_shared::lesson::{BossOutline, IslandOutline, TrackOutline};
+
+    use super::*;
+
+    fn boss_id(id: &str) -> BossId {
+        BossId::try_from(id.to_string()).unwrap()
+    }
+
+    /// A track with one island per boss.
+    fn track(track: Track, bosses: &[&str]) -> TrackOutline {
+        let islands = bosses.iter().enumerate().map(|(i, boss)| IslandOutline {
+            island: IslandRef::try_from(format!("{}/island-{}", track.id(), i + 1)).unwrap(),
+            name: format!("Island {}", i + 1),
+            intro: String::new(),
+            order: i as u16 + 1,
+            masters: vec![],
+            bosses: vec![BossOutline {
+                id: boss_id(boss),
+                name: "Boss".into(),
+                requires: vec![],
+                requires_bosses: vec![],
+            }],
+        });
+        TrackOutline {
+            track,
+            name: String::new(),
+            islands: islands.collect(),
+        }
+    }
+
+    #[test]
+    fn path_counts_the_islands_of_any_track() {
+        let outline = Outline {
+            version: 1,
+            tracks: vec![
+                track(Track::Java, &["j1", "j2"]),
+                track(Track::Rust, &["r1"]),
+                track(Track::Python, &[]),
+            ],
+        };
+        let mut progress = Progress::default();
+        let mut line = |bosses: &[&str], track| {
+            progress.bosses = bosses.iter().map(|b| boss_id(b)).collect();
+            path_of(&outline, &progress, track).line(Lang::En)
+        };
+        assert_eq!(line(&[], Track::Java), "Java track · 0 of 8 islands");
+        // A boss of another track does not count here.
+        let beaten = ["j1", "r1"];
+        assert_eq!(line(&beaten, Track::Java), "Java track · 1 of 8 islands");
+        assert_eq!(line(&beaten, Track::Rust), "Rust track · 1 of 8 islands");
+        // No island yet, or no word of the track at all.
+        assert_eq!(
+            line(&beaten, Track::Python),
+            "Python track · 0 of 8 islands"
+        );
+        assert_eq!(line(&beaten, Track::Go), "Go track · 0 of 8 islands");
+    }
+
+    /// A longer track than planned counts all its islands.
+    #[test]
+    fn path_total_is_never_less_than_the_islands() {
+        let outline = Outline {
+            version: 1,
+            tracks: vec![track(Track::Rust, &["b"; 9])],
+        };
+        let path = path_of(&outline, &Progress::default(), Track::Rust);
+        assert_eq!((path.done, path.total), (0, 9));
+        assert_eq!(path.line(Lang::Pt), "Trilha Rust · 0 de 9 ilhas");
+    }
+}

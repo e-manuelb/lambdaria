@@ -75,6 +75,9 @@
   --pri-press: #dca245;
   --on-pri: #2a1c05;
   --edge-pri: #a86d14;
+  /* The square with your initial. */
+  --avatar: #c0563b;
+  --on-avatar: #ffffff;
   /* The filled part of a progress bar, over --bg-code. */
   --bar-fill: #a86d14;
   /* The second accent, and the focus ring. */
@@ -148,6 +151,9 @@
   --pri-press: #d99f42;
   --on-pri: #1a1710;
   --edge-pri: #ffd794;
+  /* The square with your initial. */
+  --avatar: #c0563b;
+  --on-avatar: #ffffff;
   /* The filled part of a progress bar, over --bg-code. */
   --bar-fill: #f0b85a;
   /* The second accent, and the focus ring. */
