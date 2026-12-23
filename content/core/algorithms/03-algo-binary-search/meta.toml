@@ -48,6 +48,11 @@ track = "js-ts"
 name = "busca-binaria.ts"
 command = "node busca-binaria.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "busca_binaria.kt"
+command = "kotlinc busca_binaria.kt -include-runtime -d busca_binaria.jar && java -jar busca_binaria.jar"
+
 [[chapters.files]]
 name = "incidente-busca-cliente.log"
 role = "incident"
@@ -87,6 +92,11 @@ command = "go run ordenar_compensa.go"
 track = "js-ts"
 name = "ordenar-compensa.ts"
 command = "node ordenar-compensa.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ordenar_compensa.kt"
+command = "kotlinc ordenar_compensa.kt -include-runtime -d ordenar_compensa.jar && java -jar ordenar_compensa.jar"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -218,6 +228,32 @@ name = "primeira-ocorrencia.ts"
 role = "example"
 lang = "typescript"
 command = "node primeira-ocorrencia.ts"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-6"
+
+[[chapters.variants.files]]
+name = "meio_sem_estouro.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc meio_sem_estouro.kt -include-runtime -d meio_sem_estouro.jar && java -jar meio_sem_estouro.jar"
+
+[[chapters.variants.files]]
+name = "primeira_ocorrencia.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc primeira_ocorrencia.kt -include-runtime -d primeira_ocorrencia.jar && java -jar primeira_ocorrencia.jar"
 
 [[chapters]]
 index = 4
