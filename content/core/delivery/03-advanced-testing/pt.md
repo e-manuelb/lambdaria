@@ -19,7 +19,7 @@ desc = "Mutante sobrevivente pede um teste com assert no valor exato da regra: R
 # Propriedade em vez de exemplo
 
 - O teste por exemplo confere o caso em que pensei; a propriedade diz o que vale para qualquer entrada válida.
-- A ferramenta gera muitas entradas, com bordas como 0 e 1, e encolhe a falha até o menor caso que ainda falha.
+- A ferramenta gera entradas, com bordas como 0 e 1, e encolhe a falha ao menor caso.
 - Depois de corrigir, o caso encolhido vira um teste por exemplo fixo: outra semente pode não sortear esse caso.
 
 ## ideia.md
@@ -28,9 +28,9 @@ desc = "Mutante sobrevivente pede um teste com assert no valor exato da regra: R
 # Propriedade em vez de exemplo
 - **Exemplo**: testa o caso em que você pensou. O bug mora no outro.
 - **Propriedade**: diz o que vale para toda entrada válida. A soma das partes é o total, nenhuma é negativa.
-- A ferramenta gera muitas entradas (por padrão, 1000 no jqwik e 100 no Hypothesis), com bordas como 0, 1 e o máximo.
+- A ferramenta gera muitas entradas (1000 no jqwik, 100 no Hypothesis), com bordas como 0, 1 e o máximo.
 - Quando uma falha, ela **encolhe** a entrada até o menor caso que ainda falha.
-- A **semente** do sorteio reproduz a falha. Outra semente pode não sortear o mesmo caso: por isso o caso encolhido, depois de corrigido, vira teste de exemplo fixo.
+- A **semente** do sorteio reproduz a falha. Outra semente pode não sorteá-lo: o caso encolhido, corrigido, vira teste fixo.
 ```
 
 ```notes
@@ -40,13 +40,13 @@ desc = "Mutante sobrevivente pede um teste com assert no valor exato da regra: R
 ```panel
 kind = "list"
 title = "Em jqwik e Hypothesis"
-caption = "jqwik roda no JUnit 5, 1000 tentativas por padrão; Hypothesis (Python) roda no pytest, 100."
+caption = "jqwik: JUnit 5, 1000; Hypothesis: pytest, 100."
 items = [
   "`@Property`",
   "`@ForAll @LongRange(min = 0, max = 1_000_000) long total`",
   "`@ForAll @IntRange(min = 1, max = 12) int n`",
-  "Hypothesis: `@given(st.integers(0, 1_000_000), st.integers(1, 12))`",
-  "Caso fixo: `@example(2, 4)`",
+  "`@given(st.integers(0,1_000_000),` `st.integers(1,12))`",
+  "`@example(2,4)`",
 ]
 ```
 

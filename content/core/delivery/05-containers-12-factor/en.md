@@ -106,12 +106,12 @@ Whoever pulls the image reads the metadata too: `ENV` and `ARG` show up in `dock
 ```panel
 kind = "bars"
 title = "What goes in the push after changing one class"
-caption = "Measured with docker history: Spring Boot 3.5 with starter-web; FastAPI 0.168 on python:3.15-slim with pip. More libraries grow the dependencies layer."
+caption = "Measured with docker history: Spring Boot 3.5 with starter-web; FastAPI 0.168 with uvicorn on python:3.15-slim, venv built by uv. More libraries grow the dependencies layer."
 unit = "kB"
 items = [
   { label = "Fat jar", value = 20980.0, color = "erro", text = "20.98 MB" },
   { label = "Application layer", value = 12.3, color = "ok", text = "12.3 kB" },
-  { label = "FastAPI dependencies", value = 31500.0, color = "erro", text = "31.5 MB" },
+  { label = "FastAPI dependencies", value = 12000.0, color = "erro", text = "12.0 MB" },
   { label = "FastAPI code", value = 16.4, color = "ok", text = "16.4 kB" },
 ]
 ```
@@ -335,7 +335,7 @@ public class Fits {
 
 ```md
 # Ask how much fits in the room
-**CPython** (the standard Python interpreter) frees objects as it goes, but has no ceiling like the JVM's maximum heap.
+**CPython** (the standard Python interpreter) has no ceiling like the JVM's maximum heap.
 It doesn't resize itself to the cgroup: what caps it is the kernel.
 `os.cpu_count()` sees the host; `os.process_cpu_count()` (3.13+) sees CPU affinity, not the quota.
 Workers multiply memory: each one imports the app again.
@@ -404,10 +404,10 @@ for workers in (2, 5, 29):
 
 # Disposable and stateless
 
-- Twelve-factor is an app in many copies, switched on and off at any time. In Java or Python services, III, VI, IX and XI are the usual ones to break.
+- Twelve-factor is an app in many copies, switched on and off at any time. In Java or Python, III, VI, IX and XI break.
 - Config and secrets come from the environment, sessions go to a backing service, logs go out on stdout.
-- ENTRYPOINT in exec form makes the app (JVM or uvicorn) PID 1 so it receives the SIGTERM; in shell form, sh swallows the signal.
-- The Deployment keeps N disposable pods; the Service gives the ready ones a stable name.
+- ENTRYPOINT in exec form makes the app PID 1 so it receives the SIGTERM; in shell form, sh swallows the signal.
+- The Deployment keeps N disposable pods; the Service names the ready ones.
 
 ## ideia.md
 
@@ -422,19 +422,19 @@ In Kubernetes, the **Deployment** keeps N pods and the **Service** gives a stabl
 ```
 
 ```notes
-5 = "Boot 3.4+ defaults to server.shutdown=graceful; spring.lifecycle.timeout-per-shutdown-phase sets the deadline. In uvicorn, --timeout-graceful-shutdown."
+5 = "Boot 3.4+ defaults to server.shutdown=graceful; deadline: spring.lifecycle.timeout-per-shutdown-phase. In uvicorn, --timeout-graceful-shutdown."
 ```
 
 ```panel
 kind = "table"
 title = "The four that break most"
-caption = "The other eight are on the page; V belongs to the CI/CD master."
+caption = "V belongs to the CI/CD master."
 header = ["Factor", "Breaks like this", "In Spring Boot / Python"]
 rows = [
   ["III", "application-prod.properties in the jar; `.env` in the image", "`SPRING_DATASOURCE_URL` or `${DB_URL}`; `os.environ[\"DATABASE_URL\"]`"],
-  ["VI", "cart in the HttpSession or a module dict", "Spring Session with Redis; Redis"],
+  ["VI", "cart in the HttpSession or a dict", "Spring Session with Redis"],
   ["IX", "a deploy drops requests", "graceful + exec ENTRYPOINT"],
-  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation) on stdout, Boot 3.4+; JSON `logging` to stdout"],
+  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation) on stdout, Boot 3.4+; `logging` likewise"],
 ]
 ```
 

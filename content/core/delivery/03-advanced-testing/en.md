@@ -28,9 +28,9 @@ desc = "A surviving mutant calls for a test that asserts the exact value of the 
 # Property instead of example
 - **Example**: tests the case you thought of. The bug lives in the other one.
 - **Property**: says what holds for every valid input. The sum of the parts is the total, none is negative.
-- The tool generates many inputs (by default, 1000 in jqwik and 100 in Hypothesis), with edges like 0, 1 and the maximum.
+- The tool generates many inputs (1000 in jqwik, 100 in Hypothesis), with edges like 0, 1 and the maximum.
 - When one fails, it **shrinks** the input to the smallest case that still fails.
-- The draw's **seed** reproduces the failure. Another seed may not draw the same case, so the shrunk case, once fixed, becomes a fixed example test.
+- The draw's **seed** reproduces the failure. Another seed may miss it: the shrunk case, once fixed, becomes a fixed test.
 ```
 
 ```notes
@@ -40,13 +40,13 @@ desc = "A surviving mutant calls for a test that asserts the exact value of the 
 ```panel
 kind = "list"
 title = "In jqwik and Hypothesis"
-caption = "jqwik runs on JUnit 5, 1000 tries by default; Hypothesis (Python) runs on pytest, 100."
+caption = "jqwik: JUnit 5, 1000; Hypothesis: pytest, 100."
 items = [
   "`@Property`",
   "`@ForAll @LongRange(min = 0, max = 1_000_000) long total`",
   "`@ForAll @IntRange(min = 1, max = 12) int n`",
-  "Hypothesis: `@given(st.integers(0, 1_000_000), st.integers(1, 12))`",
-  "Pinned case: `@example(2, 4)`",
+  "`@given(st.integers(0,1_000_000),` `st.integers(1,12))`",
+  "`@example(2,4)`",
 ]
 ```
 

@@ -106,12 +106,12 @@ Quem baixa a imagem lê também os metadados: `ENV` e `ARG` aparecem no `docker 
 ```panel
 kind = "bars"
 title = "O que vai no push depois de mudar uma classe"
-caption = "Medido com docker history: Spring Boot 3.5 com starter-web; FastAPI 0.168 em python:3.15-slim com pip. Com mais bibliotecas, a de dependências cresce."
+caption = "Medido com docker history: Spring Boot 3.5 com starter-web; FastAPI 0.168 com uvicorn em python:3.15-slim, venv feito pelo uv. Com mais bibliotecas, a de dependências cresce."
 unit = "kB"
 items = [
   { label = "Jar gordo", value = 20980.0, color = "erro", text = "20,98 MB" },
   { label = "Camada application", value = 12.3, color = "ok", text = "12,3 kB" },
-  { label = "Dependências FastAPI", value = 31500.0, color = "erro", text = "31,5 MB" },
+  { label = "Dependências FastAPI", value = 12000.0, color = "erro", text = "12,0 MB" },
   { label = "Código FastAPI", value = 16.4, color = "ok", text = "16,4 kB" },
 ]
 ```
@@ -335,7 +335,7 @@ public class Cabe {
 
 ```md
 # Pergunte quanto cabe no quarto
-O **CPython** (o interpretador Python padrão) libera objetos ao longo do caminho, mas não tem um teto como o heap máximo da JVM.
+O **CPython** (o interpretador Python padrão) não tem um teto como o heap máximo da JVM.
 Ele não se ajusta ao cgroup: quem limita é o kernel.
 `os.cpu_count()` vê o host; `os.process_cpu_count()` (3.13+) vê a afinidade de CPU, não a cota.
 Workers multiplicam a memória: cada um importa a app de novo.
@@ -404,10 +404,10 @@ for workers in (2, 5, 29):
 
 # Descartável e sem estado
 
-- Doze fatores é uma app em muitas cópias, ligadas e desligadas a qualquer hora. Em serviço Java ou Python, costumam quebrar III, VI, IX e XI.
+- Doze fatores é uma app em muitas cópias, ligadas e desligadas a qualquer hora. Em Java ou Python, quebram III, VI, IX e XI.
 - Config e segredo vêm do ambiente, sessão vai para um serviço de apoio, log sai em stdout.
-- ENTRYPOINT na forma exec faz a app (JVM ou uvicorn) ser o PID 1 e receber o SIGTERM; na forma shell, o sh engole o sinal.
-- O Deployment mantém N pods descartáveis; o Service dá um nome estável aos prontos.
+- ENTRYPOINT na forma exec faz a app ser o PID 1 e receber o SIGTERM; na forma shell, o sh engole o sinal.
+- O Deployment mantém N pods descartáveis; o Service, um nome estável aos prontos.
 
 ## ideia.md
 
@@ -422,19 +422,19 @@ No Kubernetes, o **Deployment** mantém N pods e o **Service** dá nome estável
 ```
 
 ```notes
-5 = "Boot 3.4+ já usa server.shutdown=graceful; o prazo é spring.lifecycle.timeout-per-shutdown-phase. No uvicorn, --timeout-graceful-shutdown."
+5 = "Boot 3.4+ já usa server.shutdown=graceful; prazo: spring.lifecycle.timeout-per-shutdown-phase. No uvicorn, --timeout-graceful-shutdown."
 ```
 
 ```panel
 kind = "table"
 title = "Os quatro que mais quebram"
-caption = "Os outros oito estão na página; o V é do mestre de CI/CD."
+caption = "O V é do mestre de CI/CD."
 header = ["Fator", "Quebra assim", "Em Spring Boot / Python"]
 rows = [
   ["III", "application-prod.properties no jar; `.env` na imagem", "`SPRING_DATASOURCE_URL` ou `${DB_URL}`; `os.environ[\"DATABASE_URL\"]`"],
-  ["VI", "carrinho na HttpSession ou num dict do módulo", "Spring Session com Redis; Redis"],
+  ["VI", "carrinho na HttpSession ou num dict", "Spring Session com Redis"],
   ["IX", "deploy derruba requisições", "graceful + ENTRYPOINT exec"],
-  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) em stdout, Boot 3.4+; `logging` em JSON no stdout"],
+  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) em stdout, Boot 3.4+; `logging` idem"],
 ]
 ```
 
