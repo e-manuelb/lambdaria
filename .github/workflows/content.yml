@@ -721,7 +721,7 @@ jobs:
 
       # Saved here, before any example runs, so no example's build gets in.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        if: steps.go-cache.outputs.cache-hit != 'true'
         with:
           path: ~/go-examples-cache
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
