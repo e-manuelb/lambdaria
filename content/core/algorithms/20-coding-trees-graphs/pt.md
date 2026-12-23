@@ -649,7 +649,7 @@ tempo ate todos: 3
 ```
 
 ```notes
-14 = "O `heapq` não tem decrease-key. Achar a entrada velha dentro da lista é O(n): não faça. Pulá-la quando sai custa só aquele pop."
+14 = "O `heapq` não tem decrease-key: pule a entrada velha quando ela sair."
 21 = "Distância primeiro na tupla: o `heapq` compara tuplas a partir do primeiro elemento."
 ```
 
@@ -807,7 +807,7 @@ com ciclo: [0, 3], 2 de 4
 
 ```notes
 9 = "Aresta b → a: b vem antes. Trocar `a` por `b` inverte a ordem inteira."
-20 = "Menos que n elementos: sobrou um ciclo. O `graphlib.TopologicalSorter`, da biblioteca padrão, levanta `CycleError` nesse caso."
+20 = "Menos que n elementos: sobrou um ciclo. `graphlib.TopologicalSorter` levanta `CycleError`."
 ```
 
 ## incidente-beans.log

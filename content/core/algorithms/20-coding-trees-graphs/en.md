@@ -649,7 +649,7 @@ time to reach all: 3
 ```
 
 ```notes
-14 = "`heapq` has no decrease-key. Finding the old entry inside the list is O(n): don't. Skipping it when it comes out costs only that pop."
+14 = "`heapq` has no decrease-key: skip the old entry when it comes out."
 21 = "Distance first in the tuple: `heapq` compares tuples from the first element."
 ```
 
@@ -807,7 +807,7 @@ with cycle: [0, 3], 2 of 4
 
 ```notes
 9 = "Edge b → a: b comes first. Swapping `a` and `b` flips the whole order."
-20 = "Fewer than n elements: a cycle is left. The standard library's `graphlib.TopologicalSorter` raises `CycleError` instead."
+20 = "Fewer than n elements: a cycle is left. `graphlib.TopologicalSorter` raises `CycleError`."
 ```
 
 ## incidente-beans.log
