@@ -428,6 +428,35 @@ fn a_lesson_block_pasted_as_a_log_fails() {
 }
 
 #[test]
+fn a_lesson_output_pasted_as_a_log_fails() {
+    // Short lines, as a program prints them: no line alone has ten words.
+    const OUTPUT: &str = "rtt = 60 ms\nrtt = 61 ms\nrtt = 62 ms\nrtt = 63 ms";
+    let content = fresh_dir("copied_log_content_output");
+    copy_dir(&fixtures().join("content"), &content);
+    let lesson_file = content.join(MASTER).join("en.md");
+    let text = fs::read_to_string(&lesson_file).unwrap();
+    let longer = text.replace(
+        "```output\nrtt = 60 ms\n```",
+        &format!("```output\n{OUTPUT}\n```"),
+    );
+    assert_ne!(longer, text);
+    fs::write(&lesson_file, longer).unwrap();
+    let root = quiz_tree("copied_log_output");
+    set_log(&root, OUTPUT);
+    let report = copied::check(
+        &lesson::load_tree(&content).unwrap(),
+        &quiz::load_tree(&root).unwrap(),
+    );
+    let found = errors(&report);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(
+        found[0].contains("item c2-incident-1 (en, text, log) is 100% like"),
+        "{}",
+        found[0]
+    );
+}
+
+#[test]
 fn a_short_line_of_a_program_in_a_log_passes() {
     let root = quiz_tree("copied_log_short");
     let line = LITERAL.lines().nth(4).unwrap();

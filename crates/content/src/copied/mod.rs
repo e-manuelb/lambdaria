@@ -97,7 +97,7 @@ struct Corpus {
     lines: Lines,
     /// The place of each line of `lines`, by its number.
     places: Vec<Place>,
-    /// Each code block as one long line, which only a `log` is compared
+    /// Each code block, and each output, as one long line, which only a `log` is compared
     /// with: a block pasted as a log is a copy however short its lines are.
     blocks: Lines,
     block_places: Vec<Place>,
@@ -139,6 +139,10 @@ impl Corpus {
                     self.add_program(path, first, &block.code, &block.lang);
                 }
                 self.add_block(path, first, &block.code);
+                // Book ch. 6 (`Option`): only some blocks show an output.
+                if let Some(output) = &block.output {
+                    self.add_block(path, block.line, output);
+                }
                 for text in block.output.iter().flat_map(|output| output.lines()) {
                     self.text(path, block.line, text);
                 }
