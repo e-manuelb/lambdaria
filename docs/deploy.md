@@ -547,7 +547,8 @@ higher. If only the check was wanted, go on with step 4 above.
 The owner's decision, after steps 1 to 3 above. An account deleted since the
 backup would come back with it, so the deletions are done again before anybody
 can play (ADR 048). Use a dump **at most 29 days old**: the list of deletions
-goes back 30 days. Merge nothing meanwhile: a deploy starts the server.
+goes back 30 days. Merge nothing meanwhile: a deploy starts the server. (One
+exception, for the notice, is below.)
 
 Run these **one at a time**, and stop at the first error:
 
@@ -557,7 +558,10 @@ cd /opt/lambdaria
 docker compose stop server backup
 # 2. The accounts deleted in the last 30 days, from the database about to go:
 #    one `number,date` per line. It may be empty; an error is not "empty".
-docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F, -v ON_ERROR_STOP=1 -c "SELECT account_id, deleted_at FROM account_deletions ORDER BY account_id"' > deletions.csv
+#    Once step 3 has started this list exists nowhere else, so the command
+#    does nothing when the file is already there. After an error here, and
+#    only then, remove the file before trying again.
+test ! -e deletions.csv && docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F, -v ON_ERROR_STOP=1 -c "SELECT account_id, deleted_at FROM account_deletions ORDER BY account_id"' > deletions.csv
 wc -l deletions.csv
 # 3. The backup in the place of the live data. The old data is gone here.
 gunzip -t restore.sql.gz
@@ -579,6 +583,9 @@ rm -f restore.sql.gz deletions.csv
   deletes an account made after the date on its line, it moves the next
   account number past the listed ones, and it stores the list for the next
   restore. It can be run twice, and so can step 5.
+- If step 3 fails halfway, repeat it from its `dropdb` line, with the same
+  `deletions.csv`. Never go back to step 2: the database it would read is no
+  longer the old one.
 - Steps 4 and 5 run any newer migration first. The dump includes the
   migrations table, so none runs twice.
 - Step 5 prints one line per rule and fails if one did not finish.
@@ -590,10 +597,12 @@ start), nobody can know who left after the backup:
    copy it first if somebody may still get the list out of it, and delete the
    copy within 30 days. `db` then makes an empty `lambdaria` by itself. The
    dump comes first and `backup` stops, so that no backup of the empty
-   database takes the place of today's:
+   database takes the place of today's. (`run` downloads it also when `backup`
+   is already stopped.)
 
    ```sh
-   docker compose exec -T backup sh /backup/backup.sh fetch 2026-12-04 > restore.sql.gz
+   docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 > restore.sql.gz
+   gunzip -t restore.sql.gz
    docker compose stop server backup db
    docker compose rm -f db
    docker volume rm lambdaria_db_data
@@ -607,12 +616,16 @@ start), nobody can know who left after the backup:
    asked for again: the time of the dump, which is its `uploaded` line in the
    log of `backup` (without the log, the start of its day, UTC). The client has
    no place for such a notice yet, so it takes a small PR to the entry screen,
-   with this text in both languages:
+   with this text and its Portuguese translation, as Fluent keys:
 
    > We restored the game from a backup of <date and time, UTC>. If you deleted
    > your account after that, it is back: please delete it again.
 
-   Until that PR is published, the game stays closed.
+   Prepare the PR while the game is closed, and merge it only after step 5:
+   its deploy starts the server, so it takes the place of the `server` part of
+   step 6 (`docker compose start backup` is still needed). The deploy
+   publishes the client last, so the notice appears a few minutes after the
+   server is up.
 4. If the list turns up later, stop the server, run step 4 with it and start
    the server again. Whoever made an account since the restore keeps it; one
    that came back is deleted, also if somebody has played with it since.
