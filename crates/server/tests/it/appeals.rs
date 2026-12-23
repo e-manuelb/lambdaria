@@ -12,8 +12,9 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use lambdaria_server::moderation::sanctions::{SanctionError, apply};
 use lambdaria_server::{Settings, app_with, chat};
-use lambdaria_shared::moderation::{AppealEntry, OwnReport, SanctionLength};
+use lambdaria_shared::moderation::{AppealEntry, OwnReport, SanctionKind, SanctionLength};
 use lambdaria_shared::protocol::{ChatAccess, Lang, ServerMsg};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -24,7 +25,8 @@ use tower::ServiceExt;
 
 use crate::support::chat::{CLIENT_ORIGIN, account, join, next_msg, settings, spawn_server};
 use crate::support::moderation::{
-    DETAILS, TOLD, active_mute, appoint, ban, github_id, lift_now, mute, report,
+    DETAILS, TOLD, active_mute, appoint, ban, github_id, lift_now, mark_of, marks, mute,
+    new_sanction, report,
 };
 
 /// Far above any wait in these tests, and below the 30 seconds after which
@@ -1042,6 +1044,95 @@ async fn deletion_locks_the_account_first(pool: PgPool) {
     held.commit().await.unwrap();
     assert_eq!(finish(deletion).await, DONE);
     assert_eq!(stored(&pool, id).await, appeal_row(None, None));
+}
+
+/// A ban given while the account is being deleted (M9 Task 17). The one that
+/// comes first wins: the ban leaves its mark, or finds nobody to ban.
+#[sqlx::test]
+async fn deletion_racing_a_ban(pool: PgPool) {
+    let c = cast(&pool).await;
+    let days = SanctionLength::Days7;
+    let mut giving = pool.begin().await.unwrap();
+    let new = new_sanction(c.ana.id, SanctionKind::Ban, days);
+    let id = apply(&mut giving, &new).await.unwrap();
+    let github = github_id(&pool, c.ana.id).await;
+    let deletion = start_delete(&c.app, &c.ana);
+    until_waiting(&pool, 1).await;
+    giving.commit().await.unwrap();
+    assert_eq!(finish(deletion).await, DONE);
+    let expected = [(id, mark_of(&pool, "ban_marks", github).await)];
+    assert_eq!(marks(&pool).await, expected);
+
+    let held = hold(&pool, ACCOUNT_ROW, c.bia.id).await;
+    let deletion = start_delete(&c.app, &c.bia);
+    until_waiting(&pool, 1).await;
+    let new = new_sanction(c.bia.id, SanctionKind::Ban, days);
+    let late = tokio::spawn({
+        let pool = pool.clone();
+        async move {
+            let mut tx = pool.begin().await.unwrap();
+            apply(&mut tx, &new).await
+        }
+    });
+    until_waiting(&pool, 2).await;
+    held.rollback().await.unwrap();
+    assert_eq!(finish(deletion).await, DONE);
+    let late = tokio::time::timeout(LIMIT, late).await.expect("an answer");
+    let late = late.unwrap();
+    assert!(matches!(late, Err(SanctionError::AccountGone)), "{late:?}");
+    assert_eq!(marks(&pool).await, expected);
+}
+
+/// The owner lifts the ban while the account is being deleted: whoever is
+/// first, no mark is left.
+#[sqlx::test]
+async fn deletion_racing_a_lift(pool: PgPool) {
+    let c = cast(&pool).await;
+    for (who, lift_first) in [(&c.ana, true), (&c.bia, false)] {
+        let id = ban(&pool, who.id, SanctionLength::Days7).await;
+        let held = hold(&pool, ACCOUNT_ROW, who.id).await;
+        let lift = || start_lift(&c.app, &c.owner, id);
+        let deletion = || start_delete(&c.app, who);
+        let one = if lift_first { lift() } else { deletion() };
+        until_waiting(&pool, 1).await;
+        let two = if lift_first { deletion() } else { lift() };
+        until_waiting(&pool, 2).await;
+        held.rollback().await.unwrap();
+        assert_eq!(finish(one).await, DONE);
+        assert_eq!(finish(two).await, DONE);
+        assert_eq!(marks(&pool).await, [], "lift first: {lift_first}");
+    }
+}
+
+/// Two servers need the marks' key for the first time at the same moment:
+/// both use the same one.
+#[sqlx::test]
+async fn two_first_marks_share_one_key(pool: PgPool) {
+    let c = cast(&pool).await;
+    let other = app_with(c.settings.clone(), Some(pool.clone()));
+    let mut expected = Vec::new();
+    for who in [&c.ana, &c.bia] {
+        let id = ban(&pool, who.id, SanctionLength::Days7).await;
+        expected.push((id, github_id(&pool, who.id).await));
+    }
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE server_keys IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let one = start_delete(&c.app, &c.ana);
+    let two = start_delete(&other, &c.bia);
+    until_waiting(&pool, 2).await;
+    held.rollback().await.unwrap();
+    assert_eq!(finish(one).await, DONE);
+    assert_eq!(finish(two).await, DONE);
+    let marks = marks(&pool).await;
+    assert_eq!(marks.len(), 2);
+    for ((id, mark), (ban, github)) in marks.into_iter().zip(expected) {
+        assert_eq!((id, mark), (ban, mark_of(&pool, "ban_marks", github).await));
+    }
+    let keys: i64 = scalar(&pool, "SELECT count(*) FROM server_keys").await;
+    assert_eq!(keys, 1);
 }
 
 /// One way for two requests to meet: the row the test holds until both

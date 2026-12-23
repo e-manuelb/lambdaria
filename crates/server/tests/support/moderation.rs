@@ -2,6 +2,7 @@
 //! those routes need: a role and a report.
 
 use lambdaria_server::moderation::sanctions::{NewSanction, active, apply, lift};
+use lambdaria_server::receipt::hmac_sha256;
 use lambdaria_shared::moderation::{
     ModMessage, OwnSanction, ReportCategory, Role, SanctionKind, SanctionLength,
 };
@@ -10,14 +11,9 @@ use sqlx::PgPool;
 /// What the sanctioned player is told.
 pub const TOLD: &str = "Please stop.";
 
-/// Gives `target` a sanction and returns its id.
-pub async fn sanction(
-    pool: &PgPool,
-    target: i64,
-    kind: SanctionKind,
-    length: SanctionLength,
-) -> i64 {
-    let new = NewSanction {
+/// A sanction of `target`, to give through the store.
+pub fn new_sanction(target: i64, kind: SanctionKind, length: SanctionLength) -> NewSanction {
+    NewSanction {
         target,
         report: None,
         kind,
@@ -27,8 +23,18 @@ pub async fn sanction(
         // Who gives it does not matter here.
         actor: target,
         actor_role: Role::Owner,
-    };
+    }
+}
+
+/// Gives `target` a sanction and returns its id.
+pub async fn sanction(
+    pool: &PgPool,
+    target: i64,
+    kind: SanctionKind,
+    length: SanctionLength,
+) -> i64 {
     let mut tx = pool.begin().await.unwrap();
+    let new = new_sanction(target, kind, length);
     let id = apply(&mut tx, &new).await.unwrap();
     tx.commit().await.unwrap();
     id
@@ -46,6 +52,27 @@ pub async fn lift_now(pool: &PgPool, id: i64) {
     let mut tx = pool.begin().await.unwrap();
     assert!(lift(&mut tx, id).await.unwrap(), "it was active");
     tx.commit().await.unwrap();
+}
+
+/// Every ban mark stored, by its sanction's id.
+pub async fn marks(pool: &PgPool) -> Vec<(i64, Vec<u8>)> {
+    sqlx::query_as("SELECT id, ban_mark FROM sanctions WHERE ban_mark IS NOT NULL ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// The mark of the GitHub user `id`, made here from its parts and the key
+/// stored under `key_name`. It also pins the format: a server that made it
+/// another way would no longer know the marks already stored.
+pub async fn mark_of(pool: &PgPool, key_name: &str, id: i64) -> Vec<u8> {
+    let key: Vec<u8> = sqlx::query_scalar("SELECT key FROM server_keys WHERE name = $1")
+        .bind(key_name)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let text = format!("lambdaria-ban-mark-v1\ngithub\n{id}");
+    hmac_sha256(&key, text.as_bytes())
 }
 
 /// The active mute of `account`, which has one.

@@ -60,7 +60,7 @@ expand-only within M2 (ADR 022).
     30-day purge (ADR 027);
     *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
     evidence will follow its periods instead of 30 days (from M9 Task 18).
-    Deleting an account with an active ban will leave a ban mark, and the
+    Deleting an account with an active ban leaves a ban mark, and the
     same identity cannot sign in again until the ban ends (Task 17).
   - after the commit, every open WebSocket connection of the account is
     closed with code 1000 (`Rooms::close_account`), and the answer is
