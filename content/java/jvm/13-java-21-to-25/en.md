@@ -411,7 +411,7 @@ rows = [
 # Scoped values: how far a binding reaches
 
 - A binding lasts while the run or call that made it is executing. A nested where rebinds, and the outer value comes back afterwards.
-- A binding belongs to one thread: a task sent to another thread starts without it.
+- A new thread or an executor task starts without the caller's binding.
 - The binding cannot be changed, but the object bound can: I bind immutable values.
 
 ## ideia.md
@@ -534,7 +534,7 @@ rebound in task: acme
 
 ```notes
 13 = "Another thread: the binding of the caller is not there."
-19 = "Copy the value while still bound, then bind it again inside the task."
+18 = "Copy the value while still bound, then bind it again inside the task."
 ```
 
 ## armadilha-escopo.java

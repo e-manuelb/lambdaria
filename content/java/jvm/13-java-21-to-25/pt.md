@@ -410,9 +410,9 @@ rows = [
 
 # Scoped values: até onde a ligação alcança
 
-- A ligação dura o run ou o call. Um where aninhado religa só por dentro.
-- A ligação é de uma thread só: outra começa sem ela.
-- O objeto ligado pode mudar: ligo valores imutáveis.
+- A ligação dura o run ou o call. Um where aninhado religa; depois, o valor de fora volta.
+- Uma thread nova ou uma tarefa de executor não herda a ligação.
+- A ligação não muda; o objeto ligado pode: ligo imutáveis.
 
 ## ideia.md
 
@@ -423,12 +423,12 @@ rows = [
 - Não há `set()`. Para mudar o valor em parte do trabalho, ligue de novo num escopo aninhado.
 - Uma thread nova ou uma tarefa de executor não herda a ligação. Entre threads, só herdam as criadas por `fork` de um `StructuredTaskScope` (preview no 25).
 - Um `record` só com `String`s é seguro para ligar; um mapa mutável é compartilhado com todo método que o lê.
-- Valores que andam juntos: um record, um scoped value.
+- Valores que andam juntos cabem num record e num scoped value.
 ```
 
 ```notes
-2 = "where(A, a).where(B, b) liga duas chaves."
-4 = "Um auxiliar que precisa de outro valor abre um escopo aninhado."
+2 = "where(A, a).where(B, b) liga duas chaves no bloco."
+4 = "O filtro liga uma vez; para outro valor, um auxiliar aninha."
 ```
 
 ```panel
@@ -489,8 +489,8 @@ get: NoSuchElementException
 ```
 
 ```notes
-8 = "orElse: para código que roda fora de um pedido."
-19 = "Depois deste run, preco() volta a devolver EUR."
+8 = "orElse: também roda fora de um pedido."
+19 = "Aninhado só neste run; depois, preco() dá EUR."
 ```
 
 ## Threads.java
@@ -534,7 +534,7 @@ religado na tarefa: acme
 
 ```notes
 13 = "Outra thread: a ligação da chamadora não está lá."
-19 = "Copie o valor enquanto está ligado e ligue de novo dentro da tarefa."
+18 = "Copie o valor enquanto está ligado e ligue de novo dentro da tarefa."
 ```
 
 ## armadilha-escopo.java
