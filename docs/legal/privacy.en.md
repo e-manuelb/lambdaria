@@ -19,6 +19,7 @@ Lambdaria is an open-source browser game for learning to program. This is what t
 - **No ads and no tracking:** the game has no ads, no tracking and no analytics.
 - **IP address:** your connection to the game goes through Cloudflare, which sees your IP address. We do not store it with your account, but it can appear in our server's error logs, which have no fixed end date today.
 - **Backups:** we make a daily copy of the database, stored at Cloudflare. Each new copy that is saved removes the ones more than 30 days old. What was deleted can stay in a copy until then.
+- **Deleted accounts:** we keep the number of a deleted account and the date, nothing else, for 30 days, so that it is deleted again if we have to restore a backup.
 - **A copy of your data:** "Download my data", in the account menu. It leaves out what belongs to other people, the reports made about you, your messages copied into other people's reports, the content of a report kept encrypted, and the moderation history about you.
 - **Deleting your data:** "Delete my account", in the account menu, deletes your account and what belongs to it. The lines above say what stays, and for how long.
 - **Contact:** privacy@lambdaria.dev. If you write to us, we see your e-mail address.

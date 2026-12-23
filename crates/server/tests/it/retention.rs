@@ -418,6 +418,11 @@ fn policy_periods_match_the_constants() {
         ("Sign-in session", "Sessão de login", &[SESSION_TTL]),
         // The list of deletions lasts as long as a backup.
         ("Backups", "Backups", &[retention::DELETION_LIST]),
+        (
+            "Deleted accounts",
+            "Contas excluídas",
+            &[retention::DELETION_LIST],
+        ),
     ] {
         let expected: Vec<u64> = expected.iter().map(|one| days(*one)).collect();
         assert_eq!(periods(EN, en), expected, "{en}");
