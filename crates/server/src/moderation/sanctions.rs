@@ -319,13 +319,17 @@ pub async fn apply(tx: &mut PgTransaction<'_>, new: &NewSanction) -> Result<i64,
 /// did: `false` when it was already lifted or replaced, has ended, or does
 /// not exist.
 ///
+/// The ban mark of a deleted account goes with it, so that person can sign
+/// in again at once (M9 Task 17). A ban that ends by itself keeps its mark
+/// until the purge of Task 18, but `ban_mark::is_marked` no longer sees it.
+///
 /// It writes no history: the caller adds the `lifted` row, in the same
 /// transaction, and checks who may lift it (`routes::lift`).
 pub async fn lift(tx: &mut PgTransaction<'_>, id: i64) -> Result<bool, sqlx::Error> {
     // `clock_timestamp()`, as in `apply`: `now()` could be before the
     // sanction's own start, if it was given after this transaction began.
     let lifted = sqlx::query(
-        "UPDATE sanctions SET lifted_at = clock_timestamp()
+        "UPDATE sanctions SET lifted_at = clock_timestamp(), ban_mark = NULL
          WHERE id = $1 AND lifted_at IS NULL AND ends_at > clock_timestamp()",
     )
     .bind(id)

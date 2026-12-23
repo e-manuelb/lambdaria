@@ -70,6 +70,7 @@ link-terms = Termos de uso
 # notice when the session ended.
 login-error-cancelled = Você cancelou a entrada pelo GitHub. Tente de novo ou jogue como convidado.
 login-error-allowlist = Durante os testes, só contas convidadas podem entrar. Você pode jogar como convidado.
+login-error-banned = Esta conta do GitHub está banida por tempo limitado. Você pode jogar como convidado.
 login-error-unavailable = A entrada com GitHub está indisponível agora. Você pode jogar como convidado.
 login-error-generic = Algo deu errado ao entrar. Tente de novo.
 signed-out-expired = Sua sessão terminou. Entre de novo para continuar.

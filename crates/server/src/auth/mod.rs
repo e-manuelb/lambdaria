@@ -41,7 +41,9 @@ use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 pub(crate) use profile::set_track;
 pub use provider::{IdentityProvider, Provider, ProviderUser};
 
+use crate::moderation::ban_mark;
 use crate::moderation::sanctions::ACTIVE_SQL;
+use crate::receipt::KeyError;
 
 /// Why an account request failed.
 // Book ch. 9 (errors): one error type for the whole login and session
@@ -51,8 +53,9 @@ use crate::moderation::sanctions::ACTIVE_SQL;
 pub enum AuthError {
     /// No valid session cookie: answered with 401.
     NotSignedIn,
-    /// Signed in, but the account is under a ban (M9 Task 6): 403 with
-    /// `{"reason": "banned"}`.
+    /// Signed in, but the account is under a ban (M9 Task 6), or signing in
+    /// for the first time while the ban of a deleted account of the same user
+    /// is active (M9 Task 17): 403 with `{"reason": "banned"}`.
     Banned,
     /// The identity provider refused the code (or, for the fake provider,
     /// the login is not a valid name).
@@ -65,6 +68,9 @@ pub enum AuthError {
     Database(sqlx::Error),
     /// The operating system gave no random bytes for a token.
     Random(getrandom::Error),
+    /// The key of the ban marks could not be used, so nobody knows whether
+    /// this user is banned.
+    Key(KeyError),
     /// The call to the identity provider failed (network, timeout or an
     /// answer it could not read).
     Provider(github::ProviderError),
@@ -80,6 +86,7 @@ impl fmt::Display for AuthError {
             AuthError::NoDatabase => write!(f, "accounts are off (no database)"),
             AuthError::Database(error) => write!(f, "database error: {error}"),
             AuthError::Random(error) => write!(f, "no random bytes from the OS: {error}"),
+            AuthError::Key(error) => write!(f, "{error}"),
             AuthError::Provider(error) => write!(f, "identity provider: {error}"),
         }
     }
@@ -90,6 +97,7 @@ impl std::error::Error for AuthError {
         match self {
             AuthError::Database(error) => Some(error),
             AuthError::Random(error) => Some(error),
+            AuthError::Key(error) => Some(error),
             AuthError::Provider(error) => Some(error),
             _ => None,
         }
@@ -102,6 +110,15 @@ impl std::error::Error for AuthError {
 impl From<sqlx::Error> for AuthError {
     fn from(error: sqlx::Error) -> Self {
         AuthError::Database(error)
+    }
+}
+
+impl From<KeyError> for AuthError {
+    fn from(error: KeyError) -> Self {
+        match error {
+            KeyError::Database(error) => AuthError::Database(error),
+            other => AuthError::Key(other),
+        }
     }
 }
 
@@ -130,7 +147,7 @@ impl IntoResponse for AuthError {
             AuthError::NotAllowed => StatusCode::FORBIDDEN,
             AuthError::NoDatabase => StatusCode::SERVICE_UNAVAILABLE,
             AuthError::Provider(_) => StatusCode::BAD_GATEWAY,
-            AuthError::Database(_) | AuthError::Random(_) => {
+            AuthError::Database(_) | AuthError::Random(_) | AuthError::Key(_) => {
                 // The message names the failure only: no token, login or
                 // account id is ever part of it.
                 tracing::error!("{self}");
@@ -151,6 +168,9 @@ pub enum LoginRefusal {
     Cancelled,
     /// The GitHub account is not on the allowlist.
     NotAllowed,
+    /// The GitHub account is under a ban that outlived the account here.
+    /// Nothing else is said: not until when, nor why.
+    Banned,
     /// Login is switched off here (no OAuth app or no database).
     Unavailable,
     /// Anything else: a wrong or reused state, a refused code, GitHub or
@@ -164,6 +184,7 @@ impl LoginRefusal {
         match self {
             LoginRefusal::Cancelled => "cancelled",
             LoginRefusal::NotAllowed => "not_allowed",
+            LoginRefusal::Banned => "banned",
             LoginRefusal::Unavailable => "unavailable",
             LoginRefusal::Failed => "failed",
         }
@@ -171,7 +192,7 @@ impl LoginRefusal {
 }
 
 // Book ch. 9 (mapping errors): each detailed `AuthError` becomes one of the
-// four reasons the client may see. With this `From`, `?` on an
+// five reasons the client may see. With this `From`, `?` on an
 // `AuthError` inside a function returning `Result<_, LoginRefusal>` does
 // the mapping by itself.
 impl From<AuthError> for LoginRefusal {
@@ -179,12 +200,14 @@ impl From<AuthError> for LoginRefusal {
         match error {
             AuthError::NotAllowed => LoginRefusal::NotAllowed,
             AuthError::NoDatabase => LoginRefusal::Unavailable,
-            // A banned player may sign in (to export or delete the account),
-            // so no login fails with `Banned`.
-            AuthError::NotSignedIn | AuthError::Banned | AuthError::InvalidCode => {
-                LoginRefusal::Failed
-            }
-            AuthError::Database(_) | AuthError::Random(_) | AuthError::Provider(_) => {
+            // Only without an account: a banned player who still has one may
+            // sign in, to appeal, export or delete it.
+            AuthError::Banned => LoginRefusal::Banned,
+            AuthError::NotSignedIn | AuthError::InvalidCode => LoginRefusal::Failed,
+            AuthError::Database(_)
+            | AuthError::Random(_)
+            | AuthError::Key(_)
+            | AuthError::Provider(_) => {
                 // For the operator: the kind of failure only. None of these
                 // messages holds a code, token, secret or login.
                 tracing::warn!("login failed: {error}");
@@ -312,6 +335,8 @@ pub(crate) async fn signed_in_even_banned(
 /// Signs in the user behind `code` at `provider`: checks the allowlist,
 /// creates the account on first sight (refreshing the login on later
 /// ones), starts a session and returns the `Set-Cookie` value for it.
+/// Fails with [`AuthError::Banned`], with nothing written, for a new account
+/// of a user whose ban is still active (M9 Task 17).
 ///
 /// Callers come here only after the 16+ confirmation: the GitHub start
 /// refuses without it, and the local dev login stands in for the whole
@@ -359,7 +384,9 @@ pub(crate) async fn sign_in<P: IdentityProvider>(
 ///
 /// - Known identity: refreshes its login (it may have been renamed; the id
 ///   never changes).
-/// - Unknown identity: creates the account and its identity.
+/// - Unknown identity: creates the account and its identity, unless an active
+///   ban of a deleted account has its mark. A known one is not asked about:
+///   its ban, if any, is on the account itself.
 ///
 /// A new account records `age_confirmed_at` and `lang`, as [`sign_in`]
 /// explains.
@@ -378,6 +405,12 @@ async fn upsert_account(
     if let Some(account_id) = find_identity(conn, provider, &provider_user_id).await? {
         refresh(conn, account_id, provider, user).await?;
         return Ok(account_id);
+    }
+
+    // Before any write. On an error `?` ends the sign-in here, so a check
+    // that failed lets nobody in.
+    if ban_mark::is_marked(conn, provider, &provider_user_id).await? {
+        return Err(AuthError::Banned);
     }
 
     // First sight of this user: a new account, then its identity.

@@ -19,6 +19,8 @@ pub enum LoginError {
     Cancelled,
     /// The account is not on the staging allowlist.
     NotAllowed,
+    /// The GitHub account is banned, though its account here was deleted.
+    Banned,
     /// The server has no GitHub login configured.
     Unavailable,
     /// Anything else, including a code this client does not know.
@@ -32,6 +34,7 @@ impl LoginError {
         match code {
             "cancelled" => LoginError::Cancelled,
             "not_allowed" => LoginError::NotAllowed,
+            "banned" => LoginError::Banned,
             "unavailable" => LoginError::Unavailable,
             _ => LoginError::Failed,
         }
@@ -42,6 +45,7 @@ impl LoginError {
         match self {
             LoginError::Cancelled => "login-error-cancelled",
             LoginError::NotAllowed => "login-error-allowlist",
+            LoginError::Banned => "login-error-banned",
             LoginError::Unavailable => "login-error-unavailable",
             LoginError::Failed => "login-error-generic",
         }
@@ -106,7 +110,12 @@ impl Notice {
     pub fn is_info(self) -> bool {
         !matches!(
             self,
-            Notice::Login(LoginError::NotAllowed | LoginError::Unavailable | LoginError::Failed)
+            Notice::Login(
+                LoginError::NotAllowed
+                    | LoginError::Banned
+                    | LoginError::Unavailable
+                    | LoginError::Failed
+            )
         )
     }
 }
@@ -309,6 +318,7 @@ mod tests {
         let cases = [
             ("cancelled", "login-error-cancelled", true),
             ("not_allowed", "login-error-allowlist", false),
+            ("banned", "login-error-banned", false),
             ("unavailable", "login-error-unavailable", false),
             ("failed", "login-error-generic", false),
             // Anything else in the address bar is a generic failure.

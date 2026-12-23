@@ -17,7 +17,7 @@ use super::routes::from_other_origin;
 use super::{AuthError, signed_in, signed_in_even_banned};
 use crate::AppState;
 use crate::moderation::appeals;
-use crate::moderation::routes::ModError;
+use crate::moderation::routes::{ModError, object_from};
 
 /// `POST /me/appeal`: an [`AppealRequest`]. 204 when it is stored. A banned
 /// player may send one: it is the ban they appeal.
@@ -33,7 +33,7 @@ pub(super) async fn appeal(
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
     let body = body.map_err(|_| ModError::BadRequest)?;
     // The text is checked here too: `AppealText` has no other way in.
-    let request: AppealRequest = serde_json::from_slice(&body).map_err(|_| ModError::BadRequest)?;
+    let request: AppealRequest = object_from(&body)?;
     let mut tx = pool.begin().await?;
     appeals::appeal(&mut tx, account.id, &request).await?;
     tx.commit().await?;
@@ -75,7 +75,7 @@ pub(super) async fn reports_seen(
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
     let body = body.map_err(|_| ModError::BadRequest)?;
-    let SeenRequest { ids } = serde_json::from_slice(&body).map_err(|_| ModError::BadRequest)?;
+    let SeenRequest { ids } = object_from(&body)?;
     if ids.len() > MAX_OWN_REPORTS {
         return Err(ModError::BadRequest);
     }

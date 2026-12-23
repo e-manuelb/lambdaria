@@ -769,6 +769,9 @@ async fn bad_decision_stores_nothing(pool: PgPool) {
         sanction("ban", "forever").to_string(),
         message(String::new()),
         message("a".repeat(301)),
+        // The values in order, without their names.
+        json!(["dismiss"]).to_string(),
+        json!(["sanction", "ban", "day1", "spam", "Stop."]).to_string(),
         // Above axum's own limit for a body.
         message("a".repeat(3 << 20)),
     ] {

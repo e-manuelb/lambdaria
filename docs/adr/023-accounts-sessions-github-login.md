@@ -77,7 +77,8 @@ GitHub OAuth app, and the login must be testable without the network.
   numeric id and login, and calls `sign_in`; a new account records
   `age_confirmed_at` and the entry screen's language. Every outcome
   deletes the state cookie and redirects to the client origin, with
-  `?login=cancelled|not_allowed|unavailable|failed` on refusal and nothing
+  `?login=cancelled|not_allowed|unavailable|failed` on refusal (and
+  `banned`, [ADR 048](048-moderation-evidence-retention.md)) and nothing
   more. Pending states live in memory: a restart only fails the logins in
   progress.
 - **HTTPS client:** `hyper-util`'s client (hyper is already in the build

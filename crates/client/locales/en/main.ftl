@@ -70,6 +70,7 @@ link-terms = Terms of use
 # notice when the session ended.
 login-error-cancelled = You cancelled the GitHub sign-in. Try again or play as a guest.
 login-error-allowlist = During testing, only invited accounts can sign in. You can play as a guest.
+login-error-banned = This GitHub account is banned for a limited time. You can play as a guest.
 login-error-unavailable = GitHub sign-in is unavailable right now. You can play as a guest.
 login-error-generic = Something went wrong while signing in. Try again.
 signed-out-expired = Your session ended. Sign in again to continue.
