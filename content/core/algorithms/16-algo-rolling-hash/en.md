@@ -192,6 +192,98 @@ two seeds, same Aa: false
 
 {{quiz:c1-incident-2}}
 
+# The hash Python gives you {track=python}
+
+- hash() of a str is randomized per process: each run draws its own seed, so the number is not one to store or to share.
+- By hand, h = 31 * h + c: a Python int never overflows, so without a mask or a modulus it only grows, and each step gets slower.
+- A known formula lets anyone manufacture collisions; an equal hash is a suspicion, not proof.
+
+## ideia.md
+
+```md
+# The hash Python gives you
+"472" = 4·100 + 7·10 + 2: a **polynomial hash** of base 10. Each character is a digit.
+`hash("Aa")` is **randomized**: the seed changes with each process. `PYTHONHASHSEED` pins it.
+A dict or set key needs `__hash__` and `__eq__` that agree. A `list` has no hash.
+By hand, base 31: `(31 * h + ord(c)) & 0xFFFFFFFF` keeps 32 bits. Without the mask, the `int` **grows without limit**.
+A public formula means **collisions can be manufactured**: "Aa" and "BB" give 2112.
+That was **HashDoS** in 2011. A secret seed makes the slot unpredictable.
+```
+
+```notes
+3 = "For `str` and `bytes`, CPython uses SipHash keyed by that seed. A small non-negative `int` hashes to its own value, with no seed."
+5 = "Arithmetic on a huge `int` costs time in proportion to its size."
+```
+
+## polynomial_hash.py
+
+```python
+import os
+import subprocess
+import sys
+
+
+def hash_by_hand(s):
+    h = 0
+    for c in s:
+        h = (31 * h + ord(c)) & 0xFFFFFFFF
+    return h
+
+
+print("Aa by hand:", hash_by_hand("Aa"))
+print("BB:", hash_by_hand("BB"))
+for s in ["AaAa", "AaBB", "BBAa", "BBBB"]:
+    print(f"{s}: {hash_by_hand(s)}")
+
+# 10 pieces, each Aa or BB: 2^10 strings
+texts = [""]
+for _ in range(10):
+    texts = [t + p for t in texts for p in ("Aa", "BB")]
+hashes = {hash_by_hand(t) for t in texts}
+print(f"{len(texts)} strings, {len(hashes)} hash")
+
+# no mask: the int never wraps, it just grows
+h = 0
+for c in "abracadabra" * 100:
+    h = 31 * h + ord(c)
+print("bits without a mask:", h.bit_length())
+
+
+# the built-in hash() of a str, in other processes
+def builtin_hash(seed):
+    env = {**os.environ, "PYTHONHASHSEED": seed}
+    code = "print(hash('Aa'))"
+    cmd = [sys.executable, "-c", code]
+    return subprocess.check_output(cmd, env=env)
+
+
+print("same seed:", builtin_hash("1") == builtin_hash("1"))
+print("other seed:", builtin_hash("1") == builtin_hash("2"))
+```
+
+```output
+Aa by hand: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+bits without a mask: 5452
+same seed: True
+other seed: False
+```
+
+```notes
+9 = "The mask keeps the low 32 bits, as an overflow would in a fixed-width integer."
+28 = "An `int` of thousands of bits: every new step multiplies the whole thing."
+41 = "Another seed, another number: an attacker can't predict the slot."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-3}}
+
 # Rabin-Karp: the rolling window
 
 - Rolling the window costs three operations, O(1): remove the outgoing character times B^(m−1), multiply by B, add the incoming one, all modulo a prime M.
@@ -329,6 +421,39 @@ pos 7 abra: found
 3 = "With M = 13 there are plenty of collisions; with 1,000,000,007 almost never, but the check stays."
 7 = "B^(m−1) is computed once: it is the weight of the outgoing character."
 30 = "A `u64` has no negatives: `hw - out` would panic in a debug build. Adding `M` first keeps the result between 0 and M − 1."
+```
+
+```python name=rabin_karp.py
+B, M = 31, 13  # small M
+
+txt, pat = "abracadabra", "abra"
+m = len(pat)
+bm = pow(B, m - 1, M)  # B^(m-1) mod M
+hp = hw = 0
+for i in range(m):
+    hp = (hp * B + ord(pat[i])) % M
+    hw = (hw * B + ord(txt[i])) % M
+
+for i in range(len(txt) - m + 1):
+    if hp == hw:
+        window = txt[i:i + m]
+        ok = window == pat
+        verdict = "found" if ok else "collision"
+        print(f"pos {i} {window}: {verdict}")
+    if i + m < len(txt):
+        out = ord(txt[i]) * bm
+        hw = ((hw - out) * B + ord(txt[i + m])) % M
+```
+
+```output
+pos 0 abra: found
+pos 1 brac: collision
+pos 7 abra: found
+```
+
+```notes
+5 = "`pow(B, m - 1, M)` takes the remainder along the way, so the number stays small."
+19 = "Python's `%` with a positive `M` never gives a negative: no correction after the subtraction."
 ```
 
 ## armadilha.java
@@ -514,6 +639,60 @@ by content: 306 of 307 (99.7%)
 46 = "The `std` has no random numbers: a small LCG with `wrapping_mul` gives the same text on every run."
 ```
 
+```python name=chunks.py
+import random
+
+B, M = 256, 1_000_000_007
+
+
+def by_content(s, w, bits):
+    chunks = []
+    bw = pow(B, w - 1, M)  # B^(w-1) mod M
+    mask = (1 << bits) - 1
+    h = start = 0
+    for i, c in enumerate(s):
+        if i >= w:
+            h -= ord(s[i - w]) * bw
+        h = (h * B + ord(c)) % M
+        if i + 1 - start >= w and h & mask == 0:
+            chunks.append(s[start:i + 1])
+            start = i + 1
+    if start < len(s):
+        chunks.append(s[start:])
+    return chunks
+
+
+def fixed(s, size):
+    return [s[i:i + size] for i in range(0, len(s), size)]
+
+
+def reuse(v1, v2):
+    before = set(v1)
+    r = sum(chunk in before for chunk in v2)
+    pct = f"{r / len(v2):.1%}"
+    return f"{r} of {len(v2)} ({pct})"
+
+
+words = ["order", "customer", "payment", "status", "amount",
+         "delivery", "note", "voucher", "transfer", "card"]
+rng = random.Random(9)
+v1 = "".join(rng.choice(words) + " " for _ in range(4_000))
+v2 = "THE NEW HEADER " + v1
+print("fixed 64:  ", reuse(fixed(v1, 64), fixed(v2, 64)))
+print("by content:", reuse(by_content(v1, 16, 6),
+                           by_content(v2, 16, 6)))
+```
+
+```output
+fixed 64:   0 of 458 (0.0%)
+by content: 394 of 395 (99.7%)
+```
+
+```notes
+15 = "There is no full window since the last cut yet: no cut."
+36 = "A `Random` with a fixed seed gives the same text on every run."
+```
+
 ```panel
 kind = "bars"
 title = "Chunks reused in version 2"
@@ -646,6 +825,39 @@ fn main() {
 ```notes
 17 = "Pushes the oldest letter out; the mask cuts off what went past 20 bits."
 19 = "`insert` returns false when the value was already there: that is the repeat."
+```
+
+```python name=repeated10.py
+CODES = {"A": 0, "C": 1, "G": 2, "T": 3}
+
+
+def repeated10(s):
+    k = 10
+    mask = (1 << (2 * k)) - 1
+    seen, already_in_answer = set(), set()
+    answer = []
+    window = 0
+    for i, letter in enumerate(s):
+        window = ((window << 2) | CODES[letter]) & mask
+        if i < k - 1:
+            continue
+        if window not in seen:
+            seen.add(window)
+        elif window not in already_in_answer:
+            already_in_answer.add(window)
+            answer.append(s[i - k + 1:i + 1])
+    return answer
+
+
+print(repeated10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
+```
+
+```output
+['AAAAACCCCC', 'CCCCCAAAAA']
+```
+
+```notes
+11 = "Pushes the oldest letter out; the mask cuts off what went past 20 bits. A Python `int` would keep them all."
 ```
 
 ## incidente-backup.log
