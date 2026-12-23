@@ -108,7 +108,7 @@ role = "idea"
 lang = "md"
 
 [[chapters.files]]
-name = "incidente-conversa.log"
+name = "incidente-config.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"

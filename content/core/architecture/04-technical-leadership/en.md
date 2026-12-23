@@ -401,7 +401,7 @@ rows = [
 ]
 ```
 
-## incidente-conversa.log
+## incidente-config.log
 
 {{quiz:c5-incident-1}}
 
