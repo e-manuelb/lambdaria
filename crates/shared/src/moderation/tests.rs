@@ -515,7 +515,6 @@ fn shapes_round_trip_json() {
             "status": "open",
             "held": true,
             "context": [],
-            "reported": null,
             "held_name": "Bia",
             "reporter_name": "Ana",
             "reporter_dismissed": 2,
