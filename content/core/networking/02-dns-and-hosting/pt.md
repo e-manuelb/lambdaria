@@ -935,7 +935,6 @@ Pior caso: 300 s
 - Para mudar o prazo, defina `networkaddress.cache.ttl` antes da 1ª consulta.
 - Quando o nome não está no cache, `getByName` bloqueia a thread, mesmo em `Dispatchers.Default`.
 - `Socket.connect` usa um `InetSocketAddress` (host e porta) para conectar.
-- Uma conexão já aberta não consulta o DNS de novo.
 ```
 
 ```notes

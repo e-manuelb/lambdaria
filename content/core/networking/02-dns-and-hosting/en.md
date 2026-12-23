@@ -935,7 +935,6 @@ Worst case: 300 s
 - To change the time, set `networkaddress.cache.ttl` before the first lookup.
 - On a miss, `getByName` blocks its thread, even on `Dispatchers.Default`.
 - `Socket.connect` takes an `InetSocketAddress`: host and port.
-- An open connection does not ask DNS again.
 ```
 
 ```notes
