@@ -16,6 +16,7 @@ mod guest;
 mod http_client;
 mod limit;
 pub mod moderation;
+mod object;
 mod privacy;
 pub mod progress;
 pub mod receipt;

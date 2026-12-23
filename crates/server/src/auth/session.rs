@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use axum::http::{HeaderMap, header};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use super::AuthError;
 
@@ -95,17 +95,17 @@ pub async fn create(pool: &PgPool, account_id: i64, ttl: Duration) -> Result<Tok
 
 /// The account a token signs in, or `None` if there is no such session or
 /// it has expired. An expired session is removed.
-pub async fn account_of(pool: &PgPool, token: &Token) -> Result<Option<i64>, AuthError> {
+pub async fn account_of(conn: &mut PgConnection, token: &Token) -> Result<Option<i64>, AuthError> {
     let hash = token.hash();
     sqlx::query("DELETE FROM sessions WHERE token_hash = $1 AND expires_at <= now()")
         .bind(hash.as_slice())
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     let row: Option<(i64,)> = sqlx::query_as(
         "SELECT account_id FROM sessions WHERE token_hash = $1 AND expires_at > now()",
     )
     .bind(hash.as_slice())
-    .fetch_optional(pool)
+    .fetch_optional(conn)
     .await?;
     // Book ch. 13 (closures): `map` takes the id out of the one-field row.
     Ok(row.map(|(id,)| id))

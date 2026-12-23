@@ -18,6 +18,7 @@ use super::{AuthError, signed_in};
 use crate::AppState;
 use crate::filter;
 use crate::guest;
+use crate::object::Object;
 
 /// The body of `POST /me/profile`. Every field is plain text, so an unknown
 /// language or track is refused by the handler with its reason, not by a
@@ -101,7 +102,9 @@ impl IntoResponse for ProfileError {
 pub(crate) async fn save(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(form): Json<ProfileForm>,
+    // Refused by axum, before the session is read: 400 for what is not JSON,
+    // 422 for JSON that is no such object.
+    Json(Object(form)): Json<Object<ProfileForm>>,
 ) -> Result<Response, ProfileError> {
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     // Every check runs before anything is written. Book ch. 9 (`?`):

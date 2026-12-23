@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use lambdaria_shared::chat::{ChatText, MessageId};
 use lambdaria_shared::protocol::{RoomKind, RoomName};
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::{AssertSqlSafe, PgExecutor, PgPool};
 
+use crate::db;
 use crate::moderation::sanctions::MAY_WRITE_SQL;
 
 /// How long a chat message, and a report, is kept (spec 9).
@@ -50,6 +51,11 @@ pub(crate) fn room_key(room: &RoomName) -> String {
 /// Stores a message from `account` in `room` and returns its id and time,
 /// or `None`, with nothing stored, when a chat mute or a ban is active on
 /// the account ([`MAY_WRITE_SQL`]).
+///
+/// It has the time limit of [`db::limited`]. On an error the caller must not
+/// show the message: it is not stored, or, if the time ran out during the
+/// commit, nobody knows. Such a message may be in the sender's export although
+/// no one heard it.
 // Book ch. 6 and 9 (`Option` inside `Result`): a refusal is an answer, not a
 // failure, so the caller cannot mistake one for the other.
 pub(crate) async fn store(
@@ -68,12 +74,12 @@ pub(crate) async fn store(
     );
     // sqlx takes a text built at run time only with this promise that it is
     // safe: both parts are constants, and every value is bound.
-    let row: Option<(i64, i64)> = sqlx::query_as(AssertSqlSafe(sql))
+    let insert = sqlx::query_as(AssertSqlSafe(sql))
         .bind(account)
         .bind(room)
-        .bind(text.as_str())
-        .fetch_optional(pool)
-        .await?;
+        .bind(text.as_str());
+    let row: Option<(i64, i64)> =
+        db::limited(pool, async |tx| insert.fetch_optional(&mut **tx).await).await?;
     Ok(row.map(|(id, at)| Stored {
         id: MessageId(id),
         // A time before 1970 cannot come out of `now()`; 0 just in case.
@@ -86,7 +92,7 @@ pub(crate) async fn store(
 /// (or the account has no finished profile, which never joins as an
 /// account).
 pub(crate) async fn wait_left(
-    pool: &PgPool,
+    db: impl PgExecutor<'_>,
     account: i64,
     wait: Duration,
 ) -> Result<Option<(u64, Duration)>, sqlx::Error> {
@@ -97,7 +103,7 @@ pub(crate) async fn wait_left(
          FROM accounts WHERE id = $1",
     )
     .bind(account)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?;
     let Some((Some(done), now)) = row else {
         return Ok(None);
@@ -118,7 +124,10 @@ pub(crate) async fn wait_left(
 /// counts, required or extra. An account with a stored message already
 /// chatted before this rule, and counts as done too, so it is never locked
 /// out again.
-pub(crate) async fn needs_lesson(pool: &PgPool, account: i64) -> Result<bool, sqlx::Error> {
+pub(crate) async fn needs_lesson(
+    db: impl PgExecutor<'_>,
+    account: i64,
+) -> Result<bool, sqlx::Error> {
     let (needs,): (bool,) = sqlx::query_as(
         "SELECT NOT EXISTS (SELECT 1 FROM progress_chapters
                             WHERE account_id = $1
@@ -126,7 +135,7 @@ pub(crate) async fn needs_lesson(pool: &PgPool, account: i64) -> Result<bool, sq
             AND NOT EXISTS (SELECT 1 FROM messages WHERE account_id = $1)",
     )
     .bind(account)
-    .fetch_one(pool)
+    .fetch_one(db)
     .await?;
     Ok(needs)
 }

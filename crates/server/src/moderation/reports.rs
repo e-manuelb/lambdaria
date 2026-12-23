@@ -17,7 +17,7 @@ use lambdaria_shared::moderation::{
     ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
 };
 use sqlx::postgres::{PgExecutor, PgTransaction};
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::{AssertSqlSafe, Connection};
 
 use super::history::{self, Action, sanction_view, secs};
 use super::routes::{Actor, ModError};
@@ -71,7 +71,7 @@ fn category(id: Option<String>) -> Option<ReportCategory> {
 /// child safety first, then the rest, each group oldest first. No text and
 /// no name. Held reports have a list of their own ([`holding::list`]).
 pub(super) async fn queue(
-    pool: &PgPool,
+    db: impl PgExecutor<'_>,
     owners: &Owners,
     actor: Actor,
     status: ReportStatus,
@@ -98,7 +98,7 @@ pub(super) async fn queue(
         .bind(after.is_some_and(|after| after.child_safety))
         .bind(ReportCategory::ChildSafety.id())
         .bind(PAGE)
-        .fetch_all(pool)
+        .fetch_all(db)
         .await?;
     // Book ch. 13 (iterators): each row becomes a summary, lazily, and
     // `collect` gathers them into the vector.
@@ -217,19 +217,22 @@ struct ReportRow {
 
 /// Report `id` with its context, for a moderator to decide it. The first
 /// time an actor opens it, that goes to the history, and the report is only
-/// returned once that is stored. A held one opens for an owner, with `keys`.
+/// returned once that is stored: the caller commits `outer` first. A held one
+/// opens for an owner, with `keys`.
 pub(super) async fn detail(
-    pool: &PgPool,
+    outer: &mut PgTransaction<'_>,
     owners: &Owners,
     keys: &HoldKeys,
     actor: Actor,
     id: i64,
 ) -> Result<ReportDetail, ModError> {
     // Not a word to a moderator: to them it is not found, below.
-    if actor.role == Role::Owner && holding::is_held(pool, id).await? {
-        return holding::open(pool, owners, keys, actor, id).await;
+    if actor.role == Role::Owner && holding::is_held(&mut **outer, id).await? {
+        return holding::open(outer, owners, keys, actor, id).await;
     }
-    let mut tx = pool.begin().await?;
+    // A transaction in a transaction is a savepoint: rolling it back, below,
+    // also lets its locks go.
+    let mut tx = outer.begin().await?;
     // The locks also make the reads below agree: the player, the sanctions
     // and the report cannot change between them.
     let target = lock(&mut tx, owners, actor, id).await?;
@@ -248,7 +251,7 @@ pub(super) async fn detail(
         // Held since it was looked at above. Its locks are other ones, so
         // this transaction ends first.
         tx.rollback().await?;
-        return holding::open(pool, owners, keys, actor, id).await;
+        return holding::open(outer, owners, keys, actor, id).await;
     }
     let reporter_dismissed = dismissed_reports(&mut tx, report.reporter_id).await?;
     let context = context(&mut tx, id).await?;

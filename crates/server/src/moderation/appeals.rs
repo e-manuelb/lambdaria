@@ -17,7 +17,7 @@ use lambdaria_shared::moderation::{
     AppealEntry, AppealOutcome, AppealRequest, MAX_OWN_REPORTS, ModAction, OwnAppeal, OwnReport,
     ReportOutcome, ReportPlace, SanctionKind,
 };
-use sqlx::postgres::PgTransaction;
+use sqlx::postgres::{PgExecutor, PgTransaction};
 use sqlx::{AssertSqlSafe, PgPool};
 
 use super::history::{self, Action, sanction_view, secs};
@@ -160,7 +160,7 @@ impl WaitingRow {
 /// one. An appeal of a deleted account is not here either, since the join
 /// finds no account.
 pub(super) async fn waiting(
-    pool: &PgPool,
+    db: impl PgExecutor<'_>,
     actor: Actor,
     after: Option<i64>,
 ) -> Result<Vec<AppealEntry>, sqlx::Error> {
@@ -186,7 +186,7 @@ pub(super) async fn waiting(
         .bind(after)
         .bind(known)
         .bind(PAGE)
-        .fetch_all(pool)
+        .fetch_all(db)
         .await?;
     Ok(rows.into_iter().filter_map(WaitingRow::entry).collect())
 }
