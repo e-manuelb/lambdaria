@@ -252,6 +252,108 @@ compacted: {'b': '2', 'c': '1', 'd': '1'}
 32 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
 ```
 
+```go name=mini_lsm.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+const tombstone = "<tombstone>"
+
+type entry struct{ key, val string }
+
+type lsm struct {
+	memtable map[string]string
+	// first in line = newest SSTable
+	sstables [][]entry
+}
+
+func (l *lsm) put(k, v string) {
+	l.memtable[k] = v
+	if len(l.memtable) == 2 { // full: flush
+		var sst []entry
+		for _, k := range slices.Sorted(maps.Keys(l.memtable)) {
+			sst = append(sst, entry{k, l.memtable[k]})
+		}
+		l.sstables = slices.Insert(l.sstables, 0, sst)
+		l.memtable = map[string]string{}
+	}
+}
+
+func find(t []entry, k string) (string, bool) {
+	i, ok := slices.BinarySearchFunc(t, k,
+		func(e entry, k string) int {
+			return cmp.Compare(e.key, k)
+		})
+	if !ok {
+		return "", false
+	}
+	return t[i].val, true
+}
+
+func (l *lsm) get(k string) (string, bool) {
+	v, ok := l.memtable[k]
+	for _, t := range l.sstables { // from the newest
+		if ok {
+			break
+		}
+		v, ok = find(t, k)
+	}
+	if v == tombstone {
+		return "", false
+	}
+	return v, ok
+}
+
+func main() {
+	db := &lsm{memtable: map[string]string{}}
+	ops := []entry{
+		{"a", "1"}, {"b", "1"}, {"b", "2"}, {"c", "1"},
+		{"a", tombstone}, {"d", "1"}, // delete a
+	}
+	for _, op := range ops {
+		db.put(op.key, op.val)
+	}
+	fmt.Println("SSTables:", len(db.sstables))
+	for _, k := range []string{"a", "b", "c"} {
+		v, ok := db.get(k)
+		fmt.Printf("%s = %q %t\n", k, v, ok)
+	}
+	v, _ := find(db.sstables[len(db.sstables)-1], "b")
+	fmt.Println("old b still on disk:", v)
+	// compaction: from the oldest to the newest
+	merged := map[string]string{}
+	for _, t := range slices.Backward(db.sstables) {
+		for _, e := range t {
+			merged[e.key] = e.val
+		}
+	}
+	maps.DeleteFunc(merged, func(_, v string) bool {
+		return v == tombstone
+	})
+	fmt.Println("compacted:", merged)
+}
+```
+
+```output
+SSTables: 3
+a = "" false
+b = "2" true
+c = "1" true
+old b still on disk: 1
+compacted: map[b:2 c:1 d:1]
+```
+
+```notes
+27 = "**Flush**: the memtable goes, in key order, into a new slice at the front of the list. From here on, nobody changes this SSTable."
+45 = "From the newest to the oldest; the first one that has the key decides. A Bloom filter per file skips the ones that certainly do not have it."
+61 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
+```
+
 # Deleting is writing a tombstone
 
 - An SSTable does not change: updating writes the new version, deleting writes a tombstone.
@@ -528,6 +630,91 @@ random    1462 leaves,  68% full, 723 touched
 44 = "Fixed seed, to repeat the output; stands for a UUID v4. `uuid.uuid7()` would be time-ordered, like the rising keys."
 ```
 
+```go name=leaves.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"slices"
+)
+
+const CAP = 100 // keys/leaf
+
+// fixed generator
+type rng struct{ state uint64 }
+
+func (r *rng) next() int32 {
+	r.state = (r.state*0x5DEECE66D + 0xB) & (1<<48 - 1)
+	return int32(r.state >> 16)
+}
+
+func (r *rng) nextLong() int64 {
+	hi := int64(r.next())
+	return hi<<32 + int64(r.next())
+}
+
+func insert(name string, keys []int64) {
+	// each leaf and its smallest key
+	starts := []int64{math.MinInt64}
+	leaves := [][]int64{nil}
+	touched := map[int64]bool{}
+	n := len(keys)
+	for i, k := range keys {
+		pos, found := slices.BinarySearch(starts, k)
+		if !found {
+			pos--
+		}
+		j, _ := slices.BinarySearch(leaves[pos], k)
+		leaf := slices.Insert(leaves[pos], j, k)
+		leaves[pos] = leaf
+		if i >= n-1000 {
+			touched[starts[pos]] = true
+		}
+		if len(leaf) <= CAP {
+			continue
+		}
+		edge := k == leaf[CAP] && pos == len(leaves)-1
+		cut := CAP / 2
+		if edge {
+			cut = CAP
+		}
+		fresh := slices.Clone(leaf[cut:])
+		starts = slices.Insert(starts, pos+1, fresh[0])
+		leaves = slices.Insert(leaves, pos+1, fresh)
+		leaves[pos] = leaf[:cut]
+	}
+	fill := 100 * float64(n) / float64(len(leaves)*CAP)
+	fmt.Printf("%-9s %4d leaves, %3.0f%% full, %3d touched\n",
+		name, len(leaves), fill, len(touched))
+}
+
+func main() {
+	n := 100_000
+	rnd := &rng{42 ^ 0x5DEECE66D}
+	rising := make([]int64, n)
+	drawn := make([]int64, n)
+	for i := range n {
+		rising[i] = int64(i)      // bigint, v7
+		drawn[i] = rnd.nextLong() // UUID v4
+	}
+	insert("rising", rising)
+	insert("random", drawn)
+}
+```
+
+```output
+rising    1000 leaves, 100% full,  11 touched
+random    1462 leaves,  68% full, 723 touched
+```
+
+```notes
+39 = "Leaves the last inserts touched."
+44 = "Edge split: the full leaf stays full."
+45 = "Else two half leaves."
+66 = "Fixed seed; stands for v4."
+```
+
 ```panel
 kind = "bars"
 title = "Leaves touched in the last 1,000 inserts"
@@ -714,6 +901,75 @@ below 600: [(455, 'davi'), (505, 'gil')]
 14 = "Python's stdlib has no skip list: a sorted list with `insort` finds the place in O(log n), but shifting the items costs O(n)."
 12 = "One global lock: a `play` runs one at a time, unlike the skip list."
 29 = "The keys are already in order: the top 3 is walking from back to front."
+```
+
+```go name=scoreboard.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+)
+
+type scoreboard struct {
+	mu sync.Mutex
+	// points kept in order
+	points []int
+	names  map[int]string
+}
+
+func (b *scoreboard) record(name string, pts int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i, _ := slices.BinarySearch(b.points, pts)
+	b.points = slices.Insert(b.points, i, pts)
+	b.names[pts] = name
+}
+
+func (b *scoreboard) show(points []int) []string {
+	var out []string
+	for _, p := range points {
+		out = append(out, fmt.Sprintf("%d=%s", p, b.names[p]))
+	}
+	return out
+}
+
+func main() {
+	board := &scoreboard{names: map[int]string{}}
+	plays := map[string]int{"ana": 870,
+		"bia": 640, "caio": 910, "davi": 455,
+		"eva": 780, "fabio": 720, "gil": 505}
+	var wg sync.WaitGroup
+	for name, pts := range plays {
+		wg.Go(func() { board.record(name, pts) })
+	}
+	wg.Wait() // waits for all the goroutines
+
+	p := board.points
+	top := slices.Clone(p[len(p)-3:])
+	slices.Reverse(top)
+	fmt.Println("top 3:", board.show(top))
+	low, _ := slices.BinarySearch(p, 600)
+	high, _ := slices.BinarySearch(p, 801)
+	fmt.Println("600 to 800:", board.show(p[low:high]))
+	fmt.Println("below 600:", board.show(p[:low]))
+	i, _ := slices.BinarySearch(p, 700)
+	fmt.Println("1st above 700:", p[i])
+}
+```
+
+```output
+top 3: [910=caio 870=ana 780=eva]
+600 to 800: [640=bia 720=fabio 780=eva]
+below 600: [455=davi 505=gil]
+1st above 700: 720
+```
+
+```notes
+10 = "Go's stdlib has no skip list or sorted map: a sorted slice plus a map. Finding the place is O(log n), but `slices.Insert` shifts items: O(n)."
+39 = "Seven goroutines write, but the `Mutex` lets one `record` run at a time: here the lock is global, unlike the skip list."
+44 = "The points are already in order: the top 3 is the last three, reversed."
 ```
 
 ```panel

@@ -123,6 +123,36 @@ expected:    44
 6 = "Written over: t1's increment vanished. The simulation shows the order that threads can fall into."
 ```
 
+```go name=scoreboard.go
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+func main() {
+	// count++ is read, add, write
+	var scoreboard atomic.Int64
+	scoreboard.Store(42)
+	t1 := scoreboard.Load()  // t1 reads 42
+	t2 := scoreboard.Load()  // t2 reads 42
+	scoreboard.Store(t1 + 1) // t1 writes 43
+	scoreboard.Store(t2 + 1) // t2 writes 43
+	fmt.Println("unprotected:", scoreboard.Load())
+	fmt.Println("expected:    44")
+}
+```
+
+```output
+unprotected: 43
+expected:    44
+```
+
+```notes
+15 = "t1's increment vanished: each call is atomic, the pair is not."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -368,6 +398,101 @@ CAS loop: 4000 of 4000
 ```notes
 21 = "False: the value is already 43, not the 42 that t2 read. Nothing was written."
 34 = "Read again after a failure: the next attempt expects the value that is there now."
+```
+
+# Lock or CompareAndSwap {track=go}
+
+- A sync.Mutex lines the goroutines up: correct, but whoever waits is parked.
+- CompareAndSwap writes only if the value is still what I read, and returns a bool. Add does a plain add in one step.
+- A failed CompareAndSwap writes nothing: the loop loads again and retries. Nobody blocks, but under heavy contention the retries pile up.
+
+## ideia.md
+
+```md
+# Lock or CAS
+**Lock** (`sync.Mutex`): only whoever holds it goes on. Correct, but the other goroutines wait in line.
+**CAS** (Compare-And-Swap; in Go, `CompareAndSwap` on an `atomic.Int64`): "it was 42, I'll put 43". If it changed, you get `false`.
+It is a **CPU** (Central Processing Unit) instruction: compare and swap in one go.
+`Add` is already one atomic step. The CAS loop is for updates that are not an add, such as "set it if it is bigger".
+With little contention, no goroutine is ever parked.
+```
+
+```notes
+3 = "`false` does not say what was found: call `Load` again before the next attempt."
+4 = "On x86 it is LOCK CMPXCHG: compare and swap in memory in a single step."
+```
+
+```panel
+kind = "flow"
+title = "The CompareAndSwap loop"
+steps = [
+  "Load the value",
+  "CompareAndSwap(seen, seen + 1)",
+  "false: Load again",
+  "true: done",
+]
+```
+
+## cas_loop.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	// CAS: writes only if it is still what was read
+	var at atomic.Int64
+	at.Store(42)
+	l1, l2 := at.Load(), at.Load()
+	fmt.Println("t1:", at.CompareAndSwap(l1, l1+1))
+	fmt.Println("t2:", at.CompareAndSwap(l2, l2+1))
+	l2 = at.Load() // read again and retry
+	fmt.Println("t2:", at.CompareAndSwap(l2, l2+1))
+	fmt.Println("with CAS:", at.Load())
+
+	// 4 goroutines add 1000 times: CAS loop against a Mutex
+	var total atomic.Int64
+	var mu sync.Mutex
+	locked := 0
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 1000 {
+				for {
+					seen := total.Load()
+					if total.CompareAndSwap(seen, seen+1) {
+						break // false: someone wrote first, try again
+					}
+				}
+				mu.Lock()
+				locked++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait() // waits for the 4 goroutines
+	fmt.Println("CAS loop:", total.Load(), "of 4000")
+	fmt.Println("Mutex:", locked, "of 4000")
+}
+```
+
+```output
+t1: true
+t2: false
+t2: true
+with CAS: 44
+CAS loop: 4000 of 4000
+Mutex: 4000 of 4000
+```
+
+```notes
+15 = "false: the value is already 43, not the 42 that t2 read. Nothing was written."
+29 = "Loaded on every turn: after a failure, the next attempt expects the value that is there now."
 ```
 
 # AtomicLong or LongAdder
@@ -629,6 +754,96 @@ Distinct IDs: 4000 of 4000
 ## incidente-stats.log
 
 {{quiz:c3-incident-3}}
+
+# One atomic.Int64, or one cell per worker {track=go}
+
+- Many cores on one atomic.Int64 fight over its cache line: the cost is coherence, not the addition.
+- The standard library has no LongAdder: you build one with a padded cell per worker, summed on read. The sum is not an atomic snapshot.
+- Written a lot and read little: cells. A unique ID or an exact value now: one atomic.Int64, or a database sequence.
+
+## ideia.md
+
+```md
+# When atomic.Int64 chokes
+Each core's cache holds memory in 64-byte blocks: the **cache line**.
+To write, a core must own the line, invalidating the others' copy.
+Every `Add` asks for it, so it bounces between cores.
+**Cells**: a slice with one `atomic.Int64` per worker, each followed by 56 spare bytes so that it fills 64.
+A goroutine has no ID to pick its cell: pass the worker's index in when you start it.
+The read walks the cells: cheap, not atomic.
+```
+
+```notes
+5 = "Without padding, neighbor cells share a line: false sharing."
+```
+
+```panel
+kind = "table"
+title = "Which counter"
+header = ["Need", "Use"]
+rows = [
+  ["a metric that is written a lot, read at each collection", "padded cells, summed on read"],
+  ["next unique ID (Identifier)", "`atomic.Int64` with `Add`, or a database sequence"],
+]
+```
+
+## counters.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+// each cell on its own cache line: 8 bytes of count, 56 of padding
+type cell struct {
+	n atomic.Int64
+	_ [56]byte
+}
+
+func main() {
+	cells := make([]cell, 4) // metric
+	var seq atomic.Int64     // ID generator
+	var mu sync.Mutex
+	ids := map[int64]bool{}
+	var wg sync.WaitGroup
+	for w := range 4 {
+		wg.Go(func() {
+			for range 1000 {
+				cells[w].n.Add(1)
+				id := seq.Add(1)
+				mu.Lock()
+				ids[id] = true
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait() // waits for the 4 goroutines
+	total := int64(0)
+	for i := range cells {
+		total += cells[i].n.Load()
+	}
+	fmt.Println("Cells:", total, "of 4000")
+	fmt.Println("Distinct IDs:", len(ids), "of 4000")
+}
+```
+
+```output
+Cells: 4000 of 4000
+Distinct IDs: 4000 of 4000
+```
+
+```notes
+25 = "Add returns the new value, unique per call; a cell cannot."
+35 = "Exact here: the goroutines already ended."
+```
+
+## incidente-cota.log
+
+{{quiz:c3-incident-4}}
 
 # ConcurrentHashMap: lock the slot
 
@@ -927,6 +1142,108 @@ tally: 80,000 of 80,000
 36 = "8 threads × 10,000 over 100 keys: no count is lost."
 ```
 
+# A map shared between goroutines {track=go}
+
+- A plain map is not safe for concurrent writes: the runtime can stop the program with fatal error: concurrent map writes, and recover does not catch it.
+- A sync.Mutex beside the map locks the whole map; sync.Map is the ready-made one, and LoadOrStore checks and writes in one call.
+- Check and write go in one locked step: lock, check, unlock, lock again and write has the same race as count++.
+
+## ideia.md
+
+```md
+# Lock the whole step
+A steel filing cabinet with one key. Whoever looks for a folder and files a new one must keep the key for both.
+A Go **map** has no protection: two goroutines writing at once is a bug, and the runtime can kill the program.
+The usual answer: the map and a `sync.Mutex` side by side, and every access goes through the lock.
+**sync.Map** is safe without your lock; its `LoadOrStore` checks and writes in one call.
+`if _, ok := cache[key]; !ok` and `cache[key] = value` are two steps: hold the **same** lock across both.
+```
+
+```notes
+3 = "The message is `fatal error: concurrent map writes`, and `recover` does not catch it."
+```
+
+```panel
+kind = "table"
+title = "Compound steps on a shared map"
+header = ["Step", "Under one lock"]
+rows = [
+  ["load if missing", "check, load and store"],
+  ["count one more", "read, add and store"],
+]
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-4}}
+
+## one_fetch.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+var fetches atomic.Int64
+
+func fetch(currency string) int {
+	fetches.Add(1)
+	time.Sleep(50 * time.Millisecond) // slow API
+	return 545
+}
+
+// 8 goroutines run the same job
+func inParallel(job func()) {
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(job)
+	}
+	wg.Wait()
+}
+
+func main() {
+	var mu sync.Mutex
+	cache := map[string]int{}
+	inParallel(func() {
+		mu.Lock() // check and write, one step
+		defer mu.Unlock()
+		if _, ok := cache["EUR"]; !ok {
+			cache["EUR"] = fetch("EUR")
+		}
+	})
+	fmt.Println("API fetches:", fetches.Load(), "of 8 requests")
+
+	count := map[int]int{}
+	inParallel(func() {
+		for i := range 100_000 {
+			mu.Lock()
+			count[i%1_000]++
+			mu.Unlock()
+		}
+	})
+	total := 0
+	for _, n := range count {
+		total += n
+	}
+	fmt.Println("counted:", total, "of 800000")
+}
+```
+
+```output
+API fetches: 1 of 8 requests
+counted: 800000 of 800000
+```
+
+```notes
+31 = "Held across the check and the fetch: the other 7 goroutines wait and then find EUR."
+43 = "8 goroutines x 100,000 over 1,000 keys: no count is lost."
+```
+
 # Deeper: what the interviewer digs into
 
 - The computeIfAbsent function holds the slot: a slow load blocks other keys; the way out is a CompletableFuture per key or Caffeine's AsyncCache.
@@ -1032,5 +1349,42 @@ rows = [
   ["a shared map", "`dict` and one `Lock`"],
   ["a value loaded once and awaited by many", "one `Future` per key"],
   ["a bounded memo of a pure function", "`functools.lru_cache`"],
+]
+```
+
+# Deeper: slow loads, caches and ABA {track=go}
+
+- A slow load under the cache's mutex makes every other key wait. A way out: singleflight (golang.org/x/sync), which runs one load per key in flight, outside that mutex.
+- A map as a cache removes nothing: it needs a size limit and expiry, which it doesn't have.
+- CAS checks the value, not the history: in ABA the value goes back to A and the CAS passes; the fix is a version stamp packed with the value.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-4}}
+
+## aba.md
+
+```md
+# ABA: CAS checks the value, not the history
+T1 reads **A**. T2 swaps A for B and then B back for A. T1's `CompareAndSwap` sees A and passes.
+On a counter it is harmless: 5 is 5.
+On a free list that reuses slots, "the head is still slot 7" does not say what slot 7 points to now.
+Fix: a **version stamp** that only grows, packed with the value in one `atomic.Uint64` (say 32 bits each) and compared together.
+The usual safe way out is not to go lock-free by hand: a `sync.Mutex`, or a tested package.
+```
+
+```notes
+4 = "Slots are array positions: a freed one can be handed out again under the same number."
+5 = "The stamp changes on every write, so A, B, A no longer looks like A."
+```
+
+```panel
+kind = "table"
+title = "Pick the tool"
+header = ["Need", "Use"]
+rows = [
+  ["a shared map", "a map and a `sync.Mutex`"],
+  ["a value computed once and read by all", "`sync.OnceValue`"],
+  ["a slow load that many ask for at once", "`singleflight.Group`"],
 ]
 ```

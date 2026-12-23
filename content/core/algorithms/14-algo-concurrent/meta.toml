@@ -37,6 +37,11 @@ track = "python"
 name = "placar.py"
 command = "python3 placar.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "placar.go"
+command = "go run placar.go"
+
 [[chapters.files]]
 name = "incidente-contador.log"
 role = "incident"
@@ -85,6 +90,20 @@ name = "laco_cas.py"
 role = "example"
 lang = "python"
 command = "python3 laco_cas.py"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "laco_cas.go"
+role = "example"
+lang = "go"
+command = "go run laco_cas.go"
 
 [[chapters]]
 index = 3
@@ -147,6 +166,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contadores.go"
+role = "example"
+lang = "go"
+command = "go run contadores.go"
+
+[[chapters.variants.files]]
+name = "incidente-cota.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-4"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -208,6 +247,26 @@ role = "example"
 lang = "python"
 command = "python3 uma_busca.py"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-4"
+
+[[chapters.variants.files]]
+name = "uma_busca.go"
+role = "example"
+lang = "go"
+command = "go run uma_busca.go"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -249,5 +308,19 @@ slot = "c5-incident-3"
 
 [[chapters.variants.files]]
 name = "versoes.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-4"
+
+[[chapters.variants.files]]
+name = "aba.md"
 role = "idea"
 lang = "md"
