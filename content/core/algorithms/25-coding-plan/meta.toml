@@ -53,6 +53,11 @@ role = "example"
 lang = "java"
 command = "java Plano.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "plano.py"
+command = "python3 plano.py"
+
 [[chapters.files]]
 name = "incidente-semana.log"
 role = "incident"

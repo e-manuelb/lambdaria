@@ -8,33 +8,33 @@ hello = [
 after = "Golpe certo com a guarda aberta não conta ponto. Proteja o invariante."
 
 [techniques.await-in-while]
-name = "await dentro do while"
+name = "wait dentro do while"
 desc = "Confira a condição de novo ao acordar: outra thread pode ter chegado antes, e o despertar espúrio é permitido."
 
 [techniques.injectable-clock]
 name = "Relógio injetado no construtor"
-desc = "O tempo entra como LongSupplier; o teste avança um relógio falso e confere o comportamento exato, sem depender do relógio real."
+desc = "O tempo entra como uma função (um LongSupplier em Java); o teste avança um relógio falso e confere o comportamento exato, sem depender do relógio real."
 
 [techniques.cancel-on-timeout]
 name = "Timeout que cancela a tarefa"
-desc = "completeOnTimeout só completa o futuro; guarde o Future, chame cancel(true) e dê timeout ao próprio cliente HTTP."
+desc = "Prazo no resultado de uma thread não para o trabalho: dê timeout à própria chamada bloqueante. Em Java, guarde também o Future e chame cancel(true)."
 +++
 
 # LRU: o índice e a ordem de uso
 
-- LRU é HashMap mais lista duplamente ligada: o mapa acha, a lista ordena por uso.
+- LRU é mapa hash mais lista duplamente ligada: o mapa acha, a lista ordena por uso.
 - A lista é dupla porque, para tirar um nó do meio, eu preciso do anterior.
-- Nenhuma versão é thread-safe, porque até o get mexe na lista; em produção uso Caffeine.
+- Nenhuma versão é thread-safe, porque até o get mexe na lista; em produção Java uso Caffeine.
 
 ## ideia.md
 
 ```md
 # O índice e a ordem de uso
 Um **LRU** é uma pilha de pastas: a que você usou volta ao topo, e a de baixo sai quando falta espaço.
-- O **HashMap** é o índice: acha o nó em O(1).
+- Um **mapa hash** é o índice: acha o nó em O(1).
 - A **lista duplamente ligada** guarda a ordem de uso e tira e põe nós em O(1).
 - **Sentinelas** na cabeça e na cauda eliminam os `if` de lista vazia e de primeiro nó.
-- Versão curta: `LinkedHashMap(16, 0.75f, true)` mais `removeEldestEntry`.
+- Versão curta: em Java, `LinkedHashMap(16, 0.75f, true)` mais `removeEldestEntry`; em Python, `collections.OrderedDict`.
 ```
 
 ```notes
@@ -56,10 +56,10 @@ steps = [
 kind = "list"
 title = "O que o entrevistador confere"
 items = [
-  "**API** (Application Programming Interface, Interface de Programação de Aplicações): `Optional` no get, capacidade validada, estrutura escondida.",
+  "**API** (Application Programming Interface, Interface de Programação de Aplicações): ausência clara no get (`Optional` em Java), capacidade validada, estrutura escondida.",
   "Perguntas de esclarecimento: capacidade, thread-safe, nulos.",
   "Teste de borda: capacidade 1.",
-  "Produção: Caffeine, não LRU caseiro.",
+  "Produção: uma biblioteca, não LRU caseiro (em Java, Caffeine).",
 ]
 ```
 
@@ -161,11 +161,91 @@ ordem: [3, 4]
 52 = "Cheio: sai o nó logo depois da cabeça, o menos recente."
 ```
 
+```python name=lru.py
+class No:
+    def __init__(self, chave=None, valor=None):
+        self.chave, self.valor = chave, valor
+        self.ant = self.prox = None
+
+
+class Lru:
+    def __init__(self, cap):
+        if cap <= 0:
+            raise ValueError("cap > 0")
+        self.cap = cap
+        self.indice = {}
+        # sentinelas: nunca guardam dado
+        self.cabeca, self.cauda = No(), No()
+        self.cabeca.prox, self.cauda.ant = self.cauda, self.cabeca
+
+    def _desliga(self, no):
+        no.ant.prox = no.prox
+        no.prox.ant = no.ant
+
+    def _no_fim(self, no):
+        no.ant, no.prox = self.cauda.ant, self.cauda
+        self.cauda.ant.prox = no
+        self.cauda.ant = no
+
+    def get(self, chave):
+        no = self.indice.get(chave)
+        if no is None:
+            return None
+        self._desliga(no)
+        self._no_fim(no)
+        return no.valor
+
+    def put(self, chave, valor):
+        no = self.indice.get(chave)
+        if no is not None:
+            no.valor = valor
+            self._desliga(no)
+            self._no_fim(no)
+            return
+        if len(self.indice) == self.cap:
+            velho = self.cabeca.prox
+            self._desliga(velho)
+            del self.indice[velho.chave]
+        no = self.indice[chave] = No(chave, valor)
+        self._no_fim(no)
+
+    def chaves(self):
+        no = self.cabeca.prox
+        while no is not self.cauda:
+            yield no.chave
+            no = no.prox
+
+
+cache = Lru(2)
+cache.put(1, 1)
+cache.put(2, 2)
+print("get(1) =", cache.get(1))
+cache.put(3, 3)  # despeja o 2
+print("get(2) =", cache.get(2))
+cache.put(4, 4)  # despeja o 1
+print("get(1) =", cache.get(1))
+print("ordem:", list(cache.chaves()))
+```
+
+```output
+get(1) = 1
+get(2) = None
+get(1) = None
+ordem: [3, 4]
+```
+
+```notes
+15 = "Depois da cabeça fica o menos recente; antes da cauda, o mais recente."
+18 = "Por isso a lista é dupla: sem `ant` eu teria de percorrer a lista para achar o anterior."
+26 = "O get também escreve: move o nó. Por isso não é thread-safe."
+42 = "Cheio: sai o nó logo depois da cabeça, o menos recente."
+```
+
 ```panel
 kind = "table"
-title = "Na mão x LinkedHashMap"
+title = "Na mão x biblioteca"
 caption = "Ofereça as duas e pergunte qual o entrevistador quer ver."
-header = ["", "Na mão", "LinkedHashMap"]
+header = ["", "Na mão", "Pronta"]
 rows = [
   ["Entrevista", "Pedem \"do zero\": ponteiros e sentinelas", "Mostra que você conhece a biblioteca"],
   ["Teste rápido", "Mais código para errar", "Dez linhas e pronto"],
@@ -302,6 +382,101 @@ items = [
 
 {{quiz:c2-incident-1}}
 
+# O += que perde contas {track=python}
+
+- `n += 1` é ler, somar e gravar, e o GIL (Global Interpreter Lock, Trava Global do Interpretador) não junta os três.
+- Protejo o valor compartilhado com `with lock:`, ou cada trabalhador faz a própria conta e eu somo no fim.
+- Teste que passou não prova nada: forço a sobreposição e digo qual invariante o lock protege.
+
+## ideia.md
+
+```md
+# O GIL não é o seu lock
+No CPython padrão, uma thread por vez executa código Python. O GIL protege o interpretador, não o seu invariante.
+- A thread pode ser trocada entre a leitura e a gravação.
+- "Olhar e depois gravar" num dict compartilhado é a mesma corrida: um `with` em volta dos dois.
+- Chave ausente num dict lança `KeyError`.
+- Threads dividem memória. Processos não: cada um tem a própria cópia, e o resultado volta como retorno.
+```
+
+```panel
+kind = "table"
+title = "Qual contador"
+header = ["Contador", "Quando usar", "Custo"]
+rows = [
+  ["`with lock:`", "Simples e correto", "Threads fazem fila no lock"],
+  ["Conta própria por trabalhador", "O total só importa no fim", "Sem compartilhar, sem lock"],
+]
+```
+
+## contadores.py
+
+```python
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+N, CADA = 8, 1000
+largada = threading.Barrier(N)
+
+
+class SemLock:
+    valor = 0
+
+    def soma(self):
+        visto = self.valor      # lê
+        largada.wait()          # todas leem antes de gravar
+        self.valor = visto + 1  # grava
+
+
+class ComLock:
+    valor = 0
+    lock = threading.Lock()
+
+    def soma(self):
+        with self.lock:
+            self.valor += 1
+
+
+def rodar(contador):
+    def trabalhar():
+        for _ in range(CADA):
+            contador.soma()
+
+    with ThreadPoolExecutor(N) as pool:
+        for futuro in [pool.submit(trabalhar) for _ in range(N)]:
+            futuro.result()
+    return contador.valor
+
+
+def conta_propria(_):
+    total = 0
+    for _ in range(CADA):
+        total += 1  # local: nenhuma outra thread vê
+    return total
+
+
+print("sem lock:", rodar(SemLock()))
+print("com lock:", rodar(ComLock()))
+with ThreadPoolExecutor(N) as pool:
+    print("contas próprias:", sum(pool.map(conta_propria, range(N))))
+```
+
+```output
+sem lock: 1000
+com lock: 8000
+contas próprias: 8000
+```
+
+```notes
+5 = "Uma Barrier só libera as threads quando as `N` chegaram."
+13 = "Força a intercalação ruim, e a falha aparece em toda execução."
+33 = "Espera cada trabalhador antes de o total ser lido."
+```
+
+## incidente-metricas.log
+
+{{quiz:c2-incident-2}}
+
 # O tempo que o teste controla
 
 - Token bucket repõe na hora do pedido, tempo vezes taxa com teto na capacidade, e repor e gastar ficam no mesmo synchronized.
@@ -410,6 +585,80 @@ rows = [
 ## incidente-relogio.log
 
 {{quiz:c3-incident-1}}
+
+# Um relógio que o teste move {track=python}
+
+- Token bucket repõe na hora do pedido, tempo decorrido vezes taxa com teto na capacidade, e repor e gastar ficam no mesmo lock.
+- Meço intervalos com `time.monotonic`, nunca com o relógio de parede, e injeto o relógio para o teste não precisar de sleep.
+- O TTL (Time To Live, Tempo de Vida) guarda o prazo junto do valor, confere ao ler e varre de tempos em tempos.
+
+## ideia.md
+
+```md
+# Um balde que se enche com o tempo
+Ou há ficha, ou você espera.
+- **Capacidade** é a maior rajada; **taxa** é o ritmo médio.
+- Reposição preguiçosa: no pedido, soma tempo × taxa, com teto na capacidade. Nenhuma thread enche o balde.
+- O relógio é uma função passada ao construtor.
+- Uma chave que nunca mais é lida fica na memória se nada a varrer.
+```
+
+## balde.py
+
+```python
+import threading
+import time
+
+
+class Balde:
+    def __init__(self, cap, por_seg, relogio=time.monotonic):
+        self.cap, self.por_seg = cap, por_seg
+        self.relogio = relogio  # injetado
+        self.fichas, self.ultima = cap, relogio()
+        self.lock = threading.Lock()
+
+    def tenta(self):  # repõe e gasta
+        with self.lock:
+            agora = self.relogio()
+            ganho = (agora - self.ultima) * self.por_seg
+            self.fichas = min(self.cap, self.fichas + ganho)
+            self.ultima = agora
+            if self.fichas < 1:
+                return False
+            self.fichas -= 1
+            return True
+
+
+agora = 0.0  # relógio falso
+balde = Balde(5, 2.0, relogio=lambda: agora)
+
+
+def pedidos(n):  # P = passou, x = 429
+    return "".join("P" if balde.tenta() else "x" for _ in range(n))
+
+
+print("t=0s   ", pedidos(7))
+agora += 0.5
+print("t=0,5s ", pedidos(2))
+agora += 60
+print("t=60,5s", pedidos(7))
+```
+
+```output
+t=0s    PPPPPxx
+t=0,5s  Px
+t=60,5s PPPPPxx
+```
+
+```notes
+8 = "O programa real usa o padrão, um relógio monotônico; o teste passa o dele."
+13 = "Repor e gastar juntos: senão duas threads gastam a mesma ficha."
+16 = "A capacidade é o teto: 60 s parado não vale mais que 5."
+```
+
+## incidente-relogio.log
+
+{{quiz:c3-incident-2}}
 
 # Esperar sem gastar CPU: a fila bloqueante
 
@@ -587,6 +836,115 @@ items = [
 
 {{quiz:c4-trap-1}}
 
+# Uma fila que faz esperar {track=python}
+
+- Um lock e duas condições: quem põe espera vaga, quem tira espera item, e o `wait` solta o lock enquanto dorme.
+- A checagem vai num `while`, porque acordar não a garante.
+- Em produção uso `queue.Queue(maxsize=...)`; thread de requisição dá prazo ao `put` em vez de bloquear para sempre.
+
+## ideia.md
+
+```md
+# Um lock, duas salas de espera
+Um balcão de 2 bandejas: a porta é o lock, e cada banco é uma Condition.
+- `with condicao:` pega o lock e o solta na saída, mesmo com exceção.
+- `wait()` solta o lock enquanto a thread dorme e o retoma antes de voltar.
+- Python não tem interrupção de thread: para parar um consumidor, mande um valor sentinela (`queue.Queue` também tem `shutdown()`, 3.13+).
+```
+
+```panel
+kind = "flow"
+title = "Outra thread fura a fila"
+caption = "Com if, C1 tiraria de um deque vazio."
+steps = [
+  "C1: espera um item",
+  "P1: põe A e dá notify",
+  "C2: pega o lock primeiro e tira A",
+  "C1: retoma o lock e confere no while",
+]
+```
+
+## fila_limitada.py
+
+```python
+import threading
+from collections import deque
+
+
+class FilaLimitada:
+    def __init__(self, cap):
+        self.itens, self.cap = deque(), cap
+        lock = threading.Lock()
+        self.nao_cheia = threading.Condition(lock)
+        self.nao_vazia = threading.Condition(lock)
+
+    def put(self, item):
+        with self.nao_cheia:
+            while len(self.itens) == self.cap:
+                self.nao_cheia.wait()
+            self.itens.append(item)
+            self.nao_vazia.notify()
+
+    def get(self):
+        with self.nao_vazia:
+            while not self.itens:
+                self.nao_vazia.wait()
+            item = self.itens.popleft()
+            self.nao_cheia.notify()
+            return item
+
+
+fila = FilaLimitada(3)
+fila.put(1)
+fila.put(2)
+fila.get()
+fila.put(3)
+fila.put(4)
+print("fifo:", [fila.get() for _ in range(3)])
+
+cheia = FilaLimitada(1)
+cheia.put("a")
+produtor = threading.Thread(target=cheia.put, args=("b",))
+produtor.start()
+produtor.join(0.2)  # espera um pouco e olha
+print("produtor bloqueado:", produtor.is_alive())
+cheia.get()
+produtor.join()
+
+tarefas, feitas = FilaLimitada(8), []
+
+
+def consumir():
+    while (numero := tarefas.get()) is not None:
+        feitas.append(numero)
+
+
+consumidor = threading.Thread(target=consumir)
+consumidor.start()
+for numero in range(1, 101):
+    tarefas.put(numero)
+tarefas.put(None)  # sentinela: acabou o trabalho
+consumidor.join()
+print("soma:", sum(feitas))
+```
+
+```output
+fifo: [2, 3, 4]
+produtor bloqueado: True
+soma: 5050
+```
+
+```notes
+9 = "Duas salas de espera, uma porta: as duas condições usam o mesmo lock."
+14 = "Acordar não garante vaga: outra thread pode ter furado a fila."
+17 = "Um item novo: basta acordar UM consumidor."
+40 = "Com prazo, o `join` volta mesmo que a thread ainda esteja rodando."
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-2}}
+
 # Prazo que solta a thread
 
 - Fan-out vai num executor próprio, nunca no commonPool, com completeOnTimeout por chamada e no total, e Optional.empty() como reserva.
@@ -718,6 +1076,86 @@ close() sem esperar a lenta: true
 61 = "Executor próprio e limitado: a chamada lenta não prende o resto da aplicação."
 ```
 
+# O prazo e o trabalho {track=python}
+
+- Prazo no resultado de uma thread só encerra a espera: `future.cancel()` não para uma tarefa que já roda.
+- No asyncio, o cancelamento chega à corrotina no próximo `await`, e ela para de verdade.
+- Nos dois casos, o cliente do serviço lento ganha o próprio timeout.
+
+## ideia.md
+
+```md
+# Dois tipos de prazo
+- Threads: `future.result(timeout=...)` lança `TimeoutError`, e a tarefa segue rodando.
+- asyncio: `asyncio.timeout(...)` cancela o que está sendo aguardado dentro do bloco.
+- Fan-out ("chame três serviços e junte") precisa de uma reserva por chamada, para um fornecedor lento não derrubar a resposta.
+- Chamada bloqueante sem timeout pode segurar uma thread pelo tempo que o outro lado quiser.
+```
+
+```panel
+kind = "table"
+title = "Quem para o quê"
+header = ["Mecanismo", "O que para"]
+rows = [
+  ["`result(timeout=...)`", "Só a espera"],
+  ["`Future.cancel()` (threads)", "Uma tarefa que não começou"],
+  ["`asyncio.timeout`", "A corrotina, num `await`"],
+  ["Read timeout do cliente", "A chamada de rede"],
+]
+```
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-2}}
+
+## cotacao.py
+
+```python
+import asyncio
+
+
+async def fornecedor(nome, centavos, atraso, falha=False):
+    try:
+        await asyncio.sleep(atraso)
+        if falha:
+            raise ConnectionError("503")
+        return centavos, nome
+    finally:
+        print("saiu:", nome)
+
+
+async def protegida(chamada):
+    try:
+        async with asyncio.timeout(0.3):
+            return await chamada
+    except (TimeoutError, ConnectionError):
+        return None  # reserva
+
+
+async def main():
+    ofertas = await asyncio.gather(
+        protegida(fornecedor("Rapidex", 2590, 0.08)),
+        protegida(fornecedor("Barateiro", 1990, 5)),
+        protegida(fornecedor("Instável", 1500, 0.05, falha=True)))
+    print("melhor:", min(o for o in ofertas if o)[1])
+
+
+asyncio.run(main())
+```
+
+```output
+saiu: Instável
+saiu: Rapidex
+saiu: Barateiro
+melhor: Rapidex
+```
+
+```notes
+16 = "Passou de 300 ms, a chamada aguardada é cancelada e sai `TimeoutError`."
+19 = "Fornecedor lento ou quebrado vira oferta vazia."
+23 = "As três chamadas rodam ao mesmo tempo."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Num LRU o read-write lock não ajuda, porque o get também escreve; striping vira LRU aproximado e o Caffeine adia a ordem com buffers.
@@ -845,3 +1283,91 @@ items = [
   "Lei de Little, L = λ × W: fila de 1.000 com consumidor de 200 itens/s faz o último esperar ~5 s.",
 ]
 ```
+
+# Mais fundo: caches, stampedes e instâncias {track=python}
+
+- Num LRU até o `get` escreve, então a leitura pega o mesmo lock; striping troca a ordem exata por menos disputa.
+- Contra stampede, o primeiro a chegar guarda um Future para a chave e os outros esperam por ele.
+- Com vários processos ou instâncias, um limite em memória é um limite por cópia: ele vai para o Redis ou o gateway.
+
+## variantes.md
+
+```md
+# Deixar o LRU thread-safe
+- **Um lock**: correto, e toda thread faz fila nele.
+- **Striping** (um LRU por fatia do hash) reduz a disputa, mas só aproxima a ordem global.
+- **asyncio**: a mesma ideia de single flight guarda uma `Task` por chave num dict.
+```
+
+```panel
+kind = "list"
+title = "Regra de bolso"
+items = [
+  "Lei de Little, L = λ × W: fila de 1.000 itens com consumidor de 200 itens/s faz o último esperar cerca de 5 s.",
+]
+```
+
+## single_flight.py
+
+```python
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+
+idas = 0
+lock = threading.Lock()
+em_voo = {}  # chave -> Future da carga
+
+
+def carregar(chave):  # banco lento
+    global idas
+    idas += 1
+    time.sleep(0.3)
+    return f"cliente-{chave}"
+
+
+def buscar(chave):
+    with lock:
+        futuro = em_voo.get(chave)
+        primeira = futuro is None
+        if primeira:
+            futuro = em_voo[chave] = Future()
+    if primeira:  # a carga roda fora do lock
+        try:
+            futuro.set_result(carregar(chave))
+        except Exception as erro:
+            futuro.set_exception(erro)
+        finally:
+            with lock:
+                del em_voo[chave]
+    return futuro.result()
+
+
+largada = threading.Barrier(50)
+
+
+def pedido(_):
+    largada.wait()
+    return buscar("42")
+
+
+with ThreadPoolExecutor(50) as pool:
+    respostas = set(pool.map(pedido, range(50)))
+print("pedidos: 50, idas ao banco:", idas)
+print("respostas:", respostas)
+```
+
+```output
+pedidos: 50, idas ao banco: 1
+respostas: {'cliente-42'}
+```
+
+```notes
+19 = "Olhar e registrar acontecem sob um lock só."
+21 = "Só a primeira carrega; as outras esperam o mesmo Future."
+38 = "As 50 threads pedem no mesmo instante."
+```
+
+## incidente-replicas.log
+
+{{quiz:c6-incident-2}}

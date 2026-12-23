@@ -89,6 +89,39 @@ slot = "c4-incident-1"
 
 [[chapters]]
 index = 5
+prerequisites = ["object-orientation", "collections-and-generics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Escopos.java"
+role = "example"
+lang = "java"
+command = "java Escopos.java"
+
+[[chapters.files]]
+name = "Threads.java"
+role = "example"
+lang = "java"
+command = "java Threads.java"
+
+[[chapters.files]]
+name = "armadilha-escopo.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-schema.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-3"
+
+[[chapters]]
+index = 6
 extra = true
 
 [[chapters.files]]

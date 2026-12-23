@@ -171,6 +171,42 @@ revisões nos dias 3 e 10
 11 = "Uma revisão em 3 dias e outra em 10."
 ```
 
+```python name=plano.py
+from math import ceil
+
+MIN_NOVO = 40     # estimativa
+MIN_REVISAO = 15  # estimativa
+
+
+def plano(nome, problemas, semanas):
+    novos = ceil(problemas / semanas)  # por semana
+    revisoes = novos * 2               # 3 e 10 dias
+    minutos = novos * MIN_NOVO + revisoes * MIN_REVISAO
+    horas = f"{minutos / 60:.1f}".replace(".", ",")
+    print(f"{nome:<9} {novos} novos + {revisoes} rev"
+          f" = {horas} h/semana")
+
+
+# semanas de problemas novos (+1 de revisão)
+plano("núcleo", 78, 9)
+plano("completo", 122, 14)
+plano("leve", 78, 14)
+dia = 0  # resolveu hoje
+print(f"revisões nos dias {dia + 3} e {dia + 10}")
+```
+
+```output
+núcleo    9 novos + 18 rev = 10,5 h/semana
+completo  9 novos + 18 rev = 10,5 h/semana
+leve      6 novos + 12 rev = 7,0 h/semana
+revisões nos dias 3 e 10
+```
+
+```notes
+8 = "Arredonda para cima: 78 em 9 semanas dá 9 por semana, não 8."
+9 = "Uma revisão em 3 dias e outra em 10."
+```
+
 ## incidente-semana.log
 
 {{quiz:c3-incident-1}}
