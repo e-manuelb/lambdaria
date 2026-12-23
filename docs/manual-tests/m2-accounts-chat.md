@@ -319,10 +319,14 @@ Use the card or the line menu. The card's buttons say only "Mute", "Unmute",
    - [ ] A5.4
 5. **Report.** Bob writes three lines, Alice one, Bob one more (`last line`).
    Alice opens the "..." menu on `last line` > "Report message".
-   **Expected:** the dialog shows "Report message", an optional details field
+   **Expected:** the dialog shows "Report message", the question "What is the
+   problem?" with nothing picked and Send off, an optional details field
    (up to 300 characters), "Also mute Bob" ticked by default and the note
    "Moderators see this message and the ones before it in the conversation."
-   Type `rude` as details, send. Toast: "Report sent. Thank you!"; Bob is muted
+   Close it: Enter opens the chat. Asked for from the keyboard instead (Tab
+   to the "..." button) and closed with Esc, the focus is back on that
+   button, with its ring. Open it again, pick "Insults or harassment", type
+   `rude` as details, send. Toast: "Report sent. Thank you!"; Bob is muted
    for Alice (the box was ticked). Then, in `psql`:
 
    ```sql

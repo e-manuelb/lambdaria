@@ -79,7 +79,7 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 
 **Visual references:**
 - **Existing and approved:** the M2 references `m2-accounts-chat-ui` and `m2-accounts-extra` (account menu, player card, report dialog, notices).
-- **Drawn for M9 in Task 2:** `~/OpenBot/Shared/lambdaria-design/briefs/m9-moderation/`. Once approved, it is committed to `docs/superpowers/specs/assets/m9-moderation/` in the first code PR that uses it (Task 9).
+- **Drawn for M9 in Task 2:** `~/OpenBot/Shared/lambdaria-design/briefs/m9-moderation/`. Once approved, it is committed to `docs/superpowers/specs/assets/m9-moderation/` in the first code PR that uses it (Task 9, with the report dialog). Open `mod.html?screen=report-message&mode=light&lang=en`.
 
 ## New decisions
 
@@ -313,7 +313,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 | Route | Does |
 |---|---|
-| `GET /mod/reports?state=open&after=<id>` | 30 at a time, the oldest first; `after` is the last id the reader has. No message text. The category is `None`, and child safety does not come first, until Task 9 stores a category. |
+| `GET /mod/reports?state=open&after=<id>&after_child=<bool>` | 30 at a time: child safety first, then the oldest first. `after` is the last id the reader has, and `after_child=true` says that report was about child safety. No message text. The category is `None` for a report that gave none. |
 | `GET /mod/reports/{id}` | One report with its context. Writes `viewed` to the history, once per moderator and report. |
 | `POST /mod/reports/{id}/decide` | A `Decision`. |
 | `POST /mod/sanctions/{id}/lift` | The moderator who gave it, or the owner. |
@@ -388,13 +388,13 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 
 ### Task 9: Reports with a category (protocol, server, client)
 
-**Visual:** QA and Designer. Starts after Tasks 2 and 4. **Conflict risk:** `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs`, migration.
+**Visual:** QA and Designer. Starts after Tasks 2 and 4, and after Task 4 of M4.6 (`ui-refresh.md`): the whole report dialog is drawn here, in the new style, and M4.6 Task 7 keeps only the player card. **Conflict risk:** `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs`, migration.
 
-**Files:** modify `crates/shared/src/protocol.rs`, `crates/server/src/{safety,ws,privacy}.rs`, `crates/client/src/ui/report.rs`, `client/src/net.rs`, both `main.ftl`; create migration `NNNN_report_category.sql` (`reports.category`, nullable) and the reference files in `docs/superpowers/specs/assets/m9-moderation/`; extend `tests/it/report.rs`.
+**Files:** modify `crates/shared/src/protocol.rs`, `crates/server/src/{safety,ws,privacy}.rs`, `crates/server/src/moderation/{reports,routes}.rs`, `crates/client/src/{app,safety,i18n}.rs`, `crates/client/src/ui/report.rs`, `crates/client/index.html`, both `main.ftl`; create `crates/client/styles/report.css`, migration `NNNN_report_category.sql` (`reports.category`, nullable) and the reference files in `docs/superpowers/specs/assets/m9-moderation/`; extend `tests/it/{report,moderation,privacy}.rs`.
 
 **Behavior:**
 - `ClientMsg::Report` gains `category: Option<ReportCategory>` with `#[serde(default)]`. A tab from before the deploy sends none, which is stored as null and shown as "not given". The new client always asks for one.
-- The queue puts `ChildSafety` first. The dialog adds one line for it: in immediate danger, call the local emergency service.
+- The queue puts `ChildSafety` first, so its cursor is a pair: the last id and whether that report was about child safety (`after`, `after_child`). The dialog adds one line for it: in immediate danger, call the local emergency service.
 - **Fix (board row 258):** `report-context-note` says "this message and the ones before it" even when a player is reported without a message. That case gets its own text: moderators see the latest messages of the room.
 - The category joins the export of the reporter.
 

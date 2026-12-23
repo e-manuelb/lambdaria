@@ -268,6 +268,7 @@ async fn muted_player_can_still_report(pool: PgPool) {
         ClientMsg::Report {
             id: b.id,
             msg: Some(msg),
+            category: None,
             details: None,
             also_mute: false,
         },
