@@ -73,6 +73,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "hash_polinomial.go"
+role = "example"
+lang = "go"
+command = "go run hash_polinomial.go"
+
+[[chapters.variants.files]]
+name = "incidente-dedup.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-4"
+
 [[chapters]]
 index = 2
 
@@ -96,6 +116,11 @@ command = "cargo run --bin rabin_karp"
 track = "python"
 name = "rabin_karp.py"
 command = "python3 rabin_karp.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "rabin_karp.go"
+command = "go run rabin_karp.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -127,6 +152,11 @@ track = "python"
 name = "blocos.py"
 command = "python3 blocos.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "blocos.go"
+command = "go run blocos.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -157,6 +187,11 @@ command = "cargo run --bin repetidos10"
 track = "python"
 name = "repetidos10.py"
 command = "python3 repetidos10.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "repetidos10.go"
+command = "go run repetidos10.go"
 
 [[chapters.files]]
 name = "incidente-backup.log"

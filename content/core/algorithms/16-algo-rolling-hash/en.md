@@ -284,6 +284,102 @@ other seed: False
 
 {{quiz:c1-incident-3}}
 
+# The hash Go gives you {track=go}
+
+- Go strings have no hashCode: a map hashes its keys with a random seed, and hash/maphash is seeded too.
+- By hand, h = 31*h + c in an unsigned integer: past the limit it wraps around, with no panic.
+- A known formula lets anyone manufacture collisions; an equal hash is a suspicion, not proof.
+
+## ideia.md
+
+```md
+# The hash Go gives you
+"472" = 4·100 + 7·10 + 2: a **polynomial hash** of base 10. Each character is a digit.
+Go has no `hashCode` on strings. A `map` hashes keys with a **random seed** and never shows the number.
+`hash/maphash` gives you one, also **seeded**: another seed, another number.
+By hand, base 31: `h = 31*h + uint32(s[i])`. Unsigned arithmetic **wraps around**: no error.
+A public formula means **collisions can be manufactured**: "Aa" and "BB" give 2112.
+That was **HashDoS** in 2011. A secret seed makes the slot unpredictable.
+```
+
+```notes
+3 = "A struct whose fields are all comparable is a map key as it is: there is no method to write."
+5 = "Wrapping is for values computed at run time: a constant that overflows does not compile."
+```
+
+## polynomial_hash.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"hash/maphash"
+	"math"
+)
+
+func hashBase31(s string) uint32 {
+	var h uint32
+	for i := range len(s) {
+		h = 31*h + uint32(s[i])
+	}
+	return h
+}
+
+func main() {
+	fmt.Println("Aa by hand:", hashBase31("Aa"))
+	fmt.Println("BB:", hashBase31("BB"))
+	for _, s := range []string{"AaAa", "AaBB", "BBAa", "BBBB"} {
+		fmt.Printf("%s: %d\n", s, hashBase31(s))
+	}
+
+	// 10 pieces, each Aa or BB: 2^10 strings
+	hashes := map[uint32]bool{}
+	for bits := range 1 << 10 {
+		s := ""
+		for k := range 10 {
+			s += []string{"Aa", "BB"}[bits>>k&1]
+		}
+		hashes[hashBase31(s)] = true
+	}
+	fmt.Println("1024 strings,", len(hashes), "hash")
+
+	// an unsigned integer wraps around, with no error
+	top := uint64(math.MaxUint64)
+	fmt.Println("top + 1:", top+1)
+
+	// hash/maphash: the number depends on a random seed
+	a, b := maphash.MakeSeed(), maphash.MakeSeed()
+	fmt.Println("same seed, Aa vs BB:",
+		maphash.String(a, "Aa") == maphash.String(a, "BB"))
+	fmt.Println("two seeds, same Aa:",
+		maphash.String(a, "Aa") == maphash.String(b, "Aa"))
+}
+```
+
+```output
+Aa by hand: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+top + 1: 0
+same seed, Aa vs BB: false
+two seeds, same Aa: false
+```
+
+```notes
+12 = "A `uint32` keeps the low 32 bits: the same bits as an overflowed 32-bit sum."
+37 = "The largest `uint64` plus one is 0: arithmetic modulo 2⁶⁴, defined by the language."
+44 = "Another seed, another number: an attacker can't predict the slot."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-4}}
+
 # Rabin-Karp: the rolling window
 
 - Rolling the window costs three operations, O(1): remove the outgoing character times B^(m−1), multiply by B, add the incoming one, all modulo a prime M.
@@ -454,6 +550,55 @@ pos 7 abra: found
 ```notes
 5 = "`pow(B, m - 1, M)` takes the remainder along the way, so the number stays small."
 19 = "Python's `%` with a positive `M` never gives a negative: no correction after the subtraction."
+```
+
+```go name=rabin_karp.go
+package main
+
+import "fmt"
+
+func main() {
+	const B, M uint64 = 31, 13 // small M
+	txt, pat := "abracadabra", "abra"
+	m := len(pat)
+	bm := uint64(1) // B^(m-1) mod M
+	for range m - 1 {
+		bm = bm * B % M
+	}
+	var hp, hw uint64
+	for i := range m {
+		hp = (hp*B + uint64(pat[i])) % M
+		hw = (hw*B + uint64(txt[i])) % M
+	}
+	for i := 0; ; i++ {
+		if hp == hw {
+			window := txt[i : i+m]
+			verdict := "collision"
+			if window == pat {
+				verdict = "found"
+			}
+			fmt.Printf("pos %d %s: %s\n", i, window, verdict)
+		}
+		if i+m >= len(txt) {
+			break
+		}
+		out := uint64(txt[i]) * bm % M
+		hw = (hw + M - out) % M
+		hw = (hw*B + uint64(txt[i+m])) % M
+	}
+}
+```
+
+```output
+pos 0 abra: found
+pos 1 brac: collision
+pos 7 abra: found
+```
+
+```notes
+6 = "With M = 13 there are plenty of collisions; with 1,000,000,007 almost never, but the check stays."
+9 = "B^(m−1) is computed once: it is the weight of the outgoing character."
+31 = "The outgoing character comes off here: the window loses it without rehashing the rest."
 ```
 
 ## armadilha.java
@@ -693,6 +838,95 @@ by content: 394 of 395 (99.7%)
 36 = "A `Random` with a fixed seed gives the same text on every run."
 ```
 
+```go name=chunks.go
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"strings"
+)
+
+const B, M uint64 = 256, 1_000_000_007
+
+func byContent(s string, w, bits int) []string {
+	var chunks []string
+	bw := uint64(1) // B^(w-1) mod M
+	for range w - 1 {
+		bw = bw * B % M
+	}
+	mask := uint64(1)<<bits - 1
+	var h uint64
+	start := 0
+	for i := range len(s) {
+		if i >= w {
+			h = (h + M - uint64(s[i-w])*bw%M) % M
+		}
+		h = (h*B + uint64(s[i])) % M
+		if i+1-start >= w &&
+			h&mask == 0 {
+			chunks = append(chunks, s[start:i+1])
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		chunks = append(chunks, s[start:])
+	}
+	return chunks
+}
+
+func fixed(s string, size int) []string {
+	var c []string
+	for i := 0; i < len(s); i += size {
+		c = append(c, s[i:min(len(s), i+size)])
+	}
+	return c
+}
+
+func reuse(v1, v2 []string) string {
+	before := map[string]bool{}
+	for _, c := range v1 {
+		before[c] = true
+	}
+	r := 0
+	for _, c := range v2 {
+		if before[c] {
+			r++
+		}
+	}
+	pct := 100 * float64(r) / float64(len(v2))
+	return fmt.Sprintf("%d of %d (%.1f%%)", r, len(v2), pct)
+}
+
+func main() {
+	words := []string{"order", "customer", "payment", "status", "amount",
+		"delivery", "note", "voucher", "transfer", "card"}
+	rng := rand.New(rand.NewPCG(9, 9))
+	var doc strings.Builder
+	for range 3_500 {
+		doc.WriteString(words[rng.IntN(len(words))])
+		doc.WriteByte(' ')
+	}
+	v1 := doc.String()
+	v2 := "THE NEW HEADER " + v1
+	fmt.Println("fixed 64:  ", reuse(fixed(v1, 64), fixed(v2, 64)))
+	fmt.Println("by content:", reuse(
+		byContent(v1, 16, 6), byContent(v2, 16, 6)))
+}
+```
+
+```output
+fixed 64:   0 of 402 (0.0%)
+by content: 313 of 314 (99.7%)
+```
+
+```notes
+25 = "There is no full window since the last cut yet: no cut."
+26 = "6 zero bits: a 1 in 64 chance at each position."
+63 = "A `PCG` with a fixed seed gives the same text on every run."
+```
+
+
 ```panel
 kind = "bars"
 title = "Chunks reused in version 2"
@@ -858,6 +1092,48 @@ print(repeated10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
 
 ```notes
 11 = "Pushes the oldest letter out; the mask cuts off what went past 20 bits. A Python `int` would keep them all."
+```
+
+```go name=repeated10.go
+package main
+
+import "fmt"
+
+func repeated10(s string) []string {
+	const k = 10
+	const mask uint32 = 1<<(2*k) - 1
+	codes := map[byte]uint32{'A': 0, 'C': 1, 'G': 2, 'T': 3}
+	seen := map[uint32]bool{}
+	alreadyInAnswer := map[uint32]bool{}
+	var answer []string
+	var window uint32
+	for i := range len(s) {
+		window = (window<<2 | codes[s[i]]) & mask
+		if i < k-1 {
+			continue
+		}
+		if !seen[window] {
+			seen[window] = true
+		} else if !alreadyInAnswer[window] {
+			alreadyInAnswer[window] = true
+			answer = append(answer, s[i-k+1:i+1])
+		}
+	}
+	return answer
+}
+
+func main() {
+	fmt.Println(repeated10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
+}
+```
+
+```output
+[AAAAACCCCC CCCCCAAAAA]
+```
+
+```notes
+14 = "Pushes the oldest letter out; the mask cuts off what went past 20 bits."
+18 = "A missing key reads as `false`: no need to test for it first."
 ```
 
 ## incidente-backup.log

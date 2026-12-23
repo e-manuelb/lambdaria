@@ -75,6 +75,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contagem.go"
+role = "example"
+lang = "go"
+command = "go run contagem.go"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-4"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -135,6 +155,26 @@ name = "armadilha.py"
 role = "trap"
 lang = "python"
 slot = "c2-trap-3"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "agenda.go"
+role = "example"
+lang = "go"
+command = "go run agenda.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-4"
 
 [[chapters]]
 index = 3
@@ -209,6 +249,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "mordidas.go"
+role = "example"
+lang = "go"
+command = "go run mordidas.go"
+
+[[chapters.variants.files]]
+name = "incidente-tolist.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-4"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -276,6 +336,26 @@ role = "example"
 lang = "python"
 command = "python3 eventos_recentes.py"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-hashmap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
+[[chapters.variants.files]]
+name = "eventos_recentes.go"
+role = "example"
+lang = "go"
+command = "go run eventos_recentes.go"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -337,3 +417,23 @@ name = "memoria.py"
 role = "example"
 lang = "python"
 command = "python3 memoria.py"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-benchmark.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-4"
+
+[[chapters.variants.files]]
+name = "memoria.go"
+role = "example"
+lang = "go"
+command = "go run memoria.go"

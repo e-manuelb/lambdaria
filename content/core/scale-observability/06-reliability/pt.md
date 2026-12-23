@@ -18,6 +18,10 @@ desc = "No incidente, reverta o deploy ou desligue a flag primeiro; a causa raiz
 [techniques.blameless-postmortem]
 name = "Postmortem sem culpados"
 desc = "A ação muda o sistema que deixou o erro passar, com dono e prazo, em vez de pedir cuidado a uma pessoa."
+
+[[further_reading]]
+title = "Site Reliability Engineering"
+author = "Betsy Beyer, Chris Jones, Jennifer Petoff e Niall Richard Murphy"
 +++
 
 # O orçamento do que pode falhar
@@ -246,6 +250,173 @@ rows = [
 ## rascunho-postmortem.txt
 
 {{quiz:c3-incident-2}}
+
+# Quebre de propósito, um pedaço por vez
+
+- Um experimento de caos testa uma hipótese: com esta falha, um número que o usuário sente fica onde está.
+- Injeto o que a produção faz de verdade: uma instância morre, a rede fica lenta, uma dependência devolve erro.
+- Começo pequeno e combino antes quando parar e como desfazer.
+
+## ideia.md
+
+```md
+# Experimento, não surpresa
+- **Estado estável**: como é o normal, num número que o usuário sente (logins com sucesso, pedidos por minuto).
+- **Hipótese**: "com esta falha, esse número fica dentro desta faixa".
+- **Falha**: algo que a produção faz mesmo: instância morta, rede lenta, erros de uma dependência, disco cheio.
+- **Raio de impacto**: quem pode se machucar. Homologação, depois uma fatia pequena da produção; só alargue se passar.
+- **Regra de parada** e como retirar a falha, combinadas antes de começar, com alguém olhando.
+- Fraqueza que você já conhece é ticket, não experimento: corrija antes.
+- Automatize o que passou.
+```
+
+```panel
+kind = "flow"
+title = "Um experimento"
+steps = [
+  "estado estável",
+  "hipótese",
+  "fatia pequena",
+  "injete a falha",
+  "observe, pare se preciso",
+  "corrija, depois alargue",
+]
+```
+
+## Experimento.java
+
+```java
+public class Experimento {
+    static final int LIMITE_MS = 200;
+    static final int ESTOQUE_MS = 40 + 300; // 300 injetados
+
+    // um checkout com o serviço de estoque lento
+    static boolean checkout(boolean plano) {
+        if (ESTOQUE_MS <= LIMITE_MS) return true;
+        return plano; // o estoque em cache responde no lugar
+    }
+
+    static void rodar(boolean plano) {
+        System.out.println("planoB=" + plano);
+        for (int porcento : new int[] {1, 5, 25}) {
+            int usuarios = 1000 * porcento / 100;
+            int ok = 0;
+            for (int u = 0; u < usuarios; u++)
+                if (checkout(plano)) ok++;
+            int taxa = 100 * ok / usuarios;
+            System.out.printf("  %d usuários: %d%% ok%n",
+                usuarios, taxa);
+            if (taxa < 99) {
+                System.out.println("  pare: tire o atraso");
+                return;
+            }
+        }
+        System.out.println("  hipótese se manteve");
+    }
+
+    public static void main(String[] args) {
+        rodar(false);
+        rodar(true);
+    }
+}
+```
+
+```output
+planoB=false
+  10 usuários: 0% ok
+  pare: tire o atraso
+planoB=true
+  10 usuários: 100% ok
+  50 usuários: 100% ok
+  250 usuários: 100% ok
+  hipótese se manteve
+```
+
+```notes
+14 = "1%, depois 5%, depois 25% de 1.000 usuários: cada passo só roda depois que o anterior passou."
+21 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
+```
+
+## incidente-experimento.log
+
+{{quiz:c4-incident-2}}
+
+# Saiba quando vai acabar
+
+- Capacidade é o que uma instância atende ainda cumprindo o SLO, medida num teste de carga, não no chute.
+- A demanda tem duas partes: a tendência e os eventos que alguém já marcou.
+- Comparo quando a demanda passa da capacidade com o tempo de conseguir mais, e ajo antes.
+
+## ideia.md
+
+```md
+# Planeje antes do teto
+- **Demanda**: crescimento orgânico (a tendência) mais eventos marcados (lançamento, campanha, um cliente novo grande). Pergunte ao negócio: o gráfico não sabe.
+- Traduza unidades do negócio em carga: pedidos por minuto em requisições e consultas, e meça de novo depois de releases grandes.
+- **Capacidade útil**: a maior taxa que uma instância sustenta ainda cumprindo o SLO, achada num teste de carga com a mistura da produção.
+- **Folga**: a sobra guardada para uma falha e para uma previsão que errou.
+- **Prazo de entrega**: cota, compra ou divisão de dados levam dias ou meses. Autoscaling só ajuda dentro do que já existe.
+- Teste o caminho inteiro: mais cópias de uma camada não ajudam quando outra está cheia.
+```
+
+```panel
+kind = "table"
+title = "O que o plano responde"
+header = ["Pergunta", "Fonte"]
+rows = [
+  ["Quanto vai chegar?", "tendência + calendário do negócio"],
+  ["Quanto uma atende?", "teste de carga contra o SLO"],
+  ["Quando agir?", "data em que acaba - prazo de entrega"],
+]
+```
+
+## Capacidade.java
+
+```java
+import java.util.List;
+
+public class Capacidade {
+    // um degrau do teste de carga de uma só instância
+    record Degrau(int rps, int p99Ms) {}
+
+    static int util(List<Degrau> teste, int sloMs) {
+        return teste.stream()
+            .filter(d -> d.p99Ms() <= sloMs)
+            .mapToInt(Degrau::rps).max().orElse(0);
+    }
+
+    public static void main(String[] args) {
+        List<Degrau> app = List.of(
+            new Degrau(100, 80), new Degrau(200, 95),
+            new Degrau(300, 140), new Degrau(400, 900));
+        int porApp = util(app, 300);
+        int banco = 1400; // req/s que aguenta, mesmo teste
+        System.out.println("útil por app: " + porApp);
+        for (int n : new int[] {4, 6, 12}) {
+            int apps = n * porApp;
+            System.out.printf("%2d apps: sistema %d (%s)%n",
+                n, Math.min(apps, banco),
+                apps < banco ? "apps" : "banco");
+        }
+    }
+}
+```
+
+```output
+útil por app: 300
+ 4 apps: sistema 1200 (apps)
+ 6 apps: sistema 1400 (banco)
+12 apps: sistema 1400 (banco)
+```
+
+```notes
+9 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
+18 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
+```
+
+## armadilha-previsao.java
+
+{{quiz:c5-trap-1}}
 
 # Mais fundo: o que o entrevistador cava
 

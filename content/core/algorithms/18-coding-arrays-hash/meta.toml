@@ -30,6 +30,11 @@ track = "rust"
 name = "anagramas.rs"
 command = "cargo run --bin anagramas"
 
+[[chapters.files.variants]]
+track = "python"
+name = "anagramas.py"
+command = "python3 anagramas.py"
+
 [[chapters.files]]
 name = "incidente-contagem.log"
 role = "incident"
@@ -54,6 +59,11 @@ command = "java SomaK.java"
 track = "rust"
 name = "soma_k.rs"
 command = "cargo run --bin soma_k"
+
+[[chapters.files.variants]]
+track = "python"
+name = "soma_k.py"
+command = "python3 soma_k.py"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -86,6 +96,11 @@ track = "rust"
 name = "sem_repetir.rs"
 command = "cargo run --bin sem_repetir"
 
+[[chapters.files.variants]]
+track = "python"
+name = "sem_repetir.py"
+command = "python3 sem_repetir.py"
+
 [[chapters]]
 index = 4
 
@@ -104,6 +119,11 @@ command = "java TresSoma.java"
 track = "rust"
 name = "tres_soma.rs"
 command = "cargo run --bin tres_soma"
+
+[[chapters.files.variants]]
+track = "python"
+name = "tres_soma.py"
+command = "python3 tres_soma.py"
 
 [[chapters]]
 index = 5
@@ -124,3 +144,8 @@ command = "java Variacoes.java"
 track = "rust"
 name = "variacoes.rs"
 command = "cargo run --bin variacoes"
+
+[[chapters.files.variants]]
+track = "python"
+name = "variacoes.py"
+command = "python3 variacoes.py"

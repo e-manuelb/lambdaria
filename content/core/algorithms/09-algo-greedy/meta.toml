@@ -41,6 +41,11 @@ track = "go"
 name = "troco.go"
 command = "go run troco.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "troco.ts"
+command = "node troco.ts"
+
 [[chapters]]
 index = 2
 
@@ -75,6 +80,11 @@ command = "python3 agenda.py"
 track = "go"
 name = "agenda.go"
 command = "go run agenda.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "agenda.ts"
+command = "node agenda.ts"
 
 [[chapters]]
 index = 3

@@ -144,6 +144,38 @@ operacoes na pilha: 14 (n = 8, max 2n = 16)
 10 = "Por isso a pilha guarda o índice: a resposta é uma distância."
 ```
 
+```python name=temperaturas.py
+# dias até esquentar: a pilha guarda quem espera
+def esperar(t):
+    resp = [0] * len(t)
+    pilha = []
+    ops = 0  # pushes + pops
+    for i, hoje in enumerate(t):
+        while pilha and t[pilha[-1]] < hoje:
+            j = pilha.pop()
+            resp[j] = i - j
+            ops += 1
+        pilha.append(i)
+        ops += 1
+    return resp, ops
+
+
+t = [73, 74, 75, 71, 69, 72, 76, 73]
+resp, ops = esperar(t)
+print(resp)
+print(f"operações de pilha: {ops} (n = {len(t)}, máx. 2n = {2 * len(t)})")
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+operações de pilha: 14 (n = 8, máx. 2n = 16)
+```
+
+```notes
+4 = "Uma lista é a pilha: `append` e `pop` no fim custam O(1) amortizado."
+11 = "Por isso a pilha guarda o índice: a resposta é uma distância."
+```
+
 ```panel
 kind = "list"
 title = "A conta"
@@ -269,6 +301,36 @@ fn main() {
 ```notes
 5 = "i == n conta como altura 0: derruba quem sobrou."
 11 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
+```
+
+```python name=histograma.py
+def maior_retangulo(h):
+    pilha = []
+    melhor = 0
+    # o 0 extra no fim esvazia a pilha
+    for i, atual in enumerate([*h, 0]):
+        while pilha and h[pilha[-1]] >= atual:
+            altura = h[pilha.pop()]
+            esquerda = pilha[-1] if pilha else -1
+            melhor = max(melhor, altura * (i - esquerda - 1))
+        pilha.append(i)
+    return melhor
+
+
+print(maior_retangulo([2, 1, 5, 6, 2, 3]))
+print(maior_retangulo([2, 4]))
+print(maior_retangulo([3, 3, 3]))
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+5 = "O 0 acrescentado é a sentinela: derruba todo mundo que sobrou."
+8 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
 ```
 
 ## armadilha.java
@@ -399,6 +461,37 @@ entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 3 = "`sort_by_key` exige `&mut`: ordene uma cópia."
 4 = "Compara as chaves com `Ord`: não existe `a[0] - b[0]` para estourar."
 8 = "<= junta os que encostam; com < ficam separados: é decisão de negócio, pergunte."
+```
+
+```python name=manutencao.py
+# faixas [inicio, fim]
+def mesclar(intervalos):
+    saida = []
+    for inicio, fim in sorted(intervalos):
+        if saida and inicio <= saida[-1][1]:
+            saida[-1][1] = max(saida[-1][1], fim)
+        else:
+            saida.append([inicio, fim])
+    return saida
+
+
+faixas = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+print(mesclar(faixas))
+print("encostados", mesclar([[1, 4], [4, 5]]))
+print("contido", mesclar([[1, 10], [2, 3]]))
+print("entrada:", faixas)
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+encostados [[1, 5]]
+contido [[1, 10]]
+entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+4 = "O `sorted` devolve uma lista nova, e a ordem de quem chamou fica. Compara os pares sem subtrair."
+5 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
 ```
 
 ```panel
@@ -565,6 +658,50 @@ dois arrays: 2
 13 = "A sala que libera primeiro já liberou: reaproveite."
 ```
 
+```python name=tatames.py
+import heapq
+
+
+# heap com o fim de cada aula em curso
+def tatames(aulas):
+    fins = []
+    for inicio, fim in sorted(aulas):
+        if fins and fins[0] <= inicio:
+            heapq.heappop(fins)  # o que vaga primeiro vagou
+        heapq.heappush(fins, fim)
+    return len(fins)
+
+
+# sem heap: inícios e fins em listas ordenadas
+def min_salas_duas_listas(aulas):
+    inicios = sorted(inicio for inicio, _ in aulas)
+    fins = sorted(fim for _, fim in aulas)
+    salas = j = 0
+    for s in inicios:
+        if s >= fins[j]:
+            j += 1
+        else:
+            salas += 1
+    return salas
+
+
+aulas = [(0, 30), (5, 10), (15, 20), (10, 15)]
+print("tatames:", tatames(aulas))
+print("encostadas:", tatames([(1, 5), (5, 9)]))
+print("duas listas:", min_salas_duas_listas(aulas))
+```
+
+```output
+tatames: 2
+encostadas: 1
+duas listas: 2
+```
+
+```notes
+1 = "O `heapq` transforma uma lista comum em min-heap: o menor fim fica no índice 0."
+9 = "A sala que vaga primeiro já vagou: reaproveite."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -694,6 +831,48 @@ circular: [2, -1, 2]
 30 = "Os dias que ele cobria também ficam cobertos pelo novo."
 ```
 
+```python name=span.py
+def proximo_maior_circular(nums):
+    n = len(nums)
+    resp = [-1] * n
+    pilha = []
+    for i in range(2 * n):
+        v = nums[i % n]
+        while pilha and nums[pilha[-1]] < v:
+            resp[pilha.pop()] = v
+        if i < n:
+            pilha.append(i)
+    return resp
+
+
+class Vao:
+    def __init__(self):
+        self.pilha = []  # (preço, vão)
+
+    def proximo(self, preco):
+        vao = 1
+        while self.pilha and self.pilha[-1][0] <= preco:
+            vao += self.pilha.pop()[1]
+        self.pilha.append((preco, vao))
+        return vao
+
+
+v = Vao()
+print("vãos:", *[v.proximo(p) for p in [100, 80, 60, 70, 60, 75, 85]])
+print("circular:", proximo_maior_circular([1, 2, 1]))
+```
+
+```output
+vãos: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+9 = "Só a 1ª volta empilha: cada índice continua entrando uma vez."
+20 = "Aqui é <= de propósito: o span conta dias menores OU IGUAIS."
+21 = "Os dias que ele cobria também são cobertos pelo novo."
+```
+
 ## ideia.md
 
 ```md
@@ -801,6 +980,42 @@ fn main() {
 reservado 10-11
 conflito 10:30-11:30
 reservado 11-12
+```
+
+```python name=agenda.py
+from bisect import bisect_left
+
+
+# uma sala: lista de (início, fim) em minutos, em ordem de início
+def reservar(sala, i, f):
+    pos = bisect_left(sala, (i,))  # primeira reserva que começa em i ou depois
+    if pos > 0 and sala[pos - 1][1] > i:
+        return False
+    if pos < len(sala) and sala[pos][0] < f:
+        return False
+    sala.insert(pos, (i, f))
+    return True
+
+
+def hm(m):
+    h, resto = divmod(m, 60)
+    return f"{h}:{resto}" if resto else f"{h}"
+
+
+sala = []
+for i, f in [(600, 660), (630, 690), (660, 720)]:
+    palavra = "reservou" if reservar(sala, i, f) else "conflito"
+    print(f"{palavra} {hm(i)}-{hm(f)}")
+```
+
+```output
+reservou 10-11
+conflito 10:30-11:30
+reservou 11-12
+```
+
+```notes
+6 = "O `bisect_left` acha onde o novo início entra, por busca binária. Só os dois vizinhos podem colidir."
 ```
 
 ```panel

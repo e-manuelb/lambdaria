@@ -144,6 +144,41 @@ fn main() {
 23 = "`into_sorted_vec` põe o mais lento primeiro. Iterar o heap mostra a ordem do array interno."
 ```
 
+```python name=toplentos.py
+import heapq
+
+fluxo = [
+    ("/extrato", 120),
+    ("/login", 45),
+    ("/pix", 310),
+    ("/saldo", 30),
+    ("/boleto", 210),
+    ("/perfil", 60),
+    ("/pix", 95),
+    ("/extrato", 180),
+]
+k = 3
+topo = []
+for rota, ms in fluxo:
+    heapq.heappush(topo, (ms, rota))
+    if len(topo) > k:
+        heapq.heappop(topo)
+for ms, rota in sorted(topo, reverse=True):
+    print(rota, ms)
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+16 = "O `heapq` mantém um heap de mínimo: a menor tupla fica no índice 0, e `ms` é comparado primeiro."
+18 = "Sai o mais rápido dos lentos: o topo do heap de mínimo."
+19 = "O `sorted` devolve uma cópia ordenada, do mais lento para o mais rápido. Percorrer a própria lista mostra a ordem interna do heap."
+```
+
 ```panel
 kind = "list"
 title = "Na vida real"
@@ -258,6 +293,44 @@ medianas: 5.0 10.0 5.0 4.0
 ```notes
 13 = "Garante que tudo de baixo é menor ou igual a tudo de cima."
 26 = "Dois `i32::MAX` somados em `i32` estouram: alargue para `i64` antes."
+```
+
+```python name=medianfinder.py
+import heapq
+
+
+class MedianFinder:
+    def __init__(self):
+        self.baixo = []  # metade de baixo, negada: age como heap de maximo
+        self.alto = []  # metade de cima, um heap de minimo
+
+    def adicionar(self, x):
+        heapq.heappush(self.baixo, -x)
+        heapq.heappush(self.alto, -heapq.heappop(self.baixo))
+        if len(self.alto) > len(self.baixo):
+            heapq.heappush(self.baixo, -heapq.heappop(self.alto))
+
+    def mediana(self):
+        if len(self.baixo) > len(self.alto):
+            return float(-self.baixo[0])
+        return (-self.baixo[0] + self.alto[0]) / 2
+
+
+mf = MedianFinder()
+linha = "medianas:"
+for x in [5, 15, 1, 3]:
+    mf.adicionar(x)
+    linha += f" {mf.mediana()}"
+print(linha)
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+11 = "Garante que tudo em baixo é menor ou igual a tudo em alto. Os sinais de menos fazem um heap de mínimo agir como de máximo."
+18 = "O `int` do Python não estoura, então os dois topos podem ser somados como estão. `/` sempre dá float."
 ```
 
 ```panel
@@ -405,6 +478,40 @@ menor v = 4
 ```notes
 2 = "Teto sem float. A soma é `i64` porque 1e5 pilhas de 1e9 com v = 1 estouram `i32`."
 13 = "mid serve e pode ser a resposta: não descarte."
+```
+
+```python name=bananas.py
+def horas(pilhas, v):
+    return sum((p - 1) // v + 1 for p in pilhas)
+
+
+def menor_v(pilhas, h):
+    lo, hi = 1, max(pilhas)
+    while lo < hi:
+        mid = lo + (hi - lo) // 2
+        t = horas(pilhas, mid)
+        print(f"[{lo}, {hi}] v={mid}: {t} h")
+        if t <= h:
+            hi = mid  # serve: tente menor
+        else:
+            lo = mid + 1  # nao serve: suba
+    return lo
+
+
+print(f"menor v = {menor_v([3, 6, 7, 11], 8)}")
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+```
+
+```notes
+2 = "Teto só com inteiros, e o `int` do Python não estoura com um total grande."
+12 = "mid serve e pode ser a resposta: não o descarte."
 ```
 
 ## armadilha.java
@@ -571,6 +678,54 @@ otimo: 2 (3 + 3)
 25 = "Cada moeda é testada como a última: é isso que o guloso não faz."
 ```
 
+```python name=troco.py
+def juntar(escolhidas):
+    return "(" + " + ".join(map(str, escolhidas)) + ")"
+
+
+def guloso(moedas, valor):
+    usadas = []
+    for c in reversed(moedas):
+        while c <= valor:
+            valor -= c
+            usadas.append(c)
+    return f"{len(usadas)} {juntar(usadas)}"
+
+
+moedas = [1, 3, 4]
+valor = 6
+inf = valor + 1
+dp = [inf] * (valor + 1)
+dp[0] = 0
+for v in range(1, valor + 1):
+    for c in moedas:
+        if c <= v and dp[v - c] + 1 < dp[v]:
+            dp[v] = dp[v - c] + 1
+
+print(f"guloso: {guloso(moedas, valor)}")
+print("dp:", *dp)
+usadas = []
+v = valor
+while v > 0:
+    for c in moedas:
+        if c <= v and dp[v - c] + 1 == dp[v]:
+            usadas.append(c)
+            v -= c
+            break
+print(f"otimo: {dp[valor]} {juntar(usadas)}")
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+otimo: 2 (3 + 3)
+```
+
+```notes
+16 = "valor + 1 nunca é uma resposta de verdade, então pode significar \"impossível\" e continua um `int`."
+20 = "Cada moeda é testada como a última: é isso que o guloso não faz."
+```
+
 ```panel
 kind = "text"
 title = "E o guloso?"
@@ -696,4 +851,36 @@ B: 4
 ```notes
 5 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, mantenha o vetor dp e ande de trás para frente: memória O(n)."
 15 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
+```
+
+```python name=circulo.py
+def rob(casas):
+    antes, melhor = 0, 0
+    for c in casas:
+        antes, melhor = melhor, max(melhor, antes + c)
+    return melhor
+
+
+def rob_circulo(c):
+    if len(c) == 1:
+        return c[0]
+    return max(rob(c[:-1]), rob(c[1:]))
+
+
+a = [2, 3, 2]  # A
+b = [1, 2, 3, 1]  # B
+print(f"linear: {rob(a)}")
+print(f"A: {rob_circulo(a)}")
+print(f"B: {rob_circulo(b)}")
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+4 = "O lado direito é avaliado antes de qualquer nome mudar. As duas variáveis guardam totais, não escolhas: para listar as casas escolhidas, guarde a lista dp e volte nela: O(n)."
+11 = "No máximo uma das pontas entra: reduza ao problema que você já conhece."
 ```
