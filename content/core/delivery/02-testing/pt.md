@@ -291,6 +291,113 @@ steps = [
 
 {{quiz:c4-incident-1}}
 
+# O consumidor escreve o contrato
+
+- O teste do consumidor roda contra um substituto do provedor e grava o que enviou e o que leu: esse arquivo é o contrato.
+- O build do provedor reproduz cada pedido gravado contra o código real e compara as respostas.
+- Um matcher diz quão rígida é a comparação: o valor exato ou só o tipo.
+
+## ideia.md
+
+```md
+# O que vai no arquivo
+- **Interação**: um pedido e a resposta de que o consumidor precisa.
+- Liste só os campos que o seu código lê: o que mais o provedor mandar é aceito.
+- **Matcher**: "qualquer número" ou "exatamente 3", campo por campo.
+- **Estado do provedor** ("dado que existe uma cotação"): dá nome aos dados que o provedor prepara antes de reproduzir aquele pedido.
+- O contrato confere aquilo de que o consumidor depende. Se o preço é calculado certo, isso é com os testes do provedor.
+```
+
+## Comparadores.java
+
+```java
+import java.util.*;
+
+public class Comparadores {
+    static List<String> quebrou(Map<String, Object> quer,
+            Map<String, Object> veio, boolean porTipo) {
+        var fora = new ArrayList<String>();
+        for (var e : quer.entrySet()) {
+            Object v = veio.get(e.getKey());
+            boolean ok = porTipo
+                ? v != null && v.getClass()
+                    == e.getValue().getClass()
+                : e.getValue().equals(v);
+            if (!ok) fora.add(e.getKey());
+        }
+        return fora;
+    }
+
+    public static void main(String[] args) {
+        var quer = new LinkedHashMap<String, Object>();
+        quer.put("preco", 12.5);
+        quer.put("dias", 3);
+        Map<String, Object> maisCaro = Map.of(
+            "preco", 19.9, "dias", 3, "transportadora", "Sul");
+        Map<String, Object> renomeado = Map.of(
+            "preco", 12.5, "prazo", 3);
+        for (boolean porTipo : new boolean[] {false, true}) {
+            System.out.println("porTipo=" + porTipo);
+            System.out.println("  mais caro: "
+                + quebrou(quer, maisCaro, porTipo));
+            System.out.println("  renomeado: "
+                + quebrou(quer, renomeado, porTipo));
+        }
+    }
+}
+```
+
+```output
+porTipo=false
+  mais caro: [preco]
+  renomeado: [dias]
+porTipo=true
+  mais caro: []
+  renomeado: [dias]
+```
+
+```notes
+7 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
+12 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
+```
+
+## incidente-contrato.log
+
+{{quiz:c5-incident-2}}
+
+# Verificado antes de subir
+
+- Um broker (o Pact Broker, no Pact) guarda cada contrato e cada resultado de verificação na versão da aplicação que o produziu.
+- Antes de um deploy, pergunto a ele se esta versão foi verificada com as versões que rodam naquele ambiente.
+- Depois do deploy, registro, para a próxima resposta ser sobre o que está lá de verdade.
+
+## ideia.md
+
+```md
+# A matriz de versões
+- O build do consumidor **publica** o contrato; o do provedor o **verifica** e publica o resultado.
+- A **matriz** do broker: versão do consumidor × versão do provedor, passou ou falhou.
+- **can-i-deploy**: consulta as versões dos parceiros registradas no ambiente de destino e responde sim ou não.
+- **record-deployment**: conta ao broker o que passou a rodar lá.
+- Com mensagens é igual: o consumidor lista os campos do evento que lê, e o provedor verifica o código que monta o evento, sem Kafka rodando.
+```
+
+```panel
+kind = "flow"
+title = "Uma mudança, dois pipelines"
+steps = [
+  "publica o contrato",
+  "provedor verifica",
+  "can-i-deploy",
+  "deploy",
+  "registra o deploy",
+]
+```
+
+## armadilha-pipeline.yaml
+
+{{quiz:c6-trap-1}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Suíte lenta: conto quantos contextos sobem; cada combinação de @MockitoBean, propriedade ou perfil é um contexto novo.
