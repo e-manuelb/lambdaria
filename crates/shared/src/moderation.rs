@@ -448,6 +448,16 @@ pub struct ReportSummary {
     pub place: ReportPlace,
 }
 
+/// One line of the owner's list of held reports. It says nothing about their
+/// content, which is encrypted: opening one shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldSummary {
+    pub id: i64,
+    pub reported_at: u64,
+    pub held_at: u64,
+    pub status: ReportStatus,
+}
+
 /// One report, with all a moderator needs to decide it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReportDetail {
@@ -468,6 +478,10 @@ pub struct ReportDetail {
     /// The reported player, or `None` when the account is gone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reported: Option<ReportedPlayer>,
+    /// The reported player's name on the day the report was held: it stays
+    /// when `reported` is gone. Only a held report has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_name: Option<String>,
     pub reporter_name: String,
     /// How many of the reporter's recent reports were dismissed, so abuse
     /// of reporting is visible.

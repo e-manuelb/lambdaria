@@ -141,7 +141,8 @@ pub struct Purged {
 }
 
 /// Deletes the messages and the reports (ADR 027) older than `retention`
-/// and returns how many of each. A report's context copy goes with it.
+/// and returns how many of each. A report's context copy goes with it. A
+/// held report stays until the owner releases it (ADR 054).
 pub async fn purge(pool: &PgPool, retention: Duration) -> Result<Purged, sqlx::Error> {
     let secs = retention.as_secs_f64();
     let messages =
@@ -154,7 +155,8 @@ pub async fn purge(pool: &PgPool, retention: Duration) -> Result<Purged, sqlx::E
     // side could have one of them and wait for the other.
     let reports = sqlx::query(
         "WITH old AS MATERIALIZED (
-             SELECT id FROM reports WHERE created_at < now() - make_interval(secs => $1)
+             SELECT id FROM reports
+             WHERE created_at < now() - make_interval(secs => $1) AND held_at IS NULL
              ORDER BY id FOR UPDATE)
          DELETE FROM reports WHERE id IN (SELECT id FROM old)",
     )

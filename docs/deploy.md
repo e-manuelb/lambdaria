@@ -66,6 +66,7 @@ Names only; the owner sets the values in the repository settings
 | `STAGING_GITHUB_CLIENT_SECRET` | server job | client secret of that OAuth app |
 | `STAGING_LOGIN_ALLOWLIST` | server job | who may sign in: GitHub numeric ids separated by commas, or `*` for everyone; empty means nobody |
 | `STAGING_OWNERS` | server job | optional: who owns the server in moderation, as GitHub numeric ids separated by commas (no `*`); missing or empty means nobody |
+| `STAGING_HOLD_KEYS` | server job | optional: the keys that encrypt held reports, 64 hex digits each, separated by commas; missing or empty means no report can be held (see [The key of held reports](#the-key-of-held-reports)) |
 | `STAGING_R2_ACCOUNT_ID` | server job | Cloudflare account ID that owns the backup bucket (part of the R2 endpoint) |
 | `STAGING_R2_ACCESS_KEY_ID` | server job | access key ID of the R2 API token (Object Read & Write, limited to the backup bucket) |
 | `STAGING_R2_SECRET_ACCESS_KEY` | server job | secret access key of that token |
@@ -80,6 +81,33 @@ the VM in to `ghcr.io` with its own short-lived `GITHUB_TOKEN`
 working if the package were made private, and no credential is left on the
 VM.
 
+### The key of held reports
+
+A serious report the owner holds is encrypted with a key that is in neither
+the database nor the repository (ADR 054). Only the owner makes it, once, on
+their own computer:
+
+1. Run `openssl rand -hex 32`. It prints the key: 64 hex digits. Do not paste
+   it in a chat, an issue or a commit.
+2. **Save it in a password manager first.** GitHub never shows a secret
+   again, and the copy on the VM goes with the VM. If every copy is lost,
+   the held reports can never be read again, by anyone.
+3. Add it as the repository secret `STAGING_HOLD_KEYS` (Settings › Secrets
+   and variables › Actions).
+4. Re-run the latest deploy-staging run, or wait for the next deploy.
+
+**To change the key,** make a new one the same way, save it, and set the
+secret to `<new key>,<old key>`: the new one encrypts from then on and the
+old one still opens what it encrypted. Keep the old one, in the secret and in
+the password manager, for as long as a report held with it exists.
+
+**If the key may have leaked,** change it, and then release and hold again
+each held report, which encrypts it with the new key. A report whose reporter
+deleted their account cannot be done this way: releasing it deletes it.
+One more than 30 days old must be held again right after its release: the
+next hourly purge deletes it.
+Backups made before keep the old encryption for up to 30 days.
+
 ### The staging OAuth app
 
 Sign-in on staging uses the GitHub OAuth app "Lambdaria (staging)", with
@@ -92,9 +120,10 @@ Device Flow off and:
 The server does not send a `redirect_uri`, so GitHub always uses that
 callback URL. Its client ID and secret, and the allowlist, are the three
 `STAGING_GITHUB_*` and `STAGING_LOGIN_ALLOWLIST` secrets above. Each deploy
-writes them, and `STAGING_OWNERS`, to `server.env` on the VM, on stdin only,
+writes them, `STAGING_OWNERS` and `STAGING_HOLD_KEYS` to `server.env` on the VM, on stdin only,
 never in the log; a value with an unexpected character (a newline, `$`,
-quotes, or an allowlist or owners entry that is not a number) stops the
+quotes, an allowlist or owners entry that is not a number, or a hold key
+that is not 64 hex digits) stops the
 deploy before anything changes on the VM, with an error that names the
 secret, not the value. So does an allowlist or owner id above
 9223372036854775807, the largest the server reads. The four `STAGING_R2_*`
@@ -179,7 +208,7 @@ expose the account name.
 | `backup/backup.sh` | each deploy, from `deploy/staging/`, after validation; `backup/` is mounted read-only in the backup service (mode 644: no secret in it) |
 | `backup.env` | each deploy, from the four `STAGING_R2_*` secrets, after validation (mode 600: `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`, `BACKUP_R2_BUCKET`) |
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
-| `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET`, `STAGING_LOGIN_ALLOWLIST` and `STAGING_OWNERS` plus the two fixed values below, after validation (mode 600) |
+| `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET`, `STAGING_LOGIN_ALLOWLIST`, `STAGING_OWNERS` and `STAGING_HOLD_KEYS` plus the two fixed values below, after validation (mode 600) |
 | `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
 | `quiz-key` | `install.sh`, **once**, on the first deploy with the content import; never overwritten (mode 600). The private half of the quiz deploy key; it never leaves the VM and is never printed |
 | `quiz-key.pub` | `install.sh`, together with `quiz-key` (mode 644). The public half, printed by each deploy |
@@ -511,6 +540,12 @@ recreate the `lambdaria` database, restore into it as in step 2, and start
 the server again. The dump includes the migrations table, so the server
 then runs no migration twice.
 
+**Held reports.** A backup from before a report was held has that report in
+the clear and not held, and one from before a release has it held again.
+After replacing the live data, the owner checks the list of held reports and
+holds or releases again. Opening those in the backup needs the key they were
+encrypted with.
+
 ### Testing the backup locally
 
 ```sh
@@ -540,6 +575,7 @@ next to the OAuth secrets; `compose.yml` loads it with `env_file:`
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
 | `LAMBDARIA_LOGIN_ALLOWLIST` | the secret `STAGING_LOGIN_ALLOWLIST` (empty while unset) | Who may sign in: GitHub numeric ids separated by commas, or `*`. Any other entry that is not a number, or is above 9223372036854775807, stops the server at start. Unset means nobody; guests still play. |
 | `LAMBDARIA_OWNERS` | the secret `STAGING_OWNERS` (empty while unset) | The owners in moderation (M9): GitHub numeric ids separated by commas. `*` is refused, and any entry that is not a number, or is above 9223372036854775807, stops the server at start. Unset means nobody is an owner. |
+| `LAMBDARIA_HOLD_KEYS` | the secret `STAGING_HOLD_KEYS` (empty while unset) | **A secret.** The keys that encrypt held reports (ADR 054): 64 hex digits each, separated by commas. The first encrypts, all of them decrypt. Anything else stops the server at start, with a message that does not show the value. Unset: no report can be held or opened (503 `no_hold_key`); the rest works. |
 | `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
 | `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON` | unset (on) | Whether a new account must also finish one chapter before it may chat, the lesson half of the wait (spec 9, ADR 025 note of 2026-12-07). Unset, empty or `1`: on; `0`: off; anything else stops the server at start. An account with a stored chat message counts as done. Staging keeps it on, so the rule is tested there too; it is set to `0` only if the owner asks. |
 | `LAMBDARIA_REVIEW_DAY_SECS` | unset | Seconds in one "day" of the spaced-review ladder of 3, 7, 30 and 90 days (ADR 031). Unset: 86 400 (24 h); `0` is refused. Only for local QA, to see a finished master become due in minutes. |

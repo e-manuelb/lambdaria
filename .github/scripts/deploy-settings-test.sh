@@ -70,6 +70,7 @@ valid=(
   STAGING_GITHUB_CLIENT_SECRET=abc123
   STAGING_LOGIN_ALLOWLIST='*'
   STAGING_OWNERS=1
+  STAGING_HOLD_KEYS="$(printf '5e%.0s' {1..32})"
   STAGING_ORIGIN_CERT=cert
   STAGING_ORIGIN_KEY=key
   STAGING_R2_ACCOUNT_ID=abc123
@@ -122,6 +123,10 @@ check "bad R2 secret key: nothing sent" fail STAGING_R2_SECRET_ACCESS_KEY=$'a\nb
 check "bad R2 bucket: nothing sent" fail STAGING_R2_BUCKET=Upper_Case
 check "bad login allowlist: nothing sent" fail STAGING_LOGIN_ALLOWLIST=name
 check "too large owner id: nothing sent" fail STAGING_OWNERS=9223372036854775808
+check "no hold key is accepted" pass STAGING_HOLD_KEYS=
+check "two hold keys are accepted" pass STAGING_HOLD_KEYS="$(printf '5e%.0s' {1..32}), $(printf 'A7%.0s' {1..32})"
+check "short hold key: nothing sent" fail STAGING_HOLD_KEYS="$(printf '5e%.0s' {1..31})"
+check "hold key that is not hex: nothing sent" fail STAGING_HOLD_KEYS="$(printf 'zz%.0s' {1..32})"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures failure(s)"

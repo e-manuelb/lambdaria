@@ -1,0 +1,131 @@
+# 054. A held report is sealed in a table of its own
+
+- **Status:** Accepted (the first five points decided by the owner on 2026-12-22; the rest by the Tech Lead's delegation, open to the owner's review)
+- **Date:** 2026-12-23
+
+## Context
+
+A serious report, first of all one about a child's safety, may be needed after its usual period, by the authorities. ADR 048 lets the owner hold it, but left a gap: a held report was lost when its reporter deleted their account.
+
+The owner decided:
+
+- a held report stays until **the owner** releases it, even if the reporter or the reported player deletes their account;
+- it is encrypted at rest, with a key kept outside the database and the repository;
+- it keeps no link to the id of a deleted account;
+- only the owner opens it, not a moderator;
+- the privacy policy says so.
+
+## Decision
+
+### Where it is
+
+Migration 0020 adds the table `held_reports`: one row per held report, with the sealed content and **no foreign key to `reports`**. The report's own row stays in `reports`, emptied of its content, with `held_at` set.
+
+- The empty row keeps working what counts reports: the limit per hour, the reporter's dismissed reports, the outcome, the links from sanctions and from the history. The purge skips it.
+- The separate table is what protects the content. When the reporter deletes their account the row in `reports` goes, as every report they made, and the sealed one stays. It is also what an older server cannot delete (see "Rollback").
+
+### What is sealed
+
+| Sealed | Why |
+|---|---|
+| What the reporter wrote, the text of every copied line | They are the content. |
+| The senders', the reporter's and the reported player's display names, as they were at the hold | Part of the evidence: without them nobody could tell who said what once an account is gone. **So a nickname outlives its account here, on purpose.** |
+| The room and the category | They say what the report is about. |
+| When each line was sent, and which one was reported | To read the copy as it was. |
+
+| In the clear | Why |
+|---|---|
+| The report's number, when it was made and held, its status | To list and to release it without opening it. No content. |
+| The reporter's and the reported player's account ids | To show the reported player's sanctions while the account exists. `ON DELETE SET NULL`: they go with the account. |
+| In the emptied copy: message ids, times and the senders' account ids | So that a release puts each line back with its sender. The ids go with their account, as before. |
+
+**No account id is ever sealed:** nothing could remove it from there when the account is deleted.
+
+### When
+
+Holding is one transaction: it locks the accounts, then the report; writes the sealed row; and in the same transaction empties the plain copy: `details`, `category` and `room` in `reports`, and `text` in `report_messages`. Either all of it is stored or none.
+
+What stays elsewhere, for a while:
+
+- the ordinary chat messages the report copied, until their own 30 days or their author's deletion;
+- backups made before the hold, until they are 30 days old;
+- inside PostgreSQL's files, the old versions of the rows until its vacuum, and its write-ahead log until it is reused.
+
+### How it is sealed
+
+- **AES-256-GCM from `ring`**, a maintained library that is already in the build (it does the TLS towards GitHub). It both hides the content and detects any change to it. No new crate.
+- **A fresh random 96-bit nonce** for each seal, stored next to it. At a few reports, two equal ones will not happen; the limit for random nonces is billions of seals with one key.
+- **The report's number is the associated data**, with a fixed text and a version: content moved to another report does not open.
+- **The key's id is stored next to it.** It is the start of a SHA-256 of the key, with a fixed text of its own; it says nothing about a random 256-bit key.
+- **The length still shows.** Whoever has the database can see how long the content is, and that a report is held.
+
+### The key
+
+`LAMBDARIA_HOLD_KEYS`: one or more keys of 32 random bytes in hex, separated by commas. The **first** seals; every one of them opens. To change the key, put the new one in front and keep the old one (docs/deploy.md).
+
+- **No key:** the server starts and everything else works. Holding, opening, and releasing back to a reporter's list answer 503 `no_hold_key`. Nothing is marked as held without being sealed.
+- **A malformed value** stops the server at start, as with the other settings. The message names the variable and never the value.
+- **If every copy of the key is lost,** what was sealed with it can never be read again. That is what the encryption is for. The owner therefore keeps a copy outside the VM and GitHub.
+- **The key is not protected from the server itself.** Someone who controls the VM can read it from the server's environment. The encryption protects the database, its backups and any copy of them.
+
+### Opening
+
+`GET /mod/reports/{id}` opens a held report for the owner and writes a `viewed` row in the history **each time**, not only the first. If its key is missing (503 `no_hold_key`), or the content does not open (500 `cannot_open`: damaged, or moved), nothing is deleted or recorded, and it can be tried again.
+
+To a moderator a held report does not exist: not in the queue, and 404 by number. Holding, releasing and the list of held reports are 403 for them, whatever the number.
+
+### Finding and deciding
+
+- The queue (`GET /mod/reports`) leaves held reports out, for everyone. The owner has a list of their own: `GET /mod/reports/held`, oldest first, with number, dates and status.
+- A held report **cannot be decided** (409 `held`): the owner releases it first. A report that was already decided can be held; it keeps its decision.
+
+### Releasing
+
+`POST /mod/reports/{id}/release` puts the content back and deletes the sealed copy, in one transaction. The report's date did not change, so its normal period applies: if it has passed, the next purge takes the report.
+
+If the reporter's account is gone, so is the row in `reports`, and their right to deletion applies again: releasing deletes the report. That needs no key, since nothing is read.
+
+| Case | Hold | Release |
+|---|---|---|
+| Unknown number, or already purged | 404 `not_found` | 404 `not_found` |
+| Not held | 204 | 409 `not_held` |
+| Held | 409 `already_held` | 204 |
+| Past its period, not purged yet | 204 | 204, and the next purge takes it |
+
+### What a player sees
+
+No answer to a player says that a report is held. In the list of their own reports and in the data copy, the row looks like a report made without details, from an unknown place, and it leaves the data copy at the end of its usual period as every other does.
+
+**A limit, stated plainly:** a reporter who remembers what they wrote may notice, during those 30 days, that the text is missing. The alternatives tell more: a report that vanishes is a louder sign, and showing the text would need the plain copy, or opening the seal for someone who is not the owner.
+
+### Rollback
+
+Migration 0020 only adds a table. A server from before it knows nothing about holding, and during a rollback:
+
+- its purge deletes the emptied row after 30 days, and a reporter's deletion takes it too. **The sealed content survives both,** and stays in the owner's list when the new server is back. PostgreSQL itself empties the links to deleted accounts, whatever the server's version;
+- it shows the emptied row to moderators, without content, and they can decide it. The decision stays;
+- nobody can open, hold or release;
+- a report whose emptied row its purge took is past its period: releasing it later deletes it.
+
+Alternatives that lost:
+
+- **The sealed content in columns of `reports`.** An older server's purge, and any deletion of the reporter, would take it.
+- **Moving the report out of `reports` completely.** The limit per hour, the count of dismissed reports and the links of sanctions would all change at a hold, and each would have to learn about it.
+- **The key in `server_keys`.** It would be in the same database, and the same backup, as what it protects.
+- **PostgreSQL's `pgcrypto`.** The key would travel in each query, where a log could keep it.
+
+**This closes the known gap of ADR 048** and amends its child-safety line. **It amends ADR 028:** a report the account filed goes with it, except the sealed copy of a held one.
+
+## Consequences
+
+- **Rule:** nothing but the owner's `GET` opens a seal, and nothing opened is logged. The type that holds it has no `Debug`.
+- **Rule:** new code that reads `reports` or `report_messages` decides what a held row means there. New content columns of a report are sealed and emptied too.
+- **After restoring a backup** from before a hold, the report is back in the clear and not held: the owner holds it again (docs/deploy.md).
+- With a lost key, a held report whose reporter still has an account can be neither read nor released. It stays, sealed.
+- There is no screen yet; it comes with the panel (M9 plan).
+
+## Links
+
+- [M9 plan](../superpowers/plans/m9-moderation-privacy.md), Task 7B.
+- [ADR 022](022-postgresql-and-migrations.md), [ADR 028](028-personal-data-export-deletion.md), [ADR 046](046-moderation-roles.md), [ADR 048](048-moderation-evidence-retention.md).
+- Code: `crates/server/src/moderation/{holding,seal}.rs`, `crates/server/migrations/0020_held_reports.sql`.
