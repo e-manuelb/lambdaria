@@ -1,14 +1,19 @@
 //! The length-bias gate of `check-quiz`: a player must not be able to guess
 //! the right option by its length. Per island and language, the right option
-//! may be the longest one in at most 45% of the items, and the shortest one
-//! in at most 45%.
+//! may be the longest one in at most 45% of the items, the shortest one in at
+//! most 45%, and one of middle length in at most 45%.
+//!
+//! The three are shares of one whole. Sort an item's options by length,
+//! breaking ties at random: the right one ends up first, last or in between,
+//! with chances that add up to 1.
 //!
 //! An island is measured once per track, on the items a player of that track
 //! is asked, and judged by its worst track (ADR 035).
 //!
 //! An island that was already over is recorded in
-//! `lambdaria-quiz/checks/length-bias-baseline.toml` and fails when it gets
-//! worse than its value. Nothing here prints or stores an option or an item id: only
+//! `lambdaria-quiz/checks/length-bias-baseline.toml` (longest and shortest) or
+//! `length-middle-baseline.toml` (middle) and fails when it gets worse than
+//! its value. Nothing here prints or stores an option or an item id: only
 //! islands, languages, counts and percentages.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,8 +30,12 @@ use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{ContentTree, read_file, toml_error};
 use crate::quiz::{QuizMaster, QuizTree, TrackText};
 
-/// Where the baseline lives, relative to the `lambdaria-quiz` root.
+/// Where the longest and shortest baseline lives, relative to the
+/// `lambdaria-quiz` root.
 pub const BIAS_BASELINE: &str = "checks/length-bias-baseline.toml";
+/// Where the middle baseline lives. It is a file of its own because a tool
+/// that does not know the middle direction rejects it in the file above.
+pub const MIDDLE_BASELINE: &str = "checks/length-middle-baseline.toml";
 
 /// The limit, in percent. Exactly this much passes.
 const LIMIT_PERCENT: u64 = 45;
@@ -39,17 +48,38 @@ const MIN_OPTIONS: usize = 3;
 /// whole numbers and "exactly 45%" needs no floating point.
 const ITEM: u64 = 27_720;
 
-/// Which end of the lengths the right option sits at.
+/// Where the right option sits among the lengths.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
     Longest,
     Shortest,
+    Middle,
 }
 
 impl Direction {
-    const ALL: [Direction; 2] = [Direction::Longest, Direction::Shortest];
+    const ALL: [Direction; 3] = [Direction::Longest, Direction::Shortest, Direction::Middle];
 }
+
+/// One baseline file and the directions it may hold.
+struct BaselineSpec {
+    path: &'static str,
+    directions: &'static [Direction],
+    header: &'static str,
+}
+
+const BASELINES: [BaselineSpec; 2] = [
+    BaselineSpec {
+        path: BIAS_BASELINE,
+        directions: &[Direction::Longest, Direction::Shortest],
+        header: HEADER,
+    },
+    BaselineSpec {
+        path: MIDDLE_BASELINE,
+        directions: &[Direction::Middle],
+        header: MIDDLE_HEADER,
+    },
+];
 
 // Book ch. 10 (traits): implementing `Display` lets `{direction}` in a
 // format string print the word the baseline file uses.
@@ -58,6 +88,7 @@ impl fmt::Display for Direction {
         f.write_str(match self {
             Direction::Longest => "longest",
             Direction::Shortest => "shortest",
+            Direction::Middle => "middle",
         })
     }
 }
@@ -95,6 +126,7 @@ pub struct Measure {
     /// In units of `ITEM`.
     longest: u64,
     shortest: u64,
+    middle: u64,
 }
 
 impl Measure {
@@ -103,10 +135,16 @@ impl Measure {
         self.longest as f64 / ITEM as f64
     }
 
+    /// How many items have the right option at a middle length, ties shared.
+    pub fn middle_count(&self) -> f64 {
+        self.middle as f64 / ITEM as f64
+    }
+
     fn units(&self, direction: Direction) -> u64 {
         match direction {
             Direction::Longest => self.longest,
             Direction::Shortest => self.shortest,
+            Direction::Middle => self.middle,
         }
     }
 
@@ -145,8 +183,13 @@ impl Measure {
             }
             _ => 0,
         };
-        self.longest += share(lengths.iter().max());
-        self.shortest += share(lengths.iter().min());
+        let longest = share(lengths.iter().max());
+        let shortest = share(lengths.iter().min());
+        self.longest += longest;
+        self.shortest += shortest;
+        // What the two ends did not take. It cannot go below zero: with all
+        // `n >= 3` options tied, each end takes `ITEM / n`.
+        self.middle += ITEM - longest - shortest;
     }
 }
 
@@ -234,6 +277,7 @@ pub fn measure(quiz: &QuizTree, chapters: &ChapterTracks) -> Vec<Measure> {
                     items: 0,
                     longest: 0,
                     shortest: 0,
+                    middle: 0,
                 };
                 for master in &masters {
                     add_master(&mut measure, master, chapters);
@@ -292,11 +336,11 @@ struct BaselineFile {
     islands: Vec<Entry>,
 }
 
-/// Reads the baseline; `None` when the quiz has no such file.
+/// Reads one baseline file; `None` when the quiz has no such file.
 // Book ch. 9 (error handling): `Result<Option<_>, _>` keeps the three cases
 // apart: a baseline, no file at all, and a file that cannot be used.
-fn load(quiz_dir: &Path) -> Result<Option<BaselineFile>, ContentError> {
-    let path = quiz_dir.join(BIAS_BASELINE);
+fn load(quiz_dir: &Path, file: &str) -> Result<Option<BaselineFile>, ContentError> {
+    let path = quiz_dir.join(file);
     if !path.exists() {
         return Ok(None);
     }
@@ -324,8 +368,13 @@ fn percent(hundredths: u64) -> String {
 }
 
 fn describe(measure: &Measure, direction: Direction) -> String {
+    let place = match direction {
+        Direction::Longest => "the longest",
+        Direction::Shortest => "the shortest",
+        Direction::Middle => "of middle length",
+    };
     format!(
-        "length bias: {} ({}): the right option is the {direction} in {} of {} items ({}%){}",
+        "length bias: {} ({}): the right option is {place} in {} of {} items ({}%){}",
         measure.island,
         measure.lang,
         count(measure.units(direction)),
@@ -339,39 +388,55 @@ fn describe(measure: &Measure, direction: Direction) -> String {
 /// worse than recorded, and every baseline entry must still be needed.
 pub fn check(quiz: &QuizTree, chapters: &ChapterTracks) -> Report {
     let mut report = Report::default();
-    let path = quiz.root.join(BIAS_BASELINE);
-    let baseline = match load(&quiz.root) {
-        Ok(baseline) => baseline.unwrap_or_default(),
-        Err(error) => {
-            report.errors.push(error);
-            return report;
+    let mut baselines = Vec::new();
+    for spec in &BASELINES {
+        match load(&quiz.root, spec.path) {
+            Ok(file) => baselines.push((spec, file.unwrap_or_default())),
+            Err(error) => report.errors.push(error),
         }
-    };
+    }
+    // A file that cannot be read would turn its entries into new findings.
+    if !report.errors.is_empty() {
+        return report;
+    }
     // Book ch. 10 (lifetimes): `allowed` borrows island names from both the
-    // baseline and the measures, so both are bound before it to outlive it.
+    // baselines and the measures, so both are bound before it to outlive it.
     let measures = measure(quiz, chapters);
     let mut allowed = BTreeMap::new();
-    for entry in &baseline.islands {
-        let id = format!("{} ({}) {}", entry.island, entry.lang, entry.direction);
-        // A value the writer can never produce was typed by hand.
-        if !(LIMIT_PERCENT * 100 + 1..=10_000).contains(&entry.hundredths()) {
-            report.error(
-                &path,
-                None,
-                ErrorKind::Structure(format!(
-                    "length-bias baseline entry {id}: its value must be above {LIMIT_PERCENT} and at most 100"
-                )),
-            );
-        }
-        if allowed.insert(entry.key(), entry.hundredths()).is_some() {
-            report.error(
-                &path,
-                None,
-                ErrorKind::Duplicate {
-                    what: "length-bias baseline entry",
-                    id,
-                },
-            );
+    for (spec, baseline) in &baselines {
+        let path = quiz.root.join(spec.path);
+        for entry in &baseline.islands {
+            let id = format!("{} ({}) {}", entry.island, entry.lang, entry.direction);
+            if !spec.directions.contains(&entry.direction) {
+                report.error(
+                    &path,
+                    None,
+                    ErrorKind::Structure(format!(
+                        "length-bias baseline entry {id}: this direction belongs in the other baseline file"
+                    )),
+                );
+                continue;
+            }
+            // A value the writer can never produce was typed by hand.
+            if !(LIMIT_PERCENT * 100 + 1..=10_000).contains(&entry.hundredths()) {
+                report.error(
+                    &path,
+                    None,
+                    ErrorKind::Structure(format!(
+                        "length-bias baseline entry {id}: its value must be above {LIMIT_PERCENT} and at most 100"
+                    )),
+                );
+            }
+            if allowed.insert(entry.key(), entry.hundredths()).is_some() {
+                report.error(
+                    &path,
+                    None,
+                    ErrorKind::Duplicate {
+                        what: "length-bias baseline entry",
+                        id,
+                    },
+                );
+            }
         }
     }
     for (key, measure) in worst_over(&measures) {
@@ -393,7 +458,7 @@ pub fn check(quiz: &QuizTree, chapters: &ChapterTracks) -> Report {
                 ErrorKind::Structure(format!("{what}; the baseline allows {}%", percent(limit))),
             ),
             Some(limit) if now < limit => report.warning(
-                &path,
+                quiz.root.join(file_of(direction)),
                 None,
                 ErrorKind::Structure(format!(
                     "{what}; its baseline value {}% can be lowered",
@@ -405,7 +470,7 @@ pub fn check(quiz: &QuizTree, chapters: &ChapterTracks) -> Report {
     }
     for (island, lang, direction) in allowed.into_keys() {
         report.error(
-            &path,
+            quiz.root.join(file_of(direction)),
             None,
             ErrorKind::Structure(format!(
                 "stale length-bias baseline entry: {island} ({lang}) {direction} is no longer over the limit; remove it"
@@ -415,36 +480,56 @@ pub fn check(quiz: &QuizTree, chapters: &ChapterTracks) -> Report {
     report
 }
 
-/// `check-quiz --write-bias-baseline`. With no file yet, records every island
-/// over the limit. With a file, it only removes entries and lowers values: a
-/// new island never enters, and a value never goes up. Returns the number of
-/// entries written.
-pub fn write_baseline(quiz: &QuizTree, chapters: &ChapterTracks) -> Result<usize, ContentError> {
-    let old = load(&quiz.root)?;
-    let mut text = HEADER.to_string();
-    let mut written = 0;
-    let measures = measure(quiz, chapters);
-    for (key, measure) in worst_over(&measures) {
-        let (island, lang, direction) = key;
-        let now = measure.hundredths(direction);
-        let value = match &old {
-            None => now,
-            Some(old) => match old.islands.iter().find(|entry| entry.key() == key) {
-                Some(entry) => now.min(entry.hundredths()),
-                None => continue,
-            },
-        };
-        text.push_str(&format!(
-            "\n[[islands]]\nisland = \"{island}\"\nlang = \"{lang}\"\ndirection = \"{direction}\"\npercent = {}\n",
-            percent(value),
-        ));
-        written += 1;
+/// The baseline file that records `direction`.
+fn file_of(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Longest | Direction::Shortest => BIAS_BASELINE,
+        Direction::Middle => MIDDLE_BASELINE,
     }
-    let path = quiz.root.join(BIAS_BASELINE);
-    let io_error =
-        |err: std::io::Error| ContentError::new(&path, None, ErrorKind::Io(err.to_string()));
-    std::fs::create_dir_all(quiz.root.join("checks")).map_err(io_error)?;
-    std::fs::write(&path, text).map_err(io_error)?;
+}
+
+/// `check-quiz --write-bias-baseline`. A baseline file that does not exist yet
+/// records every island over its limit. One that exists only loses entries and
+/// gets lower values: a new island never enters, and a value never goes up.
+/// Returns the number of entries written to both files.
+pub fn write_baseline(quiz: &QuizTree, chapters: &ChapterTracks) -> Result<usize, ContentError> {
+    // Both are read before either is written, so a broken file changes nothing.
+    // Book ch. 13 (iterators): `collect` into a `Result` stops at the first
+    // error.
+    let olds = BASELINES
+        .iter()
+        .map(|spec| load(&quiz.root, spec.path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let measures = measure(quiz, chapters);
+    let worst = worst_over(&measures);
+    let mut written = 0;
+    for (spec, old) in BASELINES.iter().zip(olds) {
+        let mut text = spec.header.to_string();
+        for (&key, measure) in &worst {
+            let (island, lang, direction) = key;
+            if !spec.directions.contains(&direction) {
+                continue;
+            }
+            let now = measure.hundredths(direction);
+            let value = match &old {
+                None => now,
+                Some(old) => match old.islands.iter().find(|entry| entry.key() == key) {
+                    Some(entry) => now.min(entry.hundredths()),
+                    None => continue,
+                },
+            };
+            text.push_str(&format!(
+                "\n[[islands]]\nisland = \"{island}\"\nlang = \"{lang}\"\ndirection = \"{direction}\"\npercent = {}\n",
+                percent(value),
+            ));
+            written += 1;
+        }
+        let path = quiz.root.join(spec.path);
+        let io_error =
+            |err: std::io::Error| ContentError::new(&path, None, ErrorKind::Io(err.to_string()));
+        std::fs::create_dir_all(quiz.root.join("checks")).map_err(io_error)?;
+        std::fs::write(&path, text).map_err(io_error)?;
+    }
     Ok(written)
 }
 
@@ -454,6 +539,16 @@ const HEADER: &str = "\
 # fails when an island gets worse than its value. The writer only lowers
 # values and never adds an island once this file exists; review any change
 # made to it by hand.
+#
+# Written by `lambdaria-content check-quiz --write-bias-baseline`.
+";
+
+const MIDDLE_HEADER: &str = "\
+# Islands whose right option was already of middle length, neither the longest
+# nor the shortest, in more than 45% of the items, as the worst track sees
+# them. `check-quiz` fails when an island gets worse than its value. The writer
+# only lowers values and never adds an island once this file exists; review any
+# change made to it by hand.
 #
 # Written by `lambdaria-content check-quiz --write-bias-baseline`.
 ";

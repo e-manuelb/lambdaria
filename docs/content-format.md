@@ -1099,7 +1099,8 @@ lambdaria-quiz/
 │       └── en.toml
 ├── checks/
 │   ├── length-baseline.toml      known Atlas length findings (ADR 017)
-│   ├── length-bias-baseline.toml islands over the length-bias limit
+│   ├── length-bias-baseline.toml islands over the longest or shortest limit
+│   ├── length-middle-baseline.toml islands over the middle-length limit
 │   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
 ├── import/
 │   └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
@@ -1333,22 +1334,30 @@ length. Per island (`<track>/<island>`) and per language:
 - an item is a chapter question with options, or an incident, with at least 3
   options. Bug questions, traps and boss items are not counted;
 - the right option may be the longest (counted in characters) in at most 45%
-  of the items, and the shortest in at most 45%; exactly 45% passes;
+  of the items, the shortest in at most 45%, and one of middle length
+  (neither) in at most 45%; exactly 45% passes;
 - when `n` options tie for the longest or shortest and the right one is among
-  them, the item counts as `1/n`;
+  them, the item counts as `1/n` for that end;
+- the middle gets the rest of the item, `1 - longest - shortest`, so the three
+  shares always add up to 1: two options tied for longest, one of them right,
+  give 1/2 longest and 1/2 middle; with all `n` options tied it is `1/n`,
+  `1/n` and `(n - 2)/n`;
 - a track that sees fewer than 20 items in the island is not judged.
 
 The output names the island, language, count, percentage and, when it is not
 Java's view, the track. The staging import (`import-check`) does not run this
 gate, so it never stops a deploy.
 
-`checks/length-bias-baseline.toml` records the islands already over the limit:
+Two files record the islands already over the limit:
+`checks/length-bias-baseline.toml` for `longest` and `shortest`, and
+`checks/length-middle-baseline.toml` for `middle`. An entry in the wrong file
+fails. Both have this form:
 
 ```toml
 [[islands]]
 island = "core/networking"
 lang = "pt"
-direction = "longest"   # or "shortest"
+direction = "longest"   # or "shortest"; "middle" in the other file
 percent = 52.39         # the worst track's value (rounded up)
 ```
 
@@ -1358,8 +1367,8 @@ needed is stale and fails, and so does a repeated entry or a value outside
 45 to 100.
 
 `lambdaria-content check-quiz --content <dir> --quiz <dir>
---write-bias-baseline` creates the file. Once it exists, the same command only
-removes entries and lowers values. `check-quiz` cannot tell a hand edit that
+--write-bias-baseline` creates the files. Once a file exists, the same command
+only removes entries from it and lowers its values. `check-quiz` cannot tell a hand edit that
 adds an island or raises a value from a recorded one: that values only go down
 and that no new island enters is up to the review of the quiz diff.
 

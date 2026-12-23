@@ -67,7 +67,7 @@ const USAGE: &str = "usage:
                                                  --write-baseline first records every current gap
                                                  finding in <quiz>/checks/gaps-baseline.toml.
                                                  --write-bias-baseline first writes the length-bias
-                                                 baseline (once it exists, this only removes or lowers)
+                                                 baselines (once one exists, this only removes or lowers)
   lambdaria-content import-check --content <dir> --quiz <dir>
                                                  run the server import's checks on the pair, without a
                                                  database; quiz-only masters and bosses are skipped
