@@ -260,6 +260,15 @@ pub fn ChatPanel(
             }
         });
     };
+    // The gate counts your messages that have no answer yet: the ones the
+    // room heard come through the log.
+    Effect::new(move |_| {
+        log.track();
+        // Nothing on the screen follows either, so nobody is woken.
+        if let Some(answers) = log.try_update_untracked(ChatLog::take_answers) {
+            gate.update_untracked(|g| g.on_answers(answers));
+        }
+    });
     // A message the server refused goes back into the field, unless the
     // player already typed something new.
     Effect::new(move |_| {
@@ -267,13 +276,11 @@ pub fn ChatPanel(
         // wake it again (`update_untracked`).
         gate.track();
         let mut back = None;
-        gate.update_untracked(|g| back = g.take_restore());
-        if let Some(text) = back
-            && draft.with_untracked(String::is_empty)
-        {
-            draft.set(text);
+        draft.with_untracked(|d| gate.update_untracked(|g| back = g.take_restore(d)));
+        if let Some(back) = back {
+            draft.set(back.text);
             // Sending left the field: come back, to try again.
-            if wide.get_untracked() {
+            if back.focus && wide.get_untracked() {
                 focus_field();
             }
         }

@@ -66,6 +66,18 @@ pub struct ChatLog {
     /// later `Hidden` takes that player's lines out of it too.
     read_upto: u64,
     next_key: u64,
+    answers: Answers,
+}
+
+/// What the log heard about your own messages since the last
+/// [`ChatLog::take_answers`], for [`Gate::on_answers`].
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Answers {
+    /// Your messages that the room heard.
+    pub said: usize,
+    /// This is another connection: what the last one sent has no answer
+    /// any more.
+    pub reconnected: bool,
 }
 
 impl ChatLog {
@@ -86,6 +98,16 @@ impl ChatLog {
                 self.lines.clear();
                 self.hidden.clear();
                 self.read_upto = self.next_key;
+                // A door keeps your id and the messages on their way; a new
+                // connection gets a new one. (A server that restarted may
+                // give the same again: then an unanswered message stays
+                // counted, and refused texts do not come back.)
+                if self.you != Some(*you) {
+                    self.answers = Answers {
+                        said: 0,
+                        reconnected: true,
+                    };
+                }
                 self.you = Some(*you);
                 self.room = Some(room.clone());
                 // Book ch. 13 (iterators): `map` turns each player into a
@@ -109,6 +131,7 @@ impl ChatLog {
                     return;
                 };
                 let mine = self.you == Some(*id);
+                self.answers.said += usize::from(mine);
                 let kind = LineKind::Said {
                     msg: *msg,
                     name,
@@ -139,6 +162,12 @@ impl ChatLog {
         if self.open {
             self.read_upto = self.next_key;
         }
+    }
+
+    /// The answers to your messages since the last call.
+    pub fn take_answers(&mut self) -> Answers {
+        // `mem::take` moves the value out and leaves an empty one behind.
+        std::mem::take(&mut self.answers)
     }
 
     /// The lines to show, oldest first. Lines of a player you do not hear
@@ -304,15 +333,27 @@ pub struct Gate {
     not_sent: bool,
     /// How many notes were asked for so far (`Gate::notes`).
     notes: u64,
-    /// The last text sent, until the next one: if the server refuses it,
-    /// it goes back into the field instead of being lost.
+    /// The last text sent: if the server refuses it, it goes back into the
+    /// field instead of being lost (`Gate::on_refused` says when).
     sent: Option<String>,
+    /// How many messages went out and have no answer yet.
+    unanswered: usize,
     /// A refused text waiting to go back into the field.
-    restore: Option<String>,
+    restore: Option<Restore>,
     /// A message was refused: your own typing dots must go now, as when
     /// the field is cleared (board row 247), since no `Said` will come to
     /// replace them.
     stop_typing: bool,
+}
+
+/// A refused text on its way back into the field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restore {
+    pub text: String,
+    /// Whether the field takes the keys again, to try at once. Not after
+    /// `NotSent`: it may come seconds later, when the player walks again, and
+    /// the keys would type into the chat.
+    pub focus: bool,
 }
 
 impl Default for Gate {
@@ -326,6 +367,7 @@ impl Default for Gate {
             not_sent: false,
             notes: 0,
             sent: None,
+            unanswered: 0,
             restore: None,
             stop_typing: false,
         }
@@ -342,9 +384,30 @@ impl Gate {
         self.access = access;
     }
 
-    /// The server refused your last message at `now` (unix seconds).
+    /// Your messages that the room heard, or a new connection.
+    pub fn on_answers(&mut self, answers: Answers) {
+        if answers.reconnected {
+            self.unanswered = 0;
+        }
+        self.unanswered = self.unanswered.saturating_sub(answers.said);
+    }
+
+    /// The server refused one of your messages at `now` (unix seconds).
+    ///
+    /// It does not say which. A refusal comes straight from the connection
+    /// and a `Said` through the room, so the refusal of a second message can
+    /// overtake the `Said` of the first. Refusals keep their order among
+    /// themselves, though, so when this one answers the only message left, it
+    /// is about the last text. Only then does the text go back: with more on
+    /// their way it could be one that the others heard, and be sent twice.
     pub fn on_refused(&mut self, reason: ChatRefusal, now: u64) {
         self.stop_typing = true;
+        // Book ch. 6 (`Option`): `take_if` empties the option only when the
+        // closure says so.
+        let only = self.unanswered == 1;
+        let refused = self.sent.take_if(|_| only);
+        self.unanswered = self.unanswered.saturating_sub(1);
+        let restore = |focus| refused.map(|text| Restore { text, focus });
         match reason {
             ChatRefusal::Guest => self.access = ChatAccess::Guest,
             ChatRefusal::NewAccount { opens_at } => {
@@ -367,17 +430,17 @@ impl Gate {
             ChatRefusal::SlowDown { retry_after_secs } => {
                 self.slow_until = now.saturating_add(u64::from(retry_after_secs));
                 self.notes += 1;
-                self.restore = self.sent.take();
+                self.restore = restore(true);
             }
             ChatRefusal::Invalid => {
                 self.invalid = true;
                 self.notes += 1;
-                self.restore = self.sent.take();
+                self.restore = restore(true);
             }
             ChatRefusal::NotSent => {
                 self.not_sent = true;
                 self.notes += 1;
-                self.restore = self.sent.take();
+                self.restore = restore(false);
             }
         }
     }
@@ -396,11 +459,14 @@ impl Gate {
         std::mem::replace(&mut self.stop_typing, false)
     }
 
-    /// The text of a refused message, once, to put back into the field.
-    pub fn take_restore(&mut self) -> Option<String> {
+    /// The text of a refused message, once, to put back into the field that
+    /// now holds `draft`. What the player typed meanwhile is never
+    /// overwritten: the refused text is dropped then, and the note alone says
+    /// that it was not sent.
+    pub fn take_restore(&mut self, draft: &str) -> Option<Restore> {
         // Book ch. 6 (`Option`): `take` moves the value out and leaves
         // `None` behind.
-        self.restore.take()
+        self.restore.take().filter(|_| draft.is_empty())
     }
 
     /// What the field shows at `now` (unix seconds). Counts down by
@@ -461,6 +527,7 @@ impl Gate {
                 self.edited();
                 let text = text.into_string();
                 self.sent = Some(text.clone());
+                self.unanswered += 1;
                 Some(ClientMsg::Say { text })
             }
             Err(ChatTextError::TooLong) => {
@@ -587,6 +654,11 @@ mod tests {
                 LineKind::Arrived { name } => format!("+{name}"),
             })
             .collect()
+    }
+
+    fn back(text: &str, focus: bool) -> Option<Restore> {
+        let text = text.to_string();
+        Some(Restore { text, focus })
     }
 
     /// Board row 247: a refused message stops your own typing dots at
@@ -815,7 +887,7 @@ mod tests {
         assert!(!gate.field(now).can_send());
         assert_eq!(gate.send("oi", now + 1), None);
         assert_eq!(gate.field(now + 4), Field::SlowDown { seconds: 1 });
-        assert_eq!(gate.take_restore(), None, "nothing was sent");
+        assert_eq!(gate.take_restore(""), None, "nothing was sent");
         // A message the server refuses for going too fast goes back into
         // the field, once.
         let mut gate = Gate::default();
@@ -826,8 +898,8 @@ mod tests {
             },
             now,
         );
-        assert_eq!(gate.take_restore().as_deref(), Some("e mais uma coisa"));
-        assert_eq!(gate.take_restore(), None);
+        assert_eq!(gate.take_restore(""), back("e mais uma coisa", true));
+        assert_eq!(gate.take_restore(""), None);
         assert_eq!(gate.field(now + 5), Field::Write);
         assert_eq!(
             gate.send("oi", now + 5),
@@ -898,10 +970,119 @@ mod tests {
             gate.on_refused(ChatRefusal::NotSent, 0);
             assert_eq!((gate.field(0), gate.notes()), (Field::NotSent, n));
             assert!(gate.field(0).has_input() && gate.field(0).can_send());
-            assert_eq!(gate.take_restore().as_deref(), Some("oi"));
+            // Without the focus: the player may be walking by now.
+            assert_eq!(gate.take_restore(""), back("oi", false));
         }
         gate.edited();
         assert_eq!(gate.field(0), Field::Write);
+    }
+
+    /// What the player typed meanwhile stays, and the refused text does not
+    /// come back later either.
+    #[test]
+    fn a_new_draft_is_never_overwritten() {
+        let mut gate = Gate::default();
+        assert!(gate.send("oi", 0).is_some());
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore("tudo b"), None);
+        assert_eq!(gate.field(0), Field::NotSent, "the note still says it");
+        assert_eq!(gate.take_restore(""), None);
+    }
+
+    /// Two messages on their way: the first refusal may be about either (the
+    /// `Said` of the first one can come after it), so no text comes back.
+    #[test]
+    fn a_refusal_that_may_be_about_two_messages_restores_nothing() {
+        let mut log = ChatLog::new(true);
+        let mut gate = Gate::default();
+        log.apply(&welcome(RoomKind::Plaza));
+        gate.on_answers(log.take_answers());
+
+        // "a" stored, "b" refused, and the refusal first.
+        assert!(gate.send("a", 0).is_some());
+        assert!(gate.send("b", 0).is_some());
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.field(0), Field::NotSent, "the note comes");
+        assert_eq!(gate.take_restore(""), None);
+        log.apply(&said(1, 7, "a"));
+        gate.on_answers(log.take_answers());
+
+        // Both answered: the next one is alone again. The server masks words,
+        // so its `Said` need not have the text that was sent.
+        assert!(gate.send("c", 0).is_some());
+        assert!(gate.send("d", 0).is_some());
+        log.apply(&said(2, 8, "c"));
+        gate.on_answers(log.take_answers());
+        log.apply(&said(1, 9, "*"));
+        gate.on_answers(log.take_answers());
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore(""), back("d", false));
+
+        // Both refused: the second refusal is about the last text.
+        assert!(gate.send("e", 0).is_some());
+        assert!(gate.send("f", 0).is_some());
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore(""), None);
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore(""), back("f", false));
+
+        // Heard, then a refusal that is not about it.
+        assert!(gate.send("g", 0).is_some());
+        log.apply(&said(1, 10, "g"));
+        gate.on_answers(log.take_answers());
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore(""), None);
+    }
+
+    /// Every refusal answers a message, also those that restore nothing, and
+    /// a text that never went out is not waited for.
+    #[test]
+    fn every_refusal_answers_one_message() {
+        for reason in [
+            ChatRefusal::Guest,
+            ChatRefusal::NeedsLesson,
+            ChatRefusal::NewAccount { opens_at: 9 },
+            ChatRefusal::Muted { until: 9 },
+        ] {
+            let mut gate = Gate::default();
+            assert!(gate.send("a", 0).is_some());
+            gate.on_refused(reason, 0);
+            assert_eq!(gate.take_restore(""), None);
+            gate.on_access(ChatAccess::Open);
+            let long = "a".repeat(lambdaria_shared::chat::MAX_CHAT_CHARS + 1);
+            assert_eq!(gate.send(&long, 0), None);
+            assert_eq!(gate.send(" ", 0), None);
+            assert!(gate.send("b", 0).is_some());
+            gate.on_refused(ChatRefusal::NotSent, 0);
+            assert_eq!(gate.take_restore(""), back("b", false), "{reason:?}");
+        }
+    }
+
+    /// A door keeps the messages on their way; a new connection has none.
+    #[test]
+    fn only_a_new_connection_forgets_unanswered_messages() {
+        let mut log = ChatLog::new(true);
+        let mut gate = Gate::default();
+        log.apply(&welcome(RoomKind::Plaza));
+        gate.on_answers(log.take_answers());
+
+        assert!(gate.send("a", 0).is_some());
+        log.apply(&welcome(RoomKind::StudyRoom));
+        gate.on_answers(log.take_answers());
+        assert!(gate.send("b", 0).is_some());
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore(""), None, "it may be about \"a\"");
+
+        // "b" is still on its way when the connection drops.
+        let mut again = welcome(RoomKind::Plaza);
+        if let ServerMsg::Welcome { you, .. } = &mut again {
+            *you = PlayerId(3);
+        }
+        log.apply(&again);
+        gate.on_answers(log.take_answers());
+        assert!(gate.send("c", 0).is_some());
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore(""), back("c", false));
     }
 
     /// The same note twice in a row is two notes, so the panel can put it up
