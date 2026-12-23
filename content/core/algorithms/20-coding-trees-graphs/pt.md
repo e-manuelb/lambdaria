@@ -205,6 +205,66 @@ BST valida: false
 55 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor que ele."
 ```
 
+```python name=arvore.py
+from collections import deque
+
+
+class No:
+    def __init__(self, val, esq=None, dir=None):
+        self.val, self.esq, self.dir = val, esq, dir
+
+
+def altura(r):
+    if r is None:
+        return 0
+    return 1 + max(altura(r.esq), altura(r.dir))
+
+
+def por_nivel(raiz):
+    saida = []
+    fila = deque([raiz] if raiz else [])
+    while fila:
+        nivel = []
+        for _ in range(len(fila)):
+            x = fila.popleft()
+            nivel.append(x.val)
+            if x.esq:
+                fila.append(x.esq)
+            if x.dir:
+                fila.append(x.dir)
+        saida.append(nivel)
+    return saida
+
+
+def valida(r, minimo=float("-inf"), maximo=float("inf")):
+    if r is None:
+        return True
+    if not minimo < r.val < maximo:
+        return False
+    return valida(r.esq, minimo, r.val) and valida(r.dir, r.val, maximo)
+
+
+t = No(3,
+       No(5, No(6), No(2, No(7), No(4))),
+       No(1, No(0), No(8)))
+print(por_nivel(t))
+print(f"altura: {altura(t)}")
+bst = No(5, No(3, None, No(6)))
+print(f"BST valida: {valida(bst)}")
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+altura: 4
+BST valida: False
+```
+
+```notes
+9 = "O CPython para em 1.000 chamadas aninhadas por padrão: percorrer uma árvore em cadeia mais funda que isso levanta `RecursionError`. Uma pilha explícita (uma lista) guarda a fronteira no heap."
+20 = "Leia uma vez: `range(len(fila))` é montado antes de o laço começar, então é o tamanho do nível."
+36 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -385,6 +445,61 @@ ao tirar: dist 58, add 1741
 32 = "Marca aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase metade."
 ```
 
+```python name=grade.py
+from collections import deque
+
+
+def passos(g, cedo):
+    linhas, colunas = len(g), len(g[0])
+    dist = [[-1] * colunas for _ in range(linhas)]
+    fila = deque([(0, 0, 0)])
+    adds = 1
+    if cedo:
+        dist[0][0] = 0
+    while fila:
+        r0, c0, d0 = fila.popleft()
+        if not cedo:
+            if dist[r0][c0] >= 0:
+                continue
+            dist[r0][c0] = d0
+        if (r0, c0) == (linhas - 1, colunas - 1):
+            return d0, adds
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            r, c = r0 + dr, c0 + dc
+            if not (0 <= r < linhas and 0 <= c < colunas):
+                continue
+            if g[r][c] == "#" or dist[r][c] >= 0:
+                continue
+            if cedo:
+                dist[r][c] = d0 + 1
+            fila.append((r, c, d0 + 1))
+            adds += 1
+    return -1, adds
+
+
+def aberta(n):
+    return ["." * n] * n
+
+
+pequena = ["..#.", ".##.", "....", "#.#."]
+print(f"4x4: {passos(pequena, True)[0]}")
+for cedo in (True, False):
+    d, adds = passos(aberta(30), cedo)
+    quando = "ao enfileirar" if cedo else "ao desenfileirar"
+    print(f"{quando}: dist {d}, add {adds}")
+```
+
+```output
+4x4: 6
+ao enfileirar: dist 58, add 900
+ao desenfileirar: dist 58, add 1741
+```
+
+```notes
+21 = "Teste as duas pontas: em Python um índice negativo não falha, ele lê do outro lado da lista."
+26 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase com a metade do tamanho."
+```
+
 ## Rede.java
 
 ```java
@@ -496,6 +611,46 @@ tempo ate todos: 3
 
 ```notes
 15 = "Tirar a velha do heap com `retain` é O(n): não use. Pular é O(1)."
+```
+
+```python name=rede.py
+import heapq
+
+
+# t[i] = (de, para, peso)
+def tempo(t, n, k):
+    adj = [[] for _ in range(n + 1)]
+    for a, b, w in t:
+        adj[a].append((b, w))
+    dist = [float("inf")] * (n + 1)
+    dist[k] = 0
+    pq = [(0, k)]
+    while pq:
+        d, u = heapq.heappop(pq)
+        if d > dist[u]:
+            print(f"pulou ({u}, {d}): dist[{u}] ja e {dist[u]}")
+            continue
+        for v, w in adj[u]:
+            nd = dist[u] + w
+            if nd < dist[v]:
+                dist[v] = nd
+                heapq.heappush(pq, (nd, v))
+    longe = max(dist[1:])
+    return -1 if longe == float("inf") else longe
+
+
+rede = [(1, 2, 7), (1, 3, 2), (3, 2, 1)]
+print(f"tempo ate todos: {tempo(rede, 3, 1)}")
+```
+
+```output
+pulou (2, 7): dist[2] ja e 3
+tempo ate todos: 3
+```
+
+```notes
+14 = "O `heapq` não tem decrease-key. Achar a entrada velha dentro da lista é O(n): não faça. Pulá-la quando sai custa só aquele pop."
+21 = "Distância primeiro na tupla: o `heapq` compara tuplas a partir do primeiro elemento."
 ```
 
 # Dependências: grau zero e ciclo
@@ -613,6 +768,46 @@ com ciclo: [0, 3], 2 de 4
 ```notes
 8 = "Aresta b → a: b vem antes. Trocar `a` e `b` inverte a ordem toda."
 22 = "Menos que n elementos: sobrou um ciclo."
+```
+
+```python name=katas.py
+from collections import deque
+
+
+# pre[i] = (a, b): para treinar a, precisa de b
+def ordem(n, pre):
+    adj = [[] for _ in range(n)]
+    grau = [0] * n
+    for a, b in pre:
+        adj[b].append(a)
+        grau[a] += 1
+    fila = deque(i for i in range(n) if grau[i] == 0)
+    saida = []
+    while fila:
+        u = fila.popleft()
+        saida.append(u)
+        for v in adj[u]:
+            grau[v] -= 1
+            if grau[v] == 0:
+                fila.append(v)
+    return saida  # menos que n: existe ciclo
+
+
+katas = [(1, 0), (2, 0), (3, 1), (3, 2)]
+print(f"ordem: {ordem(4, katas)}")
+ciclo = [(1, 0), (2, 1), (1, 2), (3, 0)]
+o = ordem(4, ciclo)
+print(f"com ciclo: {o}, {len(o)} de 4")
+```
+
+```output
+ordem: [0, 1, 2, 3]
+com ciclo: [0, 3], 2 de 4
+```
+
+```notes
+9 = "Aresta b → a: b vem antes. Trocar `a` por `b` inverte a ordem inteira."
+20 = "Menos que n elementos: sobrou um ciclo. O `graphlib.TopologicalSorter`, da biblioteca padrão, levanta `CycleError` nesse caso."
 ```
 
 ## incidente-beans.log
@@ -810,6 +1005,59 @@ par (5, 3): ja eram iguais
 25 = "A menor pendura na maior: a árvore cresce devagar e o `find` segue curto."
 ```
 
+```python name=cadastros.py
+class UnionFind:
+    def __init__(self, n):
+        self.pai = list(range(n))
+        self.tamanho = [1] * n
+        self.grupos = n
+
+    def find(self, x):
+        while self.pai[x] != x:
+            self.pai[x] = self.pai[self.pai[x]]
+            x = self.pai[x]
+        return x
+
+    def unir(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        if self.tamanho[ra] < self.tamanho[rb]:
+            ra, rb = rb, ra
+        self.pai[rb] = ra
+        self.tamanho[ra] += self.tamanho[rb]
+        self.grupos -= 1
+        return True
+
+
+uf = UnionFind(6)
+pares = [(0, 1, "CPF"), (1, 2, "email"), (3, 4, "telefone"),
+         (4, 5, "CPF"), (5, 3, "email")]
+for a, b, por in pares:
+    if uf.unir(a, b):
+        print(f"{a} e {b} ({por}): {uf.grupos} grupos")
+    else:
+        print(f"par ({a}, {b}): ja eram iguais")
+g = {}
+for i in range(6):
+    g.setdefault(uf.find(i), []).append(i)
+print(list(g.values()))
+```
+
+```output
+0 e 1 (CPF): 5 grupos
+1 e 2 (email): 4 grupos
+3 e 4 (telefone): 3 grupos
+4 e 5 (CPF): 2 grupos
+par (5, 3): ja eram iguais
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+9 = "Compressão: cada passo pula um nível, e o caminho fica mais curto para a próxima vez."
+19 = "A menor pendura na maior: a árvore cresce devagar e o `find` continua curto."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -899,6 +1147,34 @@ sem limite (Dijkstra): 3
 
 ```notes
 8 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho com 3 voos."
+```
+
+```python name=voos.py
+def preco(n, voos, src, dst, k, copia):
+    dist = [float("inf")] * n
+    dist[src] = 0
+    for _ in range(k + 1):
+        ant = dist[:] if copia else dist
+        for a, b, w in voos:
+            if ant[a] + w < dist[b]:
+                dist[b] = ant[a] + w
+    return -1 if dist[dst] == float("inf") else dist[dst]
+
+
+v = [(0, 1, 1), (1, 2, 1), (2, 3, 1), (0, 3, 10)]
+print(f"com copia, 1 parada: {preco(4, v, 0, 3, 1, True)}")
+print(f"sem copia, 1 parada: {preco(4, v, 0, 3, 1, False)}")
+print(f"sem limite (Dijkstra): {preco(4, v, 0, 3, 4, True)}")
+```
+
+```output
+com copia, 1 parada: 10
+sem copia, 1 parada: 3
+sem limite (Dijkstra): 3
+```
+
+```notes
+5 = "`dist[:]` faz uma cópia. Sem ela, `ant` é um segundo nome para a mesma lista, então uma rodada usa duas arestas: o voo com 1 parada vira um caminho de 3 voos."
 ```
 
 ```panel

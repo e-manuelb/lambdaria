@@ -205,6 +205,66 @@ valid BST: false
 55 = "The left side inherits the node as its ceiling: everything below it must be smaller."
 ```
 
+```python name=tree.py
+from collections import deque
+
+
+class Node:
+    def __init__(self, val, left=None, right=None):
+        self.val, self.left, self.right = val, left, right
+
+
+def max_depth(r):
+    if r is None:
+        return 0
+    return 1 + max(max_depth(r.left), max_depth(r.right))
+
+
+def level_order(root):
+    out = []
+    queue = deque([root] if root else [])
+    while queue:
+        level = []
+        for _ in range(len(queue)):
+            x = queue.popleft()
+            level.append(x.val)
+            if x.left:
+                queue.append(x.left)
+            if x.right:
+                queue.append(x.right)
+        out.append(level)
+    return out
+
+
+def valid(r, low=float("-inf"), high=float("inf")):
+    if r is None:
+        return True
+    if not low < r.val < high:
+        return False
+    return valid(r.left, low, r.val) and valid(r.right, r.val, high)
+
+
+t = Node(3,
+         Node(5, Node(6), Node(2, Node(7), Node(4))),
+         Node(1, Node(0), Node(8)))
+print(level_order(t))
+print(f"height: {max_depth(t)}")
+bst = Node(5, Node(3, None, Node(6)))
+print(f"valid BST: {valid(bst)}")
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+height: 4
+valid BST: False
+```
+
+```notes
+9 = "CPython stops at 1,000 nested calls by default: walking a chain-shaped tree deeper than that raises `RecursionError`. An explicit stack (a list) keeps the frontier on the heap."
+20 = "Read once: `range(len(queue))` is built before the loop starts, so it is the size of the level."
+36 = "The left side inherits the node as its ceiling: everything below it must be smaller."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -385,6 +445,61 @@ on dequeue: dist 58, add 1741
 32 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
 ```
 
+```python name=grid.py
+from collections import deque
+
+
+def steps(g, early):
+    rows, cols = len(g), len(g[0])
+    dist = [[-1] * cols for _ in range(rows)]
+    queue = deque([(0, 0, 0)])
+    adds = 1
+    if early:
+        dist[0][0] = 0
+    while queue:
+        r0, c0, d0 = queue.popleft()
+        if not early:
+            if dist[r0][c0] >= 0:
+                continue
+            dist[r0][c0] = d0
+        if (r0, c0) == (rows - 1, cols - 1):
+            return d0, adds
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            r, c = r0 + dr, c0 + dc
+            if not (0 <= r < rows and 0 <= c < cols):
+                continue
+            if g[r][c] == "#" or dist[r][c] >= 0:
+                continue
+            if early:
+                dist[r][c] = d0 + 1
+            queue.append((r, c, d0 + 1))
+            adds += 1
+    return -1, adds
+
+
+def open_grid(n):
+    return ["." * n] * n
+
+
+small = ["..#.", ".##.", "....", "#.#."]
+print(f"4x4: {steps(small, True)[0]}")
+for early in (True, False):
+    d, adds = steps(open_grid(30), early)
+    when = "on enqueue" if early else "on dequeue"
+    print(f"{when}: dist {d}, add {adds}")
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+21 = "Test both ends: in Python a negative index does not fail, it reads from the other side of the list."
+26 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+```
+
 ## Network.java
 
 ```java
@@ -496,6 +611,46 @@ time to reach all: 3
 
 ```notes
 15 = "Removing the stale one from the heap with `retain` is O(n): don't. Skipping is O(1)."
+```
+
+```python name=network.py
+import heapq
+
+
+# t[i] = (from, to, weight)
+def time_to_all(t, n, k):
+    adj = [[] for _ in range(n + 1)]
+    for a, b, w in t:
+        adj[a].append((b, w))
+    dist = [float("inf")] * (n + 1)
+    dist[k] = 0
+    pq = [(0, k)]
+    while pq:
+        d, u = heapq.heappop(pq)
+        if d > dist[u]:
+            print(f"skipped ({u}, {d}): dist[{u}] is already {dist[u]}")
+            continue
+        for v, w in adj[u]:
+            nd = dist[u] + w
+            if nd < dist[v]:
+                dist[v] = nd
+                heapq.heappush(pq, (nd, v))
+    far = max(dist[1:])
+    return -1 if far == float("inf") else far
+
+
+network = [(1, 2, 7), (1, 3, 2), (3, 2, 1)]
+print(f"time to reach all: {time_to_all(network, 3, 1)}")
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+14 = "`heapq` has no decrease-key. Finding the old entry inside the list is O(n): don't. Skipping it when it comes out costs only that pop."
+21 = "Distance first in the tuple: `heapq` compares tuples from the first element."
 ```
 
 # Dependencies: in-degree zero and cycles
@@ -613,6 +768,46 @@ with cycle: [0, 3], 2 of 4
 ```notes
 8 = "Edge b → a: b comes first. Swapping `a` and `b` flips the whole order."
 22 = "Fewer than n elements: a cycle is left."
+```
+
+```python name=katas.py
+from collections import deque
+
+
+# pre[i] = (a, b): to train a, you need b
+def order(n, pre):
+    adj = [[] for _ in range(n)]
+    degree = [0] * n
+    for a, b in pre:
+        adj[b].append(a)
+        degree[a] += 1
+    queue = deque(i for i in range(n) if degree[i] == 0)
+    out = []
+    while queue:
+        u = queue.popleft()
+        out.append(u)
+        for v in adj[u]:
+            degree[v] -= 1
+            if degree[v] == 0:
+                queue.append(v)
+    return out  # fewer than n: there is a cycle
+
+
+katas = [(1, 0), (2, 0), (3, 1), (3, 2)]
+print(f"order: {order(4, katas)}")
+cycle = [(1, 0), (2, 1), (1, 2), (3, 0)]
+o = order(4, cycle)
+print(f"with cycle: {o}, {len(o)} of 4")
+```
+
+```output
+order: [0, 1, 2, 3]
+with cycle: [0, 3], 2 of 4
+```
+
+```notes
+9 = "Edge b → a: b comes first. Swapping `a` and `b` flips the whole order."
+20 = "Fewer than n elements: a cycle is left. The standard library's `graphlib.TopologicalSorter` raises `CycleError` instead."
 ```
 
 ## incidente-beans.log
@@ -810,6 +1005,59 @@ pair (5, 3): already the same
 25 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
 ```
 
+```python name=accounts.py
+class UnionFind:
+    def __init__(self, n):
+        self.parent = list(range(n))
+        self.size = [1] * n
+        self.groups = n
+
+    def find(self, x):
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        if self.size[ra] < self.size[rb]:
+            ra, rb = rb, ra
+        self.parent[rb] = ra
+        self.size[ra] += self.size[rb]
+        self.groups -= 1
+        return True
+
+
+uf = UnionFind(6)
+pairs = [(0, 1, "CPF"), (1, 2, "email"), (3, 4, "phone"),
+         (4, 5, "CPF"), (5, 3, "email")]
+for a, b, by in pairs:
+    if uf.union(a, b):
+        print(f"{a} and {b} ({by}): {uf.groups} groups")
+    else:
+        print(f"pair ({a}, {b}): already the same")
+g = {}
+for i in range(6):
+    g.setdefault(uf.find(i), []).append(i)
+print(list(g.values()))
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+9 = "Compression: each step skips a level, and the path gets shorter for next time."
+19 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -899,6 +1147,34 @@ no limit (Dijkstra): 3
 
 ```notes
 8 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
+```
+
+```python name=flights.py
+def price(n, flights, src, dst, k, copy):
+    dist = [float("inf")] * n
+    dist[src] = 0
+    for _ in range(k + 1):
+        prev = dist[:] if copy else dist
+        for a, b, w in flights:
+            if prev[a] + w < dist[b]:
+                dist[b] = prev[a] + w
+    return -1 if dist[dst] == float("inf") else dist[dst]
+
+
+v = [(0, 1, 1), (1, 2, 1), (2, 3, 1), (0, 3, 10)]
+print(f"with copy, 1 stop: {price(4, v, 0, 3, 1, True)}")
+print(f"without copy, 1 stop: {price(4, v, 0, 3, 1, False)}")
+print(f"no limit (Dijkstra): {price(4, v, 0, 3, 4, True)}")
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+5 = "`dist[:]` makes a copy. Without it, `prev` is a second name for the same list, so one round uses two edges: the flight with 1 stop becomes a path with 3 flights."
 ```
 
 ```panel

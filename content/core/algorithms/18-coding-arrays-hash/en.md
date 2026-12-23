@@ -513,7 +513,7 @@ for s in ["abcabcbb", "abba", ""]:
 ```
 
 ```notes
-5 = "The trap's fix: a repeat outside the window does not move the start. -1 stands for a letter never seen."
+5 = "The trap's fix: the start never moves back. Here, a repeat outside the window does not move it. -1 stands for a letter never seen."
 9 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 

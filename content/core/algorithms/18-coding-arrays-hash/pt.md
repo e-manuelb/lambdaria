@@ -513,7 +513,7 @@ for s in ["abcabcbb", "abba", ""]:
 ```
 
 ```notes
-5 = "A correção da armadilha: repetição fora da janela não move o início. -1 marca letra nunca vista."
+5 = "A correção da armadilha: o início nunca volta. Aqui, repetição fora da janela não o move. -1 marca letra nunca vista."
 9 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
 ```
 

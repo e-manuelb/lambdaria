@@ -144,6 +144,41 @@ fn main() {
 23 = "`into_sorted_vec` sorts by `Reverse`, so the slowest comes first. Iterating the heap itself shows the internal array order."
 ```
 
+```python name=topslowest.py
+import heapq
+
+stream = [
+    ("/statement", 120),
+    ("/login", 45),
+    ("/pix", 310),
+    ("/balance", 30),
+    ("/boleto", 210),
+    ("/profile", 60),
+    ("/pix", 95),
+    ("/statement", 180),
+]
+k = 3
+top = []
+for route, ms in stream:
+    heapq.heappush(top, (ms, route))
+    if len(top) > k:
+        heapq.heappop(top)
+for ms, route in sorted(top, reverse=True):
+    print(route, ms)
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+16 = "`heapq` keeps a min-heap: the smallest tuple sits at index 0, and `ms` is compared first."
+18 = "The fastest of the slow ones leaves: the top of the min-heap."
+19 = "`sorted` returns an ordered copy, slowest first. Iterating the list itself shows the internal heap order."
+```
+
 ```panel
 kind = "list"
 title = "In real life"
@@ -258,6 +293,44 @@ medians: 5.0 10.0 5.0 4.0
 ```notes
 13 = "Ensures everything in low is less than or equal to everything in high."
 26 = "Two `i32::MAX` added in an `i32` overflow: widen to `i64` first."
+```
+
+```python name=medianfinder.py
+import heapq
+
+
+class MedianFinder:
+    def __init__(self):
+        self.low = []  # lower half, stored negated: acts as a max-heap
+        self.high = []  # upper half, a min-heap
+
+    def add_num(self, x):
+        heapq.heappush(self.low, -x)
+        heapq.heappush(self.high, -heapq.heappop(self.low))
+        if len(self.high) > len(self.low):
+            heapq.heappush(self.low, -heapq.heappop(self.high))
+
+    def find_median(self):
+        if len(self.low) > len(self.high):
+            return float(-self.low[0])
+        return (-self.low[0] + self.high[0]) / 2
+
+
+mf = MedianFinder()
+line = "medians:"
+for x in [5, 15, 1, 3]:
+    mf.add_num(x)
+    line += f" {mf.find_median()}"
+print(line)
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+11 = "Ensures everything in low is less than or equal to everything in high. The minus signs turn a min-heap into a max-heap."
+18 = "Python's `int` does not overflow, so the two tops can be added as they are. `/` always gives a float."
 ```
 
 ```panel
@@ -405,6 +478,40 @@ min v = 4
 ```notes
 2 = "Ceiling without floats. The sum is `i64` because 1e5 piles of 1e9 with v = 1 overflow `i32`."
 13 = "mid works and may be the answer: don't discard it."
+```
+
+```python name=bananas.py
+def hours(piles, v):
+    return sum((p - 1) // v + 1 for p in piles)
+
+
+def min_v(piles, h):
+    lo, hi = 1, max(piles)
+    while lo < hi:
+        mid = lo + (hi - lo) // 2
+        t = hours(piles, mid)
+        print(f"[{lo}, {hi}] v={mid}: {t} h")
+        if t <= h:
+            hi = mid  # works: try smaller
+        else:
+            lo = mid + 1  # doesn't work: go up
+    return lo
+
+
+print(f"min v = {min_v([3, 6, 7, 11], 8)}")
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+```
+
+```notes
+2 = "Ceiling with integers only, and Python's `int` does not overflow on a large total."
+12 = "mid works and may be the answer: don't discard it."
 ```
 
 ## armadilha.java
@@ -571,6 +678,54 @@ optimal: 2 (3 + 3)
 25 = "Each coin is tested as the last one: that's what greedy doesn't do."
 ```
 
+```python name=change.py
+def join(picked):
+    return "(" + " + ".join(map(str, picked)) + ")"
+
+
+def greedy(coins, amount):
+    used = []
+    for c in reversed(coins):
+        while c <= amount:
+            amount -= c
+            used.append(c)
+    return f"{len(used)} {join(used)}"
+
+
+coins = [1, 3, 4]
+amount = 6
+inf = amount + 1
+dp = [inf] * (amount + 1)
+dp[0] = 0
+for v in range(1, amount + 1):
+    for c in coins:
+        if c <= v and dp[v - c] + 1 < dp[v]:
+            dp[v] = dp[v - c] + 1
+
+print(f"greedy: {greedy(coins, amount)}")
+print("dp:", *dp)
+used = []
+v = amount
+while v > 0:
+    for c in coins:
+        if c <= v and dp[v - c] + 1 == dp[v]:
+            used.append(c)
+            v -= c
+            break
+print(f"optimal: {dp[amount]} {join(used)}")
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+16 = "amount + 1 is never a real answer, so it can stand for \"impossible\" and stays an `int`."
+20 = "Each coin is tested as the last one: that's what greedy doesn't do."
+```
+
 ```panel
 kind = "text"
 title = "And greedy?"
@@ -696,4 +851,36 @@ B: 4
 ```notes
 5 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp vector and walk backwards: O(n) memory."
 15 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
+
+```python name=circle.py
+def rob(houses):
+    before, best = 0, 0
+    for c in houses:
+        before, best = best, max(best, before + c)
+    return best
+
+
+def rob_circle(c):
+    if len(c) == 1:
+        return c[0]
+    return max(rob(c[:-1]), rob(c[1:]))
+
+
+a = [2, 3, 2]  # A
+b = [1, 2, 3, 1]  # B
+print(f"linear: {rob(a)}")
+print(f"A: {rob_circle(a)}")
+print(f"B: {rob_circle(b)}")
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+4 = "The right side is evaluated before either name changes. The two variables hold totals, not choices: to say which houses went in, keep the whole dp list and walk backwards, O(n) memory."
+11 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```
