@@ -31,6 +31,11 @@ track = "rust"
 name = "toplentos.rs"
 command = "cargo run --bin toplentos"
 
+[[chapters.files.variants]]
+track = "python"
+name = "toplentos.py"
+command = "python3 toplentos.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -50,6 +55,11 @@ command = "java MedianFinder.java"
 track = "rust"
 name = "medianfinder.rs"
 command = "cargo run --bin medianfinder"
+
+[[chapters.files.variants]]
+track = "python"
+name = "medianfinder.py"
+command = "python3 medianfinder.py"
 
 [[chapters.files]]
 name = "incidente-percentil.log"
@@ -76,6 +86,11 @@ track = "rust"
 name = "bananas.rs"
 command = "cargo run --bin bananas"
 
+[[chapters.files.variants]]
+track = "python"
+name = "bananas.py"
+command = "python3 bananas.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -100,6 +115,11 @@ command = "java Troco.java"
 track = "rust"
 name = "troco.rs"
 command = "cargo run --bin troco"
+
+[[chapters.files.variants]]
+track = "python"
+name = "troco.py"
+command = "python3 troco.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -132,3 +152,8 @@ command = "java Circulo.java"
 track = "rust"
 name = "circulo.rs"
 command = "cargo run --bin circulo"
+
+[[chapters.files.variants]]
+track = "python"
+name = "circulo.py"
+command = "python3 circulo.py"

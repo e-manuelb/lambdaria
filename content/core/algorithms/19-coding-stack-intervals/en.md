@@ -144,6 +144,38 @@ stack operations: 14 (n = 8, max 2n = 16)
 10 = "That is why the stack holds the index: the answer is a distance."
 ```
 
+```python name=temperatures.py
+# days until warmer: the stack holds who is waiting
+def wait_for_warmer(t):
+    answer = [0] * len(t)
+    stack = []
+    ops = 0  # pushes + pops
+    for i, today in enumerate(t):
+        while stack and t[stack[-1]] < today:
+            j = stack.pop()
+            answer[j] = i - j
+            ops += 1
+        stack.append(i)
+        ops += 1
+    return answer, ops
+
+
+t = [73, 74, 75, 71, 69, 72, 76, 73]
+answer, ops = wait_for_warmer(t)
+print(answer)
+print(f"stack operations: {ops} (n = {len(t)}, max 2n = {2 * len(t)})")
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+stack operations: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+4 = "A list is the stack: `append` and `pop` at the end cost amortized O(1)."
+11 = "That is why the stack holds the index: the answer is a distance."
+```
+
 ```panel
 kind = "list"
 title = "The math"
@@ -269,6 +301,36 @@ fn main() {
 ```notes
 5 = "i == n counts as height 0: it knocks out everyone left over."
 11 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
+```
+
+```python name=histogram.py
+def largest_rectangle_area(h):
+    stack = []
+    best = 0
+    # the extra 0 at the end empties the stack
+    for i, current in enumerate([*h, 0]):
+        while stack and h[stack[-1]] >= current:
+            height = h[stack.pop()]
+            left = stack[-1] if stack else -1
+            best = max(best, height * (i - left - 1))
+        stack.append(i)
+    return best
+
+
+print(largest_rectangle_area([2, 1, 5, 6, 2, 3]))
+print(largest_rectangle_area([2, 4]))
+print(largest_rectangle_area([3, 3, 3]))
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+5 = "The added 0 is the sentinel: it knocks out everyone left over."
+8 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
 ```
 
 ## armadilha.java
@@ -399,6 +461,37 @@ input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 3 = "`sort_by_key` needs `&mut`: sort a copy."
 4 = "It compares the keys with `Ord`: there is no `a[0] - b[0]` to overflow."
 8 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
+```
+
+```python name=maintenance.py
+# ranges [start, end]
+def merge(intervals):
+    out = []
+    for start, end in sorted(intervals):
+        if out and start <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return out
+
+
+jobs = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+print(merge(jobs))
+print("touching", merge([[1, 4], [4, 5]]))
+print("contained", merge([[1, 10], [2, 3]]))
+print("input:", jobs)
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+touching [[1, 5]]
+contained [[1, 10]]
+input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+4 = "`sorted` returns a new list, so the caller's order stays. It compares the pairs without subtracting."
+5 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
 ```
 
 ```panel
@@ -565,6 +658,50 @@ two arrays: 2
 13 = "The room that frees first has already freed: reuse it."
 ```
 
+```python name=tatamis.py
+import heapq
+
+
+# heap with the end of each lesson in progress
+def tatamis(lessons):
+    ends = []
+    for start, end in sorted(lessons):
+        if ends and ends[0] <= start:
+            heapq.heappop(ends)  # the one that frees first has freed
+        heapq.heappush(ends, end)
+    return len(ends)
+
+
+# without a heap: starts and ends in sorted lists
+def min_rooms_two_lists(lessons):
+    starts = sorted(start for start, _ in lessons)
+    ends = sorted(end for _, end in lessons)
+    rooms = j = 0
+    for s in starts:
+        if s >= ends[j]:
+            j += 1
+        else:
+            rooms += 1
+    return rooms
+
+
+lessons = [(0, 30), (5, 10), (15, 20), (10, 15)]
+print("tatamis:", tatamis(lessons))
+print("touching:", tatamis([(1, 5), (5, 9)]))
+print("two lists:", min_rooms_two_lists(lessons))
+```
+
+```output
+tatamis: 2
+touching: 1
+two lists: 2
+```
+
+```notes
+1 = "`heapq` turns a plain list into a min-heap: the smallest end is at index 0."
+9 = "The room that frees first has already freed: reuse it."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -694,6 +831,48 @@ circular: [2, -1, 2]
 30 = "The days it used to cover are also covered by the new one."
 ```
 
+```python name=span.py
+def next_greater_circular(nums):
+    n = len(nums)
+    answer = [-1] * n
+    stack = []
+    for i in range(2 * n):
+        v = nums[i % n]
+        while stack and nums[stack[-1]] < v:
+            answer[stack.pop()] = v
+        if i < n:
+            stack.append(i)
+    return answer
+
+
+class StockSpanner:
+    def __init__(self):
+        self.stack = []  # (price, span)
+
+    def next(self, price):
+        span = 1
+        while self.stack and self.stack[-1][0] <= price:
+            span += self.stack.pop()[1]
+        self.stack.append((price, span))
+        return span
+
+
+s = StockSpanner()
+print("spans:", *[s.next(p) for p in [100, 80, 60, 70, 60, 75, 85]])
+print("circular:", next_greater_circular([1, 2, 1]))
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+9 = "Only the 1st pass pushes: each index still goes in once."
+20 = "Here <= is on purpose: the span counts days that are smaller OR EQUAL."
+21 = "The days it used to cover are also covered by the new one."
+```
+
 ## ideia.md
 
 ```md
@@ -801,6 +980,42 @@ fn main() {
 booked 10-11
 conflict 10:30-11:30
 booked 11-12
+```
+
+```python name=schedule.py
+from bisect import bisect_left
+
+
+# one room: a list of (start, end) in minutes, kept in start order
+def book(room, s, e):
+    i = bisect_left(room, (s,))  # first booking that starts at s or later
+    if i > 0 and room[i - 1][1] > s:
+        return False
+    if i < len(room) and room[i][0] < e:
+        return False
+    room.insert(i, (s, e))
+    return True
+
+
+def hm(m):
+    h, rest = divmod(m, 60)
+    return f"{h}:{rest}" if rest else f"{h}"
+
+
+room = []
+for s, e in [(600, 660), (630, 690), (660, 720)]:
+    word = "booked" if book(room, s, e) else "conflict"
+    print(f"{word} {hm(s)}-{hm(e)}")
+```
+
+```output
+booked 10-11
+conflict 10:30-11:30
+booked 11-12
+```
+
+```notes
+6 = "`bisect_left` finds where the new start fits, by binary search. Only the two neighbors can collide."
 ```
 
 ```panel
