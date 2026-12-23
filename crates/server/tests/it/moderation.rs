@@ -498,12 +498,103 @@ async fn queue_order_and_pages(pool: PgPool) {
         "after=x",
         "before=9",
         "after=1&after=2",
+        // It says which group the last report is in, but not the report.
+        "after_child=true",
+        "after_child=false",
+        "after=1&after_child=x",
+        "after=1&child=true",
     ] {
         let answer = get(&c.app, &format!("/mod/reports?{query}"), &c.moderator).await;
         assert_eq!(answer, refused(400, "bad_request"), "{query}");
     }
     let answer = get(&c.app, "/mod/reports/x", &c.moderator).await;
     assert_eq!(answer, refused(400, "bad_request"));
+}
+
+/// Gives report `id` the category stored as `category`, known or not.
+async fn categorize(pool: &PgPool, id: i64, category: &str) {
+    sqlx::query("UPDATE reports SET category = $2 WHERE id = $1")
+        .bind(id)
+        .bind(category)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// More than a page of child-safety reports and more than a page of others,
+/// made in turns, read as the panel reads them: page by page, each with the
+/// cursor of the last report on the page before.
+#[sqlx::test]
+async fn child_safety_comes_first(pool: PgPool) {
+    let c = cast(&pool).await;
+    for (state, deleting) in [("open", true), ("acted", false), ("dismissed", false)] {
+        let (mut children, mut rest) = (Vec::new(), Vec::new());
+        for i in 0..35 {
+            // The other one is the older of the two each time.
+            let other = report(&pool, c.bia.id, c.ana.id).await;
+            match i % 3 {
+                0 => {} // from before the categories
+                1 => categorize(&pool, other, "spam").await,
+                _ => categorize(&pool, other, "later").await,
+            }
+            rest.push(other);
+            let child = report(&pool, c.bia.id, c.ana.id).await;
+            categorize(&pool, child, "child_safety").await;
+            children.push(child);
+        }
+        sqlx::query("UPDATE reports SET status = $1 WHERE id = ANY($2)")
+            .bind(state)
+            .bind([&children[..], &rest[..]].concat())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let (mut read_ids, mut sizes) = (Vec::new(), Vec::new());
+        let mut uri = format!("/mod/reports?state={state}");
+        loop {
+            let page: Vec<ReportSummary> = read(&c.app, &uri, &c.moderator).await;
+            sizes.push(page.len());
+            read_ids.extend(page.iter().map(|report| report.id));
+            // Book ch. 19 (let ... else): an empty page is the end.
+            let Some(last) = page.last() else {
+                break;
+            };
+            let child = last.category == Some(ReportCategory::ChildSafety);
+            assert_eq!(child, children.contains(&last.id));
+            uri = format!("/mod/reports?state={state}&after={}", last.id);
+            if child {
+                uri += "&after_child=true";
+            }
+            // The report the cursor names may be gone by the next page: the
+            // purge, or its reporter's account deleted.
+            if deleting {
+                run(&pool, "DELETE FROM reports WHERE id = $1", last.id).await;
+            }
+        }
+        assert_eq!(read_ids, [children, rest].concat(), "{state}");
+        assert_eq!(sizes, [30, 30, 10, 0], "{state}");
+    }
+}
+
+/// What the queue and the report itself show of each stored category.
+#[sqlx::test]
+async fn stored_category_is_shown(pool: PgPool) {
+    let c = cast(&pool).await;
+    let id = report(&pool, c.bia.id, c.ana.id).await;
+    let mut cases: Vec<(&str, Option<ReportCategory>)> = ReportCategory::ALL
+        .into_iter()
+        .map(|category| (category.id(), Some(category)))
+        .collect();
+    // Of a newer server, after a rollback: the page still opens.
+    cases.push(("later", None));
+    for (stored, shown) in cases {
+        categorize(&pool, id, stored).await;
+        let queue: Vec<ReportSummary> = read(&c.app, "/mod/reports", &c.moderator).await;
+        assert_eq!((queue[0].id, queue[0].category), (id, shown), "{stored}");
+        let uri = format!("/mod/reports/{id}");
+        let detail: ReportDetail = read(&c.app, &uri, &c.moderator).await;
+        assert_eq!(detail.category, shown, "{stored}");
+    }
 }
 
 #[sqlx::test]

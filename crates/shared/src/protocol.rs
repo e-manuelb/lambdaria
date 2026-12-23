@@ -14,6 +14,7 @@ pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
 pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
+pub use crate::moderation::ReportCategory;
 pub use crate::progress::{Missing, ProgressView};
 pub use crate::study::{
     BossLines, BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
@@ -53,6 +54,9 @@ pub use crate::world::{Barred, Place};
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
+/// M9 also adds an optional `category` to [`ClientMsg::Report`], a message
+/// that already existed: an older server ignores the field and stores the
+/// report.
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The close code after which a client must not reconnect by itself.
@@ -335,6 +339,15 @@ pub enum ClientMsg {
     Report {
         id: PlayerId,
         msg: Option<MessageId>,
+        /// What the report is about. `None` from a tab opened before
+        /// reports had a category (M9): its report still counts.
+        // Book ch. 6 (Option): "no category" is a value of the type, so the
+        // compiler makes the server handle it. A category this enum does
+        // not have is not `None`: the message does not decode at all.
+        // serde reads a missing `Option` as `None` even without the
+        // attribute below; it is there to say the field may be missing.
+        #[serde(default)]
+        category: Option<ReportCategory>,
         details: Option<String>,
         also_mute: bool,
     },
@@ -1403,19 +1416,21 @@ mod tests {
             ClientMsg::Report {
                 id: PlayerId(7),
                 msg: Some(MessageId(41)),
+                category: Some(ReportCategory::ChildSafety),
                 details: Some("rude".to_string()),
                 also_mute: true,
             },
-            r#"{"v":2,"msg":{"type":"report","id":7,"msg":41,"details":"rude","also_mute":true}}"#,
+            r#"{"v":2,"msg":{"type":"report","id":7,"msg":41,"category":"child_safety","details":"rude","also_mute":true}}"#,
         );
         pinned(
             ClientMsg::Report {
                 id: PlayerId(7),
                 msg: None,
+                category: None,
                 details: None,
                 also_mute: false,
             },
-            r#"{"v":2,"msg":{"type":"report","id":7,"msg":null,"details":null,"also_mute":false}}"#,
+            r#"{"v":2,"msg":{"type":"report","id":7,"msg":null,"category":null,"details":null,"also_mute":false}}"#,
         );
         // A client may leave the optional fields out.
         assert_eq!(
@@ -1423,11 +1438,53 @@ mod tests {
             Ok(ClientMsg::Report {
                 id: PlayerId(7),
                 msg: None,
+                category: None,
                 details: None,
                 also_mute: false,
             })
         );
         pinned(ServerMsg::Reported, r#"{"v":2,"msg":{"type":"reported"}}"#);
+    }
+
+    /// A tab opened before the deploy sends no category, and its report
+    /// must not be lost.
+    #[test]
+    fn report_without_category_still_reads() {
+        for category in ["", r#""category":null,"#] {
+            let text = format!(
+                r#"{{"v":2,"msg":{{"type":"report","id":7,"msg":41,{category}"details":null,"also_mute":true}}}}"#
+            );
+            assert_eq!(
+                decode::<ClientMsg>(&text),
+                Ok(ClientMsg::Report {
+                    id: PlayerId(7),
+                    msg: Some(MessageId(41)),
+                    category: None,
+                    details: None,
+                    also_mute: true,
+                }),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn report_category_must_be_known() {
+        let report = |category: &str| {
+            decode::<ClientMsg>(&format!(
+                r#"{{"v":2,"msg":{{"type":"report","id":7,"category":{category},"also_mute":false}}}}"#
+            ))
+        };
+        for known in ReportCategory::ALL {
+            let Ok(ClientMsg::Report { category, .. }) = report(&format!("\"{}\"", known.id()))
+            else {
+                panic!("{known:?} does not read");
+            };
+            assert_eq!(category, Some(known));
+        }
+        for unknown in [r#""rude""#, r#""Spam""#, r#"" ""#, "3"] {
+            assert!(report(unknown).is_err(), "{unknown}");
+        }
     }
 
     #[test]

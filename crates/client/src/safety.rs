@@ -167,8 +167,10 @@ impl Safety {
 
     /// Sends `form` as a report at `now_ms`: the message to send, and a
     /// quiet mute is remembered when "Also mute" is ticked (the server
-    /// mutes them with the report).
-    pub fn report(&mut self, form: &ReportForm, now_ms: f64) -> ClientMsg {
+    /// mutes them with the report). A form with no category sends nothing,
+    /// so nothing is waited for either.
+    pub fn report(&mut self, form: &ReportForm, now_ms: f64) -> Option<ClientMsg> {
+        let msg = form.message()?;
         self.report_until = Some(now_ms + REPORT_TIMEOUT_MS);
         if form.also_mute {
             let target = &form.target;
@@ -180,7 +182,7 @@ impl Safety {
             };
             self.asked.insert(target.id, asked);
         }
-        form.message()
+        Some(msg)
     }
 
     /// The server stored the report: "Report sent".
@@ -212,6 +214,7 @@ impl Safety {
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::chat::MessageId;
+    use lambdaria_shared::protocol::ReportCategory;
 
     use super::*;
     use crate::ui::report::{Quoted, ReportTarget};
@@ -230,6 +233,7 @@ mod tests {
             }),
             repo: None,
         });
+        form.category = Some(ReportCategory::Harassment);
         form.also_mute = also_mute;
         form
     }
@@ -296,11 +300,11 @@ mod tests {
         let msg = s.report(&form(true), 0.0);
         assert!(matches!(
             msg,
-            ClientMsg::Report {
+            Some(ClientMsg::Report {
                 id: DUDA,
                 also_mute: true,
                 ..
-            }
+            })
         ));
         assert_eq!(s.on_reported(), Some(Toast::Reported));
         // The mute that came with it gives no toast of its own.
@@ -315,6 +319,20 @@ mod tests {
         assert_eq!(s.on_refused(), Some(Toast::ReportFailed));
         assert_eq!(s.on_refused(), None);
         assert_eq!(s.check_report(REPORT_TIMEOUT_MS * 2.0), None);
+    }
+
+    /// With no category there is no report: nothing to send, no answer to
+    /// wait for, and no mute taken as asked.
+    #[test]
+    fn report_without_category_is_not_sent() {
+        let mut s = Safety::default();
+        let mut form = form(true);
+        form.category = None;
+        assert_eq!(s.report(&form, 0.0), None);
+        assert_eq!(s.check_report(REPORT_TIMEOUT_MS * 2.0), None);
+        assert_eq!(s.on_reported(), None);
+        s.on_hidden(&[DUDA]);
+        assert_eq!(s.standing(DUDA), Standing::Hidden, "not asked by this tab");
     }
 
     /// Board row 199: no `Reported` and no `ChatRefused` within 10 s

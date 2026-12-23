@@ -380,11 +380,90 @@ two seeds, same Aa: false
 
 {{quiz:c1-incident-4}}
 
+# The hash JavaScript gives you {track=js-ts}
+
+- JavaScript strings have no hashCode: Map and Set match them by content and never show a hash.
+- By hand, h = 31 * h + c in a number needs | 0: past 2⁵³, a number silently drops low digits.
+- A known formula lets anyone manufacture collisions; an equal hash is a suspicion, not proof.
+
+## ideia.md
+
+```md
+# The hash JavaScript gives you
+"472" = 4·100 + 7·10 + 2: a **polynomial hash** of base 10. Each character is a digit.
+A JavaScript string has no `hashCode`. `Map` and `Set` match strings by content and never show a hash.
+By hand, base 31: `(31 * h + s.charCodeAt(i)) | 0` keeps 32 bits, as Java's `int` does.
+Without `| 0`, the `number` passes **2⁵³** and **drops low digits**, with no error.
+A public formula means **collisions can be manufactured**: "Aa" and "BB" give 2112.
+That was **HashDoS** in 2011. To store a digest, use `createHash` (**SHA-256**).
+```
+
+```notes
+4 = "`| 0` cuts to a signed 32-bit integer."
+```
+
+## polynomial_hash.ts
+
+```typescript
+import { createHash } from "node:crypto";
+
+function hashLikeJava(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = (31 * h + s.charCodeAt(i)) | 0;
+  }
+  return h;
+}
+
+console.log("Aa by hand:", hashLikeJava("Aa"));
+console.log("BB:", hashLikeJava("BB"));
+for (const s of ["AaAa", "AaBB", "BBAa", "BBBB"]) {
+  console.log(`${s}: ${hashLikeJava(s)}`);
+}
+
+// 10 pieces, each Aa or BB: 2^10 strings
+let texts = [""];
+for (let k = 0; k < 10; k++) {
+  texts = texts.flatMap((t) => [t + "Aa", t + "BB"]);
+}
+const hashes = new Set(texts.map((t) => hashLikeJava(t)));
+console.log(`${texts.length} strings, ${hashes.size} hash`);
+
+// past 2^53, a number no longer holds every integer
+console.log("2**53 + 1:", 2 ** 53 + 1);
+
+// SHA-256 has no seed: every process gets the same digest
+const digest = createHash("sha256").update("Aa").digest("hex");
+console.log("SHA-256 of Aa:", digest.slice(0, 16));
+```
+
+```output
+Aa by hand: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+2**53 + 1: 9007199254740992
+SHA-256 of Aa: 81acaafba961bb83
+```
+
+```notes
+6 = "Each step wraps to 32 bits."
+26 = "The exact answer ends in 993."
+29 = "No seed: same digest in every process."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-5}}
+
 # Rabin-Karp: the rolling window
 
 - Rolling the window costs three operations, O(1): remove the outgoing character times B^(m−1), multiply by B, add the incoming one, all modulo a prime M.
 - When the hashes match, I compare the characters. Expected O(n + m); with many collisions, O(n·m).
-- M below 2³¹ keeps the products within 64 bits, and the remainder after subtracting must never stay negative.
+- M below 2³¹ keeps the products within 64-bit integers, and the remainder after subtracting must never stay negative.
 - For a single pattern, I use the standard library's search. Rabin-Karp pays off with many patterns of the same length or to find repeated stretches.
 
 ## ideia.md
@@ -393,7 +472,7 @@ two seeds, same Aa: false
 # The rolling window
 Looking for 728 in a strip of digits: instead of rereading the window at every position, I keep the **window number**.
 Rolling costs three operations, **O(1)**: remove the outgoing × B^(m−1), multiply by B, add the incoming.
-All **modulo a prime M** below 2³¹, so products fit in 64 bits.
+All **modulo a prime M** below 2³¹, so products fit in 64-bit integers.
 Hash matched? **Check** the characters: it may be a collision.
 Expected **O(n + m)**. With many collisions, it goes back to **O(n·m)**.
 ```
@@ -601,6 +680,45 @@ pos 7 abra: found
 6 = "With M = 13 there are plenty of collisions; with 1,000,000,007 almost never, but the check stays."
 9 = "B^(m−1) is computed once: it is the weight of the outgoing character."
 31 = "The outgoing character comes off here: the window loses it without rehashing the rest."
+```
+
+```typescript name=rabin_karp.ts
+const B = 31, M = 13; // small M
+const txt = "abracadabra", pat = "abra";
+const m = pat.length;
+let bm = 1; // B^(m-1) mod M
+for (let i = 1; i < m; i++) bm = (bm * B) % M;
+
+let hp = 0, hw = 0;
+for (let i = 0; i < m; i++) {
+  hp = (hp * B + pat.charCodeAt(i)) % M;
+  hw = (hw * B + txt.charCodeAt(i)) % M;
+}
+
+for (let i = 0; ; i++) {
+  if (hp === hw) {
+    const window = txt.slice(i, i + m);
+    const verdict = window === pat ? "found" : "collision";
+    console.log(`pos ${i} ${window}: ${verdict}`);
+  }
+  if (i + m >= txt.length) break;
+  const out = (txt.charCodeAt(i) * bm) % M;
+  hw = (hw - out + M) % M;
+  hw = (hw * B + txt.charCodeAt(i + m)) % M;
+}
+```
+
+```output
+pos 0 abra: found
+pos 1 brac: collision
+pos 7 abra: found
+```
+
+```notes
+1 = "A small M forces collisions."
+4 = "Weight of the outgoing character."
+21 = "`%` keeps the sign: add `M` first."
+22 = "A `number` is exact to 2⁵³: one factor here is just B."
 ```
 
 ## armadilha.java
@@ -929,6 +1047,68 @@ by content: 313 of 314 (99.7%)
 ```
 
 
+```typescript name=chunks.ts
+const B = 256, M = 1_000_000_007;
+
+function byContent(s: string, w: number, bits: number): string[] {
+  const chunks: string[] = [];
+  let bw = 1; // B^(w-1) mod M
+  for (let i = 1; i < w; i++) bw = (bw * B) % M;
+  const mask = (1 << bits) - 1;
+  let h = 0, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (i >= w) {
+      h = (h - ((s.charCodeAt(i - w) * bw) % M) + M) % M;
+    }
+    h = (h * B + s.charCodeAt(i)) % M;
+    if (i + 1 - start >= w && (h & mask) === 0) {
+      chunks.push(s.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  if (start < s.length) chunks.push(s.slice(start));
+  return chunks;
+}
+
+function fixed(s: string, size: number): string[] {
+  const chunks: string[] = [];
+  for (let i = 0; i < s.length; i += size) {
+    chunks.push(s.slice(i, i + size));
+  }
+  return chunks;
+}
+
+function reuse(v1: string[], v2: string[]): string {
+  const before = new Set(v1);
+  const r = v2.filter((c) => before.has(c)).length;
+  const pct = ((100 * r) / v2.length).toFixed(1);
+  return `${r} of ${v2.length} (${pct}%)`;
+}
+
+const words = ["order", "customer", "payment", "status", "amount",
+  "delivery", "note", "voucher", "transfer", "card"];
+let seed = 21; // Park-Miller: same text on every run
+let v1 = "";
+for (let i = 0; i < 4_000; i++) {
+  seed = (seed * 48_271) % 2_147_483_647;
+  v1 += words[seed % words.length] + " ";
+}
+const v2 = "THE NEW HEADER " + v1;
+console.log("fixed 64:  ", reuse(fixed(v1, 64), fixed(v2, 64)));
+console.log("by content:",
+  reuse(byContent(v1, 16, 6), byContent(v2, 16, 6)));
+```
+
+```output
+fixed 64:   0 of 453 (0.0%)
+by content: 347 of 348 (99.7%)
+```
+
+```notes
+14 = "No cut before `w` bytes since the last one; then 6 zero bits are a 1 in 64 chance."
+40 = "`Math.random` takes no seed, so a small generator gives the same text on every run."
+```
+
 ```panel
 kind = "bars"
 title = "Chunks reused in version 2"
@@ -1136,6 +1316,41 @@ func main() {
 ```notes
 14 = "Pushes the oldest letter out; the mask cuts off what went past 20 bits."
 18 = "A missing key reads as `false`: no need to test for it first."
+```
+
+```typescript name=repeated10.ts
+const CODES: Record<string, number> = { A: 0, C: 1, G: 2, T: 3 };
+
+function repeated10(s: string): string[] {
+  const k = 10;
+  const mask = (1 << (2 * k)) - 1;
+  const seen = new Set<number>();
+  const alreadyInAnswer = new Set<number>();
+  const answer: string[] = [];
+  let window = 0;
+  for (let i = 0; i < s.length; i++) {
+    window = ((window << 2) | CODES[s[i]]) & mask;
+    if (i < k - 1) continue;
+    if (!seen.has(window)) {
+      seen.add(window);
+    } else if (!alreadyInAnswer.has(window)) {
+      alreadyInAnswer.add(window);
+      answer.push(s.slice(i - k + 1, i + 1));
+    }
+  }
+  return answer;
+}
+
+console.log(repeated10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"));
+```
+
+```output
+[ 'AAAAACCCCC', 'CCCCCAAAAA' ]
+```
+
+```notes
+11 = "Pushes the oldest letter out; the mask cuts off what went past 20 bits."
+15 = "Seen before and not yet listed: that is the repeat."
 ```
 
 ## incidente-backup.log
