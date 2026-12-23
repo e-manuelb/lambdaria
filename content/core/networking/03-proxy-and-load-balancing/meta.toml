@@ -138,6 +138,32 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "proxy_confiavel.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc proxy_confiavel.kt -include-runtime -d proxy_confiavel.jar && java -jar proxy_confiavel.jar"
+
+[[chapters.variants.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-6"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c1-trap-6"
+
 [[chapters]]
 index = 2
 

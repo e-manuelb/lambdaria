@@ -451,6 +451,84 @@ sem proxy: 198.51.100.9
 
 {{quiz:c1-incident-5}}
 
+# Duas metades: o proxy conta, o seu código confia {track=kotlin}
+
+- O Nginx termina o TLS e repassa ao seu servidor Kotlin em HTTP puro. Para o seu código, quem conectou foi o Nginx.
+- O IP do cliente e o https só chegam nos X-Forwarded-*. O Nginx os envia, e o seu código decide se acredita.
+- Quem escreve o 1º IP do X-Forwarded-For é o cliente. Leio da direita para a esquerda e confio só nos proxies da minha lista.
+
+## ideia.md
+
+```md
+# O porteiro e as duas metades
+- O **Nginx** é o **proxy reverso**: termina o **TLS** (Transport Layer Security) e repassa ao seu servidor.
+- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: no Ktor, é o `call.request.local.remoteAddress`.
+- O **IP** (Internet Protocol) do cliente e o `https` só chegam no `X-Forwarded-For` e no `-Proto`.
+- Metade 1: o Nginx envia (`proxy_set_header ... $scheme`).
+- Metade 2: o seu código lê o header, só se o `remoteAddress` estiver na lista de proxies.
+```
+
+```notes
+2 = "O proxy reverso trabalha para o servidor. O comum (forward) trabalha para o cliente."
+5 = "`$proxy_add_x_forwarded_for` só acrescenta o IP de quem conectou ao **fim** da lista. O começo vem do cliente."
+```
+
+```panel
+kind = "list"
+title = "Em quem confiar"
+items = [
+  "Compare quem conectou com a sua lista. Se não estiver nela, ignore todo X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP que não é de confiança.",
+]
+```
+
+## proxy_confiavel.kt
+
+```kotlin
+// os únicos proxies que podem falar por um cliente
+val proxies = setOf("10.0.0.5", "10.0.0.6")
+
+// remoto: quem abriu a conexão. xff: o X-Forwarded-For
+fun ipDoCliente(remoto: String, xff: String?): String {
+    if (remoto !in proxies) return remoto // não é proxy nosso
+    val saltos = xff.orEmpty().split(',')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+    // da direita: o primeiro que não é nosso
+    return saltos.lastOrNull { it !in proxies } ?: remoto
+}
+
+fun main() {
+    val proxy = "10.0.0.5"
+    val forjado = "1.2.3.4, 200.150.10.7"
+    val cadeia = "200.150.10.7, 10.0.0.6"
+    println("um proxy: ${ipDoCliente(proxy, "200.150.10.7")}")
+    println("cliente forjou: ${ipDoCliente(proxy, forjado)}")
+    println("dois proxies: ${ipDoCliente(proxy, cadeia)}")
+    println("sem proxy: ${ipDoCliente("198.51.100.9", "1.2.3.4")}")
+}
+```
+
+```output
+um proxy: 200.150.10.7
+cliente forjou: 200.150.10.7
+dois proxies: 200.150.10.7
+sem proxy: 198.51.100.9
+```
+
+```notes
+6 = "Quem conectou não é um proxy seu: ignoro o header inteiro."
+11 = "O proxy mais próximo escreveu o último item. O primeiro IP, da direita, que não é seu é o cliente, e o `1.2.3.4` forjado fica para trás."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-6}}
+
+## armadilha.kt
+
+{{quiz:c1-trap-6}}
+
 # 502, 504, 499: quem escreveu o erro
 
 - 500 é do Spring. 502 e 504 são escritos pelo proxy, e o motivo está no error.log do Nginx.
