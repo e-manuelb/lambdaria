@@ -581,6 +581,48 @@ async fn closed_issue_and_green_check_closes(pool: PgPool) {
     assert_eq!(profile[0].incidents_fixed, [INCIDENT]);
 }
 
+/// Another player's card names the incident in the language of who looks,
+/// not of who earned it, and needs no session.
+#[sqlx::test]
+async fn profile_names_incidents_in_the_viewers_language(pool: PgPool) {
+    let player = offered(&pool, 60).await;
+    // The handle is the player id, so the player must be online.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served = player.app.clone();
+    tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
+    let online =
+        support::chat::join(addr, Some(&player.cookie), lambdaria_shared::lang::Lang::En).await;
+    let uri = format!("/build/profile/{}", online.id.0);
+    let titles = async |query: &str| {
+        let (status, body) = get(&player.app, None, &format!("{uri}{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body.get("incident_titles").cloned()
+    };
+    // Only offered: no insignia, so no title.
+    assert_eq!(titles("?lang=en").await, None);
+
+    // A second fixed incident, of one no longer in the catalog, has an
+    // insignia and no title.
+    sqlx::query("UPDATE build_results SET status = 'fixed' WHERE kind = 'incident'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO build_results (project_id, kind, item, status)
+         SELECT id, 'incident', 'long-gone', 'fixed' FROM build_projects",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let pt = json!({INCIDENT: "Ingressos & pedidos: a lista leva 9 segundos"});
+    assert_eq!(titles("?lang=en").await, Some(json!({INCIDENT: TITLE_EN})));
+    assert_eq!(titles("?lang=pt").await, Some(pt.clone()));
+    // As on the content routes: Portuguese when missing or unknown.
+    assert_eq!(titles("").await, Some(pt.clone()));
+    assert_eq!(titles("?lang=xx").await, Some(pt));
+}
+
 #[sqlx::test]
 async fn closed_issue_with_red_check_stays_open(pool: PgPool) {
     let player = offered(&pool, 60).await;

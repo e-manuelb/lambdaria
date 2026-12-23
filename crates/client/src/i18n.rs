@@ -92,6 +92,13 @@ const KEYS: &[&str] = &[
     "card-where",
     "card-blocked-note",
     "guest-card-note",
+    "card-workshop",
+    "card-wave",
+    "card-mute",
+    "card-unmute",
+    "card-block",
+    "card-unblock",
+    "card-report",
     "chat-message-actions",
     "action-mute",
     "action-mute-visit",
@@ -434,6 +441,8 @@ const KEYS: &[&str] = &[
     "oncall-intro",
     "oncall-no-project",
     "oncall-go-project",
+    // Build mode on the profile (M4.6 Task 7).
+    "insignia-incident-untitled",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's

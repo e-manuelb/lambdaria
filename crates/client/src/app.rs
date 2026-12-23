@@ -474,11 +474,13 @@ pub fn App() -> impl IntoView {
     let own_build = Memo::new(move |_| build.with(|b| b.as_ref().map(own_profile)));
     let card_build = RwSignal::new(None::<(PlayerId, BuildProfile)>);
     // Each time a card opens, an account asks for that player's profile;
-    // a guest sees none (the server keeps build mode to accounts).
+    // a guest sees none (build mode is for accounts). The answer names the
+    // incidents in the language of the page, so a new language asks again.
     Effect::new(move |_| {
         let Some(Pop::Card(picked)) = pop.get() else {
             return;
         };
+        let asked = lang.get();
         card_build.set(None);
         if account.with_untracked(Option::is_none) {
             return;
@@ -495,7 +497,10 @@ pub fn App() -> impl IntoView {
         }
         spawn_local(async move {
             let base = api::api_base(SERVER_URL);
-            if let Ok(Some(profile)) = api::get_build_profile(&base, id.0).await {
+            let answer = api::get_build_profile(&base, id.0, asked).await;
+            if let Ok(Some(profile)) = answer
+                && lang.get_untracked() == asked
+            {
                 card_build.set(Some((id, profile)));
             }
         });
@@ -1184,6 +1189,8 @@ pub fn App() -> impl IntoView {
                     ids.push(p.id);
                 }
             }
+            // Hidden with no ask of ours before it: `Standing::Hidden`.
+            ids.extend(find(&social.hidden).map(|p| p.id));
             ids.sort();
             on_room(ServerMsg::Hidden { ids });
             toast.update(Toasts::hide);
@@ -1191,9 +1198,14 @@ pub fn App() -> impl IntoView {
                 if let Some(p) = find(&social.card)
                     && let Some(anchor) = scene_slot.with_value(|s| s.as_ref()?.anchor_of(p.id))
                 {
+                    let name = if social.long_name {
+                        crate::debug::LONG_NAME.to_string()
+                    } else {
+                        p.name.clone()
+                    };
                     pop.set(Some(Pop::Card(Picked {
                         id: p.id,
-                        name: p.name.clone(),
+                        name,
                         look: p.look,
                         anchor,
                     })));
@@ -2118,6 +2130,13 @@ pub fn App() -> impl IntoView {
         });
         place_label(l, kind, name.as_deref())
     });
+    // The HUD's buttons and the player card both ask the scene, whose gate
+    // keeps the pause between two gestures. Whether this one went out.
+    let gesture_now = move |gesture: Gesture| {
+        // Book ch. 6 (Option): no scene yet, nothing goes out.
+        scene_slot.with_value(|slot| slot.as_ref().is_some_and(|scene| scene.gesture(gesture)))
+    };
+    let wave_off = Signal::derive(move || hud.with(|h| h.wave.disabled));
     // Book ch. 6 (match): the card or the menu, each with the actions it
     // offers as you see that player now (`Signal::derive` follows the
     // server's `Hidden` and the chat access).
@@ -2142,7 +2161,9 @@ pub fn App() -> impl IntoView {
                     Signal::derive(move || card_build.with(|c| card_profile(c, id).cloned()));
                 view! {
                     <PlayerCard lang=lang picked=picked place=minimap_place model=model wide=wide
-                        portrait=portrait on_action=on_action on_sign_in=on_sign_in
+                        portrait=portrait wave_off=wave_off
+                        on_wave=Callback::new(move |()| gesture_now(Gesture::Wave))
+                        on_action=on_action on_sign_in=on_sign_in
                         on_close=Callback::new(move |()| pop.set(None)) profile=profile />
                 }
                 .into_any()
@@ -2584,11 +2605,7 @@ pub fn App() -> impl IntoView {
         max_notices(w, h)
     });
     let on_gesture = Callback::new(move |gesture: Gesture| {
-        scene_slot.with_value(|slot| {
-            if let Some(scene) = slot {
-                scene.gesture(gesture);
-            }
-        });
+        gesture_now(gesture);
     });
     let main_style = move || {
         let l = layout.get();
