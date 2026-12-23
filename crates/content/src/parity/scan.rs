@@ -130,9 +130,28 @@ fn read_line(line: &str, language: &str) -> Line {
     let code = without_text(line, language);
     let mut found = tokenize(code.as_deref().unwrap_or(line), language);
     found.numbers = numbers_of(line);
-    found.prose = is_prose(line);
+    // A trailing comment full of words must not turn the statement before it
+    // into a sentence.
+    let before = &line[..first_mark(line)];
+    found.prose = is_prose(line) && (before.trim().is_empty() || is_prose(before));
     join_names(&mut found.tokens);
     found
+}
+
+/// Where something that may be a comment starts, in any language: the end
+/// of the line when nothing does. Cutting too early only makes fewer lines
+/// read as prose, so this need not know the language.
+fn first_mark(line: &str) -> usize {
+    let apart = |c: char| c.is_whitespace() || ";{}".contains(c);
+    // Book ch. 8 (strings): `match_indices` gives the byte position of every
+    // match, always on a character boundary.
+    ["//", "/*", "#", "--"]
+        .iter()
+        .flat_map(|mark| line.match_indices(mark))
+        .map(|(at, _)| at)
+        .filter(|at| line[..*at].ends_with(apart))
+        .min()
+        .unwrap_or(line.len())
 }
 
 /// The line without its comments and with `TEXT` for each string, or `None`
@@ -152,7 +171,7 @@ fn without_text(line: &str, language: &str) -> Option<String> {
         }
         let used = if blocks && rest.starts_with("/*") {
             kept.push(' ');
-            block_comment_length(read, rest)?
+            block_comment_length(read, rest, language)?
         } else if matches!(first, '"' | '\'') {
             kept.push(TEXT);
             string_length(read, rest, language)?
@@ -169,21 +188,25 @@ fn without_text(line: &str, language: &str) -> Option<String> {
     Some(kept)
 }
 
-/// Whether the rest of the line is certainly a comment. A marker stands at
-/// the start of the line, after a space or after a statement, so a URL, a
-/// path, `$#` or `i--` stay code.
+/// Whether the rest of the line is certainly a comment. A marker counts only
+/// in a language that has it, at the start of the line, after a space or
+/// after a statement, so a URL, a path, `$#` or `i--` stay code.
 fn starts_line_comment(read: &str, rest: &str, language: &str) -> bool {
-    let apart = read.is_empty() || read.ends_with(|c: char| c.is_whitespace() || ";{}".contains(c));
-    if !apart {
-        return false;
-    }
+    let after = |marks: &str| {
+        read.is_empty() || read.ends_with(|c: char| c.is_whitespace() || marks.contains(c))
+    };
     let trimmed = read.trim_end();
     let after_statement = trimmed.is_empty() || trimmed.ends_with([';', '{', '}']);
     let spaced = |marker: &str| {
         rest.strip_prefix(marker)
             .is_some_and(|after| after.chars().next().is_none_or(char::is_whitespace))
     };
-    let slashes = rest.starts_with("//")
+    // `${x/ #a/b}` is still inside its expansion.
+    let expanding = read
+        .rfind("${")
+        .is_some_and(|open| !read[open..].contains('}'));
+    let slashes = after(";{}")
+        && rest.starts_with("//")
         && match language {
             "shell" | "config" | "python" | "ruby" | "sql" => false,
             // A block of no declared language may be Python, which divides
@@ -192,17 +215,23 @@ fn starts_line_comment(read: &str, rest: &str, language: &str) -> bool {
             _ => true,
         };
     let hash = match language {
-        "shell" | "config" | "python" | "ruby" => rest.starts_with('#'),
-        "sql" => false,
-        _ => spaced("#"),
+        // `{` and `}` do not count here: `${#a}` is the length of `a`.
+        "shell" | "config" | "python" | "ruby" => after(";") && !expanding && rest.starts_with('#'),
+        "php" => after(";{}") && spaced("#"),
+        _ => false,
     };
-    let dashes = spaced("--") && (language == "sql" || after_statement);
+    let dashes = language == "sql" && after(";{}") && spaced("--");
     slashes || hash || dashes
 }
 
 /// The length of the `/* */` at the start of `rest`, if it is certainly a
 /// comment: a glob such as `a/*` or `/*/bin` is not.
-fn block_comment_length(read: &str, rest: &str) -> Option<usize> {
+fn block_comment_length(read: &str, rest: &str, language: &str) -> Option<usize> {
+    // In a block of no declared language, `ls /* x */` may be two globs.
+    let trimmed = read.trim_end();
+    if language == "other" && !(trimmed.is_empty() || trimmed.ends_with([';', '{', '}'])) {
+        return None;
+    }
     let length = rest[2..].find("*/")? + 4;
     let apart = |c: char| c.is_whitespace() || ";,(){}[]".contains(c);
     let opens = read.chars().next_back().is_none_or(apart);
@@ -231,6 +260,10 @@ fn string_length(read: &str, rest: &str, language: &str) -> Option<usize> {
         || word == "E";
     // `don't` opens nothing, and `/"/` is a regular expression.
     if (!word.is_empty() && !prefixed) || read.ends_with(['/', '\\']) {
+        return None;
+    }
+    // `?'` is one character in Ruby, not the start of a string.
+    if language == "ruby" && read.ends_with('?') {
         return None;
     }
     // Whether `\` escapes depends on the language and the kind of string: the
@@ -300,8 +333,17 @@ fn numbers_of(line: &str) -> Vec<String> {
     let mut numbers = Vec::new();
     let mut rest = line;
     while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
-        let length = number_length(&rest[start..]);
-        numbers.push(rest[start..start + length].replace('_', ""));
+        let mut length = number_length(&rest[start..]);
+        // `1,5` in Portuguese is `1.5` in English: between digits the two
+        // marks are one. Only here: the tokens still tell `f(1,5)` from
+        // `f(1.5)`.
+        while let Some(tail) = rest[start + length..].strip_prefix(['.', ','])
+            && tail.starts_with(|c: char| c.is_ascii_digit())
+        {
+            length += 1 + number_length(tail);
+        }
+        let number = rest[start..start + length].replace('_', "");
+        numbers.push(number.replace(',', "."));
         rest = &rest[start + length..];
     }
     numbers
@@ -491,7 +533,8 @@ fn scaled(number: String, next: &str) -> String {
     }
 }
 
-/// The number of an English month, long or short.
+/// The number of an English month written with three letters (`Jan`, `Sep`).
+/// Full names are not read, except `May`.
 fn month_of(word: &str) -> Option<usize> {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -774,7 +817,7 @@ mod tests {
     }
 
     /// Lines that open, or seem to open, something that does not end on them.
-    const ODD_OPENERS: [&str; 60] = [
+    const ODD_OPENERS: [&str; 65] = [
         r"tr '\\' '/' < a",
         r#"s.replace(/"/g, x);"#,
         r"s.split(/`/);",
@@ -782,6 +825,11 @@ mod tests {
         r#"let p = r"C:\dir\";"#,
         r#"fn f<'a>(s: &'a str) { g("'") }"#,
         r#"echo \""#,
+        "echo ${#a}",
+        "-- sh -c run",
+        "i++ // next one please",
+        "# if AA",
+        "ls /* && cat */",
         r"echo \'",
         r#"#it's "x"#,
         r#"zz;#say "x"#,
@@ -890,6 +938,90 @@ mod tests {
         }
     }
 
+    /// What the gate sees: numbers always, tokens unless a side is prose.
+    fn reported(pt: &str, en: &str, language: &str) -> bool {
+        let (pt, en) = (scan(pt, language).remove(0), scan(en, language).remove(0));
+        pt.numbers() != en.numbers() || (!pt.prose && !en.prose && pt.tokens != en.tokens)
+    }
+
+    #[test]
+    fn what_only_looks_like_a_comment_hides_nothing() {
+        const HASH: [&str; 5] = ["shell", "config", "python", "ruby", "php"];
+        // Book ch. 11 (table tests): a pair of lines and the languages where
+        // the mark really is a comment, which are not asked about.
+        let cases: [(&str, &str, &[&str]); 10] = [
+            ("echo ${#a} && ls > out", "echo ${#a} && ls >> out", &[]),
+            ("[ ${#x} -gt y ] && rm f", "[ ${#x} -gt y ] || rm f", &[]),
+            ("echo ${a}#${b} > f", "echo ${a}#${b} >> f", &[]),
+            ("echo ${x/ #a/b} > f", "echo ${x/ #a/b} >> f", &[]),
+            ("  -- sh -c run && rm x", "  -- sh -c run || rm x", &["sql"]),
+            ("-- a > b", "-- a < b", &["sql"]),
+            ("# if AA < BB", "# if AA <= BB", &HASH),
+            ("  # x < y", "  # x <= y", &HASH),
+            (
+                "ls /* && cat */",
+                "ls /* || cat */",
+                &[
+                    "java", "rust", "go", "kotlin", "js-ts", "sql", "c-cpp", "csharp", "php",
+                ],
+            ),
+            ("i++ // next one please", "i-- // next one please", &[]),
+        ];
+        for (pt, en, skipped) in cases {
+            for language in LANGUAGES.iter().chain(&["other"]) {
+                if !skipped.contains(language) {
+                    assert!(reported(pt, en, language), "{language}: {pt} / {en}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_trailing_comment_do_not_make_prose() {
+        for comment in [
+            "// next one please",
+            "# it's the next one",
+            "/* next one please",
+            "-- next one please",
+        ] {
+            for language in LANGUAGES.iter().chain(&["other"]) {
+                let code = format!("i++ {comment}");
+                assert!(!scan(&code, language)[0].prose, "{language}: {code}");
+            }
+        }
+        assert!(line("zorb the blip // um").prose);
+        assert!(line("# zorb the blip").prose);
+    }
+
+    #[test]
+    fn a_ruby_character_literal_opens_no_string() {
+        for quote in ["?'", "?\""] {
+            let pt = format!("zz = {quote} + a < b + {}", &quote[1..]);
+            assert!(reported(&pt, &pt.replace('<', "<="), "ruby"), "{pt}");
+        }
+    }
+
+    #[test]
+    fn a_point_and_a_comma_between_digits_are_one_number() {
+        for (pt, en) in [
+            ("zz(\"1,5\")", "zz(\"1.5\")"),
+            ("// 1.000 zz", "// 1,000 zz"),
+            ("zorb the blip 1,5", "zorb the blip 1.5"),
+        ] {
+            assert!(!reported(pt, en, "java"), "{pt} / {en}");
+        }
+        for (pt, en) in [
+            ("zz(\"1.5\")", "zz(\"15\")"),
+            ("// 1,000", "// 1000"),
+            ("f(1,5)", "f(1.5)"),
+            ("f(1.2,3)", "f(1,2.3)"),
+        ] {
+            for language in LANGUAGES.iter().chain(&["other"]) {
+                assert!(reported(pt, en, language), "{language}: {pt} / {en}");
+            }
+        }
+    }
+
     #[test]
     fn a_string_or_comment_of_one_line_is_left_out() {
         for (pt, en, language) in [
@@ -904,8 +1036,8 @@ mod tests {
             ("zz(a) // um: sim's", "zz(a) // one, two's", "java"),
             ("zz(a) # um: sim", "zz(a) # one, two", "python"),
             ("zz(a) #um: sim", "zz(a) #one, two", "shell"),
-            ("zz(a); # um: sim", "zz(a); # one, two", "other"),
-            ("zz; -- um: sim", "zz; -- one, two", "other"),
+            ("zz(a); # um: sim", "zz(a); # one, two", "php"),
+            ("zz; /* um: sim */", "zz; /* one, two */", "other"),
             ("zz -- um: sim", "zz -- one, two", "sql"),
             ("zz(a /* um: */, b)", "zz(a /* one, */, b)", "c-cpp"),
         ] {

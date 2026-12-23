@@ -1542,7 +1542,12 @@ Known limits, to be read in review:
   line, leaving out the operators between them.
 - A translation can be reported although the program did not change: the body
   of a multi-line string or comment, a number written another way in a comment
-  or string (`0,75` for `0.75`), and any line in doubt.
+  or string that also holds other punctuation, and any line in doubt.
+- Code interpolated inside a string (`f"{a > b}"`, `"#{a && b}"`) is not
+  compared: only its numbers are.
+- `.` and `,` between digits read as the same number (`1,5` and `1.5`,
+  `1.000` and `1,000`). In code, `f(1,5)` and `f(1.5)` still differ by their
+  operators, but not on a line read as prose.
 
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A
@@ -1551,8 +1556,8 @@ it.
 
 In logs only the line count and the numbers of each line count, in any order.
 These are read as the same value: `7,000` and `7.000`, `0,7` and `0.7`, `13h`
-and `13:00`, `1 p.m.` and `13h`, `7 thousand` and `7 mil`, a month name next
-to a day and its number. Durations measured with decimals, thread ids and the
+and `13:00`, `1 p.m.` and `13h`, `7 thousand` and `7 mil`, and a three-letter
+English month (`Sep`) next to a number and the month's number. Durations measured with decimals, thread ids and the
 column of a `file:line:column` position are ignored.
 
 The finding names the quiz file, the item id, the field, the kind and the line
