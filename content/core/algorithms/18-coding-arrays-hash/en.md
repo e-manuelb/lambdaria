@@ -135,6 +135,37 @@ Some("a")
 24 = "In Rust an array is a value: `[i32; 2]` is a key as is."
 ```
 
+```python name=anagrams.py
+from collections import defaultdict
+
+
+def group(words):
+    groups = defaultdict(list)
+    for w in words:
+        counts = [0] * 26
+        for c in w:
+            counts[ord(c) - ord("a")] += 1
+        groups[tuple(counts)].append(w)
+    return list(groups.values())
+
+
+print(group(["eat", "tea", "tan", "ate", "nat", "bat"]))
+try:
+    {[1, 0]: "a"}
+except TypeError:
+    print("TypeError: a list cannot be a key")
+```
+
+```output
+[['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
+TypeError: a list cannot be a key
+```
+
+```notes
+10 = "A tuple is immutable and hashes by content: equal counts fall in the same group."
+16 = "A list is mutable and has no hash: as a key it raises `TypeError` right away."
+```
+
 ```panel
 kind = "table"
 title = "Counting letters"
@@ -284,6 +315,48 @@ window:       2 subarrays
 19 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
 
+```python name=subarray_sum.py
+from collections import Counter
+
+
+def prefix(a, k):
+    seen = Counter({0: 1})  # empty prefix
+    p = total = 0
+    for x in a:
+        p += x
+        total += seen[p - k]
+        seen[p] += 1
+    return total
+
+
+def window(a, k):
+    start = running = total = 0
+    for end, x in enumerate(a):
+        running += x
+        while running > k and start <= end:
+            running -= a[start]
+            start += 1
+        if running == k and start <= end:
+            total += 1
+    return total
+
+
+hits = [3, 4, -7, 1, 3, 3, 1, -4]
+print(f"prefix + map: {prefix(hits, 7)} subarrays")
+print(f"window:       {window(hits, 7)} subarrays")
+```
+
+```output
+prefix + map: 4 subarrays
+window:       2 subarrays
+```
+
+```notes
+5 = "`Counter` answers 0 for a missing key; `{0: 1}` is the empty prefix."
+9 = "Look up BEFORE recording. Python's `int` does not overflow."
+18 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -413,6 +486,35 @@ fn main() {
 ```notes
 8 = "The trap's fix: a repeat outside the window does not move the start."
 14 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
+```python name=no_repeats.py
+def longest(s):
+    last = {}
+    start = best = steps = 0
+    for end, c in enumerate(s):
+        if last.get(c, -1) >= start:
+            steps += last[c] + 1 - start
+            start = last[c] + 1
+        last[c] = end
+        best = max(best, end - start + 1)
+    return best, steps
+
+
+for s in ["abcabcbb", "abba", ""]:
+    r, steps = longest(s)
+    print(f'"{s}" -> {r} (n={len(s)}, start moved {steps})')
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+5 = "The trap's fix: a repeat outside the window does not move the start. -1 stands for a letter never seen."
+9 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
 ```panel
@@ -594,6 +696,61 @@ fn main() {
 34 = "After a hit, the two whiles skip over the repeats."
 ```
 
+```python name=three_sum.py
+def two_sorted(a, target):
+    left, right = 0, len(a) - 1
+    while left < right:
+        total = a[left] + a[right]
+        if total == target:
+            return [left + 1, right + 1]
+        if total < target:
+            left += 1
+        else:
+            right -= 1
+    return []
+
+
+def three_sum(nums):
+    a = sorted(nums)  # a copy: the original stays
+    out = []
+    for i, first in enumerate(a):
+        if i > 0 and first == a[i - 1]:
+            continue
+        left, right = i + 1, len(a) - 1
+        while left < right:
+            total = first + a[left] + a[right]
+            if total < 0:
+                left += 1
+            elif total > 0:
+                right -= 1
+            else:
+                out.append([first, a[left], a[right]])
+                while left < right and a[left] == a[left + 1]:
+                    left += 1
+                while left < right and a[right] == a[right - 1]:
+                    right -= 1
+                left += 1
+                right -= 1
+    return out
+
+
+print(two_sorted([2, 7, 11, 15], 9))
+print(three_sum([-1, 0, 1, 2, -1, -4]))
+print(three_sum([0, 0, 0, 0]))
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+15 = "`sorted` returns a new list: the caller's one is not reordered."
+18 = "Same first number, same triples."
+29 = "After a hit, the two whiles skip over the repeats."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Longest subarray with sum k: the map keeps the first position (putIfAbsent) and starts at {0: -1}.
@@ -729,4 +886,48 @@ rem_euclid: 7
 5 = "The empty prefix sits \"before\" index 0."
 12 = "`or_insert` is the putIfAbsent of the entry API: the first position wins."
 22 = "`%` is the remainder in Rust and follows the dividend's sign: -3 % 5 gives -3. The negative remainder becomes another key: 4 instead of 7."
+```
+
+```python name=variations.py
+import math
+from collections import Counter
+
+
+def longest_subarray(nums, k):
+    first = {0: -1}
+    p = best = 0
+    for i, x in enumerate(nums):
+        p += x
+        if p - k in first:
+            best = max(best, i - first[p - k])
+        first.setdefault(p, i)
+    return best
+
+
+def divisible(nums, k, floored):
+    remainders = Counter({0: 1})
+    p = total = 0
+    for x in nums:
+        p = (p + x) % k if floored else math.fmod(p + x, k)
+        total += remainders[p]
+        remainders[p] += 1
+    return total
+
+
+print("longest:", longest_subarray([1, -1, 5, -2, 3], 3))
+a = [4, 5, 0, -2, -3, 1]
+print("%:        ", divisible(a, 5, True))
+print("math.fmod:", divisible(a, 5, False))
+```
+
+```output
+longest: 4
+%:         7
+math.fmod: 4
+```
+
+```notes
+6 = "The empty prefix sits \"before\" index 0."
+12 = "`setdefault` writes only if the key is new: the first position wins."
+20 = "Python's `%` follows the divisor: -3 % 5 is 2. `math.fmod` follows the dividend, like Java's `%`: it counts 4, not 7."
 ```
