@@ -31,6 +31,11 @@ track = "rust"
 name = "arvore.rs"
 command = "cargo run --bin arvore"
 
+[[chapters.files.variants]]
+track = "python"
+name = "arvore.py"
+command = "python3 arvore.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -62,6 +67,11 @@ track = "rust"
 name = "grade.rs"
 command = "cargo run --bin grade"
 
+[[chapters.files.variants]]
+track = "python"
+name = "grade.py"
+command = "python3 grade.py"
+
 [[chapters.files]]
 name = "Rede.java"
 role = "example"
@@ -72,6 +82,11 @@ command = "java Rede.java"
 track = "rust"
 name = "rede.rs"
 command = "cargo run --bin rede"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rede.py"
+command = "python3 rede.py"
 
 [[chapters]]
 index = 3
@@ -91,6 +106,11 @@ command = "java Katas.java"
 track = "rust"
 name = "katas.rs"
 command = "cargo run --bin katas"
+
+[[chapters.files.variants]]
+track = "python"
+name = "katas.py"
+command = "python3 katas.py"
 
 [[chapters.files]]
 name = "incidente-beans.log"
@@ -117,6 +137,11 @@ track = "rust"
 name = "cadastros.rs"
 command = "cargo run --bin cadastros"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cadastros.py"
+command = "python3 cadastros.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -137,6 +162,11 @@ command = "java Voos.java"
 track = "rust"
 name = "voos.rs"
 command = "cargo run --bin voos"
+
+[[chapters.files.variants]]
+track = "python"
+name = "voos.py"
+command = "python3 voos.py"
 
 [[chapters.files]]
 name = "incidente-ilhas.txt"
