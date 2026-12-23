@@ -129,6 +129,48 @@ n=4: 16 = 2^4
 10 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
 ```
 
+```go name=subconjuntos.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func subconjuntos(nums []int) [][]int {
+	var saida [][]int
+	var caminho []int
+	var andar func(inicio int)
+	andar = func(inicio int) {
+		saida = append(saida, slices.Clone(caminho)) // cópia
+		for i := inicio; i < len(nums); i++ {
+			caminho = append(caminho, nums[i]) // escolhe
+			andar(i + 1)                       // explora
+			caminho = caminho[:len(caminho)-1] // desfaz
+		}
+	}
+	andar(0)
+	return saida
+}
+
+func main() {
+	fmt.Println(subconjuntos([]int{1, 2, 3}))
+	fmt.Printf("n=4: %d = 2^4\n", len(subconjuntos([]int{1, 2, 3, 4})))
+}
+```
+
+```output
+[[] [1] [1 2] [1 2 3] [1 3] [2] [2 3] [3]]
+n=4: 16 = 2^4
+```
+
+```notes
+13 = "Cópia: o `append` pode reusar o array do caminho, e guardar o próprio `caminho` deixaria os passos seguintes sobrescrevê-lo."
+15 = "Escolhe: o elemento entra no caminho."
+16 = "Explora: i + 1 só olha para a frente."
+17 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
+```
+
 ```panel
 kind = "flow"
 title = "O laço"
@@ -291,6 +333,73 @@ chamadas: 17 com break, 47 sem
 20 = "repetir: i mantém o candidato. Sem repetir: i + 1, cada um entra uma vez."
 ```
 
+```go name=combinacoes.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func somaCombinacoes(nums []int, alvo int,
+	repetir, podar bool) (saida [][]int, chamadas int) {
+	a := slices.Sorted(slices.Values(nums))
+	var caminho []int
+	var andar func(inicio, resto int)
+	andar = func(inicio, resto int) {
+		chamadas++
+		if resto < 0 {
+			return
+		}
+		if resto == 0 {
+			saida = append(saida, slices.Clone(caminho))
+			return
+		}
+		for i := inicio; i < len(a); i++ {
+			if podar && a[i] > resto {
+				break
+			}
+			if !repetir && i > inicio && a[i] == a[i-1] {
+				continue
+			}
+			proximo := i + 1
+			if repetir {
+				proximo = i
+			}
+			caminho = append(caminho, a[i])
+			andar(proximo, resto-a[i])
+			caminho = caminho[:len(caminho)-1]
+		}
+	}
+	andar(0, alvo)
+	return saida, chamadas
+}
+
+func main() {
+	achadas, _ := somaCombinacoes([]int{2, 3, 6, 7}, 7, true, true)
+	fmt.Println(achadas)
+	c := []int{10, 1, 2, 7, 6, 1, 5}
+	achadas, comBreak := somaCombinacoes(c, 8, false, true)
+	fmt.Println(achadas)
+	_, sem := somaCombinacoes(c, 8, false, false)
+	fmt.Printf("chamadas: %d com break, %d sem\n",
+		comBreak, sem)
+}
+```
+
+```output
+[[2 2 3] [7]]
+[[1 1 6] [1 2 5] [1 7] [2 6]]
+chamadas: 17 com break, 47 sem
+```
+
+```notes
+10 = "A entrada fica como estava."
+24 = "Ordenado: o resto é ainda maior."
+26 = "Só pula igual no mesmo nível: i > inicio."
+29 = "repetir: i mantém o candidato."
+```
+
 ```panel
 kind = "text"
 title = "Onde o corte aparece"
@@ -395,6 +504,55 @@ n=8: 92 soluções, 2057 nós
 8 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
 11 = "Poda: casa atacada nem desce."
 13 = "Desfazer de graça: `|` cria um int novo, e este nível mantém os seus valores."
+```
+
+```go name=rainhas.go
+package main
+
+import "fmt"
+
+// devolve soluções e nós visitados
+func colocar(n, linha, cols, d1, d2 int) (int, int) {
+	if linha == n {
+		return 1, 1
+	}
+	total, nos := 0, 1
+	for c := range n {
+		col := 1 << c
+		dg1 := 1 << (linha + c)
+		dg2 := 1 << (linha - c + n - 1)
+		if cols&col|d1&dg1|d2&dg2 != 0 {
+			continue
+		}
+		achadas, vistos := colocar(n, linha+1,
+			cols|col, d1|dg1, d2|dg2)
+		total += achadas
+		nos += vistos
+	}
+	return total, nos
+}
+
+func main() {
+	for n := 4; n <= 8; n++ {
+		solucoes, nos := colocar(n, 0, 0, 0, 0)
+		fmt.Printf("n=%d: %d soluções, %d nós\n",
+			n, solucoes, nos)
+	}
+}
+```
+
+```output
+n=4: 2 soluções, 17 nós
+n=5: 10 soluções, 54 nós
+n=6: 4 soluções, 153 nós
+n=7: 40 soluções, 552 nós
+n=8: 92 soluções, 2057 nós
+```
+
+```notes
+13 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
+15 = "Poda: casa atacada, nem desce."
+19 = "Desfazer de graça: o estado vai por valor nos parâmetros."
 ```
 
 ```panel
@@ -525,6 +683,62 @@ ABCB=False
 24 = "Uma `str` não pode ser alterada: cada linha vira uma lista de letras."
 ```
 
+```go name=palavra_na_grade.go
+package main
+
+import "fmt"
+
+func dfs(g [][]byte, l, c int, p string, k int) bool {
+	if k == len(p) {
+		return true
+	}
+	if l < 0 || c < 0 || l >= len(g) ||
+		c >= len(g[0]) || g[l][c] != p[k] {
+		return false
+	}
+	letra := g[l][c]
+	g[l][c] = '#'
+	achou := dfs(g, l+1, c, p, k+1) ||
+		dfs(g, l-1, c, p, k+1) ||
+		dfs(g, l, c+1, p, k+1) ||
+		dfs(g, l, c-1, p, k+1)
+	g[l][c] = letra
+	return achou
+}
+
+func existe(g [][]byte, p string) bool {
+	for l := range g {
+		for c := range g[l] {
+			if dfs(g, l, c, p, 0) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func main() {
+	g := [][]byte{[]byte("ABCE"),
+		[]byte("SFCS"),
+		[]byte("ADEE")}
+	for _, p := range []string{"ABCCED", "SEE", "ABCB"} {
+		fmt.Printf("%s=%t\n", p, existe(g, p))
+	}
+}
+```
+
+```output
+ABCCED=true
+SEE=true
+ABCB=false
+```
+
+```notes
+14 = "Marca: a casa está no caminho."
+19 = "Sem desmarcar, a casa usada num galho que falhou ficaria proibida nos seguintes."
+35 = "Uma string é só de leitura: cada linha vira um `[]byte`, um byte por letra ASCII."
+```
+
 ```panel
 kind = "table"
 title = "Word Search contra Word Search II"
@@ -626,6 +840,52 @@ print(totais_fora(c, 7))
 ```notes
 3 = "Candidatos por fora: cada multiconjunto uma vez."
 11 = "Totais por fora: a ordem passa a contar, e {2, 2, 3} vale 3."
+```
+
+```go name=contar.go
+package main
+
+import "fmt"
+
+func candidatosFora(cand []int, alvo int) int {
+	formas := make([]int, alvo+1)
+	formas[0] = 1
+	for _, x := range cand {
+		for t := x; t <= alvo; t++ {
+			formas[t] += formas[t-x]
+		}
+	}
+	return formas[alvo]
+}
+
+func totaisFora(cand []int, alvo int) int {
+	formas := make([]int, alvo+1)
+	formas[0] = 1
+	for t := 1; t <= alvo; t++ {
+		for _, x := range cand {
+			if x <= t {
+				formas[t] += formas[t-x]
+			}
+		}
+	}
+	return formas[alvo]
+}
+
+func main() {
+	c := []int{2, 3, 6, 7}
+	fmt.Println(candidatosFora(c, 7))
+	fmt.Println(totaisFora(c, 7))
+}
+```
+
+```output
+2
+4
+```
+
+```notes
+8 = "Candidatos fora: cada multiconjunto uma vez."
+19 = "Totais fora: a ordem passa a contar, então {2, 2, 3} vale 3 vezes."
 ```
 
 ```panel

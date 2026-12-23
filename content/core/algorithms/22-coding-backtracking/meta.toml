@@ -30,6 +30,11 @@ track = "python"
 name = "subconjuntos.py"
 command = "python3 subconjuntos.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "subconjuntos.go"
+command = "go run subconjuntos.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -55,6 +60,11 @@ track = "python"
 name = "combinacoes.py"
 command = "python3 combinacoes.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "combinacoes.go"
+command = "go run combinacoes.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -74,6 +84,11 @@ command = "java Rainhas.java"
 track = "python"
 name = "rainhas.py"
 command = "python3 rainhas.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "rainhas.go"
+command = "go run rainhas.go"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -101,6 +116,11 @@ track = "python"
 name = "palavra_na_grade.py"
 command = "python3 palavra_na_grade.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "palavra_na_grade.go"
+command = "go run palavra_na_grade.go"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -116,3 +136,8 @@ command = "java Contar.java"
 track = "python"
 name = "contar.py"
 command = "python3 contar.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "contar.go"
+command = "go run contar.go"
