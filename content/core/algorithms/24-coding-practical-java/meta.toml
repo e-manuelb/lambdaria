@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Lru.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "lru.py"
+command = "python3 lru.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -53,6 +58,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contadores.py"
+role = "example"
+lang = "python"
+command = "python3 contadores.py"
+
+[[chapters.variants.files]]
+name = "incidente-metricas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
 [[chapters]]
 index = 3
 bound = "java"
@@ -73,6 +98,26 @@ name = "incidente-relogio.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "balde.py"
+role = "example"
+lang = "python"
+command = "python3 balde.py"
+
+[[chapters.variants.files]]
+name = "incidente-relogio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
 
 [[chapters]]
 index = 4
@@ -95,6 +140,26 @@ role = "trap"
 lang = "java"
 slot = "c4-trap-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "fila_limitada.py"
+role = "example"
+lang = "python"
+command = "python3 fila_limitada.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-2"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -115,6 +180,26 @@ name = "Cotacao.java"
 role = "example"
 lang = "java"
 command = "java Cotacao.java"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters.variants.files]]
+name = "cotacao.py"
+role = "example"
+lang = "python"
+command = "python3 cotacao.py"
 
 [[chapters]]
 index = 6
@@ -137,3 +222,23 @@ name = "SingleFlight.java"
 role = "example"
 lang = "java"
 command = "java SingleFlight.java"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "variantes.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "single_flight.py"
+role = "example"
+lang = "python"
+command = "python3 single_flight.py"
+
+[[chapters.variants.files]]
+name = "incidente-replicas.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-2"

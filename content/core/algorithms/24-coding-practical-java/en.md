@@ -13,28 +13,28 @@ desc = "Check the condition again on waking: another thread may have got there f
 
 [techniques.injectable-clock]
 name = "Clock injected in the constructor"
-desc = "Time comes in as a LongSupplier; the test advances a fake clock and checks the exact behavior, without depending on the real clock."
+desc = "Time comes in as a function (a LongSupplier in Java); the test advances a fake clock and checks the exact behavior, without depending on the real clock."
 
 [techniques.cancel-on-timeout]
 name = "Timeout that cancels the task"
-desc = "completeOnTimeout only completes the future; keep the Future, call cancel(true) and give the HTTP client its own timeout."
+desc = "A deadline on the result does not stop the work: give the blocking call its own timeout. In Java, also keep the Future and call cancel(true)."
 +++
 
 # LRU: the index and the usage order
 
-- An LRU is a HashMap plus a doubly linked list: the map finds, the list orders by use.
+- An LRU is a hash map plus a doubly linked list: the map finds, the list orders by use.
 - The list is doubly linked because, to take a node out of the middle, I need the previous one.
-- None of the versions is thread-safe, because even get touches the list; in production I use Caffeine.
+- None of the versions is thread-safe, because even get touches the list; in Java production I use Caffeine.
 
 ## ideia.md
 
 ```md
 # The index and the usage order
 An **LRU** is a stack of folders: the one you used goes back to the top, and the one at the bottom leaves when space runs out.
-- The **HashMap** is the index: it finds the node in O(1).
+- A **hash map** is the index: it finds the node in O(1).
 - The **doubly linked list** keeps the usage order and removes and inserts nodes in O(1).
 - **Sentinels** at the head and the tail remove the `if`s for an empty list and for the first node.
-- Short version: `LinkedHashMap(16, 0.75f, true)` plus `removeEldestEntry`.
+- Short version: in Java, `LinkedHashMap(16, 0.75f, true)` plus `removeEldestEntry`; in Python, `collections.OrderedDict`.
 ```
 
 ```notes
@@ -56,10 +56,10 @@ steps = [
 kind = "list"
 title = "What the interviewer checks"
 items = [
-  "**API** (Application Programming Interface): `Optional` on get, capacity validated, structure hidden.",
+  "**API** (Application Programming Interface): a clear miss value on get (`Optional` in Java), capacity validated, structure hidden.",
   "Clarifying questions: capacity, thread-safe, nulls.",
   "Edge test: capacity 1.",
-  "Production: Caffeine, not a homemade LRU.",
+  "Production: a library, not a homemade LRU (in Java, Caffeine).",
 ]
 ```
 
@@ -161,11 +161,91 @@ order: [3, 4]
 52 = "Full: the node right after the head leaves, the least recent."
 ```
 
+```python name=lru.py
+class Node:
+    def __init__(self, key=None, value=None):
+        self.key, self.value = key, value
+        self.prev = self.next = None
+
+
+class Lru:
+    def __init__(self, capacity):
+        if capacity <= 0:
+            raise ValueError("capacity > 0")
+        self.capacity = capacity
+        self.index = {}
+        # sentinels: never hold data
+        self.head, self.tail = Node(), Node()
+        self.head.next, self.tail.prev = self.tail, self.head
+
+    def _unlink(self, node):
+        node.prev.next = node.next
+        node.next.prev = node.prev
+
+    def _add_last(self, node):
+        node.prev, node.next = self.tail.prev, self.tail
+        self.tail.prev.next = node
+        self.tail.prev = node
+
+    def get(self, key):
+        node = self.index.get(key)
+        if node is None:
+            return None
+        self._unlink(node)
+        self._add_last(node)
+        return node.value
+
+    def put(self, key, value):
+        node = self.index.get(key)
+        if node is not None:
+            node.value = value
+            self._unlink(node)
+            self._add_last(node)
+            return
+        if len(self.index) == self.capacity:
+            eldest = self.head.next
+            self._unlink(eldest)
+            del self.index[eldest.key]
+        node = self.index[key] = Node(key, value)
+        self._add_last(node)
+
+    def keys(self):
+        node = self.head.next
+        while node is not self.tail:
+            yield node.key
+            node = node.next
+
+
+cache = Lru(2)
+cache.put(1, 1)
+cache.put(2, 2)
+print("get(1) =", cache.get(1))
+cache.put(3, 3)  # evicts 2
+print("get(2) =", cache.get(2))
+cache.put(4, 4)  # evicts 1
+print("get(1) =", cache.get(1))
+print("order:", list(cache.keys()))
+```
+
+```output
+get(1) = 1
+get(2) = None
+get(1) = None
+order: [3, 4]
+```
+
+```notes
+15 = "After the head sits the least recent; before the tail, the most recent."
+18 = "That is why the list is doubly linked: without `prev` I would have to walk the list to find the previous one."
+26 = "get also writes: it moves the node. That is why it is not thread-safe."
+42 = "Full: the node right after the head leaves, the least recent."
+```
+
 ```panel
 kind = "table"
-title = "By hand vs LinkedHashMap"
+title = "By hand vs the library"
 caption = "Offer both and ask which one the interviewer wants to see."
-header = ["", "By hand", "LinkedHashMap"]
+header = ["", "By hand", "Ready-made"]
 rows = [
   ["Interview", "They ask for \"from scratch\": pointers and sentinels", "Shows you know the library"],
   ["Quick test", "More code to get wrong", "Ten lines and done"],
@@ -302,6 +382,101 @@ items = [
 
 {{quiz:c2-incident-1}}
 
+# The += that loses counts {track=python}
+
+- `n += 1` is read, add and write, and the GIL (Global Interpreter Lock) does not join the three.
+- I protect the shared value with `with lock:`, or let each worker keep its own tally and add them at the end.
+- A test that passed proves nothing: I force the overlap and name the invariant the lock protects.
+
+## ideia.md
+
+```md
+# The GIL is not your lock
+In a standard CPython build, one thread at a time runs Python code. The GIL protects the interpreter, not your invariant.
+- A thread can be switched out between the read and the write.
+- "Look, then write" on a shared dict is the same race: one `with` around both.
+- A missing dict key raises `KeyError`.
+- Threads share memory. Processes do not: each has its own copy, and results come back as return values.
+```
+
+```panel
+kind = "table"
+title = "Which counter"
+header = ["Counter", "When to use", "Cost"]
+rows = [
+  ["`with lock:`", "Simple and correct", "Threads queue on the lock"],
+  ["Own tally per worker", "The total is only needed at the end", "No sharing, no lock"],
+]
+```
+
+## counters.py
+
+```python
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+N, EACH = 8, 1000
+gate = threading.Barrier(N)
+
+
+class Unlocked:
+    value = 0
+
+    def add(self):
+        seen = self.value      # read
+        gate.wait()            # all read before any write
+        self.value = seen + 1  # write
+
+
+class Locked:
+    value = 0
+    lock = threading.Lock()
+
+    def add(self):
+        with self.lock:
+            self.value += 1
+
+
+def run(counter):
+    def work():
+        for _ in range(EACH):
+            counter.add()
+
+    with ThreadPoolExecutor(N) as pool:
+        for future in [pool.submit(work) for _ in range(N)]:
+            future.result()
+    return counter.value
+
+
+def own_tally(_):
+    total = 0
+    for _ in range(EACH):
+        total += 1  # local: no other thread sees it
+    return total
+
+
+print("unlocked:", run(Unlocked()))
+print("lock:", run(Locked()))
+with ThreadPoolExecutor(N) as pool:
+    print("own tallies:", sum(pool.map(own_tally, range(N))))
+```
+
+```output
+unlocked: 1000
+lock: 8000
+own tallies: 8000
+```
+
+```notes
+5 = "A Barrier releases the threads only when all `N` have arrived."
+13 = "It forces the bad interleaving, so the failure shows on every run."
+33 = "Waits for each worker before the total is read."
+```
+
+## incidente-metricas.log
+
+{{quiz:c2-incident-2}}
+
 # The time the test controls
 
 - A token bucket refills at request time, time times rate capped at the capacity; refilling and spending share one synchronized.
@@ -410,6 +585,80 @@ rows = [
 ## incidente-relogio.log
 
 {{quiz:c3-incident-1}}
+
+# A clock the test can move {track=python}
+
+- A token bucket refills at request time, elapsed time times rate, capped at the capacity; refilling and spending share one lock.
+- I measure intervals with `time.monotonic`, never with the wall clock, and inject the clock so the test needs no sleep.
+- A TTL (Time To Live) keeps the deadline next to the value, checks it on read and sweeps now and then.
+
+## ideia.md
+
+```md
+# A bucket that fills with time
+There is a token, or you wait.
+- **Capacity** is the largest burst; **rate** is the average pace.
+- Lazy refill: on a request, add time × rate, capped at capacity. No thread fills the bucket.
+- The clock is a function passed to the constructor.
+- A key that is never read again stays in memory unless something sweeps it.
+```
+
+## bucket.py
+
+```python
+import threading
+import time
+
+
+class Bucket:
+    def __init__(self, capacity, per_second, clock=time.monotonic):
+        self.capacity, self.per_second = capacity, per_second
+        self.clock = clock  # injected
+        self.tokens, self.last = capacity, clock()
+        self.lock = threading.Lock()
+
+    def try_take(self):  # refills and spends
+        with self.lock:
+            now = self.clock()
+            gained = (now - self.last) * self.per_second
+            self.tokens = min(self.capacity, self.tokens + gained)
+            self.last = now
+            if self.tokens < 1:
+                return False
+            self.tokens -= 1
+            return True
+
+
+now = 0.0  # fake clock
+bucket = Bucket(5, 2.0, clock=lambda: now)
+
+
+def requests(n):  # P = passed, x = 429
+    return "".join("P" if bucket.try_take() else "x" for _ in range(n))
+
+
+print("t=0s   ", requests(7))
+now += 0.5
+print("t=0.5s ", requests(2))
+now += 60
+print("t=60.5s", requests(7))
+```
+
+```output
+t=0s    PPPPPxx
+t=0.5s  Px
+t=60.5s PPPPPxx
+```
+
+```notes
+8 = "The real program uses the default, a monotonic clock; a test passes its own."
+13 = "Refill and spend together: otherwise two threads spend the same token."
+16 = "The capacity is the ceiling: 60 s idle is not worth more than 5."
+```
+
+## incidente-relogio.log
+
+{{quiz:c3-incident-2}}
 
 # Waiting without burning CPU: the blocking queue
 
@@ -587,6 +836,115 @@ items = [
 
 {{quiz:c4-trap-1}}
 
+# A queue that makes you wait {track=python}
+
+- One lock and two conditions: whoever puts waits for space, whoever takes waits for an item, and `wait` releases the lock while it sleeps.
+- The check goes in a `while`, because waking up does not guarantee it.
+- In production I use `queue.Queue(maxsize=...)`; a request thread gives `put` a deadline instead of blocking forever.
+
+## ideia.md
+
+```md
+# One lock, two waiting rooms
+A counter that holds 2 trays: the door is the lock, and each bench is a Condition.
+- `with condition:` takes the lock and releases it on the way out, even on an exception.
+- `wait()` releases the lock while the thread sleeps and takes it back before returning.
+- A thread blocked on a queue cannot be interrupted from outside: send it a sentinel value.
+```
+
+```panel
+kind = "flow"
+title = "Another thread cuts in line"
+caption = "With if, C1 would take from an empty deque."
+steps = [
+  "C1: waits for an item",
+  "P1: puts A and notifies",
+  "C2: grabs the lock first and takes A",
+  "C1: takes the lock back and checks in the while",
+]
+```
+
+## bounded_queue.py
+
+```python
+import threading
+from collections import deque
+
+
+class BoundedQueue:
+    def __init__(self, capacity):
+        self.items, self.capacity = deque(), capacity
+        lock = threading.Lock()
+        self.not_full = threading.Condition(lock)
+        self.not_empty = threading.Condition(lock)
+
+    def put(self, item):
+        with self.not_full:
+            while len(self.items) == self.capacity:
+                self.not_full.wait()
+            self.items.append(item)
+            self.not_empty.notify()
+
+    def get(self):
+        with self.not_empty:
+            while not self.items:
+                self.not_empty.wait()
+            item = self.items.popleft()
+            self.not_full.notify()
+            return item
+
+
+queue = BoundedQueue(3)
+queue.put(1)
+queue.put(2)
+queue.get()
+queue.put(3)
+queue.put(4)
+print("fifo:", [queue.get() for _ in range(3)])
+
+full = BoundedQueue(1)
+full.put("a")
+producer = threading.Thread(target=full.put, args=("b",))
+producer.start()
+producer.join(0.2)  # waits a little, then looks
+print("producer blocked:", producer.is_alive())
+full.get()
+producer.join()
+
+jobs, done = BoundedQueue(8), []
+
+
+def consume():
+    while (number := jobs.get()) is not None:
+        done.append(number)
+
+
+consumer = threading.Thread(target=consume)
+consumer.start()
+for number in range(1, 101):
+    jobs.put(number)
+jobs.put(None)  # sentinel: no more work
+consumer.join()
+print("sum:", sum(done))
+```
+
+```output
+fifo: [2, 3, 4]
+producer blocked: True
+sum: 5050
+```
+
+```notes
+9 = "Two waiting rooms, one door: both conditions use the same lock."
+14 = "Waking up does not guarantee space: another thread may have cut in line."
+17 = "One new item: waking ONE consumer is enough."
+40 = "With a timeout, `join` returns even if the thread is still running."
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-2}}
+
 # The deadline that frees the thread
 
 - Fan-out goes on its own executor, never on the commonPool, with completeOnTimeout per call and overall, and Optional.empty() as the fallback.
@@ -718,6 +1076,86 @@ close() without waiting for the slow one: true
 61 = "Own bounded executor: the slow call does not tie up the rest of the application."
 ```
 
+# The deadline and the work {track=python}
+
+- A deadline on a thread's result only stops the waiting: `future.cancel()` cannot stop a task that already runs.
+- In asyncio, cancellation reaches the coroutine at its next `await`, so it stops for real.
+- Either way, the client of the slow service gets its own timeout.
+
+## ideia.md
+
+```md
+# Two kinds of deadline
+- Threads: `future.result(timeout=...)` raises `TimeoutError`, and the task keeps running.
+- asyncio: `asyncio.timeout(...)` cancels what is being awaited inside the block.
+- Fan-out ("call three services and join") needs a fallback per call, so one slow vendor does not take the response down.
+- A blocking call with no timeout can hold a thread for as long as the other side wants.
+```
+
+```panel
+kind = "table"
+title = "What stops what"
+header = ["Mechanism", "What it stops"]
+rows = [
+  ["`result(timeout=...)`", "Only the waiting"],
+  ["`Future.cancel()`", "A task that has not started"],
+  ["`asyncio.timeout`", "The coroutine, at an `await`"],
+  ["Client read timeout", "The network call"],
+]
+```
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-2}}
+
+## quote.py
+
+```python
+import asyncio
+
+
+async def vendor(name, cents, delay, fails=False):
+    try:
+        await asyncio.sleep(delay)
+        if fails:
+            raise ConnectionError("503")
+        return cents, name
+    finally:
+        print("left:", name)
+
+
+async def guarded(call):
+    try:
+        async with asyncio.timeout(0.3):
+            return await call
+    except (TimeoutError, ConnectionError):
+        return None  # fallback
+
+
+async def main():
+    offers = await asyncio.gather(
+        guarded(vendor("Rapidex", 2590, 0.08)),
+        guarded(vendor("Cheapo", 1990, 5)),
+        guarded(vendor("Flaky", 1500, 0.05, fails=True)))
+    print("best:", min(o for o in offers if o)[1])
+
+
+asyncio.run(main())
+```
+
+```output
+left: Flaky
+left: Rapidex
+left: Cheapo
+best: Rapidex
+```
+
+```notes
+16 = "Past 300 ms, the awaited call is cancelled and `TimeoutError` comes out."
+19 = "A slow or broken vendor becomes an empty offer."
+23 = "The three calls run at the same time."
+```
+
 # Going deeper: what the interviewer digs into
 
 - In an LRU the read-write lock does not help, because get also writes; striping becomes an approximate LRU and Caffeine defers the ordering with buffers.
@@ -845,3 +1283,91 @@ items = [
   "Little's law, L = λ × W: a queue of 1,000 with a consumer at 200 items/s makes the last one wait ~5 s.",
 ]
 ```
+
+# Deeper: caches, stampedes and instances {track=python}
+
+- In an LRU even `get` writes, so reads take the same lock; striping trades exact order for less contention.
+- Against a stampede, the first caller stores a Future for the key and the others wait on it.
+- With several processes or instances, a limit kept in memory is one limit per copy: it moves to Redis or the gateway.
+
+## variants.md
+
+```md
+# Making the LRU thread-safe
+- **One lock**: correct, and every thread queues on it.
+- **Striping** (one LRU per hash slice) reduces contention, but only approximates the global order.
+- **asyncio**: the same single-flight idea stores a `Task` per key in a dict.
+```
+
+```panel
+kind = "list"
+title = "Rule of thumb"
+items = [
+  "Little's law, L = λ × W: a queue of 1,000 items with a consumer at 200 items/s makes the last one wait about 5 s.",
+]
+```
+
+## single_flight.py
+
+```python
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+
+trips = 0
+lock = threading.Lock()
+in_flight = {}  # key -> Future of the load
+
+
+def load(key):  # slow database
+    global trips
+    trips += 1
+    time.sleep(0.3)
+    return f"customer-{key}"
+
+
+def fetch(key):
+    with lock:
+        future = in_flight.get(key)
+        leader = future is None
+        if leader:
+            future = in_flight[key] = Future()
+    if leader:  # the load runs outside the lock
+        try:
+            future.set_result(load(key))
+        except Exception as error:
+            future.set_exception(error)
+        finally:
+            with lock:
+                del in_flight[key]
+    return future.result()
+
+
+start = threading.Barrier(50)
+
+
+def request(_):
+    start.wait()
+    return fetch("42")
+
+
+with ThreadPoolExecutor(50) as pool:
+    answers = set(pool.map(request, range(50)))
+print("requests: 50, database trips:", trips)
+print("answers:", answers)
+```
+
+```output
+requests: 50, database trips: 1
+answers: {'customer-42'}
+```
+
+```notes
+19 = "Looking and registering happen under one lock."
+21 = "Only the first caller loads; the others wait on the same Future."
+38 = "All 50 threads ask at the same moment."
+```
+
+## incidente-replicas.log
+
+{{quiz:c6-incident-2}}
