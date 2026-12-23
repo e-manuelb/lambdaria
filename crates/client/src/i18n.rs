@@ -94,6 +94,7 @@ const KEYS: &[&str] = &[
     "chat-new-account-date",
     "chat-new-account-lesson",
     "chat-new-account-both",
+    "chat-new-account-at",
     "card-where",
     "card-blocked-note",
     "guest-card-note",

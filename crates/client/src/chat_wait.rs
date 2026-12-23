@@ -9,7 +9,7 @@
 use lambdaria_shared::protocol::Lang;
 
 use crate::chat_log::Missing;
-use crate::i18n::{t, t_text};
+use crate::i18n::{Arg, t, t_args};
 use crate::ui::legal::date_text;
 
 /// Year, month (1 to 12) and day of the month.
@@ -104,13 +104,15 @@ pub fn wait_text(
         Day::Other => "date",
     };
     let time = format!("{}:{:02}", opens.hour, opens.minute);
-    t_text(
+    t_args(
         lang,
         wait_key(missing, day),
         &[
-            ("day", word),
-            ("time", &time),
-            ("date", &date_text(lang, opens.date)),
+            ("day", Arg::Text(word)),
+            // A number, for the article: "à 1:05", but "às 2:05".
+            ("hour", Arg::Num(i64::from(opens.hour))),
+            ("time", Arg::Text(&time)),
+            ("date", Arg::Text(&date_text(lang, opens.date))),
         ],
     )
 }
@@ -281,6 +283,40 @@ mod tests {
         assert_eq!(
             text(Lang::En, both, HOUR),
             "You can write here on December 24, 2026 at 9:15, after your 1st chapter."
+        );
+    }
+
+    /// Portuguese says "à 1:05", one hour, and "às" for all the others:
+    /// zero and thirteen too. Every text with an hour has to agree.
+    #[test]
+    fn one_o_clock_has_its_own_article_in_portuguese() {
+        for (hour, minute, at) in [
+            (1, 0, "à 1:00"),
+            (1, 5, "à 1:05"),
+            (1, 59, "à 1:59"),
+            (0, 0, "às 0:00"),
+            (0, 30, "às 0:30"),
+            (2, 0, "às 2:00"),
+            (11, 15, "às 11:15"),
+            (13, 5, "às 13:05"),
+            (21, 0, "às 21:00"),
+        ] {
+            for (day, word) in [(0, "hoje"), (1, "amanhã"), (2, "em 24 de dezembro de 2026")] {
+                let opens_at = day * DAY + hour * HOUR + minute * MIN;
+                assert_eq!(
+                    text(Lang::Pt, Missing::Time { opens_at }, 0),
+                    format!("Você poderá escrever aqui {word} {at}.")
+                );
+                assert_eq!(
+                    text(Lang::Pt, Missing::Both { opens_at }, 0),
+                    format!("Você poderá escrever aqui {word} {at}, depois do 1º capítulo.")
+                );
+            }
+        }
+        let opens_at = HOUR + 5 * MIN;
+        assert_eq!(
+            text(Lang::En, Missing::Time { opens_at }, 0),
+            "You can write here today at 1:05."
         );
     }
 

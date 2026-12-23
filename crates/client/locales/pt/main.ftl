@@ -135,14 +135,20 @@ chat-invalid = A mensagem precisa ter de 1 a { $max } caracteres.
 # 24-hour. `-date` is for a day that is neither today nor tomorrow (a wrong
 # clock), with `$date` as in `legal-date`.
 chat-new-account-study = Estudar
-chat-new-account-today = Você poderá escrever aqui hoje às { $time }.
-chat-new-account-tomorrow = Você poderá escrever aqui amanhã às { $time }.
-chat-new-account-date = Você poderá escrever aqui em { $date } às { $time }.
+chat-new-account-today = Você poderá escrever aqui hoje { chat-new-account-at }.
+chat-new-account-tomorrow = Você poderá escrever aqui amanhã { chat-new-account-at }.
+chat-new-account-date = Você poderá escrever aqui em { $date } { chat-new-account-at }.
 chat-new-account-lesson = Você poderá escrever aqui depois do 1º capítulo.
 chat-new-account-both = { $day ->
-    [today] Você poderá escrever aqui hoje às { $time }, depois do 1º capítulo.
-    [tomorrow] Você poderá escrever aqui amanhã às { $time }, depois do 1º capítulo.
-   *[date] Você poderá escrever aqui em { $date } às { $time }, depois do 1º capítulo.
+    [today] Você poderá escrever aqui hoje { chat-new-account-at }, depois do 1º capítulo.
+    [tomorrow] Você poderá escrever aqui amanhã { chat-new-account-at }, depois do 1º capítulo.
+   *[date] Você poderá escrever aqui em { $date } { chat-new-account-at }, depois do 1º capítulo.
+}
+# "à 1:05", but "às" for every other hour. `[1]` is the number itself; the
+# plural `[one]` would take 0:30 too.
+chat-new-account-at = { $hour ->
+    [1] à { $time }
+   *[other] às { $time }
 }
 
 # Mute, block and report (M2 Task 17): the player card, the menu of a chat

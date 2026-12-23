@@ -34,7 +34,7 @@ use crate::net::SERVER_URL;
 use crate::scene::leave_focus;
 use crate::typing::TypingSender;
 use crate::ui::icon::{Glyph, Icon};
-use crate::ui::parts::{Button, ButtonKind, Chip, IconButton, Panel, Tooltip};
+use crate::ui::parts::{Badge, Button, ButtonKind, Chip, IconButton, Panel, Tooltip};
 use crate::ui::report::Quoted;
 use crate::ui::{Anchor, MenuLine};
 
@@ -585,7 +585,13 @@ pub fn ChatPanel(
                         focus_field();
                     }
                 })>
-                {move || badge(unread.get()).map(|n| view! { <Chip>{n}</Chip> })}
+                // A phone has no width to spare beside Wave: the count goes
+                // on the button's corner, as on the Backpack.
+                {move || badge(unread.get()).map(|n| if wide.get() {
+                    view! { <Chip>{n}</Chip> }.into_any()
+                } else {
+                    view! { <Badge>{n}</Badge> }.into_any()
+                })}
             </Button>
         </div>
     }

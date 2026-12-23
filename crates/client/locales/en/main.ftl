@@ -135,15 +135,17 @@ chat-invalid = A message needs 1 to { $max } characters.
 # 24-hour. `-date` is for a day that is neither today nor tomorrow (a wrong
 # clock), with `$date` as in `legal-date`.
 chat-new-account-study = Study
-chat-new-account-today = You can write here today at { $time }.
-chat-new-account-tomorrow = You can write here tomorrow at { $time }.
-chat-new-account-date = You can write here on { $date } at { $time }.
+chat-new-account-today = You can write here today { chat-new-account-at }.
+chat-new-account-tomorrow = You can write here tomorrow { chat-new-account-at }.
+chat-new-account-date = You can write here on { $date } { chat-new-account-at }.
 chat-new-account-lesson = You can write here after your 1st chapter.
 chat-new-account-both = { $day ->
-    [today] You can write here today at { $time }, after your 1st chapter.
-    [tomorrow] You can write here tomorrow at { $time }, after your 1st chapter.
-   *[date] You can write here on { $date } at { $time }, after your 1st chapter.
+    [today] You can write here today { chat-new-account-at }, after your 1st chapter.
+    [tomorrow] You can write here tomorrow { chat-new-account-at }, after your 1st chapter.
+   *[date] You can write here on { $date } { chat-new-account-at }, after your 1st chapter.
 }
+# A text of its own because of the Portuguese article.
+chat-new-account-at = at { $time }
 
 # Mute, block and report (M2 Task 17): the player card, the menu of a chat
 # line, the report dialog and the notices. The texts never say the other

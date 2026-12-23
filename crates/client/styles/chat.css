@@ -207,10 +207,17 @@
   left: calc(6px + env(safe-area-inset-left, 0px));
   bottom: calc(6px + env(safe-area-inset-bottom, 0px));
 }
-/* At the window's side: its tooltip starts where it does. */
-.chat-btn button + span {
+/* At the window's side: its tooltip starts where it does. The attribute
+   gives this rule the weight to win over the tooltip's own place
+   (styles/parts.css). */
+.chat-btn button + span[aria-hidden] {
   left: 0;
   transform: none;
+}
+/* The phone's count (`Badge`): 2px higher than on the other buttons, clear of
+   the text, which here reaches under it. */
+.chat-btn b {
+  top: -8px;
 }
 @media (max-width: 699px) {
   /* The sheet's height counts from the screen's bottom (`sheet_height`), so
