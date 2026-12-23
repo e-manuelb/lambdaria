@@ -33,6 +33,8 @@ mod profile;
 mod progress;
 mod receipts;
 mod report;
+mod restore;
+mod retention;
 mod review;
 mod safety;
 mod study;
