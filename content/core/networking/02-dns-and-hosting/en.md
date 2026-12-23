@@ -311,6 +311,57 @@ t=4000s  203.0.113.20  asked [.br, authoritative]
 6 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
 ```
 
+```kotlin name=resolver.kt
+data class Level(val who: String, val key: String,
+    val answer: String, val ttl: Long)
+
+data class Answer(val value: String, val expiresAt: Long)
+
+// whom it asks, what it stores, the answer and the TTL (s)
+val tree = listOf(
+    Level("root", "NS of br.", "a.dns.br", 172800),
+    Level(".br", "NS of example", "ns1.prov", 3600),
+    Level("authoritative", "A api", "203.0.113.20", 60),
+)
+
+fun resolve(cache: MutableMap<String, Answer>, now: Long): String {
+    val asked = mutableListOf<String>()
+    var value = ""
+    for ((who, key, answer, ttl) in tree) {
+        var hit = cache[key]
+        if (hit == null || now >= hit.expiresAt) {
+            asked += who
+            hit = Answer(answer, now + ttl)
+            cache[key] = hit
+        }
+        value = hit.value
+    }
+    val who =
+        if (asked.isEmpty()) "nobody (cache)" else "$asked"
+    return "$value  asked $who"
+}
+
+fun main() {
+    val cache = mutableMapOf<String, Answer>()
+    for (t in listOf(0, 30, 61, 4000)) {
+        val line = resolve(cache, t.toLong())
+        println("t=${"%4d".format(t)}s  $line")
+    }
+}
+```
+
+```output
+t=   0s  203.0.113.20  asked [root, .br, authoritative]
+t=  30s  203.0.113.20  asked nobody (cache)
+t=  61s  203.0.113.20  asked [authoritative]
+t=4000s  203.0.113.20  asked [.br, authoritative]
+```
+
+```notes
+7 = "Each line is a referral. The resolver stores even the referrals."
+9 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -869,6 +920,89 @@ Worst case: 300 s
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-5}}
+
+# DNS cache in Kotlin {track=kotlin}
+
+- Kotlin uses the JVM cache: 30 s for hits, 10 s for failures.
+- Set the time before the first lookup.
+
+## ideia.md
+
+```md
+# Who keeps the old IP in a Kotlin service
+- Kotlin resolves names with `InetAddress`, which has its own **cache**.
+- That cache ignores the record's **TTL** (Time To Live): 30 s for hits, 10 s for failures, and `-1` is forever.
+- `networkaddress.cache.ttl` is a **security property**: set it before the first lookup.
+- On a miss, `getByName` blocks its thread, even on `Dispatchers.Default`.
+- `Socket.connect` takes an `InetSocketAddress`: host and port.
+- A pool only asks DNS to open a connection.
+```
+
+```notes
+4 = "The security manager, which made it -1, went away in Java 24."
+7 = "An open connection only goes back to DNS when it dies."
+```
+
+## dns_cache.kt
+
+```kotlin
+import java.io.File
+import java.net.InetAddress
+import java.security.Security
+
+const val NAME = "api.example.com"
+
+fun main() {
+    // a private "DNS": the JVM reads names from this file
+    val zone = File.createTempFile("zone", ".txt")
+    zone.deleteOnExit()
+    zone.writeText("203.0.113.10 $NAME\n")
+    System.setProperty("jdk.net.hosts.file", zone.path)
+    // before the first lookup; the default is 30 s
+    Security.setProperty("networkaddress.cache.ttl", "2")
+
+    fun show(moment: String) {
+        val ip = InetAddress.getByName(NAME).hostAddress
+        println("$moment: $ip")
+    }
+
+    show("first lookup")
+    zone.writeText("198.51.100.20 $NAME\n")
+    println("--- IP changed ---")
+    show("right after")
+    Thread.sleep(3000)
+    show("3 s later")
+}
+```
+
+```output
+first lookup: 203.0.113.10
+--- IP changed ---
+right after: 203.0.113.10
+3 s later: 198.51.100.20
+```
+
+```notes
+12 = "A JDK test property, not for production."
+14 = "Read on first use of the cache. Changing it later has no effect."
+```
+
+```panel
+kind = "list"
+title = "How to set the time"
+items = [
+  "`Security.setProperty(\"networkaddress.cache.ttl\", \"10\")` as the first line of `main`.",
+  "Or in the container: `JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=10\"`.",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-6}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-6}}
 
 # Records and a migration without surprises
 

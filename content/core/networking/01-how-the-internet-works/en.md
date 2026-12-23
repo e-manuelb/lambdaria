@@ -194,6 +194,31 @@ reused: 34 ms
 9 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
 ```
 
+```kotlin name=first_byte.kt
+const val RTT = 34 // ms, round trip
+
+// ttfb = TTFB, Time To First Byte
+// (time until the 1st byte) = RTT x waits
+fun ttfb(tcp: Int, tls: Int, http: Int): Int =
+    RTT * (tcp + tls + http)
+
+fun main() {
+    println("new, TLS 1.3: ${ttfb(1, 1, 1)} ms")
+    println("new, TLS 1.2: ${ttfb(1, 2, 1)} ms")
+    println("reused: ${ttfb(0, 0, 1)} ms")
+}
+```
+
+```output
+new, TLS 1.3: 102 ms
+new, TLS 1.2: 136 ms
+reused: 34 ms
+```
+
+```notes
+10 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -408,6 +433,38 @@ code: ECONNREFUSED
 
 ```notes
 16 = "The deadline is ours: `setTimeout` counts silence on the socket, and `destroy` gives up the attempt."
+```
+
+```kotlin name=refused.kt
+import java.net.*
+
+fun main() {
+    val ip = InetAddress.getLoopbackAddress()
+    val port = ServerSocket(0, 50, ip).use { server ->
+        Socket(ip, server.localPort).use {
+            println("up: connected")
+        }
+        server.localPort
+    } // server closed: nobody listens anymore
+
+    val target = InetSocketAddress(ip, port)
+    try {
+        Socket().use { it.connect(target, 2000) } // connect timeout
+    } catch (e: ConnectException) {
+        println("down: ${e.javaClass.simpleName}")
+        println("msg: ${e.message}")
+    }
+}
+```
+
+```output
+up: connected
+down: ConnectException
+msg: Connection refused
+```
+
+```notes
+14 = "Instant, without waiting 2 s: the destination answered with a TCP RST (reset). Nobody listens on the port."
 ```
 
 ```panel
@@ -753,6 +810,46 @@ one shared agent: 1 connection
 7 = "Each TCP connection uses a different source port on the client: counting ports is counting connections."
 23 = "A new `Agent` is a new, empty pool: 8 calls, 8 connections. A `get` with no `agent` would share `http.globalAgent`."
 30 = "The calls here run one after another. Parallel calls open more connections, and `maxSockets` caps them per host."
+```
+
+```kotlin name=connections.kt
+import com.sun.net.httpserver.HttpServer
+import java.net.*
+import java.net.http.*
+import java.util.concurrent.ConcurrentHashMap
+
+fun main() {
+    val ports = ConcurrentHashMap.newKeySet<Int>()
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/") {
+        ports.add(it.remoteAddress.port)
+        it.sendResponseHeaders(200, -1)
+        it.close()
+    }
+    server.start()
+    val url = "http://127.0.0.1:${server.address.port}/"
+    val request = HttpRequest.newBuilder(URI.create(url)).build()
+    val discard = HttpResponse.BodyHandlers.discarding()
+
+    repeat(8) { HttpClient.newHttpClient().send(request, discard) }
+    println("new client per call: ${ports.size} connections")
+
+    ports.clear()
+    val http = HttpClient.newHttpClient()
+    repeat(8) { http.send(request, discard) }
+    println("one shared client: ${ports.size} connection")
+    server.stop(0)
+}
+```
+
+```output
+new client per call: 8 connections
+one shared client: 1 connection
+```
+
+```notes
+10 = "Each TCP connection uses a different source port on the client: counting ports is counting connections."
+19 = "The trap in practice: 8 clients, 8 empty pools, 8 connections."
 ```
 
 # Deadlines and incidents
