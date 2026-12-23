@@ -296,6 +296,51 @@ ultimo de 1000000: 20 chutes
 19 = "`Array.from` monta 1..n a partir do tamanho."
 ```
 
+```kotlin name=busca_binaria.kt
+fun buscar(lista: IntArray, alvo: Int): Int {
+    var inicio = 0
+    var fim = lista.lastIndex
+    var chutes = 0
+    while (inicio <= fim) {
+        val meio = inicio + (fim - inicio) / 2
+        chutes++
+        if (lista[meio] == alvo) {
+            println("$chutes chutes")
+            return meio
+        }
+        if (lista[meio] > alvo) fim = meio - 1
+        else inicio = meio + 1
+    }
+    return -1
+}
+
+fun de1Ate(n: Int) = IntArray(n) { it + 1 }
+
+fun main() {
+    print("63 em 1..100: ")
+    buscar(de1Ate(100), 63)
+
+    // pior caso: buscar o último
+    for (n in listOf(100, 200, 1_000_000)) {
+        print("último de $n: ")
+        buscar(de1Ate(n), n)
+    }
+}
+```
+
+```output
+63 em 1..100: 6 chutes
+último de 100: 7 chutes
+último de 200: 8 chutes
+último de 1000000: 20 chutes
+```
+
+```notes
+5 = "Enquanto sobrar alguém para olhar."
+6 = "Por que não (inicio + fim) / 2? Cap. 3."
+12 = "O meio já foi olhado: corta com ±1."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -515,6 +560,37 @@ caption = "Com k = 20, quase empate: a virada fica perto de log₂ n ≈ 20."
 items = [
   "`HashSet` ou `HashMap`: O(1) em média, sem ordenar. Ordem só se paga para faixa, vizinho, menor ou maior.",
 ]
+```
+
+```kotlin name=ordenar_compensa.kt
+import java.util.Locale
+import kotlin.math.log2
+import kotlin.math.roundToLong
+
+fun main() {
+    val n = 1_000_000L
+    val log = log2(n.toDouble())
+    for (k in longArrayOf(1, 20, 1000)) {
+        val linear = k * n // k buscas lineares
+        // ordena uma vez, depois k buscas binárias
+        val ordenar = (n * log + k * log).roundToLong()
+        val ganha = if (linear < ordenar) "linear" else "ordenar"
+        println(String.format(Locale.of("pt", "BR"),
+            "k=%d: %,d x %,d, ganha %s",
+            k, linear, ordenar, ganha))
+    }
+}
+```
+
+```output
+k=1: 1.000.000 x 19.931.589, ganha linear
+k=20: 20.000.000 x 19.931.967, ganha ordenar
+k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
+```
+
+```notes
+9 = "k buscas lineares: k · n."
+11 = "Uma ordenação O(n log n), mais k buscas binárias de log n."
 ```
 
 ## incidente-conciliacao.log
@@ -1019,6 +1095,103 @@ indexOf 20: 1
 7 = "Igual ou maior: fica o lado esquerdo, e a primeira cópia sobrevive."
 15 = "Um alvo ausente também tem posição: confira o item dali."
 17 = "`indexOf` também acha, andando um por um: O(n)."
+```
+
+# Escrever sem bug e ler o que a stdlib devolve {track=kotlin}
+
+- Cada linha sai do invariante: se o alvo existe, está entre lo e hi, então laço com <= e cortes com ±1.
+- O Int estoura sem avisar: para o meio uso lo + (hi - lo) / 2 ou (lo + hi) ushr 1.
+- O binarySearch devolve uma ocorrência qualquer, e um negativo diz onde inserir; para a primeira, guardo e sigo à esquerda.
+
+## ideia.md
+
+```md
+# O invariante escreve o código
+Invariante: **se o alvo existe, está em [lo, hi]**.
+Começa com `lo = 0` e `hi = a.lastIndex`: a lista inteira.
+`while (lo <= hi)`: o intervalo ainda não está vazio.
+Cortes `mid + 1` e `mid - 1`: a[mid] já foi olhado, e o intervalo sempre encolhe.
+Meio: `lo + (hi - lo) / 2`. Somar `lo + hi` num array enorme passa de `Int.MAX_VALUE` (~2,1 bilhões) e vira negativo.
+O `binarySearch` vale para arrays e para `List`; o `binarySearchBy` busca numa lista por um dos campos.
+```
+
+```notes
+4 = "Com lo == hi ainda falta olhar um item."
+```
+
+```panel
+kind = "text"
+title = "O que o binarySearch devolve"
+lines = [
+  "Achou: índice ≥ 0. Não achou: **-(ponto de inserção) - 1**, onde inserir mantendo a ordem.",
+  "A lista já precisa estar ordenada pelo que a busca compara.",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c3-trap-6}}
+
+## meio_sem_estouro.kt
+
+```kotlin name=meio_sem_estouro.kt
+fun main() {
+    val inicio = 1_500_000_000
+    val fim = 2_000_000_000 // índices perto do limite do Int
+    println("(inicio + fim) / 2:     ${(inicio + fim) / 2}")
+    println("(inicio + fim) ushr 1:  ${(inicio + fim) ushr 1}")
+    val meio = inicio + (fim - inicio) / 2
+    println("início + metade:        $meio")
+}
+```
+
+```output
+(inicio + fim) / 2:     -397483648
+(inicio + fim) ushr 1:  1750000000
+início + metade:        1750000000
+```
+
+```notes
+5 = "O `ushr` entra com zero: a soma é lida sem sinal."
+6 = "A diferença cabe num Int quando 0 ≤ inicio ≤ fim."
+```
+
+## primeira_ocorrencia.kt
+
+```kotlin name=primeira_ocorrencia.kt
+fun primeira(a: IntArray, alvo: Int): Int {
+    var inicio = 0
+    var fim = a.lastIndex
+    var candidato = -1
+    while (inicio <= fim) {
+        val meio = inicio + (fim - inicio) / 2
+        if (a[meio] == alvo) {
+            candidato = meio
+            fim = meio - 1
+        } else if (a[meio] < alvo) inicio = meio + 1
+        else fim = meio - 1
+    }
+    return candidato
+}
+
+fun main() {
+    val a = intArrayOf(10, 20, 20, 20, 30)
+    println("stdlib, 20: ${a.binarySearch(20)}")
+    println("primeira, 20: ${primeira(a, 20)}")
+    println("stdlib, 25: ${a.binarySearch(25)}")
+}
+```
+
+```output
+stdlib, 20: 2
+primeira, 20: 1
+stdlib, 25: -5
+```
+
+```notes
+9 = "Achou: guarda e continua à esquerda."
+18 = "Com repetidos, a stdlib devolve uma ocorrência qualquer."
+20 = "-(4) - 1: o 25 entraria na posição 4."
 ```
 
 # Mais fundo: do índice do banco ao problema sem atalho

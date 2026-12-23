@@ -283,6 +283,48 @@ lista: 1 seta, 2 saltos ate pao
 18 = "O nó novo aponta para o antigo primeiro: ninguém anda."
 ```
 
+```kotlin name=gavetas.kt
+class No(val item: String, var prox: No?)
+
+fun main() {
+    // array: inserir no início empurra todos
+    val array =
+        arrayOf<String?>("café", "pão", "ovos", null)
+    var empurroes = 0
+    for (i in 2 downTo 0) {
+        array[i + 1] = array[i]
+        empurroes++
+    }
+    array[0] = "leite"
+    println("array: $empurroes empurrões, " +
+        "array[2] = ${array[2]}")
+
+    // lista: inserir no início muda 1 seta
+    var cabeca = No("café",
+        No("pão", No("ovos", null)))
+    cabeca = No("leite", cabeca)
+
+    // ler a posição 2: seguir as setas
+    var atual = cabeca
+    var saltos = 0
+    repeat(2) {
+        atual = atual.prox!!
+        saltos++
+    }
+    println("lista: 1 seta, $saltos saltos até ${atual.item}")
+}
+```
+
+```output
+array: 3 empurrões, array[2] = pão
+lista: 1 seta, 2 saltos até pão
+```
+
+```notes
+8 = "De trás para frente, senão um item apaga o vizinho."
+19 = "O novo aponta para o antigo primeiro: ninguém sai do lugar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -759,6 +801,100 @@ rows = [
 
 {{quiz:c2-incident-5}}
 
+# Por dentro da lista {track=kotlin}
+
+- Na JVM, o mutableListOf é um java.util.ArrayList: cheio, cresce ~1,5 vez e copia tudo; o add no fim é O(1) amortizado.
+- Crescer de 10 em 10 daria O(n) por add; sabendo o tamanho, ArrayList<T>(n) evita as cópias.
+- removeAt(0) empurra todos: fila em cima de lista vira O(n²). Fila e pilha em Kotlin é ArrayDeque, O(1) nas duas pontas.
+- No dia a dia, mutableListOf ou ArrayDeque: com Big O empatado, o array ganha no cache.
+
+## ideia.md
+
+```md
+# Por dentro da lista
+- Um **array** e dois números: tamanho (itens) e capacidade (gavetas).
+- Cheio? Array **~1,5×** maior e cópia de tudo: O(n), cada vez mais raro.
+- Diluído entre os adds: **O(1) amortizado**.
+- Sabe quantos itens vêm? `ArrayList<T>(n)` e nenhuma cópia.
+- `add(0, x)` e `removeAt(0)` empurram todos: fila em lista vira O(n²).
+- **ArrayDeque**, da stdlib do Kotlin: mesa redonda. Cabeça e cauda andam, ninguém levanta.
+```
+
+```notes
+7 = "A CPU (Central Processing Unit, Unidade Central de Processamento) traz 64 bytes de cada vez: o array aproveita o bloco inteiro, a lista ligada salta de endereço a cada nó."
+```
+
+```panel
+kind = "flow"
+title = "ArrayDeque: o array que dá a volta"
+caption = "Ninguém é empurrado: só as duas pontas andam."
+steps = [
+  "`addLast(x)`",
+  "`removeFirst()`",
+  "passou da ponta do array",
+  "cheio",
+]
+```
+
+## crescimento.kt
+
+```kotlin name=crescimento.kt
+import java.util.Locale
+
+const val N = 1_000_000
+
+// quantas cópias até caberem N itens
+fun copias(inicial: Int, geometrico: Boolean): Long {
+    var cap = inicial
+    var total = 0L
+    while (cap < N) {
+        total += cap // cheio: copia tudo
+        cap = if (geometrico) cap + (cap shr 1) else cap + 10
+    }
+    return total
+}
+
+fun main() {
+    val br = Locale.of("pt", "BR")
+    val g = copias(10, geometrico = true)
+    println(String.format(br,
+        "geométrico: %,d cópias (%.1f por add)",
+        g, g.toDouble() / N))
+    val d = copias(10, geometrico = false)
+    println(String.format(br,
+        "de 10 em 10: %,d cópias (%,d por add)",
+        d, d / N))
+    println("pré-dimensionado: ${copias(N, true)} cópias")
+}
+```
+
+```output
+geométrico: 2.430.972 cópias (2,4 por add)
+de 10 em 10: 49.999.500.000 cópias (49.999 por add)
+pré-dimensionado: 0 cópias
+```
+
+```notes
+10 = "Cada cópia é maior que a anterior: a soma vira n²/20."
+11 = "Soma metade da capacidade: cresce 50%, como o java.util.ArrayList na JVM."
+```
+
+```panel
+kind = "table"
+title = "1.000.000 de adds no fim"
+caption = "Geométrico: algumas vezes n. Aritmético: n²/20."
+header = ["Crescimento", "Cópias", "Por add"]
+rows = [
+  ["1,5× (o do ArrayList)", "~2,4 milhões", "2,4"],
+  ["de 10 em 10", "~50 bilhões", "~50 mil"],
+  ["`ArrayList<Int>(1_000_000)`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-6}}
+
 # Mexer nas setas
 
 - Inverter uma lista é uma passada com três referências: guardo o seguinte, viro a seta para o anterior e avanço os dois. O(n) de tempo, O(1) de memória.
@@ -1174,6 +1310,74 @@ ciclo? true
 22 = "`===` pergunta se é o mesmo nó, não conteúdo igual."
 ```
 
+```kotlin name=setas.kt
+class No(val item: String, var prox: No? = null)
+
+fun inverter(cabeca: No?): No? {
+    var anterior: No? = null
+    var atual = cabeca
+    while (atual != null) {
+        val prox = atual.prox
+        atual.prox = anterior
+        anterior = atual
+        atual = prox
+    }
+    return anterior
+}
+
+fun meio(cabeca: No): No {
+    var lento = cabeca
+    var rapido: No? = cabeca
+    while (rapido?.prox != null) {
+        lento = lento.prox!!
+        rapido = rapido.prox?.prox
+    }
+    return lento
+}
+
+fun temCiclo(cabeca: No): Boolean {
+    var lento = cabeca
+    var rapido: No? = cabeca
+    while (rapido?.prox != null) {
+        lento = lento.prox!!
+        rapido = rapido.prox?.prox
+        if (lento === rapido) return true
+    }
+    return false
+}
+
+fun mostrar(primeiro: No?) =
+    generateSequence(primeiro) { it.prox }
+        .joinToString("") { "${it.item} → " } + "∅"
+
+fun main() {
+    val ordem = listOf("café", "pão", "ovos", "leite", "suco")
+    val inicio = ordem.foldRight(null as No?, ::No)
+    val cabeca = inverter(inicio)!!
+    println(mostrar(cabeca))
+    println("meio: ${meio(cabeca).item}")
+    println("ciclo? ${temCiclo(cabeca)}")
+
+    var ultimo = cabeca
+    while (ultimo.prox != null) ultimo = ultimo.prox!!
+    ultimo.prox = cabeca.prox // café → leite
+    println("ciclo? ${temCiclo(cabeca)}")
+}
+```
+
+```output
+suco → leite → ovos → pão → café → ∅
+meio: ovos
+ciclo? false
+ciclo? true
+```
+
+```notes
+12 = "O antigo último é o novo início."
+20 = "Anda dois: ganha um nó por passo."
+28 = "Sem ciclo, o rápido acha null primeiro."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1468,6 +1672,69 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-5}}
+
+## ciclo.md
+
+```md
+# Onde o ciclo começa
+- `a`: do início ao começo do ciclo. `b`: do começo ao encontro. `c`: do encontro de volta ao começo.
+- No encontro, o lento andou `a + b`; o rápido, o dobro: `2(a + b)`.
+- A diferença, `a + b`, são voltas inteiras: `a + b = k(b + c)`, logo `a = c + (k − 1)` voltas.
+- Volto um ponteiro ao início e ando os dois de 1 em 1: após `a` passos, os dois estão no começo do ciclo.
+```
+
+```notes
+5 = "Quem ficou no encontro anda c e mais voltas inteiras: chega ao mesmo nó que quem saiu do início."
+```
+
+```panel
+kind = "flow"
+title = "Os três trechos"
+steps = [
+  "início",
+  "a passos",
+  "b passos",
+  "c passos",
+]
+```
+
+# Mais fundo: o preço de cada passo e onde o ciclo começa {track=kotlin}
+
+- Inserir no meio é O(n) nas duas: o ArrayList copia em bloco com System.arraycopy; a java.util.LinkedList anda nó a nó, com um cache miss por salto.
+- Por item, o ArrayList guarda uma referência de ~4 bytes; a LinkedList, um nó de ~24 bytes, um objeto a mais para o GC.
+- Depois do encontro de Floyd, volto um ponteiro ao início e ando os dois de 1 em 1: eles se encontram no começo do ciclo.
+
+## ideia.md
+
+```md
+# O preço de cada passo
+- Big O conta passos, não o preço de cada passo.
+- Inserir no meio pelo índice é O(n) nas duas listas.
+- O ArrayList empurra com `System.arraycopy`: cópia em bloco, que a CPU faz muito rápido.
+- A LinkedList anda nó a nó, e cada salto pode ser um **cache miss**: ir buscar na memória principal.
+- O Kotlin roda na JVM (Java Virtual Machine, Máquina Virtual Java): o `mutableListOf` guarda uma referência por item; a `java.util.LinkedList`, um objeto nó inteiro.
+- Mais objetos, mais trabalho para o GC (Garbage Collector, Coletor de Lixo).
+```
+
+```notes
+6 = "Referência de 4 bytes vale com compressed oops, o padrão em heaps até ~32 GB."
+```
+
+```panel
+kind = "table"
+title = "Por item guardado"
+caption = "O item em si (um Long, uma String) custa o mesmo nas duas."
+header = ["", "ArrayList", "LinkedList"]
+rows = [
+  ["memória", "~4 B (referência)", "~24 B (nó: cabeçalho, item, próximo, anterior)"],
+  ["a mais", "folga de capacidade", "1 objeto por item para o GC"],
+  ["inserir no meio", "O(n), cópia em bloco", "O(n), um salto por nó"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-6}}
 
 ## ciclo.md
 

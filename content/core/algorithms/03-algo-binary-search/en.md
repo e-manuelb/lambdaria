@@ -296,6 +296,51 @@ last of 1000000: 20 guesses
 19 = "`Array.from` builds 1..n from the length."
 ```
 
+```kotlin name=binary_search.kt
+fun search(list: IntArray, target: Int): Int {
+    var low = 0
+    var high = list.lastIndex
+    var guesses = 0
+    while (low <= high) {
+        val mid = low + (high - low) / 2
+        guesses++
+        if (list[mid] == target) {
+            println("$guesses guesses")
+            return mid
+        }
+        if (list[mid] > target) high = mid - 1
+        else low = mid + 1
+    }
+    return -1
+}
+
+fun from1To(n: Int) = IntArray(n) { it + 1 }
+
+fun main() {
+    print("63 in 1..100: ")
+    search(from1To(100), 63)
+
+    // worst case: search for the last one
+    for (n in listOf(100, 200, 1_000_000)) {
+        print("last of $n: ")
+        search(from1To(n), n)
+    }
+}
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+5 = "As long as someone is left to look at."
+6 = "Why not (low + high) / 2? Ch. 3."
+12 = "The middle was already checked: cut with ±1."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -515,6 +560,37 @@ caption = "With k = 20, almost a tie: the turning point is near log₂ n ≈ 20.
 items = [
   "`HashSet` or `HashMap`: O(1) on average, no sorting. Order only pays off for a range, neighbor, smallest or largest.",
 ]
+```
+
+```kotlin name=sort_pays_off.kt
+import java.util.Locale
+import kotlin.math.log2
+import kotlin.math.roundToLong
+
+fun main() {
+    val n = 1_000_000L
+    val log = log2(n.toDouble())
+    for (k in longArrayOf(1, 20, 1000)) {
+        val linear = k * n // k linear searches
+        // sort once, then k binary searches
+        val sort = (n * log + k * log).roundToLong()
+        val winner = if (linear < sort) "linear" else "sort"
+        println(String.format(Locale.US,
+            "k=%d: %,d x %,d, %s wins",
+            k, linear, sort, winner))
+    }
+}
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sort wins
+k=1000: 1,000,000,000 x 19,951,500, sort wins
+```
+
+```notes
+9 = "k linear searches: k · n."
+11 = "An O(n log n) sort, plus k binary searches of log n."
 ```
 
 ## incidente-conciliacao.log
@@ -1019,6 +1095,102 @@ indexOf 20: 1
 7 = "Equal or larger: keep the left side, so the first copy survives."
 15 = "A missing target still has a position: check the item there."
 17 = "`indexOf` finds it too, walking one by one: O(n)."
+```
+
+# Writing it bug-free and reading what the stdlib returns {track=kotlin}
+
+- Every line comes from the invariant: if the target exists, it's between lo and hi, so a loop with <= and cuts with ±1.
+- Int overflows without any warning: for the middle I use lo + (hi - lo) / 2 or (lo + hi) ushr 1.
+- binarySearch returns any one occurrence, and a negative says where to insert; for the first one, I save it and keep going left.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+Invariant: **if the target exists, it is in [lo, hi]**.
+Start with `lo = 0` and `hi = a.lastIndex`: the whole list.
+`while (lo <= hi)`: the range is not empty yet.
+Cuts `mid + 1` and `mid - 1`: a[mid] was already checked, and the range always shrinks.
+Middle: `lo + (hi - lo) / 2`. Adding `lo + hi` in a huge array goes past `Int.MAX_VALUE` (~2.1 billion) and turns negative.
+`binarySearch` works on arrays and on a `List`; `binarySearchBy` searches a list by one of its fields.
+```
+
+```notes
+4 = "With lo == hi there is still one item left to check."
+```
+
+```panel
+kind = "text"
+title = "What binarySearch returns"
+lines = [
+  "Found: index ≥ 0. Not found: **-(insertion point) - 1**, where to insert to keep the order.",
+  "The list must already be sorted by what the search compares.",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c3-trap-6}}
+
+## safe_midpoint.kt
+
+```kotlin name=safe_midpoint.kt
+fun main() {
+    val lo = 1_500_000_000
+    val hi = 2_000_000_000 // indexes near the Int limit
+    println("(lo + hi) / 2:      ${(lo + hi) / 2}")
+    println("(lo + hi) ushr 1:   ${(lo + hi) ushr 1}")
+    println("lo + (hi - lo) / 2: ${lo + (hi - lo) / 2}")
+}
+```
+
+```output
+(lo + hi) / 2:      -397483648
+(lo + hi) ushr 1:   1750000000
+lo + (hi - lo) / 2: 1750000000
+```
+
+```notes
+5 = "`ushr` shifts in a zero: the sum is read as unsigned."
+6 = "The difference fits in an Int when 0 ≤ lo ≤ hi."
+```
+
+## first_occurrence.kt
+
+```kotlin name=first_occurrence.kt
+fun first(a: IntArray, target: Int): Int {
+    var lo = 0
+    var hi = a.lastIndex
+    var candidate = -1
+    while (lo <= hi) {
+        val mid = lo + (hi - lo) / 2
+        if (a[mid] == target) {
+            candidate = mid
+            hi = mid - 1
+        } else if (a[mid] < target) lo = mid + 1
+        else hi = mid - 1
+    }
+    return candidate
+}
+
+fun main() {
+    val a = intArrayOf(10, 20, 20, 20, 30)
+    println("stdlib, 20: ${a.binarySearch(20)}")
+    println("first, 20: ${first(a, 20)}")
+    println("stdlib, 25: ${a.binarySearch(25)}")
+}
+```
+
+```output
+stdlib, 20: 2
+first, 20: 1
+stdlib, 25: -5
+```
+
+```notes
+9 = "Found it: save it and keep going left."
+18 = "With duplicates, the stdlib returns any one occurrence."
+20 = "-(4) - 1: the 25 would go in position 4."
 ```
 
 # Going deeper: from the database index to the problem with no shortcut
