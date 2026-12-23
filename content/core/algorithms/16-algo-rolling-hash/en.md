@@ -9,11 +9,11 @@ after = "An equal number is a suspicion, not proof. Always check the scroll."
 
 [techniques.rolling-window]
 name = "Rolling window"
-desc = "Updates the window hash in O(1): remove what left, multiply by the base, add what entered, with floorMod."
+desc = "Updates the window hash in O(1): remove what left, multiply by the base, add what entered, keeping the remainder non-negative."
 
 [techniques.check-collision]
 name = "Check when the hash matches"
-desc = "An equal hash doesn't prove equal text: confirm with regionMatches before recording the find."
+desc = "An equal hash doesn't prove equal text: compare the characters before recording the find."
 
 [techniques.content-defined-chunking]
 name = "Cut by content"
@@ -383,9 +383,9 @@ two seeds, same Aa: false
 # Rabin-Karp: the rolling window
 
 - Rolling the window costs three operations, O(1): remove the outgoing character times B^(m−1), multiply by B, add the incoming one, all modulo a prime M.
-- When the hashes match, I confirm with regionMatches. Expected O(n + m); with many collisions, O(n·m).
-- In Java: math in long, M below 2³¹, and Math.floorMod because % returns negatives.
-- For a single pattern, I use String.indexOf. Rabin-Karp pays off with many patterns of the same length or to find repeated stretches.
+- When the hashes match, I compare the characters. Expected O(n + m); with many collisions, O(n·m).
+- M below 2³¹ keeps the products within 64 bits, and the remainder after subtracting must never stay negative.
+- For a single pattern, I use the standard library's search. Rabin-Karp pays off with many patterns of the same length or to find repeated stretches.
 
 ## ideia.md
 
@@ -393,13 +393,13 @@ two seeds, same Aa: false
 # The rolling window
 Looking for 728 in a strip of digits: instead of rereading the window at every position, I keep the **window number**.
 Rolling costs three operations, **O(1)**: remove the outgoing × B^(m−1), multiply by B, add the incoming.
-All **modulo a prime M**. In Java: math in `long`, M below 2³¹.
-Hash matched? **Check** with `regionMatches`: it may be a collision.
+All **modulo a prime M** below 2³¹, so products fit in 64 bits.
+Hash matched? **Check** the characters: it may be a collision.
 Expected **O(n + m)**. With many collisions, it goes back to **O(n·m)**.
 ```
 
 ```notes
-4 = "A prime spreads the values. Below 2³¹, two values smaller than M multiplied together fit in a long."
+4 = "A prime spreads the values. Below 2³¹, two values smaller than M multiplied together fit in a 64-bit integer."
 ```
 
 ```panel
@@ -420,7 +420,7 @@ title = "When to use what"
 caption = "Rabin-Karp: many patterns of the same length, or repeated stretches."
 header = ["Case", "Use"]
 rows = [
-  ["one pattern", "`String.indexOf`: optimized, accelerated by the JVM, no collisions"],
+  ["one pattern", "standard search (`indexOf`, `find`): optimized, no collisions"],
   ["guaranteed worst case", "KMP (Knuth-Morris-Pratt)"],
   ["many patterns of varying lengths", "Aho-Corasick"],
 ]
@@ -466,8 +466,10 @@ pos 7 abra: found
 ```
 
 ```notes
+2 = "The math is in `long`: with M below 2³¹, the products do not overflow."
 7 = "B^(m−1) is computed once: it is the weight of the outgoing character."
 15 = "With M = 13 there are plenty of collisions; with 1,000,000,007 almost never, but the check stays."
+16 = "`regionMatches` compares in place, without creating a substring."
 24 = "Java's `%` keeps the sign: hw − out can be negative. `floorMod` always returns 0 to M − 1."
 ```
 
