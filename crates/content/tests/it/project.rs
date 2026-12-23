@@ -3,6 +3,7 @@
 //! there is invented.
 
 use crate::common;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use lambdaria_content::bundle::{self, StoredOutline};
@@ -10,8 +11,11 @@ use lambdaria_content::check::{self, Report};
 use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::error::{ErrorKind, ProjectProblem};
 use lambdaria_content::lesson;
-use lambdaria_content::project::{self, ProjectStage, TrackProject};
+use lambdaria_content::project::{
+    self, ProjectStage, STAGE_SUMMARY_CHARS, STAGE_TITLE_CHARS, TrackProject,
+};
 use lambdaria_shared::content::{IslandRef, Lang, Track};
+use serde::Deserialize;
 
 fn fixture() -> PathBuf {
     common::fixtures().join("rust-project")
@@ -67,6 +71,14 @@ fn project_file_parses() {
             n: 0,
             island: island("core/networking"),
             guide: "stages/0/README.md".to_string(),
+            title: BTreeMap::from([
+                (Lang::Pt, "Título 0".to_string()),
+                (Lang::En, "Title 0".to_string()),
+            ]),
+            summary: BTreeMap::from([
+                (Lang::Pt, "Resumo da etapa 0.".to_string()),
+                (Lang::En, "Summary of stage 0.".to_string()),
+            ]),
         }
     );
     // Sorted by stage number, 0 to 8.
@@ -78,11 +90,10 @@ fn project_file_parses() {
 #[test]
 fn missing_stage_is_an_error() {
     let root = copy("missing-stage");
-    common::edit(
-        &project_file(&root),
-        "[[stage]]\nn = 8\nisland = \"rust/ownership\"\nguide = \"stages/8/README.md\"\n",
-        "",
-    );
+    // Stage 8 is the file's last table: cut the file where it starts.
+    let text = std::fs::read_to_string(project_file(&root)).unwrap();
+    let (before, _) = text.split_once("[[stage]]\nn = 8\n").unwrap();
+    std::fs::write(project_file(&root), before).unwrap();
     let report = check::run(&root);
     assert_eq!(problems(&report), vec![ProjectProblem::MissingStage(8)]);
     // The error names the project file.
@@ -304,4 +315,205 @@ fn project_type_round_trips_json() {
     let rust: TrackProject = project::projects(&tree).remove(&Track::Rust).unwrap();
     let json = serde_json::to_string(&rust).unwrap();
     assert_eq!(serde_json::from_str::<TrackProject>(&json).unwrap(), rust);
+}
+
+// ---------------------------------------------------------------------------
+// The stages' titles and summaries (M4.6 Task 18)
+// ---------------------------------------------------------------------------
+
+fn missing(stage: u8, field: &'static str, lang: Lang) -> ProjectProblem {
+    ProjectProblem::StageTextMissing { stage, field, lang }
+}
+
+#[test]
+fn a_stage_text_missing_in_one_language_is_an_error() {
+    for (line, problem) in [
+        ("pt = \"Título 3\"\n", missing(3, "title", Lang::Pt)),
+        ("en = \"Title 3\"\n", missing(3, "title", Lang::En)),
+        (
+            "pt = \"Resumo da etapa 3.\"\n",
+            missing(3, "summary", Lang::Pt),
+        ),
+        (
+            "en = \"Summary of stage 3.\"\n",
+            missing(3, "summary", Lang::En),
+        ),
+    ] {
+        let root = copy("stage-text-missing");
+        common::edit(&project_file(&root), line, "");
+        let report = check::run(&root);
+        assert_eq!(problems(&report), [problem], "{line}");
+        assert_eq!(report.errors.len(), 1, "{report}");
+    }
+}
+
+#[test]
+fn a_stage_without_text_tables_is_a_project_problem() {
+    let root = copy("stage-no-texts");
+    common::edit(
+        &project_file(&root),
+        "[stage.title]\npt = \"Título 3\"\nen = \"Title 3\"\n\n\
+         [stage.summary]\npt = \"Resumo da etapa 3.\"\nen = \"Summary of stage 3.\"\n",
+        "",
+    );
+    let report = check::run(&root);
+    assert_eq!(
+        problems(&report),
+        [
+            missing(3, "title", Lang::Pt),
+            missing(3, "title", Lang::En),
+            missing(3, "summary", Lang::Pt),
+            missing(3, "summary", Lang::En),
+        ]
+    );
+    let text = report.to_string();
+    assert!(
+        text.contains("project: stage 3: the title in `pt` is missing or blank"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_blank_stage_text_is_an_error() {
+    for blank in ["", "   ", "\\t", "\\n", "\u{a0}"] {
+        let root = copy("stage-text-blank");
+        common::edit(
+            &project_file(&root),
+            "\"Título 0\"",
+            &format!("\"{blank}\""),
+        );
+        common::edit(
+            &project_file(&root),
+            "\"Summary of stage 0.\"",
+            &format!("\"{blank}\""),
+        );
+        assert_eq!(
+            problems(&check::run(&root)),
+            [
+                missing(0, "title", Lang::Pt),
+                missing(0, "summary", Lang::En)
+            ],
+            "{blank:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stage_text_has_a_limit_in_characters() {
+    // Accented letters take two bytes each: the limit counts characters.
+    for (field, old, limit) in [
+        ("title", "Título 5", STAGE_TITLE_CHARS),
+        ("summary", "Resumo da etapa 5.", STAGE_SUMMARY_CHARS),
+    ] {
+        let root = copy(&format!("stage-{field}-at-limit"));
+        common::edit(&project_file(&root), old, &"ã".repeat(limit));
+        let report = check::run(&root);
+        assert!(report.is_ok(), "{report}");
+
+        let root = copy(&format!("stage-{field}-too-long"));
+        common::edit(&project_file(&root), old, &"ã".repeat(limit + 1));
+        assert_eq!(
+            problems(&check::run(&root)),
+            [ProjectProblem::StageTextTooLong {
+                stage: 5,
+                field,
+                lang: Lang::Pt,
+                chars: limit + 1,
+                limit,
+            }]
+        );
+    }
+}
+
+#[test]
+fn a_stage_text_is_one_line() {
+    for line_break in ["\\n", "\\r"] {
+        let root = copy("stage-text-lines");
+        common::edit(
+            &project_file(&root),
+            "Title 2",
+            &format!("Title{line_break}2"),
+        );
+        assert_eq!(
+            problems(&check::run(&root)),
+            [ProjectProblem::StageTextLineBreak {
+                stage: 2,
+                field: "title",
+                lang: Lang::En,
+            }]
+        );
+    }
+}
+
+#[test]
+fn every_project_problem_is_reported_together() {
+    let root = copy("stage-many-problems");
+    let file = project_file(&root);
+    common::edit(&file, "\"v1\"", "\"1\"");
+    common::edit(&file, "pt = \"Título 1\"\n", "");
+    common::edit(&file, "Summary of stage 1.", &"x".repeat(200));
+    common::edit(&file, "stages/4/README.md", "/4.md");
+    common::edit(&file, "Title 7", " ");
+    assert_eq!(
+        problems(&check::run(&root)),
+        [
+            ProjectProblem::BadTemplateVersion {
+                track: Track::Rust,
+                value: "1".to_string(),
+            },
+            missing(1, "title", Lang::Pt),
+            ProjectProblem::StageTextTooLong {
+                stage: 1,
+                field: "summary",
+                lang: Lang::En,
+                chars: 200,
+                limit: STAGE_SUMMARY_CHARS,
+            },
+            ProjectProblem::GuideNotRelative { stage: 4 },
+            missing(7, "title", Lang::En),
+        ]
+    );
+}
+
+/// The project of the real `content/` tree, not a fixture.
+#[test]
+fn the_real_rust_project_names_its_nine_stages() {
+    let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    let tree = lesson::load_tree(&content).expect("the content loads");
+    let rust = project::projects(&tree)
+        .remove(&Track::Rust)
+        .expect("content/rust/project.toml is valid");
+    assert_eq!(rust.stages.len(), 9);
+    assert_eq!(rust.stages[3].title[&Lang::En], "A real database");
+    assert_eq!(
+        rust.stages[3].title[&Lang::Pt],
+        "Um banco de dados de verdade"
+    );
+}
+
+/// `ProjectStage` as the servers before the texts knew it.
+#[derive(Debug, PartialEq, Deserialize)]
+struct OldProjectStage {
+    n: u8,
+    island: IslandRef,
+    guide: String,
+}
+
+/// The document in the database may be older or newer than the server that
+/// reads it (before the import, or after a rollback): both must read.
+#[test]
+fn a_stored_stage_reads_across_versions() {
+    let old = r#"{"n":3,"island":"core/data","guide":"stages/3/README.md"}"#;
+    let mut stage: ProjectStage = serde_json::from_str(old).unwrap();
+    assert!(stage.title.is_empty() && stage.summary.is_empty());
+    assert_eq!(serde_json::to_string(&stage).unwrap(), old);
+
+    stage.title = BTreeMap::from([(Lang::Pt, "Dados".to_string())]);
+    stage.summary = BTreeMap::from([(Lang::En, "Move the data.".to_string())]);
+    let new = serde_json::to_string(&stage).unwrap();
+    assert!(new.contains(r#""title":{"pt":"Dados"}"#), "{new}");
+    assert_eq!(
+        serde_json::from_str::<OldProjectStage>(&new).unwrap(),
+        serde_json::from_str::<OldProjectStage>(old).unwrap()
+    );
 }

@@ -1,0 +1,16 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "vector.cpp"
+role = "example"
+lang = "cpp"

@@ -200,6 +200,9 @@ mod tests {
                         StageState::NotChecked
                     },
                     guide: None,
+                    title: None,
+                    summary: None,
+                    island: None,
                 })
                 .collect(),
             incidents: closed

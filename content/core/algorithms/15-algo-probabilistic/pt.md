@@ -169,6 +169,55 @@ put    real 1  estimado 1
 39 = "del: real 1, estimado 2. O raro é quem mais sofre: +1 dobra a contagem dele."
 ```
 
+```python name=contagem_min.py
+from collections import Counter
+from hashlib import blake2b
+
+D, W = 3, 8  # 3 x 8
+SEM = [19, 20, 21]  # uma por linha
+tabela = [[0] * W for _ in range(D)]
+
+
+def celula(linha, k):
+    # hash() de str muda a cada execução; blake2b não
+    digest = blake2b(k.encode(), salt=bytes([SEM[linha]])).digest()
+    return int.from_bytes(digest[:4]) % W
+
+
+def somar(k):
+    for linha, contadores in enumerate(tabela):
+        contadores[celula(linha, k)] += 1
+
+
+def estimar(k):
+    return min(contadores[celula(linha, k)]
+               for linha, contadores in enumerate(tabela))
+
+
+fluxo = ("get get post get put get post"
+          " del get patch get post head opt").split()
+for k in fluxo:
+    somar(k)
+for k, n in sorted(Counter(fluxo).items()):
+    print(f"{k:<6} real {n}  estimado {estimar(k)}")
+```
+
+```output
+del    real 1  estimado 1
+get    real 6  estimado 6
+head   real 1  estimado 1
+opt    real 1  estimado 1
+patch  real 1  estimado 1
+post   real 3  estimado 3
+put    real 1  estimado 4
+```
+
+```notes
+4 = "Só 8 colunas, para haver colisão."
+21 = "A menor célula tem menos intrusos."
+30 = "put: o raro é quem sofre."
+```
+
 ```panel
 kind = "bars"
 title = "Erro na página (1 milhão de acessos)"
@@ -323,6 +372,46 @@ torta 4 (erro <= 3) - real 1
 24 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
 ```
 
+```python name=espaco_poupado.py
+from collections import Counter
+
+K = 3  # vagas no mural
+mural = {}  # item -> (contagem, erro)
+
+
+def somar(x):
+    if x in mural:
+        contagem, erro = mural[x]
+        mural[x] = (contagem + 1, erro)
+    elif len(mural) < K:
+        mural[x] = (1, 0)
+    else:
+        menor = min(mural, key=lambda x: mural[x][0])
+        baixo, _ = mural.pop(menor)
+        mural[x] = (baixo + 1, baixo)
+
+
+fluxo = ("cafe pao cafe suco cafe pao"
+          " cafe suco cafe pao cafe"
+          " bolo torta cha").split()
+for x in fluxo:
+    somar(x)
+real = Counter(fluxo)
+for x, (contagem, erro) in sorted(mural.items()):
+    print(f"{x:<5} {contagem} (erro <= {erro})"
+          f" - real {real[x]}")
+```
+
+```output
+cafe  6 (erro <= 0) - real 6
+cha   4 (erro <= 3) - real 1
+torta 4 (erro <= 3) - real 1
+```
+
+```notes
+16 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
+```
+
 ```panel
 kind = "list"
 title = "Quem tem garantia"
@@ -472,6 +561,45 @@ maior: 20327
 ```notes
 24 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
 44 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
+```
+
+```python name=reservatorio.py
+import random
+from collections import Counter
+from itertools import islice
+
+
+def reservatorio(fluxo, k, rng):
+    """k itens uniformes de um fluxo de tamanho desconhecido"""
+    itens = iter(fluxo)
+    amostra = list(islice(itens, k))
+    for i, item in enumerate(itens, start=k):
+        j = rng.randrange(i + 1)
+        if j < k:
+            amostra[j] = item
+    return amostra
+
+
+rng = random.Random(2026)
+vezes = Counter()
+for _ in range(20_000):
+    vezes.update(reservatorio(range(100), 10, rng))
+print("esperado: 2000 cada")
+print("menor:", min(vezes.values()))
+print("maior:", max(vezes.values()))
+print(f"1o item: {vezes[0]} - ultimo: {vezes[99]}")
+```
+
+```output
+esperado: 2000 cada
+menor: 1904
+maior: 2116
+1o item: 1947 - ultimo: 2003
+```
+
+```notes
+11 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
+24 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
 ```
 
 ## armadilha.java
@@ -710,6 +838,72 @@ ajuda      1      1      1
 ```notes
 46 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
 74 = "Semente 2, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
+```
+
+```python name=mesclar.py
+from hashlib import blake2b
+
+D, W = 3, 8
+
+
+class CountMin:
+    def __init__(self, semente):
+        self.semente = semente  # escolhe as funções hash
+        self.tabela = [[0] * W for _ in range(D)]
+
+    def celula(self, linha, k):
+        salt = bytes([self.semente, linha])
+        digest = blake2b(k.encode(), salt=salt).digest()
+        return int.from_bytes(digest[:4]) % W
+
+    def somar(self, k):
+        for linha, contadores in enumerate(self.tabela):
+            contadores[self.celula(linha, k)] += 1
+
+    def estimar(self, k):
+        return min(contadores[self.celula(linha, k)]
+                   for linha, contadores in enumerate(self.tabela))
+
+    def mesclar(self, outro):
+        for meu, dele in zip(self.tabela, outro.tabela):
+            meu[:] = [a + b for a, b in zip(meu, dele)]
+
+
+fluxo = ("home busca home pagar home login busca"
+          " home carrinho home busca pagar home ajuda").split()
+unico = CountMin(1)
+m1, m2 = CountMin(1), CountMin(1)  # duas máquinas
+m2x = CountMin(2)  # outra semente
+for k in fluxo:
+    unico.somar(k)
+for k in fluxo[::2]:
+    m1.somar(k)
+for k in fluxo[1::2]:
+    m2.somar(k)
+    m2x.somar(k)
+
+igual, torto = CountMin(1), CountMin(1)
+igual.mesclar(m1)
+igual.mesclar(m2)
+torto.mesclar(m1)
+torto.mesclar(m2x)
+print("rota   unico mesmas outras")
+for k in ["home", "busca", "pagar", "ajuda"]:
+    print(f"{k:<6} {unico.estimar(k):>5}"
+          f" {igual.estimar(k):>6} {torto.estimar(k):>6}")
+```
+
+```output
+rota   unico mesmas outras
+home       6      6      4
+busca      3      3      3
+pagar      2      2      1
+ajuda      1      1      0
+```
+
+```notes
+26 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
+33 = "Semente 2, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 1."
 ```
 
 ```panel

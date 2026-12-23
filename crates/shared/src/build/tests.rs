@@ -288,6 +288,41 @@ fn a_preview_summary_is_optional_both_ways() {
     );
 }
 
+/// A stage as the clients before its name and island knew it.
+#[derive(Debug, PartialEq, Deserialize)]
+struct OldStageView {
+    n: u8,
+    state: StageState,
+    #[serde(default)]
+    guide: Option<String>,
+}
+
+#[test]
+fn stage_texts_and_island_are_optional_both_ways() {
+    // An old server's answer, read by this client.
+    let old = r#"{"n":3,"state":{"kind":"not_checked"},"guide":"stages/3/README.md"}"#;
+    let mut stage: StageView = serde_json::from_str(old).unwrap();
+    assert_eq!(
+        (&stage.title, &stage.summary, &stage.island),
+        (&None, &None, &None)
+    );
+    // Absent fields are left out, not sent as `null`.
+    assert_eq!(serde_json::to_string(&stage).unwrap(), old);
+
+    // This server's answer, read by an old client: the same stage.
+    stage.title = Some("A real database".to_string());
+    stage.summary = Some("Move the data into PostgreSQL.".to_string());
+    stage.island = Some(island("core/data"));
+    let new = serde_json::to_string(&stage).unwrap();
+    assert!(new.contains(r#""title":"A real database""#), "{new}");
+    assert!(new.contains(r#""island":"core/data""#), "{new}");
+    assert_eq!(serde_json::from_str::<StageView>(&new).unwrap(), stage);
+    assert_eq!(
+        serde_json::from_str::<OldStageView>(&new).unwrap(),
+        serde_json::from_str::<OldStageView>(old).unwrap()
+    );
+}
+
 #[test]
 fn shapes_round_trip_json() {
     let project = ProjectView {
@@ -303,6 +338,9 @@ fn shapes_round_trip_json() {
                     sha: "abc123".to_string(),
                 },
                 guide: Some("stages/0/README.md".to_string()),
+                title: Some("The skeleton runs".to_string()),
+                summary: Some("Run it and see its first test pass.".to_string()),
+                island: Some(island("rust/fundamentals")),
             },
             StageView {
                 n: 1,
@@ -310,6 +348,9 @@ fn shapes_round_trip_json() {
                     sha: "abc123".to_string(),
                 },
                 guide: None,
+                title: None,
+                summary: None,
+                island: None,
             },
             StageView {
                 n: 2,
@@ -317,11 +358,17 @@ fn shapes_round_trip_json() {
                     sha: "abc123".to_string(),
                 },
                 guide: None,
+                title: None,
+                summary: None,
+                island: None,
             },
             StageView {
                 n: 3,
                 state: StageState::NotChecked,
                 guide: None,
+                title: None,
+                summary: None,
+                island: None,
             },
         ],
         incidents: vec![IncidentView {

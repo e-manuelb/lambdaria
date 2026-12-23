@@ -169,6 +169,55 @@ put    actual 1  estimated 1
 39 = "del: actual 1, estimated 2. The rare one suffers most: +1 doubles its count."
 ```
 
+```python name=count_min.py
+from collections import Counter
+from hashlib import blake2b
+
+D, W = 3, 8  # 3 x 8
+SEED = [19, 20, 21]  # one per row
+table = [[0] * W for _ in range(D)]
+
+
+def cell(row, key):
+    # hash() of a str changes on each run; blake2b does not
+    digest = blake2b(key.encode(), salt=bytes([SEED[row]])).digest()
+    return int.from_bytes(digest[:4]) % W
+
+
+def add(key):
+    for row, counters in enumerate(table):
+        counters[cell(row, key)] += 1
+
+
+def estimate(key):
+    return min(counters[cell(row, key)]
+               for row, counters in enumerate(table))
+
+
+stream = ("get get post get put get post"
+          " del get patch get post head opt").split()
+for key in stream:
+    add(key)
+for key, n in sorted(Counter(stream).items()):
+    print(f"{key:<6} actual {n}  estimated {estimate(key)}")
+```
+
+```output
+del    actual 1  estimated 1
+get    actual 6  estimated 6
+head   actual 1  estimated 1
+opt    actual 1  estimated 1
+patch  actual 1  estimated 1
+post   actual 3  estimated 3
+put    actual 1  estimated 4
+```
+
+```notes
+4 = "Only 8 columns, so collisions show."
+21 = "The smallest cell has the fewest intruders."
+30 = "put: the rare one suffers."
+```
+
 ```panel
 kind = "bars"
 title = "Error on the page (1 million hits)"
@@ -323,6 +372,46 @@ tea    4 (error <= 3) - actual 1
 24 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
 ```
 
+```python name=space_saving.py
+from collections import Counter
+
+K = 3  # spots on the board
+board = {}  # item -> (count, error)
+
+
+def add(item):
+    if item in board:
+        count, error = board[item]
+        board[item] = (count + 1, error)
+    elif len(board) < K:
+        board[item] = (1, 0)
+    else:
+        smallest = min(board, key=lambda x: board[x][0])
+        low, _ = board.pop(smallest)
+        board[item] = (low + 1, low)
+
+
+stream = ("coffee bread coffee juice coffee bread"
+          " coffee juice coffee bread coffee"
+          " cake pie tea").split()
+for item in stream:
+    add(item)
+actual = Counter(stream)
+for item, (count, error) in sorted(board.items()):
+    print(f"{item:<6} {count} (error <= {error})"
+          f" - actual {actual[item]}")
+```
+
+```output
+coffee 6 (error <= 0) - actual 6
+pie    4 (error <= 3) - actual 1
+tea    4 (error <= 3) - actual 1
+```
+
+```notes
+16 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
+```
+
 ```panel
 kind = "list"
 title = "Who has the guarantee"
@@ -472,6 +561,45 @@ max: 20327
 ```notes
 24 = "i starts at 0: drawing among i + 1 positions is the same as k/i counting from 1."
 44 = "The 1st and the last have the same chance: that is what \"uniform\" means."
+```
+
+```python name=reservoir.py
+import random
+from collections import Counter
+from itertools import islice
+
+
+def reservoir(stream, k, rng):
+    """k uniform items from a stream of unknown size"""
+    items = iter(stream)
+    sample = list(islice(items, k))
+    for i, item in enumerate(items, start=k):
+        j = rng.randrange(i + 1)
+        if j < k:
+            sample[j] = item
+    return sample
+
+
+rng = random.Random(2026)
+times = Counter()
+for _ in range(20_000):
+    times.update(reservoir(range(100), 10, rng))
+print("expected: 2000 each")
+print("min:", min(times.values()))
+print("max:", max(times.values()))
+print(f"1st item: {times[0]} - last: {times[99]}")
+```
+
+```output
+expected: 2000 each
+min: 1904
+max: 2116
+1st item: 1947 - last: 2003
+```
+
+```notes
+11 = "i starts at 0: drawing among i + 1 positions is the same as k/i counting from 1."
+24 = "The 1st and the last have the same chance: that is what \"uniform\" means."
 ```
 
 ## armadilha.java
@@ -710,6 +838,72 @@ help       1      1      0
 ```notes
 46 = "It only holds with the same d, the same w and the same hash functions."
 74 = "Seed 2, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
+```
+
+```python name=merge.py
+from hashlib import blake2b
+
+D, W = 3, 8
+
+
+class CountMin:
+    def __init__(self, seed):
+        self.seed = seed  # picks the hash functions
+        self.table = [[0] * W for _ in range(D)]
+
+    def cell(self, row, key):
+        salt = bytes([self.seed, row])
+        digest = blake2b(key.encode(), salt=salt).digest()
+        return int.from_bytes(digest[:4]) % W
+
+    def add(self, key):
+        for row, counters in enumerate(self.table):
+            counters[self.cell(row, key)] += 1
+
+    def estimate(self, key):
+        return min(counters[self.cell(row, key)]
+                   for row, counters in enumerate(self.table))
+
+    def merge(self, other):
+        for mine, theirs in zip(self.table, other.table):
+            mine[:] = [a + b for a, b in zip(mine, theirs)]
+
+
+stream = ("home search home pay home login search"
+          " home cart home search pay home help").split()
+single = CountMin(1)
+m1, m2 = CountMin(1), CountMin(1)  # two machines
+m2x = CountMin(2)  # another seed
+for key in stream:
+    single.add(key)
+for key in stream[::2]:
+    m1.add(key)
+for key in stream[1::2]:
+    m2.add(key)
+    m2x.add(key)
+
+same, skewed = CountMin(1), CountMin(1)
+same.merge(m1)
+same.merge(m2)
+skewed.merge(m1)
+skewed.merge(m2x)
+print("route  single same other")
+for key in ["home", "search", "pay", "help"]:
+    print(f"{key:<6} {single.estimate(key):>5}"
+          f" {same.estimate(key):>6} {skewed.estimate(key):>6}")
+```
+
+```output
+route  single same other
+home       6      6      4
+search     3      3      3
+pay        2      2      0
+help       2      2      0
+```
+
+```notes
+26 = "It only holds with the same d, the same w and the same hash functions."
+33 = "Seed 2, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
 ```
 
 ```panel

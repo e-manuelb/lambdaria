@@ -170,6 +170,27 @@ pub enum ProjectProblem {
     IslandOfOtherTrack(String),
     /// `guide` is not a relative path inside the template repository.
     GuideNotRelative { stage: u8 },
+    /// A stage's `field` (`"title"` or `"summary"`) is not there in `lang`,
+    /// or is blank.
+    StageTextMissing {
+        stage: u8,
+        field: &'static str,
+        lang: Lang,
+    },
+    /// A stage's `field` in `lang` has a line break.
+    StageTextLineBreak {
+        stage: u8,
+        field: &'static str,
+        lang: Lang,
+    },
+    /// A stage's `field` in `lang` is too long for a phone's screen.
+    StageTextTooLong {
+        stage: u8,
+        field: &'static str,
+        lang: Lang,
+        chars: usize,
+        limit: usize,
+    },
 }
 
 impl fmt::Display for ProjectProblem {
@@ -197,6 +218,24 @@ impl fmt::Display for ProjectProblem {
             ProjectProblem::GuideNotRelative { stage } => write!(
                 f,
                 "stage {stage}: `guide` must be a relative path inside the template (no leading `/`, no `..`, not a URL)"
+            ),
+            ProjectProblem::StageTextMissing { stage, field, lang } => write!(
+                f,
+                "stage {stage}: the {field} in `{lang}` is missing or blank"
+            ),
+            ProjectProblem::StageTextLineBreak { stage, field, lang } => write!(
+                f,
+                "stage {stage}: the {field} in `{lang}` has a line break: it is one line"
+            ),
+            ProjectProblem::StageTextTooLong {
+                stage,
+                field,
+                lang,
+                chars,
+                limit,
+            } => write!(
+                f,
+                "stage {stage}: the {field} in `{lang}` has {chars} characters (limit {limit})"
             ),
         }
     }
@@ -517,7 +556,8 @@ pub enum RunError {
     BuildTimedOut,
     /// An example needs a PostgreSQL (it uses `sqlx`, the Kotlin
     /// `postgresql` pin, the Python `sqlalchemy` pin, the JS/TS `pg` pin or
-    /// the Go `pgx` pin, the PHP `pdo-pgsql` pin) but `DATABASE_URL` is not set.
+    /// the Go `pgx` pin, the PHP `pdo-pgsql` pin, the C/C++ `libpq` pin) but
+    /// `DATABASE_URL` is not set.
     NoDatabase { example: String, uses: String },
     /// Creating or dropping an example's database failed; `psql`'s output.
     Database(String),
@@ -634,6 +674,20 @@ pub enum RunError {
     Php(String),
     /// The install and the checks of the PHP examples went past their limit.
     PhpPrepareTimedOut,
+    /// A bundled file of `data/c-cpp-examples/` that cannot be read.
+    CCppPinFile(String),
+    /// A C or C++ example's `deps` names a pin that is not in the pin table.
+    UnknownCCppPin { name: String, example: String },
+    /// A C or C++ example's command is not one of the shapes the runner
+    /// runs, or its file is not the heading's; with why.
+    BadCCppCommand { command: String, reason: String },
+    /// A C or C++ example the runner cannot take (file name, info string,
+    /// `deps` without a command); with why.
+    BadCCppExample { example: String, reason: String },
+    /// A step of the C/C++ preparation or run failed.
+    CCpp(String),
+    /// The C/C++ checks and builds went past their limit.
+    CCppPrepareTimedOut,
     /// A preparation step (install, build, check) wrote more than
     /// `OUTPUT_LIMIT` and was stopped.
     PrepareTooMuchOutput,
@@ -854,6 +908,24 @@ impl fmt::Display for RunError {
             }
             RunError::BadPhpExample { example, reason } => write!(f, "{example}: {reason}"),
             RunError::Php(message) => write!(f, "php: {message}"),
+            RunError::CCppPinFile(message) => {
+                write!(f, "crates/content/data/c-cpp-examples: {message}")
+            }
+            RunError::UnknownCCppPin { name, example } => write!(
+                f,
+                "{example}: pin `{name}` is not in the pin table (crates/content/data/c-cpp-examples/pins.toml); adding a pin is a Dev PR"
+            ),
+            RunError::BadCCppCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see the C and C++ command shapes in docs/content-format.md"
+            ),
+            RunError::BadCCppExample { example, reason } => write!(f, "{example}: {reason}"),
+            RunError::CCpp(message) => write!(f, "c-cpp: {message}"),
+            RunError::CCppPrepareTimedOut => write!(
+                f,
+                "the C and C++ checks and builds took longer than {:?}",
+                crate::run::c_cpp::PREPARE_LIMIT
+            ),
             RunError::PrepareTooMuchOutput => write!(
                 f,
                 "a preparation step of the examples wrote more than {} MiB and was stopped",

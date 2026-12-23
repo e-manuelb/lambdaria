@@ -224,6 +224,70 @@ sorted list, first > 5: 6
 38 = "`bisect` searches fast; inserting is O(n)."
 ```
 
+```go name=tree.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type node struct {
+	key         int
+	left, right *node // smaller, larger
+}
+
+// "larger or smaller?" until an empty branch
+func insert(n *node, k int) *node {
+	if n == nil {
+		return &node{key: k}
+	}
+	if k < n.key {
+		n.left = insert(n.left, k)
+	} else if k > n.key {
+		n.right = insert(n.right, k)
+	}
+	return n
+}
+
+// height = most questions in one search
+func height(n *node) int {
+	if n == nil {
+		return 0
+	}
+	return 1 + max(height(n.left), height(n.right))
+}
+
+func main() {
+	orders := [][]int{
+		{1, 2, 3, 4, 5, 6, 7},
+		{4, 2, 6, 1, 3, 5, 7},
+	}
+	for _, order := range orders {
+		var root *node
+		for _, k := range order {
+			root = insert(root, k)
+		}
+		fmt.Println(order, "-> height", height(root))
+	}
+	// no balanced tree in the stdlib: sorted slice + search
+	keys := slices.Sorted(slices.Values(orders[0]))
+	i, _ := slices.BinarySearch(keys, 6)
+	fmt.Println("sorted slice, first > 5:", keys[i])
+}
+```
+
+```output
+[1 2 3 4 5 6 7] -> height 7
+[4 2 6 1 3 5 7] -> height 3
+sorted slice, first > 5: 6
+```
+
+```notes
+35 = "Same 7 numbers, new order."
+48 = "Fast search; insert is O(n)."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -419,6 +483,66 @@ hi go: none
 ```notes
 15 = "Keeps only what is in every set: it is the AND of the search."
 24 = "A set has no order: `sorted` only so the output repeats."
+```
+
+```go name=index.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// word -> set of pages where it appears
+var index = map[string]map[string]bool{}
+
+func addPage(page, text string) {
+	for _, w := range strings.Fields(text) {
+		if index[w] == nil {
+			index[w] = map[string]bool{}
+		}
+		index[w][page] = true
+	}
+}
+
+// AND search: only pages with all the words
+func search(query string) map[string]bool {
+	words := strings.Fields(query)
+	result := maps.Clone(index[words[0]])
+	for _, w := range words[1:] {
+		maps.DeleteFunc(result, func(page string, _ bool) bool {
+			return !index[w][page]
+		})
+	}
+	return result
+}
+
+func main() {
+	addPage("A", "hi all well over there")
+	addPage("B", "hi this is adit")
+	addPage("C", "there we go")
+	for _, q := range []string{"hi", "hi adit", "hi go"} {
+		result := search(q)
+		if len(result) == 0 {
+			fmt.Println(q + ": none")
+			continue
+		}
+		fmt.Println(q+":", slices.Sorted(maps.Keys(result)))
+	}
+}
+```
+
+```output
+hi: [A B]
+hi adit: [B]
+hi go: none
+```
+
+```notes
+27 = "Keeps only what is in both sets: it is the AND of the search."
+44 = "Sorted only so the output comes out in order: ranging over a map has a random order."
 ```
 
 # Certainty or memory: Bloom filter
@@ -681,6 +805,98 @@ memory: 16 bytes, for 1 or 1 million
 37 = "With 50 items, 91 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
 ```
 
+```go name=bloom.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const (
+	m = 128 // lamps (bits)
+	k = 3   // hash functions
+)
+
+var lamps [m / 64]uint64
+
+func hash(s string, h uint32) uint32 { // FNV-1a
+	for i := range len(s) {
+		h ^= uint32(s[i])
+		h *= 0x01000193
+	}
+	h ^= h >> 16
+	h *= 0x85ebca6b // mixing
+	h ^= h >> 13
+	h *= 0xc2b2ae35
+	return h ^ (h >> 16)
+}
+
+func positions(s string) [k]uint32 {
+	h1 := hash(s, 0x811c9dc5)
+	h2 := hash(s, 0x9747b28c) | 1
+	var p [k]uint32
+	for i := range p {
+		p[i] = (h1 + uint32(i)*h2) % m
+	}
+	return p
+}
+
+func store(s string) {
+	for _, p := range positions(s) {
+		lamps[p/64] |= 1 << (p % 64)
+	}
+}
+
+func mightContain(s string) bool {
+	for _, p := range positions(s) {
+		if lamps[p/64]&(1<<(p%64)) == 0 {
+			return false
+		}
+	}
+	return true // probably yes
+}
+
+func main() {
+	store("example.org")
+	fmt.Println("lamps", positions("example.org"))
+	answer := "definitely not"
+	if mightContain("example.com") {
+		answer = "probably yes"
+	}
+	fmt.Println("example.com:", answer)
+	for i := range 49 {
+		store(fmt.Sprintf("site%d.example", i+1))
+	}
+	falses := 0
+	for i := range 1000 {
+		if mightContain(fmt.Sprintf("test%d.example", i)) {
+			falses++
+		}
+	}
+	formula := math.Pow(1-math.Exp(-k*50.0/m), k)
+	t := int(math.Round(formula * 1000))
+	fmt.Printf("false alarm measured: %d.%d%%\n", falses/10, falses%10)
+	fmt.Printf("false alarm by formula: %d.%d%%\n", t/10, t%10)
+	fmt.Println("memory:", len(lamps)*8, "bytes, for 1 or 1 million")
+}
+```
+
+```output
+lamps [35 26 17]
+example.com: definitely not
+false alarm measured: 33.6%
+false alarm by formula: 32.9%
+memory: 16 bytes, for 1 or 1 million
+```
+
+```notes
+13 = "Two uint64 words play the BitSet: 128 bits, one per lamp."
+32 = "Two hashes generate the k: h1 + i·h2."
+46 = "One unlit is enough to be sure."
+61 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -913,6 +1129,75 @@ ana's login: True
 13 = "n=2^14 sets the CPU and memory cost: doubling it doubles the attacker's time, and yours."
 ```
 
+```go name=passwords.go
+package main
+
+import (
+	"bytes"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"fmt"
+	"log"
+)
+
+// slow on purpose: 600,000 rounds of HMAC-SHA-256
+const rounds = 600_000
+
+type record struct{ salt, key []byte }
+
+func fingerprint(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return fmt.Sprintf("%x", h[:8])
+}
+
+func slowHash(password string, salt []byte) []byte {
+	key, err := pbkdf2.Key(sha256.New, password, salt, rounds, 32)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return key
+}
+
+func register(password string) record {
+	salt := make([]byte, 16)
+	rand.Read(salt) // never returns an error
+	return record{salt, slowHash(password, salt)}
+}
+
+func check(password string, r record) bool {
+	key := slowHash(password, r.salt)
+	return subtle.ConstantTimeCompare(key, r.key) == 1
+}
+
+func main() {
+	password := "orange123" // ana and bia
+	fmt.Println("SHA ana:", fingerprint(password))
+	fmt.Println("SHA bia:", fingerprint(password))
+
+	ana, bia := register(password), register(password)
+	fmt.Printf("slow: pbkdf2$%d$...\n", rounds)
+	fmt.Println("ana equals bia?", bytes.Equal(ana.key, bia.key))
+	fmt.Println("ana's login:", check(password, ana))
+}
+```
+
+```output
+SHA ana: b3c1dff0ef0e8461
+SHA bia: b3c1dff0ef0e8461
+slow: pbkdf2$600000$...
+ana equals bia? false
+ana's login: true
+```
+
+```notes
+14 = "Each guess costs the attacker 600,000 rounds too: doubling it doubles their time, and yours. bcrypt and Argon2 live outside the standard library, in golang.org/x/crypto."
+20 = "Only the first 8 bytes, in hexadecimal, to fit on screen."
+33 = "The random salt is stored next to the hash, so check can redo the math."
+39 = "The comparison takes the same time wherever the first difference is."
+```
+
 # Deeper: what the interviewer digs into
 
 - The red-black tree guarantees the longest path is at most double the shortest: height up to ~2 log n, still O(log n).
@@ -1069,6 +1354,52 @@ with triple the items: 44%
 4 = "In practice, a ready-made Bloom filter library does this math."
 11 = "The ideal k is ~0.7 × bits per item."
 17 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
+```
+
+```go name=sizing.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func bits(n, p float64) float64 {
+	return -n * math.Log(p) / (math.Ln2 * math.Ln2)
+}
+
+// one decimal place
+func oneDecimal(v float64) string {
+	t := int(math.Round(v * 10))
+	return fmt.Sprintf("%d.%d", t/10, t%10)
+}
+
+func main() {
+	n := 100_000_000.0 // expected items
+	for _, p := range []float64{0.1, 0.01, 0.001} {
+		m := bits(n, p)
+		k := math.Round(m / n * math.Ln2)
+		fmt.Printf("%4s%%: %4s bits/item, k=%2.0f, %3.0f MB\n",
+			oneDecimal(p*100), oneDecimal(m/n), k, m/8/1e6)
+	}
+	// planned for 1%, but triple arrived
+	m, k := bits(n, 0.01), 7.0
+	rate := math.Pow(1-math.Exp(-k*3*n/m), k)
+	fmt.Printf("with triple the items: %.0f%%\n", rate*100)
+}
+```
+
+```output
+10.0%:  4.8 bits/item, k= 3,  60 MB
+ 1.0%:  9.6 bits/item, k= 7, 120 MB
+ 0.1%: 14.4 bits/item, k=10, 180 MB
+with triple the items: 44%
+```
+
+```notes
+9 = "In practice, a ready-made Bloom filter module does this math."
+22 = "The ideal k is ~0.7 × bits per item."
+28 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
 ```
 
 ## incidente-bloom.log

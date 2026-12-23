@@ -1,0 +1,37 @@
+# The libraries a C or C++ example may name in `files.deps` (ADR 034, "C and
+# C++"). Each header is downloaded once, checked against its SHA-256 on every
+# use, and copied into the `include/` folder of the examples that declare it.
+# They are tools of the examples only: Lambdaria never ships them. Adding one
+# is a Dev pull request, with a permissive license.
+
+[[pins]]
+name = "doctest"
+version = "2.5.3"
+url = "https://raw.githubusercontent.com/doctest/doctest/v2.5.3/doctest/doctest.h"
+sha256 = "cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421"
+license = "MIT"
+header = "doctest.h"
+
+[[pins]]
+name = "json"
+version = "3.12.0"
+url = "https://github.com/nlohmann/json/releases/download/v3.12.0/json.hpp"
+sha256 = "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63"
+license = "MIT"
+header = "json.hpp"
+
+# Built without OpenSSL.
+[[pins]]
+name = "httplib"
+version = "0.72.0"
+url = "https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.72.0/httplib.h"
+sha256 = "f80415b523826eba32ce12cbcea998e90b0af70074216335baa1b61c677e5ed6"
+license = "MIT"
+header = "httplib.h"
+
+# The system libpq of the runner image, linked through `pkg-config`: nothing
+# to download.
+[[pins]]
+name = "libpq"
+version = "16"
+license = "PostgreSQL"

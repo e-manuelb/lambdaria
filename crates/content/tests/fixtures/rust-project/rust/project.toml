@@ -8,42 +8,114 @@ n = 0
 island = "core/networking"
 guide = "stages/0/README.md"
 
+[stage.title]
+pt = "Título 0"
+en = "Title 0"
+
+[stage.summary]
+pt = "Resumo da etapa 0."
+en = "Summary of stage 0."
+
 [[stage]]
 n = 1
 island = "rust/ownership"
 guide = "stages/1/README.md"
+
+[stage.title]
+pt = "Título 1"
+en = "Title 1"
+
+[stage.summary]
+pt = "Resumo da etapa 1."
+en = "Summary of stage 1."
 
 [[stage]]
 n = 2
 island = "rust/ownership"
 guide = "stages/2/README.md"
 
+[stage.title]
+pt = "Título 2"
+en = "Title 2"
+
+[stage.summary]
+pt = "Resumo da etapa 2."
+en = "Summary of stage 2."
+
 [[stage]]
 n = 3
 island = "rust/ownership"
 guide = "stages/3/README.md"
+
+[stage.title]
+pt = "Título 3"
+en = "Title 3"
+
+[stage.summary]
+pt = "Resumo da etapa 3."
+en = "Summary of stage 3."
 
 [[stage]]
 n = 4
 island = "rust/ownership"
 guide = "stages/4/README.md"
 
+[stage.title]
+pt = "Título 4"
+en = "Title 4"
+
+[stage.summary]
+pt = "Resumo da etapa 4."
+en = "Summary of stage 4."
+
 [[stage]]
 n = 5
 island = "rust/ownership"
 guide = "stages/5/README.md"
+
+[stage.title]
+pt = "Título 5"
+en = "Title 5"
+
+[stage.summary]
+pt = "Resumo da etapa 5."
+en = "Summary of stage 5."
 
 [[stage]]
 n = 6
 island = "rust/ownership"
 guide = "stages/6/README.md"
 
+[stage.title]
+pt = "Título 6"
+en = "Title 6"
+
+[stage.summary]
+pt = "Resumo da etapa 6."
+en = "Summary of stage 6."
+
 [[stage]]
 n = 7
 island = "rust/ownership"
 guide = "stages/7/README.md"
 
+[stage.title]
+pt = "Título 7"
+en = "Title 7"
+
+[stage.summary]
+pt = "Resumo da etapa 7."
+en = "Summary of stage 7."
+
 [[stage]]
 n = 8
 island = "rust/ownership"
 guide = "stages/8/README.md"
+
+[stage.title]
+pt = "Título 8"
+en = "Title 8"
+
+[stage.summary]
+pt = "Resumo da etapa 8."
+en = "Summary of stage 8."

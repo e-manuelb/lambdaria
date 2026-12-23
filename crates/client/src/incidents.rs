@@ -225,6 +225,9 @@ mod tests {
                     n,
                     state,
                     guide: None,
+                    title: None,
+                    summary: None,
+                    island: None,
                 })
                 .collect(),
             incidents,

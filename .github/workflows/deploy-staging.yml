@@ -138,40 +138,33 @@ jobs:
           echo "$result"
           grep -E '^quiz_before=[0-9]*$' <<< "$result" >> "$GITHUB_OUTPUT"
 
-      # New files go to .incoming/ first, never straight into place, so a bad
-      # certificate or Caddyfile can't break the running Caddy.
-      - name: Upload stack files and origin certificate
-        env:
-          ORIGIN_CERT: ${{ secrets.STAGING_ORIGIN_CERT }}
-          ORIGIN_KEY: ${{ secrets.STAGING_ORIGIN_KEY }}
-        run: |
-          ssh staging 'cd /opt/lambdaria && rm -rf .incoming && umask 077 && mkdir -p .incoming/certs'
-          ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin.pem' <<< "$ORIGIN_CERT"
-          ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin-key.pem' <<< "$ORIGIN_KEY"
-          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile deploy/staging/backup.sh \
-            deploy/staging/fetch-quiz.sh deploy/staging/github_known_hosts staging:/opt/lambdaria/.incoming/
-          scp -q deploy/staging/install.sh staging:/opt/lambdaria/install.sh
-
-      # The server's OAuth settings, as server.env, written on stdin only with
-      # umask 077 (mode 600); install.sh moves it into place. A missing secret
-      # gives an empty value: login unavailable, guests still play.
+      # Also before the first step that changes the VM: a bad value stops the
+      # deploy with the VM as it was. A trailing newline (a pasted secret) is
+      # fine; any other character the server or compose's env_file could
+      # misread (a newline, `$`, quotes) is not. The allowlist pattern accepts
+      # what the server accepts: empty, `*`, or numeric ids separated by
+      # commas. The owners' pattern has no `*`, as in the server: it would
+      # make every player an owner. That secret is optional: without it,
+      # nobody is one. An id too large for the server, in either list, would
+      # stop it at start, so it stops the deploy here too.
+      #
+      # The backup's R2 settings are checked here too. R2 issues the account
+      # id and both keys as hex; the patterns allow any letters and digits
+      # there, and a bucket name is lowercase letters, digits and hyphens.
+      # (.github/scripts/deploy-settings-test.sh runs these steps.)
       #
       # Perl reads each value straight from the environment, so no value is
-      # ever on a command line, not even in a `bash -x` trace. A trailing
-      # newline (a pasted secret) is dropped; any other character the server
-      # or compose's env_file could misread (a newline, `$`, quotes) stops the
-      # deploy before anything is written. The allowlist pattern accepts what
-      # the server accepts: empty, `*`, or numeric ids separated by commas.
-      # The owners' pattern has no `*`, as in the server: it would make every
-      # player an owner. That secret is optional: without it, nobody is one.
-      # An owner id too large for the server would stop it at start, so it
-      # stops the deploy here too.
-      - name: Upload the server settings
+      # ever on a command line, not even in a `bash -x` trace.
+      - name: Check the server settings
         env:
           GH_CLIENT_ID: ${{ secrets.STAGING_GITHUB_CLIENT_ID }}
           GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
           LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
           OWNERS: ${{ secrets.STAGING_OWNERS }}
+          R2_ACCOUNT_ID: ${{ secrets.STAGING_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.STAGING_R2_BUCKET }}
         run: |
           # check <env var> <pattern> <secret name>
           check() {
@@ -197,17 +190,50 @@ jobs:
               exit 1
             fi
           }
+          check GH_CLIENT_ID '[A-Za-z0-9._-]*' STAGING_GITHUB_CLIENT_ID
+          check GH_CLIENT_SECRET '[A-Za-z0-9]*' STAGING_GITHUB_CLIENT_SECRET
+          check LOGIN_ALLOWLIST '[ \t]*(?:\*|[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_LOGIN_ALLOWLIST
+          check OWNERS '[ \t]*(?:[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_OWNERS
+          check_id_size LOGIN_ALLOWLIST STAGING_LOGIN_ALLOWLIST
+          check_id_size OWNERS STAGING_OWNERS
+          check R2_ACCOUNT_ID '[A-Za-z0-9]*' STAGING_R2_ACCOUNT_ID
+          check R2_ACCESS_KEY_ID '[A-Za-z0-9]*' STAGING_R2_ACCESS_KEY_ID
+          check R2_SECRET_ACCESS_KEY '[A-Za-z0-9]*' STAGING_R2_SECRET_ACCESS_KEY
+          check R2_BUCKET '[a-z0-9-]*' STAGING_R2_BUCKET
+
+      # New files go to .incoming/ first, never straight into place, so a bad
+      # certificate or Caddyfile can't break the running Caddy.
+      - name: Upload stack files and origin certificate
+        env:
+          ORIGIN_CERT: ${{ secrets.STAGING_ORIGIN_CERT }}
+          ORIGIN_KEY: ${{ secrets.STAGING_ORIGIN_KEY }}
+        run: |
+          ssh staging 'cd /opt/lambdaria && rm -rf .incoming && umask 077 && mkdir -p .incoming/certs'
+          ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin.pem' <<< "$ORIGIN_CERT"
+          ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin-key.pem' <<< "$ORIGIN_KEY"
+          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile deploy/staging/backup.sh \
+            deploy/staging/fetch-quiz.sh deploy/staging/github_known_hosts staging:/opt/lambdaria/.incoming/
+          scp -q deploy/staging/install.sh staging:/opt/lambdaria/install.sh
+
+      # The server's OAuth settings, as server.env, written on stdin only with
+      # umask 077 (mode 600); install.sh moves it into place. A missing secret
+      # gives an empty value: login unavailable, guests still play.
+      #
+      # The values were checked above; Perl reads them from the environment
+      # here too, and drops a trailing newline.
+      - name: Upload the server settings
+        env:
+          GH_CLIENT_ID: ${{ secrets.STAGING_GITHUB_CLIENT_ID }}
+          GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
+          LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
+          OWNERS: ${{ secrets.STAGING_OWNERS }}
+        run: |
           # setting <server variable> <env var>: prints one NAME=value line.
           setting() {
             # shellcheck disable=SC2016 # Perl code, not shell.
             perl -e '$_ = $ENV{$ARGV[1]} // ""; s/[\r\n]+\z//;
                 print "$ARGV[0]=$_\n"' "$1" "$2"
           }
-          check GH_CLIENT_ID '[A-Za-z0-9._-]*' STAGING_GITHUB_CLIENT_ID
-          check GH_CLIENT_SECRET '[A-Za-z0-9]*' STAGING_GITHUB_CLIENT_SECRET
-          check LOGIN_ALLOWLIST '[ \t]*(?:\*|[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_LOGIN_ALLOWLIST
-          check OWNERS '[ \t]*(?:[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_OWNERS
-          check_id_size OWNERS STAGING_OWNERS
           {
             setting LAMBDARIA_GITHUB_CLIENT_ID GH_CLIENT_ID
             setting LAMBDARIA_GITHUB_CLIENT_SECRET GH_CLIENT_SECRET
@@ -222,13 +248,10 @@ jobs:
           } | ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/server.env'
 
       # The backup service's R2 settings, as backup.env, written exactly like
-      # server.env above: stdin only, umask 077, each value checked first and
-      # never printed. A missing secret gives an empty value, and the backup
-      # service then only logs "backups not configured".
-      #
-      # R2 issues the account id and both keys as hex; the patterns allow
-      # any letters and digits there, and a bucket name is lowercase
-      # letters, digits and hyphens.
+      # server.env above: stdin only, umask 077, never printed; the values
+      # were checked in "Check the server settings". A missing secret gives an
+      # empty value, and the backup service then only logs "backups not
+      # configured".
       - name: Upload the backup settings
         env:
           R2_ACCOUNT_ID: ${{ secrets.STAGING_R2_ACCOUNT_ID }}
@@ -236,25 +259,12 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.STAGING_R2_BUCKET }}
         run: |
-          # check <env var> <pattern> <secret name>
-          check() {
-            # shellcheck disable=SC2016 # Perl code, not shell.
-            if ! perl -e '$_ = $ENV{$ARGV[0]} // ""; s/[\r\n]+\z//;
-                exit(/\A(?:$ARGV[1])\z/ ? 0 : 1)' "$1" "$2"; then
-              echo "::error::$3 has an unexpected format; nothing was changed"
-              exit 1
-            fi
-          }
           # setting <backup variable> <env var>: prints one NAME=value line.
           setting() {
             # shellcheck disable=SC2016 # Perl code, not shell.
             perl -e '$_ = $ENV{$ARGV[1]} // ""; s/[\r\n]+\z//;
                 print "$ARGV[0]=$_\n"' "$1" "$2"
           }
-          check R2_ACCOUNT_ID '[A-Za-z0-9]*' STAGING_R2_ACCOUNT_ID
-          check R2_ACCESS_KEY_ID '[A-Za-z0-9]*' STAGING_R2_ACCESS_KEY_ID
-          check R2_SECRET_ACCESS_KEY '[A-Za-z0-9]*' STAGING_R2_SECRET_ACCESS_KEY
-          check R2_BUCKET '[a-z0-9-]*' STAGING_R2_BUCKET
           {
             setting BACKUP_R2_ACCOUNT_ID R2_ACCOUNT_ID
             setting BACKUP_R2_ACCESS_KEY_ID R2_ACCESS_KEY_ID
@@ -294,9 +304,14 @@ jobs:
       # logs out again whatever happens, so no usable credential stays there.
       #
       # The import runs the new image against the new content and the quiz
-      # before anything restarts: if any check fails it writes nothing and
+      # before the server restarts: if any check fails it writes nothing and
       # exits non-zero, `&&` stops, and the running server keeps its image
       # and content. Its log has counts and digests only (ADR 029).
+      #
+      # The database is not covered by that: `run` starts the services
+      # `import` depends on, so when the `db` configuration changed it
+      # creates `db` again before the import, with the old server still
+      # running. A failed import leaves the new `db` container in place.
       #
       # `up` names the services that must run (server, db, caddy), so the
       # import (a compose profile) never starts with it; any failure there

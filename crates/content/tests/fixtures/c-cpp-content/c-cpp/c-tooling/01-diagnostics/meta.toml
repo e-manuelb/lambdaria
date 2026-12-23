@@ -1,0 +1,24 @@
+id = "diagnostics"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "undeclared.c"
+role = "example"
+lang = "c"
+command = 'clang -std=c23 -Wall -Wextra -o app undeclared.c'
+
+[[chapters.files]]
+name = "link.c"
+role = "example"
+lang = "c"
+command = 'clang -std=c23 -Wall -Wextra -o app link.c'
+
+[[chapters.files]]
+name = "moved.cpp"
+role = "example"
+lang = "cpp"
+command = 'clang-tidy --checks=-*,bugprone-use-after-move moved.cpp -- clang++ -std=c++23 -stdlib=libc++'

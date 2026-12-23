@@ -1679,6 +1679,9 @@ pub fn build_demo(
             _ => StageState::NotChecked,
         },
         guide: (complete || n <= 2).then(|| format!("stages/{n}/README.md")),
+        title: None,
+        summary: None,
+        island: None,
     };
     let project = |complete: bool, shown: bool| ProjectView {
         track: Track::Rust,
@@ -1994,6 +1997,9 @@ fn profile_screen(passed: u8, shown: bool, fixed: bool) -> lambdaria_shared::bui
                 StageState::NotChecked
             },
             guide: None,
+            title: None,
+            summary: None,
+            island: None,
         })
         .collect();
     let incidents = if fixed {

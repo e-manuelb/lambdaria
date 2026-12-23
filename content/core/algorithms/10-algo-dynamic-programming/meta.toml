@@ -35,6 +35,11 @@ track = "python"
 name = "mochila.py"
 command = "python3 mochila.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "mochila.go"
+command = "go run mochila.go"
+
 [[chapters]]
 index = 2
 
@@ -58,6 +63,11 @@ command = "cargo run --bin palavras"
 track = "python"
 name = "palavras.py"
 command = "python3 palavras.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "palavras.go"
+command = "go run palavras.go"
 
 [[chapters.files]]
 name = "incidente-sugestao.txt"
@@ -95,6 +105,11 @@ track = "python"
 name = "mochila_memo.py"
 command = "python3 mochila_memo.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "mochila_memo.go"
+command = "go run mochila_memo.go"
+
 [[chapters]]
 index = 4
 
@@ -128,6 +143,11 @@ command = "cargo run --bin mochila_por_valor"
 track = "python"
 name = "mochila_por_valor.py"
 command = "python3 mochila_por_valor.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "mochila_por_valor.go"
+command = "go run mochila_por_valor.go"
 
 [[chapters.files]]
 name = "ideia.md"
