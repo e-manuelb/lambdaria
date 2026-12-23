@@ -2657,6 +2657,7 @@ mod tests {
     use axum::Router;
     use axum::routing::get;
     use futures_util::StreamExt;
+    use lambdaria_shared::progress::ChapterProgress;
     use lambdaria_shared::protocol::TilePos;
     use tokio::net::TcpListener;
     use tokio_tungstenite::tungstenite;
@@ -4076,6 +4077,186 @@ mod tests {
         assert_eq!(said, ["second"]);
         drop(client);
         task.await.unwrap();
+        small.close().await;
+    }
+
+    /// Runs `work` while `table` is locked, on a pool of one connection. It
+    /// must end by itself, as an error of the database, and give the
+    /// connection back as it was, with nothing of the time limit left on it.
+    // Book ch. 13 (closures): `AsyncFnOnce` is a closure that may `.await`.
+    // `T` and `E` are generic (ch. 10), so one helper serves every query.
+    async fn stopped_by_a_lock<T, E: std::fmt::Debug>(
+        pool: &PgPool,
+        table: &str,
+        work: impl AsyncFnOnce(&PgPool) -> Result<T, E>,
+    ) {
+        let small = pool_of_one(pool);
+        let first = connection(&small).await;
+        let held = hold_table(pool, table).await;
+        let ended = tokio::time::timeout(LIMIT, work(&small)).await;
+        let Err(error) = ended.expect("it does not wait for the lock") else {
+            panic!("a success with {table} locked");
+        };
+        // `query_canceled`: PostgreSQL itself ended the statement.
+        let error = format!("{error:?}");
+        assert!(error.contains("57014"), "{error}");
+        assert_eq!(connection(&small).await, first);
+        held.rollback().await.unwrap();
+        small.close().await;
+    }
+
+    async fn count_of(pool: &PgPool, table: &str) -> i64 {
+        let sql = format!("SELECT count(*) FROM {table}");
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    /// A chapter that finishes its master, saved with its first review.
+    async fn finish_master(pool: &PgPool, account: i64) -> Result<(), sqlx::Error> {
+        let done = ChapterProgress {
+            required_done: 1,
+            extra_done: false,
+        };
+        let first = progress::FirstReview {
+            now: 1_000,
+            day: Duration::from_secs(1),
+        };
+        let master = MasterId::new("known").unwrap();
+        progress::save_chapters(pool, account, &master, done, Some(first)).await
+    }
+
+    /// The review is the second thing it writes: the chapter must not stay
+    /// without it.
+    #[sqlx::test]
+    async fn saving_a_chapter_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        stopped_by_a_lock(&pool, "reviews", async |small| {
+            finish_master(small, account).await
+        })
+        .await;
+        assert_eq!(count_of(&pool, "progress_chapters").await, 0);
+        finish_master(&pool, account).await.unwrap();
+        assert_eq!(count_of(&pool, "progress_chapters").await, 1);
+        assert_eq!(count_of(&pool, "reviews").await, 1);
+    }
+
+    #[sqlx::test]
+    async fn asking_for_a_due_review_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        let master = MasterId::new("known").unwrap();
+        stopped_by_a_lock(&pool, "reviews", async |small| {
+            progress::due_step(small, account, &master, 1_000).await
+        })
+        .await;
+    }
+
+    #[sqlx::test]
+    async fn saving_a_review_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        finish_master(&pool, account).await.unwrap();
+        let master = MasterId::new("known").unwrap();
+        let update = progress::ReviewUpdate {
+            step: 1,
+            due_in_days: 3,
+            needs_review: false,
+        };
+        let day = Duration::from_secs(1);
+        // Long after the first review was due.
+        let now = 1_000_000;
+        stopped_by_a_lock(&pool, "reviews", async |small| {
+            progress::save_review(small, account, &master, update, now, day).await
+        })
+        .await;
+        let step = progress::due_step(&pool, account, &master, now).await;
+        assert_eq!(step.unwrap(), Some(0), "still due, as it was");
+        let saved = progress::save_review(&pool, account, &master, update, now, day).await;
+        assert!(saved.unwrap());
+    }
+
+    #[sqlx::test]
+    async fn saving_a_victory_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        let boss = BossId::new("known").unwrap();
+        stopped_by_a_lock(&pool, "boss_victories", async |small| {
+            progress::save_victory(small, account, &boss).await
+        })
+        .await;
+        assert_eq!(count_of(&pool, "boss_victories").await, 0);
+    }
+
+    #[sqlx::test]
+    async fn changing_the_track_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        stopped_by_a_lock(&pool, "accounts", async |small| {
+            auth::set_track(small, account, Track::Rust).await
+        })
+        .await;
+        let track: Option<String> = sqlx::query_scalar("SELECT track FROM accounts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(track, None);
+    }
+
+    #[sqlx::test]
+    async fn muting_and_blocking_end_under_a_lock(pool: PgPool) {
+        let (by, of) = (new_account(&pool).await, new_account(&pool).await);
+        for (change, table) in [(Change::Mute, "mutes"), (Change::Block, "blocks")] {
+            stopped_by_a_lock(&pool, table, async |small| {
+                safety::apply(small, change, by, of).await
+            })
+            .await;
+            assert_eq!(count_of(&pool, table).await, 0);
+        }
+    }
+
+    /// The copy of the messages is the last thing a report writes: the report
+    /// must not stay without it.
+    #[sqlx::test]
+    async fn a_report_ends_under_a_lock(pool: PgPool) {
+        let (reporter, reported) = (new_account(&pool).await, new_account(&pool).await);
+        let new = safety::NewReport {
+            reporter,
+            reported,
+            room: "village-1",
+            msg: None,
+            category: None,
+            details: None,
+        };
+        stopped_by_a_lock(&pool, "report_messages", async |small| {
+            safety::report(small, &new).await
+        })
+        .await;
+        assert_eq!(count_of(&pool, "reports").await, 0);
+        safety::report(&pool, &new).await.unwrap();
+        assert_eq!(count_of(&pool, "reports").await, 1);
+    }
+
+    /// The first load of the receipts key. Those who wait for the load of
+    /// another connection do not each start one of their own when it fails:
+    /// one after the other, eight would take sixteen seconds. The next call
+    /// tries again.
+    #[sqlx::test]
+    async fn everyone_who_waits_for_the_receipts_key_ends_under_a_lock(pool: PgPool) {
+        let small = pool_of_one(&pool);
+        let first = connection(&small).await;
+        let keys = Arc::new(KeyStore::new(Some(small.clone())));
+        let held = hold_table(&pool, "server_keys").await;
+        // Book ch. 16 (Arc): every task has a pointer of its own to the store.
+        let mut callers = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let keys = Arc::clone(&keys);
+            callers.spawn(async move { keys.get().await.is_some() });
+        }
+        let found = tokio::time::timeout(Duration::from_secs(10), callers.join_all()).await;
+        assert_eq!(found.expect("they do not queue"), [false; 8]);
+        assert_eq!(connection(&small).await, first);
+        held.rollback().await.unwrap();
+        assert_eq!(count_of(&pool, "server_keys").await, 0);
+
+        assert!(keys.get().await.is_some(), "tried again");
         small.close().await;
     }
 

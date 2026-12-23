@@ -16,6 +16,7 @@ use sqlx::PgPool;
 
 use super::{AuthError, signed_in};
 use crate::AppState;
+use crate::db;
 use crate::filter;
 use crate::guest;
 use crate::object::Object;
@@ -162,16 +163,20 @@ pub(crate) async fn save(
 /// Stores `track` as the account's track, in the column the profile
 /// writes and `/me` reads (M2): what an accepted sail to a language
 /// track's island does (M4 Task 8). The caller passes a language track,
-/// from `world::track_set_by`, which never gives the core.
+/// from `world::track_set_by`, which never gives the core. It has the time
+/// limit of [`db::limited`], as the connection's loop waits for it.
 pub(crate) async fn set_track(
     pool: &PgPool,
     account: i64,
     track: ContentTrack,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE accounts SET track = $2 WHERE id = $1")
-        .bind(account)
-        .bind(track.id())
-        .execute(pool)
-        .await?;
-    Ok(())
+    db::limited(pool, async |tx| {
+        sqlx::query("UPDATE accounts SET track = $2 WHERE id = $1")
+            .bind(account)
+            .bind(track.id())
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    })
+    .await
 }
