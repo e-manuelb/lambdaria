@@ -38,6 +38,7 @@ pub mod npc;
 pub mod parts;
 pub mod pixel;
 pub mod player_card;
+pub mod profile;
 pub mod replaced;
 pub mod report;
 pub mod review;

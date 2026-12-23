@@ -1,357 +1,353 @@
-/* M2 Task 18: the account button, the account menu, the delete
-   window and the legal pages, as the approved reference
-   `m2-accounts-extra` draws them (`extra.js`: `#acct`, `.acc`,
-   `.dlist`, `.warnline`, `.legal`); the sizes and colours are its
-   own. */
-/* The account button: a 44 x 44 round button with the player's
-   initial on a coral disc, in the HUD's row (styles/hud.css).
+/* The account button and the profile behind it (M4.6 Task 10):
+   src/ui/account_menu.rs and src/ui/profile build them from the parts of
+   styles/parts.css, in the colours and sizes of styles/tokens.css. The
+   project's insignias and link are the player card's (styles/card.css). */
+
+/* The account button, as tall as the HUD's row, with the player's initial.
    The scene keeps bubbles and names off it (`hud_panels`). */
 .acct {
-  position: relative;
+  display: flex;
+  flex: none;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.acct:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.av {
+  --ico-line: var(--on-avatar);
+  --ico-fill: transparent;
   box-sizing: border-box;
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 2px solid #3a3346;
-  border-radius: 50%;
-  background: rgba(29, 26, 36, 0.75);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.acct[aria-expanded="true"] {
-  border-color: #ffd75e;
-}
-.acct:focus {
-  outline: none;
-}
-.acct:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
-}
-.av {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #d9534f;
-  color: #fff;
-  font: 800 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-.av svg {
-  width: 18px;
-  height: 18px;
+  width: var(--touch);
+  border: var(--bw) solid var(--edge);
+  background: var(--avatar);
+  color: var(--on-avatar);
+  font: 600 var(--fs-h2) / 1 var(--font-title);
 }
 .av.big {
-  width: 40px;
-  height: 40px;
-  font-size: 19px;
-  border: 2px solid #1d1a24;
-  box-shadow: 0 0 0 2px #d9534f;
+  width: 56px;
+  height: 56px;
+  font-size: var(--fs-h1);
 }
-/* The menu: hung under the button on a wide screen (`anchored`),
-   a sheet at the bottom on a phone (`sheetpop`). */
-.dlg.acc {
-  width: auto;
-  padding: 6px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+
+/* The window: in the middle of a wide screen, over the whole of a phone.
+   Its head and tabs stay; what does not fit scrolls under them. */
+.prof-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
 }
-.dlg.acc.anchored {
-  left: 8px;
-  top: calc(112px + env(safe-area-inset-top, 0px));
-  transform: none;
-  width: 340px;
-  /* Capped to the screen and scrolled inside (`overflow: auto` from
-     `.dlg`), so a long list and the insignias never push "Sign
-     out" and "Delete my account" off it. `dvh` is the height you
-     can see while a phone's browser bars show; `vh` stays as the
-     fallback for browsers without it. */
-  max-height: calc(100vh - 124px - env(safe-area-inset-top, 0px));
-  max-height: calc(100dvh - 124px - env(safe-area-inset-top, 0px));
-  padding: 8px;
-  overscroll-behavior: contain;
+.prof {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 700px;
+  max-width: calc(100vw - 24px);
+  height: fit-content;
+  margin: auto;
 }
-.dlg.acc.sheetpop {
-  max-height: 90vh;
-  max-height: 90dvh;
-  overscroll-behavior: contain;
+.prof.ask {
+  width: 480px;
 }
-/* A thin scrollbar that stays on screen while the menu overflows,
-   so "Sign out" and "Delete my account" below the fold are not a
-   secret. Styling `::-webkit-scrollbar` turns off the auto-hiding
-   overlay bar; the standard properties would switch these rules
-   off in newer Chrome, so only other engines get them. */
-.dlg.acc::-webkit-scrollbar {
-  width: 6px;
+/* It takes the focus only to hand it on to the first Tab. */
+.prof:focus {
+  outline: none;
 }
-.dlg.acc::-webkit-scrollbar-track {
-  margin: 10px 0; /* clear of the rounded corners */
-  border-radius: 3px;
-  background: #3a3346;
-}
-.dlg.acc::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: #9d95ad;
-}
-@supports not selector(::-webkit-scrollbar) {
-  .dlg.acc {
-    scrollbar-width: thin;
-    scrollbar-color: #9d95ad #3a3346;
-  }
-}
-.acc-head {
+.prof > div {
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 2px 0 8px 6px;
-  border-bottom: 1px solid #3a3346;
+  flex-direction: column;
+  /* `dvh` is the height you really see: a phone's browser bars take some
+     of it. */
+  max-height: calc(100vh - 24px);
+  max-height: calc(
+    100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+  padding: var(--s4);
 }
-.acc-head .who {
+.prof > div > * {
+  flex: none;
+}
+.prof-who {
   flex: 1;
   min-width: 0;
+  padding-left: var(--s1);
 }
-.acc-head h3 {
+.prof-who h2 {
   margin: 0;
-  font: 800 15px/1.2 system-ui, sans-serif;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.acc-head p {
-  margin: 2px 0 0;
-  font: 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
+  color: var(--title);
+  font: 600 var(--fs-h1) / 1.2 var(--font-title);
   overflow-wrap: anywhere;
 }
-.acc-head .icon-btn {
-  align-self: flex-start;
-}
-.acc h4 {
-  margin: 10px 6px 2px;
-  font: 700 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.acc .empty {
-  margin: 4px 6px 6px;
-  font: 12.5px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.acc .banner {
-  margin: 6px 0;
-}
-.blist {
+.prof-who p {
   margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.prof [role="tablist"] {
+  margin-top: var(--s2);
+}
+/* The padding gives the focus rings inside their room, which the scrolling
+   box would cut, and the margin takes the same back. */
+.prof [role="tabpanel"],
+.prof .prof-ask {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: var(--s2) calc(-1 * var(--s1)) calc(-1 * var(--s1));
+  padding: var(--s1);
+  scroll-padding: var(--s1);
+}
+/* A box that scrolls is cut at its edge, so its own ring goes inside. */
+.prof [role="tabpanel"]:focus-visible {
+  outline-offset: -2px;
+}
+/* The window keeps its size from tab to tab. */
+.prof-body {
+  min-height: 380px;
+}
+@media (max-height: 599px) {
+  .prof-body {
+    min-height: 0;
+  }
+}
+
+.prof h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 0 var(--s2);
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.3 var(--font-title);
+}
+.prof-body p,
+.prof-ask p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.prof hr {
+  align-self: stretch;
+  height: 1px;
+  margin: var(--s4) 0;
+  border: 0;
+  background: var(--line);
+}
+.prof-note {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.prof-line,
+.prof-error {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.prof p.prof-error {
+  margin: var(--s2) 0 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--danger-edge);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* "You": the path and the project, beside the people you muted. */
+.prof-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s5);
+}
+.prof-cols > * {
+  min-width: 0;
+}
+.prof-path progress {
+  margin-top: var(--s2);
+}
+.prof-path + .prof-build {
+  margin-top: var(--s4);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.prof-build p + p {
+  margin-top: var(--s1);
+}
+.prof-people {
+  display: grid;
+  gap: var(--s2);
+  max-width: 420px;
+  margin: 0 0 var(--s2);
   padding: 0;
   list-style: none;
 }
-.blist li {
+.prof-people li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 2px 0 2px 6px;
+  justify-content: space-between;
+  gap: var(--s3);
 }
-.blist .nm {
-  flex: 1;
+.prof-people li > span {
   min-width: 0;
-  font: 700 14px/1.2 system-ui, sans-serif;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ptag {
-  flex: none;
-  padding: 4px 6px;
-  border-radius: 5px;
-  background: #3a3346;
-  color: #cfc8dc;
-  font: 700 11px/1 system-ui, sans-serif;
-}
-.ptag.blocked {
-  background: #5a2b33;
-  color: #ffb3a8;
-}
-.blist .btn.small {
-  flex: none;
-  width: auto;
-  min-width: 128px;
-  min-height: 44px;
-  padding: 0 12px;
-  border-color: #5a5168;
-  background: transparent;
-  color: #f4efe4;
-  font-size: 14px;
-}
-.sep {
-  margin: 6px 0;
-  border: 0;
-  border-top: 1px solid #3a3346;
-}
-.acts a {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 10px;
-  border-radius: 8px;
-  color: #f4efe4;
-  font: 600 14px/1.2 system-ui, sans-serif;
-  text-decoration: none;
-}
-.acts a svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-.acts a:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-.acts a:focus {
-  outline: none;
-}
-.acts a:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
-}
-/* Build insignias and project XP on the account menu. */
-.bsec {
-  padding: 2px 6px 4px;
-}
-.bsec h4 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 8px;
-  font: 700 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.bsec h4 .cnt {
-  margin-left: auto;
-  font-weight: 600;
-}
-.bsec .bk,
-.bsec .ins {
-  display: flex;
-  flex: none;
-}
-.bsec svg.pxi,
-.bsec .ins svg {
-  image-rendering: pixelated;
-}
-.insr {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px;
-  padding: 8px;
-  background: rgba(0, 0, 0, 0.25);
-  box-shadow: inset 0 2px 0 #120f18, inset 2px 0 0 #120f18,
-    inset -2px 0 0 #2e2838, inset 0 -2px 0 #2e2838;
-}
-.bxp {
-  margin: 8px 0 2px;
-  font: 700 12.5px/1.3 system-ui, sans-serif;
-  color: #ffe7a3;
-}
-.bhid {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 2px;
-  font: 12.5px/1.35 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.bhid svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.bsec .acts {
-  margin: 2px -6px 0;
-}
-.bsec .acts a.xlink {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 0 6px;
-  margin-left: 0;
-  border-radius: 8px;
-  color: #ffd75e;
-  font: 700 14px/1.25 system-ui, sans-serif;
-}
-.bsec .acts a.xlink.repo {
-  font: 700 14.5px/1.25 ui-monospace, Menlo, Consolas, monospace;
-}
-.bsec .acts a.xlink span {
   overflow-wrap: anywhere;
 }
-.bsec .acts a.xlink svg {
-  width: 16px;
-  height: 16px;
+.prof-people button {
   flex: none;
 }
-.bsec .acts a.xlink:hover {
-  background: rgba(255, 255, 255, 0.06);
+
+/* "Look": radio buttons, unseen, each under its drawn button. */
+.prof-half {
+  width: calc((100% - var(--s5)) / 2);
 }
-.acts .xhint {
-  margin: -6px 0 4px;
-  padding: 0 10px 0 40px;
-  font: 12px/1.35 system-ui, sans-serif;
-  color: #cfc8dc;
+.prof-choices {
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
 }
-.acts button:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
+.prof-choice {
+  position: relative;
+  display: grid;
+  cursor: pointer;
 }
-/* The delete window: what is deleted, the red "cannot be undone"
-   strip, the box, and the delete button, off and dimmed until the
-   box is ticked. */
-.dlist {
-  margin: 6px 0 0;
-  padding: 0 0 0 22px;
-  font: 13.5px/1.45 system-ui, sans-serif;
-  color: #f4efe4;
+.prof-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
 }
-.dlist li {
-  margin: 2px 0;
+.prof-choice input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
-.warnline {
+
+/* "Your data", and the links of the legal pages with a finger's height. */
+.prof-stack {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+.prof-stack hr {
+  margin: 0;
+}
+.prof a.prof-wide {
+  text-decoration: none;
+}
+.prof-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+}
+.prof-links a {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(217, 83, 79, 0.14);
-  color: #ffc2b8;
-  font: 700 13.5px/1.3 system-ui, sans-serif;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  color: var(--link);
+  text-underline-offset: 2px;
 }
-/* The quiet line under the strip: backups keep a copy for up to
-   30 days, as the privacy policy says. */
-.delnote {
-  margin: 8px 0 0;
-  font: 12px/1.35 system-ui, sans-serif;
-  color: #cfc8dc;
+.prof-links a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
-.warnline svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  color: #ff8a6a;
+
+/* The question before the account goes. */
+.prof-ask ul {
+  margin: var(--s2) 0 var(--s3);
+  padding-left: 20px;
 }
-.row-btns.del .btn.ghost {
-  flex: 0 0 auto;
-  width: auto;
-  padding: 0 18px;
+.prof-ask .prof-forever {
+  color: var(--danger);
+  font-weight: 700;
 }
-.row-btns.del .btn.danger {
-  flex: 1 1 auto;
-  white-space: nowrap;
+.prof-ask .prof-note {
+  margin: var(--s1) 0 var(--s2);
+}
+.prof-ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+/* A phone on its side: the whole question fits, with its buttons. */
+@media (max-height: 420px) {
+  .prof.ask > div {
+    padding-block: var(--s3);
+  }
+  .prof-ask ul {
+    margin: var(--s1) 0;
+  }
+  .prof-ask-row {
+    margin-top: var(--s2);
+  }
+}
+
+@media (max-width: 699px) {
+  .prof {
+    inset: calc(6px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px))
+      calc(6px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
+    width: auto;
+    max-width: none;
+    height: auto;
+    margin: 0;
+  }
+  .prof > div {
+    height: 100%;
+    max-height: none;
+    padding: var(--s3);
+  }
+  .prof.ask {
+    top: auto;
+    width: auto;
+  }
+  .prof.ask > div {
+    height: auto;
+    max-height: calc(100vh - 12px);
+    max-height: calc(
+      100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+  }
+  .prof-who h2 {
+    font-size: var(--fs-h2);
+  }
+  .prof [role="tablist"] {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .prof [role="tab"] {
+    font-size: 14px;
+  }
+  .prof-body {
+    min-height: 0;
+  }
+  .prof-cols {
+    grid-template-columns: 1fr;
+    gap: var(--s4);
+  }
+  .prof-half,
+  .prof-wide {
+    width: 100%;
+  }
+  .prof-wide > button {
+    width: 100%;
+  }
+  .prof-ask-row > button {
+    flex: 1 1 auto;
+  }
 }
