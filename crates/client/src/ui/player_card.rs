@@ -285,6 +285,21 @@ fn ActionButton(
     }
 }
 
+/// The card's wave button; none for a player you blocked.
+fn wave_button(
+    blocked: bool,
+    label: Signal<String>,
+    off: Signal<bool>,
+    on_press: Callback<()>,
+) -> Option<impl IntoView> {
+    // Book ch. 6 (`Option`): `then` runs the closure only when true.
+    (!blocked).then(|| {
+        view! {
+            <Button label kind=ButtonKind::Main icon=Pixels::Wave disabled=off on_press />
+        }
+    })
+}
+
 /// The player card.
 #[component]
 pub fn PlayerCard(
@@ -312,17 +327,6 @@ pub fn PlayerCard(
     let node = NodeRef::<Div>::new();
     let canvas = NodeRef::<Canvas>::new();
     place_pop(node, picked.anchor, wide);
-    // The profile arrives after the card opened and makes it taller, so
-    // the card is placed again to stay on screen.
-    let anchor = picked.anchor;
-    if wide {
-        Effect::new(move |_| {
-            profile.track();
-            if let Some(el) = node.get_untracked() {
-                place_at(el, anchor);
-            }
-        });
-    }
     let look = picked.look;
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
@@ -333,6 +337,21 @@ pub fn PlayerCard(
     // change it: a `Memo` passes on only a different model, so the buttons
     // stay, with the focus one of them may have.
     let model = Memo::new(move |_| model.get());
+    // The card may grow while it is open: the profile arrives later, and
+    // so may the server's answer to an Unblock, which brings the profile
+    // and the wave back. So it is placed again, to keep its last buttons
+    // on screen.
+    let anchor = picked.anchor;
+    if wide {
+        Effect::new(move |_| {
+            profile.track();
+            model.track();
+            lang.track();
+            if let Some(el) = node.get_untracked() {
+                place_at(el, anchor);
+            }
+        });
+    }
     let blocked = move || model.with(|m| m.blocked);
     // Book ch. 15 (smart pointers): one name, read by every closure below
     // through a small `Copy` handle instead of a `String` cloned for each.
@@ -352,14 +371,9 @@ pub fn PlayerCard(
             .into_iter()
             .map(|action| view! { <ActionButton lang name action on_action /> })
             .collect_view();
-        let wave = (!m.blocked).then(|| {
-            let press = move |()| wave_and_close(|| on_wave.run(()), || on_close.run(()));
-            view! {
-                <Button label=Signal::derive(move || with_name("card-wave"))
-                    kind=ButtonKind::Main icon=Pixels::Wave disabled=wave_off
-                    on_press=Callback::new(press) />
-            }
-        });
+        let press = move |()| wave_and_close(|| on_wave.run(()), || on_close.run(()));
+        let label = Signal::derive(move || with_name("card-wave"));
+        let wave = wave_button(m.blocked, label, wave_off, Callback::new(press));
         let note = m
             .blocked
             .then(|| view! { <p class="pcard-note">{move || with_name("card-blocked-note")}</p> });
@@ -523,6 +537,21 @@ mod tests {
 
     // What a button shows is part of what a screen reader says, so saying
     // "click Mute" to the computer finds it (WCAG 2.5.3).
+    #[test]
+    fn wave_button_is_off_with_the_huds_and_gone_when_blocked() {
+        let html = |blocked, off: bool| {
+            let label = Signal::derive(|| "Wave to Duda".to_string());
+            let off = Signal::derive(move || off);
+            wave_button(blocked, label, off, Callback::new(|()| {})).map(|v| v.to_html())
+        };
+        let on = html(false, false).expect("a wave button");
+        assert!(on.contains("Wave to Duda"), "{on}");
+        let off = html(false, true).expect("a wave button");
+        assert_ne!(on, off, "the button shows it is off");
+        assert!(off.contains("disabled"), "{off}");
+        assert!(html(true, false).is_none(), "nobody waves at the blocked");
+    }
+
     #[test]
     fn card_labels_are_part_of_the_accessible_names() {
         for lang in [Lang::Pt, Lang::En] {
