@@ -81,6 +81,40 @@ slot = "c3-incident-1"
 
 [[chapters]]
 index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Riscos.java"
+role = "example"
+lang = "java"
+command = "java Riscos.java"
+
+[[chapters.files]]
+name = "incidente-sessao-risco.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-conversa.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
 extra = true
 
 [[chapters.files]]

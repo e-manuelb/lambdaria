@@ -18,6 +18,10 @@ desc = "Ataque primeiro a tarefa com maior distância entre otimista e pessimist
 [techniques.new-adr-supersedes]
 name = "ADR novo substitui"
 desc = "Decisão mudou: escreva um ADR novo e marque o antigo como substituído, sem editar nem apagar o antigo."
+
+[[further_reading]]
+title = "Fundamentals of Software Architecture"
+author = "Mark Richards e Neal Ford"
 +++
 
 # Decidir no papel, registrar a decisão
@@ -293,6 +297,113 @@ items = [
 ## incidente-data.txt
 
 {{quiz:c3-incident-1}}
+
+# Risk storming: achar os riscos juntos
+
+- Cada risco recebe impacto vezes chance, de 1 a 3 cada, marcado no diagrama da arquitetura.
+- Cada pessoa dá a nota sozinha primeiro, um tema por rodada; depois falamos das diferenças.
+- Para nota alta levo uma mitigação com o custo, e quem paga escolhe.
+
+## ideia.md
+
+```md
+# Risk storming
+- **Risco** = impacto (1 a 3) × chance (1 a 3): 1 a 2 baixo, 3 a 4 médio, 6 a 9 alto.
+- **Um tema por rodada**: disponibilidade, depois segurança. Um número só de "risco" mistura coisas com consertos diferentes.
+- **Sozinho primeiro**: cada pessoa marca o diagrama antes de qualquer conversa, para a voz alta não fixar os números.
+- **Consenso**: falem de onde as notas divergem e de onde só uma pessoa viu algo. Nunca tirem a média para sumir com isso.
+- Tecnologia que ninguém na sala já operou leva 9.
+- **Mitigação**: o que baixa a nota e quanto custa. Os stakeholders (interessados) decidem o que pagar.
+- Rode de novo quando uma mudança mexer no desenho: nova dependência, funcionalidade grande.
+```
+
+```panel
+kind = "table"
+title = "Os três momentos"
+header = ["Momento", "Quem", "Sai"]
+rows = [
+  ["identificar", "cada um, sozinho", "marcas no diagrama"],
+  ["acordar", "o grupo", "uma nota por risco"],
+  ["mitigar", "time e stakeholders", "ações com custo"],
+]
+```
+
+## Riscos.java
+
+```java
+import java.util.List;
+
+public class Riscos {
+    record Voto(String quem, int impacto, int chance) {
+        int nota() { return impacto * chance; }
+    }
+
+    static void relatar(String parte, List<Voto> votos) {
+        int menor = 9, maior = 1;
+        for (Voto v : votos) {
+            menor = Math.min(menor, v.nota());
+            maior = Math.max(maior, v.nota());
+        }
+        String passo = maior - menor >= 3 ? "discutir" : "de acordo";
+        System.out.printf("%-8s %d a %d: %s%n",
+            parte, menor, maior, passo);
+    }
+
+    public static void main(String[] args) {
+        relatar("gateway", List.of(
+            new Voto("Ana", 3, 1), new Voto("Bia", 3, 1),
+            new Voto("Caio", 2, 2)));
+        relatar("busca", List.of(
+            new Voto("Ana", 1, 2), new Voto("Bia", 2, 1),
+            new Voto("Caio", 3, 3)));
+    }
+}
+```
+
+```output
+gateway  3 a 4: de acordo
+busca    2 a 9: discutir
+```
+
+```notes
+14 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
+```
+
+## incidente-sessao-risco.log
+
+{{quiz:c4-incident-2}}
+
+# Como as decisões se perdem
+
+- Decisão que ninguém acha, ou cujo porquê ninguém sabe, volta para a reunião.
+- O registro guarda o porquê, inclusive o motivo de negócio, e as mensagens levam um link para ele.
+- Decido quando esperar começa a travar, e escrevo o que reabriria o assunto.
+
+## ideia.md
+
+```md
+# Quatro jeitos de perder uma decisão
+- **Nunca tomada**: adiada por medo de errar. Decida quando souber o bastante e antes de o time travar: o último momento responsável.
+- **Tomada várias vezes**: o registro diz o quê, não o porquê. Escreva o motivo, inclusive o de negócio (custo, prazo de lançamento, usuários).
+- **Perdida numa conversa**: mora num e-mail ou num chat. Mantenha um registro só; mande o link e uma linha, nunca uma cópia.
+- **Carimbo**: escrito depois do código, com uma alternativa só. O ponto são as alternativas e os custos.
+- A **condição de revisão** nomeia o fato que nos faria decidir de novo.
+```
+
+```panel
+kind = "table"
+title = "Sintoma e conserto"
+header = ["Sintoma", "Conserto"]
+rows = [
+  ["mesmo debate, terceira vez", "escreva o porquê e quando revisar"],
+  ["duas versões da regra", "um registro, links no resto"],
+  ["time esperando um sim", "decida com o que se sabe hoje"],
+]
+```
+
+## incidente-conversa.log
+
+{{quiz:c5-incident-1}}
 
 # Mais fundo: o que o entrevistador cava
 

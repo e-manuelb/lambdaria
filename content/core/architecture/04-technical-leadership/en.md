@@ -18,6 +18,10 @@ desc = "Attack first the task with the biggest gap between optimistic and pessim
 [techniques.new-adr-supersedes]
 name = "New ADR supersedes"
 desc = "The decision changed: write a new ADR and mark the old one as superseded, without editing or deleting the old one."
+
+[[further_reading]]
+title = "Fundamentals of Software Architecture"
+author = "Mark Richards and Neal Ford"
 +++
 
 # Decide on paper, record the decision
@@ -293,6 +297,113 @@ items = [
 ## incidente-data.txt
 
 {{quiz:c3-incident-1}}
+
+# Risk storming: find the risks together
+
+- Each risk gets impact times likelihood, each from 1 to 3, marked on the architecture diagram.
+- Everyone scores alone first, one concern per round; then we talk about the differences.
+- For high scores I bring a mitigation with its cost, and whoever pays chooses.
+
+## ideia.md
+
+```md
+# Risk storming
+- **Risk** = impact (1 to 3) × likelihood (1 to 3): 1 to 2 low, 3 to 4 medium, 6 to 9 high.
+- **One concern per round**: availability, then security. A single "risk" number mixes things with different fixes.
+- **Alone first**: each person marks the diagram before any talk, so a loud voice does not set the numbers.
+- **Consensus**: talk about where scores differ and where only one person saw something. Never average them away.
+- A technology nobody in the room has run gets a 9.
+- **Mitigation**: what lowers the score and what it costs. Stakeholders decide what to pay for.
+- Run it again when a change moves the design: a new dependency, a big feature.
+```
+
+```panel
+kind = "table"
+title = "The three moments"
+header = ["Moment", "Who", "Output"]
+rows = [
+  ["identify", "each person, alone", "marks on the diagram"],
+  ["agree", "the group", "one score per risk"],
+  ["mitigate", "team and stakeholders", "actions with a cost"],
+]
+```
+
+## Risks.java
+
+```java
+import java.util.List;
+
+public class Risks {
+    record Vote(String who, int impact, int likelihood) {
+        int score() { return impact * likelihood; }
+    }
+
+    static void report(String part, List<Vote> votes) {
+        int low = 9, high = 1;
+        for (Vote v : votes) {
+            low = Math.min(low, v.score());
+            high = Math.max(high, v.score());
+        }
+        String next = high - low >= 3 ? "discuss" : "agreed";
+        System.out.printf("%-8s %d to %d: %s%n",
+            part, low, high, next);
+    }
+
+    public static void main(String[] args) {
+        report("gateway", List.of(
+            new Vote("Ana", 3, 1), new Vote("Bia", 3, 1),
+            new Vote("Caio", 2, 2)));
+        report("search", List.of(
+            new Vote("Ana", 1, 2), new Vote("Bia", 2, 1),
+            new Vote("Caio", 3, 3)));
+    }
+}
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+14 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
+## incidente-sessao-risco.log
+
+{{quiz:c4-incident-2}}
+
+# How decisions get lost
+
+- A decision nobody can find, or nobody knows the why of, comes back to the meeting.
+- The record holds the why, business reason included, and messages carry a link to it.
+- I decide when waiting starts to block, and write down what would reopen it.
+
+## ideia.md
+
+```md
+# Four ways to lose a decision
+- **Never taken**: postponed for fear of being wrong. Decide when you know enough and before teams are stuck: the last responsible moment.
+- **Taken again and again**: the record says what, not why. Write the reason, including the business one (cost, time to market, users).
+- **Lost in a thread**: it lives in an e-mail or a chat. Keep one record; send a link and one line, never a copy.
+- **Rubber stamp**: written after the code, with a single alternative, to look decided. The alternatives and their costs are the point.
+- A **revisit condition** names the fact that would make us decide again.
+```
+
+```panel
+kind = "table"
+title = "Symptom and repair"
+header = ["Symptom", "Repair"]
+rows = [
+  ["same debate, third time", "add the why and a revisit condition"],
+  ["two versions of the rule", "one record, links elsewhere"],
+  ["team waiting for a yes", "decide with what is known now"],
+]
+```
+
+## incidente-conversa.log
+
+{{quiz:c5-incident-1}}
 
 # Going deeper: what the interviewer digs into
 
