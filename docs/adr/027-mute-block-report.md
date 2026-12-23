@@ -145,7 +145,9 @@ joins, the server closes it with WebSocket code 1011 (server error)
 before it enters any room, and logs a fixed text with no account data;
 the client reconnects. Joining with an empty list would deliver chat and
 gestures from players the account muted or blocked, so a database error
-must not do that. A failed reload after a change keeps the last list.
+must not do that. A failed or too slow reload after a change ends the
+connection in the same way: the last list would still deliver a player
+who was just muted or blocked.
 
 ## Consequences
 

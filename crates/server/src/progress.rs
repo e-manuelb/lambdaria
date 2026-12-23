@@ -15,22 +15,29 @@ use lambdaria_shared::progress::{ChapterProgress, Progress, ProgressView};
 use lambdaria_shared::review;
 use sqlx::{PgConnection, PgPool};
 
+use crate::db;
+
 /// The stored progress of `account`; empty for an account with none.
 ///
 /// An id that is no longer valid is skipped: the rules would ignore it
 /// anyway, and it must not stop the rest from loading.
 pub async fn load(pool: &PgPool, account: i64) -> Result<Progress, sqlx::Error> {
+    load_on(&mut *pool.acquire().await?, account).await
+}
+
+/// [`load`] on a connection the caller has.
+async fn load_on(conn: &mut PgConnection, account: i64) -> Result<Progress, sqlx::Error> {
     let chapters: Vec<(String, i16, bool)> = sqlx::query_as(
         "SELECT master_id, required_done, extra_done_at IS NOT NULL
          FROM progress_chapters WHERE account_id = $1",
     )
     .bind(account)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let bosses: Vec<(String,)> =
         sqlx::query_as("SELECT boss_id FROM boss_victories WHERE account_id = $1")
             .bind(account)
-            .fetch_all(pool)
+            .fetch_all(conn)
             .await?;
     // Book ch. 13 (iterator chains): `filter_map` turns each row into an
     // entry and drops the rows whose id does not parse; `collect` builds
@@ -128,16 +135,20 @@ pub async fn save_victory(pool: &PgPool, account: i64, boss: &BossId) -> Result<
 
 /// The snapshot of `account` at `now` (UTC seconds), with review days of
 /// `day`: its progress, the masters whose review is due and how many days
-/// late each one is.
+/// late each one is. It has the time limit of [`db::limited`].
 pub async fn load_view(
     pool: &PgPool,
     account: i64,
     now: u64,
     day: Duration,
 ) -> Result<ProgressView, sqlx::Error> {
-    let due = due_reviews(pool, account, now).await?;
+    let (due, progress) = db::limited(pool, async |tx| {
+        let due = due_reviews(tx, account, now).await?;
+        Ok::<_, sqlx::Error>((due, load_on(tx, account).await?))
+    })
+    .await?;
     Ok(ProgressView {
-        progress: load(pool, account).await?,
+        progress,
         reviews_late: due
             .iter()
             .map(|(master, due_at)| {
@@ -159,7 +170,7 @@ fn secs(time: u64) -> i64 {
 /// first, then the longest overdue, as in the Atlas. Each comes with its
 /// due time in UTC seconds (0 if stored before 1970, which never happens).
 async fn due_reviews(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     account: i64,
     now: u64,
 ) -> Result<Vec<(MasterId, u64)>, sqlx::Error> {
@@ -170,7 +181,7 @@ async fn due_reviews(
     )
     .bind(account)
     .bind(secs(now))
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await?;
     Ok(rows
         .into_iter()

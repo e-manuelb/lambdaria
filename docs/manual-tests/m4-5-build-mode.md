@@ -134,8 +134,10 @@ imported. Alice's cookie is used for the `curl` calls below
 - [ ] **A1.9 Insignias and the player card.**
   - Steps: with 0, 1 and all stages passed, open Alice's profile and her
     player card from Bob's browser.
-  - Expected: insignias and project XP appear separately from lesson XP, on
-    the card under "Project · 1 badge", "Project · 2 badges" and so on;
+  - Expected: insignias and project XP appear separately from lesson XP: on
+    the "You" tab of the profile under "Project", as "100 project XP · 1
+    badge"; on the card under "Project · 1 badge", "Project · 2 badges" and
+    so on;
     nothing for a guest or an account with no insignia; project XP appears
     in no ranking.
 
@@ -573,7 +575,7 @@ Client `https://staging.lambdaria.dev`, server
     green on the newest commit): "Resolvido" and 50 more project XP. The
     insignia is a picture, so read its name in the DevTools Accessibility
     pane: "Insígnia de incidente: Plantão: um milhão de tickets" on the
-    "Plantão" row, in the account menu and on the player card. If the job is
+    "Plantão" row, in the profile and on the player card. If the job is
     green before the fix, record it: the red half is not proven.
   - Note: NOT-RUN on staging: it needs account A with five `core` islands
     won, many hours of play.
@@ -592,7 +594,7 @@ Client `https://staging.lambdaria.dev`, server
 
 - [ ] **D7 Export, then unlink.** *Who: account A, and C for the card. Run
   after D6 and D8: it removes the results.*
-  - Steps: account menu, "Baixar meus dados"; look at `build_projects` and
+  - Steps: profile, "Seus dados", "Baixar meus dados"; look at `build_projects` and
     `build_results` in the file. In Project, "Desvincular" and then
     "Cancelar"; again, and confirm. Download the data again. C opens A's
     player card.
@@ -601,7 +603,7 @@ Client `https://staging.lambdaria.dev`, server
     incidents with status, commit and dates, and no code. Cancel changes
     nothing. After the confirmation the link form is back, both lists are
     empty in the new file, and the insignias and project XP are gone from A's
-    menu and card. This is what can be seen without database access. The rows
+    profile and card. This is what can be seen without database access. The rows
     themselves are proven by the tests `export_lists_build_rows`
     (`crates/server/tests/it/privacy.rs`) and `unlink_removes_results`
     (`crates/server/tests/it/build_store.rs`).
@@ -614,7 +616,7 @@ Client `https://staging.lambdaria.dev`, server
   - Steps: A keeps the switch "Mostrar o link do repositório no meu perfil"
     off. A, C and the guest stand in the same place; C opens A's card, and
     the guest does too. A turns the switch on; close and open the card again; then off.
-  - Expected: off by default, with "Desligado: só você vê o link."; A's menu
+  - Expected: off by default, with "Desligado: só você vê o link."; A's profile
     then says "O link do repositório está escondido.". The card shows A's
     insignias and project XP, apart from lesson XP, and the repository link
     only while the switch is on ("Ligado: quem abrir seu perfil vê o link.").
@@ -732,7 +734,7 @@ Client `https://staging.lambdaria.dev`, server
     - the Workshop tab, unchanged, once;
     - "On call": no project, every incident locked, available, offered, open,
       resolved, and "How it works";
-    - the account menu and the player card: no insignia, a stage insignia, an
+    - the profile and the player card: no insignia, a stage insignia, an
       incident insignia, the link hidden and shown.
   - Expected: saved under `~/OpenBot/Shared/lambdaria-design/` with a list of
     file, screen, state and SHA; what could not be captured is listed with the

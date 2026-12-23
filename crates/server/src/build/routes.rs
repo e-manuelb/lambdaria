@@ -36,6 +36,7 @@ use crate::AppState;
 use crate::auth::{Account, AuthError, signed_in, signed_in_even_banned};
 use crate::content::routes::LangQuery;
 use crate::content::store::{Catalog, lang_of};
+use crate::object::Object;
 use crate::progress;
 use crate::safety::Who;
 
@@ -189,12 +190,13 @@ struct VisibilityForm {
     show: bool,
 }
 
-/// The route's JSON body, or [`BuildError::BadRequest`]. The body is read
+/// The route's JSON body, an object, or [`BuildError::BadRequest`]. The body is read
 /// as bytes so a bad one gets this one status, not axum's own rejections.
 // Book ch. 10 (generics): one function for every form; `T` is whichever
 // type the caller asks for, as long as serde can build it.
 fn form<T: DeserializeOwned>(body: &Bytes) -> Result<T, BuildError> {
-    serde_json::from_slice(body).map_err(|_| BuildError::BadRequest)
+    let Object(form) = serde_json::from_slice(body).map_err(|_| BuildError::BadRequest)?;
+    Ok(form)
 }
 
 fn pool(state: &AppState) -> Result<&PgPool, BuildError> {

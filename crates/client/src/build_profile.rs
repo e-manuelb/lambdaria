@@ -1,6 +1,6 @@
 //! What build mode adds to a profile (M4.5 Task 11), as plain data: the
 //! insignias in their order, the project XP line (kept apart from lesson
-//! XP) and the repository line, for the account menu and for a player
+//! XP) and the repository line, for the profile and for a player
 //! card.
 //!
 //! Nothing here touches the browser, so the rules are tested on the host;
@@ -86,7 +86,7 @@ pub fn own_profile(screen: &BuildScreen) -> BuildProfile {
     }
 }
 
-/// Whose profile the section is on: the account's own (in its menu) or
+/// Whose profile the section is on: the account's own (in its window) or
 /// another player's (on their card).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Whose {
@@ -99,15 +99,15 @@ pub enum Whose {
 pub enum RepoLine {
     /// The repository's link: its `owner/name` and its page.
     Link { name: String, url: String },
-    /// "The repository link is hidden." (only in the account's own menu).
+    /// "The repository link is hidden." (only on the account's own profile).
     Hidden,
     /// No line at all (another player who kept the link hidden).
     Nothing,
 }
 
 /// The repository line of `profile`: the link only when the owner turned
-/// it on (the server leaves `repo` out otherwise). The account's own menu
-/// says that it is hidden; another player's card says nothing.
+/// it on (the server leaves `repo` out otherwise). The account's own
+/// profile says that it is hidden; another player's card says nothing.
 pub fn repo_line(profile: &BuildProfile, whose: Whose) -> RepoLine {
     match (&profile.repo, whose) {
         (Some(repo), _) => RepoLine::Link {
@@ -134,23 +134,26 @@ pub fn shows(profile: Option<&BuildProfile>) -> bool {
     profile.is_some_and(|p| !p.insignias.is_empty())
 }
 
-/// The project XP line. It always says "project XP", never plain "XP",
-/// so it is not read as lesson XP; the account's own menu says outright
-/// that the two are separate (ADR 045).
-pub fn xp_label(lang: Lang, whose: Whose, xp: u32) -> String {
-    let key = match whose {
-        Whose::Own => "profile-build-xp",
-        Whose::Other => "profile-build-xp-short",
-    };
-    t_args(lang, key, &[("xp", Arg::Num(i64::from(xp)))])
-}
-
-/// The count in the section's title, "4 insignias".
-pub fn count_label(lang: Lang, n: usize) -> String {
+/// The project XP line of a player's card. It says "project XP", never
+/// plain "XP", so it is not read as lesson XP (ADR 045).
+pub fn xp_label(lang: Lang, xp: u32) -> String {
     t_args(
         lang,
-        "profile-build-insignias",
-        &[("n", Arg::Num(n as i64))],
+        "profile-build-xp-short",
+        &[("xp", Arg::Num(i64::from(xp)))],
+    )
+}
+
+/// The same on the account's own profile, with the count of insignias:
+/// "950 project XP · 11 badges".
+pub fn own_line(lang: Lang, profile: &BuildProfile) -> String {
+    t_args(
+        lang,
+        "profile-workshop-line",
+        &[
+            ("xp", Arg::Num(i64::from(profile.project_xp))),
+            ("n", Arg::Num(profile.insignias.len() as i64)),
+        ],
     )
 }
 
@@ -295,21 +298,21 @@ mod tests {
             projects: vec![project(Track::Rust, MAX_STAGE + 1, &["slow-query"])],
             ..BuildScreen::default()
         };
-        assert_eq!(own_profile(&screen).project_xp, 950);
-        // The account's own menu says the two XPs are apart...
-        assert_eq!(
-            xp_label(Lang::En, Whose::Own, 950),
-            "Project XP: 950 (separate from lesson XP)"
-        );
-        assert_eq!(
-            xp_label(Lang::Pt, Whose::Own, 950),
-            "XP de projeto: 950 (separado do XP de lições)"
-        );
-        // ...and a card still names it project XP, never bare XP.
-        assert_eq!(xp_label(Lang::En, Whose::Other, 400), "Project XP: 400");
-        assert_eq!(xp_label(Lang::Pt, Whose::Other, 400), "XP de projeto: 400");
-        assert_eq!(count_label(Lang::En, 1), "1 insignia");
-        assert_eq!(count_label(Lang::Pt, 4), "4 insígnias");
+        let own = own_profile(&screen);
+        assert_eq!(own.project_xp, 950);
+        // The own profile and a card both name it project XP, never bare
+        // XP.
+        assert_eq!(own_line(Lang::En, &own), "950 project XP · 11 badges");
+        assert_eq!(own_line(Lang::Pt, &own), "950 XP de projeto · 11 insígnias");
+        let first = BuildProfile {
+            insignias: vec![stage(Track::Rust, 0)],
+            project_xp: 100,
+            ..BuildProfile::default()
+        };
+        assert_eq!(own_line(Lang::En, &first), "100 project XP · 1 badge");
+        assert_eq!(own_line(Lang::Pt, &first), "100 XP de projeto · 1 insígnia");
+        assert_eq!(xp_label(Lang::En, 400), "Project XP: 400");
+        assert_eq!(xp_label(Lang::Pt, 400), "XP de projeto: 400");
         assert_eq!(card_title(Lang::En, 1), "Project · 1 badge");
         assert_eq!(card_title(Lang::En, 4), "Project · 4 badges");
         assert_eq!(card_title(Lang::Pt, 1), "Projeto · 1 insígnia");
@@ -324,7 +327,7 @@ mod tests {
         assert!(shows(Some(&own_profile(&screen))));
         assert_eq!(
             insignia_label(Lang::En, &stage(Track::Rust, 3), None, true),
-            "Stage 3 insignia: Rust"
+            "Stage 3 badge: Rust"
         );
         assert_eq!(
             insignia_label(
@@ -333,7 +336,7 @@ mod tests {
                 None,
                 false
             ),
-            "Rust portfolio insignia (not earned yet)"
+            "Rust portfolio badge (not earned yet)"
         );
     }
 
@@ -356,7 +359,7 @@ mod tests {
         // The second came from a server older than the titles.
         assert_eq!(
             labels(Lang::En, &own),
-            ["Incident insignia", "Incident insignia: The slow list"]
+            ["Incident badge", "Incident badge: The slow list"]
         );
         // Another player's, as the server's profile brings it.
         let card = |titles: &str| -> BuildProfile {
@@ -382,7 +385,7 @@ mod tests {
             projects: vec![project(Track::Rust, 2, &[])],
             ..BuildScreen::default()
         };
-        // Kept hidden: the own menu says so, a card says nothing, and a
+        // Kept hidden: the own profile says so, a card says nothing, and a
         // report has no link to cover.
         let hidden = own_profile(&screen);
         assert_eq!(hidden.repo, None);

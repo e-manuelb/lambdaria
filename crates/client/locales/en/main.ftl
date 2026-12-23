@@ -181,24 +181,44 @@ card-block = Block
 card-unblock = Unblock
 card-report = Report
 
-# The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
-# the menu, the list of muted and blocked players, and the question before
+# The account button on the HUD (M2 Task 18),
+# the profile and its tabs (M4.6 Task 10), and the question before
 # deleting the account. The texts never say the player's gender.
 account-open = Open your account
 account-title = Your account
 account-via-github = via GitHub · @{ $login }
 account-export = Download my data
-account-export-hint = A JSON file with your account, settings, mutes, blocks and your messages.
-account-hidden-title = Blocked and muted
+account-export-hint = One file with your account, settings, mutes, blocks and messages.
 account-hidden-loading = Loading…
-account-hidden-empty = You have not blocked or muted anyone.
-account-kind-mute = Muted
-account-kind-block = Blocked
 account-undo-mute = Unmute
+account-undo-mute-name = Unmute { $name }
 account-undo-block = Unblock
 account-no-name = Unnamed account
 account-sign-out = Sign out
 account-delete = Delete my account
+profile-tab-you = You
+profile-tab-look = Look
+profile-tab-safety = Safety
+profile-tab-data = Your data
+profile-path = Path
+profile-path-line = { $track } track · { $a } of { $b } islands
+profile-path-failed = Couldn't load your path. Try again later.
+profile-workshop-line = { $xp } project XP · { $n ->
+    [one] 1 badge
+   *[other] { $n } badges
+}
+profile-insignias = Badges
+profile-muted = People you muted
+profile-muted-empty = You haven't muted anyone.
+profile-blocked = People you blocked
+profile-blocked-empty = You haven't blocked anyone.
+profile-blocked-note = You don't see their messages or speech bubbles.
+theme-title = Interface colors
+theme-auto = Automatic
+theme-light = Light
+theme-night = Night
+theme-hint = Automatic follows the game sky: night from 7 pm to 6 am.
+theme-not-kept = This browser did not save the choice. It lasts until you close the page.
 delete-title = Delete your account?
 delete-lead = This deletes from Lambdaria:
 delete-item-account = your account and its GitHub link
@@ -211,10 +231,11 @@ delete-backups = Backups may keep a copy for up to 30 days.
 delete-confirm = I understand this cannot be undone
 account-deleting = Deleting…
 account-error-list = Couldn't load the list. Try again later.
-account-error-undo = Couldn't undo it. Try again.
+account-error-unmute = Couldn't unmute this player. Try again.
+account-error-unblock = Couldn't unblock this player. Try again.
 account-error-sign-out = Couldn't sign out. Try again.
 account-error-delete = Couldn't delete the account. Nothing was deleted. Try again.
-# The entry screen's notice after leaving the account from the menu.
+# The entry screen's notice after leaving the account from the profile.
 signed-out-by-you = You signed out.
 signed-out-deleted = Your account was deleted and you were signed out.
 
@@ -691,19 +712,13 @@ oncall-none-left = No new incident right now. Pass the next stage to unlock more
 oncall-no-catalog = Incidents for this track are still being prepared.
 oncall-stale = This list was out of date. Try again.
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
-# XP in the account menu and on a player card.
-insignia-stage = Stage { $n } insignia: { $title }
-insignia-portfolio = { $track } portfolio insignia
-insignia-incident = Incident insignia: { $title }
-insignia-incident-untitled = Incident insignia
+# XP on the own profile and on a player card.
+insignia-stage = Stage { $n } badge: { $title }
+insignia-portfolio = { $track } portfolio badge
+insignia-incident = Incident badge: { $title }
+insignia-incident-untitled = Incident badge
 insignia-unearned = { $name } (not earned yet)
-profile-build-title = Build mode
-profile-build-xp = Project XP: { $xp } (separate from lesson XP)
 profile-build-xp-short = Project XP: { $xp }
-profile-build-insignias = { $n ->
-    [one] 1 insignia
-   *[other] { $n } insignias
-}
 profile-build-repo-hidden = The repository link is hidden.
 
 # Moderation (M9, reference m9-moderation). Task 9: the report dialog, what a

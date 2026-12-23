@@ -669,6 +669,52 @@ async fn bad_body_is_400(pool: PgPool) {
     }
 }
 
+/// serde also reads a struct from an array of its values in order. Every
+/// build route refuses that as any other bad body, and changes nothing.
+#[sqlx::test]
+async fn array_body_is_400(pool: PgPool) {
+    let (app, fake) = server(&pool).await;
+    let (_, cookie) = account(&pool, "ana", 5_001).await;
+    serve_good_repo(&fake, 5_001);
+    let refused = (StatusCode::BAD_REQUEST, Value::Null);
+    let mut wrong = Vec::new();
+
+    let link = "/me/build/link";
+    let url = "https://github.com/octo/tickets";
+    let answer = post(&app, Some(&cookie), link, json!(["rust", url])).await;
+    if answer != refused {
+        wrong.push((link, answer.0));
+    }
+    let count = "SELECT count(*) FROM build_projects";
+    let linked: i64 = sqlx::query_scalar(count).fetch_one(&pool).await.unwrap();
+    if linked == 0 {
+        // The same values in an object do link it. The field nobody knows is
+        // ignored, as before.
+        let body = json!({"track": "rust", "url": url, "later": 1});
+        let (status, _) = post(&app, Some(&cookie), link, body).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let row = "SELECT to_jsonb(p) FROM build_projects p";
+    let before: Value = sqlx::query_scalar(row).fetch_one(&pool).await.unwrap();
+    let calls = fake.call_count();
+    // The unlink last: it would take the project away from the others.
+    for (uri, body) in [
+        ("/me/build/check", json!(["rust"])),
+        ("/me/build/incident/offer", json!(["rust", "slow-database"])),
+        ("/me/build/visibility", json!(["rust", true])),
+        ("/me/build/unlink", json!(["rust"])),
+    ] {
+        let answer = post(&app, Some(&cookie), uri, body).await;
+        if answer != refused {
+            wrong.push((uri, answer.0));
+        }
+    }
+    assert!(wrong.is_empty(), "read an array: {wrong:?}");
+    let after: Value = sqlx::query_scalar(row).fetch_one(&pool).await.unwrap();
+    assert_eq!((after, fake.call_count()), (before, calls));
+}
+
 #[sqlx::test]
 async fn profile_hides_repo_by_default(pool: PgPool) {
     let (app, fake) = server_with(&pool, support::server_pool(&pool)).await;
