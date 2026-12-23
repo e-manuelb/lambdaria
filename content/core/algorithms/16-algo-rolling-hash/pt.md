@@ -284,6 +284,102 @@ outra semente: False
 
 {{quiz:c1-incident-3}}
 
+# O hash que o Go oferece {track=go}
+
+- String no Go não tem hashCode: o map faz o hash das chaves com uma semente sorteada, e o hash/maphash também usa semente.
+- Na mão, h = 31*h + c num inteiro sem sinal: passou do limite, ele dá a volta, sem panic.
+- Fórmula conhecida deixa qualquer um fabricar colisões; hash igual é suspeita, não prova.
+
+## ideia.md
+
+```md
+# O hash que o Go oferece
+"472" = 4·100 + 7·10 + 2: um **hash polinomial** de base 10. Cada caractere é um dígito.
+String no Go não tem `hashCode`. O `map` faz o hash das chaves com uma **semente sorteada** e nunca mostra o número.
+O `hash/maphash` dá um número, também **com semente**: outra semente, outro número.
+Na mão, base 31: `h = 31*h + uint32(s[i])`. A conta sem sinal **dá a volta**: sem erro.
+Fórmula pública significa que **colisões podem ser fabricadas**: "Aa" e "BB" dão 2112.
+Isso foi o **HashDoS** de 2011. Uma semente secreta torna a gaveta imprevisível.
+```
+
+```notes
+3 = "Um struct com todos os campos comparáveis já serve de chave de map: não há método para escrever."
+5 = "Dar a volta vale para valores calculados em execução: uma constante que estoura não compila."
+```
+
+## hash_polinomial.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"hash/maphash"
+	"math"
+)
+
+func hashBase31(s string) uint32 {
+	var h uint32
+	for i := range len(s) {
+		h = 31*h + uint32(s[i])
+	}
+	return h
+}
+
+func main() {
+	fmt.Println("Aa na mao:", hashBase31("Aa"))
+	fmt.Println("BB:", hashBase31("BB"))
+	for _, s := range []string{"AaAa", "AaBB", "BBAa", "BBBB"} {
+		fmt.Printf("%s: %d\n", s, hashBase31(s))
+	}
+
+	// 10 pedacos, cada um Aa ou BB: 2^10 strings
+	hashes := map[uint32]bool{}
+	for bits := range 1 << 10 {
+		s := ""
+		for k := range 10 {
+			s += []string{"Aa", "BB"}[bits>>k&1]
+		}
+		hashes[hashBase31(s)] = true
+	}
+	fmt.Println("1024 strings,", len(hashes), "hash")
+
+	// um inteiro sem sinal da a volta, sem erro
+	topo := uint64(math.MaxUint64)
+	fmt.Println("topo + 1:", topo+1)
+
+	// hash/maphash: o numero depende de uma semente sorteada
+	a, b := maphash.MakeSeed(), maphash.MakeSeed()
+	fmt.Println("mesma semente, Aa x BB:",
+		maphash.String(a, "Aa") == maphash.String(a, "BB"))
+	fmt.Println("duas sementes, mesmo Aa:",
+		maphash.String(a, "Aa") == maphash.String(b, "Aa"))
+}
+```
+
+```output
+Aa na mao: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+topo + 1: 0
+mesma semente, Aa x BB: false
+duas sementes, mesmo Aa: false
+```
+
+```notes
+12 = "O `uint32` guarda os 32 bits de baixo: os mesmos bits de uma soma de 32 bits que estourou."
+37 = "O maior `uint64` mais um é 0: conta módulo 2⁶⁴, definida pela linguagem."
+44 = "Outra semente, outro número: o atacante não prevê a gaveta."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-4}}
+
 # Rabin-Karp: a janela que rola
 
 - Rolar a janela custa três contas, O(1): tira quem sai vezes B^(m−1), multiplica por B, soma quem entra, tudo módulo um primo M.
@@ -454,6 +550,55 @@ pos 7 abra: achou
 ```notes
 5 = "`pow(B, m - 1, M)` tira o resto no caminho, então o número continua pequeno."
 19 = "O `%` do Python com `M` positivo nunca dá negativo: não precisa de correção depois da subtração."
+```
+
+```go name=rabin_karp.go
+package main
+
+import "fmt"
+
+func main() {
+	const B, M uint64 = 31, 13 // M pequeno
+	txt, pad := "abracadabra", "abra"
+	m := len(pad)
+	bm := uint64(1) // B^(m-1) mod M
+	for range m - 1 {
+		bm = bm * B % M
+	}
+	var hp, hw uint64
+	for i := range m {
+		hp = (hp*B + uint64(pad[i])) % M
+		hw = (hw*B + uint64(txt[i])) % M
+	}
+	for i := 0; ; i++ {
+		if hp == hw {
+			trecho := txt[i : i+m]
+			veredito := "colisao"
+			if trecho == pad {
+				veredito = "achou"
+			}
+			fmt.Printf("pos %d %s: %s\n", i, trecho, veredito)
+		}
+		if i+m >= len(txt) {
+			break
+		}
+		sai := uint64(txt[i]) * bm % M
+		hw = (hw + M - sai) % M
+		hw = (hw*B + uint64(txt[i+m])) % M
+	}
+}
+```
+
+```output
+pos 0 abra: achou
+pos 1 brac: colisao
+pos 7 abra: achou
+```
+
+```notes
+6 = "Com M = 13 há muitas colisões; com 1.000.000.007 quase nunca, mas a conferência fica."
+9 = "B^(m−1) é calculado uma vez: é o peso do caractere que sai."
+31 = "O caractere que sai é retirado aqui: a janela o perde sem refazer o hash do resto."
 ```
 
 ## armadilha.java
@@ -693,6 +838,95 @@ por conteúdo: 398 de 399 (99,7%)
 36 = "Um `Random` com semente fixa dá o mesmo texto a cada execução."
 ```
 
+```go name=blocos.go
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"strings"
+)
+
+const B, M uint64 = 256, 1_000_000_007
+
+func porConteudo(s string, w, bits int) []string {
+	var blocos []string
+	bw := uint64(1) // B^(w-1) mod M
+	for range w - 1 {
+		bw = bw * B % M
+	}
+	mascara := uint64(1)<<bits - 1
+	var h uint64
+	inicio := 0
+	for i := range len(s) {
+		if i >= w {
+			h = (h + M - uint64(s[i-w])*bw%M) % M
+		}
+		h = (h*B + uint64(s[i])) % M
+		if i+1-inicio >= w &&
+			h&mascara == 0 {
+			blocos = append(blocos, s[inicio:i+1])
+			inicio = i + 1
+		}
+	}
+	if inicio < len(s) {
+		blocos = append(blocos, s[inicio:])
+	}
+	return blocos
+}
+
+func fixos(s string, tam int) []string {
+	var c []string
+	for i := 0; i < len(s); i += tam {
+		c = append(c, s[i:min(len(s), i+tam)])
+	}
+	return c
+}
+
+func reaproveita(v1, v2 []string) string {
+	antes := map[string]bool{}
+	for _, c := range v1 {
+		antes[c] = true
+	}
+	r := 0
+	for _, c := range v2 {
+		if antes[c] {
+			r++
+		}
+	}
+	pct := 100 * float64(r) / float64(len(v2))
+	return fmt.Sprintf("%d de %d (%.1f%%)", r, len(v2), pct)
+}
+
+func main() {
+	palavras := []string{"pedido", "cliente", "pagamento", "status", "valor",
+		"entrega", "nota", "cupom", "pix", "cartao"}
+	rng := rand.New(rand.NewPCG(9, 9))
+	var doc strings.Builder
+	for range 3_500 {
+		doc.WriteString(palavras[rng.IntN(len(palavras))])
+		doc.WriteByte(' ')
+	}
+	v1 := doc.String()
+	v2 := "CABECALHO NOVO " + v1
+	fmt.Println("fixos 64:    ", reaproveita(fixos(v1, 64), fixos(v2, 64)))
+	fmt.Println("por conteudo:", reaproveita(
+		porConteudo(v1, 16, 6), porConteudo(v2, 16, 6)))
+}
+```
+
+```output
+fixos 64:     0 de 374 (0.0%)
+por conteudo: 352 de 353 (99.7%)
+```
+
+```notes
+25 = "Ainda não há uma janela inteira desde o último corte: sem corte."
+26 = "6 bits zerados: chance de 1 em 64 a cada posição."
+63 = "Um `PCG` com semente fixa dá o mesmo texto em toda execução."
+```
+
+
 ```panel
 kind = "bars"
 title = "Blocos reaproveitados na versão 2"
@@ -858,6 +1092,48 @@ print(repetidos10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
 
 ```notes
 11 = "Empurra a letra mais velha para fora; a máscara corta o que passou de 20 bits. Um `int` do Python guardaria todos."
+```
+
+```go name=repetidos10.go
+package main
+
+import "fmt"
+
+func repetidos10(s string) []string {
+	const k = 10
+	const mascara uint32 = 1<<(2*k) - 1
+	codigos := map[byte]uint32{'A': 0, 'C': 1, 'G': 2, 'T': 3}
+	vistos := map[uint32]bool{}
+	naResposta := map[uint32]bool{}
+	var resposta []string
+	var janela uint32
+	for i := range len(s) {
+		janela = (janela<<2 | codigos[s[i]]) & mascara
+		if i < k-1 {
+			continue
+		}
+		if !vistos[janela] {
+			vistos[janela] = true
+		} else if !naResposta[janela] {
+			naResposta[janela] = true
+			resposta = append(resposta, s[i-k+1:i+1])
+		}
+	}
+	return resposta
+}
+
+func main() {
+	fmt.Println(repetidos10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
+}
+```
+
+```output
+[AAAAACCCCC CCCCCAAAAA]
+```
+
+```notes
+14 = "Empurra a letra mais antiga para fora; a máscara corta o que passou dos 20 bits."
+18 = "Uma chave ausente é lida como `false`: não precisa testar antes."
 ```
 
 ## incidente-backup.log
