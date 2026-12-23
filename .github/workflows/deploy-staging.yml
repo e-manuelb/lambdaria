@@ -161,6 +161,7 @@ jobs:
           GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
           LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
           OWNERS: ${{ secrets.STAGING_OWNERS }}
+          HOLD_KEYS: ${{ secrets.STAGING_HOLD_KEYS }}
           R2_ACCOUNT_ID: ${{ secrets.STAGING_R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
@@ -196,6 +197,8 @@ jobs:
           check OWNERS '[ \t]*(?:[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_OWNERS
           check_id_size LOGIN_ALLOWLIST STAGING_LOGIN_ALLOWLIST
           check_id_size OWNERS STAGING_OWNERS
+          # The keys of held reports (ADR 054): 64 hex digits each.
+          check HOLD_KEYS '[ \t]*(?:[0-9A-Fa-f]{64}(?:[ \t]*,[ \t]*[0-9A-Fa-f]{64})*)?[ \t]*' STAGING_HOLD_KEYS
           check R2_ACCOUNT_ID '[A-Za-z0-9]*' STAGING_R2_ACCOUNT_ID
           check R2_ACCESS_KEY_ID '[A-Za-z0-9]*' STAGING_R2_ACCESS_KEY_ID
           check R2_SECRET_ACCESS_KEY '[A-Za-z0-9]*' STAGING_R2_SECRET_ACCESS_KEY
@@ -217,7 +220,8 @@ jobs:
 
       # The server's OAuth settings, as server.env, written on stdin only with
       # umask 077 (mode 600); install.sh moves it into place. A missing secret
-      # gives an empty value: login unavailable, guests still play.
+      # gives an empty value: login unavailable, guests still play; without
+      # the hold keys, no report can be held.
       #
       # The values were checked above; Perl reads them from the environment
       # here too, and drops a trailing newline.
@@ -227,6 +231,7 @@ jobs:
           GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
           LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
           OWNERS: ${{ secrets.STAGING_OWNERS }}
+          HOLD_KEYS: ${{ secrets.STAGING_HOLD_KEYS }}
         run: |
           # setting <server variable> <env var>: prints one NAME=value line.
           setting() {
@@ -239,6 +244,7 @@ jobs:
             setting LAMBDARIA_GITHUB_CLIENT_SECRET GH_CLIENT_SECRET
             setting LAMBDARIA_LOGIN_ALLOWLIST LOGIN_ALLOWLIST
             setting LAMBDARIA_OWNERS OWNERS
+            setting LAMBDARIA_HOLD_KEYS HOLD_KEYS
             # Not secrets. The only origin allowed to POST, open the
             # WebSocket and read the account routes with the cookie (ADR 023).
             echo "LAMBDARIA_CLIENT_ORIGIN=https://staging.lambdaria.dev"
@@ -276,8 +282,15 @@ jobs:
       # throwaway container; only then are the files moved into place. On
       # failure this step fails and the running stack is left as it was.
       - name: Validate and install the configuration
+        id: install
         run: |
           ssh staging 'cd /opt/lambdaria && bash install.sh'
+          # The tag .env has now, before it is overwritten: the image cleanup
+          # at the end keeps it. Empty on the first deploy (no .env), or if it
+          # cannot be read or is not a tag; none of that stops the deploy.
+          previous=$(ssh staging "sed -n 's/^IMAGE_TAG=//p' /opt/lambdaria/.env 2>/dev/null") || previous=""
+          [[ $previous =~ ^[A-Za-z0-9_.-]*$ ]] || previous=""
+          echo "previous_tag=${previous}" >> "$GITHUB_OUTPUT"
           # shellcheck disable=SC2029 # SHA is meant to expand here, not on the VM.
           ssh staging "printf 'IMAGE_TAG=%s\n' '${SHA}' > /opt/lambdaria/.env"
 
@@ -334,8 +347,6 @@ jobs:
           # certificate changed, so reload it; `--force` reloads even an
           # unchanged config, which re-reads the certificate files. No downtime.
           ssh staging 'cd /opt/lambdaria && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force'
-          # Unused images older than 14 days; recent ones stay for a fast rollback.
-          ssh staging 'docker image prune --all --force --filter "until=336h" >/dev/null'
 
       # A backup problem must never fail the deploy or block the server: the
       # script prints its diagnostics (container state, OOM kill, logs,
@@ -367,6 +378,56 @@ jobs:
             --retry 5 --retry-delay 3 "${API_URL}/auth/dev?login=check")
           echo "/auth/dev answered ${status}"
           test "$status" = 404
+
+      # Only reached when the checks above passed. Keeps the 10 newest server
+      # images on the VM, the one in use and the previous one (docs/deploy.md
+      # "Files on the VM"). It removes local tags only, never with `-f`, and
+      # nothing on GHCR; a failure is only a warning.
+      # (.github/scripts/image-cleanup-test.sh runs this script.)
+      - name: Remove old server images
+        env:
+          PREVIOUS_TAG: ${{ steps.install.outputs.previous_tag }}
+        run: |
+          # The quoted 'CLEANUP' sends the script to the VM as written; only
+          # PREVIOUS_TAG (checked above) is expanded here.
+          # shellcheck disable=SC2029
+          if ! ssh staging "bash -s -- '${PREVIOUS_TAG}'" <<'CLEANUP'
+          set -euo pipefail
+          # A function, so bash has read all of it before running any of it.
+          cleanup() {
+            local repo=ghcr.io/e-manuelb/lambdaria-server previous=$1
+            local current images newest containers keep id tag failed=0
+            current=$(sed -n 's/^IMAGE_TAG=//p' /opt/lambdaria/.env)
+            # One "created|image id|tag" line per tag, newest first. UTC makes
+            # the dates sort as text. Untagged images have no tag to remove.
+            images=$(TZ=UTC docker image ls --no-trunc \
+              --format '{{.CreatedAt}}|{{.ID}}|{{.Tag}}' "$repo" |
+              awk -F'|' '$3 != "<none>"' | sort -r)
+            # An image with several tags counts once.
+            newest=$(awk -F'|' 'NF && !seen[$2]++ && ++n <= 10 { print $2 }' <<< "$images")
+            # The images of every container, running or stopped.
+            containers=$(docker ps --all --quiet |
+              xargs -r docker inspect --format '{{.Image}}')
+            # Kept by image id, so no other tag of a kept image goes either.
+            keep=$(
+              printf '%s\n' "$newest" "$containers"
+              awk -F'|' -v current="$current" -v previous="$previous" \
+                '$3 == current || $3 == previous { print $2 }' <<< "$images"
+            )
+            while IFS='|' read -r _ id tag; do
+              if [ -z "$id" ] || grep -qxF "$id" <<< "$keep"; then
+                continue
+              fi
+              echo "removing ${repo}:${tag}"
+              docker rmi "${repo}:${tag}" > /dev/null || failed=1
+            done <<< "$images"
+            return "$failed"
+          }
+          cleanup "${1:-}" < /dev/null
+          CLEANUP
+          then
+            echo "::warning::Could not remove old server images; the deploy is not affected."
+          fi
 
       - name: Remove SSH files
         if: always()

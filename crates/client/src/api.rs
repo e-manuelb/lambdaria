@@ -1,5 +1,5 @@
 //! The account API over HTTP (ADR 023): `GET /me`, `POST /me/profile`, and
-//! the account menu's calls (M2 Task 18): `POST /auth/logout`,
+//! the profile's calls (M2 Task 18): `POST /auth/logout`,
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
 //! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,

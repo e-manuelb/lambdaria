@@ -66,6 +66,7 @@ Names only; the owner sets the values in the repository settings
 | `STAGING_GITHUB_CLIENT_SECRET` | server job | client secret of that OAuth app |
 | `STAGING_LOGIN_ALLOWLIST` | server job | who may sign in: GitHub numeric ids separated by commas, or `*` for everyone; empty means nobody |
 | `STAGING_OWNERS` | server job | optional: who owns the server in moderation, as GitHub numeric ids separated by commas (no `*`); missing or empty means nobody |
+| `STAGING_HOLD_KEYS` | server job | optional: the keys that encrypt held reports, 64 hex digits each, separated by commas; missing or empty means no report can be held (see [The key of held reports](#the-key-of-held-reports)) |
 | `STAGING_R2_ACCOUNT_ID` | server job | Cloudflare account ID that owns the backup bucket (part of the R2 endpoint) |
 | `STAGING_R2_ACCESS_KEY_ID` | server job | access key ID of the R2 API token (Object Read & Write, limited to the backup bucket) |
 | `STAGING_R2_SECRET_ACCESS_KEY` | server job | secret access key of that token |
@@ -80,6 +81,39 @@ the VM in to `ghcr.io` with its own short-lived `GITHUB_TOKEN`
 working if the package were made private, and no credential is left on the
 VM.
 
+### The key of held reports
+
+A serious report the owner holds is encrypted with a key that is in neither
+the database nor the repository (ADR 054). Only the owner makes it, once, on
+their own computer:
+
+1. Run `openssl rand -hex 32`. It prints the key: 64 hex digits. Do not paste
+   it in a chat, an issue or a commit.
+2. **Save it in a password manager first.** GitHub never shows a secret
+   again, and the copy on the VM goes with the VM. If every copy is lost,
+   the held reports can never be read again, by anyone.
+3. Add it as the repository secret `STAGING_HOLD_KEYS` (Settings › Secrets
+   and variables › Actions).
+4. Re-run the latest deploy-staging run, or wait for the next deploy.
+
+**To change the key,** make a new one the same way, save it, and set the
+secret to `<new key>,<old key>`: the new one encrypts from then on and the
+old one still opens what it encrypted. Keep the old one, in the secret and in
+the password manager, for as long as a report held with it exists.
+
+**If the key may have leaked,** change it, and then release and hold again
+each held report, which encrypts it with the new key. Two kinds
+of report must not be done this way, and stay with the old encryption:
+
+- one whose reporter deleted their account: releasing it deletes it;
+- one with anybody else in it who deleted their account or changed their name.
+  Only the encrypted copy has the name they used; a release drops it, and the
+  new hold takes the names of that day, or none for a deleted account.
+
+One past its period (ADR 048) must be held again right after its release: the
+next hourly run of the retention job deletes it.
+Backups made before keep the old encryption for up to 30 days.
+
 ### The staging OAuth app
 
 Sign-in on staging uses the GitHub OAuth app "Lambdaria (staging)", with
@@ -92,9 +126,10 @@ Device Flow off and:
 The server does not send a `redirect_uri`, so GitHub always uses that
 callback URL. Its client ID and secret, and the allowlist, are the three
 `STAGING_GITHUB_*` and `STAGING_LOGIN_ALLOWLIST` secrets above. Each deploy
-writes them, and `STAGING_OWNERS`, to `server.env` on the VM, on stdin only,
+writes them, `STAGING_OWNERS` and `STAGING_HOLD_KEYS` to `server.env` on the VM, on stdin only,
 never in the log; a value with an unexpected character (a newline, `$`,
-quotes, or an allowlist or owners entry that is not a number) stops the
+quotes, an allowlist or owners entry that is not a number, or a hold key
+that is not 64 hex digits) stops the
 deploy before anything changes on the VM, with an error that names the
 secret, not the value. So does an allowlist or owner id above
 9223372036854775807, the largest the server reads. The four `STAGING_R2_*`
@@ -179,7 +214,7 @@ expose the account name.
 | `backup/backup.sh` | each deploy, from `deploy/staging/`, after validation; `backup/` is mounted read-only in the backup service (mode 644: no secret in it) |
 | `backup.env` | each deploy, from the four `STAGING_R2_*` secrets, after validation (mode 600: `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`, `BACKUP_R2_BUCKET`) |
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
-| `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET`, `STAGING_LOGIN_ALLOWLIST` and `STAGING_OWNERS` plus the two fixed values below, after validation (mode 600) |
+| `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET`, `STAGING_LOGIN_ALLOWLIST`, `STAGING_OWNERS` and `STAGING_HOLD_KEYS` plus the two fixed values below, after validation (mode 600) |
 | `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
 | `quiz-key` | `install.sh`, **once**, on the first deploy with the content import; never overwritten (mode 600). The private half of the quiz deploy key; it never leaves the VM and is never printed |
 | `quiz-key.pub` | `install.sh`, together with `quiz-key` (mode 644). The public half, printed by each deploy |
@@ -194,8 +229,17 @@ The database data is not a file here but the Docker volume
 `Caddyfile` and `certs/` sat directly in `/opt/lambdaria`; the first deploy
 with `install.sh` removes them.
 
-Unused images older than 14 days are pruned after each deploy; newer ones stay
-on the VM for a fast rollback.
+After a deploy passes its checks, the VM keeps these
+`ghcr.io/e-manuelb/lambdaria-server` images and removes the tags of the others:
+
+- the 10 newest (by build date);
+- the one in use;
+- the previous one: the `IMAGE_TAG` that `.env` had before the deploy.
+
+The cleanup only removes local tags (`docker rmi` without `-f`): nothing is
+deleted on GHCR, and images with other names and volumes are left alone, so
+old images of the other services stay until removed by hand. If it fails, the
+deploy only warns.
 
 ## The database
 
@@ -485,6 +529,8 @@ On the VM (the object name is the day to restore):
 
 ```sh
 cd /opt/lambdaria
+# The dump has personal data: only this user may read the files made here.
+umask 077
 # 1. Download the dump, with the backup service's rclone and settings.
 docker compose exec -T backup sh /backup/backup.sh fetch 2026-12-04 > restore.sql.gz
 # 2. A new scratch database, and the dump into it.
@@ -505,11 +551,144 @@ there. If step 3 lists no tables, the restore failed, even when every
 command exited without an error.
 
 The live database changes after the dump, so its counts can be a little
-higher. To replace the live data with a backup (the owner's decision, after
-the check above): stop the server (`docker compose stop server`), drop and
-recreate the `lambdaria` database, restore into it as in step 2, and start
-the server again. The dump includes the migrations table, so the server
-then runs no migration twice.
+higher. If only the check was wanted, go on with step 4 above.
+
+### Replacing the live data with a backup
+
+The owner's decision, after steps 1 to 3 above. An account deleted since the
+backup would come back with it, so the deletions are done again before anybody
+can play (ADR 048). Use a dump **at most 29 days old**: the list of deletions
+goes back 30 days. Merge nothing meanwhile, and check that no deploy is queued
+or running (`gh run list --workflow deploy-staging`): a deploy starts the
+server. (One exception, for the notice, is below.)
+
+Run these **one at a time**, and stop at the first error:
+
+```sh
+cd /opt/lambdaria
+# The files below have personal data: only this user may read them.
+umask 077
+# 1. Close the game, and make no backup until the end.
+docker compose stop server backup
+# 2. The accounts deleted in the last 30 days, from the database about to go:
+#    one `number,date` per line. It may be empty; an error is not "empty".
+if [ -e deletions.csv ]; then echo 'STOP: deletions.csv already exists'
+elif docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F, -v ON_ERROR_STOP=1 -c "SELECT account_id, deleted_at FROM account_deletions ORDER BY account_id"' > deletions.tmp
+then mv deletions.tmp deletions.csv && wc -l deletions.csv
+else echo 'STOP: no list'; fi
+# 3. A copy of the data about to go, the only way back: step 8 replaces
+#    today's dump in the bucket.
+if [ -e before-restore.sql.gz ]; then echo 'STOP: before-restore.sql.gz already exists'
+elif docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" --no-owner --no-privileges "$POSTGRES_DB"' > before-restore.sql
+then gzip before-restore.sql && ls -l before-restore.sql.gz
+else echo 'STOP: no copy'; fi
+# 4. Does this server image know the commands of steps 6 and 7? An empty list
+#    changes nothing. It must end with `listed=0 deleted=0`.
+printf '' | docker compose run --rm --no-TTY import replay-deletions
+# 5. The backup in the place of the live data. The old data is gone here.
+gunzip -t restore.sql.gz
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+gunzip -c restore.sql.gz | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' >/dev/null
+# 6. Delete the listed accounts again.
+docker compose run --rm --no-TTY import replay-deletions < deletions.csv
+# 7. Delete what passed its period since the backup.
+docker compose run --rm --no-TTY import run-retention
+# 8. Only now open the game. The backup service makes a new dump at once.
+docker compose start server backup
+# 9. Clean up.
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists restore_check'
+rm -f restore.sql.gz deletions.csv
+```
+
+- `STOP: ... already exists` in step 2 or 3: the file is from an earlier
+  restore, or this one already passed that step. Remove it only if step 5 of
+  this restore has not started.
+- `unknown command` in step 4: the image is from before these commands. Put a
+  newer one in `IMAGE_TAG` (`.env`) before going on.
+- Step 6 ends with `deletions replayed listed=<lines> deleted=<accounts>`.
+  `deleted` is lower when an account was made after the backup. It never
+  deletes an account made after the date on its line, it moves the next
+  account number past the listed ones, and it stores the list for the next
+  restore. It can be run twice, and so can step 7.
+- If step 5 fails halfway, repeat it from its `dropdb` line, with the same
+  `deletions.csv`. Never go back to steps 2 and 3: the database they would
+  read is no longer the old one.
+- `before-restore.sql.gz` stays on the VM until the restore is known to be
+  good, **30 days at most**: then remove it. To undo the restore, do this
+  section again with that file renamed to `restore.sql.gz`.
+- Steps 6 and 7 run any newer migration first. The dump includes the
+  migrations table, so none runs twice.
+- Step 7 prints one line per rule and fails if one did not finish.
+
+**If the old database does not open** (step 2 gives an error, or `db` does not
+start), nobody can know who left after the backup:
+
+1. If `db` does not start, find out why first: `docker compose logs db`, and
+   `df -h`. A full disk is not a lost database.
+
+   If it is lost, give `db` an empty volume, in which it makes an empty
+   `lambdaria` by itself. The dump comes first (`run` works with `backup`
+   stopped), and `backup` stays stopped, so that no backup of the empty
+   database takes the place of today's. The volume is copied before it goes,
+   because the list may still be in it; delete the copy within 30 days.
+
+   ```sh
+   cd /opt/lambdaria
+   umask 077
+   docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 > restore.sql.gz &&
+   gunzip -t restore.sql.gz &&
+   docker compose stop server backup db &&
+   if [ -e db-volume-copy.tgz ]; then echo 'STOP: db-volume-copy.tgz already exists'
+   elif docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine tar cz -C /v . > db-volume-copy.tmp && gunzip -t < db-volume-copy.tmp
+   then mv db-volume-copy.tmp db-volume-copy.tgz && docker compose rm -f db && docker volume rm lambdaria_db_data && docker compose up -d --wait db
+   else echo 'STOP: no copy of the volume'; fi
+   ```
+
+   If only `up` failed, run `docker compose up -d --wait db` again, not the
+   whole block.
+
+   Then check the dump (steps 2 and 3 of the section above; there is nothing
+   live to compare with, so the command complains about each table).
+2. If `db` does start and only step 2 failed, run step 3 all the same: the
+   data may still be readable. Without that copy, copy the volume before going
+   on, as above (`stop`, `docker run ... tar`, then `up`).
+   Go on from step 4 of this section, and skip step 6.
+3. **Before step 8,** the site must say from which date deletions have to be
+   asked for again: the time of the dump, which is its `uploaded` line in the
+   log of `backup` (without the log, the start of its day, UTC). The client has
+   no place for such a notice yet, so it takes a small PR to the entry screen,
+   with this text and its Portuguese translation, as Fluent keys:
+
+   > We restored the game from a backup of <date and time, UTC>. If you deleted
+   > your account after that, it is back: please delete it again.
+
+   Prepare the PR while the game is closed, and merge it only after step 7:
+   its deploy starts the server, so it takes the place of the `server` part of
+   step 8 (`docker compose start backup` is still needed). The deploy
+   publishes the client last, so the notice appears a few minutes after the
+   server is up.
+4. If the list turns up later, stop the server, run step 6 with it and start
+   the server again. Whoever made an account since the restore keeps it; one
+   that came back is deleted, also if somebody has played with it since.
+
+**What a backup still brings back.** Only the deletions are replayed.
+Everything else is as it was on the day of the backup:
+
+- a session signed out since then works again, until it expires;
+- a sanction given since then is gone, and one lifted since then is back.
+  Somebody banned after the backup who then deleted the account has no ban
+  mark, and can sign up again;
+- a decision on a report or an appeal since then is undone;
+- old names, mutes, blocks and progress are back, and what came after is lost;
+- the lesson content is the backup's until the next deploy imports it.
+
+**Held reports.** A backup from before a report was held has that report in
+the clear and not held, and one from before a release has it held again.
+After replacing the live data, the owner checks the list of held reports and
+holds or releases again. A report held only after the backup is an ordinary one
+in steps 6 and 7: it is deleted if its reporter has left or its period has
+passed. If one like that matters, save it before step 5. Opening the
+held reports in the backup needs the key they were encrypted with.
 
 ### Testing the backup locally
 
@@ -540,6 +719,7 @@ next to the OAuth secrets; `compose.yml` loads it with `env_file:`
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
 | `LAMBDARIA_LOGIN_ALLOWLIST` | the secret `STAGING_LOGIN_ALLOWLIST` (empty while unset) | Who may sign in: GitHub numeric ids separated by commas, or `*`. Any other entry that is not a number, or is above 9223372036854775807, stops the server at start. Unset means nobody; guests still play. |
 | `LAMBDARIA_OWNERS` | the secret `STAGING_OWNERS` (empty while unset) | The owners in moderation (M9): GitHub numeric ids separated by commas. `*` is refused, and any entry that is not a number, or is above 9223372036854775807, stops the server at start. Unset means nobody is an owner. |
+| `LAMBDARIA_HOLD_KEYS` | the secret `STAGING_HOLD_KEYS` (empty while unset) | **A secret.** The keys that encrypt held reports (ADR 054): 64 hex digits each, separated by commas. The first encrypts, all of them decrypt. Anything else stops the server at start, with a message that does not show the value. Unset: no report can be held or opened (503 `no_hold_key`); the rest works. |
 | `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
 | `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON` | unset (on) | Whether a new account must also finish one chapter before it may chat, the lesson half of the wait (spec 9, ADR 025 note of 2026-12-07). Unset, empty or `1`: on; `0`: off; anything else stops the server at start. An account with a stored chat message counts as done. Staging keeps it on, so the rule is tested there too; it is set to `0` only if the owner asks. |
 | `LAMBDARIA_REVIEW_DAY_SECS` | unset | Seconds in one "day" of the spaced-review ladder of 3, 7, 30 and 90 days (ADR 031). Unset: 86 400 (24 h); `0` is refused. Only for local QA, to see a finished master become due in minutes. |
@@ -590,12 +770,13 @@ re-run the deploy of an older commit: it is older than the published one, so
 the run fails with "Not published" ([Which commit is
 published](#which-commit-is-published)) and changes nothing.
 
-**Manual, server only** (the image must still be on the VM or in GHCR):
+**Manual, server only** (the image must still be on the VM or in GHCR; an
+older version may have been removed from the VM, but it is still on GHCR):
 
 ```sh
 ssh deploy@<vm address>
 cd /opt/lambdaria
-docker image ls ghcr.io/e-manuelb/lambdaria-server   # pick the previous tag
+docker image ls ghcr.io/e-manuelb/lambdaria-server   # tags still on the VM
 printf 'IMAGE_TAG=%s\n' <previous commit SHA> > .env
 docker compose up -d server db caddy
 ```

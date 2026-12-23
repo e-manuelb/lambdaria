@@ -2,34 +2,34 @@
 //! its context, and the decision.
 //!
 //! **Who sees what** is part of every query here ([`VISIBLE_SQL`]): to a
-//! moderator, a report about themself or about an owner does not exist.
+//! moderator, a report about themself or about an owner does not exist, and
+//! neither does a held one (`holding.rs`).
 //!
 //! **Lock order**, everywhere in the panel: accounts first, the smaller id
 //! before the larger ([`lock_accounts`]), then the report, then the sanction.
 //! Deleting an account does the same (`privacy::delete`), so a request that
 //! took the report first could wait for the deletion while the deletion
-//! waits for it. The purge of old reports takes no account, but it too has
-//! the report before it changes the sanction.
+//! waits for it. The entries of the history come last, by id. The purge of
+//! old reports (`retention.rs`) takes no account, but follows the rest.
 
 use lambdaria_shared::moderation::{
     ContextLineView, Decision, ModAction, ReportCategory, ReportDetail, ReportPlace, ReportStatus,
     ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
 };
 use sqlx::postgres::{PgExecutor, PgTransaction};
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::{AssertSqlSafe, Connection};
 
 use super::history::{self, Action, sanction_view, secs};
-use super::role_of;
 use super::routes::{Actor, ModError};
 use super::sanctions::{self, NewSanction, Standing};
+use super::seal::HoldKeys;
+use super::{holding, role_of};
 use crate::auth::AuthError;
 use crate::config::Owners;
+use crate::retention::DISMISSED_REPORT;
 
 /// How many reports one page of the queue has.
 const PAGE: i64 = 30;
-
-/// How far back a reporter's dismissed reports are counted.
-const DISMISSED_DAYS: i32 = 30;
 
 /// The SQL condition for "the actor may see this row of `reports`". Its
 /// query binds `$1` whether the actor is an owner, `$2` the actor's id and
@@ -37,12 +37,12 @@ const DISMISSED_DAYS: i32 = 30;
 ///
 /// It is in the SQL, and not a filter over the rows, so that a hidden report
 /// does not leave a page one short, which would give it away.
-const VISIBLE_SQL: &str = "($1 OR reports.reported_id IS NULL
+const VISIBLE_SQL: &str = "($1 OR (reports.held_at IS NULL AND (reports.reported_id IS NULL
          OR (reports.reported_id <> $2
              AND NOT EXISTS (SELECT 1 FROM auth_identities
                              WHERE account_id = reports.reported_id
                                AND provider = 'github'
-                               AND provider_user_id = ANY($3))))";
+                               AND provider_user_id = ANY($3))))))";
 
 /// The place in the queue a page starts after: the last report the reader
 /// has. The queue has two groups, so an id alone would not say which of them
@@ -67,9 +67,9 @@ fn category(id: Option<String>) -> Option<ReportCategory> {
 
 /// A page of the reports with this status, the ones after `after` if given:
 /// child safety first, then the rest, each group oldest first. No text and
-/// no name.
+/// no name. Held reports have a list of their own ([`holding::list`]).
 pub(super) async fn queue(
-    pool: &PgPool,
+    db: impl PgExecutor<'_>,
     owners: &Owners,
     actor: Actor,
     status: ReportStatus,
@@ -82,7 +82,7 @@ pub(super) async fn queue(
     let sql = format!(
         "SELECT id, category, room, floor(extract(epoch FROM created_at))::bigint
          FROM reports
-         WHERE status = $4
+         WHERE status = $4 AND held_at IS NULL
            AND ($5::bigint IS NULL OR (category IS DISTINCT FROM $7, id) > (NOT $6, $5))
            AND {VISIBLE_SQL}
          ORDER BY category IS DISTINCT FROM $7, id LIMIT $8"
@@ -96,7 +96,7 @@ pub(super) async fn queue(
         .bind(after.is_some_and(|after| after.child_safety))
         .bind(ReportCategory::ChildSafety.id())
         .bind(PAGE)
-        .fetch_all(pool)
+        .fetch_all(db)
         .await?;
     // Book ch. 13 (iterators): each row becomes a summary, lazily, and
     // `collect` gathers them into the vector.
@@ -149,7 +149,7 @@ async fn lock(
     let first = reported(&mut **tx, owners, actor, id, "")
         .await?
         .ok_or(ModError::NotFound)?;
-    lock_accounts(tx, owners, actor, first).await?;
+    lock_accounts(tx, owners, actor, [first]).await?;
     // Book ch. 17 (async): any of these may wait for another transaction.
     // Under READ COMMITTED each statement sees what was committed before it
     // began, so this one sees what that transaction did.
@@ -158,7 +158,7 @@ async fn lock(
         .ok_or(ModError::NotFound)
 }
 
-/// Locks the accounts of the actor and of `target`, if they still exist,
+/// Locks the accounts of the actor and of `others`, those that still exist,
 /// until the transaction ends, and then checks the actor again: the guard
 /// looked before the locks, and a ban or a removal may have come since. The
 /// refusals are the guard's own.
@@ -170,16 +170,19 @@ pub(super) async fn lock_accounts(
     tx: &mut PgTransaction<'_>,
     owners: &Owners,
     actor: Actor,
-    target: Option<i64>,
+    others: impl IntoIterator<Item = Option<i64>>,
 ) -> Result<(), ModError> {
     // The lock of `sanctions::apply`. PostgreSQL locks the rows in the order
     // of the `ORDER BY`, and with one order for everyone, two moderators
     // whose requests name each other cannot wait in a circle.
+    // Book ch. 13 (iterators): `flatten` drops the `None`s, the accounts
+    // that were deleted, and keeps what is in each `Some`.
+    let mut ids: Vec<i64> = others.into_iter().flatten().collect();
+    ids.push(actor.account);
     let locked: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM accounts WHERE id = $1 OR id = $2 ORDER BY id FOR NO KEY UPDATE",
+        "SELECT id FROM accounts WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE",
     )
-    .bind(actor.account)
-    .bind(target)
+    .bind(&ids)
     .fetch_all(&mut **tx)
     .await?;
     // An actor who has just deleted their account is signed out.
@@ -197,7 +200,7 @@ pub(super) async fn lock_accounts(
     Ok(())
 }
 
-/// The report's own columns, and what is counted about its reporter.
+/// The report's own columns, and its reporter.
 #[derive(sqlx::FromRow)]
 struct ReportRow {
     category: Option<String>,
@@ -206,20 +209,28 @@ struct ReportRow {
     status: String,
     held: bool,
     at: i64,
+    reporter_id: i64,
     reporter_name: String,
-    reporter_dismissed: i64,
 }
 
 /// Report `id` with its context, for a moderator to decide it. The first
 /// time an actor opens it, that goes to the history, and the report is only
-/// returned once that is stored.
+/// returned once that is stored: the caller commits `outer` first. A held one
+/// opens for an owner, with `keys`.
 pub(super) async fn detail(
-    pool: &PgPool,
+    outer: &mut PgTransaction<'_>,
     owners: &Owners,
+    keys: &HoldKeys,
     actor: Actor,
     id: i64,
 ) -> Result<ReportDetail, ModError> {
-    let mut tx = pool.begin().await?;
+    // Not a word to a moderator: to them it is not found, below.
+    if actor.role == Role::Owner && holding::is_held(&mut **outer, id).await? {
+        return holding::open(outer, owners, keys, actor, id).await;
+    }
+    // A transaction in a transaction is a savepoint: rolling it back, below,
+    // also lets its locks go.
+    let mut tx = outer.begin().await?;
     // The locks also make the reads below agree: the player, the sanctions
     // and the report cannot change between them.
     let target = lock(&mut tx, owners, actor, id).await?;
@@ -227,17 +238,20 @@ pub(super) async fn detail(
     let report: ReportRow = sqlx::query_as(
         "SELECT r.category, r.room, r.details, r.status, r.held_at IS NOT NULL AS held,
                 floor(extract(epoch FROM r.created_at))::bigint AS at,
-                COALESCE(a.display_name, '') AS reporter_name,
-                (SELECT count(*) FROM reports
-                 WHERE reporter_id = r.reporter_id AND status = 'dismissed'
-                   AND decided_at > now() - make_interval(days => $2)) AS reporter_dismissed
+                r.reporter_id, COALESCE(a.display_name, '') AS reporter_name
          FROM reports r JOIN accounts a ON a.id = r.reporter_id
          WHERE r.id = $1",
     )
     .bind(id)
-    .bind(DISMISSED_DAYS)
     .fetch_one(&mut *tx)
     .await?;
+    if report.held {
+        // Held since it was looked at above. Its locks are other ones, so
+        // this transaction ends first.
+        tx.rollback().await?;
+        return holding::open(outer, owners, keys, actor, id).await;
+    }
+    let reporter_dismissed = dismissed_reports(&mut tx, report.reporter_id).await?;
     let context = context(&mut tx, id).await?;
     let reported = match target {
         Some(target) => Some(player(&mut tx, target).await?),
@@ -275,12 +289,31 @@ pub(super) async fn detail(
         details: report.details,
         // A status from a newer server is some decision: only `open` waits.
         status: ReportStatus::from_id(&report.status).unwrap_or(ReportStatus::Acted),
-        held: report.held,
+        held: false,
         context,
         reported,
+        held_name: None,
         reporter_name: report.reporter_name,
-        reporter_dismissed: u32::try_from(report.reporter_dismissed).unwrap_or(u32::MAX),
+        reporter_dismissed,
     })
+}
+
+/// How many of the reports `reporter` made were dismissed lately: in the
+/// time a dismissed report is kept.
+pub(super) async fn dismissed_reports(
+    tx: &mut PgTransaction<'_>,
+    reporter: i64,
+) -> Result<u32, sqlx::Error> {
+    let dismissed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM reports
+         WHERE reporter_id = $1 AND status = 'dismissed'
+           AND decided_at > now() - make_interval(secs => $2)",
+    )
+    .bind(reporter)
+    .bind(DISMISSED_REPORT.as_secs_f64())
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(u32::try_from(dismissed).unwrap_or(u32::MAX))
 }
 
 /// The copied chat messages of report `id`, oldest first. A sender whose
@@ -313,7 +346,10 @@ async fn context(tx: &mut PgTransaction<'_>, id: i64) -> Result<Vec<ContextLineV
 }
 
 /// The reported player: name, account age, and every sanction, newest first.
-async fn player(tx: &mut PgTransaction<'_>, account: i64) -> Result<ReportedPlayer, sqlx::Error> {
+pub(super) async fn player(
+    tx: &mut PgTransaction<'_>,
+    account: i64,
+) -> Result<ReportedPlayer, sqlx::Error> {
     let (name, days): (String, i32) = sqlx::query_as(
         "SELECT COALESCE(display_name, ''),
                 floor(extract(epoch FROM now() - created_at) / 86400)::int
@@ -368,7 +404,16 @@ pub(super) async fn decide(
         }
     };
 
-    let target = lock(tx, owners, actor, id).await?;
+    let locked = lock(tx, owners, actor, id).await;
+    // Asked after the lock, which a hold takes too. Its row in `reports` may
+    // be gone (`NotFound`) and the report still held.
+    if actor.role == Role::Owner
+        && matches!(locked, Ok(_) | Err(ModError::NotFound))
+        && holding::is_held(&mut **tx, id).await?
+    {
+        return Err(ModError::Held);
+    }
+    let target = locked?;
     // The condition is what makes the second decision fail: it waited above
     // for the first one to commit, and finds the report no longer open.
     let decided = sqlx::query(

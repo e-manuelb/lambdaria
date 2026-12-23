@@ -95,6 +95,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-4"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contagem.ts"
+role = "example"
+lang = "typescript"
+command = "node contagem.ts"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-5"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -175,6 +195,26 @@ name = "armadilha.go"
 role = "trap"
 lang = "go"
 slot = "c2-trap-4"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "agenda.ts"
+role = "example"
+lang = "typescript"
+command = "node agenda.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-5"
 
 [[chapters]]
 index = 3
@@ -269,6 +309,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-4"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "mordidas.ts"
+role = "example"
+lang = "typescript"
+command = "node mordidas.ts"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-5"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -356,6 +416,26 @@ role = "example"
 lang = "go"
 command = "go run eventos_recentes.go"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-avisos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-5"
+
+[[chapters.variants.files]]
+name = "eventos_recentes.ts"
+role = "example"
+lang = "typescript"
+command = "node eventos_recentes.ts"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -437,3 +517,23 @@ name = "memoria.go"
 role = "example"
 lang = "go"
 command = "go run memoria.go"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-benchmark.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-5"
+
+[[chapters.variants.files]]
+name = "memoria.ts"
+role = "example"
+lang = "typescript"
+command = "node memoria.ts"

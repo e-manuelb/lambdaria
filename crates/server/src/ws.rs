@@ -33,7 +33,7 @@ use lambdaria_shared::protocol::{
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
 use serde::Deserialize;
-use sqlx::{Connection, PgPool};
+use sqlx::PgPool;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::auth::{self, AuthError};
@@ -43,8 +43,8 @@ use crate::moderation::sanctions::{self, ChatHold, Standing};
 use crate::receipt::{self, KeyStore};
 use crate::room::{Command, DoorRefused};
 use crate::rooms::{Ended, Membership, Notice, Rooms, Seat};
-use crate::safety::{self, Change, Watchers, Who};
-use crate::{AppState, boss, chat, filter, progress, study};
+use crate::safety::{self, Change, SafetyError, Watchers, Who};
+use crate::{AppState, boss, chat, db, filter, progress, study};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -311,45 +311,30 @@ async fn take_turn(checker: Checker, mut answer: oneshot::Sender<Result<Found, s
     let _ = answer.send(found);
 }
 
-/// How long PostgreSQL lets one query of a check run, waits for a lock
-/// included. It ends the query itself, so nothing of it stays behind there
-/// and its connection is good for the next user. `LOCAL`: only until the end
-/// of the transaction.
-const CHECK_TIMEOUT_SQL: &str = "SET LOCAL statement_timeout = '2s'";
-
-/// The longest a check waits for the database once it has a connection. Only
-/// for a network that went silent, where PostgreSQL's own "too long" never
-/// arrives, so clearly longer than [`CHECK_TIMEOUT_SQL`].
+/// [`sanctions::standing`] with the time limit of [`db::limited`]: for a join,
+/// for a check beside the loop, and for `Session::read_sanctions` inside it.
 ///
-/// What keeps the checks out of everyone's way is not this but their number:
-/// at most [`CHECKS_AT_ONCE`](crate::rooms::CHECKS_AT_ONCE) of the pool's
-/// connections are ever in their hands, however long they hang. The others
-/// stay free for messages and joins, which can still fail for reasons of
-/// their own, such as the same lock.
-const CHECK_LIMIT: Duration = Duration::from_secs(6);
-
-/// [`sanctions::standing`] for a check, in a transaction that limits how long
-/// it may take.
+/// What keeps the checks ([`take_turn`]) out of everyone's way is not that
+/// limit but their number: at most
+/// [`CHECKS_AT_ONCE`](crate::rooms::CHECKS_AT_ONCE) of the pool's connections
+/// are ever in their hands, however long they hang. The others stay free for
+/// messages and joins, which can still fail for reasons of their own, such as
+/// the same lock. A read in a connection's own loop takes no turn: it is rare,
+/// only after a notice or a refused message, and its player waits for it.
 async fn check_standing(pool: &PgPool, account: i64) -> Result<Standing, sqlx::Error> {
-    // This wait has the pool's own limit.
-    let mut conn = pool.acquire().await?;
-    let read = async {
-        let mut tx = conn.begin().await?;
-        sqlx::query(CHECK_TIMEOUT_SQL).execute(&mut *tx).await?;
-        let found = sanctions::standing(&mut *tx, account).await;
-        // Nothing to keep. Waited for, also after a query that failed, so
-        // the transaction is over before the turn is.
-        tx.rollback().await?;
-        found
-    };
-    match tokio::time::timeout(CHECK_LIMIT, read).await {
-        Ok(answer) => answer,
-        Err(_) => {
-            // The pool would first wait for the answer that does not come.
-            conn.close_on_drop();
-            Err(sqlx::Error::Io(std::io::ErrorKind::TimedOut.into()))
-        }
-    }
+    db::limited(pool, async |tx| {
+        sanctions::standing(&mut **tx, account).await
+    })
+    .await
+}
+
+/// [`safety::hidden_for`] with the time limit of [`db::limited`], for a join
+/// and for a change during it.
+async fn read_hides(pool: &PgPool, account: i64) -> Result<HashSet<Who>, SafetyError> {
+    db::limited(pool, async |tx| {
+        safety::hidden_for(&mut **tx, account).await
+    })
+    .await
 }
 
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol. The
@@ -375,16 +360,16 @@ pub async fn upgrade(
                 // Both halves of a new account's wait: the time, then the
                 // lesson (when it applies). Not its mute or ban: a change
                 // to those is told to the account's seat, so `handle` reads
-                // them once it holds it. Book ch. 9 (`?`): an async block
+                // them once it holds it. Book ch. 9 (`?`): an async closure
                 // gives `?` a `Result` to return into, so either lookup's
                 // error lands in the one `Err` arm below.
-                let lookup = async {
-                    let wait =
-                        chat::wait_left(&pool, account.id, settings.new_account_chat_wait).await?;
+                let wait = settings.new_account_chat_wait;
+                let lookup = db::limited(&pool, async |tx| {
+                    let wait = chat::wait_left(&mut **tx, account.id, wait).await?;
                     let needs_lesson = settings.new_account_needs_lesson
-                        && chat::needs_lesson(&pool, account.id).await?;
+                        && chat::needs_lesson(&mut **tx, account.id).await?;
                     Ok::<_, sqlx::Error>((wait, needs_lesson))
-                };
+                });
                 match lookup.await {
                     Ok((wait, needs_lesson)) => Player::Account {
                         name,
@@ -1052,7 +1037,7 @@ async fn handle(
             // Watch before reading, so a change made in between still
             // brings a reload.
             hides.changes = Some(hides.watchers.watch(writer.account));
-            match safety::hidden_for(&writer.pool, writer.account).await {
+            match read_hides(&writer.pool, writer.account).await {
                 Ok(stored) => hides.stored = stored,
                 // Fail closed (ADR 027): never join hearing someone the
                 // account muted or blocked. 1011 says the server failed;
@@ -1072,7 +1057,7 @@ async fn handle(
             // Book ch. 16 (shared state): `upgrade` saw no ban, but one may
             // have been stored since. Whatever the order of the two tasks,
             // either this read sees it or the notice comes to this seat.
-            match sanctions::standing(&writer.pool, writer.account).await {
+            match check_standing(&writer.pool, writer.account).await {
                 Ok(Standing::Allowed { mute }) => writer.mute = mute.map(Wait::from),
                 Ok(Standing::Banned) => {
                     refuse_banned(socket, seat, write_timeout).await;
@@ -1183,8 +1168,7 @@ async fn handle(
             }
             // This account's mutes or blocks changed, maybe on another tab.
             () = next_change(&mut session.hides.changes) => {
-                session.reload_hides().await;
-                Next::Continue
+                session.reload_hides().await
             }
             // The account was deleted (`POST /me/delete`), or opened a newer
             // connection, maybe on another device: this one ends.
@@ -1664,19 +1648,33 @@ impl Session {
         self.send(&ServerMsg::ChatRefused { reason }).await
     }
 
-    /// Reads the account's stored mutes and blocks again, after a change.
-    async fn reload_hides(&mut self) {
+    /// Reads the account's stored mutes and blocks again, after a change. If
+    /// the read fails or takes too long, the player would go on hearing
+    /// someone just muted or blocked, so the connection ends
+    /// ([`Self::end_to_retry`]).
+    async fn reload_hides(&mut self) -> Next {
         let Some(writer) = &self.chat.writer else {
-            return;
+            return Next::Continue;
         };
-        match safety::hidden_for(&writer.pool, writer.account).await {
+        match read_hides(&writer.pool, writer.account).await {
             Ok(stored) => self.hides.stored = stored,
             Err(error) => {
-                tracing::error!("{error}");
-                return;
+                tracing::error!("{error}, closing");
+                return self.end_to_retry().await;
             }
         }
         self.send_hides();
+        Next::Continue
+    }
+
+    /// Ends a connection that cannot know what now holds for its account:
+    /// `ServerError` and a close with 1011, as after a failed join. The
+    /// client reconnects, and the join reads everything again or refuses.
+    async fn end_to_retry(&mut self) -> Next {
+        if let Next::Continue = self.reply_error(ErrorCode::ServerError).await {
+            self.close(close_code::ERROR, "try again").await;
+        }
+        Next::Close
     }
 
     /// Gives the room this connection's list; it answers with `Hidden`.
@@ -1714,8 +1712,8 @@ impl Session {
             // A mute or a ban this connection had not heard of.
             Ok(None) => return self.refuse_sanctioned().await,
             // Nobody hears an unstored message: a report must be able to
-            // point at every message (Task 12). The error names the
-            // failure only.
+            // point at every message (Task 12). The sender sees no `Said`
+            // and may send it again. The error names the failure only.
             Err(error) => tracing::error!("storing a message failed: {error}"),
         }
         Next::Continue
@@ -1761,13 +1759,15 @@ impl Session {
     }
 
     /// Reads the account's sanctions again, here in the loop, and applies
-    /// them. A failed read changes nothing, and the caller decides what it
-    /// means.
+    /// them. Nothing else of this connection runs meanwhile, so the read has
+    /// the time limits of [`check_standing`], but it does not queue for a turn
+    /// behind the checks. A failed read changes nothing, and the caller
+    /// decides what it means.
     async fn read_sanctions(&mut self) -> Result<Next, sqlx::Error> {
         let Some(writer) = &self.chat.writer else {
             return Ok(Next::Continue);
         };
-        let standing = sanctions::standing(&writer.pool, writer.account).await?;
+        let standing = check_standing(&writer.pool, writer.account).await?;
         self.check.outdate();
         let at = tokio::time::Instant::now();
         Ok(self.apply(Found { standing, at }).await)
@@ -1787,19 +1787,15 @@ impl Session {
     }
 
     /// [`Self::read_sanctions`], when something says that they changed. If
-    /// the read fails, the account may be banned, so the connection closes
-    /// with 1011, as a failed join does; the client reconnects, and
-    /// everything is read again.
+    /// the read fails or takes too long, the account may be banned, so the
+    /// connection ends ([`Self::end_to_retry`]).
     async fn reload_sanctions(&mut self) -> Next {
         match self.read_sanctions().await {
             Ok(next) => next,
             // A fixed text, with no detail of the account or its sanction.
             Err(_) => {
                 tracing::error!("reading a player's sanctions again failed, closing");
-                if let Next::Continue = self.reply_error(ErrorCode::ServerError).await {
-                    self.close(close_code::ERROR, "try again").await;
-                }
-                Next::Close
+                self.end_to_retry().await
             }
         }
     }
@@ -2202,9 +2198,10 @@ impl Session {
 
     /// Reads an account's stored progress and its due reviews into
     /// `self.progress` (board row 356: the cached copy follows every
-    /// save). On a database error the
-    /// copy is kept: progress only grows, so it is never ahead of the
-    /// truth. Nothing to do for a guest.
+    /// save). On a database error the copy is kept until the next reload.
+    /// Its progress is never ahead of the truth, since progress only grows,
+    /// but its due reviews can be: one just finished may still be listed.
+    /// Nothing to do for a guest.
     async fn reload_progress(&mut self) {
         let (Some(writer), Some(view)) = (&self.chat.writer, &mut self.progress) else {
             return;
@@ -3233,10 +3230,34 @@ mod tests {
             .connect_lazy_with(options)
     }
 
+    /// [`pool_of`] one connection that is kept when it comes back, as the
+    /// server's are: a test can see that it did.
+    fn pool_of_one(pool: &PgPool) -> PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_lazy_with(pool.connect_options().as_ref().clone())
+    }
+
+    /// Which connection a [`pool_of_one`] has, and the time limit of its
+    /// queries.
+    async fn connection(small: &PgPool) -> (i32, String) {
+        sqlx::query_as("SELECT pg_backend_pid(), current_setting('statement_timeout')")
+            .fetch_one(small)
+            .await
+            .expect("the connection is free")
+    }
+
     /// Keeps every read of the sanctions waiting until it is rolled back.
     async fn hold_sanctions(pool: &PgPool) -> sqlx::postgres::PgTransaction<'static> {
+        hold_table(pool, "sanctions").await
+    }
+
+    /// Keeps every use of `table` waiting until it is rolled back.
+    async fn hold_table(pool: &PgPool, table: &str) -> sqlx::postgres::PgTransaction<'static> {
         let mut held = pool.begin().await.unwrap();
-        sqlx::query("LOCK TABLE sanctions IN ACCESS EXCLUSIVE MODE")
+        let sql = format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .execute(&mut *held)
             .await
             .unwrap();
@@ -3306,7 +3327,25 @@ mod tests {
         account: i64,
         wait: Option<Wait>,
     ) -> (ChatAccess, Client, tokio::task::JoinHandle<()>) {
-        let (socket, mut client) = socket_pair().await;
+        let (mut client, task) = start_account(small, rooms, buckets, account, wait).await;
+        // Book ch. 3 (loops): `break` gives the loop its value.
+        let told = loop {
+            if let ServerMsg::ChatAccess { access } = next_msg(&mut client).await {
+                break access;
+            }
+        };
+        (told, client, task)
+    }
+
+    /// Connects `account`, and reads nothing yet.
+    async fn start_account(
+        small: &PgPool,
+        rooms: &Arc<Rooms>,
+        buckets: &Arc<ChatBuckets>,
+        account: i64,
+        wait: Option<Wait>,
+    ) -> (Client, tokio::task::JoinHandle<()>) {
+        let (socket, client) = socket_pair().await;
         let player = Player::Account {
             name: "Ana".to_string(),
             look: crate::guest::look(),
@@ -3329,13 +3368,7 @@ mod tests {
             Arc::new(KeyStore::new(None)),
             player,
         ));
-        // Book ch. 3 (loops): `break` gives the loop its value.
-        let told = loop {
-            if let ServerMsg::ChatAccess { access } = next_msg(&mut client).await {
-                break access;
-            }
-        };
-        (told, client, task)
+        (client, task)
     }
 
     /// `players` accounts say something while as many of their checks as may
@@ -3892,6 +3925,150 @@ mod tests {
         assert!(matches!(next, Ok(Next::Continue)), "it reads in the loop");
         assert_eq!(session.chat.told, Some(ChatAccess::Muted { until: 10 }));
         held.rollback().await.unwrap();
+        small.close().await;
+    }
+
+    /// A notice makes the loop itself read the sanctions, and the table stays
+    /// locked: the read is given up and the connection ends with 1011. All
+    /// the checks' turns are taken, so no check reads here, and the read that
+    /// a notice asks for does not queue behind them.
+    #[sqlx::test]
+    async fn a_reread_that_hangs_closes_the_connection(pool: PgPool) {
+        let small = pool_of(&pool, 2);
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            ..Settings::default()
+        }));
+        let turns = rooms.check_turns();
+        let all = u32::try_from(CHECKS_AT_ONCE).unwrap();
+        let _taken = turns.try_acquire_many(all).unwrap();
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        let (account, mut client, task) = connect_player(&small, &rooms, &buckets).await;
+        // It plays, and everything sent at the join is read.
+        heard_after(&mut client, None).await;
+
+        let held = hold_sanctions(&pool).await;
+        assert!(rooms.notify(account, Notice::Sanctions));
+        until_waiting(&pool, 1).await;
+        tokio::time::timeout(LIMIT, expect_server_error(&mut client))
+            .await
+            .expect("the read is given up while the lock is held");
+        drop(client);
+        task.await.unwrap();
+        held.rollback().await.unwrap();
+        small.close().await;
+    }
+
+    /// Each read of a join, with its table locked: the join is refused as
+    /// after any other failed read, and its connection is free again while
+    /// the lock is still held.
+    #[sqlx::test]
+    async fn a_join_under_a_lock_is_refused(pool: PgPool) {
+        let small = pool_of_one(&pool);
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        let account = new_account(&small).await;
+        let first = connection(&small).await;
+        // The last two are the first and the last read of the progress.
+        for table in ["mutes", "sanctions", "reviews", "boss_victories"] {
+            let held = hold_table(&pool, table).await;
+            let (mut client, task) = start_account(&small, &rooms, &buckets, account, None).await;
+            let refused = async {
+                let hello = next_msg(&mut client).await;
+                assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
+                expect_server_error(&mut client).await;
+            };
+            tokio::time::timeout(LIMIT, refused)
+                .await
+                .unwrap_or_else(|_| panic!("{table}: the join hangs"));
+            assert!(!rooms.holds_seat(account), "{table}");
+            assert_eq!(connection(&small).await, first, "{table}");
+            drop(client);
+            task.await.unwrap();
+            held.rollback().await.unwrap();
+        }
+        // Without a lock the same account joins.
+        let (_, client, task) = connect_account(&small, &rooms, &buckets, account, None).await;
+        drop(client);
+        task.await.unwrap();
+        small.close().await;
+    }
+
+    /// A message that cannot be stored in time is not stored at all, and
+    /// nobody hears it, its sender included. The next one goes through.
+    #[sqlx::test]
+    async fn a_message_under_a_lock_is_neither_stored_nor_heard(pool: PgPool) {
+        let small = pool_of_one(&pool);
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            ..Settings::default()
+        }));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        let (_, mut client, task) = connect_player(&small, &rooms, &buckets).await;
+        heard_after(&mut client, None).await;
+        let first = connection(&small).await;
+        let say = |text: &str| {
+            Some(ClientMsg::Say {
+                text: text.to_string(),
+            })
+        };
+
+        let held = hold_table(&pool, "messages").await;
+        // The loop answers the ping only once it is done with the message.
+        let heard = heard_after(&mut client, say("first")).await;
+        assert_eq!(heard, []);
+        assert_eq!(connection(&small).await, first);
+        held.rollback().await.unwrap();
+
+        // The room's answer may come after the pong.
+        let mut heard = heard_after(&mut client, say("second")).await;
+        if heard.is_empty() {
+            heard = heard_after(&mut client, None).await;
+        }
+        assert!(
+            matches!(&heard[..], [ServerMsg::Said { text, .. }] if text == "second"),
+            "{heard:?}"
+        );
+        let stored: Vec<String> = sqlx::query_scalar("SELECT text FROM messages")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stored, ["second"]);
+        drop(client);
+        task.await.unwrap();
+        small.close().await;
+    }
+
+    /// The read that follows a change of the progress, inside the loop: under a
+    /// lock it ends, and the copy the connection has stays as it was.
+    #[sqlx::test]
+    async fn a_progress_reload_under_a_lock_keeps_the_old_copy(pool: PgPool) {
+        let small = pool_of_one(&pool);
+        let first = connection(&small).await;
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, _client) = socket_pair().await;
+        let member = rooms.join(Lang::Pt);
+        let mut session = session(socket, Arc::clone(&rooms), member);
+        session.chat = chat_of(tokio::time::Instant::now(), None, None);
+        session.chat.writer.as_mut().unwrap().pool = small.clone();
+        let known = ProgressView {
+            reviews_due: vec![MasterId::new("known").unwrap()],
+            ..ProgressView::default()
+        };
+        session.progress = Some(known.clone());
+
+        let held = hold_table(&pool, "reviews").await;
+        tokio::time::timeout(LIMIT, session.reload_progress())
+            .await
+            .expect("the progress is given up");
+        assert_eq!(session.progress, Some(known));
+        assert_eq!(connection(&small).await, first);
+        held.rollback().await.unwrap();
+
+        // Without a lock it reads what is stored: nothing.
+        session.reload_progress().await;
+        assert_eq!(session.progress, Some(ProgressView::default()));
+        drop(session);
         small.close().await;
     }
 

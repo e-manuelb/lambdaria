@@ -6,8 +6,12 @@
 //! text. No answer has a login, a GitHub id or an account id: reports and
 //! sanctions are named by their own ids, moderators by a random handle.
 //!
-//! The routes about the moderators and the appeals take an [`OwnerOnly`]
-//! instead.
+//! Every query runs in [`db::limited`], so a locked table ends in a 500. The
+//! guard runs it twice (session, then role) and the handler once, so no answer
+//! takes longer than three times its worst case.
+//!
+//! The routes about the moderators, the appeals and the held reports take an
+//! [`OwnerOnly`] instead.
 
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
@@ -19,8 +23,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use lambdaria_shared::moderation::{
-    AppealDecision, AppealEntry, AppointRequest, Appointment, Decision, HistoryEntry, ModAction,
-    ModeratorView, ReportDetail, ReportStatus, ReportSummary, Role,
+    AppealDecision, AppealEntry, AppointRequest, Appointment, Decision, HeldSummary, HistoryEntry,
+    ModAction, ModeratorView, ReportDetail, ReportStatus, ReportSummary, Role,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -30,10 +34,13 @@ use sqlx::postgres::PgTransaction;
 use super::history::{self, Action};
 use super::reports::Cursor;
 use super::sanctions::{self, SanctionError};
-use super::{appeals, moderators, reports, role_of};
+use super::seal::SealError;
+use super::{appeals, holding, moderators, reports, role_of};
 use crate::AppState;
 use crate::auth::{AuthError, Refusal, signed_in};
 use crate::config::Owners;
+use crate::db;
+use crate::object::Object;
 use crate::rooms::Notice;
 use crate::safety::Handle;
 
@@ -42,8 +49,11 @@ use crate::safety::Handle;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/mod/reports", get(queue))
+        .route("/mod/reports/held", get(list_held))
         .route("/mod/reports/{id}", get(report))
         .route("/mod/reports/{id}/decide", post(decide))
+        .route("/mod/reports/{id}/hold", post(hold))
+        .route("/mod/reports/{id}/release", post(release))
         .route("/mod/sanctions/{id}/lift", post(lift))
         .route("/mod/appeals", get(list_appeals))
         .route("/mod/appeals/{id}/decide", post(decide_appeal))
@@ -81,9 +91,12 @@ impl FromRequestParts<AppState> for Actor {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Actor, ModError> {
         let account = signed_in(state.pool.as_ref(), &parts.headers).await?;
-        let role = role_of(pool(state)?, &state.settings.owners, account.id)
-            .await?
-            .ok_or(ModError::NoRole)?;
+        let owners = &state.settings.owners;
+        let role = db::limited(pool(state)?, async |tx| {
+            role_of(&mut **tx, owners, account.id).await
+        })
+        .await?
+        .ok_or(ModError::NoRole)?;
         Ok(Actor {
             account: account.id,
             role,
@@ -144,6 +157,14 @@ pub(crate) enum ModError {
     NotYours,
     /// Someone decided the report or the appeal first.
     AlreadyDecided,
+    /// A held report cannot be decided: the owner releases it first.
+    Held,
+    /// The report is held already.
+    AlreadyHeld,
+    /// The report is there, and nobody holds it.
+    NotHeld,
+    /// A held report could not be encrypted or decrypted.
+    Seal(SealError),
     /// The account was deleted: its report can only be dismissed.
     AccountGone,
     /// A longer sanction from someone else holds.
@@ -174,7 +195,7 @@ pub(crate) enum ModError {
     Db,
 }
 
-// Book ch. 9 (`?` and `From`): with these three, one `?` serves for every
+// Book ch. 9 (`?` and `From`): with these, one `?` serves for every
 // error the handlers meet.
 impl From<sqlx::Error> for ModError {
     fn from(_: sqlx::Error) -> Self {
@@ -190,6 +211,12 @@ impl From<AuthError> for ModError {
             AuthError::Database(_) => ModError::Db,
             other => ModError::Auth(other),
         }
+    }
+}
+
+impl From<SealError> for ModError {
+    fn from(error: SealError) -> Self {
+        ModError::Seal(error)
     }
 }
 
@@ -227,6 +254,20 @@ impl IntoResponse for ModError {
             ModError::NotYours => (StatusCode::FORBIDDEN, "not_yours"),
             ModError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             ModError::AlreadyDecided => (StatusCode::CONFLICT, "already_decided"),
+            ModError::Held => (StatusCode::CONFLICT, "held"),
+            ModError::AlreadyHeld => (StatusCode::CONFLICT, "already_held"),
+            ModError::NotHeld => (StatusCode::CONFLICT, "not_held"),
+            ModError::Seal(error) => {
+                // Book ch. 19 (nested patterns): this error has three causes,
+                // and the owner needs to know which.
+                let (status, reason) = match error {
+                    SealError::NoKey => (StatusCode::SERVICE_UNAVAILABLE, "no_hold_key"),
+                    SealError::Failed => (StatusCode::INTERNAL_SERVER_ERROR, "cannot_seal"),
+                    SealError::CannotOpen => (StatusCode::INTERNAL_SERVER_ERROR, "cannot_open"),
+                };
+                tracing::error!("a held report failed: {reason}");
+                (status, reason)
+            }
             ModError::AccountGone => (StatusCode::CONFLICT, "account_gone"),
             ModError::LongerActive => (StatusCode::CONFLICT, "longer_active"),
             ModError::NotActive => (StatusCode::CONFLICT, "not_active"),
@@ -247,20 +288,13 @@ fn pool(state: &AppState) -> Result<&PgPool, ModError> {
     pool.ok_or(ModError::Auth(AuthError::NotSignedIn))
 }
 
-/// The JSON object in `body`, as a `T`. 400 for anything else.
-///
-/// serde also reads a struct from an array of its values in order, such as
-/// `[3,"text"]`. Nobody sends that, and swapping two fields would change what
-/// it means, so only an object is read.
+/// The JSON object in `body`, as a `T`. 400 for anything else, also for an
+/// array ([`Object`]).
 // Book ch. 10 (generics): one check for every body type. `DeserializeOwned`
 // is a `T` that borrows nothing from `body`.
 pub(crate) fn object_from<T: DeserializeOwned>(body: &[u8]) -> Result<T, ModError> {
-    // serde_json skips the same spaces before a value.
-    let first = body.iter().find(|byte| !b" \t\r\n".contains(byte));
-    if first != Some(&b'{') {
-        return Err(ModError::BadRequest);
-    }
-    serde_json::from_slice(body).map_err(|_| ModError::BadRequest)
+    let Object(value) = serde_json::from_slice(body).map_err(|_| ModError::BadRequest)?;
+    Ok(value)
 }
 
 /// The id in the path.
@@ -302,7 +336,10 @@ async fn queue(
         (None, Some(_)) => return Err(ModError::BadRequest),
     };
     let owners = &state.settings.owners;
-    let page = reports::queue(pool(&state)?, owners, actor, status, after).await?;
+    let page = db::limited(pool(&state)?, async |tx| {
+        reports::queue(&mut **tx, owners, actor, status, after).await
+    })
+    .await?;
     Ok(Json(page))
 }
 
@@ -313,8 +350,70 @@ async fn report(
     id: Result<Path<i64>, PathRejection>,
 ) -> Result<Json<ReportDetail>, ModError> {
     let id = id_of(id)?;
-    let detail = reports::detail(pool(&state)?, &state.settings.owners, actor, id).await?;
+    let (owners, keys) = (&state.settings.owners, &state.settings.hold_keys);
+    let detail = db::limited(pool(&state)?, async |tx| {
+        reports::detail(tx, owners, keys, actor, id).await
+    })
+    .await?;
+    if detail.held {
+        tracing::info!("a held report was opened");
+    }
     Ok(Json(detail))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeldQuery {
+    /// The last held report the reader has.
+    after: Option<i64>,
+}
+
+/// `GET /mod/reports/held?after=<id>`: a page of the held reports, without
+/// their content.
+async fn list_held(
+    _: OwnerOnly,
+    State(state): State<AppState>,
+    query: Result<Query<HeldQuery>, QueryRejection>,
+) -> Result<Json<Vec<HeldSummary>>, ModError> {
+    let Query(query) = query.map_err(|_| ModError::BadRequest)?;
+    let page = db::limited(pool(&state)?, async |tx| {
+        holding::list(&mut **tx, query.after).await
+    })
+    .await?;
+    Ok(Json(page))
+}
+
+/// `POST /mod/reports/{id}/hold`: keeps a report past its usual deletion,
+/// encrypted. 204 when it is.
+async fn hold(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Result<StatusCode, ModError> {
+    let id = id_of(id)?;
+    let (owners, keys) = (&state.settings.owners, &state.settings.hold_keys);
+    db::limited(pool(&state)?, async |tx| {
+        holding::hold(tx, owners, keys, actor, id).await
+    })
+    .await?;
+    tracing::info!("a report was held");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /mod/reports/{id}/release`: ends the hold. 204 when it did.
+async fn release(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Result<StatusCode, ModError> {
+    let id = id_of(id)?;
+    let (owners, keys) = (&state.settings.owners, &state.settings.hold_keys);
+    db::limited(pool(&state)?, async |tx| {
+        holding::release(tx, owners, keys, actor, id).await
+    })
+    .await?;
+    tracing::info!("a report was released");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /mod/reports/{id}/decide`: a [`Decision`], stored whole or not at
@@ -329,9 +428,11 @@ async fn decide(
     let body = body.map_err(|_| ModError::BadRequest)?;
     // The message is checked here too: `ModMessage` has no other way in.
     let decision: Decision = object_from(&body)?;
-    let mut tx = pool(&state)?.begin().await?;
-    let changed = reports::decide(&mut tx, &state.settings.owners, actor, id, decision).await?;
-    commit_and_tell(&state, tx, changed).await?;
+    let owners = &state.settings.owners;
+    store_and_tell(&state, async |tx| {
+        reports::decide(tx, owners, actor, id, decision).await
+    })
+    .await?;
     tracing::info!("a report was decided");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -349,9 +450,8 @@ async fn lift(
     id: Result<Path<i64>, PathRejection>,
 ) -> Result<StatusCode, ModError> {
     let id = id_of(id)?;
-    let mut tx = pool(&state)?.begin().await?;
-    let target = lift_in(&mut tx, &state.settings.owners, actor, id).await?;
-    commit_and_tell(&state, tx, target).await?;
+    let owners = &state.settings.owners;
+    store_and_tell(&state, async |tx| lift_in(tx, owners, actor, id).await).await?;
     tracing::info!("a sanction was lifted");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -388,7 +488,7 @@ async fn lift_in(
         return Err(ModError::OwnAccount);
     }
 
-    reports::lock_accounts(tx, owners, actor, account).await?;
+    reports::lock_accounts(tx, owners, actor, [account]).await?;
     lift_locked(tx, actor, id).await
 }
 
@@ -440,20 +540,25 @@ pub(super) async fn lift_locked(
     Ok(target)
 }
 
-/// Commits, and then makes the open connection of `changed` read its
-/// sanctions again.
-async fn commit_and_tell(
+/// Runs `work` in a transaction ([`db::limited`]), and then makes the open
+/// connection of the account it returns read its sanctions again.
+async fn store_and_tell(
     state: &AppState,
-    tx: PgTransaction<'_>,
-    changed: Option<i64>,
+    work: impl AsyncFnOnce(&mut PgTransaction<'_>) -> Result<Option<i64>, ModError>,
 ) -> Result<(), ModError> {
-    let committed = tx.commit().await;
+    let mut changed = None;
+    let stored = db::limited(pool(state)?, async |tx| {
+        changed = work(tx).await?;
+        Ok(())
+    })
+    .await;
     // Also after an error: the commit may have been stored and only its
-    // answer lost, and all the connection does is read again.
+    // answer lost, and all the connection does is read again. The moderator
+    // gets a 500 then, and sees what holds by loading the page again.
     if let Some(account) = changed {
         state.rooms.notify(account, Notice::Sanctions);
     }
-    Ok(committed?)
+    stored
 }
 
 #[derive(Deserialize)]
@@ -471,7 +576,10 @@ async fn list_appeals(
     query: Result<Query<AppealsQuery>, QueryRejection>,
 ) -> Result<Json<Vec<AppealEntry>>, ModError> {
     let Query(query) = query.map_err(|_| ModError::BadRequest)?;
-    let page = appeals::waiting(pool(&state)?, actor, query.after).await?;
+    let page = db::limited(pool(&state)?, async |tx| {
+        appeals::waiting(&mut **tx, actor, query.after).await
+    })
+    .await?;
     Ok(Json(page))
 }
 
@@ -487,9 +595,10 @@ async fn decide_appeal(
     let body = body.map_err(|_| ModError::BadRequest)?;
     let AppealDecision { outcome } = object_from(&body)?;
     let owners = &state.settings.owners;
-    let mut tx = pool(&state)?.begin().await?;
-    let changed = appeals::decide(&mut tx, owners, actor, id, outcome).await?;
-    commit_and_tell(&state, tx, changed).await?;
+    store_and_tell(&state, async |tx| {
+        appeals::decide(tx, owners, actor, id, outcome).await
+    })
+    .await?;
     tracing::info!("an appeal was decided");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -508,7 +617,10 @@ async fn history(
     query: Result<Query<HistoryQuery>, QueryRejection>,
 ) -> Result<Json<Vec<HistoryEntry>>, ModError> {
     let Query(query) = query.map_err(|_| ModError::BadRequest)?;
-    let page = history::page(pool(&state)?, actor, query.before).await?;
+    let page = db::limited(pool(&state)?, async |tx| {
+        history::page(&mut **tx, actor, query.before).await
+    })
+    .await?;
     Ok(Json(page))
 }
 
@@ -517,7 +629,8 @@ async fn list_moderators(
     _: OwnerOnly,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ModeratorView>>, ModError> {
-    Ok(Json(moderators::list(pool(&state)?).await?))
+    let all = db::limited(pool(&state)?, async |tx| moderators::list(&mut **tx).await).await?;
+    Ok(Json(all))
 }
 
 /// `POST /mod/moderators`: an [`AppointRequest`]. 200 with the name of the
@@ -530,11 +643,12 @@ async fn appoint(
     let body = body.map_err(|_| ModError::BadRequest)?;
     let AppointRequest { login, confirm } = object_from(&body)?;
     let owners = &state.settings.owners;
-    let mut tx = pool(&state)?.begin().await?;
-    // Book ch. 9 (`?` in a transaction): a refusal returns here, and `tx`,
-    // dropped without a commit, is rolled back.
-    let appointment = moderators::appoint(&mut tx, owners, actor, &login, confirm).await?;
-    tx.commit().await?;
+    // Book ch. 9 (errors as values): a refusal is an `Err`, so the
+    // transaction is rolled back.
+    let appointment = db::limited(pool(&state)?, async |tx| {
+        moderators::appoint(tx, owners, actor, &login, confirm).await
+    })
+    .await?;
     if appointment.stored {
         tracing::info!("a moderator was appointed");
     }
@@ -550,9 +664,11 @@ async fn remove_moderator(
 ) -> Result<StatusCode, ModError> {
     let Path(handle) = handle.map_err(|_| ModError::NotFound)?;
     let handle = Handle::parse(&handle).ok_or(ModError::NotFound)?;
-    let mut tx = pool(&state)?.begin().await?;
-    moderators::remove(&mut tx, &state.settings.owners, actor, &handle).await?;
-    tx.commit().await?;
+    let owners = &state.settings.owners;
+    db::limited(pool(&state)?, async |tx| {
+        moderators::remove(tx, owners, actor, &handle).await
+    })
+    .await?;
     tracing::info!("a moderator was removed");
     Ok(StatusCode::NO_CONTENT)
 }

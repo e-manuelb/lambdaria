@@ -3,6 +3,7 @@
 
 use lambdaria_server::moderation::sanctions::{NewSanction, active, apply, lift};
 use lambdaria_server::receipt::hmac_sha256;
+use lambdaria_server::retention::{self, Rule};
 use lambdaria_shared::moderation::{
     ModMessage, OwnSanction, ReportCategory, Role, SanctionKind, SanctionLength,
 };
@@ -75,6 +76,14 @@ pub async fn mark_of(pool: &PgPool, key_name: &str, id: i64) -> Vec<u8> {
     hmac_sha256(&key, text.as_bytes())
 }
 
+/// Runs the retention job once, with the server's time limit, and returns how
+/// many rows `rule` took. Fails if any rule did not finish.
+pub async fn purge(pool: &PgPool, rule: Rule) -> u64 {
+    let outcomes = retention::run(pool, retention::LIMIT).await;
+    assert!(outcomes.iter().all(|one| !one.failed), "{outcomes:?}");
+    outcomes.iter().find(|one| one.rule == rule).unwrap().rows
+}
+
 /// The active mute of `account`, which has one.
 pub async fn active_mute(pool: &PgPool, account: i64) -> OwnSanction {
     active(pool, account).await.unwrap().mute.unwrap()
@@ -97,6 +106,9 @@ pub async fn appoint(pool: &PgPool, account: i64) {
         .await
         .unwrap();
 }
+
+/// The fixed key that seals held reports in the tests, and nowhere else.
+pub const HOLD_KEY: &str = "3ad9f0174c6be25883d1a7f60e4b92c57f1e08d6b3a94c2de57086f1b9c42ad3";
 
 /// The words of the report [`report`] makes, and of the message it is about.
 pub const DETAILS: &str = "giraffe-lantern-5520";

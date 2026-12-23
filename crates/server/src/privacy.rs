@@ -15,11 +15,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use sqlx::postgres::PgRow;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 
 use crate::auth::AuthError;
 use crate::moderation::ban_mark;
 use crate::receipt::KeyError;
+use crate::retention::report_past_sql;
 
 /// How times are written in the export: ISO 8601 in UTC, to the second,
 /// such as `2026-12-04T15:30:00Z` (a PostgreSQL `to_char` pattern).
@@ -143,7 +144,7 @@ pub(crate) struct Export {
     pub messages: Vec<MessageRow>,
     pub reports_filed: Vec<ReportRow>,
     /// The account's own messages as copied into the context of a report
-    /// it filed (kept until that report's 30-day purge), each with the id
+    /// it filed (kept as long as that report), each with the id
     /// of its report in `reports_filed`.
     pub report_context_lines: Vec<ContextLine>,
     /// Its progress in the lessons, one row per master (ADR 031).
@@ -437,15 +438,21 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
             account,
         )
         .await?,
-        reports_filed: rows(
-            &mut tx,
+        // Past its usual period, a held report leaves here as if it had been
+        // deleted: the player is not told of the hold (ADR 054).
+        reports_filed: sqlx::query_as(AssertSqlSafe(format!(
             "SELECT id, reported_id, room, message_id, category, details, status,
                     to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                     to_char(decided_at AT TIME ZONE 'UTC', $2) AS decided_at,
                     to_char(outcome_seen_at AT TIME ZONE 'UTC', $2) AS outcome_seen_at
-             FROM reports WHERE reporter_id = $1 ORDER BY id",
-            account,
-        )
+             FROM reports WHERE reporter_id = $1
+               AND (held_at IS NULL OR NOT {})
+             ORDER BY id",
+            report_past_sql()
+        )))
+        .bind(account)
+        .bind(TIME_FORMAT)
+        .fetch_all(&mut *tx)
         .await?,
         report_context_lines: rows(
             &mut tx,
@@ -454,6 +461,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
              FROM report_messages AS lines
              JOIN reports ON reports.id = lines.report_id
              WHERE reports.reporter_id = $1 AND lines.account_id = $1
+               AND reports.held_at IS NULL
              ORDER BY lines.report_id, lines.message_id",
             account,
         )
@@ -550,14 +558,41 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 ///   its reviews (migration 0013), its build projects, whose results
 ///   cascade in turn (migration 0016), and its moderator role (migration
 ///   0017);
+/// - the sealed copy of a held report has no link to the report's row, so it
+///   stays until the owner releases it, whoever deletes their account; its
+///   links to the accounts are nulled (migration 0020, ADR 054);
 /// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
 ///   and its lines in other reports' copies, with the link to it nulled,
-///   until their own 30-day purge. Its sanctions and the moderation
+///   for as long as each report is kept. Its sanctions and the moderation
 ///   history, both what it did and what was done to it, also stay with the
 ///   link nulled (migration 0017), and so do an appeal's dates and outcome
-///   (migration 0018). Nothing purges those two yet: their purge arrives
-///   with Task 18 of the M9 plan.
+///   (migration 0018). `retention.rs` deletes all of it at the end of its
+///   period.
+///
+/// In the same transaction the account's number and the date go to
+/// `account_deletions`, for a restored backup (`restore.rs`).
 pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyError> {
+    delete_account(pool, account, None).await
+}
+
+/// Deletes `account` again, after a restored backup brought it back: as
+/// [`delete`], but the list keeps `deleted_at`, the date of the player's own
+/// deletion. An account made after that date is someone else's, under a
+/// number the restored database gave out again, and stays: `false`.
+pub(crate) async fn delete_listed(
+    pool: &PgPool,
+    account: i64,
+    deleted_at: &str,
+) -> Result<bool, PrivacyError> {
+    delete_account(pool, account, Some(deleted_at)).await
+}
+
+/// The one deletion behind both. `listed_at` is `None` for a new one.
+async fn delete_account(
+    pool: &PgPool,
+    account: i64,
+    listed_at: Option<&str>,
+) -> Result<bool, PrivacyError> {
     // Book ch. 9 (? in a transaction): if any step fails, `?` returns and
     // `tx` is dropped without `commit`, so sqlx rolls everything back.
     let mut tx = pool.begin().await?;
@@ -565,10 +600,18 @@ pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyE
     // sanction locked before it, this could wait for one of those while it
     // waits for this. After the lock no new appeal and no new report can
     // come in. A plain `FOR UPDATE`, the lock the `DELETE` needs anyway.
-    sqlx::query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE")
-        .bind(account)
-        .execute(&mut *tx)
-        .await?;
+    let found = sqlx::query(
+        "SELECT id FROM accounts
+         WHERE id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2::timestamptz)
+         FOR UPDATE",
+    )
+    .bind(account)
+    .bind(listed_at)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if found.is_none() {
+        return Ok(false);
+    }
     // Then the reports the `DELETE` will change or remove, before any
     // sanction. The purge of a report, and the deletion of its reporter,
     // have the report and then want the sanction it led to: with that
@@ -590,10 +633,33 @@ pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyE
     // While the identity is still there to read. Without its mark a banned
     // account is not deleted: the ban would be gone with it.
     ban_mark::leave(&mut tx, account).await?;
-    let deleted = sqlx::query("DELETE FROM accounts WHERE id = $1")
+    // Last, the history the `DELETE` will unlink, by id: the purge of a report
+    // locks the entries that name it in the same order.
+    sqlx::query(
+        "SELECT id FROM mod_actions
+         WHERE actor_id = $1 OR target_id = $1
+            OR report_id IN (SELECT id FROM reports WHERE reporter_id = $1)
+         ORDER BY id FOR NO KEY UPDATE",
+    )
+    .bind(account)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account)
         .execute(&mut *tx)
         .await?;
+    // A number can be here already: given out again by a restored database,
+    // or listed by a replay. The latest date covers both accounts.
+    sqlx::query(
+        "INSERT INTO account_deletions (account_id, deleted_at)
+         VALUES ($1, COALESCE($2::timestamptz, clock_timestamp()))
+         ON CONFLICT (account_id) DO UPDATE
+         SET deleted_at = GREATEST(account_deletions.deleted_at, EXCLUDED.deleted_at)",
+    )
+    .bind(account)
+    .bind(listed_at)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(deleted.rows_affected() == 1)
+    Ok(true)
 }

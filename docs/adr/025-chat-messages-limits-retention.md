@@ -50,7 +50,8 @@ tabs when the server is deployed.
   expand-only as ADR 022 requires): id, room key (`plaza:pt:1`,
   `study:en:2`), account id with `ON DELETE CASCADE`, text, `created_at`. A
   server task (`tokio::time::interval`) deletes messages older than 30 days
-  once an hour, and once at startup; it runs only with a database.
+  once an hour, and once at startup; it runs only with a database. Since M9
+  it is the retention job of [ADR 048](048-moderation-evidence-retention.md).
 - **Logs:** counts only. Each connection that chatted logs, when it ends,
   `chat counts` with how many messages it sent and how many were refused per
   reason; the purge logs how many rows it deleted. Never the text, a name,
@@ -81,7 +82,8 @@ Alternatives that lost:
   (Task 11) filter on delivery in the room, reports (Task 12) copy rows by
   `MessageId`.
 - The code: `crates/shared/src/chat.rs` (text rules, access and refusal
-  enums), `crates/server/src/chat.rs` (store, wait, purge),
+  enums), `crates/server/src/chat.rs` (store, wait),
+  `crates/server/src/retention.rs` (deletion),
   `crates/server/src/limit.rs` (`ChatBuckets`, `Flood`),
   `crates/server/src/ws.rs` (`Session::on_say`), `crates/server/src/room.rs`
   (`Command::Say`), `crates/server/migrations/0003_messages.sql`.

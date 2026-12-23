@@ -202,12 +202,14 @@ Receipts are kept in the browser under the `localStorage` key
 
 ### A7. Privacy (Review Focus 7)
 
-1. **Export.** As Alice (after A4 and A5), open the account menu > export, or
+1. **Export.** As Alice (after A4 and A5), open the profile > "Your data" >
+   "Download my data", or
    `curl -s -H 'Origin: http://127.0.0.1:8081' -b <session cookie> http://127.0.0.1:8080/me/export`.
    **Expected:** the JSON holds her progress (chapters), reviews and boss
    victories, besides the M2 data.
    - [x] A7.1
-2. **Deletion.** Delete Alice's account (account menu > delete, or
+2. **Deletion.** Delete Alice's account (profile > "Your data" >
+   "Delete my account", or
    `POST /me/delete` with `{"confirm":true}`). **Expected:** in `psql`,
    `progress_chapters`, `reviews` and `boss_victories` have no row of her
    account id; Bob's rows are untouched.

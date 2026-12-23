@@ -18,5 +18,6 @@ mod login_logs;
 mod moderation_logs;
 mod receipt_logs;
 mod report_logs;
+mod retention_logs;
 mod study_logs;
 mod world_logs;

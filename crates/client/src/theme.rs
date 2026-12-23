@@ -6,6 +6,8 @@
 //! `data-theme="light"` or `"night"` on `<html>`, and `styles/tokens.css`
 //! has the colours of each.
 
+use leptos::prelude::{RwSignal, Set};
+
 use crate::storage::{Browser, StorageError, Store};
 
 /// Where the choice is kept in the browser's storage.
@@ -24,6 +26,9 @@ pub enum Choice {
 }
 
 impl Choice {
+    /// Every choice, in the order they are offered.
+    pub const ALL: [Choice; 3] = [Choice::Auto, Choice::Light, Choice::Night];
+
     /// The word kept in the storage. It never changes, or saved choices are
     /// lost.
     fn word(self) -> &'static str {
@@ -38,9 +43,7 @@ impl Choice {
     fn from_word(word: &str) -> Option<Choice> {
         // Book ch. 13 (iterators): `find` compares with the words above, so
         // they are written once.
-        [Choice::Auto, Choice::Light, Choice::Night]
-            .into_iter()
-            .find(|choice| choice.word() == word)
+        Choice::ALL.into_iter().find(|choice| choice.word() == word)
     }
 }
 
@@ -88,11 +91,29 @@ fn read_choice<S: Store>(store: Result<S, StorageError>) -> Choice {
 }
 
 /// Keeps `choice` in `store`, for the next visit.
-// The profile's Appearance tab is its first caller (M4.6 Task 10). `expect`
-// complains once the function is used, so this line cannot be forgotten.
-#[cfg_attr(not(test), expect(dead_code))]
-pub fn save_choice(store: &mut impl Store, choice: Choice) -> Result<(), StorageError> {
+fn save_choice(store: &mut impl Store, choice: Choice) -> Result<(), StorageError> {
     store.set(KEY, choice.word())
+}
+
+/// The player picked `picked`: it shows at once through `shown`, then goes to
+/// `store`. An error says it will not last after this visit.
+pub fn choose<S: Store>(
+    shown: RwSignal<Choice>,
+    picked: Choice,
+    store: &mut Result<S, StorageError>,
+) -> Result<(), StorageError> {
+    shown.set(picked);
+    // Book ch. 9 (`?`): storage that did not open ends here, with its error.
+    // `as_mut` borrows what is inside the `Result` instead of moving it out.
+    let store = store.as_mut().map_err(|error| *error)?;
+    save_choice(store, picked)
+}
+
+/// The choice that counts for who is on the page. Only an account can change
+/// it, so whoever has none (a guest, the entry screen) follows the sky and is
+/// never left with the look of an account that signed out here.
+pub fn choice_for(no_account: bool, saved: Choice) -> Choice {
+    if no_account { Choice::Auto } else { saved }
 }
 
 /// The choice kept in this browser.
@@ -115,6 +136,8 @@ pub fn show(theme: Theme) {
 mod tests {
     use std::collections::BTreeMap;
     use std::path::Path;
+
+    use leptos::prelude::{GetUntracked, Owner};
 
     use super::*;
     use crate::render::life::top::Fade;
@@ -150,6 +173,41 @@ mod tests {
             assert_eq!(save_choice(&mut store, choice), Ok(()));
             assert!(store.values.contains_key("lambdaria.theme.v1"));
             assert_eq!(read_choice(Ok(store)), choice);
+        }
+    }
+
+    #[test]
+    fn theme_choice_applies_and_is_saved() {
+        let owner = Owner::new();
+        owner.set();
+        let shown = RwSignal::new(Choice::Auto);
+        let mut store = Ok(Memory::default());
+        for (picked, by_day) in [
+            (Choice::Night, Theme::Night),
+            (Choice::Light, Theme::Light),
+            (Choice::Auto, Theme::Light),
+        ] {
+            assert_eq!(choose(shown, picked, &mut store), Ok(()));
+            assert_eq!(theme_for(shown.get_untracked(), false), by_day);
+            let kept = store.as_ref().map(|s: &Memory| s.values[KEY].clone());
+            assert_eq!(kept.as_deref(), Ok(picked.word()));
+        }
+        // Nothing can be kept: it still shows, and the caller is told.
+        for (mut broken, error) in [
+            (Ok(Broken), StorageError::Write),
+            (Err(StorageError::Unavailable), StorageError::Unavailable),
+        ] {
+            shown.set(Choice::Auto);
+            assert_eq!(choose(shown, Choice::Night, &mut broken), Err(error));
+            assert_eq!(shown.get_untracked(), Choice::Night);
+        }
+    }
+
+    #[test]
+    fn without_an_account_the_sky_decides() {
+        for saved in Choice::ALL {
+            assert_eq!(choice_for(true, saved), Choice::Auto);
+            assert_eq!(choice_for(false, saved), saved);
         }
     }
 
@@ -272,6 +330,7 @@ mod tests {
         ("title", &["bg", "bg-2"]),
         ("link", &["bg", "bg-2"]),
         ("on-pri", &["pri", "pri-hover", "pri-press"]),
+        ("on-avatar", &["avatar"]),
         (
             "teal-text",
             &["teal-bg", "bg", "bg-2", "bg-hover", "ok-bg", "danger-bg"],

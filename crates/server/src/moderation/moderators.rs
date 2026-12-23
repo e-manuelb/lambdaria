@@ -7,8 +7,7 @@
 //! removal or refused.
 
 use lambdaria_shared::moderation::{Appointment, ModAction, ModeratorView, Role};
-use sqlx::PgPool;
-use sqlx::postgres::PgTransaction;
+use sqlx::postgres::{PgExecutor, PgTransaction};
 
 use super::history::{self, Action, secs};
 use super::reports::lock_accounts;
@@ -23,7 +22,7 @@ use crate::safety::Handle;
 const MAX_LOGIN: usize = 39;
 
 /// Every moderator, the first appointed first.
-pub(super) async fn list(pool: &PgPool) -> Result<Vec<ModeratorView>, sqlx::Error> {
+pub(super) async fn list(db: impl PgExecutor<'_>) -> Result<Vec<ModeratorView>, sqlx::Error> {
     // The handle settles the order of two appointed at the same moment.
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT m.handle::text, COALESCE(a.display_name, ''),
@@ -31,7 +30,7 @@ pub(super) async fn list(pool: &PgPool) -> Result<Vec<ModeratorView>, sqlx::Erro
          FROM moderators m JOIN accounts a ON a.id = m.account_id
          ORDER BY m.created_at, m.handle",
     )
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
@@ -58,7 +57,7 @@ pub(super) async fn appoint(
     // without a lock, and again with one: the account may have been deleted,
     // or signed in after a rename, while this waited.
     let target = account_named(tx, &login).await?;
-    lock_accounts(tx, owners, actor, Some(target)).await?;
+    lock_accounts(tx, owners, actor, [Some(target)]).await?;
     if account_named(tx, &login).await? != target {
         // The login passed from one account to another during this request.
         return Err(ModError::AmbiguousLogin);
@@ -167,7 +166,7 @@ pub(super) async fn remove(
             .fetch_optional(&mut **tx)
             .await?;
     let account = account.ok_or(ModError::NotFound)?;
-    lock_accounts(tx, owners, actor, Some(account)).await?;
+    lock_accounts(tx, owners, actor, [Some(account)]).await?;
     // By the handle and not the account: whoever was removed and appointed
     // again meanwhile has another one, and stays.
     let removed = sqlx::query("DELETE FROM moderators WHERE handle = $1::uuid")

@@ -141,12 +141,9 @@ const KEYS: &[&str] = &[
     "account-via-github",
     "account-export",
     "account-export-hint",
-    "account-hidden-title",
     "account-hidden-loading",
-    "account-hidden-empty",
-    "account-kind-mute",
-    "account-kind-block",
     "account-undo-mute",
+    "account-undo-mute-name",
     "account-undo-block",
     "account-no-name",
     "account-sign-out",
@@ -163,7 +160,8 @@ const KEYS: &[&str] = &[
     "delete-confirm",
     "account-deleting",
     "account-error-list",
-    "account-error-undo",
+    "account-error-unmute",
+    "account-error-unblock",
     "account-error-sign-out",
     "account-error-delete",
     "signed-out-by-you",
@@ -443,6 +441,29 @@ const KEYS: &[&str] = &[
     "oncall-go-project",
     // Build mode on the profile (M4.6 Task 7).
     "insignia-incident-untitled",
+    "profile-build-xp-short",
+    "profile-build-repo-hidden",
+    // The profile (M4.6 Task 10).
+    "profile-tab-you",
+    "profile-tab-look",
+    "profile-tab-safety",
+    "profile-tab-data",
+    "profile-path",
+    "profile-path-line",
+    "profile-path-failed",
+    "profile-workshop-line",
+    "profile-insignias",
+    "profile-muted",
+    "profile-muted-empty",
+    "profile-blocked",
+    "profile-blocked-empty",
+    "profile-blocked-note",
+    "theme-title",
+    "theme-auto",
+    "theme-light",
+    "theme-night",
+    "theme-hint",
+    "theme-not-kept",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -689,14 +710,13 @@ mod tests {
             .map(|error| Notice::Login(error).key()),
         );
         needed.extend([Notice::Expired, Notice::SignedOut, Notice::Deleted].map(Notice::key));
-        // The account menu's kinds, undo buttons and delete list (M2
-        // Task 18).
+        // The profile's undo buttons and delete list (M2 Task 18).
         {
             use crate::api::HiddenKind;
-            use crate::ui::account_menu::{DELETE_ITEMS, kind_key, undo_keys};
+            use crate::ui::profile::{DELETE_ITEMS, undo_keys};
             for kind in [HiddenKind::Mute, HiddenKind::Block] {
                 let (short, long) = undo_keys(kind);
-                needed.extend([kind_key(kind), short, long]);
+                needed.extend([short, long]);
             }
             needed.extend(DELETE_ITEMS);
         }

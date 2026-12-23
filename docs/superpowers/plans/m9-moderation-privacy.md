@@ -17,7 +17,7 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 | 3. Ban lengths | The recommendation | Decided |
 | 4. What a banned player keeps | The recommendation | Decided |
 | 5. Delete and sign up again | The recommendation | Decided |
-| 6. How long reports are kept | The recommendation | Decided; one open gap in ADR 048 |
+| 6. How long reports are kept | The recommendation | Decided; the gap in ADR 048 is closed by ADR 054 |
 | 7. What the reporter hears | The recommendation | Decided |
 | 8. Players aged 16 and 17 | None yet. Recommendation: minimum age 18 at launch. Staging stays 16+, where only invited people sign in | Open; the owner decides before M10 |
 | 9. Paying a lawyer | No lawyer and no spending on legal review; short, generic texts | Decided by the owner on 2026-12-22 |
@@ -92,6 +92,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 | 048 · Moderation evidence and retention | The table of question 6; the ban mark of question 5; what the export shows and hides; child safety reports can be held for the authorities. Amends ADRs 027 and 028. |
 | 049 · Accepting new terms | An account whose `terms_version` is not the current one plays as a guest until it accepts, the same path as an unfinished profile. The privacy policy is announced, not accepted. |
 | 050 · Question reports | A report about a question is sent over the WebSocket, only for a question the connection judged. It stores ids, variant, language, quiz digest, time, category and text, never an answer. The panel shows no question text, because the assessment is private (ADR 004). |
+| 054 · Held reports | A held report's content is encrypted in a table of its own, with a key from the server's settings, and stays until the owner releases it, whoever deletes their account. |
 
 ## Global Constraints
 
@@ -301,11 +302,11 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Two PRs:** 7A has everything below except hold and release, and does not touch `docs/legal/`. 7B has hold and release, the purge that skips a held report, and the policy's line; it starts after Task 21A.
 
-**Held reports (7B), decided by the owner on 2026-12-22:** a held report stays until the owner releases it, even if an account in it is deleted. Its content is encrypted, with the key outside the database and the repository, and it loses the link to the deleted account. Only the owner opens it. 7B records this in an ADR, which closes the gap in ADR 048.
+**Held reports (7B), decided by the owner on 2026-12-22:** a held report stays until the owner releases it, even if an account in it is deleted. Its content is encrypted, with the key outside the database and the repository, and it loses the link to the deleted account. Only the owner opens it. ADR 054 records it and closes the gap in ADR 048.
 
 **Files (7A):** create `crates/server/src/moderation/{history,reports,routes}.rs`, `crates/server/tests/it/moderation.rs`, `crates/server/tests/logs/moderation_logs.rs`; modify `lib.rs`, `ws.rs`, `build/routes.rs`.
 
-**Files (7B):** modify `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`.
+**Files (7B):** see Task 7B.
 
 **Merge:** 7B touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
@@ -346,15 +347,15 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 ### Task 7B: Holding a report (server, policy)
 
-**Not visual:** QA only. Starts after Task 7A and the owner's answer to the open gap. Task 14 waits for it, to merge, and so do Tasks 15 and 16, which come after 14 in the client line.
+**Not visual:** QA only. Starts after Task 7A. Task 14 waits for it, to merge, and so do Tasks 15 and 16, which come after 14 in the client line.
 
-**Open gap:** a held report when the reporter deletes their account (ADR 048). The owner must settle it before this task.
+**Decided by the owner on 2026-12-22** (see "Held reports" in Task 7A), and settled in detail by ADR 054.
 
-**Files:** modify `crates/server/src/moderation/{reports,routes}.rs`, `chat.rs` (the purge), `docs/legal/privacy.{en,pt}.md`; tests in `tests/it/moderation.rs`.
+**Files:** create `crates/server/src/moderation/{holding,seal}.rs`, migration `0020_held_reports.sql`, `tests/it/moderation/holding.rs`; modify `crates/server/src/moderation/{reports,routes}.rs`, `chat.rs` (the purge), `privacy.rs` (the export), `config.rs`, the deploy workflow, `docs/deploy.md`, `docs/legal/privacy.{en,pt}.md`.
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
-**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety). In this same PR, today's purge learns to skip a held report, and section 6 of the policy gains one sentence that says so. The policy also gains the line about Task 13's appeals (see Global Constraints).
+**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety), encrypted with a key from the server's settings. `GET /mod/reports/held?after=<id>` lists the held ones for the owner, 30 at a time and without content; `GET /mod/reports/{id}` opens one. To a moderator a held report does not exist. In this same PR, today's purge learns to skip a held report, and the policy's line on reports says so. The policy also gains the line about Task 13's appeals (see Global Constraints).
 
 - [ ] **Step 1: Failing tests.** `held_report_is_not_purged`, `only_the_owner_holds_and_releases`.
 - [ ] **Step 2: Implement.**
@@ -569,7 +570,7 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 
 **Behavior:**
 - One hourly job that runs a list of rules, one per table, each period a named constant: chat 30 days; reports and history as in ADR 048; expired sessions; ban marks; `account_deletions` after 30 days, the life of a backup. A held report is skipped until the owner releases it.
-- The reporter's deletion still erases their reports (ADR 028), and the sanction stays with its rule and message.
+- The reporter's deletion still erases their reports (ADR 028), except the sealed copy of a held one (ADR 054), and the sanction stays with its rule and message.
 - **The policy's periods change in this same PR**, so text and code never disagree on `main`.
 - **Restoring a backup brings deleted people back.** `privacy::delete` writes the account's number, and nothing else, to `account_deletions`. The restore steps in `docs/deploy.md` gain: read that table from the damaged database if it still opens; restore; delete those accounts again with one script; run the retention job; only then open the game. If the old database cannot be read, the site says from which date deletions must be asked again.
 
