@@ -237,6 +237,80 @@ deps first, changed lock: 3 of 4
 23 = "RUN doesn't look at files: only at the command text and the layer below."
 ```
 
+```go name=layers.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// a Dockerfile instruction and what it reads
+type Step struct{ text, reads string }
+
+func build(name string, df []Step, changed string) {
+	rebuilt := 0
+	var out strings.Builder
+	cache := true
+	for _, p := range df {
+		// cache lost: every layer above rebuilds
+		cache = cache && !strings.Contains(p.reads, changed)
+		mark := "  CACHE "
+		if !cache {
+			rebuilt++
+			mark = "  REDO  "
+		}
+		out.WriteString(mark + p.text + "\n")
+	}
+	fmt.Printf("%s, changed %s: %d of %d\n",
+		name, changed, rebuilt, len(df))
+	fmt.Print(out.String())
+}
+
+func main() {
+	allAtOnce := []Step{
+		{"FROM golang:1.27", "base"},
+		{"COPY . .", "gomod src"},
+		{"RUN go build -o /app .", ""},
+	}
+	layers := []Step{
+		{"FROM golang:1.27", "base"},
+		{"COPY go.mod go.sum ./", "gomod"},
+		{"RUN go mod download", ""},
+		{"COPY . .", "gomod src"},
+		{"RUN go build -o /app .", ""},
+	}
+	build("COPY . . first", allAtOnce, "src")
+	build("modules first", layers, "src")
+	build("modules first", layers, "gomod")
+}
+```
+
+```output
+COPY . . first, changed src: 2 of 3
+  CACHE FROM golang:1.27
+  REDO  COPY . .
+  REDO  RUN go build -o /app .
+modules first, changed src: 2 of 5
+  CACHE FROM golang:1.27
+  CACHE COPY go.mod go.sum ./
+  CACHE RUN go mod download
+  REDO  COPY . .
+  REDO  RUN go build -o /app .
+modules first, changed gomod: 4 of 5
+  CACHE FROM golang:1.27
+  REDO  COPY go.mod go.sum ./
+  REDO  RUN go mod download
+  REDO  COPY . .
+  REDO  RUN go build -o /app .
+```
+
+```notes
+17 = "Lose the cache once and you lose it for everything above, even layers with identical content."
+39 = "RUN doesn't look at files: only at the command and what comes before it."
+31 = "With multi-stage, only the binary goes to the final image; with `CGO_ENABLED=0` it is static and runs even on `scratch`."
+```
+
 ## Dockerfile
 
 {{quiz:c2-trap-1}}
@@ -401,6 +475,98 @@ for workers in (2, 5, 29):
 ## incidente-oom.log
 
 {{quiz:c3-incident-2}}
+
+# Go inside the limit {track=go}
+
+- Go has no maximum heap: with GOGC=100 the heap reaches about twice the live memory before a collection.
+- GOMEMLIMIT is a soft ceiling: the runtime does not take it from the cgroup, and it cannot free live memory.
+- With go 1.25 or later in go.mod, GOMAXPROCS follows the CPU quota; NumCPU does not.
+- OOMKilled, exit 137, is the kernel with SIGKILL: no panic and no stack.
+
+## ideia.md
+
+```md
+# Ask how much fits in the room
+Go has no ceiling like the JVM's maximum heap.
+The **GC** (Garbage Collector) runs as the heap grows: with the default `GOGC=100`, the target is about twice what is live.
+`GOMEMLIMIT` (e.g. `900MiB`) makes the GC run before the value is passed. It is a target, not a wall.
+It counts the runtime's memory, not the binary or what C code allocates: leave room.
+`GOMAXPROCS` is how many threads run Go code at once. With `go 1.25` or later in `go.mod`, the default follows the quota: rounded up, at least 2 on a node with 2 cores or more.
+```
+
+```notes
+3 = "`GOGC` is how much the heap may grow, in %, before the next collection: lower spends more CPU on GC."
+4 = "The runtime does not read the cgroup memory limit: without `GOMEMLIMIT` there is no ceiling."
+6 = "`runtime.NumCPU()` counts the cores the process may use, ignoring the quota."
+```
+
+```panel
+kind = "table"
+title = "Measured on Go 1.27, 14-core host"
+caption = "Set `GOMEMLIMIT` in the Deployment, below the container limit."
+header = ["What", "Result"]
+rows = [
+  ["`runtime.NumCPU()` with `--cpus=2`", "14"],
+  ["`GOMAXPROCS` with `--cpus=2`", "2"],
+  ["`GOMAXPROCS` with `--cpus=0.5`", "2"],
+  ["300 MiB live, `-m 100m`, `GOMEMLIMIT=80MiB`", "exit 137"],
+]
+```
+
+## fits.go
+
+```go
+package main
+
+import "fmt"
+
+const limit = 1024 // MiB, the container limit
+
+// simplified model: with GOGC=100 the heap reaches about
+// twice the live data before the next collection
+func peak(live, gomemlimit int) int {
+	target := 2 * live
+	if gomemlimit > 0 { // 0 = no GOMEMLIMIT
+		target = min(target, gomemlimit)
+	}
+	return max(target, live) // live data cannot be freed
+}
+
+func main() {
+	for _, c := range []struct{ live, gomemlimit int }{
+		{300, 0}, {700, 0}, {700, 920}, {1100, 920},
+	} {
+		p := peak(c.live, c.gomemlimit)
+		fmt.Printf("live %d, GOMEMLIMIT %d: peak %d\n",
+			c.live, c.gomemlimit, p)
+		if p > limit {
+			fmt.Println("    over the limit: OOMKilled")
+		} else {
+			fmt.Printf("    fits, %d MiB to spare\n", limit-p)
+		}
+	}
+}
+```
+
+```output
+live 300, GOMEMLIMIT 0: peak 600
+    fits, 424 MiB to spare
+live 700, GOMEMLIMIT 0: peak 1400
+    over the limit: OOMKilled
+live 700, GOMEMLIMIT 920: peak 920
+    fits, 104 MiB to spare
+live 1100, GOMEMLIMIT 920: peak 1100
+    over the limit: OOMKilled
+```
+
+```notes
+10 = "With `GOGC=100`, the GC lets the heap reach close to twice what is live."
+14 = "`GOMEMLIMIT` cannot free what the program still uses."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-3}}
 
 # Disposable and stateless
 

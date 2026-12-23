@@ -210,7 +210,7 @@ import (
 
 type gateway interface{ Autorizar(centavos int64) string }
 
-// duble: devolve o combinado; senao, ""
+// dublê: devolve o combinado; senão, ""
 type duble map[int64]string
 
 func (d duble) Autorizar(centavos int64) string { return d[centavos] }
@@ -229,7 +229,7 @@ func TestCobrar(t *testing.T) {
 		centavos int64
 		quer     string
 	}{
-		// cada linha monta o proprio cenario
+		// cada linha monta o próprio cenário
 		{"autoriza 1990", duble{1990: "AUT-7"}, 1990, "AUT-7"},
 		{"roteiro esquecido", duble{}, 500, "AUT-1"},
 	}

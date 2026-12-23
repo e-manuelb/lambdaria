@@ -190,7 +190,7 @@ import (
 	"fmt"
 )
 
-// nome = SHA-1 de "tipo tamanho\0conteudo"
+// nome = SHA-1 de "tipo tamanho\0conteúdo"
 func nomeDoObjeto(tipo string, corpo []byte) [sha1.Size]byte {
 	cabecalho := fmt.Sprintf("%s %d\x00", tipo, len(corpo))
 	return sha1.Sum(append([]byte(cabecalho), corpo...))
@@ -209,7 +209,7 @@ func commit(tree, pai, msg string) string {
 
 func main() {
 	blob := nomeDoObjeto("blob", []byte("Cobrança via Pix\n"))
-	// na tree: os 20 bytes binarios, nao em hexadecimal
+	// na tree: os 20 bytes binários, não em hexadecimal
 	entrada := append([]byte("100644 README.md\x00"), blob[:]...)
 	tree := fmt.Sprintf("%x", nomeDoObjeto("tree", entrada))
 	raiz := commit(tree, "", "Primeiro commit")
@@ -528,13 +528,13 @@ var (
 func mescla(b, n, d string) string {
 	switch {
 	case n == d && n == b:
-		return n + " (ninguem mexeu)"
+		return n + " (ninguém mexeu)"
 	case n == d:
 		return n + " (os dois, igual)"
 	case n == b:
-		return d + " (so eles)"
+		return d + " (só eles)"
 	case d == b:
-		return n + " (so nos)"
+		return n + " (só nós)"
 	}
 	return "CONFLITO"
 }
@@ -547,9 +547,9 @@ func main() {
 ```
 
 ```output
-port=8080 (ninguem mexeu)
-pool=20 (so nos)
-log=DEBUG (so eles)
+port=8080 (ninguém mexeu)
+pool=20 (só nós)
+log=DEBUG (só eles)
 retry=5 (os dois, igual)
 timeout=CONFLITO
 ```

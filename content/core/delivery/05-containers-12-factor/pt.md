@@ -237,6 +237,80 @@ dependências antes, mudou lock: 3 de 4
 23 = "RUN não olha arquivos: só o texto do comando e a camada de baixo."
 ```
 
+```go name=camadas.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// instrução do Dockerfile e o que ela lê
+type Passo struct{ texto, le string }
+
+func build(nome string, df []Passo, mudou string) {
+	refeitas := 0
+	var saida strings.Builder
+	cache := true
+	for _, p := range df {
+		// perdeu o cache: as de cima refazem
+		cache = cache && !strings.Contains(p.le, mudou)
+		marca := "  CACHE "
+		if !cache {
+			refeitas++
+			marca = "  REFAZ "
+		}
+		saida.WriteString(marca + p.texto + "\n")
+	}
+	fmt.Printf("%s, mudou %s: %d de %d\n",
+		nome, mudou, refeitas, len(df))
+	fmt.Print(saida.String())
+}
+
+func main() {
+	tudoJunto := []Passo{
+		{"FROM golang:1.27", "base"},
+		{"COPY . .", "gomod src"},
+		{"RUN go build -o /app .", ""},
+	}
+	camadas := []Passo{
+		{"FROM golang:1.27", "base"},
+		{"COPY go.mod go.sum ./", "gomod"},
+		{"RUN go mod download", ""},
+		{"COPY . .", "gomod src"},
+		{"RUN go build -o /app .", ""},
+	}
+	build("COPY . . primeiro", tudoJunto, "src")
+	build("módulos antes", camadas, "src")
+	build("módulos antes", camadas, "gomod")
+}
+```
+
+```output
+COPY . . primeiro, mudou src: 2 de 3
+  CACHE FROM golang:1.27
+  REFAZ COPY . .
+  REFAZ RUN go build -o /app .
+módulos antes, mudou src: 2 de 5
+  CACHE FROM golang:1.27
+  CACHE COPY go.mod go.sum ./
+  CACHE RUN go mod download
+  REFAZ COPY . .
+  REFAZ RUN go build -o /app .
+módulos antes, mudou gomod: 4 de 5
+  CACHE FROM golang:1.27
+  REFAZ COPY go.mod go.sum ./
+  REFAZ RUN go mod download
+  REFAZ COPY . .
+  REFAZ RUN go build -o /app .
+```
+
+```notes
+17 = "Perdeu o cache uma vez, perdeu para todas as de cima, mesmo as de conteúdo igual."
+39 = "RUN não olha arquivos: só o comando e o que vem antes dele."
+31 = "No multi-stage, só o binário segue para a imagem final; com `CGO_ENABLED=0` ele é estático e roda até em `scratch`."
+```
+
 ## Dockerfile
 
 {{quiz:c2-trap-1}}
@@ -401,6 +475,98 @@ for workers in (2, 5, 29):
 ## incidente-oom.log
 
 {{quiz:c3-incident-2}}
+
+# O Go dentro do limite {track=go}
+
+- O Go não tem heap máximo: com GOGC=100 o heap chega a cerca do dobro da memória viva antes da coleta.
+- GOMEMLIMIT é um teto suave: o runtime não o tira do cgroup, e ele não solta memória viva.
+- Com go 1.25 ou mais no go.mod, o GOMAXPROCS segue a cota de CPU; o NumCPU não.
+- OOMKilled, exit 137, é o kernel com SIGKILL: sem panic nem stack.
+
+## ideia.md
+
+```md
+# Pergunte quanto cabe no quarto
+O Go não tem um teto como o heap máximo da JVM.
+O **GC** (Garbage Collector, Coletor de Lixo) roda quando o heap cresce: com o padrão `GOGC=100`, o alvo é cerca do dobro do que está vivo.
+`GOMEMLIMIT` (ex.: `900MiB`) faz o GC rodar antes de passar do valor. É um alvo, não uma barreira.
+Ele conta a memória do runtime, não o binário nem o que código C aloca: deixe folga.
+O `GOMAXPROCS` é quantas threads rodam código Go ao mesmo tempo. Com `go 1.25` ou mais no `go.mod`, o padrão segue a cota: arredonda para cima, mínimo 2 num nó com 2 núcleos ou mais.
+```
+
+```notes
+3 = "`GOGC` é quanto o heap pode crescer, em %, antes da próxima coleta: menor gasta mais CPU em GC."
+4 = "O runtime não lê o limite de memória do cgroup: sem `GOMEMLIMIT`, não há teto."
+6 = "O `runtime.NumCPU()` conta os núcleos que o processo pode usar, sem olhar a cota."
+```
+
+```panel
+kind = "table"
+title = "Medido no Go 1.27, host de 14 núcleos"
+caption = "Defina `GOMEMLIMIT` no Deployment, abaixo do limite do contêiner."
+header = ["O que", "Resultado"]
+rows = [
+  ["`runtime.NumCPU()` com `--cpus=2`", "14"],
+  ["`GOMAXPROCS` com `--cpus=2`", "2"],
+  ["`GOMAXPROCS` com `--cpus=0.5`", "2"],
+  ["300 MiB vivos, `-m 100m`, `GOMEMLIMIT=80MiB`", "exit 137"],
+]
+```
+
+## cabe.go
+
+```go
+package main
+
+import "fmt"
+
+const limite = 1024 // MiB, do contêiner
+
+// modelo simplificado: com GOGC=100 o heap vai a cerca
+// do dobro do vivo antes da próxima coleta
+func pico(vivo, gomemlimit int) int {
+	alvo := 2 * vivo
+	if gomemlimit > 0 { // 0 = sem GOMEMLIMIT
+		alvo = min(alvo, gomemlimit)
+	}
+	return max(alvo, vivo) // o que está vivo não sai
+}
+
+func main() {
+	for _, c := range []struct{ vivo, gomemlimit int }{
+		{300, 0}, {700, 0}, {700, 920}, {1100, 920},
+	} {
+		p := pico(c.vivo, c.gomemlimit)
+		fmt.Printf("vivo %d, GOMEMLIMIT %d: pico %d\n",
+			c.vivo, c.gomemlimit, p)
+		if p > limite {
+			fmt.Println("    passa do limite: OOMKilled")
+		} else {
+			fmt.Printf("    cabe, sobram %d MiB\n", limite-p)
+		}
+	}
+}
+```
+
+```output
+vivo 300, GOMEMLIMIT 0: pico 600
+    cabe, sobram 424 MiB
+vivo 700, GOMEMLIMIT 0: pico 1400
+    passa do limite: OOMKilled
+vivo 700, GOMEMLIMIT 920: pico 920
+    cabe, sobram 104 MiB
+vivo 1100, GOMEMLIMIT 920: pico 1100
+    passa do limite: OOMKilled
+```
+
+```notes
+10 = "Com `GOGC=100`, o GC deixa o heap chegar a perto do dobro do que está vivo."
+14 = "O `GOMEMLIMIT` não solta o que o programa ainda usa."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-3}}
 
 # Descartável e sem estado
 
