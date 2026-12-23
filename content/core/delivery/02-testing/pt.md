@@ -258,7 +258,7 @@ FAIL
 ```
 
 ```notes
-1 = "`go test` gera um binário por pacote; `-count=n` roda cada teste n vezes."
+1 = "`go test` gera um binário de teste por pacote."
 13 = "Chave ausente dá o valor zero: o dublê responde \"\", sem erro."
 22 = "Com `TestMain(m)`, este teste só roda se ele chamar `m.Run()`."
 31 = "A cobrança repassou o \"\": o erro só aparece no assert, longe do mapa vazio."
@@ -463,7 +463,7 @@ vermelho: duplicate key value violates unique constraint "chave_pix_valor_key"
 - Repositório: um PostgreSQL real, URL vinda do ambiente.
 - O teste faz rollback da transação no fim.
 - As migrations rodam lá também.
-- `go test -p n` define quantos binários de pacote rodam ao mesmo tempo.
+- Cada pacote é um binário; vários rodam juntos.
 - `SET CONSTRAINTS` escolhe quando o PostgreSQL confere uma adiável.
 SQLite é ensaiar na sala.
 ```

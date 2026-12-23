@@ -258,7 +258,7 @@ FAIL
 ```
 
 ```notes
-1 = "`go test` builds one binary per package; `-count=n` runs each test n times."
+1 = "`go test` builds one test binary per package."
 13 = "A missing key gives the zero value: the double answers \"\", with no error."
 22 = "With `TestMain(m)`, this test runs only if it calls `m.Run()`."
 31 = "charge passed the \"\" on: the error shows only at the assert, far from the empty map."
@@ -463,7 +463,7 @@ red: duplicate key value violates unique constraint "pix_key_value_key"
 - Repository: a real PostgreSQL, URL from the environment.
 - The test rolls its transaction back at the end.
 - Migrations run there too.
-- `go test -p n` sets how many package binaries run at once.
+- Each package is a binary; several run at once.
 - `SET CONSTRAINTS` picks when PostgreSQL checks a deferrable one.
 SQLite is rehearsing in a classroom.
 ```
