@@ -932,15 +932,14 @@ Worst case: 300 s
 # Who keeps the old IP in a Kotlin service
 - Kotlin resolves names with `InetAddress`, which has its own **cache**.
 - That cache ignores the record's **TTL** (Time To Live): 30 s for hits, 10 s for failures, and `-1` is forever.
-- `networkaddress.cache.ttl` is a **security property**: set it before the first lookup.
+- To change the time, set `networkaddress.cache.ttl` before the first lookup.
 - On a miss, `getByName` blocks its thread, even on `Dispatchers.Default`.
 - `Socket.connect` takes an `InetSocketAddress`: host and port.
-- A pool only asks DNS to open a connection.
+- An open connection does not ask DNS again.
 ```
 
 ```notes
-4 = "The security manager, which made it -1, went away in Java 24."
-7 = "An open connection only goes back to DNS when it dies."
+4 = "The security manager, which made it -1, was permanently disabled in Java 24."
 ```
 
 ## dns_cache.kt

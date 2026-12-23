@@ -932,15 +932,14 @@ Pior caso: 300 s
 # Quem guarda o IP velho num serviço Kotlin
 - Kotlin resolve nomes com `InetAddress`, que tem **cache** próprio.
 - Esse cache ignora o **TTL** (Time To Live, tempo de vida) do registro: 30 s para acertos, 10 s para falhas, e `-1` é para sempre.
-- `networkaddress.cache.ttl` é uma **propriedade de segurança**: ponha antes da 1ª consulta.
-- Sem cache, `getByName` bloqueia a thread, mesmo em `Dispatchers.Default`.
+- Para mudar o prazo, defina `networkaddress.cache.ttl` antes da 1ª consulta.
+- Quando o nome não está no cache, `getByName` bloqueia a thread, mesmo em `Dispatchers.Default`.
 - `Socket.connect` recebe um `InetSocketAddress`: host e porta.
-- O pool só consulta o DNS ao abrir conexão.
+- Uma conexão já aberta não consulta o DNS de novo.
 ```
 
 ```notes
-4 = "O security manager, que virava -1, saiu no Java 24."
-7 = "Conexão aberta só volta ao DNS quando morre."
+4 = "O security manager, que virava -1, foi desativado de vez no Java 24."
 ```
 
 ## cache_de_dns.kt
