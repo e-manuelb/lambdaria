@@ -30,6 +30,11 @@ track = "rust"
 name = "temperaturas.rs"
 command = "cargo run --bin temperaturas"
 
+[[chapters.files.variants]]
+track = "python"
+name = "temperaturas.py"
+command = "python3 temperaturas.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -54,6 +59,11 @@ command = "java Histograma.java"
 track = "rust"
 name = "histograma.rs"
 command = "cargo run --bin histograma"
+
+[[chapters.files.variants]]
+track = "python"
+name = "histograma.py"
+command = "python3 histograma.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -86,6 +96,11 @@ track = "rust"
 name = "manutencao.rs"
 command = "cargo run --bin manutencao"
 
+[[chapters.files.variants]]
+track = "python"
+name = "manutencao.py"
+command = "python3 manutencao.py"
+
 [[chapters]]
 index = 4
 
@@ -104,6 +119,11 @@ command = "java Tatames.java"
 track = "rust"
 name = "tatames.rs"
 command = "cargo run --bin tatames"
+
+[[chapters.files.variants]]
+track = "python"
+name = "tatames.py"
+command = "python3 tatames.py"
 
 [[chapters.files]]
 name = "incidente-reserva.log"
@@ -126,6 +146,11 @@ track = "rust"
 name = "span.rs"
 command = "cargo run --bin span"
 
+[[chapters.files.variants]]
+track = "python"
+name = "span.py"
+command = "python3 span.py"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -141,3 +166,8 @@ command = "java Agenda.java"
 track = "rust"
 name = "agenda.rs"
 command = "cargo run --bin agenda"
+
+[[chapters.files.variants]]
+track = "python"
+name = "agenda.py"
+command = "python3 agenda.py"

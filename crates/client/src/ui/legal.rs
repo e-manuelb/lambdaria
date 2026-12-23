@@ -3,7 +3,7 @@
 //! the entry screen, the first-login card and the account menu. "Back"
 //! returns to whatever was under it.
 //!
-//! The texts are the Markdown drafts in `docs/legal/`, compiled into the
+//! The texts are the Markdown files in `docs/legal/`, compiled into the
 //! client. A small parser turns the part of Markdown they use (`#` and `##`
 //! headings, paragraphs, `-` lists, `**bold**` and links) into [`Block`]s,
 //! which the view draws as elements, never as raw HTML. The layout is the
@@ -15,7 +15,7 @@ use crate::i18n::{Lang, t, t_text};
 use crate::ui::Logo;
 
 // `include_str!` (a standard macro) reads the file at compile time, from a
-// path relative to this source file, so the four drafts live in the `.wasm`
+// path relative to this source file, so the four texts live in the `.wasm`
 // and the page needs no download. A missing file fails the build.
 const PRIVACY_PT: &str = include_str!("../../../../docs/legal/privacy.pt.md");
 const PRIVACY_EN: &str = include_str!("../../../../docs/legal/privacy.en.md");
@@ -42,12 +42,12 @@ impl Doc {
         }
     }
 
-    /// The day this page last changed. The drafts carry no date of their
+    /// The day this page last changed. The texts carry no date of their
     /// own, so each page keeps its date here.
     pub fn updated(self) -> (u16, u8, u8) {
         match self {
             Doc::Privacy => PRIVACY_UPDATED,
-            Doc::Terms => UPDATED,
+            Doc::Terms => TERMS_UPDATED,
         }
     }
 
@@ -82,7 +82,7 @@ pub enum Block {
     List(Vec<Vec<Span>>),
 }
 
-/// Parses the Markdown subset the drafts use into blocks.
+/// Parses the Markdown subset the pages use into blocks.
 ///
 /// Lines next to each other make one paragraph; a blank line ends it. A
 /// line starting with `- ` is a list item, and an indented line right
@@ -232,20 +232,18 @@ fn spans_view(spans: Vec<Span>) -> impl IntoView {
         .collect_view()
 }
 
-/// A page cut into the parts the reference lays out apart: the draft
-/// notice (the paragraphs before the title), the title, and the rest.
+/// A page cut into the parts the reference lays out apart: the title, and
+/// the rest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
-    pub notice: Vec<Vec<Span>>,
     pub title: Vec<Span>,
     pub body: Vec<Block>,
 }
 
-/// Cuts `blocks` at the first heading: the paragraphs before it are the
-/// draft notice, the heading is the title, and the rest is the body.
+/// Takes the first heading out of `blocks` as the title; the rest is the
+/// body.
 pub fn split_page(blocks: Vec<Block>) -> Page {
     let mut page = Page {
-        notice: Vec::new(),
         title: Vec::new(),
         body: Vec::new(),
     };
@@ -254,19 +252,18 @@ pub fn split_page(blocks: Vec<Block>) -> Page {
     for block in blocks {
         match block {
             Block::Heading { spans, .. } if page.title.is_empty() => page.title = spans,
-            Block::Paragraph(spans) if page.title.is_empty() => page.notice.push(spans),
             other => page.body.push(other),
         }
     }
     page
 }
 
-/// The day the drafts were first published, as (year, month, day): the
-/// reference's "4 de dezembro de 2026". The terms still carry it.
-pub const UPDATED: (u16, u8, u8) = (2026, 12, 4);
+/// The day the terms last changed, as (year, month, day). A new day here
+/// goes with a new `TERMS_VERSION` in `crates/shared` (ADR 049).
+pub const TERMS_UPDATED: (u16, u8, u8) = (2026, 12, 22);
 
-/// The day the privacy policy last changed (the build mode paragraph).
-pub const PRIVACY_UPDATED: (u16, u8, u8) = (2026, 12, 21);
+/// The day the privacy policy last changed.
+pub const PRIVACY_UPDATED: (u16, u8, u8) = (2026, 12, 22);
 
 /// A date in `lang`'s words: "4 de dezembro de 2026", "December 4, 2026".
 pub fn date_text(lang: Lang, (year, month, day): (u16, u8, u8)) -> String {
@@ -306,18 +303,12 @@ fn blocks_view(blocks: Vec<Block>) -> impl IntoView {
         .collect_view()
 }
 
-/// The page in `lang`: "Back to the game", the title, the date, the draft
-/// notice in its dashed box, and the text.
+/// The page in `lang`: "Back to the game", the title, the date and the
+/// text.
 fn page_view(lang: Lang, doc: Doc, on_close: Callback<()>) -> impl IntoView {
-    let Page {
-        notice,
-        title,
-        body,
-    } = split_page(parse(doc.source(lang)));
-    let notice = notice
-        .into_iter()
-        .map(|spans| view! { <span>{spans_view(spans)}</span> })
-        .collect_view();
+    // Book ch. 5 (destructuring a struct): both fields move out into
+    // variables of the same names.
+    let Page { title, body } = split_page(parse(doc.source(lang)));
     view! {
         <main>
             <button type="button" class="back" on:click=move |_| on_close.run(())>
@@ -332,16 +323,6 @@ fn page_view(lang: Lang, doc: Doc, on_close: Callback<()>) -> impl IntoView {
             <p class="upd">
                 {t_text(lang, "legal-updated", &[("date", &date_text(lang, doc.updated()))])}
             </p>
-            <div class="draft" role="note">
-                // An "i" in a circle.
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="8.5"></circle>
-                    <path d="M12 11v5.5"></path>
-                    <circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"></circle>
-                </svg>
-                <p>{notice}</p>
-            </div>
             {blocks_view(body)}
         </main>
     }
@@ -384,10 +365,9 @@ pub fn LegalPage(lang: RwSignal<Lang>, doc: Doc, on_close: Callback<()>) -> impl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lambdaria_shared::account::TERMS_VERSION;
 
-    const DRAFT: &str = "Draft, not reviewed by a lawyer";
-    const OWNER_EN: &str = "TO BE FILLED BY THE OWNER";
-    const OWNER_PT: &str = "A PREENCHER PELO DONO";
+    const CONTACT: &str = "privacy@lambdaria.dev";
 
     fn text(s: &str) -> Span {
         Span::Text(s.to_string())
@@ -426,19 +406,42 @@ mod tests {
         for doc in Doc::ALL {
             for lang in [Lang::Pt, Lang::En] {
                 let source = doc.source(lang);
-                assert!(!source.trim().is_empty(), "{doc:?} {lang:?} is empty");
-                assert_eq!(source.lines().next(), Some(DRAFT), "{doc:?} {lang:?}");
-                // Each language marks what the owner fills in its own words.
-                let (own, other) = match lang {
-                    Lang::Pt => (OWNER_PT, OWNER_EN),
-                    Lang::En => (OWNER_EN, OWNER_PT),
-                };
-                assert!(source.contains(own), "{doc:?} {lang:?}");
-                assert!(!source.contains(other), "{doc:?} {lang:?}");
+                // The title comes first: no notice above it.
+                assert!(source.starts_with("# "), "{doc:?} {lang:?}");
+                // No draft notice and no blank left to fill, in any language.
+                let lower = source.to_lowercase();
+                for word in [
+                    "draft",
+                    "rascunho",
+                    "lawyer",
+                    "advogado",
+                    "to be filled by the owner",
+                    "a preencher pelo dono",
+                ] {
+                    assert!(!lower.contains(word), "{doc:?} {lang:?}: {word}");
+                }
+                // The contact, and no other e-mail address.
+                assert!(source.contains(CONTACT), "{doc:?} {lang:?}");
+                assert_eq!(
+                    source.matches('@').count(),
+                    source.matches(CONTACT).count(),
+                    "{doc:?} {lang:?}"
+                );
                 assert!(!parse(source).is_empty(), "{doc:?} {lang:?} parses");
             }
         }
         assert_ne!(Doc::Privacy.source(Lang::Pt), Doc::Privacy.source(Lang::En));
+    }
+
+    /// How many items each list of a page has, in order.
+    fn list_sizes(source: &str) -> Vec<usize> {
+        parse(source)
+            .into_iter()
+            .filter_map(|block| match block {
+                Block::List(items) => Some(items.len()),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
@@ -446,20 +449,25 @@ mod tests {
         for doc in Doc::ALL {
             let pt = outline(doc.source(Lang::Pt));
             let en = outline(doc.source(Lang::En));
-            assert!(pt.len() > 5, "{doc:?} has its sections");
             assert_eq!(pt, en, "{doc:?}");
-            // One title, then sections numbered 1, 2, 3...
+            // One title, then any sections numbered 1, 2, 3...
             assert_eq!(pt[0], (1, None), "{doc:?}");
             for (n, heading) in pt[1..].iter().enumerate() {
                 assert_eq!(heading, &(2, Some((n + 1).to_string())), "{doc:?}");
             }
+            // Line for line: a list item in one language has its pair.
+            assert_eq!(
+                list_sizes(doc.source(Lang::Pt)),
+                list_sizes(doc.source(Lang::En)),
+                "{doc:?}"
+            );
         }
     }
 
-    /// Nothing the drafts use falls outside the subset: no `**`, `#` or
+    /// Nothing the pages use falls outside the subset: no `**`, `#` or
     /// link syntax left over as text.
     #[test]
-    fn drafts_use_only_the_supported_markdown() {
+    fn legal_pages_use_only_the_supported_markdown() {
         for doc in Doc::ALL {
             for lang in [Lang::Pt, Lang::En] {
                 let blocks = parse(doc.source(lang));
@@ -479,45 +487,49 @@ mod tests {
     }
 
     #[test]
-    fn page_splits_into_notice_title_and_body() {
-        let page = split_page(parse("Draft\n\nRascunho\n\n# Title\n\nText\n\n## 1. Part"));
-        assert_eq!(
-            page.notice,
-            vec![vec![text("Draft")], vec![text("Rascunho")]]
-        );
+    fn page_splits_into_title_and_body() {
+        let page = split_page(parse("# Title\n\nText\n\n## 1. Part"));
         assert_eq!(page.title, vec![text("Title")]);
         assert_eq!(page.body.len(), 2);
-        // Every draft starts with its notice, then its title.
         for doc in Doc::ALL {
             for lang in [Lang::Pt, Lang::En] {
                 let page = split_page(parse(doc.source(lang)));
-                assert_eq!(page.notice[0], vec![text(DRAFT)], "{doc:?} {lang:?}");
                 assert!(!page.title.is_empty(), "{doc:?} {lang:?}");
+                assert!(!page.body.is_empty(), "{doc:?} {lang:?}");
             }
         }
     }
 
     #[test]
     fn each_page_has_its_own_date() {
-        assert_eq!(Doc::Privacy.updated(), (2026, 12, 21));
-        assert_eq!(Doc::Terms.updated(), (2026, 12, 4));
+        assert_eq!(Doc::Privacy.updated(), (2026, 12, 22));
+        assert_eq!(Doc::Terms.updated(), (2026, 12, 22));
         assert_eq!(
             date_text(Lang::En, Doc::Privacy.updated()),
-            "December 21, 2026"
+            "December 22, 2026"
         );
+    }
+
+    /// ADR 049: a changed text of the terms raises `TERMS_VERSION`, which
+    /// is the day of the change.
+    #[test]
+    fn terms_version_is_the_date_of_the_terms() {
+        let (year, month, day) = Doc::Terms.updated();
+        assert_eq!(TERMS_VERSION, format!("{year}-{month:02}-{day:02}"));
     }
 
     #[test]
     fn update_date_per_language() {
-        assert_eq!(date_text(Lang::Pt, UPDATED), "4 de dezembro de 2026");
-        assert_eq!(date_text(Lang::En, UPDATED), "December 4, 2026");
+        let date = Doc::Terms.updated();
+        assert_eq!(date_text(Lang::Pt, date), "22 de dezembro de 2026");
+        assert_eq!(date_text(Lang::En, date), "December 22, 2026");
         assert_eq!(
             t_text(
                 Lang::Pt,
                 "legal-updated",
-                &[("date", &date_text(Lang::Pt, UPDATED))]
+                &[("date", &date_text(Lang::Pt, date))]
             ),
-            "Última atualização: 4 de dezembro de 2026"
+            "Última atualização: 22 de dezembro de 2026"
         );
         assert_eq!(t(Lang::Pt, "legal-back"), "Voltar ao jogo");
     }

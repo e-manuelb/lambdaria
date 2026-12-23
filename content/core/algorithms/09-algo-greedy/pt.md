@@ -240,6 +240,48 @@ troco 6: guloso [4 1 1], minimo 2
 40 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
 ```
 
+```typescript name=troco.ts
+function guloso(valor: number, moedas: number[]): number[] {
+  let falta = valor;
+  return moedas.flatMap((moeda) => { // da maior p/ a menor
+    const quantas = Math.floor(falta / moeda);
+    falta %= moeda;
+    return Array<number>(quantas).fill(moeda);
+  });
+}
+
+// gabarito: menor[v] = menos moedas para v
+function minimo(valor: number, moedas: number[]): number {
+  const menor = [0];
+  for (let v = 1; v <= valor; v++) {
+    const cabem = moedas.filter((m) => m <= v);
+    menor.push(1 + Math.min(...cabem.map((m) => menor[v - m]!)));
+  }
+  return menor[valor]!;
+}
+
+function testar(valor: number, moedas: number[]): void {
+  const dadas = guloso(valor, moedas).join("+");
+  console.log(
+    `troco ${valor}: guloso ${dadas}, minimo ${minimo(valor, moedas)}`,
+  );
+}
+
+testar(90, [100, 50, 25, 10, 5, 1]);
+testar(6, [4, 3, 1]);
+```
+
+```output
+troco 90: guloso 50+25+10+5, minimo 4
+troco 6: guloso 4+1+1, minimo 2
+```
+
+```notes
+3 = "As moedas precisam vir da maior para a menor; cada uma entra de uma vez, quantas couberem."
+13 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+28 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
 # A regra certa e a prova
 
 - Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
@@ -503,6 +545,53 @@ Armadilha 2: fim 3, inicio 3, curta 2
 ```notes
 17 = "A ordenação domina: O(n log n) comparações. O laço depois é O(n)."
 22 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
+```
+
+```typescript name=agenda.ts
+type Aula = { nome: string; inicio: number; fim: number };
+type Regra = (aula: Aula) => number;
+
+function agendar(aulas: Aula[], regra: Regra): number {
+  const ordem = aulas.toSorted((a, b) => regra(a) - regra(b));
+  let livreDesde = 0;
+  return ordem.filter(({ inicio, fim }) => {
+    if (inicio < livreDesde) return false;
+    livreDesde = fim;
+    return true;
+  }).length;
+}
+
+function testar(titulo: string, aulas: Aula[]): void {
+  const fim = agendar(aulas, (a) => a.fim);
+  const ini = agendar(aulas, (a) => a.inicio);
+  const curta = agendar(aulas, (a) => a.fim - a.inicio);
+  console.log(`${titulo}: fim ${fim}, inicio ${ini}, curta ${curta}`);
+}
+
+// minutos desde 0h: 8h = 480, 8h30 = 510
+testar("Armadilha 1", [
+  { nome: "Palestra", inicio: 480, fim: 780 },
+  { nome: "Quimica", inicio: 510, fim: 570 },
+  { nome: "Fisica", inicio: 570, fim: 630 },
+  { nome: "Historia", inicio: 630, fim: 690 },
+  { nome: "Geografia", inicio: 690, fim: 750 },
+]);
+testar("Armadilha 2", [
+  { nome: "Biologia", inicio: 480, fim: 660 },
+  { nome: "Reuniao", inicio: 630, fim: 690 },
+  { nome: "Filosofia", inicio: 660, fim: 840 },
+  { nome: "Redacao", inicio: 840, fim: 900 },
+]);
+```
+
+```output
+Armadilha 1: fim 4, inicio 1, curta 4
+Armadilha 2: fim 3, inicio 3, curta 2
+```
+
+```notes
+5 = "A ordenação domina: O(n log n). O filtro depois é O(n)."
+8 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 
 ```panel
