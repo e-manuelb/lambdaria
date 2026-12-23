@@ -177,6 +177,33 @@ pop  fact(3) = 6
 9 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
 ```
 
+```typescript name=call-stack.ts
+function fact(x: number, indent: string): number {
+  console.log(`${indent}push fact(${x})`);
+  const r = x === 1
+    ? 1
+    : x * fact(x - 1, `${indent}  `);
+  console.log(`${indent}pop  fact(${x}) = ${r}`);
+  return r;
+}
+
+fact(3, "");
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+4 = "Base case: answers without calling anyone."
+5 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -539,6 +566,82 @@ explicit stack: 100000
 39 = "1 GB, the default."
 ```
 
+# The stack runs out {track=js-ts}
+
+- Too many frames throw `RangeError`, which you can catch.
+- Recursion only for small, bounded depth; otherwise, a loop.
+- With an array as a stack, I use the heap, which is bigger.
+
+## ideia.md
+
+```md
+# The stack runs out
+- Each JavaScript thread has one stack, of limited size (`--stack-size`).
+- Past it: **RangeError**. Bigger frames, fewer levels.
+- V8 doesn't eliminate tail calls: each level is a frame.
+- An `async` function runs on the same stack as any other until its first wait.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with an array"],
+  ["nested third-party data", "unbounded", "loop"],
+]
+```
+
+## incidente-emails.log
+
+{{quiz:c2-incident-5}}
+
+## nested-sum.ts
+
+```typescript
+type Nested = number | Nested[];
+
+function recursive(item: Nested): number {
+  if (typeof item === "number") return item;
+  return item.reduce<number>((sum, child) => sum + recursive(child), 0);
+}
+
+function explicit(root: Nested): number {
+  const pending: Nested[] = [root];
+  let total = 0;
+  while (pending.length > 0) {
+    const item = pending.pop()!;
+    if (typeof item === "number") total += item;
+    else for (const child of item) pending.push(child);
+  }
+  return total;
+}
+
+// [1, [1, [1, ...]]] with 100,000 levels
+let root: Nested = [1];
+for (let i = 1; i < 100_000; i++) root = [1, root];
+
+try {
+  console.log("recursive:", recursive(root));
+} catch (error) {
+  const { name, message } = error as Error;
+  console.log(`recursive: ${name}: ${message}`);
+}
+console.log("explicit stack:", explicit(root));
+```
+
+```output
+recursive: RangeError: Maximum call stack size exceeded
+explicit stack: 100000
+```
+
+```notes
+5 = "A deep input ends in `RangeError`."
+12 = "The stack's pop, on the heap."
+25 = "Demo only: catching fixes nothing."
+```
+
 # Fibonacci: the cost is time, not stack
 
 - fib(n) = fib(n-1) + fib(n-2) calls twice per call and redoes the same work: exponential time, close to O(2ⁿ).
@@ -815,6 +918,64 @@ fibWithLoop(90) = 2880067194370816120
 7 = "`int` has 64 bits here; in 32 bits, fib(47) would not fit."
 12 = "Two calls: the tree doubles at each level."
 30 = "Already computed? Just read it: each fib(k) is computed once."
+```
+
+```typescript name=fibonacci.ts
+let calls = 0;
+
+function fib(n: number): number {
+  calls++;
+  if (n < 2) return n; // base case
+  return fib(n - 1) + fib(n - 2);
+}
+
+function fibWithLoop(n: number): bigint {
+  let [a, b] = [0n, 1n];
+  for (let i = 0; i < n; i++) [a, b] = [b, a + b];
+  return a;
+}
+
+function fibMemo(n: number, notebook = new Map<number, number>()): number {
+  calls++;
+  if (n < 2) return n;
+  const known = notebook.get(n);
+  if (known !== undefined) return known;
+  const answer = fibMemo(n - 1, notebook) + fibMemo(n - 2, notebook);
+  notebook.set(n, answer);
+  return answer;
+}
+
+console.log(" n |   answer |   plain | memo | loop");
+const cell = (value: number, width: number) =>
+  String(value).padStart(width);
+for (const n of [10, 20, 30]) {
+  calls = 0;
+  const result = fib(n);
+  const plain = calls;
+  calls = 0;
+  fibMemo(n);
+  console.log(
+    [
+      cell(n, 2), cell(result, 8),
+      cell(plain, 7), cell(calls, 4), n,
+    ].join(" | "),
+  );
+}
+console.log(`fibWithLoop(90) = ${fibWithLoop(90)}`);
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibWithLoop(90) = 2880067194370816120
+```
+
+```notes
+9 = "`bigint`: fib(90) no longer fits exactly in a `number`."
+6 = "Two calls: the tree doubles at each level."
+19 = "Already computed? Just read it: each fib(k) is computed once."
 ```
 
 # Deeper: what the interviewer digs into

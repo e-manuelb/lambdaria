@@ -42,6 +42,11 @@ track = "go"
 name = "vendedor.go"
 command = "go run vendedor.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "vendedor.ts"
+command = "node vendedor.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -83,6 +88,11 @@ track = "go"
 name = "dijkstra.go"
 command = "go run dijkstra.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dijkstra.ts"
+command = "node dijkstra.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -118,6 +128,11 @@ track = "go"
 name = "kahn.go"
 command = "go run kahn.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "kahn.ts"
+command = "node kahn.ts"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -148,6 +163,11 @@ command = "python3 ciclo.py"
 track = "go"
 name = "ciclo.go"
 command = "go run ciclo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ciclo.ts"
+command = "node ciclo.ts"
 
 [[chapters.files]]
 name = "incidente-subida.log"

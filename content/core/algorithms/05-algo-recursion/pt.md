@@ -177,6 +177,33 @@ pop  fat(3) = 6
 9 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
 ```
 
+```typescript name=pilha.ts
+function fat(x: number, recuo: string): number {
+  console.log(`${recuo}push fat(${x})`);
+  const r = x === 1
+    ? 1
+    : x * fat(x - 1, `${recuo}  `);
+  console.log(`${recuo}pop  fat(${x}) = ${r}`);
+  return r;
+}
+
+fat(3, "");
+```
+
+```output
+push fat(3)
+  push fat(2)
+    push fat(1)
+    pop  fat(1) = 1
+  pop  fat(2) = 2
+pop  fat(3) = 6
+```
+
+```notes
+4 = "Caso-base: responde sem chamar ninguém."
+5 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -539,6 +566,82 @@ pilha explicita: 100000
 39 = "1 GB, o padrão."
 ```
 
+# A pilha acaba {track=js-ts}
+
+- Frames demais lançam `RangeError`, que dá para capturar.
+- Recursão só com profundidade pequena e limitada; senão, loop.
+- Com um array como pilha, uso o heap, que é maior.
+
+## ideia.md
+
+```md
+# A pilha acaba
+- Cada thread JavaScript tem uma pilha, de tamanho limitado (`--stack-size`).
+- Passou: **RangeError**. Frames maiores, menos níveis.
+- O V8 não elimina chamada de cauda: cada nível é um frame.
+- Uma função `async` roda na mesma pilha que qualquer outra até a primeira espera.
+```
+
+```panel
+kind = "table"
+title = "Recursão ou loop?"
+header = ["Entrada", "Profundidade", "Escolha"]
+rows = [
+  ["árvore balanceada", "log n", "recursão"],
+  ["lista ou árvore degenerada", "n", "loop com um array"],
+  ["dados aninhados de terceiro", "sem limite", "loop"],
+]
+```
+
+## incidente-emails.log
+
+{{quiz:c2-incident-5}}
+
+## soma-aninhada.ts
+
+```typescript
+type Aninhado = number | Aninhado[];
+
+function recursiva(item: Aninhado): number {
+  if (typeof item === "number") return item;
+  return item.reduce<number>((soma, filho) => soma + recursiva(filho), 0);
+}
+
+function explicita(raiz: Aninhado): number {
+  const pendentes: Aninhado[] = [raiz];
+  let total = 0;
+  while (pendentes.length > 0) {
+    const item = pendentes.pop()!;
+    if (typeof item === "number") total += item;
+    else for (const filho of item) pendentes.push(filho);
+  }
+  return total;
+}
+
+// [1, [1, [1, ...]]] com 100.000 niveis
+let raiz: Aninhado = [1];
+for (let i = 1; i < 100_000; i++) raiz = [1, raiz];
+
+try {
+  console.log("recursiva:", recursiva(raiz));
+} catch (erro) {
+  const { name, message } = erro as Error;
+  console.log(`recursiva: ${name}: ${message}`);
+}
+console.log("pilha explicita:", explicita(raiz));
+```
+
+```output
+recursiva: RangeError: Maximum call stack size exceeded
+pilha explicita: 100000
+```
+
+```notes
+5 = "Entrada funda acaba em `RangeError`."
+12 = "O pop da pilha, no heap."
+25 = "Só demonstração: capturar não conserta."
+```
+
 # Fibonacci: o custo é tempo, não pilha
 
 - fib(n) = fib(n-1) + fib(n-2) chama duas vezes por chamada e refaz as mesmas contas: tempo exponencial, perto de O(2ⁿ).
@@ -815,6 +918,64 @@ fibComLoop(90) = 2880067194370816120
 7 = "`int` tem 64 bits aqui; em 32 bits, fib(47) não caberia."
 12 = "Duas chamadas: a árvore dobra a cada nível."
 30 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
+```
+
+```typescript name=fibonacci.ts
+let chamadas = 0;
+
+function fib(n: number): number {
+  chamadas++;
+  if (n < 2) return n; // caso-base
+  return fib(n - 1) + fib(n - 2);
+}
+
+function fibComLoop(n: number): bigint {
+  let [a, b] = [0n, 1n];
+  for (let i = 0; i < n; i++) [a, b] = [b, a + b];
+  return a;
+}
+
+function fibComMemo(n: number, caderno = new Map<number, number>()): number {
+  chamadas++;
+  if (n < 2) return n;
+  const conhecido = caderno.get(n);
+  if (conhecido !== undefined) return conhecido;
+  const resposta = fibComMemo(n - 1, caderno) + fibComMemo(n - 2, caderno);
+  caderno.set(n, resposta);
+  return resposta;
+}
+
+console.log(" n |   resposta |  simples | memo | loop");
+const coluna = (valor: number, largura: number) =>
+  String(valor).padStart(largura);
+for (const n of [10, 20, 30]) {
+  chamadas = 0;
+  const resultado = fib(n);
+  const simples = chamadas;
+  chamadas = 0;
+  fibComMemo(n);
+  console.log(
+    [
+      coluna(n, 2), coluna(resultado, 8),
+      coluna(simples, 7), coluna(chamadas, 4), n,
+    ].join(" | "),
+  );
+}
+console.log(`fibComLoop(90) = ${fibComLoop(90)}`);
+```
+
+```output
+ n |   resposta |  simples | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibComLoop(90) = 2880067194370816120
+```
+
+```notes
+9 = "`bigint`: fib(90) já não cabe exato num `number`."
+6 = "Duas chamadas: a árvore dobra a cada nível."
+19 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
 ```
 
 # Mais fundo: o que o entrevistador cava

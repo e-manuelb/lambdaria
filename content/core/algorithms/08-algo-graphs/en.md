@@ -253,6 +253,43 @@ stack (DFS): thom
 29 = "peggy enters twice: marking on enqueue avoids it."
 ```
 
+```typescript name=seller.ts
+const graph = new Map<string, string[]>([
+  ["you", ["alice", "bob", "claire"]],
+  ["alice", ["peggy"]],
+  ["bob", ["anuj", "peggy"]],
+  ["claire", ["thom", "jonny"]],
+]);
+// alice is a direct friend; thom, 2nd degree
+const sells = new Set(["alice", "thom"]);
+
+function search(useQueue: boolean): string {
+  const waiting = [...graph.get("you")!];
+  const seen = new Set<string>();
+  while (waiting.length > 0) {
+    const p = useQueue ? waiting.shift()! : waiting.pop()!;
+    if (seen.has(p)) continue; // already seen
+    seen.add(p);
+    if (sells.has(p)) return p;
+    waiting.push(...(graph.get(p) ?? []));
+  }
+  return "nobody";
+}
+
+console.log(`queue (BFS): ${search(true)}`);
+console.log(`stack (DFS): ${search(false)}`);
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+14 = "BFS takes from the front; DFS, from the end."
+15 = "Marks on removal: peggy enters the queue twice."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -525,6 +562,82 @@ piano: 35 via book -> lp -> drums -> piano
 ```notes
 53 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
 59 = "Stale entry: container/heap does not update prices, so I add it again and ignore the repeat."
+```
+
+```typescript name=dijkstra.ts
+type Node = { id: string; cost: number };
+
+const g = new Map<string, [string, number][]>([
+  ["book", [["poster", 0], ["lp", 5]]],
+  ["poster", [["bass", 30], ["drums", 35]]],
+  ["lp", [["bass", 15], ["drums", 20]]],
+  ["bass", [["piano", 20]]],
+  ["drums", [["piano", 10]]],
+  ["piano", []],
+]);
+
+// JavaScript has no priority queue: a small binary heap
+const heap: Node[] = [];
+
+function push(node: Node): void {
+  let i = heap.push(node) - 1;
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (heap[up].cost <= heap[i].cost) break;
+    [heap[up], heap[i]] = [heap[i], heap[up]];
+    i = up;
+  }
+}
+
+function pop(): Node {
+  const top = heap[0];
+  const last = heap.pop()!;
+  if (heap.length === 0) return top;
+  heap[0] = last;
+  let i = 0;
+  while (true) {
+    let min = i;
+    for (const c of [2 * i + 1, 2 * i + 2]) {
+      if (c < heap.length && heap[c].cost < heap[min].cost) min = c;
+    }
+    if (min === i) return top;
+    [heap[i], heap[min]] = [heap[min], heap[i]];
+    i = min;
+  }
+}
+
+const costs = new Map([["book", 0]]);
+const parents = new Map<string, string>();
+const closed = new Set<string>();
+push({ id: "book", cost: 0 });
+while (heap.length > 0) {
+  const u = pop();
+  if (closed.has(u.id)) continue;
+  closed.add(u.id);
+  for (const [v, weight] of g.get(u.id)!) {
+    const total = u.cost + weight;
+    if (total < (costs.get(v) ?? Infinity)) {
+      costs.set(v, total);
+      parents.set(v, u.id);
+      push({ id: v, cost: total });
+    }
+  }
+}
+
+const route: string[] = [];
+for (let n: string | undefined = "piano"; n; n = parents.get(n)) {
+  route.unshift(n);
+}
+console.log(`piano: ${costs.get("piano")} via ${route.join(" → ")}`);
+```
+
+```output
+piano: 35 via book → lp → drums → piano
+```
+
+```notes
+48 = "Stale entry: this heap does not update prices, so I add the node again and ignore the repeat."
+49 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
 ```
 
 ## armadilha.java
@@ -838,6 +951,60 @@ cycle: left over [app api infra domain]
 65 = "To leave the cycle, remove an arrow: what both use moves to a third."
 ```
 
+```typescript name=kahn.ts
+type Deps = Map<string, string[]>;
+
+function order(deps: Deps): string[] {
+  const pending = new Map<string, number>();
+  const unlocks = new Map<string, string[]>();
+  for (const [m, ds] of deps) {
+    pending.set(m, ds.length);
+    for (const d of ds) unlocks.set(d, [...(unlocks.get(d) ?? []), m]);
+  }
+  const ready = [...deps.keys()].filter((m) => pending.get(m) === 0);
+  // the loop also visits what is pushed while it runs
+  for (const m of ready) {
+    for (const x of unlocks.get(m) ?? []) {
+      pending.set(x, pending.get(x)! - 1);
+      if (pending.get(x) === 0) ready.push(x);
+    }
+  }
+  return ready;
+}
+
+function build(deps: Deps): void {
+  const done = order(deps);
+  if (done.length === deps.size) {
+    console.log(`build: [${done.join(", ")}]`);
+  } else {
+    const left = [...deps.keys()].filter((m) => !done.includes(m));
+    console.log(`cycle: left over [${left.join(", ")}]`);
+  }
+}
+
+// module -> what it depends on
+const deps: Deps = new Map([
+  ["app", ["api", "infra"]],
+  ["api", ["domain"]],
+  ["infra", ["domain"]],
+  ["domain", []],
+]);
+build(deps);
+deps.set("domain", ["app"]);
+build(deps);
+```
+
+```output
+build: [domain, api, infra, app]
+cycle: left over [app, api, infra, domain]
+```
+
+```notes
+7 = "Pending = incoming arrows: how many modules must come first."
+23 = "Cycle detection comes for free: just compare the sizes."
+39 = "One more arrow closes the loop domain, app, api, domain. Nobody is left with zero."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1098,6 +1265,56 @@ order -> payment -> order
 ```notes
 25 = "Gray = still on the current path: a back edge, and that's a cycle."
 34 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
+```
+
+```typescript name=cycle.ts
+type Color = "white" | "gray" | "black";
+
+function findCycle(names: string[], arrows: [number, number][]): string {
+  const graph: number[][] = names.map(() => []);
+  for (const [from, to] of arrows) graph[from].push(to);
+  const color: Color[] = names.map(() => "white");
+  const trail: number[] = [];
+
+  function visit(u: number): boolean {
+    color[u] = "gray";
+    trail.push(u);
+    for (const v of graph[u]) {
+      if (color[v] === "gray") {
+        trail.push(v);
+        return true;
+      }
+      if (color[v] === "white" && visit(v)) return true;
+    }
+    trail.pop();
+    color[u] = "black";
+    return false;
+  }
+
+  for (let u = 0; u < names.length; u++) {
+    if (color[u] === "white" && visit(u)) {
+      const loop = trail.slice(trail.indexOf(trail.at(-1)!));
+      return loop.map((x) => names[x]).join(" → ");
+    }
+  }
+  return "no cycle";
+}
+
+const beans = ["controller", "order", "payment"];
+// controller uses both; order uses payment
+console.log(findCycle(beans, [[0, 1], [0, 2], [1, 2]]));
+// and now payment uses order back
+console.log(findCycle(beans, [[0, 1], [1, 2], [2, 1]]));
+```
+
+```output
+no cycle
+order → payment → order
+```
+
+```notes
+13 = "Gray = still on the current path: a back edge, and that's a cycle."
+20 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
 ```
 
 ```panel

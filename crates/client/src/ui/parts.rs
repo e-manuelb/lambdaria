@@ -138,48 +138,113 @@ fn tip_text(label: &str, shortcut: Option<&str>) -> String {
     }
 }
 
+/// Where the pointer, or the keyboard, is to a button with a tooltip.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Reach {
+    #[default]
+    Away,
+    On,
+    /// Still on the button, but Esc closed the tooltip: it takes leaving
+    /// and coming back to see it again.
+    Closed,
+}
+
+/// The pointer and the keyboard on a button with a tooltip.
+// Book ch. 5 (structs): each keeps its own `Reach`, so a mouse passing over
+// a button with the focus does not undo the Esc that closed its tooltip.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct TipState {
+    pointer: Reach,
+    focus: Reach,
+}
+
+impl TipState {
+    fn close(&mut self) {
+        for reach in [&mut self.pointer, &mut self.focus] {
+            if *reach == Reach::On {
+                *reach = Reach::Closed;
+            }
+        }
+    }
+
+    /// Whether the tooltip stays away. When neither has closed it, the style
+    /// sheet decides (the focus counts only from the keyboard).
+    fn quiet(self) -> bool {
+        let both = [self.pointer, self.focus];
+        both.contains(&Reach::Closed) && !both.contains(&Reach::On)
+    }
+}
+
+/// How to undo something a part did outside itself.
+type Undo = Box<dyn FnOnce() + Send + Sync>;
+
+/// Something a part did outside itself (a listener on the window), undone
+/// when another takes its place or when the part leaves the page.
+#[derive(Clone, Copy)]
+struct Held(StoredValue<Option<Undo>>);
+
+impl Held {
+    fn new() -> Held {
+        let held = Held(StoredValue::new(None));
+        // The button can leave the page under the pointer: no `mouseleave`
+        // then, and only this takes the listener away.
+        on_cleanup(move || held.release());
+        held
+    }
+
+    fn hold(self, undo: impl FnOnce() + Send + Sync + 'static) {
+        self.release();
+        self.0.set_value(Some(Box::new(undo)));
+    }
+
+    fn release(self) {
+        // Book ch. 6 (Option): `take` leaves `None` behind, so nothing is
+        // undone twice.
+        if let Some(undo) = self.0.try_update_value(Option::take).flatten() {
+            undo();
+        }
+    }
+}
+
 /// A line that shows while the pointer or the keyboard is on `children`. It
 /// is for the eye only: a screen reader already has the button's name and
 /// `aria-keyshortcuts`, and would read the same words twice.
+///
+/// Esc puts it away without moving the focus; it may be over something the
+/// player wants to read (`TipState`).
 #[component]
 pub fn Tooltip(
     #[prop(into)] text: Signal<String>,
     #[prop(optional)] side: TipSide,
     children: Children,
 ) -> impl IntoView {
-    // Esc puts the tooltip away without moving the focus; it may be over
-    // something the player wants to read.
-    let hidden = RwSignal::new(false);
-    // With the focus elsewhere the key never passes through this element, so
-    // the window listens too, but only while the pointer is here.
-    // Book ch. 6 (Option): `take` leaves `None` behind, so a listener is
-    // removed once and there is never a second one.
-    let on_window = StoredValue::new(None::<WindowListenerHandle>);
-    let stop_listening = move || {
-        if let Some(listener) = on_window.try_update_value(Option::take).flatten() {
-            listener.remove();
+    let state = RwSignal::new(TipState::default());
+    let close = move |e: &ev::KeyboardEvent| {
+        if e.key() == "Escape" {
+            state.update(TipState::close);
         }
     };
+    // With the focus elsewhere the key never passes through this element, so
+    // the window listens too, but only while the pointer is here.
+    let on_window = Held::new();
     let listen = move || {
-        stop_listening();
-        on_window.set_value(Some(window_event_listener(ev::keydown, move |e| {
-            if e.key() == "Escape" {
-                hidden.set(true);
-            }
-        })));
+        let listener = window_event_listener(ev::keydown, move |e| close(&e));
+        on_window.hold(move || listener.remove());
     };
-    // The button can leave the page under the pointer: no `mouseleave` then.
-    on_cleanup(stop_listening);
     view! {
         <span
             class="ui-tipped"
-            class:ui-quiet=hidden
-            on:keydown=move |e| if e.key() == "Escape" { hidden.set(true) }
-            on:focusin=move |_| hidden.set(false)
-            on:mouseenter=move |_| listen()
+            class:ui-quiet=move || state.get().quiet()
+            on:keydown=move |e| close(&e)
+            on:focusin=move |_| state.update(|s| s.focus = Reach::On)
+            on:focusout=move |_| state.update(|s| s.focus = Reach::Away)
+            on:mouseenter=move |_| {
+                listen();
+                state.update(|s| s.pointer = Reach::On);
+            }
             on:mouseleave=move |_| {
-                stop_listening();
-                hidden.set(false);
+                on_window.release();
+                state.update(|s| s.pointer = Reach::Away);
             }
         >
             {children()}
@@ -256,6 +321,13 @@ pub fn IconButton(
     }
 }
 
+/// A press on a button: a busy one drops it, as it is still doing the last.
+fn press(busy: Signal<bool>, on_press: Callback<()>) {
+    if !busy.get_untracked() {
+        on_press.run(());
+    }
+}
+
 /// What both buttons share: the element, its states and the press.
 #[component]
 fn RawButton(
@@ -278,7 +350,7 @@ fn RawButton(
             aria-disabled=move || busy.get().then_some("true")
             aria-pressed=move || pressed.get().map(|on| on.to_string())
             aria-keyshortcuts=shortcut
-            on:click=move |_| if !busy.get_untracked() { on_press.run(()) }
+            on:click=move |_| press(busy, on_press)
         >
             {children()}
             {move || busy.get().then(|| view! { <Loading /> })}
@@ -829,6 +901,83 @@ mod tests {
         for state in ["aria-busy", "aria-disabled", "aria-pressed", "ui-load"] {
             assert!(!html.contains(state), "{state}: {html}");
         }
+    }
+
+    /// `aria-busy` alone stops nothing: the browser still sends the click.
+    #[test]
+    fn busy_button_drops_the_press() {
+        let presses = StoredValue::new(0);
+        let on_press = Callback::new(move |()| presses.update_value(|n| *n += 1));
+        press(Signal::derive(|| true), on_press);
+        assert_eq!(presses.get_value(), 0);
+        press(Signal::derive(|| false), on_press);
+        assert_eq!(presses.get_value(), 1);
+    }
+
+    /// Plays `steps` on a new tooltip. `p` and `f` are the pointer and the
+    /// focus coming, `P` and `F` leaving, `x` is Esc.
+    fn tip(steps: &str) -> TipState {
+        let mut state = TipState::default();
+        for step in steps.chars() {
+            match step {
+                'p' => state.pointer = Reach::On,
+                'P' => state.pointer = Reach::Away,
+                'f' => state.focus = Reach::On,
+                'F' => state.focus = Reach::Away,
+                'x' => state.close(),
+                other => panic!("no step {other}"),
+            }
+        }
+        state
+    }
+
+    #[test]
+    fn tooltip_closed_with_esc_stays_closed() {
+        // Never closed: the style sheet decides.
+        for steps in ["", "p", "f", "pf", "pP", "x", "xp", "xf"] {
+            assert!(!tip(steps).quiet(), "{steps:?}");
+        }
+        // Closed while either was there.
+        for steps in ["px", "fx", "pfx", "fxx"] {
+            assert!(tip(steps).quiet(), "{steps:?}");
+        }
+        // With both there, one of them leaving does not bring it back.
+        for steps in ["pfxP", "pfxF"] {
+            assert!(tip(steps).quiet(), "{steps:?}");
+        }
+        // Nor does the mouse passing over a button that keeps the focus.
+        assert!(tip("fxpP").quiet());
+        assert!(tip("fxpPpP").quiet());
+    }
+
+    #[test]
+    fn tooltip_comes_back_with_a_new_visit() {
+        for steps in ["pxPp", "fxFf", "pfxPp", "pfxFf", "fxp"] {
+            assert!(!tip(steps).quiet(), "{steps:?}");
+        }
+        // And Esc closes it again.
+        assert!(tip("pxPpx").quiet());
+    }
+
+    /// What a tooltip holds outside itself is let go exactly once: when
+    /// replaced, when released, or when the part leaves the page.
+    #[test]
+    fn held_listener_is_let_go_with_the_part() {
+        let undone = StoredValue::new(Vec::new());
+        // Book ch. 13 (closures): `move` copies `name` into each closure.
+        let note = |name: &'static str| move || undone.update_value(|all| all.push(name));
+        let page = Owner::new();
+        let held = page.with(Held::new);
+        held.hold(note("first"));
+        assert!(undone.get_value().is_empty());
+        held.hold(note("second"));
+        assert_eq!(undone.get_value(), ["first"]);
+        held.release();
+        held.release();
+        assert_eq!(undone.get_value(), ["first", "second"]);
+        held.hold(note("third"));
+        page.cleanup();
+        assert_eq!(undone.get_value(), ["first", "second", "third"]);
     }
 
     #[test]

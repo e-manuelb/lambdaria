@@ -234,6 +234,42 @@ djb2    : maior listinha = 1
 27 = "slots[:] vê o array como slice. A maior listinha é o máximo que uma busca percorre."
 ```
 
+```typescript name=tabela-hash.ts
+type Hash = (chave: string, gavetas: number) => number;
+
+const primeiraLetra: Hash = (chave, gavetas) => chave.charCodeAt(0) % gavetas;
+
+const djb2: Hash = (chave, gavetas) => {
+  let h = 5381;
+  for (const c of chave) h = (h * 33 + c.charCodeAt(0)) >>> 0;
+  return h % gavetas;
+};
+
+const itens = ["abacate", "abacaxi", "alface", "alho",
+  "amora", "arroz", "azeite", "aveia"];
+
+function encher(nome: string, hash: Hash): void {
+  const gavetas = new Array<number>(16).fill(0);
+  for (const item of itens) gavetas[hash(item, gavetas.length)] += 1;
+  console.log(`${nome}: maior listinha = ${Math.max(...gavetas)}`);
+}
+
+console.log(`8 itens em 16 gavetas: fator ${itens.length / 16}`);
+encher("1a letra", primeiraLetra);
+encher("djb2    ", djb2);
+```
+
+```output
+8 itens em 16 gavetas: fator 0.5
+1a letra: maior listinha = 8
+djb2    : maior listinha = 1
+```
+
+```notes
+3 = "Todos começam com \"a\": 97 % 16 = 1. Tudo na gaveta 1."
+7 = "`>>> 0` corta em 32 bits, sempre do mesmo jeito: a máquina segue consistente."
+```
+
 ```panel
 kind = "list"
 title = "Máquinas que não servem"
@@ -513,6 +549,65 @@ func main() {
 ## armadilha.go
 
 {{quiz:c2-trap-4}}
+
+# Um Map cresce sozinho {track=js-ts}
+
+- `Map` e `Set` não têm ajuste de capacidade: crescem sozinhos.
+- No motor do Node, o V8, uma tabela cheia é refeita com o dobro de espaço, então inserir é O(1) amortizado.
+- A ordem de inserção sobrevive a cada crescimento.
+- A linguagem só promete busca mais rápida que ler tudo, em média; numa tabela sua, é você quem recalcula as gavetas.
+
+## ideia.md
+
+```md
+# Um Map cresce sozinho
+- O **V8** começa um `Map` com espaço para 4 entradas, em gavetas com uma listinha cada.
+- O **fator de carga** aqui é entradas ÷ gavetas, e o V8 deixa chegar a **2**.
+- Quando enche, o V8 monta uma tabela **com o dobro** e coloca cada entrada de novo.
+- Isso custa O(n), mas é raro: cada `set` sai **O(1) amortizado**.
+- Não há o que reservar: o construtor recebe entradas, não um tamanho.
+- O **ECMAScript** pede acesso sublinear em média. O(1) é o que o V8 entrega, também em média.
+```
+
+```notes
+3 = "Por que não encher cada gaveta só uma vez? Listinhas curtas saem barato, e menos gavetas economizam memória."
+4 = "Dobrar é o que torna raro o passo caro."
+```
+
+## crescimento.ts
+
+```typescript
+const tamanho = JSON.parse("1000");
+try {
+  new Map<string, number>(tamanho);
+} catch (erro) {
+  console.log((erro as Error).name);
+}
+console.log(Object.keys(Object.getOwnPropertyDescriptors(Map.prototype))
+  .filter((nome) => /capacity|reserve|resize/.test(nome)));
+
+const senhas = new Map<string, number>();
+for (let n = 0; n < 100_000; n++) senhas.set(`senha-${n}`, n);
+console.log(senhas.size, senhas.get("senha-0"));
+console.log([...senhas.keys()].slice(0, 3));
+```
+
+```output
+TypeError
+[]
+100000 0
+[ 'senha-0', 'senha-1', 'senha-2' ]
+```
+
+```notes
+3 = "Um número não é uma lista de entradas: não é um tamanho."
+8 = "`Map.prototype` não tem nada para reservar ou redimensionar."
+13 = "Depois de vários crescimentos, as primeiras chaves seguem primeiro."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-5}}
 
 # hashCode escolhe a gaveta, equals decide
 
@@ -870,6 +965,83 @@ recuperado: runtime error: hash of unhashable type []string
 
 {{quiz:c3-incident-4}}
 
+# Mesmo valor ou mesmo objeto {track=js-ts}
+
+- `Map` e `Set` comparam chaves com SameValueZero: primitivos pelo valor, objetos pela identidade.
+- Não existe `hashCode` nem `equals` para sobrescrever.
+- Mudar os campos de um objeto não move a entrada dele.
+- Para usar o conteúdo como chave, monte um primitivo a partir dos campos.
+
+## ideia.md
+
+```md
+# Dois tipos de chave
+- **SameValueZero** é como `===`, só que `NaN` é igual a `NaN`.
+- Strings e números casam pelo valor: dois textos iguais são uma chave.
+- Um objeto casa só com **ele mesmo**. Outro objeto com os mesmos campos é outra chave.
+- Não há `hashCode` para escrever: um método `equals` não muda nada.
+- A chave é o objeto, não os campos: editá-los deixa a entrada achável.
+- Para casar pelo conteúdo, junte os campos numa **string**.
+```
+
+```notes
+4 = "Identidade, não conteúdo."
+5 = "O Java pergunta à sua classe; um `Map` nunca pergunta."
+```
+
+```panel
+kind = "flow"
+title = "O que o get faz"
+steps = [
+  "`get(chave)`",
+  "hash da chave",
+  "compara com SameValueZero",
+  "valor ou `undefined`",
+]
+```
+
+## contrato.ts
+
+```typescript
+class Cpf {
+  numero: string;
+  constructor(numero: string) {
+    this.numero = numero;
+  }
+  equals(outro: Cpf): boolean {
+    return this.numero === outro.numero;
+  }
+}
+
+const vistos = new Set<Cpf>([new Cpf("123")]);
+console.log("mesmos campos:", vistos.has(new Cpf("123")));
+const porTexto = new Set<string>(["123"]);
+console.log("mesmo texto:", porTexto.has(new Cpf("123").numero));
+const chave = new Cpf("456");
+const nomes = new Map<Cpf, string>([[chave, "Ana"]]);
+chave.numero = "789";
+console.log("chave mudou:", nomes.get(chave));
+console.log("NaN:", new Set([NaN]).has(Number("x")));
+```
+
+```output
+mesmos campos: false
+mesmo texto: true
+chave mudou: Ana
+NaN: true
+```
+
+```notes
+6 = "O `Set` e o `Map` nunca chamam."
+12 = "CPF é o documento de quem paga imposto. Dois `new` fazem dois objetos, logo duas chaves."
+14 = "O mesmo número como string é achado."
+18 = "O objeto mudou depois da inserção, e a entrada ainda é achada."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-5}}
+
 # Já vi, conta e cache
 
 - Três usos resolvem quase tudo: "já vi?" com HashSet, "quantos?" com merge e cache.
@@ -1058,6 +1230,34 @@ duplicada: m2
 7 = "Só minúsculas? Um [26]int indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
 9 = "Chave ausente vale 0, então o ++ soma 1 na gaveta ou a cria com 1."
 11 = "O map não guarda ordem: quem dá a ordem é a string."
+```
+
+```typescript name=usos.ts
+function primeiroUnico(texto: string): number {
+  const conta = new Map<string, number>();
+  for (const c of texto) conta.set(c, (conta.get(c) ?? 0) + 1);
+  return [...texto].findIndex((c) => conta.get(c) === 1);
+}
+
+const vistos = new Set<string>();
+for (const id of ["m1", "m2", "m3", "m2"]) {
+  if (vistos.has(id)) console.log(`duplicada: ${id}`);
+  vistos.add(id);
+}
+
+const texto = "aabbcdc";
+const i = primeiroUnico(texto);
+console.log(`1o unico: '${texto[i]}' no indice ${i}`);
+```
+
+```output
+duplicada: m2
+1o unico: 'd' no indice 5
+```
+
+```notes
+3 = "Soma 1 na letra, ou começa em 1. Um `Map` é percorrido na ordem de inserção."
+4 = "A string dá o índice que você precisa devolver."
 ```
 
 ## armadilha.java
@@ -1345,6 +1545,61 @@ anel: 2164 mudam de no
 
 ```notes
 41 = "O BinarySearch no slice ordenado dá o \"próximo no sentido horário\". Passou do fim, o % volta ao começo."
+```
+
+```typescript name=mod-vs-anel.ts
+// espalha os bits (MurmurHash3)
+function misturar(texto: string): number {
+  let h = 0;
+  for (const c of texto) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  return h ^ (h >>> 16);
+}
+
+const resto = (chave: string, n: number) => ((misturar(chave) % n) + n) % n;
+
+// 100 pontos por servidor no anel
+function anel(n: number): (chave: string) => number {
+  const dono = new Map<number, number>();
+  for (let no = 0; no < n; no++)
+    for (let v = 0; v < 100; v++) dono.set(misturar(`${no}#${v}`), no);
+  const pontos = [...dono.keys()].sort((a, b) => a - b);
+  return (chave) => {
+    const h = misturar(chave);
+    let baixo = 0, alto = pontos.length;
+    while (baixo < alto) {
+      const meio = (baixo + alto) >> 1;
+      if (pontos[meio] < h) baixo = meio + 1;
+      else alto = meio;
+    }
+    return dono.get(pontos[baixo % pontos.length])!;
+  };
+}
+
+const [quatro, cinco] = [anel(4), anel(5)];
+let peloResto = 0, peloAnel = 0;
+for (let i = 0; i < 10_000; i++) {
+  const chave = `pedido:${i}`;
+  if (resto(chave, 4) !== resto(chave, 5)) peloResto++;
+  if (quatro(chave) !== cinco(chave)) peloAnel++;
+}
+console.log("4 -> 5 nos, 10000 chaves");
+console.log(`% n : ${peloResto} mudam de no`);
+console.log(`anel: ${peloAnel} mudam de no`);
+```
+
+```output
+4 -> 5 nos, 10000 chaves
+% n : 8006 mudam de no
+anel: 2164 mudam de no
+```
+
+```notes
+4 = "`Math.imul` multiplica como inteiro de 32 bits, e `| 0` mantém o resultado em 32 bits."
+23 = "Pesquisa binária pelo \"próximo no sentido horário\". No fim, o `%` volta ao começo."
 ```
 
 ```panel

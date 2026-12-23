@@ -75,6 +75,8 @@
   --pri-press: #dca245;
   --on-pri: #2a1c05;
   --edge-pri: #a86d14;
+  /* The filled part of a progress bar, over --bg-code. */
+  --bar-fill: #a86d14;
   /* The second accent, and the focus ring. */
   --teal: #1f8f83;
   --teal-text: #11605a;
@@ -146,6 +148,8 @@
   --pri-press: #d99f42;
   --on-pri: #1a1710;
   --edge-pri: #ffd794;
+  /* The filled part of a progress bar, over --bg-code. */
+  --bar-fill: #f0b85a;
   /* The second accent, and the focus ring. */
   --teal: #5fd3c2;
   --teal-text: #9ff0e4;

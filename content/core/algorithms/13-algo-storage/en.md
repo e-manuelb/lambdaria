@@ -192,6 +192,66 @@ compacted: {"b": "2", "c": "1", "d": "1"}
 39 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
 ```
 
+```python name=mini_lsm.py
+from collections import deque
+from types import MappingProxyType
+
+TOMBSTONE = "<tombstone>"
+
+
+class Lsm:
+    def __init__(self):
+        self.memtable = {}
+        # front = newest SSTable
+        self.sstables = deque()
+
+    def put(self, k, v):
+        self.memtable[k] = v
+        if len(self.memtable) == 2:  # full: flush
+            full = dict(sorted(self.memtable.items()))
+            self.sstables.appendleft(MappingProxyType(full))
+            self.memtable = {}
+
+    def get(self, k):
+        v = self.memtable.get(k)
+        for table in self.sstables:  # from the newest
+            if v is not None:
+                break
+            v = table.get(k)
+        return None if v == TOMBSTONE else v
+
+
+lsm = Lsm()
+lsm.put("a", "1"); lsm.put("b", "1")
+lsm.put("b", "2"); lsm.put("c", "1")
+lsm.put("a", TOMBSTONE); lsm.put("d", "1")  # delete a
+print("SSTables:", len(lsm.sstables))
+for k in ["a", "b", "c"]:
+    print(f"{k} = {lsm.get(k)}")
+print("old b still on disk:", lsm.sstables[-1].get("b"))
+# compaction: from the oldest to the newest
+merged = {}
+for table in reversed(lsm.sstables):
+    merged |= table
+merged = {k: v for k, v in sorted(merged.items()) if v != TOMBSTONE}
+print("compacted:", merged)
+```
+
+```output
+SSTables: 3
+a = None
+b = 2
+c = 1
+old b still on disk: 1
+compacted: {'b': '2', 'c': '1', 'd': '1'}
+```
+
+```notes
+17 = "**Flush**: `MappingProxyType` is a read-only view of a copy nobody else holds. From here on, nobody changes this SSTable."
+22 = "From the newest to the oldest; the first one that has the key decides. A Bloom filter per file skips the ones that certainly do not have it."
+32 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
+```
+
 # Deleting is writing a tombstone
 
 - An SSTable does not change: updating writes the new version, deleting writes a tombstone.
@@ -410,6 +470,64 @@ random    1462 leaves,  68% full, 723 touched
 51 = "Fixed seed, to repeat the output; stands for a UUID v4."
 ```
 
+```python name=leaves.py
+from bisect import bisect_right, insort
+
+CAP = 100  # keys/leaf
+
+
+# fixed generator, so the output repeats
+def random_longs(seed, n):
+    state = seed ^ 0x5DEECE66D
+    for _ in range(n):
+        parts = []
+        for _ in range(2):
+            state = (state * 0x5DEECE66D + 0xB) % 2**48
+            part = state >> 16
+            parts.append(part - 2**32 if part >= 2**31 else part)
+        value = (parts[0] << 32) + parts[1]
+        yield (value + 2**63) % 2**64 - 2**63
+
+
+def insert(name, keys):
+    # smallest key of each leaf, and the leaves
+    starts, leaves = [-(2**63)], [[]]
+    touched = set()
+    n = len(keys)
+    for i, k in enumerate(keys):
+        pos = bisect_right(starts, k) - 1
+        leaf = leaves[pos]
+        insort(leaf, k)
+        if i >= n - 1000:
+            touched.add(starts[pos])
+        if len(leaf) <= CAP:
+            continue
+        edge = k == leaf[-1] and pos == len(leaves) - 1
+        cut = CAP if edge else CAP // 2
+        starts.insert(pos + 1, leaf[cut])
+        leaves.insert(pos + 1, leaf[cut:])
+        del leaf[cut:]
+    fill = 100 * n / (len(leaves) * CAP)
+    print(f"{name:<9} {len(leaves):4} leaves, {fill:3.0f}% full,"
+          f" {len(touched):3} touched")
+
+
+n = 100_000
+insert("rising", range(n))  # bigint, v7
+insert("random", list(random_longs(42, n)))  # UUID v4
+```
+
+```output
+rising    1000 leaves, 100% full,  11 touched
+random    1462 leaves,  68% full, 723 touched
+```
+
+```notes
+29 = "Leaves touched at the end."
+33 = "Edge split: the full leaf stays full and the new one starts with only the new key. Otherwise, a middle split leaves two half leaves."
+44 = "Fixed seed, to repeat the output; stands for a UUID v4. `uuid.uuid7()` would be time-ordered, like the rising keys."
+```
+
 ```panel
 kind = "bars"
 title = "Leaves touched in the last 1,000 inserts"
@@ -547,6 +665,55 @@ below 600: [(455, "davi"), (505, "gil")]
 7 = "A `BTreeMap` behind a `Mutex`: Rust's std has no concurrent skip list (crates such as crossbeam-skiplist provide one). Insert and search cost O(log n)."
 13 = "Seven threads write, but the `Mutex` lets one `insert` run at a time: here the lock is global, unlike the skip list."
 20 = "The map is already in order: the top 3 is walking from back to front."
+```
+
+```python name=scoreboard.py
+from bisect import bisect_left, bisect_right, insort
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+
+# points -> player, plus the points kept in order
+board = {}
+ranking = []
+lock = Lock()
+
+
+def play(name, points):
+    with lock:
+        board[points] = name
+        insort(ranking, points)
+
+
+plays = [("ana", 870), ("bia", 640), ("caio", 910),
+         ("davi", 455), ("eva", 780), ("fabio", 720), ("gil", 505)]
+with ThreadPoolExecutor(max_workers=7) as pool:
+    for name, points in plays:
+        pool.submit(play, name, points)
+# leaving the block waits for all the threads
+
+
+def show(points):
+    return [(p, board[p]) for p in points]
+
+
+print("top 3:", show(ranking[:-4:-1]))
+low, high = bisect_left(ranking, 600), bisect_right(ranking, 800)
+print("600 to 800:", show(ranking[low:high]))
+print("below 600:", show(ranking[:low]))
+print("1st above 700:", ranking[bisect_left(ranking, 700)])
+```
+
+```output
+top 3: [(910, 'caio'), (870, 'ana'), (780, 'eva')]
+600 to 800: [(640, 'bia'), (720, 'fabio'), (780, 'eva')]
+below 600: [(455, 'davi'), (505, 'gil')]
+1st above 700: 720
+```
+
+```notes
+14 = "Python's stdlib has no skip list: a sorted list with `insort` finds the place in O(log n), but shifting the items costs O(n)."
+12 = "One global lock: a `play` runs one at a time, unlike the skip list."
+29 = "The keys are already in order: the top 3 is walking from back to front."
 ```
 
 ```panel
