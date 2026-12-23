@@ -15,6 +15,7 @@ use lambdaria_shared::build::{
     BuildProfile, BuildScreen, IncidentState, Insignia, StageState, project_xp,
 };
 use lambdaria_shared::content::Track;
+use lambdaria_shared::protocol::PlayerId;
 
 use crate::build::{is_complete, repo_url};
 use crate::i18n::{Arg, Lang, t, t_args};
@@ -119,12 +120,78 @@ pub fn repo_line(profile: &BuildProfile, whose: Whose) -> RepoLine {
     }
 }
 
-/// The repository a report about this player covers, when their card
-/// shows its link.
-pub fn reported_repo(profile: Option<&BuildProfile>) -> Option<String> {
-    match repo_line(profile?, Whose::Other) {
+/// What another player's card shows of `profile`: nothing for a player you
+/// blocked, nor without an insignia.
+pub fn on_card(profile: Option<&BuildProfile>, blocked: bool) -> Option<&BuildProfile> {
+    // Book ch. 13 (closures): `filter` keeps the value only when true.
+    profile.filter(|p| !blocked && shows(Some(p)))
+}
+
+/// The repository a report from this player's card covers: the one whose
+/// link the card shows.
+pub fn reported_repo(profile: Option<&BuildProfile>, blocked: bool) -> Option<String> {
+    match repo_line(on_card(profile, blocked)?, Whose::Other) {
         RepoLine::Link { url, .. } => Some(url),
         RepoLine::Hidden | RepoLine::Nothing => None,
+    }
+}
+
+/// What the server said of an open card's player.
+#[derive(Debug, Clone, PartialEq)]
+enum Answer {
+    Account(BuildProfile),
+    /// No account with a profile: a guest, who cannot be blocked nor
+    /// reported (ADR 027).
+    Guest,
+}
+
+/// The build profile of the open card, and the count of cards asked for.
+/// Answers come in any order: only the one for the latest ask counts, so a
+/// slow answer never lands on the next card, nor on the same player's card
+/// opened again, nor in the language left behind.
+#[derive(Debug, Default)]
+pub struct CardProfiles {
+    asked: u64,
+    loaded: Option<(PlayerId, Answer)>,
+}
+
+impl CardProfiles {
+    /// The open card, or the page's language, changed: forgets the profile
+    /// and voids the answers on their way. Gives the number the answer to
+    /// this card must bring back.
+    pub fn ask(&mut self) -> u64 {
+        self.asked += 1;
+        self.loaded = None;
+        self.asked
+    }
+
+    /// The server's answer to ask number `n`, about player `id`: their
+    /// profile, or `None` when there is no account behind the handle.
+    pub fn answered(&mut self, n: u64, id: PlayerId, profile: Option<BuildProfile>) {
+        if n == self.asked {
+            self.loaded = Some((id, profile.map_or(Answer::Guest, Answer::Account)));
+        }
+    }
+
+    fn answer(&self, id: PlayerId) -> Option<&Answer> {
+        self.loaded
+            .as_ref()
+            .filter(|(of, _)| *of == id)
+            .map(|(_, answer)| answer)
+    }
+
+    /// Player `id`'s profile, once it is here.
+    pub fn of(&self, id: PlayerId) -> Option<&BuildProfile> {
+        match self.answer(id)? {
+            Answer::Account(profile) => Some(profile),
+            Answer::Guest => None,
+        }
+    }
+
+    /// Whether the server said that player `id` is a guest. While the
+    /// answer is on its way, or when it did not come, this is `false`.
+    pub fn is_guest(&self, id: PlayerId) -> bool {
+        matches!(self.answer(id), Some(Answer::Guest))
     }
 }
 
@@ -391,8 +458,8 @@ mod tests {
         assert_eq!(hidden.repo, None);
         assert_eq!(repo_line(&hidden, Whose::Own), RepoLine::Hidden);
         assert_eq!(repo_line(&hidden, Whose::Other), RepoLine::Nothing);
-        assert_eq!(reported_repo(Some(&hidden)), None);
-        assert_eq!(reported_repo(None), None);
+        assert_eq!(reported_repo(Some(&hidden), false), None);
+        assert_eq!(reported_repo(None, false), None);
         // Turned on: the link, on both, and the report covers it.
         screen.projects[0].show_on_profile = true;
         let shown = own_profile(&screen);
@@ -403,8 +470,94 @@ mod tests {
         assert_eq!(repo_line(&shown, Whose::Own), link);
         assert_eq!(repo_line(&shown, Whose::Other), link);
         assert_eq!(
-            reported_repo(Some(&shown)).as_deref(),
+            reported_repo(Some(&shown), false).as_deref(),
             Some("https://github.com/lia-dev/tickets-rust")
         );
+        // A card that shows no link sends none: a blocked player's, and
+        // one with no insignia, whose section is not drawn at all.
+        assert_eq!(reported_repo(Some(&shown), true), None);
+        let bare = BuildProfile {
+            insignias: Vec::new(),
+            ..shown
+        };
+        assert_eq!(reported_repo(Some(&bare), false), None);
+    }
+
+    const BIA: PlayerId = PlayerId(2);
+    const ENZO: PlayerId = PlayerId(5);
+
+    fn with_xp(project_xp: u32) -> Option<BuildProfile> {
+        Some(BuildProfile {
+            project_xp,
+            ..BuildProfile::default()
+        })
+    }
+
+    fn xp(profiles: &CardProfiles, id: PlayerId) -> Option<u32> {
+        profiles.of(id).map(|p| p.project_xp)
+    }
+
+    // Board row 906: Bia's card, then Enzo's before her answer came.
+    #[test]
+    fn a_late_answer_does_not_replace_the_open_cards() {
+        let mut p = CardProfiles::default();
+        let bia = p.ask();
+        let enzo = p.ask();
+        p.answered(enzo, ENZO, with_xp(50));
+        p.answered(bia, BIA, with_xp(10));
+        assert_eq!(xp(&p, ENZO), Some(50));
+        assert_eq!(xp(&p, BIA), None);
+        // The other order too: hers first, and it shows on no card.
+        let bia = p.ask();
+        let enzo = p.ask();
+        p.answered(bia, BIA, with_xp(10));
+        assert_eq!((xp(&p, BIA), xp(&p, ENZO)), (None, None));
+        p.answered(enzo, ENZO, with_xp(50));
+        assert_eq!(xp(&p, ENZO), Some(50));
+    }
+
+    // Bia, Enzo and Bia again; the first answer is about the right player
+    // but from the first opening. A new language asks again the same way.
+    #[test]
+    fn only_the_last_opening_or_language_counts() {
+        let mut p = CardProfiles::default();
+        let first = p.ask();
+        p.ask();
+        let last = p.ask();
+        p.answered(last, BIA, with_xp(20));
+        p.answered(first, BIA, with_xp(10));
+        assert_eq!(xp(&p, BIA), Some(20));
+        let english = p.ask();
+        assert_eq!(xp(&p, BIA), None, "nothing in the old language");
+        p.answered(last, BIA, with_xp(20));
+        assert_eq!(xp(&p, BIA), None);
+        p.answered(english, BIA, with_xp(30));
+        assert_eq!(xp(&p, BIA), Some(30));
+    }
+
+    #[test]
+    fn a_closed_card_takes_no_answer() {
+        let mut p = CardProfiles::default();
+        let bia = p.ask();
+        // Closing asks for nothing, and voids the answer on its way.
+        p.ask();
+        p.answered(bia, BIA, with_xp(10));
+        assert_eq!(xp(&p, BIA), None);
+    }
+
+    #[test]
+    fn a_guest_is_known_by_the_answer_only() {
+        let mut p = CardProfiles::default();
+        let n = p.ask();
+        assert!(!p.is_guest(BIA), "not while it loads");
+        p.answered(n, BIA, None);
+        assert!(p.is_guest(BIA));
+        assert!(!p.is_guest(ENZO), "said of Bia only");
+        assert_eq!(xp(&p, BIA), None);
+        // An account with nothing earned yet is no guest.
+        let n = p.ask();
+        assert!(!p.is_guest(BIA));
+        p.answered(n, BIA, with_xp(0));
+        assert!(!p.is_guest(BIA));
     }
 }

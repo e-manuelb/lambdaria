@@ -7,7 +7,7 @@ use lambdaria_shared::build::BuildProfile;
 use leptos::prelude::*;
 
 use crate::build_profile::{
-    RepoLine, Whose, card_title, insignia_label, own_line, repo_line, shows, xp_label,
+    RepoLine, Whose, card_title, insignia_label, on_card, own_line, repo_line, shows, xp_label,
 };
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::render::insignia::{Picture, picture};
@@ -80,10 +80,7 @@ pub fn build_section(lang: Lang, profile: Option<&BuildProfile>) -> Option<AnyVi
 /// `profile` has no insignia (none yet, or the card is still loading). The
 /// repository's link stands only when its owner shows it.
 pub fn card_build_section(lang: Lang, profile: Option<&BuildProfile>) -> Option<AnyView> {
-    if !shows(profile) {
-        return None;
-    }
-    let profile = profile?;
+    let profile = on_card(profile, false)?;
     let repo = match repo_line(profile, Whose::Other) {
         RepoLine::Link { name, url } => Some(view! { " · " {repo_link(lang, name, url)} }),
         RepoLine::Hidden | RepoLine::Nothing => None,

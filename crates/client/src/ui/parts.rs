@@ -1179,7 +1179,9 @@ mod tests {
     #[test]
     fn new_css_names_no_colour() {
         // What `ui/hud.rs` and `app.rs` set on the elements themselves.
-        let set_in_rust = ["--x", "--y", "--half", "--sheet"];
+        let set_in_rust = [
+            "--x", "--y", "--half", "--sheet", "--nt-x", "--nt-b", "--nt-w",
+        ];
         let hud = without_comments(include_str!("../../styles/hud.css"));
         let profile = without_comments(include_str!("../../styles/profile.css"));
         let tokens = include_str!("../../styles/tokens.css");

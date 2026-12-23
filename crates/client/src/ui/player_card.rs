@@ -17,8 +17,11 @@ use lambdaria_shared::build::BuildProfile;
 use lambdaria_shared::protocol::Look;
 use leptos::html::{Canvas, Div};
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 use web_sys::HtmlCanvasElement;
 
+use crate::build_profile::on_card;
 use crate::i18n::{Lang, t, t_text};
 use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
 use crate::safety::{Ask, Standing};
@@ -126,6 +129,23 @@ pub struct CardModel {
     pub sign_in: bool,
 }
 
+impl CardModel {
+    /// The same card once the server said the player is a guest: they have
+    /// no account to block or report (ADR 027), so those would do nothing.
+    /// Muting works on them, and whoever hides a guest only muted them, so
+    /// a wave reaches them.
+    // Book ch. 5 (methods): `self` by value takes the model and gives it
+    // back changed.
+    pub fn of_a_guest(mut self) -> CardModel {
+        if !self.blocked {
+            self.actions
+                .retain(|a| matches!(a, Action::Mute | Action::MuteVisit | Action::Unmute));
+            self.wave = true;
+        }
+        self
+    }
+}
+
 /// The card of a player you see as `standing`, for a guest or an account.
 pub fn card_model(guest: bool, standing: Standing) -> CardModel {
     // Book ch. 6 (match on a tuple): one arm per case the card can be in;
@@ -191,23 +211,53 @@ pub fn place_pop(node: NodeRef<Div>, anchor: Anchor, wide: bool) {
 /// Moves the card or menu `el` beside `anchor`, once the browser laid it
 /// out (so its size is real).
 fn place_at(el: web_sys::HtmlDivElement, anchor: Anchor) {
-    request_animation_frame(move || {
-        let size = (f64::from(el.offset_width()), f64::from(el.offset_height()));
-        let view = (
-            window()
-                .inner_width()
-                .ok()
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-            window()
-                .inner_height()
-                .ok()
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-        );
-        let (x, y) = place_beside(anchor, size, view);
-        let _ = el.set_attribute("style", &format!("left:{x}px;top:{y}px"));
-    });
+    request_animation_frame(move || put_beside(&el, anchor));
+}
+
+fn put_beside(el: &web_sys::HtmlDivElement, anchor: Anchor) {
+    let size = (f64::from(el.offset_width()), f64::from(el.offset_height()));
+    let view = (
+        window()
+            .inner_width()
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0),
+        window()
+            .inner_height()
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0),
+    );
+    let (x, y) = place_beside(anchor, size, view);
+    let _ = el.set_attribute("style", &format!("left:{x}px;top:{y}px"));
+}
+
+/// Runs a closure when an element is first laid out and at each new size of
+/// it, before the browser paints that size. Dropped, it stops.
+struct SizeWatch {
+    observer: web_sys::ResizeObserver,
+    /// The browser calls this one, so it must live as long as `observer`.
+    _on_size: Closure<dyn FnMut()>,
+}
+
+impl SizeWatch {
+    fn new(el: &web_sys::Element, on_size: impl FnMut() + 'static) -> Option<SizeWatch> {
+        let on_size = Closure::<dyn FnMut()>::new(on_size);
+        let observer = web_sys::ResizeObserver::new(on_size.as_ref().unchecked_ref()).ok()?;
+        observer.observe(el);
+        Some(SizeWatch {
+            observer,
+            _on_size: on_size,
+        })
+    }
+}
+
+// Book ch. 15 (`Drop`): runs by itself when the value goes away, so the
+// browser never calls a closure that is gone.
+impl Drop for SizeWatch {
+    fn drop(&mut self) {
+        self.observer.disconnect();
+    }
 }
 
 /// "At JVM Island": where the card says you both are.
@@ -259,6 +309,11 @@ pub fn PlayerCard(
     model: Signal<CardModel>,
     wide: bool,
     portrait: DrawPortrait,
+    /// The window's size: another one places the card again.
+    #[prop(into)]
+    size: Signal<(f64, f64)>,
+    /// Told where the card lies, each time it was placed.
+    on_placed: Callback<Anchor>,
     /// The HUD's wave button is disabled, so this one is too.
     wave_off: Signal<bool>,
     /// Waves as the HUD's button does; whether the wave went out.
@@ -273,7 +328,6 @@ pub fn PlayerCard(
 ) -> impl IntoView {
     let node = NodeRef::<Div>::new();
     let canvas = NodeRef::<Canvas>::new();
-    place_pop(node, picked.anchor, wide);
     let look = picked.look;
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
@@ -284,21 +338,35 @@ pub fn PlayerCard(
     // change it: a `Memo` passes on only a different model, so the buttons
     // stay, with the focus one of them may have.
     let model = Memo::new(move |_| model.get());
-    // The card may grow while it is open: the profile arrives later, and
-    // so may the server's answer to an Unblock, which brings the profile
-    // and the wave back. So it is placed again, to keep its last buttons
-    // on screen.
+    // The card may grow while it is open: the profile arrives later, so may
+    // the server's answer to an Unblock, and a name wraps when its font
+    // loads. Each size, and each size of the window, places it again, to
+    // keep its last buttons on screen, and `on_placed` hears of it. A
+    // phone's sheet is placed by the CSS, and only told.
     let anchor = picked.anchor;
-    if wide {
-        Effect::new(move |_| {
-            profile.track();
-            model.track();
-            lang.track();
-            if let Some(el) = node.get_untracked() {
-                place_at(el, anchor);
+    Effect::new(move |_| {
+        let Some(el) = node.get() else {
+            return;
+        };
+        let watched = el.clone();
+        let settle = move || {
+            if wide {
+                put_beside(&el, anchor);
             }
-        });
-    }
+            let r = el.get_bounding_client_rect();
+            on_placed.run(Anchor {
+                x: r.x(),
+                y: r.y(),
+                w: r.width(),
+                h: r.height(),
+            });
+        };
+        size.track();
+        if let Some(watch) = SizeWatch::new(&watched, settle) {
+            // Kept until this effect runs again or the card closes.
+            StoredValue::new_local(watch);
+        }
+    });
     let blocked = move || model.with(|m| m.blocked);
     // Book ch. 15 (smart pointers): one name, read by every closure below
     // through a small `Copy` handle instead of a `String` cloned for each.
@@ -308,10 +376,14 @@ pub fn PlayerCard(
     // Book ch. 13 (closures): `with` reads the label in place, so the
     // card follows the place after any trip or door.
     let where_ = move || place.with(|p| card_where(lang.get(), p));
-    let body = move || {
+    let note = move || {
+        blocked()
+            .then(|| view! { <p class="pcard-note">{move || with_name("card-blocked-note")}</p> })
+    };
+    let foot = move || {
         let m = model.get();
         // One or two actions take a row each; three share one.
-        let rows = m.blocked || m.sign_in;
+        let rows = m.actions.len() < 3;
         // Book ch. 13 (iterators): each action becomes its button.
         let actions = m
             .actions
@@ -321,9 +393,6 @@ pub fn PlayerCard(
         let press = move |()| wave_and_close(|| on_wave.run(()), || on_close.run(()));
         let label = Signal::derive(move || with_name("card-wave"));
         let wave = wave_button(m.wave, label, wave_off, Callback::new(press));
-        let note = m
-            .blocked
-            .then(|| view! { <p class="pcard-note">{move || with_name("card-blocked-note")}</p> });
         let sign_in = m.sign_in.then(|| {
             view! {
                 <p class="pcard-note muted">{move || t(lang.get(), "guest-card-note")}</p>
@@ -332,7 +401,6 @@ pub fn PlayerCard(
             }
         });
         view! {
-            {note}
             {wave}
             <div class="pcard-acts" class:rows=rows>{actions}</div>
             {sign_in}
@@ -355,15 +423,19 @@ pub fn PlayerCard(
                         label=Signal::derive(move || t(lang.get(), "dialog-close"))
                         on_press=on_close />
                 </div>
+                // A low screen scrolls this part, and what you came to do
+                // stays whole under it.
                 <div class="pcard-body ui-scroll">
                     // A blocked player's card shows nothing of theirs but
                     // the name.
                     {move || {
-                        let profile = profile.get().filter(|_| !blocked());
-                        card_build_section(lang.get(), profile.as_ref())
+                        profile.with(|p| {
+                            card_build_section(lang.get(), on_card(p.as_ref(), blocked()))
+                        })
                     }}
-                    {body}
+                    {note}
                 </div>
+                <div class="pcard-foot ui-scroll">{foot}</div>
             </Panel>
         </div>
     }
@@ -410,6 +482,28 @@ mod tests {
                 "{standing:?}"
             );
         }
+    }
+
+    // Board row 906: the server ignores a block of a guest and refuses a
+    // report about one.
+    #[test]
+    fn an_accounts_card_of_a_guest_waves_and_mutes_only() {
+        for (standing, action) in [
+            (Standing::Heard, Action::Mute),
+            (Standing::Muted, Action::Unmute),
+            (Standing::Hidden, Action::Unmute),
+        ] {
+            let card = card_model(false, standing).of_a_guest();
+            assert_eq!(card.actions, vec![action], "{standing:?}");
+            assert!(card.wave, "{standing:?}");
+            assert!(!card.sign_in, "you are signed in: {standing:?}");
+        }
+        // A guest's own card of a guest was this already.
+        let card = card_model(true, Standing::Heard);
+        assert_eq!(card.clone().of_a_guest(), card);
+        // Blocked, so they had an account: the way back stays.
+        let card = card_model(false, Standing::Blocked);
+        assert_eq!(card.clone().of_a_guest(), card);
     }
 
     // After a reload a blocked player arrives as `Hidden`, like a muted

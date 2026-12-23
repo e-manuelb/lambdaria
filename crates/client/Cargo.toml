@@ -68,6 +68,7 @@ web-sys = { version = "0.3", features = [
   "Request",
   "RequestCredentials",
   "RequestInit",
+  "ResizeObserver",
   "Response",
   "Headers",
   # The caret's line in the workshop's code field, kept in view
