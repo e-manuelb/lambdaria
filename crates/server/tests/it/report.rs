@@ -11,7 +11,8 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use futures_util::SinkExt;
-use lambdaria_server::{app_with, chat};
+use lambdaria_server::app_with;
+use lambdaria_server::retention::Rule;
 use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::protocol::{
     ChatRefusal, ClientMsg, ErrorCode, Lang, MessageId, PlayerId, RoomName, ServerMsg,
@@ -24,6 +25,7 @@ use crate::support::chat::{
     CLIENT_ORIGIN, Player, account, assert_nothing_from, join, next_chat, next_hidden, next_msg,
     say, send, settings, spawn_server,
 };
+use crate::support::moderation::purge;
 
 /// The room's key in `messages`, as the server writes it.
 fn room_key(room: &RoomName) -> String {
@@ -605,10 +607,10 @@ async fn report_limit_per_hour(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn reports_purged_after_30_days(pool: PgPool) {
+async fn old_report_goes_with_its_copy(pool: PgPool) {
     let (ana_id, _) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (bia_id, _) = account(&pool, "Bia", Lang::Pt, 0).await;
-    for days in [31, 29] {
+    for days in [91, 89] {
         let (id,): (i64,) = sqlx::query_as(
             "INSERT INTO reports (reporter_id, reported_id, room, created_at)
              VALUES ($1, $2, 'plaza:pt:1', now() - make_interval(days => $3))
@@ -631,19 +633,8 @@ async fn reports_purged_after_30_days(pool: PgPool) {
         .unwrap();
     }
 
-    // The same hourly purge as the messages' (no second timer).
-    let purged = chat::purge(&pool, chat::RETENTION).await.unwrap();
-    assert_eq!(purged.reports, 1);
-    assert_eq!(purged.messages, 0);
-    let left: Vec<(i64,)> = sqlx::query_as(
-        "SELECT count(*) FROM reports WHERE created_at < now() - interval '30 days'",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(left, vec![(0,)]);
+    assert_eq!(purge(&pool, Rule::Reports).await, 1);
     assert_eq!(reports(&pool).await.len(), 1);
-    // The old report's copy went with it.
     let (copies,): (i64,) = sqlx::query_as("SELECT count(*) FROM report_messages")
         .fetch_one(&pool)
         .await

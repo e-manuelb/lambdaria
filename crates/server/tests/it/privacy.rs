@@ -17,7 +17,8 @@ use axum::response::Response;
 use futures_util::StreamExt;
 use lambdaria_server::auth::session::{self, COOKIE_NAME};
 use lambdaria_server::config::Allowlist;
-use lambdaria_server::{Settings, app_with, chat};
+use lambdaria_server::retention::Rule;
+use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::moderation::SanctionLength;
 use lambdaria_shared::protocol::Lang;
 use sha2::{Digest, Sha256};
@@ -28,6 +29,7 @@ use tower::ServiceExt;
 
 use crate::support;
 use crate::support::chat::{CLIENT_ORIGIN, Client, account, join, settings};
+use crate::support::moderation::purge;
 
 const OTHER_ORIGIN: &str = "https://evil.example";
 const ROOM: &str = "plaza:pt:1";
@@ -257,7 +259,8 @@ async fn count(pool: &PgPool, sql: &'static str, id: i64) -> i64 {
     n
 }
 
-/// Rows that still name `id`, table by table.
+/// Rows that still name `id`, table by table. Not `account_deletions`, which
+/// is there to name it (`it/restore.rs`).
 async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
     let mut found = Vec::new();
     for (table, sql) in [
@@ -686,13 +689,12 @@ async fn delete_keeps_reports_about_account_unlinked(pool: PgPool) {
         .unwrap();
     assert_eq!(copies, 2);
 
-    // The 30-day purge still deletes an unlinked report, with its copy.
-    sqlx::query("UPDATE reports SET created_at = now() - interval '31 days'")
+    // The retention job still deletes an unlinked report, with its copy.
+    sqlx::query("UPDATE reports SET created_at = now() - interval '91 days'")
         .execute(&pool)
         .await
         .unwrap();
-    let purged = chat::purge(&pool, chat::RETENTION).await.unwrap();
-    assert_eq!(purged.reports, 1);
+    assert_eq!(purge(&pool, Rule::Reports).await, 1);
     let (left,): (i64,) = sqlx::query_as("SELECT count(*) FROM report_messages")
         .fetch_one(&pool)
         .await

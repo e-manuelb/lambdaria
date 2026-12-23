@@ -3,6 +3,7 @@
 
 use lambdaria_server::moderation::sanctions::{NewSanction, active, apply, lift};
 use lambdaria_server::receipt::hmac_sha256;
+use lambdaria_server::retention::{self, Rule};
 use lambdaria_shared::moderation::{
     ModMessage, OwnSanction, ReportCategory, Role, SanctionKind, SanctionLength,
 };
@@ -73,6 +74,14 @@ pub async fn mark_of(pool: &PgPool, key_name: &str, id: i64) -> Vec<u8> {
         .unwrap();
     let text = format!("lambdaria-ban-mark-v1\ngithub\n{id}");
     hmac_sha256(&key, text.as_bytes())
+}
+
+/// Runs the retention job once, with the server's time limit, and returns how
+/// many rows `rule` took. Fails if any rule did not finish.
+pub async fn purge(pool: &PgPool, rule: Rule) -> u64 {
+    let outcomes = retention::run(pool, retention::LIMIT).await;
+    assert!(outcomes.iter().all(|one| !one.failed), "{outcomes:?}");
+    outcomes.iter().find(|one| one.rule == rule).unwrap().rows
 }
 
 /// The active mute of `account`, which has one.

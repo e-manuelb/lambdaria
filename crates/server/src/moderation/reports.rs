@@ -9,8 +9,8 @@
 //! before the larger ([`lock_accounts`]), then the report, then the sanction.
 //! Deleting an account does the same (`privacy::delete`), so a request that
 //! took the report first could wait for the deletion while the deletion
-//! waits for it. The purge of old reports takes no account, but it too has
-//! the report before it changes the sanction.
+//! waits for it. The entries of the history come last, by id. The purge of
+//! old reports (`retention.rs`) takes no account, but follows the rest.
 
 use lambdaria_shared::moderation::{
     ContextLineView, Decision, ModAction, ReportCategory, ReportDetail, ReportPlace, ReportStatus,
@@ -26,12 +26,10 @@ use super::seal::HoldKeys;
 use super::{holding, role_of};
 use crate::auth::AuthError;
 use crate::config::Owners;
+use crate::retention::DISMISSED_REPORT;
 
 /// How many reports one page of the queue has.
 const PAGE: i64 = 30;
-
-/// How far back a reporter's dismissed reports are counted.
-const DISMISSED_DAYS: i32 = 30;
 
 /// The SQL condition for "the actor may see this row of `reports`". Its
 /// query binds `$1` whether the actor is an owner, `$2` the actor's id and
@@ -297,7 +295,8 @@ pub(super) async fn detail(
     })
 }
 
-/// How many of the reports `reporter` made were dismissed lately.
+/// How many of the reports `reporter` made were dismissed lately: in the
+/// time a dismissed report is kept.
 pub(super) async fn dismissed_reports(
     tx: &mut PgTransaction<'_>,
     reporter: i64,
@@ -305,10 +304,10 @@ pub(super) async fn dismissed_reports(
     let dismissed: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM reports
          WHERE reporter_id = $1 AND status = 'dismissed'
-           AND decided_at > now() - make_interval(days => $2)",
+           AND decided_at > now() - make_interval(secs => $2)",
     )
     .bind(reporter)
-    .bind(DISMISSED_DAYS)
+    .bind(DISMISSED_REPORT.as_secs_f64())
     .fetch_one(&mut **tx)
     .await?;
     Ok(u32::try_from(dismissed).unwrap_or(u32::MAX))

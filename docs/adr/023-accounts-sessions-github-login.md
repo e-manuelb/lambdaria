@@ -112,9 +112,8 @@ GitHub OAuth app, and the login must be testable without the network.
   dev-login`; never build an image with it.
 - Local development needs `LAMBDARIA_CLIENT_ORIGIN=http://127.0.0.1:8081`
   (the `trunk serve` page), or the browser's WebSocket gets 403.
-- Session rows of browsers that never come back stay until their account
-  signs in again or is deleted; a periodic purge can join the daily message
-  purge (Task 9).
+- The session row of a browser that never comes back is deleted once it
+  expires, by the hourly retention job (ADR 048).
 - Code: `crates/server/src/auth/` (`session.rs`, `provider.rs`,
   `github.rs`, `oauth_state.rs`, `routes.rs`, `mod.rs`), `client_origin`,
   `login_allowlist` and the GitHub credentials in
