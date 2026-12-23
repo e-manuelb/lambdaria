@@ -70,18 +70,40 @@ impl Toast {
     }
 }
 
-/// A notice on screen; `n` grows with each one, so the same text twice in
-/// a row still restarts the timer.
+/// A notice and its number, which no other notice has: the same text again
+/// is still a new notice, with its own time on screen, and is read aloud
+/// again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub toast: Toast,
     pub n: u64,
 }
 
-/// Puts `toast` on screen in `slot`, replacing the one there.
-pub fn show(slot: RwSignal<Option<Shown>>, toast: Toast) {
-    let n = slot.with_untracked(|s| s.as_ref().map_or(0, |s| s.n + 1));
-    slot.set(Some(Shown { toast, n }));
+/// The notice on screen, if any, and how many came before the next one.
+#[derive(Debug, Default)]
+pub struct Toasts {
+    now: Option<Shown>,
+    // Counted here and not in `now`: the count must outlive the notice.
+    count: u64,
+}
+
+impl Toasts {
+    /// Puts `toast` on screen, replacing the one there.
+    pub fn show(&mut self, toast: Toast) {
+        let n = self.count;
+        self.count += 1;
+        self.now = Some(Shown { toast, n });
+    }
+
+    /// Takes the notice off the screen.
+    pub fn hide(&mut self) {
+        self.now = None;
+    }
+
+    /// The number of the notice on screen.
+    fn number(&self) -> Option<u64> {
+        self.now.as_ref().map(|s| s.n)
+    }
 }
 
 /// What a notice line draws: the notice that shows `now` or, once it is
@@ -97,38 +119,33 @@ pub fn kept<T: Clone>(before: Option<&Option<T>>, now: Option<T>) -> Option<T> {
 /// The notice line. It hides itself [`TOAST_MS`] after each new notice
 /// (or `stay_ms`, for the debug views that photograph it).
 #[component]
-pub fn ToastLine(
-    lang: RwSignal<Lang>,
-    shown: RwSignal<Option<Shown>>,
-    stay_ms: u64,
-) -> impl IntoView {
+pub fn ToastLine(lang: RwSignal<Lang>, toasts: RwSignal<Toasts>, stay_ms: u64) -> impl IntoView {
     // Book ch. 13 (closures): the timer's closure captures `n` by value,
     // so a timer of an older notice does not hide a newer one.
     Effect::new(move |_| {
-        if let Some(n) = shown.with(|s| s.as_ref().map(|s| s.n)) {
+        if let Some(n) = toasts.with(Toasts::number) {
             set_timeout(
                 move || {
-                    if shown.with_untracked(|s| s.as_ref().map(|s| s.n)) == Some(n) {
-                        shown.set(None);
+                    if toasts.with_untracked(Toasts::number) == Some(n) {
+                        toasts.update(Toasts::hide);
                     }
                 },
                 std::time::Duration::from_millis(stay_ms),
             );
         }
     });
-    let drawn = Memo::new(move |before| kept(before, shown.get()));
+    let drawn = Memo::new(move |before| kept(before, toasts.with(|t| t.now.clone())));
     view! {
-        <div class="toast safety" class:show=move || shown.with(Option::is_some) role="status"
+        <div class="toast safety" class:show=move || toasts.with(|t| t.now.is_some()) role="status"
             aria-live="polite">
-            {move || {
-                drawn.get().map(|Shown { toast, .. }| {
-                    view! {
-                        <Notice mark=Mark::Icon(toast.icon()) live=false>
-                            {toast.text(lang.get())}
-                        </Notice>
-                    }
-                })
-            }}
+            // A screen reader speaks when the page changes. Another number
+            // is another key, so `For` puts in a new element even when the
+            // text is the same; a plain closure would leave the old one.
+            <For each=move || drawn.get() key=|s| s.n let(Shown { toast, .. })>
+                <Notice mark=Mark::Icon(toast.icon()) live=false>
+                    {move || toast.text(lang.get())}
+                </Notice>
+            </For>
         </div>
     }
 }
@@ -145,6 +162,25 @@ mod tests {
         assert_eq!(kept(Some(&None), Some(1)), Some(1));
         assert_eq!(kept(Some(&Some(1)), None), Some(1));
         assert_eq!(kept(Some(&Some(1)), Some(2)), Some(2));
+    }
+
+    #[test]
+    fn the_same_notice_again_is_a_new_one() {
+        let mut toasts = Toasts::default();
+        toasts.show(Toast::Reported);
+        let first = kept(None, toasts.now.clone());
+        // Gone, but its text fades out: nothing to read again.
+        toasts.hide();
+        let gone = kept(Some(&first), toasts.now.clone());
+        assert_eq!(gone, first);
+        // The same one after that, and once more while it shows.
+        toasts.show(Toast::Reported);
+        let second = kept(Some(&gone), toasts.now.clone());
+        assert_ne!(second, first);
+        toasts.show(Toast::Reported);
+        let third = kept(Some(&second), toasts.now.clone());
+        assert_ne!(third, second);
+        assert_ne!(third, first);
     }
 
     #[test]

@@ -66,7 +66,7 @@ use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
-use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
+use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
 use crate::ui::workshop::Workshop;
 use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
 use crate::visited;
@@ -351,7 +351,7 @@ pub fn App() -> impl IntoView {
     let safety = RwSignal::new(Safety::default());
     let pop = RwSignal::new(None::<Pop>);
     let report = RwSignal::new(None::<ReportForm>);
-    let toast = RwSignal::new(None::<Shown>);
+    let toast = RwSignal::new(Toasts::default());
 
     // The account menu (M2 Task 18): the signed-in account (`None` for a
     // guest), whether the menu is open, and its state.
@@ -632,7 +632,7 @@ pub fn App() -> impl IntoView {
     let notify = move |toasts: Vec<Toast>| {
         // Book ch. 13 (iterators): only the last notice stays on screen.
         if let Some(last) = toasts.into_iter().last() {
-            show(toast, last);
+            toast.update(|t| t.show(last));
         }
     };
     // Book ch. 17 (async): the outline is fetched in the background, once
@@ -1076,7 +1076,7 @@ pub fn App() -> impl IntoView {
                 let mut failed = None;
                 safety.update(|s| failed = s.on_refused());
                 match failed {
-                    Some(failed) => show(toast, failed),
+                    Some(failed) => toast.update(|t| t.show(failed)),
                     None => gate.update(|g| g.on_refused(*reason, unix_now())),
                 }
             }
@@ -1162,7 +1162,7 @@ pub fn App() -> impl IntoView {
             }
             ids.sort();
             on_room(ServerMsg::Hidden { ids });
-            toast.set(None);
+            toast.update(Toasts::hide);
             let open = move || {
                 if let Some(p) = find(&social.card)
                     && let Some(anchor) = scene_slot.with_value(|s| s.as_ref()?.anchor_of(p.id))
@@ -1254,7 +1254,7 @@ pub fn App() -> impl IntoView {
                     _ => None,
                 };
                 if let Some(shown) = shown {
-                    show(toast, shown);
+                    toast.update(|t| t.show(shown));
                 }
                 // `account` (M2 Task 18): the account menu, filled in here
                 // instead of by the server; a guest gets a made-up name.
@@ -1771,7 +1771,7 @@ pub fn App() -> impl IntoView {
         load_rows(menu_state, on_leave);
     });
     let close_menu = Callback::new(move |()| menu_open.set(false));
-    let on_undone = Callback::new(move |done: Toast| show(toast, done));
+    let on_undone = Callback::new(move |done: Toast| toast.update(|t| t.show(done)));
 
     let open_catalog = move || {
         pop.set(None);
@@ -2578,7 +2578,7 @@ pub fn App() -> impl IntoView {
             {pop_view}
             {report_view}
             {menu_view}
-            <ToastLine lang=lang shown=toast stay_ms=toast_ms />
+            <ToastLine lang=lang toasts=toast stay_ms=toast_ms />
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
                 max=max_shown.into()
                 panel_open=Signal::derive(move || lessons.with(Option::is_some)) />

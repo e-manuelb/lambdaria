@@ -47,6 +47,27 @@ pub fn notice_reason(reason: Option<&(String, f64)>, now: f64) -> Option<&str> {
         .map(|(text, _)| text.as_str())
 }
 
+/// The refused doors: how many so far, and until when the last one's
+/// notice shows.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Refusals {
+    count: u32,
+    until_ms: f64,
+}
+
+impl Refusals {
+    /// A door was refused at `now_ms`: its notice shows from now on.
+    pub fn add(&mut self, now_ms: f64) {
+        self.count += 1;
+        self.until_ms = now_ms + TOAST_MS;
+    }
+
+    /// The number of the refusal whose notice shows at `now_ms`.
+    pub fn showing(&self, now_ms: f64) -> Option<u32> {
+        (now_ms < self.until_ms).then_some(self.count)
+    }
+}
+
 /// The room the door on tile `at` leads to, or `None` when `at` is no
 /// door or its door leads nowhere. `island` is the island you are on (or
 /// in the arena of): there the island's own maps lead to its own rooms,
@@ -264,6 +285,26 @@ mod tests {
         );
         // Without its island, an island's door leads nowhere.
         assert_eq!(door_to(island, tile(23, 8), None), None);
+    }
+
+    #[test]
+    fn a_door_refused_again_is_a_new_notice() {
+        let mut refusals = Refusals::default();
+        assert_eq!(refusals.showing(0.0), None);
+        refusals.add(1000.0);
+        let first = refusals.showing(1000.0);
+        assert!(first.is_some());
+        assert_eq!(refusals.showing(999.0 + TOAST_MS), first);
+        assert_eq!(refusals.showing(1000.0 + TOAST_MS), None);
+        // After the notice is gone, and while the second one still shows.
+        refusals.add(9000.0);
+        let second = refusals.showing(9000.0);
+        assert_ne!(second, first);
+        refusals.add(9500.0);
+        let third = refusals.showing(9500.0);
+        assert!(third != second && third != first);
+        // The last one's time counts from its own start.
+        assert_eq!(refusals.showing(9400.0 + TOAST_MS), third);
     }
 
     #[test]

@@ -175,30 +175,40 @@ pub fn DoorLine(
     reason: RwSignal<Option<(String, f64)>>,
 ) -> impl IntoView {
     let shown = Memo::new(move |_| hud.with(|h| h.door));
-    let notice = move || {
-        Some(match shown.get()? {
-            DoorNotice::Opening => (Mark::Loading, t(lang.get(), "door-entering")),
-            // Book ch. 6 (`Option`): the refusal's reason while it is
-            // fresh, else the generic line.
-            DoorNotice::Refused => {
-                let reason = reason.get();
-                let text = door::notice_reason(reason.as_ref(), page_now_ms())
-                    .map_or_else(|| t(lang.get(), "door-rejected"), str::to_string);
-                (Mark::Icon(Icon::Warn), text)
-            }
-        })
-    };
-    let drawn = Memo::new(move |before| kept(before, notice()));
+    let drawn = Memo::new(move |before| kept(before, shown.get()));
     view! {
         <div class="toast" class:show=move || shown.with(Option::is_some) role="status"
             aria-live="polite">
-            {move || {
-                drawn.get().map(|(mark, text)| {
-                    view! { <Notice mark=mark live=false>{text}</Notice> }
-                })
-            }}
+            // Another refusal is another key, so it is read aloud again, as
+            // in `ToastLine`.
+            <For each=move || drawn.get() key=|notice| *notice let(notice)>
+                {door_notice(lang, notice, reason)}
+            </For>
         </div>
     }
+}
+
+/// One notice of the door. The reason is picked once, as the notice comes:
+/// the next refusal's reason arrives a moment before its own notice, and
+/// must not change the text of this one.
+fn door_notice(
+    lang: RwSignal<Lang>,
+    notice: DoorNotice,
+    reason: RwSignal<Option<(String, f64)>>,
+) -> impl IntoView {
+    let (mark, key, reason) = match notice {
+        DoorNotice::Opening => (Mark::Loading, "door-entering", None),
+        // Book ch. 6 (`Option`): the refusal's reason while it is fresh,
+        // else the generic line.
+        DoorNotice::Refused(_) => {
+            let reason = reason.with_untracked(|r| {
+                door::notice_reason(r.as_ref(), page_now_ms()).map(str::to_string)
+            });
+            (Mark::Icon(Icon::Warn), "door-rejected", reason)
+        }
+    };
+    let text = move || reason.clone().unwrap_or_else(|| t(lang.get(), key));
+    view! { <Notice mark=mark live=false>{text}</Notice> }
 }
 
 #[cfg(test)]

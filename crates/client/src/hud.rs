@@ -27,12 +27,15 @@ pub struct Button {
 }
 
 /// What the notice of a door says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Book ch. 8 (hash maps): `Hash` with `Eq` lets a value be a key; the view
+// keys the notice's element by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DoorNotice {
     /// The server is taking long to answer.
     Opening,
-    /// It did not open.
-    Refused,
+    /// It did not open. The number is the refusal's own
+    /// (`door::Refusals`), so the same door refused twice is two notices.
+    Refused(u32),
 }
 
 /// Everything the HUD view draws. Whole numbers only, so comparing two of

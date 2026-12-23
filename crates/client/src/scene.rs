@@ -52,7 +52,7 @@ use web_sys::{
 use crate::arena::{self, Dais, MarkWatch};
 use crate::chat_log::WIDE_PX;
 use crate::crossing::Crossing;
-use crate::door::{self, Answer, DoorTrip, Veil};
+use crate::door::{self, Answer, DoorTrip, Refusals, Veil};
 use crate::hud::{self, DoorNotice, GestureGate, Hud};
 use crate::i18n::{Lang, t};
 use crate::input::{
@@ -269,8 +269,8 @@ pub struct Scene {
     on_landed: Callback<Vec<ServerMsg>>,
     /// The sea's pictures, made on the first crossing, by day or by night.
     sea: RefCell<Option<SeaArt>>,
-    /// Until when the "the door didn't open" notice shows.
-    toast_until: Cell<f64>,
+    /// For the "the door didn't open" notice.
+    refusals: Cell<Refusals>,
     gestures: Cell<GestureGate>,
     /// The local hour and when it was read (`performance.now()`), so the
     /// clock is read about once a second, not every frame.
@@ -485,7 +485,7 @@ impl Scene {
             crossing: RefCell::new(Crossing::default()),
             on_landed,
             sea: RefCell::new(None),
-            toast_until: Cell::new(f64::NEG_INFINITY),
+            refusals: Cell::new(Refusals::default()),
             gestures: Cell::new(GestureGate::default()),
         })
     }
@@ -1296,7 +1296,9 @@ impl Scene {
                 {
                     trip.answer(Answer::Refused, now);
                     self.door.set(Some(trip));
-                    self.toast_until.set(now + door::TOAST_MS);
+                    let mut refusals = self.refusals.get();
+                    refusals.add(now);
+                    self.refusals.set(refusals);
                 }
             }
             _ => {}
@@ -1414,7 +1416,7 @@ impl Scene {
         if veil.is_some_and(|veil| veil.panel) {
             Some(DoorNotice::Opening)
         } else {
-            (now < self.toast_until.get()).then_some(DoorNotice::Refused)
+            self.refusals.get().showing(now).map(DoorNotice::Refused)
         }
     }
 
