@@ -582,6 +582,24 @@ pub struct BuildProfile {
     /// link on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<RepoRef>,
+    /// The title of each incident in `insignias`, by its id, in the language
+    /// asked for. One is missing when the catalog no longer has the incident,
+    /// and all of them from a server older than this field.
+    // Book ch. 8 (hash maps): a map finds a title by the id. A `BTreeMap`
+    // also keeps its keys in order, so equal profiles are equal JSON.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub incident_titles: BTreeMap<String, String>,
+}
+
+impl BuildProfile {
+    /// The title of the incident `insignia` is for; `None` when it is not
+    /// known, or for another kind of insignia.
+    pub fn incident_title(&self, insignia: &Insignia) -> Option<&str> {
+        match insignia {
+            Insignia::Incident { id, .. } => self.incident_titles.get(id).map(String::as_str),
+            Insignia::Stage { .. } | Insignia::Portfolio { .. } => None,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -18,7 +18,6 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, HiddenKind, HiddenRow, api_base, export_url, remove_block_url};
-use crate::build_profile::Whose;
 use crate::i18n::{Lang, t, t_text};
 use crate::net::SERVER_URL;
 use crate::ui::build_profile::build_section;
@@ -452,7 +451,7 @@ pub fn AccountMenu(
             {error_view}
             <h4 id="acct-list">{move || t(lang.get(), "account-hidden-title")}</h4>
             {rows_view}
-            {move || profile.with(|p| build_section(lang.get(), p.as_ref(), Whose::Own))}
+            {move || profile.with(|p| build_section(lang.get(), p.as_ref()))}
             <hr class="sep" />
             <div class="acts">
                 // A plain link: the answer is a file to save, so the game

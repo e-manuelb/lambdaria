@@ -1,0 +1,88 @@
+id = "local-first-sync"
+order = 12
+techniques = ["write-local-first", "resend-without-doubling", "merge-in-any-order", "let-the-server-decide"]
+
+[npc_look]
+skin = "#b9805a"
+hair = "#1f1a17"
+shirt = "#4f6b3a"
+pants = "#34303a"
+glasses = true
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Outbox.java"
+role = "example"
+lang = "java"
+command = "java Outbox.java"
+
+[[chapters.files]]
+name = "incidente-tela-parada.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["local-first-sync#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rebase.java"
+role = "example"
+lang = "java"
+command = "java Rebase.java"
+
+[[chapters.files]]
+name = "incidente-buraco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["local-first-sync#2", "consistency-consensus"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Counter.java"
+role = "example"
+lang = "java"
+command = "java Counter.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["local-first-sync#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-prazo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

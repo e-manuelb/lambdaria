@@ -9,6 +9,8 @@
 //!
 //! Pure logic, no browser APIs, so it is tested on the host.
 
+use std::cell::Cell;
+
 use lambdaria_shared::protocol::Gesture;
 
 use crate::render::topdown::sprite::WAVE_MS;
@@ -148,6 +150,28 @@ impl GestureGate {
         self.last_ms = now_ms;
         true
     }
+}
+
+/// A gesture asked for, by a button, a key or the player card: `send`
+/// runs only while its button is on and the pause of `gate` is over.
+/// Returns whether it went out.
+// Book ch. 15 (interior mutability): every way to ask shares one gate. A
+// `Cell` lets the scene, which they all hold through an `Rc`, change it
+// without a `&mut`: `get` copies the gate out and `set` puts it back.
+pub fn send_gesture(
+    gesture: Gesture,
+    hud: &Hud,
+    gate: &Cell<GestureGate>,
+    now_ms: f64,
+    send: impl FnOnce() -> bool,
+) -> bool {
+    let mut next = gate.get();
+    // A gesture that did not go out (no connection) starts no pause.
+    let sent = should_send(gesture, hud) && next.pass(now_ms) && send();
+    if sent {
+        gate.set(next);
+    }
+    sent
 }
 
 #[cfg(test)]

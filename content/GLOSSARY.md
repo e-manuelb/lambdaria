@@ -253,6 +253,7 @@ Delivery.
 | Guardiã Clotilde das Lombadas | Guardian Clotilde of the Book Spines | the epithet is in the table below |
 | Hospedeira Zulmira Chaves | Innkeeper Zulmira Chaves | `Chaves` is keys; kept as her surname |
 | Mestre Bartolomeu Remissivo | Master Bartolomeu Remissivo | `Remissivo` comes from `índice remissivo`; kept as his surname |
+| Copista Baltazar Rascunho | Copyist Baltazar Rascunho | `Rascunho` is a draft; kept as his surname |
 | Recenseador Honório Colunata | Census Taker Honório Colunata | `Colunata` is a colonnade, rows of columns; kept as his surname |
 
 ### Named NPCs of the HTTP & Security island
@@ -390,6 +391,7 @@ qualifier (above) is translated.
 | Nádia Barqueira | Nádia Barqueira | `Barqueira` is her nickname-surname |
 | Odete Disjuntor | Odete Disjuntor | `Disjuntor` is her nickname-surname |
 | Priya Raman | Priya Raman | Career |
+| Rosa Iturbe | Rosa Iturbe | Career |
 | Ruth Abernathy | Ruth Abernathy | Career |
 | Tobias Lindqvist | Tobias Lindqvist | Career |
 | Tomás | Tomás | |

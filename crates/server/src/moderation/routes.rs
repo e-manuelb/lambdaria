@@ -23,6 +23,7 @@ use lambdaria_shared::moderation::{
     ModeratorView, ReportDetail, ReportStatus, ReportSummary, Role,
 };
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use sqlx::PgPool;
 use sqlx::postgres::PgTransaction;
 
@@ -162,8 +163,10 @@ pub(crate) enum ModError {
     TargetBanned,
     /// The account to appoint is a moderator.
     AlreadyModerator,
-    /// A `GET` with personal data, from another site's page. For the player's
-    /// routes: a middleware checks those under `/mod`.
+    /// A `GET` with personal data, from another site's page. Only the
+    /// player's route checks it itself. Under `/mod` a `GET` is answered
+    /// whatever its `Origin`, and CORS keeps the other site's page from
+    /// reading the answer; the middleware refuses only what may write.
     OtherOrigin,
     /// The database failed. The error itself is dropped: its text can quote
     /// a row, and nothing here may log or show one.
@@ -243,6 +246,22 @@ fn pool(state: &AppState) -> Result<&PgPool, ModError> {
     pool.ok_or(ModError::Auth(AuthError::NotSignedIn))
 }
 
+/// The JSON object in `body`, as a `T`. 400 for anything else.
+///
+/// serde also reads a struct from an array of its values in order, such as
+/// `[3,"text"]`. Nobody sends that, and swapping two fields would change what
+/// it means, so only an object is read.
+// Book ch. 10 (generics): one check for every body type. `DeserializeOwned`
+// is a `T` that borrows nothing from `body`.
+pub(crate) fn object_from<T: DeserializeOwned>(body: &[u8]) -> Result<T, ModError> {
+    // serde_json skips the same spaces before a value.
+    let first = body.iter().find(|byte| !b" \t\r\n".contains(byte));
+    if first != Some(&b'{') {
+        return Err(ModError::BadRequest);
+    }
+    serde_json::from_slice(body).map_err(|_| ModError::BadRequest)
+}
+
 /// The id in the path.
 fn id_of(path: Result<Path<i64>, PathRejection>) -> Result<i64, ModError> {
     path.map(|Path(id)| id).map_err(|_| ModError::BadRequest)
@@ -295,7 +314,7 @@ async fn decide(
     let id = id_of(id)?;
     let body = body.map_err(|_| ModError::BadRequest)?;
     // The message is checked here too: `ModMessage` has no other way in.
-    let decision: Decision = serde_json::from_slice(&body).map_err(|_| ModError::BadRequest)?;
+    let decision: Decision = object_from(&body)?;
     let mut tx = pool(&state)?.begin().await?;
     let changed = reports::decide(&mut tx, &state.settings.owners, actor, id, decision).await?;
     commit_and_tell(&state, tx, changed).await?;
@@ -452,8 +471,7 @@ async fn decide_appeal(
 ) -> Result<StatusCode, ModError> {
     let id = id_of(id)?;
     let body = body.map_err(|_| ModError::BadRequest)?;
-    let AppealDecision { outcome } =
-        serde_json::from_slice(&body).map_err(|_| ModError::BadRequest)?;
+    let AppealDecision { outcome } = object_from(&body)?;
     let owners = &state.settings.owners;
     let mut tx = pool(&state)?.begin().await?;
     let changed = appeals::decide(&mut tx, owners, actor, id, outcome).await?;
@@ -496,8 +514,7 @@ async fn appoint(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Appointment>, ModError> {
     let body = body.map_err(|_| ModError::BadRequest)?;
-    let AppointRequest { login, confirm } =
-        serde_json::from_slice(&body).map_err(|_| ModError::BadRequest)?;
+    let AppointRequest { login, confirm } = object_from(&body)?;
     let owners = &state.settings.owners;
     let mut tx = pool(&state)?.begin().await?;
     // Book ch. 9 (`?` in a transaction): a refusal returns here, and `tx`,

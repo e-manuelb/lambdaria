@@ -134,7 +134,8 @@ imported. Alice's cookie is used for the `curl` calls below
 - [ ] **A1.9 Insignias and the player card.**
   - Steps: with 0, 1 and all stages passed, open Alice's profile and her
     player card from Bob's browser.
-  - Expected: insignias and project XP appear separately from lesson XP;
+  - Expected: insignias and project XP appear separately from lesson XP, on
+    the card under "Project · 1 badge", "Project · 2 badges" and so on;
     nothing for a guest or an account with no insignia; project XP appears
     in no ranking.
 
@@ -572,8 +573,7 @@ Client `https://staging.lambdaria.dev`, server
     green on the newest commit): "Resolvido" and 50 more project XP. The
     insignia is a picture, so read its name in the DevTools Accessibility
     pane: "Insígnia de incidente: Plantão: um milhão de tickets" on the
-    "Plantão" row, and today "Insígnia de incidente: unbounded-query" in the
-    account menu and on the player card (see "Defects found"). If the job is
+    "Plantão" row, in the account menu and on the player card. If the job is
     green before the fix, record it: the red half is not proven.
   - Note: NOT-RUN on staging: it needs account A with five `core` islands
     won, many hours of play.
@@ -819,7 +819,7 @@ staging check of M4.6 (Task 22).
 | Item | Observed | Expected | Severity | State |
 |---|---|---|---|---|
 | D3 | The Project panel kept the old state when reopened: `GET /me/build` was asked only at sign-in and after a refused incident offer (QA, reproduced locally, 2026-12-22) | A reopened panel shows the island just won | Non-blocking | Closed: fixed by PR #366 (`073442d`), which asks again each time the panel opens |
-| D6 | In the account menu and on the player card, the incident insignia's screen-reader name has the id (`unbounded-query`), not the title (found by reading `insignia_label`, `crates/client/src/build_profile.rs`) | The incident's title, as on the "On call" tab | Non-blocking | Closed here, not fixed yet: scheduled for M4.6 Task 7, checked in M4.6 Task 22 |
+| D6 | In the account menu and on the player card, the incident insignia's screen-reader name has the id (`unbounded-query`), not the title (found by reading `insignia_label`, `crates/client/src/build_profile.rs`) | The incident's title, as on the "On call" tab | Non-blocking | Fixed in M4.6 Task 7 (the title, in the language of who looks), to be checked in M4.6 Task 22 |
 
 Part B (2026-12-22): none found.
 
