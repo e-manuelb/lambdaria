@@ -759,7 +759,7 @@ um agent compartilhado: 1 conexão
 
 - Todo cliente tem connect e read timeout abaixo do prazo de quem chama; sem eles, um parceiro lento prende as threads.
 - Em Java é um RestClient @Bean, e a falha de rede chega como ResourceAccessException, separada de 4xx e 5xx.
-- O ocioso do pool fica abaixo do tempo do balanceador, e retry só em pedido idempotente.
+- Retry só em pedido idempotente.
 
 ## incidente-1.log
 

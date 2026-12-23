@@ -759,7 +759,7 @@ one shared agent: 1 connection
 
 - Every client has a connect and read timeout below its caller's deadline; without them, a slow partner holds the threads.
 - In Java it's a RestClient @Bean, and a network failure arrives as ResourceAccessException, apart from 4xx and 5xx.
-- The pool's idle time stays below the load balancer's, and retry only on an idempotent request.
+- Retry only on an idempotent request.
 
 ## incidente-1.log
 
