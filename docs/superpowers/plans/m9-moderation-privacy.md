@@ -687,11 +687,11 @@ It names no button of the build mode, so the interface can rename them.
 
 **Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `privacy.rs`.
 
-**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `tests/it/question_reports.rs`; modify `routes.rs`, `privacy.rs`, `retention.rs`.
+**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `tests/it/question_reports.rs`; modify `routes.rs`, `privacy.rs`, `retention.rs`, `ws.rs`, `crates/shared/src/protocol.rs`.
 
-**Behavior:** `POST /me/question-reports` with the ids of Task 22, a category (`wrong_answer`, `unclear`, `typo`, `other`) and up to 300 characters. Accounts only; the server checks that the question exists; one open report per account and question; 10 per hour, apart from player reports. `GET /mod/questions` groups them by question with a count and the texts, without names; `POST /mod/questions/{id}/close`. Own data: `ON DELETE CASCADE`, in the export, purged 90 days after closing, or a year after sending. The server never answers whether the reporter is right.
+**Behavior:** a WebSocket message with the fields of ADR 050, a category (`wrong_answer`, `unclear`, `typo`, `other`) and up to 300 characters. Accounts only; the server checks that this connection judged an answer to the question, and adds `variant`, `lang` and `quiz_digest`; one open report per account and question; 10 per hour, apart from player reports. `GET /mod/questions` groups them by master or boss, question and variant, with a count and the texts, without names; `POST /mod/questions/{id}/close`, where `{id}` is one report's id, closes every open report of its group. Own data: `ON DELETE CASCADE`, in the export, purged 90 days after closing, or a year after sending. The server never answers whether the reporter is right.
 
-- [ ] **Step 1: Failing tests.** `unknown_question_refused`, `one_open_report_per_question`, `limit_is_separate`, `answer_never_leaves_the_server`, `export_and_deletion_cover_it`.
+- [ ] **Step 1: Failing tests.** `question_not_answered_refused`, `one_open_report_per_question`, `limit_is_separate`, `answer_never_leaves_the_server`, `export_and_deletion_cover_it`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): question reports`
 
@@ -703,7 +703,7 @@ It names no button of the build mode, so the interface can rename them.
 
 **Visual:** QA and Designer. Starts after Tasks 2, 12 and 23.
 
-**Files:** create `ui/moderation/questions.rs`; modify the lesson's question view (`ui/ide/judge.rs`), `ui/{review,battle}.rs`, `api.rs`, both `main.ftl`.
+**Files:** create `ui/moderation/questions.rs`; modify the lesson's question view (`ui/ide/judge.rs`), `ui/{review,battle}.rs`, the study and boss socket code, `api.rs` (panel), both `main.ftl`.
 
 **Behavior:** a small button **after** the answer, never before, so it cannot be used to stall a timed boss turn. It never pauses the lesson. Guests do not see it.
 
