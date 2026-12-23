@@ -1509,24 +1509,33 @@ compared as written.
 A string is certain when its quote (`"` or `'`) does not follow a word (other
 than a literal prefix such as `f`, `rb`, `N` or `E`), a `/` or a `\`, closes
 on the line with no word right after it, and the first matching quote is not
-escaped. In shell, configuration and unknown blocks a `"` string holding `$(`
-or a backtick is not certain. A backtick outside a string or comment, and a
-`\"` or `\'` outside a string, make the whole line doubtful.
+escaped. In Ruby a quote right after `?` is not certain. In shell,
+configuration and unknown blocks a `"` string holding `$(` or a backtick is not
+certain. A backtick outside a string or comment, and a `\"` or `\'` outside a
+string, make the whole line doubtful.
 
-A comment marker counts at the start of a line or after a space or `; { }`,
-and only if the rest of the line holds an even number of `"` and of backticks:
+A line comment marker counts only in the languages below, at the start of the
+line or right after a space or one of the listed characters, and only if the
+rest of the line holds an even number of `"` and of backticks. A marker glued
+to anything else (`i++//`) leaves the whole line compared:
 
-| marker | starts a comment |
-|---|---|
-| `//` | not in Python, Ruby, shell, SQL or configuration (`yaml`, `toml`, `ini`, `properties`); in an unknown language only at the start of a line or after `; { }` |
-| `#` | not in SQL; followed by a space or nothing, except in Python, Ruby, shell and configuration |
-| `--` | followed by a space or nothing; in SQL anywhere, elsewhere at the start of a line or after `; { }` |
-| `/* */` | not in Python, Ruby, shell or configuration; closed on the same line, with a space, bracket, `,` or `;` (or the line's edge) on each outer side |
+| marker | languages | where it starts a comment |
+|---|---|---|
+| `//` | all but Python, Ruby, shell, SQL and configuration (`yaml`, `toml`, `ini`, `properties`) | at the start or after a space or `; { }`; in an unknown language only at the start of the line or after `; { }`, spaces aside |
+| `#` | shell, configuration, Python, Ruby | at the start or after a space or `;`, but not after `{` or `}`, not when a `\` escapes that space or `;`, and not when the line has `${` before it and `}` after it |
+| `#` | PHP | at the start or after a space or `; { }`, followed by a space or nothing |
+| `--` | SQL | at the start or after a space or `; { }`, followed by a space or nothing |
+
+`/* */` is left out in every language but Python, Ruby, shell and
+configuration, when it closes on the same line with a space, bracket, `,` or
+`;` (or the line's edge) on each outer side. In an unknown language it must
+also stand at the start of the line or after `; { }`.
 
 `operators` and `structure` skip lines that read as prose in either language:
 three words in a row and no mark of a statement (`{ } = ;`, a call such as
 `zorb(` outside a sentence, a spaced operator, a capitalized SQL clause, a
-Python header ending in `:`).
+Python header ending in `:`). When the line holds `//`, `/*`, `#` or `--` with
+something before it, that first part must read as prose too.
 
 Known limits, to be read in review:
 
@@ -1541,8 +1550,8 @@ Known limits, to be read in review:
 - A quote inside a regular expression can pair with a later quote of the same
   line, leaving out the operators between them.
 - A translation can be reported although the program did not change: the body
-  of a multi-line string or comment, a number written another way in a comment
-  or string that also holds other punctuation, and any line in doubt.
+  of a multi-line string or comment, a number written another way (`1.000` and
+  `1000`, `0.5` and `.5`), even in a comment or string, and any line in doubt.
 - Code interpolated inside a string (`f"{a > b}"`, `"#{a && b}"`) is not
   compared: only its numbers are.
 - `.` and `,` between digits read as the same number (`1,5` and `1.5`,

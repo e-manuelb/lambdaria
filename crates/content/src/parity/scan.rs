@@ -138,18 +138,15 @@ fn read_line(line: &str, language: &str) -> Line {
     found
 }
 
-/// Where something that may be a comment starts, in any language: the end
-/// of the line when nothing does. Cutting too early only makes fewer lines
-/// read as prose, so this need not know the language.
+/// Where something that may be a comment starts, in any language, spaced or
+/// not: the end of the line when nothing does. Cutting too early only makes
+/// fewer lines read as prose, so this need not know the language.
 fn first_mark(line: &str) -> usize {
-    let apart = |c: char| c.is_whitespace() || ";{}".contains(c);
-    // Book ch. 8 (strings): `match_indices` gives the byte position of every
-    // match, always on a character boundary.
+    // Book ch. 8 (strings): `find` gives the byte position of a match, always
+    // on a character boundary.
     ["//", "/*", "#", "--"]
         .iter()
-        .flat_map(|mark| line.match_indices(mark))
-        .map(|(at, _)| at)
-        .filter(|at| line[..*at].ends_with(apart))
+        .filter_map(|mark| line.find(mark))
         .min()
         .unwrap_or(line.len())
 }
@@ -201,10 +198,12 @@ fn starts_line_comment(read: &str, rest: &str, language: &str) -> bool {
         rest.strip_prefix(marker)
             .is_some_and(|after| after.chars().next().is_none_or(char::is_whitespace))
     };
-    // `${x/ #a/b}` is still inside its expansion.
-    let expanding = read
-        .rfind("${")
-        .is_some_and(|open| !read[open..].contains('}'));
+    // `${x/ #a/b}` is still inside its expansion. Which `}` closes it is not
+    // worth telling: any `${` before and `}` after leave a doubt.
+    let expanding = read.contains("${") && rest.contains('}');
+    // In `a\ #b` the space is part of the word.
+    let mut back = read.chars().rev();
+    let escaped = back.next().is_some() && back.next() == Some('\\');
     let slashes = after(";{}")
         && rest.starts_with("//")
         && match language {
@@ -216,7 +215,9 @@ fn starts_line_comment(read: &str, rest: &str, language: &str) -> bool {
         };
     let hash = match language {
         // `{` and `}` do not count here: `${#a}` is the length of `a`.
-        "shell" | "config" | "python" | "ruby" => after(";") && !expanding && rest.starts_with('#'),
+        "shell" | "config" | "python" | "ruby" => {
+            after(";") && !expanding && !escaped && rest.starts_with('#')
+        }
         "php" => after(";{}") && spaced("#"),
         _ => false,
     };
@@ -991,6 +992,20 @@ mod tests {
         }
         assert!(line("zorb the blip // um").prose);
         assert!(line("# zorb the blip").prose);
+    }
+
+    #[test]
+    fn a_mark_glued_to_a_statement_hides_nothing() {
+        for (pt, en, language) in [
+            ("i++// next one please", "i--// next one please", "go"),
+            ("i++# next one please", "i--# next one please", "ruby"),
+            ("echo ${x/${y}/ #z} > f", "echo ${x/${y}/ #z} >> f", "shell"),
+            (r"echo ${x/\}/ #z} > f", r"echo ${x/\}/ #z} >> f", "shell"),
+            (r"echo a\ #b > f", r"echo a\ #b >> f", "shell"),
+            (r"echo a\;#b > f", r"echo a\;#b >> f", "shell"),
+        ] {
+            assert!(reported(pt, en, language), "{language}: {pt} / {en}");
+        }
     }
 
     #[test]
