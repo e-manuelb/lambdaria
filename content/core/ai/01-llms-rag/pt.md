@@ -256,6 +256,43 @@ T=1 confirmado 44.0%, banana 0.09%
 T=2 confirmado 30.2%, banana 1.36%
 ```
 
+```kotlin name=temperatura.kt
+import java.util.Locale
+import kotlin.math.exp
+
+// 0 confirmado ... 6 banana
+val notas = listOf(3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3.0)
+
+fun prob(t: Double): List<Double> {
+    if (t == 0.0) { // T = 0: pegue o maior
+        val maior = notas.max()
+        return notas.map { if (it == maior) 1.0 else 0.0 }
+    }
+    val pesos = notas.map { exp(it / t) }
+    val soma = pesos.sum()
+    return pesos.map { it / soma }
+}
+
+fun main() {
+    for (t in listOf(0.0, 1.0, 2.0)) {
+        val p = prob(t)
+        val linha = "T=%.0f confirmado %.1f%%, banana %.2f%%"
+        println(linha.format(Locale.ROOT,
+            t, 100 * p[0], 100 * p[6]))
+    }
+}
+```
+
+```output
+T=0 confirmado 100.0%, banana 0.00%
+T=1 confirmado 44.0%, banana 0.09%
+T=2 confirmado 30.2%, banana 1.36%
+```
+
+```notes
+12 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probabilidade de cada token com T = 1"
@@ -620,6 +657,61 @@ pergunta: vendem geladeira?
 34 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
 ```
 
+```kotlin name=rag.kt
+import java.util.Locale
+import kotlin.math.sqrt
+
+// dimensões: [cartão, devolução, entrega]
+val base = sortedMapOf(
+    "ajuda-03" to listOf(2.0, 1.0, 0.0),
+    "ajuda-05" to listOf(0.0, 0.0, 3.0),
+    "ajuda-08" to listOf(0.0, 1.0, 0.0),
+)
+
+infix fun List<Double>.dot(outro: List<Double>) =
+    zip(outro).sumOf { (x, y) -> x * y }
+
+fun cos(a: List<Double>, b: List<Double>): Double {
+    val normas = (a dot a) * (b dot b)
+    return if (normas == 0.0) 0.0 else (a dot b) / sqrt(normas)
+}
+
+fun buscar(pergunta: String, vararg v: Double) {
+    println("pergunta: $pergunta")
+    var achados = 0
+    for ((id, trecho) in base) {
+        val nota = cos(v.toList(), trecho)
+        val entra = nota >= 0.3 // limite
+        if (entra) achados++
+        val destino = if (entra) "vai ao prompt" else "fica"
+        println("  $id %.3f $destino".format(Locale.ROOT, nota))
+    }
+    if (achados == 0) println("  sem contexto: diga que não sabe")
+}
+
+fun main() {
+    buscar("reembolso da fatura", 1.0, 1.0, 0.0)
+    buscar("vendem geladeira?", 0.0, 0.0, 0.0)
+}
+```
+
+```output
+pergunta: reembolso da fatura
+  ajuda-03 0.949 vai ao prompt
+  ajuda-05 0.000 fica
+  ajuda-08 0.707 vai ao prompt
+pergunta: vendem geladeira?
+  ajuda-03 0.000 fica
+  ajuda-05 0.000 fica
+  ajuda-08 0.000 fica
+  sem contexto: diga que não sabe
+```
+
+```notes
+24 = "O 0.3 é do brinquedo: não existe limite universal. Ele se calibra por modelo, com perguntas de resposta conhecida."
+33 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -907,6 +999,58 @@ recall@3 = 0.80
 ```notes
 11 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
 19 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
+```
+
+```kotlin name=recall_k.kt
+import java.util.Locale
+
+// pergunta, trecho certo, ranking da busca
+data class Caso(
+    val pergunta: String,
+    val certo: String,
+    val ranking: List<String>,
+)
+
+fun caso(q: String, certo: String, vararg ranking: String) =
+    Caso(q, certo, ranking.toList())
+
+val golden = listOf(
+    caso("dinheiro de volta", "ajuda-03",
+        "ajuda-04", "ajuda-03", "ajuda-08"),
+    caso("prazo do boleto", "ajuda-02",
+        "ajuda-02", "ajuda-01", "ajuda-05"),
+    caso("trocar tamanho", "ajuda-08",
+        "ajuda-08", "ajuda-06", "ajuda-03"),
+    caso("cancelar pedido", "ajuda-06",
+        "ajuda-06", "ajuda-08", "ajuda-05"),
+    caso("erro E-1042 no boleto", "ajuda-09",
+        "ajuda-02", "ajuda-01", "ajuda-05"),
+)
+
+fun recall(k: Int) {
+    val (acertos, erros) =
+        golden.partition { it.certo in it.ranking.take(k) }
+    if (k == 3)
+        erros.forEach { println("falhou: ${it.pergunta}") }
+    val taxa = acertos.size.toDouble() / golden.size
+    println("recall@$k = %.2f".format(Locale.ROOT, taxa))
+}
+
+fun main() {
+    recall(1)
+    recall(3)
+}
+```
+
+```output
+recall@1 = 0.60
+falhou: erro E-1042 no boleto
+recall@3 = 0.80
+```
+
+```notes
+22 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
+31 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
 ```
 
 ## incidente-embedding.log
@@ -1287,6 +1431,56 @@ Seu pedido: em trânsito
 Pedido não encontrado.
 ```
 
+```kotlin name=loop_de_ferramentas.kt
+sealed interface Msg
+data class Pede(val id: String) : Msg
+data class Volta(val json: String) : Msg
+data class Fala(val texto: String) : Msg
+
+data class Pedido(val cliente: Long, val status: String)
+val pedidos = mapOf(
+    "4512" to Pedido(77, "em trânsito"),
+    "9001" to Pedido(12, "entregue"),
+)
+
+// modelo de mentira: pede a tool, depois fala
+fun modelo(conversa: List<Msg>, id: String): Msg {
+    val volta = conversa.lastOrNull() as Volta? ?: return Pede(id)
+    return if (volta.json.startsWith("erro"))
+        Fala("Não achei esse pedido.")
+    else Fala("Seu pedido: ${volta.json}")
+}
+
+// não encontrado, nunca "proibido": não vaza
+fun consultar(id: String, logado: Long): String =
+    pedidos[id]?.takeIf { it.cliente == logado }?.status
+        ?: "erro: não encontrado"
+
+// logado: vem da sessão, não do modelo
+fun atender(id: String, logado: Long) {
+    val conversa = mutableListOf<Msg>()
+    repeat(5) { // teto, senão o loop sai caro
+        val saida = modelo(conversa, id)
+        conversa += saida
+        when (saida) {
+            is Fala -> return println(saida.texto)
+            is Pede -> conversa += Volta(consultar(saida.id, logado))
+            is Volta -> error("o modelo nunca responde a si mesmo")
+        }
+    }
+}
+
+fun main() {
+    atender("4512", logado = 77)
+    atender("9001", logado = 77)
+}
+```
+
+```output
+Seu pedido: em trânsito
+Não achei esse pedido.
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1493,6 +1687,48 @@ converter(`{"categoria": "PAGAMENTO", "urgencia": 2}`);
 convertido: {"categoria":"PAGAMENTO","urgencia":9,"resumo":"boleto pago e não compensado"}
 recusado: fora de 1..5
 não convertido: invalid_type [ 'resumo' ]
+```
+
+```kotlin name=triagem.kt
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class Chamado(
+    val categoria: String,
+    val urgencia: Int, // 1..5, conferido à mão
+    val resumo: String,
+)
+
+// para impor o schema, envie-o na chamada
+fun converter(resposta: String): Chamado =
+    Json.decodeFromString<Chamado>(resposta)
+
+fun main() {
+    // o que o modelo devolveu: o formato é conferido aqui
+    val chamado = converter(
+        """{"categoria": "PAGAMENTO", "urgencia": 9,
+            "resumo": "boleto pago e não baixou"}""",
+    )
+    println("convertido: $chamado")
+    // JSON válido pode estar errado: valide
+    if (chamado.urgencia !in 1..5)
+        println("recusado: fora de 1..5")
+
+    // uma resposta sem um campo nunca vira um Chamado
+    try {
+        converter("""{"categoria": "PAGAMENTO", "urgencia": 3}""")
+    } catch (e: SerializationException) {
+        println("não convertido: ${e.javaClass.simpleName}")
+    }
+}
+```
+
+```output
+convertido: Chamado(categoria=PAGAMENTO, urgencia=9, resumo=boleto pago e não baixou)
+recusado: fora de 1..5
+não convertido: MissingFieldException
 ```
 
 # Mais fundo: o que o entrevistador cava

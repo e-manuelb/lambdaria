@@ -311,6 +311,57 @@ t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
 6 = "O NS do .br venceu aos 3.600 s. O da raiz vale 2 dias: em t=4000 ainda está no cache."
 ```
 
+```kotlin name=resolvedor.kt
+data class Nivel(val quem: String, val chave: String,
+    val resposta: String, val ttl: Long)
+
+data class Resposta(val valor: String, val venceEm: Long)
+
+// a quem pergunta, o que guarda, a resposta e o TTL (s)
+val arvore = listOf(
+    Nivel("raiz", "NS de br.", "a.dns.br", 172800),
+    Nivel(".br", "NS de lojaexemplo", "ns1.prov", 3600),
+    Nivel("autoritativo", "A api", "203.0.113.20", 60),
+)
+
+fun resolver(cache: MutableMap<String, Resposta>, agora: Long): String {
+    val perguntou = mutableListOf<String>()
+    var valor = ""
+    for ((quem, chave, resposta, ttl) in arvore) {
+        var achada = cache[chave]
+        if (achada == null || agora >= achada.venceEm) {
+            perguntou += quem
+            achada = Resposta(resposta, agora + ttl)
+            cache[chave] = achada
+        }
+        valor = achada.valor
+    }
+    val quem =
+        if (perguntou.isEmpty()) "ninguém (cache)" else "$perguntou"
+    return "$valor  perguntou a $quem"
+}
+
+fun main() {
+    val cache = mutableMapOf<String, Resposta>()
+    for (t in listOf(0, 30, 61, 4000)) {
+        val linha = resolver(cache, t.toLong())
+        println("t=${"%4d".format(t)}s  $linha")
+    }
+}
+```
+
+```output
+t=   0s  203.0.113.20  perguntou a [raiz, .br, autoritativo]
+t=  30s  203.0.113.20  perguntou a ninguém (cache)
+t=  61s  203.0.113.20  perguntou a [autoritativo]
+t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
+```
+
+```notes
+7 = "Cada linha é uma indicação. O resolvedor guarda até as indicações."
+9 = "O NS do .br venceu aos 3.600 s. O da raiz dura 2 dias: em t=4000 ainda está no cache."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -869,6 +920,87 @@ Pior caso: 300 s
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-5}}
+
+# Cache de DNS em Kotlin {track=kotlin}
+
+- Kotlin usa o cache da JVM: 30 s para acertos, 10 s para falhas.
+- Configure o prazo antes da 1ª consulta.
+- Conexão já aberta não consulta o nome de novo.
+
+## ideia.md
+
+```md
+# Quem guarda o IP velho num serviço Kotlin
+- Kotlin resolve nomes com `InetAddress`, que tem **cache** próprio.
+- Esse cache ignora o **TTL** (Time To Live, tempo de vida) do registro: 30 s para acertos, 10 s para falhas, e `-1` é para sempre.
+- Para mudar o prazo, defina `networkaddress.cache.ttl` antes da 1ª consulta.
+- Quando o nome não está no cache, `getByName` bloqueia a thread, mesmo em `Dispatchers.Default`.
+- `Socket.connect` usa um `InetSocketAddress` (host e porta) para conectar.
+```
+
+```notes
+4 = "O security manager, que virava -1, foi desativado de vez no Java 24."
+```
+
+## cache_de_dns.kt
+
+```kotlin
+import java.io.File
+import java.net.InetAddress
+import java.security.Security
+
+const val NOME = "api.example.com"
+
+fun main() {
+    // um "DNS" só nosso: a JVM lê os nomes deste arquivo
+    val zona = File.createTempFile("zona", ".txt")
+    zona.deleteOnExit()
+    zona.writeText("203.0.113.10 $NOME\n")
+    System.setProperty("jdk.net.hosts.file", zona.path)
+    // antes da 1ª consulta; o padrão é 30 s
+    Security.setProperty("networkaddress.cache.ttl", "2")
+
+    fun mostrar(momento: String) {
+        val ip = InetAddress.getByName(NOME).hostAddress
+        println("$momento: $ip")
+    }
+
+    mostrar("1ª consulta")
+    zona.writeText("198.51.100.20 $NOME\n")
+    println("--- IP trocado ---")
+    mostrar("logo depois")
+    Thread.sleep(3000)
+    mostrar("3 s depois")
+}
+```
+
+```output
+1ª consulta: 203.0.113.10
+--- IP trocado ---
+logo depois: 203.0.113.10
+3 s depois: 198.51.100.20
+```
+
+```notes
+12 = "Propriedade de teste da JDK, fora de produção."
+14 = "Lida no 1º uso do cache. Mudar depois não tem efeito."
+```
+
+```panel
+kind = "list"
+title = "Como configurar o prazo"
+items = [
+  "No contêiner: `JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=10\"`.",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-6}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-6}}
 
 # Registros e a migração sem susto
 
