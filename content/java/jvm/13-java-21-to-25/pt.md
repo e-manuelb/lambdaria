@@ -489,7 +489,7 @@ get: NoSuchElementException
 ```
 
 ```notes
-8 = "orElse: também roda fora de um pedido."
+8 = "orElse serve a código que também roda fora de um pedido."
 19 = "Aninhado só neste run; depois, preco() dá EUR."
 ```
 
