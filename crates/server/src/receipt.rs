@@ -147,6 +147,8 @@ pub enum KeyError {
     BadLength,
     /// The key is not stored, and something made with it is.
     Missing,
+    /// The lookup took too long.
+    TimedOut,
 }
 
 impl From<sqlx::Error> for KeyError {
@@ -162,6 +164,7 @@ impl fmt::Display for KeyError {
             KeyError::Random => f.write_str("no random bytes for a server key"),
             KeyError::BadLength => f.write_str("a stored server key has the wrong length"),
             KeyError::Missing => f.write_str("a server key that is in use is missing"),
+            KeyError::TimedOut => f.write_str("a server key lookup took too long"),
         }
     }
 }

@@ -14,7 +14,6 @@ use lambdaria_shared::moderation::{
     ReportStatus,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use sqlx::postgres::{PgExecutor, PgTransaction};
 
 use super::history::{self, Action, secs};
@@ -259,22 +258,22 @@ async fn not_held(tx: &mut PgTransaction<'_>, id: i64) -> Result<ModError, sqlx:
 }
 
 /// Opens held report `id` for an owner. Every opening goes to the history,
-/// and the content is only returned once that is stored.
+/// and the content is only returned once that is stored: the caller commits
+/// `tx` first.
 pub(super) async fn open(
-    pool: &PgPool,
+    tx: &mut PgTransaction<'_>,
     owners: &Owners,
     keys: &HoldKeys,
     actor: Actor,
     id: i64,
 ) -> Result<ReportDetail, ModError> {
-    let mut tx = pool.begin().await?;
-    let held = lock_held(&mut tx, owners, actor, id).await?;
+    let held = lock_held(tx, owners, actor, id).await?;
     let reported = match held.reported_id {
-        Some(account) => Some(player(&mut tx, account).await?),
+        Some(account) => Some(player(tx, account).await?),
         None => None,
     };
     let reporter_dismissed = match held.reporter_id {
-        Some(account) => dismissed_reports(&mut tx, account).await?,
+        Some(account) => dismissed_reports(tx, account).await?,
         None => 0,
     };
     let (target, report) = (held.reported_id, held.in_history(id));
@@ -284,8 +283,7 @@ pub(super) async fn open(
     // Book ch. 4 (ownership): `open` takes `held` itself, so the sealed
     // bytes are decrypted where they are and not copied.
     let content = held.open(keys, id)?;
-    record(&mut tx, ModAction::Viewed, actor, target, report).await?;
-    tx.commit().await?;
+    record(tx, ModAction::Viewed, actor, target, report).await?;
 
     Ok(ReportDetail {
         id,
@@ -315,7 +313,8 @@ pub(super) async fn open(
 }
 
 /// Ends the hold of report `id`, all in `tx`: its content goes back to its
-/// row and the usual period applies again, from the day it was made. If the
+/// row and the usual periods apply again (`retention.rs`). The hold changed
+/// none of their dates, so an old report goes with the next purge. If the
 /// row is gone, so is the report: its reporter was deleted, or an older
 /// server purged it. That reads nothing, so it needs no key.
 pub(super) async fn release(
@@ -382,7 +381,7 @@ async fn record(
 /// A page of the held reports, the oldest first, after report `after` if
 /// given. Nothing is opened: it has no content and no name.
 pub(super) async fn list(
-    pool: &PgPool,
+    db: impl PgExecutor<'_>,
     after: Option<i64>,
 ) -> Result<Vec<HeldSummary>, sqlx::Error> {
     let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
@@ -394,7 +393,7 @@ pub(super) async fn list(
     )
     .bind(after)
     .bind(PAGE)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()

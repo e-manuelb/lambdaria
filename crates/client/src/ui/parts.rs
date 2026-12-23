@@ -1181,8 +1181,13 @@ mod tests {
         // What `ui/hud.rs` and `app.rs` set on the elements themselves.
         let set_in_rust = ["--x", "--y", "--half", "--sheet"];
         let hud = without_comments(include_str!("../../styles/hud.css"));
+        let profile = without_comments(include_str!("../../styles/profile.css"));
         let tokens = include_str!("../../styles/tokens.css");
-        for (file, css) in [("parts.css", css()), ("hud.css", hud)] {
+        for (file, css) in [
+            ("parts.css", css()),
+            ("hud.css", hud),
+            ("profile.css", profile),
+        ] {
             for bad in [
                 "#",
                 "rgb(",

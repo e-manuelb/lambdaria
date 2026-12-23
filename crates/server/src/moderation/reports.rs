@@ -9,15 +9,15 @@
 //! before the larger ([`lock_accounts`]), then the report, then the sanction.
 //! Deleting an account does the same (`privacy::delete`), so a request that
 //! took the report first could wait for the deletion while the deletion
-//! waits for it. The purge of old reports takes no account, but it too has
-//! the report before it changes the sanction.
+//! waits for it. The entries of the history come last, by id. The purge of
+//! old reports (`retention.rs`) takes no account, but follows the rest.
 
 use lambdaria_shared::moderation::{
     ContextLineView, Decision, ModAction, ReportCategory, ReportDetail, ReportPlace, ReportStatus,
     ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
 };
 use sqlx::postgres::{PgExecutor, PgTransaction};
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::{AssertSqlSafe, Connection};
 
 use super::history::{self, Action, sanction_view, secs};
 use super::routes::{Actor, ModError};
@@ -26,12 +26,10 @@ use super::seal::HoldKeys;
 use super::{holding, role_of};
 use crate::auth::AuthError;
 use crate::config::Owners;
+use crate::retention::DISMISSED_REPORT;
 
 /// How many reports one page of the queue has.
 const PAGE: i64 = 30;
-
-/// How far back a reporter's dismissed reports are counted.
-const DISMISSED_DAYS: i32 = 30;
 
 /// The SQL condition for "the actor may see this row of `reports`". Its
 /// query binds `$1` whether the actor is an owner, `$2` the actor's id and
@@ -71,7 +69,7 @@ fn category(id: Option<String>) -> Option<ReportCategory> {
 /// child safety first, then the rest, each group oldest first. No text and
 /// no name. Held reports have a list of their own ([`holding::list`]).
 pub(super) async fn queue(
-    pool: &PgPool,
+    db: impl PgExecutor<'_>,
     owners: &Owners,
     actor: Actor,
     status: ReportStatus,
@@ -98,7 +96,7 @@ pub(super) async fn queue(
         .bind(after.is_some_and(|after| after.child_safety))
         .bind(ReportCategory::ChildSafety.id())
         .bind(PAGE)
-        .fetch_all(pool)
+        .fetch_all(db)
         .await?;
     // Book ch. 13 (iterators): each row becomes a summary, lazily, and
     // `collect` gathers them into the vector.
@@ -217,19 +215,22 @@ struct ReportRow {
 
 /// Report `id` with its context, for a moderator to decide it. The first
 /// time an actor opens it, that goes to the history, and the report is only
-/// returned once that is stored. A held one opens for an owner, with `keys`.
+/// returned once that is stored: the caller commits `outer` first. A held one
+/// opens for an owner, with `keys`.
 pub(super) async fn detail(
-    pool: &PgPool,
+    outer: &mut PgTransaction<'_>,
     owners: &Owners,
     keys: &HoldKeys,
     actor: Actor,
     id: i64,
 ) -> Result<ReportDetail, ModError> {
     // Not a word to a moderator: to them it is not found, below.
-    if actor.role == Role::Owner && holding::is_held(pool, id).await? {
-        return holding::open(pool, owners, keys, actor, id).await;
+    if actor.role == Role::Owner && holding::is_held(&mut **outer, id).await? {
+        return holding::open(outer, owners, keys, actor, id).await;
     }
-    let mut tx = pool.begin().await?;
+    // A transaction in a transaction is a savepoint: rolling it back, below,
+    // also lets its locks go.
+    let mut tx = outer.begin().await?;
     // The locks also make the reads below agree: the player, the sanctions
     // and the report cannot change between them.
     let target = lock(&mut tx, owners, actor, id).await?;
@@ -248,7 +249,7 @@ pub(super) async fn detail(
         // Held since it was looked at above. Its locks are other ones, so
         // this transaction ends first.
         tx.rollback().await?;
-        return holding::open(pool, owners, keys, actor, id).await;
+        return holding::open(outer, owners, keys, actor, id).await;
     }
     let reporter_dismissed = dismissed_reports(&mut tx, report.reporter_id).await?;
     let context = context(&mut tx, id).await?;
@@ -297,7 +298,8 @@ pub(super) async fn detail(
     })
 }
 
-/// How many of the reports `reporter` made were dismissed lately.
+/// How many of the reports `reporter` made were dismissed lately: in the
+/// time a dismissed report is kept.
 pub(super) async fn dismissed_reports(
     tx: &mut PgTransaction<'_>,
     reporter: i64,
@@ -305,10 +307,10 @@ pub(super) async fn dismissed_reports(
     let dismissed: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM reports
          WHERE reporter_id = $1 AND status = 'dismissed'
-           AND decided_at > now() - make_interval(days => $2)",
+           AND decided_at > now() - make_interval(secs => $2)",
     )
     .bind(reporter)
-    .bind(DISMISSED_DAYS)
+    .bind(DISMISSED_REPORT.as_secs_f64())
     .fetch_one(&mut **tx)
     .await?;
     Ok(u32::try_from(dismissed).unwrap_or(u32::MAX))

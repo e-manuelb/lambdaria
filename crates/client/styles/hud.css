@@ -144,7 +144,7 @@ main.landing .place:not(.trouble) {
 .toast.show > div {
   visibility: visible;
 }
-/* The undo notices show over the account menu's veil. */
+/* The undo notices show over the profile's veil. */
 .toast.safety {
   z-index: 11;
 }

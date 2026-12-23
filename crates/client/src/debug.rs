@@ -52,10 +52,11 @@
 //!   (`chat=open` and `menu=` open it, on a phone too). Client-side only:
 //!   the server never hears of these guests, so acting on them goes
 //!   nowhere.
-//! - `?social&account` (M2 Task 18): the account menu opens, its list
+//! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
-//!   button (login "lia-dev"). `blocks=empty` shows the empty list,
+//!   button (login "lia-dev"). `tab=look`, `tab=safety` or `tab=data` opens
+//!   it on that tab, `blocks=empty` shows the empty lists,
 //!   `delete=confirm` the delete window with its box not ticked and
 //!   `delete=checked` with it ticked. The legal pages need no demo: add
 //!   `#privacy` or `#terms` to any address. The entry screen after
@@ -132,7 +133,7 @@
 //!   while only Rust has a project file. `hud` shows the HUD with the Project button and no panel;
 //!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
 //!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
-//!   account menu no, one or every build insignia, with no panel open.
+//!   profile no, one or every build insignia, with no panel open.
 //!
 //! - `?cardBuild=0|some|all|long` (M4.5 Task 11): with `?social&card=<name>`,
 //!   the build profile the player card shows, instead of asking the server.
@@ -181,6 +182,7 @@ use crate::render::topdown::palette::{GRASS, NIGHT_PLAZA, VOID, WATER, island};
 use crate::render::topdown::sprite::{self as top, Act, Heading, Pose};
 use crate::render::topdown::{TILE, night};
 use crate::typing::SEND_EVERY_MS;
+use crate::ui::profile::ProfileTab;
 use crate::world::World;
 
 /// Which debug view the URL asks for.
@@ -1112,9 +1114,11 @@ pub struct Social {
     /// `longname`: the notices and the card name a player with the longest
     /// name allowed (16 characters), to check how they wrap.
     pub long_name: bool,
-    /// `account`: open the account menu (M2 Task 18).
+    /// `account`: open the profile (M2 Task 18).
     pub account: bool,
-    /// `blocks=empty`: the menu's list is empty.
+    /// `tab=`: the profile's tab, by the last word of its Fluent key.
+    pub tab: Option<ProfileTab>,
+    /// `blocks=empty`: the profile's lists are empty.
     pub blocks_empty: bool,
     /// `delete=confirm`: the delete window, its box not ticked
     /// (`Some(false)`); `delete=checked`: ticked (`Some(true)`).
@@ -1123,7 +1127,7 @@ pub struct Social {
 
 /// The name on the account button when `?social&account` runs as a guest.
 pub const ACCOUNT_NAME: &str = "Lia";
-/// The GitHub login the menu shows for that made-up account.
+/// The GitHub login the profile shows for that made-up account.
 pub const ACCOUNT_LOGIN: &str = "lia-dev";
 
 /// A display name of `MAX_DISPLAY_NAME_CHARS` (16) characters.
@@ -1157,6 +1161,11 @@ impl Social {
             open: value("chat").as_deref() == Some("open"),
             long_name: pairs.contains(&"longname"),
             account: pairs.contains(&"account"),
+            tab: value("tab").and_then(|word| {
+                ProfileTab::ALL
+                    .into_iter()
+                    .find(|tab| tab.key() == format!("profile-tab-{word}"))
+            }),
             blocks_empty: value("blocks").as_deref() == Some("empty"),
             delete: match value("delete").as_deref() {
                 Some("confirm") => Some(false),
@@ -1166,7 +1175,7 @@ impl Social {
         })
     }
 
-    /// The account menu's list for `?social&account`: three hidden
+    /// The profile's lists for `?social&account`: three hidden
     /// players (two muted, one blocked), or none with `blocks=empty`. The
     /// handles have the server's shape but name no real row.
     pub fn hidden_rows(&self) -> Vec<HiddenRow> {
@@ -1817,8 +1826,8 @@ pub fn build_demo(
                 ..Start::default()
             }),
         ),
-        // The account menu's build section (M4.5 Task 11), with
-        // `&social&account` to open the menu: no insignia yet, one (the
+        // The profile's project section (M4.5 Task 11), with
+        // `&social&account` to open it: no insignia yet, one (the
         // link hidden), or all eleven (the link shown).
         "profile-0" => (profile_screen(0, false, false), None, None),
         "profile-1" => (profile_screen(1, false, false), None, None),

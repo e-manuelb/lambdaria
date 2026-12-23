@@ -7,8 +7,9 @@
 use std::fmt;
 use std::time::Duration;
 
+use sqlx::Connection;
 use sqlx::migrate::{MigrateError, Migrator};
-use sqlx::postgres::{PgPool, PgPoolOptions};
+use sqlx::postgres::{PgPool, PgPoolOptions, PgTransaction};
 
 /// Most connections the pool keeps open. PostgreSQL's default limit is 100;
 /// one server with a few rooms needs far fewer.
@@ -18,6 +19,19 @@ const MAX_CONNECTIONS: u32 = 10;
 /// open) before getting an error, so a database that is down fails a
 /// request quickly instead of hanging it.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long PostgreSQL lets one statement of [`limited`] run, waits for a
+/// lock included. Not the commit: PostgreSQL stops this clock before it. It ends the statement itself, so nothing of it stays behind
+/// there and its connection is good for the next user. `LOCAL`: only until the
+/// end of the transaction, as the purge and the export share the pool and may
+/// need longer.
+const STATEMENT_LIMIT_SQL: &str = "SET LOCAL statement_timeout = '2s'";
+
+/// The longest [`limited`] waits for the database once it has a connection.
+/// It ends a network that went silent, where PostgreSQL's own "too long" never
+/// arrives, a commit that hangs, and a long row of statements that each stay
+/// under their limit. So it is clearly longer than [`STATEMENT_LIMIT_SQL`].
+const TRANSACTION_LIMIT: Duration = Duration::from_secs(6);
 
 /// Why the database could not be used at startup.
 // Book ch. 9 (errors): our own error type names what went wrong in this
@@ -80,6 +94,56 @@ pub async fn migrate(pool: &PgPool) -> Result<(), DbError> {
     migrator.run(pool).await.map_err(DbError::Migrate)
 }
 
+/// Runs `work` in a transaction of its own that cannot last: commits when it
+/// gives `Ok`, rolls back when it gives `Err`. Running out of time is an error
+/// like any other.
+///
+/// The worst case is [`ACQUIRE_TIMEOUT`] for a connection plus
+/// [`TRANSACTION_LIMIT`] for all the rest, 11 seconds. With one statement
+/// behind a lock it is 2 seconds.
+///
+/// After an error nothing of `work` is stored, with one exception: when the
+/// time runs out, or the connection breaks, during the commit itself,
+/// PostgreSQL may have stored it, or may still do so, and only its answer is
+/// missing. So an error must never be told as "it was not stored", nor as a
+/// success.
+// Book ch. 13 (closures): `AsyncFnOnce` is a closure whose body may `.await`,
+// called once. It borrows the transaction, so it cannot keep it, and ending
+// it is always done here.
+pub(crate) async fn limited<T, E: From<sqlx::Error>>(
+    pool: &PgPool,
+    work: impl AsyncFnOnce(&mut PgTransaction<'_>) -> Result<T, E>,
+) -> Result<T, E> {
+    // This wait has the pool's own limit.
+    let mut conn = pool.acquire().await?;
+    let transaction = async {
+        let mut tx = conn.begin().await?;
+        sqlx::query(STATEMENT_LIMIT_SQL).execute(&mut *tx).await?;
+        match work(&mut tx).await {
+            Ok(done) => {
+                tx.commit().await?;
+                Ok(done)
+            }
+            Err(error) => {
+                // Waited for, so the transaction is over when the caller goes
+                // on. If it fails too, the first error is the one that counts,
+                // and a broken connection rolls back by itself.
+                let _ = tx.rollback().await;
+                Err(error)
+            }
+        }
+    };
+    match tokio::time::timeout(TRANSACTION_LIMIT, transaction).await {
+        Ok(answer) => answer,
+        Err(_) => {
+            // The pool would first wait for the answer that does not come.
+            // PostgreSQL rolls back once it sees that nobody is there.
+            conn.close_on_drop();
+            Err(sqlx::Error::Io(std::io::ErrorKind::TimedOut.into()).into())
+        }
+    }
+}
+
 /// What `/health` says about the database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DbStatus {
@@ -111,5 +175,89 @@ pub async fn status(pool: Option<&PgPool>) -> DbStatus {
     match sqlx::query("SELECT 1").execute(pool).await {
         Ok(_) => DbStatus::Ok,
         Err(_) => DbStatus::Error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Far above every limit here.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    async fn count(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM accounts")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn insert(tx: &mut PgTransaction<'_>) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO accounts DEFAULT VALUES")
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
+
+    /// A commit that hangs is given up too, as an error although PostgreSQL
+    /// goes on and stores it: what [`limited`] says about its errors.
+    #[sqlx::test]
+    async fn a_commit_that_hangs_is_an_error(pool: PgPool) {
+        // A deferred trigger runs during the commit.
+        for sql in [
+            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN PERFORM pg_sleep(8); RETURN NULL; END $$",
+            "CREATE CONSTRAINT TRIGGER wait AFTER INSERT ON accounts
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait()",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let answer = tokio::time::timeout(PATIENCE, limited(&pool, insert)).await;
+        let error = answer.expect("the commit is given up").unwrap_err();
+        assert!(matches!(error, sqlx::Error::Io(_)), "{error}");
+        assert_eq!(count(&pool).await, 0, "not yet");
+        let stored = async {
+            while count(&pool).await == 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, stored)
+            .await
+            .expect("stored after the error");
+    }
+
+    /// Statements that each stay under their limit still end, by the limit of
+    /// the whole transaction, and nothing of it stays.
+    #[sqlx::test]
+    async fn many_statements_share_one_limit(pool: PgPool) {
+        let answer = limited(&pool, async |tx| {
+            insert(tx).await?;
+            loop {
+                sqlx::query("SELECT pg_sleep(1)").execute(&mut **tx).await?;
+            }
+            // Only for the compiler: it tells what the loop never gives.
+            #[expect(unreachable_code)]
+            Ok::<(), sqlx::Error>(())
+        });
+        let answer = tokio::time::timeout(PATIENCE, answer).await;
+        let error = answer.expect("the transaction is given up").unwrap_err();
+        assert!(matches!(error, sqlx::Error::Io(_)), "{error}");
+        // PostgreSQL notices at the end of the statement it is in.
+        let gone = async {
+            let others = "SELECT count(*) FROM pg_stat_activity
+                          WHERE datname = current_database() AND query LIKE '%pg_sleep(1)'";
+            while sqlx::query_scalar::<_, i64>(others)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                > 0
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, gone)
+            .await
+            .expect("its connection ends");
+        assert_eq!(count(&pool).await, 0);
     }
 }

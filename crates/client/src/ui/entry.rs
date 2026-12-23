@@ -58,7 +58,7 @@ pub enum Notice {
     Login(LoginError),
     /// The session ended (the server answered 401 to a signed-in call).
     Expired,
-    /// "Sign out" in the account menu (M2 Task 18).
+    /// "Sign out" on the profile (M2 Task 18).
     SignedOut,
     /// "Delete my account" went through (M2 Task 18).
     Deleted,
