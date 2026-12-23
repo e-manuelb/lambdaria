@@ -138,6 +138,32 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "proxy_confiavel.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc proxy_confiavel.kt -include-runtime -d proxy_confiavel.jar && java -jar proxy_confiavel.jar"
+
+[[chapters.variants.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-6"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c1-trap-6"
+
 [[chapters]]
 index = 2
 
@@ -171,6 +197,11 @@ command = "go run mini_proxy.go"
 track = "js-ts"
 name = "mini_proxy.ts"
 command = "node mini_proxy.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mini_proxy.kt"
+command = "kotlinc mini_proxy.kt -include-runtime -d mini_proxy.jar && java -jar mini_proxy.jar"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -211,6 +242,11 @@ command = "go run balanceador.go"
 track = "js-ts"
 name = "balanceador.ts"
 command = "node balanceador.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "balanceador.kt"
+command = "kotlinc balanceador.kt -include-runtime -d balanceador.jar && java -jar balanceador.jar"
 
 [[chapters.files]]
 name = "upstream.conf"
@@ -272,3 +308,8 @@ command = "go run hash_anel.go"
 track = "js-ts"
 name = "hash_anel.ts"
 command = "node hash_anel.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "hash_anel.kt"
+command = "kotlinc hash_anel.kt -include-runtime -d hash_anel.jar && java -jar hash_anel.jar"

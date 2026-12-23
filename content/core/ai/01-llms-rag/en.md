@@ -256,6 +256,43 @@ T=1 confirmed 44.0%, banana 0.09%
 T=2 confirmed 30.2%, banana 1.36%
 ```
 
+```kotlin name=temperature.kt
+import java.util.Locale
+import kotlin.math.exp
+
+// 0 confirmed ... 6 banana
+val scores = listOf(3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3.0)
+
+fun prob(t: Double): List<Double> {
+    if (t == 0.0) { // T = 0: take the highest
+        val best = scores.max()
+        return scores.map { if (it == best) 1.0 else 0.0 }
+    }
+    val weights = scores.map { exp(it / t) }
+    val sum = weights.sum()
+    return weights.map { it / sum }
+}
+
+fun main() {
+    for (t in listOf(0.0, 1.0, 2.0)) {
+        val p = prob(t)
+        val line = "T=%.0f confirmed %.1f%%, banana %.2f%%"
+        println(line.format(Locale.ROOT,
+            t, 100 * p[0], 100 * p[6]))
+    }
+}
+```
+
+```output
+T=0 confirmed 100.0%, banana 0.00%
+T=1 confirmed 44.0%, banana 0.09%
+T=2 confirmed 30.2%, banana 1.36%
+```
+
+```notes
+12 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probability of each token at T = 1"
@@ -620,6 +657,61 @@ question: do you sell fridges?
 34 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
 ```
 
+```kotlin name=rag.kt
+import java.util.Locale
+import kotlin.math.sqrt
+
+// dimensions: [card, return, delivery]
+val base = sortedMapOf(
+    "help-03" to listOf(2.0, 1.0, 0.0),
+    "help-05" to listOf(0.0, 0.0, 3.0),
+    "help-08" to listOf(0.0, 1.0, 0.0),
+)
+
+infix fun List<Double>.dot(other: List<Double>) =
+    zip(other).sumOf { (x, y) -> x * y }
+
+fun cos(a: List<Double>, b: List<Double>): Double {
+    val norms = (a dot a) * (b dot b)
+    return if (norms == 0.0) 0.0 else (a dot b) / sqrt(norms)
+}
+
+fun search(question: String, vararg v: Double) {
+    println("question: $question")
+    var found = 0
+    for ((id, chunk) in base) {
+        val score = cos(v.toList(), chunk)
+        val fits = score >= 0.3 // threshold
+        if (fits) found++
+        val fate = if (fits) "goes to the prompt" else "stays out"
+        println("  $id %.3f $fate".format(Locale.ROOT, score))
+    }
+    if (found == 0) println("  no context: say you don't know")
+}
+
+fun main() {
+    search("invoice refund", 1.0, 1.0, 0.0)
+    search("do you sell fridges?", 0.0, 0.0, 0.0)
+}
+```
+
+```output
+question: invoice refund
+  help-03 0.949 goes to the prompt
+  help-05 0.000 stays out
+  help-08 0.707 goes to the prompt
+question: do you sell fridges?
+  help-03 0.000 stays out
+  help-05 0.000 stays out
+  help-08 0.000 stays out
+  no context: say you don't know
+```
+
+```notes
+24 = "The 0.3 belongs to the toy: there is no universal threshold. You calibrate it per model, with questions whose answer you know."
+33 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -907,6 +999,58 @@ recall@3 = 0.80
 ```notes
 11 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
 19 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
+```
+
+```kotlin name=recall_k.kt
+import java.util.Locale
+
+// question, right chunk, search ranking
+data class Case(
+    val question: String,
+    val right: String,
+    val ranking: List<String>,
+)
+
+fun case(q: String, right: String, vararg ranking: String) =
+    Case(q, right, ranking.toList())
+
+val golden = listOf(
+    case("money back", "help-03",
+        "help-04", "help-03", "help-08"),
+    case("boleto deadline", "help-02",
+        "help-02", "help-01", "help-05"),
+    case("change size", "help-08",
+        "help-08", "help-06", "help-03"),
+    case("cancel order", "help-06",
+        "help-06", "help-08", "help-05"),
+    case("error E-1042 on boleto", "help-09",
+        "help-02", "help-01", "help-05"),
+)
+
+fun recall(k: Int) {
+    val (hits, misses) =
+        golden.partition { it.right in it.ranking.take(k) }
+    if (k == 3)
+        misses.forEach { println("failed: ${it.question}") }
+    val rate = hits.size.toDouble() / golden.size
+    println("recall@$k = %.2f".format(Locale.ROOT, rate))
+}
+
+fun main() {
+    recall(1)
+    recall(3)
+}
+```
+
+```output
+recall@1 = 0.60
+failed: error E-1042 on boleto
+recall@3 = 0.80
+```
+
+```notes
+22 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
+31 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
 ```
 
 ## incidente-embedding.log
@@ -1287,6 +1431,56 @@ Your order: in transit
 I couldn't find that order.
 ```
 
+```kotlin name=tool_loop.kt
+sealed interface Msg
+data class Ask(val id: String) : Msg
+data class Reply(val json: String) : Msg
+data class Say(val text: String) : Msg
+
+data class Order(val customer: Long, val status: String)
+val orders = mapOf(
+    "4512" to Order(77, "in transit"),
+    "9001" to Order(12, "delivered"),
+)
+
+// fake model: asks for the tool, then speaks
+fun model(chat: List<Msg>, id: String): Msg {
+    val reply = chat.lastOrNull() as Reply? ?: return Ask(id)
+    return if (reply.json.startsWith("error"))
+        Say("I couldn't find that order.")
+    else Say("Your order: ${reply.json}")
+}
+
+// not found, never "forbidden": no leak
+fun lookup(id: String, loggedIn: Long): String =
+    orders[id]?.takeIf { it.customer == loggedIn }?.status
+        ?: "error: not found"
+
+// loggedIn: from the session, not the model
+fun serve(id: String, loggedIn: Long) {
+    val chat = mutableListOf<Msg>()
+    repeat(5) { // cap, or a loop gets costly
+        val out = model(chat, id)
+        chat += out
+        when (out) {
+            is Say -> return println(out.text)
+            is Ask -> chat += Reply(lookup(out.id, loggedIn))
+            is Reply -> error("the model never replies itself")
+        }
+    }
+}
+
+fun main() {
+    serve("4512", loggedIn = 77)
+    serve("9001", loggedIn = 77)
+}
+```
+
+```output
+Your order: in transit
+I couldn't find that order.
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1493,6 +1687,48 @@ convert(`{"category": "PAYMENT", "urgency": 2}`);
 converted: {"category":"PAYMENT","urgency":9,"summary":"boleto paid and not cleared"}
 rejected: outside 1..5
 not converted: invalid_type [ 'summary' ]
+```
+
+```kotlin name=triage.kt
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class Ticket(
+    val category: String,
+    val urgency: Int, // 1..5, checked by hand
+    val summary: String,
+)
+
+// to enforce the schema, send it in the call
+fun convert(reply: String): Ticket =
+    Json.decodeFromString<Ticket>(reply)
+
+fun main() {
+    // what the model returned: the shape is checked here
+    val ticket = convert(
+        """{"category": "PAYMENT", "urgency": 9,
+            "summary": "boleto paid and not cleared"}""",
+    )
+    println("converted: $ticket")
+    // valid JSON can still be wrong: validate it
+    if (ticket.urgency !in 1..5)
+        println("rejected: outside 1..5")
+
+    // a reply with a field missing never becomes a Ticket
+    try {
+        convert("""{"category": "PAYMENT", "urgency": 3}""")
+    } catch (e: SerializationException) {
+        println("not converted: ${e.javaClass.simpleName}")
+    }
+}
+```
+
+```output
+converted: Ticket(category=PAYMENT, urgency=9, summary=boleto paid and not cleared)
+rejected: outside 1..5
+not converted: MissingFieldException
 ```
 
 # Going deeper: what the interviewer digs into

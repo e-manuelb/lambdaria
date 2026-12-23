@@ -194,6 +194,31 @@ reaproveitada: 34 ms
 9 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
 ```
 
+```kotlin name=primeiro_byte.kt
+const val RTT = 34 // ms, ida e volta
+
+// ttfb = TTFB, Time To First Byte
+// (tempo até o 1º byte) = RTT x esperas
+fun ttfb(tcp: Int, tls: Int, http: Int): Int =
+    RTT * (tcp + tls + http)
+
+fun main() {
+    println("nova, TLS 1.3: ${ttfb(1, 1, 1)} ms")
+    println("nova, TLS 1.2: ${ttfb(1, 2, 1)} ms")
+    println("reaproveitada: ${ttfb(0, 0, 1)} ms")
+}
+```
+
+```output
+nova, TLS 1.3: 102 ms
+nova, TLS 1.2: 136 ms
+reaproveitada: 34 ms
+```
+
+```notes
+10 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -408,6 +433,36 @@ código: ECONNREFUSED
 
 ```notes
 16 = "Aqui o prazo é nosso: `setTimeout` conta o silêncio no socket, e `destroy` desiste."
+```
+
+```kotlin name=recusa.kt
+import java.net.*
+
+fun main() {
+    val ip = InetAddress.getLoopbackAddress()
+    val porta = ServerSocket(0, 50, ip).use { servidor ->
+        Socket(ip, servidor.localPort).use {
+            println("no ar: conectou")
+        }
+        servidor.localPort
+    } // servidor fechado: ninguém mais escuta
+
+    val alvo = InetSocketAddress(ip, porta)
+    try {
+        Socket().use { it.connect(alvo, 2000) } // connect timeout
+    } catch (e: ConnectException) {
+        println("fora do ar: ${e.javaClass.simpleName}")
+    }
+}
+```
+
+```output
+no ar: conectou
+fora do ar: ConnectException
+```
+
+```notes
+14 = "Chegou na hora, sem esperar os 2 s: o destino respondeu com um RST (reset, reiniciar) do TCP. Ninguém escuta na porta."
 ```
 
 ```panel
@@ -755,6 +810,46 @@ um agent compartilhado: 1 conexão
 30 = "Aqui as chamadas são em sequência. Chamadas simultâneas abrem mais conexões, e `maxSockets` põe o teto por destino."
 ```
 
+```kotlin name=conexoes.kt
+import com.sun.net.httpserver.HttpServer
+import java.net.*
+import java.net.http.*
+import java.util.concurrent.ConcurrentHashMap
+
+fun main() {
+    val portas = ConcurrentHashMap.newKeySet<Int>()
+    val servidor = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    servidor.createContext("/") {
+        portas.add(it.remoteAddress.port)
+        it.sendResponseHeaders(200, -1)
+        it.close()
+    }
+    servidor.start()
+    val url = "http://127.0.0.1:${servidor.address.port}/"
+    val pedido = HttpRequest.newBuilder(URI.create(url)).build()
+    val nada = HttpResponse.BodyHandlers.discarding()
+
+    repeat(8) { HttpClient.newHttpClient().send(pedido, nada) }
+    println("cliente novo por chamada: ${portas.size} conexões")
+
+    portas.clear()
+    val http = HttpClient.newHttpClient()
+    repeat(8) { http.send(pedido, nada) }
+    println("um cliente compartilhado: ${portas.size} conexão")
+    servidor.stop(0)
+}
+```
+
+```output
+cliente novo por chamada: 8 conexões
+um cliente compartilhado: 1 conexão
+```
+
+```notes
+10 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
+19 = "A armadilha na prática: 8 clientes, 8 pools vazios, 8 conexões."
+```
+
 # Prazos e incidentes
 
 - Todo cliente tem connect e read timeout abaixo do prazo de quem chama; sem eles, um parceiro lento prende as threads.
@@ -1095,6 +1190,73 @@ erro: TimeoutError
 8 = "**Connect timeout**: o `fetch` do Node já desiste de conectar em cerca de 10 s."
 9 = "**Prazo total**: o sinal conta conectar, redirecionar e ler o corpo."
 11 = "Um 4xx ou 5xx não rejeita a promise: confira `ok`. Um prazo vencido rejeita com `TimeoutError`."
+```
+
+```kotlin name=cliente_http.kt
+import com.sun.net.httpserver.HttpServer
+import java.net.*
+import java.net.http.*
+import java.time.Duration
+import java.util.concurrent.Executors
+
+// num serviço real: criado uma vez, na partida
+val http: HttpClient = HttpClient.newBuilder()
+    .connectTimeout(Duration.ofSeconds(2))
+    .build()
+
+fun cotar(url: String): String {
+    val pedido = HttpRequest.newBuilder(URI.create(url))
+        .timeout(Duration.ofSeconds(1))
+        .build()
+    val texto = HttpResponse.BodyHandlers.ofString()
+    return http.send(pedido, texto).body()
+}
+
+fun main() {
+    val servidor = HttpServer.create(
+        InetSocketAddress("127.0.0.1", 0), 0)
+    servidor.createContext("/") {
+        val caminho = it.requestURI.path
+        if (caminho == "/lento") Thread.sleep(3000)
+        val bytes = "R$ 19.90".toByteArray()
+        it.sendResponseHeaders(200, bytes.size.toLong())
+        it.responseBody.flush() // os cabeçalhos saem já
+        if (caminho == "/trava") Thread.sleep(2000)
+        it.responseBody.write(bytes)
+        it.close()
+    }
+    servidor.executor =
+        Executors.newVirtualThreadPerTaskExecutor()
+    servidor.start()
+    val base = "http://127.0.0.1:${servidor.address.port}"
+
+    println("rápido: ${cotar("$base/rapido")}")
+    var t0 = System.nanoTime()
+    fun segundos() = Math.round((System.nanoTime() - t0) / 1e9)
+    try {
+        cotar("$base/lento")
+    } catch (e: HttpTimeoutException) {
+        println("lento: desistiu depois de ${segundos()} s")
+        println("erro: ${e.javaClass.simpleName}")
+    }
+    t0 = System.nanoTime()
+    val tarde = cotar("$base/trava")
+    println("corpo lento: $tarde depois de ${segundos()} s")
+    servidor.stop(0)
+}
+```
+
+```output
+rápido: R$ 19.90
+lento: desistiu depois de 1 s
+erro: HttpTimeoutException
+corpo lento: R$ 19.90 depois de 2 s
+```
+
+```notes
+9 = "**Connect timeout**: limita abrir uma conexão nova, o TCP e, em HTTPS, o TLS. Uma conexão reaproveitada não passa por ele."
+14 = "**Prazo da resposta**: conta até chegarem status e cabeçalhos, não o corpo. No JDK 25, travar depois não gera erro."
+43 = "Um 4xx ou 5xx não lança: confira `statusCode()`."
 ```
 
 ```panel

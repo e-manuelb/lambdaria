@@ -352,6 +352,42 @@ centavos: precisa arredondar
 29 = "Somado ao erro engolido da armadilha, uma fatura com mais de 2 casas vira uma lista vazia: dois erros que se escondem."
 ```
 
+```kotlin name=desconto.kt
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+fun main() {
+    println("double: ${BigDecimal(0.1)}")
+    println("String: ${"0.10".toBigDecimal()}")
+    println("toBigDecimal: ${0.1.toBigDecimal()}")
+
+    val valor = "19.99".toBigDecimal()
+    val bruto = valor - valor * "0.10".toBigDecimal()
+    println("bruto: $bruto")
+    val par = bruto.setScale(2, RoundingMode.HALF_EVEN)
+    println("HALF_EVEN: $par")
+    try {
+        bruto.setScale(2)
+    } catch (e: ArithmeticException) {
+        println("setScale(2): ${e.message}")
+    }
+}
+```
+
+```output
+double: 0.1000000000000000055511151231257827021181583404541015625
+String: 0.10
+toBigDecimal: 0.1
+bruto: 17.9910
+HALF_EVEN: 17.99
+setScale(2): Rounding necessary
+```
+
+```notes
+7 = "Num `Double`, `toBigDecimal()` passa pelo texto dele e dá 0.1. `BigDecimal(0.1)` guarda o erro binário."
+15 = "Somado ao erro engolido da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -630,6 +666,45 @@ kg=0 capital=false: 0 -> 15
 ```notes
 9 = "A versão limpa mudou o kg=0: devolvia 0, agora cobra a base."
 20 = "Teste de caracterização não diz o que é certo: diz o que mudou."
+```
+
+```kotlin name=caracterizacao.kt
+// versão em produção, sem testes
+fun antigo(kg: Int, capital: Boolean): Int =
+    if (kg <= 0) 0 else (if (capital) 10 else 15) + 2 * kg
+
+// versão "limpa" que o assistente devolveu
+fun novo(kg: Int, capital: Boolean): Int {
+    val base = if (capital) 10 else 15
+    return base + 2 * maxOf(kg, 0)
+}
+
+// teste de caracterização: fixa o que existe
+fun main() {
+    val casos = listOf(0, 1, 5)
+        .flatMap { listOf(it to true, it to false) }
+    val mudou = casos.filter { (kg, capital) ->
+        antigo(kg, capital) != novo(kg, capital)
+    }
+    for ((kg, capital) in mudou) {
+        val antes = antigo(kg, capital)
+        val depois = novo(kg, capital)
+        println("kg=$kg capital=$capital: $antes -> $depois")
+    }
+    println("${mudou.size} de ${casos.size} casos mudaram: " +
+        "não aprove")
+}
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 de 6 casos mudaram: não aprove
+```
+
+```notes
+8 = "A versão limpa mudou o kg=0: devolvia 0, agora cobra a base."
+15 = "Teste de caracterização não diz o que é certo: diz o que mudou."
 ```
 
 ## incidente-pr.txt
