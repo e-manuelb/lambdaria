@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use crate::auth::github::GitHubSettings;
+pub use crate::moderation::seal::HoldKeys;
 
 /// Address used when `LAMBDARIA_BIND` is not set.
 pub const DEFAULT_BIND: &str = "0.0.0.0:8080";
@@ -31,6 +32,9 @@ pub struct Config {
     pub login_allowlist: Allowlist,
     /// Who owns this server in moderation, from `LAMBDARIA_OWNERS`.
     pub owners: Owners,
+    /// The keys that encrypt held reports, from `LAMBDARIA_HOLD_KEYS`
+    /// (ADR 054). Never printed. Unset or empty: no report can be held.
+    pub hold_keys: HoldKeys,
     /// The GitHub OAuth app's client id, from `LAMBDARIA_GITHUB_CLIENT_ID`
     /// (public: it shows in the sign-in URL). Unset or empty: `None`.
     pub github_client_id: Option<String>,
@@ -191,6 +195,7 @@ impl fmt::Debug for Config {
             .field("client_origin", &self.client_origin)
             .field("login_allowlist", &self.login_allowlist)
             .field("owners", &self.owners)
+            .field("hold_keys", &self.hold_keys)
             .field("github_client_id", &self.github_client_id)
             .field("github_client_secret", &github_client_secret)
             .field("new_account_chat_wait", &self.new_account_chat_wait)
@@ -216,6 +221,8 @@ pub enum ConfigError {
     /// An entry of `LAMBDARIA_OWNERS` is not a GitHub numeric id. The entry
     /// is not kept: it may hold an owner's id.
     InvalidOwners,
+    /// An entry of `LAMBDARIA_HOLD_KEYS` is not a key. Nothing of it is kept.
+    InvalidHoldKeys,
     /// A text setting is not valid Unicode.
     NotUnicode { name: &'static str },
     /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` is not a whole number of
@@ -248,6 +255,10 @@ impl fmt::Display for ConfigError {
                 f,
                 "LAMBDARIA_OWNERS holds an entry that is not a GitHub numeric id (* is not allowed)"
             ),
+            ConfigError::InvalidHoldKeys => write!(
+                f,
+                "LAMBDARIA_HOLD_KEYS holds an entry that is not a key of 64 hex digits"
+            ),
             ConfigError::NotUnicode { name } => write!(f, "{name} is not valid Unicode"),
             ConfigError::InvalidChatWait { value } => write!(
                 f,
@@ -275,6 +286,7 @@ impl Config {
         config.client_origin = client_origin_from(&text_var("LAMBDARIA_CLIENT_ORIGIN")?)?;
         config.login_allowlist = Allowlist::parse(&text_var("LAMBDARIA_LOGIN_ALLOWLIST")?)?;
         config.owners = Owners::parse(&text_var("LAMBDARIA_OWNERS")?)?;
+        config.hold_keys = hold_keys_from(&text_var("LAMBDARIA_HOLD_KEYS")?)?;
         config.github_client_id = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_ID")?);
         config.github_client_secret = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_SECRET")?);
         config.new_account_chat_wait =
@@ -316,6 +328,7 @@ impl Config {
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
             owners: Owners::default(),
+            hold_keys: HoldKeys::default(),
             github_client_id: None,
             github_client_secret: None,
             new_account_chat_wait: DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
@@ -324,6 +337,13 @@ impl Config {
             github_api_url: DEFAULT_GITHUB_API_URL.to_string(),
         })
     }
+}
+
+/// Reads `LAMBDARIA_HOLD_KEYS`. A server that started without the key it was
+/// given would refuse a hold on the day it matters, so a value that does not
+/// read stops it instead.
+fn hold_keys_from(value: &str) -> Result<HoldKeys, ConfigError> {
+    HoldKeys::parse(value).ok_or(ConfigError::InvalidHoldKeys)
 }
 
 /// Reads `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS`: empty means the default,
@@ -559,6 +579,25 @@ mod tests {
         let printed = format!("{config:?}");
         assert!(!printed.contains("583231"), "{printed}");
         assert!(printed.contains("Owners(<1 redacted>)"), "{printed}");
+    }
+
+    #[test]
+    fn hold_keys_are_read_or_refused_and_never_printed() {
+        // A fixed key, for tests only.
+        let key = "5e".repeat(32);
+        assert_eq!(hold_keys_from(""), Ok(HoldKeys::default()));
+        let config = Config {
+            hold_keys: hold_keys_from(&key).unwrap(),
+            ..Config::from_bind(None).unwrap()
+        };
+        let printed = format!("{config:?}");
+        assert!(printed.contains("HoldKeys(<1 redacted>)"), "{printed}");
+        assert!(!printed.contains("5e5e"), "{printed}");
+        let refused = hold_keys_from(&format!("{key},{}", &key[1..])).unwrap_err();
+        for text in [refused.to_string(), format!("{refused:?}")] {
+            assert!(!text.contains("5e5e"), "{text}");
+        }
+        assert!(refused.to_string().contains("LAMBDARIA_HOLD_KEYS"));
     }
 
     #[test]

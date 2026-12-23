@@ -140,6 +140,24 @@ fn card_profile(loaded: &Option<(PlayerId, BuildProfile)>, id: PlayerId) -> Opti
         .map(|(_, profile)| profile)
 }
 
+/// The message that sends `form` as a report, closing the `report` dialog.
+/// No category, no report: `None`, and the dialog stays open.
+// Book ch. 11 (tests): a function of its own, not lines inside `App`, so a
+// test can call it without a browser.
+fn take_report(
+    safety: RwSignal<Safety>,
+    report: RwSignal<Option<ReportForm>>,
+    form: &ReportForm,
+    now_ms: f64,
+) -> Option<ClientMsg> {
+    let mut msg = None;
+    safety.update(|s| msg = s.report(form, now_ms));
+    if msg.is_some() {
+        report.set(None);
+    }
+    msg
+}
+
 /// The window's width and height in CSS pixels right now.
 fn window_size() -> (f64, f64) {
     // Book ch. 6 (`Option`): `and_then` goes on only with a number.
@@ -308,6 +326,12 @@ fn url_without_hash() -> String {
         location.pathname().unwrap_or_default(),
         location.search().unwrap_or_default()
     )
+}
+
+/// Whether `el` has the focus and the browser shows it, as it does for
+/// someone on the keyboard.
+fn shows_focus(el: &web_sys::Element) -> bool {
+    el.matches(":focus-visible").unwrap_or(false)
 }
 
 #[component]
@@ -1674,10 +1698,28 @@ pub fn App() -> impl IntoView {
     // Card and menu actions: mute, unmute, block and unblock go to the
     // server at once; report opens its dialog first.
     let guest = Memo::new(move |_| gate.with(Gate::is_guest));
+    // Where the focus goes when a report dialog asked for from the keyboard
+    // closes: the actions button of the reported line. The menu itself is
+    // gone by then, and a card opens from the canvas, which takes no focus.
+    let report_from = StoredValue::new_local(None::<HtmlElement>);
     let act = move |action: Action| {
         let Some(open) = pop.get_untracked() else {
             return;
         };
+        // Before the menu closes, while its line is still marked. Asked for
+        // with the mouse, nothing: Enter goes on opening the chat.
+        report_from.set_value(
+            document()
+                .active_element()
+                .filter(shows_focus)
+                .and_then(|_| {
+                    document()
+                        .query_selector(".chat-list li.sel .more")
+                        .ok()
+                        .flatten()
+                })
+                .and_then(|el| el.dyn_into().ok()),
+        );
         pop.set(None);
         let (id, name, quote) = match open {
             Pop::Card(picked) => (picked.id, picked.name, None),
@@ -1749,12 +1791,10 @@ pub fn App() -> impl IntoView {
     // The report goes out; its answer (or the lack of one in 10 s) gives
     // the notice.
     let on_report = Callback::new(move |form: ReportForm| {
-        report.set(None);
-        let mut msg = None;
-        safety.update(|s| msg = Some(s.report(&form, page_now_ms())));
-        if let Some(msg) = msg {
-            send_chat.run(msg);
-        }
+        let Some(msg) = take_report(safety, report, &form, page_now_ms()) else {
+            return;
+        };
+        send_chat.run(msg);
         set_timeout(
             move || {
                 let mut failed = None;
@@ -2142,13 +2182,26 @@ pub fn App() -> impl IntoView {
         };
         Some(view)
     };
+    // Rebuilt only when the dialog opens or closes, not on each key: a memo
+    // tells its readers only when its value changes.
+    let report_open = Memo::new(move |_| report.with(Option::is_some));
     let report_view = move || {
-        // Rebuilt only when the dialog opens or closes, not on each key.
-        let open = report.with(Option::is_some);
-        open.then(|| {
+        report_open.get().then(|| {
+            // Closed, the focus goes back to where the dialog was asked for.
+            on_cleanup(move || {
+                report_from.try_update_value(|from| {
+                    if let Some(el) = from.take() {
+                        let _ = el.focus();
+                        // Closed with the mouse, the button would hold the
+                        // focus unseen and take the next Enter for itself.
+                        if !shows_focus(&el) {
+                            let _ = el.blur();
+                        }
+                    }
+                });
+            });
             view! {
-                <ReportDialog lang=lang form=report wide=is_wide() now=unix_now()
-                    on_send=on_report />
+                <ReportDialog lang=lang form=report now=unix_now() on_send=on_report />
             }
         })
     };
@@ -2608,6 +2661,8 @@ pub fn App() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::protocol::ReportCategory;
+
     use super::*;
 
     #[test]
@@ -2666,5 +2721,32 @@ mod tests {
             typing: true,
         };
         assert_eq!(bottom_inset(sheet, false), 500.0);
+    }
+
+    /// Without a category nothing is sent, and the dialog stays open with
+    /// what the player wrote; with one, the report goes out and it closes.
+    #[test]
+    fn report_dialog_closes_only_when_the_report_goes_out() {
+        Owner::new().with(|| {
+            let safety = RwSignal::new(Safety::default());
+            let mut form = ReportForm::new(ReportTarget {
+                id: PlayerId(4),
+                name: "Duda".to_string(),
+                msg: None,
+                repo: None,
+            });
+            form.set_details("rude");
+            let report = RwSignal::new(Some(form.clone()));
+
+            assert_eq!(take_report(safety, report, &form, 0.0), None);
+            assert_eq!(report.get_untracked(), Some(form.clone()));
+
+            form.category = Some(ReportCategory::Spam);
+            report.set(Some(form.clone()));
+            let sent = take_report(safety, report, &form, 0.0);
+            assert_eq!(sent, form.message());
+            assert!(sent.is_some());
+            assert_eq!(report.get_untracked(), None);
+        });
     }
 }

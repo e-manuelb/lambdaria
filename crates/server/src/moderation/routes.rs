@@ -6,8 +6,8 @@
 //! text. No answer has a login, a GitHub id or an account id: reports and
 //! sanctions are named by their own ids, moderators by a random handle.
 //!
-//! The routes about the moderators and the appeals take an [`OwnerOnly`]
-//! instead.
+//! The routes about the moderators, the appeals and the held reports take an
+//! [`OwnerOnly`] instead.
 
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
@@ -19,8 +19,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use lambdaria_shared::moderation::{
-    AppealDecision, AppealEntry, AppointRequest, Appointment, Decision, HistoryEntry, ModAction,
-    ModeratorView, ReportDetail, ReportStatus, ReportSummary, Role,
+    AppealDecision, AppealEntry, AppointRequest, Appointment, Decision, HeldSummary, HistoryEntry,
+    ModAction, ModeratorView, ReportDetail, ReportStatus, ReportSummary, Role,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -28,8 +28,10 @@ use sqlx::PgPool;
 use sqlx::postgres::PgTransaction;
 
 use super::history::{self, Action};
+use super::reports::Cursor;
 use super::sanctions::{self, SanctionError};
-use super::{appeals, moderators, reports, role_of};
+use super::seal::SealError;
+use super::{appeals, holding, moderators, reports, role_of};
 use crate::AppState;
 use crate::auth::{AuthError, Refusal, signed_in};
 use crate::config::Owners;
@@ -41,8 +43,11 @@ use crate::safety::Handle;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/mod/reports", get(queue))
+        .route("/mod/reports/held", get(list_held))
         .route("/mod/reports/{id}", get(report))
         .route("/mod/reports/{id}/decide", post(decide))
+        .route("/mod/reports/{id}/hold", post(hold))
+        .route("/mod/reports/{id}/release", post(release))
         .route("/mod/sanctions/{id}/lift", post(lift))
         .route("/mod/appeals", get(list_appeals))
         .route("/mod/appeals/{id}/decide", post(decide_appeal))
@@ -143,6 +148,14 @@ pub(crate) enum ModError {
     NotYours,
     /// Someone decided the report or the appeal first.
     AlreadyDecided,
+    /// A held report cannot be decided: the owner releases it first.
+    Held,
+    /// The report is held already.
+    AlreadyHeld,
+    /// The report is there, and nobody holds it.
+    NotHeld,
+    /// A held report could not be encrypted or decrypted.
+    Seal(SealError),
     /// The account was deleted: its report can only be dismissed.
     AccountGone,
     /// A longer sanction from someone else holds.
@@ -173,7 +186,7 @@ pub(crate) enum ModError {
     Db,
 }
 
-// Book ch. 9 (`?` and `From`): with these three, one `?` serves for every
+// Book ch. 9 (`?` and `From`): with these, one `?` serves for every
 // error the handlers meet.
 impl From<sqlx::Error> for ModError {
     fn from(_: sqlx::Error) -> Self {
@@ -189,6 +202,12 @@ impl From<AuthError> for ModError {
             AuthError::Database(_) => ModError::Db,
             other => ModError::Auth(other),
         }
+    }
+}
+
+impl From<SealError> for ModError {
+    fn from(error: SealError) -> Self {
+        ModError::Seal(error)
     }
 }
 
@@ -226,6 +245,20 @@ impl IntoResponse for ModError {
             ModError::NotYours => (StatusCode::FORBIDDEN, "not_yours"),
             ModError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             ModError::AlreadyDecided => (StatusCode::CONFLICT, "already_decided"),
+            ModError::Held => (StatusCode::CONFLICT, "held"),
+            ModError::AlreadyHeld => (StatusCode::CONFLICT, "already_held"),
+            ModError::NotHeld => (StatusCode::CONFLICT, "not_held"),
+            ModError::Seal(error) => {
+                // Book ch. 19 (nested patterns): this error has three causes,
+                // and the owner needs to know which.
+                let (status, reason) = match error {
+                    SealError::NoKey => (StatusCode::SERVICE_UNAVAILABLE, "no_hold_key"),
+                    SealError::Failed => (StatusCode::INTERNAL_SERVER_ERROR, "cannot_seal"),
+                    SealError::CannotOpen => (StatusCode::INTERNAL_SERVER_ERROR, "cannot_open"),
+                };
+                tracing::error!("a held report failed: {reason}");
+                (status, reason)
+            }
             ModError::AccountGone => (StatusCode::CONFLICT, "account_gone"),
             ModError::LongerActive => (StatusCode::CONFLICT, "longer_active"),
             ModError::NotActive => (StatusCode::CONFLICT, "not_active"),
@@ -275,9 +308,12 @@ struct QueueQuery {
     state: Option<ReportStatus>,
     /// The last report the reader has.
     after: Option<i64>,
+    /// Whether that report is a child-safety one; left out, it is not.
+    after_child: Option<bool>,
 }
 
-/// `GET /mod/reports?state=open&after=<id>`: a page of the queue.
+/// `GET /mod/reports?state=open&after=<id>&after_child=true`: a page of the
+/// queue.
 // The arguments are read in order, so a request without a role is refused
 // before anything else in it is looked at.
 async fn queue(
@@ -287,8 +323,18 @@ async fn queue(
 ) -> Result<Json<Vec<ReportSummary>>, ModError> {
     let Query(query) = query.map_err(|_| ModError::BadRequest)?;
     let status = query.state.unwrap_or(ReportStatus::Open);
+    // Book ch. 19 (patterns): matching the pair names every combination.
+    let after = match (query.after, query.after_child) {
+        (Some(id), child) => Some(Cursor {
+            id,
+            child_safety: child.unwrap_or(false),
+        }),
+        (None, None) => None,
+        // It says something about a report it does not name.
+        (None, Some(_)) => return Err(ModError::BadRequest),
+    };
     let owners = &state.settings.owners;
-    let page = reports::queue(pool(&state)?, owners, actor, status, query.after).await?;
+    let page = reports::queue(pool(&state)?, owners, actor, status, after).await?;
     Ok(Json(page))
 }
 
@@ -299,8 +345,61 @@ async fn report(
     id: Result<Path<i64>, PathRejection>,
 ) -> Result<Json<ReportDetail>, ModError> {
     let id = id_of(id)?;
-    let detail = reports::detail(pool(&state)?, &state.settings.owners, actor, id).await?;
+    let (owners, keys) = (&state.settings.owners, &state.settings.hold_keys);
+    let detail = reports::detail(pool(&state)?, owners, keys, actor, id).await?;
+    if detail.held {
+        tracing::info!("a held report was opened");
+    }
     Ok(Json(detail))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeldQuery {
+    /// The last held report the reader has.
+    after: Option<i64>,
+}
+
+/// `GET /mod/reports/held?after=<id>`: a page of the held reports, without
+/// their content.
+async fn list_held(
+    _: OwnerOnly,
+    State(state): State<AppState>,
+    query: Result<Query<HeldQuery>, QueryRejection>,
+) -> Result<Json<Vec<HeldSummary>>, ModError> {
+    let Query(query) = query.map_err(|_| ModError::BadRequest)?;
+    Ok(Json(holding::list(pool(&state)?, query.after).await?))
+}
+
+/// `POST /mod/reports/{id}/hold`: keeps a report past its usual deletion,
+/// encrypted. 204 when it is.
+async fn hold(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Result<StatusCode, ModError> {
+    let id = id_of(id)?;
+    let (owners, keys) = (&state.settings.owners, &state.settings.hold_keys);
+    let mut tx = pool(&state)?.begin().await?;
+    holding::hold(&mut tx, owners, keys, actor, id).await?;
+    tx.commit().await?;
+    tracing::info!("a report was held");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /mod/reports/{id}/release`: ends the hold. 204 when it did.
+async fn release(
+    OwnerOnly(actor): OwnerOnly,
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Result<StatusCode, ModError> {
+    let id = id_of(id)?;
+    let (owners, keys) = (&state.settings.owners, &state.settings.hold_keys);
+    let mut tx = pool(&state)?.begin().await?;
+    holding::release(&mut tx, owners, keys, actor, id).await?;
+    tx.commit().await?;
+    tracing::info!("a report was released");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /mod/reports/{id}/decide`: a [`Decision`], stored whole or not at
@@ -374,7 +473,7 @@ async fn lift_in(
         return Err(ModError::OwnAccount);
     }
 
-    reports::lock_accounts(tx, owners, actor, account).await?;
+    reports::lock_accounts(tx, owners, actor, [account]).await?;
     lift_locked(tx, actor, id).await
 }
 

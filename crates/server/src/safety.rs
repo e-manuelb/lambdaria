@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Mutex;
 
+use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::protocol::{MessageId, PlayerId};
 use lambdaria_shared::report::ReportDetails;
 use sqlx::PgPool;
@@ -262,6 +263,8 @@ pub(crate) struct NewReport<'a> {
     /// The reporter's room, as `chat::room_key` writes it.
     pub room: &'a str,
     pub msg: Option<MessageId>,
+    /// `None` from a tab older than the categories.
+    pub category: Option<ReportCategory>,
     pub details: Option<&'a ReportDetails>,
 }
 
@@ -354,8 +357,8 @@ pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), Rep
         }
     }
     let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO reports (reporter_id, reported_id, room, message_id, details)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO reports (reporter_id, reported_id, room, message_id, category, details)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id",
     )
     .bind(new.reporter)
@@ -364,6 +367,7 @@ pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), Rep
     // Book ch. 6 (Option): `map` reaches inside the `Option`; sqlx binds
     // `None` as NULL.
     .bind(new.msg.map(|msg| msg.0))
+    .bind(new.category.map(ReportCategory::id))
     .bind(new.details.map(ReportDetails::as_str))
     .fetch_one(&mut *tx)
     .await?;
@@ -519,6 +523,7 @@ mod tests {
             reported,
             room: "r",
             msg: None,
+            category: None,
             details: None,
         };
         report(pool, &new).await

@@ -153,7 +153,6 @@ action-report-player = Report { $name }
 action-report-message = Report message
 report-title-message = Report message
 report-title-player = Report { $name }
-report-player-lead = Tell us what { $name } did. Moderators get the report.
 report-details = Anything to add? (optional)
 report-details-hint = What happened
 report-also-mute = Also mute { $name }
@@ -706,3 +705,18 @@ profile-build-insignias = { $n ->
    *[other] { $n } insignias
 }
 profile-build-repo-hidden = The repository link is hidden.
+
+# Moderation (M9, reference m9-moderation). Task 9: the report dialog, what a
+# report is about (one text per `ReportCategory`) and its notes.
+mod-cat-title = What is the problem?
+mod-cat-harassment = Insults or harassment
+mod-cat-hate = Hate or discrimination
+mod-cat-sexual = Sexual content
+mod-cat-child-safety = Safety of a child or teenager
+mod-cat-personal-info = Personal information exposed
+mod-cat-spam = Spam or advertising
+mod-cat-name = Offensive name
+mod-cat-other = Something else
+mod-child-emergency = If someone is in danger right now, call your local emergency number.
+mod-note-player = Moderators see the latest messages of the room.
+mod-report-needs-category = Pick the problem to send.

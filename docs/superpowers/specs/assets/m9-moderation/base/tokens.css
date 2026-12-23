@@ -1,0 +1,84 @@
+/* Lambdaria UI tokens, "cozy tech". Put data-theme="light" or "night" on the UI root. */
+:root {
+  /* type */
+  --font-title: "Pixelify Sans", system-ui, sans-serif;   /* 600 only */
+  --font-text: "Space Grotesk", system-ui, sans-serif;    /* 400, 500, 700 */
+  --font-mono: "Share Tech Mono", ui-monospace, monospace;
+  --fs-h1: 24px;  --fs-h2: 20px;  --fs-h3: 17px;
+  --fs-body: 15px; --fs-small: 13px; --fs-label: 12px;
+  --lh: 1.4;
+  /* space */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --touch: 44px;            /* smallest tap target */
+  --bw: 2px;                /* panel outline */
+  --icon-btn: 20px; --icon-title: 24px;
+  /* stepped pixel corners (never border-radius). Panels: 2 steps of 4px, all corners.
+     Buttons: 2 steps of 3px, top-left and bottom-right only. */
+  --step-panel: polygon(0 8px, 4px 8px, 4px 4px, 8px 4px, 8px 0,
+    calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px,
+    100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%,
+    8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+  --step-btn: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, 100% 0,
+    100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 0 100%);
+}
+
+[data-theme="night"] {
+  --bg: #101524;          /* panel */
+  --bg-2: #171e30;        /* secondary button, card inside a panel */
+  --bg-hover: #222b42;
+  --bg-code: #0b101b;
+  --text: #f1ead9;
+  --muted: #a9b1c4;
+  --title: #f0b85a;
+  --link: #9ff0e4;
+  --edge: #f0b85a;        /* panel outline */
+  --edge-btn: #9c7d4c;    /* secondary button outline */
+  --line: #3f392f;        /* separators, decorative */
+  --field-edge: #3f9d92;  /* text field outline */
+  --pri: #f0b85a; --pri-hover: #ffcd7a; --pri-press: #d99f42; --on-pri: #1a1710; --edge-pri: #ffd794;
+  --teal: #5fd3c2; --teal-text: #9ff0e4; --teal-bg: #12262d;
+  --ok: #8be08b; --ok-bg: #16281f;
+  --danger: #ff8f7a; --danger-bg: #2c1b24; --danger-edge: #ff8f7a;
+  --focus: #5fd3c2;
+  --off-text: #8e97ab; --off-bg: #151b2a; --off-edge: #3a4258;
+  --ico-line: var(--text); --ico-fill: #f0b85a; --ico-metal: #c9d2de; --ico-wood: #b4743c;
+  --shadow: drop-shadow(0 0 12px rgba(240, 184, 90, .28));
+  --scrim: rgba(5, 8, 16, .55);
+  /* warning */
+  --warn: #ffcd7a; --warn-bg: #2a2314;
+  /* lesson editor: background is --bg-code, --ed-hl is the highlighted line */
+  --ed-hl: #1f2740;
+  --syn-k: #ff8f6b; --syn-ty: #f2c14a; --syn-s: #9ad67a; --syn-n: #c9a7ff; --syn-f: #8fd0ff; --syn-an: #ff8fc0; --syn-c: #9a93ab; --syn-v: #f1ead9;
+  --lv-i: #8fd0ff; --lv-w: #f2c14a; --lv-e: #ff8f7a; --ts: #9aa3b8;
+  /* player names in chat */
+  --name-1: #ff8f6b; --name-2: #7fd69a; --name-3: #c9a7ff; --name-4: #8fd0ff;
+}
+
+[data-theme="light"] {
+  --bg: #fffbf2;
+  --bg-2: #fff6e4;
+  --bg-hover: #fdecc9;
+  --bg-code: #f4efe4;
+  --text: #2b2620;
+  --muted: #6b6255;
+  --title: #94540a;
+  --link: #13675f;
+  --edge: #bf7e1e;
+  --edge-btn: #bf7e1e;
+  --line: #ecd3a6;
+  --field-edge: #2a8f84;
+  --pri: #f0b85a; --pri-hover: #f7c875; --pri-press: #dca245; --on-pri: #2a1c05; --edge-pri: #a86d14;
+  --teal: #1f8f83; --teal-text: #11605a; --teal-bg: #e6f6f3;
+  --ok: #2b6820; --ok-bg: #ecf7e6;
+  --danger: #a93220; --danger-bg: #fdecea; --danger-edge: #c0442e;
+  --focus: #11605a;
+  --off-text: #736a5c; --off-bg: #f3eee2; --off-edge: #d8d0bf;
+  --ico-line: var(--text); --ico-fill: #e0a040; --ico-metal: #aab4c1; --ico-wood: #8a5426;
+  --shadow: drop-shadow(0 5px 10px rgba(120, 80, 20, .26));
+  --scrim: rgba(60, 42, 20, .38);
+  --warn: #855200; --warn-bg: #fdf0cf;
+  --ed-hl: #f9e8bd;
+  --syn-k: #a8331a; --syn-ty: #754d00; --syn-s: #2b6820; --syn-n: #6b34b0; --syn-f: #155a8c; --syn-an: #9c2066; --syn-c: #665e50; --syn-v: #2b2620;
+  --lv-i: #155a8c; --lv-w: #754d00; --lv-e: #a93220; --ts: #665e50;
+  --name-1: #a8431f; --name-2: #2b7040; --name-3: #6f3fa8; --name-4: #1c6690;
+}

@@ -301,6 +301,7 @@ async fn a_lost_ban_leaves_only_the_guest_of_the_second_tab(pool: PgPool) {
         ClientMsg::Report {
             id: b.id,
             msg: None,
+            category: None,
             details: None,
             also_mute: false,
         },
@@ -591,7 +592,10 @@ fn routes() -> Vec<Row> {
         row("POST", "/me/build/visibility", "{}", Closed),
         row("GET", "/mod/reports", "", Closed),
         row("GET", "/mod/reports/{id}", "", Closed),
+        row("GET", "/mod/reports/held", "", Closed),
         row("POST", "/mod/reports/{id}/decide", "{}", Closed),
+        row("POST", "/mod/reports/{id}/hold", "", Closed),
+        row("POST", "/mod/reports/{id}/release", "", Closed),
         row("POST", "/mod/sanctions/{id}/lift", "{}", Closed),
         row("GET", "/mod/appeals", "", Closed),
         row("POST", "/mod/appeals/{id}/decide", "{}", Closed),

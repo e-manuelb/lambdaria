@@ -1,20 +1,28 @@
 //! Reports with a copy of their context (M2 Task 12, ADR 027): stored
 //! with the reported message and up to 20 messages before it from the
 //! same room in the 30 minutes before it, for accounts only, at most 10
-//! an hour, and deleted after 30 days.
+//! an hour, and deleted after 30 days. Each has the category the reporter
+//! picked (M9 Task 9).
 //!
 //! The tests need a PostgreSQL through `DATABASE_URL`, as in
 //! `tests/it/chat.rs`; each gets a fresh database with the migrations applied.
 
-use lambdaria_server::chat;
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, header};
+use futures_util::SinkExt;
+use lambdaria_server::{app_with, chat};
+use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::protocol::{
-    ChatRefusal, ClientMsg, Lang, MessageId, PlayerId, RoomName, ServerMsg,
+    ChatRefusal, ClientMsg, ErrorCode, Lang, MessageId, PlayerId, RoomName, ServerMsg,
 };
 use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::Message;
+use tower::ServiceExt;
 
 use crate::support::chat::{
-    Player, account, assert_nothing_from, join, next_chat, next_hidden, next_msg, say, send,
-    settings, spawn_server,
+    CLIENT_ORIGIN, Player, account, assert_nothing_from, join, next_chat, next_hidden, next_msg,
+    say, send, settings, spawn_server,
 };
 
 /// The room's key in `messages`, as the server writes it.
@@ -35,8 +43,8 @@ async fn speak(player: &mut Player, text: &str) -> MessageId {
     }
 }
 
-/// `player` reports `id` and returns the answer: `Reported` or
-/// `ChatRefused`. Presence, movement and chat from others are skipped; a
+/// `player` reports `id`, with no category, and returns the answer:
+/// `Reported` or `ChatRefused`. Presence, movement and chat from others are skipped; a
 /// `Hidden` before the answer fails the test.
 async fn report(
     player: &mut Player,
@@ -50,11 +58,17 @@ async fn report(
         ClientMsg::Report {
             id,
             msg,
+            category: None,
             details: details.map(str::to_string),
             also_mute,
         },
     )
     .await;
+    answer(player).await
+}
+
+/// The answer to a report `player` has just sent.
+async fn answer(player: &mut Player) -> ServerMsg {
     loop {
         match next_msg(&mut player.client).await {
             answer @ (ServerMsg::Reported | ServerMsg::ChatRefused { .. }) => return answer,
@@ -91,13 +105,14 @@ struct ReportRow {
     reported_id: i64,
     room: String,
     message_id: Option<i64>,
+    category: Option<String>,
     details: Option<String>,
     status: String,
 }
 
 async fn reports(pool: &PgPool) -> Vec<ReportRow> {
     sqlx::query_as(
-        "SELECT id, reporter_id, reported_id, room, message_id, details, status
+        "SELECT id, reporter_id, reported_id, room, message_id, category, details, status
          FROM reports ORDER BY id",
     )
     .fetch_all(pool)
@@ -144,6 +159,7 @@ async fn report_stores_context_copy(pool: PgPool) {
             reported_id: bia_id,
             room: room_key(&a.room),
             message_id: Some(m3.0),
+            category: None,
             // Cleaned as chat is.
             details: Some("foi rude".to_string()),
             status: "open".to_string(),
@@ -190,6 +206,130 @@ async fn report_stores_context_copy(pool: PgPool) {
     );
     // Without `also_mute`, nothing is muted.
     assert!(mutes(&pool).await.is_empty());
+}
+
+/// The server's half of the promise the dialog makes (the client's half is
+/// the test of the same name in `ui/report.rs`): about a message, "this
+/// message and the ones before it"; about a player, "the latest messages of
+/// the room", what came after that message included.
+#[sqlx::test]
+async fn note_matches_what_is_copied(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    speak(&mut a, "antes").await;
+    let reported = speak(&mut b, "aquela").await;
+    speak(&mut a, "depois").await;
+
+    for (msg, copied) in [
+        (Some(reported), &["antes", "aquela"][..]),
+        (None, &["antes", "aquela", "depois"]),
+    ] {
+        assert_eq!(
+            report(&mut a, b.id, msg, None, false).await,
+            ServerMsg::Reported
+        );
+        let id = reports(&pool).await.last().unwrap().id;
+        let lines = context(&pool, id).await;
+        let texts: Vec<&str> = lines.iter().map(|(_, _, text)| text.as_str()).collect();
+        assert_eq!(texts, copied, "{msg:?}");
+    }
+}
+
+/// Every category, and none, from the message to the reporter's export.
+#[sqlx::test]
+async fn category_is_stored_and_exported(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let b = join(addr, Some(&bia), Lang::Pt).await;
+
+    // Book ch. 13 (iterators): `chain` puts the case without a category
+    // after the eight with one.
+    let picked: Vec<Option<ReportCategory>> = ReportCategory::ALL
+        .into_iter()
+        .map(Some)
+        .chain([None])
+        .collect();
+    for category in &picked {
+        let report = ClientMsg::Report {
+            id: b.id,
+            msg: None,
+            category: *category,
+            details: None,
+            also_mute: false,
+        };
+        send(&mut a, report).await;
+        assert_eq!(answer(&mut a).await, ServerMsg::Reported, "{category:?}");
+    }
+    let ids: Vec<Option<&str>> = picked.iter().map(|c| c.map(ReportCategory::id)).collect();
+    let rows = reports(&pool).await;
+    let stored: Vec<Option<&str>> = rows.iter().map(|row| row.category.as_deref()).collect();
+    assert_eq!(stored, ids);
+
+    let app = app_with(settings(), Some(pool.clone()));
+    let export = export(&app, &ana).await;
+    let filed = export["reports_filed"].as_array().unwrap();
+    let exported: Vec<&serde_json::Value> = filed.iter().map(|row| &row["category"]).collect();
+    assert_eq!(serde_json::json!(exported), serde_json::json!(ids));
+    // The key is there even without a category, as `message_id` is.
+    assert!(filed[8].as_object().unwrap().contains_key("category"));
+
+    // The reported player learns nothing of it.
+    let theirs = self::export(&app, &bia).await.to_string();
+    assert!(!theirs.contains("category"), "{theirs}");
+}
+
+/// What `GET /me/export` gives the account signed in with `cookie`.
+async fn export(app: &Router, cookie: &str) -> serde_json::Value {
+    let request = Request::get("/me/export")
+        .header(header::COOKIE, cookie)
+        .header(header::ORIGIN, CLIENT_ORIGIN)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+/// The text an older tab sends, and one with a category that does not
+/// exist: the first is stored, the second refused with the connection kept.
+#[sqlx::test]
+async fn unknown_category_is_a_bad_message(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let b = join(addr, Some(&bia), Lang::Pt).await;
+    let text = |category: &str| {
+        format!(
+            r#"{{"v":2,"msg":{{"type":"report","id":{},"msg":null,{category}"details":null,"also_mute":false}}}}"#,
+            b.id.0
+        )
+    };
+
+    let unknown = text(r#""category":"rude","#);
+    a.client.send(Message::text(unknown)).await.unwrap();
+    loop {
+        match next_msg(&mut a.client).await {
+            ServerMsg::Error { code, .. } => {
+                assert_eq!(code, ErrorCode::BadMessage);
+                break;
+            }
+            msg @ (ServerMsg::Reported | ServerMsg::ChatRefused { .. }) => panic!("{msg:?}"),
+            _ => {}
+        }
+    }
+    assert!(reports(&pool).await.is_empty());
+
+    a.client.send(Message::text(text(""))).await.unwrap();
+    assert_eq!(answer(&mut a).await, ServerMsg::Reported);
+    let rows = reports(&pool).await;
+    assert_eq!((rows.len(), rows[0].category.as_deref()), (1, None));
 }
 
 #[sqlx::test]

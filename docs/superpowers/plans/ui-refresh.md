@@ -73,7 +73,8 @@ Decisions 1 to 4 were made by the Tech Lead under the owner's delegation of 2026
 | `crates/client/index.html` | 2, 3 | the open client work of M4.5 (Task 17, chat focus fix) |
 | `crates/client/src/app.rs` | 3, 5, 9, 10, 16B | M4.5, M5, M9 |
 | `crates/client/src/ui/account_menu.rs` | 10 | M5 (2, 7, 9, 11), M9 (10, 11, 14, 19) |
-| `crates/client/src/ui/{player_card,report}.rs` | 7 | M5 (7, 9, 11), M9 (9) |
+| `crates/client/src/ui/player_card.rs` | 7 | M5 (7, 9, 11) |
+| `crates/client/src/ui/report.rs`, `styles/report.css` | none: M9 Task 9 draws the whole report dialog in the new style | M9 (9) |
 | `crates/client/src/ui/chat.rs` | 6 | the chat focus fix and its placeholder, M9 (10) |
 | `locales/*/main.ftl` | 5 to 21 | all |
 
@@ -81,12 +82,12 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 
 - **Before Task 2**, the open client PRs of M4.5 (the chat focus fix, its placeholder and the workshop panel) are merged. Task 2 moves every style, so an open PR with styles would have to be redone. Task 1 does not wait.
 - **From Task 2 to Task 4**, no other PR changes client styles. These three are short and go one after the other.
-- **While M4.6 runs, Dev 2 has the server tasks of M9** (3 to 8, 13, 17, 18), which do not meet these files.
+- **While M4.6 runs, Dev 2 has the server tasks of M9** (3 to 8, 13, 17, 18), which do not meet these files, and Task 9, whose only client screen is the report dialog.
 
 **Suggested order with Dev 2 (M9), who shares the client files:**
-1. Dev 2 does the server tasks of M9 while Tasks 2 to 4 run. The client parts of M9 Tasks 9 and 15 (`report.rs`, `first_login.rs`) wait for the task in the table below.
+1. Dev 2 does the server tasks of M9 while Tasks 2 to 4 run. The client part of M9 Task 15 (`first_login.rs`) waits for the task in the table below. M9 Task 9 (`report.rs`) does not wait for Task 7: it takes the whole report dialog, on the parts of Task 4.
 2. After Task 4, the Dev does Tasks 5, 6, 7 and 10 first. They free the client files both share most.
-3. Then Dev 2 starts the client tasks of M9 in the new style, while the Dev goes on. The two meet again only at the question card (Task 14) and the entry and legal pages (Task 20).
+3. Then Dev 2 starts the other client tasks of M9 in the new style, while the Dev goes on. The two meet again only at the question card (Task 14) and the entry and legal pages (Task 20).
 4. In `main.ftl` each PR edits only the block of its own screen, and new keys go at the end of that block.
 
 **The server tasks of M5** (1, 4, 5, 6, 8 and 10) do not wait for M4.6. They follow the M5 plan's own order.
@@ -100,7 +101,7 @@ No task here touches `protocol.rs`, a migration or the server's `main.rs`.
 | M5 Task 7 (friends panel, card, minimap) | Tasks 5, 7, 8 and 10 |
 | M5 Task 9 (invites) | Tasks 5, 7 and 17 |
 | M5 Task 11 (direct messages) | Tasks 6 and 7 |
-| M9 Task 9 (report with a category) | Task 7 |
+| M9 Task 9 (report with a category, the whole dialog) | Task 4 |
 | M9 Task 10 (muted and banned player) | Tasks 6 and 10 |
 | M9 Tasks 11, 12 and 14 (moderation panel, appeals) | Tasks 4 and 10 |
 | M9 Tasks 15, 19 and 21B (new name, new terms, legal texts) | Task 20 |
@@ -138,7 +139,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 | 4 | Shared parts and icons | yes | 3 |
 | 5 | HUD, gestures and notices | yes | 4 |
 | 6 | Chat | yes | 4 |
-| 7 | Player card, report and small dialogs | yes | 4 |
+| 7 | Player card and small dialogs | yes | 4 |
 | 8 | Minimap | yes | 4 |
 | 9 | The whole map | yes | 8 |
 | 10 | Profile with tabs | yes | 4 |
@@ -276,21 +277,21 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Rust Book:** ch. 6 (`match` on the wait), ch. 11 (tests).
 
-### Task 7: Player card, report and small dialogs
+### Task 7: Player card and small dialogs
 
-**Visual.** Starts after Task 4. **Conflict risk:** `player_card.rs`, `report.rs`.
+**Visual.** Starts after Task 4. **Conflict risk:** `player_card.rs`.
 
-**Files:** modify `src/ui/{player_card,report,build_profile}.rs`, `styles/card.css`, both `main.ftl`.
+**Files:** modify `src/ui/{player_card,build_profile}.rs`, `styles/card.css`, both `main.ftl`.
 
 - [x] Portrait, name, where they are, insignias, project XP and the repository link when its owner shows it.
 - [x] The main button "Acenar para Enzo" sends the ordinary wave, which everyone in the room sees, and closes the card. It obeys the same pause as the HUD's button (`GestureGate`) and is disabled when that one is.
 - [x] Mute, Block and Report in three equal columns, icon over text. The accessible name keeps the player's name ("Silenciar Enzo").
 - [x] The blocked player's card and the guest's card keep today's actions (`card_model` does not change).
-- [ ] The report dialog, with the same fields. M9 Task 9 adds the categories, and gives the dialog its new look in the same change.
+- [ ] The report dialog is not part of this task: M9 Task 9 draws it, in `styles/report.css`. The old styles it leaves in `card.css` without a user go away here.
 
 **Tests (host):** today's `card_model` tests pass unchanged, plus `card_wave_obeys_the_gate`.
 
-**Done when:** the tests pass; muting, blocking, reporting and undoing work from the card and from the chat line's menu.
+**Done when:** the tests pass; muting, blocking and undoing work, and Report opens its dialog, from the card and from the chat line's menu.
 
 **Rust Book:** ch. 13 (closures), ch. 15 (`Rc`, where the gate is shared).
 

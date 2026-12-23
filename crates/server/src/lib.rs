@@ -43,7 +43,7 @@ use crate::auth::oauth_state::PendingLogins;
 use crate::build::BuildGitHub;
 use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
-use crate::config::{Allowlist, Owners};
+use crate::config::{Allowlist, HoldKeys, Owners};
 use crate::content::ContentState;
 use crate::content::store::Catalog;
 use crate::limit::ChatBuckets;
@@ -96,6 +96,9 @@ pub struct Settings {
     /// The owners in moderation (`LAMBDARIA_OWNERS`); nobody by default.
     /// The panel's routes read it (`moderation::role_of`).
     pub owners: Owners,
+    /// The keys of held reports (`LAMBDARIA_HOLD_KEYS`); none by default, and
+    /// then no report can be held (ADR 054).
+    pub hold_keys: HoldKeys,
     /// How often the open connection of an account reads its sanctions
     /// again, in case the notice of a change was lost (ADR 047). Later on a
     /// slow database, where the checks take turns. Only the tests change it.
@@ -156,6 +159,7 @@ impl Default for Settings {
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
             owners: Owners::default(),
+            hold_keys: HoldKeys::default(),
             sanctions_check: Duration::from_secs(30),
             session_ttl: auth::session::SESSION_TTL,
             github: None,
