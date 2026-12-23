@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Subconjuntos.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "subconjuntos.py"
+command = "python3 subconjuntos.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -45,6 +50,11 @@ role = "example"
 lang = "java"
 command = "java Combinacoes.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "combinacoes.py"
+command = "python3 combinacoes.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -59,6 +69,11 @@ name = "Rainhas.java"
 role = "example"
 lang = "java"
 command = "java Rainhas.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rainhas.py"
+command = "python3 rainhas.py"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -81,6 +96,11 @@ role = "example"
 lang = "java"
 command = "java PalavraNaGrade.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "palavra_na_grade.py"
+command = "python3 palavra_na_grade.py"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -91,3 +111,8 @@ name = "Contar.java"
 role = "example"
 lang = "java"
 command = "java Contar.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "contar.py"
+command = "python3 contar.py"

@@ -94,6 +94,42 @@ public class Sinal {
 14 = "A especificação da linguagem usa só distância & 31 no int e & 63 no long."
 ```
 
+```python name=sinal.py
+def bin32(x):
+    return format(x & 0xFFFFFFFF, "032b")
+
+
+print(bin(-8), "e o que bin() mostra para -8")
+print(bin32(-8), "= -8 em 32 bits")
+print(bin32(-8 >> 1), "=", -8 >> 1)
+logico = (-8 & 0xFFFFFFFF) >> 1
+print(bin32(logico), "=", logico)
+print("1 << 31 =", 1 << 31)
+print("1 << 32 =", 1 << 32)
+print("~5 =", ~5)
+print("-(-2**31) =", -(-(2**31)))
+```
+
+```output
+-0b1000 e o que bin() mostra para -8
+11111111111111111111111111111000 = -8 em 32 bits
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1 << 31 = 2147483648
+1 << 32 = 4294967296
+~5 = -6
+-(-2**31) = 2147483648
+```
+
+```notes
+2 = "Um int não tem largura fixa: a máscara pega 32 bits do complemento de dois. Um negativo age como se os uns seguissem sem fim à esquerda."
+5 = "`bin` mostra um sinal e o valor absoluto, não os bits."
+7 = "`>>` mantém o sinal. O Python não tem `>>>`."
+8 = "Para encher de zeros, aplique a máscara antes e depois desloque."
+11 = "Nada dá a volta: o int só fica mais largo."
+13 = "Não existe o menor int: todo negativo tem o seu positivo."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -178,6 +214,43 @@ pot2: 64=true 96=false MIN=false
 27 = "1 seguido de 31 zeros: um bit só, mas é o sinal, então é negativo."
 ```
 
+```python name=bits.py
+from functools import reduce
+from operator import xor
+
+
+def unico(*nums):
+    return reduce(xor, nums, 0)  # pares somem
+
+
+def pot2(x):
+    return x > 0 and x & (x - 1) == 0
+
+
+print("unico(4,1,2,1,2) =", unico(4, 1, 2, 1, 2))
+x = 0b1011_0000  # 176
+print(f"x         = {x:b}")
+print(f"x & (x-1) = {x & (x - 1):b}")
+print(f"x & -x    = {x & -x:b}")
+print("pot2:", pot2(64), pot2(96), pot2(-64))
+print("uns:", x.bit_count())
+```
+
+```output
+unico(4,1,2,1,2) = 4
+x         = 10110000
+x & (x-1) = 10100000
+x & -x    = 10000
+pot2: True False False
+uns: 3
+```
+
+```notes
+6 = "A ordem não importa: o par de um número desfaz o que ele fez, mesmo chegando depois."
+10 = "`x > 0` tira o zero e todos os negativos."
+19 = "`int.bit_count()` (Python 3.10+) substitui o laço de Kernighan em produção."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -260,6 +333,88 @@ lines = [
 
 {{quiz:c3-incident-1}}
 
+# Bits na fronteira do Python {track=python}
+
+- O índice de bytes dá 0 a 255; um campo com sinal pede signed=True.
+- bytes.hex() escreve dois dígitos por byte.
+- Flags: int só na fronteira (banco, token, protocolo); no domínio, IntFlag.
+- Com n positivo, h % n nunca é negativo; com n potência de 2, h & (n - 1) dá o mesmo.
+
+## ideia.md
+
+```md
+# Bytes, flags e restos
+- Um item de `bytes` é um `int` de 0 a 255: não existe byte com sinal.
+- Um campo que pode ser negativo chega em complemento de dois: diga isso ao ler.
+- `IntFlag` dá nome a cada bit e ainda vira `int` na fronteira.
+- `//` arredonda para baixo, então `h % n` tem o sinal de `n`.
+- Um único `int` grande serve de conjunto de identificadores pequenos e densos: o bit i diz se i está nele.
+```
+
+```panel
+kind = "table"
+title = "Em vez de / Use"
+header = ["Em vez de", "Use"]
+rows = [
+  ["Laço de Kernighan", "`x.bit_count()`"],
+  ["constantes int soltas", "`enum.IntFlag`"],
+  ["deslocar cada byte à mão", "`int.from_bytes` ou `struct`"],
+]
+```
+
+## fronteira.py
+
+```python
+from enum import IntFlag, auto
+
+
+class Permissao(IntFlag):
+    LER = auto()
+    ESCREVER = auto()
+    APAGAR = auto()
+    ADMIN = auto()
+
+
+bruto = bytes([0xF0, 0x0A])
+print(bruto[0], int.from_bytes(bruto[:1], signed=True))
+print(bruto.hex())
+
+do_banco = 0b0011
+dadas = Permissao(do_banco)
+print(dadas.name)
+print(Permissao.ESCREVER in dadas)
+dadas |= Permissao.ADMIN
+print(int(dadas))
+
+h = -1873622913
+print(h % 100, h & 15, h % 16)
+```
+
+```output
+240 -16
+f00a
+LER|ESCREVER
+True
+11
+87 15 15
+```
+
+```notes
+12 = "O índice dá 240, nunca -16: o sinal só aparece se você pedir com `signed=True`."
+13 = "Dois dígitos por byte, com os zeros."
+16 = "O int do banco vira flags pela posição do bit: nunca renumere."
+18 = "`in` testa se o bit está ligado."
+23 = "Os três são não negativos: com divisor positivo, `%` nunca fica abaixo de zero."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-2}}
+
+## incidente-contador.log
+
+{{quiz:c3-incident-2}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Trincas não se cancelam no XOR: conto cada posição de bit e tiro % 3.
@@ -312,6 +467,49 @@ public class Variacoes {
 ```notes
 9 = "Quem aparece três vezes soma 0 ou 3 na coluna; o único soma 0 ou 1."
 17 = "O truque do cap. 2: um bit em que x e y discordam. Os pares iguais caem sempre no mesmo grupo."
+```
+
+```python name=variacoes.py
+def unico_entre_trincas(nums):
+    r = 0
+    for i in range(32):
+        if sum(x >> i & 1 for x in nums) % 3:
+            r |= 1 << i
+    # bit 31 ligado: le os 32 bits como numero negativo
+    return r - (1 << 32) if r >> 31 else r
+
+
+def dois_unicos(nums):
+    diff = 0
+    for x in nums:
+        diff ^= x
+    bit = diff & -diff
+    a = b = 0
+    for x in nums:
+        if x & bit:
+            b ^= x
+        else:
+            a ^= x
+    return [a, b]
+
+
+print(unico_entre_trincas([2, 2, 3, 2]))
+print(unico_entre_trincas([5, -4, 5, 5]))
+print(dois_unicos([1, 2, 1, 3, 2, 5]))
+print(dois_unicos([-6, 9, 4, 4]))
+```
+
+```output
+3
+-4
+[5, 3]
+[-6, 9]
+```
+
+```notes
+4 = "Quem aparece três vezes soma 0 ou 3 na coluna; o único soma 0 ou 1."
+7 = "Num int do Python o bit 31 não é sinal: sem isto, -4 sairia como 4294967292."
+14 = "O truque do cap. 2: um bit em que x e y discordam. Os pares iguais caem sempre no mesmo grupo."
 ```
 
 ## armadilha.java

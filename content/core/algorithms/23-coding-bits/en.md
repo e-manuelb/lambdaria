@@ -94,6 +94,42 @@ public class Sign {
 14 = "The language specification uses only distance & 31 on an int and & 63 on a long."
 ```
 
+```python name=sign.py
+def bin32(x):
+    return format(x & 0xFFFFFFFF, "032b")
+
+
+print(bin(-8), "is what bin() shows for -8")
+print(bin32(-8), "= -8 in 32 bits")
+print(bin32(-8 >> 1), "=", -8 >> 1)
+logical = (-8 & 0xFFFFFFFF) >> 1
+print(bin32(logical), "=", logical)
+print("1 << 31 =", 1 << 31)
+print("1 << 32 =", 1 << 32)
+print("~5 =", ~5)
+print("-(-2**31) =", -(-(2**31)))
+```
+
+```output
+-0b1000 is what bin() shows for -8
+11111111111111111111111111111000 = -8 in 32 bits
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1 << 31 = 2147483648
+1 << 32 = 4294967296
+~5 = -6
+-(-2**31) = 2147483648
+```
+
+```notes
+2 = "An int has no fixed width: the mask picks 32 bits of its two's complement. A negative acts as if ones went on forever to the left."
+5 = "`bin` shows a sign and the magnitude, not the bits."
+7 = "`>>` keeps the sign. Python has no `>>>`."
+8 = "To fill with zeros, mask first and then shift."
+11 = "No wrap: the int just gets wider."
+13 = "There is no smallest int: every negative has its positive."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -178,6 +214,43 @@ pow2: 64=true 96=false MIN=false
 27 = "1 followed by 31 zeros: a single bit, but it is the sign, so it is negative."
 ```
 
+```python name=bits.py
+from functools import reduce
+from operator import xor
+
+
+def single(*nums):
+    return reduce(xor, nums, 0)  # pairs vanish
+
+
+def pow2(x):
+    return x > 0 and x & (x - 1) == 0
+
+
+print("single(4,1,2,1,2) =", single(4, 1, 2, 1, 2))
+x = 0b1011_0000  # 176
+print(f"x         = {x:b}")
+print(f"x & (x-1) = {x & (x - 1):b}")
+print(f"x & -x    = {x & -x:b}")
+print("pow2:", pow2(64), pow2(96), pow2(-64))
+print("ones:", x.bit_count())
+```
+
+```output
+single(4,1,2,1,2) = 4
+x         = 10110000
+x & (x-1) = 10100000
+x & -x    = 10000
+pow2: True False False
+ones: 3
+```
+
+```notes
+6 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
+10 = "`x > 0` rules out zero and every negative."
+19 = "`int.bit_count()` (Python 3.10+) replaces the Kernighan loop in production."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -260,6 +333,88 @@ lines = [
 
 {{quiz:c3-incident-1}}
 
+# Bits at Python's border {track=python}
+
+- Indexing bytes gives 0 to 255; a signed field needs signed=True.
+- bytes.hex() writes two digits per byte.
+- Flags: int only at the border (database, token, protocol); in the domain, IntFlag.
+- With a positive n, h % n is never negative; for a power of 2, h & (n - 1) gives the same.
+
+## ideia.md
+
+```md
+# Bytes, flags and remainders
+- An item of `bytes` is an `int` from 0 to 255: there is no signed byte.
+- A field that can be negative arrives as two's complement: say so when reading it.
+- `IntFlag` names each bit and still converts to `int` at the border.
+- `//` rounds down, so `h % n` takes the sign of `n`.
+- A single big `int` works as a set of small dense identifiers: bit i says whether i is in.
+```
+
+```panel
+kind = "table"
+title = "Instead of / Use"
+header = ["Instead of", "Use"]
+rows = [
+  ["Kernighan loop", "`x.bit_count()`"],
+  ["loose int constants", "`enum.IntFlag`"],
+  ["shifting each byte by hand", "`int.from_bytes` or `struct`"],
+]
+```
+
+## boundary.py
+
+```python
+from enum import IntFlag, auto
+
+
+class Permission(IntFlag):
+    READ = auto()
+    WRITE = auto()
+    DELETE = auto()
+    ADMIN = auto()
+
+
+raw = bytes([0xF0, 0x0A])
+print(raw[0], int.from_bytes(raw[:1], signed=True))
+print(raw.hex())
+
+from_db = 0b0011
+granted = Permission(from_db)
+print(granted.name)
+print(Permission.WRITE in granted)
+granted |= Permission.ADMIN
+print(int(granted))
+
+h = -1873622913
+print(h % 100, h & 15, h % 16)
+```
+
+```output
+240 -16
+f00a
+READ|WRITE
+True
+11
+87 15 15
+```
+
+```notes
+12 = "Indexing gives 240, never -16: the sign only appears if you ask with `signed=True`."
+13 = "Two digits per byte, zeros included."
+16 = "The int from the database becomes flags by bit position: never renumber them."
+18 = "`in` tests whether the bit is on."
+23 = "All three are non-negative: with a positive divisor `%` never goes below zero."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-2}}
+
+## incidente-contador.log
+
+{{quiz:c3-incident-2}}
+
 # Going deeper: what the interviewer digs into
 
 - Triples don't cancel in XOR: I count each bit position and take % 3.
@@ -312,6 +467,49 @@ public class Variations {
 ```notes
 9 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
 17 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
+```
+
+```python name=variations.py
+def single_among_triples(nums):
+    r = 0
+    for i in range(32):
+        if sum(x >> i & 1 for x in nums) % 3:
+            r |= 1 << i
+    # bit 31 set: read the 32 bits as a negative number
+    return r - (1 << 32) if r >> 31 else r
+
+
+def two_singles(nums):
+    diff = 0
+    for x in nums:
+        diff ^= x
+    bit = diff & -diff
+    a = b = 0
+    for x in nums:
+        if x & bit:
+            b ^= x
+        else:
+            a ^= x
+    return [a, b]
+
+
+print(single_among_triples([2, 2, 3, 2]))
+print(single_among_triples([5, -4, 5, 5]))
+print(two_singles([1, 2, 1, 3, 2, 5]))
+print(two_singles([-6, 9, 4, 4]))
+```
+
+```output
+3
+-4
+[5, 3]
+[-6, 9]
+```
+
+```notes
+4 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
+7 = "Bit 31 is not a sign in a Python int: without this, -4 would come out as 4294967292."
+14 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
 ```
 
 ## armadilha.java

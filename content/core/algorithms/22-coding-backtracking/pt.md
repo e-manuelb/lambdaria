@@ -97,6 +97,38 @@ n=4: 16 = 2^4
 12 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
 ```
 
+```python name=subconjuntos.py
+def subconjuntos(nums):
+    saida = []
+    caminho = []
+
+    def andar(inicio):
+        saida.append(caminho[:])  # copia
+        for i in range(inicio, len(nums)):
+            caminho.append(nums[i])  # escolhe
+            andar(i + 1)             # explora
+            caminho.pop()            # desfaz
+
+    andar(0)
+    return saida
+
+
+print(subconjuntos([1, 2, 3]))
+print(f"n=4: {len(subconjuntos([1, 2, 3, 4]))} = 2^4")
+```
+
+```output
+[[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
+n=4: 16 = 2^4
+```
+
+```notes
+6 = "Cópia: o caminho continua mudando, e guardar a própria lista deixaria todas iguais."
+8 = "Escolhe: o elemento entra no caminho."
+9 = "Explora: i + 1 só olha para a frente."
+10 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
+```
+
 ```panel
 kind = "flow"
 title = "O laço"
@@ -211,6 +243,54 @@ chamadas: 17 com break, 47 sem
 21 = "reusa: i mantém o candidato. Sem reusa: i + 1, cada um entra uma vez."
 ```
 
+```python name=combinacoes.py
+def soma_combinacoes(nums, alvo, repetir, podar=True):
+    a = sorted(nums)
+    saida, caminho = [], []
+    chamadas = 0
+
+    def andar(inicio, resto):
+        nonlocal chamadas
+        chamadas += 1
+        if resto < 0:
+            return
+        if resto == 0:
+            saida.append(caminho.copy())
+            return
+        for i in range(inicio, len(a)):
+            if podar and a[i] > resto:
+                break
+            if not repetir and i > inicio and a[i] == a[i - 1]:
+                continue
+            caminho.append(a[i])
+            andar(i if repetir else i + 1, resto - a[i])
+            caminho.pop()
+
+    andar(0, alvo)
+    return saida, chamadas
+
+
+print(soma_combinacoes([2, 3, 6, 7], 7, repetir=True)[0])
+c = [10, 1, 2, 7, 6, 1, 5]
+achadas, com_break = soma_combinacoes(c, 8, repetir=False)
+print(achadas)
+_, sem = soma_combinacoes(c, 8, repetir=False, podar=False)
+print(f"chamadas: {com_break} com break, {sem} sem")
+```
+
+```output
+[[2, 2, 3], [7]]
+[[1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]
+chamadas: 17 com break, 47 sem
+```
+
+```notes
+2 = "`sorted` devolve uma lista nova: a entrada de quem chamou fica como estava."
+15 = "Ordenado: os próximos são maiores ainda."
+17 = "Pula só o igual no mesmo nível: i > inicio."
+20 = "repetir: i mantém o candidato. Sem repetir: i + 1, cada um entra uma vez."
+```
+
 ```panel
 kind = "text"
 title = "Onde o corte aparece"
@@ -276,6 +356,45 @@ n=8: 92 soluções, 2057 nós
 11 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
 13 = "Poda: casa atacada, nem desce."
 17 = "Desfazer de graça: o estado vai por valor no parâmetro."
+```
+
+```python name=rainhas.py
+def colocar(n, linha=0, cols=0, d1=0, d2=0):
+    """Devolve (solucoes, nos visitados)."""
+    if linha == n:
+        return 1, 1
+    total, nos = 0, 1
+    for c in range(n):
+        col = 1 << c
+        dg1 = 1 << (linha + c)
+        dg2 = 1 << (linha - c + n - 1)
+        if cols & col or d1 & dg1 or d2 & dg2:
+            continue
+        achadas, vistos = colocar(n, linha + 1,
+                                  cols | col, d1 | dg1, d2 | dg2)
+        total += achadas
+        nos += vistos
+    return total, nos
+
+
+for n in range(4, 9):
+    solucoes, nos = colocar(n)
+    print(f"n={n}: {solucoes} solucoes, {nos} nos")
+```
+
+```output
+n=4: 2 solucoes, 17 nos
+n=5: 10 solucoes, 54 nos
+n=6: 4 solucoes, 153 nos
+n=7: 40 solucoes, 552 nos
+n=8: 92 solucoes, 2057 nos
+```
+
+```notes
+1 = "O estado vai nos parâmetros: quatro inteiros, sem tabuleiro."
+8 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
+11 = "Poda: casa atacada nem desce."
+13 = "Desfazer de graça: `|` cria um int novo, e este nível mantém os seus valores."
 ```
 
 ```panel
@@ -364,6 +483,48 @@ ABCB=false
 15 = "Sem desmarcar, a casa usada num galho que falhou ficaria proibida nos seguintes."
 ```
 
+```python name=palavra_na_grade.py
+def existe(grade, palavra):
+    linhas, colunas = len(grade), len(grade[0])
+
+    def dfs(l, c, k):
+        if k == len(palavra):
+            return True
+        if not (0 <= l < linhas and 0 <= c < colunas):
+            return False
+        if grade[l][c] != palavra[k]:
+            return False
+        letra, grade[l][c] = grade[l][c], "#"
+        achou = any(
+            dfs(l + dl, c + dc, k + 1)
+            for dl, dc in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        )
+        grade[l][c] = letra
+        return achou
+
+    return any(
+        dfs(l, c, 0) for l in range(linhas) for c in range(colunas)
+    )
+
+
+grade = [list(linha) for linha in ("ABCE", "SFCS", "ADEE")]
+for p in ("ABCCED", "SEE", "ABCB"):
+    print(f"{p}={existe(grade, p)}")
+```
+
+```output
+ABCCED=True
+SEE=True
+ABCB=False
+```
+
+```notes
+11 = "Marca: a casa está no caminho. Muda a entrada: se quem chamou espera a grade intacta, use uma cópia."
+12 = "`any` para no primeiro vizinho que devolve True."
+16 = "Sem desmarcar, uma casa usada num ramo que falhou ficaria proibida nos seguintes."
+24 = "Uma `str` não pode ser alterada: cada linha vira uma lista de letras."
+```
+
 ```panel
 kind = "table"
 title = "Word Search contra Word Search II"
@@ -434,6 +595,37 @@ public class Contar {
 ```notes
 5 = "Candidatos fora: cada multiconjunto uma vez."
 14 = "Totais fora: a ordem passa a contar, então {2, 2, 3} vale 3 vezes."
+```
+
+```python name=contar.py
+def candidatos_fora(candidatos, alvo):
+    formas = [1] + [0] * alvo
+    for x in candidatos:
+        for t in range(x, alvo + 1):
+            formas[t] += formas[t - x]
+    return formas[alvo]
+
+
+def totais_fora(candidatos, alvo):
+    formas = [1] + [0] * alvo
+    for t in range(1, alvo + 1):
+        formas[t] = sum(formas[t - x] for x in candidatos if x <= t)
+    return formas[alvo]
+
+
+c = [2, 3, 6, 7]
+print(candidatos_fora(c, 7))
+print(totais_fora(c, 7))
+```
+
+```output
+2
+4
+```
+
+```notes
+3 = "Candidatos por fora: cada multiconjunto uma vez."
+11 = "Totais por fora: a ordem passa a contar, e {2, 2, 3} vale 3."
 ```
 
 ```panel

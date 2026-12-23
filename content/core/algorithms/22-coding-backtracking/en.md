@@ -97,6 +97,38 @@ n=4: 16 = 2^4
 12 = "Undo: the path goes back to what it was, ready for the next choice."
 ```
 
+```python name=subsets.py
+def subsets(nums):
+    out = []
+    path = []
+
+    def walk(start):
+        out.append(path[:])  # copy
+        for i in range(start, len(nums)):
+            path.append(nums[i])  # choose
+            walk(i + 1)           # explore
+            path.pop()            # undo
+
+    walk(0)
+    return out
+
+
+print(subsets([1, 2, 3]))
+print(f"n=4: {len(subsets([1, 2, 3, 4]))} = 2^4")
+```
+
+```output
+[[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
+n=4: 16 = 2^4
+```
+
+```notes
+6 = "Copy: the path keeps changing, and storing the list itself would leave them all equal."
+8 = "Choose: the element enters the path."
+9 = "Explore: i + 1 only looks ahead."
+10 = "Undo: the path goes back to what it was, ready for the next choice."
+```
+
 ```panel
 kind = "flow"
 title = "The loop"
@@ -211,6 +243,54 @@ calls: 17 with break, 47 without
 21 = "reuse: i keeps the candidate. Without reuse: i + 1, each enters once."
 ```
 
+```python name=combinations.py
+def combination_sum(nums, target, reuse, prune=True):
+    a = sorted(nums)
+    out, path = [], []
+    calls = 0
+
+    def walk(start, remaining):
+        nonlocal calls
+        calls += 1
+        if remaining < 0:
+            return
+        if remaining == 0:
+            out.append(path.copy())
+            return
+        for i in range(start, len(a)):
+            if prune and a[i] > remaining:
+                break
+            if not reuse and i > start and a[i] == a[i - 1]:
+                continue
+            path.append(a[i])
+            walk(i if reuse else i + 1, remaining - a[i])
+            path.pop()
+
+    walk(0, target)
+    return out, calls
+
+
+print(combination_sum([2, 3, 6, 7], 7, reuse=True)[0])
+c = [10, 1, 2, 7, 6, 1, 5]
+found, with_break = combination_sum(c, 8, reuse=False)
+print(found)
+_, without = combination_sum(c, 8, reuse=False, prune=False)
+print(f"calls: {with_break} with break, {without} without")
+```
+
+```output
+[[2, 2, 3], [7]]
+[[1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]
+calls: 17 with break, 47 without
+```
+
+```notes
+2 = "`sorted` returns a new list: the caller's input stays as it was."
+15 = "Sorted: the rest is even bigger."
+17 = "Only skips equals at the same level: i > start."
+20 = "reuse: i keeps the candidate. Without reuse: i + 1, each enters once."
+```
+
 ```panel
 kind = "text"
 title = "Where the cut shows"
@@ -276,6 +356,45 @@ n=8: 92 solutions, 2057 nodes
 11 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
 13 = "Prune: attacked square, it doesn't even go down."
 17 = "Undo for free: the state goes by value in the parameter."
+```
+
+```python name=queens.py
+def place(n, row=0, cols=0, d1=0, d2=0):
+    """Returns (solutions, nodes visited)."""
+    if row == n:
+        return 1, 1
+    total, nodes = 0, 1
+    for c in range(n):
+        col = 1 << c
+        dg1 = 1 << (row + c)
+        dg2 = 1 << (row - c + n - 1)
+        if cols & col or d1 & dg1 or d2 & dg2:
+            continue
+        found, seen = place(n, row + 1,
+                            cols | col, d1 | dg1, d2 | dg2)
+        total += found
+        nodes += seen
+    return total, nodes
+
+
+for n in range(4, 9):
+    solutions, nodes = place(n)
+    print(f"n={n}: {solutions} solutions, {nodes} nodes")
+```
+
+```output
+n=4: 2 solutions, 17 nodes
+n=5: 10 solutions, 54 nodes
+n=6: 4 solutions, 153 nodes
+n=7: 40 solutions, 552 nodes
+n=8: 92 solutions, 2057 nodes
+```
+
+```notes
+1 = "The state travels in the parameters: four integers, no board."
+8 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
+11 = "Prune: attacked square, it doesn't even go down."
+13 = "Undo for free: `|` builds a new int, so this level keeps its values."
 ```
 
 ```panel
@@ -364,6 +483,48 @@ ABCB=false
 15 = "Without unmarking, a square used in a failed branch would stay forbidden in the following ones."
 ```
 
+```python name=word_in_grid.py
+def exists(grid, word):
+    rows, cols = len(grid), len(grid[0])
+
+    def dfs(r, c, k):
+        if k == len(word):
+            return True
+        if not (0 <= r < rows and 0 <= c < cols):
+            return False
+        if grid[r][c] != word[k]:
+            return False
+        letter, grid[r][c] = grid[r][c], "#"
+        found = any(
+            dfs(r + dr, c + dc, k + 1)
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        )
+        grid[r][c] = letter
+        return found
+
+    return any(
+        dfs(r, c, 0) for r in range(rows) for c in range(cols)
+    )
+
+
+board = [list(row) for row in ("ABCE", "SFCS", "ADEE")]
+for w in ("ABCCED", "SEE", "ABCB"):
+    print(f"{w}={exists(board, w)}")
+```
+
+```output
+ABCCED=True
+SEE=True
+ABCB=False
+```
+
+```notes
+11 = "Mark: the square is on the path. It changes the input: if the caller expects the grid intact, use a copy."
+12 = "`any` stops at the first neighbor that returns True."
+16 = "Without unmarking, a square used in a failed branch would stay forbidden in the following ones."
+24 = "A `str` can't be changed: each row becomes a list of letters."
+```
+
 ```panel
 kind = "table"
 title = "Word Search versus Word Search II"
@@ -434,6 +595,37 @@ public class Counting {
 ```notes
 5 = "Candidates outside: each multiset once."
 14 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
+```
+
+```python name=counting.py
+def candidates_outside(candidates, target):
+    ways = [1] + [0] * target
+    for x in candidates:
+        for t in range(x, target + 1):
+            ways[t] += ways[t - x]
+    return ways[target]
+
+
+def totals_outside(candidates, target):
+    ways = [1] + [0] * target
+    for t in range(1, target + 1):
+        ways[t] = sum(ways[t - x] for x in candidates if x <= t)
+    return ways[target]
+
+
+c = [2, 3, 6, 7]
+print(candidates_outside(c, 7))
+print(totals_outside(c, 7))
+```
+
+```output
+2
+4
+```
+
+```notes
+3 = "Candidates outside: each multiset once."
+11 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
 ```
 
 ```panel
