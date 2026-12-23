@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Propriedade.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "propriedade.py"
+command = "python3 propriedade.py"
+
 [[chapters.files]]
 name = "incidente-jqwik.log"
 role = "incident"
@@ -66,6 +71,11 @@ role = "example"
 lang = "java"
 command = "java Mutacao.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "mutacao.py"
+command = "python3 mutacao.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -100,6 +110,11 @@ name = "Sequencias.java"
 role = "example"
 lang = "java"
 command = "java Sequencias.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "sequencias.py"
+command = "python3 sequencias.py"
 
 [[chapters.files]]
 name = "incidente-semente.log"
