@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{Query, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
@@ -388,8 +388,8 @@ pub async fn upgrade(
                         },
                     },
                     Err(error) => {
-                        tracing::error!("chat access lookup failed, joining as a guest: {error}");
-                        Player::Guest { lang }
+                        tracing::error!("chat access lookup failed, refusing the join: {error}");
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
                     }
                 }
             }
@@ -400,10 +400,16 @@ pub async fn upgrade(
         // A banned account plays as a guest until the ban ends: the answer
         // to a rule, not a failure, so nothing is logged.
         Err(AuthError::NotSignedIn | AuthError::Banned) => Player::Guest { lang: query.lang() },
-        // A database error must not lock anyone out: join as a guest.
+        // Who this is cannot be known now. As a guest they would hear the
+        // people they muted or blocked, and be heard by them, without being
+        // told. So the upgrade is refused, before a socket or a seat is
+        // used: for the browser that is a connection that failed, which the
+        // client tries again, each time later (`net::on_close`). A close
+        // after `Hello` would start its waits from one second every time.
+        // Someone without a session is not here: nothing is read for them.
         Err(error) => {
-            tracing::error!("session lookup failed, joining as a guest: {error}");
-            Player::Guest { lang: query.lang() }
+            tracing::error!("session lookup failed, refusing the join: {error}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
     let rooms = state.rooms;
