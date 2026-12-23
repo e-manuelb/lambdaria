@@ -18,6 +18,8 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool};
 
 use crate::auth::AuthError;
+use crate::moderation::ban_mark;
+use crate::receipt::KeyError;
 
 /// How times are written in the export: ISO 8601 in UTC, to the second,
 /// such as `2026-12-04T15:30:00Z` (a PostgreSQL `to_char` pattern).
@@ -34,6 +36,8 @@ pub(crate) enum PrivacyError {
     /// The database failed. The error itself is dropped: its text can quote
     /// a row, and here a row may hold what a player wrote.
     Db,
+    /// The key of the ban marks could not be used: 500, and the account stays.
+    Key(KeyError),
     /// `POST /me/delete` without `{"confirm": true}`: 400.
     NotConfirmed,
     /// The request comes from another site's page: 403.
@@ -55,11 +59,21 @@ impl From<sqlx::Error> for PrivacyError {
     }
 }
 
+impl From<KeyError> for PrivacyError {
+    fn from(error: KeyError) -> Self {
+        match error {
+            KeyError::Database(_) => PrivacyError::Db,
+            other => PrivacyError::Key(other),
+        }
+    }
+}
+
 impl fmt::Display for PrivacyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PrivacyError::Auth(error) => write!(f, "{error}"),
             PrivacyError::Db => write!(f, "a personal data query failed"),
+            PrivacyError::Key(error) => write!(f, "{error}"),
             PrivacyError::NotConfirmed => write!(f, "deletion not confirmed"),
             PrivacyError::OtherOrigin => write!(f, "request from another origin"),
         }
@@ -70,6 +84,7 @@ impl std::error::Error for PrivacyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             PrivacyError::Auth(error) => Some(error),
+            PrivacyError::Key(error) => Some(error),
             _ => None,
         }
     }
@@ -86,7 +101,7 @@ impl IntoResponse for PrivacyError {
     fn into_response(self) -> Response {
         match self {
             PrivacyError::Auth(error) => error.into_response(),
-            PrivacyError::Db => {
+            PrivacyError::Db | PrivacyError::Key(_) => {
                 tracing::error!("{self}");
                 StatusCode::INTERNAL_SERVER_ERROR.into_response()
             }
@@ -526,7 +541,8 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 ///
 /// It locks in the order of `moderation::reports`: the account, the reports,
 /// the sanctions. In one transaction it empties the text of the account's
-/// appeals, which the player wrote, and deletes the account; the foreign keys
+/// appeals, which the player wrote, leaves a mark on an active ban
+/// ([`ban_mark::leave`], ADR 048) and deletes the account; the foreign keys
 /// do the rest (ADR 028):
 /// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
 ///   and blocks (both directions), the reports it filed with their
@@ -541,7 +557,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 ///   link nulled (migration 0017), and so do an appeal's dates and outcome
 ///   (migration 0018). Nothing purges those two yet: their purge arrives
 ///   with Task 18 of the M9 plan.
-pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, sqlx::Error> {
+pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyError> {
     // Book ch. 9 (? in a transaction): if any step fails, `?` returns and
     // `tx` is dropped without `commit`, so sqlx rolls everything back.
     let mut tx = pool.begin().await?;
@@ -571,6 +587,9 @@ pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, sqlx::Er
     .bind(account)
     .execute(&mut *tx)
     .await?;
+    // While the identity is still there to read. Without its mark a banned
+    // account is not deleted: the ban would be gone with it.
+    ban_mark::leave(&mut tx, account).await?;
     let deleted = sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account)
         .execute(&mut *tx)

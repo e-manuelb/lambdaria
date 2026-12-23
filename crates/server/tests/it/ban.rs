@@ -17,6 +17,7 @@ use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::config::Allowlist;
 use lambdaria_server::moderation::sanctions::{Standing, standing};
+use lambdaria_server::receipt::ReceiptKey;
 use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::moderation::SanctionLength;
@@ -33,7 +34,9 @@ use crate::support::chat::{
     CLIENT_ORIGIN, Client, Player, account, assert_nothing_from, connect, join, next_msg, say,
     send, settings, spawn_server, spawn_server_and_notifier, stored,
 };
-use crate::support::moderation::{TOLD, active_mute, ban, lift_now, mute};
+use crate::support::moderation::{
+    TOLD, active_mute, ban, github_id, lift_now, mark_of, marks, mute,
+};
 use crate::support::{github, spawn_mock_github};
 
 /// Far above any wait in these tests.
@@ -833,13 +836,18 @@ async fn banned_can_sign_in_and_out(pool: PgPool) {
 
 /// The whole GitHub login of the mock's Alice; returns the session cookie.
 async fn sign_in(app: &Router) -> String {
+    let done = log_in(app, "code-alice").await;
+    cookie_of(&done, "__Host-lambdaria_session=")
+}
+
+/// The whole GitHub login with `code`; returns the callback's answer.
+async fn log_in(app: &Router, code: &str) -> Response {
     let start = visit(app, "/auth/github/start?age=1&lang=pt", "").await;
     let location = start.headers()[header::LOCATION].to_str().unwrap();
     let state = location.split("state=").nth(1).unwrap().to_string();
     let state_cookie = cookie_of(&start, "");
-    let callback = format!("/auth/github/callback?code=code-alice&state={state}");
-    let done = visit(app, &callback, &state_cookie).await;
-    cookie_of(&done, "__Host-lambdaria_session=")
+    let callback = format!("/auth/github/callback?code={code}&state={state}");
+    visit(app, &callback, &state_cookie).await
 }
 
 async fn visit(app: &Router, uri: &str, cookie: &str) -> Response {
@@ -861,4 +869,302 @@ fn cookie_of(response: &Response, prefix: &str) -> String {
         .and_then(|value| value.split(';').next())
         .expect("the cookie is set")
         .to_string()
+}
+
+// ---------------------------------------------------------------------------
+// The ban mark (M9 Task 17): a ban goes on when its account is deleted
+// ---------------------------------------------------------------------------
+
+/// The GitHub id of the mock's Alice.
+const ALICE: i64 = 101;
+
+/// Ends a ban now, as time would.
+const END: &str = "UPDATE sanctions SET starts_at = now() - interval '2 days',
+                          ends_at = now() - interval '1 second' WHERE id = $1";
+
+/// An app where the mock's Alice and Bob may sign in, and Olga is the owner.
+/// Returns it with Olga's cookie.
+async fn github_app(pool: &PgPool) -> (Router, String) {
+    let (olga_id, olga) = account(pool, "Olga", Lang::Pt, 0).await;
+    let settings = Settings {
+        login_allowlist: Allowlist::Ids([ALICE, 102].into()),
+        github: Some(github(spawn_mock_github().await)),
+        owners: [github_id(pool, olga_id).await].into_iter().collect(),
+        ..settings()
+    };
+    (app_with(settings, Some(pool.clone())), olga)
+}
+
+/// The account behind a session.
+async fn id_of(app: &Router, cookie: &str) -> i64 {
+    get(app, "/me", cookie).await.1["id"].as_i64().unwrap()
+}
+
+async fn delete_account(app: &Router, cookie: &str) -> StatusCode {
+    call(app, "POST", "/me/delete", cookie, r#"{"confirm": true}"#)
+        .await
+        .0
+}
+
+/// Alice signs in, is banned and deletes her account. Returns the ban's id.
+async fn leave_under_a_ban(pool: &PgPool, app: &Router) -> i64 {
+    let cookie = sign_in(app).await;
+    let id = ban(pool, id_of(app, &cookie).await, SanctionLength::Days7).await;
+    assert_eq!(delete_account(app, &cookie).await, StatusCode::NO_CONTENT);
+    id
+}
+
+/// The login with `code` is refused with `reason`: the address says that
+/// word and nothing else, and no session starts.
+async fn assert_refused(app: &Router, code: &str, reason: &str) {
+    let done = log_in(app, code).await;
+    assert_eq!(done.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        done.headers()[header::LOCATION],
+        format!("{CLIENT_ORIGIN}/?login={reason}")
+    );
+    for cookie in done.headers().get_all(header::SET_COOKIE) {
+        let cookie = cookie.to_str().unwrap();
+        assert!(!cookie.starts_with("__Host-lambdaria_session"), "{cookie}");
+    }
+}
+
+/// How many rows a sign-in could have written, and the last account id
+/// given out, which counts an insert even when it was rolled back.
+async fn footprint(pool: &PgPool) -> (i64, i64, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM auth_identities),
+                (SELECT count(*) FROM sessions), (SELECT count(*) FROM server_keys),
+                (SELECT last_value FROM accounts_id_seq)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn execute(pool: &PgPool, sql: &'static str) {
+    sqlx::query(sql).execute(pool).await.unwrap();
+}
+
+#[sqlx::test]
+async fn deleting_while_banned_leaves_a_mark(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    let id = leave_under_a_ban(&pool, &app).await;
+
+    assert_eq!(
+        marks(&pool).await,
+        [(id, mark_of(&pool, "ban_marks", ALICE).await)]
+    );
+    // The rest of the deletion is as without a ban.
+    let (accounts, identities, sessions, ..) = footprint(&pool).await;
+    assert_eq!((accounts, identities, sessions), (1, 1, 1), "Olga's");
+    let linked: Option<i64> = sqlx::query_scalar("SELECT account_id FROM sanctions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(linked, None);
+}
+
+#[sqlx::test]
+async fn marked_id_cannot_sign_in(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    leave_under_a_ban(&pool, &app).await;
+
+    assert_refused(&app, "code-alice", "banned").await;
+    // The id counts, not the login, which can be changed.
+    assert_refused(&app, "code-alice-renamed", "banned").await;
+    // Another server on the same database reads the same key.
+    let other = second_app(&pool).await;
+    assert_refused(&other, "code-alice", "banned").await;
+    // Someone else signs in.
+    let bob = log_in(&app, "code-bob").await;
+    cookie_of(&bob, "__Host-lambdaria_session=");
+}
+
+/// One more server on the same database, with an empty memory.
+async fn second_app(pool: &PgPool) -> Router {
+    let settings = Settings {
+        login_allowlist: Allowlist::Ids([ALICE].into()),
+        github: Some(github(spawn_mock_github().await)),
+        ..settings()
+    };
+    app_with(settings, Some(pool.clone()))
+}
+
+#[sqlx::test]
+async fn refusal_writes_nothing(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    leave_under_a_ban(&pool, &app).await;
+    let before = (footprint(&pool).await, marks(&pool).await);
+    assert_refused(&app, "code-alice", "banned").await;
+    assert_refused(&app, "code-alice", "banned").await;
+    assert_eq!((footprint(&pool).await, marks(&pool).await), before);
+}
+
+/// Also before the purge has erased the mark, and with a new ban after it.
+#[sqlx::test]
+async fn mark_dies_with_the_ban(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    let first = leave_under_a_ban(&pool, &app).await;
+    sqlx::query(END).bind(first).execute(&pool).await.unwrap();
+    assert_eq!(marks(&pool).await.len(), 1, "nothing erased it yet");
+
+    // Alice is back, is banned again and deletes that account too.
+    let second = leave_under_a_ban(&pool, &app).await;
+    let ids: Vec<i64> = marks(&pool).await.into_iter().map(|row| row.0).collect();
+    assert_eq!(ids, [first, second]);
+    assert_refused(&app, "code-alice", "banned").await;
+    sqlx::query(END).bind(second).execute(&pool).await.unwrap();
+    sign_in(&app).await;
+}
+
+#[sqlx::test]
+async fn lifting_clears_it(pool: PgPool) {
+    let (app, olga) = github_app(&pool).await;
+    let id = leave_under_a_ban(&pool, &app).await;
+
+    // The owner finds the ban in the history. Neither the mark nor its
+    // name is there.
+    let (status, history) = get(&app, "/mod/history", &olga).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(history[0]["sanction"]["id"], id);
+    assert_eq!(history[0]["target"], Value::Null);
+    assert!(!history.to_string().contains("mark"), "{history}");
+
+    let uri = format!("/mod/sanctions/{id}/lift");
+    let (status, _) = call(&app, "POST", &uri, &olga, "").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(marks(&pool).await, []);
+    sign_in(&app).await;
+}
+
+/// No ban at all, a mute, a ban that was lifted and one that ended.
+#[sqlx::test]
+async fn deleting_without_a_ban_leaves_nothing(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    for case in ["nothing", "mute", "lifted", "ended"] {
+        let cookie = sign_in(&app).await;
+        let account = id_of(&app, &cookie).await;
+        match case {
+            "mute" => {
+                mute(&pool, account, SanctionLength::Days7).await;
+            }
+            "lifted" => {
+                let id = ban(&pool, account, SanctionLength::Days7).await;
+                lift_now(&pool, id).await;
+            }
+            "ended" => {
+                let id = ban(&pool, account, SanctionLength::Days7).await;
+                sqlx::query(END).bind(id).execute(&pool).await.unwrap();
+            }
+            _ => {}
+        }
+        let status = delete_account(&app, &cookie).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{case}");
+        assert_eq!(marks(&pool).await, [], "{case}");
+    }
+    sign_in(&app).await;
+}
+
+#[sqlx::test]
+async fn mark_is_not_the_plain_id(pool: PgPool) {
+    use sha2::{Digest, Sha256};
+
+    let (app, _) = github_app(&pool).await;
+    leave_under_a_ban(&pool, &app).await;
+    let (_, mark) = marks(&pool).await.remove(0);
+    assert_eq!(mark.len(), 32);
+    // Nor a plain hash, which anyone could make for every GitHub id.
+    for text in ["101", "github101", "lambdaria-ban-mark-v1\ngithub\n101"] {
+        assert_ne!(mark, Sha256::digest(text.as_bytes()).to_vec(), "{text:?}");
+    }
+
+    // The key is its own, not the receipts' one.
+    ReceiptKey::load_or_create(&pool).await.unwrap();
+    assert_eq!(mark, mark_of(&pool, "ban_marks", ALICE).await);
+    assert_ne!(mark, mark_of(&pool, "receipts", ALICE).await);
+}
+
+/// The store keeps one active ban per account, but the table allows more:
+/// each keeps the person out until it ends or is lifted.
+#[sqlx::test]
+async fn every_active_ban_is_marked(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    let cookie = sign_in(&app).await;
+    let account = id_of(&app, &cookie).await;
+    let first = ban(&pool, account, SanctionLength::Days7).await;
+    let second: i64 = sqlx::query_scalar(
+        "INSERT INTO sanctions (account_id, kind, rule, message, starts_at, ends_at)
+         VALUES ($1, 'ban', 'spam', 'x', now(), now() + interval '1 day') RETURNING id",
+    )
+    .bind(account)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(delete_account(&app, &cookie).await, StatusCode::NO_CONTENT);
+    assert_eq!(marks(&pool).await.len(), 2);
+
+    lift_now(&pool, first).await;
+    assert_refused(&app, "code-alice", "banned").await;
+    lift_now(&pool, second).await;
+    sign_in(&app).await;
+}
+
+/// When the server cannot tell whether an identity is marked, nobody new
+/// comes in. Accounts that exist are not asked.
+#[sqlx::test]
+async fn a_failed_lookup_refuses_the_sign_in(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    log_in(&app, "code-bob").await;
+    leave_under_a_ban(&pool, &app).await;
+    let accounts = footprint(&pool).await.0;
+
+    // Each breaks one thing; the second statement repairs it for the next.
+    for (broken, repair) in [
+        // The marks cannot be read.
+        (
+            "ALTER TABLE sanctions RENAME COLUMN ban_mark TO gone",
+            "ALTER TABLE sanctions RENAME COLUMN gone TO ban_mark",
+        ),
+        // Nor the keys.
+        (
+            "ALTER TABLE server_keys RENAME TO gone",
+            "ALTER TABLE gone RENAME TO server_keys",
+        ),
+        // The key is damaged.
+        (
+            "UPDATE server_keys SET key = 'short' WHERE name = 'ban_marks'",
+            // The marks are there, but not the key they were made with. A
+            // new key would match none of them.
+            "DELETE FROM server_keys WHERE name = 'ban_marks'",
+        ),
+        ("SELECT 1", "SELECT 1"),
+    ] {
+        execute(&pool, broken).await;
+        assert_refused(&app, "code-alice", "failed").await;
+        let bob = log_in(&app, "code-bob").await;
+        cookie_of(&bob, "__Host-lambdaria_session=");
+        execute(&pool, repair).await;
+        assert_eq!(footprint(&pool).await.0, accounts, "{broken}");
+    }
+}
+
+/// A deletion that cannot leave the mark does not happen: it would end the
+/// ban.
+#[sqlx::test]
+async fn a_deletion_without_its_mark_is_undone(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    let cookie = sign_in(&app).await;
+    let account = id_of(&app, &cookie).await;
+    ban(&pool, account, SanctionLength::Days7).await;
+    execute(&pool, "ALTER TABLE server_keys RENAME TO gone").await;
+    assert_eq!(
+        delete_account(&app, &cookie).await,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(id_of(&app, &cookie).await, account);
+
+    execute(&pool, "ALTER TABLE gone RENAME TO server_keys").await;
+    assert_eq!(delete_account(&app, &cookie).await, StatusCode::NO_CONTENT);
+    assert_refused(&app, "code-alice", "banned").await;
 }

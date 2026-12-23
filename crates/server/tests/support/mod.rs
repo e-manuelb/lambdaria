@@ -74,9 +74,13 @@ pub fn server_pool(pool: &PgPool) -> PgPool {
         .connect_lazy_with(options)
 }
 
+/// The GitHub id of the mock's Carol.
+pub const CAROL_ID: i64 = 610_000_000_007;
+
 /// The mock's users: code, access token, GitHub id, login. Alice's
-/// second code returns her account under a renamed login.
-pub const USERS: [(&str, &str, i64, &str); 3] = [
+/// second code returns her account under a renamed login. Carol's id is one
+/// that no count or duration in a log line can be taken for.
+pub const USERS: [(&str, &str, i64, &str); 4] = [
     ("code-alice", "tok-alice-5e1d", 101, "alice"),
     (
         "code-alice-renamed",
@@ -85,6 +89,7 @@ pub const USERS: [(&str, &str, i64, &str); 3] = [
         "alice-renamed",
     ),
     ("code-bob", "tok-bob-77c2", 102, "bob"),
+    ("code-carol", "tok-carol-9b40", CAROL_ID, "carol"),
 ];
 
 /// A stand-in for GitHub's token and user endpoints.

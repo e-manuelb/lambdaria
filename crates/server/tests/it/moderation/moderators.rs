@@ -358,6 +358,7 @@ async fn confirm_is_required(pool: PgPool) {
         r#"{"login": 7, "confirm": true}"#,
         r#"{"login": "login-Ana", "confirm": "yes"}"#,
         r#"{"login": "login-Ana", "confirm": true, "role": "owner"}"#,
+        r#"["login-Ana", true]"#,
     ] {
         let answer = call(&c.app, "POST", TEAM, Some(&c.owner.cookie), body).await;
         assert_eq!(answer, refused(400, "bad_request"), "{body}");

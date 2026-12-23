@@ -1,7 +1,8 @@
 //! Moderation: who may moderate, the sanctions ([`sanctions`]) and the
 //! panel's routes (`routes`), with the reports, the history, the list of
 //! moderators (`moderators`) and the appeals (`appeals`) they read and
-//! change. `appeals` also has what a player reads about their own reports.
+//! change. `appeals` also has what a player reads about their own reports,
+//! and `ban_mark` keeps a ban when its account is deleted.
 //!
 //! The panel gives and lifts sanctions; the rest of the server enforces
 //! them. The chat refuses a message from an account under one
@@ -13,6 +14,7 @@
 //! memory, so a removed moderator has none from the next question on.
 
 pub(crate) mod appeals;
+pub(crate) mod ban_mark;
 mod history;
 mod moderators;
 mod reports;
