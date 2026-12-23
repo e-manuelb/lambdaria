@@ -568,6 +568,6 @@ rotas: ["norte", "leste", "sul"]
 
 {{quiz:c5-incident-1}}
 
-## incidente-medidor.log
+## incidente-separacao.log
 
 {{quiz:c5-incident-2}}
