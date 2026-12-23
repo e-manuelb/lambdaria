@@ -228,8 +228,11 @@ async fn claim_needs_session_and_origin(pool: PgPool) {
     // From another site's page, even with the cookie.
     let (status, _) = claim(&app, Some(&cookie), Some("https://evil.example"), &body).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    // A body that is not a list of receipts.
-    for bad in ["", "{}", "[]", r#"{"receipts": 3}"#] {
+    // A body that is not a list of receipts. The last one has a good
+    // receipt, in an array: serde alone would read a struct from it.
+    let receipts = body.strip_prefix(r#"{"receipts":"#).expect("a claim body");
+    let array = format!("[{}]", receipts.strip_suffix('}').expect("a claim body"));
+    for bad in ["", "{}", "[]", r#"{"receipts": 3}"#, &array] {
         let (status, _) = claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), bad).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?}");
     }

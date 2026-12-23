@@ -12,6 +12,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use lambdaria_server::config::HoldKeys;
 use lambdaria_server::moderation::sanctions::{NewSanction, apply};
 use lambdaria_server::{Settings, app, app_with};
 use lambdaria_shared::moderation::{
@@ -31,9 +32,10 @@ use crate::support::chat::{
     CLIENT_ORIGIN, Player, account, join, next_msg, settings, spawn_server,
 };
 use crate::support::moderation::{
-    DETAILS, SAID, active_mute, appoint, ban, github_id, lift_now, mute, report,
+    DETAILS, HOLD_KEY, SAID, active_mute, appoint, ban, github_id, lift_now, mute, report,
 };
 
+mod holding;
 mod moderators;
 
 /// Far above any wait in these tests, and below the 30 seconds after which
@@ -84,6 +86,7 @@ async fn cast(pool: &PgPool) -> Cast {
         owners: [github_id(pool, owner.id).await].into_iter().collect(),
         // No connection reads again by itself here: only a notice can tell.
         sanctions_check: Duration::from_secs(3_600),
+        hold_keys: HoldKeys::parse(HOLD_KEY).unwrap(),
         ..settings()
     };
     Cast {
@@ -300,6 +303,19 @@ async fn player_and_guest_get_403_and_401(pool: PgPool) {
             StatusCode::FORBIDDEN,
             StatusCode::NOT_FOUND,
         ),
+        ("GET", "/mod/reports/held", StatusCode::FORBIDDEN, ok),
+        (
+            "POST",
+            "/mod/reports/999/hold",
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "POST",
+            "/mod/reports/999/release",
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+        ),
         ("GET", "/mod/history", ok, ok),
         ("GET", "/mod/appeals", StatusCode::FORBIDDEN, ok),
         (
@@ -402,6 +418,8 @@ async fn other_origin_refused(pool: PgPool) {
     let body = dismiss().to_string();
     for uri in [
         format!("/mod/reports/{id}/decide"),
+        format!("/mod/reports/{id}/hold"),
+        format!("/mod/reports/{id}/release"),
         "/mod/sanctions/1/lift".to_string(),
         "/mod/appeals/1/decide".to_string(),
         "/mod/moderators".to_string(),
@@ -670,12 +688,12 @@ async fn detail_shows_what_a_decision_needs(pool: PgPool) {
 
     run(
         &pool,
-        "UPDATE reports SET status = 'later', held_at = now() WHERE id = $1",
+        "UPDATE reports SET status = 'later' WHERE id = $1",
         id,
     )
     .await;
     let detail: ReportDetail = read(&c.app, &uri, &c.moderator).await;
-    assert_eq!((detail.status, detail.held), (ReportStatus::Acted, true));
+    assert_eq!((detail.status, detail.held), (ReportStatus::Acted, false));
 
     // The reported player deletes the account: the copied line stays,
     // without a name.

@@ -98,6 +98,9 @@ pub async fn appoint(pool: &PgPool, account: i64) {
         .unwrap();
 }
 
+/// The fixed key that seals held reports in the tests, and nowhere else.
+pub const HOLD_KEY: &str = "3ad9f0174c6be25883d1a7f60e4b92c57f1e08d6b3a94c2de57086f1b9c42ad3";
+
 /// The words of the report [`report`] makes, and of the message it is about.
 pub const DETAILS: &str = "giraffe-lantern-5520";
 pub const SAID: &str = "walrus-teapot-9031";
