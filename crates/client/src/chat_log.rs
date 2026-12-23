@@ -31,7 +31,7 @@ pub enum LineKind {
         /// When it was said (unix seconds), for a report's quote.
         at: u64,
     },
-    /// "Gabi arrived at the plaza", in grey italics.
+    /// "Gabi arrived at the plaza", in the muted colour.
     Arrived { name: String },
 }
 
@@ -221,56 +221,39 @@ pub enum Field {
     Muted,
 }
 
-/// What a new account still needs before it may write (M3 Task 13): the
-/// `$missing` of the `chat-new-account` text.
-// Book ch. 6 (enums with data): the hours left travel with the variants
-// that show them; "a chapter" needs no number.
+/// What a new account still needs before it may write (M3 Task 13).
+/// `chat_wait::wait_text` puts it in words.
+// Book ch. 6 (enums with data): the instant the wait ends (unix seconds)
+// travels with the variants that have one; "a chapter" has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
-    /// Only the wait: these hours are left.
-    Hours(u64),
+    /// Only the wait.
+    Time { opens_at: u64 },
     /// Only a finished chapter.
     Lesson,
-    /// Both: these hours, and a chapter.
-    Both(u64),
+    /// Both the wait and a chapter.
+    Both { opens_at: u64 },
 }
 
 impl Missing {
-    /// The `$missing` selector of `chat-new-account`.
-    pub fn selector(self) -> &'static str {
-        match self {
-            Missing::Hours(_) => "hours",
-            Missing::Lesson => "lesson",
-            Missing::Both(_) => "both",
-        }
-    }
-
-    /// The hours left, 0 when only a chapter is missing.
-    pub fn hours(self) -> u64 {
-        match self {
-            Missing::Hours(hours) | Missing::Both(hours) => hours,
-            Missing::Lesson => 0,
-        }
-    }
-
-    /// Whether finishing a chapter is part of it: the lock row then offers
-    /// "Open lessons".
+    /// Whether finishing a chapter is part of it: only then does the lock
+    /// row offer "Study".
     pub fn needs_lesson(self) -> bool {
-        matches!(self, Missing::Lesson | Missing::Both(_))
+        matches!(self, Missing::Lesson | Missing::Both { .. })
     }
 }
 
 impl Field {
-    /// The Fluent key of the note or lock text, if any. Every text comes
-    /// from a key: a server's or an error's own text never reaches the
-    /// screen.
+    /// The Fluent key of the note or lock text, if the field alone says it.
+    /// Not so for a wait: its text needs the clock too
+    /// (`chat_wait::wait_key`). Every text comes from a key: a server's or an
+    /// error's own text never reaches the screen.
     pub fn key(self) -> Option<&'static str> {
         match self {
-            Field::Write | Field::Muted => None,
+            Field::Write | Field::Muted | Field::Wait(_) => None,
             Field::Invalid => Some("chat-invalid"),
             Field::SlowDown { .. } => Some("chat-slow-down"),
             Field::Guest => Some("chat-guest-locked"),
-            Field::Wait(_) => Some("chat-new-account"),
         }
     }
 
@@ -295,7 +278,8 @@ pub fn refusal_key(reason: ChatRefusal) -> Option<&'static str> {
     // until it is answered here.
     match reason {
         ChatRefusal::Guest => Some("chat-guest-locked"),
-        ChatRefusal::NewAccount { .. } | ChatRefusal::NeedsLesson => Some("chat-new-account"),
+        ChatRefusal::NewAccount { .. } => Some("chat-new-account-today"),
+        ChatRefusal::NeedsLesson => Some("chat-new-account-lesson"),
         ChatRefusal::SlowDown { .. } => Some("chat-slow-down"),
         ChatRefusal::Invalid => Some("chat-invalid"),
         ChatRefusal::Muted { .. } => None,
@@ -309,6 +293,8 @@ pub struct Gate {
     /// Unix seconds until which the server asked to slow down.
     slow_until: u64,
     invalid: bool,
+    /// How many notes were asked for so far (`Gate::notes`).
+    notes: u64,
     /// The last text sent, until the next one: if the server refuses it,
     /// it goes back into the field instead of being lost.
     sent: Option<String>,
@@ -328,6 +314,7 @@ impl Default for Gate {
             access: ChatAccess::Open,
             slow_until: 0,
             invalid: false,
+            notes: 0,
             sent: None,
             restore: None,
             stop_typing: false,
@@ -369,13 +356,22 @@ impl Gate {
             ChatRefusal::Muted { until } => self.access = ChatAccess::Muted { until },
             ChatRefusal::SlowDown { retry_after_secs } => {
                 self.slow_until = now.saturating_add(u64::from(retry_after_secs));
+                self.notes += 1;
                 self.restore = self.sent.take();
             }
             ChatRefusal::Invalid => {
                 self.invalid = true;
+                self.notes += 1;
                 self.restore = self.sent.take();
             }
         }
+    }
+
+    /// Grows with each "invalid" or "slow down", also when the note is
+    /// already there: the panel then puts the note up again, or a screen
+    /// reader would say nothing the second time.
+    pub fn notes(&self) -> u64 {
+        self.notes
     }
 
     /// Whether a refusal came since the last call: your own typing dots
@@ -404,15 +400,11 @@ impl Gate {
             ChatAccess::NewAccount {
                 opens_at,
                 needs_lesson,
-            } if opens_at > now => {
-                // Whole hours, rounded up: "23 h" until the last second.
-                let hours = (opens_at - now).div_ceil(3600);
-                Field::Wait(if needs_lesson {
-                    Missing::Both(hours)
-                } else {
-                    Missing::Hours(hours)
-                })
-            }
+            } if opens_at > now => Field::Wait(if needs_lesson {
+                Missing::Both { opens_at }
+            } else {
+                Missing::Time { opens_at }
+            }),
             // The wait is over by the clock, but no chapter yet.
             ChatAccess::NeedsLesson
             | ChatAccess::NewAccount {
@@ -454,6 +446,7 @@ impl Gate {
             }
             Err(ChatTextError::TooLong) => {
                 self.invalid = true;
+                self.notes += 1;
                 None
             }
             Err(ChatTextError::Empty) => None,
@@ -526,6 +519,7 @@ mod tests {
     use lambdaria_shared::protocol::{Look, PlayerView, TilePos};
 
     use super::*;
+    use crate::chat_wait::{Day, wait_key};
 
     fn player(id: u32, name: &str) -> PlayerView {
         PlayerView {
@@ -735,17 +729,29 @@ mod tests {
             opens_at: now + 23 * 3600 - 10,
             needs_lesson: false,
         });
-        assert_eq!(gate.field(now), Field::Wait(Missing::Hours(23)));
-        assert_eq!(gate.field(now + 1), Field::Wait(Missing::Hours(23)));
+        let opens_at = now + 23 * 3600 - 10;
+        let wait = Field::Wait(Missing::Time { opens_at });
+        assert_eq!(gate.field(now), wait);
+        assert_eq!(gate.field(opens_at - 1), wait, "until the last second");
         // The wait is over, even before the server says so.
-        assert_eq!(gate.field(now + 23 * 3600), Field::Write);
+        assert_eq!(gate.field(opens_at), Field::Write);
+        // With a chapter missing too, the chapter is what is left.
+        gate.on_access(ChatAccess::NewAccount {
+            opens_at,
+            needs_lesson: true,
+        });
+        assert_eq!(gate.field(now), Field::Wait(Missing::Both { opens_at }));
+        assert_eq!(gate.field(opens_at), Field::Wait(Missing::Lesson));
         gate.on_access(ChatAccess::Open);
         assert_eq!(gate.field(now), Field::Write);
         // A refusal tells the same as an access change.
         gate.on_refused(ChatRefusal::Guest, now);
         assert_eq!(gate.field(now), Field::Guest);
         gate.on_refused(ChatRefusal::NewAccount { opens_at: now + 60 }, now);
-        assert_eq!(gate.field(now), Field::Wait(Missing::Hours(1)));
+        assert_eq!(
+            gate.field(now),
+            Field::Wait(Missing::Time { opens_at: now + 60 })
+        );
         gate.on_access(ChatAccess::Open);
         gate.on_refused(ChatRefusal::Invalid, now);
         assert_eq!(gate.field(now), Field::Invalid);
@@ -847,8 +853,43 @@ mod tests {
             let mut gate = Gate::default();
             gate.on_refused(reason, 0);
             // What the field shows after a refusal is that refusal's text.
-            assert_eq!(gate.field(0).key(), refusal_key(reason), "{reason:?}");
+            // A wait takes its key from the day too: here, today.
+            let field = gate.field(0);
+            let key = match field {
+                Field::Wait(missing) => Some(wait_key(missing, Day::Today)),
+                _ => field.key(),
+            };
+            assert_eq!(key, refusal_key(reason), "{reason:?}");
         }
+    }
+
+    /// The same note twice in a row is two notes, so the panel can put it up
+    /// again for a screen reader.
+    #[test]
+    fn each_note_is_counted_even_when_the_same() {
+        let mut gate = Gate::default();
+        assert_eq!(gate.notes(), 0);
+        let long = "a".repeat(lambdaria_shared::chat::MAX_CHAT_CHARS + 1);
+        for n in 1..=2 {
+            assert_eq!(gate.send(&long, 0), None);
+            assert_eq!((gate.field(0), gate.notes()), (Field::Invalid, n));
+        }
+        gate.on_refused(ChatRefusal::Invalid, 0);
+        assert_eq!(gate.notes(), 3);
+        for n in 4..=5 {
+            gate.on_refused(
+                ChatRefusal::SlowDown {
+                    retry_after_secs: 5,
+                },
+                0,
+            );
+            assert_eq!(gate.notes(), n);
+        }
+        // The countdown and a message that goes out bring no note.
+        assert_eq!(gate.field(1), Field::SlowDown { seconds: 4 });
+        assert!(gate.send("oi", 9).is_some());
+        gate.on_refused(ChatRefusal::Guest, 9);
+        assert_eq!(gate.notes(), 5);
     }
 
     #[test]

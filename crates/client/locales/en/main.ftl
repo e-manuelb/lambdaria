@@ -129,13 +129,21 @@ chat-joined = { $name } arrived at the plaza
 chat-joined-room = { $name } arrived in the room
 chat-guest-locked = Sign in with GitHub to chat. As a guest you can only read.
 chat-guest-sign-in = Sign in
-chat-new-account = { $missing ->
-    [hours] Your public chat opens in { $hours } h.
-    [lesson] Your public chat opens once you finish your first chapter.
-   *[both] Your public chat opens once { $hours } h have passed and you finish your first chapter.
-}
 chat-slow-down = Slow down! Wait { $seconds } s to send another.
 chat-invalid = A message needs 1 to { $max } characters.
+# A new account's wait (M4.6 Task 6). `$time` is the player's own clock,
+# 24-hour. `-date` is for a day that is neither today nor tomorrow (a wrong
+# clock), with `$date` as in `legal-date`.
+chat-new-account-study = Study
+chat-new-account-today = You can write here today at { $time }.
+chat-new-account-tomorrow = You can write here tomorrow at { $time }.
+chat-new-account-date = You can write here on { $date } at { $time }.
+chat-new-account-lesson = You can write here after your 1st chapter.
+chat-new-account-both = { $day ->
+    [today] You can write here today at { $time }, after your 1st chapter.
+    [tomorrow] You can write here tomorrow at { $time }, after your 1st chapter.
+   *[date] You can write here on { $date } at { $time }, after your 1st chapter.
+}
 
 # Mute, block and report (M2 Task 17): the player card, the menu of a chat
 # line, the report dialog and the notices. The texts never say the other
@@ -395,7 +403,7 @@ study-server-error = Something went wrong on the server. Try again.
 
 # M3 Task 18: the backpack, spaced reviews, the progress notices and a
 # guest's receipts (approved reference m3-backpack-review). The new-account
-# chat wait is `chat-new-account` above, with `$missing`.
+# chat wait is `chat-new-account-*` above.
 hud-backpack = Backpack
 hud-backpack-reviews = Backpack, { $count ->
     [one] 1 review due

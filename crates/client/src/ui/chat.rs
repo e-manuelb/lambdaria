@@ -1,40 +1,40 @@
-//! The chat panel (M2 Task 15), as drawn in the approved reference
-//! `chat-ui.html` (default, `?chat=open|closed`, `?chatState=guest|new|slow`)
-//! and, for the study room, the new-account wait without lessons and the
-//! phone keyboard, `accounts-extra.html` (`?scene=room`, `?chatState=new-m2`,
-//! `?kb`).
+//! The chat panel (M2 Task 15, redrawn in M4.6 Task 6) from the parts of
+//! `ui/parts.rs`; `styles/chat.css` places it.
 //!
-//! - Desktop: a 340 × 300 panel at the bottom left; collapsed, a "Chat"
-//!   button with Enter as its key and a counter of new lines.
-//! - Phone: starts collapsed (a 52 × 52 button); open, a sheet at the
-//!   bottom, the gesture buttons above it and the camera keeping the
-//!   player in the part left free. With the on-screen keyboard up, the
-//!   sheet shrinks and sits on the keyboard.
+//! - Desktop: a panel at the bottom left; collapsed, a button with a count
+//!   of new lines, and Enter as its key.
+//! - Phone: starts collapsed; open, a sheet at the bottom, the gesture
+//!   buttons above it and the camera keeping the player in the part left
+//!   free. With the on-screen keyboard up, the sheet shrinks and sits on the
+//!   keyboard.
 //!
-//! What it shows comes from `chat_log.rs` (plain Rust, tested there); this
-//! file only draws it and wires the browser events.
+//! What it shows comes from `chat_log.rs` and `chat_wait.rs` (plain Rust,
+//! tested there); this file only draws it and wires the browser events.
 
 use std::time::Duration;
 
 use leptos::ev;
 use leptos::html::{Input, Ol};
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::{HtmlElement, KeyboardEvent};
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{HtmlElement, KeyboardEvent, js_sys};
 
 use lambdaria_shared::chat::MAX_CHAT_CHARS;
-use lambdaria_shared::protocol::{ClientMsg, Lang, RoomKind};
+use lambdaria_shared::protocol::{ClientMsg, Lang, PlayerId, RoomKind};
 
 use crate::api::{api_base, github_start_url};
 use crate::chat_log::{
-    ChatLog, Field, Follow, Gate, LineKind, WIDE_PX, badge, leaves_field, sheet_height,
+    ChatLog, Field, Follow, Gate, Line, LineKind, WIDE_PX, badge, leaves_field, sheet_height,
 };
-use crate::i18n::{Arg, t, t_args, t_text, t_with};
+use crate::chat_wait::{LocalTime, wait_text};
+use crate::i18n::{t, t_text, t_with};
 use crate::input::{KeyIntent, is_typing_target, world_key_intent};
 use crate::net::SERVER_URL;
 use crate::scene::leave_focus;
 use crate::typing::TypingSender;
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::{Button, ButtonKind, Chip, IconButton, Panel, Tooltip};
 use crate::ui::report::Quoted;
 use crate::ui::{Anchor, MenuLine};
 
@@ -79,24 +79,40 @@ pub fn title_text(lang: Lang, room: RoomKind) -> String {
 
 /// The note or lock text for `field` in `lang`, or `None` with nothing
 /// to say. Only translated texts: never a server's or an error's own.
-pub fn field_text(lang: Lang, field: Field) -> Option<String> {
+/// A wait is put in words from `now` and the player's `clock`.
+pub fn field_text(
+    lang: Lang,
+    field: Field,
+    now: u64,
+    clock: impl Fn(u64) -> LocalTime,
+) -> Option<String> {
+    if let Field::Wait(missing) = field {
+        return Some(wait_text(lang, missing, now, clock));
+    }
+    // Book ch. 6 (`Option` and `?`): no key, no text.
     let key = field.key()?;
     let number = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     Some(match field {
-        Field::Write | Field::Guest | Field::Muted => t(lang, key),
+        Field::Write | Field::Guest | Field::Muted | Field::Wait(_) => t(lang, key),
         Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
         Field::SlowDown { seconds } => t_with(lang, key, &[("seconds", number(seconds))]),
-        // Book ch. 6 (match): one message with a `$missing` selector
-        // (hours, lesson or both) instead of one key per case.
-        Field::Wait(missing) => t_args(
-            lang,
-            key,
-            &[
-                ("missing", Arg::Text(missing.selector())),
-                ("hours", Arg::Num(number(missing.hours()))),
-            ],
-        ),
     })
+}
+
+/// The mark beside the note or lock text; none with just the field.
+fn foot_icon(field: Field) -> Option<Icon> {
+    match field {
+        Field::Write => None,
+        Field::Invalid => Some(Icon::Warn),
+        Field::SlowDown { .. } | Field::Wait(_) => Some(Icon::Hourglass),
+        Field::Guest | Field::Muted => Some(Icon::Lock),
+    }
+}
+
+/// Whether the lock row has the "Study" button: only when a chapter is
+/// missing, as the lessons do nothing for the hours.
+fn offers_study(field: Field) -> bool {
+    matches!(field, Field::Wait(missing) if missing.needs_lesson())
 }
 
 /// The Fluent key of the badge showing the room's language.
@@ -115,13 +131,28 @@ pub fn page_now_ms() -> f64 {
         .map_or(0.0, |p| p.now())
 }
 
-/// Now, in unix seconds, from the browser's clock.
+/// Now, in unix seconds, from the player's clock: the same `Date` that
+/// [`local_time`] reads. Not `performance.now()`, which may stand still while
+/// the computer sleeps: a wait read the next morning would still say
+/// "tomorrow".
 pub fn unix_now() -> u64 {
-    let Some(performance) = window().performance() else {
-        return 0;
-    };
-    let ms = performance.time_origin() + performance.now();
-    (ms / 1000.0).max(0.0) as u64
+    (js_sys::Date::now() / 1000.0).max(0.0) as u64
+}
+
+/// What the player's own clock and calendar show at `at` (unix seconds).
+fn local_time(at: u64) -> LocalTime {
+    let date = js_sys::Date::new(&JsValue::from_f64(at as f64 * 1000.0));
+    // The casts are safe: the browser counts months from 0 to 11, and none of
+    // these passes the size of its type.
+    LocalTime {
+        date: (
+            date.get_full_year() as u16,
+            date.get_month() as u8 + 1,
+            date.get_date() as u8,
+        ),
+        hour: date.get_hours() as u8,
+        minute: date.get_minutes() as u8,
+    }
 }
 
 /// Sends the browser to the GitHub sign-in, back to the game in `lang`:
@@ -145,7 +176,7 @@ struct Viewport {
 
 fn read_viewport(tallest: f64) -> Viewport {
     let win = window();
-    let size = |v: Result<wasm_bindgen::JsValue, _>| v.ok().and_then(|v| v.as_f64());
+    let size = |v: Result<JsValue, _>| v.ok().and_then(|v| v.as_f64());
     let w = size(win.inner_width()).unwrap_or(0.0);
     let h = size(win.inner_height()).unwrap_or(0.0);
     // Where the browser does not resize the page for the keyboard (iOS),
@@ -189,7 +220,7 @@ pub fn ChatPanel(
     on_menu: Callback<MenuLine>,
     /// The line whose menu is open, marked in the list.
     selected: Signal<Option<u64>>,
-    /// "Open lessons" in a new account's lock row (M3 Task 18).
+    /// "Study" in a new account's lock row (M3 Task 18).
     on_lessons: Callback<()>,
     /// A panel over the game takes the keys (the boss battle): Enter is
     /// its own, not the chat's.
@@ -209,6 +240,15 @@ pub fn ChatPanel(
     let now = RwSignal::new(unix_now());
     let tick = set_interval_with_handle(move || now.set(unix_now()), Duration::from_secs(1)).ok();
     let field = Memo::new(move |_| gate.with(|g| g.field(now.get())));
+    // The text under the list. It follows the clock too, so a wait changes
+    // from "tomorrow" to "today" at midnight by itself.
+    let foot_text = Memo::new(move |_| field_text(lang.get(), field.get(), now.get(), local_time));
+    // The note over the field, if any: its number (`Gate::notes`) and mark.
+    let note = Memo::new(move |_| {
+        let field = field.get();
+        let icon = foot_icon(field).filter(|_| field.has_input())?;
+        Some((gate.with(Gate::notes), icon))
+    });
     let draft = RwSignal::new(String::new());
     let focus_field = move || {
         // After the panel is shown, so the field can take the focus.
@@ -321,10 +361,13 @@ pub fn ChatPanel(
         });
     });
 
-    // Which note sits under the list (none, "invalid", "slow down", ...).
-    // A `Memo` only wakes its readers when the value really changes, so
-    // the slow-down countdown ticking each second does not re-scroll.
-    let note_kind = Memo::new(move |_| field.get().key());
+    // Which state the foot is in (the field, "invalid", a wait, ...) without
+    // its numbers: `discriminant` says only which variant a value is. A
+    // `Memo` only wakes its readers when the value really changes, so the
+    // slow-down countdown ticking each second does not re-scroll.
+    let foot_kind = Memo::new(move |_| std::mem::discriminant(&field.get()));
+    // Not so a wait: its text can take one line more ("tomorrow").
+    let wait_text = Memo::new(move |_| foot_text.get().filter(|_| !field.get().has_input()));
 
     // New lines scroll the list to the bottom, and so does anything that
     // makes the list shorter (a note appearing, the phone sheet or the
@@ -347,7 +390,8 @@ pub fn ChatPanel(
         log.with(|l| l.lines().count());
         let _ = is_open();
         // `get`, not `track`: a lazy `Memo` is only watched once it is read.
-        let _ = note_kind.get();
+        let _ = foot_kind.get();
+        wait_text.with(|_| ());
         let _ = layout.get();
         request_animation_frame(move || {
             if let Some(list) = list.get_untracked()
@@ -406,171 +450,215 @@ pub fn ChatPanel(
             focus_field();
         }
     };
-    let sign_in = move |_| go_sign_in(lang.get_untracked());
+    let sign_in = Callback::new(move |()| go_sign_in(lang.get_untracked()));
 
     let lines = move || log.with(|l| l.lines().cloned().collect::<Vec<_>>());
-    let unread = move || log.with(ChatLog::unread);
+    let unread = Memo::new(move |_| log.with(ChatLog::unread));
     let sheet_style = move || {
         let l = layout.get();
         (!wide.get() && l.sheet > 0.0)
             .then(|| format!("height:{}px;bottom:{}px", l.sheet, l.keyboard))
     };
+    let tr = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
+    // Pressing the box beside the text, on the λ too, goes to the field, as
+    // in any text field.
+    let to_field = move |e: ev::MouseEvent| {
+        if let Some(field) = input.get_untracked()
+            && e.target().as_ref() != Some(field.as_ref())
+        {
+            // Else the browser takes the focus away again.
+            e.prevent_default();
+            let _ = field.focus();
+        }
+    };
 
     view! {
         <section class="chat" hidden=move || !is_open() style=sheet_style
             aria-labelledby="chat-title">
-            <div class="ch">
-                <span class="ci"><ChatIcon /></span>
-                <h2 id="chat-title">{move || title_text(lang.get(), room())}</h2>
-                <span class="lang-chip" title=move || t(lang.get(), "chat-room-language")>
-                    {move || {
-                        let lang_now = lang.get();
-                        let room_lang = log.with(ChatLog::room_lang).unwrap_or(lang_now);
-                        t(lang_now, lang_chip_key(room_lang))
-                    }}
-                </span>
-                <button class="icon-btn" type="button"
-                    aria-label=move || t(lang.get(), "chat-collapse")
-                    on:click=move |_| set_open(false)>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M6 9l6 6 6-6"></path>
-                    </svg>
-                </button>
-            </div>
-            <ol class="chat-list" node_ref=list aria-live="polite" on:scroll=on_scroll>
-                <For each=lines key=|line| line.key let:line>
-                    {match line.kind {
-                        LineKind::Said { name, text, mine, msg, at } => {
-                            let key = line.key;
-                            let id = line.from;
-                            // Your own lines have no menu.
-                            let more = (!mine).then(|| {
-                                let quote = Quoted { msg, text: text.clone(), at };
-                                let name = name.clone();
-                                let label = name.clone();
-                                view! {
-                                    <button class="more" type="button"
-                                        aria-label=move || {
-                                            t_text(lang.get(), "chat-message-actions", &[("name", &label)])
-                                        }
-                                        on:click=move |e| {
-                                            let anchor = line_anchor(&e);
-                                            on_menu.run(MenuLine {
-                                                key,
-                                                id,
-                                                name: name.clone(),
-                                                quote: quote.clone(),
-                                                anchor,
-                                            });
-                                        }>
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                            stroke-width="2" aria-hidden="true">
-                                            <circle cx="6" cy="12" r="1.2" fill="currentColor"></circle>
-                                            <circle cx="12" cy="12" r="1.2" fill="currentColor"></circle>
-                                            <circle cx="18" cy="12" r="1.2" fill="currentColor"></circle>
-                                        </svg>
-                                    </button>
+            <Panel>
+                <div class="ui-head">
+                    <Glyph icon=Icon::Chat />
+                    <h2 id="chat-title" class="ui-title">
+                        {move || title_text(lang.get(), room())}
+                    </h2>
+                    <Chip attr:title=move || t(lang.get(), "chat-room-language")>
+                        {move || {
+                            let lang_now = lang.get();
+                            let room_lang = log.with(ChatLog::room_lang).unwrap_or(lang_now);
+                            t(lang_now, lang_chip_key(room_lang))
+                        }}
+                    </Chip>
+                    <IconButton icon=Icon::Down label=tr("chat-collapse")
+                        on_press=Callback::new(move |()| set_open(false)) />
+                </div>
+                <ol class="chat-list" node_ref=list aria-live="polite" on:scroll=on_scroll>
+                    <For each=lines key=|line| line.key let:line>
+                        {line_view(lang, line, room, selected, on_menu)}
+                    </For>
+                </ol>
+                <div class="chat-foot">
+                    // The live region stays on the page and each note comes in
+                    // as a new element, also when it says the same as the last
+                    // one: a region that does not change is not read aloud.
+                    <div role="status">
+                        <For each=move || note.get() key=|note| *note let((_, icon))>
+                            <p class="note" class:bad=icon == Icon::Warn>
+                                <Glyph icon=icon />
+                                <span>{move || foot_text.get()}</span>
+                            </p>
+                        </For>
+                    </div>
+                    <form autocomplete="off" hidden=move || !field.get().has_input()
+                        on:submit=submit>
+                        <div class="ui-input" on:mousedown=to_field>
+                            <span class="chat-lambda" aria-hidden="true">"λ"</span>
+                            <input
+                                id="chat-in"
+                                node_ref=input
+                                // The browser counts UTF-16 units, the server counts chars; a
+                                // char is at most 2 units, so every accepted message fits.
+                                maxlength=MAX_CHAT_CHARS * 2
+                                enterkeyhint="send"
+                                aria-label=move || t(lang.get(), room_keys(room()).input)
+                                aria-invalid=move || {
+                                    (field.get() == Field::Invalid).then_some("true")
                                 }
-                            });
-                            view! {
-                                <li class="msg" class:me=mine data-from=id.0
-                                    class:sel=move || selected.get() == Some(key)>
-                                    <b>{name}</b><span>{text}</span>{more}
-                                </li>
-                            }
-                            .into_any()
-                        }
-                        LineKind::Arrived { name } => view! {
-                            <li class="msg sys">
-                                {move || {
-                                    t_text(lang.get(), room_keys(room()).joined, &[("name", &name)])
-                                }}
-                            </li>
-                        }
-                        .into_any(),
-                    }}
-                </For>
-            </ol>
-            <div class="note" role="status"
-                hidden=move || !(field.get().has_input() && field.get().key().is_some())>
-                {move || field_text(lang.get(), field.get()).filter(|_| field.get().has_input())}
-            </div>
-            <form autocomplete="off" hidden=move || !field.get().has_input() on:submit=submit>
-                <input
-                    id="chat-in"
-                    node_ref=input
-                    // The browser counts UTF-16 units, the server counts chars; a
-                    // char is at most 2 units, so every accepted message fits.
-                    maxlength=MAX_CHAT_CHARS * 2
-                    enterkeyhint="send"
-                    aria-label=move || t(lang.get(), room_keys(room()).input)
-                    placeholder=move || {
-                        // The browser shows it only while the field is empty.
-                        // Book ch. 6 (match): the two facts pick the hint.
-                        let key = match (wide.get(), typing.get()) {
-                            (true, false) => "chat-placeholder-desktop",
-                            (true, true) => "chat-placeholder-desktop-focused",
-                            (false, _) => "chat-placeholder",
-                        };
-                        t(lang.get(), key)
-                    }
-                    prop:value=move || draft.get()
-                    on:input=move |e| {
-                        let text = event_target_value(&e);
-                        on_edit(&text);
-                        draft.set(text);
-                        gate.update(Gate::edited);
-                    }
-                    on:focus=move |_| typing.set(true)
-                    on:blur=move |_| typing.set(false)
-                />
-                <button class="send" type="submit" disabled=move || !field.get().can_send()
-                    aria-label=move || t(lang.get(), "chat-send")>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 12 20 4l-5 16-3.5-6.5z"></path>
-                        <path d="M11.5 13.5 20 4"></path>
-                    </svg>
-                </button>
-            </form>
-            <div class="lock" hidden=move || field.get().has_input()>
-                <span class="li">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="5" y="10.5" width="14" height="9.5" rx="2"></rect>
-                        <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"></path>
-                    </svg>
-                </span>
-                <p>{move || field_text(lang.get(), field.get()).filter(|_| !field.get().has_input())}</p>
-                <button class="btn small primary" type="button" on:click=sign_in
-                    hidden=move || field.get() != Field::Guest>
-                    {move || t(lang.get(), "chat-guest-sign-in")}
-                </button>
-                <button class="btn small primary" type="button"
-                    on:click=move |_| on_lessons.run(())
-                    hidden=move || !matches!(field.get(), Field::Wait(m) if m.needs_lesson())>
-                    {move || t(lang.get(), "backpack-open-lessons")}
-                </button>
-            </div>
+                                placeholder=move || {
+                                    // The browser shows it only while the field is empty.
+                                    // Book ch. 6 (match): the two facts pick the hint.
+                                    let key = match (wide.get(), typing.get()) {
+                                        (true, false) => "chat-placeholder-desktop",
+                                        (true, true) => "chat-placeholder-desktop-focused",
+                                        (false, _) => "chat-placeholder",
+                                    };
+                                    t(lang.get(), key)
+                                }
+                                prop:value=move || draft.get()
+                                on:input=move |e| {
+                                    let text = event_target_value(&e);
+                                    on_edit(&text);
+                                    draft.set(text);
+                                    gate.update(Gate::edited);
+                                }
+                                on:focus=move |_| typing.set(true)
+                                on:blur=move |_| typing.set(false)
+                            />
+                        </div>
+                        <Tooltip text=tr("chat-send")>
+                            // Not an `IconButton`: this one submits the form.
+                            <button class="ui-btn ui-square ui-main" type="submit"
+                                disabled=move || !field.get().can_send()
+                                aria-label=tr("chat-send")>
+                                <Glyph icon=Icon::Send />
+                            </button>
+                        </Tooltip>
+                    </form>
+                    <div class="lock" hidden=move || field.get().has_input()>
+                        {move || foot_icon(field.get()).map(|icon| view! { <Glyph icon=icon /> })}
+                        // Empty while muted: M9 Task 10 gives it its text.
+                        <p>{move || foot_text.get().filter(|_| !field.get().has_input())}</p>
+                        {move || {
+                            (field.get() == Field::Guest).then(|| view! {
+                                <Button label=tr("chat-guest-sign-in") kind=ButtonKind::Main
+                                    on_press=sign_in />
+                            })
+                        }}
+                        {move || {
+                            offers_study(field.get()).then(|| view! {
+                                <Button label=tr("chat-new-account-study") icon=Icon::Book
+                                    kind=ButtonKind::Main on_press=on_lessons />
+                            })
+                        }}
+                    </div>
+                </div>
+            </Panel>
         </section>
-        <button class="gb chat-btn" type="button" hidden=is_open
-            aria-keyshortcuts="Enter"
-            aria-label=move || match unread() {
-                0 => t(lang.get(), "chat-open"),
-                n => t_with(lang.get(), "chat-open-unread", &[("count", i64::from(n))]),
-            }
-            on:click=move |_| {
-                set_open(true);
-                if wide.get_untracked() {
-                    focus_field();
-                }
-            }>
-            <ChatIcon />
-            <span class="lbl">{move || t(lang.get(), "chat-button")}</span>
-            <kbd aria-hidden="true">"Enter"</kbd>
-            {move || badge(unread()).map(|n| view! { <b class="badge" aria-hidden="true">{n}</b> })}
-        </button>
+        <div class="chat-btn" hidden=is_open>
+            <Button label=tr("chat-button") icon=Icon::Chat shortcut="Enter"
+                name=Signal::derive(move || Some(match unread.get() {
+                    0 => t(lang.get(), "chat-open"),
+                    n => t_with(lang.get(), "chat-open-unread", &[("count", i64::from(n))]),
+                }))
+                on_press=Callback::new(move |()| {
+                    set_open(true);
+                    if wide.get_untracked() {
+                        focus_field();
+                    }
+                })>
+                {move || badge(unread.get()).map(|n| view! { <Chip>{n}</Chip> })}
+            </Button>
+        </div>
+    }
+}
+
+/// One line of the list: what someone said, with its "⋯" button unless it is
+/// yours, or that someone arrived.
+fn line_view(
+    lang: RwSignal<Lang>,
+    line: Line,
+    room: impl Fn() -> RoomKind + Copy + Send + 'static,
+    selected: Signal<Option<u64>>,
+    on_menu: Callback<MenuLine>,
+) -> AnyView {
+    let (key, id) = (line.key, line.from);
+    let (name, text, mine, msg, at) = match line.kind {
+        LineKind::Arrived { name } => {
+            let arrived = move || t_text(lang.get(), room_keys(room()).joined, &[("name", &name)]);
+            return view! { <li class="msg sys">{arrived}</li> }.into_any();
+        }
+        LineKind::Said {
+            msg,
+            name,
+            text,
+            mine,
+            at,
+        } => (name, text, mine, msg, at),
+    };
+    // Your own lines have no menu.
+    let more = (!mine).then(|| {
+        let quote = Quoted {
+            msg,
+            text: text.clone(),
+            at,
+        };
+        let name = name.clone();
+        let label = name.clone();
+        view! {
+            <button class="more" type="button"
+                aria-label=move || t_text(lang.get(), "chat-message-actions", &[("name", &label)])
+                on:click=move |e| {
+                    let anchor = line_anchor(&e);
+                    on_menu.run(MenuLine {
+                        key,
+                        id,
+                        name: name.clone(),
+                        quote: quote.clone(),
+                        anchor,
+                    });
+                }>
+                <svg viewBox="0 0 10 2" fill="currentColor" aria-hidden="true">
+                    <path d="M0 0h2v2H0zM4 0h2v2H4zM8 0h2v2H8z"></path>
+                </svg>
+            </button>
+        }
+    });
+    view! {
+        <li class="msg" class:me=mine data-from=id.0
+            class:sel=move || selected.get() == Some(key)>
+            <b class=name_class(id)>{name}</b><span>{text}</span>{more}
+        </li>
+    }
+    .into_any()
+}
+
+/// The class with the colour of a player's name. The same player keeps it
+/// while they are in the room.
+fn name_class(id: PlayerId) -> &'static str {
+    match id.0 % 4 {
+        0 => "n1",
+        1 => "n2",
+        2 => "n3",
+        _ => "n4",
     }
 }
 
@@ -591,18 +679,6 @@ fn line_anchor(e: &ev::MouseEvent) -> Anchor {
     })
 }
 
-/// A speech balloon with two lines: the chat icon.
-#[component]
-fn ChatIcon() -> impl IntoView {
-    view! {
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 5h16v11H10l-4 3.5V16H4z"></path>
-            <path d="M8 9.5h8M8 12.5h5"></path>
-        </svg>
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -610,7 +686,12 @@ mod tests {
 
     #[test]
     fn room_texts_in_both_languages() {
-        assert_eq!(title_text(Lang::Pt, RoomKind::Plaza), "Chat da praça");
+        assert_eq!(title_text(Lang::Pt, RoomKind::Plaza), "Conversa da praça");
+        assert_eq!(title_text(Lang::En, RoomKind::Plaza), "Plaza chat");
+        assert_eq!(
+            title_text(Lang::Pt, RoomKind::StudyRoom),
+            "Conversa da Academia Rust"
+        );
         assert_eq!(
             title_text(Lang::En, RoomKind::StudyRoom),
             "Rust Academy chat"
@@ -630,6 +711,16 @@ mod tests {
         assert_eq!(t(Lang::Pt, lang_chip_key(Lang::En)), "EN");
     }
 
+    /// A clock where every instant is 9:15 of the day it falls on, counted
+    /// from 1 December 2026.
+    fn clock(at: u64) -> LocalTime {
+        LocalTime {
+            date: (2026, 12, 1 + (at / 86_400) as u8),
+            hour: 9,
+            minute: 15,
+        }
+    }
+
     /// The lock row of every chat access the server can send (M3 Task
     /// 13): the M2 wait, the missing chapter, and both, in PT and EN.
     #[test]
@@ -637,19 +728,19 @@ mod tests {
         use lambdaria_shared::chat::ChatAccess;
 
         let now = 1_000_000;
-        let later = now + 23 * 3600 - 10;
+        let opens_at = now + 23 * 3600 - 10;
         let text = |access: ChatAccess, lang: Lang| {
             let mut gate = Gate::default();
             gate.on_access(access);
             let field = gate.field(now);
-            (field, field_text(lang, field))
+            (field, field_text(lang, field, now, clock))
         };
-        let hours = ChatAccess::NewAccount {
-            opens_at: later,
+        let time = ChatAccess::NewAccount {
+            opens_at,
             needs_lesson: false,
         };
         let both = ChatAccess::NewAccount {
-            opens_at: later,
+            opens_at,
             needs_lesson: true,
         };
         // The wait is over by the clock, but no chapter yet.
@@ -659,28 +750,28 @@ mod tests {
         };
         let cases = [
             (
-                hours,
-                Field::Wait(Missing::Hours(23)),
-                "Seu chat público abre em 23\u{a0}h.",
-                "Your public chat opens in 23\u{a0}h.",
+                time,
+                Field::Wait(Missing::Time { opens_at }),
+                "Você poderá escrever aqui amanhã às 9:15.",
+                "You can write here tomorrow at 9:15.",
             ),
             (
                 ChatAccess::NeedsLesson,
                 Field::Wait(Missing::Lesson),
-                "Seu chat público abre quando você concluir seu primeiro capítulo.",
-                "Your public chat opens once you finish your first chapter.",
+                "Você poderá escrever aqui depois do 1º capítulo.",
+                "You can write here after your 1st chapter.",
             ),
             (
                 lesson_late,
                 Field::Wait(Missing::Lesson),
-                "Seu chat público abre quando você concluir seu primeiro capítulo.",
-                "Your public chat opens once you finish your first chapter.",
+                "Você poderá escrever aqui depois do 1º capítulo.",
+                "You can write here after your 1st chapter.",
             ),
             (
                 both,
-                Field::Wait(Missing::Both(23)),
-                "Seu chat público abre quando passarem 23\u{a0}h e você concluir seu primeiro capítulo.",
-                "Your public chat opens once 23\u{a0}h have passed and you finish your first chapter.",
+                Field::Wait(Missing::Both { opens_at }),
+                "Você poderá escrever aqui amanhã às 9:15, depois do 1º capítulo.",
+                "You can write here tomorrow at 9:15, after your 1st chapter.",
             ),
         ];
         for (access, field, pt, en) in cases {
@@ -688,32 +779,58 @@ mod tests {
             assert_eq!(text(access, Lang::En), (field, Some(en.to_string())));
             assert!(!field.has_input(), "{access:?} locks the field");
         }
-        // Only the variants with a chapter offer "Open lessons".
-        assert!(!Missing::Hours(1).needs_lesson());
-        assert!(Missing::Lesson.needs_lesson() && Missing::Both(1).needs_lesson());
         // Open and guest are as before.
         assert_eq!(text(ChatAccess::Open, Lang::Pt), (Field::Write, None));
         assert_eq!(text(ChatAccess::Guest, Lang::En).0, Field::Guest);
     }
 
     #[test]
+    fn study_button_only_when_a_chapter_is_missing() {
+        let opens_at = 60;
+        assert!(offers_study(Field::Wait(Missing::Lesson)));
+        assert!(offers_study(Field::Wait(Missing::Both { opens_at })));
+        for field in [
+            Field::Wait(Missing::Time { opens_at }),
+            Field::Write,
+            Field::Invalid,
+            Field::SlowDown { seconds: 5 },
+            Field::Guest,
+            Field::Muted,
+        ] {
+            assert!(!offers_study(field), "{field:?}");
+        }
+    }
+
+    #[test]
     fn field_texts_fill_their_numbers() {
-        assert_eq!(field_text(Lang::Pt, Field::Write), None);
+        let text = |lang, field| field_text(lang, field, 0, clock);
+        assert_eq!(text(Lang::Pt, Field::Write), None);
+        // Muted has only its padlock until M9 Task 10.
+        assert_eq!(text(Lang::Pt, Field::Muted), None);
+        assert_eq!(foot_icon(Field::Muted), Some(Icon::Lock));
         assert_eq!(
-            field_text(Lang::En, Field::SlowDown { seconds: 5 }).as_deref(),
+            text(Lang::En, Field::SlowDown { seconds: 5 }).as_deref(),
             Some("Slow down! Wait 5 s to send another.")
         );
+        let today = Field::Wait(Missing::Time { opens_at: 60 });
         assert_eq!(
-            field_text(Lang::Pt, Field::Wait(Missing::Hours(23))).as_deref(),
-            Some("Seu chat público abre em 23\u{a0}h.")
+            text(Lang::Pt, today).as_deref(),
+            Some("Você poderá escrever aqui hoje às 9:15.")
         );
         assert_eq!(
-            field_text(Lang::En, Field::Invalid).as_deref(),
+            text(Lang::En, Field::Invalid).as_deref(),
             Some("A message needs 1 to 200 characters.")
         );
         assert_eq!(
-            field_text(Lang::Pt, Field::Guest).as_deref(),
+            text(Lang::Pt, Field::Guest).as_deref(),
             Some("Entre com GitHub para conversar. Como convidado, você só lê.")
         );
+    }
+
+    #[test]
+    fn four_players_in_a_row_have_four_name_colours() {
+        let classes = [4, 5, 6, 7].map(|id| name_class(PlayerId(id)));
+        assert_eq!(classes, ["n1", "n2", "n3", "n4"]);
+        assert_eq!(name_class(PlayerId(8)), "n1");
     }
 }

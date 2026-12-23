@@ -18,7 +18,7 @@ use crate::ui::pixel;
 // Screens take the icons one by one (M4.6, Tasks 5 to 20). `expect`
 // complains when every one is in use, so this line leaves with the last.
 #[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     // HUD.
     Book,
