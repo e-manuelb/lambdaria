@@ -363,23 +363,28 @@ Use the card or the line menu. The card's buttons say only "Mute", "Unmute",
    hand; the server's tests cover reports of oneself, of guests and of
    messages from another room.
 
-### A6. Account menu, export, deletion, list of muted and blocked
+### A6. Profile, export, deletion, lists of muted and blocked
 
-1. **Menu.** In Alice's view press the account button in the HUD (shows her
-   name). **Expected:** a menu with the signed-in name, "Download my data",
-   the list "Muted and blocked players", "Sign out" and "Delete my account".
-2. **Sign out.** Press "Sign out". **Expected:** back to the entry screen with
+1. **Profile.** In Alice's view press the account button in the HUD (shows
+   the first letter of her name). **Expected:** a window with her name, "via
+   GitHub · @alice" and four tabs. "You" has her path and "People you muted";
+   "Look" the colors of the interface; "Safety" has "People you blocked" and
+   "Sign out"; "Your data" has "Download my data", the privacy policy, the
+   terms and "Delete my account". The arrows move between the tabs; Esc closes
+   it and the focus is back on the button.
+2. **Sign out.** On "Safety" press "Sign out". **Expected:** back to the entry screen with
    "You signed out."; `select count(*) from sessions;` dropped by one; the
    cookie is gone. Sign in as Alice again (`/?dev`, `alice`).
-3. **Muted and blocked list, with a player who left.** Alice mutes Bob. Bob
-   closes his tab (he has left the room). Alice opens the menu.
-   **Expected:** the list shows Bob with the "Muted" tag and an "Unmute"
-   button, though he is not in the room. Press "Unmute": the row disappears
-   (an empty list says "You haven't muted or blocked anyone."), `select
+3. **Muted and blocked lists, with a player who left.** Alice mutes Bob. Bob
+   closes his tab (he has left the room). Alice reloads and opens the profile.
+   **Expected:** "You" lists Bob with an "Unmute" button, though he is not in
+   the room, and "Safety" does not list him. Press "Unmute": the row
+   disappears (the empty list says "You haven't muted anyone."), `select
    count(*) from mutes;` is 0. Repeat with a block (Bob must be back at
-   least once to be blocked): "Blocked" tag, "Unblock" button, `blocks` row
+   least once to be blocked): Bob is on "Safety" with "Unblock", not on
+   "You"; the empty list says "You haven't blocked anyone.", `blocks` row
    removed. When Bob comes back, he and Alice hear each other again.
-4. **Export.** Press "Download my data".
+4. **Export.** On "Your data" press "Download my data".
    **Expected:** a file `lambdaria-export-<id>.json` downloads. Inspect it
    (`jq 'keys' lambdaria-export-*.json`): `account`, `blocks`, `exported_at`,
    `identities`, `messages`, `mutes`, `report_context_lines`, `reports_filed`,
@@ -396,11 +401,12 @@ Use the card or the line menu. The card's buttons say only "Mute", "Unmute",
    about Alice (on Alice's card, "Report"). In an interactive `psql`:
    `select id from accounts where display_name = 'Alice';` then
    `\set aid <that id>`.
-   Press "Delete my account". **Expected:** a second step, "Delete your
-   account?", saying it is permanent and what is deleted, with "Backups may
-   keep a copy for up to 30 days." and "Cancel" and "Delete account" buttons.
-   Cancel changes nothing. Press "Delete account" (the button shows
-   "Deleting..."). **Expected:** the entry screen with "Your account was
+   On "Your data" press "Delete my account". **Expected:** a second step,
+   "Delete your account?", saying what is deleted and "This cannot be
+   undone.", with "Backups may keep a copy for up to 30 days.", a box to tick,
+   "Cancel" and "Delete my account", which is off until the box is ticked.
+   Cancel changes nothing and goes back to the profile. Tick the box and press
+   "Delete my account" (the button then shows that it is working). **Expected:** the entry screen with "Your account was
    deleted and you were signed out."; Alice's other tab is disconnected
    (closed with no error); the server log has `deleted an account` with a
    `connections` count and no id. Check the data:
@@ -415,14 +421,17 @@ Use the card or the line menu. The card's buttons say only "Mute", "Unmute",
    select count(*) from reports where reporter_id = :aid;                      -- 0 (her own reports go)
    select id, reported_id from reports order by id;     -- Bob's report about her stays, reported_id NULL
    select report_id, account_id, text from report_messages order by report_id;
-   -- her lines in other reports' context stay, account_id NULL (until their 30-day purge)
+   -- her lines in other reports' context stay, account_id NULL (until those reports go)
    ```
 
    **Expected:** the counts above; the report Bob filed about her survives
    with `reported_id` NULL, and her lines in its context stay with
    `account_id` NULL. Bob's own data is untouched. Signing in as `alice`
    again creates a new account with a new id and the first-login card.
-   - [ ] A6.1 - A6.5 (mark each step)
+6. **Look.** On "Look" pick "Night", then "Light". **Expected:** the
+   interface changes at once, and the choice is still there after a reload.
+   After "Sign out", the entry screen follows the sky again.
+   - [ ] A6.1 - A6.6 (mark each step)
 
 ### A7. Legal pages
 
@@ -440,10 +449,11 @@ Portuguese text on the English page or the reverse.
 - [ ] A7.1 PT privacy, PT terms
 - [ ] A7.2 EN privacy, EN terms
 
-### A8. 30-day retention (Review Focus 5)
+### A8. Retention (Review Focus 5)
 
-The purge runs once when the server starts and then every hour, and deletes
-messages and reports older than 30 days (reports go with their context copy).
+The retention job runs once when the server starts and then every hour. It
+deletes messages older than 30 days and reports nobody decided after 90 days
+(with their context copy); ADR 048 has the other periods.
 1. Make three messages and a report exist (A3, A5). Ids have gaps after
    deletions, so pick explicit ids first: `select id from messages order by
    id limit 2;` (call them `m1` and `m2`) and `select max(id) from reports;`
@@ -452,11 +462,11 @@ messages and reports older than 30 days (reports go with their context copy).
    <m1>;` and
    `update messages set created_at = now() - interval '29 days' where id =
    <m2>;` and
-   `update reports set created_at = now() - interval '31 days' where id =
+   `update reports set created_at = now() - interval '91 days' where id =
    <r>;`.
 2. Stop and start the server (same command and log file as A0, with `tee -a`).
-**Expected:** the log line `purged old chat messages and reports` with
-`messages=1 reports=1` (counts only); the 31-day-old message is gone, the
+**Expected:** one log line `retention` per rule, among them `rule="chat
+messages" rows=1` and `rule="reports" rows=1` (counts only); the 31-day-old message is gone, the
 29-day-old one is still there; the old report and its `report_messages` rows
 are gone (`select count(*) from report_messages where report_id = <its id>;`
 is 0). Without a restart, the same happens at the next hourly tick.
@@ -584,7 +594,7 @@ Server: `https://api-staging.lambdaria.dev`. QA tests as a guest only.
    without an error banner), the chat panel (open and collapsed, as a guest
    on staging; the other states locally with the dev build), speech bubbles
    and the typing dots, the player card, the message menu, the report dialog,
-   the account menu (the delete step too) and the privacy and terms pages.
+   the four tabs of the profile (the delete step too) and the privacy and terms pages.
    Local dev build screens are fine for what a guest cannot reach on
    staging. Name the files by screen, size, day or night, language and SHA.
    - [ ] B9

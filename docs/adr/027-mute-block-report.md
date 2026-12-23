@@ -128,13 +128,11 @@ Added by M2 Task 12.
   insert run in one transaction that first locks the reporter's account
   row, so two tabs cannot both pass. Reports also count as moves for the
   connection's rate limit.
-- **Retention:** reports are deleted after 30 days by the hourly chat
-  purge (`chat::purge`, no second timer), with their copy, until M9
-  decides how long moderation keeps them.
+- **Retention:** reports are deleted by the hourly retention job, with
+  their copy. At first all went after 30 days.
   *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
-  reports get their own periods, which take effect with M9 Task 18. Until
-  then this 30-day purge runs, except for held reports from Task 7B on
-  ([ADR 054](054-held-reports-encrypted.md)).
+  a report has a period by its outcome, and a held one stays until it is
+  released ([ADR 054](054-held-reports-encrypted.md)).
 - **Logs:** never the details, the copied text, names or ids. A database
   error logs a fixed text (`ReportError`'s `Display`), as a constraint
   error could quote the details; the client then gets no answer, as with
@@ -147,7 +145,9 @@ joins, the server closes it with WebSocket code 1011 (server error)
 before it enters any room, and logs a fixed text with no account data;
 the client reconnects. Joining with an empty list would deliver chat and
 gestures from players the account muted or blocked, so a database error
-must not do that. A failed reload after a change keeps the last list.
+must not do that. A failed or too slow reload after a change ends the
+connection in the same way: the last list would still deliver a player
+who was just muted or blocked.
 
 ## Consequences
 
@@ -167,7 +167,7 @@ must not do that. A failed reload after a change keeps the last list.
   `crates/server/src/room.rs` (`Member::hides`, `broadcast_from`,
   `send_hidden`), `crates/server/src/rooms.rs` (the door carries the set),
   `crates/server/src/ws.rs` (`Session::on_hide`, `reload_hides`,
-  `on_report`), `crates/server/src/chat.rs` (`purge`),
+  `on_report`), `crates/server/src/retention.rs` (deletion),
   `crates/server/migrations/0005_mutes_blocks.sql`,
   `crates/server/migrations/0006_reports.sql`.
 

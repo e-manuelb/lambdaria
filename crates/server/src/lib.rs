@@ -16,9 +16,12 @@ mod guest;
 mod http_client;
 mod limit;
 pub mod moderation;
+mod object;
 mod privacy;
 pub mod progress;
 pub mod receipt;
+pub mod restore;
+pub mod retention;
 mod room;
 mod rooms;
 mod safety;
@@ -121,9 +124,6 @@ pub struct Settings {
     /// The window of that limit: the bucket refills `chat_messages` tokens
     /// over it.
     pub chat_window: Duration,
-    /// How long chat messages are kept before the hourly purge deletes
-    /// them (spec 9: 30 days).
-    pub message_retention: Duration,
     /// The length of one "day" of the spaced-review ladder
     /// (`LAMBDARIA_REVIEW_DAY_SECS`; 24 h). QA shortens it locally to see
     /// a master become due in minutes (ADR 031).
@@ -167,7 +167,6 @@ impl Default for Settings {
             new_account_needs_lesson: true,
             chat_messages: 5,
             chat_window: Duration::from_secs(10),
-            message_retention: chat::RETENTION,
             review_day: config::DEFAULT_REVIEW_DAY,
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),

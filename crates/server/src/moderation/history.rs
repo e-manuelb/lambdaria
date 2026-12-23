@@ -1,11 +1,11 @@
 //! The history of moderation actions (`mod_actions`): adding a row, and
-//! reading it a page at a time. No code changes or deletes a row.
+//! reading it a page at a time. No row is ever changed by hand; `retention.rs`
+//! deletes it after a year.
 
 use lambdaria_shared::moderation::{
     HistoryEntry, ModAction, ReportCategory, Role, SanctionKind, SanctionView,
 };
-use sqlx::PgPool;
-use sqlx::postgres::PgTransaction;
+use sqlx::postgres::{PgExecutor, PgTransaction};
 
 use super::routes::Actor;
 
@@ -92,7 +92,7 @@ impl Row {
 /// The newest actions `actor` may read, before the entry `before` if given:
 /// the owner reads all, a moderator only their own.
 pub(super) async fn page(
-    pool: &PgPool,
+    db: impl PgExecutor<'_>,
     actor: Actor,
     before: Option<i64>,
 ) -> Result<Vec<HistoryEntry>, sqlx::Error> {
@@ -123,7 +123,7 @@ pub(super) async fn page(
     .bind(before)
     .bind(known)
     .bind(PAGE)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     // Book ch. 13 (iterators): `filter_map` maps each row and drops the
     // `None`s in one step.

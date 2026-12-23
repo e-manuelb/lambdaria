@@ -36,11 +36,12 @@ use axum::response::{IntoResponse, Response};
 use lambdaria_shared::content::Track;
 use lambdaria_shared::protocol::{Lang, Look};
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgExecutor, PgPool};
 
 pub(crate) use profile::set_track;
 pub use provider::{IdentityProvider, Provider, ProviderUser};
 
+use crate::db;
 use crate::moderation::ban_mark;
 use crate::moderation::sanctions::ACTIVE_SQL;
 use crate::receipt::KeyError;
@@ -241,7 +242,7 @@ impl Account {
     /// account has one: migration 0004 copied the old accounts, and a login
     /// creates the account and its identity in one transaction. The join
     /// skips an account without one, which then counts as signed out.
-    pub async fn load(pool: &PgPool, id: i64) -> Result<Option<Account>, AuthError> {
+    pub async fn load(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Account>, AuthError> {
         // The ban comes with the account, in one statement: whoever has the
         // account has the answer, and there is no second read to forget or
         // to fail. Only a constant is put into the text; the id is bound.
@@ -262,7 +263,7 @@ impl Account {
         );
         let account = sqlx::query_as(AssertSqlSafe(sql))
             .bind(id)
-            .fetch_optional(pool)
+            .fetch_optional(db)
             .await?;
         Ok(account)
     }
@@ -297,7 +298,8 @@ impl Account {
 /// Fails with [`AuthError::NotSignedIn`] without a valid session, and with
 /// [`AuthError::Banned`] while the account is under a ban.
 ///
-/// The one to use in a new route.
+/// The one to use in a new route. Its reads have the time limit of
+/// [`db::limited`]; what the route does after them does not.
 pub(crate) async fn signed_in(
     pool: Option<&PgPool>,
     headers: &HeaderMap,
@@ -324,12 +326,18 @@ pub(crate) async fn signed_in_even_banned(
 ) -> Result<Account, AuthError> {
     let pool = pool.ok_or(AuthError::NotSignedIn)?;
     let token = session::token_from(headers).ok_or(AuthError::NotSignedIn)?;
-    let id = session::account_of(pool, &token)
-        .await?
-        .ok_or(AuthError::NotSignedIn)?;
-    // A session whose account is gone is removed by the cascade, so this
-    // is only a race with a deletion.
-    Account::load(pool, id).await?.ok_or(AuthError::NotSignedIn)
+    let account = db::limited(pool, async |tx| {
+        // `None`, not an error, so that the transaction is committed: an
+        // expired session was just removed.
+        let Some(id) = session::account_of(tx, &token).await? else {
+            return Ok(None);
+        };
+        Account::load(&mut **tx, id).await
+    })
+    .await?;
+    // A session whose account is gone is removed by the cascade, so `None`
+    // from `Account::load` is only a race with a deletion.
+    account.ok_or(AuthError::NotSignedIn)
 }
 
 /// Signs in the user behind `code` at `provider`: checks the allowlist,

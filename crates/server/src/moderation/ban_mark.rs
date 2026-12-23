@@ -12,16 +12,18 @@
 //! It is still personal data: no route, log line or export carries it.
 //!
 //! A mark counts only while its ban is active. A lift erases it at once
-//! (`sanctions::lift`). Until the purge of Task 18, the mark of a ban that
-//! ended stays stored, but nothing finds it.
+//! (`sanctions::lift`). The mark of a ban that ended stays until the next run
+//! of `retention.rs`, but nothing finds it.
 
 use std::fmt;
+use std::time::Duration;
 
 use sqlx::{AssertSqlSafe, PgConnection};
 
 use super::sanctions::ACTIVE_SQL;
 use crate::auth::Provider;
 use crate::receipt::{self, KEY_LEN, KeyError, KeySource};
+use crate::retention::limit_statements;
 
 /// The row of `server_keys` with the marks' key. Not the receipts' one: each
 /// key has one use, and changing one leaves the other alone.
@@ -29,6 +31,10 @@ const KEY_NAME: &str = "ban_marks";
 
 /// What the marked text starts with, so a new format can change it.
 const DOMAIN: &str = "lambdaria-ban-mark-v1";
+
+/// How long [`is_marked`] may take. It reads a few rows, so only a lock or a
+/// database in trouble ever makes it last.
+const LOOKUP_LIMIT: Duration = Duration::from_secs(3);
 
 /// The server's key for the marks.
 struct BanMarkKey([u8; KEY_LEN]);
@@ -100,13 +106,41 @@ pub(crate) async fn leave(conn: &mut PgConnection, account: i64) -> Result<(), K
     Ok(())
 }
 
-/// Whether an active ban has the mark of this user.
+/// Whether an active ban has the mark of this user. Call it in a
+/// transaction: PostgreSQL gets the time limit too, only for this lookup, so
+/// that a query nobody waits for any more does not keep its connection.
 ///
 /// On an error the caller must refuse the sign-in: "could not check" is not
 /// "not banned".
 // Book ch. 9 (Result): the two cannot be mixed up here, since the caller
 // gets no `bool` out of an `Err`, and `?` ends the sign-in with it.
 pub(crate) async fn is_marked(
+    conn: &mut PgConnection,
+    provider: Provider,
+    user_id: &str,
+) -> Result<bool, KeyError> {
+    in_time(async {
+        limit_statements(conn, LOOKUP_LIMIT).await?;
+        let marked = look_up(conn, provider, user_id).await?;
+        sqlx::query("SET LOCAL statement_timeout TO DEFAULT")
+            .execute(&mut *conn)
+            .await?;
+        Ok(marked)
+    })
+    .await
+}
+
+/// Runs `lookup` for [`LOOKUP_LIMIT`] at most. This is the limit that still
+/// holds when the database does not answer at all.
+async fn in_time(lookup: impl Future<Output = Result<bool, KeyError>>) -> Result<bool, KeyError> {
+    // Book ch. 17 (futures): `timeout` drops the lookup when the time is up,
+    // and gives an `Err` of its own around the lookup's `Result`.
+    tokio::time::timeout(LOOKUP_LIMIT, lookup)
+        .await
+        .unwrap_or(Err(KeyError::TimedOut))
+}
+
+async fn look_up(
     conn: &mut PgConnection,
     provider: Provider,
     user_id: &str,
@@ -148,6 +182,14 @@ mod tests {
     fn another_key_gives_another_mark() {
         let other = BanMarkKey([8; KEY_LEN]);
         assert_ne!(mark(&KEY, "github", "1"), mark(&other, "github", "1"));
+    }
+
+    #[tokio::test]
+    async fn a_lookup_without_an_answer_is_an_error() {
+        // `pending` never finishes, like a database that went silent.
+        let silent = in_time(std::future::pending());
+        let result = tokio::time::timeout(LOOKUP_LIMIT * 3, silent).await;
+        assert!(matches!(result, Ok(Err(KeyError::TimedOut))));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! whole-number scale; an insignia not earned yet is one grey silhouette.
 //!
 //! The same few pictures show again and again (the project screen, the
-//! account menu, every player card), so [`picture`] keeps each one it
+//! profile, every player card), so [`picture`] keeps each one it
 //! made in a small capped cache.
 
 use std::cell::RefCell;
