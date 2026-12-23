@@ -390,6 +390,7 @@ qualifier (above) is translated.
 | Nádia Barqueira | Nádia Barqueira | `Barqueira` is her nickname-surname |
 | Odete Disjuntor | Odete Disjuntor | `Disjuntor` is her nickname-surname |
 | Priya Raman | Priya Raman | Career |
+| Rosa Iturbe | Rosa Iturbe | Career |
 | Ruth Abernathy | Ruth Abernathy | Career |
 | Tobias Lindqvist | Tobias Lindqvist | Career |
 | Tomás | Tomás | |

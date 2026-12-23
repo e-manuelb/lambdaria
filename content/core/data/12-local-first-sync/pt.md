@@ -1,0 +1,275 @@
++++
+title = "Local-first e sincronização"
+npc = "Copista Baltazar Rascunho"
+hello = [
+  "Escrevo primeiro no meu caderno. O livrão espera o mensageiro.",
+  "O difícil não é escrever. É quando dois de nós escreveram ao mesmo tempo.",
+]
+after = "Guarde a cópia, envie as mudanças e combine como elas se juntam antes de se encontrarem."
+
+[techniques.write-local-first]
+name = "Escrever primeiro no aparelho"
+desc = "Salve a mudança no aparelho e na tela, e deixe a sincronização de fundo enviá-la."
+
+[techniques.resend-without-doubling]
+name = "Reenviar sem duplicar"
+desc = "Dê um id a cada mudança, para poder enviá-la de novo e aplicá-la uma vez."
+
+[techniques.merge-in-any-order]
+name = "Juntar em qualquer ordem"
+desc = "Escolha uma junção que dê o mesmo resultado em qualquer ordem e quantas vezes rodar."
+
+[techniques.let-the-server-decide]
+name = "O servidor decide"
+desc = "Mantenha no servidor as regras que abrangem todas as cópias, como limites e permissões."
++++
+
+# O aparelho tem a própria cópia
+
+- **Local-first**: o app lê e escreve num banco no aparelho, e um **motor de sincronização** leva as mudanças ao servidor.
+- A tela responde sem esperar a rede e funciona offline.
+- O preço: várias cópias que podem divergir por um tempo.
+
+## ideia.md
+
+```md
+# Primeiro o seu caderno
+- Um cache guarda uma cópia para ler mais rápido. A cópia local-first também **aceita escritas**.
+- A tela lê do banco local, como SQLite ou IndexedDB, e por isso não espera ida e volta na rede.
+- O **motor de sincronização** roda à parte da tela: envia as mudanças locais e busca as dos outros.
+- Compensa mais onde se edita muito e o sinal é ruim.
+- O servidor não some: ele guarda, compartilha e confere. Só deixa de estar no caminho de cada clique.
+```
+
+```notes
+3 = "O que o usuário vê é a cópia local, então bug de sync parece o app mudando de ideia."
+```
+
+```panel
+kind = "flow"
+title = "Uma mudança, passo a passo"
+steps = [
+  "salvar no aparelho",
+  "mostrar",
+  "guardar como pendente",
+  "enviar quando houver rede",
+  "limpar quando o servidor confirmar",
+]
+```
+
+## CaixaDeSaida.java
+
+```java
+import java.util.*;
+
+public class CaixaDeSaida {
+    public static void main(String[] args) {
+        var tela = new ArrayList<String>();
+        var pendentes = new ArrayDeque<String>();
+        var servidor = new ArrayList<String>();
+        for (var item : List.of("leite", "ovos")) {
+            tela.add(item);
+            pendentes.add(item);
+        }
+        System.out.println("offline: tela=" + tela + " servidor=" + servidor);
+        // a rede voltou
+        while (!pendentes.isEmpty()) {
+            servidor.add(pendentes.peek());
+            pendentes.remove();
+        }
+        System.out.println("online:  tela=" + tela + " servidor=" + servidor);
+    }
+}
+```
+
+```output
+offline: tela=[leite, ovos] servidor=[]
+online:  tela=[leite, ovos] servidor=[leite, ovos]
+```
+
+```notes
+10 = "A mudança aparece na hora e espera o envio."
+16 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
+## incidente-fila-sumiu.log
+
+{{quiz:c1-incident-1}}
+
+# Enviar as mudanças com segurança
+
+- Cada mudança tem um **id criado no aparelho**, então reenviar não repete o efeito.
+- O servidor numera as mudanças, e o aparelho pede o que veio depois do seu **cursor**.
+- Depois de buscar, as pendentes são aplicadas de novo por cima: **rebase**.
+
+## ideia.md
+
+```md
+# Enviar, buscar, aplicar de novo
+- A rede pode cair a qualquer momento, até depois de o servidor receber a mudança. Por isso o aparelho reenvia.
+- O servidor guarda os ids já aplicados e não aplica o mesmo duas vezes.
+- Envie **o que foi feito**, como "soma 2", e não só o valor final, para as mudanças de duas pessoas contarem.
+- Mostre a mudança antes de o servidor confirmar (atualização **otimista**).
+- Depois de um pull, parta do estado do servidor e aplique por cima as mudanças ainda pendentes.
+```
+
+```notes
+4 = "Um valor final esconde a intenção: dois aparelhos que põem 7 ficam com uma mudança só."
+```
+
+```panel
+kind = "table"
+title = "Dois jeitos de enviar"
+header = ["Envia", "Dois aparelhos somam 1 a 5"]
+rows = [
+  ["O valor novo (6)", "termina em 6"],
+  ["A operação (+1)", "termina em 7"],
+]
+```
+
+## Reaplicar.java
+
+```java
+import java.util.*;
+
+public class Reaplicar {
+    record Soma(String id, int valor) {}
+
+    static int tela(int confirmado, List<Soma> pendentes) {
+        for (var op : pendentes) confirmado += op.valor();
+        return confirmado;
+    }
+
+    public static void main(String[] args) {
+        var pendentes = new ArrayList<Soma>();
+        pendentes.add(new Soma("p1", 2));
+        pendentes.add(new Soma("p2", 1));
+        System.out.println("antes do pull:  " + tela(5, pendentes));
+        // pull: 5 + 4 de outro aparelho + p1, ja aplicada
+        var confirmadas = Set.of("p1");
+        pendentes.removeIf(op -> confirmadas.contains(op.id()));
+        System.out.println("depois do pull: " + tela(11, pendentes));
+    }
+}
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+7 = "A tela é o valor confirmado mais o que ainda está pendente."
+18 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+## incidente-buraco.log
+
+{{quiz:c2-incident-1}}
+
+# Quando duas cópias mudaram a mesma coisa
+
+- Decidir pela hora (**last write wins**) é simples e pode perder uma edição, como visto em Consistência e consenso.
+- Juntar campo a campo guarda edições em campos diferentes.
+- Um **CRDT** é feito para réplicas que receberam as mesmas mudanças ficarem iguais.
+
+## ideia.md
+
+```md
+# Juntar sem perguntar quem veio antes
+- Uma boa junção dá o mesmo resultado em qualquer ordem, e rodar de novo não muda nada.
+- Um **contador que só cresce**: cada réplica conta as próprias somas, e a junção fica com o maior número de cada réplica.
+- Um **conjunto com remoção** marca cada inclusão com uma etiqueta própria, e a remoção tira as etiquetas que viu.
+- Editores de texto usam CRDTs de sequência, que dão a cada caractere uma posição estável.
+- Um item removido costuma deixar uma **tumba** (tombstone), uma marca de que saiu, para cópias antigas não o trazerem de volta.
+```
+
+```notes
+2 = "Ordem e repetição não importam quando a junção é comutativa, associativa e idempotente."
+```
+
+```panel
+kind = "table"
+title = "Escolher a regra de conflito"
+header = ["Regra", "Serve para", "Perde"]
+rows = [
+  ["Last write wins", "um status, um ajuste", "a edição anterior"],
+  ["Campo a campo", "formulários, registros", "edições no mesmo campo"],
+  ["CRDT", "contadores, conjuntos, texto", "regras entre itens"],
+]
+```
+
+## Contador.java
+
+```java
+import java.util.*;
+
+public class Contador {
+    static Map<String, Integer> juntar(Map<String, Integer> a,
+                                       Map<String, Integer> b) {
+        var saida = new TreeMap<>(a);
+        b.forEach((replica, n) -> saida.merge(replica, n, Math::max));
+        return saida;
+    }
+
+    static int total(Map<String, Integer> contador) {
+        return contador.values().stream().mapToInt(n -> n).sum();
+    }
+
+    public static void main(String[] args) {
+        var celular = Map.of("celular", 3);
+        var notebook = Map.of("notebook", 2);
+        var uma = juntar(celular, notebook);
+        System.out.println(uma + " = " + total(uma));
+        var outra = juntar(uma, celular);
+        System.out.println(outra + " = " + total(outra));
+        System.out.println(juntar(notebook, celular).equals(uma));
+    }
+}
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+true
+```
+
+```notes
+7 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+20 = "Juntar o que já foi juntado não muda nada."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# O que o servidor ainda precisa decidir
+
+- Uma regra que precisa enxergar tudo, como a última vaga livre, não se decide no aparelho.
+- O servidor confere quem pode mudar o quê, a cada envio.
+- Aparelhos ficam desatualizados por muito tempo e guardam dados antigos.
+
+## ideia.md
+
+```md
+# Limites da cópia local
+- Dois aparelhos offline podem pegar a última vaga. Aceite como **pendente** e deixe o servidor confirmar.
+- O aparelho não é confiável: o servidor confere a permissão de cada mudança, não só no login.
+- Envie a cada aparelho apenas os dados que o usuário pode ver.
+- Versões antigas do app continuam enviando formatos antigos por meses.
+- Tumbas e o log de mudanças não podem crescer para sempre, então decida por quanto tempo ficam.
+```
+
+```panel
+kind = "list"
+title = "Pergunte antes de ir local-first"
+items = [
+  "Duas pessoas podem mudar isto ao mesmo tempo? O que deve acontecer?",
+  "Quais regras exigem ver todas as cópias?",
+  "Por quanto tempo um aparelho fica offline?",
+]
+```
+
+## incidente-prazo.log
+
+{{quiz:c4-incident-1}}

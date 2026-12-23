@@ -1,0 +1,275 @@
++++
+title = "Local-first and sync"
+npc = "Copyist Baltazar Rascunho"
+hello = [
+  "I write in my own book first. The great ledger can wait for the courier.",
+  "The hard part is not the writing. It is when two of us wrote at once.",
+]
+after = "Keep the copy, send the changes, and agree on how they join before they meet."
+
+[techniques.write-local-first]
+name = "Write locally first"
+desc = "Save the change on the device and on the screen, and let a background sync send it."
+
+[techniques.resend-without-doubling]
+name = "Resend without doubling"
+desc = "Give each change an id, so it can be sent again and applied once."
+
+[techniques.merge-in-any-order]
+name = "Merge in any order"
+desc = "Choose a merge that gives the same result whatever the order and however often it runs."
+
+[techniques.let-the-server-decide]
+name = "Let the server decide"
+desc = "Keep rules that span all copies, such as limits and permissions, on the server."
++++
+
+# The device has its own copy
+
+- **Local-first**: the app reads and writes a database on the device, and a **sync engine** carries changes to the server.
+- The screen answers without waiting for the network, and works offline.
+- The price: several copies that can differ for a while.
+
+## idea.md
+
+```md
+# Your own book first
+- A cache holds a copy to read faster. A local-first copy also **accepts writes**.
+- The screen reads from the local database, such as SQLite or IndexedDB, so it never waits for a round trip.
+- A **sync engine** runs apart from the screen: it sends local changes and fetches the others'.
+- It pays off most where people edit often and the signal is poor.
+- The server does not go away: it stores, shares and checks. It stops being on the path of every click.
+```
+
+```notes
+3 = "What the user sees is the local copy, so sync bugs look like the app changing its mind."
+```
+
+```panel
+kind = "flow"
+title = "A change, step by step"
+steps = [
+  "save locally",
+  "show it",
+  "keep it as pending",
+  "send when there is a network",
+  "clear it when the server confirms",
+]
+```
+
+## Outbox.java
+
+```java
+import java.util.*;
+
+public class Outbox {
+    public static void main(String[] args) {
+        var screen = new ArrayList<String>();
+        var pending = new ArrayDeque<String>();
+        var server = new ArrayList<String>();
+        for (var item : List.of("milk", "eggs")) {
+            screen.add(item);
+            pending.add(item);
+        }
+        System.out.println("offline: screen=" + screen + " server=" + server);
+        // the network is back
+        while (!pending.isEmpty()) {
+            server.add(pending.peek());
+            pending.remove();
+        }
+        System.out.println("online:  screen=" + screen + " server=" + server);
+    }
+}
+```
+
+```output
+offline: screen=[milk, eggs] server=[]
+online:  screen=[milk, eggs] server=[milk, eggs]
+```
+
+```notes
+10 = "The change is visible at once and waits to be sent."
+16 = "Forget a change only after the server has taken it."
+```
+
+## incidente-fila-sumiu.log
+
+{{quiz:c1-incident-1}}
+
+# Sending changes safely
+
+- Each change has an **id made on the device**, so a repeated send does not repeat the effect.
+- The server numbers the changes, and a device asks for what came after its **cursor**.
+- After fetching, pending changes are applied again on top: **rebase**.
+
+## idea.md
+
+```md
+# Send, fetch, apply again
+- The network can drop at any moment, even after the server got the change. So devices send again.
+- The server keeps the ids it has applied and does not apply one twice.
+- Send **what was done**, such as "add 2", not only the final value, so that two people's changes can both count.
+- Show a change before the server confirms it (**optimistic** update).
+- After a pull, start from the server's state and apply the still pending changes on top.
+```
+
+```notes
+4 = "A final value hides intent: two devices that both set it to 7 keep only one change."
+```
+
+```panel
+kind = "table"
+title = "Two ways to send"
+header = ["Send", "Two devices add 1 to 5"]
+rows = [
+  ["The new value (6)", "ends at 6"],
+  ["The operation (+1)", "ends at 7"],
+]
+```
+
+## Rebase.java
+
+```java
+import java.util.*;
+
+public class Rebase {
+    record Add(String id, int amount) {}
+
+    static int screen(int confirmed, List<Add> pending) {
+        for (var op : pending) confirmed += op.amount();
+        return confirmed;
+    }
+
+    public static void main(String[] args) {
+        var pending = new ArrayList<Add>();
+        pending.add(new Add("p1", 2));
+        pending.add(new Add("p2", 1));
+        System.out.println("before pull: " + screen(5, pending));
+        // pull: 5 + 4 from another device + p1, already applied
+        var acknowledged = Set.of("p1");
+        pending.removeIf(op -> acknowledged.contains(op.id()));
+        System.out.println("after pull:  " + screen(11, pending));
+    }
+}
+```
+
+```output
+before pull: 8
+after pull:  12
+```
+
+```notes
+7 = "The screen is the confirmed value plus what is still pending."
+18 = "Changes the server already holds leave the pending list."
+```
+
+## incidente-buraco.log
+
+{{quiz:c2-incident-1}}
+
+# When two copies changed the same thing
+
+- Deciding by time (**last write wins**) is simple and can drop an edit, as seen in Consistency and consensus.
+- Merging field by field keeps edits that touch different fields.
+- A **CRDT** is built so that replicas that got the same changes end up equal.
+
+## idea.md
+
+```md
+# Join without asking who was first
+- A good merge gives the same result in any order, and running it again changes nothing.
+- A **grow-only counter**: each replica counts its own additions, and merging keeps the highest number per replica.
+- A **set with removals** marks each addition with its own tag, and a removal drops the tags it has seen.
+- Text editors use sequence CRDTs, which give every character a stable position.
+- A removed item often leaves a **tombstone**, a mark saying it was removed, so old copies do not bring it back.
+```
+
+```notes
+2 = "Order and repetition do not matter when merge is commutative, associative and idempotent."
+```
+
+```panel
+kind = "table"
+title = "Choosing a conflict rule"
+header = ["Rule", "Good for", "Loses"]
+rows = [
+  ["Last write wins", "a status, a setting", "the earlier edit"],
+  ["Field by field", "forms, records", "edits to one field"],
+  ["CRDT", "counters, sets, text", "rules across items"],
+]
+```
+
+## Counter.java
+
+```java
+import java.util.*;
+
+public class Counter {
+    static Map<String, Integer> merge(Map<String, Integer> a,
+                                      Map<String, Integer> b) {
+        var out = new TreeMap<>(a);
+        b.forEach((replica, n) -> out.merge(replica, n, Math::max));
+        return out;
+    }
+
+    static int total(Map<String, Integer> counter) {
+        return counter.values().stream().mapToInt(n -> n).sum();
+    }
+
+    public static void main(String[] args) {
+        var phone = Map.of("phone", 3);
+        var laptop = Map.of("laptop", 2);
+        var once = merge(phone, laptop);
+        System.out.println(once + " = " + total(once));
+        var again = merge(once, phone);
+        System.out.println(again + " = " + total(again));
+        System.out.println(merge(laptop, phone).equals(once));
+    }
+}
+```
+
+```output
+{laptop=2, phone=3} = 5
+{laptop=2, phone=3} = 5
+true
+```
+
+```notes
+7 = "Each replica only raises its own number, so the highest one is the newest."
+20 = "Merging what was already merged changes nothing."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# What the server must still decide
+
+- A rule that needs to see everything, such as the last free seat, cannot be decided on a device.
+- The server checks who may change what, on every push.
+- Devices stay old for a long time, and keep old data.
+
+## idea.md
+
+```md
+# Limits of the local copy
+- Two offline devices can both take the last seat. Accept it as **pending** and let the server confirm.
+- A device is not trusted: the server checks permission for each change, not just once at sign-in.
+- Send a device only the data its user may see.
+- Old app versions keep sending old shapes of data for months.
+- Tombstones and the change log cannot grow forever, so decide how long they are kept.
+```
+
+```panel
+kind = "list"
+title = "Ask before going local-first"
+items = [
+  "Can two people change this at once, and what should happen?",
+  "Which rules need every copy to be seen?",
+  "How long can a device stay offline?",
+]
+```
+
+## incidente-prazo.log
+
+{{quiz:c4-incident-1}}
