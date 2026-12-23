@@ -1687,7 +1687,7 @@ rows = [
 T1 lê **A**. T2 troca A por B e depois de volta para A. O `compareExchange` de T1 vê A e passa.
 Num contador não faz mal: 5 é 5.
 Numa lista de vagas reaproveitadas, "a cabeça ainda é a vaga 7" não diz para onde a vaga 7 aponta agora.
-Conserto: um **carimbo de versão** que só cresce, junto do valor numa posição de `BigInt64Array` e comparados juntos.
+Conserto: um **carimbo de versão** que só cresce, guardado com o valor numa posição de `BigInt64Array`; os dois são comparados juntos.
 A saída segura usual é não fazer lock-free na mão: deixe uma thread ser dona da estrutura.
 ```
 
