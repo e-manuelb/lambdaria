@@ -130,7 +130,7 @@ cheia 7
 27 = "O turbofish nomeia o tipo que `collect` monta, já que nada mais diz."
 ```
 
-## incidente-porta-estoura.log
+## incidente-temperatura.log
 
 {{quiz:c1-incident-1}}
 
