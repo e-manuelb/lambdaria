@@ -5,7 +5,7 @@
 //! game, the entry screen or the first-login card shows over the darkened
 //! plaza (`ui/`), as `GET /me` decides. Over the game: a player's card, a
 //! chat line's menu, the report dialog and their notices (M2 Task 17), and
-//! for an account, the account menu (M2 Task 18). The privacy policy and
+//! for an account, its profile (M4.6 Task 10). The privacy policy and
 //! the terms open over everything from their `#privacy` and `#terms` links.
 
 use std::rc::Rc;
@@ -2083,7 +2083,7 @@ pub fn App() -> impl IntoView {
         }
     };
     // Esc closes the legal page first; otherwise the card, the menu, the
-    // dialog and the account menu (or its question).
+    // dialog and the profile (or its delete question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
             // L opens the catalog while playing with nothing else open.

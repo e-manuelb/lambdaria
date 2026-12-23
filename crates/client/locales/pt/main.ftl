@@ -181,7 +181,7 @@ card-block = Bloquear
 card-unblock = Desbloquear
 card-report = Denunciar
 
-# The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
+# The account button on the HUD (M2 Task 18),
 # the profile and its tabs (M4.6 Task 10), and the question before
 # deleting the account. The texts never say the player's gender.
 account-open = Abrir sua conta
