@@ -23,8 +23,8 @@ desc = "Ao achar uma repetição, só pule o início se ela está dentro da jane
 # O mapa que lembra
 
 - "Já vi?" é um conjunto; "quantas vezes?" é um mapa de chave para contagem. Uma consulta O(1) troca o laço.
-- Anagramas: a chave é a contagem das 26 letras, (no Java, em String, não int[]).
-- Alfabeto pequeno: int[26]; Unicode: HashMap.
+- Anagramas: a chave é a contagem das 26 letras (no Java, em String, não int[]).
+- Alfabeto pequeno: um array de 26 contadores; Unicode: um mapa.
 - Java: compare Integer com equals, não ==.
 
 ## ideia.md
@@ -214,7 +214,7 @@ header = ["Estrutura", "Quando", "Custo escondido"]
 rows = [
   ["`int[26]`", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
   ["`int[128]`", "ASCII", "igual, com mais espaço"],
-  ["`HashMap`", "Unicode, qualquer chave", "hash, boxing, nós no heap"],
+  ["mapa hash", "Unicode, qualquer chave", "hash, nós no heap; no Java, boxing"],
 ]
 ```
 

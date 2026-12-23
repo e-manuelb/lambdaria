@@ -23,8 +23,8 @@ desc = "When you find a repeat, only jump the start if it is inside the current 
 # The map that remembers
 
 - "Seen it?" is a set; "how many times?" is a map from key to count. An O(1) lookup replaces the loop.
-- Anagrams: the key is the count of the 26 letters, (in Java, as a String, not int[]).
-- Small alphabet: int[26]; Unicode: HashMap.
+- Anagrams: the key is the count of the 26 letters (in Java, as a String, not int[]).
+- Small alphabet: an array of 26 counters; Unicode: a map.
 - Java: compare Integer counts with equals, not ==.
 
 ## ideia.md
@@ -214,7 +214,7 @@ header = ["Structure", "When", "Hidden cost"]
 rows = [
   ["`int[26]`", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
   ["`int[128]`", "ASCII", "same, with more space"],
-  ["`HashMap`", "Unicode, any key", "hash, boxing, heap nodes"],
+  ["hash map", "Unicode, any key", "hash, heap nodes; Java boxes too"],
 ]
 ```
 
