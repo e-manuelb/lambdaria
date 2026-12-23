@@ -47,6 +47,11 @@ track = "js-ts"
 name = "primeiro_byte.ts"
 command = "node primeiro_byte.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "primeiro_byte.kt"
+command = "kotlinc primeiro_byte.kt -include-runtime -d primeiro_byte.jar && java -jar primeiro_byte.jar"
+
 [[chapters.files]]
 name = "incidente-regiao.log"
 role = "incident"
@@ -86,6 +91,11 @@ command = "go run recusa.go"
 track = "js-ts"
 name = "recusa.ts"
 command = "node recusa.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "recusa.kt"
+command = "kotlinc recusa.kt -include-runtime -d recusa.jar && java -jar recusa.jar"
 
 [[chapters.files]]
 name = "incidente-deploy.log"
@@ -133,6 +143,11 @@ track = "js-ts"
 name = "conexoes.ts"
 command = "node conexoes.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "conexoes.kt"
+command = "kotlinc conexoes.kt -include-runtime -d conexoes.jar && java -jar conexoes.jar"
+
 [[chapters]]
 index = 4
 
@@ -168,6 +183,11 @@ command = "go run cliente_http.go"
 track = "js-ts"
 name = "cliente_http.ts"
 command = "node cliente_http.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cliente_http.kt"
+command = "kotlinc cliente_http.kt -include-runtime -d cliente_http.jar && java -jar cliente_http.jar"
 
 [[chapters.files]]
 name = "incidente-2.log"

@@ -9,7 +9,7 @@ after = "Bench for the weld, dock for the fit. Each test in its place."
 
 [techniques.real-database]
 name = "Real database in the test"
-desc = "Native SQL and migrations tested on the production PostgreSQL, not H2."
+desc = "Native SQL and migrations tested on the production PostgreSQL, not on an in-memory stand-in (H2, SQLite)."
 
 [techniques.flush-in-test]
 name = "Flush before the assert"
@@ -17,12 +17,12 @@ desc = "In a transactional test, call flush so the INSERT reaches the database; 
 
 [techniques.await-condition]
 name = "Wait for the condition, don't sleep"
-desc = "For anything asynchronous, wait for the condition with a timeout (Awaitility) instead of Thread.sleep."
+desc = "For anything asynchronous, wait for the condition with a timeout (Awaitility in Java) instead of a fixed sleep (Thread.sleep, time.sleep)."
 +++
 
 # The cheapest test that catches the bug
 
-- Unit proves the rule, integration the fit with Spring and the database, end to end the flow seen from outside.
+- Unit proves the rule, integration the fit with the framework and the database, end to end the flow from outside.
 - Higher up, a test catches more kinds of bugs but is slower and only points at the symptom.
 - I ask what the cheapest test is that would catch this bug.
 - No test catches production configuration; the smoke test after the deploy and the alert do.
@@ -31,11 +31,11 @@ desc = "For anything asynchronous, wait for the condition with a timeout (Awaiti
 
 ```md
 # Brake on the bench, car on the track
-- **Unit**: one class, no Spring, doubles at the edges.
-- **Slice** (`@WebMvcTest`, `@DataJpaTest`): one layer of Spring.
-- **Integration** (`@SpringBootTest` + real database): the fit of everything.
+- **Unit**: one class, no framework, doubles at the edges.
+- **Slice** (in Spring, `@WebMvcTest` or `@DataJpaTest`): one layer.
+- **Integration** (real database; in Spring, `@SpringBootTest`): the fit of everything.
 - **End to end**: app running, called over **HTTP** (Hypertext Transfer Protocol).
-Higher up: more bugs caught, slower, less precise diagnosis. Ask: **what is the cheapest test that would catch this bug?**
+Ask: **what is the cheapest test that would catch this bug?**
 ```
 
 ```notes
@@ -46,15 +46,15 @@ Higher up: more bugs caught, slower, less precise diagnosis. Ask: **what is the 
 ```panel
 kind = "table"
 title = "Who catches each bug first"
-caption = "Measured on the page: unit ~0.01 s; whole context ~1 s + container ~0.7 s."
+caption = "Measured on the page, in Java: unit ~0.01 s; whole app (context, in Spring) ~1 s + container ~0.7 s."
 header = ["Bug", "Cheapest layer", "Why"]
 rows = [
   ["North shipping with the South table", "unit", "it's a pure rule"],
-  ["The `totalAmount` field became `total` in the **JSON** (JavaScript Object Notation)", "web slice", "only whoever goes through Jackson sees the JSON"],
-  ["Refund accepts a call without a token", "web slice with security imported", "the filter belongs to the web layer"],
+  ["The `totalAmount` field became `total` in the **JSON** (JavaScript Object Notation)", "web layer test", "only whoever goes through the serializer (Jackson, Pydantic) sees the JSON"],
+  ["Refund accepts a call without a token", "web layer test, security on", "the filter belongs to the web layer"],
   ["Native `ON CONFLICT` query without a unique index", "integration with PostgreSQL", "the real engine refuses it"],
-  ["`REQUIRES_NEW` audit lost to self-invocation", "integration", "with a mock there is no proxy"],
-  ["Wrong gateway URL only in `application-prod.yml`", "none", "smoke test after the deploy"],
+  ["Spring: `REQUIRES_NEW` audit lost to self-invocation", "integration", "with a mock there is no proxy"],
+  ["Wrong gateway URL only in production config (`application-prod.yml`, `.env`)", "none", "smoke test after the deploy"],
 ]
 ```
 
@@ -64,24 +64,24 @@ rows = [
 
 # Unit: double at the edge, assert on the result
 
-- Unit is arrange, act, assert, no Spring; JUnit 5 creates a new instance of the class per test.
+- Unit is arrange, act, assert, without starting the framework; each test in a class gets a new instance.
 - A stub returns a ready answer, a mock also records the calls, a fake is a lightweight implementation that works.
-- A mock without a script returns null, 0 or false, and the error shows up far from the cause.
-- I mock at the edges and check result and state; verify on an internal call breaks on every refactoring.
+- A double without a script returns an unagreed default (null, 0 or false in Mockito; another Mock in Python), and the error shows far from the cause.
+- I mock at the edges and check result and state; verifying an internal call breaks on every refactoring.
 
 ## ideia.md
 
 ```md
 # The double falls the agreed way
 - Unit test: arrange (set up), act (execute), assert (check).
-- JUnit 5: new instance per method, order not guaranteed.
-- Mockito: `when/thenReturn` and `verify`; no script, default value.
+- JUnit 5 (order not guaranteed) and pytest: new instance per method.
+- Mockito: `when/thenReturn`, `verify`. `unittest.mock`: `return_value`, `assert_called_once_with`. No script, default value.
 - Mock at the edges (gateway, queue, e-mail); assert on result and state.
 - Don't mock what isn't yours: wrap the library in your own interface and prove the adapter with integration.
 ```
 
 ```notes
-3 = "So an ordinary field never leaks between tests; only static does, and then the result depends on order."
+3 = "So an ordinary field never leaks between tests; what belongs to the class does (`static` in Java), as do module globals in Python, and then order matters."
 ```
 
 ```panel
@@ -91,8 +91,8 @@ caption = "State against behavior: Fowler, \"Mocks Aren't Stubs\"."
 header = ["Double", "What it does", "The test checks"]
 rows = [
   ["Stub", "returns a ready answer", "the result"],
-  ["Mock", "returns an answer and records the calls", "the calls, with `verify`"],
-  ["Fake", "lightweight implementation that works (a repository in a `HashMap`)", "the final state"],
+  ["Mock", "returns an answer and records the calls", "the calls made (`verify`, `assert_called_…`)"],
+  ["Fake", "lightweight implementation that works (an in-memory repository: a `HashMap`, a `dict`)", "the final state"],
 ]
 ```
 
@@ -153,6 +153,51 @@ FAIL  forgotten script: expected AUT-1, got null
 ```notes
 15 = "It's what Mockito does without when(...): it returns null, 0, false or an empty collection."
 39 = "The double returned null and the service passed it on: the error shows only in the assert. With MockitoExtension (strict), an unused stub fails the test: UnnecessaryStubbingException."
+```
+
+```python name=test_bench.py
+from collections.abc import Callable
+
+Authorize = Callable[[int], str | None]
+
+
+def charge(authorize: Authorize, cents: int) -> str | None:
+    if cents <= 0:
+        raise ValueError("amount <= 0")
+    return authorize(cents)
+
+
+def test_authorizes_1990():
+    stub = {1990: "AUT-7"}.get  # answers only what was agreed
+    assert charge(stub, 1990) == "AUT-7"
+
+
+def test_forgotten_script():
+    stub = {}.get
+    receipt = charge(stub, 500)
+    assert receipt == "AUT-1"
+```
+
+```output
+.F                                                                       [100%]
+=================================== FAILURES ===================================
+____________________________ test_forgotten_script _____________________________
+
+    def test_forgotten_script():
+        stub = {}.get
+        receipt = charge(stub, 500)
+>       assert receipt == "AUT-1"
+E       AssertionError: assert None == 'AUT-1'
+
+test_bench.py:20: AssertionError
+=========================== short test summary info ============================
+FAILED test_bench.py::test_forgotten_script - AssertionError: assert None == ...
+1 failed, 1 passed in 0.00s
+```
+
+```notes
+13 = "A missing key gives `None`. `Mock()` would give another `Mock`; `create_autospec` refuses methods that don't exist."
+20 = "The charge passed `None` on: the error shows only in the assert."
 ```
 
 ```go name=bench_test.go
@@ -313,6 +358,96 @@ red: duplicate key value violates unique constraint
 
 {{quiz:c3-incident-1}}
 
+# Integration: a real database, a real transaction {track=python}
+
+- A slice tests one layer: `TestClient` proves route and JSON; the repository test, query and migration.
+- SQLite is not PostgreSQL: types, locks and constraint errors are proven only on the real one.
+- SQLAlchemy holds the SQL until a flush, which a commit or a query triggers; I call flush before the assert.
+- A repository test runs the real query and mapping, not a double.
+
+## ideia.md
+
+```md
+# Dress rehearsal on the real stage
+- `TestClient`: the route, in the same process, no port opened.
+- `app.dependency_overrides` swaps dependencies for doubles.
+- Repository: a `Session` rolled back at the end.
+- **Testcontainers** starts production's PostgreSQL.
+- A fixture's `scope` sets how long what it builds lives; the default is `function`.
+SQLite is rehearsing in a classroom.
+```
+
+```notes
+4 = "Bind the Session to a connection in an open transaction; if the code commits, add `join_transaction_mode=\"create_savepoint\"`."
+```
+
+```panel
+kind = "table"
+title = "What SQLite doesn't prove"
+header = ["Feature", "In SQLite", "In PostgreSQL"]
+rows = [
+  ["Non-numeric text in an integer column", "accepted (table without `STRICT`)", "refused"],
+  ["`FOR UPDATE SKIP LOCKED`", "SQLAlchemy drops the clause", "locks the rows"],
+]
+```
+
+## delayed_write.py
+
+```python
+import os
+
+from sqlalchemy import create_engine
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session
+from sqlalchemy.orm import mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class PixKey(Base):
+    __tablename__ = "pix_key"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    value: Mapped[str] = mapped_column(unique=True)
+
+
+def add_twice(session: Session) -> None:
+    session.add(PixKey(value="ana@example.com"))
+    session.add(PixKey(value="ana@example.com"))
+
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+
+with Session(engine) as session:
+    add_twice(session)
+    session.rollback()  # how a rolled-back test ends
+    print("green: passed (false positive)")
+
+with Session(engine) as session:
+    add_twice(session)
+    try:
+        session.flush()
+    except DBAPIError as error:
+        print("red:", error.orig.args[0]["M"])
+```
+
+```output
+green: passed (false positive)
+red: duplicate key value violates unique constraint "pix_key_value_key"
+```
+
+```notes
+16 = "Only an `INSERT` in the database exercises unique."
+29 = "Rollback before the `INSERT`: the constraint never runs."
+35 = "Flush sends the `INSERT`; rollback still cleans up."
+```
+
+## incidente-lazy.log
+
+{{quiz:c3-incident-2}}
+
 # Integration: a real database, a real transaction {track=go}
 
 - A handler gets httptest and a fake store; a repository gets a real database.
@@ -451,6 +586,48 @@ steps = [
 
 {{quiz:c4-incident-1}}
 
+# End to end without a flaky test {track=python}
+
+- End to end is the app served by uvicorn on a real port, called with httpx: real HTTP, one test per critical flow.
+- `TestClient` calls the app in the same process: there is no server and no port.
+- For anything asynchronous, I wait for the condition with a deadline, never a fixed `time.sleep`.
+- A flaky test is a bug: quarantine, a ticket with an owner, and a hunt for the usual causes.
+
+## ideia.md
+
+```md
+# The mystery shopper
+- A fixture starts uvicorn on a free port, in another process or thread, and hands the tests the base URL.
+- httpx: send the request and check status, the `Location` header and the body.
+- `TestClient` starts no server. The app's startup and shutdown (lifespan) run only inside `with TestClient(app)`.
+- Few, only critical flows. The cousin is the smoke test, in the real environment, after the deploy.
+- An asynchronous effect (queue, Kafka) has no exact time: a fixed wait is sometimes too short, sometimes too long. Wait for the condition, with a ceiling.
+- A flaky test is a bug, not bad luck: rerun teaches the team to ignore red. Take it out of the blocking pipeline (quarantine), give it an owner and find the cause: shared state, real clock, sleep.
+```
+
+```notes
+4 = "In a test that only uses `TestClient`, calling localhost:8000 with httpx gives `ConnectError`: nobody is listening."
+```
+
+```panel
+kind = "flow"
+title = "The flow in test_orders_api.py"
+steps = [
+  "POST /orders",
+  "201",
+  "GET /orders/{id}",
+  "200",
+]
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-2}}
+
+## incidente-relogio.log
+
+{{quiz:c4-incident-2}}
+
 # End to end without a flaky test {track=go}
 
 - End to end builds the whole router, serves it with httptest.NewServer and calls it with a real client: one test per critical flow.
@@ -566,6 +743,41 @@ byType=true
 12 = "Exact comparison turns a normal price change into a red build."
 ```
 
+```python name=matchers.py
+def broken(want: dict, got: dict, by_type: bool) -> list[str]:
+    out = []
+    for field, example in want.items():
+        value = got.get(field)
+        ok = (type(value) is type(example) if by_type
+              else value == example)
+        if not ok:
+            out.append(field)
+    return out
+
+
+want = {"price": 12.5, "days": 3}
+dearer = {"price": 19.9, "days": 3, "carrier": "Sul"}
+renamed = {"price": 12.5, "eta": 3}
+for by_type in (False, True):
+    print(f"by_type={by_type}")
+    print("  dearer:", broken(want, dearer, by_type))
+    print("  renamed:", broken(want, renamed, by_type))
+```
+
+```output
+by_type=False
+  dearer: ['price']
+  renamed: ['days']
+by_type=True
+  dearer: []
+  renamed: ['days']
+```
+
+```notes
+3 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
+6 = "Exact comparison turns a normal price change into a red build."
+```
+
 ```go name=matchers.go
 package main
 
@@ -660,8 +872,8 @@ steps = [
 
 # Going deeper: what the interviewer digs into
 
-- Slow suite: I count how many contexts start; each combination of @MockitoBean, property or profile is a new context.
-- With RANDOM_PORT the server writes on another thread and transaction: the test's rollback doesn't reach it, so I clean up separately.
+- Slow suite: I count how often the app starts for the tests (in Spring, each combination of @MockitoBean, property or profile is a new context).
+- A real server (in Spring, RANDOM_PORT) writes in another thread and transaction: the test's rollback doesn't reach it, so I clean up separately.
 - Between two teams, a contract test catches the API break before the merge.
 
 ## incidente-suite.log

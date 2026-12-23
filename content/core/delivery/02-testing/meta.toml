@@ -40,6 +40,12 @@ lang = "java"
 command = "java Bancada.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "test_bancada.py"
+command = "python3 -m pytest -q test_bancada.py"
+deps = ["pytest"]
+
+[[chapters.files.variants]]
 track = "go"
 name = "bancada_test.go"
 command = "go test -v bancada_test.go"
@@ -70,6 +76,27 @@ name = "incidente-lazy.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "escrita_atrasada.py"
+role = "example"
+lang = "python"
+command = "python3 escrita_atrasada.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "incidente-lazy.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
 
 [[chapters.variants]]
 track = "go"
@@ -113,6 +140,26 @@ lang = "log"
 slot = "c4-incident-1"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-relogio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -145,6 +192,11 @@ name = "Comparadores.java"
 role = "example"
 lang = "java"
 command = "java Comparadores.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "comparadores.py"
+command = "python3 comparadores.py"
 
 [[chapters.files.variants]]
 track = "go"

@@ -200,12 +200,12 @@ main.landing .place:not(.trouble) {
   }
 }
 /* A computer with the chat open: in the middle of what is right of its panel
-   (12 + 340 px, plus a gap), so a notice never covers it. */
+   (6 + 358 px, plus a gap), so a notice never covers it. */
 @media (min-width: 700px) {
   main.chat-on .toast,
   main.chat-on .tsts {
-    left: calc((362px + env(safe-area-inset-left, 0px) + 100vw - 12px) / 2);
-    max-width: min(440px, calc(100vw - 374px - env(safe-area-inset-left, 0px)));
+    left: calc((374px + env(safe-area-inset-left, 0px) + 100vw - 12px) / 2);
+    max-width: min(440px, calc(100vw - 386px - env(safe-area-inset-left, 0px)));
   }
 }
 @media (max-width: 699px) {

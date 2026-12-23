@@ -19,7 +19,7 @@ desc = "Mutante sobrevivente pede um teste com assert no valor exato da regra: R
 # Propriedade em vez de exemplo
 
 - O teste por exemplo confere o caso em que pensei; a propriedade diz o que vale para qualquer entrada válida.
-- A ferramenta gera muitas entradas, com bordas como 0 e 1, e encolhe a falha até o menor caso que ainda falha.
+- A ferramenta gera muitas entradas, com bordas como 0 e 1, e encolhe a falha ao menor caso que ainda falha.
 - Depois de corrigir, o caso encolhido vira um teste por exemplo fixo: outra semente pode não sortear esse caso.
 
 ## ideia.md
@@ -28,9 +28,9 @@ desc = "Mutante sobrevivente pede um teste com assert no valor exato da regra: R
 # Propriedade em vez de exemplo
 - **Exemplo**: testa o caso em que você pensou. O bug mora no outro.
 - **Propriedade**: diz o que vale para toda entrada válida. A soma das partes é o total, nenhuma é negativa.
-- A ferramenta gera muitas entradas, 1000 por padrão, com bordas como 0, 1 e o máximo.
+- A ferramenta gera muitas entradas (1000 no jqwik, 100 no Hypothesis), com bordas como 0, 1 e o máximo.
 - Quando uma falha, ela **encolhe** a entrada até o menor caso que ainda falha.
-- A **semente** do sorteio reproduz a falha. Outra semente pode não sortear o mesmo caso: por isso o caso encolhido, depois de corrigido, vira teste de exemplo fixo.
+- A **semente** do sorteio reproduz a falha. Outra semente pode não sorteá-lo: o caso encolhido, corrigido, vira teste fixo.
 ```
 
 ```notes
@@ -39,12 +39,14 @@ desc = "Mutante sobrevivente pede um teste com assert no valor exato da regra: R
 
 ```panel
 kind = "list"
-title = "Em jqwik"
-caption = "Roda no JUnit 5; 1000 tentativas por padrão."
+title = "Em jqwik e Hypothesis"
+caption = "jqwik: JUnit 5, 1000; Hypothesis: pytest, 100."
 items = [
   "`@Property`",
   "`@ForAll @LongRange(min = 0, max = 1_000_000) long total`",
   "`@ForAll @IntRange(min = 1, max = 12) int n`",
+  "`@given(st.integers(0,1_000_000),` `st.integers(1,12))`",
+  "`@example(2,4)`",
 ]
 ```
 
@@ -114,6 +116,64 @@ encolhido: 2 em 4 = [1, 1, 1, -1]
 31 = "Tenta entradas menores e fica com a primeira que ainda falha."
 ```
 
+```python name=propriedade.py
+import random
+
+
+# com bug: arredonda e joga a sobra na última
+def dividir(total: int, n: int) -> list[int]:
+    parte = round(total / n)
+    partes = [parte] * n
+    partes[-1] = total - parte * (n - 1)
+    return partes
+
+
+# vale para QUALQUER entrada válida
+def vale(total: int, n: int) -> bool:
+    p = dividir(total, n)
+    return sum(p) == total and min(p) >= 0 and max(p) - min(p) <= 1
+
+
+def encolher(total: int, n: int) -> tuple[int, int]:
+    # encolher enquanto o menor ainda falha
+    while True:
+        menores = (m for m in range(total) if not vale(m, n))
+        m = next(menores, None)
+        if m is not None:
+            total = m
+        elif n > 1 and not vale(total, n - 1):
+            n -= 1
+        else:
+            return total, n
+
+
+print("exemplo 1000 em 4:", dividir(1000, 4))
+rnd = random.Random(7)
+for i in range(1, 1001):
+    total = rnd.randrange(1_000_000)
+    n = rnd.randint(1, 12)
+    if not vale(total, n):
+        print(f"tentativa {i}: falhou com {total} em {n}")
+        total, n = encolher(total, n)
+        print(f"encolhido: {total} em {n} = {dividir(total, n)}")
+        break
+else:
+    print("1000 entradas, tudo vale")
+```
+
+```output
+exemplo 1000 em 4: [250, 250, 250, 250]
+tentativa 2: falhou com 414002 em 11
+encolhido: 2 em 4 = [0, 0, 0, 2]
+```
+
+```notes
+6 = "O `round` do Python leva o meio para o número par: com 2 em 4 a parte é `round(0.5)` = 0 e a última fica 2."
+15 = "Três propriedades, nenhum valor esperado fixo: soma igual ao total, nenhuma negativa, diferença de no máximo 1."
+32 = "Semente fixa: a mesma falha se repete. Já o Hypothesis guarda o exemplo que falhou e o roda de novo."
+21 = "Tenta entradas menores e fica com a primeira que ainda falha."
+```
+
 ## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
@@ -122,7 +182,7 @@ encolhido: 2 em 4 = [1, 1, 1, -1]
 
 - Propriedade vale onde a lógica é pura e a regra é clara: dinheiro, parsers, serialização, máquinas de estado.
 - Nunca reimplemento a função no teste, nem comparo o resultado com ele mesmo: passa com qualquer bug.
-- A ida e volta do JSON pega campo esquecido, fuso, escala de BigDecimal e Unicode.
+- A ida e volta do JSON pega campo esquecido, fuso, escala de `BigDecimal` ou `Decimal` e Unicode.
 
 ## ideia.md
 
@@ -143,7 +203,7 @@ rows = [
   ["ida e volta", "ler o JSON (JavaScript Object Notation, Notação de Objetos JavaScript) escrito devolve o DTO (Data Transfer Object, Objeto de Transferência de Dados) original"],
   ["oráculo", "a versão otimizada dá o mesmo que a antiga, lenta e certa; apague a antiga depois do deploy"],
   ["idempotência", "processar a mesma mensagem duas vezes dá o mesmo saldo"],
-  ["determinismo", "a mesma entrada dá a mesma saída: pega relógio, ordem de HashMap, estado compartilhado"],
+  ["determinismo", "a mesma entrada dá a mesma saída: pega relógio, ordem de HashMap ou de set, estado compartilhado"],
 ]
 ```
 
@@ -168,7 +228,7 @@ rows = [
 - **Cobertura** diz que a linha rodou. Não diz que um assert conferiu o resultado.
 - **Mutação** é soltar fumaça perto do detector e ver se ele apita: a ferramenta planta um bug pequeno e roda a suíte.
 - Mutante **morto**: algum teste pegou. **Sobrevivente**: a linha e a mudança que ninguém verifica.
-- No Java, o **PIT** (pitest) muta o bytecode e roda só os testes que cobrem a linha mutada.
+- No Java, o **PIT** (pitest) muta o bytecode e roda só os testes que cobrem a linha mutada. No Python, o **mutmut** muta o código-fonte e roda os testes que usam a função mutada.
 ```
 
 ```notes
@@ -182,9 +242,9 @@ header = ["Mutador", "O que troca"]
 rows = [
   ["fronteira", "`<` por `<=` e o inverso"],
   ["matemática", "`*` por `/`, `+` por `-`"],
-  ["condição negada", "`if (x)` vira `if (!x)`"],
-  ["retorno", "o retorno vira vazio ou 0"],
-  ["chamada removida", "a chamada some"],
+  ["condição negada (PIT)", "`if (x)` vira `if (!x)`"],
+  ["retorno (PIT)", "o retorno vira vazio ou 0"],
+  ["chamada removida (PIT)", "a chamada some"],
 ]
 ```
 
@@ -276,6 +336,77 @@ suíte forte
 30 = "Pré-condição do PIT: todos os testes passam no código original. Se algum falhar, não há o que comparar."
 ```
 
+```python name=mutacao.py
+# k = 0 é o original; 1 a 4 mudam um ponto só
+def tarifa(k: int):
+    def calcular(v: int) -> int:
+        if v < 0 if k == 1 else v <= 0:
+            raise ValueError("valor inválido")
+        if v < 10_000 if k == 2 else v <= 10_000:
+            return 0
+        x = v * (3 if k == 3 else 2) // 100
+        return x if k == 4 else min(500, x)
+
+    return calcular
+
+
+def rejeita_zero(f) -> bool:
+    try:
+        f(0)
+    except ValueError:
+        return True
+    return False
+
+
+def rodar(titulo: str, testes: dict) -> None:
+    for nome, ok in testes.items():
+        if not ok(tarifa(0)):
+            raise AssertionError(nome)
+    mortos = 0
+    print(titulo)
+    mutantes = ["v < 0", "v < 10_000", "v * 3", "sem min()"]
+    for k, mutante in enumerate(mutantes, start=1):
+        matam = (n for n, ok in testes.items() if not ok(tarifa(k)))
+        matou = next(matam, None)
+        mortos += matou is not None
+        fim = f"MORTO por {matou}" if matou else "SOBREVIVEU"
+        print(f"  {mutante}: {fim}")
+    print(f"  mortos: {mortos}/4")
+
+
+fraca = {
+    "R$ 50": lambda f: f(5_000) == 0,
+    "R$ 200": lambda f: f(20_000) == 400,
+}
+forte = fraca | {
+    "R$ 100,00": lambda f: f(10_000) == 0,
+    "teto": lambda f: f(100_000) == 500,
+    "zero": rejeita_zero,
+}
+rodar("suíte fraca", fraca)
+rodar("suíte forte", forte)
+```
+
+```output
+suíte fraca
+  v < 0: SOBREVIVEU
+  v < 10_000: SOBREVIVEU
+  v * 3: MORTO por R$ 200
+  sem min(): SOBREVIVEU
+  mortos: 1/4
+suíte forte
+  v < 0: MORTO por zero
+  v < 10_000: MORTO por R$ 100,00
+  v * 3: MORTO por R$ 200
+  sem min(): MORTO por teto
+  mortos: 4/4
+```
+
+```notes
+4 = "Mutante de fronteira: `v < 0` deixa o zero passar. Só um teste com o zero exato o mata."
+24 = "Pré-condição também do mutmut: os testes passam no código original. Se algum falhar, não há o que comparar."
+```
+
 ```panel
 kind = "text"
 title = "O código sob teste"
@@ -291,7 +422,7 @@ lines = [
 # Mutação no CI, cobertura como piso
 
 - Cobertura como meta vira teste sem assert. Como piso, serve: linha não coberta é com certeza não testada.
-- O PIT é caro: roda no pacote de domínio crítico e de forma incremental, só nas classes do PR.
+- Mutação (PIT, mutmut) é cara: roda no domínio crítico e de forma incremental, só no que mudou.
 - Um limite de pontuação de mutação nesse pacote reprova o build no CI.
 
 ## ideia.md
@@ -299,8 +430,8 @@ lines = [
 ```md
 # Cobertura é piso, mutação é medida
 - Cobertura como meta ("90% ou o build falha") vira teste sem assert. Como piso, ela serve: linha não coberta é com certeza não testada.
-- O PIT é caro: rode no domínio crítico (tarifas, pagamentos), não em controller e configuração.
-- Rode de forma incremental, só nas classes do PR.
+- Mutação é cara: rode no domínio crítico (tarifas, pagamentos), não em controller e configuração.
+- Rode de forma incremental: no PIT, só nas classes do PR; o mutmut refaz só as funções que mudaram.
 - Um limite de pontuação reprova o build na **CI** (Continuous Integration, Integração Contínua).
 ```
 
@@ -310,13 +441,15 @@ lines = [
 
 ```panel
 kind = "table"
-title = "O PIT no pom"
-caption = "`mvn test-compile org.pitest:pitest-maven:mutationCoverage`"
+title = "PIT no pom e mutmut no pyproject"
+caption = "`mvn test-compile org.pitest:pitest-maven:mutationCoverage` ou `mutmut run`"
 header = ["Parâmetro", "Valor", "Efeito"]
 rows = [
   ["`targetClasses`", "`com.acme.pagamentos.tarifas.*`", "só o domínio"],
   ["`mutationThreshold`", "`80`", "o build falha abaixo"],
   ["`withHistory`", "`true`", "reaproveita o resultado anterior e refaz só o que mudou"],
+  ["`source_paths` (mutmut)", "`[\"src/pagamentos/\"]`", "só o domínio"],
+  ["`mutmut export-cicd-stats`", "JSON", "o CI lê e reprova: não há opção de limite"],
 ]
 ```
 
@@ -342,7 +475,7 @@ rows = [
 ```
 
 ```notes
-2 = "No jqwik, as ActionChain geram e encolhem as sequências."
+2 = "Geram e encolhem as sequências: `ActionChain` no jqwik, `RuleBasedStateMachine` no Hypothesis."
 ```
 
 ## Sequencias.java
@@ -416,6 +549,69 @@ encolhida: [A1, E1]
 ```notes
 18 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
 27 = "Tenta tirar cada comando, ou cortar o valor ao meio, e fica com o que ainda falha."
+```
+
+```python name=sequencias.py
+import random
+
+type Cmd = tuple[str, int]  # (operação, valor)
+
+
+def falha(seq: list[Cmd]) -> bool:
+    aut = cap = est = 0
+    for op, v in seq:
+        match op:
+            case "A":
+                aut += v
+            case "C":
+                if cap + v <= aut:
+                    cap += v
+            case "E":
+                # bug: devia comparar com cap
+                if est + v <= aut:
+                    est += v
+        if est > cap:  # invariante
+            return True
+    return False
+
+
+def menores(seq: list[Cmd]):
+    for i, (op, v) in enumerate(seq):
+        yield seq[:i] + seq[i + 1:]
+        if v > 1:
+            yield seq[:i] + [(op, v // 2)] + seq[i + 1:]
+
+
+def encolher(seq: list[Cmd]) -> list[Cmd]:
+    while True:
+        menor = next(filter(falha, menores(seq)), None)
+        if menor is None:
+            return seq
+        seq = menor
+
+
+def mostrar(seq: list[Cmd]) -> str:
+    return " ".join(f"{op}{v}" for op, v in seq)
+
+
+rnd = random.Random(11)
+for n in range(1, 1001):
+    seq = [(rnd.choice("ACE"), rnd.randint(1, 200))
+           for _ in range(rnd.randint(2, 8))]
+    if falha(seq):
+        print(f"falhou na {n}: {mostrar(seq)}")
+        print("encolhida:", mostrar(encolher(seq)))
+        break
+```
+
+```output
+falhou na 2: E48 A115 C37 A138 E163 A153 C116
+encolhida: A1 E1
+```
+
+```notes
+16 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
+24 = "Candidatas: a sequência sem um comando, ou com um valor cortado ao meio."
 ```
 
 ```panel

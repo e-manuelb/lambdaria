@@ -383,6 +383,10 @@ jobs:
       # images on the VM, the one in use and the previous one (docs/deploy.md
       # "Files on the VM"). It removes local tags only, never with `-f`, and
       # nothing on GHCR; a failure is only a warning.
+      # Time limits: `timeout` on the VM stops the script after 120 s, and
+      # `timeout` on the runner stops `ssh` after 150 s if the connection
+      # itself hangs. Either one is a warning too; the step's own
+      # `timeout-minutes` would fail the deploy instead.
       # (.github/scripts/image-cleanup-test.sh runs this script.)
       - name: Remove old server images
         env:
@@ -391,7 +395,8 @@ jobs:
           # The quoted 'CLEANUP' sends the script to the VM as written; only
           # PREVIOUS_TAG (checked above) is expanded here.
           # shellcheck disable=SC2029
-          if ! ssh staging "bash -s -- '${PREVIOUS_TAG}'" <<'CLEANUP'
+          if ! timeout -k 10 150 ssh staging \
+            "timeout -k 10 120 bash -s -- '${PREVIOUS_TAG}'" <<'CLEANUP'
           set -euo pipefail
           # A function, so bash has read all of it before running any of it.
           cleanup() {
@@ -426,7 +431,7 @@ jobs:
           cleanup "${1:-}" < /dev/null
           CLEANUP
           then
-            echo "::warning::Could not remove old server images; the deploy is not affected."
+            echo "::warning::Could not remove old server images (failed or ran past the time limit); the deploy is not affected."
           fi
 
       - name: Remove SSH files

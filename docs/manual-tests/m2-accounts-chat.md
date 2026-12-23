@@ -216,10 +216,16 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    `unset LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` (24 h is the default). Reload
    Alice. In `psql`, `update accounts set profile_done_at = now() where
    display_name = 'Alice';`, reload Alice again.
-   **Expected:** the panel says "Your public chat opens in 24 h." (about 24;
-   Portuguese: "Seu chat público abre em 24 h.") and the field does not send;
-   nothing reaches Bob. Backdate: `update accounts set profile_done_at = now()
-   - interval '25 hours' where display_name = 'Alice';`, reload: chat opens.
+   **Expected:** in place of the field the panel says "You can write here
+   tomorrow at 14:07." (Portuguese: "Você poderá escrever aqui amanhã às
+   14:07."), with the hour of your own clock; nothing reaches Bob. An
+   account that has not finished its first chapter either reads "You can
+   write here tomorrow at 14:07, after your 1st chapter." and has a "Study"
+   button, which opens the lessons; with the wait over and the chapter
+   missing it reads "You can write here after your 1st chapter.", with the
+   same button. When the hour comes the field opens by itself. Backdate:
+   `update accounts set profile_done_at = now() - interval '25 hours' where
+   display_name = 'Alice';`, reload: chat opens.
    Put `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS=0` back and restart before the
    next items (Bob's profile was done a moment ago and would be locked).
    - [ ] A3.5
