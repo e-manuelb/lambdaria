@@ -2195,6 +2195,15 @@ pub fn Battle(
 #[component]
 pub fn BossSheet(art: BossArtSlot) -> impl IntoView {
     let root = NodeRef::<Div>::new();
+    let search = window().location().search().unwrap_or_default();
+    if search.contains("stage") {
+        Effect::new(move |_| {
+            if let Some(el) = root.get() {
+                stage_sheet(&el, &search);
+            }
+        });
+        return view! { <div class="bsheet" node_ref=root></div> };
+    }
     let figures: Vec<(&str, &str, &str)> = vec![
         ("harbor-timeout", "core/networking", "Harbor Timeout"),
         ("jvm-golem", "java/jvm", "Heap Golem"),
@@ -2265,6 +2274,172 @@ pub fn BossSheet(art: BossArtSlot) -> impl IntoView {
         }
     });
     view! { <div class="bsheet" node_ref=root></div> }
+}
+
+/// `?bossSheet&stage=cases` or `&stage=moments` (debug builds only): the
+/// battle's stage, for the Designer's review. `cases` has one to four
+/// players against a boss and one against another player; `moments` has
+/// every picture of every moment side by side.
+///
+/// More of the address: `w`, `h` (alone) and `gh` (group), the stage's size
+/// in CSS pixels; `night`; `still`, reduced motion; `places`, an outline
+/// around each place the screens get; for `moments`, `n` players, `target`,
+/// the number of the one in turn, and `far=player`.
+#[cfg(debug_assertions)]
+fn stage_sheet(root: &web_sys::Element, search: &str) {
+    use crate::render::battle_stage::moments::{Moment, shown};
+    use crate::render::battle_stage::painter::BattleStage;
+    use crate::render::battle_stage::{Far, Near, Scene, View};
+
+    let get = |name: &str| {
+        let pairs = search.trim_start_matches('?').split('&');
+        pairs
+            .map(|pair| pair.split_once('=').unwrap_or((pair, "")))
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value)
+    };
+    let number = |name: &str, or: f64| get(name).and_then(|v| v.parse().ok()).unwrap_or(or);
+    let w = number("w", 1000.0);
+    let alone_h = number("h", 520.0);
+    let group_h = number("gh", 380.0);
+    let night = get("night").is_some();
+    let still = get("still").is_some();
+
+    let person = |hair, hair_color, skin, shirt, cap| Look {
+        hair,
+        hair_color,
+        skin,
+        shirt,
+        cap,
+        glasses: false,
+        beard: false,
+    };
+    let people = [
+        person(0, 2, 1, 1, false),
+        person(1, 0, 2, 0, false),
+        person(2, 1, 3, 2, false),
+        person(0, 3, 1, 3, true),
+    ];
+    let boss = |id: &str, name: &str| {
+        let look = BossLook::of(id, "java/jvm", name);
+        BossId::new(id).ok().map(|id| (id, look))
+    };
+    let (Some(golem), Some(pointer)) = (
+        boss("jvm-golem", "Heap Golem"),
+        boss("jvm-null-pointer", "Hollow NullPointer"),
+    ) else {
+        return;
+    };
+    let boss_for = |n: usize| {
+        let (id, look) = if n == 1 { &golem } else { &pointer };
+        Far::Boss { id, look }
+    };
+    let rival = Far::Player(people[1]);
+
+    root.set_inner_html("<h2>Battle stage (debug sheet)</h2>");
+    let mut stage = BattleStage::default();
+    let mut add = |far: Far, n: usize, target: usize, moment: Moment, now: f64, text: &str| {
+        let Some(near) = Near::new(&people[..n.min(people.len())]) else {
+            return;
+        };
+        let scene = Scene {
+            view: View {
+                w,
+                h: if n == 1 { alone_h } else { group_h },
+                dpr: window().device_pixel_ratio(),
+            },
+            night,
+            far,
+            near: &near,
+            target,
+            moment,
+            since: 0.0,
+            now,
+            still,
+        };
+        let _ = stage_figure(root, &mut stage, &scene, get("places").is_some(), text);
+    };
+    if get("stage") != Some("moments") {
+        for n in 1..=Near::MOST {
+            let text = format!("{n} against a boss");
+            add(boss_for(n), n, n - 1, Moment::Idle, 0.0, &text);
+        }
+        add(rival, 1, 0, Moment::Idle, 0.0, "1 against another player");
+        return;
+    }
+    let n = (number("n", 1.0) as usize).clamp(1, Near::MOST);
+    let target = number("target", 1.0) as usize;
+    let player = get("far") == Some("player");
+    let far = if player { rival } else { boss_for(n) };
+    for moment in Moment::ALL {
+        // Each picture of the moment once, at the first time it shows.
+        let mut seen = Vec::new();
+        for ms in (0..2500).step_by(10) {
+            let now = f64::from(ms);
+            let mut looks = shown(moment, !player, 0.0, now, still);
+            // Not something to see.
+            looks.moving = false;
+            if !seen.contains(&looks) {
+                seen.push(looks);
+                let text = format!("{moment:?}, {ms} ms");
+                add(far, n, target.saturating_sub(1), moment, now, &text);
+            }
+        }
+    }
+}
+
+/// One stage of the sheet with its caption, and the outlines of its places.
+#[cfg(debug_assertions)]
+fn stage_figure(
+    root: &web_sys::Element,
+    stage: &mut crate::render::battle_stage::painter::BattleStage,
+    scene: &crate::render::battle_stage::Scene,
+    places: bool,
+    text: &str,
+) -> Result<(), wasm_bindgen::JsValue> {
+    use wasm_bindgen::JsCast;
+    let new = |tag: &str| document().create_element(tag);
+    let (w, h) = (scene.view.w, scene.view.h);
+    let figure = new("figure")?;
+    figure.set_attribute(
+        "style",
+        &format!("position:relative;display:inline-block;margin:0 8px 8px 0;width:{w}px"),
+    )?;
+    let canvas: HtmlCanvasElement = new("canvas")?.unchecked_into();
+    canvas.set_attribute("style", &format!("display:block;width:{w}px;height:{h}px"))?;
+    let moving = stage.paint(&canvas, scene);
+    figure.append_child(&canvas)?;
+    if places {
+        let p = stage.layout(scene).places;
+        let mut all = vec![
+            ("far plate", p.far_plate),
+            ("near plate", p.near_plate),
+            ("close", p.close),
+            ("-1", p.far_damage),
+            ("-25", p.near_damage),
+        ];
+        all.extend(p.tags.into_iter().map(|a| ("tag", a)));
+        all.extend(p.far_tag.map(|a| ("tag", a)));
+        all.extend(p.balloon.map(|a| ("balloon", a)));
+        for (name, a) in all {
+            let outline = new("div")?;
+            outline.set_text_content(Some(name));
+            outline.set_attribute(
+                "style",
+                &format!(
+                    "position:absolute;box-sizing:border-box;left:{}px;top:{}px;width:{}px;height:{}px;border:1px solid #fff;background:rgba(16,14,40,.6);color:#fff;font:11px monospace;overflow:hidden",
+                    a.x, a.y, a.w, a.h
+                ),
+            )?;
+            figure.append_child(&outline)?;
+        }
+    }
+    let caption = new("figcaption")?;
+    let more = if moving { "asks for more" } else { "at rest" };
+    caption.set_text_content(Some(&format!("{text} · {w} × {h} · {more}")));
+    figure.append_child(&caption)?;
+    root.append_child(&figure)?;
+    Ok(())
 }
 
 #[cfg(test)]
