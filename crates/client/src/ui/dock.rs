@@ -469,12 +469,6 @@ const INFO_ICON: &str = concat!(
 );
 /// A chevron: open a track's tab.
 const RIGHT_ICON: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
-/// A hand tapping: the boat's hint (`app.rs`).
-pub const TAP_ICON: &str = concat!(
-    r#"<path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10.5V9a1.5 1.5 0 0 1 3 0v2"/>"#,
-    r#"<path d="M15 11a1.5 1.5 0 0 1 3 0v3.5a6 6 0 0 1-6 6h-.5A5.5 5.5 0 0 1 6.6 18L4.5 14.3"#,
-    r#"a1.4 1.4 0 0 1 2.3-1.6L9 15"/>"#
-);
 
 /// A track's three swatch colours in "Other tracks" (the reference's
 /// biome table: ground, sand, roof), drawn by rule: no logo.

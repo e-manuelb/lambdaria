@@ -47,6 +47,27 @@ pub fn notice_reason(reason: Option<&(String, f64)>, now: f64) -> Option<&str> {
         .map(|(text, _)| text.as_str())
 }
 
+/// The refused doors: how many so far, and until when the last one's
+/// notice shows.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Refusals {
+    count: u32,
+    until_ms: f64,
+}
+
+impl Refusals {
+    /// A door was refused at `now_ms`: its notice shows from now on.
+    pub fn add(&mut self, now_ms: f64) {
+        self.count += 1;
+        self.until_ms = now_ms + TOAST_MS;
+    }
+
+    /// The number of the refusal whose notice shows at `now_ms`.
+    pub fn showing(&self, now_ms: f64) -> Option<u32> {
+        (now_ms < self.until_ms).then_some(self.count)
+    }
+}
+
 /// The room the door on tile `at` leads to, or `None` when `at` is no
 /// door or its door leads nowhere. `island` is the island you are on (or
 /// in the arena of): there the island's own maps lead to its own rooms,
@@ -102,12 +123,12 @@ pub enum Answer {
 }
 
 /// What to draw over the scene at a moment: a dark veil and, maybe, the
-/// panel.
+/// notice.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Veil {
     /// 0 is clear, 1 is fully dark.
     pub alpha: f64,
-    /// Whether the panel with the room's name and "Entering…" shows.
+    /// Whether the "Entering…" notice shows (`ui/hud.rs`).
     pub panel: bool,
 }
 
@@ -203,19 +224,6 @@ impl DoorTrip {
     }
 }
 
-/// The panel's size and the gaps around its text, in CSS pixels (HUD
-/// sheet): as wide as its longer line plus 36, at least 64 for the text.
-pub const PANEL_H: i32 = 78;
-const PANEL_PAD_W: i32 = 36;
-const PANEL_MIN_TEXT_W: i32 = 64;
-
-/// Where the panel goes on a `view_w` × `view_h` screen, as `(x, y, w)`:
-/// in the middle, as wide as `text_w` (the longer of its two lines) needs.
-pub fn panel_box(view_w: i32, view_h: i32, text_w: i32) -> (i32, i32, i32) {
-    let w = text_w.max(PANEL_MIN_TEXT_W) + PANEL_PAD_W;
-    ((view_w - w) / 2, (view_h - PANEL_H) / 2, w)
-}
-
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::content::Track;
@@ -277,6 +285,26 @@ mod tests {
         );
         // Without its island, an island's door leads nowhere.
         assert_eq!(door_to(island, tile(23, 8), None), None);
+    }
+
+    #[test]
+    fn a_door_refused_again_is_a_new_notice() {
+        let mut refusals = Refusals::default();
+        assert_eq!(refusals.showing(0.0), None);
+        refusals.add(1000.0);
+        let first = refusals.showing(1000.0);
+        assert!(first.is_some());
+        assert_eq!(refusals.showing(999.0 + TOAST_MS), first);
+        assert_eq!(refusals.showing(1000.0 + TOAST_MS), None);
+        // After the notice is gone, and while the second one still shows.
+        refusals.add(9000.0);
+        let second = refusals.showing(9000.0);
+        assert_ne!(second, first);
+        refusals.add(9500.0);
+        let third = refusals.showing(9500.0);
+        assert!(third != second && third != first);
+        // The last one's time counts from its own start.
+        assert_eq!(refusals.showing(9400.0 + TOAST_MS), third);
     }
 
     #[test]
@@ -351,12 +379,6 @@ mod tests {
         trip.answer(Answer::Entered, 10.0);
         assert_eq!(trip.veil(CUT_MS - 1.0).unwrap().alpha, 1.0, "dark a while");
         assert_eq!(trip.veil(CUT_MS), None, "then clear at once");
-    }
-
-    #[test]
-    fn the_panel_sits_in_the_middle() {
-        assert_eq!(panel_box(1000, 800, 100), (432, 361, 136));
-        assert_eq!(panel_box(360, 800, 10), (130, 361, 100), "never too narrow");
     }
 
     #[test]

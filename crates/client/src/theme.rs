@@ -306,7 +306,7 @@ mod tests {
         ("edge-pri", &["bg", "bg-code"]),
         ("ok", &["bg"]),
         ("danger-edge", &["bg"]),
-        ("bar-fill", &["bg-code"]),
+        ("bar-fill", &["bg-code", "bg-hover"]),
     ];
 
     #[test]

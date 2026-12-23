@@ -1,24 +1,6 @@
-/* Build mode (M4.5 Task 10): the Project button and the project
-   screen, as in the approved reference
+/* Build mode (M4.5 Task 10): the project screen, as in the approved reference
    docs/superpowers/specs/assets/m4-5-build-mode/index.html. The
    panel's colours are named once here, as in the reference. */
-.gb.prj {
-  height: 44px;
-  min-width: 44px;
-  border-radius: 12px;
-  padding: 0;
-}
-.gb.prj .bi {
-  display: flex;
-}
-.gb.prj[aria-expanded="true"] {
-  border-color: #ffd75e;
-}
-@media (min-width: 700px) {
-  .gb.prj {
-    padding: 0 10px 0 9px;
-  }
-}
 .cat.bm {
   --line: #3a3346;
   --ink: #f4efe4;

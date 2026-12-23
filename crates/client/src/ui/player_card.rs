@@ -139,7 +139,7 @@ pub fn Icon(paths: &'static str) -> impl IntoView {
 /// The close cross.
 pub const CLOSE_ICON: &str = r#"<path d="M6 6l12 12M18 6 6 18"/>"#;
 /// "Enter": an arrow into a door, on the Sign in button.
-pub const ENTER_ICON: &str =
+const ENTER_ICON: &str =
     r#"<path d="M10 4h8.5v16H10"/><path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"/>"#;
 
 /// The list of actions, one 44 px row each; the report in coral.

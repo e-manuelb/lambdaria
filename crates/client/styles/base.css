@@ -47,19 +47,3 @@ canvas.game {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-header {
-  position: fixed;
-  top: 8px;
-  left: 8px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgba(29, 26, 36, 0.75);
-}
-h1 {
-  margin: 0;
-  font-size: 16px;
-}
-.status {
-  margin: 0;
-  font-size: 13px;
-}

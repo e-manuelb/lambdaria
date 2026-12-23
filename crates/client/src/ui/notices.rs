@@ -1,14 +1,15 @@
 //! The progress notices (M3 Task 18), as the approved reference
-//! `m3-backpack-review` draws them (`backpack.html?toast=...`): the M2
-//! notice's place, panel and font, one icon each, and a button on some.
+//! `m3-backpack-review` orders them (`backpack.html?toast=...`): the M2
+//! notice's place, one icon each, and a button on some.
 //!
 //! - A chapter done, a boss beaten and "progress moved" stay 2.5 s (the M2
 //!   time); a master done, an extra chapter and an island opened have a
 //!   button and stay 6 s; the guest notice stays until it is closed or
 //!   "Sign in" is pressed.
 //! - Several at once stack upwards, the newest at the bottom (where the M2
-//!   notice sits): at most 3 on a wide screen and 2 on a phone. The rest
-//!   wait in line and show when one goes.
+//!   notice sits): at most 3 on a wide screen, 2 on a phone and 1 on a
+//!   phone held sideways ([`max_notices`]). The rest wait in line and show
+//!   when one goes.
 //!
 //! Every notice comes from a server frame (the server is the judge); the
 //! queue is plain Rust, tested on the host.
@@ -16,36 +17,25 @@
 use lambdaria_shared::content::MasterId;
 use leptos::prelude::*;
 
+use crate::chat_log::WIDE_PX;
 use crate::i18n::{Arg, Lang, t, t_args};
-use crate::ui::player_card::{CLOSE_ICON, Icon};
-
-/// A tick in a circle: a chapter done.
-const CHECK_CIRCLE_ICON: &str =
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
-/// A bag: a master done (its techniques went into the backpack).
-pub const BAG_ICON: &str = r#"<path d="M8.5 7V5.5a3.5 3.5 0 0 1 7 0V7"/><rect x="4.5" y="7" width="15" height="13.5" rx="3"/><path d="M8.5 13.5h7v4h-7z"/>"#;
-/// A star: the extra chapter.
-const STAR_ICON: &str =
-    r#"<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>"#;
-/// A flag on a hill: an island opened.
-const FLAG_ICON: &str = r#"<path d="M3 19.5c3-2 6-2 9 0s6 2 9 0"/><path d="M12 17V4.5l6 3-6 3"/>"#;
-/// A trophy: a boss beaten.
-const TROPHY_ICON: &str = r#"<path d="M8 4.5h8v5a4 4 0 0 1-8 0z"/><path d="M8 6.5H5v1.5a3 3 0 0 0 3 3M16 6.5h3v1.5a3 3 0 0 1-3 3"/><path d="M12 13.5v3M8.5 20h7l-1-3.5h-5z"/>"#;
-/// An "i" in a circle: the guest notice.
-const INFO_ICON: &str = concat!(
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
-    r#"<circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>"#
-);
-/// A cloud with an arrow up: progress moved to the account.
-const MOVED_ICON: &str = r#"<path d="M7 18.5h-.5a4 4 0 0 1-.3-8 6 6 0 0 1 11.6 1.5h.2a3.2 3.2 0 0 1 0 6.5H17"/><path d="M12 19.5v-7M9 15l3-3 3 3"/>"#;
+use crate::ui::icon::Icon;
+use crate::ui::parts::{Button, IconButton, Mark, Notice as Line};
 
 /// How long a plain notice stays (the M2 notice's time).
 pub const PLAIN_MS: u64 = 2_500;
 /// How long a notice with a button stays.
 pub const ACTION_MS: u64 = 6_000;
-/// The most notices shown at once on a wide screen, and on a phone.
+/// The most notices shown at once on a wide screen, on a phone, and on a
+/// phone held sideways.
 pub const MAX_WIDE: usize = 3;
 pub const MAX_PHONE: usize = 2;
+pub const MAX_SIDEWAYS: usize = 1;
+/// A phone held sideways: under this height and at least this wide (an
+/// upright phone with its keyboard up is short too, but narrower). The same
+/// numbers as the `@media` rule in `styles/hud.css`.
+const SIDEWAYS_UNDER_H: f64 = 480.0;
+const SIDEWAYS_FROM_W: f64 = 480.0;
 /// The most technique names a "master done" notice lists.
 const MAX_NAMES: usize = 3;
 
@@ -112,16 +102,15 @@ impl Notice {
         guest_toast_visible(*self == Notice::Guest, panel_open)
     }
 
-    /// Its icon and the icon's colour class.
-    fn icon(&self) -> (&'static str, &'static str) {
+    fn icon(&self) -> Icon {
         match self {
-            Notice::ChapterDone { .. } => (CHECK_CIRCLE_ICON, "ok"),
-            Notice::MasterDone { .. } => (BAG_ICON, "gold"),
-            Notice::Extra { .. } => (STAR_ICON, "extra"),
-            Notice::IslandOpen { .. } => (FLAG_ICON, "gold"),
-            Notice::BossBeaten { .. } => (TROPHY_ICON, "bs"),
-            Notice::Guest => (INFO_ICON, "info"),
-            Notice::Moved => (MOVED_ICON, "ok"),
+            Notice::ChapterDone { .. } | Notice::Moved => Icon::Check,
+            // A master's techniques went into the backpack.
+            Notice::MasterDone { .. } => Icon::Pack,
+            Notice::Extra { .. } => Icon::Star,
+            Notice::IslandOpen { .. } => Icon::Boat,
+            Notice::BossBeaten { .. } => Icon::Trophy,
+            Notice::Guest => Icon::Info,
         }
     }
 
@@ -186,6 +175,19 @@ impl Notice {
     }
 }
 
+/// How many notices fit at once in a window `w`×`h`, in CSS pixels. Held
+/// sideways, a phone has room for one between the buttons at the top, the
+/// minimap and the gestures.
+pub fn max_notices(w: f64, h: f64) -> usize {
+    if h < SIDEWAYS_UNDER_H && w >= SIDEWAYS_FROM_W {
+        MAX_SIDEWAYS
+    } else if w >= WIDE_PX {
+        MAX_WIDE
+    } else {
+        MAX_PHONE
+    }
+}
+
 /// The rule behind [`Notice::visible`]: every other notice shows; the
 /// guest's only with no panel open.
 pub fn guest_toast_visible(is_guest: bool, panel_open: bool) -> bool {
@@ -213,8 +215,18 @@ pub fn technique_list(l: Lang, names: &[String]) -> String {
 pub struct Queued {
     pub id: u64,
     pub notice: Notice,
-    /// Its timer runs (it was shown).
+    /// Its timer runs (it is on screen).
     timed: bool,
+    /// How many times it went back to waiting; a timer from before is void.
+    turn: u32,
+}
+
+/// The time a notice on screen has: `ms` from now, [`Notices::time_up`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timer {
+    id: u64,
+    turn: u32,
+    ms: u64,
 }
 
 /// The notices to show, oldest first.
@@ -236,39 +248,64 @@ impl Notices {
             id: self.next,
             notice,
             timed: false,
+            turn: 0,
         });
+    }
+
+    /// Whether the guest notice waits: a panel is open, or there is a
+    /// single place and others want it. It stays until closed, so there it
+    /// would hold them all back.
+    fn guest_waits(&self, max: usize, panel_open: bool) -> bool {
+        panel_open || (max == 1 && self.line.iter().any(|q| q.notice != Notice::Guest))
     }
 
     /// The notices on screen when at most `max` fit: the oldest ones that
     /// may show now (see [`Notice::visible`]), so the newest shown is at
     /// the bottom and the later ones wait.
     pub fn shown(&self, max: usize, panel_open: bool) -> Vec<Queued> {
+        let guest_waits = self.guest_waits(max, panel_open);
         self.line
             .iter()
-            .filter(|q| q.notice.visible(panel_open))
+            .filter(|q| q.notice.visible(guest_waits))
             .take(max)
             .cloned()
             .collect()
     }
 
-    /// The shown notices whose timer must start now, with their time;
-    /// each one is given once.
-    pub fn start_timers(&mut self, max: usize, panel_open: bool) -> Vec<(u64, u64)> {
-        // Book ch. 13 (iterators): `filter_map` keeps the notices with a
-        // time that were not timed yet, and marks them on the way.
-        self.line
-            .iter_mut()
-            .filter(|q| q.notice.visible(panel_open))
-            .take(max)
-            .filter(|q| !q.timed)
-            .filter_map(|q| {
-                q.timed = true;
-                q.notice.stay_ms().map(|ms| (q.id, ms))
-            })
-            .collect()
+    /// The timers that must start now, of the notices on screen without
+    /// one; each is given once. A notice that no longer fits (the phone was
+    /// turned) waits again, and later gets its whole time.
+    pub fn start_timers(&mut self, max: usize, panel_open: bool) -> Vec<Timer> {
+        let guest_waits = self.guest_waits(max, panel_open);
+        let mut room = max;
+        let mut timers = Vec::new();
+        // Book ch. 8 (vectors): `&mut` lends each notice to be changed in
+        // place.
+        for q in &mut self.line {
+            let on_screen = room > 0 && q.notice.visible(guest_waits);
+            if on_screen {
+                room -= 1;
+            }
+            if on_screen && !q.timed {
+                let (id, turn) = (q.id, q.turn);
+                timers.extend(q.notice.stay_ms().map(|ms| Timer { id, turn, ms }));
+            }
+            if !on_screen && q.timed {
+                q.turn += 1;
+            }
+            q.timed = on_screen;
+        }
+        timers
     }
 
-    /// Takes notice `id` off (its time is up, or it was closed).
+    /// `timer` ran out: its notice goes, unless it went back to waiting
+    /// since.
+    pub fn time_up(&mut self, timer: &Timer) {
+        self.line
+            .retain(|q| (q.id, q.turn) != (timer.id, timer.turn));
+    }
+
+    /// Takes notice `id` off (it was closed, or its button pressed).
     pub fn dismiss(&mut self, id: u64) {
         self.line.retain(|q| q.id != id);
     }
@@ -280,30 +317,33 @@ impl Notices {
 pub fn NoticeStack(
     lang: RwSignal<Lang>,
     notices: RwSignal<Notices>,
-    /// How many fit: [`MAX_WIDE`] or [`MAX_PHONE`].
+    /// How many fit: [`max_notices`].
     max: Signal<usize>,
     /// A panel is open over the game: the guest notice waits.
     panel_open: Signal<bool>,
     on_action: Callback<NoticeAction>,
     hold: bool,
 ) -> impl IntoView {
-    // Book ch. 13 (closures): each timer's closure captures its notice's
-    // `id` by value, so it takes off that one only.
+    // Book ch. 13 (closures): each timeout's closure captures its `timer`
+    // by value, so it takes off that notice only.
     Effect::new(move |_| {
         let max = max.get();
         let panel_open = panel_open.get();
-        if notices.with(|n| n.shown(max, panel_open).iter().all(|q| q.timed)) {
-            return;
+        let before = notices.get();
+        let mut line = before.clone();
+        let timers = line.start_timers(max, panel_open);
+        // Setting the signal runs this again; the second time nothing is
+        // left to change, and it stops there.
+        if line != before {
+            notices.set(line);
         }
-        let mut timers = Vec::new();
-        notices.update(|n| timers = n.start_timers(max, panel_open));
         if hold {
             return;
         }
-        for (id, ms) in timers {
+        for timer in timers {
             set_timeout(
-                move || notices.update(|n| n.dismiss(id)),
-                std::time::Duration::from_millis(ms),
+                move || notices.update(|n| n.time_up(&timer)),
+                std::time::Duration::from_millis(timer.ms),
             );
         }
     });
@@ -326,42 +366,38 @@ fn notice_view(
     on_action: Callback<NoticeAction>,
 ) -> impl IntoView {
     let id = queued.id;
-    let (icon, class) = queued.notice.icon();
+    let dismiss = move || notices.update(|n| n.dismiss(id));
     let (text, small) = queued.notice.text(l);
     let action = queued.notice.action().map(|(key, action)| {
-        let close = (queued.notice == Notice::Guest).then(|| {
-            view! {
-                <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
-                    on:click=move |_| notices.update(|n| n.dismiss(id))>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            }
+        let on_press = Callback::new(move |()| {
+            dismiss();
+            on_action.run(action.clone());
         });
+        view! { <Button label=Signal::derive(move || t(l, key)) on_press=on_press /> }
+    });
+    let close = (queued.notice == Notice::Guest).then(|| {
         view! {
-            <span class="ta">
-                <button class="btn primary small" type="button"
-                    on:click=move |_| {
-                        notices.update(|n| n.dismiss(id));
-                        on_action.run(action.clone());
-                    }>
-                    {t(l, key)}
-                </button>
-                {close}
-            </span>
+            <IconButton icon=Icon::Close label=Signal::derive(move || t(l, "dialog-close"))
+                on_press=Callback::new(move |()| dismiss()) />
         }
     });
     view! {
-        <div class="tst">
-            <span class=format!("ti {class}")><Icon paths=icon /></span>
-            <span class="tx">{text}{small.map(|s| view! { <small>{s}</small> })}</span>
+        <Line mark=Mark::Icon(queued.notice.icon()) live=false>
+            <span>{text}{small.map(|s| view! { <small>{s}</small> })}</span>
             {action}
-        </div>
+            {close}
+        </Line>
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Which notices got a timer, and of how long.
+    fn times(timers: &[Timer]) -> Vec<(u64, u64)> {
+        timers.iter().map(|t| (t.id, t.ms)).collect()
+    }
 
     fn chapter(k: u8) -> Notice {
         Notice::ChapterDone {
@@ -382,21 +418,98 @@ mod tests {
         assert_eq!(ids(&notices, MAX_PHONE), [1, 2]);
         // Only the shown ones get a timer, once.
         assert_eq!(
-            notices.start_timers(MAX_PHONE, false),
+            times(&notices.start_timers(MAX_PHONE, false)),
             [(1, PLAIN_MS), (2, PLAIN_MS)]
         );
         assert!(notices.start_timers(MAX_PHONE, false).is_empty());
         // One goes: the next in line shows, and its timer starts.
         notices.dismiss(1);
         assert_eq!(ids(&notices, MAX_PHONE), [2, 3]);
-        assert_eq!(notices.start_timers(MAX_PHONE, false), [(3, PLAIN_MS)]);
+        assert_eq!(
+            times(&notices.start_timers(MAX_PHONE, false)),
+            [(3, PLAIN_MS)]
+        );
         // The guest notice has no timer and is never there twice.
         notices.push(Notice::Guest);
         notices.push(Notice::Guest);
         assert_eq!(notices.shown(10, false).len(), 4);
         notices.dismiss(2);
         notices.dismiss(3);
-        assert_eq!(notices.start_timers(MAX_PHONE, false), [(4, PLAIN_MS)]);
+        assert_eq!(
+            times(&notices.start_timers(MAX_PHONE, false)),
+            [(4, PLAIN_MS)]
+        );
+    }
+
+    #[test]
+    fn how_many_notices_fit() {
+        // Computers, and a phone held upright, down to the last pixel.
+        for (w, h) in [(1000.0, 800.0), (700.0, 480.0), (1920.0, 480.0)] {
+            assert_eq!(max_notices(w, h), MAX_WIDE, "{w}x{h}");
+        }
+        for (w, h) in [(360.0, 800.0), (390.0, 844.0), (699.0, 480.0)] {
+            assert_eq!(max_notices(w, h), MAX_PHONE, "{w}x{h}");
+        }
+        // Upright with the keyboard up: short, but too narrow to be a phone
+        // on its side.
+        assert_eq!(max_notices(360.0, 340.0), MAX_PHONE);
+        assert_eq!(max_notices(479.0, 300.0), MAX_PHONE);
+        // On its side.
+        for (w, h) in [
+            (844.0, 390.0),
+            (740.0, 360.0),
+            (667.0, 375.0),
+            (480.0, 320.0),
+            (700.0, 479.0),
+            (932.0, 430.0),
+        ] {
+            assert_eq!(max_notices(w, h), MAX_SIDEWAYS, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn a_rotation_loses_no_notice() {
+        let mut notices = Notices::default();
+        for k in 1..=3 {
+            notices.push(chapter(k));
+        }
+        let first = notices.start_timers(MAX_WIDE, false);
+        assert_eq!(first.len(), 3);
+        // The phone turns: one place. The other two wait again, so their
+        // running timers must not take them off unseen.
+        assert!(notices.start_timers(MAX_SIDEWAYS, false).is_empty());
+        for timer in &first {
+            notices.time_up(timer);
+        }
+        let shown = notices.shown(MAX_SIDEWAYS, false);
+        assert_eq!(shown.iter().map(|q| q.id).collect::<Vec<_>>(), [2]);
+        // Its turn, with its whole time; the old timer is still void.
+        let again = notices.start_timers(MAX_SIDEWAYS, false);
+        assert_eq!(times(&again), [(2, PLAIN_MS)]);
+        notices.time_up(&first[1]);
+        assert_eq!(notices.shown(MAX_SIDEWAYS, false).len(), 1);
+        notices.time_up(&again[0]);
+        assert_eq!(notices.shown(MAX_SIDEWAYS, false)[0].id, 3);
+    }
+
+    #[test]
+    fn the_guest_notice_never_holds_the_only_place() {
+        let mut notices = Notices::default();
+        notices.push(Notice::Guest);
+        let ids = |n: &Notices| {
+            n.shown(MAX_SIDEWAYS, false)
+                .iter()
+                .map(|q| q.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&notices), [1]);
+        // It stays until closed, so it lets the ones with a time go first.
+        notices.push(chapter(1));
+        assert_eq!(ids(&notices), [2]);
+        let timers = notices.start_timers(MAX_SIDEWAYS, false);
+        assert_eq!(times(&timers), [(2, PLAIN_MS)]);
+        notices.time_up(&timers[0]);
+        assert_eq!(ids(&notices), [1]);
     }
 
     #[test]
@@ -419,7 +532,10 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(&notices, true), [2]);
-        assert_eq!(notices.start_timers(MAX_PHONE, true), [(2, PLAIN_MS)]);
+        assert_eq!(
+            times(&notices.start_timers(MAX_PHONE, true)),
+            [(2, PLAIN_MS)]
+        );
         assert_eq!(ids(&notices, false), [1, 2]);
         assert!(notices.start_timers(MAX_PHONE, false).is_empty());
     }

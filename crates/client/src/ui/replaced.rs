@@ -3,34 +3,43 @@
 //! newest wins. The tab does not reconnect by itself; "Play here" takes
 //! the game back.
 //!
-//! No new look: the entry screen's card over the darkened plaza, its
-//! logo and title, an information banner and its primary button
-//! (`entry.rs`, styles in `styles/entry.css`).
+//! A panel over the darkened game, with the place's name as its title
+//! (styles in `styles/hud.css`).
 
 use leptos::prelude::*;
 
 use crate::i18n::{Lang, t};
-use crate::ui::{Banner, Logo};
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::{Button, ButtonKind, Panel};
 
 /// The notice's text and its button's, as Fluent keys.
 pub const NOTICE_KEY: &str = "replaced-notice";
 pub const PLAY_HERE_KEY: &str = "replaced-play-here";
 
-/// The card over the game. `on_play_here` connects this tab again.
+/// The panel over the game. `place` is where you were, or empty when the
+/// tab lost the game before it knew. `on_play_here` connects this tab again.
 #[component]
-pub fn ReplacedNotice(lang: RwSignal<Lang>, on_play_here: Callback<()>) -> impl IntoView {
+pub fn ReplacedNotice(
+    lang: RwSignal<Lang>,
+    place: Signal<String>,
+    on_play_here: Callback<()>,
+) -> impl IntoView {
+    let title = move || match place.get() {
+        // Book ch. 6 (match guards): the arm only counts when the `if` holds.
+        place if place.is_empty() => t(lang.get(), "app-title"),
+        place => place,
+    };
     view! {
-        <div class="entry" role="dialog" aria-modal="true" aria-labelledby="replaced-title">
-            <div class="ecard">
-                <div class="brand">
-                    <Logo />
-                    <h1 id="replaced-title">{move || t(lang.get(), "app-title")}</h1>
+        <div class="cover" role="dialog" aria-modal="true" aria-labelledby="replaced-title">
+            <Panel>
+                <div class="ui-head">
+                    <Glyph icon=Icon::Warn />
+                    <h1 class="ui-title" id="replaced-title">{title}</h1>
                 </div>
-                <Banner lang=lang key=NOTICE_KEY info=true />
-                <button type="button" class="btn primary" on:click=move |_| on_play_here.run(())>
-                    {move || t(lang.get(), PLAY_HERE_KEY)}
-                </button>
-            </div>
+                <p role="status">{move || t(lang.get(), NOTICE_KEY)}</p>
+                <Button kind=ButtonKind::Main icon=Icon::Play on_press=on_play_here
+                    label=Signal::derive(move || t(lang.get(), PLAY_HERE_KEY)) />
+            </Panel>
         </div>
     }
 }
