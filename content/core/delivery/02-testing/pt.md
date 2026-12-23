@@ -299,7 +299,7 @@ vermelho: duplicate key value violates unique constraint
 - Fatia testa uma camada: `TestClient` prova rota e JSON; o repositório, query e migration.
 - SQLite não é PostgreSQL: tipos, locks e erros de constraint só se provam no real.
 - O SQLAlchemy segura o SQL até um flush, que um commit ou uma query disparam; chamo flush antes do assert.
-- Uma sessão que o teste mantém aberta muda o que o código enxerga.
+- O teste de repositório roda a query e o mapeamento de verdade, não um dublê.
 
 ## ideia.md
 
@@ -309,12 +309,12 @@ vermelho: duplicate key value violates unique constraint
 - `app.dependency_overrides` troca dependências por dublês.
 - Repositório: `Session` com rollback no fim.
 - **Testcontainers** sobe o PostgreSQL de produção.
-- Fixture: escopo `function` monta por teste; `scope="session"`, uma vez.
+- O `scope` da fixture define quanto vive o que ela monta; o padrão é `function`.
 SQLite é ensaiar na sala.
 ```
 
 ```notes
-4 = "Com commit no código, use `join_transaction_mode=\"create_savepoint\"`."
+4 = "Ligue a Session a uma conexão com transação aberta; se o código faz commit, some `join_transaction_mode=\"create_savepoint\"`."
 ```
 
 ```panel
@@ -451,7 +451,7 @@ steps = [
 
 ```panel
 kind = "flow"
-title = "O test_pedidos_api.py"
+title = "O fluxo do test_pedidos_api.py"
 steps = [
   "POST /pedidos",
   "201",

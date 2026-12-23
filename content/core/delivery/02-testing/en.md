@@ -299,7 +299,7 @@ red: duplicate key value violates unique constraint
 - A slice tests one layer: `TestClient` proves route and JSON; the repository test, query and migration.
 - SQLite is not PostgreSQL: types, locks and constraint errors are proven only on the real one.
 - SQLAlchemy holds the SQL until a flush, which a commit or a query triggers; I call flush before the assert.
-- A session the test holds open changes what the code sees.
+- A repository test runs the real query and mapping, not a double.
 
 ## ideia.md
 
@@ -309,12 +309,12 @@ red: duplicate key value violates unique constraint
 - `app.dependency_overrides` swaps dependencies for doubles.
 - Repository: a `Session` rolled back at the end.
 - **Testcontainers** starts production's PostgreSQL.
-- Fixtures: `function` scope builds per test; `scope="session"`, once.
+- A fixture's `scope` sets how long what it builds lives; the default is `function`.
 SQLite is rehearsing in a classroom.
 ```
 
 ```notes
-4 = "If the code commits, use `join_transaction_mode=\"create_savepoint\"`."
+4 = "Bind the Session to a connection in an open transaction; if the code commits, add `join_transaction_mode=\"create_savepoint\"`."
 ```
 
 ```panel
@@ -451,7 +451,7 @@ steps = [
 
 ```panel
 kind = "flow"
-title = "The test_orders_api.py"
+title = "The flow in test_orders_api.py"
 steps = [
   "POST /orders",
   "201",
