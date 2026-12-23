@@ -21,6 +21,7 @@ desc = "On a List<Integer>, remove(1) removes index 1; to remove the value 1, re
 [track_titles]
 rust = "Rust for collections"
 python = "Cost of Python collections"
+go = "Cost of Go collections"
 +++
 
 # Choose by the operation that repeats
@@ -323,6 +324,106 @@ n=4000 list=4000 set=1 bad set=5157
 
 {{quiz:c1-incident-3}}
 
+# Pick the type by the operation that repeats {track=go}
+
+- I pick by the operation I repeat most: slice by index, map by key, container/heap for the smallest, a sorted slice for neighbors.
+- Amortized O(1): a full slice makes append move to a bigger array; that append costs O(n), the average stays O(1).
+- Map lookup is O(1) on average.
+- A queue can be q = q[1:], O(1); slices.Delete(q, 0, 1) shifts everything.
+
+## ideia.md
+
+```md
+# Choose by the operation that repeats
+- **slice**: access by index and `append` at the end.
+- **map**: lookup by key, "have I seen this?". A set is `map[K]bool`.
+- **Queue**: append at the end, leave with `q = q[1:]`. Go has no deque type.
+- **container/heap**: the smallest first, on top of a slice.
+- **Sorted slice** with `slices.BinarySearch`: "the next one after X".
+Ask which operation runs a thousand times. It chooses the structure.
+```
+
+```notes
+2 = "`append` is **amortized** O(1): the capacity grows in jumps, so most appends copy nothing."
+4 = "`q = q[1:]` only moves the start: no item is copied, however long the queue is."
+```
+
+```panel
+kind = "table"
+title = "Fast and slow spots"
+header = ["Structure", "Fast", "Catch"]
+rows = [
+  ["slice", "`s[i]`, `append` O(1)", "`slices.Delete` at 0 O(n)"],
+  ["map", "lookup O(1) average", "search by value O(n)"],
+  ["heap", "`h[0]` O(1), `heap.Pop` O(log n)", "search O(n)"],
+  ["sorted slice", "`BinarySearch` O(log n)", "insert O(n)"],
+]
+```
+
+## counting.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+)
+
+// comparisons made by a linear search and by a binary search
+func steps(ids []int, x int) (linear, binary int) {
+	_ = slices.IndexFunc(ids, func(id int) bool {
+		linear++
+		return id == x
+	})
+	_, _ = slices.BinarySearchFunc(ids, x, func(id, x int) int {
+		binary++
+		return id - x
+	})
+	return linear, binary
+}
+
+// how often append had to move to a bigger array
+func moves(n int) (times int) {
+	var s []string
+	for i := range n {
+		before := cap(s)
+		s = append(s, strconv.Itoa(i))
+		if cap(s) != before {
+			times++
+		}
+	}
+	return times
+}
+
+func main() {
+	for _, n := range []int{1_000, 4_000} {
+		ids := make([]int, n)
+		for i := range ids {
+			ids[i] = i
+		}
+		linear, binary := steps(ids, n-1)
+		fmt.Printf("n=%d linear=%d binary=%d moves=%d\n",
+			n, linear, binary, moves(n))
+	}
+}
+```
+
+```output
+n=1000 linear=1000 binary=11 moves=10
+n=4000 linear=4000 binary=13 moves=14
+```
+
+```notes
+11 = "Big O counts steps, not time: any machine prints the same."
+28 = "A change of capacity means `append` moved: 10 times in 1,000 appends."
+```
+
+## incidente-fila.log
+
+{{quiz:c1-incident-4}}
+
 # Order has a price
 
 - HashMap makes no promise of order; LinkedHashMap remembers insertion order; TreeMap keeps the keys sorted and pays O(log n) per operation.
@@ -569,6 +670,106 @@ heappop: [1, 2, 3, 4, 5]
 ## armadilha.py
 
 {{quiz:c2-trap-3}}
+
+# Every order has a price {track=go}
+
+- A map promises no order, and for range over it changes between runs; insertion order takes a slice of keys beside it.
+- A sorted slice answers neighbor questions in O(log n) with slices.BinarySearch; inserting still costs O(n).
+- slices.Sorted(maps.Keys(m)) gives the keys of a map in order.
+- container/heap keeps a slice as a heap: only h[0] is surely the smallest. In order, only with heap.Pop in sequence.
+
+## ideia.md
+
+```md
+# Every order has a price
+- **None**: `map`. O(1) average, and `for range` order changes between runs.
+- **Insertion**: not in the `std`. A slice of keys beside the map.
+- **Sorted**: a slice kept sorted, searched with `slices.BinarySearch`.
+- **Priority**: `container/heap`. Only the first item is in place.
+```
+
+```notes
+4 = "`BinarySearch` gives where `x` is or would go, and whether it is there. It never checks that the slice is sorted."
+5 = "You write `Len`, `Less`, `Swap`, `Push` and `Pop`; `Less` decides what comes out first."
+```
+
+```panel
+kind = "table"
+title = "Neighbors with BinarySearch"
+caption = "`i, found := slices.BinarySearch(s, x)`. An index equal to `len(s)` means there is none."
+header = ["You want", "Index"]
+rows = [
+  ["smallest item ≥ x", "`i`"],
+  ["smallest item > x", "`i+1` if `found`, else `i`"],
+]
+```
+
+## schedule.go
+
+```go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// MinHeap: the methods container/heap asks for
+type MinHeap []int
+
+func (h MinHeap) Len() int           { return len(h) }
+func (h MinHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h MinHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *MinHeap) Push(x any)        { *h = append(*h, x.(int)) }
+func (h *MinHeap) Pop() any {
+	last := (*h)[len(*h)-1]
+	*h = (*h)[:len(*h)-1]
+	return last
+}
+
+func main() {
+	// a sorted slice of the map's keys
+	jobs := map[int]string{18: "cleanup", 9: "backup", 13: "report"}
+	hours := slices.Sorted(maps.Keys(jobs))
+	i, _ := slices.BinarySearch(hours, 10)
+	fmt.Println("after 10:", hours[i], jobs[hours[i]])
+	i, found := slices.BinarySearch(hours, 13)
+	if found {
+		i++ // strictly after
+	}
+	fmt.Println("after 13:", hours[i], jobs[hours[i]])
+
+	// a heap: walking the slice is not sorting
+	h := &MinHeap{}
+	for _, n := range []int{5, 1, 4, 2, 3} {
+		heap.Push(h, n)
+	}
+	fmt.Println("slice:", *h)
+	var order []int
+	for h.Len() > 0 {
+		order = append(order, heap.Pop(h).(int))
+	}
+	fmt.Println("heap.Pop:", order)
+}
+```
+
+```output
+after 10: 13 report
+after 13: 18 cleanup
+slice: [1 2 4 5 3]
+heap.Pop: [1 2 3 4 5]
+```
+
+```notes
+31 = "13 is in the slice: step past it to get strictly after."
+40 = "The heap only guarantees parent ≤ children; siblings come in any order."
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-4}}
 
 # The API that bites
 
@@ -906,6 +1107,104 @@ RuntimeError: dictionary changed size during iteration
 
 {{quiz:c3-incident-3}}
 
+# What the compiler lets through {track=go}
+
+- A sub-slice shares the array: writing through it, or an append with spare capacity, changes the original.
+- slices.Delete shifts in place: I keep the slice it returns.
+- A missing key gives the zero value: v, ok tells them apart. Writing to a nil map panics.
+- The value in for range is a copy: to change an item, I use s[i].
+
+## ideia.md
+
+```md
+# Five bites of slices and maps
+- `s[:2]` is a view of the **same array**, with room to `append` over `s[2]`.
+- `slices.Delete` shifts **in place** and returns the shorter slice: use it.
+- A missing key reads as the **zero value**; `v, ok` tells them apart.
+- A **nil map** can be read, but writing to it **panics**.
+- In `for _, v := range s`, `v` is a **copy**.
+```
+
+```notes
+2 = "`s[:2:2]` or `slices.Clone` stop the `append` from reaching `s`."
+```
+
+```panel
+kind = "table"
+title = "Does it change the original?"
+header = ["Code", "Changes `s`?"]
+rows = [
+  ["`t := s[:2]; t[0] = 9`", "yes"],
+  ["`t := slices.Clone(s)` then write", "no"],
+  ["`append(s[:2], x)`", "yes, `s[2]`"],
+  ["`append(s[:2:2], x)`", "no: new array"],
+]
+```
+
+## bites.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Item struct{ Qty int }
+
+func main() {
+	// a sub-slice shares the array
+	nums := []int{1, 2, 3}
+	head := nums[:2]
+	head[0] = 9
+	fmt.Println("nums:", nums)
+	// append writes into the spare room
+	head = append(head, 7)
+	fmt.Println("after append:", nums)
+
+	// slices.Delete shifts in place and zeroes the tail
+	ids := []int{1, 2, 3}
+	shorter := slices.Delete(ids, 0, 1)
+	fmt.Println("Delete:", shorter, "old:", ids)
+
+	// a missing key gives the zero value
+	stock := map[string]int{"A1": 5, "B2": 0}
+	qty, ok := stock["Z9"]
+	fmt.Println("Z9:", qty, ok)
+
+	// the range value is a copy
+	items := []Item{{1}, {2}}
+	for _, it := range items {
+		it.Qty += 10
+	}
+	fmt.Println("copy:", items)
+	for i := range items {
+		items[i].Qty += 10
+	}
+	fmt.Println("index:", items)
+}
+```
+
+```output
+nums: [9 2 3]
+after append: [9 2 7]
+Delete: [2 3] old: [2 3 0]
+Z9: 0 false
+copy: [{1} {2}]
+index: [{11} {12}]
+```
+
+```notes
+17 = "Length 2 and capacity 3: the 7 lands on the old third item."
+22 = "The old slice keeps its length and sees the shift, with a zero at the end."
+32 = "`it` is a copy: the items stay as they were."
+```
+
+## incidente-tolist.log
+
+{{quiz:c3-incident-4}}
+
 # Collection shared between threads
 
 - A Spring bean is a singleton: a collection in a field is shared by all the request threads.
@@ -1215,6 +1514,111 @@ queues: 3
 ```notes
 13 = "Under the map lock: two threads don't create two queues for one user."
 14 = "The lock is already released: the append on the deque needs none."
+```
+
+# Shared by every request {track=go}
+
+- net/http runs each request in its own goroutine: a map in a package variable or in the handler's struct is shared by all.
+- A map is not safe for that: a write beside another access can end the process. I guard it with sync.Mutex or RWMutex.
+- I lock the smallest piece: a Mutex per user, not the whole service.
+- Before choosing, memory math: users × items × bytes per item.
+
+## ideia.md
+
+```md
+# Shared? Guard the collection
+- A handler's map is **shared** by all the request goroutines.
+- `sync.Mutex`, or `sync.RWMutex` when reads far outnumber writes.
+- **Keep the last N** of each user: a slice per user, trimmed under its own lock.
+- **Hold the producer back**: a buffered channel, `make(chan T, n)`, blocks the sender when full.
+- `go test -race` reports unguarded accesses that happen while the tests run.
+```
+
+```notes
+3 = "`sync.Map` is for special cases: keys written once and read many times, or goroutines on separate keys."
+```
+
+```panel
+kind = "table"
+title = "Shared? Guard it with"
+header = ["Today", "Use"]
+rows = [
+  ["`map`", "`sync.RWMutex` beside it"],
+  ["producer-consumer queue", "buffered channel"],
+  ["counter", "`atomic.Int64`"],
+]
+```
+
+## incidente-hashmap.log
+
+{{quiz:c4-incident-4}}
+
+## recent_events.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+)
+
+type Queue struct {
+	mu     sync.Mutex
+	events []int
+}
+
+var (
+	mu     sync.Mutex // only to find or create a queue
+	byUser = map[int]*Queue{}
+)
+
+func register(user, event int) {
+	mu.Lock()
+	q := byUser[user]
+	if q == nil {
+		q = &Queue{}
+		byUser[user] = q
+	}
+	mu.Unlock()
+
+	q.mu.Lock() // per-user lock
+	defer q.mu.Unlock()
+	q.events = append(q.events, event)
+	if len(q.events) > 1_000 {
+		q.events = q.events[1:] // drops the oldest
+	}
+}
+
+func main() {
+	var wg sync.WaitGroup
+	for t := range 4 {
+		wg.Go(func() {
+			for i := t; i < 10_000; i += 4 {
+				register(i%3, i)
+			}
+		})
+	}
+	wg.Wait()
+	for _, u := range slices.Sorted(maps.Keys(byUser)) {
+		fmt.Printf("user %d: %d\n", u, len(byUser[u].events))
+	}
+	fmt.Println("queues:", len(byUser))
+}
+```
+
+```output
+user 0: 1000
+user 1: 1000
+user 2: 1000
+queues: 3
+```
+
+```notes
+21 = "Under the map lock: two goroutines don't create two queues for one user."
+29 = "The append holds only this user's lock: other users wait just for the short map lock."
 ```
 
 # Deeper: Big O against the machine
@@ -1527,4 +1931,98 @@ items = [
   "`__slots__`: smaller objects, with no `__dict__` per instance.",
   "NumPy: contiguous numbers and whole-array operations in C.",
 ]
+```
+
+# Deeper: Big O against the machine, in Go {track=go}
+
+- Big O counts steps, not the price of each access: a slice is contiguous and the CPU prefetches; container/list hops from node to node.
+- With the same O(1), a large map is slower than a small one: it falls out of the cache. Measure with testing.B.
+- []T stores the values side by side; []*T stores pointers, and each value is one more thing for the GC.
+
+## ideia.md
+
+```md
+# O(1) doesn't mean fixed time
+- The CPU reads memory in **cache lines** of 64 bytes.
+- Saw sequential access? It fetches the next ones ahead (**prefetch**).
+- **Slice**: contiguous array, the next one is already in the cache.
+- **container/list**: each node somewhere else; each hop can be a cache miss.
+- A **map** that grows: the same steps, but the table falls out of the cache.
+- `[]int` holds the values; `[]*int` holds pointers to values kept elsewhere.
+```
+
+```notes
+5 = "A cache miss costs hundreds of times a hit."
+```
+
+```panel
+kind = "list"
+title = "When a map isn't the best"
+items = [
+  "A slice indexed by a small, dense id: no hashing.",
+  "A `[]uint64` used as a bitset: one bit per id.",
+  "A sorted slice with `slices.BinarySearch`, for data that rarely changes.",
+]
+```
+
+## incidente-benchmark.log
+
+{{quiz:c5-incident-4}}
+
+## memory.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"runtime/debug"
+	"testing"
+	"unsafe"
+)
+
+const n = 100_000
+
+var (
+	values   []int
+	pointers []*int
+)
+
+func main() {
+	// no collection in the middle of the count
+	debug.SetGCPercent(-1)
+
+	a := testing.AllocsPerRun(5, func() {
+		values = make([]int, n)
+		for i := range values {
+			values[i] = i
+		}
+	})
+	fmt.Println("[]int allocations:", a)
+
+	b := testing.AllocsPerRun(5, func() {
+		pointers = make([]*int, n)
+		for i := range pointers {
+			v := i
+			pointers[i] = &v
+		}
+	})
+	fmt.Println("[]*int allocations:", b)
+
+	var x int
+	fmt.Println("int:", unsafe.Sizeof(x), "bytes")
+	fmt.Println("*int slot:", unsafe.Sizeof(&x), "bytes, plus the int")
+}
+```
+
+```output
+[]int allocations: 1
+[]*int allocations: 100001
+int: 8 bytes
+*int slot: 8 bytes, plus the int
+```
+
+```notes
+22 = "One allocation holds the 100,000 values."
+33 = "Each `v` escapes to the heap: one allocation per item, and one more object for the GC to follow."
 ```
