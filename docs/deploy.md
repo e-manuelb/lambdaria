@@ -110,8 +110,8 @@ of report must not be done this way, and stay with the old encryption:
   Only the encrypted copy has the name they used; a release drops it, and the
   new hold takes the names of that day, or none for a deleted account.
 
-One more than 30 days old must be held again right after its release: the
-next hourly purge deletes it.
+One past its period (ADR 048) must be held again right after its release: the
+next hourly run of the retention job deletes it.
 Backups made before keep the old encryption for up to 30 days.
 
 ### The staging OAuth app
@@ -540,17 +540,101 @@ there. If step 3 lists no tables, the restore failed, even when every
 command exited without an error.
 
 The live database changes after the dump, so its counts can be a little
-higher. To replace the live data with a backup (the owner's decision, after
-the check above): stop the server (`docker compose stop server`), drop and
-recreate the `lambdaria` database, restore into it as in step 2, and start
-the server again. The dump includes the migrations table, so the server
-then runs no migration twice.
+higher. If only the check was wanted, go on with step 4 above.
+
+### Replacing the live data with a backup
+
+The owner's decision, after steps 1 to 3 above. An account deleted since the
+backup would come back with it, so the deletions are done again before anybody
+can play (ADR 048). Use a dump **at most 29 days old**: the list of deletions
+goes back 30 days. Merge nothing meanwhile: a deploy starts the server.
+
+Run these **one at a time**, and stop at the first error:
+
+```sh
+cd /opt/lambdaria
+# 1. Close the game, and make no backup until the end.
+docker compose stop server backup
+# 2. The accounts deleted in the last 30 days, from the database about to go:
+#    one `number,date` per line. It may be empty; an error is not "empty".
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F, -v ON_ERROR_STOP=1 -c "SELECT account_id, deleted_at FROM account_deletions ORDER BY account_id"' > deletions.csv
+wc -l deletions.csv
+# 3. The backup in the place of the live data. The old data is gone here.
+gunzip -t restore.sql.gz
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+gunzip -c restore.sql.gz | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' >/dev/null
+# 4. Delete the listed accounts again.
+docker compose run --rm --no-TTY import replay-deletions < deletions.csv
+# 5. Delete what passed its period since the backup.
+docker compose run --rm --no-TTY import run-retention
+# 6. Only now open the game. The backup service makes a new dump at once.
+docker compose start server backup
+# 7. Clean up. The files have personal data.
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists restore_check'
+rm -f restore.sql.gz deletions.csv
+```
+
+- Step 4 ends with `deletions replayed listed=<lines> deleted=<accounts>`.
+  `deleted` is lower when an account was made after the backup. It never
+  deletes an account made after the date on its line, it moves the next
+  account number past the listed ones, and it stores the list for the next
+  restore. It can be run twice, and so can step 5.
+- Steps 4 and 5 run any newer migration first. The dump includes the
+  migrations table, so none runs twice.
+- Step 5 prints one line per rule and fails if one did not finish.
+
+**If the old database does not open** (step 2 gives an error, or `db` does not
+start), nobody can know who left after the backup:
+
+1. If `db` does not start, give it an empty volume. This deletes the old one;
+   copy it first if somebody may still get the list out of it, and delete the
+   copy within 30 days. `db` then makes an empty `lambdaria` by itself. The
+   dump comes first and `backup` stops, so that no backup of the empty
+   database takes the place of today's:
+
+   ```sh
+   docker compose exec -T backup sh /backup/backup.sh fetch 2026-12-04 > restore.sql.gz
+   docker compose stop server backup db
+   docker compose rm -f db
+   docker volume rm lambdaria_db_data
+   docker compose up -d --wait db
+   ```
+
+   Then check the dump (steps 2 and 3 of the section above; there is nothing
+   live to compare with, so the command complains about each table).
+2. Go on from step 3 of this section, and skip step 4.
+3. **Before step 6,** the site must say from which date deletions have to be
+   asked for again: the time of the dump, which is its `uploaded` line in the
+   log of `backup` (without the log, the start of its day, UTC). The client has
+   no place for such a notice yet, so it takes a small PR to the entry screen,
+   with this text in both languages:
+
+   > We restored the game from a backup of <date and time, UTC>. If you deleted
+   > your account after that, it is back: please delete it again.
+
+   Until that PR is published, the game stays closed.
+4. If the list turns up later, stop the server, run step 4 with it and start
+   the server again. Whoever made an account since the restore keeps it; one
+   that came back is deleted, also if somebody has played with it since.
+
+**What a backup still brings back.** Only the deletions are replayed.
+Everything else is as it was on the day of the backup:
+
+- a session signed out since then works again, until it expires;
+- a sanction given since then is gone, and one lifted since then is back.
+  Somebody banned after the backup who then deleted the account has no ban
+  mark, and can sign up again;
+- a decision on a report or an appeal since then is undone;
+- old names, mutes, blocks and progress are back, and what came after is lost;
+- the lesson content is the backup's until the next deploy imports it.
 
 **Held reports.** A backup from before a report was held has that report in
 the clear and not held, and one from before a release has it held again.
 After replacing the live data, the owner checks the list of held reports and
-holds or releases again. Opening those in the backup needs the key they were
-encrypted with.
+holds or releases again. A report held only after the backup is an ordinary one
+in steps 4 and 5: it is deleted if its reporter has left or its period has
+passed. If one like that matters, save it before step 3. Opening the
+held reports in the backup needs the key they were encrypted with.
 
 ### Testing the backup locally
 

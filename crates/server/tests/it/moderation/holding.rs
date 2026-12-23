@@ -6,12 +6,13 @@
 
 use super::*;
 
-use lambdaria_server::chat;
 use lambdaria_server::config::HoldKeys;
+use lambdaria_server::retention::Rule;
 use lambdaria_shared::moderation::HeldSummary;
 
 const HELD: &str = "/mod/reports/held";
 const REPORT_ROW: &str = "SELECT 1 FROM reports WHERE id = $1 FOR NO KEY UPDATE";
+const SANCTION_ROW: &str = "SELECT 1 FROM sanctions WHERE id = $1 FOR UPDATE";
 const ACCOUNT_ROW: &str = "SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE";
 const DELETE: &str = "/me/delete";
 const CONFIRM: &str = r#"{"confirm": true}"#;
@@ -120,17 +121,19 @@ async fn stored(pool: &PgPool, id: i64) -> (Option<Value>, Option<Value>, Option
     .unwrap()
 }
 
+/// Past every period of a report, decided or not.
 async fn make_old(pool: &PgPool, id: i64) {
     for sql in [
-        "UPDATE reports SET created_at = now() - interval '31 days' WHERE id = $1",
-        "UPDATE held_reports SET created_at = now() - interval '31 days' WHERE report_id = $1",
+        "UPDATE reports SET created_at = now() - interval '91 days',
+             decided_at = decided_at - interval '91 days' WHERE id = $1",
+        "UPDATE held_reports SET created_at = now() - interval '91 days' WHERE report_id = $1",
     ] {
         run(pool, sql, id).await;
     }
 }
 
 async fn purge(pool: &PgPool) -> u64 {
-    chat::purge(pool, chat::RETENTION).await.unwrap().reports
+    crate::support::moderation::purge(pool, Rule::Reports).await
 }
 
 /// Every table that has `word` in any column. A `bytea` prints as hex, so
@@ -488,7 +491,7 @@ async fn damaged_or_moved_content_is_refused(pool: PgPool) {
 // ---------------------------------------------------------------------------
 
 #[sqlx::test]
-async fn held_report_is_not_purged(pool: PgPool) {
+async fn held_report_survives(pool: PgPool) {
     let c = cast(&pool).await;
     let (kept, other) = (held(&pool, &c).await, serious(&pool, &c).await);
     make_old(&pool, kept).await;
@@ -500,7 +503,8 @@ async fn held_report_is_not_purged(pool: PgPool) {
     assert_eq!(opened.context.len(), 2);
 }
 
-/// Released, it has the period it always had: from the day it was made.
+/// Released, it has the period it always had, from the same dates: an open
+/// one from the day it was made, whatever the day it was released.
 #[sqlx::test]
 async fn release_goes_back_to_the_normal_period(pool: PgPool) {
     let c = cast(&pool).await;
@@ -623,9 +627,12 @@ async fn player_is_not_told_of_a_hold(pool: PgPool) {
 
 /// No column of any table still has this account's id. An id is a whole
 /// number here, so a longer one that contains it does not matter: `cast`
-/// starts them at 7300001.
+/// starts them at 7300001. Only the list of deletions has it, on purpose.
 async fn assert_no_id(pool: &PgPool, id: i64) {
-    assert_eq!(tables_with(pool, &id.to_string()).await, [""; 0]);
+    assert_eq!(
+        tables_with(pool, &id.to_string()).await,
+        ["account_deletions"]
+    );
 }
 
 #[sqlx::test]
@@ -760,39 +767,53 @@ async fn hold_racing_a_deletion(pool: PgPool) {
     }
 }
 
+/// A hold that comes first: the purge leaves the report it has locked, and
+/// does not wait for it.
 #[sqlx::test]
-async fn hold_racing_the_purge(pool: PgPool) {
+async fn hold_before_the_purge(pool: PgPool) {
     let c = cast(&pool).await;
-    for hold_first in [true, false] {
-        let id = serious(&pool, &c).await;
-        make_old(&pool, id).await;
-        let taken = take(&pool, REPORT_ROW, id).await;
-        let holds = || start(&c.app, "POST", uri(id, "/hold"), &c.owner);
-        let purges = || {
-            let pool = pool.clone();
-            tokio::spawn(async move { purge(&pool).await })
-        };
-        let (hold, purged) = if hold_first {
-            let hold = holds();
-            until_waiting(&pool, 1).await;
-            (hold, purges())
-        } else {
-            let purged = purges();
-            until_waiting(&pool, 1).await;
-            (holds(), purged)
-        };
-        until_waiting(&pool, 2).await;
-        taken.rollback().await.unwrap();
-        let hold = finish(hold).await;
-        let purged = tokio::time::timeout(LIMIT, purged).await.unwrap().unwrap();
-        if hold_first {
-            assert_eq!((hold, purged), (DONE, 0));
-            assert_eq!(open(&c, id).await.details.as_deref(), Some(DETAILS));
-        } else {
-            assert_eq!((hold, purged), (refused(404, "not_found"), 1));
-            assert_eq!(stored(&pool, id).await, (None, None, None));
-        }
-    }
+    let id = serious(&pool, &c).await;
+    make_old(&pool, id).await;
+    let taken = take(&pool, REPORT_ROW, id).await;
+    let hold = start(&c.app, "POST", uri(id, "/hold"), &c.owner);
+    until_waiting(&pool, 1).await;
+    assert_eq!(purge(&pool).await, 0);
+    taken.rollback().await.unwrap();
+    assert_eq!(finish(hold).await, DONE);
+    assert_eq!(purge(&pool).await, 0);
+    assert_eq!(open(&c, id).await.details.as_deref(), Some(DETAILS));
+}
+
+/// The purge first, stopped at the sanction the report led to: the hold waits
+/// for it and finds nothing.
+#[sqlx::test]
+async fn hold_after_the_purge(pool: PgPool) {
+    let c = cast(&pool).await;
+    let id = serious(&pool, &c).await;
+    let sanction = mute(&pool, c.ana.id, SanctionLength::Day1).await;
+    sqlx::query(
+        "UPDATE sanctions SET report_id = $2, starts_at = now() - interval '92 days',
+                              ends_at = now() - interval '91 days' WHERE id = $1",
+    )
+    .bind(sanction)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    make_old(&pool, id).await;
+    let taken = take(&pool, SANCTION_ROW, sanction).await;
+    let purged = {
+        let pool = pool.clone();
+        tokio::spawn(async move { purge(&pool).await })
+    };
+    until_waiting(&pool, 1).await;
+    let hold = start(&c.app, "POST", uri(id, "/hold"), &c.owner);
+    until_waiting(&pool, 2).await;
+    taken.rollback().await.unwrap();
+    assert_eq!(finish(hold).await, refused(404, "not_found"));
+    let purged = tokio::time::timeout(LIMIT, purged).await.unwrap().unwrap();
+    assert_eq!(purged, 1);
+    assert_eq!(stored(&pool, id).await, (None, None, None));
 }
 
 /// Two holds: the second must not seal the emptied row over the content.

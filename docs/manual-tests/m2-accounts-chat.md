@@ -408,7 +408,7 @@ Use the card or the line menu.
    select count(*) from reports where reporter_id = :aid;                      -- 0 (her own reports go)
    select id, reported_id from reports order by id;     -- Bob's report about her stays, reported_id NULL
    select report_id, account_id, text from report_messages order by report_id;
-   -- her lines in other reports' context stay, account_id NULL (until their 30-day purge)
+   -- her lines in other reports' context stay, account_id NULL (until those reports go)
    ```
 
    **Expected:** the counts above; the report Bob filed about her survives
@@ -433,10 +433,11 @@ Portuguese text on the English page or the reverse.
 - [ ] A7.1 PT privacy, PT terms
 - [ ] A7.2 EN privacy, EN terms
 
-### A8. 30-day retention (Review Focus 5)
+### A8. Retention (Review Focus 5)
 
-The purge runs once when the server starts and then every hour, and deletes
-messages and reports older than 30 days (reports go with their context copy).
+The retention job runs once when the server starts and then every hour. It
+deletes messages older than 30 days and reports nobody decided after 90 days
+(with their context copy); ADR 048 has the other periods.
 1. Make three messages and a report exist (A3, A5). Ids have gaps after
    deletions, so pick explicit ids first: `select id from messages order by
    id limit 2;` (call them `m1` and `m2`) and `select max(id) from reports;`
@@ -445,11 +446,11 @@ messages and reports older than 30 days (reports go with their context copy).
    <m1>;` and
    `update messages set created_at = now() - interval '29 days' where id =
    <m2>;` and
-   `update reports set created_at = now() - interval '31 days' where id =
+   `update reports set created_at = now() - interval '91 days' where id =
    <r>;`.
 2. Stop and start the server (same command and log file as A0, with `tee -a`).
-**Expected:** the log line `purged old chat messages and reports` with
-`messages=1 reports=1` (counts only); the 31-day-old message is gone, the
+**Expected:** one log line `retention` per rule, among them `rule="chat
+messages" rows=1` and `rule="reports" rows=1` (counts only); the 31-day-old message is gone, the
 29-day-old one is still there; the old report and its `report_messages` rows
 are gone (`select count(*) from report_messages where report_id = <its id>;`
 is 0). Without a restart, the same happens at the next hourly tick.

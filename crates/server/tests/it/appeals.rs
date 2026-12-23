@@ -13,7 +13,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use lambdaria_server::moderation::sanctions::{SanctionError, apply};
-use lambdaria_server::{Settings, app_with, chat};
+use lambdaria_server::retention::Rule;
+use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::moderation::{AppealEntry, OwnReport, SanctionKind, SanctionLength};
 use lambdaria_shared::protocol::{ChatAccess, Lang, ServerMsg};
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ use tower::ServiceExt;
 use crate::support::chat::{CLIENT_ORIGIN, account, join, next_msg, settings, spawn_server};
 use crate::support::moderation::{
     DETAILS, TOLD, active_mute, appoint, ban, github_id, lift_now, mark_of, marks, mute,
-    new_sanction, report,
+    new_sanction, purge, report,
 };
 
 /// Far above any wait in these tests, and below the 30 seconds after which
@@ -260,6 +261,11 @@ const END: &str = "UPDATE sanctions SET starts_at = now() - interval '2 days',
                           ends_at = now() - interval '1 second' WHERE id = $1";
 const DISMISS: &str = "UPDATE reports SET status = 'dismissed', decided_at = now() WHERE id = $1";
 const ACT: &str = "UPDATE reports SET status = 'acted', decided_at = now() WHERE id = $1";
+
+/// Past the period of an open report, and of one that led to a sanction.
+const OLD_REPORT: &str = "UPDATE reports SET created_at = now() - interval '91 days' WHERE id = $1";
+const LONG_ENDED: &str = "UPDATE sanctions SET starts_at = now() - interval '92 days',
+                                 ends_at = now() - interval '91 days' WHERE id = $1";
 
 /// Ends a sanction at the moment it runs. For a request that already waits
 /// for a lock, that is after its transaction began.
@@ -1146,82 +1152,82 @@ async fn two_first_marks_share_one_key(pool: PgPool) {
 // for the other request, and the other for it.
 const MEETINGS: [(bool, bool); 4] = [(true, true), (true, false), (false, true), (false, false)];
 
-/// The report behind a sanction is purged while the account goes.
+/// The report behind a sanction is purged while the account goes. The purge
+/// waits for the sanction, but never for a report that somebody has.
 #[sqlx::test]
 async fn deletion_racing_the_purge_of_the_report(pool: PgPool) {
     let c = cast(&pool).await;
-    let mut failed = Vec::new();
     for (n, (hold_report, deletion_first)) in MEETINGS.into_iter().enumerate() {
         let ana = player(&pool, &format!("Ana{n}")).await;
         let (about, id) = appealed_report(&pool, &c.app, &c.bia, &ana).await;
+        run(&pool, OLD_REPORT, about).await;
+        run(&pool, LONG_ENDED, id).await;
         let held = if hold_report {
             hold(&pool, REPORT_ROW, about).await
         } else {
             hold(&pool, SANCTION_ROW, id).await
         };
-        let purge = || {
+        let purged = || {
             let pool = pool.clone();
-            tokio::spawn(async move { chat::purge(&pool, Duration::ZERO).await })
+            tokio::spawn(async move { purge(&pool, Rule::Reports).await })
         };
-        let (deletion, purged) = if deletion_first {
-            let deletion = start_delete(&c.app, &ana);
+        let ends = async |purged: JoinHandle<u64>| {
+            tokio::time::timeout(LIMIT, purged).await.unwrap().unwrap()
+        };
+        let round = format!("hold report: {hold_report}, deletion first: {deletion_first}");
+        if hold_report || deletion_first {
+            // Somebody has the report: the purge ends without it, while the
+            // deletion still waits.
+            let deletion = if deletion_first {
+                let deletion = start_delete(&c.app, &ana);
+                until_waiting(&pool, 1).await;
+                assert_eq!(ends(purged()).await, 0, "{round}");
+                deletion
+            } else {
+                assert_eq!(ends(purged()).await, 0, "{round}");
+                start_delete(&c.app, &ana)
+            };
             until_waiting(&pool, 1).await;
-            (deletion, purge())
+            held.rollback().await.unwrap();
+            assert_eq!(finish(deletion).await, DONE, "{round}");
+            assert_eq!(ends(purged()).await, 1, "{round}");
         } else {
-            let purged = purge();
+            // The purge has the report and waits for the sanction.
+            let running = purged();
             until_waiting(&pool, 1).await;
-            (start_delete(&c.app, &ana), purged)
-        };
-        until_waiting(&pool, 2).await;
-        held.rollback().await.unwrap();
-        let deleted = finish(deletion).await;
-        let purged = tokio::time::timeout(LIMIT, purged).await.unwrap().unwrap();
-        if deleted != DONE || purged.is_err() {
-            failed.push((hold_report, deletion_first, deleted, purged));
-            continue;
+            let deletion = start_delete(&c.app, &ana);
+            until_waiting(&pool, 2).await;
+            held.rollback().await.unwrap();
+            assert_eq!(ends(running).await, 1, "{round}");
+            assert_eq!(finish(deletion).await, DONE, "{round}");
         }
-        assert_eq!(stored(&pool, id).await, appeal_row(None, None));
+        assert_eq!(stored(&pool, id).await, appeal_row(None, None), "{round}");
     }
-    assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(
         scalar::<i64>(&pool, "SELECT count(*) FROM reports").await,
         0
     );
 }
 
-/// The purge locks its reports by id, as the deletion does. The one with the
-/// smaller id is the newer here, so a purge that locks the rows as it finds
-/// them, in the table or by date, has the other one first.
+/// The deletion waits for one of two reports. The purge takes the other one
+/// and ends, so the two never wait for each other.
 #[sqlx::test]
 async fn deletion_racing_the_purge_of_two_reports(pool: PgPool) {
     let c = cast(&pool).await;
     let first = report(&pool, c.bia.id, c.ana.id).await;
     let second = report(&pool, c.bia.id, c.ana.id).await;
-    assert!(first < second);
-    run(
-        &pool,
-        "UPDATE reports SET created_at = clock_timestamp() WHERE id = $1",
-        first,
-    )
-    .await;
+    for id in [first, second] {
+        run(&pool, OLD_REPORT, id).await;
+    }
     let held = hold(&pool, REPORT_ROW, first).await;
     let deletion = start_delete(&c.app, &c.ana);
     until_waiting(&pool, 1).await;
-    let purged = {
-        let pool = pool.clone();
-        tokio::spawn(async move { chat::purge(&pool, Duration::ZERO).await })
-    };
-    until_waiting(&pool, 2).await;
+    assert_eq!(purge(&pool, Rule::Reports).await, 1);
     held.rollback().await.unwrap();
-    // Both ends before either is judged: Postgres picks which one fails.
-    let deleted = finish(deletion).await;
-    let purged = tokio::time::timeout(LIMIT, purged).await.unwrap().unwrap();
-    let gone = purged.as_ref().map(|purged| purged.reports).ok();
-    assert_eq!((&deleted, gone), (&DONE, Some(2)), "{purged:?}");
-    assert_eq!(
-        scalar::<i64>(&pool, "SELECT count(*) FROM reports").await,
-        0
-    );
+    assert_eq!(finish(deletion).await, DONE);
+    let left = scalar::<i64>(&pool, "SELECT id FROM reports").await;
+    assert_eq!(left, first);
+    assert_eq!(purge(&pool, Rule::Reports).await, 1);
 }
 
 /// Two players who reported each other, both sanctioned and with an appeal,

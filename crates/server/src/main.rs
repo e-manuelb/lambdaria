@@ -3,15 +3,17 @@
 //! ```text
 //! lambdaria-server                                     serve
 //! lambdaria-server import --content <dir> [--quiz <dir>] import a content version
+//! lambdaria-server replay-deletions < <list>           after a restore: delete the listed accounts again
+//! lambdaria-server run-retention                       run the retention job once
 //! ```
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use lambdaria_server::content::import;
 use lambdaria_server::content::store::ContentStore;
-use lambdaria_server::{Settings, app_with_content, chat, config::Config, db};
+use lambdaria_server::{Settings, app_with_content, config::Config, db, restore, retention};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -37,6 +39,8 @@ async fn main() -> ExitCode {
     let result = match command {
         Command::Serve => run().await,
         Command::Import { content, quiz } => run_import(&content, quiz.as_deref()).await,
+        Command::ReplayDeletions => run_replay().await,
+        Command::RunRetention => run_retention().await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -52,7 +56,10 @@ const USAGE: &str = "usage:
   lambdaria-server                                       serve (configured by environment variables)
   lambdaria-server import --content <dir> [--quiz <dir>] check and import the content into DATABASE_URL;
                                                          without --quiz (or with an empty folder) the
-                                                         lessons are imported without the assessment";
+                                                         lessons are imported without the assessment
+  lambdaria-server replay-deletions                      delete again the accounts listed on the standard
+                                                         input, after a backup was restored into DATABASE_URL
+  lambdaria-server run-retention                         delete what is past its period, once";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -62,11 +69,13 @@ enum Command {
         content: PathBuf,
         quiz: Option<PathBuf>,
     },
+    ReplayDeletions,
+    RunRetention,
 }
 
 /// Turns the arguments (without the program name) into a `Command`.
 // Book ch. 12 (an I/O project): the arguments are read by hand, as
-// `lambdaria-content` does: two shapes are few enough for a `match` and a
+// `lambdaria-content` does: four shapes are few enough for a `match` and a
 // loop, without an argument-parsing crate.
 fn parse_args(args: &[String]) -> Result<Command, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -91,6 +100,11 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                 quiz,
             })
         }
+        ["replay-deletions"] => Ok(Command::ReplayDeletions),
+        ["run-retention"] => Ok(Command::RunRetention),
+        ["replay-deletions" | "run-retention", extra, ..] => {
+            Err(format!("unexpected argument `{extra}`"))
+        }
         [command, ..] => Err(format!("unknown command `{command}`")),
     }
 }
@@ -99,17 +113,51 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
 /// the content. "Open in Atlas" links use `LAMBDARIA_ATLAS_BASE_URL` when it
 /// is set (spec 6.5).
 async fn run_import(content: &Path, quiz: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
-    let config = Config::from_env()?;
-    let Some(url) = &config.database_url else {
-        return Err("import needs DATABASE_URL".into());
-    };
-    let pool = db::connect(url).await?;
-    db::migrate(&pool).await?;
+    let pool = command_pool().await?;
     let atlas_base = std::env::var("LAMBDARIA_ATLAS_BASE_URL")
         .ok()
         .filter(|base| !base.is_empty());
     import::run(&pool, content, quiz, atlas_base.as_deref()).await?;
     Ok(())
+}
+
+/// `replay-deletions`: reads the list of deleted accounts from the standard
+/// input and deletes them again (docs/deploy.md, "Restoring a backup").
+async fn run_replay() -> Result<(), Box<dyn std::error::Error>> {
+    // The whole list before the database, so that one cut short by a failed
+    // read changes nothing.
+    let mut list = String::new();
+    std::io::stdin().read_to_string(&mut list)?;
+    let pool = command_pool().await?;
+    let done = restore::replay_deletions(&pool, &list).await?;
+    tracing::info!(
+        listed = done.listed,
+        deleted = done.deleted,
+        "deletions replayed"
+    );
+    Ok(())
+}
+
+/// `run-retention`: the hourly job, once, now.
+async fn run_retention() -> Result<(), Box<dyn std::error::Error>> {
+    let pool = command_pool().await?;
+    let outcomes = retention::run(&pool, retention::LIMIT).await;
+    if outcomes.iter().any(|outcome| outcome.failed) {
+        return Err("a retention rule did not finish; run it again".into());
+    }
+    Ok(())
+}
+
+/// The database of an operator's command, with the migrations applied: a
+/// restored backup may be from before the newest ones.
+async fn command_pool() -> Result<sqlx::PgPool, Box<dyn std::error::Error>> {
+    let config = Config::from_env()?;
+    let Some(url) = &config.database_url else {
+        return Err("this command needs DATABASE_URL".into());
+    };
+    let pool = db::connect(url).await?;
+    db::migrate(&pool).await?;
+    Ok(pool)
 }
 
 /// Reads the config, serves until a shutdown signal arrives, then returns.
@@ -151,10 +199,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         github_api_url: config.github_api_url.clone(),
         ..Settings::default()
     };
-    // Chat messages are deleted after 30 days, once an hour (ADR 025).
-    // Without a database there is nothing to purge.
+    // What is past its period is deleted once an hour (ADR 048). Without a
+    // database there is nothing to delete.
     if let Some(pool) = &pool {
-        chat::spawn_purge(pool.clone(), settings.message_retention);
+        retention::spawn(pool.clone());
     }
     axum::serve(listener, app_with_content(settings, pool, catalog))
         .with_graceful_shutdown(shutdown_signal())
@@ -244,5 +292,12 @@ mod tests {
         assert!(parse_args(&args(&["import", "--content"])).is_err());
         assert!(parse_args(&args(&["import", "--content", "c", "--json"])).is_err());
         assert!(parse_args(&args(&["serve"])).is_err());
+        for (name, command) in [
+            ("replay-deletions", Command::ReplayDeletions),
+            ("run-retention", Command::RunRetention),
+        ] {
+            assert_eq!(parse_args(&args(&[name])), Ok(command));
+            assert!(parse_args(&args(&[name, "list.csv"])).is_err());
+        }
     }
 }

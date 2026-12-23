@@ -12,8 +12,8 @@
 //! It is still personal data: no route, log line or export carries it.
 //!
 //! A mark counts only while its ban is active. A lift erases it at once
-//! (`sanctions::lift`). Until the purge of Task 18, the mark of a ban that
-//! ended stays stored, but nothing finds it.
+//! (`sanctions::lift`). The mark of a ban that ended stays until the next run
+//! of `retention.rs`, but nothing finds it.
 
 use std::fmt;
 

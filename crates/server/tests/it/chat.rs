@@ -9,7 +9,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lambdaria_server::Settings;
-use lambdaria_server::chat;
+use lambdaria_server::retention::{self, Rule};
 use lambdaria_shared::protocol::{
     ChatAccess, ChatRefusal, ClientMsg, DIAGONAL_STEP_MS, Lang, MessageId, RoomKind, ServerMsg,
     TilePos,
@@ -22,6 +22,7 @@ use crate::support::chat::{
     Player, account, assert_no_chat_pending, hold_the_clock, join, next_chat, next_msg,
     pause_clock, progress_and_hidden, say, say_and_read, send, settings, spawn_server, stored,
 };
+use crate::support::moderation::purge;
 use crate::support::study::{
     Recorder, catalog, play_rtt_chapter_1, spawn_study_server, study_settings,
 };
@@ -474,54 +475,38 @@ async fn message_is_stored_before_broadcast(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn purge_deletes_older_than_30_days(pool: PgPool) {
-    assert_eq!(
-        Settings::default().message_retention,
-        Duration::from_secs(30 * 24 * 60 * 60)
-    );
+async fn messages_are_deleted_after_30_days(pool: PgPool) {
     let (ana, _) = account(&pool, "Ana", Lang::Pt, 0).await;
-    for days in [31, 30, 29, 0] {
+    let old = async |text: &str, age: &str| {
         sqlx::query(
             "INSERT INTO messages (room, account_id, text, created_at)
-             VALUES ('plaza:pt:1', $1, $2, now() - make_interval(days => $3) - interval '1 minute')",
+             VALUES ('plaza:pt:1', $1, $2, now() - $3::interval)",
         )
         .bind(ana)
-        .bind(format!("{days} days old"))
-        .bind(days)
+        .bind(text)
+        .bind(age)
         .execute(&pool)
         .await
         .unwrap();
-    }
-    // 31 and 30 days (and a minute) are over the 30 days; 29 and today
-    // stay.
-    assert_eq!(
-        chat::purge(&pool, chat::RETENTION).await.unwrap().messages,
-        2
-    );
-    let left: Vec<(String,)> = sqlx::query_as("SELECT text FROM messages ORDER BY id")
+    };
+    old("gone", "30 days 1 minute").await;
+    old("last day", "29 days 23 hours 59 minutes").await;
+    old("new", "0").await;
+    assert_eq!(purge(&pool, Rule::ChatMessages).await, 1);
+    let left: Vec<String> = sqlx::query_scalar("SELECT text FROM messages ORDER BY id")
         .fetch_all(&pool)
         .await
         .unwrap();
-    assert_eq!(
-        left,
-        vec![("29 days old".to_string(),), ("0 days old".to_string(),)]
-    );
+    assert_eq!(left, ["last day", "new"]);
 
-    // The hourly task runs a first purge when it starts.
-    sqlx::query(
-        "INSERT INTO messages (room, account_id, text, created_at)
-         VALUES ('plaza:pt:1', $1, 'old', now() - interval '40 days')",
-    )
-    .bind(ana)
-    .execute(&pool)
-    .await
-    .unwrap();
-    let task = chat::spawn_purge(pool.clone(), chat::RETENTION);
+    // The hourly task runs the job a first time when it starts.
+    old("gone", "40 days").await;
+    let task = retention::spawn(pool.clone());
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while stored(&pool).await != 2 {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "the purge task did not run"
+            "the retention task did not run"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

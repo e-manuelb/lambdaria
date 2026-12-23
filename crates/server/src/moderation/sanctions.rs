@@ -321,7 +321,8 @@ pub async fn apply(tx: &mut PgTransaction<'_>, new: &NewSanction) -> Result<i64,
 ///
 /// The ban mark of a deleted account goes with it, so that person can sign
 /// in again at once (M9 Task 17). A ban that ends by itself keeps its mark
-/// until the purge of Task 18, but `ban_mark::is_marked` no longer sees it.
+/// until the next run of `retention.rs`, but `ban_mark::is_marked` no longer
+/// sees it.
 ///
 /// It writes no history: the caller adds the `lifted` row, in the same
 /// transaction, and checks who may lift it (`routes::lift`).
