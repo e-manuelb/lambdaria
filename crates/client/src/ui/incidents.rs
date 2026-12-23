@@ -209,14 +209,14 @@ fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> impl IntoVi
         }
     });
     let earned = matches!(row.state, RowState::Closed { .. });
-    // The label names an incident by the id it is given: here, its title.
     let insignia = Insignia::Incident {
         track,
-        id: row.title.clone(),
+        id: row.id.clone(),
     };
     view! {
         <li class=class>
-            <span class="ins" role="img" aria-label=insignia_label(l, &insignia, earned)
+            <span class="ins" role="img"
+                aria-label=insignia_label(l, &insignia, Some(&row.title), earned)
                 inner_html=incident_insignia(earned, 2)></span>
             <div class="it">
                 <b>{row.title.clone()}</b>

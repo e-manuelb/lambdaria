@@ -1,9 +1,181 @@
-/* M2 Task 17: the player card, the menu of a chat line, the report
-   dialog and its veil (reference chat-ui.html ?card= ?menu=
-   ?report=; the blocked and guest cards from accounts-extra.html).
-   Wide screens: the card and menu float beside what they belong
-   to (placed by src/ui/player_card.rs), the dialog in the middle.
-   Phones: all three are sheets at the bottom (`.sheetpop`). */
+/* The player card (M4.6 Task 7): src/ui/player_card.rs builds it from the
+   parts of styles/parts.css, in the colours and sizes of styles/tokens.css.
+   On a wide screen it floats beside the player (`place_at` gives left and
+   top); on a phone (`.sheet`) it lies at the bottom. The name, the place and
+   the way out stay on top; the rest scrolls when the screen is low. */
+.pcard {
+  position: fixed;
+  z-index: 8;
+  width: 300px;
+}
+.pcard.sheet {
+  right: calc(var(--s1) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--s1) + env(safe-area-inset-bottom, 0px));
+  left: calc(var(--s1) + env(safe-area-inset-left, 0px));
+  width: auto;
+}
+.pcard > div {
+  display: flex;
+  flex-direction: column;
+  /* The room `place_beside` leaves around it, 12px a side. `dvh` is the
+     height you really see: a phone's browser bars take some of it. */
+  max-height: calc(100vh - 24px);
+  max-height: calc(
+    100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+}
+.pcard-top {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+/* A frame around the head and shoulders of the whole character on the
+   canvas: centred, from just over the hair. */
+.pcard-face {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 60px;
+  height: 100px;
+  overflow: hidden;
+  border: var(--bw) solid var(--line);
+  background: var(--bg-code);
+}
+.pcard-face .portrait {
+  position: absolute;
+  top: -21px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.pcard-face.dim .portrait {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+.pcard-who {
+  flex: 1;
+  min-width: 0;
+}
+.pcard-who p {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pcard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  /* Under the line, not over it, when it scrolls. */
+  margin-top: 0;
+  padding-top: var(--s3);
+}
+.pcard-body p {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+.pcard-build {
+  padding-bottom: var(--s3);
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.pcard-build h3 {
+  margin: 0;
+  color: var(--title);
+  font: 600 var(--fs-body) / 1.3 var(--font-title);
+}
+.pcard-ins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: var(--s2) 0;
+}
+.pcard-ins .ins {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--teal);
+  background: var(--teal-bg);
+}
+.pcard-ins svg {
+  image-rendering: pixelated;
+}
+/* A link inside a line of text. The padding makes the finger's target 44px
+   tall without moving the lines; the ring goes around the words only. */
+.pcard-repo {
+  padding: 14px 0;
+  color: var(--link);
+  text-decoration: none;
+}
+.pcard-repo span {
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pcard-repo:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* The icon hangs in the room kept after the last letter, so it never
+   starts a line alone. */
+.pcard-repo > span:first-child {
+  padding-right: 20px;
+}
+.pcard-repo svg {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: -16px;
+  vertical-align: -3px;
+}
+/* A name can be long, so the texts may break. */
+.pcard-body button {
+  flex: none;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pcard-acts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.pcard-acts button {
+  flex-direction: column;
+  gap: var(--s1);
+  /* "Desbloquear", the longest word, needs nearly all of a column. */
+  padding: var(--s2) 0;
+  font-size: var(--fs-small);
+}
+/* One or two actions (a blocked player, a guest): a row each. */
+.pcard-acts.rows {
+  grid-template-columns: 1fr;
+}
+.pcard-acts.rows button {
+  flex-direction: row;
+  gap: var(--s2);
+  font-size: 14px;
+}
+.pcard-note.muted {
+  margin-top: var(--s1);
+  color: var(--muted);
+}
+/* A phone on its side: a shorter portrait leaves the actions more room. */
+@media (max-height: 479px) {
+  .pcard-face {
+    height: 60px;
+  }
+}
+
+/* M2 Task 17: the menu of a chat line, the report dialog and its veil
+   (reference chat-ui.html ?menu= ?report=). Wide screens: the menu floats
+   beside its line, the dialog in the middle. Phones: both are sheets at the
+   bottom (`.sheetpop`). */
 .msg {
   position: relative;
   padding-right: 44px;
@@ -66,9 +238,6 @@
   padding: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
-.pop.card {
-  width: 250px;
-}
 .pop button:focus,
 .dlg button:focus {
   outline: none;
@@ -78,50 +247,9 @@
   outline: 3px solid #ffd75e;
   outline-offset: 2px;
 }
-.card-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 2px 0 6px 4px;
-  border-bottom: 1px solid #3a3346;
-  margin-bottom: 4px;
-}
-.card-top .pf {
-  width: 52px;
-  height: 72px;
-  flex: none;
-  border-radius: 8px;
-  background: #cfc7b8;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  overflow: hidden;
-  border: 2px solid #3a3346;
-}
 .portrait {
   display: block;
   image-rendering: pixelated;
-}
-.pf.dim .portrait {
-  opacity: 0.45;
-  filter: grayscale(0.7);
-}
-.card-top .who {
-  flex: 1;
-  min-width: 0;
-}
-.card-top h3 {
-  margin: 0;
-  font: 800 15px/1.2 system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-.card-top p {
-  margin: 2px 0 0;
-  font: 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.card-top .icon-btn {
-  align-self: flex-start;
 }
 .acts {
   display: flex;
@@ -153,24 +281,6 @@
 .acts button.danger {
   color: #ff8a7a;
 }
-.bnote {
-  display: flex;
-  gap: 8px;
-  margin: 4px 4px 8px;
-  font: 12.5px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.bnote svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  color: #ff8a7a;
-  margin-top: 1px;
-}
-.cbtn {
-  padding: 0 4px 4px;
-}
-.cbtn .btn,
 .gnote .btn {
   min-height: 44px;
   font-size: 14px;
@@ -195,9 +305,6 @@
   border-radius: 16px 16px 0 0;
   border-width: 2px 0 0;
   padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
-}
-.pop.card.sheetpop {
-  width: auto;
 }
 .scrim {
   position: fixed;

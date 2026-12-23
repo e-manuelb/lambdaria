@@ -117,7 +117,7 @@ pub(crate) async fn own(pool: &PgPool, account: i64) -> Result<Vec<OwnAppeal>, s
 
 /// A row of [`waiting`].
 // Book ch. 5 (structs): with this many columns, names keep the two texts and
-// the four times apart, which a tuple would not. No `Debug`: it would print
+// the three times apart, which a tuple would not. No `Debug`: it would print
 // the appeal.
 #[derive(sqlx::FromRow)]
 struct WaitingRow {

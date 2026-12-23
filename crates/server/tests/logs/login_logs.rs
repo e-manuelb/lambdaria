@@ -2,16 +2,19 @@
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, header};
+use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use lambdaria_server::config::Allowlist;
+use lambdaria_server::receipt::to_hex;
 use lambdaria_server::{Settings, app_with};
+use lambdaria_shared::moderation::SanctionLength;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 use crate::capture::capture;
 use crate::support;
-use crate::support::{FAKE_SECRET, spawn_mock_github};
+use crate::support::moderation::{ban, marks};
+use crate::support::{CAROL_ID, FAKE_SECRET, spawn_mock_github};
 
 const CLIENT_ORIGIN: &str = "https://staging.lambdaria.dev";
 
@@ -108,5 +111,64 @@ async fn login_logs_carry_no_secrets(pool: PgPool) {
         "bob",
     ] {
         assert!(!logs.contains(secret), "{secret:?} in the logs:\n{logs}");
+    }
+}
+
+/// A ban that outlives its account (M9 Task 17): neither the deletion nor
+/// the refused sign-in logs the GitHub id, the mark, the key or the login.
+#[sqlx::test]
+async fn ban_mark_never_in_logs(pool: PgPool) {
+    let (_guard, captured) = capture();
+    let settings = Settings {
+        client_origin: Some(CLIENT_ORIGIN.to_string()),
+        login_allowlist: Allowlist::Ids([CAROL_ID].into()),
+        github: Some(support::github(spawn_mock_github().await)),
+        ..Settings::default()
+    };
+    let app = app_with(settings, Some(pool.clone()));
+    let (_, signed_in) = login(&app, "code-carol").await;
+    let session = cookies(&signed_in)
+        .into_iter()
+        .find(|cookie| cookie.starts_with("__Host-lambdaria_session="))
+        .expect("Carol signs in");
+    let account: i64 = sqlx::query_scalar("SELECT id FROM accounts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    ban(&pool, account, SanctionLength::Day1).await;
+    let delete = Request::post("/me/delete")
+        .header(header::COOKIE, session)
+        .body(Body::from(r#"{"confirm": true}"#))
+        .unwrap();
+    let deleted = app.clone().oneshot(delete).await.unwrap();
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+
+    let (_, mark) = marks(&pool).await.remove(0);
+    let key: Vec<u8> = sqlx::query_scalar("SELECT key FROM server_keys")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    // Refused for the ban, and then because the key is gone.
+    for (reason, line) in [("banned", "login refused"), ("failed", "login failed")] {
+        let (_, refused) = login(&app, "code-carol").await;
+        let location = refused.headers()[header::LOCATION].to_str().unwrap();
+        assert!(location.ends_with(&format!("login={reason}")), "{location}");
+        assert!(captured.text().contains(line), "{line:?} missing");
+        sqlx::query("DELETE FROM server_keys")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let logs = captured.text();
+    assert!(logs.contains("deleted an account"));
+    let mut secrets = vec![CAROL_ID.to_string(), "carol".to_string()];
+    for bytes in [&mark, &key] {
+        // As text in hex, and as `{:?}` prints a list of bytes.
+        secrets.push(to_hex(bytes));
+        secrets.push(format!("{bytes:?}"));
+    }
+    for secret in secrets {
+        assert!(!logs.contains(&secret), "{secret:?} in the logs");
     }
 }

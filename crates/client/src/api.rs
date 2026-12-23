@@ -256,6 +256,11 @@ pub fn export_url(base: &str) -> String {
     format!("{base}/me/export")
 }
 
+/// Where a player's build-mode profile is, its incidents named in `lang`.
+pub fn build_profile_url(base: &str, handle: u32, lang: Lang) -> String {
+    format!("{base}/build/profile/{handle}?lang={}", lang.tag())
+}
+
 /// The body of `POST /me/delete`: the server refuses anything else.
 pub const DELETE_BODY: &str = r#"{"confirm":true}"#;
 
@@ -437,9 +442,9 @@ mod browser {
 
     use super::{
         ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow,
-        IncidentOffer, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView, blocks_answer,
-        build_answer, build_profile_answer, claim_answer, done, me_answer, offer_answer,
-        profile_refusal, project_answer,
+        IncidentOffer, Lang, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView,
+        blocks_answer, build_answer, build_profile_answer, claim_answer, done, me_answer,
+        offer_answer, profile_refusal, project_answer,
     };
 
     /// `GET {base}/me`.
@@ -498,13 +503,15 @@ mod browser {
         build_answer(status, &body)
     }
 
-    /// `GET {base}/build/profile/{handle}`: the build-mode profile of the
-    /// player whose card shows `handle` (their player id, ADR 027).
+    /// `GET {base}/build/profile/{handle}?lang=`: the build-mode profile of
+    /// the player whose card shows `handle` (their player id, ADR 027), its
+    /// incidents named in `lang`.
     pub async fn get_build_profile(
         base: &str,
         handle: u32,
+        lang: Lang,
     ) -> Result<Option<BuildProfile>, ApiError> {
-        let url = format!("{base}/build/profile/{handle}");
+        let url = super::build_profile_url(base, handle, lang);
         let (status, body) = request("GET", &url, None).await?;
         build_profile_answer(status, &body)
     }
@@ -754,6 +761,10 @@ mod tests {
     fn account_menu_requests() {
         let base = "http://127.0.0.1:8080";
         assert_eq!(export_url(base), "http://127.0.0.1:8080/me/export");
+        assert_eq!(
+            build_profile_url(base, 7, Lang::Pt),
+            "http://127.0.0.1:8080/build/profile/7?lang=pt"
+        );
         let body: serde_json::Value = serde_json::from_str(DELETE_BODY).unwrap();
         assert_eq!(body, serde_json::json!({ "confirm": true }));
         let handle = "0a1b2c3d-0000-4abc-8def-00112233aabb";

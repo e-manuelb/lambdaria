@@ -40,6 +40,11 @@ track = "go"
 name = "contagem_min.go"
 command = "go run contagem_min.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "contagem-min.ts"
+command = "node contagem-min.ts"
+
 [[chapters.files]]
 name = "incidente-ratelimit.log"
 role = "incident"
@@ -75,6 +80,11 @@ track = "go"
 name = "espaco_poupado.go"
 command = "go run espaco_poupado.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "espaco-poupado.ts"
+command = "node espaco-poupado.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -109,6 +119,11 @@ command = "python3 reservatorio.py"
 track = "go"
 name = "reservatorio.go"
 command = "go run reservatorio.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "reservatorio.ts"
+command = "node reservatorio.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -160,6 +175,11 @@ command = "python3 mesclar.py"
 track = "go"
 name = "mesclar.go"
 command = "go run mesclar.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mesclar.ts"
+command = "node mesclar.ts"
 
 [[chapters.files]]
 name = "incidente-validar.log"
