@@ -210,11 +210,22 @@ pub async fn progress_and_hidden(client: &mut Client) -> (Option<ProgressView>, 
     (progress, ids)
 }
 
-/// The next message, failing after 2 s instead of hanging.
+/// How long a test waits for a frame the server owes it, before it fails
+/// instead of hanging. It is a safety net, not a speed requirement: a
+/// passing test gets its frame as soon as it is sent, so the limit only
+/// has to be well above what a loaded machine needs (board rows 829,
+/// 831). No test may wait this long to show that a frame does *not*
+/// come: send something that is answered and read up to the answer, as
+/// [`assert_no_chat_pending`] does.
+// Book ch. 3 (constants): a `const` names a value fixed at compile time,
+// so every helper that waits for a frame shares one limit.
+pub const FRAME_WAIT: Duration = Duration::from_secs(20);
+
+/// The next message, failing after [`FRAME_WAIT`] instead of hanging.
 pub async fn next_msg(client: &mut Client) -> ServerMsg {
-    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+    let frame = tokio::time::timeout(FRAME_WAIT, client.next())
         .await
-        .expect("a frame within 2 s");
+        .expect("a frame within FRAME_WAIT");
     match frame {
         Some(Ok(Message::Text(text))) => decode(&text).unwrap(),
         other => panic!("expected a text frame, got {other:?}"),
