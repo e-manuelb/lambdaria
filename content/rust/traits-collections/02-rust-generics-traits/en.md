@@ -130,7 +130,7 @@ full 7
 27 = "The turbofish names the type that `collect` builds, since nothing else says."
 ```
 
-## incidente-porta-estoura.log
+## incidente-temperatura.log
 
 {{quiz:c1-incident-1}}
 
