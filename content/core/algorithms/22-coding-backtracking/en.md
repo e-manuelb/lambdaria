@@ -129,6 +129,48 @@ n=4: 16 = 2^4
 10 = "Undo: the path goes back to what it was, ready for the next choice."
 ```
 
+```go name=subsets.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func subsets(nums []int) [][]int {
+	var out [][]int
+	var path []int
+	var walk func(start int)
+	walk = func(start int) {
+		out = append(out, slices.Clone(path)) // copy
+		for i := start; i < len(nums); i++ {
+			path = append(path, nums[i]) // choose
+			walk(i + 1)                  // explore
+			path = path[:len(path)-1]    // undo
+		}
+	}
+	walk(0)
+	return out
+}
+
+func main() {
+	fmt.Println(subsets([]int{1, 2, 3}))
+	fmt.Printf("n=4: %d = 2^4\n", len(subsets([]int{1, 2, 3, 4})))
+}
+```
+
+```output
+[[] [1] [1 2] [1 2 3] [1 3] [2] [2 3] [3]]
+n=4: 16 = 2^4
+```
+
+```notes
+13 = "Copy: `append` may reuse the path array, so storing `path` itself would let later steps overwrite it."
+15 = "Choose: the element enters the path."
+16 = "Explore: i + 1 only looks ahead."
+17 = "Undo: the path goes back to what it was, ready for the next choice."
+```
+
 ```panel
 kind = "flow"
 title = "The loop"
@@ -291,6 +333,73 @@ calls: 17 with break, 47 without
 20 = "reuse: i keeps the candidate. Without reuse: i + 1, each enters once."
 ```
 
+```go name=combinations.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func combinationSum(nums []int, target int,
+	reuse, prune bool) (out [][]int, calls int) {
+	a := slices.Sorted(slices.Values(nums))
+	var path []int
+	var walk func(start, remaining int)
+	walk = func(start, remaining int) {
+		calls++
+		if remaining < 0 {
+			return
+		}
+		if remaining == 0 {
+			out = append(out, slices.Clone(path))
+			return
+		}
+		for i := start; i < len(a); i++ {
+			if prune && a[i] > remaining {
+				break
+			}
+			if !reuse && i > start && a[i] == a[i-1] {
+				continue
+			}
+			next := i + 1
+			if reuse {
+				next = i
+			}
+			path = append(path, a[i])
+			walk(next, remaining-a[i])
+			path = path[:len(path)-1]
+		}
+	}
+	walk(0, target)
+	return out, calls
+}
+
+func main() {
+	found, _ := combinationSum([]int{2, 3, 6, 7}, 7, true, true)
+	fmt.Println(found)
+	c := []int{10, 1, 2, 7, 6, 1, 5}
+	found, withBreak := combinationSum(c, 8, false, true)
+	fmt.Println(found)
+	_, without := combinationSum(c, 8, false, false)
+	fmt.Printf("calls: %d with break, %d without\n",
+		withBreak, without)
+}
+```
+
+```output
+[[2 2 3] [7]]
+[[1 1 6] [1 2 5] [1 7] [2 6]]
+calls: 17 with break, 47 without
+```
+
+```notes
+10 = "The input stays as it was."
+24 = "Sorted: the rest is even bigger."
+26 = "Only skips equals at the same level: i > start."
+29 = "reuse: i keeps the candidate."
+```
+
 ```panel
 kind = "text"
 title = "Where the cut shows"
@@ -395,6 +504,55 @@ n=8: 92 solutions, 2057 nodes
 8 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
 11 = "Prune: attacked square, it doesn't even go down."
 13 = "Undo for free: `|` builds a new int, so this level keeps its values."
+```
+
+```go name=queens.go
+package main
+
+import "fmt"
+
+// returns solutions and nodes visited
+func place(n, row, cols, d1, d2 int) (int, int) {
+	if row == n {
+		return 1, 1
+	}
+	total, nodes := 0, 1
+	for c := range n {
+		col := 1 << c
+		dg1 := 1 << (row + c)
+		dg2 := 1 << (row - c + n - 1)
+		if cols&col|d1&dg1|d2&dg2 != 0 {
+			continue
+		}
+		found, seen := place(n, row+1,
+			cols|col, d1|dg1, d2|dg2)
+		total += found
+		nodes += seen
+	}
+	return total, nodes
+}
+
+func main() {
+	for n := 4; n <= 8; n++ {
+		solutions, nodes := place(n, 0, 0, 0, 0)
+		fmt.Printf("n=%d: %d solutions, %d nodes\n",
+			n, solutions, nodes)
+	}
+}
+```
+
+```output
+n=4: 2 solutions, 17 nodes
+n=5: 10 solutions, 54 nodes
+n=6: 4 solutions, 153 nodes
+n=7: 40 solutions, 552 nodes
+n=8: 92 solutions, 2057 nodes
+```
+
+```notes
+13 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
+15 = "Prune: attacked square, it doesn't even go down."
+19 = "Undo for free: the state goes by value in the parameters."
 ```
 
 ```panel
@@ -525,6 +683,62 @@ ABCB=False
 24 = "A `str` can't be changed: each row becomes a list of letters."
 ```
 
+```go name=word_in_grid.go
+package main
+
+import "fmt"
+
+func dfs(g [][]byte, r, c int, w string, k int) bool {
+	if k == len(w) {
+		return true
+	}
+	if r < 0 || c < 0 || r >= len(g) ||
+		c >= len(g[0]) || g[r][c] != w[k] {
+		return false
+	}
+	t := g[r][c]
+	g[r][c] = '#'
+	ok := dfs(g, r+1, c, w, k+1) ||
+		dfs(g, r-1, c, w, k+1) ||
+		dfs(g, r, c+1, w, k+1) ||
+		dfs(g, r, c-1, w, k+1)
+	g[r][c] = t
+	return ok
+}
+
+func exists(g [][]byte, w string) bool {
+	for r := range g {
+		for c := range g[r] {
+			if dfs(g, r, c, w, 0) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func main() {
+	g := [][]byte{[]byte("ABCE"),
+		[]byte("SFCS"),
+		[]byte("ADEE")}
+	for _, w := range []string{"ABCCED", "SEE", "ABCB"} {
+		fmt.Printf("%s=%t\n", w, exists(g, w))
+	}
+}
+```
+
+```output
+ABCCED=true
+SEE=true
+ABCB=false
+```
+
+```notes
+14 = "Mark: the square is on the path."
+19 = "Without unmarking, a square used in a failed branch would stay forbidden in the following ones."
+35 = "A string is read-only: each row becomes a `[]byte`, one byte per ASCII letter."
+```
+
 ```panel
 kind = "table"
 title = "Word Search versus Word Search II"
@@ -626,6 +840,52 @@ print(totals_outside(c, 7))
 ```notes
 3 = "Candidates outside: each multiset once."
 11 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
+```
+
+```go name=counting.go
+package main
+
+import "fmt"
+
+func candidatesOutside(cand []int, target int) int {
+	ways := make([]int, target+1)
+	ways[0] = 1
+	for _, x := range cand {
+		for t := x; t <= target; t++ {
+			ways[t] += ways[t-x]
+		}
+	}
+	return ways[target]
+}
+
+func totalsOutside(cand []int, target int) int {
+	ways := make([]int, target+1)
+	ways[0] = 1
+	for t := 1; t <= target; t++ {
+		for _, x := range cand {
+			if x <= t {
+				ways[t] += ways[t-x]
+			}
+		}
+	}
+	return ways[target]
+}
+
+func main() {
+	c := []int{2, 3, 6, 7}
+	fmt.Println(candidatesOutside(c, 7))
+	fmt.Println(totalsOutside(c, 7))
+}
+```
+
+```output
+2
+4
+```
+
+```notes
+8 = "Candidates outside: each multiset once."
+19 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
 ```
 
 ```panel

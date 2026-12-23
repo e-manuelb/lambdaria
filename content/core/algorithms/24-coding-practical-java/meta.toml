@@ -31,6 +31,11 @@ track = "python"
 name = "lru.py"
 command = "python3 lru.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "lru.go"
+command = "go run lru.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -78,6 +83,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-2"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contadores.go"
+role = "example"
+lang = "go"
+command = "go run contadores.go"
+
+[[chapters.variants.files]]
+name = "incidente-metricas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-3"
+
 [[chapters]]
 index = 3
 bound = "java"
@@ -118,6 +143,26 @@ name = "incidente-relogio.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-2"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "balde.go"
+role = "example"
+lang = "go"
+command = "go run balde.go"
+
+[[chapters.variants.files]]
+name = "incidente-relogio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
 
 [[chapters]]
 index = 4
@@ -160,6 +205,26 @@ role = "trap"
 lang = "python"
 slot = "c4-trap-2"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "fila_limitada.go"
+role = "example"
+lang = "go"
+command = "go run fila_limitada.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-3"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -200,6 +265,26 @@ name = "cotacao.py"
 role = "example"
 lang = "python"
 command = "python3 cotacao.py"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-3"
+
+[[chapters.variants.files]]
+name = "cotacao.go"
+role = "example"
+lang = "go"
+command = "go run cotacao.go"
 
 [[chapters]]
 index = 6
@@ -242,3 +327,23 @@ name = "incidente-replicas.log"
 role = "incident"
 lang = "log"
 slot = "c6-incident-2"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "variantes.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-replicas.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-3"
+
+[[chapters.variants.files]]
+name = "single_flight.go"
+role = "example"
+lang = "go"
+command = "go run single_flight.go"

@@ -32,6 +32,11 @@ track = "python"
 name = "sinal.py"
 command = "python3 sinal.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "sinal.go"
+command = "go run sinal.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -56,6 +61,11 @@ command = "java Bits.java"
 track = "python"
 name = "bits.py"
 command = "python3 bits.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "bits.go"
+command = "go run bits.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -111,6 +121,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-2"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "fronteira.go"
+role = "example"
+lang = "go"
+command = "go run fronteira.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-assinatura.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
+
 [[chapters]]
 index = 4
 extra = true
@@ -125,6 +161,11 @@ command = "java Variacoes.java"
 track = "python"
 name = "variacoes.py"
 command = "python3 variacoes.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "variacoes.go"
+command = "go run variacoes.go"
 
 [[chapters.files]]
 name = "armadilha.java"
