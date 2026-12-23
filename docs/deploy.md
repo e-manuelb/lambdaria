@@ -102,8 +102,14 @@ old one still opens what it encrypted. Keep the old one, in the secret and in
 the password manager, for as long as a report held with it exists.
 
 **If the key may have leaked,** change it, and then release and hold again
-each held report, which encrypts it with the new key. A report whose reporter
-deleted their account cannot be done this way: releasing it deletes it.
+each held report, which encrypts it with the new key. Two kinds
+of report must not be done this way, and stay with the old encryption:
+
+- one whose reporter deleted their account: releasing it deletes it;
+- one with anybody else in it who deleted their account or changed their name.
+  Only the encrypted copy has the name they used; a release drops it, and the
+  new hold takes the names of that day, or none for a deleted account.
+
 One more than 30 days old must be held again right after its release: the
 next hourly purge deletes it.
 Backups made before keep the old encryption for up to 30 days.

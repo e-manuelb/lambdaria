@@ -72,6 +72,8 @@ What stays elsewhere, for a while:
 
 `GET /mod/reports/{id}` opens a held report for the owner and writes a `viewed` row in the history **each time**, not only the first. If its key is missing (503 `no_hold_key`), or the content does not open (500 `cannot_open`: damaged, or moved), nothing is deleted or recorded, and it can be tried again.
 
+The history names the report by its row in `reports`, so once that row is gone with its reporter the history says that the owner opened or released **a** held report, and when, but not which. It names the reported player for as long as that account exists.
+
 To a moderator a held report does not exist: not in the queue, and 404 by number. Holding, releasing and the list of held reports are 403 for them, whatever the number.
 
 ### Finding and deciding
@@ -82,6 +84,8 @@ To a moderator a held report does not exist: not in the queue, and 404 by number
 ### Releasing
 
 `POST /mod/reports/{id}/release` puts the content back and deletes the sealed copy, in one transaction. The report's date did not change, so its normal period applies: if it has passed, the next purge takes the report.
+
+**The sealed names are not put back:** `reports` has no place for them. A report held again after a release takes the names of that day, so the one a deleted account used is lost. For this reason a report like that is not released only to change its key (docs/deploy.md).
 
 If the reporter's account is gone, so is the row in `reports`, and their right to deletion applies again: releasing deletes the report. That needs no key, since nothing is read.
 
@@ -96,14 +100,14 @@ If the reporter's account is gone, so is the row in `reports`, and their right t
 
 No answer to a player says that a report is held. In the list of their own reports and in the data copy, the row looks like a report made without details, from an unknown place, and it leaves the data copy at the end of its usual period as every other does.
 
-**A limit, stated plainly:** a reporter who remembers what they wrote may notice, during those 30 days, that the text is missing. The alternatives tell more: a report that vanishes is a louder sign, and showing the text would need the plain copy, or opening the seal for someone who is not the owner.
+**A limit, stated plainly:** a reporter who remembers what they wrote may notice, during those 30 days, that the text is missing, that the place in their list became "other", or that the copied lines left the data copy. The alternatives tell more: a report that vanishes is a louder sign, and showing the text would need the plain copy, or opening the seal for someone who is not the owner.
 
 ### Rollback
 
 Migration 0020 only adds a table. A server from before it knows nothing about holding, and during a rollback:
 
 - its purge deletes the emptied row after 30 days, and a reporter's deletion takes it too. **The sealed content survives both,** and stays in the owner's list when the new server is back. PostgreSQL itself empties the links to deleted accounts, whatever the server's version;
-- it shows the emptied row to moderators, without content, and they can decide it. The decision stays;
+- it shows the emptied row to moderators: no text, place or category, but the current names of the reporter and of the reported player, while their accounts exist, and that player's sanctions. They can decide it, and the decision stays;
 - nobody can open, hold or release;
 - a report whose emptied row its purge took is past its period: releasing it later deletes it.
 
