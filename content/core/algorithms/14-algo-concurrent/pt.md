@@ -123,6 +123,36 @@ esperado:     44
 6 = "Escrito por cima: o incremento de t1 sumiu. A simulação mostra a ordem em que as threads podem cair."
 ```
 
+```go name=placar.go
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+func main() {
+	// count++ é ler, somar, gravar
+	var placar atomic.Int64
+	placar.Store(42)
+	t1 := placar.Load()  // t1 lê 42
+	t2 := placar.Load()  // t2 lê 42
+	placar.Store(t1 + 1) // t1 grava 43
+	placar.Store(t2 + 1) // t2 grava 43
+	fmt.Println("sem proteção:", placar.Load())
+	fmt.Println("esperado:     44")
+}
+```
+
+```output
+sem proteção: 43
+esperado:     44
+```
+
+```notes
+15 = "O incremento de t1 sumiu: cada chamada é atômica, o par não."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -368,6 +398,101 @@ laço de CAS: 4000 de 4000
 ```notes
 21 = "False: o valor já é 43, não os 42 que t2 leu. Nada foi gravado."
 34 = "Ler de novo depois da falha: a próxima tentativa espera o valor que está lá agora."
+```
+
+# Trava ou CompareAndSwap {track=go}
+
+- Um sync.Mutex enfileira as goroutines: correto, mas quem espera fica estacionado.
+- CompareAndSwap só grava se o valor ainda é o que eu li, e devolve um bool. Add faz uma soma simples num passo só.
+- Um CompareAndSwap que falha não grava nada: o laço lê de novo e tenta outra vez. Ninguém bloqueia, mas com muita disputa as tentativas se acumulam.
+
+## ideia.md
+
+```md
+# Trava ou CAS
+**Trava** (`sync.Mutex`): só quem a segura segue. Correto, mas as outras goroutines esperam na fila.
+**CAS** (Compare-And-Swap; em Go, `CompareAndSwap` num `atomic.Int64`): "era 42, vou pôr 43". Se mudou, você recebe `false`.
+É uma instrução de **CPU** (Central Processing Unit): comparar e trocar de uma vez.
+`Add` já é um passo atômico. O laço de CAS é para atualizações que não são soma, como "grave se for maior".
+Um CAS que falha nunca estaciona a goroutine; com pouca disputa, custa menos que um lock.
+```
+
+```notes
+3 = "O `false` não diz o que havia lá: chame `Load` de novo antes da próxima tentativa."
+4 = "No x86 é o LOCK CMPXCHG: compara e troca na memória num passo só."
+```
+
+```panel
+kind = "flow"
+title = "O laço do CompareAndSwap"
+steps = [
+  "Load lê o valor",
+  "CompareAndSwap(visto, visto + 1)",
+  "false: Load de novo",
+  "true: pronto",
+]
+```
+
+## laco_cas.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	// CAS: grava só se ainda for o que foi lido
+	var at atomic.Int64
+	at.Store(42)
+	l1, l2 := at.Load(), at.Load()
+	fmt.Println("t1:", at.CompareAndSwap(l1, l1+1))
+	fmt.Println("t2:", at.CompareAndSwap(l2, l2+1))
+	l2 = at.Load() // lê de novo e tenta outra vez
+	fmt.Println("t2:", at.CompareAndSwap(l2, l2+1))
+	fmt.Println("com CAS:", at.Load())
+
+	// 4 goroutines somam 1000 vezes: laço de CAS contra Mutex
+	var total atomic.Int64
+	var trava sync.Mutex
+	travado := 0
+	var grupo sync.WaitGroup
+	for range 4 {
+		grupo.Go(func() {
+			for range 1000 {
+				for {
+					visto := total.Load()
+					if total.CompareAndSwap(visto, visto+1) {
+						break // false: alguém gravou antes, tenta de novo
+					}
+				}
+				trava.Lock()
+				travado++
+				trava.Unlock()
+			}
+		})
+	}
+	grupo.Wait() // espera as 4 goroutines
+	fmt.Println("laço de CAS:", total.Load(), "de 4000")
+	fmt.Println("Mutex:", travado, "de 4000")
+}
+```
+
+```output
+t1: true
+t2: false
+t2: true
+com CAS: 44
+laço de CAS: 4000 de 4000
+Mutex: 4000 de 4000
+```
+
+```notes
+15 = "false: o valor já é 43, não o 42 que t2 leu. Nada foi gravado."
+29 = "Lido a cada volta: depois de uma falha, a próxima tentativa espera o valor que está lá agora."
 ```
 
 # AtomicLong ou LongAdder
@@ -629,6 +754,96 @@ IDs distintos: 4000 de 4000
 ## incidente-stats.log
 
 {{quiz:c3-incident-3}}
+
+# Um atomic.Int64, ou uma célula por trabalhador {track=go}
+
+- Muitos núcleos no mesmo atomic.Int64 disputam a linha de cache: o custo é a coerência, não a soma.
+- A biblioteca padrão não tem LongAdder: monte um com uma célula por trabalhador, somadas na leitura. A soma não é uma foto atômica.
+- Muita escrita e pouca leitura: células. ID único ou valor exato na hora: um atomic.Int64 só, ou uma sequência do banco.
+
+## ideia.md
+
+```md
+# Quando o atomic.Int64 engasga
+O cache de cada núcleo guarda a memória em blocos de 64 bytes: a **linha de cache**.
+Para gravar, o núcleo toma a linha e invalida a cópia dos outros.
+Cada `Add` a pede, e ela pula entre os núcleos.
+**Células**: um slice com um `atomic.Int64` por trabalhador, cada um seguido de 56 bytes de folga para ocupar 64.
+Uma goroutine não tem ID para escolher a sua célula: passe o índice do trabalhador ao iniciá-la.
+A leitura percorre as células: barata, não atômica.
+```
+
+```notes
+5 = "Sem a folga, células vizinhas dividem uma linha: false sharing."
+```
+
+```panel
+kind = "table"
+title = "Qual contador"
+header = ["Precisa", "Use"]
+rows = [
+  ["métrica que se escreve muito, lida a cada coleta", "células com folga, somadas na leitura"],
+  ["próximo ID (Identifier) único", "`atomic.Int64` com `Add`, ou uma sequência do banco"],
+]
+```
+
+## contadores.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+// cada célula na sua linha de cache: 8 bytes de conta, 56 de folga
+type celula struct {
+	n atomic.Int64
+	_ [56]byte
+}
+
+func main() {
+	celulas := make([]celula, 4) // métrica
+	var seq atomic.Int64         // gerador de ID
+	var trava sync.Mutex
+	ids := map[int64]bool{}
+	var grupo sync.WaitGroup
+	for w := range 4 {
+		grupo.Go(func() {
+			for range 1000 {
+				celulas[w].n.Add(1)
+				id := seq.Add(1)
+				trava.Lock()
+				ids[id] = true
+				trava.Unlock()
+			}
+		})
+	}
+	grupo.Wait() // espera as 4 goroutines
+	total := int64(0)
+	for i := range celulas {
+		total += celulas[i].n.Load()
+	}
+	fmt.Println("Células:", total, "de 4000")
+	fmt.Println("IDs distintos:", len(ids), "de 4000")
+}
+```
+
+```output
+Células: 4000 de 4000
+IDs distintos: 4000 de 4000
+```
+
+```notes
+25 = "O Add devolve o valor novo, único por chamada; uma célula não."
+35 = "Exata aqui: as goroutines já terminaram."
+```
+
+## incidente-cota.log
+
+{{quiz:c3-incident-4}}
 
 # ConcurrentHashMap: travar a gaveta
 
@@ -927,6 +1142,108 @@ apurado: 80000 de 80000
 36 = "8 threads × 10.000 sobre 100 chaves: nenhuma contagem se perde."
 ```
 
+# Um map compartilhado entre goroutines {track=go}
+
+- Um map comum não é seguro para gravações simultâneas: o runtime pode derrubar o programa com fatal error: concurrent map writes, e o recover não o captura.
+- Um sync.Mutex ao lado do map trava o map inteiro; sync.Map é o que já vem pronto, e LoadOrStore confere e grava numa chamada só.
+- Conferir e gravar vão num passo travado só: travar, conferir, soltar, travar de novo e gravar tem a mesma corrida do count++.
+
+## ideia.md
+
+```md
+# Trave o passo inteiro
+Um arquivo de aço com uma chave só. Quem procura uma pasta e arquiva uma nova precisa ficar com a chave nas duas.
+Um **map** do Go não tem proteção: duas goroutines gravando ao mesmo tempo é bug, e o runtime pode matar o programa.
+A resposta usual: o map e um `sync.Mutex` lado a lado, e todo acesso passa pela trava.
+O **sync.Map** é seguro sem trava sua; o `LoadOrStore` dele confere e grava numa chamada só.
+`if _, ok := cache[chave]; !ok` e `cache[chave] = valor` são dois passos: segure a **mesma** trava nos dois.
+```
+
+```notes
+3 = "A mensagem é `fatal error: concurrent map writes`, e o `recover` não a captura."
+```
+
+```panel
+kind = "table"
+title = "Passos compostos num map compartilhado"
+header = ["Passo", "Sob uma trava só"]
+rows = [
+  ["carregar se faltar", "conferir, carregar e guardar"],
+  ["contar mais um", "ler, somar e guardar"],
+]
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-4}}
+
+## uma_busca.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+var buscas atomic.Int64
+
+func buscar(moeda string) int {
+	buscas.Add(1)
+	time.Sleep(50 * time.Millisecond) // API lenta
+	return 545
+}
+
+// 8 goroutines rodam o mesmo trabalho
+func emParalelo(trabalho func()) {
+	var grupo sync.WaitGroup
+	for range 8 {
+		grupo.Go(trabalho)
+	}
+	grupo.Wait()
+}
+
+func main() {
+	var trava sync.Mutex
+	cache := map[string]int{}
+	emParalelo(func() {
+		trava.Lock() // conferir e gravar, um passo
+		defer trava.Unlock()
+		if _, ok := cache["EUR"]; !ok {
+			cache["EUR"] = buscar("EUR")
+		}
+	})
+	fmt.Println("buscas na API:", buscas.Load(), "de 8 pedidos")
+
+	contagem := map[int]int{}
+	emParalelo(func() {
+		for i := range 100_000 {
+			trava.Lock()
+			contagem[i%1_000]++
+			trava.Unlock()
+		}
+	})
+	total := 0
+	for _, n := range contagem {
+		total += n
+	}
+	fmt.Println("apurado:", total, "de 800000")
+}
+```
+
+```output
+buscas na API: 1 de 8 pedidos
+apurado: 800000 de 800000
+```
+
+```notes
+31 = "Segura durante a conferência e a busca: as outras 7 goroutines esperam e depois acham EUR."
+43 = "8 goroutines x 100.000 sobre 1.000 chaves: nenhuma contagem se perde."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A função do computeIfAbsent segura a gaveta: carga lenta trava outras chaves; a saída é um CompletableFuture por chave ou o AsyncCache do Caffeine.
@@ -1032,5 +1349,42 @@ rows = [
   ["mapa compartilhado", "`dict` e uma `Lock`"],
   ["valor carregado uma vez e esperado por muitos", "um `Future` por chave"],
   ["memória limitada de uma função pura", "`functools.lru_cache`"],
+]
+```
+
+# A fundo: cargas lentas, caches e ABA {track=go}
+
+- Uma carga lenta sob o mutex do cache faz todas as outras chaves esperarem. Uma saída: o singleflight (golang.org/x/sync), que roda uma carga por chave em andamento, fora desse mutex.
+- Um map usado como cache não remove nada: precisa de limite de tamanho e validade, que ele não tem.
+- O CAS confere o valor, não a história: no ABA o valor volta a ser A e o CAS passa; o conserto é um carimbo de versão junto do valor.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-4}}
+
+## aba.md
+
+```md
+# ABA: o CAS confere o valor, não a história
+T1 lê **A**. T2 troca A por B e depois B de volta por A. O `CompareAndSwap` de T1 vê A e passa.
+Num contador não faz mal: 5 é 5.
+Numa lista livre que reaproveita posições, "o topo ainda é a posição 7" não diz para onde a 7 aponta agora.
+Conserto: um **carimbo de versão** que só cresce, junto do valor num `atomic.Uint64` (digamos 32 bits cada) e comparados juntos.
+A saída segura usual é não fazer lock-free à mão: um `sync.Mutex`, ou um pacote testado.
+```
+
+```notes
+4 = "Posições são índices de um array: uma liberada pode ser entregue de novo com o mesmo número."
+5 = "O carimbo muda a cada gravação, então A, B, A já não parece A."
+```
+
+```panel
+kind = "table"
+title = "Escolha a ferramenta"
+header = ["Precisa", "Use"]
+rows = [
+  ["um map compartilhado", "um map e um `sync.Mutex`"],
+  ["um valor calculado uma vez e lido por todos", "`sync.OnceValue`"],
+  ["uma carga lenta que muitos pedem juntos", "`singleflight.Group`"],
 ]
 ```
