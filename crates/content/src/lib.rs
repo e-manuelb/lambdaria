@@ -9,6 +9,7 @@ pub mod baseline;
 pub mod bias;
 pub mod bundle;
 pub mod check;
+pub mod copied;
 pub mod cross;
 pub mod error;
 pub mod gaps;

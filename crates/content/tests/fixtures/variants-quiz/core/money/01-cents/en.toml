@@ -38,7 +38,7 @@ why = "An i64 keeps whole cents."
 [questions.c3-q1]
 q = "When do you round?"
 options = ["only at the end", "after every sum"]
-why = "Round only when you show the amount."
+why = "Rounding every sum piles up small errors, so do it for display."
 
 [traps.c1-trap]
 code = "long a = 150;\ndouble b = 2.75;\nprint(a);"
