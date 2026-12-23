@@ -306,6 +306,7 @@ mod tests {
         ("edge-pri", &["bg", "bg-code"]),
         ("ok", &["bg"]),
         ("danger-edge", &["bg"]),
+        ("bar-fill", &["bg-code"]),
     ];
 
     #[test]
@@ -333,6 +334,20 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// The contrast of `--bar-fill` only counts if the bar is painted with it.
+    #[test]
+    fn progress_bar_is_filled_with_its_own_token() {
+        let parts = read("styles/parts.css");
+        for part in ["-webkit-progress-value", "-moz-progress-bar"] {
+            let (_, rule) = parts.split_once(part).expect("the rule of the filled part");
+            let (rule, _) = rule.split_once('}').expect("the end of the rule");
+            assert!(
+                rule.contains("background: var(--bar-fill);"),
+                "{part}: {rule}"
+            );
+        }
     }
 
     /// The danger button's faces under the pointer and pressed are not tokens:
