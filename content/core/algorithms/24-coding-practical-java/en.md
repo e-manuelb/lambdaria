@@ -8,7 +8,7 @@ hello = [
 after = "A right strike with your guard down scores no point. Protect the invariant."
 
 [techniques.await-in-while]
-name = "await inside the while"
+name = "wait inside the while"
 desc = "Check the condition again on waking: another thread may have got there first, and a spurious wakeup is allowed."
 
 [techniques.injectable-clock]

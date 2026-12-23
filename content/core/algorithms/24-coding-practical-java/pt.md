@@ -8,7 +8,7 @@ hello = [
 after = "Golpe certo com a guarda aberta não conta ponto. Proteja o invariante."
 
 [techniques.await-in-while]
-name = "await dentro do while"
+name = "wait dentro do while"
 desc = "Confira a condição de novo ao acordar: outra thread pode ter chegado antes, e o despertar espúrio é permitido."
 
 [techniques.injectable-clock]
