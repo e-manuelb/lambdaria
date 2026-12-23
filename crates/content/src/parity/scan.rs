@@ -180,7 +180,9 @@ pub fn scan(code: &str, language: &str) -> Vec<Line> {
             // Book ch. 4 (slices): the lines still to come, to see whether
             // something opened here is ever closed.
             let later = &lines[at + 1..];
-            let mut read = scan_line(line, later, &mut open, syntax, language);
+            // A `\` carries the command of the line above into this one.
+            let continued = at > 0 && lines[at - 1].ends_with('\\');
+            let mut read = scan_line(line, later, continued, &mut open, syntax, language);
             read.prose = is_prose(line);
             join_names(&mut read.tokens);
             read
@@ -258,7 +260,14 @@ fn join_names(tokens: &mut Vec<Token>) {
 
 // Book ch. 4 (slices): `rest` is a view into `line` that only moves forward,
 // so no text is copied while reading.
-fn scan_line(line: &str, later: &[&str], open: &mut Open, syntax: Syntax, language: &str) -> Line {
+fn scan_line(
+    line: &str,
+    later: &[&str],
+    continued: bool,
+    open: &mut Open,
+    syntax: Syntax,
+    language: &str,
+) -> Line {
     let mut found = Line::default();
     let mut rest = line;
     // The character before `rest`, to tell `don't` from the start of `'x'`.
@@ -293,7 +302,7 @@ fn scan_line(line: &str, later: &[&str], open: &mut Open, syntax: Syntax, langua
             return found;
         };
         let read = line[..line.len() - rest.len()].trim_end();
-        let after_statement = read.is_empty() || read.ends_with(';');
+        let after_statement = (read.is_empty() && !continued) || read.ends_with(';');
         if starts_line_comment(rest, before, after_statement, syntax) {
             return found;
         }
@@ -315,6 +324,23 @@ fn scan_line(line: &str, later: &[&str], open: &mut Open, syntax: Syntax, langua
             found.tokens.push(Token::Text);
             rest = &rest[close.len()..];
             *open = Open::LongText(close);
+            continue;
+        }
+        // A Rust raw string ends at its quote and as many `#` as it opened.
+        if language == "rust"
+            && first == '"'
+            && let Some(close) = raw_close(&line[..line.len() - rest.len()])
+        {
+            found.tokens.push(Token::Text);
+            rest = &rest[1..];
+            *open = Open::LongText(close);
+            continue;
+        }
+        // A quote between quotes, as in `b'"'`, opens no string.
+        if rest.starts_with("'\"'") {
+            found.tokens.push(Token::Text);
+            rest = &rest[3..];
+            before = '\'';
             continue;
         }
         // An apostrophe after a letter, or escaped, starts no literal.
@@ -374,6 +400,20 @@ fn scan_line(line: &str, later: &[&str], open: &mut Open, syntax: Syntax, langua
         before = rest[..used].chars().next_back().unwrap_or(' ');
         rest = &rest[used..];
     }
+}
+
+/// What closes the raw string opened after `read`, when `read` ends in `r`
+/// and one or more `#`.
+fn raw_close(read: &str) -> Option<&'static str> {
+    let name = read.trim_end_matches('#');
+    let hashes = read.len() - name.len();
+    if !name.ends_with('r') {
+        return None;
+    }
+    // Book ch. 8 (slices): `get` gives `None` past the end of the list.
+    ["\"#", "\"##", "\"###"]
+        .get(hashes.checked_sub(1)?)
+        .copied()
 }
 
 /// Whether a comment marker may follow `before`: the start of the line, a
@@ -861,8 +901,12 @@ mod tests {
         for language in ["shell", "config", "sql", "python"] {
             assert_eq!(numbers_of("zz // 7", language), ["7"], "{language}");
         }
-        for code in ["zz // 7", "// 7", "zz();// 7", "}// 7"] {
-            assert!(numbers_of(code, "java").is_empty(), "{code}");
+        let marks = ";,(){}[]".chars().map(|mark| format!("zz{mark}// 7"));
+        for code in ["zz // 7".to_string(), "// 7".to_string()]
+            .into_iter()
+            .chain(marks)
+        {
+            assert!(numbers_of(&code, "java").is_empty(), "{code}");
         }
         // A script says what it is in its first line.
         assert_eq!(numbers_of("#!/bin/sh\nzz // 7", "java"), ["7"]);
@@ -875,6 +919,8 @@ mod tests {
             assert_eq!(numbers_of(code, language), ["7"], "{language}");
         }
         assert!(numbers_of("-- 7", "java").is_empty());
+        // Unless the line goes on from a command above.
+        assert_eq!(numbers_of("zorb exec blip \\\n  -- qq 7", "shell"), ["7"]);
         assert!(numbers_of("zz -- 7", "sql").is_empty());
         assert!(numbers_of("SELECT zz\nFROM qq -- 7", "java").is_empty());
     }
@@ -919,6 +965,18 @@ mod tests {
         // SQL, where a quote is doubled.
         same("zz = 'um 7\nfim';", "zz = 'it''s 8\nthe end';", "sql");
         same("zz = 'um';", "zz = 'it''s';", "sql");
+        // Both ways of writing a verbatim interpolated string.
+        for open in ["$@", "@$"] {
+            let code = format!("zz = {open}\"um \\\";\nqq(7)");
+            assert_eq!(numbers_of(&code, "other"), ["7"], "{code}");
+        }
+        // Rust raw strings, where a bare quote is text.
+        same(
+            "zz = r#\"{\n\"um\": \"bolha 7\"\n}\"#;",
+            "zz = r#\"{\n\"one\": \"bubble 8\"\n}\"#;",
+            "rust",
+        );
+        assert_eq!(numbers_of("zz = r##\"a \"# b\"##; 7", "rust"), ["7"]);
         // The code after the closing quote is still read.
         assert_eq!(numbers_of("zz(\"a\nb\", 7)", "rust"), ["7"]);
     }
@@ -926,6 +984,7 @@ mod tests {
     #[test]
     fn a_quote_that_nothing_closes_opens_no_string() {
         assert_eq!(numbers_of("zz \" qq\n7", "rust"), ["7"]);
+        assert_eq!(numbers_of("zz(b'\"');\n7\nqq(\"a\")", "rust"), ["7"]);
         // A lifetime is not a string, even with another quote below.
         assert_eq!(numbers_of("fn zz<'a>\n7\nqq<'b>", "rust"), ["7"]);
         // Nor is an escaped quote in a shell.

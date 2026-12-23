@@ -1483,9 +1483,9 @@ Comment markers depend on that language:
 | marker | starts a comment |
 |---|---|
 | `//` | not in Python, shell, SQL or configuration (`yaml`, `toml`, `ini`, `properties`); only at the start of a line or after a space or `; , ( ) { } [ ]`, so never in `://` |
-| `/* */` | not in Python, shell or configuration; only where `//` could, and only if a `*/` follows, so a glob is code |
-| `#` | not in SQL; only between spaces or at the start of a line |
-| `--` | at the start of a line or after `;`; elsewhere only in SQL and in a block with a capitalized SQL clause, as a shell writes `-- ` before a command |
+| `/* */` | not in Python, shell or configuration; only where `//` could, and only if a `*/` follows, so `./*.tmp` or `/api/**` is code |
+| `#` | not in SQL; only when a space follows, and a space or nothing precedes |
+| `--` | when a space follows: at the start of a line (unless the line above ends in `\`) or after `;`; elsewhere only in SQL and in a block with a capitalized SQL clause, as a shell writes `-- ` before a command |
 
 A string left open on its line spans lines when a later line closes it (never
 for `'` in Rust). Its text is not compared. A doubled `''` stays inside a
@@ -1499,8 +1499,8 @@ Python header ending in `:`).
 Known escapes, to be read in review: numbers inside strings are not compared,
 and a prose line is held only to its numbers. A core item that declares no
 `lang` is read as Java, so in its Python, shell or YAML code a `//` or `/*`
-written after a space may hide what follows, and a `#` comment is read in
-any language. Heredocs are not read as strings, so translated text in one can
+written after a space may hide what follows (a `/*` only when a `*/` comes
+later), and `#` starts a comment in every language but SQL. Heredocs are not read as strings, so translated text in one can
 be reported.
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A
