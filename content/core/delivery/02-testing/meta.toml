@@ -39,6 +39,11 @@ role = "example"
 lang = "java"
 command = "java Bancada.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "bancada_test.go"
+command = "go test -v bancada_test.go"
+
 [[chapters.files]]
 name = "incidente-refatoracao.log"
 role = "incident"
@@ -66,6 +71,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-1"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "escrita_atrasada.go"
+role = "example"
+lang = "go"
+command = "go run escrita_atrasada.go"
+
+[[chapters.variants.files]]
+name = "incidente-pedidos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -87,6 +112,26 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-1"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-fretes.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
 [[chapters]]
 index = 5
 
@@ -100,6 +145,11 @@ name = "Comparadores.java"
 role = "example"
 lang = "java"
 command = "java Comparadores.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "comparadores.go"
+command = "go run comparadores.go"
 
 [[chapters.files]]
 name = "incidente-contrato.log"

@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java ObjetosDoGit.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "objetos_do_git.go"
+command = "go run objetos_do_git.go"
+
 [[chapters]]
 index = 2
 
@@ -98,6 +103,11 @@ name = "TresVias.java"
 role = "example"
 lang = "java"
 command = "java TresVias.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tres_vias.go"
+command = "go run tres_vias.go"
 
 [[chapters.files]]
 name = "incidente-squash.log"

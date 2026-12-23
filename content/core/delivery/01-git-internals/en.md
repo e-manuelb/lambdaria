@@ -130,6 +130,66 @@ C equals C'? false
 52 = "Same tree, same message, different parents: different commits. This is what rebase does."
 ```
 
+```go name=git_objects.go
+package main
+
+import (
+	"crypto/sha1"
+	"fmt"
+)
+
+// name = SHA-1 of "type size\0content"
+func objectName(kind string, body []byte) [sha1.Size]byte {
+	header := fmt.Sprintf("%s %d\x00", kind, len(body))
+	return sha1.Sum(append([]byte(header), body...))
+}
+
+func commit(tree, parent, msg string) string {
+	who := "Ana Souza <ana@example.com> 1700000000 -0300"
+	text := "tree " + tree + "\n"
+	if parent != "" {
+		text += "parent " + parent + "\n"
+	}
+	text += "author " + who + "\ncommitter " + who +
+		"\n\n" + msg + "\n"
+	return fmt.Sprintf("%x", objectName("commit", []byte(text)))
+}
+
+func main() {
+	blob := objectName("blob", []byte("Charge via Pix\n"))
+	// in the tree: the 20 binary bytes, not hex
+	entry := append([]byte("100644 README.md\x00"), blob[:]...)
+	tree := fmt.Sprintf("%x", objectName("tree", entry))
+	root := commit(tree, "", "First commit")
+	fmt.Printf("blob   %x\n", blob)
+	fmt.Println("tree  ", tree)
+	fmt.Println("commit", root)
+
+	other := commit(tree, "", "First!")
+	c := commit(tree, root, "C")
+	c2 := commit(tree, other, "C")
+	fmt.Println("C ", c)
+	fmt.Println("C'", c2)
+	fmt.Println("C equals C'?", c == c2)
+}
+```
+
+```output
+blob   a107215fcda4d3a4bd693f365a1f0c661db1a0da
+tree   476eeeb2bf1020953c053110c94b57634cd19d2d
+commit 365395d6ba84a24e0208a13287954c7f4661533a
+C  a56abad63236e7a97acc95ebcab4a27d7652493a
+C' 7a624c3866b2770e764a91e4a37c7c2f8341ef18
+C equals C'? false
+```
+
+```notes
+10 = "This is what `git hash-object` computes: the type, the size, a zero byte and the content."
+18 = "Here the cascade is born: the parent's hash is text inside the commit. New parent, new hash."
+28 = "In the tree the hash goes in as binary, 20 bytes, not hexadecimal."
+37 = "Same tree, same message, different parents: different commits. This is what rebase does."
+```
+
 ```panel
 kind = "list"
 title = "Check in the terminal"
@@ -365,6 +425,51 @@ timeout=CONFLICT
 
 ```notes
 17 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
+```
+
+```go name=three_way.go
+package main
+
+import "fmt"
+
+var (
+	keys   = []string{"port", "pool", "log", "retry", "timeout"}
+	base   = []string{"8080", "10", "INFO", "3", "3s"}
+	ours   = []string{"8080", "20", "INFO", "5", "5s"}
+	theirs = []string{"8080", "10", "DEBUG", "5", "8s"}
+)
+
+func merge(b, o, t string) string {
+	switch {
+	case o == t && o == b:
+		return o + " (nobody touched it)"
+	case o == t:
+		return o + " (both, same)"
+	case o == b:
+		return t + " (only them)"
+	case t == b:
+		return o + " (only us)"
+	}
+	return "CONFLICT"
+}
+
+func main() {
+	for i, k := range keys {
+		fmt.Println(k + "=" + merge(base[i], ours[i], theirs[i]))
+	}
+}
+```
+
+```output
+port=8080 (nobody touched it)
+pool=20 (only us)
+log=DEBUG (only them)
+retry=5 (both, same)
+timeout=CONFLICT
+```
+
+```notes
+18 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
 ```
 
 ```panel

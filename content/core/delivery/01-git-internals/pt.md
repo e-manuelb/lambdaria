@@ -130,6 +130,66 @@ C igual a C'? false
 52 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
 ```
 
+```go name=objetos_do_git.go
+package main
+
+import (
+	"crypto/sha1"
+	"fmt"
+)
+
+// nome = SHA-1 de "tipo tamanho\0conteudo"
+func nomeDoObjeto(tipo string, corpo []byte) [sha1.Size]byte {
+	cabecalho := fmt.Sprintf("%s %d\x00", tipo, len(corpo))
+	return sha1.Sum(append([]byte(cabecalho), corpo...))
+}
+
+func commit(tree, pai, msg string) string {
+	quem := "Ana Souza <ana@exemplo.com.br> 1700000000 -0300"
+	texto := "tree " + tree + "\n"
+	if pai != "" {
+		texto += "parent " + pai + "\n"
+	}
+	texto += "author " + quem + "\ncommitter " + quem +
+		"\n\n" + msg + "\n"
+	return fmt.Sprintf("%x", nomeDoObjeto("commit", []byte(texto)))
+}
+
+func main() {
+	blob := nomeDoObjeto("blob", []byte("Cobrança via Pix\n"))
+	// na tree: os 20 bytes binarios, nao em hexadecimal
+	entrada := append([]byte("100644 README.md\x00"), blob[:]...)
+	tree := fmt.Sprintf("%x", nomeDoObjeto("tree", entrada))
+	raiz := commit(tree, "", "Primeiro commit")
+	fmt.Printf("blob   %x\n", blob)
+	fmt.Println("tree  ", tree)
+	fmt.Println("commit", raiz)
+
+	outra := commit(tree, "", "Primeiro!")
+	c := commit(tree, raiz, "C")
+	c2 := commit(tree, outra, "C")
+	fmt.Println("C ", c)
+	fmt.Println("C'", c2)
+	fmt.Println("C igual a C'?", c == c2)
+}
+```
+
+```output
+blob   6306f476d441c232a5a9866b76b1da96a1f58abc
+tree   b5c4609b6569dc672b0099d5a1ce7da18ccfa160
+commit ff58d21c913bf6fc4bb6b80bb0a56fe08aa8dc67
+C  5ff9f5ac00f2f15182da1e22a46479476a1e3658
+C' cdf1c44480c2bf0fdb9a2d0c73c4e5ccd96817b2
+C igual a C'? false
+```
+
+```notes
+10 = "É isso que `git hash-object` calcula: o tipo, o tamanho, um byte zero e o conteúdo."
+18 = "Aqui nasce a cascata: o hash do pai é texto dentro do commit. Pai novo, hash novo."
+28 = "Na tree o hash entra em binário, 20 bytes, não em hexadecimal."
+37 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
+```
+
 ```panel
 kind = "list"
 title = "Confira no terminal"
@@ -365,6 +425,51 @@ timeout=CONFLITO
 
 ```notes
 17 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"só nós\" de \"só eles\"."
+```
+
+```go name=tres_vias.go
+package main
+
+import "fmt"
+
+var (
+	chaves = []string{"port", "pool", "log", "retry", "timeout"}
+	base   = []string{"8080", "10", "INFO", "3", "3s"}
+	nosso  = []string{"8080", "20", "INFO", "5", "5s"}
+	deles  = []string{"8080", "10", "DEBUG", "5", "8s"}
+)
+
+func mescla(b, n, d string) string {
+	switch {
+	case n == d && n == b:
+		return n + " (ninguem mexeu)"
+	case n == d:
+		return n + " (os dois, igual)"
+	case n == b:
+		return d + " (so eles)"
+	case d == b:
+		return n + " (so nos)"
+	}
+	return "CONFLITO"
+}
+
+func main() {
+	for i, k := range chaves {
+		fmt.Println(k + "=" + mescla(base[i], nosso[i], deles[i]))
+	}
+}
+```
+
+```output
+port=8080 (ninguem mexeu)
+pool=20 (so nos)
+log=DEBUG (so eles)
+retry=5 (os dois, igual)
+timeout=CONFLITO
+```
+
+```notes
+18 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"só nós\" de \"só eles\"."
 ```
 
 ```panel

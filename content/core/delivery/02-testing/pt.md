@@ -155,6 +155,70 @@ FALHA roteiro esquecido: esperado AUT-1, veio null
 39 = "O dublê devolveu null e o service repassou: o erro só aparece no assert. Com MockitoExtension (modo estrito), stub nunca usado reprova o teste: UnnecessaryStubbingException."
 ```
 
+```go name=bancada_test.go
+package bancada
+
+import (
+	"errors"
+	"testing"
+)
+
+type gateway interface{ Autorizar(centavos int64) string }
+
+// duble: devolve o combinado; senao, ""
+type duble map[int64]string
+
+func (d duble) Autorizar(centavos int64) string { return d[centavos] }
+
+func cobrar(g gateway, centavos int64) (string, error) {
+	if centavos <= 0 {
+		return "", errors.New("valor <= 0")
+	}
+	return g.Autorizar(centavos), nil
+}
+
+func TestCobrar(t *testing.T) {
+	casos := []struct {
+		nome     string
+		g        duble
+		centavos int64
+		quer     string
+	}{
+		// cada linha monta o proprio cenario
+		{"autoriza 1990", duble{1990: "AUT-7"}, 1990, "AUT-7"},
+		{"roteiro esquecido", duble{}, 500, "AUT-1"},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			veio, err := cobrar(c.g, c.centavos) // act
+			if err != nil || veio != c.quer {    // assert
+				t.Errorf("esperado %q, veio %q", c.quer, veio)
+			}
+		})
+	}
+}
+```
+
+```output
+=== RUN   TestCobrar
+=== RUN   TestCobrar/autoriza_1990
+=== RUN   TestCobrar/roteiro_esquecido
+    bancada_test.go:37: esperado "AUT-1", veio ""
+--- FAIL: TestCobrar (0.00s)
+    --- PASS: TestCobrar/autoriza_1990 (0.00s)
+    --- FAIL: TestCobrar/roteiro_esquecido (0.00s)
+FAIL
+FAIL	command-line-arguments	0.189s
+FAIL
+```
+
+```notes
+1 = "`go test` gera um binário por pacote; `-count=n` roda cada teste n vezes."
+13 = "Chave ausente dá o valor zero: o dublê responde \"\", sem erro."
+22 = "Com `TestMain(m)`, este teste só roda se ele chamar `m.Run()`."
+31 = "A cobrança repassou o \"\": o erro só aparece no assert, longe do mapa vazio."
+```
+
 ## incidente-refatoracao.log
 
 {{quiz:c2-incident-1}}
@@ -249,6 +313,102 @@ vermelho: duplicate key value violates unique constraint
 
 {{quiz:c3-incident-1}}
 
+# Integração: banco de verdade, transação de verdade {track=go}
+
+- O handler ganha httptest e um store falso; o repositório, um banco de verdade.
+- SQLite não é PostgreSQL: lock e erro de constraint pedem o real, num contêiner.
+- Com rollback, o que espera o COMMIT nunca roda: forço antes do assert.
+- Um teste de banco que falha deve mostrar o código de erro SQL, não só `false`.
+
+## ideia.md
+
+```md
+# Ensaio geral no palco de verdade
+- Handler: `httptest.NewRecorder`, sem abrir porta.
+- Repositório: um PostgreSQL real, URL vinda do ambiente.
+- O teste faz rollback da transação no fim.
+- As migrations rodam lá também.
+- `go test -p n` define quantos binários de pacote rodam ao mesmo tempo.
+- `SET CONSTRAINTS` escolhe quando o PostgreSQL confere uma adiável.
+SQLite é ensaiar na sala.
+```
+
+```notes
+4 = "O que esperava o COMMIT é descartado."
+```
+
+```panel
+kind = "table"
+title = "O que o SQLite não prova"
+header = ["Recurso", "No SQLite", "No PostgreSQL"]
+rows = [
+  ["`FOR UPDATE SKIP LOCKED`", "erro de sintaxe", "trava as linhas"],
+  ["`@>` em JSONB", "símbolo desconhecido", "testa se contém"],
+  ["Texto numa coluna inteira", "gravado como texto", "recusado"],
+  ["Erro de chave duplicada", "mensagem própria", "SQLSTATE `23505`"],
+]
+```
+
+## escrita_atrasada.go
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var (
+	banco = map[string]bool{}
+	fila  []string
+)
+
+func salvar(k string) { fila = append(fila, k) }
+
+func flush() error {
+	for _, k := range fila {
+		if banco[k] {
+			return errors.New("duplicate key " +
+				"value violates unique constraint")
+		}
+		banco[k] = true
+	}
+	fila = nil
+	return nil
+}
+
+func rollback() { fila = nil }
+
+func main() {
+	salvar("ana@x.com")
+	salvar("ana@x.com")
+	rollback()
+	fmt.Println("verde: passou (falso positivo)")
+
+	salvar("ana@x.com")
+	salvar("ana@x.com")
+	if err := flush(); err != nil {
+		fmt.Println("vermelho:", err)
+	}
+}
+```
+
+```output
+verde: passou (falso positivo)
+vermelho: duplicate key value violates unique constraint
+```
+
+```notes
+13 = "Um Batch do pgx também envia a instrução depois."
+32 = "A escrita nunca sai, e nenhuma constraint a vê."
+37 = "Forçar a saída faz a conferência rodar."
+```
+
+## incidente-pedidos.log
+
+{{quiz:c3-incident-3}}
+
 # Ponta a ponta sem teste instável
 
 - Ponta a ponta é @SpringBootTest com RANDOM_PORT e REST Assured: HTTP de verdade, um teste por fluxo crítico.
@@ -290,6 +450,51 @@ steps = [
 ## incidente-intermitente.log
 
 {{quiz:c4-incident-1}}
+
+# Ponta a ponta sem teste instável {track=go}
+
+- Ponta a ponta monta o router inteiro, serve com httptest.NewServer e chama com um cliente de verdade: um teste por fluxo crítico.
+- O NewRecorder fica em memória: não há servidor nem porta.
+- Para algo assíncrono, espero a condição com prazo, nunca um sleep fixo.
+- Teste instável é bug: quarentena, ticket com dono e caça às causas de sempre.
+
+## ideia.md
+
+```md
+# O cliente oculto
+- `t.Cleanup(f)` roda f depois que o teste e seus subtestes terminam.
+- Um subteste com `t.Parallel` pausa até a função do pai retornar.
+- O `go test` pode responder com um resultado guardado, marcado `(cached)`, sem rodar.
+- `httptest.NewServer(router)` escuta numa porta livre; `srv.URL` é o endereço dele.
+- Um cliente de verdade chama: confira o status, o `Location` e o corpo.
+- O `NewRecorder` não sobe servidor: é a ferramenta para um handler só.
+- Poucos, só fluxos críticos. O primo é o smoke test, no ambiente real, depois do deploy.
+- Efeito assíncrono (fila, Kafka) não tem hora certa: tempo fixo às vezes falta, às vezes sobra. Consulte a condição, com teto.
+- Teste instável é bug, não azar: rerun ensina o time a ignorar vermelho. Tire-o do pipeline que bloqueia (`t.Skip` com o ticket), dê um dono e ache a causa: estado compartilhado, relógio real, sleep.
+```
+
+```notes
+7 = "A resposta dele nunca passa pela rede: não há endereço para chamar."
+```
+
+```panel
+kind = "flow"
+title = "O teste da API de pedidos"
+steps = [
+  "POST /pedidos",
+  "201",
+  "GET /pedidos/{id}",
+  "200",
+]
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-3}}
+
+## incidente-fretes.log
+
+{{quiz:c4-incident-3}}
 
 # O consumidor escreve o contrato
 
@@ -359,6 +564,61 @@ porTipo=true
 ```notes
 7 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
 12 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
+```
+
+```go name=comparadores.go
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type campo struct {
+	nome  string
+	valor any
+}
+
+func quebrou(quer []campo, veio map[string]any, porTipo bool) []string {
+	var fora []string
+	for _, c := range quer {
+		v := veio[c.nome]
+		ok := v == c.valor
+		if porTipo {
+			ok = reflect.TypeOf(v) == reflect.TypeOf(c.valor)
+		}
+		if !ok {
+			fora = append(fora, c.nome)
+		}
+	}
+	return fora
+}
+
+func main() {
+	quer := []campo{{"preco", 12.5}, {"dias", 3}}
+	maisCaro := map[string]any{
+		"preco": 19.9, "dias": 3, "transportadora": "Sul"}
+	renomeado := map[string]any{"preco": 12.5, "prazo": 3}
+	for _, porTipo := range []bool{false, true} {
+		fmt.Printf("porTipo=%t\n", porTipo)
+		fmt.Println("  mais caro:", quebrou(quer, maisCaro, porTipo))
+		fmt.Println("  renomeado:", quebrou(quer, renomeado, porTipo))
+	}
+}
+```
+
+```output
+porTipo=false
+  mais caro: [preco]
+  renomeado: [dias]
+porTipo=true
+  mais caro: []
+  renomeado: [dias]
+```
+
+```notes
+15 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
+17 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
 ```
 
 ## incidente-contrato.log
