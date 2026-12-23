@@ -881,6 +881,6 @@ B: 4
 ```
 
 ```notes
-4 = "O lado direito é avaliado antes de qualquer nome mudar. As duas variáveis guardam totais, não escolhas: para dizer quais casas entraram, guarde a lista dp inteira e volte nela, memória O(n)."
+4 = "O lado direito é avaliado antes de qualquer nome mudar. As duas variáveis guardam totais, não escolhas: para listar as casas escolhidas, guarde a lista dp e volte nela: O(n)."
 11 = "No máximo uma das pontas entra: reduza ao problema que você já conhece."
 ```

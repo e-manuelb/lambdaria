@@ -881,6 +881,6 @@ B: 4
 ```
 
 ```notes
-4 = "The right side is evaluated before either name changes. The two variables hold totals, not choices: to say which houses went in, keep the whole dp list and walk backwards, O(n) memory."
+4 = "The right side is evaluated before either name changes. The two variables hold totals, not choices: to list the chosen houses, keep the dp list and walk backwards: O(n)."
 11 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```

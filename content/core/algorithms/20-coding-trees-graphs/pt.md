@@ -1174,7 +1174,7 @@ sem limite (Dijkstra): 3
 ```
 
 ```notes
-5 = "`dist[:]` faz uma cópia. Sem ela, `ant` é um segundo nome para a mesma lista, então uma rodada usa duas arestas: o voo com 1 parada vira um caminho de 3 voos."
+5 = "`dist[:]` faz uma cópia. Sem ela, `ant` é um segundo nome para a mesma lista, então uma rodada usa duas arestas: a busca de 1 parada usa 3 voos."
 ```
 
 ```panel

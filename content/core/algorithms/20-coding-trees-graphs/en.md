@@ -1174,7 +1174,7 @@ no limit (Dijkstra): 3
 ```
 
 ```notes
-5 = "`dist[:]` makes a copy. Without it, `prev` is a second name for the same list, so one round uses two edges: the flight with 1 stop becomes a path with 3 flights."
+5 = "`dist[:]` makes a copy. Without it, `prev` is a second name for the same list, so one round uses two edges: the 1-stop search takes 3 flights."
 ```
 
 ```panel
