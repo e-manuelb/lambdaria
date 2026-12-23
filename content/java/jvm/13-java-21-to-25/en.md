@@ -408,6 +408,143 @@ rows = [
 
 {{quiz:c4-incident-1}}
 
+# Scoped values: how far a binding reaches
+
+- A binding lasts while the run or call that made it is executing. A nested where rebinds, and the outer value comes back afterwards.
+- A binding belongs to one thread: a task sent to another thread starts without it.
+- The binding cannot be changed, but the object bound can: I bind immutable values.
+
+## ideia.md
+
+```md
+# Scope, rebinding and threads
+- `where(key, value)` alone binds nothing: the binding starts in `run` or `call` and ends with it.
+- `run` takes a block with no result. `call` returns what the block returns and lets its checked exception through.
+- There is no `set()`. To change the value for part of the work, bind again in a nested scope.
+- A new thread or an executor task does not inherit it. Among threads, only those forked by a `StructuredTaskScope` (preview in 25) do.
+- A `record` holding only `String`s is safe to bind; a mutable map is shared with every method that reads it.
+- Several values that travel together fit in one record and one scoped value.
+```
+
+```notes
+2 = "Chain where(A, a).where(B, b) to bind two keys for the same block."
+4 = "The filter binds once; a helper that needs another value opens its own nested scope."
+```
+
+```panel
+kind = "table"
+title = "Reading a scoped value"
+header = ["Call", "When not bound"]
+rows = [
+  ["`get()`", "`NoSuchElementException`"],
+  ["`isBound()`", "`false`"],
+  ["`orElse(x)`", "Returns `x`, which cannot be `null` in 25"],
+  ["`orElseThrow(...)`", "Throws your exception"],
+]
+```
+
+## Scopes.java
+
+```java
+import java.util.NoSuchElementException;
+
+public class Scopes {
+    static final ScopedValue<String> CURRENCY =
+        ScopedValue.newInstance();
+
+    static String price() {
+        return "10 " + CURRENCY.orElse("BRL");
+    }
+
+    public static void main(String[] args) {
+        System.out.println("bound, value: "
+            + CURRENCY.isBound() + ", " + price());
+
+        String total = ScopedValue
+            .where(CURRENCY, "EUR")
+            .call(() -> {
+                System.out.println("outer: " + price());
+                ScopedValue.where(CURRENCY, "USD").run(() ->
+                    System.out.println("nested: " + price()));
+                return price();
+            });
+        System.out.println("returned: " + total);
+
+        try {
+            CURRENCY.get();
+        } catch (NoSuchElementException e) {
+            System.out.println("get: "
+                + e.getClass().getSimpleName());
+        }
+    }
+}
+```
+
+```output
+bound, value: false, 10 BRL
+outer: 10 EUR
+nested: 10 USD
+returned: 10 EUR
+get: NoSuchElementException
+```
+
+```notes
+8 = "orElse suits code that also runs outside a request."
+19 = "The nested value holds only inside this run; price() returns EUR again right after."
+```
+
+## Threads.java
+
+```java
+import java.util.concurrent.Executors;
+
+public class Threads {
+    static final ScopedValue<String> TENANT =
+        ScopedValue.newInstance();
+
+    public static void main(String[] args) {
+        ScopedValue.where(TENANT, "acme").run(() -> {
+            System.out.println("caller: " + TENANT.get());
+
+            try (var pool = Executors
+                    .newVirtualThreadPerTaskExecutor()) {
+                pool.submit(() -> System.out.println(
+                    "task is bound: " + TENANT.isBound()));
+            }
+
+            // read here, on the thread that has the binding
+            var tenant = TENANT.get();
+            try (var pool = Executors
+                    .newVirtualThreadPerTaskExecutor()) {
+                pool.submit(() -> ScopedValue
+                    .where(TENANT, tenant)
+                    .run(() -> System.out.println(
+                        "rebound in task: " + TENANT.get())));
+            }
+        });
+    }
+}
+```
+
+```output
+caller: acme
+task is bound: false
+rebound in task: acme
+```
+
+```notes
+13 = "Another thread: the binding of the caller is not there."
+19 = "Copy the value while still bound, then bind it again inside the task."
+```
+
+## armadilha-escopo.java
+
+{{quiz:c5-trap-1}}
+
+## incidente-schema.log
+
+{{quiz:c5-incident-3}}
+
 # Deeper: what the interviewer digs into
 
 - I do not turn on virtual threads everywhere: if the limit is the connection pool or the partner, the queue just moves.

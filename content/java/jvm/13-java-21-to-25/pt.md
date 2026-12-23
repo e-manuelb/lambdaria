@@ -408,6 +408,143 @@ rows = [
 
 {{quiz:c4-incident-1}}
 
+# Scoped values: até onde a ligação alcança
+
+- A ligação dura o run ou o call. Um where aninhado religa só por dentro.
+- A ligação é de uma thread só: outra começa sem ela.
+- O objeto ligado pode mudar: ligo valores imutáveis.
+
+## ideia.md
+
+```md
+# Escopo, religação e threads
+- `where(chave, valor)` sozinho não liga nada: a ligação começa no `run` ou no `call` e termina com ele.
+- O `run` recebe um bloco sem resultado. O `call` devolve o que o bloco devolve e deixa passar a exceção verificada dele.
+- Não há `set()`. Para mudar o valor em parte do trabalho, ligue de novo num escopo aninhado.
+- Uma thread nova ou uma tarefa de executor não herda a ligação. Entre threads, só herdam as criadas por `fork` de um `StructuredTaskScope` (preview no 25).
+- Um `record` só com `String`s é seguro para ligar; um mapa mutável é compartilhado com todo método que o lê.
+- Valores que andam juntos: um record, um scoped value.
+```
+
+```notes
+2 = "where(A, a).where(B, b) liga duas chaves."
+4 = "Um auxiliar que precisa de outro valor abre um escopo aninhado."
+```
+
+```panel
+kind = "table"
+title = "Como ler um scoped value"
+header = ["Chamada", "Sem ligação"]
+rows = [
+  ["`get()`", "`NoSuchElementException`"],
+  ["`isBound()`", "`false`"],
+  ["`orElse(x)`", "Devolve `x`, que não pode ser `null` no 25"],
+  ["`orElseThrow(...)`", "Lança a sua exceção"],
+]
+```
+
+## Escopos.java
+
+```java
+import java.util.NoSuchElementException;
+
+public class Escopos {
+    static final ScopedValue<String> MOEDA =
+        ScopedValue.newInstance();
+
+    static String preco() {
+        return "10 " + MOEDA.orElse("BRL");
+    }
+
+    public static void main(String[] args) {
+        System.out.println("ligado, valor: "
+            + MOEDA.isBound() + ", " + preco());
+
+        String total = ScopedValue
+            .where(MOEDA, "EUR")
+            .call(() -> {
+                System.out.println("fora: " + preco());
+                ScopedValue.where(MOEDA, "USD").run(() ->
+                    System.out.println("aninhado: " + preco()));
+                return preco();
+            });
+        System.out.println("devolvido: " + total);
+
+        try {
+            MOEDA.get();
+        } catch (NoSuchElementException e) {
+            System.out.println("get: "
+                + e.getClass().getSimpleName());
+        }
+    }
+}
+```
+
+```output
+ligado, valor: false, 10 BRL
+fora: 10 EUR
+aninhado: 10 USD
+devolvido: 10 EUR
+get: NoSuchElementException
+```
+
+```notes
+8 = "orElse: para código que roda fora de um pedido."
+19 = "Depois deste run, preco() volta a devolver EUR."
+```
+
+## Threads.java
+
+```java
+import java.util.concurrent.Executors;
+
+public class Threads {
+    static final ScopedValue<String> LOJA =
+        ScopedValue.newInstance();
+
+    public static void main(String[] args) {
+        ScopedValue.where(LOJA, "acme").run(() -> {
+            System.out.println("chamadora: " + LOJA.get());
+
+            try (var pool = Executors
+                    .newVirtualThreadPerTaskExecutor()) {
+                pool.submit(() -> System.out.println(
+                    "tarefa tem ligação: " + LOJA.isBound()));
+            }
+
+            // lido aqui, na thread que tem a ligação
+            var loja = LOJA.get();
+            try (var pool = Executors
+                    .newVirtualThreadPerTaskExecutor()) {
+                pool.submit(() -> ScopedValue
+                    .where(LOJA, loja)
+                    .run(() -> System.out.println(
+                        "religado na tarefa: " + LOJA.get())));
+            }
+        });
+    }
+}
+```
+
+```output
+chamadora: acme
+tarefa tem ligação: false
+religado na tarefa: acme
+```
+
+```notes
+13 = "Outra thread: a ligação da chamadora não está lá."
+19 = "Copie o valor enquanto está ligado e ligue de novo dentro da tarefa."
+```
+
+## armadilha-escopo.java
+
+{{quiz:c5-trap-1}}
+
+## incidente-schema.log
+
+{{quiz:c5-incident-3}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Não ligo virtual threads em tudo: se o limite é o pool de conexões ou o parceiro, a fila só muda de lugar.
