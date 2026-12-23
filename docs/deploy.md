@@ -543,6 +543,8 @@ cd /opt/lambdaria
 trap 'rm -f restore.sql.gz.part.gz' EXIT
 trap 'exit 1' HUP INT TERM
 [ ! -e restore.started ] || { echo 'STOP: a restore already replaced the data, finish it first'; exit 1; }
+# A dump or a go-ahead left by an earlier try must not count if this fails.
+rm -f restore.sql.gz restore.no-list restore.no-copy
 # `</dev/null`: without it `exec` and `run` read the lines pasted after them.
 # 1. Download the dump, with the backup service's rclone and settings. It gets
 #    its name only when it is whole: a cut SQL file can still be a good gzip,
@@ -660,16 +662,31 @@ cd /opt/lambdaria
 # After block C the data is in use again: loading the dump once more would
 # lose what was done since.
 [ ! -e restore.replayed ] || { echo 'STOP: block C already ran'; exit 1; }
-# The same files that block A checked, not ones from another day.
-sha256sum -c restore.ready >/dev/null
+# Never drop without a whole dump that block A listed, and nothing changed.
+grep -q ' restore.sql.gz$' restore.ready || { echo 'STOP: restore.ready does not list restore.sql.gz'; exit 1; }
+sha256sum -c restore.ready || { echo 'STOP: the file marked FAILED above changed since block A'; exit 1; }
+gunzip -t restore.sql.gz && gunzip -c restore.sql.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
+  { echo 'STOP: restore.sql.gz is not whole'; exit 1; }
 # Somebody may have opened the game since block A.
 running=$(docker compose ps --status running --status restarting -q server backup)
-[ -z "$running" ] || { echo 'STOP: server or backup is running, paste A again'; exit 1; }
-rm -f restore.loaded
+if [ -n "$running" ]; then
+  if [ -e restore.started ]; then
+    echo 'STOP: run `docker compose stop server backup`, then paste B again'
+  else
+    echo 'STOP: the game was opened again: paste "Give up", then start over'
+  fi
+  exit 1
+fi
+rm -f restore.loaded restore.gunzip-failed
 : > restore.started
 # 5. `--if-exists`: the block also works after it failed halfway.
-docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"' </dev/null
-gunzip -c restore.sql.gz | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' >/dev/null
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists --force "$POSTGRES_DB"' </dev/null ||
+  { echo 'STOP: dropdb failed'; exit 1; }
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" "$POSTGRES_DB"' </dev/null
+# The shell sees only the status of `psql`, and `psql` is happy with half a
+# file or none: a failed `gunzip` leaves a mark.
+{ gunzip -c restore.sql.gz || : > restore.gunzip-failed; } | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' >/dev/null
+[ ! -e restore.gunzip-failed ] || { echo 'STOP: the dump was not read to the end'; exit 1; }
 : > restore.loaded
 echo 'B done'
 )
@@ -711,7 +728,7 @@ running=$(docker compose ps --status running -q server)
 [ -n "$running" ] || { echo 'STOP: the game is not open yet'; exit 1; }
 # 9. The copy before-restore.sql.gz stays.
 docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists restore_check' </dev/null
-rm -f restore.sql.gz deletions.csv restore.ready restore.started restore.loaded restore.replayed restore.no-list restore.no-copy
+rm -f restore.sql.gz deletions.csv restore.ready restore.started restore.loaded restore.replayed restore.no-list restore.no-copy restore.gunzip-failed
 echo 'D done'
 )
 ```
@@ -724,9 +741,14 @@ echo 'D done'
 - `unknown command` in step 4: the image is from before these commands. Put a
   newer one in `IMAGE_TAG` (`.env`), remove `deletions.csv` and
   `before-restore.sql.gz` (made just now), and paste A again.
-- To give up **before B**: `docker compose start server backup`, then remove
-  `restore.ready`, `deletions.csv` and, if not wanted,
-  `before-restore.sql.gz`.
+- To give up, or to start over, before B: the block "Give up" below.
+- `STOP: dropdb failed` the first time B runs: nothing was dropped.
+  `rm /opt/lambdaria/restore.started`, then give up or paste B again.
+- `FAILED` or `not whole` in B: before B ever ran (no `restore.started`), give
+  up and start over, which removes the files. After that, fetch the dump
+  again and paste B:
+  `cd /opt/lambdaria && umask 077 && docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 </dev/null > restore.sql.gz`.
+  Another file marked `FAILED` then needs a person to look.
 - Step 6 ends with `deletions replayed listed=<lines> deleted=<accounts>`.
   `deleted` is lower when an account was made after the backup. It never
   deletes an account made after the date on its line, it moves the next
@@ -735,15 +757,60 @@ echo 'D done'
 - If B fails halfway, paste B again. Never go back to A: the database it
   would read is no longer the old one.
 - `before-restore.sql.gz` stays on the VM until the restore is known to be
-  good, **30 days at most**: then remove it. To undo a restore that finished
-  (D done), rename that file to `restore.sql.gz` and go through A to D again.
-- To undo when B keeps failing, give B the copy instead. This is deliberate,
-  so it is typed by hand, and then B and C are pasted:
-  `mv restore.sql.gz failed.sql.gz; cp before-restore.sql.gz restore.sql.gz; sha256sum restore.sql.gz deletions.csv before-restore.sql.gz > restore.ready`
-  (leave out a file that block A did not write).
+  good. **Every file with personal data goes within 30 days:**
+  `before-restore*.sql.gz`, `before-undo.sql.gz`, `db-volume-copy*.tgz`, any
+  renamed copy and whatever an abandoned restore left.
+- To undo a restore that finished (D done), paste
+  `cd /opt/lambdaria && [ ! -e before-undo.sql.gz ] && mv before-restore.sql.gz before-undo.sql.gz && cp before-undo.sql.gz restore.sql.gz`
+  and go through A to D (not the check block, which fetches another dump).
 - Steps 6 and 7 run any newer migration first. The dump includes the
   migrations table, so none runs twice.
 - Step 7 prints one line per rule and fails if one did not finish.
+
+**Give up**, only before B:
+
+```sh
+(
+set -eu
+cd /opt/lambdaria
+[ ! -e restore.started ] || { echo 'STOP: block B already started, finish B, C and D'; exit 1; }
+# Never start `backup` on the empty database of a new volume: its dump would
+# take the place of today's good one.
+docker compose up -d --wait db </dev/null
+accounts=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "select count(*) from accounts"' </dev/null) || accounts=0
+[ "$accounts" -gt 0 ] || { echo 'STOP: no accounts in this database: do not open it, finish the restore'; exit 1; }
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists restore_check' </dev/null
+rm -f restore.sql.gz deletions.csv restore.ready restore.loaded restore.replayed restore.no-list restore.no-copy
+# A copy is never removed or overwritten here: it gets the date in its name.
+[ ! -e before-restore.sql.gz ] || mv before-restore.sql.gz "before-restore-$(date -u +%FT%H%M%S).sql.gz"
+docker compose start server backup
+echo 'gave up: the game is open'
+)
+```
+
+**Undo when B keeps failing** (free the disk first, if it is full). It puts
+the copy of block A in the place of the dump; then paste B and C.
+
+```sh
+(
+set -eu
+umask 077
+cd /opt/lambdaria
+[ -e restore.started ] && [ -e restore.ready ] || { echo 'STOP: only for a B that failed'; exit 1; }
+gunzip -t before-restore.sql.gz && gunzip -c before-restore.sql.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
+  { echo 'STOP: no whole copy, so no undo'; exit 1; }
+cp before-restore.sql.gz restore.sql.gz
+files='restore.sql.gz before-restore.sql.gz'
+if grep -q ' deletions.csv$' restore.ready; then files="$files deletions.csv"; fi
+sha256sum $files > restore.ready
+echo 'undo ready: paste B, then C'
+)
+```
+
+Without `before-restore.sql.gz` (block A went on with `restore.no-copy`) this
+undo does not exist. The old data is then only in `db-volume-copy.tgz`, and
+putting a volume back is not written here: keep the game closed, a person has
+to decide.
 
 **If the old database does not open** (step 2 gives an error, or `db` does not
 start), nobody can know who left after the backup:
@@ -766,6 +833,7 @@ start), nobody can know who left after the backup:
    trap 'exit 1' HUP INT TERM
    [ ! -e restore.started ] || { echo 'STOP: a restore already replaced the data'; exit 1; }
    [ ! -e db-volume-copy.tgz ] || { echo 'STOP: db-volume-copy.tgz already exists'; exit 1; }
+   rm -f restore.sql.gz restore.no-list restore.no-copy
    docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 </dev/null > restore.sql.gz.part.gz
    gunzip -t restore.sql.gz.part.gz && gunzip -c restore.sql.gz.part.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
      { echo 'STOP: the dump is not whole'; exit 1; }
@@ -845,7 +913,7 @@ start), nobody can know who left after the backup:
    the server is up.
 4. If the list turns up later, save it as `deletions.csv`, stop the server,
    run step 6 with it and start the server again:
-   `cd /opt/lambdaria && docker compose stop server && docker compose run --rm --no-TTY import replay-deletions < deletions.csv && docker compose start server`.
+   `cd /opt/lambdaria && docker compose stop server && docker compose run --rm --no-TTY import replay-deletions < deletions.csv && docker compose start server && rm deletions.csv`.
    Whoever made an account since the restore keeps it; one that came back is
    deleted, also if somebody has played with it since.
 
