@@ -354,6 +354,68 @@ compactado: map[b:2 c:1 d:1]
 61 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
 ```
 
+```typescript name=mini-lsm.ts
+// um valor que ninguem grava por engano
+const TUMBA = Symbol("tumba");
+type Celula = string | typeof TUMBA;
+
+let memtable = new Map<string, Celula>();
+// primeiro da fila = SSTable mais novo
+const sstables: ReadonlyMap<string, Celula>[] = [];
+
+const porChave = ([a]: [string, Celula], [b]: [string, Celula]) =>
+  a < b ? -1 : 1;
+
+function gravar(chave: string, valor: Celula): void {
+  memtable.set(chave, valor);
+  if (memtable.size < 2) return;
+  // cheia: flush, em ordem de chave
+  sstables.unshift(new Map([...memtable].sort(porChave)));
+  memtable = new Map();
+}
+
+function ler(chave: string): string | undefined {
+  let celula = memtable.get(chave);
+  for (const tabela of sstables) { // do mais novo
+    if (celula !== undefined) break;
+    celula = tabela.get(chave);
+  }
+  return celula === TUMBA ? undefined : celula;
+}
+
+gravar("a", "1"); gravar("b", "1");
+gravar("b", "2"); gravar("c", "1");
+gravar("a", TUMBA); gravar("d", "1"); // apagar a
+console.log("SSTables:", sstables.length);
+for (const chave of ["a", "b", "c"]) {
+  console.log(`${chave} = ${ler(chave)}`);
+}
+console.log("b velho ainda no disco:", sstables.at(-1)?.get("b"));
+// compactacao: do mais velho ao mais novo
+const junto = new Map<string, Celula>();
+for (const tabela of sstables.toReversed()) {
+  for (const [chave, celula] of tabela) junto.set(chave, celula);
+}
+const vivos = [...junto].sort(porChave)
+  .filter(([, celula]) => celula !== TUMBA);
+console.log("compactado:", Object.fromEntries(vivos));
+```
+
+```output
+SSTables: 3
+a = undefined
+b = 2
+c = 1
+b velho ainda no disco: 1
+compactado: { b: '2', c: '1', d: '1' }
+```
+
+```notes
+16 = "**Flush**: um mapa ordenado vai para a frente. `ReadonlyMap` é só um tipo: o `tsc` recusa escritas."
+22 = "Do mais novo ao mais velho; o primeiro que tem a chave decide. Um filtro de Bloom pula arquivos sem ela."
+31 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
+```
+
 # Apagar é escrever uma tumba
 
 - SSTable não muda: atualizar grava a versão nova, apagar grava uma tumba.
@@ -715,6 +777,76 @@ aleatoria 1462 folhas,  68% cheias, 723 tocadas
 61 = "Semente fixa; faz o papel do v4."
 ```
 
+```typescript name=folhas.ts
+const CAP = 100; // chaves/folha
+const CHAVE_MINIMA = -(2n ** 63n);
+
+// gerador fixo, para a saida repetir
+function* sorteados(semente: bigint, n: number) {
+  let estado = semente ^ 0x5deece66dn;
+  const proximo = (): bigint => {
+    estado = (estado * 0x5deece66dn + 0xbn) % 2n ** 48n;
+    return BigInt.asIntN(32, estado >> 16n);
+  };
+  for (let i = 0; i < n; i++) {
+    yield BigInt.asIntN(64, (proximo() << 32n) + proximo());
+  }
+}
+
+// quantos itens sao <= chave (busca binaria)
+function ate(itens: bigint[], chave: bigint): number {
+  let baixo = 0;
+  let alto = itens.length;
+  while (baixo < alto) {
+    const meio = (baixo + alto) >> 1;
+    if (itens[meio] <= chave) baixo = meio + 1;
+    else alto = meio;
+  }
+  return baixo;
+}
+
+function inserir(nome: string, chaves: bigint[]): void {
+  // menor chave de cada folha, e as folhas
+  const inicios = [CHAVE_MINIMA];
+  const folhas: bigint[][] = [[]];
+  const tocadas = new Set<bigint>();
+  for (const [i, chave] of chaves.entries()) {
+    const pos = ate(inicios, chave) - 1;
+    const folha = folhas[pos];
+    folha.splice(ate(folha, chave), 0, chave);
+    if (i >= chaves.length - 1000) tocadas.add(inicios[pos]);
+    if (folha.length <= CAP) continue;
+    const ponta = chave === folha.at(-1) && pos === folhas.length - 1;
+    const nova = folha.splice(ponta ? CAP : CAP / 2);
+    inicios.splice(pos + 1, 0, nova[0]);
+    folhas.splice(pos + 1, 0, nova);
+  }
+  const total = String(folhas.length).padStart(4);
+  const uso = (100 * chaves.length) / (folhas.length * CAP);
+  console.log(
+    `${nome.padEnd(9)} ${total} folhas,`,
+    `${uso.toFixed(0).padStart(3)}% cheias,`,
+    `${String(tocadas.size).padStart(3)} tocadas`,
+  );
+}
+
+const n = 100_000;
+const crescente = Array.from({ length: n }, (_, i) => BigInt(i));
+inserir("crescente", crescente); // bigint, v7
+inserir("aleatoria", [...sorteados(42n, n)]); // UUID v4
+```
+
+```output
+crescente 1000 folhas, 100% cheias,  11 tocadas
+aleatoria 1462 folhas,  68% cheias, 723 tocadas
+```
+
+```notes
+37 = "Páginas que precisam ficar na memória."
+40 = "Split na ponta: a antiga fica cheia. Senão, duas metades."
+56 = "Faz o papel de `crypto.randomUUID()` (v4). `crypto.randomUUIDv7()` é ordenado no tempo."
+```
+
 ```panel
 kind = "bars"
 title = "Folhas tocadas nos últimos 1.000 inserts"
@@ -970,6 +1102,58 @@ abaixo de 600: [455=davi 505=gil]
 10 = "A stdlib do Go não tem skip list nem mapa ordenado: uma fatia ordenada mais um map. Achar o lugar é O(log n), mas `slices.Insert` desloca itens: O(n)."
 39 = "Sete goroutines gravam, mas o `Mutex` deixa um `registrar` rodar de cada vez: aqui a trava é global, ao contrário da skip list."
 44 = "Os pontos já estão em ordem: o top 3 são os três últimos, invertidos."
+```
+
+```typescript name=placar.ts
+import { setImmediate } from "node:timers/promises";
+
+// pontos em ordem, e pontos -> jogador
+const ordem: number[] = [];
+const nomes = new Map<number, string>();
+
+// primeira posicao com `pontos` ou mais
+function posicao(pontos: number): number {
+  let baixo = 0;
+  let alto = ordem.length;
+  while (baixo < alto) {
+    const meio = (baixo + alto) >> 1;
+    if (ordem[meio] < pontos) baixo = meio + 1;
+    else alto = meio;
+  }
+  return baixo;
+}
+
+async function jogar(nome: string, pontos: number) {
+  await setImmediate(); // a pontuacao chega depois
+  ordem.splice(posicao(pontos), 0, pontos);
+  nomes.set(pontos, nome);
+}
+
+const jogadas = Object.entries({ ana: 870, bia: 640, caio: 910,
+  davi: 455, eva: 780, fabio: 720, gil: 505 });
+await Promise.all(jogadas.map(([nome, pts]) => jogar(nome, pts)));
+
+const mostrar = (lista: number[]) =>
+  lista.map((p) => `${p}=${nomes.get(p)}`).join(" ");
+
+console.log("top 3:", mostrar(ordem.slice(-3).reverse()));
+console.log("600 a 800:",
+  mostrar(ordem.slice(posicao(600), posicao(801))));
+console.log("abaixo de 600:", mostrar(ordem.slice(0, posicao(600))));
+console.log("1o acima de 700:", ordem[posicao(700)]);
+```
+
+```output
+top 3: 910=caio 870=ana 780=eva
+600 a 800: 640=bia 720=fabio 780=eva
+abaixo de 600: 455=davi 505=gil
+1o acima de 700: 720
+```
+
+```notes
+4 = "Sem skip list embutida: array ordenado. `splice` desloca itens, O(n)."
+27 = "Uma thread: corrida exige `await` entre os passos. Aqui não há, sem lock."
+32 = "Top 3: os três últimos, invertidos."
 ```
 
 ```panel

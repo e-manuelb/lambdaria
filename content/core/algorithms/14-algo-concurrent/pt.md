@@ -153,6 +153,31 @@ esperado:     44
 15 = "O incremento de t1 sumiu: cada chamada é atômica, o par não."
 ```
 
+```typescript name=placar.ts
+// count++ e ler, somar, gravar
+let placar = 42;
+const pausa = () => new Promise((fim) => setImmediate(fim));
+
+async function ponto(): Promise<void> {
+  const visto = placar; // as duas chamadas leem 42
+  await pausa(); // a outra chamada roda aqui
+  placar = visto + 1; // as duas gravam 43
+}
+
+await Promise.all([ponto(), ponto()]);
+console.log("sem protecao:", placar);
+console.log("esperado:     44");
+```
+
+```output
+sem protecao: 43
+esperado:     44
+```
+
+```notes
+7 = "O await deixa a outra chamada entrar."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -493,6 +518,95 @@ Mutex: 4000 de 4000
 ```notes
 15 = "false: o valor já é 43, não o 42 que t2 leu. Nada foi gravado."
 29 = "Lido a cada volta: depois de uma falha, a próxima tentativa espera o valor que está lá agora."
+```
+
+# Trava ou compara e troca {track=js-ts}
+
+- Numa thread só, código sem await não precisa de trava; através de um await, uma fila de promises faz esse papel.
+- Worker threads rodam em paralelo e só compartilham um SharedArrayBuffer, atualizado com Atomics.
+- compareExchange só grava se o valor ainda é o que eu li, e devolve o que encontrou.
+
+## ideia.md
+
+```md
+# Trava ou compara e troca
+Um processo Node roda o seu JavaScript numa **thread** só: código sem `await` vai até o fim e não precisa de trava.
+Através de um `await`, outro pedido pode rodar: ler, esperar e gravar é uma corrida.
+A **trava** usual ali é uma fila de promises: cada tarefa começa depois da anterior.
+**Worker threads** rodam mesmo em paralelo. Objetos comuns são copiados; só um `SharedArrayBuffer` é compartilhado.
+**CAS** (Compare-And-Swap; aqui, `Atomics.compareExchange`): "se for 42, grave 43". Devolve o valor que encontrou.
+`Atomics.add` já é um passo atômico. O laço de CAS é para outras atualizações.
+```
+
+```notes
+4 = "A fila só ordena o que passa por ela: uma gravação feita por fora não espera."
+6 = "A gravação aconteceu se o valor devolvido é igual ao esperado."
+```
+
+```panel
+kind = "flow"
+title = "O laço de compareExchange"
+steps = [
+  "Atomics.load do valor",
+  "compareExchange(visto, visto + 1)",
+  "achou outro: parte dele",
+  "achou o visto: pronto",
+]
+```
+
+## laco_cas.ts
+
+```typescript
+import { once } from "node:events";
+import { Worker, isMainThread, workerData } from "node:worker_threads";
+
+function somar(celula: Int32Array): void {
+  let visto = Atomics.load(celula, 0);
+  for (;;) {
+    const achado = Atomics.compareExchange(celula, 0, visto, visto + 1);
+    if (achado === visto) return;
+    visto = achado; // alguem gravou antes, tenta de novo
+  }
+}
+
+if (isMainThread) {
+  // uma thread so, mas o await deixa outros entrarem: lock
+  let fim: Promise<unknown> = Promise.resolve();
+  const travado = (tarefa: () => Promise<void>) => {
+    const vez = fim.then(tarefa);
+    fim = vez.catch(() => {});
+    return vez;
+  };
+  let saldo = 42;
+  const depositar = async () => {
+    const visto = saldo;
+    await new Promise((pronto) => setImmediate(pronto));
+    saldo = visto + 1;
+  };
+  await Promise.all([travado(depositar), travado(depositar)]);
+  console.log("com o lock:", saldo);
+
+  // varias threads: workers e memoria compartilhada
+  const total = new Int32Array(new SharedArrayBuffer(4));
+  const workers = [1, 2, 3, 4].map(
+    () => new Worker(new URL(import.meta.url), { workerData: total }),
+  );
+  await Promise.all(workers.map((w) => once(w, "exit")));
+  console.log(`laco CAS: ${total[0]} de 4000`);
+} else {
+  const total = workerData as Int32Array;
+  for (let i = 0; i < 1000; i++) somar(total);
+}
+```
+
+```output
+com o lock: 44
+laco CAS: 4000 de 4000
+```
+
+```notes
+9 = "O valor encontrado vira o próximo esperado: sem ler de novo."
+17 = "Cada tarefa é encadeada depois da anterior, então a segunda lê 43."
 ```
 
 # AtomicLong ou LongAdder
@@ -844,6 +958,88 @@ IDs distintos: 4000 de 4000
 ## incidente-cota.log
 
 {{quiz:c3-incident-4}}
+
+# Uma posição compartilhada, ou uma por worker {track=js-ts}
+
+- Muitos workers na mesma posição disputam a linha de cache: o custo é a coerência, não a soma.
+- Para uma métrica com muita escrita e pouca leitura, dê a cada worker a sua posição e some na leitura.
+- Um ID único pede uma posição só: o Atomics.add entrega um número diferente a cada chamada.
+
+## ideia.md
+
+```md
+# Quando uma posição engasga
+O cache de cada núcleo guarda a memória em blocos de 64 bytes: a **linha de cache**.
+Para gravar, o núcleo precisa ser dono da linha, e isso invalida a cópia dos outros.
+**Células**: uma posição por worker num `Int32Array`, a 16 posições uma da outra (64 bytes).
+A leitura percorre as células: é barata, mas não é uma foto enquanto há gravações.
+`Atomics.add` devolve o valor anterior à soma: cada chamada recebe um número diferente.
+Um `Int32Array` guarda inteiros de 32 bits; um `BigInt64Array`, de 64 bits, como `bigint`.
+```
+
+```notes
+4 = "Posições vizinhas na mesma linha voltariam a ser disputadas: é o false sharing."
+```
+
+```panel
+kind = "table"
+title = "Qual contador"
+header = ["Precisa de", "Use"]
+rows = [
+  ["métrica muito escrita, lida a cada coleta", "uma posição por worker, somadas na leitura"],
+  ["próximo ID (Identifier) único", "uma posição e `Atomics.add`, ou uma sequência do banco"],
+]
+```
+
+## contadores.ts
+
+```typescript
+import { once } from "node:events";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+
+const PASSO = 16; // 16 x 4 bytes: uma linha de cache por celula
+
+type Dados = { celulas: Int32Array; seq: Int32Array; eu: number };
+
+if (isMainThread) {
+  const celulas = new Int32Array(new SharedArrayBuffer(4 * PASSO * 4));
+  const seq = new Int32Array(new SharedArrayBuffer(4)); // gerador de ID
+  const tarefas = [0, 1, 2, 3].map(async (eu) => {
+    const w = new Worker(new URL(import.meta.url), {
+      workerData: { celulas, seq, eu },
+    });
+    const [ids] = await once(w, "message");
+    return ids as number[];
+  });
+  const ids = new Set((await Promise.all(tarefas)).flat());
+  let total = 0;
+  for (let eu = 0; eu < 4; eu++) total += Atomics.load(celulas, eu * PASSO);
+  console.log(`Celulas: ${total} de 4000`);
+  console.log(`IDs distintos: ${ids.size} de 4000`);
+} else {
+  const { celulas, seq, eu } = workerData as Dados;
+  const meus: number[] = [];
+  for (let i = 0; i < 1000; i++) {
+    Atomics.add(celulas, eu * PASSO, 1); // metrica
+    meus.push(Atomics.add(seq, 0, 1) + 1);
+  }
+  parentPort!.postMessage(meus);
+}
+```
+
+```output
+Celulas: 4000 de 4000
+IDs distintos: 4000 de 4000
+```
+
+```notes
+28 = "O valor antigo mais um: nunca repete um ID. Uma célula não faz isso."
+20 = "Exato aqui: todos os workers já tinham enviado o resultado."
+```
+
+## incidente-bytes.log
+
+{{quiz:c3-incident-5}}
 
 # ConcurrentHashMap: travar a gaveta
 
@@ -1244,6 +1440,91 @@ apurado: 800000 de 800000
 43 = "8 goroutines x 100.000 sobre 1.000 chaves: nenhuma contagem se perde."
 ```
 
+# Um Map entre tarefas e threads {track=js-ts}
+
+- Um Map vive numa thread: cada get ou set termina antes de outro código rodar, e um worker recebe uma cópia.
+- A brecha é um await entre olhar e gravar: outros pedidos também olham.
+- Numa carga lenta, guarde a promise antes de qualquer await: quem chegar depois espera a mesma carga.
+
+## ideia.md
+
+```md
+# Olhar e gravar sem brecha
+Um arquivo de aço com uma só atendente. Ninguém a interrompe, a não ser que ela saia para buscar um papel.
+Assim é um `Map` no Node: `get` e `set` são seguros sozinhos; um `await` entre eles, não.
+Numa carga lenta, faça `set` da **promise** antes de qualquer `await`: quem chega depois a encontra e espera.
+O Node não tem `Map` concorrente para workers: cada um recebe uma cópia.
+Para compartilhar, uma única thread é a dona e as outras mandam mensagens.
+```
+
+```notes
+5 = "`postMessage` e `workerData` copiam o valor: uma mudança de um lado não aparece no outro."
+```
+
+```panel
+kind = "table"
+title = "Passos compostos num Map compartilhado"
+header = ["Passo", "Como"]
+rows = [
+  ["carregar se falta", "`get`, iniciar a carga e fazer `set` da promise, sem `await` no meio"],
+  ["contar mais um", "`get` e `set` na mesma linha, sem `await` no meio"],
+]
+```
+
+## armadilha.ts
+
+{{quiz:c4-trap-5}}
+
+## uma_busca.ts
+
+```typescript
+import { setTimeout as esperar } from "node:timers/promises";
+
+let buscas = 0;
+
+async function buscar(_moeda: string): Promise<number> {
+  buscas++;
+  await esperar(50); // API lenta
+  return 545;
+}
+
+const cache = new Map<string, Promise<number>>();
+
+function cotacao(moeda: string): Promise<number> {
+  let pendente = cache.get(moeda);
+  if (pendente === undefined) {
+    pendente = buscar(moeda);
+    cache.set(moeda, pendente); // nenhum await antes disto
+  }
+  return pendente;
+}
+
+await Promise.all(Array.from({ length: 8 }, () => cotacao("EUR")));
+console.log(`buscas na API: ${buscas} em 8 pedidos`);
+
+const contagem = new Map<number, number>();
+async function contar(): Promise<void> {
+  for (let i = 0; i < 1000; i++) {
+    const chave = i % 10;
+    await null; // outras tarefas rodam aqui
+    contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+  }
+}
+await Promise.all(Array.from({ length: 8 }, contar));
+const total = [...contagem.values()].reduce((a, b) => a + b);
+console.log(`contados: ${total} de 8000`);
+```
+
+```output
+buscas na API: 1 em 8 pedidos
+contados: 8000 de 8000
+```
+
+```notes
+17 = "Guardada ainda pendente: as outras 7 chamadas recebem a mesma promise."
+29 = "O await vem antes da leitura, não entre ler e gravar: nenhuma contagem se perde."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A função do computeIfAbsent segura a gaveta: carga lenta trava outras chaves; a saída é um CompletableFuture por chave ou o AsyncCache do Caffeine.
@@ -1386,5 +1667,42 @@ rows = [
   ["um map compartilhado", "um map e um `sync.Mutex`"],
   ["um valor calculado uma vez e lido por todos", "`sync.OnceValue`"],
   ["uma carga lenta que muitos pedem juntos", "`singleflight.Group`"],
+]
+```
+
+# A fundo: cargas lentas, caches e versões {track=js-ts}
+
+- Uma promise guardada que rejeita continua no Map: todo pedido seguinte recebe o mesmo erro até você apagá-la.
+- Um Map usado como cache não remove nada: precisa de limite de tamanho e validade. Ele mantém as chaves na ordem de inserção.
+- O compareExchange confere o valor, não a história: no ABA o valor volta a ser A e a troca passa.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-5}}
+
+## versoes.md
+
+```md
+# ABA: compara e troca confere o valor, não a história
+T1 lê **A**. T2 troca A por B e depois de volta para A. O `compareExchange` de T1 vê A e passa.
+Num contador não faz mal: 5 é 5.
+Numa lista de vagas reaproveitadas, "a cabeça ainda é a vaga 7" não diz para onde a vaga 7 aponta agora.
+Conserto: um **carimbo de versão** que só cresce, junto do valor numa posição de `BigInt64Array` e comparados juntos.
+A saída segura usual é não fazer lock-free na mão: deixe uma thread ser dona da estrutura.
+```
+
+```notes
+4 = "Vagas são posições do array: uma liberada pode sair de novo com o mesmo número."
+5 = "O carimbo muda a cada gravação, então A, B, A já não parece A."
+```
+
+```panel
+kind = "table"
+title = "Qual ferramenta"
+header = ["Precisa de", "Use"]
+rows = [
+  ["um mapa compartilhado", "um `Map` numa thread dona"],
+  ["um valor carregado uma vez e esperado por muitos", "uma promise por chave"],
+  ["dados ligados à vida de um objeto", "`WeakMap`"],
 ]
 ```

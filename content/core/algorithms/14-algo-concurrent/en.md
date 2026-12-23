@@ -153,6 +153,31 @@ expected:    44
 15 = "t1's increment vanished: each call is atomic, the pair is not."
 ```
 
+```typescript name=scoreboard.ts
+// count++ is read, add, write
+let scoreboard = 42;
+const pause = () => new Promise((done) => setImmediate(done));
+
+async function point(): Promise<void> {
+  const seen = scoreboard; // both calls read 42
+  await pause(); // the other call runs here
+  scoreboard = seen + 1; // both write 43
+}
+
+await Promise.all([point(), point()]);
+console.log("unprotected:", scoreboard);
+console.log("expected:    44");
+```
+
+```output
+unprotected: 43
+expected:    44
+```
+
+```notes
+7 = "The await lets the other call in."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -493,6 +518,95 @@ Mutex: 4000 of 4000
 ```notes
 15 = "false: the value is already 43, not the 42 that t2 read. Nothing was written."
 29 = "Loaded on every turn: after a failure, the next attempt expects the value that is there now."
+```
+
+# Lock or compare and exchange {track=js-ts}
+
+- In one thread, code with no await needs no lock; across an await, a promise chain works as one.
+- Worker threads run in parallel and share only a SharedArrayBuffer, updated with Atomics.
+- compareExchange writes only if the value is still what I read, and returns what it found.
+
+## ideia.md
+
+```md
+# Lock or compare and exchange
+A Node process runs your JavaScript on one **thread**: code with no `await` runs to the end, so it needs no lock.
+Across an `await`, another request can run: read, wait and write is a race.
+The usual **lock** there is a promise chain: each job starts after the one before it.
+**Worker threads** do run in parallel. They copy ordinary objects; only a `SharedArrayBuffer` is shared.
+**CAS** (Compare-And-Swap; here, `Atomics.compareExchange`): "if it is 42, write 43". It returns the value it found.
+`Atomics.add` is already one atomic step. A CAS loop is for other updates.
+```
+
+```notes
+4 = "The chain only orders what goes through it: a write made outside it is not held back."
+6 = "The write happened if the value returned equals the one you expected."
+```
+
+```panel
+kind = "flow"
+title = "The compareExchange loop"
+steps = [
+  "Atomics.load the value",
+  "compareExchange(seen, seen + 1)",
+  "found another: start from it",
+  "found seen: done",
+]
+```
+
+## cas_loop.ts
+
+```typescript
+import { once } from "node:events";
+import { Worker, isMainThread, workerData } from "node:worker_threads";
+
+function add(slot: Int32Array): void {
+  let seen = Atomics.load(slot, 0);
+  for (;;) {
+    const found = Atomics.compareExchange(slot, 0, seen, seen + 1);
+    if (found === seen) return;
+    seen = found; // someone wrote first, try again
+  }
+}
+
+if (isMainThread) {
+  // one thread, but await lets others in: a lock
+  let tail: Promise<unknown> = Promise.resolve();
+  const locked = (job: () => Promise<void>) => {
+    const run = tail.then(job);
+    tail = run.catch(() => {});
+    return run;
+  };
+  let balance = 42;
+  const deposit = async () => {
+    const seen = balance;
+    await new Promise((done) => setImmediate(done));
+    balance = seen + 1;
+  };
+  await Promise.all([locked(deposit), locked(deposit)]);
+  console.log("with the lock:", balance);
+
+  // many threads: workers and shared memory
+  const total = new Int32Array(new SharedArrayBuffer(4));
+  const workers = [1, 2, 3, 4].map(
+    () => new Worker(new URL(import.meta.url), { workerData: total }),
+  );
+  await Promise.all(workers.map((w) => once(w, "exit")));
+  console.log(`CAS loop: ${total[0]} of 4000`);
+} else {
+  const total = workerData as Int32Array;
+  for (let i = 0; i < 1000; i++) add(total);
+}
+```
+
+```output
+with the lock: 44
+CAS loop: 4000 of 4000
+```
+
+```notes
+9 = "The value found becomes the next expected one: no new load."
+17 = "Each job is chained after the last one, so the second reads 43."
 ```
 
 # AtomicLong or LongAdder
@@ -844,6 +958,88 @@ Distinct IDs: 4000 of 4000
 ## incidente-cota.log
 
 {{quiz:c3-incident-4}}
+
+# One shared slot, or one per worker {track=js-ts}
+
+- Many workers on one slot fight for its cache line: the cost is coherence, not the addition.
+- For a metric written a lot and read little, give each worker a slot of its own and sum on read.
+- A unique ID needs one shared slot: Atomics.add hands each caller a different number.
+
+## ideia.md
+
+```md
+# When one slot chokes
+Each core's cache holds memory in 64-byte blocks: the **cache line**.
+To write, a core must own the line, invalidating the others' copy.
+**Cells**: one slot per worker in an `Int32Array`, 16 slots apart (64 bytes).
+The read walks the cells: cheap, but not a snapshot while workers write.
+`Atomics.add` returns the value before the add: each caller gets a different number.
+An `Int32Array` holds 32-bit integers; a `BigInt64Array` holds 64-bit ones, as `bigint`.
+```
+
+```notes
+4 = "Neighbor slots in one line would be fought over again: that is false sharing."
+```
+
+```panel
+kind = "table"
+title = "Which counter"
+header = ["Need", "Use"]
+rows = [
+  ["a metric that is written a lot, read at each collection", "one slot per worker, summed on read"],
+  ["next unique ID (Identifier)", "one slot and `Atomics.add`, or a database sequence"],
+]
+```
+
+## counters.ts
+
+```typescript
+import { once } from "node:events";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+
+const STRIDE = 16; // 16 x 4 bytes: one cache line per cell
+
+type Shared = { cells: Int32Array; seq: Int32Array; me: number };
+
+if (isMainThread) {
+  const cells = new Int32Array(new SharedArrayBuffer(4 * STRIDE * 4));
+  const seq = new Int32Array(new SharedArrayBuffer(4)); // ID generator
+  const jobs = [0, 1, 2, 3].map(async (me) => {
+    const w = new Worker(new URL(import.meta.url), {
+      workerData: { cells, seq, me },
+    });
+    const [ids] = await once(w, "message");
+    return ids as number[];
+  });
+  const ids = new Set((await Promise.all(jobs)).flat());
+  let total = 0;
+  for (let me = 0; me < 4; me++) total += Atomics.load(cells, me * STRIDE);
+  console.log(`Cells: ${total} of 4000`);
+  console.log(`Distinct IDs: ${ids.size} of 4000`);
+} else {
+  const { cells, seq, me } = workerData as Shared;
+  const mine: number[] = [];
+  for (let i = 0; i < 1000; i++) {
+    Atomics.add(cells, me * STRIDE, 1); // metric
+    mine.push(Atomics.add(seq, 0, 1) + 1);
+  }
+  parentPort!.postMessage(mine);
+}
+```
+
+```output
+Cells: 4000 of 4000
+Distinct IDs: 4000 of 4000
+```
+
+```notes
+28 = "The old value plus one: no two calls get the same ID. A cell cannot do that."
+20 = "Exact here: every worker had already sent its result."
+```
+
+## incidente-bytes.log
+
+{{quiz:c3-incident-5}}
 
 # ConcurrentHashMap: lock the slot
 
@@ -1244,6 +1440,91 @@ counted: 800000 of 800000
 43 = "8 goroutines x 100,000 over 1,000 keys: no count is lost."
 ```
 
+# A Map between tasks and threads {track=js-ts}
+
+- A Map lives in one thread: each get or set ends before other code runs, and a worker receives a copy.
+- The gap is an await between looking and writing: other requests look too.
+- For a slow load, store the promise before any await: later callers wait for the same load.
+
+## ideia.md
+
+```md
+# Look and write without a gap
+A steel filing cabinet with one clerk. Nobody interrupts her, unless she steps out to fetch a paper.
+That is a `Map` in Node: `get` and `set` are safe on their own; an `await` between them is not.
+For a slow load, `set` the **promise** before any `await`: later callers find it and wait.
+Node has no concurrent `Map` for workers: each one gets a copy.
+To share one, a single thread owns it and the others send it messages.
+```
+
+```notes
+5 = "`postMessage` and `workerData` copy the value: a change in one side is not seen in the other."
+```
+
+```panel
+kind = "table"
+title = "Compound steps on a shared Map"
+header = ["Step", "How"]
+rows = [
+  ["load if missing", "`get`, start the load and `set` the promise, with no `await` in between"],
+  ["count one more", "`get` and `set` on one line, with no `await` in between"],
+]
+```
+
+## armadilha.ts
+
+{{quiz:c4-trap-5}}
+
+## one_fetch.ts
+
+```typescript
+import { setTimeout as sleep } from "node:timers/promises";
+
+let fetches = 0;
+
+async function fetchRate(_currency: string): Promise<number> {
+  fetches++;
+  await sleep(50); // slow API
+  return 545;
+}
+
+const cache = new Map<string, Promise<number>>();
+
+function rate(currency: string): Promise<number> {
+  let pending = cache.get(currency);
+  if (pending === undefined) {
+    pending = fetchRate(currency);
+    cache.set(currency, pending); // no await before this
+  }
+  return pending;
+}
+
+await Promise.all(Array.from({ length: 8 }, () => rate("EUR")));
+console.log(`API fetches: ${fetches} of 8 requests`);
+
+const count = new Map<number, number>();
+async function tally(): Promise<void> {
+  for (let i = 0; i < 1000; i++) {
+    const key = i % 10;
+    await null; // other tasks run here
+    count.set(key, (count.get(key) ?? 0) + 1);
+  }
+}
+await Promise.all(Array.from({ length: 8 }, tally));
+const total = [...count.values()].reduce((a, b) => a + b);
+console.log(`counted: ${total} of 8000`);
+```
+
+```output
+API fetches: 1 of 8 requests
+counted: 8000 of 8000
+```
+
+```notes
+17 = "Stored while still pending: the other 7 calls get the same promise."
+29 = "The await comes before the read, not between read and write: no count is lost."
+```
+
 # Deeper: what the interviewer digs into
 
 - The computeIfAbsent function holds the slot: a slow load blocks other keys; the way out is a CompletableFuture per key or Caffeine's AsyncCache.
@@ -1386,5 +1667,42 @@ rows = [
   ["a shared map", "a map and a `sync.Mutex`"],
   ["a value computed once and read by all", "`sync.OnceValue`"],
   ["a slow load that many ask for at once", "`singleflight.Group`"],
+]
+```
+
+# Deeper: slow loads, caches and versions {track=js-ts}
+
+- A cached promise that rejects stays in the Map: every later caller gets the same error until you delete it.
+- A Map as a cache removes nothing: it needs a size limit and expiry. It keeps keys in insertion order.
+- compareExchange checks the value, not the history: in ABA the value goes back to A and it passes.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-5}}
+
+## versions.md
+
+```md
+# ABA: compare and exchange checks the value, not the history
+T1 reads **A**. T2 swaps A for B and then back to A. T1's `compareExchange` sees A and passes.
+On a counter it is harmless: 5 is 5.
+On a free list that reuses slots, "the head is still slot 7" does not say what slot 7 points to now.
+Fix: a **version stamp** that only grows, packed with the value in one `BigInt64Array` slot and compared together.
+The usual safe way out is not to go lock-free by hand: let one thread own the structure.
+```
+
+```notes
+4 = "Slots are array positions: a freed one can be handed out again under the same number."
+5 = "The stamp changes on every write, so A, B, A no longer looks like A."
+```
+
+```panel
+kind = "table"
+title = "Pick the tool"
+header = ["Need", "Use"]
+rows = [
+  ["a shared map", "a `Map` in one owner thread"],
+  ["a value loaded once and awaited by many", "one promise per key"],
+  ["data tied to the life of an object", "`WeakMap`"],
 ]
 ```
