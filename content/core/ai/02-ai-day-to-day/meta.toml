@@ -70,6 +70,11 @@ track = "js-ts"
 name = "desconto.ts"
 command = "node desconto.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "desconto.kt"
+command = "kotlinc desconto.kt -include-runtime -d desconto.jar && java -jar desconto.jar"
+
 [[chapters.files]]
 name = "incidente-dependencia.log"
 role = "incident"
@@ -109,6 +114,11 @@ command = "go run caracterizacao.go"
 track = "js-ts"
 name = "caracterizacao.ts"
 command = "node caracterizacao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "caracterizacao.kt"
+command = "kotlinc caracterizacao.kt -include-runtime -d caracterizacao.jar && java -jar caracterizacao.jar"
 
 [[chapters.files]]
 name = "incidente-pr.txt"

@@ -110,15 +110,15 @@ profile-error-generic = Algo deu errado ao salvar. Tente de novo.
 # The chat panel (M2 Task 15): the plaza's and the study room's chat, the
 # collapsed button and what the field shows. `chat-room-language` is the
 # title of the language badge (PT or EN, `chat-lang-*`).
-chat-title = Chat da praça
-chat-title-room = Chat da { $room }
+chat-title = Conversa da praça
+chat-title-room = Conversa da { $room }
 chat-room-language = Esta praça conversa em português
 chat-lang-pt = PT
 chat-lang-en = EN
-chat-collapse = Recolher chat
-chat-button = Chat
-chat-open = Abrir chat
-chat-open-unread = Abrir chat, { $count } novas
+chat-collapse = Recolher conversa
+chat-button = Conversa
+chat-open = Abrir conversa
+chat-open-unread = Abrir conversa, { $count } novas
 chat-input = Mensagem para a praça
 chat-input-room = Mensagem para a sala
 chat-placeholder = Escreva uma mensagem
@@ -129,13 +129,27 @@ chat-joined = { $name } chegou na praça
 chat-joined-room = { $name } chegou na sala
 chat-guest-locked = Entre com GitHub para conversar. Como convidado, você só lê.
 chat-guest-sign-in = Entrar
-chat-new-account = { $missing ->
-    [hours] Seu chat público abre em { $hours } h.
-    [lesson] Seu chat público abre quando você concluir seu primeiro capítulo.
-   *[both] Seu chat público abre quando passarem { $hours } h e você concluir seu primeiro capítulo.
-}
 chat-slow-down = Devagar! Espere { $seconds } s para mandar outra.
 chat-invalid = A mensagem precisa ter de 1 a { $max } caracteres.
+# A new account's wait (M4.6 Task 6). `$time` is the player's own clock,
+# 24-hour. `-date` is for a day that is neither today nor tomorrow (a wrong
+# clock), with `$date` as in `legal-date`.
+chat-new-account-study = Estudar
+chat-new-account-today = Você poderá escrever aqui hoje { chat-new-account-at }.
+chat-new-account-tomorrow = Você poderá escrever aqui amanhã { chat-new-account-at }.
+chat-new-account-date = Você poderá escrever aqui em { $date } { chat-new-account-at }.
+chat-new-account-lesson = Você poderá escrever aqui depois do 1º capítulo.
+chat-new-account-both = { $day ->
+    [today] Você poderá escrever aqui hoje { chat-new-account-at }, depois do 1º capítulo.
+    [tomorrow] Você poderá escrever aqui amanhã { chat-new-account-at }, depois do 1º capítulo.
+   *[date] Você poderá escrever aqui em { $date } { chat-new-account-at }, depois do 1º capítulo.
+}
+# "à 1:05", but "às" for every other hour. `[1]` is the number itself; the
+# plural `[one]` would take 0:30 too.
+chat-new-account-at = { $hour ->
+    [1] à { $time }
+   *[other] às { $time }
+}
 
 # Mute, block and report (M2 Task 17): the player card, the menu of a chat
 # line, the report dialog and the notices. The texts never say the other
@@ -392,7 +406,7 @@ study-server-error = Algo deu errado no servidor. Tente de novo.
 
 # M3 Task 18: the backpack, spaced reviews, the progress notices and a
 # guest's receipts (approved reference m3-backpack-review). The new-account
-# chat wait is `chat-new-account` above, with `$missing`.
+# chat wait is `chat-new-account-*` above.
 hud-backpack = Mochila
 hud-backpack-reviews = Mochila, { $count ->
     [one] 1 revisão pendente

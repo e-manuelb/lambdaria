@@ -172,139 +172,46 @@
   }
 }
 
-/* M2 Task 17: the menu of a chat line, the report dialog and its veil
-   (reference chat-ui.html ?menu= ?report=). Wide screens: the menu floats
-   beside its line, the dialog in the middle. Phones: both are sheets at the
-   bottom (`.sheetpop`). */
-.msg {
-  position: relative;
-  padding-right: 44px;
-}
-.msg.sys {
-  padding-right: 12px;
-}
-.msg.sel {
-  background: rgba(255, 255, 255, 0.07);
-}
-.msg .more {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #cfc8dc;
-  cursor: pointer;
-  opacity: 0;
-}
-.msg .more svg {
-  width: 20px;
-  height: 20px;
-}
-.msg:hover .more,
-.msg.sel .more,
-.msg .more:focus-visible {
-  opacity: 1;
-}
-@media (max-width: 699px) {
-  .msg .more {
-    opacity: 0.7;
-  }
-}
-.pop,
-.dlg {
-  box-sizing: border-box;
-  background: rgba(24, 20, 33, 0.97);
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-  color: #f4efe4;
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-.pop *,
-.dlg * {
-  box-sizing: border-box;
-}
-.pop {
+/* The menu of a chat line (src/ui/message_menu.rs): placed like the card. */
+.msg-menu {
   position: fixed;
   z-index: 8;
-  min-width: 220px;
+  min-width: 200px;
+  max-width: 300px;
+}
+.msg-menu.sheet {
+  right: calc(var(--s1) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--s1) + env(safe-area-inset-bottom, 0px));
+  left: calc(var(--s1) + env(safe-area-inset-left, 0px));
+  max-width: none;
+}
+.msg-menu > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
   padding: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
-.pop button:focus,
-.dlg button:focus {
-  outline: none;
+/* A name can be long, so the texts may break. */
+.msg-menu button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.pop button:focus-visible,
-.dlg button:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
+.msg-menu button > span:last-child {
+  min-width: 0;
 }
+.msg-menu p {
+  margin: var(--s1) var(--s2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* Shared with the older screens: the portrait's canvas, the veil behind a
+   dialog, a quiz's hint and a dialog's buttons. */
 .portrait {
   display: block;
   image-rendering: pixelated;
-}
-.acts {
-  display: flex;
-  flex-direction: column;
-}
-.acts button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  margin: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: #f4efe4;
-  font: 600 14px/1.2 system-ui, sans-serif;
-  text-align: left;
-  cursor: pointer;
-}
-.acts button svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-.acts button:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-.acts button.danger {
-  color: #ff8a7a;
-}
-.gnote .btn {
-  min-height: 44px;
-  font-size: 14px;
-  box-shadow: 0 2px 0 #8a6d1c;
-}
-.gnote {
-  margin: 4px 0 0;
-  padding: 8px 6px 4px;
-  border-top: 1px solid #3a3346;
-}
-.gnote p {
-  margin: 0 4px 8px;
-  font: 12.5px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.sheetpop {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  top: auto;
-  width: auto;
-  border-radius: 16px 16px 0 0;
-  border-width: 2px 0 0;
-  padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 }
 .scrim {
   position: fixed;
@@ -312,87 +219,10 @@
   z-index: 9;
   background: rgba(10, 8, 16, 0.55);
 }
-.dlg {
-  position: fixed;
-  z-index: 10;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 400px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 24px);
-  overflow: auto;
-  padding: 4px 16px 16px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-}
-.dlg.sheetpop {
-  left: 0;
-  top: auto;
-  transform: none;
-  width: auto;
-  max-width: none;
-  max-height: 90vh;
-  padding: 4px 16px calc(16px + env(safe-area-inset-bottom, 0px));
-}
-.dh {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -8px 4px 0;
-}
-.dh h3 {
-  flex: 1;
-  margin: 0;
-  font: 800 16px/1.25 system-ui, sans-serif;
-}
-.quote {
-  margin: 4px 0 0;
-  padding: 8px 10px;
-  border-left: 3px solid #ffd75e;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.25);
-  font: 13px/18px system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-.quote b {
-  color: #ffd75e;
-}
-.quote .ago {
-  color: #cfc8dc;
-  font-size: 12px;
-}
-.quote .qt {
-  display: block;
-  margin-top: 2px;
-}
 .sub {
   margin: 4px 0 0;
   font: 13.5px/1.4 system-ui, sans-serif;
   color: #cfc8dc;
-}
-.dlg textarea {
-  display: block;
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 2px solid #3a3346;
-  background: rgba(0, 0, 0, 0.28);
-  color: #f4efe4;
-  font: 14px/1.4 system-ui, sans-serif;
-  resize: none;
-}
-.dlg textarea::placeholder {
-  color: #9d95ad;
-}
-.dlg textarea:focus {
-  outline: none;
-  border-color: #ffd75e;
-}
-.dlg .chk {
-  margin-top: 8px;
-}
-.dlg .fine {
-  margin-top: 4px;
 }
 .row-btns {
   display: flex;

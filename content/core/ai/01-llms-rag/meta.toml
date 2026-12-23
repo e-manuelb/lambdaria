@@ -47,6 +47,11 @@ track = "js-ts"
 name = "temperatura.ts"
 command = "node temperatura.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "temperatura.kt"
+command = "kotlinc temperatura.kt -include-runtime -d temperatura.jar && java -jar temperatura.jar"
+
 [[chapters.files]]
 name = "incidente-transacao.log"
 role = "incident"
@@ -86,6 +91,11 @@ command = "go run rag.go"
 track = "js-ts"
 name = "rag.ts"
 command = "node rag.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rag.kt"
+command = "kotlinc rag.kt -include-runtime -d rag.jar && java -jar rag.jar"
 
 [[chapters.files]]
 name = "incidente-politica.log"
@@ -127,6 +137,11 @@ track = "js-ts"
 name = "recall_k.ts"
 command = "node recall_k.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "recall_k.kt"
+command = "kotlinc recall_k.kt -include-runtime -d recall_k.jar && java -jar recall_k.jar"
+
 [[chapters.files]]
 name = "incidente-embedding.log"
 role = "incident"
@@ -167,6 +182,11 @@ track = "js-ts"
 name = "loop_de_ferramentas.ts"
 command = "node loop_de_ferramentas.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "loop_de_ferramentas.kt"
+command = "kotlinc loop_de_ferramentas.kt -include-runtime -d loop_de_ferramentas.jar && java -jar loop_de_ferramentas.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -202,6 +222,12 @@ track = "js-ts"
 name = "triagem.ts"
 command = "node triagem.ts"
 deps = ["zod"]
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "triagem.kt"
+command = "kotlinc triagem.kt -include-runtime -d triagem.jar && java -jar triagem.jar"
+deps = ["serialization-json"]
 
 [[chapters]]
 index = 5
