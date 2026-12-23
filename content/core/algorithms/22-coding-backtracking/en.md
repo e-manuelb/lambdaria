@@ -519,7 +519,7 @@ ABCB=False
 ```
 
 ```notes
-11 = "Mark: the square is on the path. It changes the input: if the caller expects the grid intact, use a copy."
+11 = "Mark: the square is on the path. The grid stays changed during the search and is restored on the way back."
 12 = "`any` stops at the first neighbor that returns True."
 16 = "Without unmarking, a square used in a failed branch would stay forbidden in the following ones."
 24 = "A `str` can't be changed: each row becomes a list of letters."

@@ -335,7 +335,7 @@ lines = [
 
 # Bits na fronteira do Python {track=python}
 
-- O índice de bytes dá 0 a 255; um campo com sinal pede signed=True.
+- O índice de bytes dá 0 a 255; int.from_bytes pede signed=True num campo com sinal.
 - bytes.hex() escreve dois dígitos por byte.
 - Flags: int só na fronteira (banco, token, protocolo); no domínio, IntFlag.
 - Com n positivo, h % n nunca é negativo; com n potência de 2, h & (n - 1) dá o mesmo.
@@ -400,7 +400,7 @@ True
 ```
 
 ```notes
-12 = "O índice dá 240, nunca -16: o sinal só aparece se você pedir com `signed=True`."
+12 = "O índice dá 240, nunca -16: o sinal só aparece se você pedir, aqui com `signed=True`."
 13 = "Dois dígitos por byte, com os zeros."
 16 = "O int do banco vira flags pela posição do bit: nunca renumere."
 18 = "`in` testa se o bit está ligado."
@@ -508,7 +508,7 @@ print(dois_unicos([-6, 9, 4, 4]))
 
 ```notes
 4 = "Quem aparece três vezes soma 0 ou 3 na coluna; o único soma 0 ou 1."
-7 = "Num int do Python o bit 31 não é sinal: sem isto, -4 sairia como 4294967292."
+7 = "Num int do Python o bit 31 não é sinal: sem isto, -4 sairia como 4294967292. O laço supõe valores que cabem em 32 bits com sinal."
 14 = "O truque do cap. 2: um bit em que x e y discordam. Os pares iguais caem sempre no mesmo grupo."
 ```
 

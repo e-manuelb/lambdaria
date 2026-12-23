@@ -519,7 +519,7 @@ ABCB=False
 ```
 
 ```notes
-11 = "Marca: a casa está no caminho. Muda a entrada: se quem chamou espera a grade intacta, use uma cópia."
+11 = "Marca: a casa está no caminho. A grade fica alterada durante a busca e é restaurada na volta."
 12 = "`any` para no primeiro vizinho que devolve True."
 16 = "Sem desmarcar, uma casa usada num ramo que falhou ficaria proibida nos seguintes."
 24 = "Uma `str` não pode ser alterada: cada linha vira uma lista de letras."

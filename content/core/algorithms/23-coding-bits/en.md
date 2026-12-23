@@ -335,7 +335,7 @@ lines = [
 
 # Bits at Python's border {track=python}
 
-- Indexing bytes gives 0 to 255; a signed field needs signed=True.
+- Indexing bytes gives 0 to 255; int.from_bytes needs signed=True for a signed field.
 - bytes.hex() writes two digits per byte.
 - Flags: int only at the border (database, token, protocol); in the domain, IntFlag.
 - With a positive n, h % n is never negative; for a power of 2, h & (n - 1) gives the same.
@@ -400,7 +400,7 @@ True
 ```
 
 ```notes
-12 = "Indexing gives 240, never -16: the sign only appears if you ask with `signed=True`."
+12 = "Indexing gives 240, never -16: the sign only appears if you ask for it, here with `signed=True`."
 13 = "Two digits per byte, zeros included."
 16 = "The int from the database becomes flags by bit position: never renumber them."
 18 = "`in` tests whether the bit is on."
@@ -508,7 +508,7 @@ print(two_singles([-6, 9, 4, 4]))
 
 ```notes
 4 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
-7 = "Bit 31 is not a sign in a Python int: without this, -4 would come out as 4294967292."
+7 = "Bit 31 is not a sign in a Python int: without this, -4 would come out as 4294967292. The loop assumes values that fit in 32 signed bits."
 14 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
 ```
 
