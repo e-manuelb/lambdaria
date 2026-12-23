@@ -1158,7 +1158,7 @@ abaixo de 600: 455=davi 505=gil
 
 ```panel
 kind = "list"
-title = "Qual mapa ordenado"
+title = "Qual mapa ordenado em Java"
 items = [
   "Uma thread: `TreeMap`, árvore rubro-negra.",
   "Várias threads: `ConcurrentSkipListMap`.",
