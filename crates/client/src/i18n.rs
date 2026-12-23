@@ -43,6 +43,7 @@ const KEYS: &[&str] = &[
     "link-terms",
     "login-error-cancelled",
     "login-error-allowlist",
+    "login-error-banned",
     "login-error-unavailable",
     "login-error-generic",
     "signed-out-expired",
@@ -661,6 +662,7 @@ mod tests {
             [
                 LoginError::Cancelled,
                 LoginError::NotAllowed,
+                LoginError::Banned,
                 LoginError::Unavailable,
                 LoginError::Failed,
             ]

@@ -111,22 +111,23 @@ pub(crate) async fn is_marked(
     provider: Provider,
     user_id: &str,
 ) -> Result<bool, KeyError> {
-    let key = receipt::load_key(conn, KEY_NAME).await?.map(BanMarkKey);
-    let mark = key.map(|key| mark(&key, provider.as_str(), user_id));
     let sql = format!(
-        "SELECT count(*), count(*) FILTER (WHERE ban_mark = $1) FROM sanctions
+        "SELECT ban_mark FROM sanctions
          WHERE ban_mark IS NOT NULL AND kind = 'ban' AND {ACTIVE_SQL}"
     );
-    let (all, of_this_user): (i64, i64) = sqlx::query_as(AssertSqlSafe(sql))
-        .bind(&mark)
-        .fetch_one(&mut *conn)
+    let marks: Vec<Vec<u8>> = sqlx::query_scalar(AssertSqlSafe(sql))
+        .fetch_all(&mut *conn)
         .await?;
-    // No key is normal until the first mark. With marks in force it was
-    // lost, and nobody can tell whose they are.
-    if mark.is_none() && all > 0 {
-        return Err(KeyError::Missing);
+    if marks.is_empty() {
+        return Ok(false);
     }
-    Ok(of_this_user > 0)
+    // The marks are read before the key. The key is stored with the first
+    // mark, so with a mark in hand a missing key was lost, and nobody can
+    // tell whose the marks are.
+    let Some(key) = receipt::load_key(conn, KEY_NAME).await? else {
+        return Err(KeyError::Missing);
+    };
+    Ok(marks.contains(&mark(&BanMarkKey(key), provider.as_str(), user_id)))
 }
 
 // Book ch. 11 (unit tests): private functions are tested here, next to them.

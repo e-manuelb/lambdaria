@@ -67,7 +67,8 @@ expand-only within M2 (ADR 022).
     204 with the session cookie cleared (`Max-Age=0`, the same attributes
     as at login);
   - signing in again with the same provider identity finds no identity,
-    so it creates a new account and starts the first-login flow.
+    so it creates a new account and starts the first-login flow, unless
+    a ban mark is in force (above).
 - **Migration `0007_reports_set_null.sql`.** 0006 made both columns
   `NOT NULL ... ON DELETE CASCADE`. 0006 is never edited (sqlx checks its
   checksum), so 0007 drops `NOT NULL` from `reports.reported_id` and
