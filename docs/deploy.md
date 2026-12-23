@@ -753,7 +753,12 @@ echo 'D done'
 - The database broke after `A done` (`db` does not start any more), before
   or after B: the list and the copy of A are good, keep them. Paste the volume
   block of "If the old database does not open" with the **same day**, then B,
-  C and D. No `restore.no-list`.
+  C and D. No `restore.no-list`. If the dump was the copy of an undo, there is
+  no day for it: a person has to decide.
+- The database broke after `C done`: if the game never opened, run
+  `cd /opt/lambdaria && rm restore.replayed restore.loaded` and do as in the
+  note above. If it opened, what was played since is only in the broken
+  database: a person has to decide.
 - `STOP: dropdb failed` the first time B runs: nothing was dropped.
   `rm /opt/lambdaria/restore.started`, then give up or paste B again.
 - The dump is bad or changed (`restore.sql.gz: FAILED` or `not whole` in B),
@@ -842,7 +847,8 @@ trap 'exit 1' HUP INT TERM
 [ ! -e restore.replayed ] || { echo 'STOP: block C already ran'; exit 1; }
 # Only the copy of this restore, not one an earlier restore left behind.
 grep -q ' before-restore.sql.gz$' restore.ready || { echo 'STOP: block A made no copy in this restore'; exit 1; }
-grep ' before-restore.sql.gz$' restore.ready | sha256sum -c - || { echo 'STOP: the copy changed since block A'; exit 1; }
+# The list too: this block writes new checksums below.
+grep -v ' restore.sql.gz$' restore.ready | sha256sum -c - || { echo 'STOP: a file marked FAILED above changed since block A'; exit 1; }
 gunzip -t before-restore.sql.gz && gunzip -c before-restore.sql.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
   { echo 'STOP: no whole copy, so no undo'; exit 1; }
 # pg_dump writes the `COPY` line of an empty table too: ask for a row after it.
@@ -874,7 +880,13 @@ umask 077
 cd /opt/lambdaria
 trap 'rm -f restore.sql.gz.part.gz' EXIT
 trap 'exit 1' HUP INT TERM
+[ ! -e restore.ready ] && [ ! -e restore.started ] || { echo 'STOP: a restore is not finished yet, see "Undo when B keeps failing"'; exit 1; }
 [ ! -e before-undo.sql.gz ] || { echo 'STOP: before-undo.sql.gz exists, rename it first'; exit 1; }
+gunzip -t before-restore.sql.gz && gunzip -c before-restore.sql.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
+  { echo 'STOP: no whole copy, so no undo'; exit 1; }
+# The copy made after a lost database is of the empty one that took its place.
+gunzip -c before-restore.sql.gz | awk '/^COPY public\.accounts /{getline; row = ($0 != "\\.")} END {exit !row}' ||
+  { echo 'STOP: the copy has no accounts, it is of an empty database'; exit 1; }
 cp before-restore.sql.gz restore.sql.gz.part.gz
 mv restore.sql.gz.part.gz restore.sql.gz
 # Renamed last: after a failure the block is simply pasted again.
@@ -944,7 +956,10 @@ D. No notice is needed then.
    If only `up` failed, run `docker compose up -d --wait db` again, not the
    whole block.
 
-   Then check the dump with the block of "Restoring a backup" (there is nothing
+   **If `A done` was printed in this restore, go straight to B now**: not the
+   check block, not point 2.
+
+   Otherwise check the dump with the block of "Restoring a backup" (there is nothing
    live to compare with, so the counts complain about each table), and go on
    with point 2.
 2. To go on without the list, say so by hand, **after** the dump was
