@@ -712,7 +712,7 @@ random    1462 leaves,  68% full, 723 touched
 39 = "Leaves the last inserts touched."
 44 = "Edge split: the full leaf stays full."
 45 = "Else two half leaves."
-66 = "Fixed seed; stands for v4."
+61 = "Fixed seed; stands for v4."
 ```
 
 ```panel

@@ -414,7 +414,7 @@ laço de CAS: 4000 de 4000
 **CAS** (Compare-And-Swap; em Go, `CompareAndSwap` num `atomic.Int64`): "era 42, vou pôr 43". Se mudou, você recebe `false`.
 É uma instrução de **CPU** (Central Processing Unit): comparar e trocar de uma vez.
 `Add` já é um passo atômico. O laço de CAS é para atualizações que não são soma, como "grave se for maior".
-Com pouca disputa, nenhuma goroutine chega a estacionar.
+Um CAS que falha nunca estaciona a goroutine; com pouca disputa, custa menos que um lock.
 ```
 
 ```notes

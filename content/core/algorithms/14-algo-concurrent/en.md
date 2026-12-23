@@ -414,7 +414,7 @@ CAS loop: 4000 of 4000
 **CAS** (Compare-And-Swap; in Go, `CompareAndSwap` on an `atomic.Int64`): "it was 42, I'll put 43". If it changed, you get `false`.
 It is a **CPU** (Central Processing Unit) instruction: compare and swap in one go.
 `Add` is already one atomic step. The CAS loop is for updates that are not an add, such as "set it if it is bigger".
-With little contention, no goroutine is ever parked.
+A failed CAS never parks the goroutine; with little contention it costs less than a lock.
 ```
 
 ```notes

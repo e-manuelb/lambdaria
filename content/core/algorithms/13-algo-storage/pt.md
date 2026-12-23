@@ -325,7 +325,7 @@ func main() {
 	}
 	v, _ := procurar(db.sstables[len(db.sstables)-1], "b")
 	fmt.Println("b velho ainda no disco:", v)
-	// compactacao: do mais velho ao mais novo
+	// compactação: do mais velho ao mais novo
 	junto := map[string]string{}
 	for _, t := range slices.Backward(db.sstables) {
 		for _, e := range t {
@@ -712,7 +712,7 @@ aleatoria 1462 folhas,  68% cheias, 723 tocadas
 39 = "Folhas tocadas no fim."
 44 = "Split na ponta: a folha cheia fica cheia."
 45 = "Senão, duas metades."
-66 = "Semente fixa; faz o papel do v4."
+61 = "Semente fixa; faz o papel do v4."
 ```
 
 ```panel
@@ -955,7 +955,7 @@ func main() {
 	fmt.Println("de 600 a 800:", quadro.mostrar(p[baixo:alto]))
 	fmt.Println("abaixo de 600:", quadro.mostrar(p[:baixo]))
 	i, _ := slices.BinarySearch(p, 700)
-	fmt.Println("1o acima de 700:", p[i])
+	fmt.Println("1º acima de 700:", p[i])
 }
 ```
 
@@ -963,7 +963,7 @@ func main() {
 top 3: [910=caio 870=ana 780=eva]
 de 600 a 800: [640=bia 720=fabio 780=eva]
 abaixo de 600: [455=davi 505=gil]
-1o acima de 700: 720
+1º acima de 700: 720
 ```
 
 ```notes
