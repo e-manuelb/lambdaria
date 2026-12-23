@@ -108,9 +108,12 @@ fn wave_and_close(wave: impl FnOnce() -> bool, close: impl FnOnce()) {
 pub struct CardModel {
     /// The actions, in their order.
     pub actions: Vec<Action>,
-    /// A blocked player: the portrait dimmed, the note "You blocked …"
-    /// and no wave.
+    /// A blocked player: the portrait dimmed and the note "You blocked …".
     pub blocked: bool,
+    /// The wave button. None for a player you blocked, nor for one who may
+    /// be blocked: after a reload an account sees both the muted and the
+    /// blocked as `Hidden`, and a wave to the blocked reaches nobody.
+    pub wave: bool,
     /// A guest: the note that blocking and reporting need an account, and
     /// the Sign in button.
     pub sign_in: bool,
@@ -129,9 +132,12 @@ pub fn card_model(guest: bool, standing: Standing) -> CardModel {
         (false, Standing::Blocked) => (vec![Action::Unblock, Action::Report], true),
         (false, Standing::Hidden) => (vec![Action::Unmute, Action::Unblock, Action::Report], false),
     };
+    // A guest cannot block, so whoever is hidden from one is only muted.
+    let wave = guest || matches!(standing, Standing::Heard | Standing::Muted);
     CardModel {
         actions,
         blocked,
+        wave,
         sign_in: guest,
     }
 }
@@ -285,15 +291,15 @@ fn ActionButton(
     }
 }
 
-/// The card's wave button; none for a player you blocked.
+/// The card's wave button, when the card has one (`CardModel::wave`).
 fn wave_button(
-    blocked: bool,
+    shown: bool,
     label: Signal<String>,
     off: Signal<bool>,
     on_press: Callback<()>,
 ) -> Option<impl IntoView> {
     // Book ch. 6 (`Option`): `then` runs the closure only when true.
-    (!blocked).then(|| {
+    shown.then(|| {
         view! {
             <Button label kind=ButtonKind::Main icon=Pixels::Wave disabled=off on_press />
         }
@@ -373,7 +379,7 @@ pub fn PlayerCard(
             .collect_view();
         let press = move |()| wave_and_close(|| on_wave.run(()), || on_close.run(()));
         let label = Signal::derive(move || with_name("card-wave"));
-        let wave = wave_button(m.blocked, label, wave_off, Callback::new(press));
+        let wave = wave_button(m.wave, label, wave_off, Callback::new(press));
         let note = m
             .blocked
             .then(|| view! { <p class="pcard-note">{move || with_name("card-blocked-note")}</p> });
@@ -465,6 +471,28 @@ mod tests {
         }
     }
 
+    // After a reload a blocked player arrives as `Hidden`, like a muted
+    // one, so an account's card offers no wave there.
+    #[test]
+    fn card_waves_only_at_who_can_see_it() {
+        for (guest, standing, wave) in [
+            (false, Standing::Heard, true),
+            (false, Standing::Muted, true),
+            (false, Standing::Blocked, false),
+            (false, Standing::Hidden, false),
+            // A guest cannot block: hidden is only muted.
+            (true, Standing::Heard, true),
+            (true, Standing::Muted, true),
+            (true, Standing::Hidden, true),
+        ] {
+            assert_eq!(
+                card_model(guest, standing).wave,
+                wave,
+                "guest: {guest}, {standing:?}"
+            );
+        }
+    }
+
     #[test]
     fn account_cards() {
         let card = card_model(false, Standing::Heard);
@@ -538,18 +566,18 @@ mod tests {
     // What a button shows is part of what a screen reader says, so saying
     // "click Mute" to the computer finds it (WCAG 2.5.3).
     #[test]
-    fn wave_button_is_off_with_the_huds_and_gone_when_blocked() {
-        let html = |blocked, off: bool| {
+    fn wave_button_is_off_with_the_huds_and_gone_when_not_shown() {
+        let html = |shown, off: bool| {
             let label = Signal::derive(|| "Wave to Duda".to_string());
             let off = Signal::derive(move || off);
-            wave_button(blocked, label, off, Callback::new(|()| {})).map(|v| v.to_html())
+            wave_button(shown, label, off, Callback::new(|()| {})).map(|v| v.to_html())
         };
-        let on = html(false, false).expect("a wave button");
+        let on = html(true, false).expect("a wave button");
         assert!(on.contains("Wave to Duda"), "{on}");
-        let off = html(false, true).expect("a wave button");
+        let off = html(true, true).expect("a wave button");
         assert_ne!(on, off, "the button shows it is off");
         assert!(off.contains("disabled"), "{off}");
-        assert!(html(true, false).is_none(), "nobody waves at the blocked");
+        assert!(html(false, false).is_none(), "no button at all");
     }
 
     #[test]
