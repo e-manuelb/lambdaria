@@ -290,14 +290,16 @@ fn ReportPanel(
             }
         });
         view! {
-            <Panel>
-                <blockquote class="report-quote">
-                    <b>{author}</b>
-                    " "
-                    {ago}
-                    {quote.text}
-                </blockquote>
-            </Panel>
+            <div class="report-said">
+                <Panel>
+                    <blockquote class="report-quote">
+                        <b>{author}</b>
+                        " "
+                        {ago}
+                        {quote.text}
+                    </blockquote>
+                </Panel>
+            </div>
         }
     });
     // A memo, so typing in the details does not redraw what hangs on it.
@@ -307,7 +309,7 @@ fn ReportPanel(
     // leaves it. The browser does both for radios with the same `name`.
     let options = ReportCategory::ALL.map(|category| {
         view! {
-            <label class="ui-opt">
+            <label class="ui-opt report-opt">
                 <input type="radio" name="report-category" value=category.id()
                     prop:checked=move || picked.get() == Some(category)
                     on:change=move |_| change(&|f| f.category = Some(category)) />
@@ -343,7 +345,7 @@ fn ReportPanel(
                     <legend>{move || t(lang.get(), "mod-cat-title")}</legend>
                     <div class="report-grid">{options}</div>
                 </fieldset>
-                <label class="ui-label" for=DETAILS_ID>
+                <label class="ui-label report-label" for=DETAILS_ID>
                     {move || t(lang.get(), "report-details")}
                 </label>
                 <div class="ui-input report-text">
