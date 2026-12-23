@@ -303,8 +303,8 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    **Expected:** the toast lies beside the card, or above it, and never
    covers it. The card's buttons are whole as soon as it opens; on a low
    screen only what is between the name and the buttons scrolls.
-   With the keyboard: Tab to "Mute" and press Enter; the focus is then on
-   the card's Close button, not lost to the page.
+   With the keyboard: Tab to "Mute" and press Enter; the card closes, and
+   the focus goes back to the page, as after Esc or Close.
    - [ ] A4.1 - A4.5 (one box)
 
 ### A5. Mute, block, report (Review Focus 4)

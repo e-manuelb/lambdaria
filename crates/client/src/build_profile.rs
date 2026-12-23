@@ -141,7 +141,7 @@ pub fn reported_repo(profile: Option<&BuildProfile>, blocked: bool) -> Option<St
 enum Who {
     Account,
     /// No account with a profile: a guest, who cannot be blocked nor
-    /// reported (ADR 027).
+    /// reported (ADR 027). An account between two rooms looks the same.
     Guest,
     /// The request failed, or takes too long: they may be either.
     NoAnswer,
@@ -157,6 +157,8 @@ enum Who {
 #[derive(Debug, Default)]
 pub struct CardProfiles {
     asked: u64,
+    /// Whether the server answered the latest ask.
+    answered: bool,
     loaded: Option<(PlayerId, BuildProfile)>,
     who: HashMap<PlayerId, Who>,
 }
@@ -171,6 +173,7 @@ impl CardProfiles {
     /// this card must bring back.
     pub fn ask(&mut self) -> u64 {
         self.asked += 1;
+        self.answered = false;
         self.loaded = None;
         self.asked
     }
@@ -179,6 +182,7 @@ impl CardProfiles {
     /// profile, or `None` when there is no account behind the handle.
     pub fn answered(&mut self, n: u64, id: PlayerId, profile: Option<BuildProfile>) {
         if n == self.asked {
+            self.answered = true;
             let who = profile.as_ref().map_or(Who::Guest, |_| Who::Account);
             self.who.insert(id, who);
             self.loaded = profile.map(|p| (id, p));
@@ -186,11 +190,14 @@ impl CardProfiles {
     }
 
     /// Ask number `n`, about player `id`, failed or is late. An answer that
-    /// still comes counts as ever.
+    /// still comes counts as ever; one that came already stands.
+    ///
+    /// An account is still one. A guest may not be: an account between two
+    /// rooms gets the same answer, and must not stay without Block and
+    /// Report because of it.
     pub fn no_answer(&mut self, n: u64, id: PlayerId) {
-        if n == self.asked {
-            // Book ch. 8 (the entry API): only when nothing is known yet.
-            self.who.entry(id).or_insert(Who::NoAnswer);
+        if n == self.asked && !self.answered && self.who.get(&id) != Some(&Who::Account) {
+            self.who.insert(id, Who::NoAnswer);
         }
     }
 
@@ -208,9 +215,14 @@ impl CardProfiles {
             .map(|(_, profile)| profile)
     }
 
-    /// Whether the server said that player `id` is a guest.
+    /// Whether player `id` is a guest, as the server last said.
     pub fn is_guest(&self, id: PlayerId) -> bool {
         self.who.get(&id) == Some(&Who::Guest)
+    }
+
+    /// Whether player `id` is a guest, or was asked about without an answer.
+    pub fn may_be_guest(&self, id: PlayerId) -> bool {
+        matches!(self.who.get(&id), Some(Who::Guest | Who::NoAnswer))
     }
 
     /// Whether the first answer about player `id` is still on its way. Not
@@ -599,13 +611,39 @@ mod tests {
         let n = p.ask();
         assert_eq!(xp(&p, ENZO), None);
         assert!(!p.is_waiting(ENZO));
-        // Nor does a failure take back what is known.
+        // Nor does a failure take back an account.
         p.no_answer(n, ENZO);
-        p.no_answer(n, BIA);
-        assert!(p.is_guest(BIA) && !p.is_guest(ENZO));
+        assert!(!p.is_guest(ENZO) && !p.may_be_guest(ENZO));
         // Another connection: the same number may be someone else.
         p.on_welcome();
         assert!(p.is_waiting(BIA) && p.is_waiting(ENZO));
+    }
+
+    // An account between two rooms gets the answer a guest gets. When the
+    // next request fails, it must not stay without Block and Report.
+    #[test]
+    fn a_failure_does_not_keep_a_guest_remembered() {
+        let mut p = CardProfiles::default();
+        let n = p.ask();
+        p.answered(n, BIA, None);
+        // The four seconds end after the answer: they change nothing.
+        p.no_answer(n, BIA);
+        assert!(p.is_guest(BIA), "answered in time");
+        let n = p.ask();
+        assert!(p.is_guest(BIA), "until this request ends");
+        p.no_answer(n, BIA);
+        assert!(!p.is_guest(BIA) && !p.is_waiting(BIA));
+        assert!(p.may_be_guest(BIA));
+        // Every new answer replaces what was known, also a late one.
+        p.answered(n, BIA, with_xp(10));
+        assert!(!p.is_guest(BIA) && !p.may_be_guest(BIA));
+        let n = p.ask();
+        p.answered(n, BIA, None);
+        assert!(p.is_guest(BIA));
+        let n = p.ask();
+        p.answered(n, BIA, with_xp(10));
+        p.no_answer(n, BIA);
+        assert!(!p.may_be_guest(BIA));
     }
 
     #[test]

@@ -58,6 +58,11 @@ impl Ask {
             Ask::Unblock => ClientMsg::Unblock { id },
         }
     }
+
+    /// Whether it is about the mute, and not about the block.
+    fn is_mute(self) -> bool {
+        matches!(self, Ask::Mute | Ask::Unmute)
+    }
 }
 
 /// Why this tab knows a player is hidden. The two are apart: a block does
@@ -97,6 +102,7 @@ impl Reasons {
 /// An ask waiting for the server's `Hidden`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Asked {
+    id: PlayerId,
     ask: Ask,
     /// The player's name, for the toast.
     name: String,
@@ -110,10 +116,12 @@ struct Asked {
 #[derive(Debug, Default)]
 pub struct Safety {
     // Book ch. 8 (hash sets and maps): one lookup each to ask whether a
-    // player is hidden, what we know of why, and what we asked about them.
+    // player is hidden, and what we know of why.
     hidden: HashSet<PlayerId>,
     known: HashMap<PlayerId, Reasons>,
-    asked: HashMap<PlayerId, Asked>,
+    /// The asks still waiting, oldest first: for each player at most one
+    /// about the mute and one about the block.
+    asked: Vec<Asked>,
     /// While a report waits for its answer: until when (ms).
     report_until: Option<f64>,
 }
@@ -142,14 +150,35 @@ impl Safety {
     /// `name`. `guest` says whether you play as a guest. Returns the
     /// message to send; nothing changes until the server's `Hidden`.
     pub fn ask(&mut self, id: PlayerId, name: &str, ask: Ask, guest: bool) -> ClientMsg {
-        let asked = Asked {
+        self.wait_for(Asked {
+            id,
             ask,
             name: name.to_string(),
             guest,
             quiet: false,
-        };
-        self.asked.insert(id, asked);
+        });
         ask.message(id)
+    }
+
+    /// Keeps `new` until the server's `Hidden`. It takes the place of an
+    /// ask about the same reason, which it repeats or takes back; a mute
+    /// waits beside a block, as the server keeps the two apart.
+    fn wait_for(&mut self, mut new: Asked) {
+        let same = |a: &Asked| a.id == new.id && a.ask.is_mute() == new.ask.is_mute();
+        // Book ch. 6 (`Option`): `if let` runs only with such an ask there.
+        if let Some(at) = self.asked.iter().position(same) {
+            let old = self.asked.remove(at);
+            // A report does not silence the mute you asked for yourself.
+            new.quiet &= old.quiet || old.ask != new.ask;
+        }
+        self.asked.push(new);
+    }
+
+    /// Forgets a block or unblock of `id` still waiting. For a player who
+    /// may be a guest: the server ignores a block of one without a word, so
+    /// the `Hidden` of a later mute would seem to answer it.
+    pub fn forget_block_ask(&mut self, id: PlayerId) {
+        self.asked.retain(|a| a.id != id || a.ask.is_mute());
     }
 
     /// A new room (`Welcome`): its own `Hidden` comes right after, and an
@@ -167,23 +196,30 @@ impl Safety {
         // players still hidden; the closure borrows `self.hidden`.
         let hidden = &self.hidden;
         self.known.retain(|id, _| hidden.contains(id));
+        // Every mute and block asked for a player in the list first: one
+        // list may answer several asks, and an undo looks at what is left.
+        for a in &self.asked {
+            if matches!(a.ask, Ask::Mute | Ask::Block) && hidden.contains(&a.id) {
+                // Book ch. 8 (the entry API): what is known of the player,
+                // or an empty `Reasons` put in now, changed in place.
+                self.known.entry(a.id).or_default().done(a.ask);
+            }
+        }
         let mut toasts = Vec::new();
         // The asks this list answers: hidden after a mute or block, heard
         // after an unmute or unblock (or still hidden, for the other reason).
-        // The others keep waiting.
-        let done: Vec<PlayerId> = self
-            .asked
-            .iter()
-            .filter(|(id, a)| self.reasons(**id).answers(a.ask, hidden.contains(id)))
-            .map(|(id, _)| *id)
-            .collect();
-        for id in done {
-            let Some(a) = self.asked.remove(&id) else {
+        // The others keep waiting, in their order.
+        // Book ch. 4 (ownership): `take` moves the asks out and leaves an
+        // empty `Vec`, so each one is owned here and its name can move on.
+        for a in std::mem::take(&mut self.asked) {
+            let hidden = self.hidden.contains(&a.id);
+            if !self.reasons(a.id).answers(a.ask, hidden) {
+                self.asked.push(a);
                 continue;
-            };
-            // Book ch. 8 (the entry API): what is known of the player, or
-            // an empty `Reasons` put in now, changed in place.
-            self.known.entry(id).or_default().done(a.ask);
+            }
+            if let Some(reasons) = self.known.get_mut(&a.id) {
+                reasons.done(a.ask);
+            }
             if a.quiet {
                 continue;
             }
@@ -207,13 +243,13 @@ impl Safety {
         self.report_until = Some(now_ms + REPORT_TIMEOUT_MS);
         if form.also_mute {
             let target = &form.target;
-            let asked = Asked {
+            self.wait_for(Asked {
+                id: target.id,
                 ask: Ask::Mute,
                 name: target.name.clone(),
                 guest: false,
                 quiet: true,
-            };
-            self.asked.insert(target.id, asked);
+            });
         }
         Some(msg)
     }
@@ -229,7 +265,10 @@ impl Safety {
     /// waits, the refusal is its answer (ADR 027) and the player is told
     /// it was not sent: `Some(toast)`. Otherwise it is the chat's.
     pub fn on_refused(&mut self) -> Option<Toast> {
-        self.report_until.take().map(|_| Toast::ReportFailed)
+        self.report_until.take()?;
+        // Nor did the server mute anyone with it.
+        self.asked.retain(|a| !a.quiet);
+        Some(Toast::ReportFailed)
     }
 
     /// At `now_ms`: a report still unanswered after [`REPORT_TIMEOUT_MS`]
@@ -366,6 +405,195 @@ mod tests {
         s.ask(DUDA, "Duda", Ask::Unblock, false);
         s.on_hidden(&[DUDA]);
         assert_eq!(s.standing(DUDA), Standing::Muted);
+    }
+
+    /// What the server keeps about one player, for the test below.
+    #[derive(Clone, Copy, PartialEq)]
+    struct Stored {
+        muted: bool,
+        blocked: bool,
+    }
+
+    impl Stored {
+        fn after(mut self, ask: Ask) -> Stored {
+            match ask {
+                Ask::Mute | Ask::Unmute => self.muted = ask == Ask::Mute,
+                Ask::Block | Ask::Unblock => self.blocked = ask == Ask::Block,
+            }
+            self
+        }
+
+        fn list(self) -> &'static [PlayerId] {
+            if self.muted || self.blocked {
+                &[GABI]
+            } else {
+                &[]
+            }
+        }
+
+        fn standing(self) -> Standing {
+            match (self.muted, self.blocked) {
+                (_, true) => Standing::Blocked,
+                (true, false) => Standing::Muted,
+                (false, false) => Standing::Heard,
+            }
+        }
+    }
+
+    fn toast_of(ask: Ask) -> Toast {
+        let name = "Gabi".to_string();
+        match ask {
+            Ask::Mute => Toast::Muted(name),
+            Ask::Unmute => Toast::Unmuted(name),
+            Ask::Block => Toast::Blocked(name),
+            Ask::Unblock => Toast::Unblocked(name),
+        }
+    }
+
+    // Two asks in every order, from every start, with zero, one and two
+    // lists between them. With none between, the server may answer each
+    // ask, or both with one list. Whatever the case, the card ends as the
+    // server has it and each ask gives its notice once; only an ask that
+    // the second one takes back or repeats, before any answer, has none.
+    #[test]
+    fn two_asks_are_both_kept_and_told_once() {
+        const ASKS: [Ask; 4] = [Ask::Mute, Ask::Unmute, Ask::Block, Ask::Unblock];
+        let starts = [(false, false), (true, false), (false, true), (true, true)];
+        for (muted, blocked) in starts {
+            let start = Stored { muted, blocked };
+            for first in ASKS {
+                for second in ASKS {
+                    let (one, two) = (start.after(first), start.after(first).after(second));
+                    // How many lists between the asks, and those after.
+                    for (between, after) in [
+                        (0, vec![one, two]),
+                        (0, vec![two]),
+                        (1, vec![two]),
+                        (2, vec![two]),
+                        (2, vec![two, two]),
+                    ] {
+                        let case = format!(
+                            "muted {muted}, blocked {blocked}, {first:?}, {between} lists, \
+                             {second:?}, {} lists",
+                            after.len()
+                        );
+                        let mut s = Safety::default();
+                        for (on, ask) in [(muted, Ask::Mute), (blocked, Ask::Block)] {
+                            if on {
+                                s.ask(GABI, "Gabi", ask, false);
+                                s.on_hidden(&[GABI]);
+                            }
+                        }
+                        assert!(s.standing(GABI) == start.standing(), "{case}");
+
+                        let mut told = Vec::new();
+                        s.ask(GABI, "Gabi", first, false);
+                        for _ in 0..between {
+                            told.extend(s.on_hidden(one.list()));
+                        }
+                        s.ask(GABI, "Gabi", second, false);
+                        for stored in &after {
+                            told.extend(s.on_hidden(stored.list()));
+                        }
+                        assert_eq!(s.standing(GABI), two.standing(), "{case}");
+                        let same_reason = first.is_mute() == second.is_mute();
+                        let expected = if between == 0 && same_reason {
+                            vec![toast_of(second)]
+                        } else {
+                            vec![toast_of(first), toast_of(second)]
+                        };
+                        assert_eq!(told, expected, "{case}");
+                        // Nothing is left to be told by a later list.
+                        assert_eq!(s.on_hidden(two.list()), vec![], "{case}");
+                        assert_eq!(s.on_hidden(&[]), vec![], "{case}");
+                        assert_eq!(s.on_hidden(&[GABI]), vec![], "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    // "Report" with "Also mute", then Block, and the other way round: the
+    // mute is known, but only the block has a notice.
+    #[test]
+    fn the_quiet_mute_of_a_report_stays_quiet_beside_a_block() {
+        for report_first in [true, false] {
+            for between in 0..3 {
+                let mut s = Safety::default();
+                let mut told = Vec::new();
+                for report in [report_first, !report_first] {
+                    if report {
+                        s.report(&form(true), 0.0);
+                    } else {
+                        s.ask(DUDA, "Duda", Ask::Block, false);
+                    }
+                    if report == report_first {
+                        for _ in 0..between {
+                            told.extend(s.on_hidden(&[DUDA]));
+                        }
+                    }
+                }
+                told.extend(s.on_hidden(&[DUDA]));
+                let case = format!("report first: {report_first}, {between} lists");
+                assert_eq!(told, vec![Toast::Blocked("Duda".to_string())], "{case}");
+                assert_eq!(s.standing(DUDA), Standing::Blocked, "{case}");
+                s.ask(DUDA, "Duda", Ask::Unblock, false);
+                assert_eq!(
+                    s.on_hidden(&[DUDA]),
+                    vec![Toast::Unblocked("Duda".to_string())],
+                    "{case}"
+                );
+                assert_eq!(s.standing(DUDA), Standing::Muted, "{case}");
+            }
+        }
+    }
+
+    // A mute you asked for keeps its notice when a report asks for the
+    // same mute before the answer, in either order.
+    #[test]
+    fn a_report_does_not_silence_a_mute_you_asked_for() {
+        for report_first in [true, false] {
+            let mut s = Safety::default();
+            if report_first {
+                s.report(&form(true), 0.0);
+            }
+            s.ask(DUDA, "Duda", Ask::Mute, false);
+            if !report_first {
+                s.report(&form(true), 0.0);
+            }
+            assert_eq!(
+                s.on_hidden(&[DUDA]),
+                vec![Toast::Muted("Duda".to_string())],
+                "report first: {report_first}"
+            );
+            assert_eq!(s.on_hidden(&[DUDA]), vec![]);
+        }
+    }
+
+    // The server mutes nobody with a report it refuses, so a block after
+    // it is only a block.
+    #[test]
+    fn a_refused_report_leaves_no_mute_behind() {
+        let mut s = Safety::default();
+        s.report(&form(true), 0.0);
+        assert_eq!(s.on_refused(), Some(Toast::ReportFailed));
+        s.ask(DUDA, "Duda", Ask::Block, false);
+        s.on_hidden(&[DUDA]);
+        s.ask(DUDA, "Duda", Ask::Unblock, false);
+        assert_eq!(s.on_hidden(&[DUDA]), vec![], "not undone yet");
+        assert_eq!(s.standing(DUDA), Standing::Blocked);
+    }
+
+    #[test]
+    fn a_new_room_clears_every_ask() {
+        let mut s = Safety::default();
+        s.ask(GABI, "Gabi", Ask::Mute, false);
+        s.ask(GABI, "Gabi", Ask::Block, false);
+        s.report(&form(true), 0.0);
+        s.on_welcome();
+        assert_eq!(s.on_hidden(&[GABI, DUDA]), vec![]);
+        assert_eq!(s.standing(GABI), Standing::Hidden);
+        assert_eq!(s.standing(DUDA), Standing::Hidden);
     }
 
     // Hidden for a reason this tab does not know (perhaps they blocked

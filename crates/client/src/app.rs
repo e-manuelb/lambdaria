@@ -36,7 +36,7 @@ use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
-use crate::safety::{REPORT_TIMEOUT_MS, Safety, Standing};
+use crate::safety::{Ask, REPORT_TIMEOUT_MS, Safety, Standing};
 use crate::scene::{self, Scene, SceneHud};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
@@ -161,6 +161,23 @@ fn open_card(guest: bool, safety: &Safety, profiles: &CardProfiles, id: PlayerId
     } else {
         model
     }
+}
+
+/// Asks for `ask` about player `id`, shown as `name`: the message to send.
+/// Of a player who may be a guest, a block still waiting is forgotten, as
+/// the server may have ignored it (`Safety::forget_block_ask`).
+fn ask_about(
+    safety: &mut Safety,
+    profiles: &CardProfiles,
+    id: PlayerId,
+    name: &str,
+    ask: Ask,
+    guest: bool,
+) -> ClientMsg {
+    if profiles.may_be_guest(id) {
+        safety.forget_block_ask(id);
+    }
+    safety.ask(id, name, ask, guest)
 }
 
 /// The repository a report from the open window covers: the link its card
@@ -1228,7 +1245,6 @@ pub fn App() -> impl IntoView {
     let social_demo = move |at: lambdaria_shared::protocol::TilePos,
                             you: lambdaria_shared::protocol::PlayerId| {
         use crate::debug::Social;
-        use crate::safety::Ask;
         use crate::ui::report::{Quoted, ReportTarget};
         use crate::ui::{MenuLine, Picked};
 
@@ -1824,7 +1840,11 @@ pub fn App() -> impl IntoView {
             Some(ask) => {
                 let is_guest = guest.get_untracked();
                 let mut msg = None;
-                safety.update(|s| msg = Some(s.ask(id, &name, ask, is_guest)));
+                safety.update(|s| {
+                    let sent =
+                        card_build.with_untracked(|c| ask_about(s, c, id, &name, ask, is_guest));
+                    msg = Some(sent);
+                });
                 if let Some(msg) = msg {
                     send_chat.run(msg);
                 }
@@ -2800,7 +2820,6 @@ mod tests {
     use lambdaria_shared::protocol::{Look, MessageId, ReportCategory};
 
     use super::*;
-    use crate::safety::Ask;
     use crate::ui::report::Quoted;
     use crate::ui::{MenuLine, Picked};
 
@@ -3005,6 +3024,52 @@ mod tests {
         profiles.no_answer(n, other);
         let card = open_card(false, &seen, &profiles, other);
         assert!(!card.waiting && card.actions.contains(&Action::Report));
+    }
+
+    /// The request failed, so Block was offered; the server ignored it, as
+    /// the player is a guest. Muting them then says only that, and the card
+    /// keeps its way back. For an account both asks count.
+    #[test]
+    fn a_block_the_server_ignored_is_not_told_with_a_later_mute() {
+        let toasts = |profiles: &CardProfiles| {
+            let mut safety = Safety::default();
+            for ask in [Ask::Block, Ask::Mute] {
+                ask_about(&mut safety, profiles, ENZO, "Enzo", ask, false);
+            }
+            let toasts = safety.on_hidden(&[ENZO]);
+            (toasts, open_card(false, &safety, profiles, ENZO).actions)
+        };
+        let muted = Toast::Muted("Enzo".to_string());
+        let mut profiles = CardProfiles::default();
+        let n = profiles.ask();
+        profiles.no_answer(n, ENZO);
+        let (told, actions) = toasts(&profiles);
+        assert_eq!(told, vec![muted.clone()]);
+        assert!(actions.contains(&Action::Unmute));
+        // The late answer: a guest.
+        profiles.answered(n, ENZO, None);
+        assert_eq!(
+            toasts(&profiles),
+            (vec![muted.clone()], vec![Action::Unmute])
+        );
+        let n = profiles.ask();
+        profiles.answered(n, ENZO, Some(linked()));
+        let blocked = Toast::Blocked("Enzo".to_string());
+        assert_eq!(toasts(&profiles).0, vec![blocked, muted]);
+    }
+
+    /// Remembered as a guest, then a request that failed: Block and Report
+    /// are back, and work.
+    #[test]
+    fn a_failure_gives_block_and_report_back() {
+        let mut profiles = CardProfiles::default();
+        let seen = Safety::default();
+        let n = profiles.ask();
+        profiles.answered(n, ENZO, None);
+        let n = profiles.ask();
+        profiles.no_answer(n, ENZO);
+        let card = open_card(false, &seen, &profiles, ENZO);
+        assert_eq!(card, card_model(false, Standing::Heard));
     }
 
     #[test]
