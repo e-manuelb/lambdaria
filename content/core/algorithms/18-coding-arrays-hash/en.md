@@ -241,8 +241,8 @@ kind = "table"
 title = "Counting letters"
 header = ["Structure", "When", "Hidden cost"]
 rows = [
-  ["`int[26]`", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
-  ["`int[128]`", "ASCII", "same, with more space"],
+  ["26 counters", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
+  ["128 counters", "ASCII", "same, with more space"],
   ["hash map", "Unicode, any key", "hash, heap nodes; Java boxes too"],
 ]
 ```
@@ -256,7 +256,7 @@ rows = [
 - The sum of i..j is prefix[j] − prefix[i−1]: at each position I ask the map how many earlier prefixes equal prefix − k.
 - The map starts with {0: 1} and I look up before I record.
 - With negatives the window breaks, because shrinking can increase the sum. Prefix + map is O(n) in time and O(n) in memory with any sign.
-- With 10⁵ values of up to 10⁹, the prefix overflows 32 bits: I use a 64-bit integer.
+- With 10⁵ values of up to 10⁹, the prefix reaches 10¹⁴: I check that my number type holds it.
 
 ## ideia.md
 
@@ -514,7 +514,7 @@ window:       2 subarrays
 
 ```notes
 2 = "The empty prefix."
-6 = "`number` holds exact integers up to 2^53: 10⁵ values of 10⁹ fit."
+6 = "The sum reaches at most 10¹⁴, below 2^53: no `BigInt` needed."
 7 = "Look up BEFORE recording."
 19 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
@@ -761,7 +761,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 kind = "text"
 title = "Space"
 lines = [
-  "O(min(n, alphabet)). With lowercase only, an `int[26]` of last positions works (ch. 1).",
+  "O(min(n, alphabet)). With lowercase only, an array of 26 last positions works (ch. 1).",
 ]
 ```
 
@@ -1133,7 +1133,7 @@ console.log(threeSum([0, 0, 0, 0]));
 # Prefix variations
 - **"How many"**: the map counts. **"Longest"**: keep the first position and measure `i − p`.
 - **"Divisible by k"**: the key is the prefix's remainder, kept non-negative (in Java, `Math.floorMod`).
-- Anagrams in a fixed window: an `int[26]` of what is missing and a counter of letters that don't match, O(1) per step.
+- Anagrams in a fixed window: 26 counters of what is missing and a counter of letters that don't match, O(1) per step.
 - 3Sum stays at O(n²): by the **3SUM conjecture**, there is no practical algorithm below that. I optimize with cuts: skip repeats and stop when `a[i] > 0`.
 ```
 
