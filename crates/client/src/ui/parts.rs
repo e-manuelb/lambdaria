@@ -257,6 +257,8 @@ pub fn Tooltip(
 ///
 /// - `busy` shows the loading blocks over the text and drops the presses,
 ///   but keeps the focus and the name, which `disabled` would not.
+/// - `off` is `disabled` for a button that may have the focus just then: it
+///   looks the same and drops the presses, but the focus stays.
 /// - `pressed` is for a button that stays down (a gesture, a filter).
 /// - `shortcut` goes to the tooltip and `aria-keyshortcuts`, never on the
 ///   button. The key itself is handled by the screen.
@@ -273,6 +275,7 @@ pub fn Button(
     #[prop(optional)] icon: Option<Icon>,
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional, into)] busy: Signal<bool>,
+    #[prop(optional, into)] off: Signal<bool>,
     #[prop(optional, into)] pressed: MaybeProp<bool>,
     #[prop(optional)] shortcut: Option<&'static str>,
     #[prop(optional)] tip: TipSide,
@@ -288,8 +291,8 @@ pub fn Button(
         {children.map(|children| children())}
     };
     let button = view! {
-        <RawButton class=format!("ui-btn{}{shape}", kind.class()) on_press disabled busy pressed
-            shortcut popup name>
+        <RawButton class=format!("ui-btn{}{shape}", kind.class()) on_press disabled busy off
+            pressed shortcut popup name>
             {inside}
         </RawButton>
     };
@@ -344,9 +347,10 @@ pub fn DrainBar(#[prop(into)] left: Signal<u8>) -> impl IntoView {
     view! { <i class="ui-drain" aria-hidden="true" style:transform=width></i> }
 }
 
-/// A press on a button: a busy one drops it, as it is still doing the last.
-fn press(busy: Signal<bool>, on_press: Callback<()>) {
-    if !busy.get_untracked() {
+/// A press on a button: a busy one drops it, as it is still doing the last,
+/// and so does one that is `off`.
+fn press(dropped: Signal<bool>, on_press: Callback<()>) {
+    if !dropped.get_untracked() {
         on_press.run(());
     }
 }
@@ -358,12 +362,14 @@ fn RawButton(
     on_press: Callback<()>,
     disabled: Signal<bool>,
     busy: Signal<bool>,
+    #[prop(optional)] off: Signal<bool>,
     pressed: MaybeProp<bool>,
     shortcut: Option<&'static str>,
     #[prop(optional, into)] popup: MaybeProp<bool>,
     #[prop(optional, into)] name: MaybeProp<String>,
     children: Children,
 ) -> impl IntoView {
+    let dropped = Signal::derive(move || busy.get() || off.get());
     view! {
         <button
             type="button"
@@ -371,12 +377,12 @@ fn RawButton(
             disabled=disabled
             aria-label=move || name.get()
             aria-busy=move || busy.get().then_some("true")
-            aria-disabled=move || busy.get().then_some("true")
+            aria-disabled=move || dropped.get().then_some("true")
             aria-pressed=move || pressed.get().map(|on| on.to_string())
             aria-haspopup=move || popup.get().map(|_| "dialog")
             aria-expanded=move || popup.get().map(|open| open.to_string())
             aria-keyshortcuts=shortcut
-            on:click=move |_| press(busy, on_press)
+            on:click=move |_| press(dropped, on_press)
         >
             {children()}
             {move || busy.get().then(|| view! { <Loading /> })}

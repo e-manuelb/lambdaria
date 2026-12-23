@@ -293,12 +293,18 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
 4. In Alice's view, open Guest's card.
    **Expected:** "Wave to ..." and "Mute" only: a guest has no account to
    block or report. Mute and Unmute work and show their toasts.
+   With the network slowed down, "Block" and "Report" are there at first but
+   disabled, and go away when the server's answer comes. On Bob's card they
+   turn on instead, in the same place. With the server's answer blocked (or
+   none within 4 seconds) they turn on too.
 5. In Alice's view, open Bob's card and press "Mute", then open it again.
    Repeat in a phone-sized window, upright (390 x 844) and on its side
    (844 x 390).
    **Expected:** the toast lies beside the card, or above it, and never
    covers it. The card's buttons are whole as soon as it opens; on a low
    screen only what is between the name and the buttons scrolls.
+   With the keyboard: Tab to "Mute" and press Enter; the focus is then on
+   the card's Close button, not lost to the page.
    - [ ] A4.1 - A4.5 (one box)
 
 ### A5. Mute, block, report (Review Focus 4)

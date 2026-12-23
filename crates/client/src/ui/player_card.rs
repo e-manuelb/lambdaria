@@ -19,7 +19,7 @@ use leptos::html::{Canvas, Div};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::HtmlCanvasElement;
+use web_sys::{HtmlCanvasElement, HtmlElement};
 
 use crate::build_profile::on_card;
 use crate::i18n::{Lang, t, t_text};
@@ -31,7 +31,7 @@ use crate::ui::parts::{Button, ButtonKind, IconButton, Panel};
 use crate::ui::{Anchor, Picked, place_beside};
 
 /// One action of the card or of the message menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Mute,
     /// A guest's mute, for this visit only.
@@ -93,6 +93,11 @@ impl Action {
         }
     }
 
+    /// Whether it needs the player to have an account (ADR 027).
+    fn needs_account(self) -> bool {
+        matches!(self, Action::Block | Action::Unblock | Action::Report)
+    }
+
     /// The report stands out from the others.
     pub fn kind(self) -> ButtonKind {
         match self {
@@ -127,9 +132,24 @@ pub struct CardModel {
     /// A guest: the note that blocking and reporting need an account, and
     /// the Sign in button.
     pub sign_in: bool,
+    /// The server has not said yet whether the player has an account: what
+    /// needs one is there, but disabled.
+    pub waiting: bool,
 }
 
 impl CardModel {
+    /// The same card before the server said who the player is. Whoever you
+    /// blocked has an account, so nothing waits there.
+    pub fn before_the_answer(mut self) -> CardModel {
+        self.waiting = !self.blocked && self.actions.iter().any(|a| a.needs_account());
+        self
+    }
+
+    /// Whether `action` is on the card but does nothing yet.
+    fn holds(&self, action: Action) -> bool {
+        self.waiting && action.needs_account()
+    }
+
     /// The same card once the server said the player is a guest: they have
     /// no account to block or report (ADR 027), so those would do nothing.
     /// Muting works on them, and whoever hides a guest only muted them, so
@@ -138,8 +158,7 @@ impl CardModel {
     // back changed.
     pub fn of_a_guest(mut self) -> CardModel {
         if !self.blocked {
-            self.actions
-                .retain(|a| matches!(a, Action::Mute | Action::MuteVisit | Action::Unmute));
+            self.actions.retain(|a| !a.needs_account());
             self.wave = true;
         }
         self
@@ -166,6 +185,7 @@ pub fn card_model(guest: bool, standing: Standing) -> CardModel {
         blocked,
         wave,
         sign_in: guest,
+        waiting: false,
     }
 }
 
@@ -260,6 +280,62 @@ impl Drop for SizeWatch {
     }
 }
 
+/// The focus inside the card, for when its element goes away under it: the
+/// browser would drop it to the page, and the next Tab would start over.
+#[derive(Clone, Copy)]
+struct CardFocus {
+    card: NodeRef<Div>,
+    /// The element with the focus, or the one that had it when it went away.
+    last: StoredValue<Option<HtmlElement>, LocalStorage>,
+}
+
+impl CardFocus {
+    fn came(self) {
+        let at = document()
+            .active_element()
+            .and_then(|el| el.dyn_into().ok());
+        self.last.set_value(at);
+    }
+
+    /// The focus left an element. When it is still on the page, the player
+    /// moved on, and nothing brings the focus back to the card.
+    fn left(self) {
+        // Once the page settled: an element on its way out is gone by then.
+        request_animation_frame(move || {
+            let active = document().active_element();
+            // `try_`: the card may have closed meanwhile.
+            self.last.try_update_value(|last| {
+                last.take_if(|el| el.is_connected() && active.as_ref() != Some(&**el))
+            });
+        });
+    }
+
+    /// The card changed: a focus whose element went away goes to the close
+    /// button, which every card has and which does no harm.
+    fn keep(self) {
+        request_animation_frame(move || {
+            // Book ch. 6 (`Option`): `is_some_and` is false with nothing in.
+            let gone =
+                |last: &Option<HtmlElement>| last.as_ref().is_some_and(|el| !el.is_connected());
+            let nowhere = document()
+                .active_element()
+                .is_none_or(|el| el.tag_name() == "BODY");
+            if !nowhere || !self.last.try_with_value(gone).unwrap_or(false) {
+                return;
+            }
+            let close = self
+                .card
+                .try_get_untracked()
+                .flatten()
+                .and_then(|card| card.query_selector(".pcard-top button").ok().flatten())
+                .and_then(|el| el.dyn_into::<HtmlElement>().ok());
+            if let Some(close) = close {
+                let _ = close.focus();
+            }
+        });
+    }
+}
+
 /// "At JVM Island": where the card says you both are.
 pub fn card_where(lang: Lang, place: &str) -> String {
     t_text(lang, "card-where", &[("place", place)])
@@ -272,17 +348,19 @@ fn ActionButton(
     lang: RwSignal<Lang>,
     name: StoredValue<String>,
     action: Action,
+    disabled: Signal<bool>,
     on_action: Callback<Action>,
 ) -> impl IntoView {
     let whole = move || name.with_value(|n| t_text(lang.get(), action.key(false), &[("name", n)]));
     view! {
         <Button label=Signal::derive(move || t(lang.get(), action.short_key()))
             name=Signal::derive(move || Some(whole())) kind=action.kind() icon=action.icon()
-            on_press=Callback::new(move |()| on_action.run(action)) />
+            disabled on_press=Callback::new(move |()| on_action.run(action)) />
     }
 }
 
-/// The card's wave button, when the card has one (`CardModel::wave`).
+/// The card's wave button, when the card has one (`CardModel::wave`). A
+/// door trip turns it off for a moment, so it keeps the focus.
 fn wave_button(
     shown: bool,
     label: Signal<String>,
@@ -292,7 +370,7 @@ fn wave_button(
     // Book ch. 6 (`Option`): `then` runs the closure only when true.
     shown.then(|| {
         view! {
-            <Button label kind=ButtonKind::Main icon=Pixels::Wave disabled=off on_press />
+            <Button label kind=ButtonKind::Main icon=Pixels::Wave off on_press />
         }
     })
 }
@@ -380,35 +458,48 @@ pub fn PlayerCard(
         blocked()
             .then(|| view! { <p class="pcard-note">{move || with_name("card-blocked-note")}</p> })
     };
-    let foot = move || {
-        let m = model.get();
-        // One or two actions take a row each; three share one.
-        let rows = m.actions.len() < 3;
-        // Book ch. 13 (iterators): each action becomes its button.
-        let actions = m
-            .actions
-            .into_iter()
-            .map(|action| view! { <ActionButton lang name action on_action /> })
-            .collect_view();
+    // Each part of the foot follows its own piece of the model, so a new
+    // one leaves the other buttons, and the focus on them, alone.
+    let has_wave = Memo::new(move |_| model.with(|m| m.wave));
+    let wave = move || {
         let press = move |()| wave_and_close(|| on_wave.run(()), || on_close.run(()));
         let label = Signal::derive(move || with_name("card-wave"));
-        let wave = wave_button(m.wave, label, wave_off, Callback::new(press));
-        let sign_in = m.sign_in.then(|| {
+        wave_button(has_wave.get(), label, wave_off, Callback::new(press))
+    };
+    // One or two actions take a row each; three share one.
+    let rows = move || model.with(|m| m.actions.len() < 3);
+    // Keyed by the action (`For`): a button never turns into another one
+    // under the finger, or under the focus.
+    let actions = move || model.with(|m| m.actions.clone());
+    let button = move |action: Action| {
+        let held = Signal::derive(move || model.with(|m| m.holds(action)));
+        view! { <ActionButton lang name action disabled=held on_action /> }
+    };
+    let is_guest = Memo::new(move |_| model.with(|m| m.sign_in));
+    let sign_in = move || {
+        is_guest.get().then(|| {
             view! {
                 <p class="pcard-note muted">{move || t(lang.get(), "guest-card-note")}</p>
                 <Button label=Signal::derive(move || t(lang.get(), "chat-guest-sign-in"))
                     on_press=on_sign_in />
             }
-        });
-        view! {
-            {wave}
-            <div class="pcard-acts" class:rows=rows>{actions}</div>
-            {sign_in}
-        }
+        })
     };
+    let focus = CardFocus {
+        card: node,
+        last: StoredValue::new_local(None),
+    };
+    // Whatever may take an element of the card away.
+    Effect::new(move |_| {
+        model.track();
+        profile.track();
+        lang.track();
+        focus.keep();
+    });
     view! {
         <div class="pcard" class:sheet=!wide role="dialog" aria-label=name.get_value()
-            node_ref=node style=wide.then_some("visibility:hidden")>
+            node_ref=node style=wide.then_some("visibility:hidden")
+            on:focusin=move |_| focus.came() on:focusout=move |_| focus.left()>
             <Panel>
                 <div class="pcard-top">
                     <div class="pcard-face" class:dim=blocked>
@@ -435,7 +526,13 @@ pub fn PlayerCard(
                     }}
                     {note}
                 </div>
-                <div class="pcard-foot ui-scroll">{foot}</div>
+                <div class="pcard-foot ui-scroll">
+                    {wave}
+                    <div class="pcard-acts" class:rows=rows>
+                        <For each=actions key=|action| *action children=button />
+                    </div>
+                    {sign_in}
+                </div>
             </Panel>
         </div>
     }
@@ -504,6 +601,33 @@ mod tests {
         // Blocked, so they had an account: the way back stays.
         let card = card_model(false, Standing::Blocked);
         assert_eq!(card.clone().of_a_guest(), card);
+    }
+
+    // Block and Report are in their places from the start, and wait for
+    // the server to say that there is an account to block or report.
+    #[test]
+    fn what_needs_an_account_waits_for_the_answer() {
+        for (standing, held) in [
+            (Standing::Heard, vec![Action::Block, Action::Report]),
+            (Standing::Muted, vec![Action::Block, Action::Report]),
+            (Standing::Hidden, vec![Action::Unblock, Action::Report]),
+            // You blocked them, so they have one.
+            (Standing::Blocked, vec![]),
+        ] {
+            let known = card_model(false, standing);
+            let card = known.clone().before_the_answer();
+            assert_eq!(card.actions, known.actions, "nothing moves: {standing:?}");
+            assert_eq!(card.wave, known.wave);
+            let off = |card: &CardModel| -> Vec<Action> {
+                let actions = card.actions.iter().copied();
+                actions.filter(|a| card.holds(*a)).collect()
+            };
+            assert_eq!(off(&card), held, "{standing:?}");
+            assert_eq!(off(&known), vec![], "{standing:?}");
+        }
+        // A guest's own cards have nothing to wait for.
+        let card = card_model(true, Standing::Heard);
+        assert_eq!(card.clone().before_the_answer(), card);
     }
 
     // After a reload a blocked player arrives as `Hidden`, like a muted
@@ -611,7 +735,8 @@ mod tests {
         assert!(on.contains("Wave to Duda"), "{on}");
         let off = html(true, true).expect("a wave button");
         assert_ne!(on, off, "the button shows it is off");
-        assert!(off.contains("disabled"), "{off}");
+        assert!(off.contains(r#"aria-disabled="true""#), "{off}");
+        assert!(!off.contains(" disabled"), "it would lose the focus: {off}");
         assert!(html(false, false).is_none(), "no button at all");
     }
 

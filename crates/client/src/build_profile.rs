@@ -9,7 +9,7 @@
 //! `GET /build/profile/{handle}`, and the account's own are read from the
 //! `GET /me/build` screen the game already loaded.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use lambdaria_shared::build::{
     BuildProfile, BuildScreen, IncidentState, Insignia, StageState, project_xp,
@@ -136,24 +136,34 @@ pub fn reported_repo(profile: Option<&BuildProfile>, blocked: bool) -> Option<St
     }
 }
 
-/// What the server said of an open card's player.
-#[derive(Debug, Clone, PartialEq)]
-enum Answer {
-    Account(BuildProfile),
+/// What is known of who a player is, from the last answer about them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Who {
+    Account,
     /// No account with a profile: a guest, who cannot be blocked nor
     /// reported (ADR 027).
     Guest,
+    /// The request failed, or takes too long: they may be either.
+    NoAnswer,
 }
 
 /// The build profile of the open card, and the count of cards asked for.
 /// Answers come in any order: only the one for the latest ask counts, so a
 /// slow answer never lands on the next card, nor on the same player's card
 /// opened again, nor in the language left behind.
+///
+/// Who a player is outlives the card: the same card opened again, or in
+/// another language, starts from it.
 #[derive(Debug, Default)]
 pub struct CardProfiles {
     asked: u64,
-    loaded: Option<(PlayerId, Answer)>,
+    loaded: Option<(PlayerId, BuildProfile)>,
+    who: HashMap<PlayerId, Who>,
 }
+
+/// How long a card waits for the answer before it stops holding Block and
+/// Report back.
+pub const CARD_ANSWER_MS: u64 = 4_000;
 
 impl CardProfiles {
     /// The open card, or the page's language, changed: forgets the profile
@@ -169,29 +179,44 @@ impl CardProfiles {
     /// profile, or `None` when there is no account behind the handle.
     pub fn answered(&mut self, n: u64, id: PlayerId, profile: Option<BuildProfile>) {
         if n == self.asked {
-            self.loaded = Some((id, profile.map_or(Answer::Guest, Answer::Account)));
+            let who = profile.as_ref().map_or(Who::Guest, |_| Who::Account);
+            self.who.insert(id, who);
+            self.loaded = profile.map(|p| (id, p));
         }
     }
 
-    fn answer(&self, id: PlayerId) -> Option<&Answer> {
-        self.loaded
-            .as_ref()
-            .filter(|(of, _)| *of == id)
-            .map(|(_, answer)| answer)
+    /// Ask number `n`, about player `id`, failed or is late. An answer that
+    /// still comes counts as ever.
+    pub fn no_answer(&mut self, n: u64, id: PlayerId) {
+        if n == self.asked {
+            // Book ch. 8 (the entry API): only when nothing is known yet.
+            self.who.entry(id).or_insert(Who::NoAnswer);
+        }
+    }
+
+    /// A new connection: after the server restarted, its numbers name other
+    /// players.
+    pub fn on_welcome(&mut self) {
+        self.who.clear();
     }
 
     /// Player `id`'s profile, once it is here.
     pub fn of(&self, id: PlayerId) -> Option<&BuildProfile> {
-        match self.answer(id)? {
-            Answer::Account(profile) => Some(profile),
-            Answer::Guest => None,
-        }
+        self.loaded
+            .as_ref()
+            .filter(|(of, _)| *of == id)
+            .map(|(_, profile)| profile)
     }
 
-    /// Whether the server said that player `id` is a guest. While the
-    /// answer is on its way, or when it did not come, this is `false`.
+    /// Whether the server said that player `id` is a guest.
     pub fn is_guest(&self, id: PlayerId) -> bool {
-        matches!(self.answer(id), Some(Answer::Guest))
+        self.who.get(&id) == Some(&Who::Guest)
+    }
+
+    /// Whether the first answer about player `id` is still on its way. Not
+    /// after it failed: who cannot be asked about can be blocked.
+    pub fn is_waiting(&self, id: PlayerId) -> bool {
+        !self.who.contains_key(&id)
     }
 }
 
@@ -549,15 +574,54 @@ mod tests {
     fn a_guest_is_known_by_the_answer_only() {
         let mut p = CardProfiles::default();
         let n = p.ask();
-        assert!(!p.is_guest(BIA), "not while it loads");
+        assert!(!p.is_guest(BIA) && p.is_waiting(BIA), "while it loads");
         p.answered(n, BIA, None);
         assert!(p.is_guest(BIA));
-        assert!(!p.is_guest(ENZO), "said of Bia only");
+        assert!(!p.is_guest(ENZO) && p.is_waiting(ENZO), "said of Bia only");
         assert_eq!(xp(&p, BIA), None);
         // An account with nothing earned yet is no guest.
         let n = p.ask();
-        assert!(!p.is_guest(BIA));
-        p.answered(n, BIA, with_xp(0));
-        assert!(!p.is_guest(BIA));
+        p.answered(n, ENZO, with_xp(0));
+        assert!(!p.is_guest(ENZO) && !p.is_waiting(ENZO));
+    }
+
+    // Another language or a second opening asks again, but who they are is
+    // known by then; only the profile, with its texts, is not.
+    #[test]
+    fn who_a_player_is_outlives_the_card() {
+        let mut p = CardProfiles::default();
+        let n = p.ask();
+        p.answered(n, BIA, None);
+        p.ask();
+        assert!(p.is_guest(BIA) && !p.is_waiting(BIA));
+        let n = p.ask();
+        p.answered(n, ENZO, with_xp(50));
+        let n = p.ask();
+        assert_eq!(xp(&p, ENZO), None);
+        assert!(!p.is_waiting(ENZO));
+        // Nor does a failure take back what is known.
+        p.no_answer(n, ENZO);
+        p.no_answer(n, BIA);
+        assert!(p.is_guest(BIA) && !p.is_guest(ENZO));
+        // Another connection: the same number may be someone else.
+        p.on_welcome();
+        assert!(p.is_waiting(BIA) && p.is_waiting(ENZO));
+    }
+
+    #[test]
+    fn a_failed_or_late_request_ends_the_wait() {
+        let mut p = CardProfiles::default();
+        let old = p.ask();
+        let n = p.ask();
+        p.no_answer(old, BIA);
+        assert!(p.is_waiting(BIA), "about the card before");
+        p.no_answer(n, BIA);
+        assert!(!p.is_waiting(BIA) && !p.is_guest(BIA));
+        // Opened again: still not held back.
+        let n = p.ask();
+        assert!(!p.is_waiting(BIA));
+        // The answer comes after all.
+        p.answered(n, BIA, None);
+        assert!(p.is_guest(BIA));
     }
 }

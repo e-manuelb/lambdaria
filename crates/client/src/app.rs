@@ -26,7 +26,7 @@ use lambdaria_shared::world::{Place, Visitor};
 use crate::api::{self, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
 use crate::build::{REFRESH_LIMIT, Refresh, entry_visible};
-use crate::build_profile::{CardProfiles, own_profile, reported_repo};
+use crate::build_profile::{CARD_ANSWER_MS, CardProfiles, own_profile, reported_repo};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
@@ -58,7 +58,7 @@ use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
-use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices, max_notices};
+use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
 use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_state};
@@ -68,7 +68,8 @@ use crate::ui::review::Review;
 use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
 use crate::ui::workshop::Workshop;
 use crate::ui::{
-    Anchor, NoticeRoom, Pop, Screen, notice_spot, query_param, query_without, screen_for,
+    Anchor, Insets, NoticeRoom, Pop, Screen, notice_plan, px_length, query_param, query_without,
+    screen_for,
 };
 use crate::visited;
 
@@ -155,6 +156,8 @@ fn open_card(guest: bool, safety: &Safety, profiles: &CardProfiles, id: PlayerId
     let model = card_model(guest, safety.standing(id));
     if profiles.is_guest(id) {
         model.of_a_guest()
+    } else if profiles.is_waiting(id) {
+        model.before_the_answer()
     } else {
         model
     }
@@ -208,6 +211,23 @@ fn window_size() -> (f64, f64) {
     let px = |side: Result<JsValue, JsValue>| side.ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
     let window = window();
     (px(window.inner_width()), px(window.inner_height()))
+}
+
+/// The strips of the window a phone keeps for itself right now, from the
+/// variables of `styles/tokens.css`.
+fn safe_insets() -> Insets {
+    let style = document()
+        .document_element()
+        .and_then(|root| window().get_computed_style(&root).ok().flatten());
+    let side = |name: &str| {
+        let value = style.as_ref().and_then(|s| s.get_property_value(name).ok());
+        value.map_or(0.0, |v| px_length(&v))
+    };
+    Insets {
+        right: side("--safe-right"),
+        bottom: side("--safe-bottom"),
+        left: side("--safe-left"),
+    }
 }
 
 /// Whether the window is a computer's (`WIDE_PX` or wider) right now.
@@ -537,7 +557,9 @@ pub fn App() -> impl IntoView {
         let Some((n, id, asked)) = ask_card(pop, lang, card_build) else {
             return;
         };
+        // No request, so nothing to wait for.
         if account.with_untracked(Option::is_none) {
+            card_build.update(|c| c.no_answer(n, id));
             return;
         }
         // `?social&cardBuild=` (debug.rs): a made-up profile instead.
@@ -551,11 +573,20 @@ pub fn App() -> impl IntoView {
         }
         spawn_local(async move {
             let base = api::api_base(SERVER_URL);
-            // No answer at all says nothing of the player: the card stays.
-            if let Ok(profile) = api::get_build_profile(&base, id.0, asked).await {
-                card_build.update(|c| c.answered(n, id, profile));
-            }
+            let answer = api::get_build_profile(&base, id.0, asked).await;
+            // Book ch. 6 (match): a request that failed (no network, too
+            // many of them) says nothing of the player, and must not keep
+            // anyone from blocking or reporting them.
+            card_build.update(|c| match answer {
+                Ok(profile) => c.answered(n, id, profile),
+                Err(_) => c.no_answer(n, id),
+            });
         });
+        // Nor must a slow one.
+        set_timeout(
+            move || card_build.update(|c| c.no_answer(n, id)),
+            std::time::Duration::from_millis(CARD_ANSWER_MS),
+        );
     });
     let build_entry = Memo::new(move |_| {
         let guest = account.with(Option::is_none);
@@ -1010,6 +1041,7 @@ pub fn App() -> impl IntoView {
                 chat_log.update(|log| log.apply(&msg));
                 // A new room: nobody of the last one is here to act on.
                 safety.update(Safety::on_welcome);
+                card_build.update(CardProfiles::on_welcome);
                 pop.set(None);
                 report.set(None);
             }
@@ -2670,18 +2702,16 @@ pub fn App() -> impl IntoView {
     // open (on a desktop, the notices move right of the panel); `crossing`
     // at sea and `landing` just after, when a band names the place; `aside`
     // while the notices step aside for the open card.
-    let card_open = Memo::new(move |_| pop.with(|p| matches!(p, Some(Pop::Card(_)))));
-    let spot = Memo::new(move |_| {
-        let card = card_box.get().filter(|_| card_open.get())?;
+    let plan = Memo::new(move |_| {
         let l = layout.get();
-        notice_spot(
-            card,
-            NoticeRoom {
-                view: size.get(),
-                chat: chat_log.with(ChatLog::is_open),
-                sheet: l.sheet + l.keyboard,
-            },
-        )
+        let room = NoticeRoom {
+            view: size.get(),
+            chat: chat_log.with(ChatLog::is_open),
+            sheet: l.sheet + l.keyboard,
+            // Turning the phone changes them, and `size` with them.
+            safe: safe_insets(),
+        };
+        pop.with(|p| notice_plan(p.as_ref(), card_box.get(), room))
     });
     let main_class = move || {
         let l = layout.get();
@@ -2695,7 +2725,6 @@ pub fn App() -> impl IntoView {
             (chat_open, "chat-on"),
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
-            (spot.with(Option::is_some), "aside"),
         ];
         // Book ch. 13 (iterators): keep the classes that apply, then join
         // their names.
@@ -2703,31 +2732,19 @@ pub fn App() -> impl IntoView {
             .iter()
             .filter(|(on, _)| *on)
             .map(|(_, name)| *name)
+            .chain(plan.get().class())
             .collect::<Vec<_>>()
             .join(" ")
     };
-    // How many progress notices fit; turning the phone changes it. Beside
-    // a card there is room for one: the others wait.
-    let max_shown = Memo::new(move |_| {
-        if card_open.get() {
-            return 1;
-        }
-        let (w, h) = size.get();
-        max_notices(w, h)
-    });
+    // How many progress notices fit; turning the phone, or a card, changes
+    // it.
+    let max_shown = Memo::new(move |_| plan.get().max);
     let on_gesture = Callback::new(move |gesture: Gesture| {
         gesture_now(gesture);
     });
     let main_style = move || {
         let l = layout.get();
-        let mut style = format!("--sheet:{}px", l.sheet + l.keyboard);
-        if let Some(at) = spot.get() {
-            style += &format!(
-                ";--nt-x:{}px;--nt-b:{}px;--nt-w:{}px",
-                at.x, at.bottom, at.max_w
-            );
-        }
-        style
+        format!("--sheet:{}px{}", l.sheet + l.keyboard, plan.get().style())
     };
     // `?bossSheet` (debug builds only): every boss figure, pose and frame,
     // over the game, for the Designer's review.
@@ -2966,6 +2983,28 @@ mod tests {
         let guest = open_card(false, &safety, &profiles, PlayerId(9));
         assert_eq!(guest.actions, vec![Action::Mute]);
         assert!(guest.wave && !guest.sign_in);
+    }
+
+    /// Block and Report wait for the first answer about the player, and for
+    /// no more than that; a request that failed gives them back.
+    #[test]
+    fn the_card_holds_block_and_report_until_it_knows_the_player() {
+        let mut profiles = CardProfiles::default();
+        let seen = Safety::default();
+        let other = PlayerId(9);
+        assert!(open_card(false, &seen, &profiles, ENZO).waiting);
+        assert!(!open_card(true, &seen, &profiles, ENZO).waiting, "a guest");
+        let blocked = open_card(false, &blocking(ENZO), &profiles, ENZO);
+        assert!(!blocked.waiting, "whoever you blocked has an account");
+
+        let n = profiles.ask();
+        profiles.answered(n, ENZO, Some(linked()));
+        let n = profiles.ask();
+        assert!(!open_card(false, &seen, &profiles, ENZO).waiting, "again");
+        assert!(open_card(false, &seen, &profiles, other).waiting);
+        profiles.no_answer(n, other);
+        let card = open_card(false, &seen, &profiles, other);
+        assert!(!card.waiting && card.actions.contains(&Action::Report));
     }
 
     #[test]

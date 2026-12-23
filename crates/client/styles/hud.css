@@ -254,11 +254,12 @@ main.landing .place:not(.trouble) {
 }
 
 /* A player's card is open where a notice would lie: it steps aside, to the
-   middle, bottom and width `notice_spot` (src/ui/mod.rs) gives. Last, so it
-   wins over the places above; the door's line then lies over the chat. */
+   middle, bottom and width `notice_spot` (src/ui/mod.rs) gives, which count
+   the phone's safe areas (`--safe-*`) already. Last, so it wins over the
+   places above; the door's line then lies over the chat. */
 main.aside .toast,
 main.aside .tsts {
-  bottom: calc(var(--nt-b) + env(safe-area-inset-bottom, 0px));
+  bottom: var(--nt-b);
   left: var(--nt-x);
   max-width: var(--nt-w);
   transform: translateX(-50%);

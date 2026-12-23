@@ -30,6 +30,8 @@ web-sys = { version = "0.3", features = [
   "BinaryType",
   "CanvasRenderingContext2d",
   "CloseEvent",
+  # The safe areas of a phone, read from the page's style (src/app.rs).
+  "CssStyleDeclaration",
   # The scene cache logs each rebuild in debug builds (src/scene.rs).
   "console",
   "Document",
