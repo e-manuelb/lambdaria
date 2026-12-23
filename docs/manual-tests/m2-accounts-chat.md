@@ -290,7 +290,16 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    this visit") and the note "To block or report, sign in with GitHub." with
    "Sign in". The message menu has "Mute Bob for this visit" and the same
    note.
-   - [ ] A4.1 - A4.3 (one box)
+4. In Alice's view, open Guest's card.
+   **Expected:** "Wave to ..." and "Mute" only: a guest has no account to
+   block or report. Mute and Unmute work and show their toasts.
+5. In Alice's view, open Bob's card and press "Mute", then open it again.
+   Repeat in a phone-sized window, upright (390 x 844) and on its side
+   (844 x 390).
+   **Expected:** the toast lies beside the card, or above it, and never
+   covers it. The card's buttons are whole as soon as it opens; on a low
+   screen only what is between the name and the buttons scrolls.
+   - [ ] A4.1 - A4.5 (one box)
 
 ### A5. Mute, block, report (Review Focus 4)
 
@@ -322,6 +331,9 @@ Use the card or the line menu. The card's buttons say only "Mute", "Unmute",
    says "You blocked Bob. You don't see their messages or bubbles." with
    "Unblock" and "Report" and no wave; `select count(*) from blocks;` is 1.
    Unblock: everything returns. Guest has no block button.
+   Then "Mute", "Block" and "Unblock" Bob in a row: the toast "You unblocked
+   Bob." shows, and his card, without a reload, offers "Unmute" and "Block":
+   the mute is still on.
    - [ ] A5.4
 5. **Report.** Bob writes three lines, Alice one, Bob one more (`last line`).
    Alice opens the "..." menu on `last line` > "Report message".
@@ -356,7 +368,9 @@ Use the card or the line menu. The card's buttons say only "Mute", "Unmute",
    now() - interval '45 minutes' where text like 'filler%';` and report
    again: **Expected:** lines older than 30 minutes before the reported one
    are left out. A report of a player (card > "Report", no message) also
-   works and copies the room's 20 latest lines of the last 30 minutes.
+   works and copies the room's 20 latest lines of the last 30 minutes. Its
+   details carry Bob's repository link only when his card showed it: with
+   Bob blocked the card shows none, and none is sent.
    Guests have no report button.
    - [ ] A5.5
 6. **Report limit.** File ten reports within an hour (the card's report works
