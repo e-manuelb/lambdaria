@@ -46,12 +46,12 @@ Pergunte: **qual o teste mais barato que pegaria este bug?**
 ```panel
 kind = "table"
 title = "Quem pega cada bug primeiro"
-caption = "Medido na página: unidade ~0,01 s; app inteira (contexto, no Spring) ~1 s + contêiner ~0,7 s."
+caption = "Medido na página, em Java: unidade ~0,01 s; app inteira (contexto, no Spring) ~1 s + contêiner ~0,7 s."
 header = ["Bug", "Camada mais barata", "Por quê"]
 rows = [
   ["Frete do Norte com a tabela do Sul", "unidade", "é regra pura"],
-  ["Campo `valorTotal` virou `total` no **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript)", "fatia web", "só quem passa pelo serializador (Jackson, Pydantic) vê o JSON"],
-  ["Estorno aceita chamada sem token", "fatia web com a segurança importada", "o filtro é da camada web"],
+  ["Campo `valorTotal` virou `total` no **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript)", "teste da camada web", "só quem passa pelo serializador (Jackson, Pydantic) vê o JSON"],
+  ["Estorno aceita chamada sem token", "teste da camada web com segurança", "o filtro é da camada web"],
   ["Query nativa `ON CONFLICT` sem índice único", "integração com PostgreSQL", "o motor real recusa"],
   ["Spring: auditoria `REQUIRES_NEW` perdida por self-invocation", "integração", "com mock não há proxy"],
   ["URL do gateway errada só na config de produção (`application-prod.yml`, `.env`)", "nenhuma", "smoke test depois do deploy"],

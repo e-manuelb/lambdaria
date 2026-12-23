@@ -46,12 +46,12 @@ Ask: **what is the cheapest test that would catch this bug?**
 ```panel
 kind = "table"
 title = "Who catches each bug first"
-caption = "Measured on the page: unit ~0.01 s; whole app (context, in Spring) ~1 s + container ~0.7 s."
+caption = "Measured on the page, in Java: unit ~0.01 s; whole app (context, in Spring) ~1 s + container ~0.7 s."
 header = ["Bug", "Cheapest layer", "Why"]
 rows = [
   ["North shipping with the South table", "unit", "it's a pure rule"],
-  ["The `totalAmount` field became `total` in the **JSON** (JavaScript Object Notation)", "web slice", "only whoever goes through the serializer (Jackson, Pydantic) sees the JSON"],
-  ["Refund accepts a call without a token", "web slice with security imported", "the filter belongs to the web layer"],
+  ["The `totalAmount` field became `total` in the **JSON** (JavaScript Object Notation)", "web layer test", "only whoever goes through the serializer (Jackson, Pydantic) sees the JSON"],
+  ["Refund accepts a call without a token", "web layer test, security on", "the filter belongs to the web layer"],
   ["Native `ON CONFLICT` query without a unique index", "integration with PostgreSQL", "the real engine refuses it"],
   ["Spring: `REQUIRES_NEW` audit lost to self-invocation", "integration", "with a mock there is no proxy"],
   ["Wrong gateway URL only in production config (`application-prod.yml`, `.env`)", "none", "smoke test after the deploy"],
