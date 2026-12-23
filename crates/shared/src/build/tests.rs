@@ -423,12 +423,26 @@ fn shapes_round_trip_json() {
         ],
         project_xp: 250,
         repo: Some(repo("octo", "tickets")),
+        incident_titles: BTreeMap::from([("slow-db".to_string(), "The slow list".to_string())]),
     };
     let json = serde_json::to_string(&profile).unwrap();
+    assert!(json.contains(r#""incident_titles":{"slow-db":"The slow list"}"#));
     assert_eq!(
         serde_json::from_str::<BuildProfile>(&json).unwrap(),
         profile
     );
+    assert_eq!(
+        profile.incident_title(&profile.insignias[2]),
+        Some("The slow list")
+    );
+    assert_eq!(profile.incident_title(&profile.insignias[0]), None);
+    // An older server sends no titles.
+    let old: BuildProfile = serde_json::from_str(
+        r#"{"insignias":[{"kind":"incident","track":"rust","id":"slow-db"}],"project_xp":50}"#,
+    )
+    .unwrap();
+    assert!(old.incident_titles.is_empty());
+    assert_eq!(old.incident_title(&old.insignias[0]), None);
     assert_eq!(
         serde_json::to_string(&BuildProfile::default()).unwrap(),
         r#"{"project_xp":0}"#

@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -34,6 +34,7 @@ use super::rules::{self, LAMBDARIA_WORKFLOW};
 use super::store::{self, NewProject, Project, ResultKind, StoreError, StoredResult};
 use crate::AppState;
 use crate::auth::{Account, AuthError, signed_in, signed_in_even_banned};
+use crate::content::routes::LangQuery;
 use crate::content::store::{Catalog, lang_of};
 use crate::progress;
 use crate::safety::Who;
@@ -537,14 +538,16 @@ async fn visibility(
     }
 }
 
-/// `GET /build/profile/{handle}`: a player's insignias, project XP and,
-/// only when they turned it on, their repository. `handle` is the player
+/// `GET /build/profile/{handle}?lang=`: a player's insignias, project XP
+/// and, only when they turned it on, their repository. `lang` is the viewer's
+/// language, for the titles of the incidents fixed. `handle` is the player
 /// id the player card shows (the same handle mute and block use, ADR 027),
 /// so it names an account only while that player is online. Public and
 /// read-only, from the database.
 async fn profile(
     State(state): State<AppState>,
     Path(handle): Path<String>,
+    Query(query): Query<LangQuery>,
 ) -> Result<Response, BuildError> {
     let id = handle.parse::<u32>().map_err(|_| BuildError::NoPlayer)?;
     let Some(Who::Account(account)) = state.rooms.identify_anywhere(PlayerId(id)).await else {
@@ -556,7 +559,13 @@ async fn profile(
     let catalog = catalog(&state)?;
     let projects = store::public_profile(pool, account).await?;
     let won = islands_won(pool, catalog, account).await?;
-    let profile = rules::profile(&projects, &won, |track| catalog.project(track));
+    let mut profile = rules::profile(&projects, &won, |track| catalog.project(track));
+    // Book ch. 13 (closures): this one borrows the catalog and the language
+    // from here, so the rule needs to know neither.
+    profile.incident_titles = rules::incident_titles(&profile.insignias, |id| {
+        let incident = catalog.incident(id, query.lang())?;
+        Some(incident.title.clone())
+    });
     Ok((
         // Public, but changes with every check: no shared cache keeps it.
         [(http::header::CACHE_CONTROL, "no-store")],

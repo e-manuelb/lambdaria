@@ -9,6 +9,8 @@
 //! `GET /build/profile/{handle}`, and the account's own are read from the
 //! `GET /me/build` screen the game already loaded.
 
+use std::collections::BTreeMap;
+
 use lambdaria_shared::build::{
     BuildProfile, BuildScreen, IncidentState, Insignia, StageState, project_xp,
 };
@@ -44,6 +46,7 @@ pub fn insignia_order(insignias: &mut [Insignia]) {
 /// The repository is the first one whose link the player turned on.
 pub fn own_profile(screen: &BuildScreen) -> BuildProfile {
     let mut insignias = Vec::new();
+    let mut incident_titles = BTreeMap::new();
     for project in &screen.projects {
         let track = project.track;
         insignias.extend(
@@ -56,16 +59,19 @@ pub fn own_profile(screen: &BuildScreen) -> BuildProfile {
         if is_complete(&project.stages) {
             insignias.push(Insignia::Portfolio { track });
         }
-        insignias.extend(
-            project
-                .incidents
-                .iter()
-                .filter(|incident| incident.state == IncidentState::Closed)
-                .map(|incident| Insignia::Incident {
-                    track,
-                    id: incident.id.clone(),
-                }),
-        );
+        let closed = project
+            .incidents
+            .iter()
+            .filter(|incident| incident.state == IncidentState::Closed);
+        for incident in closed {
+            insignias.push(Insignia::Incident {
+                track,
+                id: incident.id.clone(),
+            });
+            if let Some(title) = &incident.title {
+                incident_titles.insert(incident.id.clone(), title.clone());
+            }
+        }
     }
     insignia_order(&mut insignias);
     BuildProfile {
@@ -76,6 +82,7 @@ pub fn own_profile(screen: &BuildScreen) -> BuildProfile {
             .iter()
             .find(|project| project.show_on_profile)
             .map(|project| project.repo.clone()),
+        incident_titles,
     }
 }
 
@@ -149,7 +156,14 @@ pub fn count_label(lang: Lang, n: usize) -> String {
 
 /// What a screen reader says for an insignia: its stage and track, the
 /// track's portfolio or the incident, and "not earned yet" when grey.
-pub fn insignia_label(lang: Lang, insignia: &Insignia, earned: bool) -> String {
+/// `title` is the incident's, in the player's language; without one the
+/// label names no incident, as its id means nothing to a player.
+pub fn insignia_label(
+    lang: Lang,
+    insignia: &Insignia,
+    title: Option<&str>,
+    earned: bool,
+) -> String {
     let track_name = |track: &Track| t(lang, &format!("track-{}", track.id()));
     let name = match insignia {
         Insignia::Stage { track, n } => t_args(
@@ -165,9 +179,11 @@ pub fn insignia_label(lang: Lang, insignia: &Insignia, earned: bool) -> String {
             "insignia-portfolio",
             &[("track", Arg::Text(&track_name(track)))],
         ),
-        Insignia::Incident { id, .. } => {
-            t_args(lang, "insignia-incident", &[("title", Arg::Text(id))])
-        }
+        // Book ch. 6 (`Option` in a match): the two cases are two texts.
+        Insignia::Incident { .. } => match title {
+            Some(title) => t_args(lang, "insignia-incident", &[("title", Arg::Text(title))]),
+            None => t(lang, "insignia-incident-untitled"),
+        },
     };
     if earned {
         name
@@ -298,13 +314,57 @@ mod tests {
         assert!(!shows(None));
         assert!(shows(Some(&own_profile(&screen))));
         assert_eq!(
-            insignia_label(Lang::En, &stage(Track::Rust, 3), true),
+            insignia_label(Lang::En, &stage(Track::Rust, 3), None, true),
             "Stage 3 insignia: Rust"
         );
         assert_eq!(
-            insignia_label(Lang::En, &Insignia::Portfolio { track: Track::Rust }, false),
+            insignia_label(
+                Lang::En,
+                &Insignia::Portfolio { track: Track::Rust },
+                None,
+                false
+            ),
             "Rust portfolio insignia (not earned yet)"
         );
+    }
+
+    #[test]
+    fn incident_insignia_says_the_title() {
+        let mut screen = BuildScreen {
+            projects: vec![project(Track::Rust, 5, &["slow-query", "leaky-cache"])],
+            ..BuildScreen::default()
+        };
+        screen.projects[0].incidents[0].title = Some("The slow list".into());
+        let own = own_profile(&screen);
+        let labels = |lang, profile: &BuildProfile| {
+            profile
+                .insignias
+                .iter()
+                .filter(|i| matches!(i, Insignia::Incident { .. }))
+                .map(|i| insignia_label(lang, i, profile.incident_title(i), true))
+                .collect::<Vec<_>>()
+        };
+        // The second came from a server older than the titles.
+        assert_eq!(
+            labels(Lang::En, &own),
+            ["Incident insignia", "Incident insignia: The slow list"]
+        );
+        // Another player's, as the server's profile brings it.
+        let card = |titles: &str| -> BuildProfile {
+            serde_json::from_str(&format!(
+                r#"{{"insignias":[{{"kind":"incident","track":"rust","id":"slow-query"}}],
+                    "project_xp":50{titles}}}"#
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            labels(
+                Lang::Pt,
+                &card(r#","incident_titles":{"slow-query":"A lista lenta"}"#)
+            ),
+            ["Insígnia de incidente: A lista lenta"]
+        );
+        assert_eq!(labels(Lang::Pt, &card("")), ["Insígnia de incidente"]);
     }
 
     #[test]

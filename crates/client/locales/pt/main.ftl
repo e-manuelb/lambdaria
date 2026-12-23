@@ -680,6 +680,7 @@ oncall-stale = A lista estava desatualizada. Tente de novo.
 insignia-stage = Insígnia da etapa { $n }: { $title }
 insignia-portfolio = Insígnia de portfólio de { $track }
 insignia-incident = Insígnia de incidente: { $title }
+insignia-incident-untitled = Insígnia de incidente
 insignia-unearned = { $name } (ainda não ganha)
 profile-build-title = Modo construção
 profile-build-xp = XP de projeto: { $xp } (separado do XP de lições)

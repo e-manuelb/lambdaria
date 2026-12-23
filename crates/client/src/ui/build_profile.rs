@@ -37,7 +37,7 @@ pub fn build_section(lang: Lang, profile: Option<&BuildProfile>, whose: Whose) -
         .insignias
         .iter()
         .map(|insignia| {
-            let label = insignia_label(lang, insignia, true);
+            let label = insignia_label(lang, insignia, profile.incident_title(insignia), true);
             let svg = picture(Picture::earned(insignia), 2);
             view! { <span class="ins" role="img" aria-label=label inner_html=svg></span> }
         })
@@ -101,6 +101,7 @@ mod tests {
             }],
             project_xp: 100,
             repo: None,
+            ..BuildProfile::default()
         };
         let own = html(Lang::En, Some(&profile), Whose::Own);
         assert!(own.contains("1 insignia"));

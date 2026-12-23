@@ -2227,6 +2227,9 @@ pub fn card_build(query: &str) -> Option<lambdaria_shared::build::BuildProfile> 
         project_xp: project_xp(&insignias),
         insignias,
         repo,
+        incident_titles: [("slow-query", "The ticket list is slow")]
+            .map(|(id, title)| (id.to_string(), title.to_string()))
+            .into(),
     })
 }
 

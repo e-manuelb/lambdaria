@@ -437,9 +437,9 @@ mod browser {
 
     use super::{
         ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow,
-        IncidentOffer, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView, blocks_answer,
-        build_answer, build_profile_answer, claim_answer, done, me_answer, offer_answer,
-        profile_refusal, project_answer,
+        IncidentOffer, Lang, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView,
+        blocks_answer, build_answer, build_profile_answer, claim_answer, done, me_answer,
+        offer_answer, profile_refusal, project_answer,
     };
 
     /// `GET {base}/me`.
@@ -498,13 +498,15 @@ mod browser {
         build_answer(status, &body)
     }
 
-    /// `GET {base}/build/profile/{handle}`: the build-mode profile of the
-    /// player whose card shows `handle` (their player id, ADR 027).
+    /// `GET {base}/build/profile/{handle}?lang=`: the build-mode profile of
+    /// the player whose card shows `handle` (their player id, ADR 027), its
+    /// incidents named in `lang`.
     pub async fn get_build_profile(
         base: &str,
         handle: u32,
+        lang: Lang,
     ) -> Result<Option<BuildProfile>, ApiError> {
-        let url = format!("{base}/build/profile/{handle}");
+        let url = format!("{base}/build/profile/{handle}?lang={}", lang.tag());
         let (status, body) = request("GET", &url, None).await?;
         build_profile_answer(status, &body)
     }

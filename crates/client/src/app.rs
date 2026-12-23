@@ -450,11 +450,13 @@ pub fn App() -> impl IntoView {
     let own_build = Memo::new(move |_| build.with(|b| b.as_ref().map(own_profile)));
     let card_build = RwSignal::new(None::<(PlayerId, BuildProfile)>);
     // Each time a card opens, an account asks for that player's profile;
-    // a guest sees none (the server keeps build mode to accounts).
+    // a guest sees none (build mode is for accounts). The answer names the
+    // incidents in the language of the page, so a new language asks again.
     Effect::new(move |_| {
         let Some(Pop::Card(picked)) = pop.get() else {
             return;
         };
+        let asked = lang.get();
         card_build.set(None);
         if account.with_untracked(Option::is_none) {
             return;
@@ -471,7 +473,10 @@ pub fn App() -> impl IntoView {
         }
         spawn_local(async move {
             let base = api::api_base(SERVER_URL);
-            if let Ok(Some(profile)) = api::get_build_profile(&base, id.0).await {
+            let answer = api::get_build_profile(&base, id.0, asked).await;
+            if let Ok(Some(profile)) = answer
+                && lang.get_untracked() == asked
+            {
                 card_build.set(Some((id, profile)));
             }
         });
