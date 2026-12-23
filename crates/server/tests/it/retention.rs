@@ -206,6 +206,26 @@ async fn sanction_goes_a_year_after_it_ended(pool: PgPool) {
     assert_eq!(ids(&pool, named).await, kept);
 }
 
+/// Lifted a year and a minute ago, but the entry of the lift is still in its
+/// last day: deleting the sanction now would take its number from the entry.
+#[sqlx::test]
+async fn old_sanction_waits_for_the_last_entry_that_names_it(pool: PgPool) {
+    let (_, ana) = two(&pool).await;
+    let id = ban(&pool, ana, None).await;
+    run(&pool, LIFTED, id, YEAR[1]).await;
+    entry(&pool, "sanctioned", Some(id), "500 days").await;
+    let last = entry(&pool, "lifted", Some(id), YEAR[0]).await;
+    assert_eq!(purge(&pool, Rule::Sanctions).await, 0);
+    assert_eq!(ids(&pool, SANCTIONS).await, [id]);
+    let named = "SELECT sanction_id FROM mod_actions";
+    assert_eq!(ids(&pool, named).await, [id]);
+
+    let older = "UPDATE mod_actions SET created_at = now() - $2::interval WHERE id = $1";
+    run(&pool, older, last, YEAR[1]).await;
+    assert_eq!(purge(&pool, Rule::Sanctions).await, 1);
+    assert_eq!(ids(&pool, SANCTIONS).await, [0; 0]);
+}
+
 #[sqlx::test]
 async fn history_goes_after_a_year(pool: PgPool) {
     let kept = entry(&pool, "viewed", None, YEAR[0]).await;
@@ -307,6 +327,36 @@ async fn first_run_and_two_at_once(pool: PgPool) {
     );
     assert_eq!(one + other, 2500);
     assert_eq!(ids(&pool, "SELECT id FROM messages").await, [0; 0]);
+}
+
+/// One old row that somebody else has locked: the others go without waiting
+/// for it, and it goes on a later run. A job that waited would reach the
+/// limit of its rule, and `purge` fails then.
+#[sqlx::test]
+async fn locked_row_is_left_for_the_next_run(pool: PgPool) {
+    let (ana, _) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let made: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO messages (room, account_id, text, created_at)
+         SELECT 'plaza:pt:1', $1, 'old', now() - interval '60 days'
+         FROM generate_series(1, 3) RETURNING id",
+    )
+    .bind(ana)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let messages = "SELECT id FROM messages ORDER BY id";
+    // The first in the job's order, so every other row comes after it.
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM messages WHERE id = $1 FOR UPDATE")
+        .bind(made[0])
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    assert_eq!(purge(&pool, Rule::ChatMessages).await, 2);
+    assert_eq!(ids(&pool, messages).await, [made[0]]);
+    other.rollback().await.unwrap();
+    assert_eq!(purge(&pool, Rule::ChatMessages).await, 1);
+    assert_eq!(ids(&pool, messages).await, [0; 0]);
 }
 
 /// The outcomes of the rules that did not finish.
