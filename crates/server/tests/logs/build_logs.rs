@@ -11,9 +11,10 @@ use crate::support::build::{
     server,
 };
 
-/// Distinctive values, so a match in the logs can only be a leak.
-const ACCOUNT_ID: i64 = 987_654_321;
-const GITHUB_ID: i64 = 55_501_234;
+/// Distinctive values, so a match in the logs can only be a leak: with
+/// twelve digits, no id is part of a time that sqlx logs.
+const ACCOUNT_ID: i64 = 987_654_321_001;
+const GITHUB_ID: i64 = 555_012_340_001;
 const LOGIN: &str = "zebulon-quixote";
 const OWNER: &str = "zebulon-quixote";
 const REPO: &str = "marmalade-tickets";
