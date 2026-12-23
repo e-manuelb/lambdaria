@@ -451,6 +451,84 @@ sem proxy: 198.51.100.9
 
 {{quiz:c1-incident-5}}
 
+# Duas metades: o proxy conta, o seu código confia {track=kotlin}
+
+- O Nginx termina o TLS e repassa ao seu servidor Kotlin em HTTP puro. Para o seu código, quem conectou foi o Nginx.
+- O IP do cliente e o https só chegam nos X-Forwarded-*. O Nginx os envia, e o seu código decide se acredita.
+- Quem escreve o 1º IP do X-Forwarded-For é o cliente. Leio da direita para a esquerda e confio só nos proxies da minha lista.
+
+## ideia.md
+
+```md
+# O porteiro e as duas metades
+- O **Nginx** é o **proxy reverso**: termina o **TLS** (Transport Layer Security) e repassa ao seu servidor.
+- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: no Ktor, é o `call.request.local.remoteAddress`.
+- O **IP** (Internet Protocol) do cliente e o `https` só chegam no `X-Forwarded-For` e no `-Proto`.
+- Metade 1: o Nginx envia (`proxy_set_header ... $scheme`).
+- Metade 2: o seu código lê o header, só se o `remoteAddress` estiver na lista de proxies.
+```
+
+```notes
+2 = "O proxy reverso trabalha para o servidor. O comum (forward) trabalha para o cliente."
+5 = "`$proxy_add_x_forwarded_for` só acrescenta o IP de quem conectou ao **fim** da lista. O começo vem do cliente."
+```
+
+```panel
+kind = "list"
+title = "Em quem confiar"
+items = [
+  "Compare quem conectou com a sua lista. Se não estiver nela, ignore todo X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP que não é de confiança.",
+]
+```
+
+## proxy_confiavel.kt
+
+```kotlin
+// os únicos proxies que podem falar por um cliente
+val proxies = setOf("10.0.0.5", "10.0.0.6")
+
+// remoto: quem abriu a conexão. xff: o X-Forwarded-For
+fun ipDoCliente(remoto: String, xff: String?): String {
+    if (remoto !in proxies) return remoto // não é proxy nosso
+    val saltos = xff.orEmpty().split(',')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+    // da direita: o primeiro que não é nosso
+    return saltos.lastOrNull { it !in proxies } ?: remoto
+}
+
+fun main() {
+    val proxy = "10.0.0.5"
+    val forjado = "1.2.3.4, 200.150.10.7"
+    val cadeia = "200.150.10.7, 10.0.0.6"
+    println("um proxy: ${ipDoCliente(proxy, "200.150.10.7")}")
+    println("cliente forjou: ${ipDoCliente(proxy, forjado)}")
+    println("dois proxies: ${ipDoCliente(proxy, cadeia)}")
+    println("sem proxy: ${ipDoCliente("198.51.100.9", "1.2.3.4")}")
+}
+```
+
+```output
+um proxy: 200.150.10.7
+cliente forjou: 200.150.10.7
+dois proxies: 200.150.10.7
+sem proxy: 198.51.100.9
+```
+
+```notes
+6 = "Quem conectou não é um proxy seu: ignoro o header inteiro."
+11 = "O proxy mais próximo escreveu o último item. O primeiro IP, da direita, que não é seu é o cliente, e o `1.2.3.4` forjado fica para trás."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-6}}
+
+## armadilha.kt
+
+{{quiz:c1-trap-6}}
+
 # 502, 504, 499: quem escreveu o erro
 
 - 500 é do Spring. 502 e 504 são escritos pelo proxy, e o motivo está no error.log do Nginx.
@@ -935,6 +1013,86 @@ proxy.close();
 42 = "Recusou ou caiu: 502. A falha do `request` chega no evento `error`, e `code` diz o motivo."
 ```
 
+```kotlin name=mini_proxy.kt
+import com.sun.net.httpserver.*
+import java.net.*
+import java.net.http.*
+import java.net.http.HttpResponse.BodyHandlers
+import java.time.Duration
+
+val http: HttpClient = HttpClient.newHttpClient()
+
+fun servir(tratar: HttpExchange.() -> Unit): HttpServer =
+    HttpServer.create(
+        InetSocketAddress("127.0.0.1", 0), 0,
+    ).apply {
+        createContext("/") { it.tratar() }
+        start()
+    }
+
+fun HttpExchange.responder(status: Int, texto: String) {
+    val bytes = texto.toByteArray()
+    sendResponseHeaders(status, bytes.size.toLong())
+    responseBody.write(bytes)
+    close()
+}
+
+fun HttpServer.url(caminho: String): URI =
+    URI.create("http://127.0.0.1:${address.port}$caminho")
+
+fun enviar(pedido: HttpRequest): HttpResponse<String> =
+    http.send(pedido, BodyHandlers.ofString())
+
+fun main() {
+    val app = servir {
+        val ip = requestHeaders.getFirst("X-Forwarded-For")
+        val proto = requestHeaders.getFirst("X-Forwarded-Proto")
+        if (requestURI.path == "/lento") Thread.sleep(3000)
+        responder(200, "app viu IP=$ip proto=$proto")
+    }
+    val proxy = servir {
+        val destino = app.url(requestURI.toString())
+        val pedido = HttpRequest.newBuilder(destino)
+            .timeout(Duration.ofSeconds(1))
+            .header("X-Forwarded-For", "200.150.10.7")
+            .header("X-Forwarded-Proto", "https")
+            .build()
+        try {
+            val resposta = enviar(pedido)
+            responder(resposta.statusCode(), resposta.body())
+        } catch (e: HttpTimeoutException) {
+            responder(504, "Gateway Timeout")
+        } catch (e: Exception) {
+            val tipo = e.javaClass.simpleName
+            responder(502, "Bad Gateway: $tipo")
+        }
+    }
+    fun chamar(caminho: String) {
+        val uri = proxy.url(caminho)
+        val r = enviar(HttpRequest.newBuilder(uri).build())
+        println("$caminho → ${r.statusCode()} | ${r.body()}")
+    }
+    chamar("/pedidos")
+    chamar("/lento")
+    app.stop(0) // deploy, OOM, crash
+    chamar("/pedidos")
+    proxy.stop(0)
+}
+```
+
+```output
+/pedidos → 200 | app viu IP=200.150.10.7 proto=https
+/lento → 504 | Gateway Timeout
+/pedidos → 502 | Bad Gateway: ConnectException
+```
+
+```notes
+40 = "Como o proxy_read_timeout: desiste após 1 s sem cabeçalhos."
+48 = "Desistiu: 504. A app segue dormindo os seus 3 s."
+51 = "Recusou ou caiu: 502."
+61 = "Deploy, OOM, crash: ninguém escuta, e a recusa vira 502."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -1212,6 +1370,47 @@ menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
 11 = "Round robin: a vez de cada um, sem olhar a carga."
 17 = "Least connections: troca para quem tem menos pedidos em andamento."
 23 = "A pior espera do app-3 explode no rodízio: por isso se olha o p99, não a média."
+```
+
+```kotlin name=balanceador.kt
+// ticks para atender: a app-3 é 5x mais lenta
+val duracao = intArrayOf(1, 1, 5)
+
+fun rodar(nome: String, menos: Boolean) {
+    val livreEm = IntArray(3)
+    val pior = IntArray(3)
+    val fins = List(3) { mutableListOf<Int>() }
+    for (t in 0 until 60) { // 1 pedido por tick
+        fun ativas(i: Int) = fins[i].count { it > t }
+        val vez = t % 3    // a vez de cada um
+        val alvo =
+            if (!menos) vez
+            else (listOf(vez) + (0..2)).minBy(::ativas)
+        val fim = maxOf(t, livreEm[alvo]) + duracao[alvo]
+        livreEm[alvo] = fim
+        fins[alvo] += fim
+        pior[alvo] = maxOf(pior[alvo], fim - t)
+    }
+    val qtd = fins.map { it.size }
+    println("$nome  pedidos $qtd  " +
+        "pior espera ${pior.toList()} ticks")
+}
+
+fun main() {
+    rodar("round robin   ", menos = false)
+    rodar("menos conexões", menos = true)
+}
+```
+
+```output
+round robin     pedidos [20, 20, 20]  pior espera [1, 1, 43] ticks
+menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
+```
+
+```notes
+10 = "Round robin: a vez de cada um, sem olhar a carga."
+13 = "Menos conexões: troca para quem tem menos pedidos em andamento."
+17 = "O pior caso da app-3 explode no rodízio: é por isso que se olha o p99, e não a média."
 ```
 
 ## upstream.conf
@@ -1597,6 +1796,51 @@ anel: 26% mudaram
 5 = "Um hash com semente aleatória faria duas instâncias discordarem. O SHA-1 (Secure Hash Algorithm) dá o mesmo número em todo lugar."
 30 = "No anel, só mudam os vizinhos do servidor novo. Um tenant gigante ainda sobrecarrega a instância dele: o bounded load transborda."
 38 = "Com `hash % N`, ir de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
+```
+
+```kotlin name=hash_anel.kt
+import java.util.TreeMap
+
+fun hash(chave: String): Long {
+    var h = 0xcbf29ce484222325uL // FNV-1a
+    for (c in chave)
+        h = (h xor c.code.toULong()) * 0x100000001b3uL
+    h = h xor (h shr 33) // mistura os bits
+    h *= 0xff51afd7ed558ccduL
+    return (h xor (h shr 33)).toLong()
+}
+
+fun anel(servidores: Int) = TreeMap<Long, Int>().apply {
+    for (s in 0 until servidores)
+        repeat(100) { put(hash("srv$s#$it"), s) } // virtuais
+}
+
+fun TreeMap<Long, Int>.dono(chave: String): Int =
+    (ceilingEntry(hash(chave)) ?: firstEntry()) // fecha o anel
+        .value
+
+fun main() {
+    val com3 = anel(3)
+    val com4 = anel(4)
+    val chaves = List(10_000) { "tenant-$it" }
+    val simples = chaves.count { hash(it).mod(3) != hash(it).mod(4) }
+    val consistente = chaves.count {
+        com3.dono(it) != com4.dono(it)
+    }
+    println("hash % N: ${simples / 100}% das chaves mudaram")
+    println("anel: ${consistente / 100}% mudaram")
+}
+```
+
+```output
+hash % N: 74% das chaves mudaram
+anel: 24% mudaram
+```
+
+```notes
+14 = "Este anel é o ketama do `hash $tenant consistent` do Nginx. O Maglev, do Envoy, espalha mais parelho."
+25 = "Com `hash % N`, ir de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
+26 = "No anel, só muda quem é vizinho do servidor novo. Tenant gigante ainda estoura a instância dele: o bounded load transborda."
 ```
 
 ```panel

@@ -194,6 +194,31 @@ reused: 34 ms
 9 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
 ```
 
+```kotlin name=first_byte.kt
+const val RTT = 34 // ms, round trip
+
+// ttfb = TTFB, Time To First Byte
+// (time until the 1st byte) = RTT x waits
+fun ttfb(tcp: Int, tls: Int, http: Int): Int =
+    RTT * (tcp + tls + http)
+
+fun main() {
+    println("new, TLS 1.3: ${ttfb(1, 1, 1)} ms")
+    println("new, TLS 1.2: ${ttfb(1, 2, 1)} ms")
+    println("reused: ${ttfb(0, 0, 1)} ms")
+}
+```
+
+```output
+new, TLS 1.3: 102 ms
+new, TLS 1.2: 136 ms
+reused: 34 ms
+```
+
+```notes
+10 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -408,6 +433,36 @@ code: ECONNREFUSED
 
 ```notes
 16 = "The deadline is ours: `setTimeout` counts silence on the socket, and `destroy` gives up the attempt."
+```
+
+```kotlin name=refused.kt
+import java.net.*
+
+fun main() {
+    val ip = InetAddress.getLoopbackAddress()
+    val port = ServerSocket(0, 50, ip).use { server ->
+        Socket(ip, server.localPort).use {
+            println("up: connected")
+        }
+        server.localPort
+    } // server closed: nobody listens anymore
+
+    val target = InetSocketAddress(ip, port)
+    try {
+        Socket().use { it.connect(target, 2000) } // connect timeout
+    } catch (e: ConnectException) {
+        println("down: ${e.javaClass.simpleName}")
+    }
+}
+```
+
+```output
+up: connected
+down: ConnectException
+```
+
+```notes
+14 = "Instant, without waiting 2 s: the destination answered with a TCP RST (reset). Nobody listens on the port."
 ```
 
 ```panel
@@ -755,6 +810,46 @@ one shared agent: 1 connection
 30 = "The calls here run one after another. Parallel calls open more connections, and `maxSockets` caps them per host."
 ```
 
+```kotlin name=connections.kt
+import com.sun.net.httpserver.HttpServer
+import java.net.*
+import java.net.http.*
+import java.util.concurrent.ConcurrentHashMap
+
+fun main() {
+    val ports = ConcurrentHashMap.newKeySet<Int>()
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/") {
+        ports.add(it.remoteAddress.port)
+        it.sendResponseHeaders(200, -1)
+        it.close()
+    }
+    server.start()
+    val url = "http://127.0.0.1:${server.address.port}/"
+    val request = HttpRequest.newBuilder(URI.create(url)).build()
+    val discard = HttpResponse.BodyHandlers.discarding()
+
+    repeat(8) { HttpClient.newHttpClient().send(request, discard) }
+    println("new client per call: ${ports.size} connections")
+
+    ports.clear()
+    val http = HttpClient.newHttpClient()
+    repeat(8) { http.send(request, discard) }
+    println("one shared client: ${ports.size} connection")
+    server.stop(0)
+}
+```
+
+```output
+new client per call: 8 connections
+one shared client: 1 connection
+```
+
+```notes
+10 = "Each TCP connection uses a different source port on the client: counting ports is counting connections."
+19 = "The trap in practice: 8 clients, 8 empty pools, 8 connections."
+```
+
 # Deadlines and incidents
 
 - Every client has a connect and read timeout below its caller's deadline; without them, a slow partner holds the threads.
@@ -1095,6 +1190,73 @@ error: TimeoutError
 8 = "**Connect timeout**: Node's `fetch` already gives up connecting after about 10 s."
 9 = "**Total deadline**: the signal counts connecting, redirects and reading the body."
 11 = "A 4xx or 5xx does not reject the promise: check `ok`. An expired deadline rejects with `TimeoutError`."
+```
+
+```kotlin name=http_client.kt
+import com.sun.net.httpserver.HttpServer
+import java.net.*
+import java.net.http.*
+import java.time.Duration
+import java.util.concurrent.Executors
+
+// in a real service: created once, at startup
+val http: HttpClient = HttpClient.newBuilder()
+    .connectTimeout(Duration.ofSeconds(2))
+    .build()
+
+fun quote(url: String): String {
+    val request = HttpRequest.newBuilder(URI.create(url))
+        .timeout(Duration.ofSeconds(1))
+        .build()
+    val text = HttpResponse.BodyHandlers.ofString()
+    return http.send(request, text).body()
+}
+
+fun main() {
+    val server = HttpServer.create(
+        InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/") {
+        val path = it.requestURI.path
+        if (path == "/slow") Thread.sleep(3000)
+        val bytes = "R$ 19.90".toByteArray()
+        it.sendResponseHeaders(200, bytes.size.toLong())
+        it.responseBody.flush() // headers leave now
+        if (path == "/stall") Thread.sleep(2000)
+        it.responseBody.write(bytes)
+        it.close()
+    }
+    server.executor =
+        Executors.newVirtualThreadPerTaskExecutor()
+    server.start()
+    val base = "http://127.0.0.1:${server.address.port}"
+
+    println("fast: ${quote("$base/fast")}")
+    var t0 = System.nanoTime()
+    fun seconds() = Math.round((System.nanoTime() - t0) / 1e9)
+    try {
+        quote("$base/slow")
+    } catch (e: HttpTimeoutException) {
+        println("slow: gave up after ${seconds()} s")
+        println("error: ${e.javaClass.simpleName}")
+    }
+    t0 = System.nanoTime()
+    val late = quote("$base/stall")
+    println("slow body: $late after ${seconds()} s")
+    server.stop(0)
+}
+```
+
+```output
+fast: R$ 19.90
+slow: gave up after 1 s
+error: HttpTimeoutException
+slow body: R$ 19.90 after 2 s
+```
+
+```notes
+9 = "**Connect timeout**: bounds opening a new connection, TCP and, over HTTPS, TLS. A reused connection skips it."
+14 = "**Response deadline**: counts until status and headers arrive, not the body. In JDK 25, a later stall raises nothing."
+43 = "A 4xx or 5xx does not throw: check `statusCode()`."
 ```
 
 ```panel

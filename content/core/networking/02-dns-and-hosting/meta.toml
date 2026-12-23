@@ -46,6 +46,11 @@ track = "js-ts"
 name = "resolvedor.ts"
 command = "node resolvedor.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "resolvedor.kt"
+command = "kotlinc resolvedor.kt -include-runtime -d resolvedor.jar && java -jar resolvedor.jar"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -176,6 +181,32 @@ name = "incidente-failover-banco.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-5"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cache_de_dns.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc cache_de_dns.kt -include-runtime -d cache_de_dns.jar && java -jar cache_de_dns.jar"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-6"
+
+[[chapters.variants.files]]
+name = "incidente-failover-banco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-6"
 
 [[chapters]]
 index = 3
