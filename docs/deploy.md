@@ -880,7 +880,7 @@ umask 077
 cd /opt/lambdaria
 trap 'rm -f restore.sql.gz.part.gz' EXIT
 trap 'exit 1' HUP INT TERM
-[ ! -e restore.ready ] && [ ! -e restore.started ] || { echo 'STOP: a restore is not finished yet, see "Undo when B keeps failing"'; exit 1; }
+[ ! -e restore.ready ] && [ ! -e restore.started ] || { echo 'STOP: a restore is not finished yet: before B paste "Give up", if B fails "Undo when B keeps failing", after C finish it with D'; exit 1; }
 [ ! -e before-undo.sql.gz ] || { echo 'STOP: before-undo.sql.gz exists, rename it first'; exit 1; }
 gunzip -t before-restore.sql.gz && gunzip -c before-restore.sql.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
   { echo 'STOP: no whole copy, so no undo'; exit 1; }
