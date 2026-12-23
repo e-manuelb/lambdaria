@@ -9,7 +9,7 @@ after = "Bench for the weld, dock for the fit. Each test in its place."
 
 [techniques.real-database]
 name = "Real database in the test"
-desc = "Native SQL and migrations tested on the production PostgreSQL, not on an in-memory stand-in."
+desc = "Native SQL and migrations tested on the production PostgreSQL, not on an in-memory stand-in (H2, SQLite)."
 
 [techniques.flush-in-test]
 name = "Flush before the assert"
@@ -17,7 +17,7 @@ desc = "In a transactional test, call flush so the INSERT reaches the database; 
 
 [techniques.await-condition]
 name = "Wait for the condition, don't sleep"
-desc = "For anything asynchronous, wait for the condition with a timeout instead of a fixed sleep."
+desc = "For anything asynchronous, wait for the condition with a timeout (Awaitility in Java) instead of a fixed sleep (Thread.sleep, time.sleep)."
 +++
 
 # The cheapest test that catches the bug
@@ -35,7 +35,7 @@ desc = "For anything asynchronous, wait for the condition with a timeout instead
 - **Slice** (in Spring, `@WebMvcTest` or `@DataJpaTest`): one layer.
 - **Integration** (real database; in Spring, `@SpringBootTest`): the fit of everything.
 - **End to end**: app running, called over **HTTP** (Hypertext Transfer Protocol).
-Higher up: more bugs caught, slower, less precise diagnosis. Ask: **what is the cheapest test that would catch this bug?**
+Ask: **what is the cheapest test that would catch this bug?**
 ```
 
 ```notes
@@ -46,15 +46,15 @@ Higher up: more bugs caught, slower, less precise diagnosis. Ask: **what is the 
 ```panel
 kind = "table"
 title = "Who catches each bug first"
-caption = "Measured on the page: unit ~0.01 s; whole context ~1 s + container ~0.7 s."
+caption = "Measured on the page: unit ~0.01 s; whole app (context, in Spring) ~1 s + container ~0.7 s."
 header = ["Bug", "Cheapest layer", "Why"]
 rows = [
   ["North shipping with the South table", "unit", "it's a pure rule"],
-  ["The `totalAmount` field became `total` in the **JSON** (JavaScript Object Notation)", "web slice", "only whoever goes through the serializer sees the JSON"],
+  ["The `totalAmount` field became `total` in the **JSON** (JavaScript Object Notation)", "web slice", "only whoever goes through the serializer (Jackson, Pydantic) sees the JSON"],
   ["Refund accepts a call without a token", "web slice with security imported", "the filter belongs to the web layer"],
   ["Native `ON CONFLICT` query without a unique index", "integration with PostgreSQL", "the real engine refuses it"],
   ["Spring: `REQUIRES_NEW` audit lost to self-invocation", "integration", "with a mock there is no proxy"],
-  ["Wrong gateway URL only in production config", "none", "smoke test after the deploy"],
+  ["Wrong gateway URL only in production config (`application-prod.yml`, `.env`)", "none", "smoke test after the deploy"],
 ]
 ```
 
@@ -64,9 +64,9 @@ rows = [
 
 # Unit: double at the edge, assert on the result
 
-- Unit is arrange, act, assert, without the framework; each test in a class gets a new instance.
+- Unit is arrange, act, assert, without starting the framework; each test in a class gets a new instance.
 - A stub returns a ready answer, a mock also records the calls, a fake is a lightweight implementation that works.
-- A double without a script returns an unagreed default, and the error shows far from the cause.
+- A double without a script returns an unagreed default (null, 0 or false in Mockito; another Mock in Python), and the error shows far from the cause.
 - I mock at the edges and check result and state; verifying an internal call breaks on every refactoring.
 
 ## ideia.md
@@ -74,14 +74,14 @@ rows = [
 ```md
 # The double falls the agreed way
 - Unit test: arrange (set up), act (execute), assert (check).
-- JUnit 5, pytest: new instance per method.
+- JUnit 5 (order not guaranteed) and pytest: new instance per method.
 - Mockito: `when/thenReturn`, `verify`. `unittest.mock`: `return_value`, `assert_called_once_with`. No script, default value.
 - Mock at the edges (gateway, queue, e-mail); assert on result and state.
 - Don't mock what isn't yours: wrap the library in your own interface and prove the adapter with integration.
 ```
 
 ```notes
-3 = "So an ordinary field never leaks between tests; only what belongs to the class (`static`) does, and then the result depends on order."
+3 = "So an ordinary field never leaks between tests; what belongs to the class does (`static` in Java), as do module globals in Python, and then order matters."
 ```
 
 ```panel
@@ -91,8 +91,8 @@ caption = "State against behavior: Fowler, \"Mocks Aren't Stubs\"."
 header = ["Double", "What it does", "The test checks"]
 rows = [
   ["Stub", "returns a ready answer", "the result"],
-  ["Mock", "returns an answer and records the calls", "the calls made"],
-  ["Fake", "lightweight implementation that works (an in-memory repository)", "the final state"],
+  ["Mock", "returns an answer and records the calls", "the calls made (`verify`, `assert_called_…`)"],
+  ["Fake", "lightweight implementation that works (an in-memory repository: a `HashMap`, a `dict`)", "the final state"],
 ]
 ```
 
@@ -298,8 +298,8 @@ red: duplicate key value violates unique constraint
 
 - A slice tests one layer: `TestClient` proves route and JSON; the repository test, query and migration.
 - SQLite is not PostgreSQL: types, locks and constraint errors are proven only on the real one.
-- SQLAlchemy sends the SQL only on flush, on commit or before a query; I call flush before the assert.
-- A session left open in the test hides lazy loading: without it, DetachedInstanceError.
+- SQLAlchemy holds the SQL until a flush, which a commit or a query triggers; I call flush before the assert.
+- A session the test holds open changes what the code sees.
 
 ## ideia.md
 
@@ -322,7 +322,7 @@ kind = "table"
 title = "What SQLite doesn't prove"
 header = ["Feature", "In SQLite", "In PostgreSQL"]
 rows = [
-  ["Text in an integer column", "accepted (table without `STRICT`)", "refused"],
+  ["Non-numeric text in an integer column", "accepted (table without `STRICT`)", "refused"],
   ["`FOR UPDATE SKIP LOCKED`", "SQLAlchemy drops the clause", "locks the rows"],
 ]
 ```
@@ -446,7 +446,7 @@ steps = [
 ```
 
 ```notes
-4 = "Calling localhost:8000 with httpx from it gives `ConnectError`: nobody is listening."
+4 = "In a test that only uses `TestClient`, calling localhost:8000 with httpx gives `ConnectError`: nobody is listening."
 ```
 
 ```panel
@@ -613,7 +613,7 @@ steps = [
 # Going deeper: what the interviewer digs into
 
 - Slow suite: I count how often the app starts for the tests (in Spring, each combination of @MockitoBean, property or profile is a new context).
-- A real server (in Spring, RANDOM_PORT) writes in another transaction: the test's rollback doesn't reach it, so I clean up separately.
+- A real server (in Spring, RANDOM_PORT) writes in another thread and transaction: the test's rollback doesn't reach it, so I clean up separately.
 - Between two teams, a contract test catches the API break before the merge.
 
 ## incidente-suite.log

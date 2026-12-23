@@ -9,7 +9,7 @@ after = "Bancada para a solda, doca para o encaixe. Cada teste no seu lugar."
 
 [techniques.real-database]
 name = "Banco real no teste"
-desc = "SQL nativo e migration testados no PostgreSQL de produção, não num substituto em memória."
+desc = "SQL nativo e migration testados no PostgreSQL de produção, não num substituto em memória (H2, SQLite)."
 
 [techniques.flush-in-test]
 name = "Flush antes do assert"
@@ -17,7 +17,7 @@ desc = "Em teste transacional, chame flush para o INSERT chegar ao banco; sem is
 
 [techniques.await-condition]
 name = "Esperar a condição, não dormir"
-desc = "Para algo assíncrono, espere a condição com timeout no lugar de uma pausa fixa."
+desc = "Para algo assíncrono, espere a condição com timeout (Awaitility no Java) no lugar de uma pausa fixa (Thread.sleep, time.sleep)."
 +++
 
 # O teste mais barato que pega o bug
@@ -35,7 +35,7 @@ desc = "Para algo assíncrono, espere a condição com timeout no lugar de uma p
 - **Fatia** (no Spring, `@WebMvcTest` ou `@DataJpaTest`): uma camada.
 - **Integração** (banco real; no Spring, `@SpringBootTest`): o encaixe de tudo.
 - **Ponta a ponta**: app no ar, chamada por **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto).
-Quanto mais alto, mais bug pega, mais lento e menos preciso o diagnóstico. Pergunte: **qual o teste mais barato que pegaria este bug?**
+Pergunte: **qual o teste mais barato que pegaria este bug?**
 ```
 
 ```notes
@@ -46,15 +46,15 @@ Quanto mais alto, mais bug pega, mais lento e menos preciso o diagnóstico. Perg
 ```panel
 kind = "table"
 title = "Quem pega cada bug primeiro"
-caption = "Medido na página: unidade ~0,01 s; contexto inteiro ~1 s + contêiner ~0,7 s."
+caption = "Medido na página: unidade ~0,01 s; app inteira (contexto, no Spring) ~1 s + contêiner ~0,7 s."
 header = ["Bug", "Camada mais barata", "Por quê"]
 rows = [
   ["Frete do Norte com a tabela do Sul", "unidade", "é regra pura"],
-  ["Campo `valorTotal` virou `total` no **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript)", "fatia web", "só quem passa pelo serializador vê o JSON"],
+  ["Campo `valorTotal` virou `total` no **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript)", "fatia web", "só quem passa pelo serializador (Jackson, Pydantic) vê o JSON"],
   ["Estorno aceita chamada sem token", "fatia web com a segurança importada", "o filtro é da camada web"],
   ["Query nativa `ON CONFLICT` sem índice único", "integração com PostgreSQL", "o motor real recusa"],
   ["Spring: auditoria `REQUIRES_NEW` perdida por self-invocation", "integração", "com mock não há proxy"],
-  ["URL do gateway errada só na config de produção", "nenhuma", "smoke test depois do deploy"],
+  ["URL do gateway errada só na config de produção (`application-prod.yml`, `.env`)", "nenhuma", "smoke test depois do deploy"],
 ]
 ```
 
@@ -64,9 +64,9 @@ rows = [
 
 # Unidade: dublê na borda, assert no resultado
 
-- Unidade é arrange, act, assert, sem o framework; cada teste de uma classe ganha instância nova.
+- Unidade é arrange, act, assert, sem subir o framework; cada teste de uma classe ganha instância nova.
 - Stub devolve resposta pronta, mock também grava as chamadas, fake é uma implementação leve que funciona.
-- Dublê sem roteiro devolve um padrão não combinado, e o erro aparece longe da causa.
+- Dublê sem roteiro devolve um padrão não combinado (null, 0 ou false no Mockito; outro Mock no Python), e o erro aparece longe da causa.
 - Mocko nas bordas e confiro resultado e estado; conferir chamada interna quebra em toda refatoração.
 
 ## ideia.md
@@ -74,14 +74,14 @@ rows = [
 ```md
 # O dublê cai do jeito combinado
 - Teste de unidade: arrange (monta), act (executa), assert (confere).
-- JUnit 5, pytest: instância nova por método.
+- JUnit 5 (ordem não garantida) e pytest: instância nova por método.
 - Mockito: `when/thenReturn`, `verify`. `unittest.mock`: `return_value`, `assert_called_once_with`. Sem roteiro, valor padrão.
 - Mock nas bordas (gateway, fila, e-mail); assert em resultado e estado.
 - Não mocke o que não é seu: envolva a biblioteca numa interface sua e prove o adaptador com integração.
 ```
 
 ```notes
-3 = "Por isso um campo comum nunca vaza entre testes; só o que é da classe (`static`) vaza, e aí o resultado depende da ordem."
+3 = "Por isso um campo comum nunca vaza entre testes; o que é da classe vaza (`static` no Java), e globais de módulo no Python também: aí a ordem importa."
 ```
 
 ```panel
@@ -91,8 +91,8 @@ caption = "Estado contra comportamento: Fowler, \"Mocks Aren't Stubs\"."
 header = ["Dublê", "O que faz", "O teste confere"]
 rows = [
   ["Stub", "devolve resposta pronta", "o resultado"],
-  ["Mock", "devolve resposta e grava as chamadas", "as chamadas feitas"],
-  ["Fake", "implementação leve que funciona (repositório em memória)", "o estado final"],
+  ["Mock", "devolve resposta e grava as chamadas", "as chamadas feitas (`verify`, `assert_called_…`)"],
+  ["Fake", "implementação leve que funciona (repositório em memória: um `HashMap`, um `dict`)", "o estado final"],
 ]
 ```
 
@@ -298,8 +298,8 @@ vermelho: duplicate key value violates unique constraint
 
 - Fatia testa uma camada: `TestClient` prova rota e JSON; o repositório, query e migration.
 - SQLite não é PostgreSQL: tipos, locks e erros de constraint só se provam no real.
-- O SQLAlchemy só manda o SQL no flush, no commit ou antes de uma query; chamo flush antes do assert.
-- Sessão aberta no teste esconde o lazy load: sem ela, vem DetachedInstanceError.
+- O SQLAlchemy segura o SQL até um flush, que um commit ou uma query disparam; chamo flush antes do assert.
+- Uma sessão que o teste mantém aberta muda o que o código enxerga.
 
 ## ideia.md
 
@@ -322,7 +322,7 @@ kind = "table"
 title = "O que o SQLite não prova"
 header = ["Recurso", "No SQLite", "No PostgreSQL"]
 rows = [
-  ["Texto numa coluna inteira", "aceita (tabela sem `STRICT`)", "recusa"],
+  ["Texto não numérico numa coluna inteira", "aceita (tabela sem `STRICT`)", "recusa"],
   ["`FOR UPDATE SKIP LOCKED`", "o SQLAlchemy omite a cláusula", "trava as linhas"],
 ]
 ```
@@ -446,7 +446,7 @@ steps = [
 ```
 
 ```notes
-4 = "Chamar localhost:8000 com o httpx a partir dele dá `ConnectError`: ninguém escuta."
+4 = "Num teste que só usa `TestClient`, chamar localhost:8000 com o httpx dá `ConnectError`: ninguém escuta."
 ```
 
 ```panel
@@ -613,7 +613,7 @@ steps = [
 # Mais fundo: o que o entrevistador cava
 
 - Suíte lenta: conto quantas vezes a app sobe para os testes (no Spring, cada combinação de @MockitoBean, propriedade ou perfil é um contexto novo).
-- Um servidor de verdade (no Spring, RANDOM_PORT) grava em outra transação: o rollback do teste não alcança, então limpo à parte.
+- Um servidor de verdade (no Spring, RANDOM_PORT) grava em outra thread e transação: o rollback do teste não alcança, então limpo à parte.
 - Entre dois times, teste de contrato pega a quebra de API antes do merge.
 
 ## incidente-suite.log
