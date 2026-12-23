@@ -181,24 +181,44 @@ card-block = Bloquear
 card-unblock = Desbloquear
 card-report = Denunciar
 
-# The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
-# the menu, the list of muted and blocked players, and the question before
+# The account button on the HUD (M2 Task 18),
+# the profile and its tabs (M4.6 Task 10), and the question before
 # deleting the account. The texts never say the player's gender.
 account-open = Abrir sua conta
 account-title = Sua conta
 account-via-github = via GitHub · @{ $login }
 account-export = Baixar meus dados
-account-export-hint = Um arquivo JSON com sua conta, configurações, silêncios, bloqueios e suas mensagens.
-account-hidden-title = Bloqueios e silêncios
+account-export-hint = Um arquivo com sua conta, escolhas, quem você silenciou e bloqueou e suas mensagens.
 account-hidden-loading = Carregando…
-account-hidden-empty = Você não bloqueou nem silenciou ninguém.
-account-kind-mute = Silêncio
-account-kind-block = Bloqueio
-account-undo-mute = Tirar o silêncio
+account-undo-mute = Voltar a ouvir
+account-undo-mute-name = Voltar a ouvir { $name }
 account-undo-block = Desbloquear
 account-no-name = Conta sem nome
 account-sign-out = Sair
 account-delete = Excluir minha conta
+profile-tab-you = Você
+profile-tab-look = Aparência
+profile-tab-safety = Segurança
+profile-tab-data = Seus dados
+profile-path = Caminho
+profile-path-line = Trilha { $track } · { $a } de { $b } ilhas
+profile-path-failed = Não deu para carregar seu caminho. Tente mais tarde.
+profile-workshop-line = { $xp } XP de projeto · { $n ->
+    [one] 1 insígnia
+   *[other] { $n } insígnias
+}
+profile-insignias = Insígnias
+profile-muted = Quem você silenciou
+profile-muted-empty = Você não silenciou ninguém.
+profile-blocked = Quem você bloqueou
+profile-blocked-empty = Você não bloqueou ninguém.
+profile-blocked-note = Você não vê as mensagens nem os balões dessas pessoas.
+theme-title = Cores da interface
+theme-auto = Automático
+theme-light = Claro
+theme-night = Noite
+theme-hint = Automático acompanha o céu do jogo: noite das 19h às 6h.
+theme-not-kept = Este navegador não guardou a escolha. Ela vale até você fechar a página.
 delete-title = Excluir sua conta?
 delete-lead = Isto apaga do Lambdaria:
 delete-item-account = sua conta e o vínculo com o GitHub
@@ -211,10 +231,11 @@ delete-backups = Os backups podem guardar uma cópia por até 30 dias.
 delete-confirm = Entendo que isso não pode ser desfeito
 account-deleting = Excluindo…
 account-error-list = Não deu para carregar a lista. Tente mais tarde.
-account-error-undo = Não deu para desfazer. Tente de novo.
+account-error-unmute = Não deu para voltar a ouvir essa pessoa. Tente de novo.
+account-error-unblock = Não deu para desbloquear essa pessoa. Tente de novo.
 account-error-sign-out = Não deu para sair. Tente de novo.
 account-error-delete = Não deu para excluir a conta. Nada foi apagado. Tente de novo.
-# The entry screen's notice after leaving the account from the menu.
+# The entry screen's notice after leaving the account from the profile.
 signed-out-by-you = Você saiu da sua conta.
 signed-out-deleted = A sua conta foi excluída e a sessão foi encerrada.
 
@@ -688,19 +709,13 @@ oncall-none-left = Nenhum incidente novo agora. Passe a próxima etapa para libe
 oncall-no-catalog = Os incidentes desta trilha ainda estão sendo preparados.
 oncall-stale = A lista estava desatualizada. Tente de novo.
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
-# XP in the account menu and on a player card.
+# XP on the own profile and on a player card.
 insignia-stage = Insígnia da etapa { $n }: { $title }
 insignia-portfolio = Insígnia de portfólio de { $track }
 insignia-incident = Insígnia de incidente: { $title }
 insignia-incident-untitled = Insígnia de incidente
 insignia-unearned = { $name } (ainda não ganha)
-profile-build-title = Modo construção
-profile-build-xp = XP de projeto: { $xp } (separado do XP de lições)
 profile-build-xp-short = XP de projeto: { $xp }
-profile-build-insignias = { $n ->
-    [one] 1 insígnia
-   *[other] { $n } insígnias
-}
 profile-build-repo-hidden = O link do repositório está escondido.
 
 # Moderation (M9, reference m9-moderation). Task 9: the report dialog, what a

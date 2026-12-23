@@ -556,3 +556,48 @@ async fn join_fails_closed_when_mutes_cannot_be_read(pool: PgPool) {
     a.client.send(Message::text(ping)).await.unwrap();
     assert_eq!(next_msg(&mut a.client).await, ServerMsg::Pong { nonce: 5 });
 }
+
+/// A block is stored, but the lists cannot be read after it: nobody plays on
+/// with the old list. Both connections end, and read the new one when they
+/// come back.
+#[sqlx::test]
+async fn a_change_that_cannot_be_read_ends_the_connection(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia_id, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+
+    // A block writes `blocks` only; the list is read from both tables.
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE mutes IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    send(&mut b, ClientMsg::Block { id: a.id }).await;
+    for player in [&mut a, &mut b] {
+        // What the room had sent before is still on its way.
+        let told = async {
+            while next_msg(&mut player.client).await
+                != (ServerMsg::Error {
+                    code: ErrorCode::ServerError,
+                })
+            {}
+            player.client.next().await
+        };
+        let last = tokio::time::timeout(Duration::from_secs(10), told)
+            .await
+            .expect("the connection ends while the lock is held");
+        match last {
+            Some(Ok(Message::Close(Some(close)))) => assert_eq!(close.code, CloseCode::Error),
+            other => panic!("expected a close with 1011, got {other:?}"),
+        }
+    }
+    held.rollback().await.unwrap();
+    assert_eq!(blocks(&pool).await, vec![(bia_id, ana_id)]);
+
+    drop((a, b));
+    let b = join(addr, Some(&bia), Lang::Pt).await;
+    let a = join(addr, Some(&ana), Lang::Pt).await;
+    assert_eq!(a.hidden, vec![b.id]);
+}

@@ -405,7 +405,7 @@ On the JVM island and on the generic islands of the two other tracks (and
 - [ ] **A7.2** A guest who signed in after playing: the receipts of A6 of M3
   still merge, and the dock panel of the signed-in tab updates without a
   reload (the progress push after a claim). — NOT RUN
-- [x] **A7.3** Deleting Alice's account (account menu, delete) while she is
+- [x] **A7.3** Deleting Alice's account (profile, Your data, delete) while she is
   on an island sends her out (the connection closes); Bob's rows are
   untouched. — PASS: account delete closes the socket `1000 "account deleted"`, Bob untouched
 
