@@ -53,6 +53,8 @@ pub const BLOW_STEPS: u8 = 8;
 const BLOW_AFTER_MS: f64 = 260.0;
 const BLOW_STEP_MS: f64 = 60.0;
 const BLOW_LANDED_MS: f64 = 240.0;
+/// When the blow is gone.
+const BLOW_OVER_MS: f64 = BLOW_AFTER_MS + BLOW_STEPS as f64 * BLOW_STEP_MS + BLOW_LANDED_MS;
 /// The knock-back of a player on the far side, in art pixels, step by step:
 /// the boss's own (`boss::frame_at`), whose picture already has it.
 const BACK: [i32; 3] = [1, 2, 1];
@@ -86,10 +88,19 @@ pub struct Shown {
 /// What `moment`, begun at `since`, shows at `now` (milliseconds). `boss`
 /// is whether the far side is one: a boss breathes, a player stands still.
 /// `still` is reduced motion: how the moment ends, at once.
+/// A time that is not finite shows the end too: it would never pass, and the
+/// screen would ask for frames for ever.
 pub fn shown(moment: Moment, boss: bool, since: f64, now: f64, still: bool) -> Shown {
-    // `max` also turns a time that is not a number into 0.
-    let t = (now - since).max(0.0);
-    let far = boss::frame_at(moment.pose(), since, now, still);
+    let still = still || !since.is_finite() || !now.is_finite();
+    // A moment that has not begun yet shows its start.
+    let t = if still { 0.0 } else { (now - since).max(0.0) };
+    let far = if moment == Moment::Attack && !still && t < BLOW_OVER_MS {
+        // The boss's own attack is over before the blow lands. Here its arm
+        // stays up and its mouth open until the blow is gone.
+        Frame::still(Pose::Attack, u8::from(t >= BLOW_AFTER_MS))
+    } else {
+        boss::frame_at(moment.pose(), since, now, still)
+    };
     let settled = Shown {
         far,
         flash: false,
@@ -107,7 +118,7 @@ pub fn shown(moment: Moment, boss: bool, since: f64, now: f64, still: bool) -> S
     let playing = match moment {
         Moment::Attack => Shown {
             blow: blow_step(t),
-            moving: t < BLOW_AFTER_MS + f64::from(BLOW_STEPS) * BLOW_STEP_MS + BLOW_LANDED_MS,
+            moving: t < BLOW_OVER_MS,
             ..settled
         },
         Moment::Right => {
@@ -213,6 +224,22 @@ pub fn blow(path: [(f64, f64); 4], phone: bool, step: u8) -> Vec<Block> {
             }
         })
         .collect()
+}
+
+/// The side of a spark, in CSS pixels.
+pub const SPARK: f64 = 5.0;
+
+/// The top-left corners of the four sparks around the `end` of a blow that
+/// has landed: around the body of somebody alone, who is hit from the right,
+/// or over the head of one of a group, who is hit from above.
+pub fn sparks(end: (f64, f64), alone: bool) -> [(f64, f64); 4] {
+    let around = if alone {
+        [(-2.0, -18.0), (14.0, -12.0), (16.0, 8.0), (2.0, 18.0)]
+    } else {
+        [(-18.0, 0.0), (-12.0, -12.0), (13.0, -12.0), (19.0, 0.0)]
+    };
+    // Book ch. 3 (arrays): `map` on an array gives an array, still of four.
+    around.map(|(dx, dy)| (end.0 + dx, end.1 + dy))
 }
 
 /// The point a fraction `t` along the curve that starts at the first

@@ -2415,10 +2415,10 @@ fn stage_figure(
             ("far plate", p.far_plate),
             ("near plate", p.near_plate),
             ("close", p.close),
-            ("-1", p.far_damage),
-            ("-25", p.near_damage),
         ];
-        all.extend(p.tags.into_iter().map(|a| ("tag", a)));
+        all.extend(p.far_damage.map(|a| ("-1", a)));
+        all.extend(p.near_damage.map(|a| ("-25", a)));
+        all.extend(p.tags.into_iter().flatten().map(|a| ("tag", a)));
         all.extend(p.far_tag.map(|a| ("tag", a)));
         all.extend(p.balloon.map(|a| ("balloon", a)));
         for (name, a) in all {

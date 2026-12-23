@@ -1,8 +1,10 @@
 use lambdaria_shared::protocol::Look;
 
-use super::layout::{Area, Body, Figure, LEAST_TAG, Layout, POSES, is_phone, layout, whole_zoom};
-use super::moments::{BLOCK_LEAST, BLOW_STEPS, Moment, blow, shown};
-use super::painter::oval_rows;
+use super::layout::{
+    Area, BALLOON_LEAST, Body, Figure, LEAST_TAG, Layout, POSES, is_phone, layout, whole_zoom,
+};
+use super::moments::{BLOCK_LEAST, BLOW_STEPS, Moment, blow, shown, sparks};
+use super::painter::{RoomKey, oval_rows};
 use super::{Far, Near, View, room};
 use crate::render::boss::{self, BossLook, Frame, Pose};
 use crate::render::palette::CHARACTERS;
@@ -334,10 +336,51 @@ fn a_moment_that_has_not_begun_shows_its_start() {
             let early = shown(m, boss, 9000.0, 1000.0, false);
             assert_eq!(early, shown(m, boss, 1000.0, 1000.0, false), "{m:?}");
         }
-        // Times that are not numbers do not panic either.
-        shown(m, true, f64::NAN, f64::NAN, false);
-        shown(m, true, f64::INFINITY, f64::NEG_INFINITY, false);
     }
+}
+
+#[test]
+fn a_time_that_is_not_finite_shows_the_end() {
+    let odd = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+    for m in Moment::ALL {
+        for boss in [true, false] {
+            let end = shown(m, boss, 0.0, 0.0, true);
+            assert!(!end.moving, "{m:?}");
+            for t in odd {
+                assert_eq!(shown(m, boss, t, 1000.0, false), end, "{m:?} since {t}");
+                assert_eq!(shown(m, boss, 1000.0, t, false), end, "{m:?} now {t}");
+                for other in odd {
+                    assert_eq!(shown(m, boss, t, other, false), end, "{m:?} {t} {other}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_boss_holds_its_attack_until_the_blow_is_gone() {
+    let mut landed = 0;
+    for ms in 0..1500 {
+        let now = shown(Moment::Attack, true, 0.0, f64::from(ms), false);
+        if now.blow.is_some() {
+            // The second frame: the arm up and the mouth open.
+            assert_eq!(now.far, Frame::still(Pose::Attack, 1), "{ms} ms");
+        } else {
+            let pose = if ms < 260 { Pose::Attack } else { Pose::Idle };
+            assert_eq!(now.far.pose, pose, "{ms} ms");
+        }
+        landed += u32::from(now.blow == Some(BLOW_STEPS));
+    }
+    assert!(landed > 200, "the landing is there to be seen");
+}
+
+#[test]
+fn sparks_are_where_the_blow_lands() {
+    // Beside somebody alone, over the head of one of a group.
+    let alone = [(98.0, 32.0), (114.0, 38.0), (116.0, 58.0), (102.0, 68.0)];
+    assert_eq!(sparks((100.0, 50.0), true), alone);
+    let group = [(82.0, 50.0), (88.0, 38.0), (113.0, 38.0), (119.0, 50.0)];
+    assert_eq!(sparks((100.0, 50.0), false), group);
 }
 
 #[test]
@@ -372,11 +415,13 @@ fn plates_and_tags_never_cover_a_figure() {
         let p = &l.places;
         let rows = shapes.entry(name(far)).or_insert_with(|| silhouette(far));
         let far_rows = placed(rows, &l.far, v.dpr);
-        let mut hung: Vec<(&str, Area)> = p.tags.iter().map(|a| ("tag", *a)).collect();
+        let mut hung: Vec<(&str, Area)> = p.tags.iter().flatten().map(|a| ("tag", *a)).collect();
         hung.extend(p.far_tag.map(|a| ("far tag", a)));
         hung.extend(p.balloon.map(|a| ("balloon", a)));
-        hung.push(("-1", p.far_damage));
-        hung.push(("lost health", p.near_damage));
+        // At the reference's sizes there is room for everything.
+        hung.push(("-1", p.far_damage.expect(what)));
+        hung.push(("lost health", p.near_damage.expect(what)));
+        assert!(p.tags.iter().all(Option::is_some), "{what}");
         let fixed = [
             ("far plate", p.far_plate),
             ("near plate", p.near_plate),
@@ -439,7 +484,7 @@ fn plates_and_tags_never_cover_a_figure() {
                 );
             }
         }
-        for tag in p.tags.iter().chain(&p.far_tag) {
+        for tag in p.tags.iter().flatten().chain(&p.far_tag) {
             assert!(
                 tag.w >= LEAST_TAG,
                 "a tag of {} px says nothing: {what}",
@@ -519,8 +564,8 @@ fn odd_sizes_do_not_panic() {
                     let v = View { w, h, dpr };
                     for n in 1..=4 {
                         let l = layout(v, far, body, &near(n), 7);
-                        let sizes = l.places.tags.iter().chain(&l.places.balloon);
-                        for a in sizes.chain([&l.places.far_damage]) {
+                        let sizes = l.places.tags.iter().flatten().chain(&l.places.balloon);
+                        for a in sizes.chain(&l.places.far_damage) {
                             let all = [a.x, a.y, a.w, a.h];
                             assert!(all.iter().all(|n| n.is_finite()), "{v:?}: {a:?}");
                             assert!(a.w >= 0.0 && a.h >= 0.0, "{v:?}: {a:?}");
@@ -556,10 +601,11 @@ fn between_the_reference_sizes_nothing_breaks() {
                     assert!(inside(v, &f.body), "{w}×{h}, {n}: {:?}", f.body);
                     assert!(!f.body.meets(&l.places.near_plate), "{w}×{h}, {n}");
                 }
-                for (i, a) in l.places.tags.iter().enumerate() {
+                let tags: Vec<Area> = l.places.tags.iter().flatten().copied().collect();
+                for (i, a) in tags.iter().enumerate() {
                     assert!(inside(v, a), "{w}×{h}, {n}: {a:?}");
                     assert!(l.near.iter().all(|f| !f.body.meets(a)), "{w}×{h}, {n}");
-                    assert!(l.places.tags[..i].iter().all(|b| !b.meets(a)));
+                    assert!(tags[..i].iter().all(|b| !b.meets(a)));
                 }
             }
         }
@@ -616,4 +662,203 @@ fn an_oval_has_no_tick_at_its_top_or_bottom() {
         assert!(rows.contains(&(-rx, 0, 2 * rx + 1)));
         assert_eq!(rows.first().map(|r| -r.1), rows.last().map(|r| r.1));
     }
+}
+
+/// The sizes between the reference's: every width from the narrowest phone to
+/// a wide window with every height, a few pixels apart, and the ones where
+/// something once went wrong (a phone held sideways, both sides of a
+/// boundary).
+fn views_between() -> impl Iterator<Item = View> {
+    let steps = (320..=1400)
+        .step_by(12)
+        .flat_map(|w| (220..=560).step_by(10).map(move |h| (w, h)))
+        .map(|(w, h)| view((f64::from(w), f64::from(h)), 1.0));
+    let known = [
+        (844.0, 260.0),
+        (932.0, 280.0),
+        (320.0, 221.0),
+        (699.8, 440.0),
+        (700.0, 440.0),
+        (768.0, 440.0),
+        (800.0, 440.0),
+        (1000.0, 299.8),
+        (1000.0, 300.0),
+        (1400.0, 560.0),
+    ];
+    let known = known
+        .into_iter()
+        .flat_map(|size| DPRS.map(|dpr| view(size, dpr)));
+    steps.chain(known)
+}
+
+/// What a place may cover, by name, and why. Everything else is a defect.
+fn may_cover(
+    v: View,
+    l: &Layout,
+    boss: bool,
+    (place, wide): (&str, f64),
+    (pose, row): (Pose, &Area),
+) -> bool {
+    let body = l.far.body;
+    let (phone, group) = (is_phone(v), l.near.len() > 1);
+    match place {
+        // The approved reference: on a phone the near plate stands before a
+        // boss's lower half.
+        "near plate" if phone && boss && row.y > body.y + body.h / 2.0 => true,
+        // The approved reference: a phone group's lost health rises from its
+        // plate, before the far side's lower part.
+        "lost health" if phone && group && row.y > body.y + body.h * 0.4 => true,
+        // Nobody loses health when the far side falls.
+        "lost health" if pose == Pose::Defeated => true,
+        // An arm thrown out for an instant goes behind a corner's plate.
+        "near plate" | "far plate" | "close" => phone && boss && pose != Pose::Idle,
+        // The "-1" comes with a right answer, never with the other poses.
+        "-1" => !matches!(pose, Pose::Idle | Pose::Hit),
+        // The narrowest tag has nothing left to give to a passing arm.
+        "tag" => phone && wide <= LEAST_TAG + 1.0 && pose != Pose::Idle,
+        _ => false,
+    }
+}
+
+#[test]
+fn between_the_reference_sizes_no_place_covers_another() {
+    let all = bosses();
+    let mut fars: Vec<Far> = all
+        .iter()
+        .map(|(id, look)| Far::Boss { id, look })
+        .collect();
+    fars.push(Far::Player(look(2, false)));
+    for far in &fars {
+        let (body, shape) = (Body::of(far), silhouette(far));
+        for (v, n) in views_between().flat_map(|v| (1..=Near::MOST).map(move |n| (v, n))) {
+            for target in 0..n {
+                let l = layout(v, far, body, &near(n), target);
+                let rows = placed(&shape, &l.far, v.dpr);
+                let what = format!("{v:?}, {n} near, target {target}, {}", name(far));
+                places_are_free(v, far, &l, &rows, &what);
+                figures_keep_apart(v, far, &l, &rows, &what);
+            }
+        }
+    }
+}
+
+/// No place leaves the stage, covers a figure or another place, or is too
+/// narrow to read.
+fn places_are_free(v: View, far: &Far, l: &Layout, rows: &[(Pose, Area)], what: &str) {
+    let p = &l.places;
+    let boss = matches!(far, Far::Boss { .. });
+    let fixed = [
+        ("far plate", p.far_plate),
+        ("near plate", p.near_plate),
+        ("close", p.close),
+    ];
+    let hung = [
+        ("far tag", p.far_tag),
+        ("balloon", p.balloon),
+        ("-1", p.far_damage),
+        ("lost health", p.near_damage),
+    ];
+    let tags = p.tags.iter().map(|tag| ("tag", *tag));
+    let all: Vec<(&str, Area)> = hung
+        .into_iter()
+        .chain(tags)
+        .filter_map(|(name, area)| Some((name, area?)))
+        .chain(fixed)
+        .collect();
+    for (i, (name, a)) in all.iter().enumerate() {
+        assert!(inside(v, a), "{name} {a:?} leaves the stage: {what}");
+        let least = match *name {
+            "tag" | "far tag" => LEAST_TAG,
+            "balloon" => BALLOON_LEAST,
+            _ => 1.0,
+        };
+        assert!(a.w >= least, "{name} {a:?} is too narrow: {what}");
+        for f in &l.near {
+            assert!(!a.meets(&f.body), "{name} {a:?} covers a player: {what}");
+        }
+        for (other, b) in &all[i + 1..] {
+            assert!(!a.meets(b), "{name} {a:?} on {other} {b:?}: {what}");
+        }
+        let hit = rows
+            .iter()
+            .find(|(pose, r)| a.meets(r) && !may_cover(v, l, boss, (name, a.w), (*pose, r)));
+        assert!(hit.is_none(), "{name} {a:?} covers {hit:?}: {what}");
+    }
+    assert_eq!(p.tags.len(), l.near.len(), "one answer per player: {what}");
+}
+
+/// The figures stand inside the stage and apart, but for what a phone has no
+/// room for beside a boss.
+fn figures_keep_apart(v: View, far: &Far, l: &Layout, rows: &[(Pose, Area)], what: &str) {
+    let boss = matches!(far, Far::Boss { .. });
+    let n = l.near.len();
+    assert!(inside(v, &l.far.body), "out of the stage: {what}");
+    // A phone group stands before the feet of a boss on a short stage.
+    let before = is_phone(v) && boss && n > 1 && v.h < 320.0;
+    for f in &l.near {
+        assert!(inside(v, &f.body), "out of the stage: {what}");
+        let mut idle = rows.iter().filter(|(pose, _)| *pose == Pose::Idle);
+        let meets = idle.any(|(_, r)| r.meets(&f.body));
+        assert!(before || !meets, "on the far side: {what}");
+    }
+    let tight = match n {
+        4 => v.w < 400.0,
+        3 => v.w < 350.0 && v.h < 240.0,
+        _ => false,
+    };
+    for pair in l.near.windows(2) {
+        let (a, b) = (pair[0].body, pair[1].body);
+        // Even there, about half of everybody is clear of the next one.
+        let least = if tight { a.w * 0.45 } else { a.w };
+        let apart = b.x - a.x;
+        assert!(apart >= least, "{apart} apart: {what}");
+    }
+}
+
+#[test]
+fn a_place_without_room_is_left_out() {
+    let all = bosses();
+    let far = Far::Boss {
+        id: &all[1].0,
+        look: &all[1].1,
+    };
+    let enemy = Far::Player(look(2, false));
+    // A phone held sideways has room for all but the balloon.
+    for size in [(844.0, 260.0), (932.0, 280.0)] {
+        for n in 1..=4 {
+            for far in [&far, &enemy] {
+                let p = laid(view(size, 1.0), far, n, 0).places;
+                assert!(p.tags.iter().all(Option::is_some), "{size:?} {n}: {p:?}");
+                assert!(p.far_damage.is_some() && p.near_damage.is_some());
+                assert_eq!(p.balloon, None);
+            }
+            assert!(laid(view(size, 1.0), &enemy, n, 0).places.far_tag.is_some());
+        }
+    }
+    // The other player's name keeps off the button on the narrowest phone.
+    let p = laid(view((320.0, 221.0), 1.0), &enemy, 1, 0).places;
+    assert!(p.far_tag.is_some_and(|tag| !tag.meets(&p.close)), "{p:?}");
+    // Four names do not fit on the narrowest phone.
+    let p = laid(view((320.0, 256.0), 1.0), &far, 4, 0).places;
+    assert!(p.tags.contains(&None) && p.tags.len() == 4, "{p:?}");
+    // The balloon appears with the width, never squeezed.
+    let balloon = |w| laid(view((w, 380.0), 1.0), &far, 4, 0).places.balloon;
+    assert_eq!(balloon(700.0), None);
+    assert!(balloon(1000.0).is_some_and(|b| b.w >= BALLOON_LEAST));
+}
+
+#[test]
+fn a_room_is_not_kept_for_another_arrangement() {
+    let key = |size| RoomKey::of(view(size, 1.0), false);
+    // As many device pixels, but on the two sides of the phone's limits.
+    for (phone, computer) in [
+        ((699.8, 520.0), (700.0, 520.0)),
+        ((1000.0, 299.8), (1000.0, 300.0)),
+    ] {
+        assert_eq!(view(phone, 1.0).device(), view(computer, 1.0).device());
+        assert_ne!(key(phone), key(computer));
+    }
+    assert_eq!(key((1000.0, 520.0)), key((1000.0, 520.0)));
+    let v = view((1000.0, 520.0), 1.0);
+    assert_ne!(RoomKey::of(v, true), RoomKey::of(v, false));
 }

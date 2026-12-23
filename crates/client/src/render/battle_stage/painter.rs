@@ -11,7 +11,7 @@ use lambdaria_shared::protocol::Look;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use super::layout::{Body, Figure, Layout, Oval, is_phone, layout};
-use super::moments::{BLOW_STEPS, Block, Shown, blow, shown};
+use super::moments::{BLOW_STEPS, Block, SPARK, Shown, blow, shown, sparks};
 use super::{Far, Scene, View, room};
 use crate::render::boss::{self, ArtKey, FigureCache};
 use crate::render::cache::{Capped, FramePaint, context};
@@ -62,12 +62,26 @@ enum Mark {
 
 /// What a room's picture depends on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct RoomKey {
+pub(super) struct RoomKey {
     size: (i32, i32),
+    /// The phone's wall has one banner. The size does not say which it is:
+    /// 699.8 and 700 CSS pixels are as many device pixels.
+    phone: bool,
     // Book ch. 8 (HashMap keys): an `f64` cannot be a key, because NaN is
     // not equal to itself. Its bits can.
     dpr: u64,
     night: bool,
+}
+
+impl RoomKey {
+    pub(super) fn of(view: View, night: bool) -> RoomKey {
+        RoomKey {
+            size: view.device(),
+            phone: is_phone(view),
+            dpr: view.dpr.to_bits(),
+            night,
+        }
+    }
 }
 
 /// The stage's pictures. A screen makes one and keeps it while it is open.
@@ -132,17 +146,17 @@ impl BattleStage {
         self.near(&ctx, scene, &at.near, &now);
         if let (Some(path), Some(step)) = (at.blow, now.blow) {
             let blocks = blow(path, is_phone(view), step);
-            blow_squares(&ctx, view, &blocks, step == BLOW_STEPS);
+            blow_squares(&ctx, view, &blocks);
+            if step == BLOW_STEPS {
+                let alone = at.near.len() == 1;
+                landing(&ctx, view, sparks(path[3], alone));
+            }
         }
         now.moving
     }
 
     fn room(&mut self, ctx: &CanvasRenderingContext2d, view: View, night: bool) {
-        let key = RoomKey {
-            size: view.device(),
-            dpr: view.dpr.to_bits(),
-            night,
-        };
+        let key = RoomKey::of(view, night);
         let make = || to_canvas(&room::draw(view, night));
         if let Some(picture) = self.rooms.get_or_make(key, make) {
             blit(ctx, picture, (0, 0), room::cell(view.dpr));
@@ -325,8 +339,8 @@ fn hurt_sparks(ctx: &CanvasRenderingContext2d, at: &Figure) {
     }
 }
 
-/// The blow's squares, and four white sparks around the end once it lands.
-fn blow_squares(ctx: &CanvasRenderingContext2d, view: View, blocks: &[Block], landed: bool) {
+/// The blow's squares.
+fn blow_squares(ctx: &CanvasRenderingContext2d, view: View, blocks: &[Block]) {
     let device = |css: f64| (css * view.dpr).round() as i32;
     let edge = device(1.0).max(1);
     let mut out = FramePaint::new(ctx);
@@ -338,10 +352,14 @@ fn blow_squares(ctx: &CanvasRenderingContext2d, view: View, blocks: &[Block], la
         square(x, y, side + 2 * edge, INK);
         square(x, y, side, BLOW);
     }
-    if let (true, Some(end)) = (landed, blocks.last()) {
-        for (dx, dy) in [(-16.0, 2.0), (-10.0, -10.0), (15.0, -10.0), (21.0, 2.0)] {
-            let (x, y) = (device(end.x + dx), device(end.y + dy));
-            square(x, y, device(5.0).max(1), Rgba::WHITE);
-        }
+}
+
+/// Four white sparks where the blow lands, from their top-left corners.
+fn landing(ctx: &CanvasRenderingContext2d, view: View, corners: [(f64, f64); 4]) {
+    let device = |css: f64| (css * view.dpr).round() as i32;
+    let side = device(SPARK).max(1);
+    let mut out = FramePaint::new(ctx);
+    for (x, y) in corners {
+        out.fill_rect(device(x), device(y), side, side, Rgba::WHITE);
     }
 }
