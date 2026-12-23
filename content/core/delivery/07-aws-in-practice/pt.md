@@ -114,6 +114,65 @@ publicador enviou 6 mensagens, não 18
 29 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
+```python name=fan_out.py
+from collections import deque
+from itertools import cycle
+
+SERVICOS = ("antifraude", "e-mail", "contabilidade")
+
+
+def ver(titulo: str, totais: dict) -> None:
+    print(titulo)
+    for nome, total in totais.items():
+        print(f"  {nome}: {total}")
+
+
+# uma fila: cada mensagem vai para um só
+recebidas = dict.fromkeys(SERVICOS, 0)
+for _, nome in zip(range(6), cycle(SERVICOS)):
+    recebidas[nome] += 1
+ver("uma fila (de 6):", recebidas)
+
+# tópico + uma fila por serviço
+filas = {nome: deque() for nome in SERVICOS}
+enviadas = 0
+for pagamento in range(6):
+    enviadas += 1  # o publicador envia uma vez
+    for fila in filas.values():
+        fila.append(pagamento)
+ver("tópico + filas (de 6):",
+    {nome: len(f) for nome, f in filas.items()})
+
+# o e-mail cai; os outros consomem tudo
+for nome, fila in filas.items():
+    if nome != "e-mail":
+        fila.clear()
+ver("e-mail caiu (pendentes):",
+    {nome: len(f) for nome, f in filas.items()})
+print(f"publicador enviou {enviadas} mensagens, não 18")
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador enviou 6 mensagens, não 18
+```
+
+```notes
+23 = "Publica uma vez; o SNS copia para cada fila assinante."
+30 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -220,6 +279,73 @@ bytes do arquivo na API: 0
 12 = "Um por aplicação, como @Bean. Vale para o S3Client: thread-safe, guarda o pool de conexões. Assinar é conta local: não chama a rede."
 ```
 
+```python name=assinar.py
+import hashlib
+import hmac
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+# chaves falsas, só para rodar offline
+CHAVE = "AKIAFALSA"
+SEGREDO = "segredo-falso"
+REGIAO = "eu-west-1"
+
+
+def mac(k: bytes, texto: str) -> bytes:
+    return hmac.new(k, texto.encode(), hashlib.sha256).digest()
+
+
+def assinar_put(bucket: str, objeto: str, expira: int,
+                agora: str) -> str:
+    host = f"{bucket}.s3.{REGIAO}.amazonaws.com"
+    path = "/" + quote(objeto)
+    escopo = f"{agora[:8]}/{REGIAO}/s3/aws4_request"
+    consulta = urlencode({
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+        "X-Amz-Credential": f"{CHAVE}/{escopo}",
+        "X-Amz-Date": agora,
+        "X-Amz-Expires": expira,
+        "X-Amz-SignedHeaders": "host",
+    }, quote_via=quote, safe="")
+    pedido = "\n".join(["PUT", path, consulta, f"host:{host}",
+                         "", "host", "UNSIGNED-PAYLOAD"])
+    resumo = hashlib.sha256(pedido.encode()).hexdigest()
+    a_assinar = "\n".join(
+        ["AWS4-HMAC-SHA256", agora, escopo, resumo])
+    derivada = f"AWS4{SEGREDO}".encode()
+    for parte in (agora[:8], REGIAO, "s3", "aws4_request"):
+        derivada = mac(derivada, parte)
+    assinatura = mac(derivada, a_assinar).hex()
+    return (f"https://{host}{path}?{consulta}"
+            f"&X-Amz-Signature={assinatura}")
+
+
+# data fixa, para a saída se repetir
+url = urlsplit(assinar_put(
+    "acme-comprovantes", "pagamentos/p233.pdf", 600,
+    "20261001T120000Z"))
+params = parse_qs(url.query)
+print("método: PUT")
+print(f"host: {url.netloc}")
+print(f"caminho: {url.path}")
+print(f"expira (s): {params['X-Amz-Expires'][0]}")
+print(f"assinados: {params['X-Amz-SignedHeaders'][0]}")
+print("bytes do arquivo na API: 0")
+```
+
+```output
+método: PUT
+host: acme-comprovantes.s3.eu-west-1.amazonaws.com
+caminho: /pagamentos/p233.pdf
+expira (s): 600
+assinados: host
+bytes do arquivo na API: 0
+```
+
+```notes
+6 = "Em produção, nada de chave aqui: o boto3 pega a task role do ECS (Elastic Container Service, Serviço de Contêineres Elástico) pela cadeia padrão."
+15 = "Assinatura feita à mão, para ver por dentro; com boto3, use `generate_presigned_url`. É conta local: não chama a rede."
+```
+
 ```panel
 kind = "table"
 title = "No Spring Boot (Spring Cloud AWS 3.x)"
@@ -323,6 +449,54 @@ Scan leria: 2005
 32 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
+```python name=tabela.py
+from bisect import bisect_left, insort
+
+# PK -> lista de (SK, valor), mantida na ordem da SK
+tabela: dict = {}
+
+
+def gravar(pk: str, sk: str, valor: str) -> None:
+    insort(tabela.setdefault(pk, []), (sk, valor))
+
+
+def query(pk: str, de: str, ate: str) -> list:
+    itens = tabela[pk]
+    inicio = bisect_left(itens, (de,))
+    fim = bisect_left(itens, (ate,))
+    return itens[inicio:fim]
+
+
+pk = "CLIENTE#42"
+gravar(pk, "PERFIL", "Ana")
+gravar(pk, "PEDIDO#2026-09-12", "39,90")
+gravar(pk, "PEDIDO#2026-10-01", "120,00")
+gravar(pk, "PEDIDO#2026-10-15", "15,50")
+gravar(pk, "PEDIDO#2026-11-02", "42,00")
+for c in range(1, 2001):
+    gravar(f"CLIENTE#{1000 + c}", "PEDIDO#2026-10-05", "10,00")
+
+# Query: uma PK e uma faixa de SK
+outubro = query(pk, "PEDIDO#2026-10", "PEDIDO#2026-11")
+print(f"Query: {dict(outubro)}")
+print(f"itens lidos: {len(outubro)}")
+
+# Scan: lê a tabela inteira e filtra depois
+lidos = sum(len(itens) for itens in tabela.values())
+print(f"Scan leria: {lidos}")
+```
+
+```output
+Query: {'PEDIDO#2026-10-01': '120,00', 'PEDIDO#2026-10-15': '15,50'}
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+28 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
+33 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -400,6 +574,68 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
 ```notes
 40 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
 43 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+45 = "Espalha bem, mas só responde \"o pedido X\"."
+```
+
+```python name=particoes.py
+import hashlib
+import random
+import uuid
+
+N, LIMITE = 10, 1000
+
+
+def particao(pk: str) -> int:
+    resumo = hashlib.md5(pk.encode()).digest()
+    return int.from_bytes(resumo) % N
+
+
+def barra(x: int) -> str:
+    if x > LIMITE:
+        return "█"
+    if x > LIMITE / 2:
+        return "▆"
+    return "▂" if x > 0 else "·"
+
+
+# 5.000 escritas/s; cada chave cai numa partição
+def carga(nome: str, chave) -> None:
+    escritas = [0] * N
+    for _ in range(5000):
+        escritas[particao(chave())] += 1
+    rejeitadas = sum(max(0, x - LIMITE) for x in escritas)
+    barras = "".join(map(barra, escritas))
+    print(f"{nome:<26} {barras}  rejeitadas {rejeitadas:4}")
+
+
+rng = random.Random(1)
+
+
+# 200 lojas; a loja-1 tem 40% do tráfego
+def loja() -> str:
+    if rng.random() < 0.4:
+        return "loja-1"
+    return f"loja-{rng.randint(2, 200)}"
+
+
+carga("PK = data", lambda: "2026-10-29")
+carga("PK = lojaId", loja)
+carga("PK = lojaId + sufixo 0..9",
+      lambda: f"{loja()}#{rng.randrange(10)}")
+carga("PK = pedidoId (UUID)",
+      lambda: str(uuid.UUID(int=rng.getrandbits(128))))
+```
+
+```output
+PK = data                  ·········█  rejeitadas 4000
+PK = lojaId                ▂█▂▂▂▂▂▂▂▂  rejeitadas 1379
+PK = lojaId + sufixo 0..9  ▂▆▆▆▂▆▂▂▂▆  rejeitadas    0
+PK = pedidoId (UUID)       ▂▆▂▆▆▂▂▆▆▂  rejeitadas    0
+```
+
+```notes
+41 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
+44 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 45 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
