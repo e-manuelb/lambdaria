@@ -474,6 +474,7 @@ fn shapes_round_trip_json() {
             account_days: 12,
             sanctions: vec![ban_view()],
         }),
+        held_name: None,
         reporter_name: "Ana".to_string(),
         reporter_dismissed: 2,
     };
@@ -496,6 +497,41 @@ fn shapes_round_trip_json() {
             "reported": {"name": "Bia", "account_days": 12, "sanctions": [ban_json]},
             "reporter_name": "Ana",
             "reporter_dismissed": 2,
+        }),
+    );
+    assert_json(
+        ReportDetail {
+            reported: None,
+            held_name: Some("Bia".into()),
+            context: Vec::new(),
+            ..detail.clone()
+        },
+        json!({
+            "id": 3,
+            "category": "harassment",
+            "reported_at": 1_700_000_000,
+            "place": {"type": "other"},
+            "details": "again",
+            "status": "open",
+            "held": true,
+            "context": [],
+            "held_name": "Bia",
+            "reporter_name": "Ana",
+            "reporter_dismissed": 2,
+        }),
+    );
+    assert_json(
+        HeldSummary {
+            id: 3,
+            reported_at: 1_700_000_000,
+            held_at: 1_700_000_500,
+            status: ReportStatus::Acted,
+        },
+        json!({
+            "id": 3,
+            "reported_at": 1_700_000_000,
+            "held_at": 1_700_000_500,
+            "status": "acted",
         }),
     );
     assert_json(
@@ -757,5 +793,35 @@ fn own_report_shapes_as_json() {
     for odd in [json!({}), json!({"ids": [1], "all": true}), json!([1])] {
         let read = serde_json::from_value::<SeenRequest>(odd.clone());
         assert!(read.is_err(), "{odd}");
+    }
+}
+
+/// A category is a JSON string and nothing else, on its own and as the
+/// rule of a moderator's decision.
+#[test]
+fn a_category_is_only_ever_a_string() {
+    let decision = |rule: Value| {
+        serde_json::from_value::<Decision>(json!({
+            "type": "sanction",
+            "kind": "ban",
+            "length": "day1",
+            "rule": rule,
+            "message": "No spam.",
+        }))
+    };
+    for category in ReportCategory::ALL {
+        let id = category.id();
+        assert_json(category, json!(id));
+        assert!(decision(json!(id)).is_ok(), "{id}");
+
+        let map = json!({ id: null });
+        assert!(
+            serde_json::from_value::<ReportCategory>(map.clone()).is_err(),
+            "{map}"
+        );
+        assert!(decision(map.clone()).is_err(), "{map}");
+    }
+    for other in [json!("rude"), json!(["spam"]), json!(5), json!(null)] {
+        assert!(decision(other.clone()).is_err(), "{other}");
     }
 }

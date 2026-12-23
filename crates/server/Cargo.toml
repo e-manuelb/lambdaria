@@ -51,6 +51,11 @@ sha2 = { version = "0.11", default-features = false }
 # so it adds no crate. Chosen over a hand-written HMAC: crypto code is
 # safer reviewed by many than written once.
 hmac = "0.13"
+# AES-256-GCM for the content of a held report (ADR 054): hides it and
+# detects any change. Already in the build through hyper-rustls (same
+# version), so it adds no crate. Chosen over hand-written encryption for the
+# same reason as `hmac`.
+ring = { version = "0.17", default-features = false }
 # Session tokens from the operating system's random source. Already in the
 # build through sqlx's `rand` (same version). The guests' `RandomState`
 # trick (ADR 012) is not meant for secrets.

@@ -2,7 +2,8 @@
 //! panel's routes (`routes`), with the reports, the history, the list of
 //! moderators (`moderators`) and the appeals (`appeals`) they read and
 //! change. `appeals` also has what a player reads about their own reports,
-//! and `ban_mark` keeps a ban when its account is deleted.
+//! `ban_mark` keeps a ban when its account is deleted, and `holding` keeps a
+//! serious report, encrypted (`seal`), until the owner releases it.
 //!
 //! The panel gives and lifts sanctions; the rest of the server enforces
 //! them. The chat refuses a message from an account under one
@@ -16,10 +17,12 @@
 pub(crate) mod appeals;
 pub(crate) mod ban_mark;
 mod history;
+mod holding;
 mod moderators;
 mod reports;
 pub(crate) mod routes;
 pub mod sanctions;
+pub(crate) mod seal;
 
 use lambdaria_shared::moderation::Role;
 use sqlx::postgres::PgExecutor;

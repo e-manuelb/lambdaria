@@ -161,6 +161,7 @@ jobs:
           GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
           LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
           OWNERS: ${{ secrets.STAGING_OWNERS }}
+          HOLD_KEYS: ${{ secrets.STAGING_HOLD_KEYS }}
           R2_ACCOUNT_ID: ${{ secrets.STAGING_R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
@@ -196,6 +197,8 @@ jobs:
           check OWNERS '[ \t]*(?:[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_OWNERS
           check_id_size LOGIN_ALLOWLIST STAGING_LOGIN_ALLOWLIST
           check_id_size OWNERS STAGING_OWNERS
+          # The keys of held reports (ADR 054): 64 hex digits each.
+          check HOLD_KEYS '[ \t]*(?:[0-9A-Fa-f]{64}(?:[ \t]*,[ \t]*[0-9A-Fa-f]{64})*)?[ \t]*' STAGING_HOLD_KEYS
           check R2_ACCOUNT_ID '[A-Za-z0-9]*' STAGING_R2_ACCOUNT_ID
           check R2_ACCESS_KEY_ID '[A-Za-z0-9]*' STAGING_R2_ACCESS_KEY_ID
           check R2_SECRET_ACCESS_KEY '[A-Za-z0-9]*' STAGING_R2_SECRET_ACCESS_KEY
@@ -217,7 +220,8 @@ jobs:
 
       # The server's OAuth settings, as server.env, written on stdin only with
       # umask 077 (mode 600); install.sh moves it into place. A missing secret
-      # gives an empty value: login unavailable, guests still play.
+      # gives an empty value: login unavailable, guests still play; without
+      # the hold keys, no report can be held.
       #
       # The values were checked above; Perl reads them from the environment
       # here too, and drops a trailing newline.
@@ -227,6 +231,7 @@ jobs:
           GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
           LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
           OWNERS: ${{ secrets.STAGING_OWNERS }}
+          HOLD_KEYS: ${{ secrets.STAGING_HOLD_KEYS }}
         run: |
           # setting <server variable> <env var>: prints one NAME=value line.
           setting() {
@@ -239,6 +244,7 @@ jobs:
             setting LAMBDARIA_GITHUB_CLIENT_SECRET GH_CLIENT_SECRET
             setting LAMBDARIA_LOGIN_ALLOWLIST LOGIN_ALLOWLIST
             setting LAMBDARIA_OWNERS OWNERS
+            setting LAMBDARIA_HOLD_KEYS HOLD_KEYS
             # Not secrets. The only origin allowed to POST, open the
             # WebSocket and read the account routes with the cookie (ADR 023).
             echo "LAMBDARIA_CLIENT_ORIGIN=https://staging.lambdaria.dev"
