@@ -42,6 +42,11 @@ track = "go"
 name = "arvore.go"
 command = "go run arvore.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "arvore.ts"
+command = "node arvore.ts"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -83,6 +88,11 @@ track = "go"
 name = "indice.go"
 command = "go run indice.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "indice.ts"
+command = "node indice.ts"
+
 [[chapters]]
 index = 3
 
@@ -111,6 +121,11 @@ command = "python3 bloom.py"
 track = "go"
 name = "bloom.go"
 command = "go run bloom.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "bloom.ts"
+command = "node bloom.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -154,6 +169,11 @@ track = "go"
 name = "senhas.go"
 command = "go run senhas.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "senhas.ts"
+command = "node senhas.ts"
+
 [[chapters]]
 index = 5
 extra = true
@@ -183,6 +203,11 @@ command = "python3 dimensionar.py"
 track = "go"
 name = "dimensionar.go"
 command = "go run dimensionar.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dimensionar.ts"
+command = "node dimensionar.ts"
 
 [[chapters.files]]
 name = "incidente-bloom.log"

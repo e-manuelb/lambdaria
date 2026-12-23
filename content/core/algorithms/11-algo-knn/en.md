@@ -303,6 +303,53 @@ K=15: grapefruit (3x12)
 59 = "K=1 copied the stray orange: overfitting. With K=15, half of the fruits vote, the far ones too."
 ```
 
+```typescript name=neighbors.ts
+type Kind = "orange" | "grapefruit";
+type Point = [cm: number, redness: number];
+type Fruit = { at: Point; kind: Kind };
+
+const label = (kind: Kind, points: Point[]): Fruit[] =>
+  points.map((at) => ({ at, kind }));
+
+const fruits: Fruit[] = [
+  ...label("orange", [
+    [9.7, 4.9], [9.8, 5.4], [10.8, 3.5], [6.6, 4.0], [7.3, 4.7],
+    [6.3, 3.8], [7.5, 6.0], [5.6, 5.0], [6.2, 4.5], [9.1, 2.2],
+    [7.3, 3.5], [9.0, 3.4], [9.7, 4.4], [9.7, 2.6], [12.2, 6.4],
+  ]),
+  ...label("grapefruit", [
+    [10.2, 8.9], [12.7, 4.8], [13.4, 5.6], [13.2, 5.6], [13.5, 8.1],
+    [12.2, 6.8], [14.9, 7.7], [12.9, 7.0], [11.7, 7.3], [12.8, 6.6],
+    [12.4, 6.3], [10.3, 6.9], [12.7, 6.2], [13.9, 7.3], [8.6, 4.6],
+  ]),
+];
+
+function knn([cm, redness]: Point, k: number): string {
+  const dist = ({ at }: Fruit) => Math.hypot(at[0] - cm, at[1] - redness);
+  const nearest = fruits.toSorted((a, b) => dist(a) - dist(b)).slice(0, k);
+  const oranges = nearest.filter((f) => f.kind === "orange").length;
+  const vote: Kind = oranges > k - oranges ? "orange" : "grapefruit";
+  return `${vote} (${oranges}x${k - oranges})`;
+}
+
+for (const k of [1, 3, 5, 15]) {
+  console.log(`K=${k}: ${knn([12.0, 6.2], k)}`);
+}
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+12 = "The last orange is the stray one (12.2; 6.4), in the middle of the grapefruits. The new fruit lands right next to it."
+23 = "Sorting everything is O(n log n). Ch. 3 does better."
+29 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
+```
+
 # The ruler decides who is a neighbor
 
 - The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
@@ -589,6 +636,60 @@ norm: grapefruit (1x4)
 ```notes
 45 = "Min and max come from history; the query uses the same ruler."
 60 = "Only the unit changed, and the answer flipped."
+```
+
+```typescript name=scale.ts
+// [size cm, redness 0-10, 1 = orange]
+type Row = [cm: number, redness: number, orange: 0 | 1];
+const known: Row[] = [
+  [9.7, 4.9, 1], [9.8, 5.4, 1], [10.8, 3.5, 1],
+  [6.6, 4.0, 1], [7.3, 4.7, 1], [6.3, 3.8, 1],
+  [7.5, 6.0, 1], [5.6, 5.0, 1], [6.2, 4.5, 1],
+  [9.1, 2.2, 1], [7.3, 3.5, 1], [9.0, 3.4, 1],
+  [9.7, 4.4, 1], [9.7, 2.6, 1], [10.2, 8.9, 0],
+  [12.7, 4.8, 0], [13.4, 5.6, 0], [13.2, 5.6, 0],
+  [13.5, 8.1, 0], [12.2, 6.8, 0], [14.9, 7.7, 0],
+  [12.9, 7.0, 0], [11.7, 7.3, 0], [12.8, 6.6, 0],
+  [12.4, 6.3, 0], [10.3, 6.9, 0], [12.7, 6.2, 0],
+  [13.9, 7.3, 0], [12.2, 6.4, 1], [8.6, 4.6, 0],
+];
+
+type Ruler = (x: number) => number;
+
+function knn(q: [number, number], k: number, fx: Ruler, fy: Ruler) {
+  const dist = (r: Row) =>
+    Math.hypot(fx(r[0]) - fx(q[0]), fy(r[1]) - fy(q[1]));
+  const oranges = known
+    .toSorted((a, b) => dist(a) - dist(b))
+    .slice(0, k)
+    .reduce((sum, r) => sum + r[2], 0);
+  const vote = oranges > k - oranges ? "orange" : "grapefruit";
+  return `${vote} (${oranges}x${k - oranges})`;
+}
+
+function minMax(column: 0 | 1): Ruler {
+  const values = known.map((r) => r[column]);
+  const low = Math.min(...values);
+  const range = Math.max(...values) - low;
+  return (x) => (x - low) / range;
+}
+
+const fruit: [number, number] = [9.0, 8.0];
+const same: Ruler = (x) => x;
+console.log("cm:  ", knn(fruit, 5, same, same));
+console.log("mm:  ", knn(fruit, 5, (x) => x * 10, same));
+console.log("norm:", knn(fruit, 5, minMax(0), minMax(1)));
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+30 = "Min and max come from history; the query uses the same ruler."
+39 = "Only the unit changed, and the answer flipped."
 ```
 
 ## incidente-similares.log
@@ -932,6 +1033,78 @@ votes: 4 orange x 1 grapefruit
 61 = "Leaves from the farthest to the nearest: it is the max-heap order."
 ```
 
+```typescript name=neighbors-heap.ts
+type Fruit = { cm: number; redness: number; kind: "orange" | "grapefruit" };
+
+// squared distance to the mystery fruit (10.4; 5.4)
+const d2 = (f: Fruit) => (f.cm - 10.4) ** 2 + (f.redness - 5.4) ** 2;
+
+// max-heap in an array: a parent is never nearer than its children
+const heap: Fruit[] = [];
+const farther = (i: number, j: number) => d2(heap[i]!) > d2(heap[j]!);
+const swap = (i: number, j: number) => {
+  [heap[i], heap[j]] = [heap[j]!, heap[i]!];
+};
+
+function offer(fruit: Fruit): void {
+  let i = heap.push(fruit) - 1;
+  for (let up = (i - 1) >> 1; i > 0 && farther(i, up); up = (i - 1) >> 1) {
+    swap(i, up);
+    i = up;
+  }
+}
+
+function poll(): Fruit {
+  swap(0, heap.length - 1);
+  const top = heap.pop()!;
+  for (let i = 0, next = 0; ; i = next) {
+    for (const child of [2 * i + 1, 2 * i + 2]) {
+      if (child < heap.length && farther(child, next)) next = child;
+    }
+    if (next === i) return top;
+    swap(i, next);
+  }
+}
+
+const known: Fruit[] = [
+  { cm: 9.8, redness: 5.4, kind: "orange" },
+  { cm: 12.7, redness: 6.2, kind: "grapefruit" },
+  { cm: 9.7, redness: 4.9, kind: "orange" },
+  { cm: 9.7, redness: 4.4, kind: "orange" },
+  { cm: 10.3, redness: 6.9, kind: "grapefruit" },
+  { cm: 10.8, redness: 3.5, kind: "orange" },
+];
+const k = 5;
+for (const fruit of known) {
+  offer(fruit);
+  if (heap.length > k) poll(); // the farthest leaves
+}
+
+let oranges = 0;
+while (heap.length > 0) {
+  const fruit = poll();
+  if (fruit.kind === "orange") oranges++;
+  const distance = Math.sqrt(d2(fruit)).toFixed(2);
+  console.log(`${fruit.kind} at ${distance}`);
+}
+console.log(`votes: ${oranges} orange x ${k - oranges} grapefruit`);
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 1.22
+orange at 0.86
+orange at 0.60
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+4 = "No Math.sqrt: if a < b, √a < √b. The root only comes in to print."
+7 = "JavaScript has no built-in priority queue, so offer and poll are written here. heap[0] is the farthest."
+48 = "Leaves from the farthest to the nearest: it is the max-heap order."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1162,6 +1335,46 @@ d=1000 far/near = 1.13
 22 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
 ```
 
+```typescript name=dimensions.ts
+// same seed, same points on every run
+function generator(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 48271) % 2147483647;
+    return state / 2147483647;
+  };
+}
+
+function dist(a: number[], b: number[]): number {
+  return Math.sqrt(a.reduce((sum, x, i) => sum + (x - b[i]!) ** 2, 0));
+}
+
+// 1,000 pseudorandom points and a query
+function ratio(d: number): number {
+  const random = generator(2024);
+  const point = () => Array.from({ length: d }, random);
+  const query = point();
+  const all = Array.from({ length: 1000 }, () => dist(query, point()));
+  return Math.max(...all) / Math.min(...all);
+}
+
+for (const d of [2, 10, 100, 1000]) {
+  const value = ratio(d).toFixed(2);
+  console.log(`d=${String(d).padEnd(4)} far/near = ${value}`);
+}
+```
+
+```output
+d=2    far/near = 49.04
+d=10   far/near = 3.73
+d=100  far/near = 1.40
+d=1000 far/near = 1.12
+```
+
+```notes
+20 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
+```
+
 # Going deeper: millions of vectors
 
 - With tens of millions of vectors, brute force O(n·d) blows the latency; an ANN index looks at only a fraction and trades a little recall for speed.
@@ -1372,6 +1585,39 @@ doc2: |q-d|²=0.3834  2-2cos=0.3834
 
 ```notes
 38 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```typescript name=unit-vectors.ts
+type Vector = number[];
+
+const dot = (a: Vector, b: Vector) =>
+  a.reduce((sum, x, i) => sum + x * b[i]!, 0);
+
+// vector divided by its own length: |v| = 1
+function unit(...v: Vector): Vector {
+  const length = Math.hypot(...v);
+  return v.map((x) => x / length);
+}
+
+const query = unit(3, 4, 0);
+const docs = [unit(4, 3, 0), unit(0, 1, 1), unit(1, 1, 1)];
+
+for (const [i, doc] of docs.entries()) {
+  const d2 = query.reduce((sum, q, j) => sum + (q - doc[j]!) ** 2, 0);
+  const other = 2 - 2 * dot(query, doc);
+  const [left, right] = [d2, other].map((x) => x.toFixed(4));
+  console.log(`doc${i}: |q-d|²=${left}  2-2cos=${right}`);
+}
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+17 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

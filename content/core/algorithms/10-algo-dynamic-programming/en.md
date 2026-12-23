@@ -266,6 +266,57 @@ total: R$ 3500
 36 = "Changed from the one above? Then the item went in: subtract the weight and climb."
 ```
 
+```typescript name=knapsack.ts
+type Item = { name: string; kg: number; value: number };
+
+const items: Item[] = [
+  { name: "Guitar", kg: 1, value: 1500 },
+  { name: "Radio", kg: 4, value: 3000 },
+  { name: "Laptop", kg: 3, value: 2000 },
+];
+const capacity = 4;
+
+// row 0 and column 0 stay zero
+const table = [new Array<number>(capacity + 1).fill(0)];
+for (const { name, kg, value } of items) {
+  const above = table[table.length - 1];
+  const row = above.map((without, w) => {
+    if (kg > w) return without; // (A) without the item
+    // (B) item + best of the leftover
+    return Math.max(without, value + above[w - kg]);
+  });
+  table.push(row);
+  const cells = row.slice(1).map((cell) => String(cell).padStart(6));
+  console.log(name.padEnd(9) + cells.join(""));
+}
+
+// way back: changed? the item went in
+let w = capacity;
+for (let i = items.length; i > 0; i--) {
+  if (table[i][w] !== table[i - 1][w]) {
+    console.log("take", items[i - 1].name);
+    w -= items[i - 1].kg;
+  }
+}
+console.log(`total: R$ ${table[items.length][capacity]}`);
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+1 = "Only types: erased before running."
+15 = "Without the item: the row above."
+17 = "`above` has not used this item yet."
+27 = "Changed? The item went in."
+```
+
 ```panel
 kind = "table"
 title = "The recipe applied to the knapsack"
@@ -534,6 +585,56 @@ hish x fish  subseq=3 substring=3 edit=1
 36 = "Edit: pays 1, keeps the cheapest operation."
 ```
 
+```typescript name=words.ts
+const grid = (rows: number, cols: number): number[][] =>
+  Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
+
+function compare(a: string, b: string): void {
+  const [m, n] = [a.length, b.length];
+  const seq = grid(m + 1, n + 1);
+  const sub = grid(m + 1, n + 1);
+  const ed = grid(m + 1, n + 1);
+  for (let i = 0; i <= m; i++) ed[i][0] = i;
+  for (let j = 0; j <= n; j++) ed[0][j] = j;
+
+  let longest = 0;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const diag = ed[i - 1][j - 1];
+      if (a[i - 1] === b[j - 1]) {
+        seq[i][j] = seq[i - 1][j - 1] + 1;
+        sub[i][j] = sub[i - 1][j - 1] + 1;
+        ed[i][j] = diag;
+      } else {
+        seq[i][j] = Math.max(seq[i - 1][j], seq[i][j - 1]);
+        sub[i][j] = 0;
+        ed[i][j] = 1 + Math.min(diag, ed[i - 1][j], ed[i][j - 1]);
+      }
+      longest = Math.max(longest, sub[i][j]);
+    }
+  }
+  console.log(`${a} × ${b}  subseq=${seq[m][n]}` +
+    ` substring=${longest} edit=${ed[m][n]}`);
+}
+
+compare("fosh", "fish");
+compare("fosh", "fort");
+compare("hish", "fish");
+```
+
+```output
+fosh × fish  subseq=3 substring=2 edit=1
+fosh × fort  subseq=2 substring=2 edit=2
+hish × fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+9 = "Emptying a prefix: i removals."
+21 = "Subsequence keeps its best."
+22 = "Substring resets."
+23 = "Edit pays 1."
+```
+
 ```panel
 kind = "list"
 title = "In the backend"
@@ -773,6 +874,45 @@ table cells: 16004
 22 = "Each item is one stack level: the goroutine stack grows as needed, up to 1 GB by default on 64-bit."
 ```
 
+```typescript name=knapsack-memo.ts
+const WEIGHTS = [1000, 4000, 3000]; // g
+const VALUES = [1500, 3000, 2000];
+const memo = new Map<string, number>();
+
+// best value with the first i items in w
+function best(i: number, w: number): number {
+  if (i === 0 || w === 0) return 0; // edge
+  const key = `${i},${w}`; // text: two equal arrays are two keys
+  const saved = memo.get(key);
+  if (saved !== undefined) return saved;
+  const weight = WEIGHTS[i - 1];
+  let result = best(i - 1, w); // (A)
+  if (weight <= w) {
+    result = Math.max(result, VALUES[i - 1] + best(i - 1, w - weight));
+  }
+  memo.set(key, result);
+  return result;
+}
+
+const capacity = 4000;
+console.log(`best: R$ ${best(WEIGHTS.length, capacity)}`);
+console.log(`states computed: ${memo.size}`);
+const cells = (WEIGHTS.length + 1) * (capacity + 1);
+console.log(`table cells: ${cells.toLocaleString("en-US")}`);
+```
+
+```output
+best: R$ 3500
+states computed: 5
+table cells: 16,004
+```
+
+```notes
+1 = "In grams: 4,001 columns per row."
+10 = "A stored 0 counts too."
+12 = "One stack level per item: thousands raise `RangeError`."
+```
+
 # When the table does not fit
 
 - Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
@@ -986,6 +1126,40 @@ best: R$ 3500
 20 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
 23 = "Back to front, like the single row of ch. 3: each item goes in once."
 33 = "The answer: the largest v with minWeight[v] <= capacity."
+```
+
+```typescript name=knapsack-by-value.ts
+// weights in mg, values in hundreds of R$
+const weights = [1_000_000, 4_000_000, 3_000_000];
+const values = [15, 30, 20];
+const capacity = 4_000_000;
+const total = values.reduce((sum, value) => sum + value, 0);
+
+// minWeight[v]: smallest weight that adds up to value v
+const minWeight = new Array<number>(total + 1).fill(Infinity);
+minWeight[0] = 0;
+values.forEach((value, item) => {
+  for (let v = total; v >= value; v--) {
+    const taken = minWeight[v - value] + weights[item];
+    minWeight[v] = Math.min(minWeight[v], taken);
+  }
+});
+
+const best = minWeight.findLastIndex((weight) => weight <= capacity);
+const format = (n: number) => n.toLocaleString("en-US");
+console.log(`columns: ${format(total + 1)} instead of ${format(capacity + 1)}`);
+console.log(`best: R$ ${best * 100}`);
+```
+
+```output
+columns: 66 instead of 4,000,001
+best: R$ 3500
+```
+
+```notes
+9 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
+11 = "Back to front, like the single row of ch. 3: each item goes in once."
+17 = "The answer: the largest v with minWeight[v] <= capacity."
 ```
 
 ## ideia.md

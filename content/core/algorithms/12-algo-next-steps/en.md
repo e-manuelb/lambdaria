@@ -288,6 +288,56 @@ sorted slice, first > 5: 6
 48 = "Fast search; insert is O(n)."
 ```
 
+```typescript name=tree.ts
+type Branch = { key: number; left?: Branch; right?: Branch };
+
+// "larger or smaller?" until an empty branch
+function insert(node: Branch | undefined, key: number): Branch {
+  if (!node) return { key }; // left: smaller, right: larger
+  if (key < node.key) node.left = insert(node.left, key);
+  else if (key > node.key) node.right = insert(node.right, key);
+  return node;
+}
+
+// height = most questions in one search
+function height(node?: Branch): number {
+  if (!node) return 0;
+  return 1 + Math.max(height(node.left), height(node.right));
+}
+
+const orders = [
+  [1, 2, 3, 4, 5, 6, 7],
+  [4, 2, 6, 1, 3, 5, 7],
+];
+for (const order of orders) {
+  let root: Branch | undefined;
+  for (const key of order) root = insert(root, key);
+  console.log(`${order.join(" ")} -> height ${height(root)}`);
+}
+
+// no balanced tree built into JS: sorted array + halving
+const keys = orders[1]!.toSorted((a, b) => a - b);
+let low = 0;
+let high = keys.length;
+while (low < high) {
+  const mid = (low + high) >>> 1;
+  if (keys[mid]! <= 5) low = mid + 1;
+  else high = mid;
+}
+console.log(`sorted array, first > 5: ${keys[low]}`);
+```
+
+```output
+1 2 3 4 5 6 7 -> height 7
+4 2 6 1 3 5 7 -> height 3
+sorted array, first > 5: 6
+```
+
+```notes
+21 = "The same 7 numbers, only the order changes."
+28 = "A sorted array is searched by halves, but inserting in the middle is O(n)."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -543,6 +593,46 @@ hi go: none
 ```notes
 27 = "Keeps only what is in both sets: it is the AND of the search."
 44 = "Sorted only so the output comes out in order: ranging over a map has a random order."
+```
+
+```typescript name=index.ts
+// word → pages where it appears
+const index = new Map<string, Set<string>>();
+
+function addPage(page: string, text: string): void {
+  for (const word of text.split(" ")) {
+    const pages = index.get(word) ?? new Set<string>();
+    index.set(word, pages.add(page));
+  }
+}
+
+// AND search: only pages with all the words
+function search(query: string): Set<string> {
+  return query
+    .split(" ")
+    .map((word) => index.get(word) ?? new Set<string>())
+    .reduce((found, pages) => found.intersection(pages));
+}
+
+addPage("A", "hi all well over there");
+addPage("B", "hi this is adit");
+addPage("C", "there we go");
+for (const query of ["hi", "hi adit", "hi go"]) {
+  const pages = search(query);
+  const found = [...pages].join(", ");
+  console.log(`${query}: ${found || "none"}`);
+}
+```
+
+```output
+hi: A, B
+hi adit: B
+hi go: none
+```
+
+```notes
+7 = "A Set keeps insertion order, so the pages come out as they were indexed."
+16 = "Keeps only what is in both sets: it is the AND of the search."
 ```
 
 # Certainty or memory: Bloom filter
@@ -897,6 +987,66 @@ memory: 16 bytes, for 1 or 1 million
 61 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
 ```
 
+```typescript name=bloom.ts
+const M = 128; // lamps (bits)
+const K = 3; // hash functions
+const lamps = new Uint32Array(M / 32); // 32 lamps per slot
+
+function hash(s: string, h: number): number { // FNV-1a
+  for (let i = 0; i < s.length; i++)
+    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); // mixing
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function positions(s: string): number[] {
+  const h1 = hash(s, 0x811c9dc5);
+  const h2 = (hash(s, 0x9747b28c) | 1) >>> 0;
+  return Array.from(
+    { length: K },
+    (_, i) => ((h1 + Math.imul(i, h2)) >>> 0) % M,
+  );
+}
+
+function store(s: string): void {
+  for (const p of positions(s)) lamps[p >>> 5]! |= 1 << (p & 31);
+}
+
+function mightContain(s: string): boolean {
+  // one unlit lamp stops every(): definitely not
+  return positions(s).every((p) => lamps[p >>> 5]! & (1 << (p & 31)));
+}
+
+const word = "example.org";
+console.log(`lamps [${positions(word).join(", ")}]`);
+store(word);
+const found = mightContain("example.com");
+console.log(`example.com: ${found ? "probably yes" : "definitely not"}`);
+for (let i = 1; i <= 49; i++) store(`site${i}.example`);
+let falses = 0;
+for (let i = 0; i < 1000; i++)
+  if (mightContain(`test${i}.example`)) falses++;
+const formula = (1 - Math.exp((-K * 50) / M)) ** K;
+console.log(`false alarm measured: ${(falses / 10).toFixed(1)}%`);
+console.log(`false alarm by formula: ${(formula * 100).toFixed(1)}%`);
+console.log(`memory: ${lamps.byteLength} bytes, for 1 or 1 million`);
+```
+
+```output
+lamps [35, 26, 17]
+example.com: definitely not
+false alarm measured: 33.6%
+false alarm by formula: 32.9%
+memory: 16 bytes, for 1 or 1 million
+```
+
+```notes
+15 = "Two hashes generate the k: h1 + i·h2."
+28 = "One unlit is enough to be sure."
+40 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1198,6 +1348,56 @@ ana's login: true
 39 = "The comparison takes the same time wherever the first difference is."
 ```
 
+```typescript name=passwords.ts
+import {
+  createHash,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
+// slow on purpose; the random salt is kept next to the hash
+function register(password: string) {
+  const salt = randomBytes(16);
+  return { salt, key: scryptSync(password, salt, 32, { N: 2 ** 14 }) };
+}
+
+type Account = ReturnType<typeof register>;
+
+function check(password: string, { salt, key }: Account): boolean {
+  const typed = scryptSync(password, salt, 32, { N: 2 ** 14 });
+  return timingSafeEqual(typed, key);
+}
+
+const password = "orange123"; // ana and bia
+console.log(`SHA ana: ${sha256(password)}`);
+console.log(`SHA bia: ${sha256(password)}`);
+
+const ana = register(password);
+const bia = register(password);
+console.log("slow: scrypt, N=2^14...");
+console.log(`ana equals bia? ${ana.key.equals(bia.key)}`);
+console.log(`ana's login: ${check(password, ana)}`);
+```
+
+```output
+SHA ana: b3c1dff0ef0e8461
+SHA bia: b3c1dff0ef0e8461
+slow: scrypt, N=2^14...
+ana equals bia? false
+ana's login: true
+```
+
+```notes
+9 = "Only the first 8 bytes, in hexadecimal, to fit on screen."
+14 = "The random salt is stored next to the key, so check can redo the math."
+15 = "N sets the CPU and memory cost: doubling it doubles the attacker's time, and yours."
+```
+
 # Deeper: what the interviewer digs into
 
 - The red-black tree guarantees the longest path is at most double the shortest: height up to ~2 log n, still O(log n).
@@ -1400,6 +1600,46 @@ with triple the items: 44%
 9 = "In practice, a ready-made Bloom filter module does this math."
 22 = "The ideal k is ~0.7 × bits per item."
 28 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
+```
+
+```typescript name=sizing.ts
+function bits(items: number, error: number): number {
+  return (-items * Math.log(error)) / Math.LN2 ** 2;
+}
+
+// right-aligned number with fixed decimals
+function column(value: number, width: number, places: number): string {
+  return value.toFixed(places).padStart(width);
+}
+
+const items = 100_000_000; // expected
+for (const error of [0.1, 0.01, 0.001]) {
+  const m = bits(items, error);
+  const k = Math.round((m / items) * Math.LN2);
+  console.log(
+    `${column(error * 100, 4, 1)}%: ${column(m / items, 4, 1)} bits/item, ` +
+      `k=${column(k, 2, 0)}, ${column(m / 8 / 1e6, 3, 0)} MB`,
+  );
+}
+
+// planned for 1%, but triple arrived
+const m = bits(items, 0.01);
+const k = 7;
+const rate = (1 - Math.exp((-k * 3 * items) / m)) ** k;
+console.log(`with triple the items: ${(rate * 100).toFixed(0)}%`);
+```
+
+```output
+10.0%:  4.8 bits/item, k= 3,  60 MB
+ 1.0%:  9.6 bits/item, k= 7, 120 MB
+ 0.1%: 14.4 bits/item, k=10, 180 MB
+with triple the items: 44%
+```
+
+```notes
+1 = "In practice, a ready-made Bloom filter package does this math."
+13 = "The ideal k is ~0.7 × bits per item."
+23 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
 ```
 
 ## incidente-bloom.log
