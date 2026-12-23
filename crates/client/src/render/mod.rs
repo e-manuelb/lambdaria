@@ -25,6 +25,9 @@
 //!   as SVG and kept in a small cache.
 //! - `dais`: where the arena's boss and its sockets go on the dais (M4
 //!   Task 14).
+//! - `battle_stage`: the stage every battle is fought on (M4.6 Task 16A):
+//!   the arena's wall, a brick floor and the two sides, for the boss
+//!   battle, the group battle and the code review duel.
 //! - `boss`: the boss figures of the battle screen (M3 Task 19), drawn
 //!   pixel by pixel in their island's palette, every pose and frame.
 //! - `worldmap`: the world map of the dock panel (M4 Task 11): the real
@@ -32,8 +35,9 @@
 //!   data by `tools/worldmap/bake.mjs`), each track's biome, the island
 //!   states, links, routes, markers and where the banners go.
 //!
-//! Every module but `cache`, `bubbles` and `topdown::cache` is free of
-//! browser APIs, so its tests run on the host with `cargo test`.
+//! Every module but `cache`, `bubbles`, `topdown::cache` and
+//! `battle_stage::painter` is free of browser APIs, so its tests run on
+//! the host with `cargo test`.
 
 // Book ch. 7 (modules): `render/mod.rs` is the `render` module; each line
 // below loads a file from `render/`. `pub` lets `scene.rs` use them.
@@ -41,6 +45,11 @@
 // their lines here (`iso`, `depth`, `solid`, `tiles`, `props`, `sprite`,
 // `minimap`): a module the tree no longer declares is no longer compiled,
 // and every `use` path into it had to go or point elsewhere.
+// No screen shows the stage yet: Task 16B of M4.6 puts it in the battle.
+// `expect` complains when nothing is unused any more, so this line leaves
+// then. Debug builds show it in `?bossSheet&stage`.
+#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
+pub mod battle_stage;
 pub mod boss;
 pub mod bubble_layout;
 pub mod bubbles;
