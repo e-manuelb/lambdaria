@@ -422,7 +422,7 @@ steps = [
 
 {{quiz:c4-trap-1}}
 
-## incidente-relogio.log
+## incidente-intermitente.log
 
 {{quiz:c4-incident-1}}
 

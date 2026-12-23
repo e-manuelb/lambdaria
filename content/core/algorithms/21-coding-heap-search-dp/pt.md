@@ -17,7 +17,7 @@ desc = "Heap de máximo com a metade de baixo e de mínimo com a de cima, equili
 
 [techniques.infinity-plus-one]
 name = "Infinito = valor + 1"
-desc = "No Coin Change, marque o impossível com valor + 1, não o maior inteiro, que estoura ao somar 1."
+desc = "No Coin Change, marque o impossível com valor + 1: nenhuma resposta real chega lá, e somar 1 a ele é seguro."
 +++
 
 # Heap de tamanho k: o pior dos melhores
@@ -879,7 +879,7 @@ menor v = 4
 - Numa DP nunca vista: recursão ingênua em voz alta, aponto os subproblemas repetidos, guardo (memo) e, se ajudar, viro tabela de baixo para cima.
 - Quatro perguntas montam a tabela: o que dp[i] significa numa frase, de onde ele sai, qual é a base e em que ordem preencher. Custo = estados × transição.
 - Guloso não serve no troco: moedas 1, 3, 4 e valor 6, o guloso dá 4 + 1 + 1, a DP acha 3 + 3, porque tenta cada moeda como a última.
-- "Impossível" é valor + 1, não o maior inteiro: somar 1 a ele dá a volta para negativo.
+- "Impossível" é valor + 1: nenhuma resposta real chega lá, e somar 1 é seguro, ao contrário do maior inteiro de tamanho fixo.
 - Se cada valor depende só dos dois anteriores, duas variáveis bastam: O(1) de memória.
 
 ## ideia.md

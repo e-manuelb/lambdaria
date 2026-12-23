@@ -1313,7 +1313,7 @@ with cycle: [0 3], 2 of 4
 30 = "Fewer than n elements: a cycle is left."
 ```
 
-## incidente-beans.log
+## incidente-ciclo.log
 
 {{quiz:c3-incident-1}}
 
