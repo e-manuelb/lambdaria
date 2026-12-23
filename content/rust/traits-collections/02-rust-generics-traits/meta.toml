@@ -34,7 +34,7 @@ lang = "rust"
 command = "cargo run --bin ultimo_de"
 
 [[chapters.files]]
-name = "incidente-porta-estoura.log"
+name = "incidente-temperatura.log"
 role = "incident"
 lang = "log"
 slot = "c1-incident-1"
