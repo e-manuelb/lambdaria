@@ -452,7 +452,6 @@ fun main() {
         Socket().use { it.connect(target, 2000) } // connect timeout
     } catch (e: ConnectException) {
         println("down: ${e.javaClass.simpleName}")
-        println("msg: ${e.message}")
     }
 }
 ```
@@ -460,7 +459,6 @@ fun main() {
 ```output
 up: connected
 down: ConnectException
-msg: Connection refused
 ```
 
 ```notes

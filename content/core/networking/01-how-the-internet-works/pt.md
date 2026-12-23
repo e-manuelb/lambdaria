@@ -452,7 +452,6 @@ fun main() {
         Socket().use { it.connect(alvo, 2000) } // connect timeout
     } catch (e: ConnectException) {
         println("fora do ar: ${e.javaClass.simpleName}")
-        println("msg: ${e.message}")
     }
 }
 ```
@@ -460,7 +459,6 @@ fun main() {
 ```output
 no ar: conectou
 fora do ar: ConnectException
-msg: Connection refused
 ```
 
 ```notes
