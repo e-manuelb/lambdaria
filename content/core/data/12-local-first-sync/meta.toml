@@ -25,7 +25,7 @@ lang = "java"
 command = "java Outbox.java"
 
 [[chapters.files]]
-name = "incidente-fila-sumiu.log"
+name = "incidente-tela-parada.log"
 role = "incident"
 lang = "log"
 slot = "c1-incident-1"

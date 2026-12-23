@@ -34,7 +34,7 @@ desc = "Keep rules that span all copies, such as limits and permissions, on the 
 
 ```md
 # Your own book first
-- A read cache only speeds up reads. A local-first copy also **accepts writes**, even offline.
+- A read cache helps with reading. A local-first copy also **accepts writes**, even offline.
 - The screen reads from the local database, such as SQLite or IndexedDB, so it never waits for a round trip.
 - A **sync engine** runs apart from the screen: it sends local changes and fetches the others'.
 - It pays off most where people edit often and the signal is poor.
@@ -92,7 +92,7 @@ online:  screen=[milk, eggs] server=[milk, eggs]
 16 = "Forget a change only after the server has taken it."
 ```
 
-## incidente-fila-sumiu.log
+## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
 

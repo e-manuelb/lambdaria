@@ -34,7 +34,7 @@ desc = "Mantenha no servidor as regras que abrangem todas as cópias, como limit
 
 ```md
 # Primeiro o seu caderno
-- Um cache de leitura só acelera leituras. A cópia local-first também **aceita escritas**, até offline.
+- Um cache de leitura ajuda a ler. A cópia local-first também **aceita escritas**, até offline.
 - A tela lê do banco local, como SQLite ou IndexedDB, e por isso não espera ida e volta na rede.
 - O **motor de sincronização** roda à parte da tela: envia as mudanças locais e busca as dos outros.
 - Compensa mais onde se edita muito e o sinal é ruim.
@@ -92,7 +92,7 @@ online:  tela=[leite, ovos] servidor=[leite, ovos]
 16 = "Esqueça a mudança só depois que o servidor a recebeu."
 ```
 
-## incidente-fila-sumiu.log
+## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
 
