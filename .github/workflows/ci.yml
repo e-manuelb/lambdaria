@@ -97,6 +97,10 @@ jobs:
       - name: Test the deploy settings check
         run: .github/scripts/deploy-settings-test.sh
 
+      # The image cleanup of deploy-staging, with a fake `docker`.
+      - name: Test the image cleanup
+        run: .github/scripts/image-cleanup-test.sh
+
       # Every service of the staging stack rotates its logs; only
       # `docker compose config`, so no image is pulled or started.
       - name: Check the staging log limits

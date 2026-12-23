@@ -1,6 +1,6 @@
 //! Chat messages in the database (ADR 025): storing one before its room
-//! hears it, the new-account wait and its lesson half, and deleting messages (and reports,
-//! ADR 027) after 30 days.
+//! hears it, and the new-account wait and its lesson half. `retention.rs`
+//! deletes the old ones.
 //!
 //! The connection task calls these, never the room: a room must not await
 //! (ADR 010), so the connection stores the message and only then hands it
@@ -13,12 +13,6 @@ use lambdaria_shared::protocol::{RoomKind, RoomName};
 use sqlx::{AssertSqlSafe, PgPool};
 
 use crate::moderation::sanctions::MAY_WRITE_SQL;
-
-/// How long a chat message, and a report, is kept (spec 9).
-pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-
-/// How often the purge runs.
-pub const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// A message once it is stored: its row id and when it was stored (unix
 /// seconds), as `Said` carries them.
@@ -129,69 +123,6 @@ pub(crate) async fn needs_lesson(pool: &PgPool, account: i64) -> Result<bool, sq
     .fetch_one(pool)
     .await?;
     Ok(needs)
-}
-
-/// What one purge deleted.
-// Book ch. 5 (structs): two counts with names, rather than a tuple whose
-// order a caller would have to remember.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Purged {
-    pub messages: u64,
-    pub reports: u64,
-}
-
-/// Deletes the messages and the reports (ADR 027) older than `retention`
-/// and returns how many of each. A report's context copy goes with it. A
-/// held report stays until the owner releases it (ADR 054).
-pub async fn purge(pool: &PgPool, retention: Duration) -> Result<Purged, sqlx::Error> {
-    let secs = retention.as_secs_f64();
-    let messages =
-        sqlx::query("DELETE FROM messages WHERE created_at < now() - make_interval(secs => $1)")
-            .bind(secs)
-            .execute(pool)
-            .await?;
-    // Locked by id first, as `privacy::delete` does. A plain `DELETE` locks
-    // the rows as it finds them: with two reports about one account, each
-    // side could have one of them and wait for the other.
-    let reports = sqlx::query(
-        "WITH old AS MATERIALIZED (
-             SELECT id FROM reports
-             WHERE created_at < now() - make_interval(secs => $1) AND held_at IS NULL
-             ORDER BY id FOR UPDATE)
-         DELETE FROM reports WHERE id IN (SELECT id FROM old)",
-    )
-    .bind(secs)
-    .execute(pool)
-    .await?;
-    Ok(Purged {
-        messages: messages.rows_affected(),
-        reports: reports.rows_affected(),
-    })
-}
-
-/// Starts the purge: once at once, then every [`PURGE_EVERY`]. Runs only
-/// with a database; `main` starts it after the migrations.
-pub fn spawn_purge(pool: PgPool, retention: Duration) -> tokio::task::JoinHandle<()> {
-    // Book ch. 17 (async tasks): the purge runs as a task of its own, next
-    // to the connections and rooms, for as long as the server runs.
-    tokio::spawn(async move {
-        let mut every = tokio::time::interval(PURGE_EVERY);
-        // After a long pause (a suspended VM), run once, not once per
-        // missed hour.
-        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            // Book ch. 17 (.await): the task sleeps here until the next
-            // tick, using no thread meanwhile. The first tick is immediate.
-            every.tick().await;
-            match purge(&pool, retention).await {
-                // Counts only: no text, room or account.
-                Ok(Purged { messages, reports }) => {
-                    tracing::info!(messages, reports, "purged old chat messages and reports")
-                }
-                Err(error) => tracing::warn!("purging old chat messages failed: {error}"),
-            }
-        }
-    })
 }
 
 #[cfg(test)]

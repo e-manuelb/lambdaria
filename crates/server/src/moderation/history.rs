@@ -1,5 +1,6 @@
 //! The history of moderation actions (`mod_actions`): adding a row, and
-//! reading it a page at a time. No code changes or deletes a row.
+//! reading it a page at a time. No row is ever changed by hand; `retention.rs`
+//! deletes it after a year.
 
 use lambdaria_shared::moderation::{
     HistoryEntry, ModAction, ReportCategory, Role, SanctionKind, SanctionView,
