@@ -303,6 +303,53 @@ K=15: toranja (3x12)
 59 = "K=1 copiou a laranja perdida: sobreajuste. Com K=15, metade das frutas vota, inclusive as longe."
 ```
 
+```typescript name=vizinhos.ts
+type Tipo = "laranja" | "toranja";
+type Ponto = [cm: number, cor: number];
+type Fruta = { pos: Ponto; tipo: Tipo };
+
+const rotular = (tipo: Tipo, pontos: Ponto[]): Fruta[] =>
+  pontos.map((pos) => ({ pos, tipo }));
+
+const frutas: Fruta[] = [
+  ...rotular("laranja", [
+    [9.7, 4.9], [9.8, 5.4], [10.8, 3.5], [6.6, 4.0], [7.3, 4.7],
+    [6.3, 3.8], [7.5, 6.0], [5.6, 5.0], [6.2, 4.5], [9.1, 2.2],
+    [7.3, 3.5], [9.0, 3.4], [9.7, 4.4], [9.7, 2.6], [12.2, 6.4],
+  ]),
+  ...rotular("toranja", [
+    [10.2, 8.9], [12.7, 4.8], [13.4, 5.6], [13.2, 5.6], [13.5, 8.1],
+    [12.2, 6.8], [14.9, 7.7], [12.9, 7.0], [11.7, 7.3], [12.8, 6.6],
+    [12.4, 6.3], [10.3, 6.9], [12.7, 6.2], [13.9, 7.3], [8.6, 4.6],
+  ]),
+];
+
+function knn([cm, cor]: Ponto, k: number): string {
+  const dist = ({ pos }: Fruta) => Math.hypot(pos[0] - cm, pos[1] - cor);
+  const proximas = frutas.toSorted((a, b) => dist(a) - dist(b)).slice(0, k);
+  const laranjas = proximas.filter((f) => f.tipo === "laranja").length;
+  const voto: Tipo = laranjas > k - laranjas ? "laranja" : "toranja";
+  return `${voto} (${laranjas}x${k - laranjas})`;
+}
+
+for (const k of [1, 3, 5, 15]) {
+  console.log(`K=${k}: ${knn([12.0, 6.2], k)}`);
+}
+```
+
+```output
+K=1: laranja (1x0)
+K=3: toranja (1x2)
+K=5: toranja (1x4)
+K=15: toranja (3x12)
+```
+
+```notes
+12 = "A última laranja é a perdida (12,2; 6,4), no meio das toranjas. A fruta nova cai colada nela."
+23 = "Ordenar tudo é O(n log n). O cap. 3 faz melhor."
+29 = "K=1 copiou a laranja perdida: sobreajuste. Com K=15, metade das frutas vota, inclusive as longe."
+```
+
 # A régua decide quem é vizinho
 
 - A distância soma as diferenças, então a característica de faixa maior manda: trocar cm por mm muda o vizinho, se eu não normalizar.
@@ -589,6 +636,60 @@ norm: toranja (1x4)
 ```notes
 45 = "Min e max vêm do histórico; a consulta usa a mesma régua."
 60 = "Só a unidade mudou, e a resposta virou."
+```
+
+```typescript name=escala.ts
+// [tamanho cm, vermelhidao 0-10, 1 = laranja]
+type Linha = [cm: number, cor: number, laranja: 0 | 1];
+const conhecidas: Linha[] = [
+  [9.7, 4.9, 1], [9.8, 5.4, 1], [10.8, 3.5, 1],
+  [6.6, 4.0, 1], [7.3, 4.7, 1], [6.3, 3.8, 1],
+  [7.5, 6.0, 1], [5.6, 5.0, 1], [6.2, 4.5, 1],
+  [9.1, 2.2, 1], [7.3, 3.5, 1], [9.0, 3.4, 1],
+  [9.7, 4.4, 1], [9.7, 2.6, 1], [10.2, 8.9, 0],
+  [12.7, 4.8, 0], [13.4, 5.6, 0], [13.2, 5.6, 0],
+  [13.5, 8.1, 0], [12.2, 6.8, 0], [14.9, 7.7, 0],
+  [12.9, 7.0, 0], [11.7, 7.3, 0], [12.8, 6.6, 0],
+  [12.4, 6.3, 0], [10.3, 6.9, 0], [12.7, 6.2, 0],
+  [13.9, 7.3, 0], [12.2, 6.4, 1], [8.6, 4.6, 0],
+];
+
+type Regua = (x: number) => number;
+
+function knn(q: [number, number], k: number, fx: Regua, fy: Regua) {
+  const dist = (r: Linha) =>
+    Math.hypot(fx(r[0]) - fx(q[0]), fy(r[1]) - fy(q[1]));
+  const laranjas = conhecidas
+    .toSorted((a, b) => dist(a) - dist(b))
+    .slice(0, k)
+    .reduce((soma, r) => soma + r[2], 0);
+  const voto = laranjas > k - laranjas ? "laranja" : "toranja";
+  return `${voto} (${laranjas}x${k - laranjas})`;
+}
+
+function minMax(coluna: 0 | 1): Regua {
+  const valores = conhecidas.map((r) => r[coluna]);
+  const menor = Math.min(...valores);
+  const faixa = Math.max(...valores) - menor;
+  return (x) => (x - menor) / faixa;
+}
+
+const fruta: [number, number] = [9.0, 8.0];
+const igual: Regua = (x) => x;
+console.log("cm:  ", knn(fruta, 5, igual, igual));
+console.log("mm:  ", knn(fruta, 5, (x) => x * 10, igual));
+console.log("norm:", knn(fruta, 5, minMax(0), minMax(1)));
+```
+
+```output
+cm:   toranja (2x3)
+mm:   laranja (4x1)
+norm: toranja (1x4)
+```
+
+```notes
+30 = "Min e max vêm do histórico; a consulta usa a mesma régua."
+39 = "Só a unidade mudou, e a resposta virou."
 ```
 
 ## incidente-similares.log
@@ -932,6 +1033,78 @@ votos: 4 laranja x 1 toranja
 61 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
 ```
 
+```typescript name=vizinhos-heap.ts
+type Fruta = { cm: number; cor: number; tipo: "laranja" | "toranja" };
+
+// distancia ao quadrado ate a fruta misteriosa (10,4; 5,4)
+const d2 = (f: Fruta) => (f.cm - 10.4) ** 2 + (f.cor - 5.4) ** 2;
+
+// heap de maximo num array: o pai nunca esta mais perto que os filhos
+const heap: Fruta[] = [];
+const maisLonge = (i: number, j: number) => d2(heap[i]!) > d2(heap[j]!);
+const trocar = (i: number, j: number) => {
+  [heap[i], heap[j]] = [heap[j]!, heap[i]!];
+};
+
+function offer(fruta: Fruta): void {
+  let i = heap.push(fruta) - 1;
+  for (let pai = (i - 1) >> 1; i > 0 && maisLonge(i, pai); pai = (i - 1) >> 1) {
+    trocar(i, pai);
+    i = pai;
+  }
+}
+
+function poll(): Fruta {
+  trocar(0, heap.length - 1);
+  const topo = heap.pop()!;
+  for (let i = 0, prox = 0; ; i = prox) {
+    for (const filho of [2 * i + 1, 2 * i + 2]) {
+      if (filho < heap.length && maisLonge(filho, prox)) prox = filho;
+    }
+    if (prox === i) return topo;
+    trocar(i, prox);
+  }
+}
+
+const conhecidas: Fruta[] = [
+  { cm: 9.8, cor: 5.4, tipo: "laranja" },
+  { cm: 12.7, cor: 6.2, tipo: "toranja" },
+  { cm: 9.7, cor: 4.9, tipo: "laranja" },
+  { cm: 9.7, cor: 4.4, tipo: "laranja" },
+  { cm: 10.3, cor: 6.9, tipo: "toranja" },
+  { cm: 10.8, cor: 3.5, tipo: "laranja" },
+];
+const k = 5;
+for (const fruta of conhecidas) {
+  offer(fruta);
+  if (heap.length > k) poll(); // sai a mais distante
+}
+
+let laranjas = 0;
+while (heap.length > 0) {
+  const fruta = poll();
+  if (fruta.tipo === "laranja") laranjas++;
+  const distancia = Math.sqrt(d2(fruta)).toFixed(2).replace(".", ",");
+  console.log(`${fruta.tipo} a ${distancia}`);
+}
+console.log(`votos: ${laranjas} laranja x ${k - laranjas} toranja`);
+```
+
+```output
+laranja a 1,94
+toranja a 1,50
+laranja a 1,22
+laranja a 0,86
+laranja a 0,60
+votos: 4 laranja x 1 toranja
+```
+
+```notes
+4 = "Sem Math.sqrt: se a < b, √a < √b. A raiz só entra para imprimir."
+7 = "O JavaScript não traz fila de prioridade, então offer e poll são escritos aqui. heap[0] é a mais distante."
+48 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1162,6 +1335,46 @@ d=1000 longe/perto = 1,13
 22 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
 ```
 
+```typescript name=dimensoes.ts
+// mesma semente, mesmos pontos em toda execucao
+function gerador(semente: number): () => number {
+  let estado = semente;
+  return () => {
+    estado = (estado * 48271) % 2147483647;
+    return estado / 2147483647;
+  };
+}
+
+function dist(a: number[], b: number[]): number {
+  return Math.sqrt(a.reduce((soma, x, i) => soma + (x - b[i]!) ** 2, 0));
+}
+
+// 1.000 pontos pseudoaleatorios e uma consulta
+function razao(d: number): number {
+  const sortear = gerador(2024);
+  const ponto = () => Array.from({ length: d }, sortear);
+  const consulta = ponto();
+  const todas = Array.from({ length: 1000 }, () => dist(consulta, ponto()));
+  return Math.max(...todas) / Math.min(...todas);
+}
+
+for (const d of [2, 10, 100, 1000]) {
+  const valor = razao(d).toFixed(2).replace(".", ",");
+  console.log(`d=${String(d).padEnd(4)} longe/perto = ${valor}`);
+}
+```
+
+```output
+d=2    longe/perto = 49,04
+d=10   longe/perto = 3,73
+d=100  longe/perto = 1,40
+d=1000 longe/perto = 1,12
+```
+
+```notes
+20 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
+```
+
 # Mais fundo: milhões de vetores
 
 - Com dezenas de milhões de vetores, a força bruta O(n·d) estoura a latência; um índice ANN olha só uma fração e troca um pouco de recall por velocidade.
@@ -1372,6 +1585,39 @@ doc2: |q-d|²=0,3834  2-2cos=0,3834
 
 ```notes
 38 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```typescript name=unitarios.ts
+type Vetor = number[];
+
+const dot = (a: Vetor, b: Vetor) =>
+  a.reduce((soma, x, i) => soma + x * b[i]!, 0);
+
+// vetor dividido pelo proprio tamanho: |v| = 1
+function unitario(...v: Vetor): Vetor {
+  const tamanho = Math.hypot(...v);
+  return v.map((x) => x / tamanho);
+}
+
+const consulta = unitario(3, 4, 0);
+const docs = [unitario(4, 3, 0), unitario(0, 1, 1), unitario(1, 1, 1)];
+
+for (const [i, doc] of docs.entries()) {
+  const d2 = consulta.reduce((soma, q, j) => soma + (q - doc[j]!) ** 2, 0);
+  const outra = 2 - 2 * dot(consulta, doc);
+  const [a, b] = [d2, outra].map((x) => x.toFixed(4).replace(".", ","));
+  console.log(`doc${i}: |q-d|²=${a}  2-2cos=${b}`);
+}
+```
+
+```output
+doc0: |q-d|²=0,0800  2-2cos=0,0800
+doc1: |q-d|²=0,8686  2-2cos=0,8686
+doc2: |q-d|²=0,3834  2-2cos=0,3834
+```
+
+```notes
+17 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

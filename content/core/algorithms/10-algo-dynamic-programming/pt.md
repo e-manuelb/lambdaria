@@ -266,6 +266,57 @@ total: R$ 3500
 36 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
 ```
 
+```typescript name=mochila.ts
+type Item = { nome: string; kg: number; valor: number };
+
+const itens: Item[] = [
+  { nome: "Violão", kg: 1, valor: 1500 },
+  { nome: "Rádio", kg: 4, valor: 3000 },
+  { nome: "Notebook", kg: 3, valor: 2000 },
+];
+const capacidade = 4;
+
+// linha 0 e coluna 0 ficam com zero
+const tabela = [new Array<number>(capacidade + 1).fill(0)];
+for (const { nome, kg, valor } of itens) {
+  const acima = tabela[tabela.length - 1];
+  const linha = acima.map((semItem, w) => {
+    if (kg > w) return semItem; // (A) sem o item
+    // (B) item + melhor da sobra
+    return Math.max(semItem, valor + acima[w - kg]);
+  });
+  tabela.push(linha);
+  const celulas = linha.slice(1).map((celula) => String(celula).padStart(6));
+  console.log(nome.padEnd(9) + celulas.join(""));
+}
+
+// caminho de volta: mudou? o item entrou
+let w = capacidade;
+for (let i = itens.length; i > 0; i--) {
+  if (tabela[i][w] !== tabela[i - 1][w]) {
+    console.log("leva", itens[i - 1].nome);
+    w -= itens[i - 1].kg;
+  }
+}
+console.log(`total: R$ ${tabela[itens.length][capacidade]}`);
+```
+
+```output
+Violão     1500  1500  1500  1500
+Rádio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violão
+total: R$ 3500
+```
+
+```notes
+1 = "Só tipos: apagados antes de rodar."
+15 = "Sem o item: a linha de cima."
+17 = "`acima` ainda não usou este item."
+27 = "Mudou? O item entrou."
+```
+
 ```panel
 kind = "table"
 title = "A receita aplicada à mochila"
@@ -534,6 +585,56 @@ hish x fish  subseq=3 substring=3 edicao=1
 36 = "Edição: paga 1 e fica com a operação mais barata."
 ```
 
+```typescript name=palavras.ts
+const grade = (linhas: number, colunas: number): number[][] =>
+  Array.from({ length: linhas }, () => new Array<number>(colunas).fill(0));
+
+function comparar(a: string, b: string): void {
+  const [m, n] = [a.length, b.length];
+  const seq = grade(m + 1, n + 1);
+  const sub = grade(m + 1, n + 1);
+  const ed = grade(m + 1, n + 1);
+  for (let i = 0; i <= m; i++) ed[i][0] = i;
+  for (let j = 0; j <= n; j++) ed[0][j] = j;
+
+  let maior = 0;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const diag = ed[i - 1][j - 1];
+      if (a[i - 1] === b[j - 1]) {
+        seq[i][j] = seq[i - 1][j - 1] + 1;
+        sub[i][j] = sub[i - 1][j - 1] + 1;
+        ed[i][j] = diag;
+      } else {
+        seq[i][j] = Math.max(seq[i - 1][j], seq[i][j - 1]);
+        sub[i][j] = 0;
+        ed[i][j] = 1 + Math.min(diag, ed[i - 1][j], ed[i][j - 1]);
+      }
+      maior = Math.max(maior, sub[i][j]);
+    }
+  }
+  console.log(`${a} × ${b}  subseq=${seq[m][n]}` +
+    ` substring=${maior} edicao=${ed[m][n]}`);
+}
+
+comparar("fosh", "fish");
+comparar("fosh", "fort");
+comparar("hish", "fish");
+```
+
+```output
+fosh × fish  subseq=3 substring=2 edicao=1
+fosh × fort  subseq=2 substring=2 edicao=2
+hish × fish  subseq=3 substring=3 edicao=1
+```
+
+```notes
+9 = "Esvaziar um prefixo: i remoções."
+21 = "A subsequência guarda o melhor."
+22 = "A substring zera."
+23 = "A edição paga 1."
+```
+
 ```panel
 kind = "list"
 title = "No backend"
@@ -773,6 +874,45 @@ celulas da tabela: 16004
 22 = "Cada item é um nível de pilha: a pilha da goroutine cresce conforme precisa, até 1 GB por padrão em 64 bits."
 ```
 
+```typescript name=mochila-memo.ts
+const PESOS = [1000, 4000, 3000]; // g
+const VALORES = [1500, 3000, 2000];
+const memo = new Map<string, number>();
+
+// melhor valor com os i primeiros itens em w
+function melhor(i: number, w: number): number {
+  if (i === 0 || w === 0) return 0; // borda
+  const chave = `${i},${w}`; // texto: dois arrays iguais são duas chaves
+  const anotado = memo.get(chave);
+  if (anotado !== undefined) return anotado;
+  const peso = PESOS[i - 1];
+  let r = melhor(i - 1, w); // (A)
+  if (peso <= w) {
+    r = Math.max(r, VALORES[i - 1] + melhor(i - 1, w - peso));
+  }
+  memo.set(chave, r);
+  return r;
+}
+
+const capacidade = 4000;
+console.log(`melhor: R$ ${melhor(PESOS.length, capacidade)}`);
+console.log(`estados calculados: ${memo.size}`);
+const celulas = (PESOS.length + 1) * (capacidade + 1);
+console.log(`células da tabela: ${celulas.toLocaleString("pt-BR")}`);
+```
+
+```output
+melhor: R$ 3500
+estados calculados: 5
+células da tabela: 16.004
+```
+
+```notes
+1 = "Em gramas: 4.001 colunas por linha."
+10 = "Um 0 guardado também vale."
+12 = "Um nível de pilha por item: milhares causam `RangeError`."
+```
+
 # Quando a tabela não cabe
 
 - Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
@@ -986,6 +1126,40 @@ melhor: R$ 3500
 20 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
 23 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
 33 = "A resposta: o maior v com minPeso[v] <= capacidade."
+```
+
+```typescript name=mochila-por-valor.ts
+// pesos em mg, valores em centenas de R$
+const pesos = [1_000_000, 4_000_000, 3_000_000];
+const valores = [15, 30, 20];
+const capacidade = 4_000_000;
+const total = valores.reduce((soma, valor) => soma + valor, 0);
+
+// minPeso[v]: menor peso que soma valor v
+const minPeso = new Array<number>(total + 1).fill(Infinity);
+minPeso[0] = 0;
+valores.forEach((valor, item) => {
+  for (let v = total; v >= valor; v--) {
+    const levando = minPeso[v - valor] + pesos[item];
+    minPeso[v] = Math.min(minPeso[v], levando);
+  }
+});
+
+const melhor = minPeso.findLastIndex((peso) => peso <= capacidade);
+const formatar = (n: number) => n.toLocaleString("pt-BR");
+console.log(`colunas: ${formatar(total + 1)} em vez de ${formatar(capacidade + 1)}`);
+console.log(`melhor: R$ ${melhor * 100}`);
+```
+
+```output
+colunas: 66 em vez de 4.000.001
+melhor: R$ 3500
+```
+
+```notes
+9 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+11 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+17 = "A resposta: o maior v com minPeso[v] <= capacidade."
 ```
 
 ## ideia.md

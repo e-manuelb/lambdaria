@@ -16,6 +16,7 @@ use lambdaria_shared::map::{Map, ObjectKind, Tile, TilePos};
 
 use super::TILE;
 use super::art::{Pixels, hash, pick};
+use super::island::wall_banner;
 use super::palette::*;
 use crate::render::rect::Rect;
 
@@ -515,10 +516,11 @@ fn bottom_door(map: &Map) -> Option<i32> {
         .map(|o| i32::from(o.origin.x))
 }
 
-/// The arena's stone walls (`drawStoneWalls` of the M4 reference): the
-/// geometry of the study room's walls, built of grey blocks.
-fn draw_stone_walls(px: &mut Pixels, map: &Map) {
-    let (w, h) = (i32::from(map.width()) * T, i32::from(map.height()) * T);
+/// The face of the arena's stone wall, `w` pixels long: two rows of grey
+/// blocks standing on local `y = 0`, with a banner over each tile that
+/// starts at an `x` of `banners`. The arena's room and the battle's stage
+/// (`battle_stage::room`) draw the same wall.
+pub fn stone_wall(px: &mut Pixels, w: i32, banners: &[i32]) {
     for x in (0..w).step_by(T as usize) {
         for (yy, upper) in [(-2 * T, true), (-T, false)] {
             px.rect(x, yy, T, T, island::WALL_STONE);
@@ -544,6 +546,22 @@ fn draw_stone_walls(px: &mut Pixels, map: &Map) {
             }
         }
     }
+    for &x in banners {
+        // As `objects::render` makes the arena's own banners: drawn on one
+        // tile, outlined, and lifted one tile onto the wall.
+        let mut banner = Pixels::new(T, TOP_WALL, (0, T));
+        wall_banner(&mut banner);
+        banner.outline(T, T);
+        px.draw(&banner, x, -T);
+    }
+}
+
+/// The arena's stone walls (`drawStoneWalls` of the M4 reference): the
+/// geometry of the study room's walls, built of grey blocks.
+fn draw_stone_walls(px: &mut Pixels, map: &Map) {
+    let (w, h) = (i32::from(map.width()) * T, i32::from(map.height()) * T);
+    // The arena's banners are objects of its map, drawn with the others.
+    stone_wall(px, w, &[]);
     let tall = h + TOP_WALL + BOTTOM_WALL;
     px.rect(-SIDE_WALL, -2 * T, 3, tall, island::WALL_SIDE);
     px.rect(-5, -2 * T, 5, tall, island::WALL_SIDE_FACE);
@@ -723,5 +741,26 @@ mod tests {
         let (f, b) = (frame(room, true), camera_bounds(room, true));
         assert!(f.x <= b.x && f.y <= b.y && f.x + f.w >= b.x + b.w && f.y + f.h >= b.y + b.h);
         assert_eq!(camera_bounds(plaza(), false), frame(plaza(), false));
+    }
+
+    #[test]
+    fn stone_wall_hangs_the_arenas_own_banner() {
+        use crate::render::topdown::objects::{self, Look};
+        let map = maps().get(ARENA_JVM).expect("the arena");
+        let banner = map
+            .objects()
+            .iter()
+            .find(|o| o.kind == ObjectKind::WallBanner)
+            .expect("the arena has banners");
+        let own = objects::render(&Look::of(map, banner), false)
+            .upper
+            .unwrap();
+        let blank = || Pixels::new(3 * T, TOP_WALL, (0, TOP_WALL));
+        let mut by_object = blank();
+        stone_wall(&mut by_object, 3 * T, &[]);
+        by_object.draw(&own, T, 0);
+        let mut by_wall = blank();
+        stone_wall(&mut by_wall, 3 * T, &[T]);
+        assert_eq!(by_wall, by_object);
     }
 }
