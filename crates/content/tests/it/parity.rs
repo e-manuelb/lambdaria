@@ -30,7 +30,7 @@ fn tree(name: &str) -> Tree {
     };
     copy_dir(&fixtures().join("content"), &tree.content);
     copy_dir(&fixtures().join("quiz"), &tree.quiz);
-    for (file, name) in [("pt.md", "contarLinhas"), ("en.md", "countLines")] {
+    for (file, name) in [("pt.md", "somarZorbs"), ("en.md", "sumZorbs")] {
         edit(
             &tree.content.join(MASTER).join(file),
             "public class Rtt {\n",
@@ -186,7 +186,7 @@ fn a_quoted_name_the_pt_code_does_not_have_is_an_error() {
 #[test]
 fn a_name_the_lesson_translates_is_a_warning() {
     let tree = tree("parity-identifier");
-    add_code(&tree, "c1-p1", "countLines(1);", "countLines(1);");
+    add_code(&tree, "c1-p1", "sumZorbs(1);", "sumZorbs(1);");
     let report = check(&tree);
     assert_eq!(errors(&report), Vec::<String>::new());
     let warnings = warnings(&report);

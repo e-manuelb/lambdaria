@@ -121,15 +121,66 @@ enum Open {
     BlockComment,
     /// A string that may span lines, with the text that closes it.
     LongText(&'static str),
+    /// A quoted string that did not close on its line.
+    Quote {
+        quote: char,
+        verbatim: bool,
+    },
 }
 
-/// Reads a block into its lines. `language` adds its own reserved words, and
-/// in Python `//` divides where elsewhere it starts a comment.
+/// Which comment markers a block has.
+// Book ch. 5 (structs): four named flags read better than four `bool`
+// arguments.
+#[derive(Clone, Copy)]
+struct Syntax {
+    /// `//` to the end of the line.
+    slashes: bool,
+    /// `/* */`.
+    blocks: bool,
+    /// `#` to the end of the line.
+    hash: bool,
+    /// `--` anywhere; at the start of a line or after `;` it is a comment
+    /// in every block, as a shell ends a command's options with it.
+    dashes: bool,
+}
+
+/// The markers of a block. Most items name no language of their own, so a
+/// block of the default one may well be a script or a query: the first line
+/// of a script and the capitals of a query give them away.
+fn syntax(language: &str, code: &str) -> Syntax {
+    let language = if code.starts_with("#!") {
+        "shell"
+    } else {
+        language
+    };
+    let script = matches!(language, "shell" | "config" | "python");
+    let query = language == "sql";
+    Syntax {
+        slashes: !script && !query,
+        blocks: !script,
+        hash: !query,
+        dashes: query || (!script && words_of(code).any(|word| SQL_CLAUSES.contains(&word))),
+    }
+}
+
+fn words_of(code: &str) -> impl Iterator<Item = &str> {
+    code.split(|c: char| !c.is_alphanumeric())
+}
+
+/// Reads a block into its lines. `language` adds its own reserved words and
+/// says which comment markers it has.
 pub fn scan(code: &str, language: &str) -> Vec<Line> {
+    let syntax = syntax(language, code);
     let mut open = Open::Code;
-    code.lines()
-        .map(|line| {
-            let mut read = scan_line(line, &mut open, language);
+    let lines: Vec<&str> = code.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            // Book ch. 4 (slices): the lines still to come, to see whether
+            // something opened here is ever closed.
+            let later = &lines[at + 1..];
+            let mut read = scan_line(line, later, &mut open, syntax, language);
             read.prose = is_prose(line);
             join_names(&mut read.tokens);
             read
@@ -207,7 +258,7 @@ fn join_names(tokens: &mut Vec<Token>) {
 
 // Book ch. 4 (slices): `rest` is a view into `line` that only moves forward,
 // so no text is copied while reading.
-fn scan_line(line: &str, open: &mut Open, language: &str) -> Line {
+fn scan_line(line: &str, later: &[&str], open: &mut Open, syntax: Syntax, language: &str) -> Line {
     let mut found = Line::default();
     let mut rest = line;
     // The character before `rest`, to tell `don't` from the start of `'x'`.
@@ -228,15 +279,31 @@ fn scan_line(line: &str, open: &mut Open, language: &str) -> Line {
                 }
                 None => return found,
             },
+            Open::Quote { quote, verbatim } => match closing(rest, quote, verbatim) {
+                Some(used) => {
+                    rest = &rest[used..];
+                    before = quote;
+                    *open = Open::Code;
+                }
+                None => return found,
+            },
             Open::Code => {}
         }
         let Some(first) = rest.chars().next() else {
             return found;
         };
-        if starts_line_comment(rest, before, language != "python") {
+        let read = line[..line.len() - rest.len()].trim_end();
+        let after_statement = read.is_empty() || read.ends_with(';');
+        if starts_line_comment(rest, before, after_statement, syntax) {
             return found;
         }
-        if let Some(after) = rest.strip_prefix("/*") {
+        // An unclosed comment is valid nowhere, and a glob such as `./*.tmp`
+        // has its `/*` inside a word.
+        if syntax.blocks
+            && opens_comment(before)
+            && let Some(after) = rest.strip_prefix("/*")
+            && (after.contains("*/") || later.iter().any(|line| line.contains("*/")))
+        {
             rest = after;
             *open = Open::BlockComment;
             continue;
@@ -250,16 +317,31 @@ fn scan_line(line: &str, open: &mut Open, language: &str) -> Line {
             *open = Open::LongText(close);
             continue;
         }
-        let used = if first == '"' || (first == '\'' && !before.is_alphanumeric()) {
-            match text_length(rest, first) {
-                Some(length) => {
-                    found.tokens.push(Token::Text);
-                    length
-                }
-                None => {
-                    found.tokens.push(Token::Symbol(first));
-                    1
-                }
+        // An apostrophe after a letter, or escaped, starts no literal.
+        let apostrophe = before.is_alphanumeric() || before == '\\';
+        let used = if first == '"' || (first == '\'' && !apostrophe) {
+            let read = &line[..line.len() - rest.len()];
+            // C# writes `@"..."` for a string without backslash escapes.
+            let verbatim = first == '"' && (read.ends_with('@') || read.ends_with("@$"));
+            // In Rust a lone `'` is a lifetime, never a string left open.
+            let may_span = !(first == '\'' && language == "rust");
+            if let Some(length) = closing(&rest[1..], first, verbatim) {
+                found.tokens.push(Token::Text);
+                length + 1
+            } else if may_span
+                && later
+                    .iter()
+                    .any(|line| closing(line, first, verbatim).is_some())
+            {
+                found.tokens.push(Token::Text);
+                *open = Open::Quote {
+                    quote: first,
+                    verbatim,
+                };
+                return found;
+            } else {
+                found.tokens.push(Token::Symbol(first));
+                1
             }
         } else if first.is_ascii_digit() {
             let length = number_length(rest);
@@ -294,31 +376,47 @@ fn scan_line(line: &str, open: &mut Open, language: &str) -> Line {
     }
 }
 
-/// `//` anywhere (but not in Python); `#` and `--` only where a comment is usually written, at
-/// the start or after a space and followed by one, so `#include`, `#[..]`
-/// and `i--` stay code.
-fn starts_line_comment(rest: &str, before: char, slashes_comment: bool) -> bool {
+/// Whether a comment marker may follow `before`: the start of the line, a
+/// space or the end of a statement, not the middle of a path or a URL.
+fn opens_comment(before: char) -> bool {
+    before.is_whitespace() || ";,(){}[]".contains(before)
+}
+
+/// `#` and `--` only where a comment is usually written, after a space and
+/// followed by one, so `#include`, `#[..]` and `i--` stay code.
+fn starts_line_comment(rest: &str, before: char, after_statement: bool, syntax: Syntax) -> bool {
     let spaced = |marker: &str| {
         before.is_whitespace()
             && rest
                 .strip_prefix(marker)
                 .is_some_and(|after| after.chars().next().is_none_or(char::is_whitespace))
     };
-    (slashes_comment && rest.starts_with("//")) || spaced("#") || spaced("--")
+    (syntax.slashes && opens_comment(before) && rest.starts_with("//"))
+        || (syntax.hash && spaced("#"))
+        || ((syntax.dashes || after_statement) && spaced("--"))
 }
 
-/// The bytes of the literal at the start of `rest`, quotes included, or
-/// `None` when the line does not close it (a Rust lifetime, an apostrophe).
-fn text_length(rest: &str, quote: char) -> Option<usize> {
-    let mut escaped = false;
-    for (at, c) in rest.char_indices().skip(1) {
-        if escaped {
-            escaped = false;
-        } else if c == '\\' {
-            escaped = true;
+/// The bytes up to and including the quote that closes a literal, or `None`
+/// when this text does not close it. A doubled quote stays inside in SQL
+/// (`'it''s'`) and in C# verbatim strings.
+fn closing(text: &str, quote: char, verbatim: bool) -> Option<usize> {
+    let doubles = verbatim || quote == '\'';
+    // Book ch. 13 (iterators): `peekable` looks one character ahead without
+    // taking it.
+    let mut chars = text.char_indices().peekable();
+    let mut first = true;
+    while let Some((at, c)) = chars.next() {
+        if c == '\\' && !verbatim {
+            chars.next();
         } else if c == quote {
-            return Some(at + 1);
+            // `''` right after the opening quote is an empty string.
+            let doubled = doubles && !first && chars.peek().is_some_and(|&(_, c)| c == quote);
+            if !doubled {
+                return Some(at + quote.len_utf8());
+            }
+            chars.next();
         }
+        first = false;
     }
     None
 }
@@ -722,5 +820,115 @@ mod tests {
             let code = format!("zorb the blip {mark}");
             assert!(!line(&code).prose, "{code}");
         }
+    }
+
+    /// The numbers of every line of a block, to see what was read.
+    fn numbers_of(code: &str, language: &str) -> Vec<String> {
+        scan(code, language)
+            .iter()
+            .flat_map(Line::numbers)
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn a_glob_opens_no_block_comment() {
+        for code in [
+            "rm ./*.tmp\nzz 7",
+            "- Path=/zorb/**\nzz: 7",
+            "ls blips/* qq\nzz 7",
+            "rm -r /*\nzz 7",
+            "ls zorb/*\nzz 7\nls */",
+        ] {
+            assert_eq!(numbers_of(code, "java"), ["7"], "{code}");
+        }
+        // Where the language has no block comments, a closer changes nothing.
+        for language in ["shell", "config", "python"] {
+            assert_eq!(numbers_of("zz /*\n7 */", language), ["7"], "{language}");
+        }
+        for language in ["java", "sql"] {
+            assert!(numbers_of("zz /*\n7 */", language).is_empty(), "{language}");
+        }
+    }
+
+    #[test]
+    fn two_slashes_inside_a_word_or_a_url_are_code() {
+        for language in ["java", "shell", "config"] {
+            let code = "zz http://h/x --max-time 7";
+            assert_eq!(numbers_of(code, language), ["7"], "{language}");
+        }
+        assert_eq!(numbers_of("zz blips//qq 7", "java"), ["7"]);
+        for language in ["shell", "config", "sql", "python"] {
+            assert_eq!(numbers_of("zz // 7", language), ["7"], "{language}");
+        }
+        for code in ["zz // 7", "// 7", "zz();// 7", "}// 7"] {
+            assert!(numbers_of(code, "java").is_empty(), "{code}");
+        }
+        // A script says what it is in its first line.
+        assert_eq!(numbers_of("#!/bin/sh\nzz // 7", "java"), ["7"]);
+    }
+
+    #[test]
+    fn two_dashes_end_a_command_in_shell() {
+        for language in ["java", "shell", "config"] {
+            let code = "zorb exec blip -- qq 7";
+            assert_eq!(numbers_of(code, language), ["7"], "{language}");
+        }
+        assert!(numbers_of("-- 7", "java").is_empty());
+        assert!(numbers_of("zz -- 7", "sql").is_empty());
+        assert!(numbers_of("SELECT zz\nFROM qq -- 7", "java").is_empty());
+    }
+
+    #[test]
+    fn a_hash_is_no_comment_in_sql() {
+        assert_eq!(numbers_of("zz # 7", "sql"), ["7"]);
+        for language in ["java", "shell", "config", "python"] {
+            assert!(numbers_of("zz # 7", language).is_empty(), "{language}");
+        }
+    }
+
+    /// Asserts that two blocks differ only in what a translation may change.
+    fn same(pt: &str, en: &str, language: &str) {
+        let tokens = |code| {
+            scan(code, language)
+                .into_iter()
+                .map(|line| line.tokens)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tokens(pt), tokens(en), "{language}: {pt} / {en}");
+    }
+
+    #[test]
+    fn a_string_over_several_lines_is_one_text() {
+        // Rust.
+        same(
+            "zz(\"um bolha 7\nfim 8\");\nqq(9)",
+            "zz(\"one 70 bubble\nthe last end, 80 of them\");\nqq(9)",
+            "rust",
+        );
+        // C# verbatim: a doubled quote stays inside, a backslash escapes nothing.
+        same(
+            "zz = @\"diga \"\"oi\"\" 7\nfim\\\";",
+            "zz = @\"say 70\nthe end\\\";",
+            "other",
+        );
+        // PHP, with either quote.
+        same("$zz = 'um 7\nfim';", "$zz = 'one more\nend 8';", "other");
+        // C, continued with a backslash.
+        same("zz = \"um 7 \\\nfim\";", "zz = \"one \\\nend 8\";", "other");
+        // SQL, where a quote is doubled.
+        same("zz = 'um 7\nfim';", "zz = 'it''s 8\nthe end';", "sql");
+        same("zz = 'um';", "zz = 'it''s';", "sql");
+        // The code after the closing quote is still read.
+        assert_eq!(numbers_of("zz(\"a\nb\", 7)", "rust"), ["7"]);
+    }
+
+    #[test]
+    fn a_quote_that_nothing_closes_opens_no_string() {
+        assert_eq!(numbers_of("zz \" qq\n7", "rust"), ["7"]);
+        // A lifetime is not a string, even with another quote below.
+        assert_eq!(numbers_of("fn zz<'a>\n7\nqq<'b>", "rust"), ["7"]);
+        // Nor is an escaped quote in a shell.
+        assert_eq!(numbers_of("zz it\\ \\'s\n7\n'qq'", "shell"), ["7"]);
     }
 }

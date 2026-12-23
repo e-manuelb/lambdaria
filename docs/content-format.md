@@ -1458,22 +1458,38 @@ the `code` of every question and trap, the `log` of every incident and the
 log-like attacks of every boss (every format but `ticket`), in the originals,
 the track variants and the boss phase 2.
 
-Names, string contents and comments may be translated. What may not differ:
+Names, string contents and comments may be translated. The reader knows no
+language well: every word outside the list of keywords below is a name, so a
+changed type or modifier (`int` for `long`, `private` for `public`) and a call
+swapped for another pass. What may not differ:
 
 | kind | fails when |
 |---|---|
 | `lines` | the code or log has a different number of lines, or one language lacks it |
 | `numbers` | a line holds different numbers |
 | `operators` | a code line holds different punctuation or operators |
-| `structure` | a code line holds a different sequence of keywords, names and literals |
+| `structure` | a code line holds a different sequence of listed keywords, names (whichever they are) and literals |
 | `quoted` | the PT text quotes, in backticks, a name the EN code has but the PT code does not |
 
 Words of the language are compared as written (`if`, `true`, `None`, `null`,
 `volatile`, `synchronized`, the SQL join words and so on). `and`, `or`, `not`,
 `is` and `in` count only in Python, `match` only in Python and Rust, and `go`
-only in Go, where they are reserved. In Python `//` divides instead of starting a comment. The language of an item is its track
+only in Go, where they are reserved. The language of an item is its track
 variant's, else its `lang` in `meta.toml`, else the folder's track (Java for
-the core).
+the core). A block that starts with `#!` is read as shell.
+
+Comment markers depend on that language:
+
+| marker | starts a comment |
+|---|---|
+| `//` | not in Python, shell, SQL or configuration (`yaml`, `toml`, `ini`, `properties`); only at the start of a line or after a space or `; , ( ) { } [ ]`, so never in `://` |
+| `/* */` | not in Python, shell or configuration; only where `//` could, and only if a `*/` follows, so a glob is code |
+| `#` | not in SQL; only between spaces or at the start of a line |
+| `--` | at the start of a line or after `;`; elsewhere only in SQL and in a block with a capitalized SQL clause, as a shell writes `-- ` before a command |
+
+A string left open on its line spans lines when a later line closes it (never
+for `'` in Rust). Its text is not compared. A doubled `''` stays inside a
+string, and `""` inside a C# `@"..."`.
 
 `operators` and `structure` skip lines that read as prose in either language:
 three words in a row and no mark of a statement (`{ } = ;`, a call such as
@@ -1481,8 +1497,11 @@ three words in a row and no mark of a statement (`{ } = ;`, a call such as
 Python header ending in `:`).
 
 Known escapes, to be read in review: numbers inside strings are not compared,
-and a prose line is held only to its numbers. Python code in a core item that
-declares no `lang` is read as Java.
+and a prose line is held only to its numbers. A core item that declares no
+`lang` is read as Java, so in its Python, shell or YAML code a `//` or `/*`
+written after a space may hide what follows, and a `#` comment is read in
+any language. Heredocs are not read as strings, so translated text in one can
+be reported.
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A
 library method can look like a lesson name, so read the line before changing

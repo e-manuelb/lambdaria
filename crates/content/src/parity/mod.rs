@@ -187,6 +187,9 @@ fn language(tag: &str) -> &'static str {
         "go" => "go",
         "kotlin" => "kotlin",
         "js" | "ts" | "javascript" | "typescript" | "js-ts" => "js-ts",
+        "bash" | "sh" | "shell" => "shell",
+        "yaml" | "yml" | "toml" | "ini" | "properties" => "config",
+        "sql" => "sql",
         _ => "other",
     }
 }
