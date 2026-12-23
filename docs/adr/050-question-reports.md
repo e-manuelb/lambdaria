@@ -90,6 +90,8 @@ Only questions can be reported. Traps, incidents and a boss's phase 1 attacks ha
 
 The server judges this too. A connection keeps a list, in memory, of the questions it has judged an answer to: one entry per `place`, `source` and `question`, with `variant`, `lang` and `quiz_digest`. A new judgement replaces the old entry. The list holds the last 50; an older question is refused. The list outlives the chapter, review or fight, which the server drops when it ends. So a report is a message on the game's WebSocket, not an HTTP request: the server accepts it only if `place`, `source` and `question` match an entry. After a reconnect the list is empty and the report is refused.
 
+A refusal says why: the question is not in the list, it already has an open report from this account, or the hourly limit. In the first case the client tells the player to answer the question again.
+
 ### From a report to the file
 
 In `lambdaria-quiz`:
