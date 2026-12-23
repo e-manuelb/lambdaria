@@ -111,9 +111,9 @@ pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> R
     }
 }
 
-/// The phone's lowest buttons, from the screen's bottom in CSS pixels: the
-/// chat's, 52 px tall and 12 px above the edge (`.chat-btn` in
-/// `styles/chat.css`), plus a gap. The gestures' top is under it.
+/// The phone's lowest buttons, from the screen's bottom in CSS pixels: 44 px
+/// tall, the chat's 6 px and the gestures' 8 px above the edge (`.chat-btn`
+/// in `styles/chat.css`, `.gest` in `styles/hud.css`), and room over them.
 pub const GESTURE_STRIP: f64 = 72.0;
 
 /// How much of the screen's bottom the camera keeps the map out of: the

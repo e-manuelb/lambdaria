@@ -6,8 +6,7 @@
 //! the way to sign in.
 //!
 //! The look is `styles/card.css`. The menu of a chat line
-//! (`message_menu.rs`) shares `Action`, `Actions` and `GuestNote`, and still
-//! has the older look.
+//! (`message_menu.rs`) has the same actions, each with its icon and kind.
 //!
 //! Which actions it offers is [`card_model`], plain Rust tested on the
 //! host.
@@ -81,13 +80,21 @@ impl Action {
         }
     }
 
-    /// The icon on the card's button.
-    fn icon(self) -> Pixels {
+    /// The icon on its button.
+    pub fn icon(self) -> Pixels {
         match self {
             Action::Mute | Action::MuteVisit => Pixels::Mute,
             Action::Unmute => Pixels::Sound,
             Action::Block | Action::Unblock => Pixels::Block,
             Action::Report => Pixels::Flag,
+        }
+    }
+
+    /// The report stands out from the others.
+    pub fn kind(self) -> ButtonKind {
+        match self {
+            Action::Report => ButtonKind::Danger,
+            _ => ButtonKind::Secondary,
         }
     }
 }
@@ -155,23 +162,6 @@ const PORTRAIT_H: u32 = SPRITE_H.unsigned_abs() * PORTRAIT_ZOOM;
 // open; `Rc<dyn Fn>` shares one closure without copying what it captured.
 pub type DrawPortrait = Rc<dyn Fn(&HtmlCanvasElement, &Look, (u32, u32), u32)>;
 
-/// The outline icons of the actions (24 × 24, drawn for Lambdaria in the
-/// reference), as SVG paths.
-fn icon_paths(action: Action) -> &'static str {
-    match action {
-        Action::Mute | Action::MuteVisit => {
-            r#"<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>"#
-        }
-        Action::Unmute => {
-            r#"<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>"#
-        }
-        Action::Block | Action::Unblock => {
-            r#"<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>"#
-        }
-        Action::Report => r#"<path d="M6 21V4"/><path d="M6 4.5h11l-2.5 4 2.5 4H6"/>"#,
-    }
-}
-
 /// An outline icon from its SVG paths.
 #[component]
 pub fn Icon(paths: &'static str) -> impl IntoView {
@@ -184,51 +174,6 @@ pub fn Icon(paths: &'static str) -> impl IntoView {
 
 /// The close cross.
 pub const CLOSE_ICON: &str = r#"<path d="M6 6l12 12M18 6 6 18"/>"#;
-/// "Enter": an arrow into a door, on the Sign in button.
-const ENTER_ICON: &str =
-    r#"<path d="M10 4h8.5v16H10"/><path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"/>"#;
-
-/// The list of actions, one 44 px row each; the report in coral.
-#[component]
-pub fn Actions(
-    lang: RwSignal<Lang>,
-    name: String,
-    actions: Vec<Action>,
-    /// The message menu's labels (its report is about the message).
-    menu: bool,
-    on_action: Callback<Action>,
-) -> impl IntoView {
-    // Book ch. 13 (iterators and closures): each action becomes a button;
-    // the closure moved into `on:click` keeps its own copy of the action.
-    let rows = actions
-        .into_iter()
-        .map(|action| {
-            let name = name.clone();
-            view! {
-                <button role="menuitem" type="button" class:danger={action == Action::Report}
-                    on:click=move |_| on_action.run(action)>
-                    <Icon paths=icon_paths(action) />
-                    <span>{move || t_text(lang.get(), action.key(menu), &[("name", &name)])}</span>
-                </button>
-            }
-        })
-        .collect_view();
-    view! { <div class="acts" role="menu">{rows}</div> }
-}
-
-/// What a guest sees instead of Block and Report: why, and Sign in.
-#[component]
-pub fn GuestNote(lang: RwSignal<Lang>, on_sign_in: Callback<()>) -> impl IntoView {
-    view! {
-        <div class="gnote">
-            <p>{move || t(lang.get(), "guest-card-note")}</p>
-            <button type="button" class="btn primary" on:click=move |_| on_sign_in.run(())>
-                <Icon paths=ENTER_ICON />
-                <span>{move || t(lang.get(), "chat-guest-sign-in")}</span>
-            </button>
-        </div>
-    }
-}
 
 /// Puts the card or menu in `node` beside `anchor` once it is drawn and
 /// its size is known; on a phone the CSS makes it a sheet instead.
@@ -279,14 +224,10 @@ fn ActionButton(
     action: Action,
     on_action: Callback<Action>,
 ) -> impl IntoView {
-    let kind = match action {
-        Action::Report => ButtonKind::Danger,
-        _ => ButtonKind::Secondary,
-    };
     let whole = move || name.with_value(|n| t_text(lang.get(), action.key(false), &[("name", n)]));
     view! {
         <Button label=Signal::derive(move || t(lang.get(), action.short_key()))
-            name=Signal::derive(move || Some(whole())) kind=kind icon=action.icon()
+            name=Signal::derive(move || Some(whole())) kind=action.kind() icon=action.icon()
             on_press=Callback::new(move |()| on_action.run(action)) />
     }
 }

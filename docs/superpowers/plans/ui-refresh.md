@@ -266,10 +266,10 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{chat,message_menu}.rs`, `src/chat_log.rs`, `styles/chat.css`, both `main.ftl`.
 
-- [ ] Panel, sheet and collapsed button in the new style. The field starts with a teal `λ`, which is decoration: it is not part of the text or of its label.
-- [ ] The three waits in plain words: "Você poderá escrever aqui amanhã, depois do 1º capítulo." The day and hour come from the server's `opens_at` in the player's clock: "hoje às 18:40" or "amanhã às 9:15". The hour is always there, so "amanhã" never promises too much.
-- [ ] A new account that still misses its first chapter gets a "Estudar" button, which opens the lessons.
-- [ ] Focus, Enter and Esc behave exactly as before this task, and the keyboard on a phone still leaves the field visible.
+- [x] Panel, sheet and collapsed button in the new style. The field starts with a teal `λ`, which is decoration: it is not part of the text or of its label.
+- [x] The three waits in plain words: "Você poderá escrever aqui amanhã, depois do 1º capítulo." The day and hour come from the server's `opens_at` in the player's clock: "hoje às 18:40" or "amanhã às 9:15". The hour is always there, so "amanhã" never promises too much.
+- [x] A new account that still misses its first chapter gets a "Estudar" button, which opens the lessons.
+- [x] Focus, Enter and Esc behave exactly as before this task, and the keyboard on a phone still leaves the field visible.
 
 **Tests (host):** `wait_says_today_or_tomorrow_with_the_hour`, `wait_over_midnight`, `study_button_only_when_a_chapter_is_missing`.
 

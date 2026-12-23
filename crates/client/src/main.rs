@@ -7,6 +7,7 @@ mod arena;
 mod build;
 mod build_profile;
 mod chat_log;
+mod chat_wait;
 mod content;
 mod crossing;
 // Screenshot and review views, only in debug builds (`trunk serve`).
