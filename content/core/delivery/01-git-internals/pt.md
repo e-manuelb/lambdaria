@@ -130,6 +130,58 @@ C igual a C'? false
 52 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
 ```
 
+```python name=objetos_do_git.py
+from hashlib import sha1
+
+
+def nome_de(tipo: str, corpo: bytes) -> str:
+    # nome = SHA-1 de "tipo tamanho\0conteúdo"
+    cabecalho = f"{tipo} {len(corpo)}\0".encode()
+    return sha1(cabecalho + corpo).hexdigest()
+
+
+def commit(tree: str, pai: str | None, msg: str) -> str:
+    quem = "Ana Souza <ana@exemplo.com.br> 1700000000 -0300"
+    pais = f"parent {pai}\n" if pai else ""
+    texto = (f"tree {tree}\n{pais}"
+             f"author {quem}\ncommitter {quem}\n"
+             f"\n{msg}\n")
+    return nome_de("commit", texto.encode())
+
+
+blob = nome_de("blob", "Cobrança via Pix\n".encode())
+# na tree: os 20 bytes crus do blob, não o texto hex
+entrada = b"100644 README.md\0" + bytes.fromhex(blob)
+tree = nome_de("tree", entrada)
+raiz = commit(tree, None, "Primeiro commit")
+print("blob  ", blob)
+print("tree  ", tree)
+print("commit", raiz)
+
+outra = commit(tree, None, "Primeiro!")
+c = commit(tree, raiz, "C")
+c2 = commit(tree, outra, "C")
+print("C ", c)
+print("C'", c2)
+print("C igual a C'?", c == c2)
+```
+
+```output
+blob   6306f476d441c232a5a9866b76b1da96a1f58abc
+tree   b5c4609b6569dc672b0099d5a1ce7da18ccfa160
+commit ff58d21c913bf6fc4bb6b80bb0a56fe08aa8dc67
+C  5ff9f5ac00f2f15182da1e22a46479476a1e3658
+C' cdf1c44480c2bf0fdb9a2d0c73c4e5ccd96817b2
+C igual a C'? False
+```
+
+```notes
+6 = "É isso que `git hash-object` calcula: o tipo, o tamanho, um byte zero e o conteúdo."
+12 = "Aqui nasce a cascata: o hash do pai é texto dentro do commit. Pai novo, hash novo."
+21 = "Na tree o hash entra em binário, 20 bytes, não em hexadecimal."
+30 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
+```
+
 ```panel
 kind = "list"
 title = "Confira no terminal"
@@ -365,6 +417,40 @@ timeout=CONFLITO
 
 ```notes
 17 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"só nós\" de \"só eles\"."
+```
+
+```python name=tres_vias.py
+base = {"port": "8080", "pool": "10", "log": "INFO",
+        "retry": "3", "timeout": "3s"}
+nos = base | {"pool": "20", "retry": "5", "timeout": "5s"}
+eles = base | {"log": "DEBUG", "retry": "5", "timeout": "8s"}
+
+
+def mescla(antes: str, meu: str, outro: str) -> str:
+    if meu == outro:
+        igual = "ninguém mexeu" if meu == antes else "os dois, igual"
+        return f"{meu} ({igual})"
+    if meu == antes:
+        return f"{outro} (só eles)"
+    if outro == antes:
+        return f"{meu} (só nós)"
+    return "CONFLITO"
+
+
+for chave, antes in base.items():
+    print(f"{chave}={mescla(antes, nos[chave], eles[chave])}")
+```
+
+```output
+port=8080 (ninguém mexeu)
+pool=20 (só nós)
+log=DEBUG (só eles)
+retry=5 (os dois, igual)
+timeout=CONFLITO
+```
+
+```notes
+11 = "Sem a base não dá para saber quem mudou: só comparar com ela separa \"só nós\" de \"só eles\"."
 ```
 
 ```panel
