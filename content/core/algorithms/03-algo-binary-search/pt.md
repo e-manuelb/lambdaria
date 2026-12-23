@@ -1099,24 +1099,24 @@ indexOf 20: 1
 
 # Escrever sem bug e ler o que a stdlib devolve {track=kotlin}
 
-- Cada linha sai do invariante: se o alvo existe, está entre lo e hi, então laço com <= e cortes com ±1.
-- O Int estoura sem avisar: para o meio uso lo + (hi - lo) / 2 ou (lo + hi) ushr 1.
+- Cada linha sai do invariante: se o alvo existe, está entre inicio e fim, então laço com <= e cortes com ±1.
+- O Int estoura sem avisar: para o meio uso inicio + (fim - inicio) / 2 ou (inicio + fim) ushr 1.
 - O binarySearch devolve uma ocorrência qualquer, e um negativo diz onde inserir; para a primeira, guardo e sigo à esquerda.
 
 ## ideia.md
 
 ```md
 # O invariante escreve o código
-Invariante: **se o alvo existe, está em [lo, hi]**.
-Começa com `lo = 0` e `hi = a.lastIndex`: a lista inteira.
-`while (lo <= hi)`: o intervalo ainda não está vazio.
-Cortes `mid + 1` e `mid - 1`: a[mid] já foi olhado, e o intervalo sempre encolhe.
-Meio: `lo + (hi - lo) / 2`. Somar `lo + hi` num array enorme passa de `Int.MAX_VALUE` (~2,1 bilhões) e vira negativo.
+Invariante: **se o alvo existe, está em [inicio, fim]**.
+Começa com `inicio = 0` e `fim = a.lastIndex`: a lista inteira.
+`while (inicio <= fim)`: o intervalo ainda não está vazio.
+Cortes `meio + 1` e `meio - 1`: a[meio] já foi olhado, e o intervalo sempre encolhe.
+Meio: `inicio + (fim - inicio) / 2`. Somar `inicio + fim` num array enorme passa de `Int.MAX_VALUE` (~2,1 bilhões) e vira negativo.
 O `binarySearch` vale para arrays e `List`, com `fromIndex` e `toIndex` para um trecho; o `binarySearchBy` busca por um campo.
 ```
 
 ```notes
-4 = "Com lo == hi ainda falta olhar um item."
+4 = "Com inicio == fim ainda falta olhar um item."
 ```
 
 ```panel
