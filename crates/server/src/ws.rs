@@ -1532,7 +1532,9 @@ impl Session {
     /// room (ADR 027). Between two accounts it is stored, and every live
     /// connection of the accounts involved reads its list again (this one
     /// too, through `next_change`). A mute with a guest on either side is
-    /// kept in this connection only. Anything else is ignored with no
+    /// kept in this connection only. After an error they read it too: the
+    /// change may be stored all the same (`db::limited`), and the player is
+    /// shown only what the list says. Anything else is ignored with no
     /// answer: a block with a guest on either side, an id not in the room,
     /// or the player's own account.
     async fn on_hide(&mut self, change: Change, target: PlayerId) {
@@ -1550,7 +1552,6 @@ impl Session {
             (_, Some(by), Some(of), Some(pool)) => {
                 if let Err(error) = safety::apply(&pool, change, by, of).await {
                     tracing::error!("{error}");
-                    return;
                 }
                 self.hides.watchers.changed(by);
                 if matches!(change, Change::Block | Change::Unblock) {
@@ -1639,18 +1640,16 @@ impl Session {
             }
         }
         // `also_mute` is a Task 11 mute, stored the same way.
-        let muted = also_mute
-            && match safety::apply(&pool, Change::Mute, reporter, reported).await {
-                Ok(()) => true,
-                Err(error) => {
-                    tracing::error!("{error}");
-                    false
-                }
-            };
+        if also_mute
+            && let Err(error) = safety::apply(&pool, Change::Mute, reporter, reported).await
+        {
+            tracing::error!("{error}");
+        }
         let next = self.send(&ServerMsg::Reported).await;
         // After `Reported`, so the client gets the toast before the new
-        // hidden list; every tab of the reporter reads its list again.
-        if muted {
+        // hidden list; every tab of the reporter reads its list again, also
+        // after an error (see `on_hide`).
+        if also_mute {
             self.hides.watchers.changed(reporter);
         }
         next
@@ -4210,6 +4209,62 @@ mod tests {
             .await;
             assert_eq!(count_of(&pool, table).await, 0);
         }
+    }
+
+    /// A mute that ends in an error may be stored all the same, when only the
+    /// answer of its commit was lost. So the list is read again, and it tells
+    /// the player what holds: here the mute is stored.
+    #[sqlx::test]
+    async fn a_mute_that_fails_reads_the_list_again(pool: PgPool) {
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            ..Settings::default()
+        }));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        // The ids of a server's players count from 1.
+        let them = PlayerId(1);
+        let (of, other, other_task) = connect_player(&pool, &rooms, &buckets).await;
+        let (by, mut client, task) = connect_player(&pool, &rooms, &buckets).await;
+        heard_after(&mut client, None).await;
+        sqlx::query("INSERT INTO mutes (muter_id, muted_id) VALUES ($1, $2)")
+            .bind(by)
+            .bind(of)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Writes wait for this lock, reads do not.
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE mutes IN SHARE MODE")
+            .execute(&mut *held)
+            .await
+            .unwrap();
+
+        let report = ClientMsg::Report {
+            id: them,
+            msg: None,
+            category: None,
+            details: None,
+            also_mute: true,
+        };
+        for ask in [ClientMsg::Mute { id: them }, report] {
+            let mut heard = heard_after(&mut client, Some(ask)).await;
+            let list = async {
+                loop {
+                    if let Some(ServerMsg::Hidden { ids }) = heard.pop() {
+                        return ids;
+                    }
+                    if heard.is_empty() {
+                        heard.push(next_msg(&mut client).await);
+                    }
+                }
+            };
+            let ids = tokio::time::timeout(LIMIT, list).await;
+            assert_eq!(ids.expect("the list is read again"), [them]);
+        }
+        held.rollback().await.unwrap();
+        drop((other, client));
+        task.await.unwrap();
+        other_task.await.unwrap();
     }
 
     /// The copy of the messages is the last thing a report writes: the report
