@@ -925,6 +925,7 @@ Worst case: 300 s
 
 - Kotlin uses the JVM cache: 30 s for hits, 10 s for failures.
 - Set the time before the first lookup.
+- An already open connection does not look the name up again.
 
 ## ideia.md
 

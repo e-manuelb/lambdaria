@@ -925,6 +925,7 @@ Pior caso: 300 s
 
 - Kotlin usa o cache da JVM: 30 s para acertos, 10 s para falhas.
 - Configure o prazo antes da 1ª consulta.
+- Conexão já aberta não consulta o nome de novo.
 
 ## ideia.md
 
