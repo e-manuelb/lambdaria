@@ -1165,17 +1165,16 @@ impl Scene {
         }
     }
 
-    /// A gesture button or key: sends the gesture, unless its button is
-    /// disabled, it would change nothing, or the last one went out too
-    /// recently. It shows once the server sends it back.
-    pub fn gesture(&self, gesture: Gesture) {
-        if !hud::should_send(gesture, &self.hud.get()) {
-            return;
-        }
-        let mut gate = self.gestures.get();
-        if gate.pass(now_ms()) && self.send(&ClientMsg::Gesture { gesture }) {
-            self.gestures.set(gate);
-        }
+    /// A gesture button or key, or the player card: sends the gesture,
+    /// unless its button is disabled, it would change nothing, or the last
+    /// one went out too recently. It shows once the server sends it back.
+    /// Returns whether it went out.
+    pub fn gesture(&self, gesture: Gesture) -> bool {
+        // Book ch. 13 (closures): the message is sent only if the gate
+        // lets it through, so what to do is handed over, not its result.
+        hud::send_gesture(gesture, &self.hud.get(), &self.gestures, now_ms(), || {
+            self.send(&ClientMsg::Gesture { gesture })
+        })
     }
 
     /// A direction key went down (`down`) or up.

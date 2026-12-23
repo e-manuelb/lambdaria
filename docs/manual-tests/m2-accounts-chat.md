@@ -271,32 +271,39 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
 1. Click (tap) Bob's character in Alice's view.
    **Expected:** the player card opens beside him (a sheet at the bottom on a
    phone-sized window): portrait, name, "At Lambda Plaza" (or the room's
-   name), and the actions "Mute Bob", "Block Bob", "Report Bob". Esc or
-   Close closes it.
+   name), the button "Wave to Bob", and "Mute", "Block" and "Report" side by
+   side (a screen reader says "Mute Bob", "Block Bob", "Report Bob"). Esc,
+   Close or a tap outside closes it.
+   Press "Wave to Bob": the card closes and Bob and Guest see Alice wave.
+   Open the card again, press the HUD's "Wave" and at once the card's:
+   only the first goes out and the card stays open.
 2. In the chat panel, press the "..." button of a line from Bob.
-   **Expected:** a menu with Mute, Block and "Report message".
+   **Expected:** a menu with "Mute Bob", "Block Bob" and "Report message".
 3. In Guest's view, open Bob's card.
-   **Expected:** only "Mute Bob for this visit" and the note "To block or
-   report, sign in with GitHub."; the message menu is the same.
+   **Expected:** "Wave to Bob", "Mute" (a screen reader says "Mute Bob for
+   this visit") and the note "To block or report, sign in with GitHub." with
+   "Sign in". The message menu has "Mute Bob for this visit" and the same
+   note.
    - [ ] A4.1 - A4.3 (one box)
 
 ### A5. Mute, block, report (Review Focus 4)
 
-Use the card or the line menu.
+Use the card or the line menu. The card's buttons say only "Mute", "Unmute",
+"Block", "Unblock" and "Report"; the menu's texts are longer.
 
-1. **Mute.** Alice mutes Bob ("Mute Bob"). Toast: "You muted Bob and no longer
+1. **Mute.** Alice mutes Bob ("Mute"). Toast: "You muted Bob and no longer
    see their messages." Bob writes `mute test`.
    **Expected:** Alice sees neither the line nor the bubble nor Bob's
    gestures; Bob sees Alice's lines as before and nothing tells him he is
    muted; Guest sees Bob. `select count(*) from mutes;` is 1. Open Alice in a
    second tab: Bob is hidden there too (the account's mute follows every tab
-   and device); reload keeps it. "Unmute Bob" brings his lines back.
+   and device); reload keeps it. "Unmute" brings his lines back.
    - [ ] A5.1
 2. **Mute follows through doors.** Mute Bob, then Alice goes through the study
    room door and back, and Bob does the same.
    **Expected:** the mute holds in the study room and the plaza.
    - [ ] A5.2
-3. **Guest mute.** Guest mutes Bob ("Mute Bob for this visit"; toast "You
+3. **Guest mute.** Guest mutes Bob (card > "Mute"; toast "You
    muted Bob until you leave the game.").
    **Expected:** Guest stops seeing Bob's lines; `select count(*) from
    mutes;` does not change; after Guest reloads the page it is back on
@@ -306,9 +313,9 @@ Use the card or the line menu.
 4. **Block.** Alice blocks Bob (toast "You blocked Bob."). Both write a line.
    **Expected:** neither sees the other's lines, bubbles or gestures (both
    ways; their characters still show and walk); Bob's card in Alice's view
-   says "You blocked Bob. You don't see their messages or bubbles." with an
-   "Unblock Bob" action; `select count(*) from blocks;` is 1. Unblock:
-   everything returns. Guest has no block button.
+   says "You blocked Bob. You don't see their messages or bubbles." with
+   "Unblock" and "Report" and no wave; `select count(*) from blocks;` is 1.
+   Unblock: everything returns. Guest has no block button.
    - [ ] A5.4
 5. **Report.** Bob writes three lines, Alice one, Bob one more (`last line`).
    Alice opens the "..." menu on `last line` > "Report message".
@@ -342,7 +349,7 @@ Use the card or the line menu.
    (21 rows). Backdate some lines with `update messages set created_at =
    now() - interval '45 minutes' where text like 'filler%';` and report
    again: **Expected:** lines older than 30 minutes before the reported one
-   are left out. A report of a player (card > "Report Bob", no message) also
+   are left out. A report of a player (card > "Report", no message) also
    works and copies the room's 20 latest lines of the last 30 minutes.
    Guests have no report button.
    - [ ] A5.5
@@ -386,7 +393,7 @@ Use the card or the line menu.
 5. **Delete, with the second confirmation.** Before deleting, note Alice's id
    and make sure the three kinds of data exist: Alice wrote messages, she
    muted and blocked Bob, she filed a report about Bob, and Bob filed a report
-   about Alice (use Bob's card > "Report Alice"). In an interactive `psql`:
+   about Alice (on Alice's card, "Report"). In an interactive `psql`:
    `select id from accounts where display_name = 'Alice';` then
    `\set aid <that id>`.
    Press "Delete my account". **Expected:** a second step, "Delete your

@@ -1,0 +1,71 @@
+id = "team-topologies"
+order = 12
+techniques = ["shape-teams-for-the-design", "size-the-load", "choose-the-interaction", "run-the-platform-as-product"]
+
+[npc_look]
+skin = "#e0b08a"
+hair = "#7a5a3a"
+shirt = "#3d4f7c"
+pants = "#2b2f3a"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+prerequisites = ["monolith-microservices"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-records.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["team-topologies#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-charter.txt"
+role = "trap"
+lang = "text"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["team-topologies#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-handover.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["team-topologies#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-portal.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
