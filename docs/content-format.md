@@ -355,7 +355,8 @@ file's own code with the notice "shown in X" (spec 7.1); a guest sees the
 file's own code.
 
 - **A file's variant.** The first block of a section is the file's own
-  code, named by the `##` heading. Another track's variant is a later block
+  code, named by the `##` heading. Every later block must have a track
+  language. Another track's variant is a later block
   in the same section, with that track's info string followed by
   `name=<file>`, its file name in this language, and then its own `output`
   and `notes`. `meta.toml` lists it in `[[chapters.files.variants]]` with

@@ -656,7 +656,7 @@ fn transcript_problem(file: &IdeFile, lang: Lang) -> Option<String> {
 
 /// The blocks of a file section against its `[[chapters.files.variants]]`
 /// (ADR 035): the first block is the file's own code and names no file;
-/// every later block of a language track is a variant listed in
+/// every later block has a language track: it is a variant listed in
 /// `meta.toml`, once, and names its file with `name=<file>`; every listed
 /// variant has its block.
 fn variant_blocks_problem(file: &IdeFile, file_meta: &FileMeta) -> Option<String> {
@@ -677,6 +677,9 @@ fn variant_blocks_problem(file: &IdeFile, file_meta: &FileMeta) -> Option<String
                 "another track's block needs its `[[chapters.files.variants]]` entry"
             }
             (_, None, Some(_)) => "only a track variant's block names its file (`name=<file>`)",
+            // A player reads one block of a file, so a second block shown to
+            // every track would never be seen, nor counted.
+            (None, _, None) if position > 0 => "a later block needs a track",
             _ => continue,
         };
         return Some(format!("`{}`: {problem}", file.name));

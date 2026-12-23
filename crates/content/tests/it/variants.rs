@@ -376,6 +376,41 @@ fn track_title_needs_one_language_after_a_neutral_chapter() {
     assert!(has_error(&report, "all language-bound"), "{report}");
 }
 
+/// Puts `blocks` in place of the only block of the cents master's idea
+/// file in chapter 2 (its first one), in both languages, with `lang` as the
+/// file's language in `meta.toml`, and checks the tree.
+fn idea_blocks(name: &str, lang: &str, blocks: &str) -> Report {
+    let root = fresh_copy(name);
+    edit(
+        &root.join(CENTS).join("meta.toml"),
+        "name = \"idea.md\"\nrole = \"idea\"\nlang = \"md\"",
+        &format!("name = \"idea.md\"\nrole = \"idea\"\nlang = \"{lang}\""),
+    );
+    for (file, text) in [
+        ("en.md", "Keep cents in a long."),
+        ("pt.md", "Guarde centavos num long."),
+    ] {
+        let path = root.join(CENTS).join(file);
+        edit(&path, &format!("```md\n{text}\n```"), blocks);
+    }
+    check_tree(&root)
+}
+
+#[test]
+fn a_second_block_without_a_track_is_refused() {
+    let blocks = "```md\none\n```\n\n```md\ntwo\n```";
+    let report = idea_blocks("second_untagged_block", "md", blocks);
+    assert!(has_error(&report, "needs a track"), "{report}");
+}
+
+#[test]
+fn a_block_without_a_track_after_a_tagged_one_is_refused() {
+    // A player of any track but Java would read the second block only.
+    let blocks = "```java\none\n```\n\n```md\ntwo\n```";
+    let report = idea_blocks("untagged_after_tagged", "java", blocks);
+    assert!(has_error(&report, "needs a track"), "{report}");
+}
+
 /// `count` invented words on one line.
 fn words(count: usize) -> String {
     vec!["lorem"; count].join(" ")
