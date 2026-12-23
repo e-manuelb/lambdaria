@@ -111,6 +111,9 @@ const PYTHON_KEYWORDS: [&str; 6] = ["and", "or", "not", "is", "in", "match"];
 /// `match` is reserved in Rust too.
 const RUST_KEYWORDS: [&str; 1] = ["match"];
 
+/// `go` starts a goroutine in Go; elsewhere it is the English for `ir`.
+const GO_KEYWORDS: [&str; 1] = ["go"];
+
 /// What the reader is inside of when a line ends.
 #[derive(Clone, Copy)]
 enum Open {
@@ -337,6 +340,7 @@ fn number_length(rest: &str) -> usize {
 
 fn push_word(line: &mut Line, word: &str, language: &str) {
     let own: &[&str] = match language {
+        "go" => &GO_KEYWORDS,
         "python" => &PYTHON_KEYWORDS,
         "rust" => &RUST_KEYWORDS,
         _ => &[],
@@ -625,6 +629,10 @@ mod tests {
             assert_ne!(read(&code, "python"), read("zorb;", "python"), "{keyword}");
         }
         assert_ne!(read("match;", "rust"), read("zorb;", "rust"));
+        assert_ne!(read("go zorb()", "go"), read("zorb()", "go"));
+        for word in GO_KEYWORDS {
+            assert_eq!(read(word, "java"), read("zorb", "java"), "{word}");
+        }
         // Where a word is not reserved it is a name like any other.
         for word in PYTHON_KEYWORDS {
             assert_eq!(read(word, "java"), read("zorb", "java"), "{word}");
@@ -705,6 +713,14 @@ mod tests {
             "zz run the qq(7)",
         ] {
             assert!(!line(code).prose, "{code}");
+        }
+        // Each mark alone turns a sentence into a statement. The characters
+        // are spelled out, so dropping one from `has_code_mark` fails here.
+        assert!(line("zorb the blip").prose);
+        let marks = ["{", "}", "=", ";"];
+        for mark in marks.iter().chain(&SPACED_OPERATORS).chain(&SQL_CLAUSES) {
+            let code = format!("zorb the blip {mark}");
+            assert!(!line(&code).prose, "{code}");
         }
     }
 }
