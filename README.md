@@ -33,7 +33,7 @@ study material.
   filter in Portuguese and English and a rate limit (guests read but cannot
   write), plus mute, block and report;
 - data export and account deletion from the account menu, chat messages
-  deleted after 30 days, and privacy policy and terms pages (drafts);
+  deleted after 30 days, and privacy policy and terms pages;
 - lessons: the masters of the core and language tracks, in Portuguese and
   English, are imported into PostgreSQL on deploy and served to the game.
   You open the Lessons catalog, talk to a master and study chapter by
