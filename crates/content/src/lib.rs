@@ -16,6 +16,7 @@ pub mod gaps;
 pub mod incident;
 pub mod lesson;
 pub mod pair;
+pub mod parity;
 pub mod project;
 pub mod quiz;
 pub mod reading;

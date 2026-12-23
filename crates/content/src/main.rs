@@ -6,7 +6,7 @@
 //! lambdaria-content stats --content <dir> --quiz <dir> [--json]
 //! lambdaria-content stats --quiz <dir> --by-tag [--json]
 //! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline] [--write-bias-baseline]
-//!                                [--write-copy-baseline]
+//!                                [--write-copy-baseline] [--write-parity-baseline]
 //! lambdaria-content import-check --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
@@ -64,14 +64,16 @@ const USAGE: &str = "usage:
                                                  chapter questions by track and tag; the text
                                                  form also lists each chapter's counts
   lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline] [--write-bias-baseline]
-                                [--write-copy-baseline]
+                                [--write-copy-baseline] [--write-parity-baseline]
                                                  check lambdaria-quiz against content/; exit 1 on errors.
                                                  --write-baseline first records every current gap
                                                  finding in <quiz>/checks/gaps-baseline.toml.
                                                  --write-bias-baseline first writes the length-bias
                                                  baselines (once one exists, this only removes or lowers);
                                                  --write-copy-baseline does the same for items
-                                                 copied from their lesson
+                                                 copied from their lesson;
+                                                 --write-parity-baseline for items whose PT
+                                                 and EN code or log differ
   lambdaria-content import-check --content <dir> --quiz <dir>
                                                  run the server import's checks on the pair, without a
                                                  database; quiz-only masters and bosses are skipped
@@ -152,6 +154,7 @@ enum Command {
         write_baseline: bool,
         write_bias_baseline: bool,
         write_copy_baseline: bool,
+        write_parity_baseline: bool,
     },
     ImportCheck {
         content: PathBuf,
@@ -256,6 +259,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                 "write-baseline",
                 "write-bias-baseline",
                 "write-copy-baseline",
+                "write-parity-baseline",
             ];
             let flags = flags(rest, &["content", "quiz"], &switches)?;
             Ok(Command::CheckQuiz {
@@ -264,6 +268,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                 write_baseline: flags.contains_key("write-baseline"),
                 write_bias_baseline: flags.contains_key("write-bias-baseline"),
                 write_copy_baseline: flags.contains_key("write-copy-baseline"),
+                write_parity_baseline: flags.contains_key("write-parity-baseline"),
             })
         }
         ["import-check", rest @ ..] => {
@@ -380,6 +385,7 @@ fn main() -> ExitCode {
             write_baseline,
             write_bias_baseline,
             write_copy_baseline,
+            write_parity_baseline,
         } => {
             if write_baseline && !write_gaps_baseline(&content, &quiz) {
                 return ExitCode::FAILURE;
@@ -401,6 +407,19 @@ fn main() -> ExitCode {
                 match cross::write_copy_baseline(&content, &quiz) {
                     Ok(entries) => {
                         println!("lambdaria-content check-quiz: wrote {entries} copy entries");
+                    }
+                    Err(errors) => {
+                        for error in &errors {
+                            eprintln!("error: {error}");
+                        }
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            if write_parity_baseline {
+                match cross::write_parity_baseline(&content, &quiz) {
+                    Ok(entries) => {
+                        println!("lambdaria-content check-quiz: wrote {entries} parity entries");
                     }
                     Err(errors) => {
                         for error in &errors {
@@ -964,7 +983,8 @@ mod tests {
                 quiz: "q".into(),
                 write_baseline: false,
                 write_bias_baseline: false,
-                write_copy_baseline: false
+                write_copy_baseline: false,
+                write_parity_baseline: false
             })
         );
         assert_eq!(
@@ -981,7 +1001,8 @@ mod tests {
                 quiz: "q".into(),
                 write_baseline: true,
                 write_bias_baseline: false,
-                write_copy_baseline: false
+                write_copy_baseline: false,
+                write_parity_baseline: false
             })
         );
         assert_eq!(

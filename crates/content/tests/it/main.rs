@@ -15,6 +15,7 @@ mod further_reading;
 mod gaps;
 mod incidents;
 mod lessons;
+mod parity;
 mod project;
 mod quiz;
 mod quiz_variants;

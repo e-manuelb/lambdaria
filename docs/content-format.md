@@ -1102,6 +1102,7 @@ lambdaria-quiz/
 │   ├── length-bias-baseline.toml islands over the longest or shortest limit
 │   ├── length-middle-baseline.toml islands over the middle-length limit
 │   ├── copy-baseline.toml        items already copied from their lesson
+│   ├── parity-baseline.toml      items whose PT and EN code already differ
 │   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
 ├── import/
 │   └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
@@ -1449,6 +1450,58 @@ new finding or leave an entry stale, and either turns the quiz `main` red; the
 public CI does not run `check-quiz`, so run it before merging such an edit.
 Run the baseline writer with the public repository on a branch that is up to
 date with `main`, or it records the findings of old lessons.
+
+### PT/EN parity gate and its baseline (private)
+
+The two languages of an item must show the same program. `check-quiz` compares
+the `code` of every question and trap, the `log` of every incident and the
+log-like attacks of every boss (every format but `ticket`), in the originals,
+the track variants and the boss phase 2.
+
+Names, string contents and comments may be translated. What may not differ:
+
+| kind | fails when |
+|---|---|
+| `lines` | the code or log has a different number of lines, or one language lacks it |
+| `numbers` | a line holds different numbers |
+| `operators` | a code line holds different punctuation or operators |
+| `structure` | a code line holds a different sequence of keywords, names and literals |
+| `quoted` | the PT text quotes, in backticks, a name the EN code has but the PT code does not |
+
+`operators` and `structure` skip lines that read as prose in either language.
+`identifier` is only a warning, never recorded: the PT code keeps a name of 3
+characters or more that the same master's PT lessons spell differently. A
+library method can look like a lesson name, so read the line before changing
+it.
+
+In logs only the line count and the numbers of each line count, in any order.
+These are read as the same value: `1,000` and `1.000`, `1,5` and `1.5`, `14h`
+and `14:00`, `2 p.m.` and `14h`, `12 thousand` and `12 mil`, a month name next
+to a day and its number. Durations measured with decimals, thread ids and the
+column of a `file:line:column` position are ignored.
+
+The finding names the quiz file, the item id, the field, the kind and the line
+(in the code or log block; for `quoted`, the text field: 1 is `q` or `hint`,
+then the options, and `why` is last). It never prints item text.
+
+`checks/parity-baseline.toml` records the differences that existed when the
+gate started:
+
+```toml
+[[items]]
+folder = "core/networking/01-round-trip-time"   # or "bosses/<id>"
+id = "c1-q2"
+track = "python"    # only for that track's variant
+field = "code"      # code, log or text
+kind = "numbers"
+lines = 1           # how many lines differ this way
+```
+
+A finding that is not recorded fails, and so does a higher count; a lower one
+passes with a warning; a stale or repeated entry fails.
+`--write-parity-baseline` creates the file and, once it exists, only removes
+entries and lowers counts. Like the copy baseline, it depends on the public
+lessons, so write it with the public repository up to date with `main`.
 
 ## A complete example master (synthetic)
 
