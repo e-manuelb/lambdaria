@@ -38,9 +38,8 @@ pub fn Appearance(
             <label class="prof-choice">
                 <input type="radio" name="theme" prop:checked=chosen
                     on:change=move |_| {
-                        lost.set(false);
                         let kept = theme::choose(choice, this, &mut Browser::open());
-                        lost.set(kept.is_err());
+                        state.choice_saved(kept.is_ok());
                     } />
                 <span class="ui-btn" class:ui-main=chosen>
                     {move || {
@@ -59,7 +58,11 @@ pub fn Appearance(
                 {Choice::ALL.map(option).collect_view()}
             </div>
             <p class="prof-note">{move || t(lang.get(), "theme-hint")}</p>
-            {move || lost.get().then(|| view! { <ErrorLine lang=lang key="theme-not-kept" /> })}
+            // One line at most, keyed by the failure: the same text again is a
+            // new element, or a screen reader would stay silent.
+            <For each=move || lost.get() key=|n| *n children=move |_| {
+                view! { <ErrorLine lang=lang key="theme-not-kept" /> }
+            } />
         </div>
     }
 }

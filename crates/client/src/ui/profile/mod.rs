@@ -133,8 +133,9 @@ pub struct ProfileState {
     /// The Fluent key of the error, after a call failed.
     pub error: RwSignal<Option<&'static str>>,
     pub busy: RwSignal<Option<Busy>>,
-    /// The browser did not save the last choice of colours.
-    pub lost: RwSignal<bool>,
+    /// The browser did not save the last choice of colours: which failure in
+    /// a row this is, so the warning is drawn anew for each one.
+    pub lost: RwSignal<Option<u32>>,
     /// How many times the list was asked for.
     asked: StoredValue<u32>,
 }
@@ -148,7 +149,7 @@ impl ProfileState {
             step: RwSignal::new(DeleteStep::Idle),
             error: RwSignal::new(None),
             busy: RwSignal::new(None),
-            lost: RwSignal::new(false),
+            lost: RwSignal::new(None),
             asked: StoredValue::new(0),
         }
     }
@@ -179,6 +180,17 @@ impl ProfileState {
         if self.open.get_untracked() {
             self.error.set(Some(key));
         }
+    }
+
+    /// A choice of colours was made, and the browser saved it or not.
+    fn choice_saved(self, saved: bool) {
+        self.lost.update(|lost| {
+            *lost = if saved {
+                None
+            } else {
+                Some(lost.map_or(1, |n| n.wrapping_add(1)))
+            };
+        });
     }
 
     /// The list is asked for again: the number of this question.
@@ -472,6 +484,25 @@ mod tests {
         {"name":null,"kind":"mute","handle":"2a1b2c3d-0000-4abc-8def-00112233aabb","account_id":77}
     ]"#;
 
+    /// The warning is keyed by this number: a new one is a new element, which
+    /// a screen reader says again.
+    #[test]
+    fn each_unsaved_choice_is_a_new_warning() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        assert_eq!(state.lost.get_untracked(), None);
+        state.choice_saved(false);
+        let first = state.lost.get_untracked();
+        assert!(first.is_some());
+        state.choice_saved(false);
+        let second = state.lost.get_untracked();
+        assert!(second.is_some());
+        assert_ne!(first, second);
+        state.choice_saved(true);
+        assert_eq!(state.lost.get_untracked(), None);
+    }
+
     #[test]
     fn muted_and_blocked_go_to_their_tabs() {
         let rows = blocks_answer(200, BLOCKS).expect("rows");
@@ -615,7 +646,7 @@ mod tests {
         let choice = RwSignal::new(Choice::Night);
         let look = || view! { <Appearance lang=lang state=state choice=choice /> }.to_html();
         assert!(!look().contains("role=\"alert\""));
-        state.lost.set(true);
+        state.choice_saved(false);
         assert!(look().contains("role=\"alert\""));
         state.reset();
         assert!(look().contains("role=\"alert\""));
