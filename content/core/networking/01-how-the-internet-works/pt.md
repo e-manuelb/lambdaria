@@ -758,7 +758,7 @@ um cliente compartilhado: 1 conexao
 ```notes
 27 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
 32 = "Um `Transport` novo é um pool novo e vazio: 8 chamadas, 8 conexões. Um `&http.Client{}` sem `Transport` dividiria o `http.DefaultTransport`."
-37 = "Aqui as chamadas são em sequência. Com chamadas simultâneas, aumente `MaxIdleConnsPerHost`: o padrão guarda só 2 conexões ociosas por destino."
+37 = "Aqui as chamadas são em sequência."
 ```
 
 ```typescript name=conexoes.ts
@@ -854,7 +854,7 @@ um cliente compartilhado: 1 conexão
 
 - Todo cliente tem connect e read timeout abaixo do prazo de quem chama; sem eles, um parceiro lento prende as threads.
 - Em Java é um RestClient @Bean, e a falha de rede chega como ResourceAccessException, separada de 4xx e 5xx.
-- O ocioso do pool fica abaixo do tempo do balanceador, e retry só em pedido idempotente.
+- Retry só em pedido idempotente.
 
 ## incidente-1.log
 

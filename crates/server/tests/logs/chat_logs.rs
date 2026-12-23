@@ -27,9 +27,9 @@ async fn wait_for_logs(captured: &Captured, text: &str, times: usize) {
 
 #[sqlx::test]
 async fn logs_never_contain_text(pool: PgPool) {
-    // Account ids that cannot be in a log by chance, set before the capture
-    // starts, as this statement names one.
-    sqlx::query("ALTER TABLE accounts ALTER COLUMN id RESTART WITH 918273640")
+    // Account ids that cannot be in a log by chance, not even as part of a
+    // time, set before the capture starts, as this statement names one.
+    sqlx::query("ALTER TABLE accounts ALTER COLUMN id RESTART WITH 918273640001")
         .execute(&pool)
         .await
         .unwrap();
@@ -41,7 +41,7 @@ async fn logs_never_contain_text(pool: PgPool) {
     let (_, bia) = account(&pool, "Bianca", Lang::Pt, 0).await;
     let (caro_id, caro) = account(&pool, "Carolina", Lang::Pt, 0).await;
     let (duda_id, duda) = account(&pool, "Eduarda", Lang::Pt, 0).await;
-    assert!(duda_id > 918_273_600);
+    assert!((918_273_640_001..918_273_640_010).contains(&duda_id));
     let (addr, notifier) = spawn_server_and_notifier(settings(), Some(pool.clone())).await;
     let mut a = join(addr, Some(&ana), Lang::Pt).await;
     let mut b = join(addr, Some(&bia), Lang::Pt).await;
@@ -142,11 +142,11 @@ async fn logs_never_contain_text(pool: PgPool) {
     assert!(logs.contains("not_sent=1"), "{logs}");
     // A ban is a rule doing its job, not an error.
     assert!(!logs.contains("session lookup failed"), "{logs}");
-    // `9182736` starts every account id here.
+    // `91827364000` starts every account id here.
     for secret in [
         TEXT,
         "zebra",
-        "9182736",
+        "91827364000",
         "Anastacia",
         "Bianca",
         "Carolina",

@@ -47,8 +47,11 @@ pub async fn account(pool: &PgPool, name: &str, lang: Lang, done_secs_ago: u64) 
         beard: false,
     };
     // A GitHub id per name, so each call is its own account. The account
-    // and its identity are made as the login makes them.
-    let user_id: i64 = name.bytes().map(i64::from).sum::<i64>() * 1_000 + name.len() as i64;
+    // and its identity are made as the login makes them. Twelve digits: the
+    // log tests look for this id, and a shorter one can be part of a time
+    // such as `elapsed_secs=0.000387004`.
+    let user_id: i64 =
+        620_000_000_000 + name.bytes().map(i64::from).sum::<i64>() * 1_000 + name.len() as i64;
     let (id,): (i64,) = sqlx::query_as(
         "WITH account AS (
              INSERT INTO accounts (display_name, lang, track, look,

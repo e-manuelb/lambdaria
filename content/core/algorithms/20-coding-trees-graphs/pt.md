@@ -1313,7 +1313,7 @@ com ciclo: [0 3], 2 de 4
 30 = "Menos que n elementos: sobrou ciclo."
 ```
 
-## incidente-beans.log
+## incidente-ciclo.log
 
 {{quiz:c3-incident-1}}
 
