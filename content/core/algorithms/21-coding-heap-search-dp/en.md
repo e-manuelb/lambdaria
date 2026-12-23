@@ -17,21 +17,21 @@ desc = "A max-heap with the lower half and a min-heap with the upper half, balan
 
 [techniques.infinity-plus-one]
 name = "Infinity = amount + 1"
-desc = "In Coin Change, mark the impossible with amount + 1, not Integer.MAX_VALUE, which overflows when you add 1."
+desc = "In Coin Change, mark the impossible with amount + 1, not the largest integer, which overflows when you add 1."
 +++
 
 # Heap of size k: the worst of the best
 
 - For the k largest, a min-heap with at most k items: the top is the worst of the best and leaves when someone larger arrives.
 - Costs O(n log k) time and O(k) memory, against O(n log n) and O(n) for sorting everything; that's why it fits a stream.
-- PriorityQueue comes out in order only through poll(): iterating or printing the queue doesn't sort. And it isn't thread-safe (PriorityBlockingQueue is).
+- A heap is ordered only as you remove the top. Java's `PriorityQueue` isn't thread-safe.
 
 ## ideia.md
 
 ```md
 # Heap: the worst of the best
 A heap is a tree stored in an array: the parent is smaller than its children, so the smallest sits on top.
-`peek()` looks at the top in O(1). `offer` and `poll` cost O(log n): only one path of the tree changes.
+Looking at the top is O(1). Inserting and removing the top cost O(log n): only one path of the tree changes.
 **For the k largest: a MIN-heap with at most k items.** The top is the worst of the best and is the one that leaves when someone larger arrives.
 Cost: O(n log k) time and O(k) memory.
 Always the heap of the opposite type to the request: k largest or most frequent, min; k smallest or closest, max.
@@ -252,9 +252,9 @@ func main() {
 kind = "list"
 title = "In real life"
 items = [
-  "`ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
+  "In Java, `ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
   "Top 10 slowest endpoints per time window: this same code, with k = 10.",
-  "`PriorityQueue` isn't thread-safe. Between threads, use `PriorityBlockingQueue`.",
+  "Java's `PriorityQueue` isn't thread-safe: use `PriorityBlockingQueue`.",
 ]
 ```
 
@@ -266,7 +266,7 @@ items = [
 
 - Median of a stream: a max-heap with the lower half, a min-heap with the upper half; low has the same size or 1 more.
 - Each add goes through low, sends the largest to high and rebalances: O(log n) per insertion, median in O(1) by looking at the tops.
-- The average of the tops goes in a long or double: two Integer.MAX_VALUE added in an int overflow.
+- The average of the tops is converted before adding: two huge integers added together can overflow.
 - In production, latency percentiles use a fixed-memory approximate histogram, not two heaps that keep everything.
 
 ## MedianFinder.java
@@ -709,7 +709,7 @@ min v = 4
 - On a DP I've never seen: naive recursion out loud, point at the repeated subproblems, store them (memo) and, if it helps, turn it into a bottom-up table.
 - Four questions build the table: what dp[i] means in one sentence, where it comes from, what the base is and in what order to fill. Cost = states × transition.
 - Greedy doesn't work for change: coins 1, 3, 4 and amount 6, greedy gives 4 + 1 + 1, the DP finds 3 + 3, because it tries each coin as the last one.
-- "Impossible" is amount + 1, not Integer.MAX_VALUE: adding 1 to it wraps around to negative.
+- "Impossible" is amount + 1, not the largest integer: adding 1 to it wraps around to negative.
 - If each value depends only on the previous two, two variables are enough: O(1) memory.
 
 ## ideia.md
@@ -1009,7 +1009,7 @@ lines = [
 - Cost n + n/2 + n/4... ≈ 2n: O(n) on average. An always-bad pivot gives O(n²); a random pivot keeps the worst case away.
 - **Bucket sort by frequency:** the count never exceeds n. Each element goes in the bucket of its count; sweep from largest to smallest.
 - **Endless stream:** exact top k keeps one count per distinct key, and the long tail only grows. Fixed memory calls for a time window with counts that expire, or a **sketch**: a small matrix of counters with hashes, an approximate estimate.
-- **Why a min-heap:** in the bounded heap, the top is the one that leaves. The max-heap only works without a limit: `new PriorityQueue<>(collection)` does heapify in O(m), and k `poll()` add up to O(m + k log m).
+- **Why a min-heap:** in the bounded heap, the top is the one that leaves. The max-heap only works without a limit: heapify builds it from m items in O(m), and k removals add up to O(m + k log m).
 ```
 
 ```panel

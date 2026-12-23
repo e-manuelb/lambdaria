@@ -22,23 +22,23 @@ desc = "Ao achar uma repetição, só pule o início se ela está dentro da jane
 
 # O mapa que lembra
 
-- "Já vi?" é HashSet; "quantas vezes?" é HashMap com merge. Troco o laço de dentro por uma consulta O(1).
-- Anagramas: a chave é a contagem das 26 letras em String, porque int[] compara por identidade.
-- int[26] ganha do HashMap com alfabeto pequeno e conhecido; com Unicode, volto ao HashMap.
-- Contagem em Integer se compara com equals: o == só acerta até 127.
+- "Já vi?" é um conjunto; "quantas vezes?" é um mapa de chave para contagem. Uma consulta O(1) troca o laço.
+- Anagramas: a chave é a contagem das 26 letras, (no Java, em String, não int[]).
+- Alfabeto pequeno: int[26]; Unicode: HashMap.
+- Java: compare Integer com equals, não ==.
 
 ## ideia.md
 
 ```md
 # O mapa que lembra
-- **"Já vi?"** é `HashSet`: uma consulta O(1) no lugar do laço de dentro.
-- **"Quantas vezes?"** é `HashMap` com `merge(k, 1, Integer::sum)`.
+- **"Já vi?"** é um conjunto: uma consulta O(1) no lugar do laço de dentro.
+- **"Quantas vezes?"** é um mapa de chave para contagem (Java: `merge`).
 - Uma contagem pode ser a chave: anagramas têm a mesma, então caem no mesmo grupo.
 - Alfabeto pequeno e conhecido? `int[26]`, ou `int[128]` para **ASCII** (American Standard Code for Information Interchange, Código Padrão Americano para Troca de Informações).
 ```
 
 ```notes
-3 = "A contagem volta como Integer, um objeto: compare com equals. O == compara referência, e o Java só reaproveita os objetos de -128 a 127."
+3 = "Java: == compara referências de Integer, reaproveitadas só de -128 a 127. Use equals."
 ```
 
 ```panel
@@ -227,7 +227,7 @@ rows = [
 - A soma de i..j é prefixo[j] − prefixo[i−1]: em cada posição pergunto ao mapa quantos prefixos anteriores valem prefixo − k.
 - O mapa começa com {0: 1} e eu consulto antes de registrar.
 - Com negativos a janela quebra, porque encolher pode aumentar a soma. Prefixo + mapa é O(n) e O(n) com qualquer sinal.
-- Com 10⁵ valores de até 10⁹, o prefixo estoura o int: uso long.
+- Com 10⁵ valores de até 10⁹, o prefixo estoura 32 bits: uso inteiro de 64 bits.
 
 ## ideia.md
 
@@ -963,8 +963,8 @@ func main() {
 
 # Mais fundo: o que o entrevistador cava
 
-- Maior trecho com soma k: o mapa guarda a primeira posição (putIfAbsent) e começa em {0: -1}.
-- Soma divisível por k: conto restos, com Math.floorMod, porque -3 % 5 é -3 em Java.
+- Maior trecho com soma k: o mapa guarda a primeira posição (no Java, putIfAbsent) e começa em {0: -1}.
+- Soma divisível por k: conto restos e os mantenho não negativos, porque em várias linguagens (Java, Go) -3 % 5 dá -3.
 - O 3Sum não tem algoritmo prático abaixo de O(n²): otimizo com cortes.
 
 ## ideia.md
@@ -972,7 +972,7 @@ func main() {
 ```md
 # Variações do prefixo
 - **"Quantos"**: o mapa conta. **"Maior"**: guarda a primeira posição e mede `i − p`.
-- **"Divisível por k"**: a chave é o resto do prefixo, com `Math.floorMod`.
+- **"Divisível por k"**: a chave é o resto do prefixo, mantido não negativo (no Java, `Math.floorMod`).
 - Anagramas numa janela fixa: um `int[26]` de falta e um contador de letras que não batem, O(1) por passo.
 - 3Sum fica em O(n²): pela **conjectura do 3SUM**, não há algoritmo prático abaixo disso. Otimizo com cortes: pulo repetidos e paro quando `a[i] > 0`.
 ```

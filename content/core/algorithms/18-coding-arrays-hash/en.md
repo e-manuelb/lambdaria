@@ -22,23 +22,23 @@ desc = "When you find a repeat, only jump the start if it is inside the current 
 
 # The map that remembers
 
-- "Seen it?" is a HashSet; "how many times?" is a HashMap with merge. I swap the inner loop for an O(1) lookup.
-- Anagrams: the key is the count of the 26 letters as a String, because int[] compares by identity.
-- int[26] beats HashMap with a small, known alphabet; with Unicode, HashMap.
-- Compare an Integer count with equals: == is only right up to 127.
+- "Seen it?" is a set; "how many times?" is a map from key to count. An O(1) lookup replaces the loop.
+- Anagrams: the key is the count of the 26 letters, (in Java, as a String, not int[]).
+- Small alphabet: int[26]; Unicode: HashMap.
+- Java: compare Integer counts with equals, not ==.
 
 ## ideia.md
 
 ```md
 # The map that remembers
-- **"Seen it?"** is a `HashSet`: one O(1) lookup in place of the inner loop.
-- **"How many times?"** is a `HashMap` with `merge(k, 1, Integer::sum)`.
+- **"Seen it?"** is a set: one O(1) lookup in place of the inner loop.
+- **"How many times?"** is a map from key to count (Java: `merge`).
 - A count can be the key: anagrams share it, so they group together.
 - Small, known alphabet? `int[26]`, or `int[128]` for **ASCII** (American Standard Code for Information Interchange).
 ```
 
 ```notes
-3 = "The count comes back as an Integer, an object: compare with equals. == compares references, and Java only reuses the objects from -128 to 127."
+3 = "Java: == compares Integer references, reused only from -128 to 127. Use equals."
 ```
 
 ```panel
@@ -227,7 +227,7 @@ rows = [
 - The sum of i..j is prefix[j] − prefix[i−1]: at each position I ask the map how many earlier prefixes equal prefix − k.
 - The map starts with {0: 1} and I look up before I record.
 - With negatives the window breaks, because shrinking can increase the sum. Prefix + map is O(n) in time and O(n) in memory with any sign.
-- With 10⁵ values of up to 10⁹, the prefix overflows int: I use long.
+- With 10⁵ values of up to 10⁹, the prefix overflows 32 bits: I use a 64-bit integer.
 
 ## ideia.md
 
@@ -963,8 +963,8 @@ func main() {
 
 # Going deeper: what the interviewer digs into
 
-- Longest subarray with sum k: the map keeps the first position (putIfAbsent) and starts at {0: -1}.
-- Sum divisible by k: I count remainders, with Math.floorMod, because -3 % 5 is -3 in Java.
+- Longest subarray with sum k: the map keeps the first position (in Java, putIfAbsent) and starts at {0: -1}.
+- Sum divisible by k: I count remainders and keep them non-negative, because in many languages (Java, Go) -3 % 5 is -3.
 - 3Sum has no practical algorithm below O(n²): I optimize with cuts.
 
 ## ideia.md
@@ -972,7 +972,7 @@ func main() {
 ```md
 # Prefix variations
 - **"How many"**: the map counts. **"Longest"**: keep the first position and measure `i − p`.
-- **"Divisible by k"**: the key is the prefix's remainder, with `Math.floorMod`.
+- **"Divisible by k"**: the key is the prefix's remainder, kept non-negative (in Java, `Math.floorMod`).
 - Anagrams in a fixed window: an `int[26]` of what is missing and a counter of letters that don't match, O(1) per step.
 - 3Sum stays at O(n²): by the **3SUM conjecture**, there is no practical algorithm below that. I optimize with cuts: skip repeats and stop when `a[i] > 0`.
 ```

@@ -17,21 +17,21 @@ desc = "Heap de máximo com a metade de baixo e de mínimo com a de cima, equili
 
 [techniques.infinity-plus-one]
 name = "Infinito = valor + 1"
-desc = "No Coin Change, marque o impossível com valor + 1, não Integer.MAX_VALUE, que estoura ao somar 1."
+desc = "No Coin Change, marque o impossível com valor + 1, não o maior inteiro, que estoura ao somar 1."
 +++
 
 # Heap de tamanho k: o pior dos melhores
 
 - Para os k maiores, um heap de mínimo com no máximo k itens: o topo é o pior dos melhores e sai quando chega alguém maior.
 - Custa O(n log k) de tempo e O(k) de memória, contra O(n log n) e O(n) de ordenar tudo; por isso serve para fluxo.
-- PriorityQueue só sai em ordem por poll(): iterar ou imprimir a fila não ordena. E ela não é thread-safe (PriorityBlockingQueue é).
+- Heap só sai em ordem tirando o topo. A `PriorityQueue` do Java não é thread-safe.
 
 ## ideia.md
 
 ```md
 # Heap: o pior dos melhores
 Heap é uma árvore guardada num array: o pai é menor que os filhos, então o menor fica no topo.
-`peek()` olha o topo em O(1). `offer` e `poll` custam O(log n): só um caminho da árvore muda.
+Olhar o topo custa O(1). Inserir e tirar o topo custam O(log n): só um caminho da árvore muda.
 **Para os k maiores: heap de MÍNIMO com no máximo k itens.** O topo é o pior dos melhores e é quem sai quando chega alguém maior.
 Custo: O(n log k) de tempo e O(k) de memória.
 Sempre o heap do tipo oposto ao pedido: k maiores ou mais frequentes, mínimo; k menores ou mais próximos, máximo.
@@ -252,9 +252,9 @@ func main() {
 kind = "list"
 title = "Na vida real"
 items = [
-  "O `ScheduledThreadPoolExecutor` guarda as tarefas num heap pelo instante de execução: o próximo job é o topo.",
+  "No Java, o `ScheduledThreadPoolExecutor` guarda as tarefas num heap pelo instante de execução: o próximo job é o topo.",
   "Top 10 endpoints mais lentos por janela de tempo: este mesmo código, com k = 10.",
-  "`PriorityQueue` não é thread-safe. Entre threads, use `PriorityBlockingQueue`.",
+  "A `PriorityQueue` do Java não é thread-safe: use `PriorityBlockingQueue`.",
 ]
 ```
 
@@ -266,7 +266,7 @@ items = [
 
 - Mediana de um fluxo: heap de máximo com a metade de baixo, heap de mínimo com a de cima; o baixo tem o mesmo tamanho ou 1 a mais.
 - Cada add passa pelo baixo, manda o maior para o alto e reequilibra: O(log n) por inserção, mediana em O(1) olhando os topos.
-- A média dos topos vai em long ou double: dois Integer.MAX_VALUE somados em int estouram.
+- A média dos topos é convertida antes de somar: dois inteiros enormes somados podem estourar.
 - Em produção, percentil de latência usa histograma aproximado de memória fixa, não dois heaps que guardam tudo.
 
 ## MedianFinder.java
@@ -709,7 +709,7 @@ menor v = 4
 - Numa DP nunca vista: recursão ingênua em voz alta, aponto os subproblemas repetidos, guardo (memo) e, se ajudar, viro tabela de baixo para cima.
 - Quatro perguntas montam a tabela: o que dp[i] significa numa frase, de onde ele sai, qual é a base e em que ordem preencher. Custo = estados × transição.
 - Guloso não serve no troco: moedas 1, 3, 4 e valor 6, o guloso dá 4 + 1 + 1, a DP acha 3 + 3, porque tenta cada moeda como a última.
-- "Impossível" é valor + 1, não Integer.MAX_VALUE: somar 1 a ele dá a volta para negativo.
+- "Impossível" é valor + 1, não o maior inteiro: somar 1 a ele dá a volta para negativo.
 - Se cada valor depende só dos dois anteriores, duas variáveis bastam: O(1) de memória.
 
 ## ideia.md
@@ -1009,7 +1009,7 @@ lines = [
 - Custo n + n/2 + n/4... ≈ 2n: O(n) em média. Pivô sempre ruim dá O(n²); pivô aleatório afasta o pior caso.
 - **Bucket sort por frequência:** a contagem nunca passa de n. Cada elemento vai no balde da sua contagem; varra do maior para o menor.
 - **Fluxo sem fim:** top k exato guarda uma contagem por chave distinta, e a cauda longa só cresce. Memória fixa pede janela de tempo com contagens que expiram, ou um **sketch**: matriz pequena de contadores com hashes, estimativa aproximada.
-- **Por que heap de mínimo:** no heap limitado, o topo é quem sai. O de máximo só vale sem limite: `new PriorityQueue<>(colecao)` faz heapify em O(m), e k `poll()` somam O(m + k log m).
+- **Por que heap de mínimo:** no heap limitado, o topo é quem sai. O de máximo só vale sem limite: o heapify o monta a partir de m itens em O(m), e k remoções somam O(m + k log m).
 ```
 
 ```panel
