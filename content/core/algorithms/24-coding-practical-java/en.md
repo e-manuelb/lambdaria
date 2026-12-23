@@ -9,7 +9,7 @@ after = "A right strike with your guard down scores no point. Protect the invari
 
 [techniques.await-in-while]
 name = "wait inside the while"
-desc = "Check the condition again on waking: another thread may have got there first, and a spurious wakeup is allowed."
+desc = "Check the condition again on waking: another thread may have got there first (and in Java a spurious wakeup is allowed)."
 
 [techniques.injectable-clock]
 name = "Clock injected in the constructor"
@@ -969,7 +969,7 @@ t=60.5s PPPPPxx
 # Waiting without burning CPU: the blocking queue
 
 - One lock and two conditions: whoever puts waits on notFull, whoever takes waits on notEmpty, and await releases the lock while it sleeps.
-- The condition goes in a while, because waking up does not guarantee the condition: another thread may get there first, and spurious wakeups exist.
+- The condition goes in a while, because waking up does not guarantee the condition: another thread may get there first (and in Java spurious wakeups exist).
 - unlock in the finally; and if the one putting is a web request, offer with a deadline and a 429 instead of blocking.
 
 ## ideia.md

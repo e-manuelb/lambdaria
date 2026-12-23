@@ -9,7 +9,7 @@ after = "Golpe certo com a guarda aberta não conta ponto. Proteja o invariante.
 
 [techniques.await-in-while]
 name = "wait dentro do while"
-desc = "Confira a condição de novo ao acordar: outra thread pode ter chegado antes, e o despertar espúrio é permitido."
+desc = "Confira a condição de novo ao acordar: outra thread pode ter chegado antes (e em Java o despertar espúrio é permitido)."
 
 [techniques.injectable-clock]
 name = "Relógio injetado no construtor"
@@ -969,7 +969,7 @@ t=60.5s PPPPPxx
 # Esperar sem gastar CPU: a fila bloqueante
 
 - Um lock e duas condições: quem põe espera em naoCheia, quem tira espera em naoVazia, e o await solta o lock enquanto dorme.
-- A condição vai num while, porque acordar não garante a condição: outra thread pode chegar antes e há despertar espúrio.
+- A condição vai num while, porque acordar não garante a condição: outra thread pode chegar antes (e em Java há despertar espúrio).
 - unlock no finally; e se quem põe é uma requisição web, offer com prazo e 429 em vez de bloquear.
 
 ## ideia.md
