@@ -22,23 +22,22 @@ desc = "When you find a repeat, only jump the start if it is inside the current 
 
 # The map that remembers
 
-- "Seen it?" is a HashSet; "how many times?" is a HashMap with merge. I swap the inner loop for an O(1) lookup.
-- Anagrams: the key is the count of the 26 letters as a String, because int[] compares by identity.
-- int[26] beats HashMap with a small, known alphabet; with Unicode, HashMap.
-- Compare an Integer count with equals: == is only right up to 127.
+- "Seen it?" is a set; "how many times?" is a map (HashMap in Java). I swap the inner loop for an O(1) lookup.
+- Anagrams: the key is the 26 letter counts, as a String.
+- 26 counters beat a map for a small alphabet; with Unicode, a map.
 
 ## ideia.md
 
 ```md
 # The map that remembers
-- **"Seen it?"** is a `HashSet`: one O(1) lookup in place of the inner loop.
-- **"How many times?"** is a `HashMap` with `merge(k, 1, Integer::sum)`.
+- **"Seen it?"** is a set: one O(1) lookup in place of the inner loop.
+- **"How many times?"** is a map from key to count.
 - A count can be the key: anagrams share it, so they group together.
-- Small, known alphabet? `int[26]`, or `int[128]` for **ASCII** (American Standard Code for Information Interchange).
+- Small, known alphabet? 26 counters, or 128 for **ASCII** (American Standard Code for Information Interchange).
 ```
 
 ```notes
-3 = "The count comes back as an Integer, an object: compare with equals. == compares references, and Java only reuses the objects from -128 to 127."
+3 = "In Java, the count is an Integer object: compare with equals. == compares references, reused only from -128 to 127."
 ```
 
 ```panel
@@ -47,9 +46,9 @@ title = "How to recognize the pattern"
 caption = "This is the master's map: each chapter opens one row."
 header = ["The problem says", "Think", "Why"]
 rows = [
-  ["already seen, duplicate, pair that sums", "HashSet / HashMap", "swaps the inner loop for an O(1) lookup"],
+  ["already seen, duplicate, pair that sums", "set / map", "swaps the inner loop for an O(1) lookup"],
   ["group, anagrams", "count as key", "anagrams have the same counts"],
-  ["subarray sum k, with negatives", "prefix + HashMap", "the window breaks (ch. 2)"],
+  ["subarray sum k, with negatives", "prefix + map", "the window breaks (ch. 2)"],
   ["sorted, pair or triple that sums", "two pointers", "the order says who moves (ch. 4)"],
   ["longest subarray such that...", "variable window", "shrinking helps (ch. 3)"],
   ["every subarray of size k", "fixed window", "add who enters, subtract who leaves"],
@@ -200,9 +199,9 @@ kind = "table"
 title = "Counting letters"
 header = ["Structure", "When", "Hidden cost"]
 rows = [
-  ["`int[26]`", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
-  ["`int[128]`", "ASCII", "same, with more space"],
-  ["`HashMap`", "Unicode, any key", "hash, boxing, heap nodes"],
+  ["array of 26", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
+  ["array of 128", "ASCII", "same, with more space"],
+  ["map", "Unicode, any key", "hashing and memory for each entry"],
 ]
 ```
 
@@ -215,7 +214,7 @@ rows = [
 - The sum of i..j is prefix[j] − prefix[i−1]: at each position I ask the map how many earlier prefixes equal prefix − k.
 - The map starts with {0: 1} and I look up before I record.
 - With negatives the window breaks, because shrinking can increase the sum. Prefix + map is O(n) in time and O(n) in memory with any sign.
-- With 10⁵ values of up to 10⁹, the prefix overflows int: I use long.
+- With 10⁵ values of up to 10⁹, the prefix does not fit in a 32-bit integer.
 
 ## ideia.md
 
@@ -619,7 +618,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 ```
 
 ```notes
-8 = "The trap's fix: a repeat outside the window does not move the start."
+8 = "A repeat outside the window does not move the start."
 13 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
@@ -627,7 +626,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 kind = "text"
 title = "Space"
 lines = [
-  "O(min(n, alphabet)). With lowercase only, an `int[26]` of last positions works (ch. 1).",
+  "O(min(n, alphabet)). With lowercase only, an array of 26 last positions works (ch. 1).",
 ]
 ```
 
@@ -658,7 +657,7 @@ title = "Alternatives"
 caption = "Brute force is also the oracle for testing the optimized one with random inputs."
 header = ["Approach", "Time", "Space", "Prefer when"]
 rows = [
-  ["HashMap / HashSet", "O(n) expected", "O(n)", "default; unsorted input"],
+  ["Map / set", "O(n) expected", "O(n)", "default; unsorted input"],
   ["Sort + two pointers", "O(n log n)", "O(1) extra", "tight memory or output in order"],
   ["Count vector", "O(n)", "O(alphabet)", "small, known alphabet"],
   ["Brute force", "O(n²)", "O(1)", "starting point"],
@@ -913,8 +912,8 @@ console.log(threeSum([0, 0, 0, 0]));
 
 # Going deeper: what the interviewer digs into
 
-- Longest subarray with sum k: the map keeps the first position (putIfAbsent) and starts at {0: -1}.
-- Sum divisible by k: I count remainders, with Math.floorMod, because -3 % 5 is -3 in Java.
+- Longest subarray with sum k: the map keeps the first position, never overwritten, and starts at {0: -1}.
+- Sum divisible by k: I count remainders kept non-negative, because in several languages % follows the sign of the dividend.
 - 3Sum has no practical algorithm below O(n²): I optimize with cuts.
 
 ## ideia.md
@@ -922,8 +921,8 @@ console.log(threeSum([0, 0, 0, 0]));
 ```md
 # Prefix variations
 - **"How many"**: the map counts. **"Longest"**: keep the first position and measure `i − p`.
-- **"Divisible by k"**: the key is the prefix's remainder, with `Math.floorMod`.
-- Anagrams in a fixed window: an `int[26]` of what is missing and a counter of letters that don't match, O(1) per step.
+- **"Divisible by k"**: the key is the prefix's remainder, always non-negative.
+- Anagrams in a fixed window: an array of 26 with what is missing and a counter of letters that don't match, O(1) per step.
 - 3Sum stays at O(n²): by the **3SUM conjecture**, there is no practical algorithm below that. I optimize with cuts: skip repeats and stop when `a[i] > 0`.
 ```
 
@@ -996,7 +995,7 @@ floorMod: 7
 
 ```notes
 6 = "The empty prefix sits \"before\" index 0."
-24 = "In Java, % follows the sign of the dividend: -3 % 5 gives -3, not 2. The negative remainder becomes another key: 4 instead of 7."
+24 = "In Java, % follows the dividend's sign, unlike floorMod: -3 % 5 gives -3, not 2. That becomes another key: 4 instead of 7."
 ```
 
 ```rust name=variations.rs

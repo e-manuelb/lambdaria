@@ -407,7 +407,7 @@ console.log(largestRectangle([3, 3, 3]));
 
 - Sorted by start, an interval can only overlap the last block of the output.
 - It overlaps if current.start <= last.end, and the end becomes the max of the two: sorting by start does not sort the ends.
-- Cost O(n log n) from the sort. I use comparingInt (subtraction overflows), sort a copy and ask whether touching intervals merge.
+- Cost O(n log n) from the sort. I sort a copy (in Java, with comparingInt, because subtraction overflows) and ask whether touching intervals merge.
 
 ## ideia.md
 
@@ -613,7 +613,7 @@ items = [
 # How many rooms at the same time
 
 - "How many at the same time" is the peak overlap: I sort by start and keep each busy room's end in a min-heap.
-- If the smallest end is <= the meeting's start, the room freed up (poll). Always offer the current end. The heap size is the answer: O(n log n).
+- If the smallest end is <= the meeting's start, that room freed up: drop it. Push the current end. The heap size is the answer: O(n log n).
 - The heap only answers "which end is smallest?": two sorted arrays or +1/-1 events work just as well.
 - In production, checking and then writing races between requests: the rule lives in the database.
 
@@ -876,7 +876,7 @@ two arrays: 2
 
 - Circular: 2n passes with i % n, and only the 1st pass pushes. With <= in the while, an equal value also answers.
 - On a stream, each stack item carries (price, span). To return which room, two heaps.
-- Bookings all day: a TreeMap per room with floorEntry and ceilingEntry. Only the database prevents the race.
+- Bookings all day: an ordered map per room, checking the neighbor before and after. Only the database prevents the race.
 
 ## Span.java
 
@@ -1093,7 +1093,7 @@ circular: [ 2, -1, 2 ]
 - **< or <=:** the only line that decides the repeated values.
 - **Stream:** the stack holds (price, span). Whoever comes out adds its span to the new one.
 - **Which room:** two heaps, free ones by number and busy ones by (end, number).
-- **Bookings:** TreeMap per room, neighbors in O(log n).
+- **Bookings:** an ordered map per room, neighbors in O(log n).
 ```
 
 ```panel
@@ -1103,8 +1103,8 @@ header = ["They ask", "You answer"]
 rows = [
   ["Can you do it without a heap?", "Starts and ends in two sorted arrays and two pointers."],
   ["Which room does each meeting get?", "Two heaps: free ones by number, busy ones by (end, number)."],
-  ["And in a booking system?", "TreeMap per room, floorEntry and ceilingEntry, and the rule in the database."],
-  ["And merging on a stream?", "TreeMap by start, floorKey and ceilingKey, merging only the affected neighbors."],
+  ["And in a booking system?", "An ordered map per room, checking the neighbor before and after, and the rule in the database."],
+  ["And merging on a stream?", "An ordered map by start: find the neighbors before and after, merging only the affected neighbors."],
 ]
 ```
 
@@ -1150,6 +1150,11 @@ public class Schedule {
 booked 10-11
 conflict 10:30-11:30
 booked 11-12
+```
+
+```notes
+8 = "floorEntry gives the neighbor before (floorKey, only the key): O(log n) in a TreeMap."
+11 = "ceilingEntry gives the neighbor after (ceilingKey, only the key)."
 ```
 
 ```rust name=schedule.rs
@@ -1274,7 +1279,7 @@ booked 11-12
 ```panel
 kind = "text"
 title = "The rule in the database, in SQL (Structured Query Language)"
-caption = "The TreeMap finds the conflict in O(log n); only the database prevents it with two pods at the same time. GiST (Generalized Search Tree) is the index that understands overlap."
+caption = "The ordered search finds the conflict in O(log n); only the database prevents it with two pods at the same time. GiST (Generalized Search Tree) is the index that understands overlap."
 lines = [
   "`CREATE EXTENSION IF NOT EXISTS btree_gist;`",
   "`CREATE TABLE booking (`",

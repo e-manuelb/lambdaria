@@ -407,7 +407,7 @@ console.log(maiorRetangulo([3, 3, 3]));
 
 - Ordenado pelo início, um intervalo só pode sobrepor o último bloco da saída.
 - Sobrepõe se atual.inicio <= ultimo.fim, e o fim vira o max dos dois: ordenar pelo início não ordena os fins.
-- Custo O(n log n) pela ordenação. Uso comparingInt (a subtração estoura), ordeno uma cópia e pergunto se encostar junta.
+- Custo O(n log n) pela ordenação. Ordeno uma cópia (em Java, com comparingInt, porque a subtração estoura) e pergunto se encostar junta.
 
 ## ideia.md
 
@@ -613,7 +613,7 @@ items = [
 # Quantas salas ao mesmo tempo
 
 - "Quantos ao mesmo tempo" é o pico de sobreposição: ordeno por início e guardo num min-heap o fim de cada sala ocupada.
-- Se o menor fim é <= o início da reunião, a sala vagou (poll). Sempre offer do fim atual. O tamanho do heap é a resposta: O(n log n).
+- Se o menor fim é <= o início da reunião, a sala vagou: tiro. O fim atual entra. O tamanho do heap é a resposta: O(n log n).
 - O heap só responde "qual é o menor fim?": dois arrays ordenados ou eventos +1/-1 servem igual.
 - Em produção, checar e depois gravar corre entre pedidos: a regra mora no banco.
 
@@ -876,7 +876,7 @@ dois arrays: 2
 
 - Circular: 2n voltas com i % n, e só a 1ª empilha. Com <= no while, um igual também responde.
 - Em fluxo, cada item da pilha leva (preço, span). Para devolver qual sala, dois heaps.
-- Reservas o dia todo: TreeMap por sala com floorEntry e ceilingEntry. Só o banco impede a corrida.
+- Reservas o dia todo: um mapa ordenado por sala, olhando o vizinho de antes e o de depois. Só o banco impede a corrida.
 
 ## Span.java
 
@@ -1093,7 +1093,7 @@ circular: [ 2, -1, 2 ]
 - **< ou <=:** a única linha que decide os repetidos.
 - **Fluxo:** a pilha guarda (preço, span). Quem sai soma o span ao novo.
 - **Qual sala:** dois heaps, livres por número e ocupadas por (fim, número).
-- **Reservas:** TreeMap por sala, vizinhos em O(log n).
+- **Reservas:** mapa ordenado por sala, vizinhos em O(log n).
 ```
 
 ```panel
@@ -1103,8 +1103,8 @@ header = ["Ele pergunta", "Você responde"]
 rows = [
   ["Dá para fazer sem heap?", "Inícios e fins em dois arrays ordenados e dois ponteiros."],
   ["Qual sala cada reunião recebe?", "Dois heaps: livres por número, ocupadas por (fim, número)."],
-  ["E num sistema de reservas?", "TreeMap por sala, floorEntry e ceilingEntry, e a regra no banco."],
-  ["E o merge em fluxo?", "TreeMap por início, floorKey e ceilingKey, juntando só os vizinhos afetados."],
+  ["E num sistema de reservas?", "Mapa ordenado por sala, olhando o vizinho de antes e o de depois, e a regra no banco."],
+  ["E o merge em fluxo?", "Mapa ordenado por início: acha os vizinhos de antes e de depois, juntando só os vizinhos afetados."],
 ]
 ```
 
@@ -1150,6 +1150,11 @@ public class Agenda {
 reservou 10-11
 conflito 10:30-11:30
 reservou 11-12
+```
+
+```notes
+8 = "floorEntry dá o vizinho de antes (floorKey, só a chave): O(log n) num TreeMap."
+11 = "ceilingEntry dá o vizinho de depois (ceilingKey, só a chave)."
 ```
 
 ```rust name=agenda.rs
@@ -1274,7 +1279,7 @@ reservou 11-12
 ```panel
 kind = "text"
 title = "A regra no banco, em SQL (Structured Query Language, Linguagem de Consulta Estruturada)"
-caption = "O TreeMap acha o conflito em O(log n); só o banco o impede com dois pods ao mesmo tempo. O GiST (Generalized Search Tree, Árvore de Busca Generalizada) é o índice que entende sobreposição."
+caption = "A busca ordenada acha o conflito em O(log n); só o banco o impede com dois pods ao mesmo tempo. O GiST (Generalized Search Tree, Árvore de Busca Generalizada) é o índice que entende sobreposição."
 lines = [
   "`CREATE EXTENSION IF NOT EXISTS btree_gist;`",
   "`CREATE TABLE reserva (`",

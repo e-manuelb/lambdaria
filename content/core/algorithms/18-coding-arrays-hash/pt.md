@@ -22,23 +22,22 @@ desc = "Ao achar uma repetição, só pule o início se ela está dentro da jane
 
 # O mapa que lembra
 
-- "Já vi?" é HashSet; "quantas vezes?" é HashMap com merge. Troco o laço de dentro por uma consulta O(1).
-- Anagramas: a chave é a contagem das 26 letras em String, porque int[] compara por identidade.
-- int[26] ganha do HashMap com alfabeto pequeno e conhecido; com Unicode, volto ao HashMap.
-- Contagem em Integer se compara com equals: o == só acerta até 127.
+- "Já vi?" é um conjunto; "quantas vezes?" é um mapa (HashMap em Java). Troco o laço de dentro por uma consulta O(1).
+- Anagramas: a chave são as 26 contagens de letras, em String.
+- 26 contadores ganham do mapa se o alfabeto é pequeno; com Unicode, mapa.
 
 ## ideia.md
 
 ```md
 # O mapa que lembra
-- **"Já vi?"** é `HashSet`: uma consulta O(1) no lugar do laço de dentro.
-- **"Quantas vezes?"** é `HashMap` com `merge(k, 1, Integer::sum)`.
+- **"Já vi?"** é um conjunto: uma consulta O(1) no lugar do laço de dentro.
+- **"Quantas vezes?"** é um mapa de chave para contagem.
 - Uma contagem pode ser a chave: anagramas têm a mesma, então caem no mesmo grupo.
-- Alfabeto pequeno e conhecido? `int[26]`, ou `int[128]` para **ASCII** (American Standard Code for Information Interchange, Código Padrão Americano para Troca de Informações).
+- Alfabeto pequeno e conhecido? 26 contadores, ou 128 para **ASCII** (American Standard Code for Information Interchange, Código Padrão Americano para Troca de Informações).
 ```
 
 ```notes
-3 = "A contagem volta como Integer, um objeto: compare com equals. O == compara referência, e o Java só reaproveita os objetos de -128 a 127."
+3 = "Em Java, a contagem é um objeto Integer: compare com equals. O == compara referência, reaproveitada só de -128 a 127."
 ```
 
 ```panel
@@ -47,9 +46,9 @@ title = "Como reconhecer o padrão"
 caption = "Este é o mapa do mestre: cada capítulo abre uma linha."
 header = ["O enunciado diz", "Pense em", "Por quê"]
 rows = [
-  ["já apareceu, duplicado, par que soma", "HashSet / HashMap", "troca o laço interno por consulta O(1)"],
+  ["já apareceu, duplicado, par que soma", "conjunto / mapa", "troca o laço interno por consulta O(1)"],
   ["agrupe, anagramas", "contagem como chave", "anagramas têm as mesmas contagens"],
-  ["subarray soma k, com negativos", "prefixo + HashMap", "a janela quebra (cap. 2)"],
+  ["subarray soma k, com negativos", "prefixo + mapa", "a janela quebra (cap. 2)"],
   ["ordenado, par ou trio que soma", "dois ponteiros", "a ordem diz quem anda (cap. 4)"],
   ["maior trecho tal que...", "janela variável", "encolher só ajuda (cap. 3)"],
   ["todo trecho de tamanho k", "janela fixa", "soma quem entra, subtrai quem sai"],
@@ -200,9 +199,9 @@ kind = "table"
 title = "Contar letras"
 header = ["Estrutura", "Quando", "Custo escondido"]
 rows = [
-  ["`int[26]`", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
-  ["`int[128]`", "ASCII", "igual, com mais espaço"],
-  ["`HashMap`", "Unicode, qualquer chave", "hash, boxing, nós no heap"],
+  ["array de 26", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
+  ["array de 128", "ASCII", "igual, com mais espaço"],
+  ["mapa", "Unicode, qualquer chave", "hash e memória por entrada"],
 ]
 ```
 
@@ -215,7 +214,7 @@ rows = [
 - A soma de i..j é prefixo[j] − prefixo[i−1]: em cada posição pergunto ao mapa quantos prefixos anteriores valem prefixo − k.
 - O mapa começa com {0: 1} e eu consulto antes de registrar.
 - Com negativos a janela quebra, porque encolher pode aumentar a soma. Prefixo + mapa é O(n) e O(n) com qualquer sinal.
-- Com 10⁵ valores de até 10⁹, o prefixo estoura o int: uso long.
+- Com 10⁵ valores de até 10⁹, o prefixo não cabe num inteiro de 32 bits.
 
 ## ideia.md
 
@@ -619,7 +618,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 ```
 
 ```notes
-8 = "A correção da armadilha: repetição fora da janela não move o início."
+8 = "Repetição fora da janela não move o início."
 13 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
 ```
 
@@ -627,7 +626,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 kind = "text"
 title = "Espaço"
 lines = [
-  "O(min(n, alfabeto)). Se só minúsculas, um `int[26]` de última posição serve (cap. 1).",
+  "O(min(n, alfabeto)). Se só minúsculas, um array de 26 últimas posições serve (cap. 1).",
 ]
 ```
 
@@ -658,7 +657,7 @@ title = "Alternativas"
 caption = "A força bruta também é o oráculo para testar a otimizada com entradas aleatórias."
 header = ["Abordagem", "Tempo", "Espaço", "Prefira quando"]
 rows = [
-  ["HashMap / HashSet", "O(n) esperado", "O(n)", "padrão; entrada não ordenada"],
+  ["Mapa / conjunto", "O(n) esperado", "O(n)", "padrão; entrada não ordenada"],
   ["Ordenar + dois ponteiros", "O(n log n)", "O(1) extra", "memória apertada ou saída em ordem"],
   ["Vetor de contagem", "O(n)", "O(alfabeto)", "alfabeto pequeno e conhecido"],
   ["Força bruta", "O(n²)", "O(1)", "ponto de partida"],
@@ -913,8 +912,8 @@ console.log(tresSoma([0, 0, 0, 0]));
 
 # Mais fundo: o que o entrevistador cava
 
-- Maior trecho com soma k: o mapa guarda a primeira posição (putIfAbsent) e começa em {0: -1}.
-- Soma divisível por k: conto restos, com Math.floorMod, porque -3 % 5 é -3 em Java.
+- Maior trecho com soma k: o mapa guarda a primeira posição, sem sobrescrever, e começa em {0: -1}.
+- Soma divisível por k: conto restos mantidos não negativos, porque em várias linguagens o % segue o sinal do dividendo.
 - O 3Sum não tem algoritmo prático abaixo de O(n²): otimizo com cortes.
 
 ## ideia.md
@@ -922,8 +921,8 @@ console.log(tresSoma([0, 0, 0, 0]));
 ```md
 # Variações do prefixo
 - **"Quantos"**: o mapa conta. **"Maior"**: guarda a primeira posição e mede `i − p`.
-- **"Divisível por k"**: a chave é o resto do prefixo, com `Math.floorMod`.
-- Anagramas numa janela fixa: um `int[26]` de falta e um contador de letras que não batem, O(1) por passo.
+- **"Divisível por k"**: a chave é o resto do prefixo, sempre não negativo.
+- Anagramas numa janela fixa: um array de 26 com o que falta e um contador de letras que não batem, O(1) por passo.
 - 3Sum fica em O(n²): pela **conjectura do 3SUM**, não há algoritmo prático abaixo disso. Otimizo com cortes: pulo repetidos e paro quando `a[i] > 0`.
 ```
 
@@ -996,7 +995,7 @@ floorMod: 7
 
 ```notes
 6 = "O prefixo vazio fica \"antes\" do índice 0."
-24 = "Em Java, % segue o sinal do dividendo: -3 % 5 dá -3, não 2. O resto negativo vira outra chave: 4 em vez de 7."
+24 = "Em Java, o % segue o sinal do dividendo, sem floorMod: -3 % 5 dá -3, não 2. Vira outra chave: 4 em vez de 7."
 ```
 
 ```rust name=variacoes.rs
