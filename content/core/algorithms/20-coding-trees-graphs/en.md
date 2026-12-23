@@ -17,15 +17,15 @@ desc = "Queue the ones with in-degree 0; if the final order doesn't have every v
 
 [techniques.skip-stale-entry]
 name = "Skip the stale entry"
-desc = "In Dijkstra with a PriorityQueue, reinsert on improvement and ignore whatever leaves the heap with a distance greater than dist[u]."
+desc = "In Dijkstra with a priority queue, reinsert on improvement and ignore whatever leaves the heap with a distance greater than dist[u]."
 +++
 
 # Tree: solve the children, combine at the node
 
 - DFS solves the left, solves the right and combines at the node: height = 1 + max(left, right), O(n) time and O(h) stack.
-- In a BST each node respects all its ancestors: I pass the (min, max) range down, with long bounds.
-- In level-order BFS I read queue.size() once, at the start of the round: the level size.
-- A degenerate tree overflows the thread's stack: I fix it with an explicit stack or BFS, not with -Xss.
+- In a BST each node respects all its ancestors: I pass the (min, max) range down, with unreachable bounds.
+- In level-order BFS I read the queue's size once, at the start of the round: the level size.
+- A degenerate tree makes recursion very deep: I use an explicit stack or BFS (in Java, not -Xss).
 
 ## ideia.md
 
@@ -48,7 +48,7 @@ title = "The statement says → think of"
 header = ["The statement says", "Think of", "Cost"]
 rows = [
   ["\"Depth\", \"diameter\", \"is it balanced?\"", "Post-order DFS: solve the children, combine", "O(n), stack O(h)"],
-  ["\"Level by level\", \"right-side view\"", "BFS with queue.size() per level", "O(n)"],
+  ["\"Level by level\", \"right-side view\"", "BFS with the queue size per level", "O(n)"],
   ["\"BST\", \"validate\", \"k-th smallest\"", "In-order; range (min, max) to validate", "O(h) to O(n)"],
   ["\"Lowest common ancestor\"", "DFS: each child reports whether it found p or q", "O(n)"],
 ]
@@ -265,6 +265,90 @@ valid BST: False
 36 = "The left side inherits the node as its ceiling: everything below it must be smaller."
 ```
 
+```go name=tree.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type node struct {
+	val         int
+	left, right *node
+}
+
+func leaf(v int) *node {
+	return &node{val: v}
+}
+
+func maxDepth(r *node) int {
+	if r == nil {
+		return 0
+	}
+	return 1 + max(maxDepth(r.left),
+		maxDepth(r.right))
+}
+
+func levelOrder(root *node) [][]int {
+	var out [][]int
+	var queue []*node
+	if root != nil {
+		queue = append(queue, root)
+	}
+	for len(queue) > 0 {
+		var level []int
+		for range len(queue) {
+			x := queue[0]
+			queue = queue[1:]
+			level = append(level, x.val)
+			if x.left != nil {
+				queue = append(queue, x.left)
+			}
+			if x.right != nil {
+				queue = append(queue, x.right)
+			}
+		}
+		out = append(out, level)
+	}
+	return out
+}
+
+func valid(r *node, low, high int) bool {
+	if r == nil {
+		return true
+	}
+	if r.val <= low || r.val >= high {
+		return false
+	}
+	return valid(r.left, low, r.val) &&
+		valid(r.right, r.val, high)
+}
+
+func main() {
+	t := &node{3,
+		&node{5, leaf(6), &node{2, leaf(7), leaf(4)}},
+		&node{1, leaf(0), leaf(8)}}
+	fmt.Println(levelOrder(t))
+	fmt.Println("height:", maxDepth(t))
+	bst := &node{5, &node{3, nil, leaf(6)}, nil}
+	ok := valid(bst, math.MinInt, math.MaxInt)
+	fmt.Println("valid BST:", ok)
+}
+```
+
+```output
+[[3] [5 1] [6 2 0 8] [7 4]]
+height: 4
+valid BST: false
+```
+
+```notes
+17 = "Goroutine stacks grow to 1 GB (64-bit default), then the program dies; `recover` cannot help."
+33 = "`len(queue)` is read only once."
+56 = "The left side inherits the node as its ceiling."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -277,7 +361,7 @@ valid BST: False
 
 - With no weights, BFS gives the shortest path: it visits by layers of distance, so the 1st arrival is the shortest. DFS may arrive earlier by a long path.
 - I mark visited on enqueue, not on dequeue. A grid is an implicit graph: neighbors come from a vector of directions.
-- With non-negative weights I swap the queue for a heap: Dijkstra. Since PriorityQueue can't lower a priority, I reinsert and skip the stale entry.
+- With non-negative weights I swap the queue for a heap: Dijkstra. Rather than lower a priority in place, I reinsert and skip the stale entry.
 - With a negative weight Dijkstra is wrong, because a closed node is never revisited: I use Bellman-Ford, O(V · E).
 
 ## ideia.md
@@ -288,7 +372,7 @@ A stone in the lake: the wave travels in rings. BFS visits by layers of distance
 A grid is an implicit graph: neighbors come from a vector of directions, with bounds checked first.
 **Mark on enqueue**, not on dequeue: otherwise the same cell goes in several times.
 Weights ≥ 0: swap the queue for a heap. That is Dijkstra.
-`PriorityQueue` can't lower a priority: reinsert and skip the stale entry (`d > dist[u]`).
+Don't lower priorities in place: reinsert and skip the stale entry (`d > dist[u]`).
 ```
 
 ```notes
@@ -500,6 +584,95 @@ on dequeue: dist 58, add 1741
 26 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
 ```
 
+```go name=grid.go
+package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+type visit struct{ r, c, d int }
+
+func steps(g [][]byte, early bool) (int, int) {
+	rows, cols := len(g), len(g[0])
+	dist := make([][]int, rows)
+	for i := range dist {
+		dist[i] = make([]int, cols)
+		for j := range dist[i] {
+			dist[i][j] = -1
+		}
+	}
+	queue := []visit{{0, 0, 0}}
+	adds := 1
+	if early {
+		dist[0][0] = 0
+	}
+	dirs := [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+	for len(queue) > 0 {
+		v := queue[0]
+		queue = queue[1:]
+		if !early {
+			if dist[v.r][v.c] >= 0 {
+				continue
+			}
+			dist[v.r][v.c] = v.d
+		}
+		if v.r == rows-1 && v.c == cols-1 {
+			return v.d, adds
+		}
+		for _, d := range dirs {
+			r, c := v.r+d[0], v.c+d[1]
+			if r < 0 || r >= rows || c < 0 || c >= cols ||
+				g[r][c] == '#' || dist[r][c] >= 0 {
+				continue
+			}
+			if early {
+				dist[r][c] = v.d + 1
+			}
+			queue = append(queue, visit{r, c, v.d + 1})
+			adds++
+		}
+	}
+	return -1, adds
+}
+
+func open(n int) [][]byte {
+	g := make([][]byte, n)
+	for i := range g {
+		g[i] = bytes.Repeat([]byte("."), n)
+	}
+	return g
+}
+
+func main() {
+	var p [][]byte
+	for _, row := range []string{"..#.", ".##.", "....", "#.#."} {
+		p = append(p, []byte(row))
+	}
+	d, _ := steps(p, true)
+	fmt.Println("4x4:", d)
+	for _, early := range []bool{true, false} {
+		d, adds := steps(open(30), early)
+		when := "on dequeue"
+		if early {
+			when = "on enqueue"
+		}
+		fmt.Printf("%s: dist %d, add %d\n", when, d, adds)
+	}
+}
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+44 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+```
+
 ## Network.java
 
 ```java
@@ -653,12 +826,83 @@ time to reach all: 3
 21 = "Distance first in the tuple: `heapq` compares tuples from the first element."
 ```
 
+```go name=network.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"math"
+	"slices"
+)
+
+type entry struct{ node, dist int }
+
+type minHeap []entry
+
+func (h minHeap) Len() int           { return len(h) }
+func (h minHeap) Less(i, j int) bool { return h[i].dist < h[j].dist }
+func (h minHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *minHeap) Push(x any)        { *h = append(*h, x.(entry)) }
+func (h *minHeap) Pop() any {
+	last := (*h)[len(*h)-1]
+	*h = (*h)[:len(*h)-1]
+	return last
+}
+
+// t[i] = {from, to, weight}
+func timeToAll(t [][3]int, n, k int) int {
+	adj := make([][]entry, n+1)
+	for _, e := range t {
+		adj[e[0]] = append(adj[e[0]], entry{e[1], e[2]})
+	}
+	dist := slices.Repeat([]int{math.MaxInt}, n+1)
+	dist[k] = 0
+	pq := &minHeap{{k, 0}}
+	for pq.Len() > 0 {
+		cur := heap.Pop(pq).(entry)
+		u := cur.node
+		if cur.dist > dist[u] {
+			fmt.Printf("skipped (%d, %d): dist[%d] is already %d\n",
+				u, cur.dist, u, dist[u])
+			continue
+		}
+		for _, e := range adj[u] {
+			nd := dist[u] + e.dist
+			if nd < dist[e.node] {
+				dist[e.node] = nd
+				heap.Push(pq, entry{e.node, nd})
+			}
+		}
+	}
+	far := slices.Max(dist[1:])
+	if far == math.MaxInt {
+		return -1
+	}
+	return far
+}
+
+func main() {
+	network := [][3]int{{1, 2, 7}, {1, 3, 2}, {3, 2, 1}}
+	fmt.Println("time to reach all:", timeToAll(network, 3, 1))
+}
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+36 = "Finding the old entry to remove it is O(n); skipping is O(1). `heap.Fix` can reorder an updated entry, but only if you track its index."
+```
+
 # Dependencies: in-degree zero and cycles
 
 - Kahn queues whatever has in-degree 0; each removal lowers the in-degree of its neighbors, and whoever reaches 0 goes in. O(V + E).
 - If fewer than V vertices come out, a cycle is left: no order exists. A disconnected graph doesn't matter.
 - I read the direction before coding: [a, b] in "prerequisites" is b before a, edge b → a.
-- A cycle between Maven modules or between Spring beans is the same problem. The fix is to break the cycle, not to hide it.
+- A cycle between modules (in Java, also between Spring beans) is the same problem. The fix is to break the cycle, not to hide it.
 
 ## ideia.md
 
@@ -668,12 +912,12 @@ Building a computer: the motherboard comes before the processor. A dependency is
 Kahn: the **in-degree** is how many dependencies are still missing. Queue the ones with in-degree 0; each removal lowers the in-degree of its neighbors; whoever reaches 0 goes in.
 A vertex left out of the order? There is a cycle, and no order exists.
 Read the direction before coding: `[a, b]` in "prerequisites" is b before a, edge b → a.
-The same problem: a cycle between modules is a build error in Maven, and since Boot 2.6 Spring refuses to start with a cycle between beans.
+The same problem: a cycle between modules breaks the build. In Java, Maven rejects it, and since Boot 2.6 Spring rejects bean cycles at startup.
 ```
 
 ```notes
-4 = "Alternative: DFS with three colors (white, gray, black). Spring does it this way: the bean \"in creation\" is the gray node seen again."
-6 = "The flag allows the circular reference and @Lazy injects a proxy: both only postpone the creation. The edges are still there."
+4 = "Alternative: DFS with three colors (white, gray, black). In Java, Spring does it this way: the bean \"in creation\" is the gray node seen again."
+6 = "In Java, Spring's flag allows the circular reference and @Lazy injects a proxy: both only postpone the creation. The edges are still there."
 ```
 
 ## Katas.java
@@ -808,6 +1052,58 @@ with cycle: [0, 3], 2 of 4
 ```notes
 9 = "Edge b → a: b comes first. Swapping `a` and `b` flips the whole order."
 20 = "Fewer than n elements: a cycle is left. `graphlib.TopologicalSorter` raises `CycleError`."
+```
+
+```go name=katas.go
+package main
+
+import "fmt"
+
+// pre[i] = {a, b}: to train a, you need b
+func order(n int, pre [][2]int) []int {
+	adj := make([][]int, n)
+	degree := make([]int, n)
+	for _, p := range pre {
+		adj[p[1]] = append(adj[p[1]], p[0])
+		degree[p[0]]++
+	}
+	var queue, out []int
+	for i := range n {
+		if degree[i] == 0 {
+			queue = append(queue, i)
+		}
+	}
+	for len(queue) > 0 {
+		u := queue[0]
+		queue = queue[1:]
+		out = append(out, u)
+		for _, v := range adj[u] {
+			degree[v]--
+			if degree[v] == 0 {
+				queue = append(queue, v)
+			}
+		}
+	}
+	return out // fewer than n: there is a cycle
+}
+
+func main() {
+	katas := [][2]int{{1, 0}, {2, 0}, {3, 1}, {3, 2}}
+	fmt.Println("order:", order(4, katas))
+	cycle := [][2]int{{1, 0}, {2, 1}, {1, 2}, {3, 0}}
+	o := order(4, cycle)
+	fmt.Printf("with cycle: %v, %d of 4\n", o, len(o))
+}
+```
+
+```output
+order: [0 1 2 3]
+with cycle: [0 3], 2 of 4
+```
+
+```notes
+10 = "Edge b → a: b comes first. Swapping `p[0]` and `p[1]` flips the whole order."
+30 = "Fewer than n elements: a cycle is left."
 ```
 
 ## incidente-beans.log
@@ -1058,6 +1354,94 @@ pair (5, 3): already the same
 19 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
 ```
 
+```go name=accounts.go
+package main
+
+import "fmt"
+
+type unionFind struct {
+	parent, size []int
+	groups       int
+}
+
+func newUnionFind(n int) *unionFind {
+	uf := &unionFind{make([]int, n), make([]int, n), n}
+	for i := range n {
+		uf.parent[i] = i
+		uf.size[i] = 1
+	}
+	return uf
+}
+
+func (uf *unionFind) find(x int) int {
+	for uf.parent[x] != x {
+		uf.parent[x] = uf.parent[uf.parent[x]]
+		x = uf.parent[x]
+	}
+	return x
+}
+
+func (uf *unionFind) union(a, b int) bool {
+	ra, rb := uf.find(a), uf.find(b)
+	if ra == rb {
+		return false
+	}
+	if uf.size[ra] < uf.size[rb] {
+		ra, rb = rb, ra
+	}
+	uf.parent[rb] = ra
+	uf.size[ra] += uf.size[rb]
+	uf.groups--
+	return true
+}
+
+type pair struct {
+	a, b int
+	by   string
+}
+
+func main() {
+	uf := newUnionFind(6)
+	pairs := []pair{{0, 1, "CPF"}, {1, 2, "email"}, {3, 4, "phone"},
+		{4, 5, "CPF"}, {5, 3, "email"}}
+	for _, p := range pairs {
+		if uf.union(p.a, p.b) {
+			fmt.Printf("%d and %d (%s): %d groups\n",
+				p.a, p.b, p.by, uf.groups)
+		} else {
+			fmt.Printf("pair (%d, %d): already the same\n", p.a, p.b)
+		}
+	}
+	index := map[int]int{}
+	var groups [][]int
+	for i := range 6 {
+		root := uf.find(i)
+		at, seen := index[root]
+		if !seen {
+			at = len(groups)
+			index[root] = at
+			groups = append(groups, nil)
+		}
+		groups[at] = append(groups[at], i)
+	}
+	fmt.Println(groups)
+}
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0 1 2] [3 4 5]]
+```
+
+```notes
+21 = "Compression: each step skips a level, and the path gets shorter for next time."
+35 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1177,12 +1561,59 @@ no limit (Dijkstra): 3
 5 = "`dist[:]` makes a copy. Without it, `prev` is a second name for the same list, so one round uses two edges: the 1-stop search takes 3 flights."
 ```
 
+```go name=flights.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"slices"
+)
+
+func price(flights [][3]int, n, src, dst, k int, clone bool) int {
+	dist := slices.Repeat([]int{math.MaxInt}, n)
+	dist[src] = 0
+	for range k + 1 {
+		prev := dist
+		if clone {
+			prev = slices.Clone(dist)
+		}
+		for _, f := range flights {
+			if prev[f[0]] != math.MaxInt && prev[f[0]]+f[2] < dist[f[1]] {
+				dist[f[1]] = prev[f[0]] + f[2]
+			}
+		}
+	}
+	if dist[dst] == math.MaxInt {
+		return -1
+	}
+	return dist[dst]
+}
+
+func main() {
+	v := [][3]int{{0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {0, 3, 10}}
+	fmt.Println("with copy, 1 stop:", price(v, 4, 0, 3, 1, true))
+	fmt.Println("without copy, 1 stop:", price(v, 4, 0, 3, 1, false))
+	fmt.Println("no limit (Dijkstra):", price(v, 4, 0, 3, 4, true))
+}
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+15 = "`slices.Clone` makes a copy. Without it, `prev` and `dist` share one array, so one round uses two edges: the 1-stop search takes 3 flights."
+```
+
 ```panel
 kind = "list"
 title = "What else they dig into on shortest paths"
 items = [
-  "Reinsertion: each relaxation that improves puts a new entry in the heap, so it reaches E entries. Since E ≤ V², log E ≤ 2 log V. And `remove(Object)` on a `PriorityQueue` scans the queue: O(n).",
-  "Weights only 0 or 1: **0-1 BFS** swaps the heap for an `ArrayDeque`. A neighbor over a 0 edge has the same distance as the one leaving, and goes in at the front; over a 1 edge, it goes in at the back. The deque stays sorted: O(V + E).",
+  "Reinsertion: each relaxation that improves puts a new entry in the heap, so it reaches E entries. Since E ≤ V², log E ≤ 2 log V. And in Java, `remove(Object)` on a `PriorityQueue` scans the queue: O(n).",
+  "Weights only 0 or 1: **0-1 BFS** swaps the heap for a deque (in Java, `ArrayDeque`). A neighbor over a 0 edge has the same distance as the one leaving, and goes in at the front; over a 1 edge, it goes in at the back. The deque stays sorted: O(V + E).",
 ]
 ```
 
@@ -1195,7 +1626,7 @@ items = [
 ```md
 # From the trie to autocomplete
 Trie: one node per letter and an end mark. Inserting and searching cost O(L) for a word of L letters.
-Array of 26 children: fast, but only a-z. `HashMap` of children: any alphabet, more memory per node.
+Array of 26 children: fast, but only a-z. A map (Java: `HashMap`) of children: any alphabet, more memory per node.
 Top 3 per prefix: DFS with a min-heap of 3, or a precomputed list in each node (costlier write, O(L) read).
 Many words: a radix tree, or an FST (Finite State Transducer) like Lucene's, or the search engine.
 ```
