@@ -231,6 +231,8 @@ pub(crate) struct ReportRow {
     reported_id: Option<i64>,
     room: String,
     message_id: Option<i64>,
+    /// The id of the problem the account picked. `None`: it picked none.
+    category: Option<String>,
     details: Option<String>,
     status: String,
     created_at: String,
@@ -437,7 +439,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         .await?,
         reports_filed: rows(
             &mut tx,
-            "SELECT id, reported_id, room, message_id, details, status,
+            "SELECT id, reported_id, room, message_id, category, details, status,
                     to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                     to_char(decided_at AT TIME ZONE 'UTC', $2) AS decided_at,
                     to_char(outcome_seen_at AT TIME ZONE 'UTC', $2) AS outcome_seen_at

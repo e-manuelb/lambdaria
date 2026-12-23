@@ -6,7 +6,6 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::content::import;
@@ -21,7 +20,7 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::chat::{Client, join};
+use super::chat::{Client, FRAME_WAIT, join};
 use super::content::fixtures;
 
 /// The content and quiz trees of the study tests, in a new temporary
@@ -134,12 +133,12 @@ impl Recorder {
     }
 
     /// The next study frame (presence, chat and the rest are recorded but
-    /// skipped), failing after 2 s instead of hanging.
+    /// skipped), failing after [`FRAME_WAIT`] instead of hanging.
     pub async fn next(&mut self) -> ServerMsg {
         loop {
-            let frame = tokio::time::timeout(Duration::from_secs(2), self.client.next())
+            let frame = tokio::time::timeout(FRAME_WAIT, self.client.next())
                 .await
-                .expect("a frame within 2 s");
+                .expect("a frame within FRAME_WAIT");
             let text = match frame {
                 Some(Ok(Message::Text(text))) => text.to_string(),
                 other => panic!("expected a text frame, got {other:?}"),

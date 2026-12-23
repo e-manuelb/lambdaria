@@ -434,9 +434,9 @@ Atlas text itself. They are recorded in `checks/length-baseline.toml` in
   whose chapter now fits is removed (a stale entry fails the check).
 
 **Length bias.** The right option must not stand out by its length. Per island
-and language, `check-quiz` fails when it is the longest, or the shortest, in
-more than 45% of the items (islands with 20 or more). Details and the
-baseline: `docs/content-format.md`.
+and language, `check-quiz` fails when it is the longest, the shortest, or of
+middle length (neither), in more than 45% of the items (islands with 20 or
+more). Details and the baselines: `docs/content-format.md`.
 
 ## Parity checks
 
