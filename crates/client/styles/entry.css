@@ -3,10 +3,7 @@
    ?screen=first; the banners from accounts-extra.html). While one
    shows, the HUD is hidden; the chat too, behind the takeover
    notice of ADR 039 (the only card shown while playing). */
-main.front > header,
 main.front .mini,
-main.front .gest,
-main.front .toast,
 main.front section.chat,
 main.front .chat-btn {
   display: none;

@@ -58,7 +58,7 @@ fn draw(rows: &[&str], attribute: &str, palette: Palette<'_>, name: &str, scale:
     out
 }
 
-/// The HUD's backpack, 12×12 (shown at 2×, as the other HUD icons).
+/// The backpack window's picture, 12×12 (shown at 2×).
 const BAG_ROWS: [&str; 12] = [
     "....BBBB....",
     "...B....B...",
@@ -162,16 +162,6 @@ pub fn calendar() -> String {
         ('s', "rgba(0,0,0,0.35)"),
     ];
     pix(&CAL_ROWS, palette, 4)
-}
-
-/// The padlock of a shut arena door's plate (M4 Task 14): the world
-/// map's padlock, at 2×.
-pub fn padlock() -> String {
-    pix(
-        &crate::render::worldmap::PADLOCK,
-        &[('#', "#1d1a24"), ('c', "#cfc8dc"), ('b', "#f4efe4")],
-        2,
-    )
 }
 
 /// The small boat on the crossing band's route (M4 Task 12): the world

@@ -1,35 +1,7 @@
 /* ===== M3 Task 15: the lessons (reference m3-lessons-ide,
-   lessons.html, screens 1 to 3). The Lessons button, the catalog
-   (a large panel on a wide screen, a full-screen sheet on a phone)
-   and the master dialogue (a box at the bottom, a bottom sheet on a
-   phone). ===== */
-/* The Lessons button: right of the round account button; a guest
-   has none, so it takes its place (`.solo`). 44 px, an open book
-   in gold; on a wide screen also the label and the L key. */
-.gb.lsn {
-  position: fixed;
-  top: calc(60px + env(safe-area-inset-top, 0px));
-  left: calc(60px + env(safe-area-inset-left, 0px));
-  z-index: 4;
-  height: 44px;
-  min-width: 44px;
-  border-radius: 12px;
-  padding: 0;
-}
-.gb.lsn.solo {
-  left: calc(8px + env(safe-area-inset-left, 0px));
-}
-.gb.lsn svg {
-  color: #ffd75e;
-}
-.gb.lsn[aria-expanded="true"] {
-  border-color: #ffd75e;
-}
-@media (min-width: 700px) {
-  .gb.lsn {
-    padding: 0 10px 0 9px;
-  }
-}
+   lessons.html, screens 1 to 3). The catalog (a large panel on a wide
+   screen, a full-screen sheet on a phone) and the master dialogue (a box
+   at the bottom, a bottom sheet on a phone). ===== */
 .cat,
 .dlgbox,
 .battle {

@@ -209,7 +209,7 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    over (every 100 ms) for more than 5 seconds after the limit is reached.
    **Expected:** the server closes the connection with code 1008 ("rate
    limit"); the server log says `closing a client flooding the chat`. The
-   game tab, if it was the one used, shows "Offline. Retrying..." and
+   game tab, if it was the one used, shows "No connection. Trying again…" and
    reconnects by itself.
    - [ ] A3.4
 5. **Waiting period for new accounts.** Stop the server and start it with
@@ -520,8 +520,9 @@ Server: `https://api-staging.lambdaria.dev`. QA tests as a guest only.
    browser and `https://staging.lambdaria.dev/?lang=en` in another; on each,
    tick the 16+ box and "Play as guest".
    **Expected:** the two guests do not see each other (different plazas); two
-   guests of the same language do. The status line reads "Conectado
-   (protocolo 2)" and "Connected (protocol 2)".
+   guests of the same language do. The panel at the top left reads "só você
+   por aqui" and "just you around" (or how many are in that plaza, "2 por
+   aqui" and "2 around").
    - [ ] B3
 4. **Guest reads the chat panel.** **Expected:** the chat panel (badge PT or
    EN) is visible, locked for writing ("Sign in with GitHub to chat. As a

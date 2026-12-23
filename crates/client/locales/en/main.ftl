@@ -1,8 +1,10 @@
 app-title = Lambdaria
 status-connecting = Connecting…
-status-connected = Connected (protocol { $protocol })
-status-disconnected = Offline. Retrying…
+status-disconnected = No connection. Trying again…
 status-must-reload = The game was updated. Please reload the page.
+# Beside the place's name: how many players are there, you included.
+hud-here = { $n } around
+hud-alone = just you around
 replaced-notice = You signed in from another window or device. This one was disconnected.
 replaced-play-here = Play here
 
@@ -23,7 +25,7 @@ gesture-group = Gestures
 gesture-wave = Wave
 gesture-dance = Dance
 
-# Going through a door: the panel while the server takes long, and the
+# Going through a door: the notice while the server takes long, and the
 # notice when the door does not open.
 door-entering = Entering…
 door-rejected = The door didn't open
@@ -568,7 +570,6 @@ crossing-route-aria = Crossing: { $pct } %
 # keys.md). The Workshop tab shows only its opening line until its own
 # task.
 hud-build = Project
-hud-build-label = Build mode (key P)
 build-title = Build mode
 build-tab-project = Project
 build-tab-workshop = Workshop

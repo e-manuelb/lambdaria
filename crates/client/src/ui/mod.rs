@@ -22,11 +22,7 @@ pub mod dialogue;
 pub mod dock;
 pub mod entry;
 pub mod first_login;
-// No screen uses the new icons and parts yet: Tasks 5 to 20 of M4.6 take
-// them one by one. `expect` complains when nothing is unused any more, so
-// these lines leave with the last one. Debug builds show them all in
-// `?uiSheet`.
-#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
+pub mod hud;
 pub mod icon;
 pub mod ide;
 pub mod incidents;
@@ -34,6 +30,10 @@ pub mod legal;
 pub mod message_menu;
 pub mod notices;
 pub mod npc;
+// The HUD uses the panel, the buttons, the badge, the bar and the notice;
+// the other parts wait for their screens (M4.6, Tasks 6 to 20). `expect` is
+// on the whole module because `#[component]` does not pass it on to the
+// struct it writes, and it complains when nothing is unused any more.
 #[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
 pub mod parts;
 pub mod pixel;

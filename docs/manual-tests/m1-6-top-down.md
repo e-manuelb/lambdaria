@@ -21,7 +21,7 @@ reruns this list on staging.
 - Two browsers, as guests, at the same `?lang=`: a **desktop** one at
   1000x800 and a **phone**, real or emulated (390x844 or 360x800, DPR 3, touch
   on), in separate browser contexts so they are two different guests. Both
-  show "Connected (protocol 2)" and see each other.
+  show "2 around" beside the place's name and see each other.
 - The night comes from the browser's local clock (full night from 19:30 to
   05:30): change the OS clock or the browser's time zone. The debug flags
   `?hour=H`, `?footprints` (RF2) and `?sheet` (RF5) work only in a debug

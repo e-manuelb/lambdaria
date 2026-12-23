@@ -36,8 +36,10 @@ that terminal if your shell exports it). So locally a "phone" means the
 browser's device emulation, not a real phone.
 
 Guest names look like "Panda 42": an animal from a fixed list and a number
-from 10 to 99 (ADR 012). With the browser in English the status line reads
-"Connected (protocol 2)"; in Portuguese, "Conectado (protocolo 2)".
+from 10 to 99 (ADR 012). Once connected, the panel at the top left shows the
+place's name and how many players are there, you included: "Lambda Plaza ·
+2 around" with the browser in English, "Praça Lambda · 2 por aqui" in
+Portuguese, and "just you around" / "só você por aqui" when you are alone.
 
 ---
 
@@ -46,7 +48,7 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
 **Steps**
 1. Open the client in two different browsers (for example Chrome and
    Firefox), or in one browser and an emulated or real phone.
-2. In each, wait for "Connected (protocol 2)" and note your guest name above
+2. In each, wait for the count at the top left and note your guest name above
    your character.
 3. In browser A, click a tile about 10 tiles away, behind an obstacle (a
    house or a tree), so the path has to turn.
@@ -159,8 +161,9 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
 3. Wait 5 s, then start it again with `cargo run -p lambdaria-server`.
 
 **Expected**
-- While the server is down, both tabs show "Offline. Retrying…".
-- After the restart, both tabs show "Connected (protocol 2)" again without a
+- While the server is down, both tabs show "No connection. Trying again…" in
+  place of the count.
+- After the restart, both tabs show the count ("2 around") again without a
   page reload, within the reconnect backoff (1 s, 2 s, 4 s, ... capped at
   30 s).
 - Each tab shows exactly two characters: itself and the other tab (the
@@ -247,7 +250,8 @@ references are the isometric ones; the top-down `cena-32x32.png` and
 - `{"content":"ok","content_version":18,"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}`
   (the version follows the server crate and does not change between deploys;
   `content` is `ok`, `lessons-only` or `off`, and `content_version` is the
-  active content version, `null` when there is no catalog). The staging status line reads "Connected (protocol 2)".
+  active content version, `null` when there is no catalog). The page on
+  staging shows the place's name and the count, no connection text.
 
 ### 8b. An open protocol-1 tab asks for a reload (local) - RETIRED
 

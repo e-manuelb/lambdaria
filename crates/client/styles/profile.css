@@ -4,15 +4,13 @@
    `.dlist`, `.warnline`, `.legal`); the sizes and colours are its
    own. */
 /* The account button: a 44 x 44 round button with the player's
-   initial on a coral disc, just below the status panel, top left.
+   initial on a coral disc, in the HUD's row (styles/hud.css).
    The scene keeps bubbles and names off it (`hud_panels`). */
 .acct {
-  position: fixed;
-  top: calc(60px + env(safe-area-inset-top, 0px));
-  left: 8px;
-  z-index: 4;
+  position: relative;
   box-sizing: border-box;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 44px;
@@ -34,9 +32,6 @@
 .acct:focus-visible {
   outline: 3px solid #ffd75e;
   outline-offset: 2px;
-}
-main.front .acct {
-  display: none;
 }
 .av {
   display: flex;
@@ -60,10 +55,6 @@ main.front .acct {
   font-size: 19px;
   border: 2px solid #1d1a24;
   box-shadow: 0 0 0 2px #d9534f;
-}
-/* The undo notices show over the menu's veil. */
-.toast.safety {
-  z-index: 11;
 }
 /* The menu: hung under the button on a wide screen (`anchored`),
    a sheet at the bottom on a phone (`sheetpop`). */

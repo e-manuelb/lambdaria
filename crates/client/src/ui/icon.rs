@@ -15,6 +15,9 @@ use crate::ui::pixel;
 // Book ch. 6 (enums): a name that does not exist here does not compile, and
 // the `match` in `rows` must draw them all. With names as text, a typing
 // mistake would only show as a hole on the screen.
+// Screens take the icons one by one (M4.6, Tasks 5 to 20). `expect`
+// complains when every one is in use, so this line leaves with the last.
+#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     // HUD.
