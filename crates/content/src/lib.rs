@@ -13,6 +13,7 @@ pub mod copied;
 pub mod cross;
 pub mod error;
 pub mod gaps;
+pub mod ids;
 pub mod incident;
 pub mod lesson;
 pub mod pair;

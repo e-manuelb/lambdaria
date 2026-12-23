@@ -36,6 +36,11 @@ name = "anagramas.py"
 command = "python3 anagramas.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "anagramas.ts"
+command = "node anagramas.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "anagramas.go"
 command = "go run anagramas.go"
@@ -69,6 +74,11 @@ command = "cargo run --bin soma_k"
 track = "python"
 name = "soma_k.py"
 command = "python3 soma_k.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "soma-k.ts"
+command = "node soma-k.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -112,6 +122,11 @@ name = "sem_repetir.py"
 command = "python3 sem_repetir.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "sem-repetir.ts"
+command = "node sem-repetir.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "sem_repetir.go"
 command = "go run sem_repetir.go"
@@ -139,6 +154,11 @@ command = "cargo run --bin tres_soma"
 track = "python"
 name = "tres_soma.py"
 command = "python3 tres_soma.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "tres-soma.ts"
+command = "node tres-soma.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -169,6 +189,11 @@ command = "cargo run --bin variacoes"
 track = "python"
 name = "variacoes.py"
 command = "python3 variacoes.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "variacoes.ts"
+command = "node variacoes.ts"
 
 [[chapters.files.variants]]
 track = "go"

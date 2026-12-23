@@ -36,6 +36,11 @@ name = "temperaturas.py"
 command = "python3 temperaturas.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "temperaturas.ts"
+command = "node temperaturas.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "temperaturas.go"
 command = "go run temperaturas.go"
@@ -69,6 +74,11 @@ command = "cargo run --bin histograma"
 track = "python"
 name = "histograma.py"
 command = "python3 histograma.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "histograma.ts"
+command = "node histograma.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -112,6 +122,11 @@ name = "manutencao.py"
 command = "python3 manutencao.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "manutencao.ts"
+command = "node manutencao.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "manutencao.go"
 command = "go run manutencao.go"
@@ -139,6 +154,11 @@ command = "cargo run --bin tatames"
 track = "python"
 name = "tatames.py"
 command = "python3 tatames.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "tatames.ts"
+command = "node tatames.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -172,6 +192,11 @@ name = "span.py"
 command = "python3 span.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "span.ts"
+command = "node span.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "span.go"
 command = "go run span.go"
@@ -196,6 +221,11 @@ command = "cargo run --bin agenda"
 track = "python"
 name = "agenda.py"
 command = "python3 agenda.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "agenda.ts"
+command = "node agenda.ts"
 
 [[chapters.files.variants]]
 track = "go"
