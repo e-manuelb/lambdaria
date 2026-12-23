@@ -308,7 +308,7 @@ módulos antes, mudou gomod: 4 de 5
 ```notes
 17 = "Perdeu o cache uma vez, perdeu para todas as de cima, mesmo as de conteúdo igual."
 39 = "RUN não olha arquivos: só o comando e o que vem antes dele."
-31 = "No multi-stage, só o binário segue para a imagem final; com `CGO_ENABLED=0` ele é estático e roda até em `scratch`."
+41 = "No multi-stage, só o binário segue para a imagem final; com `CGO_ENABLED=0` ele é estático e roda até em `scratch`."
 ```
 
 ## Dockerfile

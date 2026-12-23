@@ -308,7 +308,7 @@ modules first, changed gomod: 4 of 5
 ```notes
 17 = "Lose the cache once and you lose it for everything above, even layers with identical content."
 39 = "RUN doesn't look at files: only at the command and what comes before it."
-31 = "With multi-stage, only the binary goes to the final image; with `CGO_ENABLED=0` it is static and runs even on `scratch`."
+41 = "With multi-stage, only the binary goes to the final image; with `CGO_ENABLED=0` it is static and runs even on `scratch`."
 ```
 
 ## Dockerfile
