@@ -261,7 +261,7 @@ git log --graph --oneline
 9 = "Nenhum commit novo: main só avança a etiqueta até o 46cbb77."
 ```
 
-## incidente-pull.log
+## incidente-release.log
 
 {{quiz:c2-incident-1}}
 
@@ -334,7 +334,7 @@ cff7e29 A: cria cobranca
 5 = "O objeto nunca saiu do banco: só a etiqueta andou. O reflog guarda o hash de antes."
 ```
 
-## incidente-chave.txt
+## incidente-reset.log
 
 {{quiz:c3-incident-1}}
 

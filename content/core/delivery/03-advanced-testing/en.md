@@ -174,7 +174,7 @@ shrunk: 2 in 4 = [0, 0, 0, 2]
 21 = "Tries smaller inputs and keeps the first one that still fails."
 ```
 
-## incidente-jqwik.log
+## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
 
