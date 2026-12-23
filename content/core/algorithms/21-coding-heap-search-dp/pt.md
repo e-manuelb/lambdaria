@@ -179,6 +179,75 @@ for ms, rota in sorted(topo, reverse=True):
 19 = "O `sorted` devolve uma cópia ordenada, do mais lento para o mais rápido. Percorrer a própria lista mostra a ordem interna do heap."
 ```
 
+```go name=top_lentos.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"slices"
+)
+
+type Chamada struct {
+	rota string
+	ms   int
+}
+
+type heapMin []Chamada
+
+func (h heapMin) Len() int           { return len(h) }
+func (h heapMin) Less(i, j int) bool { return h[i].ms < h[j].ms }
+func (h heapMin) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *heapMin) Push(x any)        { *h = append(*h, x.(Chamada)) }
+
+func (h *heapMin) Pop() any {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
+}
+
+func main() {
+	fluxo := []Chamada{
+		{"/extrato", 120},
+		{"/login", 45},
+		{"/pix", 310},
+		{"/saldo", 30},
+		{"/boleto", 210},
+		{"/perfil", 60},
+		{"/pix", 95},
+		{"/extrato", 180},
+	}
+	const k = 3
+	top := &heapMin{}
+	for _, c := range fluxo {
+		heap.Push(top, c)
+		if top.Len() > k {
+			heap.Pop(top)
+		}
+	}
+	var lentas []Chamada
+	for top.Len() > 0 {
+		lentas = append(lentas, heap.Pop(top).(Chamada))
+	}
+	for _, c := range slices.Backward(lentas) {
+		fmt.Println(c.rota, c.ms)
+	}
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+17 = "`container/heap` deixa no topo o menor segundo `Less`. Com `>`, vira heap de máximo."
+44 = "Sai o mais rápido dos lentos: o topo do heap de mínimo."
+51 = "Só `heap.Pop` sai em ordem. Imprimir `*top` mostraria a ordem interna do slice."
+```
+
 ```panel
 kind = "list"
 title = "Na vida real"
@@ -331,6 +400,73 @@ medianas: 5.0 10.0 5.0 4.0
 ```notes
 11 = "Garante que tudo em baixo é menor ou igual a tudo em alto. Os sinais de menos fazem um heap de mínimo agir como de máximo."
 18 = "O `int` do Python não estoura, então os dois topos podem ser somados como estão. `/` sempre dá float."
+```
+
+```go name=mediana.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"sort"
+)
+
+type heapMin struct{ sort.IntSlice }
+
+func (h *heapMin) Push(x any) { h.IntSlice = append(h.IntSlice, x.(int)) }
+
+func (h *heapMin) Pop() any {
+	n := len(h.IntSlice) - 1
+	x := h.IntSlice[n]
+	h.IntSlice = h.IntSlice[:n]
+	return x
+}
+
+type heapMax struct{ heapMin }
+
+func (h *heapMax) Less(i, j int) bool {
+	return h.IntSlice[i] > h.IntSlice[j]
+}
+
+type Mediana struct {
+	baixo heapMax
+	alto  heapMin
+}
+
+func (m *Mediana) adicionar(x int) {
+	heap.Push(&m.baixo, x)
+	heap.Push(&m.alto, heap.Pop(&m.baixo))
+	if m.alto.Len() > m.baixo.Len() {
+		heap.Push(&m.baixo, heap.Pop(&m.alto))
+	}
+}
+
+func (m *Mediana) mediana() float64 {
+	l := float64(m.baixo.IntSlice[0])
+	if m.baixo.Len() > m.alto.Len() {
+		return l
+	}
+	return (l + float64(m.alto.IntSlice[0])) / 2
+}
+
+func main() {
+	m := &Mediana{}
+	linha := "medianas:"
+	for _, x := range []int{5, 15, 1, 3} {
+		m.adicionar(x)
+		linha += fmt.Sprintf(" %.1f", m.mediana())
+	}
+	fmt.Println(linha)
+}
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+33 = "Garante que tudo de baixo é menor ou igual a tudo de cima."
+44 = "Convertidos antes de somar: em `int`, dois `math.MaxInt` dão a volta e viram -2."
 ```
 
 ```panel
@@ -512,6 +648,56 @@ menor v = 4
 ```notes
 2 = "Teto só com inteiros, e o `int` do Python não estoura com um total grande."
 12 = "mid serve e pode ser a resposta: não o descarte."
+```
+
+```go name=bananas.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func horas(pilhas []int, v int) int {
+	t := 0
+	for _, p := range pilhas {
+		t += (p-1)/v + 1
+	}
+	return t
+}
+
+func menorV(pilhas []int, h int) int {
+	lo, hi := 1, slices.Max(pilhas)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		t := horas(pilhas, mid)
+		fmt.Printf("[%d, %d] v=%d: %d h\n", lo, hi, mid, t)
+		if t <= h {
+			hi = mid // serve: tenta menor
+		} else {
+			lo = mid + 1 // não serve: sobe
+		}
+	}
+	return lo
+}
+
+func main() {
+	pilhas := []int{3, 6, 7, 11}
+	fmt.Println("menor v =", menorV(pilhas, 8))
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+```
+
+```notes
+11 = "Teto sem float. Um `int` de 64 bits guarda 1e5 pilhas de 1e9; de 32 bits, dá a volta."
+23 = "mid serve e pode ser a resposta: não descarte."
 ```
 
 ## armadilha.java
@@ -726,6 +912,76 @@ otimo: 2 (3 + 3)
 20 = "Cada moeda é testada como a última: é isso que o guloso não faz."
 ```
 
+```go name=troco.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+func juntar(l []int) string {
+	var partes []string
+	for _, c := range l {
+		partes = append(partes, strconv.Itoa(c))
+	}
+	return "(" + strings.Join(partes, " + ") + ")"
+}
+
+func guloso(moedas []int, valor int) string {
+	var usadas []int
+	for _, c := range slices.Backward(moedas) {
+		for c <= valor {
+			valor -= c
+			usadas = append(usadas, c)
+		}
+	}
+	return fmt.Sprint(len(usadas), " ", juntar(usadas))
+}
+
+func main() {
+	moedas := []int{1, 3, 4}
+	valor := 6
+	inf := valor + 1
+	dp := slices.Repeat([]int{inf}, valor+1)
+	dp[0] = 0
+	for v := 1; v <= valor; v++ {
+		for _, c := range moedas {
+			if c <= v && dp[v-c]+1 < dp[v] {
+				dp[v] = dp[v-c] + 1
+			}
+		}
+	}
+
+	fmt.Println("guloso:", guloso(moedas, valor))
+	fmt.Println("dp:", strings.Trim(fmt.Sprint(dp), "[]"))
+	var usadas []int
+	for v := valor; v > 0; {
+		for _, c := range moedas {
+			if c <= v && dp[v-c]+1 == dp[v] {
+				usadas = append(usadas, c)
+				v -= c
+				break
+			}
+		}
+	}
+	fmt.Println("ótimo:", dp[valor], juntar(usadas))
+}
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+ótimo: 2 (3 + 3)
+```
+
+```notes
+32 = "valor + 1 nunca é resposta real e somar 1 não dá a volta, ao contrário de `math.MaxInt`."
+38 = "Cada moeda é testada como a última: é isso que o guloso não faz."
+```
+
 ```panel
 kind = "text"
 title = "E o guloso?"
@@ -883,4 +1139,44 @@ B: 4
 ```notes
 4 = "O lado direito é avaliado antes de qualquer nome mudar. As duas variáveis guardam totais, não escolhas: para listar as casas escolhidas, guarde a lista dp e volte nela: O(n)."
 11 = "No máximo uma das pontas entra: reduza ao problema que você já conhece."
+```
+
+```go name=circulo.go
+package main
+
+import "fmt"
+
+func rob(casas []int) int {
+	sem, com := 0, 0
+	for _, c := range casas {
+		sem, com = com, max(com, sem+c)
+	}
+	return com
+}
+
+func robCirculo(c []int) int {
+	if len(c) == 1 {
+		return c[0]
+	}
+	return max(rob(c[:len(c)-1]), rob(c[1:]))
+}
+
+func main() {
+	a := []int{2, 3, 2}    // A
+	b := []int{1, 2, 3, 1} // B
+	fmt.Println("linear:", rob(a))
+	fmt.Println("A:", robCirculo(a))
+	fmt.Println("B:", robCirculo(b))
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+8 = "A troca apaga o passado: as variáveis guardam totais, não escolhas. Para dizer quais casas entraram, mantenha o slice dp inteiro e ande de trás para frente: memória O(n)."
+17 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
 ```
