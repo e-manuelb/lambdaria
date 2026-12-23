@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Sinal.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "sinal.py"
+command = "python3 sinal.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -46,6 +51,11 @@ name = "Bits.java"
 role = "example"
 lang = "java"
 command = "java Bits.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "bits.py"
+command = "python3 bits.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -75,6 +85,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "fronteira.py"
+role = "example"
+lang = "python"
+command = "python3 fronteira.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-contador.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
 [[chapters]]
 index = 4
 extra = true
@@ -84,6 +120,11 @@ name = "Variacoes.java"
 role = "example"
 lang = "java"
 command = "java Variacoes.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "variacoes.py"
+command = "python3 variacoes.py"
 
 [[chapters.files]]
 name = "armadilha.java"
