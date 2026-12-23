@@ -490,6 +490,6 @@ title = "arm64 nodes"
 items = [
   "Multi-architecture image: an index with one variant per platform, under the same tag. Each node pulls its own.",
   "Java bytecode is the same. What breaks is the native library inside a dependency (compression codec, native TLS) with no aarch64 build, and only when the class tries to load it.",
-  "A Python package with no aarch64 wheel gets compiled during the image build, and fails if the image has no compiler.",
+  "A package with native code and no aarch64 wheel gets compiled during the image build, and fails if the image has no compiler.",
 ]
 ```

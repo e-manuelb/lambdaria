@@ -490,6 +490,6 @@ title = "Nós arm64"
 items = [
   "Imagem multiarquitetura: um índice com uma variante por plataforma, na mesma tag. Cada nó baixa a sua.",
   "O bytecode Java é o mesmo. Quebra a biblioteca nativa dentro de uma dependência (codec de compressão, TLS nativo) sem build aarch64, e só quando a classe tenta carregá-la.",
-  "Um pacote Python sem wheel aarch64 é compilado no build da imagem, e falha se ela não tiver compilador.",
+  "Um pacote com código nativo e sem wheel aarch64 é compilado no build da imagem, e falha se ela não tiver compilador.",
 ]
 ```
