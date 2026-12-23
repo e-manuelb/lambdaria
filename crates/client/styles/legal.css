@@ -118,9 +118,3 @@
     font-size: 20px;
   }
 }
-@media (max-width: 699px) {
-  /* 16 px: iOS does not zoom the page into the field. */
-  .dlg textarea {
-    font-size: 16px;
-  }
-}

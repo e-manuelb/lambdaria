@@ -28,9 +28,9 @@ desc = "A surviving mutant calls for a test that asserts the exact value of the 
 # Property instead of example
 - **Example**: tests the case you thought of. The bug lives in the other one.
 - **Property**: says what holds for every valid input. The sum of the parts is the total, none is negative.
-- The tool generates many inputs, 1000 by default, with edges like 0, 1 and the maximum.
+- The tool generates many inputs (1000 in jqwik, 100 in Hypothesis), with edges like 0, 1 and the maximum.
 - When one fails, it **shrinks** the input to the smallest case that still fails.
-- The draw's **seed** reproduces the failure. Another seed may not draw the same case, so the shrunk case, once fixed, becomes a fixed example test.
+- The draw's **seed** reproduces the failure. Another seed may miss it: the shrunk case, once fixed, becomes a fixed test.
 ```
 
 ```notes
@@ -39,12 +39,14 @@ desc = "A surviving mutant calls for a test that asserts the exact value of the 
 
 ```panel
 kind = "list"
-title = "In jqwik"
-caption = "Runs on JUnit 5; 1000 tries by default."
+title = "In jqwik and Hypothesis"
+caption = "jqwik: JUnit 5, 1000; Hypothesis: pytest, 100."
 items = [
   "`@Property`",
   "`@ForAll @LongRange(min = 0, max = 1_000_000) long total`",
   "`@ForAll @IntRange(min = 1, max = 12) int n`",
+  "`@given(st.integers(0,1_000_000),` `st.integers(1,12))`",
+  "`@example(2,4)`",
 ]
 ```
 
@@ -114,6 +116,64 @@ shrunk: 2 in 4 = [1, 1, 1, -1]
 31 = "Tries smaller inputs and keeps the first one that still fails."
 ```
 
+```python name=property.py
+import random
+
+
+# buggy: rounds and dumps the remainder on the last one
+def split(total: int, n: int) -> list[int]:
+    part = round(total / n)
+    parts = [part] * n
+    parts[-1] = total - part * (n - 1)
+    return parts
+
+
+# holds for ANY valid input
+def holds(total: int, n: int) -> bool:
+    p = split(total, n)
+    return sum(p) == total and min(p) >= 0 and max(p) - min(p) <= 1
+
+
+def shrink(total: int, n: int) -> tuple[int, int]:
+    # shrink while the smaller one still fails
+    while True:
+        smaller = (m for m in range(total) if not holds(m, n))
+        m = next(smaller, None)
+        if m is not None:
+            total = m
+        elif n > 1 and not holds(total, n - 1):
+            n -= 1
+        else:
+            return total, n
+
+
+print("example 1000 in 4:", split(1000, 4))
+rnd = random.Random(7)
+for i in range(1, 1001):
+    total = rnd.randrange(1_000_000)
+    n = rnd.randint(1, 12)
+    if not holds(total, n):
+        print(f"try {i}: failed with {total} in {n}")
+        total, n = shrink(total, n)
+        print(f"shrunk: {total} in {n} = {split(total, n)}")
+        break
+else:
+    print("1000 inputs, everything holds")
+```
+
+```output
+example 1000 in 4: [250, 250, 250, 250]
+try 2: failed with 414002 in 11
+shrunk: 2 in 4 = [0, 0, 0, 2]
+```
+
+```notes
+6 = "Python's `round` sends a half to the even number: with 2 in 4 the part is `round(0.5)` = 0 and the last is 2."
+15 = "Three properties, no fixed expected value: sum equal to the total, none negative, difference of at most 1."
+32 = "Fixed seed: the same failure repeats. Hypothesis, instead, saves the failing example and replays it."
+21 = "Tries smaller inputs and keeps the first one that still fails."
+```
+
 ## incidente-jqwik.log
 
 {{quiz:c1-incident-1}}
@@ -122,7 +182,7 @@ shrunk: 2 in 4 = [1, 1, 1, -1]
 
 - A property fits where the logic is pure and the rule is clear: money, parsers, serialization, state machines.
 - I never reimplement the function in the test, nor compare the result with itself: it passes with any bug.
-- The JSON round trip catches a forgotten field, time zone, BigDecimal scale and Unicode.
+- The JSON round trip catches a forgotten field, time zone, `BigDecimal` or `Decimal` scale and Unicode.
 
 ## ideia.md
 
@@ -143,7 +203,7 @@ rows = [
   ["round trip", "reading the JSON (JavaScript Object Notation) written gives back the original DTO (Data Transfer Object)"],
   ["oracle", "the optimized version gives the same as the old one, slow and right; delete the old one after the deploy"],
   ["idempotency", "processing the same message twice gives the same balance"],
-  ["determinism", "the same input gives the same output: catches clock, HashMap order, shared state"],
+  ["determinism", "the same input gives the same output: catches clock, HashMap or set order, shared state"],
 ]
 ```
 
@@ -168,7 +228,7 @@ rows = [
 - **Coverage** says the line ran. It does not say an assert checked the result.
 - **Mutation** is blowing smoke near the detector and seeing if it beeps: the tool plants a small bug and runs the suite.
 - **Killed** mutant: some test caught it. **Survivor**: the line and the change nobody verifies.
-- In Java, **PIT** (pitest) mutates the bytecode and runs only the tests that cover the mutated line.
+- In Java, **PIT** (pitest) mutates the bytecode and runs only the tests that cover the mutated line. In Python, **mutmut** mutates the source and runs the tests that use the mutated function.
 ```
 
 ```notes
@@ -182,9 +242,9 @@ header = ["Mutator", "What it swaps"]
 rows = [
   ["boundary", "`<` for `<=` and the reverse"],
   ["math", "`*` for `/`, `+` for `-`"],
-  ["negated condition", "`if (x)` becomes `if (!x)`"],
-  ["return", "the return becomes empty or 0"],
-  ["removed call", "the call vanishes"],
+  ["negated condition (PIT)", "`if (x)` becomes `if (!x)`"],
+  ["return (PIT)", "the return becomes empty or 0"],
+  ["removed call (PIT)", "the call vanishes"],
 ]
 ```
 
@@ -276,6 +336,77 @@ strong suite
 30 = "PIT precondition: all tests pass on the original code. If one fails, there is nothing to compare."
 ```
 
+```python name=mutation.py
+# k = 0 is the original; 1 to 4 change a single spot
+def fee(k: int):
+    def calculate(v: int) -> int:
+        if v < 0 if k == 1 else v <= 0:
+            raise ValueError("invalid amount")
+        if v < 10_000 if k == 2 else v <= 10_000:
+            return 0
+        x = v * (3 if k == 3 else 2) // 100
+        return x if k == 4 else min(500, x)
+
+    return calculate
+
+
+def rejects_zero(f) -> bool:
+    try:
+        f(0)
+    except ValueError:
+        return True
+    return False
+
+
+def run(title: str, tests: dict) -> None:
+    for name, ok in tests.items():
+        if not ok(fee(0)):
+            raise AssertionError(name)
+    killed = 0
+    print(title)
+    mutants = ["v < 0", "v < 10_000", "v * 3", "no min()"]
+    for k, mutant in enumerate(mutants, start=1):
+        killers = (n for n, ok in tests.items() if not ok(fee(k)))
+        killer = next(killers, None)
+        killed += killer is not None
+        result = f"KILLED by {killer}" if killer else "SURVIVED"
+        print(f"  {mutant}: {result}")
+    print(f"  killed: {killed}/4")
+
+
+weak = {
+    "R$ 50": lambda f: f(5_000) == 0,
+    "R$ 200": lambda f: f(20_000) == 400,
+}
+strong = weak | {
+    "R$ 100.00": lambda f: f(10_000) == 0,
+    "cap": lambda f: f(100_000) == 500,
+    "zero": rejects_zero,
+}
+run("weak suite", weak)
+run("strong suite", strong)
+```
+
+```output
+weak suite
+  v < 0: SURVIVED
+  v < 10_000: SURVIVED
+  v * 3: KILLED by R$ 200
+  no min(): SURVIVED
+  killed: 1/4
+strong suite
+  v < 0: KILLED by zero
+  v < 10_000: KILLED by R$ 100.00
+  v * 3: KILLED by R$ 200
+  no min(): KILLED by cap
+  killed: 4/4
+```
+
+```notes
+4 = "Boundary mutant: `v < 0` lets zero through. Only a test with the exact zero kills it."
+24 = "mutmut's precondition too: the tests pass on the original code. If one fails, there is nothing to compare."
+```
+
 ```panel
 kind = "text"
 title = "The code under test"
@@ -291,7 +422,7 @@ lines = [
 # Mutation in CI, coverage as a floor
 
 - Coverage as a target becomes tests without asserts. As a floor, it works: an uncovered line is surely untested.
-- PIT is expensive: it runs on the critical domain package and incrementally, only on the classes in the PR.
+- Mutation (PIT, mutmut) is expensive: it runs on the critical domain and incrementally, only on what changed.
 - A mutation score threshold on that package fails the build in CI.
 
 ## ideia.md
@@ -299,8 +430,8 @@ lines = [
 ```md
 # Coverage is a floor, mutation is a measure
 - Coverage as a target ("90% or the build fails") becomes tests without asserts. As a floor, it works: an uncovered line is surely untested.
-- PIT is expensive: run it on the critical domain (fees, payments), not on controllers and configuration.
-- Run it incrementally, only on the classes in the PR.
+- Mutation is expensive: run it on the critical domain (fees, payments), not on controllers and configuration.
+- Run it incrementally: in PIT, only the classes in the PR; mutmut redoes only the functions that changed.
 - A score threshold fails the build in **CI** (Continuous Integration).
 ```
 
@@ -310,13 +441,15 @@ lines = [
 
 ```panel
 kind = "table"
-title = "PIT in the pom"
-caption = "`mvn test-compile org.pitest:pitest-maven:mutationCoverage`"
+title = "PIT in the pom, mutmut in pyproject"
+caption = "`mvn test-compile org.pitest:pitest-maven:mutationCoverage` or `mutmut run`"
 header = ["Parameter", "Value", "Effect"]
 rows = [
   ["`targetClasses`", "`com.example.payments.fees.*`", "the domain only"],
   ["`mutationThreshold`", "`80`", "the build fails below it"],
   ["`withHistory`", "`true`", "reuses the previous result and redoes only what changed"],
+  ["`source_paths` (mutmut)", "`[\"src/payments/\"]`", "the domain only"],
+  ["`mutmut export-cicd-stats`", "JSON", "CI reads it and fails: there is no threshold option"],
 ]
 ```
 
@@ -342,7 +475,7 @@ rows = [
 ```
 
 ```notes
-2 = "In jqwik, ActionChain generates and shrinks the sequences."
+2 = "These generate and shrink the sequences: `ActionChain` in jqwik, `RuleBasedStateMachine` in Hypothesis."
 ```
 
 ## Sequences.java
@@ -416,6 +549,69 @@ shrunk: [A1, R1]
 ```notes
 18 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
 27 = "Tries removing each command, or halving the value, and keeps whichever still fails."
+```
+
+```python name=sequences.py
+import random
+
+type Cmd = tuple[str, int]  # (operation, amount)
+
+
+def fails(seq: list[Cmd]) -> bool:
+    auth = capt = rev = 0
+    for op, v in seq:
+        match op:
+            case "A":
+                auth += v
+            case "C":
+                if capt + v <= auth:
+                    capt += v
+            case "R":
+                # bug: should compare with capt
+                if rev + v <= auth:
+                    rev += v
+        if rev > capt:  # invariant
+            return True
+    return False
+
+
+def smaller(seq: list[Cmd]):
+    for i, (op, v) in enumerate(seq):
+        yield seq[:i] + seq[i + 1:]
+        if v > 1:
+            yield seq[:i] + [(op, v // 2)] + seq[i + 1:]
+
+
+def shrink(seq: list[Cmd]) -> list[Cmd]:
+    while True:
+        shorter = next(filter(fails, smaller(seq)), None)
+        if shorter is None:
+            return seq
+        seq = shorter
+
+
+def show(seq: list[Cmd]) -> str:
+    return " ".join(f"{op}{v}" for op, v in seq)
+
+
+rnd = random.Random(11)
+for n in range(1, 1001):
+    seq = [(rnd.choice("ACR"), rnd.randint(1, 200))
+           for _ in range(rnd.randint(2, 8))]
+    if fails(seq):
+        print(f"failed on {n}: {show(seq)}")
+        print("shrunk:", show(shrink(seq)))
+        break
+```
+
+```output
+failed on 2: R48 A115 C37 A138 R163 A153 C116
+shrunk: A1 R1
+```
+
+```notes
+16 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
+24 = "Candidates: the sequence without one command, or with one amount halved."
 ```
 
 ```panel

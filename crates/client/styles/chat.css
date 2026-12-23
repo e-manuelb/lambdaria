@@ -1,64 +1,7 @@
-/* M2 Task 15: the chat panel (reference chat-ui.html, the study
-   room's from accounts-extra.html). Desktop: a 340 x 300 card at the
-   bottom left. Phone: a sheet along the bottom, sized by
-   src/ui/chat.rs, with the gestures and the door notice above it
-   (`main.sheet`, `--sheet`) and the gestures gone while typing
-   (`main.kb`). */
 [hidden] {
   display: none !important;
 }
-.chat {
-  position: fixed;
-  left: calc(12px + env(safe-area-inset-left, 0px));
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  z-index: 5;
-  width: 340px;
-  height: 300px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-sizing: border-box;
-  background: rgba(20, 16, 28, 0.78);
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-  color: #f4efe4;
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-.chat *,
-.chat *::before,
-.chat *::after {
-  box-sizing: border-box;
-}
-.chat .ch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  flex: none;
-  padding: 0 0 0 12px;
-  border-bottom: 1px solid #3a3346;
-}
-.chat .ci svg {
-  display: block;
-  width: 20px;
-  height: 20px;
-  color: #ffd75e;
-}
-.chat h2 {
-  flex: 1;
-  margin: 0;
-  font: 700 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.lang-chip {
-  font: 700 11px/1 system-ui, sans-serif;
-  color: #1d1a24;
-  background: #ffd75e;
-  border-radius: 5px;
-  padding: 3px 5px;
-}
+/* The older screens' square button with an outline icon. */
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -81,219 +24,233 @@
   width: 22px;
   height: 22px;
 }
-.chat button:focus {
-  outline: none;
+
+/* The chat (M4.6 Task 6): src/ui/chat.rs builds it from the parts of
+   styles/parts.css, in the colours and sizes of styles/tokens.css. On a wide
+   screen a panel at the bottom left; on a phone a sheet along the bottom,
+   sized by src/ui/chat.rs, with the gestures and the notices above it
+   (`main.sheet`, `--sheet`) and the gestures gone while typing (`main.kb`). */
+.chat {
+  position: fixed;
+  z-index: 5;
+  left: calc(6px + env(safe-area-inset-left, 0px));
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  width: 358px;
+  height: 320px;
+  /* A phone on its side: under the buttons at the top left. Its keyboard
+     leaves a window too short for that, and the panel goes over them: 220px
+     hold the title, a line of two rows, a note and the field. `dvh` is the
+     height you really see. */
+  max-height: max(
+    100vh - 120px,
+    min(220px, 100dvh - 6px - env(safe-area-inset-bottom, 0px))
+  );
 }
-.chat button:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
+.chat > div {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
+#chat-title {
+  /* The longest study room names take a second line, beside the 44px button. */
+  font-size: var(--fs-h3);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+/* The list reaches the panel's sides, so the marked line does too. */
 .chat-list {
   flex: 1;
   min-height: 0;
+  margin: var(--s1) calc(-1 * var(--s4)) 0;
+  padding: var(--s1) 0;
   overflow-y: auto;
-  margin: 0;
-  padding: 6px 0;
-  list-style: none;
   overscroll-behavior: contain;
+  list-style: none;
 }
 .msg {
-  padding: 3px 12px;
-  font: 13px/18px system-ui, -apple-system, "Segoe UI", sans-serif;
+  position: relative;
+  padding: 3px 44px 3px var(--s4);
+  font-size: 14px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
-  color: #f4efe4;
-}
-.msg b {
-  font-weight: 700;
-  color: #ffd75e;
-  margin-right: 6px;
-}
-.msg.me b {
-  color: #ff8a7a;
 }
 .msg.sys {
-  color: #cfc8dc;
-  font-style: italic;
+  padding-right: var(--s4);
+  color: var(--muted);
 }
-.msg:hover {
-  background: rgba(255, 255, 255, 0.07);
+.msg b {
+  margin-right: 6px;
+  font-weight: 700;
+  /* A long word after it breaks, the name does not. */
+  white-space: nowrap;
 }
-.chat .note {
-  flex: none;
-  padding: 6px 12px;
-  font: 600 12px/16px system-ui, sans-serif;
-  color: #ffcf8a;
-  border-top: 1px solid #3a3346;
+.msg .n1 {
+  color: var(--name-1);
 }
-.chat form {
-  display: flex;
-  gap: 6px;
-  flex: none;
-  margin: 0;
-  padding: 8px;
-  border-top: 1px solid #3a3346;
+.msg .n2 {
+  color: var(--name-2);
 }
-#chat-in {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 2px solid #3a3346;
-  background: rgba(0, 0, 0, 0.28);
-  color: #f4efe4;
-  font: 14px system-ui, -apple-system, "Segoe UI", sans-serif;
+.msg .n3 {
+  color: var(--name-3);
 }
-#chat-in::placeholder {
-  color: #9d95ad;
+.msg .n4 {
+  color: var(--name-4);
 }
-#chat-in:focus {
-  outline: none;
-  border-color: #ffd75e;
+.msg.sel {
+  background: var(--bg-hover);
 }
-.send {
-  width: 44px;
-  height: 44px;
-  flex: none;
+/* The line's actions: 44px to press, on lines closer than that. Only the
+   line under the mouse has its button, over its neighbours; hidden, it lets
+   the press through to them. */
+.more {
+  position: absolute;
+  top: 50%;
+  right: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  width: var(--touch);
+  height: var(--touch);
   margin: 0;
   padding: 0;
+  transform: translateY(-50%);
   border: 0;
-  border-radius: 10px;
-  background: #ffd75e;
-  color: #1d1a24;
+  background: none;
+  color: var(--muted);
   cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
 }
-.send svg {
-  width: 22px;
-  height: 22px;
+.more svg {
+  width: 20px;
+  height: 4px;
 }
-.send:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.msg.sel .more,
+.more:focus-visible {
+  z-index: 1;
+  opacity: 1;
+  pointer-events: auto;
 }
+@media (hover: hover) {
+  .msg:not(.sys):hover {
+    background: var(--bg-hover);
+  }
+  .msg:hover .more {
+    z-index: 1;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.more:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+}
+/* A finger has no line "under the mouse": every button shows, and a line
+   with one is as tall as it, so no two of them overlap. */
+@media (max-width: 699px), (hover: none) {
+  .msg:has(.more) {
+    padding-top: calc((var(--touch) - 1.35 * 14px) / 2);
+    padding-bottom: calc((var(--touch) - 1.35 * 14px) / 2);
+  }
+  .msg .more {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Under the list: a note, then the field or what stands in its place. */
+.chat-foot {
+  flex: none;
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.chat-foot p {
+  margin: 0;
+}
+.chat .note,
 .chat .lock {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex: none;
-  padding: 8px 8px 8px 12px;
-  border-top: 1px solid #3a3346;
-  min-height: 60px;
+  gap: var(--s2);
+  font-size: var(--fs-small);
 }
-.chat .lock .li svg {
-  display: block;
-  width: 20px;
-  height: 20px;
-  color: #cfc8dc;
+.chat .note {
+  margin-bottom: var(--s2);
+}
+.chat .note.bad {
+  --ico-line: var(--danger);
+  color: var(--danger);
+}
+.chat form {
+  display: flex;
+  gap: var(--s2);
+  margin: 0;
+}
+.chat form > div {
+  flex: 1;
+  min-width: 0;
+  cursor: text;
+}
+.chat .lock {
+  min-height: var(--touch);
 }
 .chat .lock p {
   flex: 1;
-  margin: 0;
-  font: 12.5px/17px system-ui, sans-serif;
-  color: #cfc8dc;
+  min-width: 0;
 }
-.chat .btn.small {
-  width: auto;
-  min-height: 44px;
-  font-size: 13px;
-  padding: 0 12px;
-  box-shadow: none;
-}
-/* The button that opens the chat keeps the older HUD's look until this panel
-   changes: a 52 px square with an icon, and from 700 px wide also the label
-   and the key. */
-.gb {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 52px;
-  height: 52px;
-  margin: 0;
-  padding: 0;
-  border-radius: 14px;
-  background: rgba(20, 16, 28, 0.78);
-  border: 2px solid #3a3346;
-  color: #f4efe4;
-  font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-.gb svg {
-  width: 24px;
-  height: 24px;
-  flex: none;
-}
-.gb .lbl,
-.gb kbd {
-  display: none;
-}
-@media (min-width: 700px) {
-  .gb {
-    padding: 0 12px;
-  }
-  .gb .lbl {
-    display: inline;
-    white-space: nowrap;
-  }
-  .gb kbd {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: 5px;
-    border: 1px solid rgba(244, 239, 228, 0.35);
-    background: rgba(255, 255, 255, 0.06);
-    color: #cfc8dc;
-    font: 600 11px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+
+/* Shorter still, the title gives its place to the last line, a note and the
+   field. Only with the focus under it, and not just in the field: a press on
+   Send or on a line's button takes the focus there, and nothing may move
+   under the finger. */
+@media (min-width: 700px) and (max-height: 225px) {
+  .chat:has(.chat-list:focus-within, .chat-foot:focus-within) > div > :first-child {
+    display: none;
   }
 }
-.gb:focus {
-  outline: none;
-}
-.gb:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
-}
+
+/* Collapsed. */
 .chat-btn {
   position: fixed;
-  left: calc(12px + env(safe-area-inset-left, 0px));
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   z-index: 5;
+  left: calc(6px + env(safe-area-inset-left, 0px));
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px));
 }
-.chat-btn .badge {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  box-sizing: border-box;
-  border-radius: 10px;
-  background: #d9534f;
-  color: #fff;
-  border: 2px solid #1d1a24;
-  font: 700 11px/16px system-ui, sans-serif;
-  text-align: center;
+/* At the window's side: its tooltip starts where it does. The attribute
+   gives this rule the weight to win over the tooltip's own place
+   (styles/parts.css). */
+.chat-btn button + span[aria-hidden] {
+  left: 0;
+  transform: none;
+}
+/* The phone's count (`Badge`): 2px higher than on the other buttons, clear of
+   the text, which here reaches under it. */
+.chat-btn b {
+  top: -8px;
 }
 @media (max-width: 699px) {
+  /* The sheet's height counts from the screen's bottom (`sheet_height`), so
+     the 4px around the panel are inside it. */
   .chat {
-    left: 0;
     right: 0;
     bottom: 0;
+    left: 0;
     width: auto;
-    border-radius: 16px 16px 0 0;
-    border-width: 2px 0 0;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    max-height: none;
+    padding: 0 calc(var(--s1) + env(safe-area-inset-right, 0px))
+      calc(var(--s1) + env(safe-area-inset-bottom, 0px))
+      calc(var(--s1) + env(safe-area-inset-left, 0px));
   }
-  /* 16 px: iOS does not zoom the page into the field. */
-  #chat-in {
-    font-size: 16px;
+}
+/* Too narrow for the text beside Wave: only the icon, and the button keeps its
+   name. In Portuguese the button and its count end at 128px, and Wave starts
+   at the width less 221px: they need 357px to stay 8px apart. */
+@media (max-width: 359px) {
+  .chat-btn button {
+    padding: 0;
+  }
+  .chat-btn button > span:not([aria-hidden]) {
+    display: none;
   }
 }

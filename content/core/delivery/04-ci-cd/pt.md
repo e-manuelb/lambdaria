@@ -43,8 +43,8 @@ desc = "Compare o erro do canary com o da estável no mesmo intervalo, com amost
 
 ```panel
 kind = "flow"
-title = "O pipeline de um serviço Spring Boot"
-caption = "Testcontainers no lugar do H2 é assunto do mestre de testes."
+title = "O pipeline de um serviço web"
+caption = "Testcontainers no lugar do H2 ou do SQLite é assunto do mestre de testes."
 steps = [
   "build",
   "testes",
@@ -114,6 +114,51 @@ public class Esteira {
 ```notes
 16 = "A imagem nasce uma vez, antes de qualquer ambiente. O digest vem do commit."
 28 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
+```
+
+```python name=esteira.py
+from hashlib import sha256
+
+ETAPAS = ["build", "testes", "imagem",
+          "staging", "smoke", "producao"]
+
+
+def digest(commit: str) -> str:
+    return "sha256:" + sha256(commit.encode()).hexdigest()[:12]
+
+
+def rodar(commit: str, falha: set[str]) -> None:
+    print("== commit", commit)
+    # build once: a imagem nasce uma vez só
+    imagem = f"pedidos@{digest(commit)}"
+    for etapa in ETAPAS:
+        if etapa in falha:
+            print(f"  X {etapa}: esteira para aqui")
+            return
+        deploy = etapa in ("staging", "producao")
+        print(f"  ok {etapa}" + (f" <- {imagem}" if deploy else ""))
+
+
+rodar("a1b2c3d", set())
+rodar("e4f5a6b", {"testes"})
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok testes
+  ok imagem
+  ok staging <- pedidos@sha256:c660617cef9b
+  ok smoke
+  ok producao <- pedidos@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X testes: esteira para aqui
+```
+
+```notes
+14 = "A imagem nasce uma vez, antes de qualquer ambiente. O digest vem do commit."
+19 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
 ```
 
 ## incidente-imagem-reconstruida.log
@@ -229,6 +274,78 @@ PROMOVIDO
 45 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
 ```
 
+```python name=analise_canary.py
+from typing import NamedTuple
+
+
+class Janela(NamedTuple):
+    peso: int
+    req_e: int  # estável
+    err_e: int
+    req_c: int  # canary
+    err_c: int
+
+
+AMOSTRA_MINIMA = 500
+MARGEM = 0.01
+FALHAS_TOLERADAS = 1
+
+
+def avaliar(j: Janela) -> str:
+    if j.req_c < AMOSTRA_MINIMA:
+        return "INCONCLUSIVO"
+    ok = j.err_c / j.req_c <= j.err_e / j.req_e + MARGEM
+    return "PASSOU" if ok else "FALHOU"
+
+
+def executar(nome: str, janelas: list[Janela]) -> None:
+    print("==", nome)
+    falhas = 0
+    for j in janelas:
+        v = avaliar(j)
+        print(f"peso {j.peso:2}% | "
+              f"estável {j.err_e / j.req_e:.2%} | "
+              f"canary {j.err_c / j.req_c:.2%} "
+              f"({j.req_c} req) -> {v}")
+        if v == "FALHOU":
+            falhas += 1
+            if falhas > FALHAS_TOLERADAS:
+                print("ROLLBACK: peso 0%")
+                return
+        elif v == "PASSOU":
+            falhas = 0
+    print("PROMOVIDO")
+
+
+executar("bug que só aparece com carga", [
+    Janela(5, 19_000, 95, 1_000, 7),
+    Janela(25, 15_000, 75, 5_000, 160),
+    Janela(25, 15_000, 78, 5_000, 410),
+    Janela(50, 10_000, 50, 10_000, 1_200)])
+executar("madrugada com pouco tráfego", [
+    Janela(5, 2_280, 11, 120, 3),
+    Janela(5, 11_400, 57, 600, 3)])
+```
+
+```output
+== bug que só aparece com carga
+peso  5% | estável 0.50% | canary 0.70% (1000 req) -> PASSOU
+peso 25% | estável 0.50% | canary 3.20% (5000 req) -> FALHOU
+peso 25% | estável 0.52% | canary 8.20% (5000 req) -> FALHOU
+ROLLBACK: peso 0%
+== madrugada com pouco tráfego
+peso  5% | estável 0.48% | canary 2.50% (120 req) -> INCONCLUSIVO
+peso  5% | estável 0.50% | canary 0.50% (600 req) -> PASSOU
+PROMOVIDO
+```
+
+```notes
+12 = "Com 120 requisições, 1 erro vale quase 1 ponto percentual. Amostra pequena engana."
+20 = "Compara com a estável do mesmo intervalo: banco lento para todos não é culpa do canary."
+36 = "A estável nunca saiu do ar. Rollback é só roteamento."
+45 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
+```
+
 ```panel
 kind = "list"
 title = "No cluster"
@@ -245,7 +362,7 @@ items = [
 # Rollback volta o código, não o banco
 
 - Durante o rolling e o canary, versão nova e antiga leem o mesmo banco ao mesmo tempo.
-- O Flyway não desfaz migration: rollback de imagem com migration destrutiva quebra a versão antiga.
+- Voltar a imagem não volta o banco: uma migration destrutiva quebra a versão antiga, e o Flyway não a desfaz.
 - Expand/contract: acrescenta, grava nas duas, preenche, troca as leituras e só numa release posterior remove.
 
 ## V23__release.sql
@@ -258,12 +375,13 @@ items = [
 # O banco é um só para as duas versões
 - No rolling e no canary, versão nova e antiga leem o mesmo banco ao mesmo tempo.
 - O **Flyway** não desfaz migration: rollback de imagem com migration destrutiva quebra a versão antiga.
+- O **Alembic** tem `downgrade`, mas ele não traz de volta os dados que um `DROP` apagou.
 - **Expand/contract**: acrescenta a coluna nova, grava nas duas, faz o **backfill** (preencher os dados antigos) em lotes e troca as leituras.
 - Só numa release posterior remove a coluna antiga. O passo destrutivo vem por último e sozinho.
 ```
 
 ```notes
-4 = "`cpf` passa a aceitar null já no 1º passo, para os INSERTs da v3 não quebrarem."
+5 = "`cpf` passa a aceitar null já no 1º passo, para os INSERTs da v3 não quebrarem."
 ```
 
 ```panel
@@ -343,10 +461,66 @@ expand/contract
 42 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
 ```
 
+```python name=expand_contract.py
+from typing import NamedTuple
+
+USA = {
+    "v1": {"cpf"},
+    "v2": {"cpf", "documento"},
+    "v3": {"documento"},
+}
+
+
+class Passo(NamedTuple):
+    nome: str
+    esquema: set[str]
+    rodando: list[str]
+    volta: str
+
+
+def serve(passo: Passo, versao: str) -> bool:
+    return USA[versao] <= passo.esquema
+
+
+def rodar(nome: str, passos: list[Passo]) -> None:
+    print(nome)
+    for p in passos:
+        quebram = [v for v in p.rodando if not serve(p, v)]
+        fim = "ok" if serve(p, p.volta) else "QUEBRA"
+        print(f"  {p.nome}: quebram {quebram} "
+              f"| volta p/ {p.volta}: {fim}")
+
+
+duas = {"cpf", "documento"}
+novo = {"documento"}
+rodar("tudo de uma vez", [
+    Passo("RENAME cpf p/ documento", novo, ["v1", "v3"], "v1")])
+rodar("expand/contract", [
+    Passo("ADD documento", duas, ["v1"], "v1"),
+    Passo("deploy v2", duas, ["v1", "v2"], "v1"),
+    Passo("deploy v3", duas, ["v2", "v3"], "v2"),
+    Passo("DROP cpf", novo, ["v3"], "v2")])
+```
+
+```output
+tudo de uma vez
+  RENAME cpf p/ documento: quebram ['v1'] | volta p/ v1: QUEBRA
+expand/contract
+  ADD documento: quebram [] | volta p/ v1: ok
+  deploy v2: quebram [] | volta p/ v1: ok
+  deploy v3: quebram [] | volta p/ v2: ok
+  DROP cpf: quebram [] | volta p/ v2: QUEBRA
+```
+
+```notes
+18 = "O esquema serve à versão se tiver todas as colunas que ela usa."
+38 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
+```
+
 # Implantar não é liberar
 
 - Feature flag separa implantar (o código está em produção) de liberar (o cliente vê). Desligar a flag é mais rápido que qualquer rollback.
-- O balde vem de hash(nome da flag + id do cliente): subir de 10% para 50% só acrescenta clientes.
+- O balde vem do nome da flag e do id do cliente: subir de 10% para 50% só acrescenta clientes.
 - Flag desconhecida é desligada. Flag de liberação tem dono e prazo, e sai do código depois do 100%.
 
 ## ideia.md
@@ -444,6 +618,55 @@ flag que não existe: false
 47 = "Nenhum build, nenhum deploy: só zerar o percentual."
 ```
 
+```python name=feature_flags.py
+from zlib import crc32
+
+# flag -> % liberado (vem de um serviço de flags)
+pct: dict[str, int] = {}
+
+
+# balde 0 a 99: depende da flag e do cliente
+def balde(flag: str, cliente: str) -> int:
+    return crc32(f"{flag}:{cliente}".encode()) % 100
+
+
+def ligada(flag: str, cliente: str) -> bool:
+    return balde(flag, cliente) < pct.get(flag, 0)
+
+
+def ligados(flag: str) -> set[int]:
+    return {i for i in range(1, 10_001)
+            if ligada(flag, f"cliente-{i}")}
+
+
+flag = "pix-parcelado"
+pct[flag] = 10
+antes = ligados(flag)
+print(f"10%: {len(antes)} de 10000")
+pct[flag] = 50
+depois = ligados(flag)
+print(f"50%: {len(depois)} de 10000, perderam: {len(antes - depois)}")
+c = "cliente-42"
+print(f"{c} no balde {balde(flag, c)}: {ligada(flag, c)}")
+pct[flag] = 0
+print("kill switch:", len(ligados(flag)))
+print("flag que não existe:", ligada("flag-esquecida", c))
+```
+
+```output
+10%: 981 de 10000
+50%: 5008 de 10000, perderam: 0
+cliente-42 no balde 50: False
+kill switch: 0
+flag que não existe: False
+```
+
+```notes
+9 = "O nome da flag espalha o risco entre os clientes. Sem ele, os mesmos 10% recebem todas as novidades primeiro."
+13 = "Flag desconhecida é desligada: padrão seguro."
+30 = "Nenhum build, nenhum deploy: só zerar o percentual."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -520,6 +743,38 @@ diferenças: 1
 
 ```notes
 17 = "O resultado novo é calculado e nunca devolvido."
+```
+
+```python name=lancamento_escuro.py
+def frete_antigo(gramas: int) -> int:
+    return 1500 if gramas <= 1000 else 2500
+
+
+def frete_novo(gramas: int) -> int:
+    return 1500 if gramas < 1000 else 2500
+
+
+diferencas = 0
+exibidos = []
+for gramas in (300, 1000, 1800):
+    frete = frete_antigo(gramas)
+    escuro = frete_novo(gramas)  # ninguém vê
+    if escuro != frete:
+        diferencas += 1
+        print(f"difere em {gramas} g: antigo {frete}, novo {escuro}")
+    exibidos.append(frete)
+print("cliente viu:", exibidos)
+print("diferenças:", diferencas)
+```
+
+```output
+difere em 1000 g: antigo 1500, novo 2500
+cliente viu: [1500, 1500, 2500]
+diferenças: 1
+```
+
+```notes
+13 = "O resultado novo é calculado e nunca devolvido."
 ```
 
 ## armadilha-escuro.java

@@ -9,11 +9,11 @@ after = "Nothing is kept inside the container. What matters comes from outside."
 
 [techniques.layer-order]
 name = "What changes least goes at the bottom"
-desc = "In the Dockerfile, pom and dependencies before the code, so changing a class doesn't download the dependencies again."
+desc = "In the Dockerfile, the manifest (pom.xml, pyproject.toml and uv.lock) and dependencies before the code, so a code change doesn't download them all again."
 
 [techniques.entrypoint-exec]
 name = "ENTRYPOINT in exec form"
-desc = "With [\"java\", ...] the JVM is PID 1 and receives the SIGTERM; in shell form, sh doesn't pass the signal on."
+desc = "With [\"java\", ...] or [\"uvicorn\", ...] the app process is PID 1 and receives the SIGTERM; in shell form, sh doesn't pass the signal on."
 
 [techniques.config-in-environment]
 name = "Config and secrets from outside"
@@ -57,7 +57,7 @@ rows = [
 
 ```bash
 # Transcript: needs Docker, which the CI sandbox does not have
-docker run --rm -m 1g --cpus=2 eclipse-temurin:21-jre \
+docker run --rm -m 1g --cpus=2 debian:stable-slim \
   sh -c 'cat /sys/fs/cgroup/memory.max;
   cat /sys/fs/cgroup/cpu.max;
   echo Shell PID: $$'
@@ -70,7 +70,7 @@ Shell PID: 1
 ```
 
 ```notes
-4 = "200 ms of CPU every 100 ms: 2 CPUs. It's the quota the JVM will read in ch. 3."
+4 = "200 ms of CPU every 100 ms: 2 CPUs. It's the quota the JVM reads and Python's `os.cpu_count()` ignores (ch. 3)."
 5 = "PID namespace: the container's first process is 1. Keep that in mind for ch. 4."
 ```
 
@@ -84,17 +84,18 @@ lines = [
 # Layers and build cache
 
 - Each instruction becomes a layer; the first one that changes invalidates all the ones above it.
-- That's why pom.xml and dependencies go before the code, and Spring Boot's layered jar pushes ~12 kB instead of 21 MB.
-- Multi-stage ships only the JRE; whatever goes into a layer, ENV and ARG included, stays in the image history.
+- That's why manifest and dependencies go before the code: a code change pushes a few kB, not tens of MB.
+- Multi-stage ships only what runs (the JRE; in Python, the slim image with the venv); whatever goes into a layer, ENV and ARG included, stays in the image history.
 
 ## ideia.md
 
 ```md
 # What changes least goes at the bottom
 Each instruction becomes a **layer**, shared on disk, in the registry and on the network. The cache works as a chain.
-Order: `pom.xml` and dependencies, then `src`.
+Order: `pom.xml` (or `pyproject.toml` and `uv.lock`) and dependencies, then `src`.
 Spring Boot splits the jar into `dependencies`, `spring-boot-loader`, `snapshot-dependencies` and `application` (`java -Djarmode=tools -jar app.jar extract --layers`).
-**Multi-stage:** compile with Maven and a JDK (Java Development Kit) in one stage and ship only the **JRE** (Java Runtime Environment).
+In Python, `uv sync --no-install-project` in a layer before the code does the same.
+**Multi-stage:** compile with Maven and a JDK (Java Development Kit) in one stage and ship only the **JRE** (Java Runtime Environment). In Python, install with uv in one stage and copy the venv into the slim image.
 Whoever pulls the image reads the metadata too: `ENV` and `ARG` show up in `docker history`. A secret goes in only when the container runs.
 ```
 
@@ -105,11 +106,13 @@ Whoever pulls the image reads the metadata too: `ENV` and `ARG` show up in `dock
 ```panel
 kind = "bars"
 title = "What goes in the push after changing one class"
-caption = "Measured with docker history, Spring Boot 3.5 with starter-web. In a service with JPA and Kafka the dependencies layer grows; the application one stays small."
+caption = "Measured with docker history: Spring Boot 3.5 with starter-web; FastAPI 0.168 with uvicorn on python:3.15-slim, venv built by uv. More libraries grow the dependencies layer."
 unit = "kB"
 items = [
   { label = "Fat jar", value = 20980.0, color = "erro", text = "20.98 MB" },
   { label = "Application layer", value = 12.3, color = "ok", text = "12.3 kB" },
+  { label = "FastAPI dependencies", value = 12000.0, color = "erro", text = "12.0 MB" },
+  { label = "FastAPI code", value = 16.4, color = "ok", text = "16.4 kB" },
 ]
 ```
 
@@ -179,6 +182,59 @@ Boot layers, changed pom: 4 of 5
 ```notes
 14 = "Lose the cache once and you lose it for everything above, even layers with identical content."
 28 = "RUN doesn't look at files: only at the command text and the layer below."
+```
+
+```python name=layers.py
+# each step: Dockerfile instruction and what it reads
+def build(name: str, dockerfile: list, changed: str) -> None:
+    rows = []
+    cache = True
+    for text, reads in dockerfile:
+        # lost the cache: the ones above redo
+        cache = cache and changed not in reads
+        rows.append(("  CACHE " if cache else "  REDO  ") + text)
+    rebuilt = sum("REDO" in row for row in rows)
+    print(f"{name}, changed {changed}: "
+          f"{rebuilt} of {len(dockerfile)}")
+    print("\n".join(rows))
+
+
+all_together = [
+    ("FROM python:3.15-slim", "base"),
+    ("COPY . .", "lock src"),
+    ("RUN uv sync", ""),
+]
+layered = [
+    ("FROM python:3.15-slim", "base"),
+    ("COPY pyproject.toml uv.lock ./", "lock"),
+    ("RUN uv sync --no-install-project", ""),
+    ("COPY src/ src/", "src"),
+]
+build("COPY . . first", all_together, "src")
+build("deps first", layered, "src")
+build("deps first", layered, "lock")
+```
+
+```output
+COPY . . first, changed src: 2 of 3
+  CACHE FROM python:3.15-slim
+  REDO  COPY . .
+  REDO  RUN uv sync
+deps first, changed src: 1 of 4
+  CACHE FROM python:3.15-slim
+  CACHE COPY pyproject.toml uv.lock ./
+  CACHE RUN uv sync --no-install-project
+  REDO  COPY src/ src/
+deps first, changed lock: 3 of 4
+  CACHE FROM python:3.15-slim
+  REDO  COPY pyproject.toml uv.lock ./
+  REDO  RUN uv sync --no-install-project
+  REDO  COPY src/ src/
+```
+
+```notes
+7 = "Lose the cache once and you lose it for everything above, even layers with identical content."
+23 = "RUN doesn't look at files: only at the command text and the layer below."
 ```
 
 ## Dockerfile
@@ -268,12 +324,90 @@ public class Fits {
 
 {{quiz:c3-incident-1}}
 
+# CPython inside the limit {track=python}
+
+- CPython has no maximum heap: memory grows with the objects, until the kernel kills the process at the cgroup limit.
+- os.cpu_count() and os.process_cpu_count() don't read the CPU quota: with --cpus=2 they still report the node's cores.
+- Each uvicorn worker is a process with its own memory: I set the count from the limit and the measured size of one worker.
+- MemoryError is Python failing to get memory; OOMKilled, exit 137, is the kernel with SIGKILL, with no traceback.
+
+## ideia.md
+
+```md
+# Ask how much fits in the room
+**CPython** (the standard Python interpreter) has no ceiling like the JVM's maximum heap.
+It doesn't resize itself to the cgroup: what caps it is the kernel.
+`os.cpu_count()` sees the host; `os.process_cpu_count()` (3.13+) sees CPU affinity, not the quota.
+Workers multiply memory: each one imports the app again.
+The math: (limit − headroom) ÷ one worker at peak.
+```
+
+```notes
+4 = "`-X cpu_count=2` or `PYTHON_CPU_COUNT=2` override what both functions report."
+5 = "uvicorn reads `--workers` or `WEB_CONCURRENCY`; without them, 1 worker."
+6 = "Measure one worker under load: its peak RSS (Resident Set Size) is VmHWM in /proc/<pid>/status."
+```
+
+```panel
+kind = "table"
+title = "Measured on CPython 3.15, 14-core host"
+caption = "Count workers from the quota, not from what Python reports: env WEB_CONCURRENCY in the Deployment."
+header = ["What", "Result"]
+rows = [
+  ["`os.cpu_count()` with `--cpus=2`", "14"],
+  ["`os.process_cpu_count()` with `--cpus=2`", "14"],
+  ["With `PYTHON_CPU_COUNT=2`", "2"],
+  ["Allocating 300 MiB with `-m 100m`", "exit 137, no MemoryError"],
+]
+```
+
+## fits.py
+
+```python
+LIMIT = 1024  # MiB
+WORKER = 180  # MiB, one worker measured at peak
+
+
+def verdict(total: int) -> str:
+    diff = LIMIT - total
+    if diff < 0:
+        return "over the limit: OOMKilled"
+    if diff > 256:
+        return f"fits, but {diff} MiB paid for and unused"
+    return f"fits, {diff} MiB to spare"
+
+
+# 29 = 2 x 14 cores + 1, sized by the node
+for workers in (2, 5, 29):
+    total = workers * WORKER
+    print(f"{workers} workers x {WORKER} = {total}")
+    print(f"    {verdict(total)}")
+```
+
+```output
+2 workers x 180 = 360
+    fits, but 664 MiB paid for and unused
+5 workers x 180 = 900
+    fits, 124 MiB to spare
+29 workers x 180 = 5220
+    over the limit: OOMKilled
+```
+
+```notes
+2 = "An example figure: measure yours at peak, with the app imported and under load."
+15 = "The common formula 2 × cores + 1, fed with `os.cpu_count()` on a 14-core node, asks for 29."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-2}}
+
 # Disposable and stateless
 
-- Twelve-factor is an app in many copies, switched on and off at any time. In Java, III, VI, IX and XI are the ones that break.
+- Twelve-factor is an app in many copies, switched on and off at any time. In Java or Python, III, VI, IX and XI break.
 - Config and secrets come from the environment, sessions go to a backing service, logs go out on stdout.
-- ENTRYPOINT in exec form makes the JVM PID 1 so it receives the SIGTERM; in shell form, sh swallows the signal.
-- The Deployment keeps N disposable pods; the Service gives the ready ones a stable name.
+- ENTRYPOINT in exec form makes the app PID 1 so it receives the SIGTERM; in shell form, sh swallows the signal.
+- The Deployment keeps N disposable pods; the Service names the ready ones.
 
 ## ideia.md
 
@@ -288,19 +422,19 @@ In Kubernetes, the **Deployment** keeps N pods and the **Service** gives a stabl
 ```
 
 ```notes
-5 = "server.shutdown=graceful is the default since Boot 3.4; spring.lifecycle.timeout-per-shutdown-phase sets the deadline."
+5 = "Boot 3.4+ defaults to server.shutdown=graceful; deadline: spring.lifecycle.timeout-per-shutdown-phase. In uvicorn, --timeout-graceful-shutdown."
 ```
 
 ```panel
 kind = "table"
 title = "The four that break most"
-caption = "The other eight are on the page; V belongs to the CI/CD master."
-header = ["Factor", "Breaks like this", "In Spring Boot"]
+caption = "V belongs to the CI/CD master."
+header = ["Factor", "Breaks like this", "In Spring Boot / Python"]
 rows = [
-  ["III", "application-prod.properties in the jar", "`SPRING_DATASOURCE_URL` or `${DB_URL}`"],
-  ["VI", "cart in the HttpSession", "Spring Session with Redis"],
+  ["III", "application-prod.properties in the jar; `.env` in the image", "`SPRING_DATASOURCE_URL` or `${DB_URL}`; `os.environ[\"DATABASE_URL\"]`"],
+  ["VI", "cart in the HttpSession or a dict", "Spring Session with Redis"],
   ["IX", "a deploy drops requests", "graceful + exec ENTRYPOINT"],
-  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation) on stdout, Boot 3.4+"],
+  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation) on stdout, Boot 3.4+; in `logging`, a JSON formatter on a `StreamHandler(sys.stdout)`"],
 ]
 ```
 
@@ -314,10 +448,10 @@ rows = [
 
 # Going deeper: what the interviewer digs into
 
-- A CPU request becomes a weight; a limit becomes a quota. Since JDK 19 the JVM reads only the quota: with no limit, it sees all the node's cores.
+- A CPU request becomes a weight; a limit becomes a quota. Since JDK 19 the JVM reads only the quota: with no limit, it sees all the node's cores. CPython's os.cpu_count() reads neither.
 - Hardened image: numeric user, distroless, read-only root with a writable /tmp, no capabilities.
-- With no shell, I plan the debugging up front: internal Actuator, continuous JFR and kubectl debug.
-- To start faster, from cheap to costly: CDS, AOT cache, CRaC and native image.
+- With no shell, I plan the debugging up front: kubectl debug and, in Java, internal Actuator and continuous JFR.
+- To start faster: in Java, CDS, AOT cache, CRaC and native image; in Python, .pyc in the build and lazy import.
 
 ## incidente-cpu.log
 
@@ -331,6 +465,8 @@ rows = [
 - **Distroless:** no shell or package manager, which removes most **CVE** (Common Vulnerabilities and Exposures) alerts.
 - `readOnlyRootFilesystem` + `emptyDir` on `/tmp`. `drop ALL` capabilities. `RUN --mount=type=secret`.
 - No shell: Actuator threaddump/heapdump on an internal management port, continuous **JFR** (Java Flight Recorder), `kubectl debug --target` with a JDK image and `jcmd`.
+- In Python: `kubectl debug --target` with the same Python and `SYS_PTRACE`, and `python -m profiling.sampling dump <pid>` (3.15).
+- In Python, C extensions can create threads of their own.
 ```
 
 ```panel
@@ -342,6 +478,9 @@ rows = [
   ["**AOT** (Ahead-Of-Time) cache: JEP 483 in JDK 24, `-XX:AOTCacheOutput` in 25", "same JVM and classpath in production"],
   ["**CRaC** (Coordinated Restore at Checkpoint)", "JDK with CRaC on Linux; environment secrets go into the snapshot"],
   ["GraalVM native image", "reflection with hints, long build"],
+  ["Python: `.pyc` in the build (`uv sync --compile-bytecode`)", "bigger image"],
+  ["Python 3.15: `lazy import`", "an import error only shows up at first use"],
+  ["Python: process checkpoint with **CRIU** (Checkpoint/Restore In Userspace)", "Linux only, with extra privileges"],
 ]
 ```
 
@@ -351,5 +490,6 @@ title = "arm64 nodes"
 items = [
   "Multi-architecture image: an index with one variant per platform, under the same tag. Each node pulls its own.",
   "Java bytecode is the same. What breaks is the native library inside a dependency (compression codec, native TLS) with no aarch64 build, and only when the class tries to load it.",
+  "A package with native code and no aarch64 wheel gets compiled during the image build, and fails if the image has no compiler.",
 ]
 ```
