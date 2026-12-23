@@ -41,7 +41,7 @@ pub use data::DeleteStep;
 use data::{Data, DeleteQuestion};
 use security::Security;
 use you::You;
-pub use you::{Path, path_of};
+pub use you::{Path, path_state};
 
 /// The tabs, in their order.
 // Book ch. 6 (enums and `match`): one variant per tab. Every `match` on it
@@ -83,6 +83,13 @@ fn tab_of(kind: HiddenKind) -> ProfileTab {
     }
 }
 
+/// Whether the server's list has somebody for `tab`: not while it loads, nor
+/// after it failed.
+fn has_rows(rows: &Rows, tab: ProfileTab) -> bool {
+    // Book ch. 18 (`matches!`): a pattern with a condition, as a `bool`.
+    matches!(rows, Rows::Loaded(rows) if rows.iter().any(|row| tab_of(row.kind) == tab))
+}
+
 /// The rows that `tab` lists, in the server's order. The kind is the
 /// server's too: the game itself does not know after a reload whether a
 /// hidden player is muted or blocked (`Standing::Hidden`).
@@ -118,22 +125,31 @@ pub enum Busy {
 // handle to the same state.
 #[derive(Debug, Clone, Copy)]
 pub struct ProfileState {
+    /// Whether the window is on the screen.
+    pub open: RwSignal<bool>,
     pub tab: RwSignal<ProfileTab>,
     pub rows: RwSignal<Rows>,
     pub step: RwSignal<DeleteStep>,
     /// The Fluent key of the error, after a call failed.
     pub error: RwSignal<Option<&'static str>>,
     pub busy: RwSignal<Option<Busy>>,
+    /// The browser did not save the last choice of colours.
+    pub lost: RwSignal<bool>,
+    /// How many times the list was asked for.
+    asked: StoredValue<u32>,
 }
 
 impl ProfileState {
     pub fn new() -> ProfileState {
         ProfileState {
+            open: RwSignal::new(false),
             tab: RwSignal::new(ProfileTab::default()),
             rows: RwSignal::new(Rows::Loading),
             step: RwSignal::new(DeleteStep::Idle),
             error: RwSignal::new(None),
             busy: RwSignal::new(None),
+            lost: RwSignal::new(false),
+            asked: StoredValue::new(0),
         }
     }
 
@@ -144,27 +160,69 @@ impl ProfileState {
     }
 
     /// As the profile opens: the first tab, nothing loaded, nothing asked.
+    /// A request may still be on its way from before the window closed.
+    /// Only its answer ends it, so `busy` and `Deleting` stay and a second
+    /// one cannot start. `lost` stays too: the choice is still not saved.
     pub fn reset(self) {
         self.tab.set(ProfileTab::default());
         self.rows.set(Rows::Loading);
-        self.step.set(DeleteStep::Idle);
         self.error.set(None);
-        self.busy.set(None);
+        if self.step.get_untracked() != DeleteStep::Deleting {
+            self.step.set(DeleteStep::Idle);
+        }
+    }
+
+    /// Shows the error of a failed call, by its Fluent key. With the window
+    /// closed there is nowhere to show it, and the next opening is no place
+    /// for it.
+    fn show_error(self, key: &'static str) {
+        if self.open.get_untracked() {
+            self.error.set(Some(key));
+        }
+    }
+
+    /// The list is asked for again: the number of this question.
+    fn ask_rows(self) -> u32 {
+        self.asked.update_value(|asked| *asked += 1);
+        self.asked.get_value()
+    }
+
+    /// The answer to question `asked`. Answers may come out of order, and
+    /// the one to an older question would bring back a row already undone.
+    fn show_rows(self, asked: u32, rows: Rows) {
+        if asked == self.asked.get_value() {
+            self.rows.set(rows);
+        }
     }
 }
 
 /// Asks the server for the list of muted and blocked players. A 401 means
 /// the session is gone: `on_leave` takes the player to the entry screen.
 pub fn load_rows(state: ProfileState, on_leave: Callback<Notice>) {
+    let asked = state.ask_rows();
     // Book ch. 17 (async): the request runs in the background; the tabs
     // show "Loading…" (or the old list) until it answers.
     spawn_local(async move {
         match api::get_blocks(&api_base(SERVER_URL)).await {
-            Ok(rows) => state.rows.set(Rows::Loaded(rows)),
+            Ok(rows) => state.show_rows(asked, Rows::Loaded(rows)),
             Err(ApiError::Status(401)) => on_leave.run(Notice::Expired),
-            Err(_) => state.rows.set(Rows::Failed),
+            Err(_) => state.show_rows(asked, Rows::Failed),
         }
     });
+}
+
+/// A call failed: an ended session leaves the game, the rest is said with
+/// the Fluent key `key`.
+// Book ch. 17 (async): the code after an `await` may run when the window is
+// gone, and with it every signal, `Callback` and `NodeRef` made inside the
+// component; using one of those then panics. So this is a plain function,
+// and what it gets belongs to the app, which outlives the window.
+fn fail(state: ProfileState, on_leave: Callback<Notice>, error: ApiError, key: &'static str) {
+    if error == ApiError::Status(401) {
+        on_leave.run(Notice::Expired);
+    } else {
+        state.show_error(key);
+    }
 }
 
 /// The name a row shows, or `unnamed` for an account with no name yet.
@@ -187,6 +245,15 @@ pub fn undo_keys(kind: HiddenKind) -> (&'static str, &'static str) {
     match kind {
         HiddenKind::Mute => ("account-undo-mute", "account-undo-mute-name"),
         HiddenKind::Block => ("account-undo-block", "action-unblock"),
+    }
+}
+
+/// The Fluent key of the error after an undo failed. It says which undo: the
+/// player may be on another tab when the answer comes.
+pub fn undo_error(kind: HiddenKind) -> &'static str {
+    match kind {
+        HiddenKind::Mute => "account-error-unmute",
+        HiddenKind::Block => "account-error-unblock",
     }
 }
 
@@ -251,7 +318,8 @@ fn HiddenList(
 
 /// The profile over a dark veil. "Delete my account" swaps it for its
 /// question. `on_leave` reloads to the entry screen with its notice;
-/// `on_toast` shows the undo notices.
+/// `on_toast` shows the undo notices. Both belong to the app: an answer may
+/// come after this window is gone.
 #[component]
 pub fn Profile(
     lang: RwSignal<Lang>,
@@ -269,8 +337,10 @@ pub fn Profile(
     on_toast: Callback<Toast>,
 ) -> impl IntoView {
     let window = NodeRef::<html::Div>::new();
+    // `try_`: an undo calls this after its answer, when the window may be
+    // closed and `window` gone with it. Then there is nothing to focus.
     let focus = move || {
-        if let Some(window) = window.get_untracked() {
+        if let Some(window) = window.try_get_untracked().flatten() {
             let _ = window.focus();
         }
     };
@@ -281,14 +351,6 @@ pub fn Profile(
         asking.track();
         if window.get().is_some() {
             focus();
-        }
-    });
-    // A failed call: an ended session leaves the game, the rest is said.
-    let fail = Callback::new(move |(error, key): (ApiError, &'static str)| {
-        if error == ApiError::Status(401) {
-            on_leave.run(Notice::Expired);
-        } else {
-            state.error.set(Some(key));
         }
     });
     // The veil and the close button close the window, except while the
@@ -323,7 +385,7 @@ pub fn Profile(
                     focus();
                     load_rows(state, on_leave);
                 }
-                Err(error) => fail.run((error, "account-error-undo")),
+                Err(error) => fail(state, on_leave, error, undo_error(row.kind)),
             }
         });
     });
@@ -337,9 +399,9 @@ pub fn Profile(
             view! { <You lang=lang state=state path=path project=project on_undo=undo /> }
                 .into_any()
         }
-        ProfileTab::Look => view! { <Appearance lang=lang choice=choice /> }.into_any(),
+        ProfileTab::Look => view! { <Appearance lang=lang state=state choice=choice /> }.into_any(),
         ProfileTab::Safety => view! {
-            <Security lang=lang state=state on_undo=undo on_fail=fail on_leave=on_leave />
+            <Security lang=lang state=state on_undo=undo on_leave=on_leave />
         }
         .into_any(),
         ProfileTab::Data => view! { <Data lang=lang state=state /> }.into_any(),
@@ -360,7 +422,9 @@ pub fn Profile(
             <Tabs label=Signal::derive(move || t(lang.get(), "account-title")) tabs=tabs()
                 open=state.tab
                 on_open=Callback::new(move |tab| {
-                    // An error is about the tab it happened on.
+                    // The error was already read. One that comes later, from
+                    // a request of the last tab, shows on the new tab: its
+                    // text says what failed.
                     state.error.set(None);
                     state.tab.set(tab);
                 })>
@@ -384,8 +448,7 @@ pub fn Profile(
                 {move || {
                     if asking.get() {
                         view! {
-                            <DeleteQuestion lang=lang state=state on_close=close on_fail=fail
-                                on_leave=on_leave />
+                            <DeleteQuestion lang=lang state=state on_close=close on_leave=on_leave />
                         }
                         .into_any()
                     } else {
@@ -474,14 +537,100 @@ mod tests {
         state.tab.set(ProfileTab::Data);
         state.rows.set(Rows::Failed);
         state.step.set(DeleteStep::Confirming { understood: true });
-        state.error.set(Some("account-error-undo"));
-        state.busy.set(Some(Busy::SignOut));
+        state.error.set(Some("account-error-unmute"));
         state.reset();
         assert_eq!(state.tab.get_untracked(), ProfileTab::You);
         assert_eq!(state.rows.get_untracked(), Rows::Loading);
         assert_eq!(state.step.get_untracked(), DeleteStep::Idle);
         assert_eq!(state.error.get_untracked(), None);
-        assert_eq!(state.busy.get_untracked(), None);
+    }
+
+    /// Closing the window does not stop a request, so opening it again must
+    /// not let a second one start.
+    #[test]
+    fn opening_again_keeps_what_is_still_on_its_way() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        let undo = Some(Busy::Undo("0a1b".to_string()));
+        state.busy.set(undo.clone());
+        state.step.set(DeleteStep::Deleting);
+        state.reset();
+        assert_eq!(state.busy.get_untracked(), undo);
+        assert_eq!(state.step.get_untracked(), DeleteStep::Deleting);
+    }
+
+    #[test]
+    fn an_older_list_never_replaces_a_newer_one() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        let old = Rows::Loaded(blocks_answer(200, BLOCKS).expect("rows"));
+        let new = Rows::Loaded(Vec::new());
+        let (first, second) = (state.ask_rows(), state.ask_rows());
+        state.show_rows(second, new.clone());
+        state.show_rows(first, old.clone());
+        assert_eq!(state.rows.get_untracked(), new);
+        // Nor its failure. In order, each answer shows.
+        state.show_rows(first, Rows::Failed);
+        assert_eq!(state.rows.get_untracked(), new);
+        let third = state.ask_rows();
+        state.show_rows(third, old.clone());
+        assert_eq!(state.rows.get_untracked(), old);
+    }
+
+    #[test]
+    fn an_error_shows_only_while_the_window_is_open() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        state.show_error("account-error-sign-out");
+        assert_eq!(state.error.get_untracked(), None);
+        state.open.set(true);
+        state.show_error("account-error-sign-out");
+        assert_eq!(state.error.get_untracked(), Some("account-error-sign-out"));
+    }
+
+    /// The warning is about this visit, not about the tab or the window.
+    #[test]
+    fn a_choice_not_saved_is_still_said_after_opening_again() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        let lang = RwSignal::new(Lang::Pt);
+        let choice = RwSignal::new(Choice::Night);
+        let look = || view! { <Appearance lang=lang state=state choice=choice /> }.to_html();
+        assert!(!look().contains("role=\"alert\""));
+        state.lost.set(true);
+        assert!(look().contains("role=\"alert\""));
+        state.reset();
+        assert!(look().contains("role=\"alert\""));
+    }
+
+    /// "You don't see their messages" needs somebody it speaks of.
+    #[test]
+    fn the_note_on_blocked_people_needs_one() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        let lang = RwSignal::new(Lang::Pt);
+        let noted = || {
+            let on_undo = Callback::new(|_| ());
+            let on_leave = Callback::new(|_| ());
+            view! { <Security lang=lang state=state on_undo=on_undo on_leave=on_leave /> }
+                .to_html()
+                .contains("nem os balões")
+        };
+        assert!(!noted(), "loading");
+        state.rows.set(Rows::Failed);
+        assert!(!noted(), "failed");
+        // Two muted and nobody blocked.
+        let mut rows = blocks_answer(200, BLOCKS).expect("rows");
+        let blocked = rows.remove(1);
+        state.rows.set(Rows::Loaded(rows));
+        assert!(!noted(), "only muted");
+        state.rows.set(Rows::Loaded(vec![blocked]));
+        assert!(noted(), "one blocked");
     }
 
     #[test]

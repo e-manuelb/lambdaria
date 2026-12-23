@@ -8,8 +8,8 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use super::{ErrorLine, ProfileState};
-use crate::api::{self, ApiError, api_base, export_url};
+use super::{ErrorLine, ProfileState, fail};
+use crate::api::{self, api_base, export_url};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
 use crate::ui::entry::Notice;
@@ -135,7 +135,6 @@ pub fn DeleteQuestion(
     lang: RwSignal<Lang>,
     state: ProfileState,
     on_close: Callback<()>,
-    on_fail: Callback<(ApiError, &'static str)>,
     on_leave: Callback<Notice>,
 ) -> impl IntoView {
     let text = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
@@ -155,7 +154,7 @@ pub fn DeleteQuestion(
                 Ok(()) => on_leave.run(Notice::Deleted),
                 Err(error) => {
                     state.step.update(|s| *s = s.failed());
-                    on_fail.run((error, "account-error-delete"));
+                    fail(state, on_leave, error, "account-error-delete");
                 }
             }
         });
@@ -313,7 +312,7 @@ mod tests {
             state.step.set(step);
             view! {
                 <DeleteQuestion lang=RwSignal::new(Lang::En) state=state
-                    on_close=Callback::new(|()| ()) on_fail=Callback::new(|_| ())
+                    on_close=Callback::new(|()| ())
                     on_leave=Callback::new(|_| ()) />
             }
             .to_html()

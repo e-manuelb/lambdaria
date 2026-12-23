@@ -231,7 +231,8 @@ delete-backups = Backups may keep a copy for up to 30 days.
 delete-confirm = I understand this cannot be undone
 account-deleting = Deleting…
 account-error-list = Couldn't load the list. Try again later.
-account-error-undo = Couldn't undo it. Try again.
+account-error-unmute = Couldn't unmute this player. Try again.
+account-error-unblock = Couldn't unblock this player. Try again.
 account-error-sign-out = Couldn't sign out. Try again.
 account-error-delete = Couldn't delete the account. Nothing was deleted. Try again.
 # The entry screen's notice after leaving the account from the profile.

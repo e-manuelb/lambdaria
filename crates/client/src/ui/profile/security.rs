@@ -4,8 +4,8 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use super::{Busy, HiddenList, ProfileState, ProfileTab};
-use crate::api::{self, ApiError, HiddenRow, api_base};
+use super::{Busy, HiddenList, ProfileState, ProfileTab, fail, has_rows};
+use crate::api::{self, HiddenRow, api_base};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
 use crate::ui::entry::Notice;
@@ -18,7 +18,6 @@ pub fn Security(
     lang: RwSignal<Lang>,
     state: ProfileState,
     on_undo: Callback<HiddenRow>,
-    on_fail: Callback<(ApiError, &'static str)>,
     on_leave: Callback<Notice>,
 ) -> impl IntoView {
     let sign_out = Callback::new(move |()| {
@@ -28,12 +27,11 @@ pub fn Security(
         state.busy.set(Some(Busy::SignOut));
         state.error.set(None);
         spawn_local(async move {
-            match api::sign_out(&api_base(SERVER_URL)).await {
+            let result = api::sign_out(&api_base(SERVER_URL)).await;
+            state.busy.set(None);
+            match result {
                 Ok(()) => on_leave.run(Notice::SignedOut),
-                Err(error) => {
-                    state.busy.set(None);
-                    on_fail.run((error, "account-error-sign-out"));
-                }
+                Err(error) => fail(state, on_leave, error, "account-error-sign-out"),
             }
         });
     });
@@ -42,7 +40,12 @@ pub fn Security(
         <h3><Glyph icon=Icon::Block /> {move || t(lang.get(), "profile-blocked")}</h3>
         <HiddenList lang=lang state=state tab=ProfileTab::Safety empty="profile-blocked-empty"
             on_undo=on_undo />
-        <p class="prof-note">{move || t(lang.get(), "profile-blocked-note")}</p>
+        {move || {
+            // About the people above, so only with somebody there.
+            state.rows.with(|rows| has_rows(rows, ProfileTab::Safety)).then(|| {
+                view! { <p class="prof-note">{move || t(lang.get(), "profile-blocked-note")}</p> }
+            })
+        }}
         <hr />
         <div class="prof-wide">
             <Button icon=Icon::SignOut label=Signal::derive(move || t(lang.get(), "account-sign-out"))

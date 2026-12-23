@@ -3,7 +3,7 @@
 
 use leptos::prelude::*;
 
-use super::ErrorLine;
+use super::{ErrorLine, ProfileState};
 use crate::i18n::{Lang, t};
 use crate::storage::Browser;
 use crate::theme::{self, Choice};
@@ -21,9 +21,14 @@ fn face(choice: Choice) -> (&'static str, Option<Icon>) {
 
 /// The tab.
 #[component]
-pub fn Appearance(lang: RwSignal<Lang>, choice: RwSignal<Choice>) -> impl IntoView {
-    // Whether the last choice could not be kept for the next visit.
-    let lost = RwSignal::new(false);
+pub fn Appearance(
+    lang: RwSignal<Lang>,
+    state: ProfileState,
+    choice: RwSignal<Choice>,
+) -> impl IntoView {
+    // Whether the last choice could not be kept for the next visit. The
+    // app's, not this tab's: the warning is still true on the way back.
+    let lost = state.lost;
     let option = move |this: Choice| {
         let (name, icon) = face(this);
         let chosen = move || choice.get() == this;

@@ -231,7 +231,8 @@ delete-backups = Os backups podem guardar uma cópia por até 30 dias.
 delete-confirm = Entendo que isso não pode ser desfeito
 account-deleting = Excluindo…
 account-error-list = Não deu para carregar a lista. Tente mais tarde.
-account-error-undo = Não deu para desfazer. Tente de novo.
+account-error-unmute = Não deu para voltar a ouvir essa pessoa. Tente de novo.
+account-error-unblock = Não deu para desbloquear essa pessoa. Tente de novo.
 account-error-sign-out = Não deu para sair. Tente de novo.
 account-error-delete = Não deu para excluir a conta. Nada foi apagado. Tente de novo.
 # The entry screen's notice after leaving the account from the profile.

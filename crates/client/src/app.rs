@@ -61,7 +61,7 @@ use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices, max_notices};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
-use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_of};
+use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_state};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
@@ -379,8 +379,8 @@ pub fn App() -> impl IntoView {
     // for a guest), whether its profile is open, the profile's state, and
     // the button that opens it.
     let account = RwSignal::new(None::<Account>);
-    let profile_open = RwSignal::new(false);
     let profile_state = ProfileState::new();
+    let profile_open = profile_state.open;
     let account_button = NodeRef::<leptos::html::Button>::new();
     // `main` already set the theme for the first paint; this keeps it right
     // while the page stays open.
@@ -546,7 +546,7 @@ pub fn App() -> impl IntoView {
     let left_waiting = StoredValue::new(None::<BossId>);
     let boss_art: BossArtSlot = StoredValue::new_local(BossArt::default());
     let welcomes = StoredValue::new(0_u32);
-    let progress_seen = StoredValue::new(false);
+    let progress_seen = RwSignal::new(false);
     let guest_told = StoredValue::new(false);
     // The dock (M4 Task 10): whether its panel is open, the island you are
     // on (for the panel's title), the islands this browser visited (a flag
@@ -805,8 +805,8 @@ pub fn App() -> impl IntoView {
         }
     };
     let islands_opened = move |after: &Progress| {
-        let first = !progress_seen.get_value();
-        progress_seen.set_value(true);
+        let first = !progress_seen.get_untracked();
+        progress_seen.set(true);
         if first {
             return;
         }
@@ -1324,6 +1324,8 @@ pub fn App() -> impl IntoView {
                             .set(DeleteStep::Confirming { understood });
                     }
                     load_outline();
+                    // A made-up account gets no `Progress` from the server.
+                    progress_seen.set(true);
                     profile_open.set(true);
                 }
             };
@@ -2247,12 +2249,13 @@ pub fn App() -> impl IntoView {
     // progress are here.
     let path = Signal::derive(move || {
         let track = track.get()?;
-        Some(outline.with(|outline| match outline {
-            Load::Loading => Load::Loading,
-            Load::Failed => Load::Failed,
-            Load::Ready(outline) => {
-                Load::Ready(study.with(|s| path_of(outline, s.progress(), track)))
-            }
+        // Book ch. 13 (closures): `then` runs its closure only on `true`, so
+        // the progress is `None` before the server's first word.
+        Some(outline.with(|outline| {
+            study.with(|study| {
+                let progress = progress_seen.get().then(|| study.progress());
+                path_state(outline, progress, track)
+            })
         }))
     });
     let profile_view = move || {

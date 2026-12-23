@@ -1,6 +1,8 @@
 //! The "You" tab: how far your track is, your project with its badges, and
 //! who you muted.
 
+use std::rc::Rc;
+
 use lambdaria_shared::build::BuildProfile;
 use lambdaria_shared::content::Track;
 use lambdaria_shared::lesson::Outline;
@@ -28,7 +30,7 @@ pub struct Path {
 /// The path of an account on `track`. It counts the islands the catalog
 /// calls cleared. The total is the whole track, also the islands still to
 /// come, as the dock tells it (`CURRICULUM`).
-pub fn path_of(outline: &Outline, progress: &Progress, track: Track) -> Path {
+fn path_of(outline: &Outline, progress: &Progress, track: Track) -> Path {
     // Book ch. 6 (`Option`): a track with no content yet is not in the
     // outline, and then nothing of it is done.
     let found = outline.tracks.iter().find(|t| t.track == track);
@@ -41,6 +43,23 @@ pub fn path_of(outline: &Outline, progress: &Progress, track: Track) -> Path {
         track,
         done: done as u32,
         total: states.len().max(CURRICULUM) as u32,
+    }
+}
+
+/// The path as the tab shows it. The outline and the progress come on their
+/// own, over HTTP and the socket. Until both are here there is nothing to
+/// count: "0 of 8" would tell a player that their islands are gone.
+pub fn path_state(
+    outline: &Load<Rc<Outline>>,
+    progress: Option<&Progress>,
+    track: Track,
+) -> Load<Path> {
+    // Book ch. 6 (`match` on a tuple): both answers side by side, one arm
+    // for each case.
+    match (outline, progress) {
+        (Load::Failed, _) => Load::Failed,
+        (Load::Ready(outline), Some(progress)) => Load::Ready(path_of(outline, progress, track)),
+        (Load::Loading, _) | (Load::Ready(_), None) => Load::Loading,
     }
 }
 
@@ -172,6 +191,33 @@ mod tests {
             "Python track · 0 of 8 islands"
         );
         assert_eq!(line(&beaten, Track::Go), "Go track · 0 of 8 islands");
+    }
+
+    /// No number is said before the server's, also with no connection.
+    #[test]
+    fn path_waits_for_the_outline_and_the_progress() {
+        let outline = Outline {
+            version: 1,
+            tracks: vec![track(Track::Rust, &["r1", "r2"])],
+        };
+        let ready = Load::Ready(Rc::new(outline));
+        let mut progress = Progress::default();
+        progress.bosses.insert(boss_id("r1"));
+        let state = |outline: &Load<_>, progress| path_state(outline, progress, Track::Rust);
+        assert_eq!(state(&Load::Loading, None), Load::Loading);
+        assert_eq!(state(&Load::Loading, Some(&progress)), Load::Loading);
+        assert_eq!(state(&ready, None), Load::Loading);
+        assert_eq!(state(&Load::Failed, None), Load::Failed);
+        assert_eq!(state(&Load::Failed, Some(&progress)), Load::Failed);
+        let Load::Ready(path) = state(&ready, Some(&progress)) else {
+            panic!("both are here");
+        };
+        assert_eq!((path.done, path.total), (1, 8));
+        // A new account: the server's progress is here, and it is empty.
+        let Load::Ready(path) = state(&ready, Some(&Progress::default())) else {
+            panic!("both are here");
+        };
+        assert_eq!(path.done, 0);
     }
 
     /// A longer track than planned counts all its islands.
