@@ -381,7 +381,7 @@ items = [
 ```
 
 ```notes
-4 = "`cpf` (Brazil's taxpayer ID) accepts null from step 1, so v3's INSERTs don't break."
+5 = "`cpf` (Brazil's taxpayer ID) accepts null from step 1, so v3's INSERTs don't break."
 ```
 
 ```panel

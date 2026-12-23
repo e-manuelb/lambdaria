@@ -381,7 +381,7 @@ items = [
 ```
 
 ```notes
-4 = "`cpf` passa a aceitar null já no 1º passo, para os INSERTs da v3 não quebrarem."
+5 = "`cpf` passa a aceitar null já no 1º passo, para os INSERTs da v3 não quebrarem."
 ```
 
 ```panel

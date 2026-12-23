@@ -343,9 +343,9 @@ The math: (limit − headroom) ÷ one worker at peak.
 ```
 
 ```notes
-3 = "`-X cpu_count=2` or `PYTHON_CPU_COUNT=2` override what both functions report."
-4 = "uvicorn reads `--workers` or `WEB_CONCURRENCY`; without them, 1 worker."
-5 = "Measure one worker under load: its peak RSS (Resident Set Size) is VmHWM in /proc/<pid>/status."
+4 = "`-X cpu_count=2` or `PYTHON_CPU_COUNT=2` override what both functions report."
+5 = "uvicorn reads `--workers` or `WEB_CONCURRENCY`; without them, 1 worker."
+6 = "Measure one worker under load: its peak RSS (Resident Set Size) is VmHWM in /proc/<pid>/status."
 ```
 
 ```panel

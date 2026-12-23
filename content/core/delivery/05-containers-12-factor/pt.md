@@ -343,9 +343,9 @@ A conta: (limite − folga) ÷ um worker no pico.
 ```
 
 ```notes
-3 = "`-X cpu_count=2` ou `PYTHON_CPU_COUNT=2` trocam o que as duas funções informam."
-4 = "O uvicorn lê `--workers` ou `WEB_CONCURRENCY`; sem eles, 1 worker."
-5 = "Meça um worker sob carga: o pico de RSS (Resident Set Size, memória residente) é o VmHWM em /proc/<pid>/status."
+4 = "`-X cpu_count=2` ou `PYTHON_CPU_COUNT=2` trocam o que as duas funções informam."
+5 = "O uvicorn lê `--workers` ou `WEB_CONCURRENCY`; sem eles, 1 worker."
+6 = "Meça um worker sob carga: o pico de RSS (Resident Set Size, memória residente) é o VmHWM em /proc/<pid>/status."
 ```
 
 ```panel
