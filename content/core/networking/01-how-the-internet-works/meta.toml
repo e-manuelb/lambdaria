@@ -184,6 +184,11 @@ track = "js-ts"
 name = "cliente_http.ts"
 command = "node cliente_http.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cliente_http.kt"
+command = "kotlinc cliente_http.kt -include-runtime -d cliente_http.jar && java -jar cliente_http.jar"
+
 [[chapters.files]]
 name = "incidente-2.log"
 role = "incident"

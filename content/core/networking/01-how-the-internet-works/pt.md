@@ -1194,6 +1194,73 @@ erro: TimeoutError
 11 = "Um 4xx ou 5xx não rejeita a promise: confira `ok`. Um prazo vencido rejeita com `TimeoutError`."
 ```
 
+```kotlin name=cliente_http.kt
+import com.sun.net.httpserver.HttpServer
+import java.net.*
+import java.net.http.*
+import java.time.Duration
+import java.util.concurrent.Executors
+
+// num serviço real: criado uma vez, na partida
+val http: HttpClient = HttpClient.newBuilder()
+    .connectTimeout(Duration.ofSeconds(2))
+    .build()
+
+fun cotar(url: String): String {
+    val pedido = HttpRequest.newBuilder(URI.create(url))
+        .timeout(Duration.ofSeconds(1))
+        .build()
+    val texto = HttpResponse.BodyHandlers.ofString()
+    return http.send(pedido, texto).body()
+}
+
+fun main() {
+    val servidor = HttpServer.create(
+        InetSocketAddress("127.0.0.1", 0), 0)
+    servidor.createContext("/") {
+        val caminho = it.requestURI.path
+        if (caminho == "/lento") Thread.sleep(3000)
+        val bytes = "R$ 19.90".toByteArray()
+        it.sendResponseHeaders(200, bytes.size.toLong())
+        it.responseBody.flush() // os cabeçalhos saem já
+        if (caminho == "/trava") Thread.sleep(2000)
+        it.responseBody.write(bytes)
+        it.close()
+    }
+    servidor.executor =
+        Executors.newVirtualThreadPerTaskExecutor()
+    servidor.start()
+    val base = "http://127.0.0.1:${servidor.address.port}"
+
+    println("rápido: ${cotar("$base/rapido")}")
+    var t0 = System.nanoTime()
+    fun segundos() = Math.round((System.nanoTime() - t0) / 1e9)
+    try {
+        cotar("$base/lento")
+    } catch (e: HttpTimeoutException) {
+        println("lento: desistiu depois de ${segundos()} s")
+        println("erro: ${e.javaClass.simpleName}")
+    }
+    t0 = System.nanoTime()
+    val tarde = cotar("$base/trava")
+    println("corpo lento: $tarde depois de ${segundos()} s")
+    servidor.stop(0)
+}
+```
+
+```output
+rápido: R$ 19.90
+lento: desistiu depois de 1 s
+erro: HttpTimeoutException
+corpo lento: R$ 19.90 depois de 2 s
+```
+
+```notes
+9 = "**Connect timeout**: limita abrir uma conexão nova, o TCP e, em HTTPS, o TLS. Uma conexão reaproveitada não passa por ele."
+14 = "**Prazo da resposta**: conta até chegarem status e cabeçalhos, não o corpo. No JDK 25, travar depois não gera erro."
+43 = "Um 4xx ou 5xx não lança: confira `statusCode()`."
+```
+
 ```panel
 kind = "table"
 title = "Os dois prazos"

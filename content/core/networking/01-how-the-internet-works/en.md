@@ -1194,6 +1194,73 @@ error: TimeoutError
 11 = "A 4xx or 5xx does not reject the promise: check `ok`. An expired deadline rejects with `TimeoutError`."
 ```
 
+```kotlin name=http_client.kt
+import com.sun.net.httpserver.HttpServer
+import java.net.*
+import java.net.http.*
+import java.time.Duration
+import java.util.concurrent.Executors
+
+// in a real service: created once, at startup
+val http: HttpClient = HttpClient.newBuilder()
+    .connectTimeout(Duration.ofSeconds(2))
+    .build()
+
+fun quote(url: String): String {
+    val request = HttpRequest.newBuilder(URI.create(url))
+        .timeout(Duration.ofSeconds(1))
+        .build()
+    val text = HttpResponse.BodyHandlers.ofString()
+    return http.send(request, text).body()
+}
+
+fun main() {
+    val server = HttpServer.create(
+        InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/") {
+        val path = it.requestURI.path
+        if (path == "/slow") Thread.sleep(3000)
+        val bytes = "R$ 19.90".toByteArray()
+        it.sendResponseHeaders(200, bytes.size.toLong())
+        it.responseBody.flush() // headers leave now
+        if (path == "/stall") Thread.sleep(2000)
+        it.responseBody.write(bytes)
+        it.close()
+    }
+    server.executor =
+        Executors.newVirtualThreadPerTaskExecutor()
+    server.start()
+    val base = "http://127.0.0.1:${server.address.port}"
+
+    println("fast: ${quote("$base/fast")}")
+    var t0 = System.nanoTime()
+    fun seconds() = Math.round((System.nanoTime() - t0) / 1e9)
+    try {
+        quote("$base/slow")
+    } catch (e: HttpTimeoutException) {
+        println("slow: gave up after ${seconds()} s")
+        println("error: ${e.javaClass.simpleName}")
+    }
+    t0 = System.nanoTime()
+    val late = quote("$base/stall")
+    println("slow body: $late after ${seconds()} s")
+    server.stop(0)
+}
+```
+
+```output
+fast: R$ 19.90
+slow: gave up after 1 s
+error: HttpTimeoutException
+slow body: R$ 19.90 after 2 s
+```
+
+```notes
+9 = "**Connect timeout**: bounds opening a new connection, TCP and, over HTTPS, TLS. A reused connection skips it."
+14 = "**Response deadline**: counts until status and headers arrive, not the body. In JDK 25, a later stall raises nothing."
+43 = "A 4xx or 5xx does not throw: check `statusCode()`."
+```
+
 ```panel
 kind = "table"
 title = "The two deadlines"
