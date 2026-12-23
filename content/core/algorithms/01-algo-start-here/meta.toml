@@ -47,6 +47,11 @@ track = "js-ts"
 name = "contar-passos.ts"
 command = "node contar-passos.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "contar_passos.kt"
+command = "kotlinc contar_passos.kt -include-runtime -d contar_passos.jar && java -jar contar_passos.jar"
+
 [[chapters]]
 index = 2
 
@@ -80,6 +85,11 @@ command = "go run estimar.go"
 track = "js-ts"
 name = "estimar.ts"
 command = "node estimar.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "estimar.kt"
+command = "kotlinc estimar.kt -include-runtime -d estimar.jar && java -jar estimar.jar"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -126,6 +136,11 @@ command = "go run interseccao.go"
 track = "js-ts"
 name = "interseccao.ts"
 command = "node interseccao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "interseccao.kt"
+command = "kotlinc interseccao.kt -include-runtime -d interseccao.jar && java -jar interseccao.jar"
 
 [[chapters]]
 index = 4

@@ -24,6 +24,7 @@ rust = "Rust for algorithms"
 python = "Python for algorithms"
 go = "Go for algorithms"
 js-ts = "JavaScript/TypeScript for algorithms"
+kotlin = "Kotlin for algorithms"
 +++
 
 # Every idea has a class
@@ -502,6 +503,97 @@ by number: 1 5 10
 
 {{quiz:c1-trap-5}}
 
+# Every idea has a type {track=kotlin}
+
+- Algorithms give the idea and Kotlin gives the type: a hash table is mutableMapOf, a set is mutableSetOf, a growable array is mutableListOf, queue and stack are ArrayDeque, smallest-first is the JVM's PriorityQueue.
+- On the JVM, mutableListOf gives a java.util.ArrayList; mutableMapOf and mutableSetOf give a LinkedHashMap and a LinkedHashSet, which keep insertion order.
+- When in doubt: a mutable list, a mutable map and ArrayDeque.
+- List, Set and Map are types that only read; MutableList, MutableSet and MutableMap can change. What leaves the service is the reading type.
+- A queue is addLast + removeFirst; a stack is addLast + removeLast. IntArray is the JVM's int[]; a List<Int> holds boxed Integer objects.
+
+## ideia.md
+
+```md
+# Every idea has a type
+- The algorithm gives the idea; the stdlib and the JVM already ship the type.
+- **When in doubt:** `mutableListOf`, `mutableMapOf` and `ArrayDeque`.
+- **Reading type on the outside:** `fun total(xs: List<Int>)` takes any list, and the function cannot add to it through `xs`.
+- `IntArray` is `int[]`, with no box. `List<Int>` holds `Integer` objects.
+- `java.util.PriorityQueue` hands out the **smallest** first.
+```
+
+```notes
+5 = "`List` is not a promise that nobody changes the list: whoever holds it as `MutableList` still can."
+```
+
+```panel
+kind = "table"
+title = "Idea → Kotlin"
+header = ["Idea", "Type"]
+rows = [
+  ["array", "`IntArray`, `Array<T>`"],
+  ["growable array", "`mutableListOf` (`ArrayList`)"],
+  ["hash table", "`mutableMapOf` (`LinkedHashMap`)"],
+  ["set", "`mutableSetOf` (`LinkedHashSet`)"],
+  ["queue", "`ArrayDeque`: `addLast` / `removeFirst`"],
+  ["stack", "`ArrayDeque`: `addLast` / `removeLast`"],
+  ["priority queue", "`PriorityQueue`: smallest comes out"],
+  ["graph", "`Map<String, List<String>>`"],
+]
+```
+
+## types.kt
+
+```kotlin
+import java.util.PriorityQueue
+
+fun main() {
+    // queue: enters at the end, leaves from the front
+    val queue = ArrayDeque<String>()
+    queue.addLast("Alice")
+    queue.addLast("Bob")
+    println("queue out: ${queue.removeFirst()}")
+
+    // stack: enters and leaves at the same end
+    val stack = ArrayDeque<String>()
+    stack.addLast("plate 1")
+    stack.addLast("plate 2")
+    println("stack out: ${stack.removeLast()}")
+
+    // smallest first
+    val pending = PriorityQueue<Int>()
+    pending.add(5)
+    pending.add(1)
+    println("smallest: ${pending.poll()}")
+
+    // hash table: name -> price
+    val prices = mutableMapOf("apple" to 0.67)
+    println("egg: ${prices["egg"] ?: 0.0}")
+
+    // the type says it can change
+    val grades: MutableList<Int> = mutableListOf()
+    grades.add(42)
+    println("grade: ${grades[0]}")
+}
+```
+
+```output
+queue out: Alice
+stack out: plate 2
+smallest: 1
+egg: 0.0
+grade: 42
+```
+
+```notes
+20 = "`poll` takes the smallest out; `peek` only looks."
+24 = "Missing key: `[]` gives null, and `?:` supplies the default."
+```
+
+## armadilha.kt
+
+{{quiz:c1-trap-6}}
+
 # Same object or same value
 
 - On an object, == asks "is it the same object?" and equals asks "does it have the same value?". Only on a primitive does == compare values.
@@ -968,6 +1060,103 @@ strict ===: false
 
 {{quiz:c2-incident-5}}
 
+# Same value or same object {track=kotlin}
+
+- In Kotlin, == calls equals: "same value?". === asks "is it the same object?".
+- A String is compared by content with ==, so text read from a request or the database just works.
+- A data class gets equals and hashCode from the properties of its primary constructor, and works as a key. A class that overrides neither compares identity.
+- Int? is a boxed Integer on the JVM: === on it passes with 127 and fails with 128. To compare values, I use ==.
+- On an array, == compares identity: contentEquals compares the elements. A List compares item by item.
+
+## ideia.md
+
+```md
+# Same value or same object
+- `==` calls `equals` and asks **"same value?"**. `===` asks **"same object?"**.
+- A `String` from outside (request, database) equals the literal with `==`.
+- `data class`: `equals` and `hashCode` from the primary constructor, so it works as a key.
+- `Int?` and `Long?` are boxed: `===` depends on the JVM's cache, from -128 to 127.
+- Arrays compare identity with `==`; use `contentEquals`.
+```
+
+```notes
+4 = "A property declared in the class body stays out of `equals` and `hashCode`."
+5 = "Outside the cache range, don't expect the same object for the same number."
+```
+
+```panel
+kind = "table"
+title = "What == compares"
+header = ["Type", "==", "==="]
+rows = [
+  ["`Int`, `Long`", "value", "don't use it"],
+  ["`String`", "content", "object"],
+  ["`data class`", "constructor properties", "object"],
+  ["class that overrides neither", "identity", "object"],
+  ["array", "identity", "object"],
+  ["`List`", "item by item", "object"],
+]
+```
+
+## equality.kt
+
+```kotlin
+data class Item(val sku: String)
+
+class OldItem(val sku: String)
+
+fun main() {
+    val a = "Maggie"
+    val b = listOf("Mag", "gie").joinToString("")
+    println("a == b: ${a == b}")
+    println("a === b: ${a === b}")
+
+    val c: Int? = 127
+    val d: Int? = 127
+    println("127 === 127: ${c === d}")
+    val e: Int? = 128
+    val f: Int? = 128
+    println("128 === 128: ${e === f}")
+    println("128 == 128: ${e == f}")
+
+    println("data class: ${setOf(Item("A1"), Item("A1")).size}")
+    println("class: ${setOf(OldItem("A1"), OldItem("A1")).size}")
+
+    val x = intArrayOf(1, 2)
+    val y = intArrayOf(1, 2)
+    println("arrays ==: ${x == y}")
+    println("contentEquals: ${x.contentEquals(y)}")
+    println("lists ==: ${listOf(1, 2) == listOf(1, 2)}")
+}
+```
+
+```output
+a == b: true
+a === b: false
+127 === 127: true
+128 === 128: false
+128 == 128: true
+data class: 1
+class: 2
+arrays ==: false
+contentEquals: true
+lists ==: true
+```
+
+```notes
+7 = "Built at run time: another object with the same text."
+16 = "Two objects: the cache stops at 127."
+20 = "`OldItem` overrides neither `equals` nor `hashCode`: the set keeps both."
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-6}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-6}}
+
 # What the compiler lets through
 
 - map.get on a missing key returns null, and unwrapping null into an int throws NullPointerException. I use getOrDefault.
@@ -1407,6 +1596,84 @@ trunc = 3
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-5}}
+
+# What the compiler stops and what it doesn't {track=kotlin}
+
+- A type without ? does not take null, and the compiler makes me handle a ?. With !! I switch that off, and a null throws NullPointerException.
+- Int goes up to ~2.1 billion and wraps around without warning. Big sums go in Long, converted before the math, and Math.addExact fails instead of lying.
+- 7 / 2 between Ints gives 3, and Double gets 0.1 + 0.2 wrong. Money is a Long of cents or BigDecimal.
+- A List has no add. To change a copy, I call toMutableList().
+- Removing inside a for over the same list breaks the loop, usually with ConcurrentModificationException. The safe way is removeAll { }.
+
+## ideia.md
+
+```md
+# What the compiler stops and what it doesn't
+- `String?` may be null; `String` may not. `!!` throws NullPointerException on null.
+- `Int` goes up to 2,147,483,647 and wraps around without warning: in cents, about R$ 21 million.
+- `7 / 2` between `Int` gives 3, and `Double` gets `0.1 + 0.2` wrong. Money is a `Long` of cents or `BigDecimal`.
+- `listOf(...)` gives a `List`: there is no `add` on that type.
+- Removing inside a `for` over the same list usually throws ConcurrentModificationException.
+```
+
+```notes
+4 = "`0.1 + 0.2` gives 0.30000000000000004: `Double` stores in base 2."
+```
+
+```panel
+kind = "table"
+title = "Error → cause → fix"
+header = ["Error", "Cause", "Fix"]
+rows = [
+  ["NullPointerException", "`!!` on a null", "`?:` or `?.`"],
+  ["negative total", "`Int` overflowed", "`toLong()` / `Math.addExact`"],
+  ["`add` does not compile", "the type is `List`", "`toMutableList()`"],
+  ["ConcurrentModificationException", "remove inside `for`", "`removeAll { }`"],
+]
+```
+
+## overflow.kt
+
+```kotlin
+fun main() {
+    val sale = 1_100_000_000 // cents
+    val total = sale + sale
+    println("Int:  $total")
+    val correct = sale.toLong() + sale
+    println("Long: $correct")
+    try {
+        Math.addExact(sale, sale)
+    } catch (e: ArithmeticException) {
+        println("addExact: ${e.javaClass.simpleName}: ${e.message}")
+    }
+    println("7 / 2   = ${7 / 2}")
+    println("7 / 2.0 = ${7 / 2.0}")
+    println("0.1 + 0.2 = ${0.1 + 0.2}")
+}
+```
+
+```output
+Int:  -2094967296
+Long: 2200000000
+addExact: ArithmeticException: integer overflow
+7 / 2   = 3
+7 / 2.0 = 3.5
+0.1 + 0.2 = 0.30000000000000004
+```
+
+```notes
+3 = "Past 2,147,483,647, it wraps around through the negatives."
+5 = "The conversion comes before the sum: the whole calculation runs in `Long`."
+8 = "Blows up right away instead of storing a wrong number."
+```
+
+## armadilha.kt
+
+{{quiz:c3-trap-6}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-6}}
 
 # Going deeper: what the interviewer digs into
 
@@ -1863,5 +2130,88 @@ rows = [
   ["`upperBound(a, x) - 1`", "the position of the last item ≤ x"],
   ["`upperBound(a, x)`", "the position of the first item > x"],
   ["`splice(i, 0, x)`", "insert x in order"],
+]
+```
+
+# Deeper: lists, deques and the sorted map {track=kotlin}
+
+- java.util.LinkedList only wins when inserting through an iterator already parked at the position; reaching position i costs O(n).
+- Even then it usually loses: scattered nodes fall out of the CPU cache, and each item is one more object for the garbage collector.
+- add at the end of an ArrayList is amortized O(1), and add(0, x) shifts everything. Kotlin's ArrayDeque is O(1) at both ends.
+- sortedMapOf returns a SortedMap: it has headMap and subMap, but no floorKey. For floorKey and ceilingKey I declare a TreeMap.
+
+## ideia.md
+
+```md
+# Where the Big O table lies
+- By the table, `LinkedList` inserts in the middle in O(1). But reaching position i costs O(n).
+- It only wins when inserting through the `ListIterator` already parked there.
+- Even so it usually loses: each node is a jump in memory, outside the CPU (Central Processing Unit) cache.
+- And each item is one more object for the GC (Garbage Collector) to collect.
+- `ArrayList`'s `add` is amortized O(1): the array grows ~1.5× and copies become rare.
+```
+
+```notes
+4 = "The technical name is pointer chasing: following pointer after pointer, each in a different place in memory."
+```
+
+```panel
+kind = "table"
+title = "What the Big O table doesn't show"
+caption = "For a queue or a stack, `ArrayDeque`: O(1) at both ends, on a circular array."
+header = ["", "ArrayList", "LinkedList"]
+rows = [
+  ["memory", "contiguous", "scattered nodes"],
+  ["per item", "1 reference in the array", "1 node with value, next and previous"],
+  ["read the next", "already came in the cache", "jump in memory"],
+]
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-6}}
+
+## ranges.kt
+
+```kotlin
+import java.util.TreeMap
+
+fun main() {
+    // minimum weight (kg) -> shipping price
+    val shipping = TreeMap<Int, Double>()
+    shipping[0] = 10.0
+    shipping[5] = 18.0
+    shipping[10] = 25.0
+
+    val bracket = shipping.floorKey(7)
+    println("7 kg: bracket $bracket, R$ ${shipping[bracket]}")
+    println("next: ${shipping.ceilingKey(7)}")
+    println("before 10: ${shipping.headMap(10)}")
+    println("0 to 10: ${shipping.subMap(0, 10)}")
+}
+```
+
+```output
+7 kg: bracket 5, R$ 18.0
+next: 10
+before 10: {0=10.0, 5=18.0}
+0 to 10: {0=10.0, 5=18.0}
+```
+
+```notes
+10 = "The largest key ≤ 7: the bracket that applies to 7 kg."
+14 = "Includes the start and excludes the end."
+```
+
+```panel
+kind = "table"
+title = "Range questions, O(log n)"
+caption = "`TreeMap` is a red-black tree, always sorted. `HashMap` only answers the exact key."
+header = ["Method", "Question"]
+rows = [
+  ["`floorKey(x)`", "the largest key ≤ x"],
+  ["`ceilingKey(x)`", "the smallest key ≥ x"],
+  ["`headMap(x)`", "everything before x"],
+  ["`subMap(a, b)`", "from a (inclusive) to b (exclusive)"],
 ]
 ```

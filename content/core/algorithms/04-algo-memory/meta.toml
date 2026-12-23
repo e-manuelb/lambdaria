@@ -46,6 +46,11 @@ track = "js-ts"
 name = "gavetas.ts"
 command = "node gavetas.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "gavetas.kt"
+command = "kotlinc gavetas.kt -include-runtime -d gavetas.jar && java -jar gavetas.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -153,6 +158,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "crescimento.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc crescimento.kt -include-runtime -d crescimento.jar && java -jar crescimento.jar"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-6"
+
 [[chapters]]
 index = 3
 
@@ -186,6 +211,11 @@ command = "go run setas.go"
 track = "js-ts"
 name = "setas.ts"
 command = "node setas.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "setas.kt"
+command = "kotlinc setas.kt -include-runtime -d setas.jar && java -jar setas.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -284,6 +314,25 @@ name = "incidente-heap.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-5"
+
+[[chapters.variants.files]]
+name = "ciclo.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-heap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-6"
 
 [[chapters.variants.files]]
 name = "ciclo.md"

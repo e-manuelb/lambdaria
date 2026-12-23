@@ -283,6 +283,47 @@ list: 1 arrow, 2 hops to bread
 18 = "The new node points to the old first one: nobody moves."
 ```
 
+```kotlin name=slots.kt
+class Node(val item: String, var next: Node?)
+
+fun main() {
+    // array: inserting at the start shifts everyone
+    val arr = arrayOf<String?>("coffee", "bread", "eggs", null)
+    var shifts = 0
+    for (i in 2 downTo 0) {
+        arr[i + 1] = arr[i]
+        shifts++
+    }
+    arr[0] = "milk"
+    println("array: $shifts shifts, " +
+        "arr[2] = ${arr[2]}")
+
+    // list: inserting at the start changes 1 arrow
+    var head = Node("coffee",
+        Node("bread", Node("eggs", null)))
+    head = Node("milk", head)
+
+    // read position 2: follow the arrows
+    var current = head
+    var hops = 0
+    repeat(2) {
+        current = current.next!!
+        hops++
+    }
+    println("list: 1 arrow, $hops hops to ${current.item}")
+}
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+7 = "Back to front, or an item overwrites its neighbor."
+18 = "The new node points to the old first one: nobody moves."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -759,6 +800,73 @@ rows = [
 
 {{quiz:c2-incident-5}}
 
+# Inside the list {track=kotlin}
+
+- On the JVM, mutableListOf is a java.util.ArrayList: full, it grows ~1.5 times and copies everything; add at the end is amortized O(1).
+- Growing by 10 at a time would make it O(n) per add; if you know the size, ArrayList<T>(n) avoids the copies.
+- removeAt(0) shifts everyone: a queue on a list becomes O(n²). Queue and stack in Kotlin is ArrayDeque, O(1) at both ends.
+- Day to day, mutableListOf or ArrayDeque: with Big O tied, the array wins on the cache.
+
+## ideia.md
+
+```md
+# Inside the list
+- An **array** and two numbers: size (items) and capacity (slots).
+- Full? An array **~1.5×** bigger and a copy of everything: O(n), rarer each time.
+- Spread over the adds: **amortized O(1)**.
+- Know how many items are coming? `ArrayList<T>(n)` and no copies at all.
+- `add(0, x)` and `removeAt(0)` shift everyone: a queue on a list becomes O(n²).
+- **ArrayDeque**, from the Kotlin stdlib: a round table. Head and tail move, nobody gets up: `addLast`, `removeFirst`.
+- `removeAt`, `remove` and `removeAll` delete; `take`, `slice` and `subList` hand back a part.
+```
+
+## growth.kt
+
+```kotlin
+import java.util.Locale
+
+const val N = 1_000_000
+
+// how many copies until N items fit
+fun copies(initial: Int, geometric: Boolean): Long {
+    var cap = initial
+    var total = 0L
+    while (cap < N) {
+        total += cap // full: copy everything
+        cap = if (geometric) cap + (cap shr 1) else cap + 10
+    }
+    return total
+}
+
+fun main() {
+    val us = Locale.US
+    val g = copies(10, geometric = true)
+    println(String.format(us,
+        "geometric: %,d copies (%.1f per add)",
+        g, g.toDouble() / N))
+    val d = copies(10, geometric = false)
+    println(String.format(us,
+        "10 at a time: %,d copies (%,d per add)",
+        d, d / N))
+    println("pre-sized: ${copies(N, true)} copies")
+}
+```
+
+```output
+geometric: 2,430,972 copies (2.4 per add)
+10 at a time: 49,999,500,000 copies (49,999 per add)
+pre-sized: 0 copies
+```
+
+```notes
+10 = "Each copy is bigger than the last: the sum becomes n²/20."
+11 = "Add half the capacity: it grows 50%, as java.util.ArrayList does on the JVM."
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-6}}
+
 # Moving the arrows
 
 - Reversing a list is one pass with three references: I save the next one, turn the arrow back to the previous one and move both forward. O(n) time, O(1) memory.
@@ -1174,6 +1282,74 @@ cycle? true
 22 = "`===` asks whether it is the same node, not equal content."
 ```
 
+```kotlin name=arrows.kt
+class Node(val item: String, var next: Node? = null)
+
+fun reverse(head: Node?): Node? {
+    var prev: Node? = null
+    var current = head
+    while (current != null) {
+        val next = current.next
+        current.next = prev
+        prev = current
+        current = next
+    }
+    return prev
+}
+
+fun middle(head: Node): Node {
+    var slow = head
+    var fast: Node? = head
+    while (fast?.next != null) {
+        slow = slow.next!!
+        fast = fast.next?.next
+    }
+    return slow
+}
+
+fun hasCycle(head: Node): Boolean {
+    var slow = head
+    var fast: Node? = head
+    while (fast?.next != null) {
+        slow = slow.next!!
+        fast = fast.next?.next
+        if (slow === fast) return true
+    }
+    return false
+}
+
+fun show(first: Node?) =
+    generateSequence(first) { it.next }
+        .joinToString("") { "${it.item} → " } + "∅"
+
+fun main() {
+    val order = listOf("coffee", "bread", "eggs", "milk", "juice")
+    val start = order.foldRight(null as Node?, ::Node)
+    val head = reverse(start)!!
+    println(show(head))
+    println("middle: ${middle(head).item}")
+    println("cycle? ${hasCycle(head)}")
+
+    var last = head
+    while (last.next != null) last = last.next!!
+    last.next = head.next // coffee → milk
+    println("cycle? ${hasCycle(head)}")
+}
+```
+
+```output
+juice → milk → eggs → bread → coffee → ∅
+middle: eggs
+cycle? false
+cycle? true
+```
+
+```notes
+12 = "The old last node is the new head."
+20 = "Moves two: gains one node per step."
+28 = "Without a cycle, the fast one finds null first."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1468,6 +1644,69 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-5}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```
+
+# Going deeper: the price of each step and where the cycle starts {track=kotlin}
+
+- Inserting in the middle is O(n) in both: ArrayList copies in bulk with System.arraycopy; java.util.LinkedList walks node by node, with a cache miss per hop.
+- Per item, ArrayList stores a ~4-byte reference; LinkedList, a ~24-byte node, one more object for the GC.
+- After Floyd's meeting point, I move one pointer back to the head and walk both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each step.
+- Inserting in the middle by index is O(n) in both lists.
+- ArrayList shifts with `System.arraycopy`: a bulk copy, which the CPU does very fast.
+- LinkedList walks node by node, and each hop can be a **cache miss**: a trip to main memory.
+- Kotlin runs on the JVM (Java Virtual Machine): `mutableListOf` stores one reference per item; `java.util.LinkedList`, a whole node object.
+- More objects, more work for the GC (Garbage Collector).
+```
+
+```notes
+6 = "A 4-byte reference holds with compressed oops, the default for heaps up to ~32 GB."
+```
+
+```panel
+kind = "table"
+title = "Per stored item"
+caption = "The item itself (a Long, a String) costs the same in both."
+header = ["", "ArrayList", "LinkedList"]
+rows = [
+  ["memory", "~4 B (reference)", "~24 B (node: header, item, next, prev)"],
+  ["extra", "spare capacity", "1 object per item for the GC"],
+  ["insert in the middle", "O(n), bulk copy", "O(n), one hop per node"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-6}}
 
 ## ciclo.md
 
