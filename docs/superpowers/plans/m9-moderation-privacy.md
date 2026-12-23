@@ -664,7 +664,7 @@ It names no button of the build mode, so the interface can rename them.
 **Files:** modify `docs/legal/{privacy,terms}.{en,pt}.md`, `crates/client/src/ui/legal.rs` (dates); if the terms change, `crates/shared/src/account.rs` (`TERMS_VERSION`) and Task 19's summary keys.
 
 - [ ] **Step 1: Check** every line against the code and the records of Task 20.
-- [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted; question reports (90 days after closing, or 1 year after they were sent), if that slice is not cut.
+- [ ] **Step 2: Add, one line each,** in the style of Task 21A: sanctions, with how long they are kept and the mark that keeps a ban after the account is deleted. The line about question reports (90 days after closing, or 1 year after they were sent) comes with Task 23, if that slice is not cut: Step 1 checks it, and it is only corrected here.
 - [ ] **Step 3: Raise `TERMS_VERSION` if the terms changed.** On staging, that is the first real run of Task 19.
 - [ ] **Step 4: Commit.** `docs(legal): sanctions in the policy and terms`
 
@@ -685,9 +685,9 @@ It names no button of the build mode, so the interface can rename them.
 
 ### Task 23: Question reports (server)
 
-**Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `protocol.rs`, `ws.rs`, `privacy.rs`.
+**Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `protocol.rs`, `ws.rs`, `privacy.rs`, `docs/legal/`.
 
-**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `crates/server/tests/it/question_reports.rs`, `crates/server/tests/logs/question_report_logs.rs`; modify `crates/server/src/{ws,study,boss,privacy,retention}.rs`, `crates/server/src/content/store.rs`, `crates/server/src/moderation/{mod,routes}.rs`, `crates/shared/src/{protocol,moderation}.rs` (the message, its reply and the panel shapes), `crates/server/tests/it/privacy.rs`, `crates/server/tests/logs/main.rs`, `docs/privacy/records.md`, `docs/legal/privacy.{en,pt}.md` (one line: what a question report keeps, and for how long).
+**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `crates/server/tests/it/question_reports.rs`, `crates/server/tests/logs/question_report_logs.rs`; modify `crates/server/src/{ws,study,boss,privacy,retention}.rs`, `crates/server/src/content/store.rs`, `crates/server/src/moderation/{mod,routes}.rs`, `crates/shared/src/{protocol,moderation}.rs` (the message, its reply and the panel shapes), `crates/server/tests/it/privacy.rs`, `crates/server/tests/logs/main.rs`, `docs/privacy/records.md`, `docs/legal/privacy.{en,pt}.md` (one line: what a question report keeps, and for how long), `crates/client/src/ui/legal.rs` (the policy's date).
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
