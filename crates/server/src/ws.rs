@@ -1168,8 +1168,7 @@ async fn handle(
             }
             // This account's mutes or blocks changed, maybe on another tab.
             () = next_change(&mut session.hides.changes) => {
-                session.reload_hides().await;
-                Next::Continue
+                session.reload_hides().await
             }
             // The account was deleted (`POST /me/delete`), or opened a newer
             // connection, maybe on another device: this one ends.
@@ -1649,19 +1648,33 @@ impl Session {
         self.send(&ServerMsg::ChatRefused { reason }).await
     }
 
-    /// Reads the account's stored mutes and blocks again, after a change.
-    async fn reload_hides(&mut self) {
+    /// Reads the account's stored mutes and blocks again, after a change. If
+    /// the read fails or takes too long, the player would go on hearing
+    /// someone just muted or blocked, so the connection ends
+    /// ([`Self::end_to_retry`]).
+    async fn reload_hides(&mut self) -> Next {
         let Some(writer) = &self.chat.writer else {
-            return;
+            return Next::Continue;
         };
         match read_hides(&writer.pool, writer.account).await {
             Ok(stored) => self.hides.stored = stored,
             Err(error) => {
-                tracing::error!("{error}");
-                return;
+                tracing::error!("{error}, closing");
+                return self.end_to_retry().await;
             }
         }
         self.send_hides();
+        Next::Continue
+    }
+
+    /// Ends a connection that cannot know what now holds for its account:
+    /// `ServerError` and a close with 1011, as after a failed join. The
+    /// client reconnects, and the join reads everything again or refuses.
+    async fn end_to_retry(&mut self) -> Next {
+        if let Next::Continue = self.reply_error(ErrorCode::ServerError).await {
+            self.close(close_code::ERROR, "try again").await;
+        }
+        Next::Close
     }
 
     /// Gives the room this connection's list; it answers with `Hidden`.
@@ -1775,18 +1788,14 @@ impl Session {
 
     /// [`Self::read_sanctions`], when something says that they changed. If
     /// the read fails or takes too long, the account may be banned, so the
-    /// connection closes with 1011, as a failed join does; the client
-    /// reconnects, and everything is read again.
+    /// connection ends ([`Self::end_to_retry`]).
     async fn reload_sanctions(&mut self) -> Next {
         match self.read_sanctions().await {
             Ok(next) => next,
             // A fixed text, with no detail of the account or its sanction.
             Err(_) => {
                 tracing::error!("reading a player's sanctions again failed, closing");
-                if let Next::Continue = self.reply_error(ErrorCode::ServerError).await {
-                    self.close(close_code::ERROR, "try again").await;
-                }
-                Next::Close
+                self.end_to_retry().await
             }
         }
     }
@@ -2189,9 +2198,10 @@ impl Session {
 
     /// Reads an account's stored progress and its due reviews into
     /// `self.progress` (board row 356: the cached copy follows every
-    /// save). On a database error the
-    /// copy is kept: progress only grows, so it is never ahead of the
-    /// truth. Nothing to do for a guest.
+    /// save). On a database error the copy is kept until the next reload.
+    /// Its progress is never ahead of the truth, since progress only grows,
+    /// but its due reviews can be: one just finished may still be listed.
+    /// Nothing to do for a guest.
     async fn reload_progress(&mut self) {
         let (Some(writer), Some(view)) = (&self.chat.writer, &mut self.progress) else {
             return;
@@ -4029,10 +4039,10 @@ mod tests {
         small.close().await;
     }
 
-    /// The two reads that follow a change, inside the loop: under a lock they
-    /// end, and the copies the connection has stay as they were.
+    /// The read that follows a change of the progress, inside the loop: under a
+    /// lock it ends, and the copy the connection has stays as it was.
     #[sqlx::test]
-    async fn a_reload_under_a_lock_keeps_the_old_copy(pool: PgPool) {
+    async fn a_progress_reload_under_a_lock_keeps_the_old_copy(pool: PgPool) {
         let small = pool_of_one(&pool);
         let first = connection(&small).await;
         let rooms = Arc::new(Rooms::new(Settings::default()));
@@ -4041,21 +4051,11 @@ mod tests {
         let mut session = session(socket, Arc::clone(&rooms), member);
         session.chat = chat_of(tokio::time::Instant::now(), None, None);
         session.chat.writer.as_mut().unwrap().pool = small.clone();
-        let hidden = HashSet::from([Who::Account(99)]);
-        session.hides.stored = hidden.clone();
         let known = ProgressView {
             reviews_due: vec![MasterId::new("known").unwrap()],
             ..ProgressView::default()
         };
         session.progress = Some(known.clone());
-
-        let held = hold_table(&pool, "mutes").await;
-        tokio::time::timeout(LIMIT, session.reload_hides())
-            .await
-            .expect("the mutes are given up");
-        assert_eq!(session.hides.stored, hidden);
-        assert_eq!(connection(&small).await, first);
-        held.rollback().await.unwrap();
 
         let held = hold_table(&pool, "reviews").await;
         tokio::time::timeout(LIMIT, session.reload_progress())
@@ -4065,10 +4065,8 @@ mod tests {
         assert_eq!(connection(&small).await, first);
         held.rollback().await.unwrap();
 
-        // Without a lock both read what is stored: nothing.
-        session.reload_hides().await;
+        // Without a lock it reads what is stored: nothing.
         session.reload_progress().await;
-        assert_eq!(session.hides.stored, HashSet::new());
         assert_eq!(session.progress, Some(ProgressView::default()));
         drop(session);
         small.close().await;
