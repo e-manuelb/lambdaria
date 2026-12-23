@@ -405,6 +405,9 @@ async fn appeal_text_limits(pool: PgPool) {
         json!({"text": TEXT}).to_string(),
         json!({"sanction": "x", "text": TEXT}).to_string(),
         json!({"sanction": id, "text": TEXT, "kind": "ban"}).to_string(),
+        // The values in order, without their names.
+        json!([id, TEXT]).to_string(),
+        format!(" \n{}", json!([id, TEXT])),
     ] {
         let answer = call(&c.app, "POST", "/me/appeal", &c.ana, &body).await;
         assert_eq!(answer, refused(400, "bad_request"), "{body}");
@@ -647,6 +650,7 @@ async fn decide_refusals(pool: PgPool) {
         (uri.as_str(), "{}"),
         (uri.as_str(), r#"{"outcome": "reduced"}"#),
         (uri.as_str(), r#"{"outcome": "kept", "note": "x"}"#),
+        (uri.as_str(), r#"["kept"]"#),
         ("/mod/appeals/x/decide", r#"{"outcome": "kept"}"#),
     ] {
         assert_eq!(call(&c.app, "POST", uri, &c.owner, body).await, bad);
@@ -1543,6 +1547,7 @@ async fn seen_marks_only_ones_own(pool: PgPool) {
         r#"{"ids": ["x"]}"#,
         r#"{"ids": [1.5]}"#,
         r#"{"ids": [], "all": true}"#,
+        "[[1]]",
     ] {
         let answer = call(&c.app, "POST", "/me/reports/seen", &c.bia, body).await;
         assert_eq!(answer, refused(400, "bad_request"), "{body}");
