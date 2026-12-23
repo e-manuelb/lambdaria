@@ -18,6 +18,10 @@ desc = "In an incident, roll back the deploy or turn off the flag first; the roo
 [techniques.blameless-postmortem]
 name = "Blameless postmortem"
 desc = "The action changes the system that let the error through, with an owner and a deadline, instead of asking one person to be careful."
+
+[[further_reading]]
+title = "Site Reliability Engineering"
+author = "Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy"
 +++
 
 # The budget for what can fail
@@ -246,6 +250,173 @@ rows = [
 ## rascunho-postmortem.txt
 
 {{quiz:c3-incident-2}}
+
+# Break it on purpose, a small piece at a time
+
+- A chaos experiment tests a hypothesis: with this failure, a number the user feels stays where it is.
+- I inject what production really does: an instance dies, the network slows, a dependency answers errors.
+- I start small, and agree before starting when to stop and how to undo.
+
+## ideia.md
+
+```md
+# An experiment, not a surprise
+- **Steady state**: what normal looks like, in a number the user feels (successful logins, orders per minute).
+- **Hypothesis**: "with this failure, that number stays within this band".
+- **Fault**: something production really does: a dead instance, a slow network, errors from a dependency, a full disk.
+- **Blast radius**: who can be hurt. Staging first, then a small slice of production; widen only after a pass.
+- **Stop rule** and how to remove the fault, agreed before the start, with someone watching.
+- A weakness you already know about is a ticket, not an experiment: fix it first.
+- Automate what passed.
+```
+
+```panel
+kind = "flow"
+title = "One experiment"
+steps = [
+  "steady state",
+  "hypothesis",
+  "small slice",
+  "inject the fault",
+  "watch, stop if needed",
+  "fix, then widen",
+]
+```
+
+## Experiment.java
+
+```java
+public class Experiment {
+    static final int TIMEOUT_MS = 200;
+    static final int STOCK_MS = 40 + 300; // 300 injected
+
+    // one checkout while the stock service is slow
+    static boolean checkout(boolean fallback) {
+        if (STOCK_MS <= TIMEOUT_MS) return true;
+        return fallback; // cached stock answers instead
+    }
+
+    static void run(boolean fallback) {
+        System.out.println("fallback=" + fallback);
+        for (int percent : new int[] {1, 5, 25}) {
+            int users = 1000 * percent / 100;
+            int ok = 0;
+            for (int u = 0; u < users; u++)
+                if (checkout(fallback)) ok++;
+            int rate = 100 * ok / users;
+            System.out.printf("  %d users: %d%% ok%n",
+                users, rate);
+            if (rate < 99) {
+                System.out.println("  stop: remove the delay");
+                return;
+            }
+        }
+        System.out.println("  hypothesis held");
+    }
+
+    public static void main(String[] args) {
+        run(false);
+        run(true);
+    }
+}
+```
+
+```output
+fallback=false
+  10 users: 0% ok
+  stop: remove the delay
+fallback=true
+  10 users: 100% ok
+  50 users: 100% ok
+  250 users: 100% ok
+  hypothesis held
+```
+
+```notes
+14 = "1%, then 5%, then 25% of 1,000 users: each step runs only after the one before it passed."
+21 = "The stop rule was written before the run: under 99% of checkouts, remove the delay."
+```
+
+## incidente-experimento.log
+
+{{quiz:c4-incident-2}}
+
+# Know when you run out
+
+- Capacity is what one instance serves while still meeting the SLO, measured by a load test, not guessed.
+- Demand has two parts: the trend and the events someone already scheduled.
+- I compare when demand passes capacity with how long adding more takes, and act before.
+
+## ideia.md
+
+```md
+# Plan before the ceiling
+- **Demand**: organic growth (the trend) plus planned events (launch, campaign, a big new customer). Ask the business: the graph cannot know.
+- Turn business units into load: orders per minute into requests and queries, and measure again after big releases.
+- **Usable capacity**: the highest rate one instance sustains with the SLO still met, found with a load test using production's mix.
+- **Headroom**: the gap kept for a failure and for a forecast that turns out wrong.
+- **Lead time**: a quota, a purchase or a data split takes days or months. Autoscaling only helps within what is already there.
+- Test the whole path: more copies of one tier do not help when another is full.
+```
+
+```panel
+kind = "table"
+title = "What the plan answers"
+header = ["Question", "Source"]
+rows = [
+  ["How much will arrive?", "trend + the business calendar"],
+  ["How much does one serve?", "load test against the SLO"],
+  ["When must we act?", "date it runs out - lead time"],
+]
+```
+
+## Capacity.java
+
+```java
+import java.util.List;
+
+public class Capacity {
+    // one load-test step of a single instance
+    record Step(int rps, int p99Ms) {}
+
+    static int usable(List<Step> test, int sloMs) {
+        return test.stream()
+            .filter(s -> s.p99Ms() <= sloMs)
+            .mapToInt(Step::rps).max().orElse(0);
+    }
+
+    public static void main(String[] args) {
+        List<Step> app = List.of(
+            new Step(100, 80), new Step(200, 95),
+            new Step(300, 140), new Step(400, 900));
+        int perApp = usable(app, 300);
+        int database = 1400; // req/s it sustains, same test
+        System.out.println("usable per app: " + perApp);
+        for (int n : new int[] {4, 6, 12}) {
+            int apps = n * perApp;
+            System.out.printf("%2d apps: system %d (%s)%n",
+                n, Math.min(apps, database),
+                apps < database ? "apps" : "database");
+        }
+    }
+}
+```
+
+```output
+usable per app: 300
+ 4 apps: system 1200 (apps)
+ 6 apps: system 1400 (database)
+12 apps: system 1400 (database)
+```
+
+```notes
+9 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
+18 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
+```
+
+## armadilha-previsao.java
+
+{{quiz:c5-trap-1}}
 
 # Going deeper: what the interviewer digs into
 
