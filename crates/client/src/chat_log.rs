@@ -209,6 +209,8 @@ pub enum Field {
     /// The field, with a note: the last message was refused as empty or
     /// too long.
     Invalid,
+    /// The field, with a note: the server could not store the last message.
+    NotSent,
     /// The field, with a note and Send disabled for these seconds.
     SlowDown { seconds: u64 },
     /// No field: guests read only, with a Sign in button.
@@ -252,6 +254,7 @@ impl Field {
         match self {
             Field::Write | Field::Muted | Field::Wait(_) => None,
             Field::Invalid => Some("chat-invalid"),
+            Field::NotSent => Some("chat-not-sent"),
             Field::SlowDown { .. } => Some("chat-slow-down"),
             Field::Guest => Some("chat-guest-locked"),
         }
@@ -259,12 +262,15 @@ impl Field {
 
     /// Whether the field is shown (else the lock row is).
     pub fn has_input(self) -> bool {
-        matches!(self, Field::Write | Field::Invalid | Field::SlowDown { .. })
+        matches!(
+            self,
+            Field::Write | Field::Invalid | Field::NotSent | Field::SlowDown { .. }
+        )
     }
 
     /// Whether Send is enabled.
     pub fn can_send(self) -> bool {
-        matches!(self, Field::Write | Field::Invalid)
+        matches!(self, Field::Write | Field::Invalid | Field::NotSent)
     }
 }
 
@@ -283,6 +289,7 @@ pub fn refusal_key(reason: ChatRefusal) -> Option<&'static str> {
         ChatRefusal::SlowDown { .. } => Some("chat-slow-down"),
         ChatRefusal::Invalid => Some("chat-invalid"),
         ChatRefusal::Muted { .. } => None,
+        ChatRefusal::NotSent => Some("chat-not-sent"),
     }
 }
 
@@ -293,6 +300,8 @@ pub struct Gate {
     /// Unix seconds until which the server asked to slow down.
     slow_until: u64,
     invalid: bool,
+    /// The server could not store the last message.
+    not_sent: bool,
     /// How many notes were asked for so far (`Gate::notes`).
     notes: u64,
     /// The last text sent, until the next one: if the server refuses it,
@@ -314,6 +323,7 @@ impl Default for Gate {
             access: ChatAccess::Open,
             slow_until: 0,
             invalid: false,
+            not_sent: false,
             notes: 0,
             sent: None,
             restore: None,
@@ -364,10 +374,15 @@ impl Gate {
                 self.notes += 1;
                 self.restore = self.sent.take();
             }
+            ChatRefusal::NotSent => {
+                self.not_sent = true;
+                self.notes += 1;
+                self.restore = self.sent.take();
+            }
         }
     }
 
-    /// Grows with each "invalid" or "slow down", also when the note is
+    /// Grows with each "invalid", "not sent" or "slow down", also when the note is
     /// already there: the panel then puts the note up again, or a screen
     /// reader would say nothing the second time.
     pub fn notes(&self) -> u64 {
@@ -417,6 +432,8 @@ impl Gate {
                     }
                 } else if self.invalid {
                     Field::Invalid
+                } else if self.not_sent {
+                    Field::NotSent
                 } else {
                     Field::Write
                 }
@@ -424,9 +441,11 @@ impl Gate {
         }
     }
 
-    /// The player changed the text: the old "invalid" note goes.
+    /// The player changed the text: the old "invalid" or "not sent" note
+    /// goes.
     pub fn edited(&mut self) {
         self.invalid = false;
+        self.not_sent = false;
     }
 
     /// The message to send for the field's text `raw` at `now`, or `None`
@@ -439,7 +458,7 @@ impl Gate {
         }
         match ChatText::parse(raw) {
             Ok(text) => {
-                self.invalid = false;
+                self.edited();
                 let text = text.into_string();
                 self.sent = Some(text.clone());
                 Some(ClientMsg::Say { text })
@@ -583,6 +602,7 @@ mod tests {
                 retry_after_secs: 3,
             },
             ChatRefusal::Invalid,
+            ChatRefusal::NotSent,
             ChatRefusal::Guest,
             ChatRefusal::NewAccount { opens_at: 99 },
         ] {
@@ -848,6 +868,7 @@ mod tests {
             ChatRefusal::Invalid,
             ChatRefusal::NeedsLesson,
             ChatRefusal::Muted { until: 9 },
+            ChatRefusal::NotSent,
         ];
         for reason in reasons {
             let mut gate = Gate::default();
@@ -861,6 +882,26 @@ mod tests {
             };
             assert_eq!(key, refusal_key(reason), "{reason:?}");
         }
+    }
+
+    /// A message the server could not store: the text comes back, Send stays
+    /// enabled, and the note goes with an edit or when it is sent again.
+    #[test]
+    fn a_message_not_sent_can_be_sent_again() {
+        let mut gate = Gate::default();
+        for n in 1..=2 {
+            let say = Some(ClientMsg::Say {
+                text: "oi".to_string(),
+            });
+            assert_eq!(gate.send(" oi ", 0), say);
+            assert_eq!(gate.field(0), Field::Write, "the old note is gone");
+            gate.on_refused(ChatRefusal::NotSent, 0);
+            assert_eq!((gate.field(0), gate.notes()), (Field::NotSent, n));
+            assert!(gate.field(0).has_input() && gate.field(0).can_send());
+            assert_eq!(gate.take_restore().as_deref(), Some("oi"));
+        }
+        gate.edited();
+        assert_eq!(gate.field(0), Field::Write);
     }
 
     /// The same note twice in a row is two notes, so the panel can put it up

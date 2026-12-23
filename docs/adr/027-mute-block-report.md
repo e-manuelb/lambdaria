@@ -135,8 +135,8 @@ Added by M2 Task 12.
   released ([ADR 054](054-held-reports-encrypted.md)).
 - **Logs:** never the details, the copied text, names or ids. A database
   error logs a fixed text (`ReportError`'s `Display`), as a constraint
-  error could quote the details; the client then gets no answer, as with
-  an unstored chat message.
+  error could quote the details; the client then gets no answer, and its
+  report window says by itself that it could not send.
 
 ## Reading the lists at join fails closed
 

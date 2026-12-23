@@ -93,7 +93,9 @@ pub fn field_text(
     let key = field.key()?;
     let number = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     Some(match field {
-        Field::Write | Field::Guest | Field::Muted | Field::Wait(_) => t(lang, key),
+        Field::Write | Field::NotSent | Field::Guest | Field::Muted | Field::Wait(_) => {
+            t(lang, key)
+        }
         Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
         Field::SlowDown { seconds } => t_with(lang, key, &[("seconds", number(seconds))]),
     })
@@ -103,7 +105,7 @@ pub fn field_text(
 fn foot_icon(field: Field) -> Option<Icon> {
     match field {
         Field::Write => None,
-        Field::Invalid => Some(Icon::Warn),
+        Field::Invalid | Field::NotSent => Some(Icon::Warn),
         Field::SlowDown { .. } | Field::Wait(_) => Some(Icon::Hourglass),
         Field::Guest | Field::Muted => Some(Icon::Lock),
     }
@@ -798,6 +800,7 @@ mod tests {
             Field::Wait(Missing::Time { opens_at }),
             Field::Write,
             Field::Invalid,
+            Field::NotSent,
             Field::SlowDown { seconds: 5 },
             Field::Guest,
             Field::Muted,
@@ -826,6 +829,15 @@ mod tests {
             text(Lang::En, Field::Invalid).as_deref(),
             Some("A message needs 1 to 200 characters.")
         );
+        assert_eq!(
+            text(Lang::En, Field::NotSent).as_deref(),
+            Some("Your message was not sent. Try again.")
+        );
+        assert_eq!(
+            text(Lang::Pt, Field::NotSent).as_deref(),
+            Some("Sua mensagem não foi enviada. Tente de novo.")
+        );
+        assert_eq!(foot_icon(Field::NotSent), Some(Icon::Warn));
         assert_eq!(
             text(Lang::Pt, Field::Guest).as_deref(),
             Some("Entre com GitHub para conversar. Como convidado, você só lê.")

@@ -72,6 +72,21 @@ async fn logs_never_contain_text(pool: PgPool) {
             reason: ChatRefusal::Invalid
         }
     );
+    // A message the database does not take.
+    sqlx::query("ALTER TABLE messages RENAME TO messages_gone")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        say_and_read(&mut b, TEXT).await,
+        ServerMsg::ChatRefused {
+            reason: ChatRefusal::NotSent
+        }
+    );
+    sqlx::query("ALTER TABLE messages_gone RENAME TO messages")
+        .execute(&pool)
+        .await
+        .unwrap();
     // A mute, whose message to the player is as private as the chat, met by
     // a connection that was never told of it.
     let mut c = join(addr, Some(&caro), Lang::Pt).await;
@@ -124,8 +139,9 @@ async fn logs_never_contain_text(pool: PgPool) {
     assert!(logs.contains("guest=1"), "{logs}");
     assert!(logs.contains("invalid=1"), "{logs}");
     assert!(logs.contains("muted=1"), "{logs}");
+    assert!(logs.contains("not_sent=1"), "{logs}");
     // A ban is a rule doing its job, not an error.
-    assert!(!logs.contains("joining as a guest"), "{logs}");
+    assert!(!logs.contains("session lookup failed"), "{logs}");
     // `9182736` starts every account id here.
     for secret in [
         TEXT,

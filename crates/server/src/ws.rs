@@ -799,6 +799,7 @@ struct ChatCounts {
     muted: u64,
     slow_down: u64,
     invalid: u64,
+    not_sent: u64,
 }
 
 impl ChatCounts {
@@ -812,6 +813,7 @@ impl ChatCounts {
             ChatRefusal::Muted { .. } => &mut self.muted,
             ChatRefusal::SlowDown { .. } => &mut self.slow_down,
             ChatRefusal::Invalid => &mut self.invalid,
+            ChatRefusal::NotSent => &mut self.not_sent,
         };
         *counter += 1;
     }
@@ -825,8 +827,10 @@ impl ChatCounts {
             muted,
             slow_down,
             invalid,
+            not_sent,
         } = *self;
-        if sent + guest + waiting + needs_lesson + muted + slow_down + invalid > 0 {
+        let refused = guest + waiting + needs_lesson + muted + slow_down + invalid + not_sent;
+        if sent + refused > 0 {
             tracing::info!(
                 sent,
                 guest,
@@ -835,6 +839,7 @@ impl ChatCounts {
                 muted,
                 slow_down,
                 invalid,
+                not_sent,
                 "chat counts"
             );
         }
@@ -1619,8 +1624,9 @@ impl Session {
             Err(safety::ReportError::ForeignMessage) => {
                 return self.refuse_report(ChatRefusal::Invalid).await;
             }
-            // Like an unstored chat message: no answer. The error names
-            // the failure only.
+            // No answer: the client's report window waits for `Reported` and
+            // says by itself, after some seconds, that it could not send.
+            // The error names the failure only.
             Err(error @ safety::ReportError::Db(_)) => {
                 tracing::error!("{error}");
                 return Next::Continue;
@@ -1712,9 +1718,18 @@ impl Session {
             // A mute or a ban this connection had not heard of.
             Ok(None) => return self.refuse_sanctioned().await,
             // Nobody hears an unstored message: a report must be able to
-            // point at every message (Task 12). The sender sees no `Said`
-            // and may send it again. The error names the failure only.
-            Err(error) => tracing::error!("storing a message failed: {error}"),
+            // point at every message (Task 12). The sender is told, and may
+            // send it again. When the time ran out during the commit, the
+            // message may be stored after all (`db::limited`). Nobody hears it
+            // even then; only the context copy of a later report could show
+            // it. The error names the failure only.
+            Err(error) => {
+                tracing::error!("storing a message failed: {error}");
+                let reason = ChatRefusal::NotSent;
+                self.chat.counts.refused(reason);
+                // Not `refuse_say`: a fault of the database is not flooding.
+                return self.send(&ServerMsg::ChatRefused { reason }).await;
+            }
         }
         Next::Continue
     }
@@ -3994,16 +4009,21 @@ mod tests {
         small.close().await;
     }
 
-    /// A message that cannot be stored in time is not stored at all, and
-    /// nobody hears it, its sender included. The next one goes through.
+    /// A message that cannot be stored in time is not stored at all: nobody
+    /// hears it, and its sender is told so. That is not the player's fault,
+    /// so however often it happens, the connection stays, and the next
+    /// message goes through.
     #[sqlx::test]
-    async fn a_message_under_a_lock_is_neither_stored_nor_heard(pool: PgPool) {
+    async fn a_message_under_a_lock_is_refused_and_not_heard(pool: PgPool) {
         let small = pool_of_one(&pool);
         let rooms = Arc::new(Rooms::new(Settings {
             sanctions_check: Duration::from_secs(3_600),
+            // One refusal counted as flooding would close the connection.
+            over_limit_close_after: Duration::ZERO,
             ..Settings::default()
         }));
         let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        let mut other = rooms.join(Lang::Pt);
         let (_, mut client, task) = connect_player(&small, &rooms, &buckets).await;
         heard_after(&mut client, None).await;
         let first = connection(&small).await;
@@ -4014,9 +4034,14 @@ mod tests {
         };
 
         let held = hold_table(&pool, "messages").await;
-        // The loop answers the ping only once it is done with the message.
-        let heard = heard_after(&mut client, say("first")).await;
-        assert_eq!(heard, []);
+        let not_sent = ServerMsg::ChatRefused {
+            reason: ChatRefusal::NotSent,
+        };
+        for _ in 0..3 {
+            // The loop answers the ping only once it is done with the message.
+            let heard = heard_after(&mut client, say("first")).await;
+            assert_eq!(heard, std::slice::from_ref(&not_sent));
+        }
         assert_eq!(connection(&small).await, first);
         held.rollback().await.unwrap();
 
@@ -4034,6 +4059,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stored, ["second"]);
+        // The sender has heard the second one, so the room is past anything
+        // it was given before it.
+        let mut said = Vec::new();
+        while let Ok(msg) = other.outbox.try_recv() {
+            if let ServerMsg::Said { text, .. } = msg {
+                said.push(text);
+            }
+        }
+        assert_eq!(said, ["second"]);
         drop(client);
         task.await.unwrap();
         small.close().await;
