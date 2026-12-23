@@ -179,6 +179,77 @@ for ms, rota in sorted(topo, reverse=True):
 19 = "O `sorted` devolve uma cópia ordenada, do mais lento para o mais rápido. Percorrer a própria lista mostra a ordem interna do heap."
 ```
 
+```typescript name=top-lentos.ts
+class Heap<T> {
+  readonly itens: T[] = [];
+  readonly antes: (a: T, b: T) => boolean;
+
+  constructor(antes: (a: T, b: T) => boolean) {
+    this.antes = antes;
+  }
+
+  push(item: T): void {
+    let i = this.itens.length;
+    while (i > 0 && this.antes(item, this.itens[(i - 1) >> 1])) {
+      this.itens[i] = this.itens[(i - 1) >> 1];
+      i = (i - 1) >> 1;
+    }
+    this.itens[i] = item;
+  }
+
+  pop(): T {
+    const topo = this.itens[0];
+    const ultimo = this.itens.pop()!;
+    if (this.itens.length === 0) return topo;
+    let i = 0;
+    while (2 * i + 1 < this.itens.length) {
+      let filho = 2 * i + 1;
+      const direito = filho + 1;
+      if (direito < this.itens.length && this.antes(this.itens[direito], this.itens[filho])) filho = direito;
+      if (!this.antes(this.itens[filho], ultimo)) break;
+      this.itens[i] = this.itens[filho];
+      i = filho;
+    }
+    this.itens[i] = ultimo;
+    return topo;
+  }
+}
+
+type Chamada = { rota: string; ms: number };
+
+const fluxo: Chamada[] = [
+  { rota: "/extrato", ms: 120 },
+  { rota: "/login", ms: 45 },
+  { rota: "/pix", ms: 310 },
+  { rota: "/saldo", ms: 30 },
+  { rota: "/boleto", ms: 210 },
+  { rota: "/perfil", ms: 60 },
+  { rota: "/pix", ms: 95 },
+  { rota: "/extrato", ms: 180 },
+];
+const k = 3;
+const top = new Heap<Chamada>((a, b) => a.ms < b.ms);
+for (const chamada of fluxo) {
+  top.push(chamada);
+  if (top.itens.length > k) top.pop();
+}
+const lentas: Chamada[] = [];
+while (top.itens.length > 0) lentas.unshift(top.pop());
+for (const { rota, ms } of lentas) console.log(`${rota} ${ms}`);
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+1 = "O JavaScript não traz heap pronto. A função recebida decide quem sobe ao topo."
+52 = "O mais rápido dos lentos sai: é o topo do heap de mínimo."
+55 = "Só o `pop()` sai em ordem. Imprimir `top.itens` mostraria a ordem interna do array."
+```
+
 ```go name=top_lentos.go
 package main
 
@@ -400,6 +471,72 @@ medianas: 5.0 10.0 5.0 4.0
 ```notes
 11 = "Garante que tudo em baixo é menor ou igual a tudo em alto. Os sinais de menos fazem um heap de mínimo agir como de máximo."
 18 = "O `int` do Python não estoura, então os dois topos podem ser somados como estão. `/` sempre dá float."
+```
+
+```typescript name=mediana.ts
+class Heap<T> {
+  readonly itens: T[] = [];
+  readonly antes: (a: T, b: T) => boolean;
+
+  constructor(antes: (a: T, b: T) => boolean) {
+    this.antes = antes;
+  }
+
+  push(item: T): void {
+    let i = this.itens.length;
+    while (i > 0 && this.antes(item, this.itens[(i - 1) >> 1])) {
+      this.itens[i] = this.itens[(i - 1) >> 1];
+      i = (i - 1) >> 1;
+    }
+    this.itens[i] = item;
+  }
+
+  pop(): T {
+    const topo = this.itens[0];
+    const ultimo = this.itens.pop()!;
+    if (this.itens.length === 0) return topo;
+    let i = 0;
+    while (2 * i + 1 < this.itens.length) {
+      let filho = 2 * i + 1;
+      const direito = filho + 1;
+      if (direito < this.itens.length && this.antes(this.itens[direito], this.itens[filho])) filho = direito;
+      if (!this.antes(this.itens[filho], ultimo)) break;
+      this.itens[i] = this.itens[filho];
+      i = filho;
+    }
+    this.itens[i] = ultimo;
+    return topo;
+  }
+}
+
+const baixo = new Heap<number>((a, b) => a > b); // máximo
+const alto = new Heap<number>((a, b) => a < b); // mínimo
+
+function adicionar(x: number): void {
+  baixo.push(x);
+  alto.push(baixo.pop());
+  if (alto.itens.length > baixo.itens.length) baixo.push(alto.pop());
+}
+
+function mediana(): number {
+  if (baixo.itens.length > alto.itens.length) return baixo.itens[0];
+  return (baixo.itens[0] + alto.itens[0]) / 2;
+}
+
+const medianas = [5, 15, 1, 3].map((x) => {
+  adicionar(x);
+  return mediana().toFixed(1);
+});
+console.log(`medianas: ${medianas.join(" ")}`);
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+41 = "Garante que tudo no baixo é menor ou igual a tudo no alto."
+47 = "`number` é um float de 64 bits: somar dois topos grandes não dá a volta para negativo."
 ```
 
 ```go name=mediana.go
@@ -648,6 +785,39 @@ menor v = 4
 ```notes
 2 = "Teto só com inteiros, e o `int` do Python não estoura com um total grande."
 12 = "mid serve e pode ser a resposta: não o descarte."
+```
+
+```typescript name=bananas.ts
+const horas = (pilhas: number[], v: number): number =>
+  pilhas.reduce((total, pilha) => total + Math.ceil(pilha / v), 0);
+
+function menorV(pilhas: number[], limite: number): number {
+  let lo = 1;
+  let hi = Math.max(...pilhas);
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    const gasto = horas(pilhas, mid);
+    console.log(`[${lo}, ${hi}] v=${mid}: ${gasto} h`);
+    if (gasto <= limite) hi = mid; // serve: tenta menor
+    else lo = mid + 1; // não serve: sobe
+  }
+  return lo;
+}
+
+console.log(`menor v = ${menorV([3, 6, 7, 11], 8)}`);
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+```
+
+```notes
+2 = "`/` dá fração, então arredonde cada pilha para cima. O total fica exato: 1e5 pilhas de 1e9 estão bem abaixo de 2^53."
+11 = "mid serve e pode ser a resposta: não o descarte."
 ```
 
 ```go name=bananas.go
@@ -912,6 +1082,50 @@ otimo: 2 (3 + 3)
 20 = "Cada moeda é testada como a última: é isso que o guloso não faz."
 ```
 
+```typescript name=troco.ts
+function guloso(moedas: number[], valor: number): number[] {
+  const usadas: number[] = [];
+  for (const moeda of moedas.toSorted((a, b) => b - a)) {
+    while (moeda <= valor) {
+      valor -= moeda;
+      usadas.push(moeda);
+    }
+  }
+  return usadas;
+}
+
+const moedas = [1, 3, 4];
+const valor = 6;
+const dp = new Array<number>(valor + 1).fill(valor + 1);
+dp[0] = 0;
+for (let v = 1; v <= valor; v++) {
+  for (const m of moedas) {
+    if (m <= v) dp[v] = Math.min(dp[v], dp[v - m] + 1);
+  }
+}
+
+const usadas: number[] = [];
+for (let v = valor; v > 0; v -= usadas.at(-1)!) {
+  usadas.push(moedas.find((m) => m <= v && dp[v - m] + 1 === dp[v])!);
+}
+
+const mostrar = (lista: number[]) => `${lista.length} (${lista.join(" + ")})`;
+console.log(`guloso: ${mostrar(guloso(moedas, valor))}`);
+console.log(`dp: ${dp.join(" ")}`);
+console.log(`otimo: ${mostrar(usadas)}`);
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+otimo: 2 (3 + 3)
+```
+
+```notes
+14 = "valor + 1 nunca é resposta de verdade, então pode significar \"impossível\". Um `number` do JS não dá a volta: acima de `Number.MAX_SAFE_INTEGER` perde precisão."
+18 = "Cada moeda é testada como a última: é o que o guloso não faz."
+```
+
 ```go name=troco.go
 package main
 
@@ -1138,6 +1352,38 @@ B: 4
 
 ```notes
 4 = "O lado direito é avaliado antes de qualquer nome mudar. As duas variáveis guardam totais, não escolhas: para listar as casas escolhidas, guarde a lista dp e volte nela: O(n)."
+11 = "No máximo uma das pontas entra: reduza ao problema que você já conhece."
+```
+
+```typescript name=circulo.ts
+function roubar(casas: number[]): number {
+  let [semEsta, melhor] = [0, 0];
+  for (const dinheiro of casas) {
+    [semEsta, melhor] = [melhor, Math.max(melhor, semEsta + dinheiro)];
+  }
+  return melhor;
+}
+
+function roubarCirculo(casas: number[]): number {
+  if (casas.length === 1) return casas[0];
+  return Math.max(roubar(casas.slice(0, -1)), roubar(casas.slice(1)));
+}
+
+const a = [2, 3, 2]; // A
+const b = [1, 2, 3, 1]; // B
+console.log(`linear: ${roubar(a)}`);
+console.log(`A: ${roubarCirculo(a)}`);
+console.log(`B: ${roubarCirculo(b)}`);
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+4 = "O lado direito é montado antes de os nomes mudarem. As duas variáveis guardam totais, não escolhas: para listar as casas, guarde o dp inteiro e volte: O(n) de memória."
 11 = "No máximo uma das pontas entra: reduza ao problema que você já conhece."
 ```
 

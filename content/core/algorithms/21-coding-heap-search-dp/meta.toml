@@ -37,6 +37,11 @@ name = "toplentos.py"
 command = "python3 toplentos.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "top-lentos.ts"
+command = "node top-lentos.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "top_lentos.go"
 command = "go run top_lentos.go"
@@ -65,6 +70,11 @@ command = "cargo run --bin medianfinder"
 track = "python"
 name = "medianfinder.py"
 command = "python3 medianfinder.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mediana.ts"
+command = "node mediana.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -102,6 +112,11 @@ name = "bananas.py"
 command = "python3 bananas.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "bananas.ts"
+command = "node bananas.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "bananas.go"
 command = "go run bananas.go"
@@ -135,6 +150,11 @@ command = "cargo run --bin troco"
 track = "python"
 name = "troco.py"
 command = "python3 troco.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "troco.ts"
+command = "node troco.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -177,6 +197,11 @@ command = "cargo run --bin circulo"
 track = "python"
 name = "circulo.py"
 command = "python3 circulo.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "circulo.ts"
+command = "node circulo.ts"
 
 [[chapters.files.variants]]
 track = "go"
