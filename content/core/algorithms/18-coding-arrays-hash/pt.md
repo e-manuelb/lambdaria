@@ -23,7 +23,7 @@ desc = "Ao achar uma repetição, só pule o início se ela está dentro da jane
 # O mapa que lembra
 
 - "Já vi?" é um conjunto; "quantas vezes?" é um mapa (HashMap em Java). Troco o laço de dentro por uma consulta O(1).
-- Anagramas: a chave são as 26 contagens de letras, em String.
+- Anagramas: a chave são as 26 contagens de letras (em Java, numa String).
 - 26 contadores ganham do mapa se o alfabeto é pequeno; com Unicode, mapa.
 
 ## ideia.md
@@ -995,7 +995,7 @@ floorMod: 7
 
 ```notes
 6 = "O prefixo vazio fica \"antes\" do índice 0."
-24 = "Em Java, o % segue o sinal do dividendo, sem floorMod: -3 % 5 dá -3, não 2. Vira outra chave: 4 em vez de 7."
+24 = "Em Java, o % segue o sinal do dividendo, ao contrário do floorMod: -3 % 5 dá -3, não 2. Vira outra chave: 4 em vez de 7."
 ```
 
 ```rust name=variacoes.rs

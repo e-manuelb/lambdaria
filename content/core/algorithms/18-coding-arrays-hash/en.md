@@ -23,7 +23,7 @@ desc = "When you find a repeat, only jump the start if it is inside the current 
 # The map that remembers
 
 - "Seen it?" is a set; "how many times?" is a map (HashMap in Java). I swap the inner loop for an O(1) lookup.
-- Anagrams: the key is the 26 letter counts, as a String.
+- Anagrams: the key is the 26 letter counts (a String in Java).
 - 26 counters beat a map for a small alphabet; with Unicode, a map.
 
 ## ideia.md
