@@ -58,10 +58,39 @@ impl Ask {
             Ask::Unblock => ClientMsg::Unblock { id },
         }
     }
+}
 
-    /// Whether the player is hidden once the server has done it.
-    fn hides(self) -> bool {
-        matches!(self, Ask::Mute | Ask::Block)
+/// Why this tab knows a player is hidden. The two are apart: a block does
+/// not undo a mute, nor the other way round, and the server hides the
+/// player while either stands.
+// Book ch. 5 (structs): two flags of their own instead of one enum, which
+// could hold only the last reason.
+#[derive(Debug, Clone, Copy, Default)]
+struct Reasons {
+    muted: bool,
+    blocked: bool,
+}
+
+impl Reasons {
+    /// Whether a `Hidden` that lists the player (`hidden`) or not answers
+    /// `ask`. Undoing one reason leaves the player listed when this tab
+    /// knows the other one, so then the next list is the answer.
+    fn answers(self, ask: Ask, hidden: bool) -> bool {
+        match ask {
+            Ask::Mute | Ask::Block => hidden,
+            Ask::Unmute => !hidden || self.blocked,
+            Ask::Unblock => !hidden || self.muted,
+        }
+    }
+
+    /// Notes that `ask` was done.
+    fn done(&mut self, ask: Ask) {
+        match ask {
+            Ask::Mute => self.muted = true,
+            Ask::Unmute => self.muted = false,
+            Ask::Block => self.blocked = true,
+            Ask::Unblock => self.blocked = false,
+        }
     }
 }
 
@@ -83,7 +112,7 @@ pub struct Safety {
     // Book ch. 8 (hash sets and maps): one lookup each to ask whether a
     // player is hidden, what we know of why, and what we asked about them.
     hidden: HashSet<PlayerId>,
-    known: HashMap<PlayerId, Standing>,
+    known: HashMap<PlayerId, Reasons>,
     asked: HashMap<PlayerId, Asked>,
     /// While a report waits for its answer: until when (ms).
     report_until: Option<f64>,
@@ -95,7 +124,18 @@ impl Safety {
         if !self.hidden.contains(&id) {
             return Standing::Heard;
         }
-        self.known.get(&id).copied().unwrap_or(Standing::Hidden)
+        // Blocked first: it hides more than a mute does.
+        match self.reasons(id) {
+            Reasons { blocked: true, .. } => Standing::Blocked,
+            Reasons { muted: true, .. } => Standing::Muted,
+            _ => Standing::Hidden,
+        }
+    }
+
+    /// Why this tab knows `id` is hidden; nothing for a player it never
+    /// asked about.
+    fn reasons(&self, id: PlayerId) -> Reasons {
+        self.known.get(&id).copied().unwrap_or_default()
     }
 
     /// Asks the server to mute, unmute, block or unblock `id`, shown as
@@ -129,28 +169,21 @@ impl Safety {
         self.known.retain(|id, _| hidden.contains(id));
         let mut toasts = Vec::new();
         // The asks this list answers: hidden after a mute or block, heard
-        // after an unmute or unblock. The others keep waiting.
+        // after an unmute or unblock (or still hidden, for the other reason).
+        // The others keep waiting.
         let done: Vec<PlayerId> = self
             .asked
             .iter()
-            .filter(|(id, a)| a.ask.hides() == hidden.contains(id))
+            .filter(|(id, a)| self.reasons(**id).answers(a.ask, hidden.contains(id)))
             .map(|(id, _)| *id)
             .collect();
         for id in done {
             let Some(a) = self.asked.remove(&id) else {
                 continue;
             };
-            match a.ask {
-                Ask::Mute => {
-                    self.known.insert(id, Standing::Muted);
-                }
-                Ask::Block => {
-                    self.known.insert(id, Standing::Blocked);
-                }
-                Ask::Unmute | Ask::Unblock => {
-                    self.known.remove(&id);
-                }
-            }
+            // Book ch. 8 (the entry API): what is known of the player, or
+            // an empty `Reasons` put in now, changed in place.
+            self.known.entry(id).or_default().done(a.ask);
             if a.quiet {
                 continue;
             }
@@ -292,6 +325,60 @@ mod tests {
         // Unhidden by another tab: no longer muted here either.
         assert_eq!(s.on_hidden(&[]), vec![]);
         assert_eq!(s.standing(DUDA), Standing::Heard);
+    }
+
+    // Board row 906: the mute stays under the block, so the server still
+    // lists the player after the unblock. The card must not say "You
+    // blocked" until a reload.
+    #[test]
+    fn unblocking_a_muted_player_leaves_the_mute() {
+        let mut s = Safety::default();
+        s.ask(GABI, "Gabi", Ask::Mute, false);
+        s.on_hidden(&[GABI]);
+        s.ask(GABI, "Gabi", Ask::Block, false);
+        assert_eq!(
+            s.on_hidden(&[GABI]),
+            vec![Toast::Blocked("Gabi".to_string())]
+        );
+        assert_eq!(s.standing(GABI), Standing::Blocked);
+        s.ask(GABI, "Gabi", Ask::Unblock, false);
+        assert_eq!(s.standing(GABI), Standing::Blocked, "until the server");
+        assert_eq!(
+            s.on_hidden(&[GABI]),
+            vec![Toast::Unblocked("Gabi".to_string())]
+        );
+        assert_eq!(s.standing(GABI), Standing::Muted);
+        s.ask(GABI, "Gabi", Ask::Unmute, false);
+        assert_eq!(s.on_hidden(&[]), vec![Toast::Unmuted("Gabi".to_string())]);
+        assert_eq!(s.standing(GABI), Standing::Heard);
+    }
+
+    // Reporting a player you blocked, with "Also mute" ticked, mutes them
+    // too: they are still blocked, and unblocking leaves the mute.
+    #[test]
+    fn the_mute_of_a_report_does_not_hide_a_block() {
+        let mut s = Safety::default();
+        s.ask(DUDA, "Duda", Ask::Block, false);
+        s.on_hidden(&[DUDA]);
+        s.report(&form(true), 0.0);
+        assert_eq!(s.on_hidden(&[DUDA]), vec![]);
+        assert_eq!(s.standing(DUDA), Standing::Blocked);
+        s.ask(DUDA, "Duda", Ask::Unblock, false);
+        s.on_hidden(&[DUDA]);
+        assert_eq!(s.standing(DUDA), Standing::Muted);
+    }
+
+    // Hidden for a reason this tab does not know (perhaps they blocked
+    // you): an undo that changes nothing is not told as done.
+    #[test]
+    fn an_undo_with_no_known_reason_is_not_confirmed() {
+        for ask in [Ask::Unmute, Ask::Unblock] {
+            let mut s = Safety::default();
+            s.on_hidden(&[GABI]);
+            s.ask(GABI, "Gabi", ask, false);
+            assert_eq!(s.on_hidden(&[GABI]), vec![], "{ask:?}");
+            assert_eq!(s.standing(GABI), Standing::Hidden);
+        }
     }
 
     #[test]
