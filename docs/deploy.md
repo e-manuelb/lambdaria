@@ -626,19 +626,24 @@ start), nobody can know who left after the backup:
    ```sh
    cd /opt/lambdaria
    umask 077
-   docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 > restore.sql.gz
-   gunzip -t restore.sql.gz
-   docker compose stop server backup db
-   docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine tar cz -C /v . > db-volume-copy.tgz
-   gunzip -t db-volume-copy.tgz
-   docker compose rm -f db
-   docker volume rm lambdaria_db_data
-   docker compose up -d --wait db
+   docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 > restore.sql.gz &&
+   gunzip -t restore.sql.gz &&
+   docker compose stop server backup db &&
+   if [ -e db-volume-copy.tgz ]; then echo 'STOP: db-volume-copy.tgz already exists'
+   elif docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine tar cz -C /v . > db-volume-copy.tmp && gunzip -t < db-volume-copy.tmp
+   then mv db-volume-copy.tmp db-volume-copy.tgz && docker compose rm -f db && docker volume rm lambdaria_db_data && docker compose up -d --wait db
+   else echo 'STOP: no copy of the volume'; fi
    ```
+
+   If only `up` failed, run `docker compose up -d --wait db` again, not the
+   whole block.
 
    Then check the dump (steps 2 and 3 of the section above; there is nothing
    live to compare with, so the command complains about each table).
-2. Go on from step 4 of this section, and skip step 6.
+2. If `db` does start and only step 2 failed, run step 3 all the same: the
+   data may still be readable. Without that copy, copy the volume before going
+   on, as above (`stop`, `docker run ... tar`, then `up`).
+   Go on from step 4 of this section, and skip step 6.
 3. **Before step 8,** the site must say from which date deletions have to be
    asked for again: the time of the dump, which is its `uploaded` line in the
    log of `backup` (without the log, the start of its day, UTC). The client has
