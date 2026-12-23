@@ -130,6 +130,58 @@ C equals C'? false
 52 = "Same tree, same message, different parents: different commits. This is what rebase does."
 ```
 
+```python name=git_objects.py
+from hashlib import sha1
+
+
+def name_of(kind: str, body: bytes) -> str:
+    # name = SHA-1 of "type size\0content"
+    header = f"{kind} {len(body)}\0".encode()
+    return sha1(header + body).hexdigest()
+
+
+def commit(tree: str, parent: str | None, msg: str) -> str:
+    who = "Ana Souza <ana@example.com> 1700000000 -0300"
+    parents = f"parent {parent}\n" if parent else ""
+    text = (f"tree {tree}\n{parents}"
+            f"author {who}\ncommitter {who}\n"
+            f"\n{msg}\n")
+    return name_of("commit", text.encode())
+
+
+blob = name_of("blob", "Charge via Pix\n".encode())
+# in the tree: the blob's 20 raw bytes, not hex text
+entry = b"100644 README.md\0" + bytes.fromhex(blob)
+tree = name_of("tree", entry)
+root = commit(tree, None, "First commit")
+print("blob  ", blob)
+print("tree  ", tree)
+print("commit", root)
+
+other = commit(tree, None, "First!")
+c = commit(tree, root, "C")
+c2 = commit(tree, other, "C")
+print("C ", c)
+print("C'", c2)
+print("C equals C'?", c == c2)
+```
+
+```output
+blob   a107215fcda4d3a4bd693f365a1f0c661db1a0da
+tree   476eeeb2bf1020953c053110c94b57634cd19d2d
+commit 365395d6ba84a24e0208a13287954c7f4661533a
+C  a56abad63236e7a97acc95ebcab4a27d7652493a
+C' 7a624c3866b2770e764a91e4a37c7c2f8341ef18
+C equals C'? False
+```
+
+```notes
+6 = "This is what `git hash-object` computes: the type, the size, a zero byte and the content."
+12 = "Here the cascade is born: the parent's hash is text inside the commit. New parent, new hash."
+21 = "In the tree the hash goes in as binary, 20 bytes, not hexadecimal."
+30 = "Same tree, same message, different parents: different commits. This is what rebase does."
+```
+
 ```panel
 kind = "list"
 title = "Check in the terminal"
@@ -365,6 +417,40 @@ timeout=CONFLICT
 
 ```notes
 17 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
+```
+
+```python name=three_way.py
+base = {"port": "8080", "pool": "10", "log": "INFO",
+        "retry": "3", "timeout": "3s"}
+ours = base | {"pool": "20", "retry": "5", "timeout": "5s"}
+theirs = base | {"log": "DEBUG", "retry": "5", "timeout": "8s"}
+
+
+def merge(old: str, mine: str, other: str) -> str:
+    if mine == other:
+        same = "nobody touched it" if mine == old else "both, same"
+        return f"{mine} ({same})"
+    if mine == old:
+        return f"{other} (only them)"
+    if other == old:
+        return f"{mine} (only us)"
+    return "CONFLICT"
+
+
+for key, old in base.items():
+    print(f"{key}={merge(old, ours[key], theirs[key])}")
+```
+
+```output
+port=8080 (nobody touched it)
+pool=20 (only us)
+log=DEBUG (only them)
+retry=5 (both, same)
+timeout=CONFLICT
+```
+
+```notes
+11 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
 ```
 
 ```panel

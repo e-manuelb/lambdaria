@@ -9,7 +9,7 @@ after = "Bancada para a solda, doca para o encaixe. Cada teste no seu lugar."
 
 [techniques.real-database]
 name = "Banco real no teste"
-desc = "SQL nativo e migration testados no PostgreSQL de produção, não H2."
+desc = "SQL nativo e migration testados no PostgreSQL de produção, não num substituto em memória (H2, SQLite)."
 
 [techniques.flush-in-test]
 name = "Flush antes do assert"
@@ -17,12 +17,12 @@ desc = "Em teste transacional, chame flush para o INSERT chegar ao banco; sem is
 
 [techniques.await-condition]
 name = "Esperar a condição, não dormir"
-desc = "Para algo assíncrono, espere a condição com timeout (Awaitility) no lugar de Thread.sleep."
+desc = "Para algo assíncrono, espere a condição com timeout (Awaitility no Java) no lugar de uma pausa fixa (Thread.sleep, time.sleep)."
 +++
 
 # O teste mais barato que pega o bug
 
-- Unidade prova a regra, integração prova o encaixe com Spring e banco, ponta a ponta prova o fluxo visto de fora.
+- Unidade prova a regra, integração prova o encaixe com framework e banco, ponta a ponta prova o fluxo de fora.
 - Subindo a pirâmide o teste pega mais tipos de bug, mas fica mais lento e só aponta o sintoma.
 - Pergunto qual o teste mais barato que pegaria este bug.
 - Configuração de produção nenhum teste pega: quem pega é o smoke test depois do deploy e o alerta.
@@ -31,11 +31,11 @@ desc = "Para algo assíncrono, espere a condição com timeout (Awaitility) no l
 
 ```md
 # Freio na bancada, carro na pista
-- **Unidade**: uma classe, sem Spring, dublês nas bordas.
-- **Fatia** (`@WebMvcTest`, `@DataJpaTest`): uma camada do Spring.
-- **Integração** (`@SpringBootTest` + banco real): o encaixe de tudo.
+- **Unidade**: uma classe, sem framework, dublês nas bordas.
+- **Fatia** (no Spring, `@WebMvcTest` ou `@DataJpaTest`): uma camada.
+- **Integração** (banco real; no Spring, `@SpringBootTest`): o encaixe de tudo.
 - **Ponta a ponta**: app no ar, chamada por **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto).
-Quanto mais alto, mais bug pega, mais lento e menos preciso o diagnóstico. Pergunte: **qual o teste mais barato que pegaria este bug?**
+Pergunte: **qual o teste mais barato que pegaria este bug?**
 ```
 
 ```notes
@@ -46,15 +46,15 @@ Quanto mais alto, mais bug pega, mais lento e menos preciso o diagnóstico. Perg
 ```panel
 kind = "table"
 title = "Quem pega cada bug primeiro"
-caption = "Medido na página: unidade ~0,01 s; contexto inteiro ~1 s + contêiner ~0,7 s."
+caption = "Medido na página, em Java: unidade ~0,01 s; app inteira (contexto, no Spring) ~1 s + contêiner ~0,7 s."
 header = ["Bug", "Camada mais barata", "Por quê"]
 rows = [
   ["Frete do Norte com a tabela do Sul", "unidade", "é regra pura"],
-  ["Campo `valorTotal` virou `total` no **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript)", "fatia web", "só quem passa pelo Jackson vê o JSON"],
-  ["Estorno aceita chamada sem token", "fatia web com a segurança importada", "o filtro é da camada web"],
+  ["Campo `valorTotal` virou `total` no **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript)", "teste da camada web", "só quem passa pelo serializador (Jackson, Pydantic) vê o JSON"],
+  ["Estorno aceita chamada sem token", "teste da camada web com segurança", "o filtro é da camada web"],
   ["Query nativa `ON CONFLICT` sem índice único", "integração com PostgreSQL", "o motor real recusa"],
-  ["Auditoria `REQUIRES_NEW` por self-invocation", "integração", "com mock não há proxy"],
-  ["URL do gateway errada só no `application-prod.yml`", "nenhuma", "smoke test depois do deploy"],
+  ["Spring: auditoria `REQUIRES_NEW` perdida por self-invocation", "integração", "com mock não há proxy"],
+  ["URL do gateway errada só na config de produção (`application-prod.yml`, `.env`)", "nenhuma", "smoke test depois do deploy"],
 ]
 ```
 
@@ -64,24 +64,24 @@ rows = [
 
 # Unidade: dublê na borda, assert no resultado
 
-- Unidade é arrange, act, assert, sem Spring; o JUnit 5 cria uma instância nova da classe por teste.
+- Unidade é arrange, act, assert, sem subir o framework; cada teste de uma classe ganha instância nova.
 - Stub devolve resposta pronta, mock também grava as chamadas, fake é uma implementação leve que funciona.
-- Mock sem roteiro devolve null, 0 ou false, e o erro aparece longe da causa.
-- Mocko nas bordas e confiro resultado e estado; verify de chamada interna quebra em toda refatoração.
+- Dublê sem roteiro devolve um padrão não combinado (null, 0 ou false no Mockito; outro Mock no Python), e o erro aparece longe da causa.
+- Mocko nas bordas e confiro resultado e estado; conferir chamada interna quebra em toda refatoração.
 
 ## ideia.md
 
 ```md
 # O dublê cai do jeito combinado
 - Teste de unidade: arrange (monta), act (executa), assert (confere).
-- JUnit 5: instância nova por método, ordem não garantida.
-- Mockito: `when/thenReturn` e `verify`; sem roteiro, valor padrão.
+- JUnit 5 (ordem não garantida) e pytest: instância nova por método.
+- Mockito: `when/thenReturn`, `verify`. `unittest.mock`: `return_value`, `assert_called_once_with`. Sem roteiro, valor padrão.
 - Mock nas bordas (gateway, fila, e-mail); assert em resultado e estado.
 - Não mocke o que não é seu: envolva a biblioteca numa interface sua e prove o adaptador com integração.
 ```
 
 ```notes
-3 = "Por isso um campo comum nunca vaza entre testes; só static vaza, e aí o resultado depende da ordem."
+3 = "Por isso um campo comum nunca vaza entre testes; o que é da classe vaza (`static` no Java), e globais de módulo no Python também: aí a ordem importa."
 ```
 
 ```panel
@@ -91,8 +91,8 @@ caption = "Estado contra comportamento: Fowler, \"Mocks Aren't Stubs\"."
 header = ["Dublê", "O que faz", "O teste confere"]
 rows = [
   ["Stub", "devolve resposta pronta", "o resultado"],
-  ["Mock", "devolve resposta e grava as chamadas", "as chamadas, com `verify`"],
-  ["Fake", "implementação leve que funciona (repositório num `HashMap`)", "o estado final"],
+  ["Mock", "devolve resposta e grava as chamadas", "as chamadas feitas (`verify`, `assert_called_…`)"],
+  ["Fake", "implementação leve que funciona (repositório em memória: um `HashMap`, um `dict`)", "o estado final"],
 ]
 ```
 
@@ -153,6 +153,51 @@ FALHA roteiro esquecido: esperado AUT-1, veio null
 ```notes
 15 = "É o que o Mockito faz sem when(...): devolve null, 0, false ou coleção vazia."
 39 = "O dublê devolveu null e o service repassou: o erro só aparece no assert. Com MockitoExtension (modo estrito), stub nunca usado reprova o teste: UnnecessaryStubbingException."
+```
+
+```python name=test_bancada.py
+from collections.abc import Callable
+
+Autorizar = Callable[[int], str | None]
+
+
+def cobrar(autorizar: Autorizar, centavos: int) -> str | None:
+    if centavos <= 0:
+        raise ValueError("valor <= 0")
+    return autorizar(centavos)
+
+
+def test_autoriza_1990():
+    stub = {1990: "AUT-7"}.get  # responde só o que foi combinado
+    assert cobrar(stub, 1990) == "AUT-7"
+
+
+def test_roteiro_esquecido():
+    stub = {}.get
+    recibo = cobrar(stub, 500)
+    assert recibo == "AUT-1"
+```
+
+```output
+.F                                                                       [100%]
+=================================== FAILURES ===================================
+____________________________ test_roteiro_esquecido ____________________________
+
+    def test_roteiro_esquecido():
+        stub = {}.get
+        recibo = cobrar(stub, 500)
+>       assert recibo == "AUT-1"
+E       AssertionError: assert None == 'AUT-1'
+
+test_bancada.py:20: AssertionError
+=========================== short test summary info ============================
+FAILED test_bancada.py::test_roteiro_esquecido - AssertionError: assert None ...
+1 failed, 1 passed in 0.00s
+```
+
+```notes
+13 = "Chave que falta dá `None`. `Mock()` daria outro `Mock`; `create_autospec` recusa métodos inexistentes."
+20 = "A cobrança repassou o `None`: o erro só aparece no assert."
 ```
 
 ## incidente-refatoracao.log
@@ -249,6 +294,96 @@ vermelho: duplicate key value violates unique constraint
 
 {{quiz:c3-incident-1}}
 
+# Integração: banco de verdade, transação de verdade {track=python}
+
+- Fatia testa uma camada: `TestClient` prova rota e JSON; o repositório, query e migration.
+- SQLite não é PostgreSQL: tipos, locks e erros de constraint só se provam no real.
+- O SQLAlchemy segura o SQL até um flush, que um commit ou uma query disparam; chamo flush antes do assert.
+- O teste de repositório roda a query e o mapeamento de verdade, não um dublê.
+
+## ideia.md
+
+```md
+# Ensaio geral no palco de verdade
+- `TestClient`: a rota, no mesmo processo, sem abrir porta.
+- `app.dependency_overrides` troca dependências por dublês.
+- Repositório: `Session` com rollback no fim.
+- **Testcontainers** sobe o PostgreSQL de produção.
+- O `scope` da fixture define quanto vive o que ela monta; o padrão é `function`.
+SQLite é ensaiar na sala.
+```
+
+```notes
+4 = "Ligue a Session a uma conexão com transação aberta; se o código faz commit, some `join_transaction_mode=\"create_savepoint\"`."
+```
+
+```panel
+kind = "table"
+title = "O que o SQLite não prova"
+header = ["Recurso", "No SQLite", "No PostgreSQL"]
+rows = [
+  ["Texto não numérico numa coluna inteira", "aceita (tabela sem `STRICT`)", "recusa"],
+  ["`FOR UPDATE SKIP LOCKED`", "o SQLAlchemy omite a cláusula", "trava as linhas"],
+]
+```
+
+## escrita_atrasada.py
+
+```python
+import os
+
+from sqlalchemy import create_engine
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session
+from sqlalchemy.orm import mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class ChavePix(Base):
+    __tablename__ = "chave_pix"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    valor: Mapped[str] = mapped_column(unique=True)
+
+
+def grava_duas(session: Session) -> None:
+    session.add(ChavePix(valor="ana@x.com"))
+    session.add(ChavePix(valor="ana@x.com"))
+
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+
+with Session(engine) as session:
+    grava_duas(session)
+    session.rollback()  # como termina um teste com rollback
+    print("verde: passou (falso positivo)")
+
+with Session(engine) as session:
+    grava_duas(session)
+    try:
+        session.flush()
+    except DBAPIError as erro:
+        print("vermelho:", erro.orig.args[0]["M"])
+```
+
+```output
+verde: passou (falso positivo)
+vermelho: duplicate key value violates unique constraint "chave_pix_valor_key"
+```
+
+```notes
+16 = "Só um `INSERT` no banco exercita o unique."
+29 = "Rollback antes do `INSERT`: a constraint nunca roda."
+35 = "O flush manda o `INSERT`; o rollback ainda limpa."
+```
+
+## incidente-lazy.log
+
+{{quiz:c3-incident-2}}
+
 # Ponta a ponta sem teste instável
 
 - Ponta a ponta é @SpringBootTest com RANDOM_PORT e REST Assured: HTTP de verdade, um teste por fluxo crítico.
@@ -290,6 +425,48 @@ steps = [
 ## incidente-intermitente.log
 
 {{quiz:c4-incident-1}}
+
+# Ponta a ponta sem teste instável {track=python}
+
+- Ponta a ponta é a app servida pelo uvicorn numa porta de verdade, chamada com httpx: HTTP real, um teste por fluxo crítico.
+- O `TestClient` chama a app no mesmo processo: não há servidor nem porta.
+- Para algo assíncrono, espero a condição com prazo, nunca `time.sleep` fixo.
+- Teste instável é bug: quarentena, ticket com dono e caça às causas de sempre.
+
+## ideia.md
+
+```md
+# O cliente oculto
+- Uma fixture sobe o uvicorn numa porta livre, em outro processo ou thread, e entrega a URL base aos testes.
+- httpx: faça o pedido e confira status, o cabeçalho `Location` e o corpo.
+- O `TestClient` não sobe servidor. A inicialização e o encerramento da app (lifespan) só rodam dentro de `with TestClient(app)`.
+- Poucos, só fluxos críticos. O primo é o smoke test, no ambiente real, depois do deploy.
+- Efeito assíncrono (fila, Kafka) não tem hora certa: tempo fixo às vezes falta, às vezes sobra. Espere a condição, com teto.
+- Teste instável é bug, não azar: rerun ensina o time a ignorar vermelho. Tire-o do pipeline que bloqueia (quarentena), dê um dono e ache a causa: estado compartilhado, relógio real, sleep.
+```
+
+```notes
+4 = "Num teste que só usa `TestClient`, chamar localhost:8000 com o httpx dá `ConnectError`: ninguém escuta."
+```
+
+```panel
+kind = "flow"
+title = "O fluxo do test_pedidos_api.py"
+steps = [
+  "POST /pedidos",
+  "201",
+  "GET /pedidos/{id}",
+  "200",
+]
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-2}}
+
+## incidente-relogio.log
+
+{{quiz:c4-incident-2}}
 
 # O consumidor escreve o contrato
 
@@ -361,6 +538,41 @@ porTipo=true
 12 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
 ```
 
+```python name=comparadores.py
+def quebrou(quer: dict, veio: dict, por_tipo: bool) -> list[str]:
+    fora = []
+    for campo, exemplo in quer.items():
+        valor = veio.get(campo)
+        ok = (type(valor) is type(exemplo) if por_tipo
+              else valor == exemplo)
+        if not ok:
+            fora.append(campo)
+    return fora
+
+
+quer = {"preco": 12.5, "dias": 3}
+mais_caro = {"preco": 19.9, "dias": 3, "transportadora": "Sul"}
+renomeado = {"preco": 12.5, "prazo": 3}
+for por_tipo in (False, True):
+    print(f"por_tipo={por_tipo}")
+    print("  mais caro:", quebrou(quer, mais_caro, por_tipo))
+    print("  renomeado:", quebrou(quer, renomeado, por_tipo))
+```
+
+```output
+por_tipo=False
+  mais caro: ['preco']
+  renomeado: ['dias']
+por_tipo=True
+  mais caro: []
+  renomeado: ['dias']
+```
+
+```notes
+3 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
+6 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
+```
+
 ## incidente-contrato.log
 
 {{quiz:c5-incident-2}}
@@ -400,8 +612,8 @@ steps = [
 
 # Mais fundo: o que o entrevistador cava
 
-- Suíte lenta: conto quantos contextos sobem; cada combinação de @MockitoBean, propriedade ou perfil é um contexto novo.
-- Com RANDOM_PORT o servidor grava em outra thread e transação: o rollback do teste não alcança, então limpo à parte.
+- Suíte lenta: conto quantas vezes a app sobe para os testes (no Spring, cada combinação de @MockitoBean, propriedade ou perfil é um contexto novo).
+- Um servidor de verdade (no Spring, RANDOM_PORT) grava em outra thread e transação: o rollback do teste não alcança, então limpo à parte.
 - Entre dois times, teste de contrato pega a quebra de API antes do merge.
 
 ## incidente-suite.log

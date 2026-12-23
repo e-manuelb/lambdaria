@@ -1,20 +1,21 @@
-//! The menu of a chat line (M2 Task 17): the "⋯" button on each line from
-//! another player opens it, as in the approved reference `chat-ui.html`
-//! (`?menu=`) and, for a guest, `accounts-extra.html`
-//! (`?chatState=guest&menu=`). Beside the line on a wide screen, a sheet at
-//! the bottom on a phone: Mute, Block and Report message; a guest only
-//! mutes, for this visit, and is shown the way to sign in.
+//! The menu of a chat line (M2 Task 17, redrawn in M4.6 Task 6): the "⋯"
+//! button on each line from another player opens it. Beside the line on a
+//! wide screen, at the bottom on a phone: Mute, Block and Report message; a
+//! guest only mutes, for this visit, and is shown the way to sign in.
 //!
 //! It offers what the player's card offers ([`card_model`]), with the
 //! report about the message.
+//!
+//! [`card_model`]: super::player_card::card_model
 
 use leptos::html::Div;
 use leptos::prelude::*;
 
 pub use super::player_card::card_model as menu_model;
-use super::player_card::{Action, Actions, CardModel, GuestNote, place_pop};
-use crate::i18n::{Lang, t_text};
+use super::player_card::{Action, CardModel, place_pop};
+use crate::i18n::{Lang, t, t_text};
 use crate::ui::MenuLine;
+use crate::ui::parts::{Button, Panel};
 
 /// The menu of one chat line.
 #[component]
@@ -28,22 +29,38 @@ pub fn MessageMenu(
 ) -> impl IntoView {
     let node = NodeRef::<Div>::new();
     place_pop(node, line.anchor, wide);
-    let name = line.name;
-    let label = {
-        let name = name.clone();
-        move || t_text(lang.get(), "chat-message-actions", &[("name", &name)])
-    };
+    let name = StoredValue::new(line.name);
+    let with_name =
+        move |key: &'static str| name.with_value(|n| t_text(lang.get(), key, &[("name", n)]));
     let body = move || {
         let m = model.get();
-        view! {
-            <Actions lang=lang name=name.clone() actions=m.actions menu=true on_action=on_action />
-            {m.sign_in.then(|| view! { <GuestNote lang=lang on_sign_in=on_sign_in /> })}
-        }
+        // Book ch. 13 (iterators and closures): each action becomes a button;
+        // the closure moved into it keeps its own copy of the action.
+        let actions = m
+            .actions
+            .into_iter()
+            .map(|action| {
+                view! {
+                    <Button label=Signal::derive(move || with_name(action.key(true)))
+                        kind=action.kind() icon=action.icon()
+                        on_press=Callback::new(move |()| on_action.run(action)) />
+                }
+            })
+            .collect_view();
+        let sign_in = m.sign_in.then(|| {
+            view! {
+                <p>{move || t(lang.get(), "guest-card-note")}</p>
+                <Button label=Signal::derive(move || t(lang.get(), "chat-guest-sign-in"))
+                    on_press=on_sign_in />
+            }
+        });
+        view! { {actions} {sign_in} }
     };
     view! {
-        <div class="pop menu" class:sheetpop=!wide role="dialog" aria-label=label node_ref=node
+        <div class="msg-menu" class:sheet=!wide role="dialog"
+            aria-label=move || with_name("chat-message-actions") node_ref=node
             style=wide.then_some("visibility:hidden")>
-            {body}
+            <Panel>{body}</Panel>
         </div>
     }
 }
