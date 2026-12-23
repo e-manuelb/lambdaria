@@ -218,6 +218,74 @@ put    actual 1  estimated 4
 30 = "put: the rare one suffers."
 ```
 
+```go name=count_min.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+const d, w = 3, 8 // 3 x 8
+
+var seed = [d]byte{5, 17, 41}
+var t [d][w]uint64
+
+func pos(l int, k string) int {
+	// maphash seeds change every run; sha256 doesn't
+	sum := sha256.Sum256(append([]byte{seed[l]}, k...))
+	return int(binary.BigEndian.Uint32(sum[:]) % w)
+}
+
+func add(k string) {
+	for l := range d {
+		t[l][pos(l, k)]++
+	}
+}
+
+func estimate(k string) uint64 {
+	m := t[0][pos(0, k)]
+	for l := 1; l < d; l++ {
+		m = min(m, t[l][pos(l, k)])
+	}
+	return m
+}
+
+func main() {
+	stream := "get get post get put get post" +
+		" del get patch get post head opt"
+	actual := map[string]uint64{}
+	for k := range strings.FieldsSeq(stream) {
+		add(k)
+		actual[k]++
+	}
+	for _, k := range slices.Sorted(maps.Keys(actual)) {
+		fmt.Printf("%-6s actual %d  estimated %d\n",
+			k, actual[k], estimate(k))
+	}
+}
+```
+
+```output
+del    actual 1  estimated 1
+get    actual 6  estimated 6
+head   actual 1  estimated 2
+opt    actual 1  estimated 1
+patch  actual 1  estimated 2
+post   actual 3  estimated 3
+put    actual 1  estimated 1
+```
+
+```notes
+12 = "Only 8 columns, so collisions show."
+32 = "The smallest cell has the fewest intruders."
+46 = "head: actual 1, estimated 2."
+```
+
 ```panel
 kind = "bars"
 title = "Error on the page (1 million hits)"
@@ -412,6 +480,76 @@ tea    4 (error <= 3) - actual 1
 16 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
 ```
 
+```go name=space_saving.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const k = 3 // spots on the board
+
+type spot struct {
+	item       string
+	count, err int
+}
+
+// a slice, not a map: ties break the same way every run
+var board []spot
+
+func add(x string) {
+	for i := range board {
+		if board[i].item == x {
+			board[i].count++
+			return
+		}
+	}
+	if len(board) < k {
+		board = append(board, spot{item: x, count: 1})
+		return
+	}
+	low := 0
+	for i, s := range board {
+		if s.count < board[low].count {
+			low = i
+		}
+	}
+	m := board[low].count
+	board[low] = spot{item: x, count: m + 1, err: m}
+}
+
+func main() {
+	stream := "coffee bread coffee juice coffee bread" +
+		" coffee juice coffee bread coffee" +
+		" cake pie tea"
+	actual := map[string]int{}
+	for x := range strings.FieldsSeq(stream) {
+		add(x)
+		actual[x]++
+	}
+	slices.SortFunc(board, func(a, b spot) int {
+		return cmp.Compare(a.item, b.item)
+	})
+	for _, s := range board {
+		fmt.Printf("%-6s %d (error <= %d) - actual %d\n",
+			s.item, s.count, s.err, actual[s.item])
+	}
+}
+```
+
+```output
+coffee 6 (error <= 0) - actual 6
+pie    4 (error <= 3) - actual 1
+tea    4 (error <= 3) - actual 1
+```
+
+```notes
+38 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
+```
+
 ```panel
 kind = "list"
 title = "Who has the guarantee"
@@ -600,6 +738,55 @@ max: 2116
 ```notes
 11 = "i starts at 0: drawing among i + 1 positions is the same as k/i counting from 1."
 24 = "The 1st and the last have the same chance: that is what \"uniform\" means."
+```
+
+```go name=reservoir.go
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+)
+
+// k uniform items from a stream of n items
+func reservoir(n, k int, r *rand.Rand) []int {
+	res := make([]int, k)
+	for i := range n {
+		if i < k {
+			res[i] = i
+		} else if j := r.IntN(i + 1); j < k {
+			res[j] = i
+		}
+	}
+	return res
+}
+
+func main() {
+	r := rand.New(rand.NewPCG(2026, 0))
+	var times [100]int
+	for range 200_000 {
+		for _, x := range reservoir(100, 10, r) {
+			times[x]++
+		}
+	}
+	fmt.Println("expected: 20000 each")
+	fmt.Println("min:", slices.Min(times[:]))
+	fmt.Println("max:", slices.Max(times[:]))
+	fmt.Println("1st item:", times[0], "- last:", times[99])
+}
+```
+
+```output
+expected: 20000 each
+min: 19604
+max: 20250
+1st item: 20250 - last: 19847
+```
+
+```notes
+15 = "i starts at 0: drawing among i + 1 positions is the same as k/i counting from 1."
+33 = "The 1st and the last have the same chance: that is what \"uniform\" means."
 ```
 
 ## armadilha.java
@@ -904,6 +1091,96 @@ help       2      2      0
 ```notes
 26 = "It only holds with the same d, the same w and the same hash functions."
 33 = "Seed 2, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
+```
+
+```go name=merge.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"strings"
+)
+
+const d, w = 3, 8
+
+type countMin struct {
+	seed byte // picks the hash functions
+	t    [d][w]uint64
+}
+
+func (c *countMin) pos(l int, k string) int {
+	key := append([]byte{c.seed, byte(l)}, k...)
+	sum := sha256.Sum256(key)
+	return int(binary.BigEndian.Uint32(sum[:]) % w)
+}
+
+func (c *countMin) add(k string) {
+	for l := range d {
+		c.t[l][c.pos(l, k)]++
+	}
+}
+
+func (c *countMin) estimate(k string) uint64 {
+	m := c.t[0][c.pos(0, k)]
+	for l := 1; l < d; l++ {
+		m = min(m, c.t[l][c.pos(l, k)])
+	}
+	return m
+}
+
+func (c *countMin) merge(o *countMin) {
+	for l := range d {
+		for i := range w {
+			c.t[l][i] += o.t[l][i]
+		}
+	}
+}
+
+func main() {
+	stream := strings.Fields("home search home pay" +
+		" home login search home cart" +
+		" home search pay home help")
+	single := &countMin{seed: 3}
+	m1 := &countMin{seed: 3}  // machine 1
+	m2 := &countMin{seed: 3}  // machine 2
+	m2x := &countMin{seed: 6} // another seed
+	for i, k := range stream {
+		single.add(k)
+		if i%2 == 0 {
+			m1.add(k)
+		} else {
+			m2.add(k)
+			m2x.add(k)
+		}
+	}
+	same := &countMin{seed: 3}
+	same.merge(m1)
+	same.merge(m2)
+	skewed := &countMin{seed: 3}
+	skewed.merge(m1)
+	skewed.merge(m2x)
+	fmt.Println("route  single same other")
+	for _, k := range []string{"home", "search", "pay", "help"} {
+		fmt.Printf("%-6s %5d %6d %6d\n", k,
+			single.estimate(k), same.estimate(k),
+			skewed.estimate(k))
+	}
+}
+```
+
+```output
+route  single same other
+home       6      6      4
+search     3      3      2
+pay        2      2      0
+help       1      1      0
+```
+
+```notes
+37 = "It only holds with the same d, the same w and the same hash functions."
+52 = "Seed 6, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
 ```
 
 ```panel

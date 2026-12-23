@@ -35,6 +35,11 @@ track = "python"
 name = "contagem_min.py"
 command = "python3 contagem_min.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "contagem_min.go"
+command = "go run contagem_min.go"
+
 [[chapters.files]]
 name = "incidente-ratelimit.log"
 role = "incident"
@@ -65,6 +70,11 @@ track = "python"
 name = "espaco_poupado.py"
 command = "python3 espaco_poupado.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "espaco_poupado.go"
+command = "go run espaco_poupado.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -94,6 +104,11 @@ command = "cargo run --bin reservatorio"
 track = "python"
 name = "reservatorio.py"
 command = "python3 reservatorio.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "reservatorio.go"
+command = "go run reservatorio.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -140,6 +155,11 @@ command = "cargo run --bin mesclar"
 track = "python"
 name = "mesclar.py"
 command = "python3 mesclar.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "mesclar.go"
+command = "go run mesclar.go"
 
 [[chapters.files]]
 name = "incidente-validar.log"

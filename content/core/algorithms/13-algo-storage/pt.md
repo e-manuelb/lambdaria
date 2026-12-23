@@ -252,6 +252,108 @@ compactado: {'b': '2', 'c': '1', 'd': '1'}
 32 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
 ```
 
+```go name=mini_lsm.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+const tumba = "<tumba>"
+
+type registro struct{ chave, valor string }
+
+type lsm struct {
+	memtable map[string]string
+	// primeiro da fila = SSTable mais novo
+	sstables [][]registro
+}
+
+func (l *lsm) gravar(k, v string) {
+	l.memtable[k] = v
+	if len(l.memtable) == 2 { // cheia: flush
+		var sst []registro
+		for _, k := range slices.Sorted(maps.Keys(l.memtable)) {
+			sst = append(sst, registro{k, l.memtable[k]})
+		}
+		l.sstables = slices.Insert(l.sstables, 0, sst)
+		l.memtable = map[string]string{}
+	}
+}
+
+func procurar(t []registro, k string) (string, bool) {
+	i, ok := slices.BinarySearchFunc(t, k,
+		func(e registro, k string) int {
+			return cmp.Compare(e.chave, k)
+		})
+	if !ok {
+		return "", false
+	}
+	return t[i].valor, true
+}
+
+func (l *lsm) ler(k string) (string, bool) {
+	v, ok := l.memtable[k]
+	for _, t := range l.sstables { // do mais novo
+		if ok {
+			break
+		}
+		v, ok = procurar(t, k)
+	}
+	if v == tumba {
+		return "", false
+	}
+	return v, ok
+}
+
+func main() {
+	db := &lsm{memtable: map[string]string{}}
+	operacoes := []registro{
+		{"a", "1"}, {"b", "1"}, {"b", "2"}, {"c", "1"},
+		{"a", tumba}, {"d", "1"}, // apagar a
+	}
+	for _, op := range operacoes {
+		db.gravar(op.chave, op.valor)
+	}
+	fmt.Println("SSTables:", len(db.sstables))
+	for _, k := range []string{"a", "b", "c"} {
+		v, ok := db.ler(k)
+		fmt.Printf("%s = %q %t\n", k, v, ok)
+	}
+	v, _ := procurar(db.sstables[len(db.sstables)-1], "b")
+	fmt.Println("b velho ainda no disco:", v)
+	// compactação: do mais velho ao mais novo
+	junto := map[string]string{}
+	for _, t := range slices.Backward(db.sstables) {
+		for _, e := range t {
+			junto[e.chave] = e.valor
+		}
+	}
+	maps.DeleteFunc(junto, func(_, v string) bool {
+		return v == tumba
+	})
+	fmt.Println("compactado:", junto)
+}
+```
+
+```output
+SSTables: 3
+a = "" false
+b = "2" true
+c = "1" true
+b velho ainda no disco: 1
+compactado: map[b:2 c:1 d:1]
+```
+
+```notes
+27 = "**Flush**: a memtable vai, em ordem de chave, para uma fatia nova no início da lista. Daqui em diante, ninguém altera este SSTable."
+45 = "Do mais novo ao mais velho; o primeiro que tem a chave decide. Um filtro de Bloom por arquivo pula os que certamente não a têm."
+61 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
+```
+
 # Apagar é escrever uma tumba
 
 - SSTable não muda: atualizar grava a versão nova, apagar grava uma tumba.
@@ -528,6 +630,91 @@ aleatoria 1462 folhas,  68% cheias, 723 tocadas
 44 = "Semente fixa, para repetir a saída; faz o papel de um UUID v4. `uuid.uuid7()` seria ordenado no tempo, como as chaves crescentes."
 ```
 
+```go name=folhas.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"slices"
+)
+
+const CAP = 100 // chaves/folha
+
+// gerador fixo
+type gerador struct{ estado uint64 }
+
+func (r *gerador) next() int32 {
+	r.estado = (r.estado*0x5DEECE66D + 0xB) & (1<<48 - 1)
+	return int32(r.estado >> 16)
+}
+
+func (r *gerador) proximoLongo() int64 {
+	alto := int64(r.next())
+	return alto<<32 + int64(r.next())
+}
+
+func inserir(nome string, chaves []int64) {
+	// cada folha e sua menor chave
+	inicios := []int64{math.MinInt64}
+	folhas := [][]int64{nil}
+	tocadas := map[int64]bool{}
+	n := len(chaves)
+	for i, k := range chaves {
+		pos, found := slices.BinarySearch(inicios, k)
+		if !found {
+			pos--
+		}
+		j, _ := slices.BinarySearch(folhas[pos], k)
+		folha := slices.Insert(folhas[pos], j, k)
+		folhas[pos] = folha
+		if i >= n-1000 {
+			tocadas[inicios[pos]] = true
+		}
+		if len(folha) <= CAP {
+			continue
+		}
+		ponta := k == folha[CAP] && pos == len(folhas)-1
+		corte := CAP / 2
+		if ponta {
+			corte = CAP
+		}
+		nova := slices.Clone(folha[corte:])
+		inicios = slices.Insert(inicios, pos+1, nova[0])
+		folhas = slices.Insert(folhas, pos+1, nova)
+		folhas[pos] = folha[:corte]
+	}
+	ocup := 100 * float64(n) / float64(len(folhas)*CAP)
+	fmt.Printf("%-9s %4d folhas, %3.0f%% cheias, %3d tocadas\n",
+		nome, len(folhas), ocup, len(tocadas))
+}
+
+func main() {
+	n := 100_000
+	rnd := &gerador{42 ^ 0x5DEECE66D}
+	cresce := make([]int64, n)
+	sorteio := make([]int64, n)
+	for i := range n {
+		cresce[i] = int64(i)            // bigint, v7
+		sorteio[i] = rnd.proximoLongo() // UUID v4
+	}
+	inserir("crescente", cresce)
+	inserir("aleatoria", sorteio)
+}
+```
+
+```output
+crescente 1000 folhas, 100% cheias,  11 tocadas
+aleatoria 1462 folhas,  68% cheias, 723 tocadas
+```
+
+```notes
+39 = "Folhas tocadas no fim."
+44 = "Split na ponta: a folha cheia fica cheia."
+45 = "Senão, duas metades."
+61 = "Semente fixa; faz o papel do v4."
+```
+
 ```panel
 kind = "bars"
 title = "Folhas tocadas nos últimos 1.000 inserts"
@@ -714,6 +901,75 @@ abaixo de 600: [(455, 'davi'), (505, 'gil')]
 14 = "A stdlib do Python não tem skip list: a lista ordenada com `insort` acha o lugar em O(log n), mas deslocar os itens custa O(n)."
 12 = "Uma trava global: um `jogar` roda de cada vez, diferente da skip list."
 29 = "As chaves já estão em ordem: o top 3 é andar de trás para a frente."
+```
+
+```go name=placar.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+)
+
+type placar struct {
+	mu sync.Mutex
+	// pontos sempre em ordem
+	pontos []int
+	nomes  map[int]string
+}
+
+func (b *placar) registrar(nome string, pts int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i, _ := slices.BinarySearch(b.pontos, pts)
+	b.pontos = slices.Insert(b.pontos, i, pts)
+	b.nomes[pts] = nome
+}
+
+func (b *placar) mostrar(pontos []int) []string {
+	var out []string
+	for _, p := range pontos {
+		out = append(out, fmt.Sprintf("%d=%s", p, b.nomes[p]))
+	}
+	return out
+}
+
+func main() {
+	quadro := &placar{nomes: map[int]string{}}
+	jogadas := map[string]int{"ana": 870,
+		"bia": 640, "caio": 910, "davi": 455,
+		"eva": 780, "fabio": 720, "gil": 505}
+	var wg sync.WaitGroup
+	for nome, pts := range jogadas {
+		wg.Go(func() { quadro.registrar(nome, pts) })
+	}
+	wg.Wait() // espera todas as goroutines
+
+	p := quadro.pontos
+	top := slices.Clone(p[len(p)-3:])
+	slices.Reverse(top)
+	fmt.Println("top 3:", quadro.mostrar(top))
+	baixo, _ := slices.BinarySearch(p, 600)
+	alto, _ := slices.BinarySearch(p, 801)
+	fmt.Println("de 600 a 800:", quadro.mostrar(p[baixo:alto]))
+	fmt.Println("abaixo de 600:", quadro.mostrar(p[:baixo]))
+	i, _ := slices.BinarySearch(p, 700)
+	fmt.Println("1º acima de 700:", p[i])
+}
+```
+
+```output
+top 3: [910=caio 870=ana 780=eva]
+de 600 a 800: [640=bia 720=fabio 780=eva]
+abaixo de 600: [455=davi 505=gil]
+1º acima de 700: 720
+```
+
+```notes
+10 = "A stdlib do Go não tem skip list nem mapa ordenado: uma fatia ordenada mais um map. Achar o lugar é O(log n), mas `slices.Insert` desloca itens: O(n)."
+39 = "Sete goroutines gravam, mas o `Mutex` deixa um `registrar` rodar de cada vez: aqui a trava é global, ao contrário da skip list."
+44 = "Os pontos já estão em ordem: o top 3 são os três últimos, invertidos."
 ```
 
 ```panel
