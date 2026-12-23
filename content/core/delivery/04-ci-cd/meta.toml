@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Esteira.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "esteira.py"
+command = "python3 esteira.py"
+
 [[chapters.files]]
 name = "incidente-imagem-reconstruida.log"
 role = "incident"
@@ -44,6 +49,11 @@ name = "AnaliseCanary.java"
 role = "example"
 lang = "java"
 command = "java AnaliseCanary.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "analise_canary.py"
+command = "python3 analise_canary.py"
 
 [[chapters.files]]
 name = "incidente-limite-fixo.log"
@@ -71,6 +81,11 @@ role = "example"
 lang = "java"
 command = "java ExpandContract.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "expand_contract.py"
+command = "python3 expand_contract.py"
+
 [[chapters]]
 index = 4
 
@@ -84,6 +99,11 @@ name = "FeatureFlags.java"
 role = "example"
 lang = "java"
 command = "java FeatureFlags.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "feature_flags.py"
+command = "python3 feature_flags.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -104,6 +124,11 @@ name = "LancamentoEscuro.java"
 role = "example"
 lang = "java"
 command = "java LancamentoEscuro.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "lancamento_escuro.py"
+command = "python3 lancamento_escuro.py"
 
 [[chapters.files]]
 name = "armadilha-escuro.java"

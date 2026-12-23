@@ -43,8 +43,8 @@ desc = "Compare the canary's error with the stable's over the same interval, wit
 
 ```panel
 kind = "flow"
-title = "A Spring Boot service's pipeline"
-caption = "Testcontainers instead of H2 is a topic for the testing master."
+title = "A web service's pipeline"
+caption = "Testcontainers instead of H2 or SQLite is a topic for the testing master."
 steps = [
   "build",
   "tests",
@@ -114,6 +114,51 @@ public class Pipeline {
 ```notes
 16 = "The image is born once, before any environment. The digest comes from the commit."
 28 = "Staging and production get the SAME digest: what was tested is what goes live."
+```
+
+```python name=pipeline.py
+from hashlib import sha256
+
+STAGES = ["build", "tests", "image",
+          "staging", "smoke", "production"]
+
+
+def digest(commit: str) -> str:
+    return "sha256:" + sha256(commit.encode()).hexdigest()[:12]
+
+
+def run(commit: str, failing: set[str]) -> None:
+    print("== commit", commit)
+    # build once: the image is born only once
+    image = f"orders@{digest(commit)}"
+    for stage in STAGES:
+        if stage in failing:
+            print(f"  X {stage}: pipeline stops here")
+            return
+        deploy = stage in ("staging", "production")
+        print(f"  ok {stage}" + (f" <- {image}" if deploy else ""))
+
+
+run("a1b2c3d", set())
+run("e4f5a6b", {"tests"})
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok tests
+  ok image
+  ok staging <- orders@sha256:c660617cef9b
+  ok smoke
+  ok production <- orders@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X tests: pipeline stops here
+```
+
+```notes
+14 = "The image is born once, before any environment. The digest comes from the commit."
+19 = "Staging and production get the SAME digest: what was tested is what goes live."
 ```
 
 ## incidente-imagem-reconstruida.log
@@ -229,6 +274,78 @@ PROMOTED
 45 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
 ```
 
+```python name=canary_analysis.py
+from typing import NamedTuple
+
+
+class Window(NamedTuple):
+    weight: int
+    req_s: int  # stable
+    err_s: int
+    req_c: int  # canary
+    err_c: int
+
+
+MIN_SAMPLE = 500
+MARGIN = 0.01
+TOLERATED_FAILURES = 1
+
+
+def evaluate(w: Window) -> str:
+    if w.req_c < MIN_SAMPLE:
+        return "INCONCLUSIVE"
+    ok = w.err_c / w.req_c <= w.err_s / w.req_s + MARGIN
+    return "PASSED" if ok else "FAILED"
+
+
+def execute(name: str, windows: list[Window]) -> None:
+    print("==", name)
+    failures = 0
+    for w in windows:
+        v = evaluate(w)
+        print(f"weight {w.weight:2}% | "
+              f"stable {w.err_s / w.req_s:.2%} | "
+              f"canary {w.err_c / w.req_c:.2%} "
+              f"({w.req_c} req) -> {v}")
+        if v == "FAILED":
+            failures += 1
+            if failures > TOLERATED_FAILURES:
+                print("ROLLBACK: weight 0%")
+                return
+        elif v == "PASSED":
+            failures = 0
+    print("PROMOTED")
+
+
+execute("bug that only shows up under load", [
+    Window(5, 19_000, 95, 1_000, 7),
+    Window(25, 15_000, 75, 5_000, 160),
+    Window(25, 15_000, 78, 5_000, 410),
+    Window(50, 10_000, 50, 10_000, 1_200)])
+execute("night with little traffic", [
+    Window(5, 2_280, 11, 120, 3),
+    Window(5, 11_400, 57, 600, 3)])
+```
+
+```output
+== bug that only shows up under load
+weight  5% | stable 0.50% | canary 0.70% (1000 req) -> PASSED
+weight 25% | stable 0.50% | canary 3.20% (5000 req) -> FAILED
+weight 25% | stable 0.52% | canary 8.20% (5000 req) -> FAILED
+ROLLBACK: weight 0%
+== night with little traffic
+weight  5% | stable 0.48% | canary 2.50% (120 req) -> INCONCLUSIVE
+weight  5% | stable 0.50% | canary 0.50% (600 req) -> PASSED
+PROMOTED
+```
+
+```notes
+12 = "With 120 requests, 1 error is almost 1 point. A small sample misleads."
+20 = "Same-interval comparison: a slow database for everyone isn't the canary's fault."
+36 = "The stable never went offline. Rollback is just routing."
+45 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
+```
+
 ```panel
 kind = "list"
 title = "In the cluster"
@@ -245,7 +362,7 @@ items = [
 # Rollback brings back the code, not the database
 
 - During rolling and canary, the new and the old version read the same database at the same time.
-- Flyway doesn't undo a migration: rolling back the image after a destructive migration breaks the old version.
+- Rolling back the image doesn't roll back the database: a destructive migration breaks the old version, and Flyway doesn't undo it.
 - Expand/contract: add, write to both, backfill, switch the reads, and only in a later release remove.
 
 ## V23__release.sql
@@ -258,12 +375,13 @@ items = [
 # One database for both versions
 - In rolling and canary, the new and the old version read the same database at the same time.
 - **Flyway** doesn't undo a migration: rolling back the image after a destructive migration breaks the old version.
+- **Alembic** has `downgrade`, but it doesn't bring back the data a `DROP` erased.
 - **Expand/contract**: add the new column, write to both, do the **backfill** (filling in the old data) in batches and switch the reads.
 - Only in a later release remove the old column. The destructive step comes last and alone.
 ```
 
 ```notes
-4 = "`cpf` (Brazil's taxpayer ID) accepts null from step 1, so v3's INSERTs don't break."
+5 = "`cpf` (Brazil's taxpayer ID) accepts null from step 1, so v3's INSERTs don't break."
 ```
 
 ```panel
@@ -343,10 +461,66 @@ expand/contract
 42 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
 ```
 
+```python name=expand_contract.py
+from typing import NamedTuple
+
+USES = {
+    "v1": {"cpf"},
+    "v2": {"cpf", "document"},
+    "v3": {"document"},
+}
+
+
+class Step(NamedTuple):
+    name: str
+    schema: set[str]
+    running: list[str]
+    rollback_to: str
+
+
+def serves(step: Step, version: str) -> bool:
+    return USES[version] <= step.schema
+
+
+def run(name: str, steps: list[Step]) -> None:
+    print(name)
+    for s in steps:
+        breaking = [v for v in s.running if not serves(s, v)]
+        back = "ok" if serves(s, s.rollback_to) else "BREAKS"
+        print(f"  {s.name}: breaks {breaking} "
+              f"| back to {s.rollback_to}: {back}")
+
+
+both = {"cpf", "document"}
+new = {"document"}
+run("all at once", [
+    Step("RENAME cpf to document", new, ["v1", "v3"], "v1")])
+run("expand/contract", [
+    Step("ADD document", both, ["v1"], "v1"),
+    Step("deploy v2", both, ["v1", "v2"], "v1"),
+    Step("deploy v3", both, ["v2", "v3"], "v2"),
+    Step("DROP cpf", new, ["v3"], "v2")])
+```
+
+```output
+all at once
+  RENAME cpf to document: breaks ['v1'] | back to v1: BREAKS
+expand/contract
+  ADD document: breaks [] | back to v1: ok
+  deploy v2: breaks [] | back to v1: ok
+  deploy v3: breaks [] | back to v2: ok
+  DROP cpf: breaks [] | back to v2: BREAKS
+```
+
+```notes
+18 = "The schema serves the version if it has all the columns that version uses."
+38 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
+```
+
 # Deploying is not releasing
 
 - A feature flag separates deploying (the code is in production) from releasing (the customer sees it). Turning the flag off is faster than any rollback.
-- The bucket comes from hash(flag name + customer id): going from 10% to 50% only adds customers.
+- The bucket comes from the flag name and the customer id: going from 10% to 50% only adds customers.
 - An unknown flag is off. A release flag has an owner and a deadline, and leaves the code after 100%.
 
 ## ideia.md
@@ -444,6 +618,55 @@ flag that doesn't exist: false
 47 = "No build, no deploy: just zero the percentage."
 ```
 
+```python name=feature_flags.py
+from zlib import crc32
+
+# flag -> % released (comes from a flag service)
+pct: dict[str, int] = {}
+
+
+# bucket 0 to 99: depends on the flag and the customer
+def bucket(flag: str, customer: str) -> int:
+    return crc32(f"{flag}:{customer}".encode()) % 100
+
+
+def enabled(flag: str, customer: str) -> bool:
+    return bucket(flag, customer) < pct.get(flag, 0)
+
+
+def enabled_set(flag: str) -> set[int]:
+    return {i for i in range(1, 10_001)
+            if enabled(flag, f"customer-{i}")}
+
+
+flag = "pix-installments"  # Pix: Brazil's instant payment system
+pct[flag] = 10
+before = enabled_set(flag)
+print(f"10%: {len(before)} of 10000")
+pct[flag] = 50
+after = enabled_set(flag)
+print(f"50%: {len(after)} of 10000, lost: {len(before - after)}")
+c = "customer-42"
+print(f"{c} in bucket {bucket(flag, c)}: {enabled(flag, c)}")
+pct[flag] = 0
+print("kill switch:", len(enabled_set(flag)))
+print("flag that doesn't exist:", enabled("forgotten-flag", c))
+```
+
+```output
+10%: 1009 of 10000
+50%: 5009 of 10000, lost: 0
+customer-42 in bucket 49: True
+kill switch: 0
+flag that doesn't exist: False
+```
+
+```notes
+9 = "The flag name spreads the risk across customers. Without it, the same 10% get every novelty first."
+13 = "An unknown flag is off: a safe default."
+30 = "No build, no deploy: just zero the percentage."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -520,6 +743,38 @@ mismatches: 1
 
 ```notes
 17 = "The new result is computed and never returned."
+```
+
+```python name=dark_launch.py
+def old_fee(grams: int) -> int:
+    return 1500 if grams <= 1000 else 2500
+
+
+def new_fee(grams: int) -> int:
+    return 1500 if grams < 1000 else 2500
+
+
+mismatches = 0
+shown = []
+for grams in (300, 1000, 1800):
+    fee = old_fee(grams)
+    dark = new_fee(grams)  # never shown
+    if dark != fee:
+        mismatches += 1
+        print(f"differs at {grams} g: old {fee}, new {dark}")
+    shown.append(fee)
+print("customer saw:", shown)
+print("mismatches:", mismatches)
+```
+
+```output
+differs at 1000 g: old 1500, new 2500
+customer saw: [1500, 1500, 2500]
+mismatches: 1
+```
+
+```notes
+13 = "The new result is computed and never returned."
 ```
 
 ## trap-dark.java
