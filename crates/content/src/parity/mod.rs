@@ -235,7 +235,8 @@ struct Comparison<'a> {
     id: &'a str,
     track: Option<Track>,
     file: &'a Path,
-    /// The language of the item's code.
+    /// The language the item's code is read as: `other` when nobody says
+    /// which it is.
     language: &'static str,
     renames: &'a Renames,
 }
@@ -388,6 +389,9 @@ struct Folder<'a> {
     /// The language of an original item's code: the folder's track, and
     /// Java for the core.
     language: &'static str,
+    /// A core folder: an original that declares no language may be in any,
+    /// whatever `language` says for its renames.
+    core: bool,
     /// The originals whose `meta.toml` names another language.
     item_languages: BTreeMap<&'a str, &'static str>,
     /// For items that name no renames of their language.
@@ -398,16 +402,20 @@ impl Folder<'_> {
     fn comparison<'a>(&'a self, id: &'a str, track: Option<Track>) -> Comparison<'a> {
         // Book ch. 6 (`Option`): the variant's track decides first, then what
         // the item declares, then the folder.
-        let language = track
+        let declared = track
             .map(|track| language(track.id()))
-            .or_else(|| self.item_languages.get(id).copied())
-            .unwrap_or(self.language);
+            .or_else(|| self.item_languages.get(id).copied());
+        let language = declared.unwrap_or(self.language);
+        let read_as = match declared {
+            None if self.core => "other",
+            _ => language,
+        };
         Comparison {
             folder: self.name,
             id,
             track,
             file: &self.pt.path,
-            language,
+            language: read_as,
             renames: self.renames.get(language).unwrap_or(&self.none),
         }
     }
@@ -480,6 +488,10 @@ fn folder_language(key: &str) -> &'static str {
     }
 }
 
+fn is_core(key: &str) -> bool {
+    key.split('/').next() == Some("core")
+}
+
 fn master_findings(master: Option<&Master>, quiz: &QuizMaster, found: &mut Findings) {
     let (Some(pt), Some(en)) = (quiz.texts.get(&Lang::Pt), quiz.texts.get(&Lang::En)) else {
         return;
@@ -489,6 +501,7 @@ fn master_findings(master: Option<&Master>, quiz: &QuizMaster, found: &mut Findi
         pt: &pt.source,
         renames: master.map(renames).unwrap_or_default(),
         language: folder_language(&quiz.key),
+        core: is_core(&quiz.key),
         item_languages: declared_languages(&quiz.questions),
         none: Renames::new(),
     };
@@ -508,6 +521,7 @@ fn boss_findings(boss: &Boss, found: &mut Findings) {
         pt: &pt.source,
         renames: Dictionary::new(),
         language: folder_language(&boss.island),
+        core: is_core(&boss.island),
         item_languages: declared_languages(&boss.phase2),
         none: Renames::new(),
     };
@@ -805,6 +819,7 @@ mod tests {
             pt: &source,
             renames: Dictionary::from([("java", renames("qqq")), ("python", renames("zzz"))]),
             language: "java",
+            core: true,
             item_languages: BTreeMap::new(),
             none: Renames::new(),
         };
@@ -812,6 +827,8 @@ mod tests {
         let variant = folder.comparison("i", Some(Track::Python));
         assert!(original.renames.contains_key("qqq"));
         assert!(variant.renames.contains_key("zzz"));
+        // A core original that declares nothing is in no known language.
+        assert_eq!((original.language, variant.language), ("other", "python"));
     }
 
     fn kinds(english: &str, portuguese: &str, pt: &str, en: &str, quote: &str) -> Vec<Kind> {

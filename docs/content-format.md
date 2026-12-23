@@ -1497,15 +1497,16 @@ Words of the language are compared as written (`if`, `true`, `None`, `null`,
 `volatile`, `synchronized`, the SQL join words and so on). `and`, `or`, `not`,
 `is` and `in` count only in Python, `match` only in Python and Rust, and `go`
 only in Go, where they are reserved. The language of an item is its track
-variant's, else its `lang` in `meta.toml`, else the folder's track (Java for
-the core). A block that starts with `#!` is read as shell.
+variant's, else its `lang` in `meta.toml`, else the folder's track. A core
+item that declares neither is read as **unknown**. A block that starts with
+`#!` is read as shell.
 
 Comment markers depend on that language:
 
 | marker | starts a comment |
 |---|---|
-| `//` | not in Python, Ruby, shell, SQL or configuration (`yaml`, `toml`, `ini`, `properties`); at the start of a line or after a space or `; , ( ) { } [ ]`, and in Rust, Go, Kotlin, JS/TS, C#, C/C++ and PHP after anything but `:` and `\` |
-| `/* */` | not in Python, Ruby, shell or configuration; where `//` could (in SQL too, after anything), and only if a `*/` follows, so `./*.tmp` or `/api/**` is code; nested in Rust and Kotlin |
+| `//` | not in Python, Ruby, shell, SQL or configuration (`yaml`, `toml`, `ini`, `properties`); at the start of a line or after a space or `; , ( ) { } [ ]`, and in Rust, Go, Kotlin, JS/TS, C#, C/C++ and PHP after anything but `:` and `\`. In an unknown language, in the middle of a statement (not after `; { }`), only when no digit, operator or bracket follows it |
+| `/* */` | not in Python, Ruby, shell or configuration; where `//` could (in SQL too, after anything), and only if a `*/` follows; nested in Rust and Kotlin. Over several lines, Java also asks that it open a line or follow `; { } ( ) ,`; an unknown language asks for the shape of a documentation comment (`/*` alone at the start of a line, every next line starting with `*`), and on one line only at the start or after `; { }` |
 | `#` | not in SQL; when a space follows and a space or nothing precedes; also with no space in Python, Ruby and PHP (except `#[`), and at the start of a word in shell and configuration |
 | `--` | when a space follows: at the start of a line (unless the line above ends in `\`) or after `;`; elsewhere only in SQL, where it needs no space, and in a block with a capitalized SQL clause, as a shell writes `-- ` before a command |
 
@@ -1520,15 +1521,28 @@ string ends with its line. The text of a string is not compared.
 | Rust | `"..."`; `r"..."`, `br#"..."#` | `\"`; nothing escapes in a raw string |
 | Go | backticks | cannot be |
 | JS/TS | backticks | with a backslash |
-| shell | `'...'`, `$'...'`, `"..."` | nothing escapes in `'...'`; `\` in the others |
+| shell | `'...'`, `$'...'`, `"..."` | nothing escapes in `'...'`; `\` in the others; `$(..)`, `${..}` and backticks inside `"..."` bring their own quotes |
 | PHP | `'...'`, `"..."` | `\` |
 | C# | `"""`, `@"..."`, `$@"..."`, `@$"..."` | `""` in verbatim strings |
 | C/C++ | `R"x(...)x"` | cannot be |
-| SQL | `'...'` | `''` |
+| SQL | `'...'`, `E'...'` | `''`, and `\'` in `E'...'` |
 
 In Python, JS/TS and C/C++ a `\` at the end of a line also carries a quoted
 string onto the next one. Outside strings, `\"` and `\'` open nothing. An
-apostrophe after a letter opens no string, except in shell and PHP.
+apostrophe after a letter opens no string, except in shell and PHP, and after
+a literal prefix or keyword of Python (`f'..'`, `rb'..'`, `else'..'`) and a
+prefix of SQL (`N'..'`, `E'..'`, `X'..'`, `B'..'`).
+
+Nothing opened later on a line goes on below it when the line already held
+something doubtful: a `//` or `/*` not taken for a comment, a `#` in Java,
+configuration or SQL, an apostrophe after a letter, or in JS/TS a `/` that was
+not read as a regular expression. In PHP the same holds for the page outside
+`<?php ... ?>`, in a block that has a `<?`. In shell, after a `"` string whose
+`$(..)` or backticks do not end on the line (or hold a heredoc or a `case`),
+no string of the block goes on below its line; nor in a SQL block with `$$`.
+A JS template goes on below only where a value can start (the line start, after
+`= ( , : [ { ? + | & ;`, `=>` or a word such as `return`, or right after its
+tag), so a backtick in the text of a JSX tag is a mark.
 
 `operators` and `structure` skip lines that read as prose in either language:
 three words in a row and no mark of a statement (`{ } = ;`, a call such as
@@ -1537,21 +1551,15 @@ Python header ending in `:`).
 
 Known limits, to be read in review:
 
-- Numbers inside strings are not compared, and a prose line is held only to
-  its numbers.
-- A core item that declares no `lang` is read as Java, so in its Python, shell
-  or YAML code a `//` or `/*` written after a space may hide the rest of its
-  line (a `/*` more, only when a `*/` comes later), and `#` starts a comment
-  in every language but SQL.
-- A string in a form the table does not list (a JS template in a block with no
-  `lang`, a YAML scalar over several lines, any Ruby or C `"..."` string left
-  open) is read as code, so a translation inside it can be reported. The same
-  holds after a `?>` in PHP, after a `"$(... <<` in shell, and in a heredoc
-  body.
-- A lone quote that no rule above explains (in a JavaScript regular
-  expression the reader takes for a division, or in text written where code
-  goes) may be read as the start of a string and hide the lines up to the
-  next quote of its kind. It takes a language whose string crosses lines.
+- Numbers inside strings are not compared, including those of a command inside
+  a quoted `"$(..)"` in shell, and a prose line is held only to its numbers.
+- Where the reader is unsure it reads text as code, so a translation can be
+  reported although nothing changed: a string in a form the table does not
+  list (a JS template or a `"""` text block in an unknown language, a YAML
+  scalar over several lines, a Ruby or C `"..."` string left open), a string
+  opened after something doubtful, the text of a comment in an unknown
+  language that is not of the shapes above, and what follows a `"$(` left
+  open in shell.
 
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A

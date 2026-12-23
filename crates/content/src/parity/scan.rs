@@ -5,7 +5,7 @@
 //! it misreads is misread twice and still compares equal.
 
 use super::strings::{
-    Escape, Strings, carries_on, closing, delimited_close, heredoc_word, regex_length, strings,
+    End, Escape, Strings, carries_on, closing, delimited_close, heredoc_word, regex_length, strings,
 };
 
 /// One token of a line of code, with translatable text thrown away.
@@ -138,6 +138,8 @@ struct State {
     /// Set for the rest of the block once quotes can no longer be trusted to
     /// pair up: no string goes on below its line.
     single_lines: bool,
+    /// Inside the page around `<?php ... ?>`, where quotes are loose.
+    page: bool,
 }
 
 /// Which comment markers a block has.
@@ -176,11 +178,6 @@ enum TightHash {
 /// block of the default one may well be a script or a query: the first line
 /// of a script and the capitals of a query give them away.
 fn syntax(language: &str, code: &str) -> Syntax {
-    let language = if code.starts_with("#!") {
-        "shell"
-    } else {
-        language
-    };
     let script = matches!(language, "shell" | "config" | "python" | "ruby");
     let query = language == "sql";
     Syntax {
@@ -211,16 +208,21 @@ fn words_of(code: &str) -> impl Iterator<Item = &str> {
 /// Reads a block into its lines. `language` adds its own reserved words and
 /// says which comment markers it has.
 pub fn scan(code: &str, language: &str) -> Vec<Line> {
-    let syntax = syntax(language, code);
-    let strings = strings(if code.starts_with("#!") {
+    // A script says what it is in its first line.
+    let language = if code.starts_with("#!") {
         "shell"
     } else {
         language
-    });
+    };
+    let syntax = syntax(language, code);
+    let strings = strings(language);
     let mut state = State {
         open: Open::Code,
         heredocs: Vec::new(),
-        single_lines: false,
+        // A `$$` body of SQL is loose text: an apostrophe in it pairs with
+        // nothing.
+        single_lines: language == "sql" && code.contains("$$"),
+        page: language == "php" && code.contains("<?"),
     };
     let lines: Vec<&str> = code.lines().collect();
     lines
@@ -331,6 +333,8 @@ enum Quote {
     Whole(usize),
     /// A string that goes on below.
     Opens(String, Escape),
+    /// A string whose end can no longer be found.
+    Lost,
     /// A lone mark.
     Stray,
 }
@@ -378,12 +382,17 @@ impl Reader<'_> {
                     continue;
                 }
                 Open::Str { close, escape } => match closing(rest, close, *escape) {
-                    Some(used) => {
+                    End::At(used) => {
                         before = rest[..used].chars().next_back().unwrap_or(' ');
                         rest = &rest[used..];
                         state.open = Open::Code;
                     }
-                    None => return found,
+                    End::Open => return found,
+                    // Read this line, and the rest of the block, as code.
+                    End::Lost => {
+                        state.single_lines = true;
+                        state.open = Open::Code;
+                    }
                 },
                 Open::Code => {}
             }
@@ -396,21 +405,38 @@ impl Reader<'_> {
             if !in_regex {
                 let trimmed = read.trim_end();
                 let after_statement = (trimmed.is_empty() && !continued) || trimmed.ends_with(';');
-                if starts_line_comment(rest, before, after_statement, self.syntax) {
+                // With no declared language, `//` may well divide: in the
+                // middle of a statement, take it for a comment only when it
+                // hides nothing but words.
+                let division = self.language == "other"
+                    && !ends_statement(trimmed)
+                    && rest.strip_prefix("//").is_some_and(|after| {
+                        after.contains(|c: char| {
+                            c.is_ascii_digit() || "+-*/%=<>&|^()[]{}".contains(c)
+                        })
+                    });
+                if !division && starts_line_comment(rest, before, after_statement, self.syntax) {
+                    // In PHP `?>` leaves the code even from a comment.
+                    state.page |= self.language == "php" && rest.contains("?>");
                     return found;
                 }
-                if self.language == "js-ts"
-                    && let Some(length) = regex_length(read, rest)
-                {
-                    regex_end = at + length;
+                if self.language == "js-ts" {
+                    if let Some(length) = regex_length(read, rest) {
+                        regex_end = at + length;
+                    } else if first == '/' && !rest.starts_with("/*") {
+                        // It may be a division or a regular expression the
+                        // reader missed, with a lone quote or backtick in it.
+                        doubtful = true;
+                    }
                 }
                 // An unclosed comment is valid nowhere, and a glob such as
                 // `./*.tmp` has its `/*` inside a word.
                 if self.syntax.blocks
                     && state.heredocs.is_empty()
+                    && !state.page
                     && (opens_comment(before) || (self.syntax.tight_slashes && before != '\\'))
                     && let Some(after) = rest.strip_prefix("/*")
-                    && (after.contains("*/") || self.later.iter().any(|line| line.contains("*/")))
+                    && self.closes_comment(trimmed, after)
                 {
                     rest = after;
                     state.open = Open::BlockComment(1);
@@ -419,18 +445,31 @@ impl Reader<'_> {
                 // Java is the language of a block that declares none, so a `#`
                 // there may be the comment of a script; TOML, among the
                 // configuration files, takes one right after a word.
+                // MySQL takes `#` for a comment too, and a Java block may
+                // be a script.
                 doubtful |= (self.syntax.slashes
-                    && before != ':'
+                    && (self.syntax.tight_slashes || before != ':')
                     && (rest.starts_with("//") || rest.starts_with("/*")))
-                    || (matches!(self.language, "java" | "config") && first == '#');
-                // After `?>` comes a page, where quotes are loose.
-                state.single_lines |= self.language == "php" && rest.starts_with("?>");
+                    || (matches!(self.language, "java" | "config" | "sql") && first == '#');
+                if self.language == "php" {
+                    if rest.starts_with("?>") {
+                        state.page = true;
+                    } else if rest.starts_with("<?php") || rest.starts_with("<?=") {
+                        state.page = false;
+                    }
+                }
             }
             // An escaped quote outside a string opens none.
             let escaped = first == '\\' && rest[1..].starts_with(['"', '\'', '`', '\\']);
             let here_string = rest.starts_with("<<<") && self.strings.heredoc == Some("<<");
-            let used = if escaped || here_string {
-                let length = if escaped { 2 } else { 3 };
+            // Ruby writes one character as `?"`.
+            let character = self.language == "ruby"
+                && !before.is_alphanumeric()
+                && first == '?'
+                && rest[1..].starts_with(['"', '\''])
+                && !rest[2..].starts_with(char::is_alphanumeric);
+            let used = if escaped || character || here_string {
+                let length = if here_string { 3 } else { 2 };
                 let marks = rest[..length].chars().map(Token::Symbol);
                 found.tokens.extend(marks);
                 before = ' ';
@@ -441,20 +480,19 @@ impl Reader<'_> {
                 found.tokens.push(Token::Text);
                 3
             } else if matches!(first, '"' | '\'' | '`') {
-                let may_span =
-                    state.heredocs.is_empty() && !state.single_lines && !doubtful && !in_regex;
+                let may_span = state.heredocs.is_empty()
+                    && !state.single_lines
+                    && !state.page
+                    && !doubtful
+                    && !in_regex;
                 match self.quote(read, rest, before, may_span) {
                     Quote::Whole(length) => {
                         found.tokens.push(Token::Text);
                         length
                     }
-                    // `"$(cat <<EOF` puts a heredoc, quotes and all,
-                    // inside a string: its quotes do not pair up.
-                    Quote::Opens(..)
-                        if self.strings.heredoc == Some("<<")
-                            && rest.contains("$(")
-                            && rest.contains("<<") =>
-                    {
+                    // `"$(` left open, or with a heredoc inside: the quotes
+                    // that follow do not pair up.
+                    Quote::Lost => {
                         state.single_lines = true;
                         found.tokens.push(Token::Symbol(first));
                         1
@@ -465,6 +503,9 @@ impl Reader<'_> {
                         return found;
                     }
                     Quote::Stray => {
+                        // The next quote may be the end of what this
+                        // apostrophe was taken not to open.
+                        doubtful |= first == '\'' && before.is_alphanumeric();
                         found.tokens.push(Token::Symbol(first));
                         1
                     }
@@ -508,6 +549,34 @@ impl Reader<'_> {
         }
     }
 
+    /// Whether the `/*` after `read` is closed where a comment would be.
+    /// `after` is the rest of its line.
+    fn closes_comment(&self, read: &str, after: &str) -> bool {
+        // Java is also what most blocks of no declared language hold, so
+        // there a path or a glob must not pass for a comment.
+        let guarded = matches!(self.language, "java" | "other");
+        if after.contains("*/") {
+            return self.language != "other" || ends_statement(read);
+        }
+        if !guarded {
+            return self.later.iter().any(|line| line.contains("*/"));
+        }
+        if self.language == "java" {
+            let placed = ends_statement(read) || read.ends_with(['(', ')', ',']);
+            return placed && self.later.iter().any(|line| line.contains("*/"));
+        }
+        // With no language, only the shape of a documentation comment: `/*`
+        // alone on its line, then lines that start with `*`.
+        let opens = read.is_empty() && !after.starts_with(|c: char| !(c == '*' || c == ' '));
+        opens
+            && self
+                .later
+                .iter()
+                .map(|line| line.trim())
+                .take_while(|line| line.starts_with('*'))
+                .any(|line| line.ends_with("*/"))
+    }
+
     /// Whether a `/*` inside a comment opens another one.
     fn nests(&self) -> bool {
         matches!(self.language, "rust" | "kotlin")
@@ -521,7 +590,17 @@ impl Reader<'_> {
         };
         // An apostrophe after a letter starts no literal, except in the shell
         // and PHP, whose loose text is all in comments and heredocs.
+        let word = read
+            .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .next()
+            .unwrap_or_default();
+        let prefix = self
+            .strings
+            .prefixes
+            .iter()
+            .any(|prefix| prefix.eq_ignore_ascii_case(word));
         let apostrophe = quote == '\''
+            && !prefix
             && self.strings.heredoc.is_none()
             && (before.is_alphanumeric() || before == '\\');
         // In Rust a `'` is a character only as `'x'` or `'\..'`; any other
@@ -532,6 +611,9 @@ impl Reader<'_> {
         if lifetime {
             return Quote::Stray;
         }
+        // A backtick in the text of a tag, `<p>Use `</p>`, is only a mark.
+        let may_span =
+            may_span && !(self.language == "js-ts" && quote == '`' && !starts_value(read));
         let raw = self
             .strings
             .delimited
@@ -552,22 +634,22 @@ impl Reader<'_> {
                 }
                 let (close, escape) = (&rest[..1], Escape::Backslash);
                 return match closing(&rest[1..], close, escape) {
-                    Some(length) => Quote::Whole(length + 1),
-                    None if may_span && self.continues(close) => {
+                    End::At(length) => Quote::Whole(length + 1),
+                    _ if may_span && self.continues(close) => {
                         Quote::Opens(close.to_string(), escape)
                     }
-                    None => Quote::Stray,
+                    _ => Quote::Stray,
                 };
             }
         };
         let ends = |text: &str| closing(text, &close, escape);
+        let closes = |line: &&str| matches!(ends(line), End::At(_));
         match ends(&rest[opening..]) {
-            Some(length) => Quote::Whole(opening + length),
+            End::At(length) => Quote::Whole(opening + length),
+            End::Lost => Quote::Lost,
             // An unclosed string is valid nowhere.
-            None if may_span && self.later.iter().any(|line| ends(line).is_some()) => {
-                Quote::Opens(close, escape)
-            }
-            None => Quote::Stray,
+            End::Open if may_span && self.later.iter().any(closes) => Quote::Opens(close, escape),
+            End::Open => Quote::Stray,
         }
     }
 
@@ -578,7 +660,7 @@ impl Reader<'_> {
             return false;
         }
         for line in self.later {
-            if closing(line, close, Escape::Backslash).is_some() {
+            if matches!(closing(line, close, Escape::Backslash), End::At(_)) {
                 return true;
             }
             if !carries_on(line) {
@@ -587,6 +669,30 @@ impl Reader<'_> {
         }
         false
     }
+}
+
+/// Whether a JavaScript template may start after `read`: where a value does,
+/// or right after the name of its tag function.
+fn starts_value(read: &str) -> bool {
+    let trimmed = read.trim_end();
+    let word = trimmed
+        .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .next()
+        .unwrap_or_default();
+    let tagged = trimmed.len() == read.len() && !word.is_empty();
+    tagged
+        || trimmed.is_empty()
+        || trimmed.ends_with("=>")
+        || trimmed.ends_with(|c: char| "=(,:[{?+|&;".contains(c))
+        || matches!(
+            word,
+            "return" | "yield" | "await" | "case" | "of" | "in" | "else" | "throw" | "default"
+        )
+}
+
+/// Whether what was read so far is nothing, or a finished statement.
+fn ends_statement(read: &str) -> bool {
+    read.is_empty() || read.ends_with([';', '{', '}'])
 }
 
 /// Whether a comment marker may follow `before`: the start of the line, a
@@ -613,7 +719,7 @@ fn starts_line_comment(rest: &str, before: char, after_statement: bool, syntax: 
             TightHash::Never => false,
             TightHash::Always => true,
             TightHash::NotAttribute => !rest.starts_with("#["),
-            TightHash::WordStart => before.is_whitespace() || ";&|()".contains(before),
+            TightHash::WordStart => before.is_whitespace() || ";&|()<>".contains(before),
         };
     (syntax.slashes && slashes)
         || tight_hash
@@ -860,7 +966,7 @@ mod tests {
 
     #[test]
     fn block_comments_and_long_strings_span_lines() {
-        let lines = scan("a /* 1\n2 */ b\ns = \"\"\"3\n4\"\"\" + 5", "java");
+        let lines = scan("a; /* 1\n2 */ b\ns = \"\"\"3\n4\"\"\" + 5", "java");
         let numbers: Vec<Vec<&str>> = lines.iter().map(Line::numbers).collect();
         assert_eq!(numbers, [vec![], vec![], vec![], vec!["5"]]);
     }
@@ -1048,7 +1154,10 @@ mod tests {
             assert_eq!(numbers_of("zz /*\n7 */", language), ["7"], "{language}");
         }
         for language in ["java", "sql"] {
-            assert!(numbers_of("zz /*\n7 */", language).is_empty(), "{language}");
+            assert!(
+                numbers_of("zz; /*\n7 */", language).is_empty(),
+                "{language}"
+            );
         }
     }
 
@@ -1317,5 +1426,178 @@ mod tests {
         same("zz = \"a \\\" 7\nb\";", "zz = \"c\nd 8\";", "rust");
         same("zz = `a \\` 7\nb`;", "zz = `c\nd 8`;", "js-ts");
         same("zz = $'a \\' 7\nb';", "zz = $'c\nd 8';", "shell");
+    }
+
+    /// The line after `first` changes from 5 to 50.
+    fn tail_is_read(first: &str, tail: &str, language: &str) {
+        let code = |number| format!("{first}\nsleep {number}\n{tail}");
+        assert_ne!(
+            scan(&code(5), language),
+            scan(&code(50), language),
+            "{language}: {first}"
+        );
+    }
+
+    /// A number on the same line changes from 5 to 50.
+    fn line_is_read(code: &str, language: &str) {
+        assert_ne!(
+            scan(&code.replace("NN", "5"), language),
+            scan(&code.replace("NN", "50"), language),
+            "{language}: {code}"
+        );
+    }
+
+    #[test]
+    fn a_python_prefix_opens_a_string() {
+        for prefix in ["f", "r", "b", "rb", "br", "u", "fr", "rf", "F", "Rb"] {
+            line_is_read(&format!("zz({prefix}'#{{n}}', total + NN)"), "python");
+            line_is_read(&format!("zz({prefix}'#', '', s, count=NN)"), "python");
+            line_is_read(&format!("x.split({prefix}'#')[NN]"), "python");
+            same(
+                &format!("zz = {prefix}'um bolha'"),
+                &format!("zz = {prefix}'one more bubble'"),
+                "python",
+            );
+            same(
+                &format!("zz = {prefix}\'\'\'um 7\nfim\'\'\'\nqq(9)"),
+                &format!("zz = {prefix}\'\'\'one 70\nend\'\'\'\nqq(9)"),
+                "python",
+            );
+        }
+        line_is_read("zz = a if b else'#' + NN", "python");
+    }
+
+    #[test]
+    fn quotes_in_a_substitution_nest() {
+        for first in [
+            r#"n="$(tr -d '"' < in)""#,
+            r#"n="$(awk -F'"' '{print}' f)""#,
+            r#"n="$(grep -c '"' f)""#,
+            r#"n="`grep -c '"' f`""#,
+            r#"n="$(echo "$(tr -d '"' < in)")""#,
+            r#"n="${v:-'"'}""#,
+        ] {
+            tail_is_read(first, "echo 'ok'", "shell");
+            tail_is_read(first, "echo \"ok\"", "shell");
+        }
+        // Across lines, quotes can no longer be trusted.
+        tail_is_read("n=\"$(\ntr -d '\"' < in\n)\"", "echo \"ok\"", "shell");
+        tail_is_read("n=\"a\n$(tr -d '\"' < in\n)\"", "echo 'ok'", "shell");
+        same(
+            r#"echo "ha $(grep -c '..".."' f) bolhas""#,
+            r#"echo "there are $(grep -c '.."."' f) bubbles in it""#,
+            "shell",
+        );
+        same("zz \"um $(date)\n7\"", "zz \"one $(date)\n8\"", "shell");
+    }
+
+    #[test]
+    fn a_verbatim_string_may_start_with_quotes() {
+        for open in ["@", "$@", "@$"] {
+            for body in ["\"\"", "\"\"a\"\""] {
+                tail_is_read(
+                    &format!("zz = {open}\"{body}\";"),
+                    "qq = \"\"\"x\"\"\";",
+                    "csharp",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_lone_backtick_after_a_slash_opens_nothing() {
+        for first in [
+            "if (a) /`/.test(s);",
+            "else /`/.test(s);",
+            "typeof /`/;",
+            "i++ / 2; // ` tick",
+            "i-- / 2; // ` tick",
+            "i! / 2; // ` tick",
+            "default:// a ` tick",
+        ] {
+            tail_is_read(first, "qq(`x`)", "js-ts");
+        }
+        same(
+            "zz = 1; /* um */ qq = `um\n7`",
+            "zz = 1; /* one */ qq = `one\n8`",
+            "js-ts",
+        );
+    }
+
+    #[test]
+    fn loose_text_opens_no_string() {
+        tail_is_read("<p>Use ` here</p>", "qq(`x`)", "js-ts");
+        tail_is_read("<p> ` </p>", "qq(`x`)", "js-ts");
+        tail_is_read("$$ say 'x $$;", "SELECT 'y';", "sql");
+        for open in ["zz = ", "f(", "return ", "() => ", "sql", "a + "] {
+            same(
+                &format!("{open}`um\n7`"),
+                &format!("{open}`one\n8`"),
+                "js-ts",
+            );
+        }
+    }
+
+    #[test]
+    fn the_page_around_php_opens_no_string() {
+        for first in [
+            "<p>it's</p>\n<?php $a = 1; ?>",
+            "<?php $a = 1; ?>\n<p>say \"x</p>",
+            "<?php // x ?>\n<p>it's</p>",
+            "<p>src /*</p>\n<?php $a = 1; /* b */ ?>",
+            "<p>don't",
+        ] {
+            tail_is_read(first, "<?php echo 'x'; /* */ \"y\"; ?>", "php");
+        }
+        same(
+            "<?php\n$a = 'um 7\nfim';",
+            "<?php\n$a = 'one 8\nend';",
+            "php",
+        );
+    }
+
+    #[test]
+    fn an_unknown_language_hides_no_later_line() {
+        for first in ["du -sh /*", "- /*", "0 * * * * ls /*", "/*", "zz; /*"] {
+            tail_is_read(first, "*/5 * * * * run\nls */", "other");
+        }
+        for first in ["du -sh /*", "- /*"] {
+            tail_is_read(first, "*/5 * * * * run", "java");
+        }
+        line_is_read("total // NN", "other");
+        line_is_read("zz = len(a) // NN", "other");
+        line_is_read("zz = a // b * qq // NN", "other");
+        line_is_read("zz = a // (NN)", "other");
+        same(
+            "zz(a) // um bolha: sim",
+            "zz(a) // one bubble: yes",
+            "other",
+        );
+        assert!(numbers_of("zz; // 7\n// 8\n} // 9", "other").is_empty());
+        assert!(numbers_of("/**\n * 7\n */", "other").is_empty());
+        assert!(numbers_of("zz; /* 7 */", "other").is_empty());
+    }
+
+    #[test]
+    fn prefixed_and_hash_commented_sql() {
+        for prefix in ["N", "n", "E", "X", "B"] {
+            same(
+                &format!("zz = {prefix}'um';"),
+                &format!("zz = {prefix}'one more';"),
+                "sql",
+            );
+            tail_is_read(&format!("VALUES ({prefix}'', 1);"), "SELECT 'x';", "sql");
+        }
+        tail_is_read(r"zz = E'a\' b';", "SELECT 'x';", "sql");
+        tail_is_read("zz = abc'';", "SELECT 'x';", "sql");
+        tail_is_read("SELECT 1; # don't 'x", "SELECT 'x';", "sql");
+        tail_is_read("# say 'x", "SELECT 'x';", "sql");
+    }
+
+    #[test]
+    fn a_hash_after_a_redirect_and_a_ruby_character() {
+        tail_is_read("a >#it's", "echo 'x'", "shell");
+        line_is_read("zz(?\") + NN # \"", "ruby");
+        line_is_read("zz(?') + NN # '", "ruby");
     }
 }

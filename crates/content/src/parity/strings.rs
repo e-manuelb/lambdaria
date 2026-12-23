@@ -11,6 +11,21 @@ pub enum Escape {
     Doubled,
     /// The first quote closes.
     None,
+    /// Shell `"..."`: `\"`, and `$(..)`, `${..}` and backticks bring their
+    /// own quotes.
+    Shell,
+}
+
+/// How far a string goes in one piece of text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// It closes after this many bytes.
+    At(usize),
+    /// It does not close here.
+    Open,
+    /// A substitution inside it does not end here, so from now on quotes
+    /// cannot be told apart.
+    Lost,
 }
 
 /// A string that may cross lines.
@@ -35,6 +50,9 @@ pub enum Delimited {
 pub struct Strings {
     /// Tried in this order, so a longer opening comes before a shorter one.
     pub forms: &'static [Form],
+    /// The words, in any case, after which a `'` opens a string and is no
+    /// apostrophe.
+    pub prefixes: &'static [&'static str],
     pub delimited: Option<Delimited>,
     /// A `\` at the end of a line carries a quoted string onto the next one.
     pub continued: bool,
@@ -68,6 +86,7 @@ pub fn strings(language: &str) -> Strings {
     // Book ch. 5 (struct update): each language names only what it has.
     let none = Strings {
         forms: &[],
+        prefixes: &[],
         delimited: None,
         continued: false,
         heredoc: None,
@@ -83,6 +102,10 @@ pub fn strings(language: &str) -> Strings {
         },
         "python" => Strings {
             forms: const { &[form(TRIPLE, Backslash), form("'''", Backslash)] },
+            prefixes: &[
+                "f", "r", "b", "u", "rb", "br", "fr", "rf", "else", "in", "and", "or", "not", "if",
+                "is", "return",
+            ],
             continued: true,
             ..none
         },
@@ -105,7 +128,7 @@ pub fn strings(language: &str) -> Strings {
                 &[
                     prefixed("$", "'", Backslash),
                     form("'", Escape::None),
-                    form("\"", Backslash),
+                    form("\"", Escape::Shell),
                 ]
             },
             heredoc: Some("<<"),
@@ -119,9 +142,10 @@ pub fn strings(language: &str) -> Strings {
         "csharp" => Strings {
             forms: const {
                 &[
-                    form(TRIPLE, Escape::None),
+                    // Before `"""`: `@""""` is a verbatim string of one quote.
                     prefixed("@", "\"", Doubled),
                     prefixed("@$", "\"", Doubled),
+                    form(TRIPLE, Escape::None),
                 ]
             },
             ..none
@@ -132,7 +156,15 @@ pub fn strings(language: &str) -> Strings {
             ..none
         },
         "sql" => Strings {
-            forms: const { &[form("'", Doubled)] },
+            // `E'..'` takes backslashes; `N'..'`, `X'..'` and `B'..'` do not.
+            forms: const {
+                &[
+                    prefixed("E", "'", Backslash),
+                    prefixed("e", "'", Backslash),
+                    form("'", Doubled),
+                ]
+            },
+            prefixes: &["n", "e", "x", "b"],
             ..none
         },
         "config" => Strings {
@@ -164,9 +196,11 @@ pub fn delimited_close(kind: Delimited, read: &str, rest: &str) -> Option<String
     }
 }
 
-/// The bytes up to and including the `close` that ends a string, or `None`
-/// when this text does not end it.
-pub fn closing(text: &str, close: &str, escape: Escape) -> Option<usize> {
+/// Where the `close` that ends a string is in this text.
+pub fn closing(text: &str, close: &str, escape: Escape) -> End {
+    if escape == Escape::Shell {
+        return shell_closing(text);
+    }
     // A `''` inside single quotes is read as one string too: it is how SQL
     // writes a quote, and SQL often sits in blocks of no declared language.
     let doubles = escape == Escape::Doubled || (escape == Escape::Backslash && close == "'");
@@ -180,12 +214,98 @@ pub fn closing(text: &str, close: &str, escape: Escape) -> Option<usize> {
         } else if text[at..].starts_with(close) {
             let end = at + close.len();
             if !(doubles && text[end..].starts_with(close)) {
-                return Some(end);
+                return End::At(end);
             }
             at = end + close.len();
         } else {
             at += c.len_utf8();
         }
+    }
+    End::Open
+}
+
+/// The end of a shell `"..."`, stepping over the substitutions inside it.
+fn shell_closing(text: &str) -> End {
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        // Book ch. 6 (`match` guards): each arm says how many bytes to skip.
+        let skip = match c {
+            '"' => return End::At(at + 1),
+            '\\' => Some(1 + rest[1..].chars().next().map_or(0, char::len_utf8)),
+            '`' => backtick(&rest[1..]).map(|length| 1 + length),
+            '$' if rest[1..].starts_with('(') => {
+                substitution(&rest[2..], '(', ')').map(|length| 2 + length)
+            }
+            '$' if rest[1..].starts_with('{') => {
+                substitution(&rest[2..], '{', '}').map(|length| 2 + length)
+            }
+            _ => Some(c.len_utf8()),
+        };
+        match skip {
+            Some(length) => at += length,
+            None => return End::Lost,
+        }
+    }
+    End::Open
+}
+
+/// The bytes up to and including the next backtick that is not escaped.
+fn backtick(text: &str) -> Option<usize> {
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '`' => return Some(at + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The bytes of the code of a substitution, its closing mark included, or
+/// `None` when this text does not show where it ends.
+// Book ch. 5 (methods and functions): this one calls itself back through
+// `shell_closing`, as the shell nests quotes and substitutions.
+fn substitution(text: &str, open: char, close: char) -> Option<usize> {
+    let mut depth = 1;
+    let mut at = 0;
+    let mut before = ' ';
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        let word_start = !(before.is_alphanumeric() || before == '_');
+        let mut length = c.len_utf8();
+        match c {
+            '\\' => length += rest[1..].chars().next().map_or(0, char::len_utf8),
+            '\'' if before == '$' => match closing(&rest[1..], "'", Escape::Backslash) {
+                End::At(inside) => length += inside,
+                _ => return None,
+            },
+            '\'' => length += rest[1..].find('\'')? + 1,
+            '"' => match shell_closing(&rest[1..]) {
+                End::At(inside) => length += inside,
+                _ => return None,
+            },
+            '`' => length += backtick(&rest[1..])?,
+            // A comment, a heredoc or a `case` pattern may hold marks that
+            // pair with nothing.
+            '#' if before.is_whitespace() || before == ';' => return None,
+            '<' if rest.starts_with("<<<") => length = 3,
+            '<' if rest.starts_with("<<") => return None,
+            'c' if word_start && rest.starts_with("case ") => return None,
+            _ if c == open => depth += 1,
+            _ if c == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at + 1);
+                }
+            }
+            _ => {}
+        }
+        before = c;
+        at += length;
     }
     None
 }
@@ -212,9 +332,16 @@ pub fn heredoc_word<'a>(rest: &'a str, marker: &str) -> Option<&'a str> {
 /// when `read` puts it where a value starts, not a division.
 pub fn regex_length(read: &str, rest: &str) -> Option<usize> {
     let read = read.trim_end();
-    let value_next = read.is_empty()
-        || read.ends_with("return")
-        || read.ends_with(|c: char| "(,=:[!&|?{};+-*<>~^%".contains(c));
+    // `i++ / 2` and TypeScript's `i! / 2` divide.
+    let postfix = read.ends_with("++")
+        || read.ends_with("--")
+        || read.strip_suffix('!').is_some_and(|value| {
+            value.ends_with(|c: char| c.is_alphanumeric() || "_)]".contains(c))
+        });
+    let value_next = !postfix
+        && (read.is_empty()
+            || read.ends_with("return")
+            || read.ends_with(|c: char| "(,=:[!&|?{};+-*<>~^%".contains(c)));
     let body = rest.strip_prefix('/')?;
     if !value_next || body.starts_with(['/', '*']) {
         return None;
@@ -228,7 +355,10 @@ pub fn regex_length(read: &str, rest: &str) -> Option<usize> {
             }
             '[' => class = true,
             ']' => class = false,
-            '/' if !class => return Some(at + 2),
+            // A closing `/` that starts a comment marker was a division.
+            '/' if !class => {
+                return (!body[at + 1..].starts_with(['/', '*'])).then_some(at + 2);
+            }
             _ => {}
         }
     }

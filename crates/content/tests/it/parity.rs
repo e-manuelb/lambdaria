@@ -307,8 +307,8 @@ fn a_track_variant_is_compared_on_its_own() {
 #[test]
 fn an_original_is_read_in_the_language_it_declares() {
     let tree = tree("parity-declared");
-    add_code(&tree, "c1-p1", "x = 7 // 2", "x = 7 // 3");
-    // The core is Java, where both lines end in a comment.
+    add_code(&tree, "c1-p1", "x = 7; // 2", "x = 7; // 3");
+    // After a finished statement `//` is a comment even with no language.
     assert_eq!(errors(&check(&tree)), Vec::<String>::new());
     edit(
         &tree.quiz.join(MASTER).join("meta.toml"),
