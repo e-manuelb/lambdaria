@@ -586,7 +586,7 @@ true false
 
 {{quiz:c3-trap-3}}
 
-## incidente-revogacao.log
+## incidente-assinatura.log
 
 {{quiz:c3-incident-3}}
 

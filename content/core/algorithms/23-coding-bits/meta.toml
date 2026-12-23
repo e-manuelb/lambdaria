@@ -142,7 +142,7 @@ lang = "go"
 slot = "c3-trap-3"
 
 [[chapters.variants.files]]
-name = "incidente-revogacao.log"
+name = "incidente-assinatura.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-3"
