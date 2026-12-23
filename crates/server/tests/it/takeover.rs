@@ -25,7 +25,9 @@ use lambdaria_shared::study::{BossPick, BossRefusal, BossView, QuestionView, Stu
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::support::chat::{Client, account, connect, join, next_msg, settings, spawn_server};
+use crate::support::chat::{
+    Client, FRAME_WAIT, account, connect, join, next_msg, settings, spawn_server,
+};
 use crate::support::study::{
     Recorder, answer_rtt_chapter_1, catalog, copy_tree, m, play_rtt_chapter_1, refused,
     spawn_study_server, studier, study_settings, study_trees,
@@ -45,13 +47,13 @@ struct Ended {
 }
 
 /// Reads frames until the server closes the socket. Fails if it stays
-/// open for 2 s.
+/// open and silent for [`FRAME_WAIT`].
 async fn ended(client: &mut Client) -> Ended {
     let mut got = Vec::new();
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next())
             .await
-            .expect("the server closes the connection within 2 s");
+            .expect("the server closes the connection within FRAME_WAIT");
         match frame {
             Some(Ok(Message::Text(text))) => got.push(decode(&text).unwrap()),
             Some(Ok(Message::Close(Some(frame)))) => {
@@ -91,7 +93,7 @@ async fn alive(client: &mut Client) -> bool {
         return false;
     }
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(2), client.next()).await;
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next()).await;
         match frame {
             Ok(Some(Ok(Message::Text(text)))) => {
                 if let Ok(ServerMsg::Pong { nonce: 77 }) = decode(&text) {
@@ -246,6 +248,12 @@ async fn guest_tabs_both_stay(pool: PgPool) {
 /// How many takeovers [`every_replaced_tab_gets_4001_under_load`] runs.
 const TAKEOVERS: usize = 50;
 
+/// How long all those takeovers may take together (board row 882). A limit
+/// per frame is not enough there: the old tab keeps pinging, so it keeps
+/// getting pongs, and if it is never replaced (say the database is gone,
+/// and the new tab joins as a guest) frames arrive forever.
+const TAKEOVERS_WAIT: Duration = Duration::from_secs(120);
+
 /// Board row 430: under rapid takeovers, every replaced tab must get the
 /// 4001 close frame, never an abrupt end (a browser reports that as 1006
 /// and reconnects, knocking the new tab out). Each old tab keeps sending
@@ -258,36 +266,49 @@ async fn every_replaced_tab_gets_4001_under_load(pool: PgPool) {
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     let mut old = join(addr, Some(&ana), Lang::Pt).await.client;
     let mut abrupt = Vec::new();
-    for round in 0..TAKEOVERS {
-        // Book ch. 17 (streams and sinks): `split` gives the sending half
-        // to its own task, so the old tab keeps sending while this task
-        // reads how it ends.
-        let (mut sink, mut stream) = old.split();
-        let busy = tokio::spawn(async move {
-            let ping = encode(&ClientMsg::Ping { nonce: 1 });
-            while sink.send(Message::text(ping.clone())).await.is_ok() {
-                tokio::task::yield_now().await;
-            }
-        });
-        let new = join(addr, Some(&ana), Lang::Pt).await;
-        let end = loop {
-            let frame = tokio::time::timeout(Duration::from_secs(2), stream.next())
-                .await
-                .expect("the server closes the old tab within 2 s");
-            match frame {
-                Some(Ok(Message::Close(Some(frame)))) => {
-                    break Some((u16::from(frame.code), frame.reason.to_string()));
+    let mut round = 0;
+    // Book ch. 17 (futures): the whole loop is one `async` block, so one
+    // `timeout` can put a deadline on all of it, wherever it is stuck.
+    let takeovers = async {
+        for n in 0..TAKEOVERS {
+            round = n;
+            // Book ch. 17 (streams and sinks): `split` gives the sending half
+            // to its own task, so the old tab keeps sending while this task
+            // reads how it ends.
+            let (mut sink, mut stream) = old.split();
+            let busy = tokio::spawn(async move {
+                let ping = encode(&ClientMsg::Ping { nonce: 1 });
+                while sink.send(Message::text(ping.clone())).await.is_ok() {
+                    tokio::task::yield_now().await;
                 }
-                Some(Ok(Message::Close(None))) | None | Some(Err(_)) => break None,
-                Some(Ok(_)) => {}
+            });
+            let new = join(addr, Some(&ana), Lang::Pt).await;
+            let end = loop {
+                let frame = tokio::time::timeout(FRAME_WAIT, stream.next())
+                    .await
+                    .expect("the server closes the old tab within FRAME_WAIT");
+                match frame {
+                    Some(Ok(Message::Close(Some(frame)))) => {
+                        break Some((u16::from(frame.code), frame.reason.to_string()));
+                    }
+                    Some(Ok(Message::Close(None))) | None | Some(Err(_)) => break None,
+                    Some(Ok(_)) => {}
+                }
+            };
+            busy.abort();
+            if end != Some((CLOSE_REPLACED, CLOSE_REASON_REPLACED.to_string())) {
+                abrupt.push((round, end));
             }
-        };
-        busy.abort();
-        if end != Some((CLOSE_REPLACED, CLOSE_REASON_REPLACED.to_string())) {
-            abrupt.push((round, end));
+            old = new.client;
         }
-        old = new.client;
-    }
+    };
+    let finished = tokio::time::timeout(TAKEOVERS_WAIT, takeovers).await;
+    assert!(
+        finished.is_ok(),
+        "the {TAKEOVERS} takeovers did not finish within {TAKEOVERS_WAIT:?}: stuck in \
+         takeover {round} (counted from 0), so that old tab was probably never closed; is the \
+         database still up?"
+    );
     assert!(
         abrupt.is_empty(),
         "{} of {TAKEOVERS} replaced tabs did not get 4001: {abrupt:?}",

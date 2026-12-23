@@ -36,6 +36,11 @@ track = "python"
 name = "toplentos.py"
 command = "python3 toplentos.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "top_lentos.go"
+command = "go run top_lentos.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -60,6 +65,11 @@ command = "cargo run --bin medianfinder"
 track = "python"
 name = "medianfinder.py"
 command = "python3 medianfinder.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "mediana.go"
+command = "go run mediana.go"
 
 [[chapters.files]]
 name = "incidente-percentil.log"
@@ -91,6 +101,11 @@ track = "python"
 name = "bananas.py"
 command = "python3 bananas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "bananas.go"
+command = "go run bananas.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -120,6 +135,11 @@ command = "cargo run --bin troco"
 track = "python"
 name = "troco.py"
 command = "python3 troco.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "troco.go"
+command = "go run troco.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -157,3 +177,8 @@ command = "cargo run --bin circulo"
 track = "python"
 name = "circulo.py"
 command = "python3 circulo.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "circulo.go"
+command = "go run circulo.go"

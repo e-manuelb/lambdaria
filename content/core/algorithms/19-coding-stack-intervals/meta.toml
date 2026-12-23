@@ -35,6 +35,11 @@ track = "python"
 name = "temperaturas.py"
 command = "python3 temperaturas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "temperaturas.go"
+command = "go run temperaturas.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -64,6 +69,11 @@ command = "cargo run --bin histograma"
 track = "python"
 name = "histograma.py"
 command = "python3 histograma.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "histograma.go"
+command = "go run histograma.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -101,6 +111,11 @@ track = "python"
 name = "manutencao.py"
 command = "python3 manutencao.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "manutencao.go"
+command = "go run manutencao.go"
+
 [[chapters]]
 index = 4
 
@@ -124,6 +139,11 @@ command = "cargo run --bin tatames"
 track = "python"
 name = "tatames.py"
 command = "python3 tatames.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tatames.go"
+command = "go run tatames.go"
 
 [[chapters.files]]
 name = "incidente-reserva.log"
@@ -151,6 +171,11 @@ track = "python"
 name = "span.py"
 command = "python3 span.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "span.go"
+command = "go run span.go"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -171,3 +196,8 @@ command = "cargo run --bin agenda"
 track = "python"
 name = "agenda.py"
 command = "python3 agenda.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "agenda.go"
+command = "go run agenda.go"

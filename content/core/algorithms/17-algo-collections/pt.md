@@ -8,20 +8,21 @@ hello = [
 after = "Big O é o preço na etiqueta. O cache da máquina é o pedágio que ela não mostra."
 
 [techniques.treemap-ceiling]
-name = "Teto no TreeMap"
-desc = "Para \"o próximo a partir de x\", um TreeMap com ceilingEntry responde em O(log n), sem varrer as chaves."
+name = "O próximo na ordem"
+desc = "Para \"o próximo a partir de x\", busque numa estrutura ordenada em O(log n), sem varrer todas as chaves (em Java, TreeMap com ceilingEntry)."
 
 [techniques.poll-in-order]
-name = "Só o poll sai em ordem"
-desc = "PriorityQueue garante só o topo: for-each, toString e streams mostram a ordem do heap; poll em sequência devolve do menor ao maior."
+name = "Só retirando sai em ordem"
+desc = "Um heap garante só o topo: percorrê-lo mostra a ordem do heap; retirar um a um devolve do menor ao maior (em Java, PriorityQueue e poll)."
 
 [techniques.remove-by-value]
 name = "Remover pelo valor"
-desc = "Numa List<Integer>, remove(1) tira o índice 1; para tirar o valor 1, remove(Integer.valueOf(1))."
+desc = "Posição não é valor: em Java, numa List<Integer>, remove(1) tira o índice 1; para tirar o valor 1, remove(Integer.valueOf(1))."
 [track_titles]
 rust = "Rust para coleções"
 python = "Custo das coleções do Python"
 go = "Custo das coleções do Go"
+js-ts = "Custo das coleções do JavaScript"
 +++
 
 # Escolher pela operação que se repete
@@ -424,6 +425,87 @@ n=4000 linear=4000 binaria=13 mudancas=14
 
 {{quiz:c1-incident-4}}
 
+# Escolha a estrutura pela operação que se repete {track=js-ts}
+
+- Escolho pela operação que mais repito: array por índice e fim, Map e Set por chave.
+- JavaScript não traz deque, heap nem mapa ordenado: escrevo o pequeno de que preciso.
+- `push` é O(1) amortizado: o array cresce em saltos.
+- `shift` renumera todos os itens; o V8 só atalha em arrays pequenos.
+
+## ideia.md
+
+```md
+# Escolha pela operação que repete
+- **Array**: `a[i]`, `push` e `pop` são baratos; `includes` lê item por item.
+- **Set / Map**: busca por chave, "já vi este?".
+- **Fila**: um array e um índice de início, sem mover nada.
+- **Heap**: o menor primeiro. Você o escreve sobre um array.
+- **Array ordenado** e busca binária: "o próximo depois de X".
+Pergunte qual operação roda mil vezes. Ela escolhe a estrutura.
+```
+
+```notes
+4 = "O índice de início deixa no array o que já saiu: corte de vez em quando."
+```
+
+```panel
+kind = "table"
+title = "Onde é rápido, onde engana"
+header = ["Estrutura", "Rápido", "Engana"]
+rows = [
+  ["array", "`a[i]`, `push` O(1)", "`unshift`, `includes` O(n)"],
+  ["Set / Map", "busca sublinear, O(1) no V8", "busca por valor O(n)"],
+  ["heap", "topo O(1), retirada O(log n)", "busca O(n)"],
+  ["array ordenado", "busca O(log n)", "inserção O(n)"],
+]
+```
+
+## contagem.ts
+
+```typescript
+// escritas de um shift(), contadas por meio de um Proxy
+function escritasDoShift(n: number): number {
+  let escritas = 0;
+  const fila = new Proxy(Array.from({ length: n }, (_, i) => i), {
+    set(alvo, chave, valor) {
+      escritas++;
+      return Reflect.set(alvo, chave, valor);
+    },
+  });
+  fila.shift();
+  return escritas;
+}
+
+// quantos itens uma busca linear lê até chegar ao último
+function olhadas(ids: number[], x: number): number {
+  let total = 0;
+  ids.find((id) => {
+    total++;
+    return id === x;
+  });
+  return total;
+}
+
+for (const n of [1_000, 4_000]) {
+  const ids = Array.from({ length: n }, (_, i) => i);
+  console.log(`n=${n} shift=${escritasDoShift(n)} find=${olhadas(ids, n - 1)}`);
+}
+```
+
+```output
+n=1000 shift=1000 find=1000
+n=4000 shift=4000 find=4000
+```
+
+```notes
+4 = "Um `Proxy` roda nosso código a cada escrita, e assim contamos todas."
+10 = "Grava cada outro item uma posição abaixo e depois o `length`: n escritas. Big O conta isso, não o tempo."
+```
+
+## incidente-fila.log
+
+{{quiz:c1-incident-5}}
+
 # Ordem tem preço
 
 - HashMap não promete ordem; LinkedHashMap lembra a ordem de inserção; TreeMap mantém as chaves ordenadas e paga O(log n) por operação.
@@ -770,6 +852,99 @@ heap.Pop: [1 2 3 4 5]
 ## armadilha.go
 
 {{quiz:c2-trap-4}}
+
+# Toda ordem tem um preço {track=js-ts}
+
+- Map e Set lembram a ordem de chegada; a linguagem não tem mapa nem conjunto ordenado.
+- Para vizinhos: array ordenado e busca binária, O(log n) para achar, O(n) para inserir.
+- Para o menor primeiro: heap. Só o topo é garantido; em ordem só retirando.
+
+## ideia.md
+
+```md
+# Toda ordem tem um preço
+- **Chegada**: `Map`, `Set`. Percorrem como os itens entraram.
+- **Ordenado**: um array que você mantém em ordem, buscado pela metade.
+  `localeCompare` diz qual de dois textos vem antes.
+- **Prioridade**: um heap. Só `heap[0]` está com certeza no lugar.
+```
+
+```notes
+5 = "Pai ≤ filhos não diz nada sobre dois irmãos."
+```
+
+```panel
+kind = "table"
+title = "Vizinhos com limiteInferior"
+header = ["Você quer", "Leia"]
+rows = [
+  ["menor item ≥ x", "`a[i]`, com `i = limiteInferior(a, x)`"],
+  ["nenhum item ≥ x", "`i === a.length`: nada a ler"],
+]
+```
+
+## agenda.ts
+
+```typescript
+// primeiro índice cujo item é >= x, ou a.length se não houver
+function limiteInferior(a: number[], x: number): number {
+  let [ini, fim] = [0, a.length];
+  while (ini < fim) {
+    const meio = (ini + fim) >>> 1;
+    if (a[meio]! < x) ini = meio + 1;
+    else fim = meio;
+  }
+  return ini;
+}
+
+// um min-heap num array: cada pai é <= os filhos
+function inserir(heap: number[], x: number): void {
+  let i = heap.length;
+  while (i > 0 && heap[(i - 1) >> 1]! > x) {
+    heap[i] = heap[(i - 1) >> 1]!;
+    i = (i - 1) >> 1;
+  }
+  heap[i] = x;
+}
+
+function retirar(heap: number[]): number {
+  const topo = heap[0]!;
+  const ultimo = heap.pop()!;
+  let i = 0;
+  for (let f = 1; f < heap.length; f = 2 * i + 1) {
+    if (f + 1 < heap.length && heap[f + 1]! < heap[f]!) f++;
+    if (heap[f]! >= ultimo) break;
+    heap[i] = heap[f]!;
+    i = f;
+  }
+  if (heap.length > 0) heap[i] = ultimo;
+  return topo;
+}
+
+const horas = [9, 13, 18];
+console.log("a partir das 10:", horas[limiteInferior(horas, 10)]);
+
+const heap: number[] = [];
+for (const n of [5, 1, 4, 2, 3]) inserir(heap, n);
+console.log("array:", heap);
+console.log("retirados:", Array.from({ length: 5 }, () => retirar(heap)));
+```
+
+```output
+a partir das 10: 13
+array: [ 1, 2, 4, 5, 3 ]
+retirados: [ 1, 2, 3, 4, 5 ]
+```
+
+```notes
+2 = "Divide a faixa ao meio até sobrar um índice."
+22 = "Sobe o menor filho até o antigo último item caber."
+41 = "O array é um heap, não uma lista ordenada: o 5 vem antes do 3."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-5}}
 
 # A API que morde
 
@@ -1205,6 +1380,87 @@ indice: [{11} {12}]
 
 {{quiz:c3-incident-4}}
 
+# O que os tipos deixam passar {track=js-ts}
+
+- `splice` recebe uma posição; para remover pelo valor, `filter`, ou ache a posição antes.
+- `delete a[i]` deixa um buraco e mantém o `length`.
+- Map e Set comparam objetos e arrays por identidade: conteúdo igual é outra chave.
+- A cópia com spread é rasa: o que é aninhado segue compartilhado.
+
+## ideia.md
+
+```md
+# Mordidas das coleções
+- `splice(1, 1)` tira a **posição** 1, não o valor 1.
+- Chave ausente é lida como `undefined`; `??` só dá o padrão nesse caso ou em `null`.
+- `[...lista]` e `{ ...obj }` copiam um nível.
+- Um `for` num `Set` ou array percorre o original, **sem foto**.
+```
+
+```notes
+3 = "`0 || 10` dá 10, `0 ?? 10` dá 0."
+```
+
+```panel
+kind = "table"
+title = "Tirar um item"
+header = ["Chamada", "Efeito"]
+rows = [
+  ["`splice(i, 1)`", "tira a posição `i`, desloca o resto"],
+  ["`filter(teste)`", "um array novo com o que passa"],
+  ["`delete a[i]`", "deixa um buraco, mesmo `length`"],
+  ["`map.delete(chave)`", "tira a chave"],
+]
+```
+
+## mordidas.ts
+
+```typescript
+// splice recebe uma posição, filter testa cada valor
+const ids = [3, 2, 1];
+ids.splice(1, 1);
+console.log("splice(1, 1):", ids);
+console.log("filter:", [3, 2, 1].filter((n) => n !== 1));
+
+// delete deixa um buraco e mantém o length
+const lugares = ["a", "b", "c"];
+delete lugares[1];
+console.log("delete:", lugares.length, lugares);
+
+// uma chave array é achada por identidade, não pelo conteúdo
+const donos = new Map<number[], string>();
+const chave = [2, 3];
+donos.set(chave, "ana");
+console.log("mesmo array:", donos.get(chave));
+console.log("array igual:", donos.get([2, 3]));
+
+// a cópia com spread é rasa
+const pedido = { linhas: ["leite"] };
+const copia = { ...pedido };
+copia.linhas.push("pão");
+console.log("original:", pedido.linhas);
+```
+
+```output
+splice(1, 1): [ 3, 1 ]
+filter: [ 3, 2 ]
+delete: 3 [ 'a', <1 empty item>, 'c' ]
+mesmo array: ana
+array igual: undefined
+original: [ 'leite', 'pão' ]
+```
+
+```notes
+3 = "A posição 1 tinha o 2: o valor 1 fica."
+9 = "O `length` segue 3, sem nada no meio."
+17 = "Outro array com 2 e 3 é outra chave."
+23 = "Os dois pedidos têm o mesmo array `linhas`."
+```
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-5}}
+
 # Coleção dividida entre threads
 
 - Bean do Spring é singleton: uma coleção num campo é dividida por todas as threads de requisição.
@@ -1621,6 +1877,81 @@ filas: 3
 29 = "O append segura só o lock deste usuário: os outros esperam apenas o lock curto do map."
 ```
 
+# Compartilhado por todo pedido {track=js-ts}
+
+- Um Map no topo do módulo é um só para o processo: todo pedido o vê.
+- Uma thread roda o código: entre dois awaits nada mais roda; em cada await, outros pedidos podem entrar.
+- Um valor lido antes de um await pode estar velho depois: leia e grave do mesmo lado.
+- Cada processo e worker tem sua memória. Faça a conta: usuários × itens × bytes.
+
+## ideia.md
+
+```md
+# Compartilhado? Olhe os awaits
+- Um `Map` no topo do módulo vive tanto quanto o processo.
+- **Guardar os últimos N** por usuário: insira e apare.
+- **Não perder nada**: fila num broker ou banco, fora da memória.
+- Estado que todo processo precisa ver vai para **Redis** ou banco.
+```
+
+```notes
+2 = "O que você nunca remove fica até o processo acabar."
+```
+
+```panel
+kind = "table"
+title = "Onde fica"
+header = ["Precisa de", "Use"]
+rows = [
+  ["últimos N por usuário", "`Map` de arrays, aparados"],
+  ["trabalho que não se perde", "fila num broker ou banco"],
+  ["uma contagem para todos", "Redis ou o banco"],
+]
+```
+
+## incidente-avisos.log
+
+{{quiz:c4-incident-5}}
+
+## eventos_recentes.ts
+
+```typescript
+// um Map para o processo todo, visto por todos os pedidos
+const contagens = new Map<string, number>();
+// no lugar de qualquer I/O: outros pedidos rodam enquanto espera
+const salvar = () => new Promise<void>((fim) => setImmediate(fim));
+
+async function lerDepoisEsperar(usuario: string): Promise<void> {
+  const vistos = contagens.get(usuario) ?? 0;
+  await salvar();
+  contagens.set(usuario, vistos + 1);
+}
+
+async function esperarDepoisLer(usuario: string): Promise<void> {
+  await salvar();
+  contagens.set(usuario, (contagens.get(usuario) ?? 0) + 1);
+}
+
+const rodar = async (registrar: (usuario: string) => Promise<void>) => {
+  contagens.clear();
+  await Promise.all(Array.from({ length: 100 }, () => registrar("ana")));
+  return contagens.get("ana");
+};
+
+console.log("ler, esperar, gravar:", await rodar(lerDepoisEsperar));
+console.log("esperar, ler, gravar:", await rodar(esperarDepoisLer));
+```
+
+```output
+ler, esperar, gravar: 1
+esperar, ler, gravar: 100
+```
+
+```notes
+9 = "As 100 chamadas leem 0 antes de qualquer uma gravar."
+14 = "Ler e gravar ficam juntos: nenhuma outra chamada entra no meio."
+```
+
 # Mais fundo: Big O contra a máquina
 
 - Big O conta passos, não o preço de cada acesso: o ArrayList anda em memória contígua e a CPU busca adiantado; a LinkedList salta de nó em nó.
@@ -2025,4 +2356,69 @@ posicao *int: 8 bytes, mais o int
 ```notes
 22 = "Uma única alocação guarda os 100.000 valores."
 33 = "Cada `v` escapa para o heap: uma alocação por item, e mais um objeto para o GC seguir."
+```
+
+# Aprofundando: Big O contra a máquina, em JavaScript {track=js-ts}
+
+- Big O conta passos, não o preço de cada acesso.
+- Um typed array guarda números lado a lado; um array de objetos guarda referências para objetos espalhados.
+- `new Float64Array(n)` fixa o tipo e o tamanho dele.
+- Meça com dados do tamanho real antes de trocar a estrutura.
+
+## ideia.md
+
+```md
+# O(1) não é tempo fixo
+- A CPU lê a memória em **linhas de cache** de 64 bytes.
+- Um **typed array** guarda os próprios valores, um após o outro.
+- Um **array de objetos** guarda referências; cada objeto pode estar longe.
+- Um `Map` ou `Set` grande sai do cache: mesmos passos, mais lentos.
+```
+
+```notes
+2 = "Uma falha de cache custa centenas de vezes um acerto."
+```
+
+## incidente-benchmark.log
+
+{{quiz:c5-incident-5}}
+
+## memoria.ts
+
+```typescript
+const n = 1_000_000;
+
+// um typed array guarda os próprios números, lado a lado
+const duplos = new Float64Array(n);
+const inteiros = new Int32Array(n);
+console.log("Float64Array:", duplos.byteLength / n, "bytes por valor");
+console.log("Int32Array:", inteiros.byteLength / n, "bytes por valor");
+
+// o tipo do elemento é fixo: o que não cabe muda, sem erro
+inteiros[0] = 2_147_483_647 + 1;
+console.log("Int32Array guardou:", inteiros[0]);
+const simples = new Float32Array([16_777_217]);
+console.log("Float32Array guardou:", simples[0]);
+```
+
+```output
+Float64Array: 8 bytes por valor
+Int32Array: 4 bytes por valor
+Int32Array guardou: -2147483648
+Float32Array guardou: 16777216
+```
+
+```notes
+10 = "Um além do maior inteiro de 32 bits vira o menor."
+12 = "Um float de 32 bits tem 24 bits de precisão: o +1 se perde."
+```
+
+```panel
+kind = "list"
+title = "Quando um array de objetos pesa demais"
+items = [
+  "Um typed array por campo, para números.",
+  "Um array indexado por um id pequeno e denso, em vez de `Map`.",
+  "Array ordenado e busca binária, para dados que quase não mudam.",
+]
 ```

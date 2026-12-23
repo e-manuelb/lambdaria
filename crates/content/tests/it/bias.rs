@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::common::{copy_dir, fixtures, fresh_dir};
-use lambdaria_content::bias::{self, BIAS_BASELINE, ChapterTracks};
+use lambdaria_content::bias::{self, BIAS_BASELINE, ChapterTracks, MIDDLE_BASELINE};
 use lambdaria_content::check::Report;
 use lambdaria_content::{cross, quiz};
 use lambdaria_shared::content::Track;
@@ -118,6 +118,15 @@ fn messages(report: &Report) -> Vec<String> {
 }
 
 fn write_baseline_entry(root: &Path, direction: &str, percent: &str) {
+    let file = if direction == "middle" {
+        MIDDLE_BASELINE
+    } else {
+        BIAS_BASELINE
+    };
+    write_entry_in(root, file, direction, percent);
+}
+
+fn write_entry_in(root: &Path, file: &str, direction: &str, percent: &str) {
     fs::create_dir_all(root.join("checks")).unwrap();
     let mut text = String::new();
     for lang in ["pt", "en"] {
@@ -127,12 +136,12 @@ fn write_baseline_entry(root: &Path, direction: &str, percent: &str) {
         )
         .unwrap();
     }
-    fs::write(root.join(BIAS_BASELINE), text).unwrap();
+    fs::write(root.join(file), text).unwrap();
 }
 
 #[test]
 fn longest_above_the_limit_fails_in_each_language() {
-    let report = check(&tree("bias_longest", &mix(10, 0, 10)));
+    let report = check(&tree("bias_longest", &mix(10, 2, 8)));
     let found = messages(&report);
     assert_eq!(found.len(), 2, "{found:#?}");
     for (message, lang) in found.iter().zip(["pt", "en"]) {
@@ -152,7 +161,7 @@ fn longest_above_the_limit_fails_in_each_language() {
 
 #[test]
 fn shortest_above_the_limit_fails() {
-    let report = check(&tree("bias_shortest", &mix(0, 10, 10)));
+    let report = check(&tree("bias_shortest", &mix(2, 10, 8)));
     let found = messages(&report);
     assert_eq!(found.len(), 2, "{found:#?}");
     assert!(found[0].contains("shortest in 10 of 20"), "{}", found[0]);
@@ -175,7 +184,7 @@ fn fewer_than_twenty_items_are_not_judged() {
 fn a_tie_shares_the_credit() {
     // 18 ties of two count as 9 of 20; 19 count as 9.5.
     let mut items = vec![Right::TiedLongest; 18];
-    items.extend([Right::Middle; 2]);
+    items.extend([Right::Shortest; 2]);
     assert!(check(&tree("bias_tie_ok", &items)).is_ok());
     items[18] = Right::TiedLongest;
     let found = messages(&check(&tree("bias_tie_over", &items)));
@@ -184,13 +193,18 @@ fn a_tie_shares_the_credit() {
 
 #[test]
 fn each_track_is_judged_on_what_it_sees() {
-    // 8 of 20 right-longest as written. The rust variants of 10 middle
+    // 8 of 20 right-longest as written. The rust variants of 10 other
     // items are longest, the python ones are not: pooled that is 18 of 40
     // (45%), but a rust player sees 18 of 20.
-    let root = tree("bias_views", &mix(8, 0, 12));
+    let root = tree("bias_views", &mix(8, 6, 6));
     for index in 8..18 {
         add_variant(&root, index, "rust", Right::Longest);
-        add_variant(&root, index, "python", Right::Middle);
+        let python = if index < 13 {
+            Right::Shortest
+        } else {
+            Right::Middle
+        };
+        add_variant(&root, index, "python", python);
     }
     let found = messages(&check(&root));
     assert_eq!(found.len(), 2, "{found:#?}");
@@ -266,7 +280,7 @@ fn add_incidents(root: &Path, count: usize, variant: Right) {
 fn incidents_and_their_variants_count_as_items() {
     // 8 questions and 2 incidents are right-longest in 20 items: 50% for
     // java. The rust variants of the incidents are not: 40%.
-    let root = tree("bias_incidents", &mix(8, 0, 10));
+    let root = tree("bias_incidents", &mix(8, 4, 6));
     add_incidents(&root, 2, Right::Middle);
     let measures = measure(&root);
     let pt: Vec<_> = measures.iter().take(2).collect();
@@ -329,7 +343,7 @@ fn the_worst_of_two_tracks_over_the_limit_is_reported() {
 #[test]
 fn a_percentage_is_rounded_up() {
     // 11 of 21 is 52.380952...%.
-    let root = tree("bias_round_up", &mix(11, 0, 10));
+    let root = tree("bias_round_up", &mix(11, 1, 9));
     let found = messages(&check(&root));
     assert!(found[0].contains("(52.39%)"), "{found:#?}");
     assert_eq!(write_baseline(&root), 2);
@@ -432,7 +446,7 @@ fn an_improved_island_passes_with_a_warning() {
 
 #[test]
 fn an_entry_for_a_fixed_island_is_stale() {
-    let root = tree("bias_stale", &mix(9, 0, 11));
+    let root = tree("bias_stale", &mix(9, 5, 6));
     write_baseline_entry(&root, "longest", "60.00");
     let found = messages(&check(&root));
     assert_eq!(found.len(), 2, "{found:#?}");
@@ -487,4 +501,96 @@ fn check_quiz_runs_the_gate_and_the_import_does_not() {
         .filter(|message| message.contains("length bias"))
         .count();
     assert_eq!(gate, 2, "{report}");
+}
+
+#[test]
+fn middle_above_the_limit_fails_in_each_language() {
+    let found = messages(&check(&tree("bias_middle", &mix(5, 5, 10))));
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(
+        found[0].contains("of middle length in 10 of 20 items (50.00%)"),
+        "{}",
+        found[0]
+    );
+}
+
+#[test]
+fn exactly_the_limit_in_the_middle_passes() {
+    let report = check(&tree("bias_middle_exact", &mix(6, 5, 9)));
+    assert!(report.is_ok(), "{report}");
+}
+
+#[test]
+fn the_three_shares_of_a_tied_item_add_up_to_one() {
+    let root = tree("bias_middle_ties", &[]);
+    // Two tied for longest: half longest, half middle. All four tied: a
+    // quarter each end, half middle.
+    let items = [
+        r#"["aaaa", "bbbb", "cc"]"#,
+        r#"["aaaa", "bbbb", "cccc", "dddd"]"#,
+    ];
+    for (index, options) in items.iter().enumerate() {
+        append(
+            &root,
+            "meta.toml",
+            &format!(
+                "\n[[questions]]\nid = \"q{index}\"\nchapter = 1\ntype = \"choice\"\nanswer = 0\ntag = \"neutral\"\n"
+            ),
+        );
+        for name in ["pt.toml", "en.toml"] {
+            let text =
+                format!("\n[questions.q{index}]\nq = \"q\"\noptions = {options}\nwhy = \"w\"\n");
+            append(&root, name, &text);
+        }
+    }
+    let first = &measure(&root)[0];
+    assert_eq!(first.longest_count(), 0.75);
+    assert_eq!(first.middle_count(), 1.0);
+}
+
+#[test]
+fn a_known_middle_island_passes_until_it_gets_worse() {
+    let root = tree("bias_middle_worse", &mix(4, 4, 12));
+    write_baseline_entry(&root, "middle", "60.00");
+    assert!(check(&root).is_ok(), "{}", check(&root));
+
+    write_baseline_entry(&root, "middle", "59.99");
+    let found = messages(&check(&root));
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(found[0].contains("baseline allows 59.99%"), "{}", found[0]);
+}
+
+#[test]
+fn a_middle_entry_no_longer_needed_is_stale() {
+    let root = tree("bias_middle_stale", &mix(6, 5, 9));
+    write_baseline_entry(&root, "middle", "60.00");
+    let found = messages(&check(&root));
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(found[0].contains("stale"), "{}", found[0]);
+    assert!(found[0].contains("length-middle-baseline"), "{}", found[0]);
+}
+
+#[test]
+fn a_new_middle_island_fails_despite_the_baseline() {
+    let root = tree("bias_middle_new", &mix(4, 4, 12));
+    // The writer creates the middle file, then never adds to it.
+    assert_eq!(write_baseline(&root), 2);
+    write_island(&root, "newland", &mix(4, 4, 12));
+    assert_eq!(write_baseline(&root), 2);
+    let text = fs::read_to_string(root.join(MIDDLE_BASELINE)).unwrap();
+    assert!(!text.contains("newland"), "{text}");
+    let found = messages(&check(&root));
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(found.iter().all(|message| message.contains("core/newland")));
+}
+
+#[test]
+fn an_entry_in_the_wrong_file_fails() {
+    let root = tree("bias_middle_wrong_file", &mix(4, 4, 12));
+    write_entry_in(&root, BIAS_BASELINE, "middle", "60.00");
+    let found = messages(&check(&root));
+    assert!(
+        found.iter().any(|m| m.contains("belongs in the other")),
+        "{found:#?}"
+    );
 }
