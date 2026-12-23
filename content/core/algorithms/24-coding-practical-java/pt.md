@@ -17,7 +17,7 @@ desc = "O tempo entra como uma função (um LongSupplier em Java); o teste avan�
 
 [techniques.cancel-on-timeout]
 name = "Timeout que cancela a tarefa"
-desc = "Prazo no resultado não para o trabalho: dê timeout à própria chamada bloqueante. Em Java, guarde também o Future e chame cancel(true)."
+desc = "Prazo no resultado de uma thread não para o trabalho: dê timeout à própria chamada bloqueante. Em Java, guarde também o Future e chame cancel(true)."
 +++
 
 # LRU: o índice e a ordem de uso
@@ -849,7 +849,7 @@ items = [
 Um balcão de 2 bandejas: a porta é o lock, e cada banco é uma Condition.
 - `with condicao:` pega o lock e o solta na saída, mesmo com exceção.
 - `wait()` solta o lock enquanto a thread dorme e o retoma antes de voltar.
-- Uma thread bloqueada numa fila não pode ser interrompida de fora: mande a ela um valor sentinela.
+- Python não tem interrupção de thread: para parar um consumidor, mande um valor sentinela (`queue.Queue` também tem `shutdown()`, 3.13+).
 ```
 
 ```panel
@@ -1098,7 +1098,7 @@ title = "Quem para o quê"
 header = ["Mecanismo", "O que para"]
 rows = [
   ["`result(timeout=...)`", "Só a espera"],
-  ["`Future.cancel()`", "Uma tarefa que não começou"],
+  ["`Future.cancel()` (threads)", "Uma tarefa que não começou"],
   ["`asyncio.timeout`", "A corrotina, num `await`"],
   ["Read timeout do cliente", "A chamada de rede"],
 ]

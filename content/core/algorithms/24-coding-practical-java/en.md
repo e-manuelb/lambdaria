@@ -17,7 +17,7 @@ desc = "Time comes in as a function (a LongSupplier in Java); the test advances 
 
 [techniques.cancel-on-timeout]
 name = "Timeout that cancels the task"
-desc = "A deadline on the result does not stop the work: give the blocking call its own timeout. In Java, also keep the Future and call cancel(true)."
+desc = "A deadline on a thread's result does not stop the work: give the blocking call its own timeout. In Java, also keep the Future and call cancel(true)."
 +++
 
 # LRU: the index and the usage order
@@ -849,7 +849,7 @@ items = [
 A counter that holds 2 trays: the door is the lock, and each bench is a Condition.
 - `with condition:` takes the lock and releases it on the way out, even on an exception.
 - `wait()` releases the lock while the thread sleeps and takes it back before returning.
-- A thread blocked on a queue cannot be interrupted from outside: send it a sentinel value.
+- Python has no thread interrupt: to stop a consumer, send a sentinel value (`queue.Queue` also has `shutdown()`, 3.13+).
 ```
 
 ```panel
@@ -1098,7 +1098,7 @@ title = "What stops what"
 header = ["Mechanism", "What it stops"]
 rows = [
   ["`result(timeout=...)`", "Only the waiting"],
-  ["`Future.cancel()`", "A task that has not started"],
+  ["`Future.cancel()` (threads)", "A task that has not started"],
   ["`asyncio.timeout`", "The coroutine, at an `await`"],
   ["Client read timeout", "The network call"],
 ]
