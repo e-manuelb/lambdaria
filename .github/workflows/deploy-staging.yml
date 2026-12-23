@@ -276,8 +276,15 @@ jobs:
       # throwaway container; only then are the files moved into place. On
       # failure this step fails and the running stack is left as it was.
       - name: Validate and install the configuration
+        id: install
         run: |
           ssh staging 'cd /opt/lambdaria && bash install.sh'
+          # The tag .env has now, before it is overwritten: the image cleanup
+          # at the end keeps it. Empty on the first deploy (no .env), or if it
+          # cannot be read or is not a tag; none of that stops the deploy.
+          previous=$(ssh staging "sed -n 's/^IMAGE_TAG=//p' /opt/lambdaria/.env 2>/dev/null") || previous=""
+          [[ $previous =~ ^[A-Za-z0-9_.-]*$ ]] || previous=""
+          echo "previous_tag=${previous}" >> "$GITHUB_OUTPUT"
           # shellcheck disable=SC2029 # SHA is meant to expand here, not on the VM.
           ssh staging "printf 'IMAGE_TAG=%s\n' '${SHA}' > /opt/lambdaria/.env"
 
@@ -334,8 +341,6 @@ jobs:
           # certificate changed, so reload it; `--force` reloads even an
           # unchanged config, which re-reads the certificate files. No downtime.
           ssh staging 'cd /opt/lambdaria && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force'
-          # Unused images older than 14 days; recent ones stay for a fast rollback.
-          ssh staging 'docker image prune --all --force --filter "until=336h" >/dev/null'
 
       # A backup problem must never fail the deploy or block the server: the
       # script prints its diagnostics (container state, OOM kill, logs,
@@ -367,6 +372,56 @@ jobs:
             --retry 5 --retry-delay 3 "${API_URL}/auth/dev?login=check")
           echo "/auth/dev answered ${status}"
           test "$status" = 404
+
+      # Only reached when the checks above passed. Keeps the 10 newest server
+      # images on the VM, the one in use and the previous one (docs/deploy.md
+      # "Files on the VM"). It removes local tags only, never with `-f`, and
+      # nothing on GHCR; a failure is only a warning.
+      # (.github/scripts/image-cleanup-test.sh runs this script.)
+      - name: Remove old server images
+        env:
+          PREVIOUS_TAG: ${{ steps.install.outputs.previous_tag }}
+        run: |
+          # The quoted 'CLEANUP' sends the script to the VM as written; only
+          # PREVIOUS_TAG (checked above) is expanded here.
+          # shellcheck disable=SC2029
+          if ! ssh staging "bash -s -- '${PREVIOUS_TAG}'" <<'CLEANUP'
+          set -euo pipefail
+          # A function, so bash has read all of it before running any of it.
+          cleanup() {
+            local repo=ghcr.io/e-manuelb/lambdaria-server previous=$1
+            local current images newest containers keep id tag failed=0
+            current=$(sed -n 's/^IMAGE_TAG=//p' /opt/lambdaria/.env)
+            # One "created|image id|tag" line per tag, newest first. UTC makes
+            # the dates sort as text. Untagged images have no tag to remove.
+            images=$(TZ=UTC docker image ls --no-trunc \
+              --format '{{.CreatedAt}}|{{.ID}}|{{.Tag}}' "$repo" |
+              awk -F'|' '$3 != "<none>"' | sort -r)
+            # An image with several tags counts once.
+            newest=$(awk -F'|' 'NF && !seen[$2]++ && ++n <= 10 { print $2 }' <<< "$images")
+            # The images of every container, running or stopped.
+            containers=$(docker ps --all --quiet |
+              xargs -r docker inspect --format '{{.Image}}')
+            # Kept by image id, so no other tag of a kept image goes either.
+            keep=$(
+              printf '%s\n' "$newest" "$containers"
+              awk -F'|' -v current="$current" -v previous="$previous" \
+                '$3 == current || $3 == previous { print $2 }' <<< "$images"
+            )
+            while IFS='|' read -r _ id tag; do
+              if [ -z "$id" ] || grep -qxF "$id" <<< "$keep"; then
+                continue
+              fi
+              echo "removing ${repo}:${tag}"
+              docker rmi "${repo}:${tag}" > /dev/null || failed=1
+            done <<< "$images"
+            return "$failed"
+          }
+          cleanup "${1:-}" < /dev/null
+          CLEANUP
+          then
+            echo "::warning::Could not remove old server images; the deploy is not affected."
+          fi
 
       - name: Remove SSH files
         if: always()
