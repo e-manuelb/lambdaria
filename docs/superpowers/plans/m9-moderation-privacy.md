@@ -65,11 +65,11 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 - **`shared`** (stays pure):
   - `moderation.rs` (new): `Role`, `ReportCategory`, `SanctionKind`, `SanctionLength`, the rule `may_sanction(role, kind, length)`, `ModMessage` (the text the player reads) and the JSON shapes of the panel, used by server and client;
   - `chat.rs`: `Muted { until }` at the end of `ChatAccess` and `ChatRefusal`;
-  - `protocol.rs`: an optional `category` in `ClientMsg::Report`. **Protocol v2, additive only** (ADR 020).
+  - `protocol.rs`: an optional `category` in `ClientMsg::Report`; the question report and its reply (Task 23). **Protocol v2, additive only** (ADR 020).
 - **`server`:**
   - `moderation/` (new): `mod.rs` (roles), `sanctions.rs` (apply, lift, read), `reports.rs` (queue and decisions), `routes.rs` (`/mod/...`), `appeals.rs`;
   - `auth/`: `signed_in` refuses a banned account; a second function, `signed_in_even_banned`, serves the few routes a banned player keeps;
-  - `ws.rs` and `rooms.rs`: a banned account joins as a guest; a new sanction reaches the live connection through the account's seat (`Rooms::notify`), and a ban ends it;
+  - `ws.rs` and `rooms.rs`: a banned account joins as a guest; a new sanction reaches the live connection through the account's seat (`Rooms::notify`), and a ban ends it; it also takes the question report (Task 23);
   - `retention.rs` (new): the single hourly purge, taking over from `chat::purge`;
   - migrations, each expand-only: roles and sanctions (Task 4), report category (Task 9), appeals and outcomes (Task 13), name reset (Task 15), deletion list and retention (Tasks 17 and 18), question reports (Task 23).
 - **`client`:** `ui/moderation/` (new, the panel), `ui/sanction.rs` (new, what a sanctioned player sees), additions to `ui/report.rs`, `ui/account_menu.rs` and `ui/legal.rs`.
@@ -91,7 +91,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 | 047 · Timed sanctions | Every sanction starts from a report, has a category, a message the player reads, and an end. The database is the authority: the message insert itself checks the mute, and the account load itself checks the ban. The live notice only makes the screen quick. |
 | 048 · Moderation evidence and retention | The table of question 6; the ban mark of question 5; what the export shows and hides; child safety reports can be held for the authorities. Amends ADRs 027 and 028. |
 | 049 · Accepting new terms | An account whose `terms_version` is not the current one plays as a guest until it accepts, the same path as an unfinished profile. The privacy policy is announced, not accepted. |
-| 050 · Question reports | A report about a question stores the question's id and a category, never an answer. The panel shows the id only, because the assessment is private (ADR 004). |
+| 050 · Question reports | A report about a question is sent over the WebSocket, only for a question the connection judged. It stores ids, variant, language, quiz digest, time, category and text, never an answer. The panel shows no question text, because the assessment is private (ADR 004). |
 
 ## Global Constraints
 
@@ -118,13 +118,13 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
   | File | M9 tasks |
   |---|---|
-  | `crates/shared/src/protocol.rs` | 9 |
+  | `crates/shared/src/protocol.rs` | 9, 23 |
   | `crates/shared/src/chat.rs` | 5 |
   | `crates/server/migrations/` | 4, 9, 13, 15, 17, 18, 23 |
   | `crates/server/src/{main,config,lib}.rs` | 4, 7, 18 |
   | `crates/server/src/chat.rs` | 5, 7, 18 |
   | `crates/server/src/safety.rs` | 9 |
-  | `crates/server/src/ws.rs` | 5, 6, 9, 19 |
+  | `crates/server/src/ws.rs` | 5, 6, 9, 19, 23 |
   | `crates/server/src/rooms.rs` | 5, 6, 15 |
   | `docs/legal/` | 7B, 18, 21A, 21B |
   | `crates/server/src/auth/{mod,routes,profile}.rs` | 6, 11, 13, 15, 17, 19 |
@@ -685,13 +685,13 @@ It names no button of the build mode, so the interface can rename them.
 
 ### Task 23: Question reports (server)
 
-**Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `privacy.rs`.
+**Not visual:** QA only. Starts after Tasks 18 and 22. **Conflict risk:** migration, `protocol.rs`, `ws.rs`, `privacy.rs`.
 
-**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `tests/it/question_reports.rs`; modify `routes.rs`, `privacy.rs`, `retention.rs`, `ws.rs`, `crates/shared/src/protocol.rs`.
+**Files:** create migration `NNNN_question_reports.sql`, `crates/server/src/moderation/questions.rs`, `crates/server/tests/it/question_reports.rs`, `crates/server/tests/logs/question_report_logs.rs`; modify `crates/server/src/{ws,study,boss,privacy,retention}.rs`, `crates/server/src/content/store.rs`, `crates/server/src/moderation/{mod,routes}.rs`, `crates/shared/src/{protocol,moderation}.rs` (the message, its reply and the panel shapes), `crates/server/tests/it/privacy.rs`, `crates/server/tests/logs/main.rs`, `docs/privacy/records.md`.
 
-**Behavior:** a WebSocket message with the fields of ADR 050, a category (`wrong_answer`, `unclear`, `typo`, `other`) and up to 300 characters. Accounts only; the server checks that this connection judged an answer to the question, and adds `variant`, `lang` and `quiz_digest`; one open report per account and question; 10 per hour, apart from player reports. `GET /mod/questions` groups them by master or boss, question and variant, with a count and the texts, without names; `POST /mod/questions/{id}/close`, where `{id}` is one report's id, closes every open report of its group. Own data: `ON DELETE CASCADE`, in the export, purged 90 days after closing, or a year after sending. The server never answers whether the reporter is right.
+**Behavior:** a WebSocket message with the fields of ADR 050, a category (`wrong_answer`, `unclear`, `typo`, `other`) and up to 300 characters. Accounts only; the server checks that this connection judged an answer to the question, and adds `variant`, `lang`, `quiz_digest` and `created_at`; `variant` and `lang` are recorded when the question is picked, and the digest is loaded with the catalog. The connection's list has one entry per place, source and question (a new judgement replaces it) and holds the last 50. A reply message says accepted or refused (names left to this task). The insert runs in the connection's loop, so it has a time limit. One open report per account, source and question, whatever the variant or language; 10 per hour, apart from player reports. `GET /mod/questions` groups them by source, question, variant and lang, with a count and the texts, without names, and lists each report's place, date and whether its digest is the one the server is serving; `POST /mod/questions/{id}/close`, where `{id}` is one report's id, closes every open report of its group. Own data: `ON DELETE CASCADE`, in the export, purged 90 days after closing, or a year after sending. The server never answers whether the reporter is right. The new table joins the records of Task 20 (`docs/privacy/records.md`); if Task 20 is not merged yet, Task 20 includes it.
 
-- [ ] **Step 1: Failing tests.** `question_not_answered_refused`, `one_open_report_per_question`, `limit_is_separate`, `answer_never_leaves_the_server`, `export_and_deletion_cover_it`.
+- [ ] **Step 1: Failing tests.** `question_not_answered_refused`, `one_open_report_per_question`, `limit_is_separate`, `answer_never_leaves_the_server`, `export_and_deletion_cover_it`, `new_answer_replaces_the_entry`, `no_text_or_id_in_logs`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `feat(server): question reports`
 
@@ -705,7 +705,7 @@ It names no button of the build mode, so the interface can rename them.
 
 **Files:** create `ui/moderation/questions.rs`; modify the lesson's question view (`ui/ide/judge.rs`), `ui/{review,battle}.rs`, the study and boss socket code, `api.rs` (panel), both `main.ftl`.
 
-**Behavior:** a small button **after** the answer, never before, so it cannot be used to stall a timed boss turn. It never pauses the lesson. Guests do not see it.
+**Behavior:** a small button **after** the answer, never before, so it cannot be used to stall a timed boss turn. It never pauses the lesson. Guests do not see it. It shows with the answer's result, where the client still holds the id: `QuizPlay.asked` in a chapter or review (`ChapterPlay` gives the place and master), and `BattlePlay.turn` and `boss` in a phase 2 result, also the last one of a fight, until "Continue". Nothing new has to be kept. No button on the ending screens or on attack results. The client shows the reply.
 
 - [ ] **Step 1: Failing tests:** `button_only_after_the_answer`, `hidden_for_guests`.
 - [ ] **Step 2: Implement.**
