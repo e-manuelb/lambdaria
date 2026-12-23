@@ -22,22 +22,23 @@ desc = "Ao achar uma repetição, só pule o início se ela está dentro da jane
 
 # O mapa que lembra
 
-- "Já vi?" é um conjunto; "quantas vezes?" é um mapa (HashMap em Java). Troco o laço de dentro por uma consulta O(1).
-- Anagramas: a chave são as 26 contagens de letras (em Java, numa String).
-- 26 contadores ganham do mapa se o alfabeto é pequeno; com Unicode, mapa.
+- "Já vi?" é um conjunto; "quantas vezes?" é um mapa de chave para contagem. Uma consulta O(1) troca o laço.
+- Anagramas: a chave é a contagem das 26 letras (no Java, em String, não int[]).
+- Alfabeto pequeno: um array de 26 contadores; Unicode: um mapa.
+- Java: compare Integer com equals, não ==.
 
 ## ideia.md
 
 ```md
 # O mapa que lembra
 - **"Já vi?"** é um conjunto: uma consulta O(1) no lugar do laço de dentro.
-- **"Quantas vezes?"** é um mapa de chave para contagem.
+- **"Quantas vezes?"** é um mapa de chave para contagem (Java: `merge`).
 - Uma contagem pode ser a chave: anagramas têm a mesma, então caem no mesmo grupo.
-- Alfabeto pequeno e conhecido? 26 contadores, ou 128 para **ASCII** (American Standard Code for Information Interchange, Código Padrão Americano para Troca de Informações).
+- Alfabeto pequeno e conhecido? `int[26]`, ou `int[128]` para **ASCII** (American Standard Code for Information Interchange, Código Padrão Americano para Troca de Informações).
 ```
 
 ```notes
-3 = "Em Java, a contagem é um objeto Integer: compare com equals. O == compara referência, reaproveitada só de -128 a 127."
+3 = "Java: == compara referências de Integer, reaproveitadas só de -128 a 127. Use equals."
 ```
 
 ```panel
@@ -46,9 +47,9 @@ title = "Como reconhecer o padrão"
 caption = "Este é o mapa do mestre: cada capítulo abre uma linha."
 header = ["O enunciado diz", "Pense em", "Por quê"]
 rows = [
-  ["já apareceu, duplicado, par que soma", "conjunto / mapa", "troca o laço interno por consulta O(1)"],
+  ["já apareceu, duplicado, par que soma", "HashSet / HashMap", "troca o laço interno por consulta O(1)"],
   ["agrupe, anagramas", "contagem como chave", "anagramas têm as mesmas contagens"],
-  ["subarray soma k, com negativos", "prefixo + mapa", "a janela quebra (cap. 2)"],
+  ["subarray soma k, com negativos", "prefixo + HashMap", "a janela quebra (cap. 2)"],
   ["ordenado, par ou trio que soma", "dois ponteiros", "a ordem diz quem anda (cap. 4)"],
   ["maior trecho tal que...", "janela variável", "encolher só ajuda (cap. 3)"],
   ["todo trecho de tamanho k", "janela fixa", "soma quem entra, subtrai quem sai"],
@@ -165,6 +166,47 @@ TypeError: lista não serve de chave
 16 = "A lista é mutável e não tem hash: como chave, levanta `TypeError` na hora."
 ```
 
+```go name=anagramas.go
+package main
+
+import "fmt"
+
+func agrupar(palavras []string) [][]string {
+	indice := map[[26]int]int{}
+	var grupos [][]string
+	for _, p := range palavras {
+		var cont [26]int
+		for _, c := range p {
+			cont[c-'a']++
+		}
+		pos, visto := indice[cont]
+		if !visto {
+			pos = len(grupos)
+			indice[cont] = pos
+			grupos = append(grupos, nil)
+		}
+		grupos[pos] = append(grupos[pos], p)
+	}
+	return grupos
+}
+
+func main() {
+	fmt.Println(agrupar([]string{"eat", "tea", "tan", "ate", "nat", "bat"}))
+	m := map[[2]int]string{{1, 0}: "a"}
+	fmt.Println(m[[2]int{1, 0}])
+}
+```
+
+```output
+[[eat tea ate] [tan nat] [bat]]
+a
+```
+
+```notes
+11 = "O índice é a conta: sem hash."
+27 = "`[2]int` vale como chave; um slice `[]int` não."
+```
+
 ```typescript name=anagramas.ts
 function agrupar(palavras: string[]): string[][] {
   const grupos = new Map<string, string[]>();
@@ -199,9 +241,9 @@ kind = "table"
 title = "Contar letras"
 header = ["Estrutura", "Quando", "Custo escondido"]
 rows = [
-  ["array de 26", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
-  ["array de 128", "ASCII", "igual, com mais espaço"],
-  ["mapa", "Unicode, qualquer chave", "hash e memória por entrada"],
+  ["`int[26]`", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
+  ["`int[128]`", "ASCII", "igual, com mais espaço"],
+  ["mapa hash", "Unicode, qualquer chave", "hash, nós no heap; no Java, boxing"],
 ]
 ```
 
@@ -214,7 +256,7 @@ rows = [
 - A soma de i..j é prefixo[j] − prefixo[i−1]: em cada posição pergunto ao mapa quantos prefixos anteriores valem prefixo − k.
 - O mapa começa com {0: 1} e eu consulto antes de registrar.
 - Com negativos a janela quebra, porque encolher pode aumentar a soma. Prefixo + mapa é O(n) e O(n) com qualquer sinal.
-- Com 10⁵ valores de até 10⁹, o prefixo não cabe num inteiro de 32 bits.
+- Com 10⁵ valores de até 10⁹, o prefixo estoura 32 bits: uso inteiro de 64 bits.
 
 ## ideia.md
 
@@ -383,6 +425,56 @@ janela:         2 trechos
 5 = "O `Counter` responde 0 para chave ausente; `{0: 1}` é o prefixo vazio."
 9 = "Consulte ANTES de registrar. O `int` do Python não estoura."
 18 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
+```
+
+```go name=soma_k.go
+package main
+
+import "fmt"
+
+func prefixo(a []int, k int) int {
+	vistos := map[int]int{0: 1} // prefixo vazio
+	p, total := 0, 0
+	for _, x := range a {
+		p += x
+		total += vistos[p-k]
+		vistos[p]++
+	}
+	return total
+}
+
+func janela(a []int, k int) int {
+	ini, soma, total := 0, 0, 0
+	for fim, x := range a {
+		soma += x
+		for soma > k && ini <= fim {
+			soma -= a[ini]
+			ini++
+		}
+		if soma == k && ini <= fim {
+			total++
+		}
+	}
+	return total
+}
+
+func main() {
+	golpes := []int{3, 4, -7, 1, 3, 3, 1, -4}
+	fmt.Printf("prefixo + mapa: %d trechos\n", prefixo(golpes, 7))
+	fmt.Printf("janela:         %d trechos\n", janela(golpes, 7))
+}
+```
+
+```output
+prefixo + mapa: 4 trechos
+janela:         2 trechos
+```
+
+```notes
+6 = "O prefixo vazio."
+9 = "Em 32 bits, `int` dá a volta: use `int64`."
+10 = "Buscar ANTES de registrar."
+20 = "A premissa: tirar do começo diminui a soma. O −7 quebra isso."
 ```
 
 ```typescript name=soma-k.ts
@@ -587,6 +679,49 @@ for s in ["abcabcbb", "abba", ""]:
 9 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
 ```
 
+```go name=sem_repetir.go
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+func maior(s string) (int, int) {
+	ultima := map[rune]int{}
+	ini, melhor, passos := 0, 0, 0
+	for fim, c := range []rune(s) {
+		if v, ok := ultima[c]; ok && v >= ini {
+			passos += v + 1 - ini
+			ini = v + 1
+		}
+		ultima[c] = fim
+		melhor = max(melhor, fim-ini+1)
+	}
+	return melhor, passos
+}
+
+func main() {
+	for _, s := range []string{"abcabcbb", "abba", ""} {
+		r, passos := maior(s)
+		n := utf8.RuneCountInString(s)
+		fmt.Printf("%q -> %d (n=%d, início andou %d)\n", s, r, n, passos)
+	}
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, início andou 7)
+"abba" -> 2 (n=4, início andou 2)
+"" -> 0 (n=0, início andou 0)
+```
+
+```notes
+11 = "`[]rune(s)` conta caracteres: `range` numa string dá posições em bytes."
+12 = "Uma repetição anterior à janela não move o início."
+17 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é o que deixa o laço O(n)."
+```
+
 ```typescript name=sem-repetir.ts
 function maior(s: string): [number, number] {
   const ultima = new Map<string, number>();
@@ -626,7 +761,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 kind = "text"
 title = "Espaço"
 lines = [
-  "O(min(n, alfabeto)). Se só minúsculas, um array de 26 últimas posições serve (cap. 1).",
+  "O(min(n, alfabeto)). Se só minúsculas, um `int[26]` de última posição serve (cap. 1).",
 ]
 ```
 
@@ -657,7 +792,7 @@ title = "Alternativas"
 caption = "A força bruta também é o oráculo para testar a otimizada com entradas aleatórias."
 header = ["Abordagem", "Tempo", "Espaço", "Prefira quando"]
 rows = [
-  ["Mapa / conjunto", "O(n) esperado", "O(n)", "padrão; entrada não ordenada"],
+  ["HashMap / HashSet", "O(n) esperado", "O(n)", "padrão; entrada não ordenada"],
   ["Ordenar + dois ponteiros", "O(n log n)", "O(1) extra", "memória apertada ou saída em ordem"],
   ["Vetor de contagem", "O(n)", "O(alfabeto)", "alfabeto pequeno e conhecido"],
   ["Força bruta", "O(n²)", "O(1)", "ponto de partida"],
@@ -856,6 +991,82 @@ print(tres_soma([0, 0, 0, 0]))
 29 = "Depois do acerto, os dois while passam por cima dos repetidos."
 ```
 
+```go name=tres_soma.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func doisOrdenados(a []int, alvo int) []int {
+	esq, dir := 0, len(a)-1
+	for esq < dir {
+		soma := a[esq] + a[dir]
+		if soma == alvo {
+			return []int{esq + 1, dir + 1}
+		}
+		if soma < alvo {
+			esq++
+		} else {
+			dir--
+		}
+	}
+	return nil
+}
+
+func tresSoma(nums []int) [][]int {
+	a := slices.Clone(nums) // preserva o original
+	slices.Sort(a)
+	var saida [][]int
+	for i := 0; i < len(a)-2; i++ {
+		if i > 0 && a[i] == a[i-1] {
+			continue
+		}
+		esq, dir := i+1, len(a)-1
+		for esq < dir {
+			s := a[i] + a[esq] + a[dir]
+			switch {
+			case s < 0:
+				esq++
+			case s > 0:
+				dir--
+			default:
+				saida = append(saida, []int{a[i], a[esq], a[dir]})
+				for esq < dir && a[esq] == a[esq+1] {
+					esq++
+				}
+				for esq < dir && a[dir] == a[dir-1] {
+					dir--
+				}
+				esq++
+				dir--
+			}
+		}
+	}
+	return saida
+}
+
+func main() {
+	fmt.Println(doisOrdenados([]int{2, 7, 11, 15}, 9))
+	fmt.Println(tresSoma([]int{-1, 0, 1, 2, -1, -4}))
+	fmt.Println(tresSoma([]int{0, 0, 0, 0}))
+}
+```
+
+```output
+[1 2]
+[[-1 -1 2] [-1 0 1]]
+[[0 0 0]]
+```
+
+```notes
+16 = "Cada passo descarta um índice para sempre."
+25 = "Clone primeiro: `slices.Sort` ordena no próprio lugar, e um slice divide o array com quem chamou."
+29 = "Mesmo primeiro número, mesmos trios."
+42 = "Depois de um acerto, os dois laços pulam os repetidos."
+```
+
 ```typescript name=tres-soma.ts
 function doisOrdenado(a: number[], alvo: number): number[] {
   let esq = 0;
@@ -912,8 +1123,8 @@ console.log(tresSoma([0, 0, 0, 0]));
 
 # Mais fundo: o que o entrevistador cava
 
-- Maior trecho com soma k: o mapa guarda a primeira posição, sem sobrescrever, e começa em {0: -1}.
-- Soma divisível por k: conto restos mantidos não negativos, porque em várias linguagens o % segue o sinal do dividendo.
+- Maior trecho com soma k: o mapa guarda a primeira posição (no Java, putIfAbsent) e começa em {0: -1}.
+- Soma divisível por k: conto restos e os mantenho não negativos, porque em várias linguagens (Java, Go) -3 % 5 dá -3.
 - O 3Sum não tem algoritmo prático abaixo de O(n²): otimizo com cortes.
 
 ## ideia.md
@@ -921,8 +1132,8 @@ console.log(tresSoma([0, 0, 0, 0]));
 ```md
 # Variações do prefixo
 - **"Quantos"**: o mapa conta. **"Maior"**: guarda a primeira posição e mede `i − p`.
-- **"Divisível por k"**: a chave é o resto do prefixo, sempre não negativo.
-- Anagramas numa janela fixa: um array de 26 com o que falta e um contador de letras que não batem, O(1) por passo.
+- **"Divisível por k"**: a chave é o resto do prefixo, mantido não negativo (no Java, `Math.floorMod`).
+- Anagramas numa janela fixa: um `int[26]` de falta e um contador de letras que não batem, O(1) por passo.
 - 3Sum fica em O(n²): pela **conjectura do 3SUM**, não há algoritmo prático abaixo disso. Otimizo com cortes: pulo repetidos e paro quando `a[i] > 0`.
 ```
 
@@ -995,7 +1206,7 @@ floorMod: 7
 
 ```notes
 6 = "O prefixo vazio fica \"antes\" do índice 0."
-24 = "Em Java, o % segue o sinal do dividendo, ao contrário do floorMod: -3 % 5 dá -3, não 2. Vira outra chave: 4 em vez de 7."
+24 = "Em Java, % segue o sinal do dividendo: -3 % 5 dá -3, não 2. O resto negativo vira outra chave: 4 em vez de 7."
 ```
 
 ```rust name=variacoes.rs
@@ -1089,6 +1300,61 @@ math.fmod: 4
 6 = "O prefixo vazio fica \"antes\" do índice 0."
 12 = "O `setdefault` só grava se a chave é nova: a primeira posição vale."
 20 = "O `%` do Python segue o divisor: -3 % 5 dá 2. O `math.fmod` segue o dividendo, como o `%` do Java: conta 4, não 7."
+```
+
+```go name=variacoes.go
+package main
+
+import "fmt"
+
+func maiorTrecho(nums []int, k int) int {
+	primeira := map[int]int{0: -1}
+	p, melhor := 0, 0
+	for i, x := range nums {
+		p += x
+		if ini, ok := primeira[p-k]; ok {
+			melhor = max(melhor, i-ini)
+		}
+		if _, ok := primeira[p]; !ok {
+			primeira[p] = i
+		}
+	}
+	return melhor
+}
+
+func divisiveis(nums []int, k int, ajustar bool) int {
+	restos := map[int]int{0: 1}
+	p, total := 0, 0
+	for _, x := range nums {
+		p = (p + x) % k
+		if ajustar && p < 0 {
+			p += k
+		}
+		total += restos[p]
+		restos[p]++
+	}
+	return total
+}
+
+func main() {
+	nums := []int{1, -1, 5, -2, 3}
+	fmt.Println("maior:", maiorTrecho(nums, 3))
+	a := []int{4, 5, 0, -2, -3, 1}
+	fmt.Println("ajustado:", divisiveis(a, 5, true))
+	fmt.Println("%:       ", divisiveis(a, 5, false))
+}
+```
+
+```output
+maior: 4
+ajustado: 7
+%:        4
+```
+
+```notes
+6 = "O prefixo vazio fica \"antes\" do índice 0."
+13 = "Grava só se a chave é nova: a primeira posição vence."
+24 = "`%` segue o sinal do dividendo: -3 % 5 dá -3. Sem o ajuste, vira outra chave: 4 em vez de 7."
 ```
 
 ```typescript name=variacoes.ts

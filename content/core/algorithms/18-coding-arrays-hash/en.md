@@ -22,22 +22,23 @@ desc = "When you find a repeat, only jump the start if it is inside the current 
 
 # The map that remembers
 
-- "Seen it?" is a set; "how many times?" is a map (HashMap in Java). I swap the inner loop for an O(1) lookup.
-- Anagrams: the key is the 26 letter counts (a String in Java).
-- 26 counters beat a map for a small alphabet; with Unicode, a map.
+- "Seen it?" is a set; "how many times?" is a map from key to count. An O(1) lookup replaces the loop.
+- Anagrams: the key is the count of the 26 letters (in Java, as a String, not int[]).
+- Small alphabet: an array of 26 counters; Unicode: a map.
+- Java: compare Integer counts with equals, not ==.
 
 ## ideia.md
 
 ```md
 # The map that remembers
 - **"Seen it?"** is a set: one O(1) lookup in place of the inner loop.
-- **"How many times?"** is a map from key to count.
+- **"How many times?"** is a map from key to count (Java: `merge`).
 - A count can be the key: anagrams share it, so they group together.
-- Small, known alphabet? 26 counters, or 128 for **ASCII** (American Standard Code for Information Interchange).
+- Small, known alphabet? `int[26]`, or `int[128]` for **ASCII** (American Standard Code for Information Interchange).
 ```
 
 ```notes
-3 = "In Java, the count is an Integer object: compare with equals. == compares references, reused only from -128 to 127."
+3 = "Java: == compares Integer references, reused only from -128 to 127. Use equals."
 ```
 
 ```panel
@@ -46,9 +47,9 @@ title = "How to recognize the pattern"
 caption = "This is the master's map: each chapter opens one row."
 header = ["The problem says", "Think", "Why"]
 rows = [
-  ["already seen, duplicate, pair that sums", "set / map", "swaps the inner loop for an O(1) lookup"],
+  ["already seen, duplicate, pair that sums", "HashSet / HashMap", "swaps the inner loop for an O(1) lookup"],
   ["group, anagrams", "count as key", "anagrams have the same counts"],
-  ["subarray sum k, with negatives", "prefix + map", "the window breaks (ch. 2)"],
+  ["subarray sum k, with negatives", "prefix + HashMap", "the window breaks (ch. 2)"],
   ["sorted, pair or triple that sums", "two pointers", "the order says who moves (ch. 4)"],
   ["longest subarray such that...", "variable window", "shrinking helps (ch. 3)"],
   ["every subarray of size k", "fixed window", "add who enters, subtract who leaves"],
@@ -165,6 +166,47 @@ TypeError: a list cannot be a key
 16 = "A list is mutable and has no hash: as a key it raises `TypeError` right away."
 ```
 
+```go name=anagrams.go
+package main
+
+import "fmt"
+
+func group(words []string) [][]string {
+	index := map[[26]int]int{}
+	var groups [][]string
+	for _, w := range words {
+		var counts [26]int
+		for _, c := range w {
+			counts[c-'a']++
+		}
+		at, seen := index[counts]
+		if !seen {
+			at = len(groups)
+			index[counts] = at
+			groups = append(groups, nil)
+		}
+		groups[at] = append(groups[at], w)
+	}
+	return groups
+}
+
+func main() {
+	fmt.Println(group([]string{"eat", "tea", "tan", "ate", "nat", "bat"}))
+	m := map[[2]int]string{{1, 0}: "a"}
+	fmt.Println(m[[2]int{1, 0}])
+}
+```
+
+```output
+[[eat tea ate] [tan nat] [bat]]
+a
+```
+
+```notes
+11 = "The index is the count: no hash."
+27 = "`[2]int` is a valid key; a slice `[]int` is not."
+```
+
 ```typescript name=anagrams.ts
 function group(words: string[]): string[][] {
   const groups = new Map<string, string[]>();
@@ -199,9 +241,9 @@ kind = "table"
 title = "Counting letters"
 header = ["Structure", "When", "Hidden cost"]
 rows = [
-  ["array of 26", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
-  ["array of 128", "ASCII", "same, with more space"],
-  ["map", "Unicode, any key", "hashing and memory for each entry"],
+  ["`int[26]`", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
+  ["`int[128]`", "ASCII", "same, with more space"],
+  ["hash map", "Unicode, any key", "hash, heap nodes; Java boxes too"],
 ]
 ```
 
@@ -214,7 +256,7 @@ rows = [
 - The sum of i..j is prefix[j] − prefix[i−1]: at each position I ask the map how many earlier prefixes equal prefix − k.
 - The map starts with {0: 1} and I look up before I record.
 - With negatives the window breaks, because shrinking can increase the sum. Prefix + map is O(n) in time and O(n) in memory with any sign.
-- With 10⁵ values of up to 10⁹, the prefix does not fit in a 32-bit integer.
+- With 10⁵ values of up to 10⁹, the prefix overflows 32 bits: I use a 64-bit integer.
 
 ## ideia.md
 
@@ -383,6 +425,56 @@ window:       2 subarrays
 5 = "`Counter` answers 0 for a missing key; `{0: 1}` is the empty prefix."
 9 = "Look up BEFORE recording. Python's `int` does not overflow."
 18 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
+```go name=subarray_sum.go
+package main
+
+import "fmt"
+
+func prefix(a []int, k int) int {
+	seen := map[int]int{0: 1} // empty prefix
+	p, total := 0, 0
+	for _, x := range a {
+		p += x
+		total += seen[p-k]
+		seen[p]++
+	}
+	return total
+}
+
+func window(a []int, k int) int {
+	start, sum, total := 0, 0, 0
+	for end, x := range a {
+		sum += x
+		for sum > k && start <= end {
+			sum -= a[start]
+			start++
+		}
+		if sum == k && start <= end {
+			total++
+		}
+	}
+	return total
+}
+
+func main() {
+	hits := []int{3, 4, -7, 1, 3, 3, 1, -4}
+	fmt.Printf("prefix + map: %d subarrays\n", prefix(hits, 7))
+	fmt.Printf("window:       %d subarrays\n", window(hits, 7))
+}
+```
+
+```output
+prefix + map: 4 subarrays
+window:       2 subarrays
+```
+
+```notes
+6 = "The empty prefix."
+9 = "On 32-bit machines `int` wraps: use `int64`."
+10 = "Look up BEFORE recording."
+20 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
 
 ```typescript name=subarray-sum.ts
@@ -587,6 +679,49 @@ for s in ["abcabcbb", "abba", ""]:
 9 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
+```go name=no_repeats.go
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+func longest(s string) (int, int) {
+	last := map[rune]int{}
+	start, best, steps := 0, 0, 0
+	for end, c := range []rune(s) {
+		if v, ok := last[c]; ok && v >= start {
+			steps += v + 1 - start
+			start = v + 1
+		}
+		last[c] = end
+		best = max(best, end-start+1)
+	}
+	return best, steps
+}
+
+func main() {
+	for _, s := range []string{"abcabcbb", "abba", ""} {
+		r, steps := longest(s)
+		n := utf8.RuneCountInString(s)
+		fmt.Printf("%q -> %d (n=%d, start moved %d)\n", s, r, n, steps)
+	}
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+11 = "`[]rune(s)` counts characters: `range` on a string yields byte positions."
+12 = "A repeat from before the window does not move the start."
+17 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
 ```typescript name=no-repeats.ts
 function longest(s: string): [number, number] {
   const last = new Map<string, number>();
@@ -626,7 +761,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 kind = "text"
 title = "Space"
 lines = [
-  "O(min(n, alphabet)). With lowercase only, an array of 26 last positions works (ch. 1).",
+  "O(min(n, alphabet)). With lowercase only, an `int[26]` of last positions works (ch. 1).",
 ]
 ```
 
@@ -657,7 +792,7 @@ title = "Alternatives"
 caption = "Brute force is also the oracle for testing the optimized one with random inputs."
 header = ["Approach", "Time", "Space", "Prefer when"]
 rows = [
-  ["Map / set", "O(n) expected", "O(n)", "default; unsorted input"],
+  ["HashMap / HashSet", "O(n) expected", "O(n)", "default; unsorted input"],
   ["Sort + two pointers", "O(n log n)", "O(1) extra", "tight memory or output in order"],
   ["Count vector", "O(n)", "O(alphabet)", "small, known alphabet"],
   ["Brute force", "O(n²)", "O(1)", "starting point"],
@@ -856,6 +991,82 @@ print(three_sum([0, 0, 0, 0]))
 29 = "After a hit, the two whiles skip over the repeats."
 ```
 
+```go name=three_sum.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func twoSorted(a []int, target int) []int {
+	left, right := 0, len(a)-1
+	for left < right {
+		sum := a[left] + a[right]
+		if sum == target {
+			return []int{left + 1, right + 1}
+		}
+		if sum < target {
+			left++
+		} else {
+			right--
+		}
+	}
+	return nil
+}
+
+func threeSum(nums []int) [][]int {
+	a := slices.Clone(nums) // keeps the original
+	slices.Sort(a)
+	var out [][]int
+	for i := 0; i < len(a)-2; i++ {
+		if i > 0 && a[i] == a[i-1] {
+			continue
+		}
+		left, right := i+1, len(a)-1
+		for left < right {
+			s := a[i] + a[left] + a[right]
+			switch {
+			case s < 0:
+				left++
+			case s > 0:
+				right--
+			default:
+				out = append(out, []int{a[i], a[left], a[right]})
+				for left < right && a[left] == a[left+1] {
+					left++
+				}
+				for left < right && a[right] == a[right-1] {
+					right--
+				}
+				left++
+				right--
+			}
+		}
+	}
+	return out
+}
+
+func main() {
+	fmt.Println(twoSorted([]int{2, 7, 11, 15}, 9))
+	fmt.Println(threeSum([]int{-1, 0, 1, 2, -1, -4}))
+	fmt.Println(threeSum([]int{0, 0, 0, 0}))
+}
+```
+
+```output
+[1 2]
+[[-1 -1 2] [-1 0 1]]
+[[0 0 0]]
+```
+
+```notes
+16 = "Each step discards an index for good."
+25 = "Clone first: `slices.Sort` sorts in place, and a slice shares the caller's array."
+29 = "Same first number, same triples."
+42 = "After a hit, the two loops skip over the repeats."
+```
+
 ```typescript name=three-sum.ts
 function twoSorted(a: number[], target: number): number[] {
   let left = 0;
@@ -912,8 +1123,8 @@ console.log(threeSum([0, 0, 0, 0]));
 
 # Going deeper: what the interviewer digs into
 
-- Longest subarray with sum k: the map keeps the first position, never overwritten, and starts at {0: -1}.
-- Sum divisible by k: I count remainders kept non-negative, because in several languages % follows the sign of the dividend.
+- Longest subarray with sum k: the map keeps the first position (in Java, putIfAbsent) and starts at {0: -1}.
+- Sum divisible by k: I count remainders and keep them non-negative, because in many languages (Java, Go) -3 % 5 is -3.
 - 3Sum has no practical algorithm below O(n²): I optimize with cuts.
 
 ## ideia.md
@@ -921,8 +1132,8 @@ console.log(threeSum([0, 0, 0, 0]));
 ```md
 # Prefix variations
 - **"How many"**: the map counts. **"Longest"**: keep the first position and measure `i − p`.
-- **"Divisible by k"**: the key is the prefix's remainder, always non-negative.
-- Anagrams in a fixed window: an array of 26 with what is missing and a counter of letters that don't match, O(1) per step.
+- **"Divisible by k"**: the key is the prefix's remainder, kept non-negative (in Java, `Math.floorMod`).
+- Anagrams in a fixed window: an `int[26]` of what is missing and a counter of letters that don't match, O(1) per step.
 - 3Sum stays at O(n²): by the **3SUM conjecture**, there is no practical algorithm below that. I optimize with cuts: skip repeats and stop when `a[i] > 0`.
 ```
 
@@ -995,7 +1206,7 @@ floorMod: 7
 
 ```notes
 6 = "The empty prefix sits \"before\" index 0."
-24 = "In Java, % follows the dividend's sign, unlike floorMod: -3 % 5 gives -3, not 2. That becomes another key: 4 instead of 7."
+24 = "In Java, % follows the sign of the dividend: -3 % 5 gives -3, not 2. The negative remainder becomes another key: 4 instead of 7."
 ```
 
 ```rust name=variations.rs
@@ -1089,6 +1300,61 @@ math.fmod: 4
 6 = "The empty prefix sits \"before\" index 0."
 12 = "`setdefault` writes only if the key is new: the first position wins."
 20 = "Python's `%` follows the divisor: -3 % 5 is 2. `math.fmod` follows the dividend, like Java's `%`: it counts 4, not 7."
+```
+
+```go name=variations.go
+package main
+
+import "fmt"
+
+func longestSubarray(nums []int, k int) int {
+	first := map[int]int{0: -1}
+	p, best := 0, 0
+	for i, x := range nums {
+		p += x
+		if start, ok := first[p-k]; ok {
+			best = max(best, i-start)
+		}
+		if _, ok := first[p]; !ok {
+			first[p] = i
+		}
+	}
+	return best
+}
+
+func divisible(nums []int, k int, fix bool) int {
+	remainders := map[int]int{0: 1}
+	p, total := 0, 0
+	for _, x := range nums {
+		p = (p + x) % k
+		if fix && p < 0 {
+			p += k
+		}
+		total += remainders[p]
+		remainders[p]++
+	}
+	return total
+}
+
+func main() {
+	nums := []int{1, -1, 5, -2, 3}
+	fmt.Println("longest:", longestSubarray(nums, 3))
+	a := []int{4, 5, 0, -2, -3, 1}
+	fmt.Println("adjusted:", divisible(a, 5, true))
+	fmt.Println("%:       ", divisible(a, 5, false))
+}
+```
+
+```output
+longest: 4
+adjusted: 7
+%:        4
+```
+
+```notes
+6 = "The empty prefix sits \"before\" index 0."
+13 = "Writes only if the key is new: the first position wins."
+24 = "`%` follows the dividend's sign: -3 % 5 is -3. Unadjusted, it becomes another key: 4 instead of 7."
 ```
 
 ```typescript name=variations.ts

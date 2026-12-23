@@ -176,6 +176,48 @@ operações de pilha: 14 (n = 8, máx. 2n = 16)
 11 = "Por isso a pilha guarda o índice: a resposta é uma distância."
 ```
 
+```go name=temperaturas.go
+package main
+
+import "fmt"
+
+var ops int // pushes + pops
+
+// dias ate esquentar: a pilha guarda quem espera
+func esperarMaisQuente(t []int) []int {
+	resposta := make([]int, len(t))
+	var pilha []int
+	for i, hoje := range t {
+		for len(pilha) > 0 && t[pilha[len(pilha)-1]] < hoje {
+			j := pilha[len(pilha)-1]
+			pilha = pilha[:len(pilha)-1]
+			resposta[j] = i - j
+			ops++
+		}
+		pilha = append(pilha, i)
+		ops++
+	}
+	return resposta
+}
+
+func main() {
+	t := []int{73, 74, 75, 71, 69, 72, 76, 73}
+	fmt.Println(esperarMaisQuente(t))
+	fmt.Printf("operacoes na pilha: %d (n = %d, max 2n = %d)\n",
+		ops, len(t), 2*len(t))
+}
+```
+
+```output
+[1 1 4 2 1 1 0 0]
+operacoes na pilha: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+13 = "Por isso a pilha guarda o índice: a resposta é uma distância."
+14 = "Um slice é a pilha: `append` empilha, cortar o fim desempilha."
+```
+
 ```typescript name=temperaturas.ts
 let ops = 0; // pushes + pops
 
@@ -366,6 +408,52 @@ print(maior_retangulo([3, 3, 3]))
 8 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
 ```
 
+```go name=histograma.go
+package main
+
+import "fmt"
+
+func maiorRetangulo(h []int) int {
+	var pilha []int
+	melhor := 0
+	for i := 0; i <= len(h); i++ {
+		// i == n conta como altura 0: esvazia a pilha
+		atual := 0
+		if i < len(h) {
+			atual = h[i]
+		}
+		for len(pilha) > 0 && h[pilha[len(pilha)-1]] >= atual {
+			altura := h[pilha[len(pilha)-1]]
+			pilha = pilha[:len(pilha)-1]
+			esq := -1
+			if len(pilha) > 0 {
+				esq = pilha[len(pilha)-1]
+			}
+			melhor = max(melhor, altura*(i-esq-1))
+		}
+		pilha = append(pilha, i)
+	}
+	return melhor
+}
+
+func main() {
+	fmt.Println(maiorRetangulo([]int{2, 1, 5, 6, 2, 3}))
+	fmt.Println(maiorRetangulo([]int{2, 4}))
+	fmt.Println(maiorRetangulo([]int{3, 3, 3}))
+}
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+9 = "i == n conta como altura 0: derruba quem sobrou."
+19 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
+```
+
 ```typescript name=histograma.ts
 function maiorRetangulo(h: number[]): number {
   const pilha: number[] = [];
@@ -407,7 +495,7 @@ console.log(maiorRetangulo([3, 3, 3]));
 
 - Ordenado pelo início, um intervalo só pode sobrepor o último bloco da saída.
 - Sobrepõe se atual.inicio <= ultimo.fim, e o fim vira o max dos dois: ordenar pelo início não ordena os fins.
-- Custo O(n log n) pela ordenação. Ordeno uma cópia (em Java, com comparingInt, porque a subtração estoura) e pergunto se encostar junta.
+- Custo O(n log n) pela ordenação. No Java, uso comparingInt (a subtração de int estoura). Ordeno uma cópia e pergunto se encostar junta.
 
 ## ideia.md
 
@@ -560,6 +648,54 @@ entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 5 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
 ```
 
+```go name=manutencao.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+// faixas [inicio, fim]
+func mesclar(intervalos [][2]int) [][2]int {
+	a := slices.Clone(intervalos)
+	slices.SortFunc(a, func(x, y [2]int) int {
+		return cmp.Compare(x[0], y[0])
+	})
+	var saida [][2]int
+	for _, iv := range a {
+		if n := len(saida); n > 0 && iv[0] <= saida[n-1][1] {
+			saida[n-1][1] = max(saida[n-1][1], iv[1])
+		} else {
+			saida = append(saida, iv)
+		}
+	}
+	return saida
+}
+
+func main() {
+	entrada := [][2]int{{8, 10}, {1, 3}, {2, 6}, {15, 18}, {17, 20}}
+	fmt.Println(mesclar(entrada))
+	fmt.Println("encostando", mesclar([][2]int{{1, 4}, {4, 5}}))
+	fmt.Println("contido", mesclar([][2]int{{1, 10}, {2, 3}}))
+	fmt.Println("entrada:", entrada)
+}
+```
+
+```output
+[[1 6] [8 10] [15 20]]
+encostando [[1 5]]
+contido [[1 10]]
+entrada: [[8 10] [1 3] [2 6] [15 18] [17 20]]
+```
+
+```notes
+11 = "`slices.SortFunc` ordena no próprio slice e mudaria o de quem chamou. Ordene uma cópia."
+13 = "`cmp.Compare` compara sem subtrair, então valores grandes de sinais opostos não dão a volta."
+17 = "<= junta os que encostam; com < ficam separados: é decisão de negócio, pergunte."
+```
+
 ```typescript name=manutencao.ts
 type Faixa = [inicio: number, fim: number];
 
@@ -613,7 +749,7 @@ items = [
 # Quantas salas ao mesmo tempo
 
 - "Quantos ao mesmo tempo" é o pico de sobreposição: ordeno por início e guardo num min-heap o fim de cada sala ocupada.
-- Se o menor fim é <= o início da reunião, a sala vagou: tiro. O fim atual entra. O tamanho do heap é a resposta: O(n log n).
+- Se o menor fim é <= o início da reunião, a sala vagou: tire esse fim. Sempre coloque o fim atual. O tamanho do heap é a resposta: O(n log n).
 - O heap só responde "qual é o menor fim?": dois arrays ordenados ou eventos +1/-1 servem igual.
 - Em produção, checar e depois gravar corre entre pedidos: a regra mora no banco.
 
@@ -802,6 +938,86 @@ duas listas: 2
 9 = "A sala que vaga primeiro já vagou: reaproveite."
 ```
 
+```go name=tatames.go
+package main
+
+import (
+	"cmp"
+	"container/heap"
+	"fmt"
+	"slices"
+	"sort"
+)
+
+type heapDeFins struct{ sort.IntSlice } // Len, Less, Swap
+
+func (h *heapDeFins) Push(x any) {
+	h.IntSlice = append(h.IntSlice, x.(int))
+}
+
+func (h *heapDeFins) Pop() any {
+	n := len(h.IntSlice) - 1
+	x := h.IntSlice[n]
+	h.IntSlice = h.IntSlice[:n]
+	return x
+}
+
+// heap com o fim de cada aula em andamento
+func tatames(aulas [][2]int) int {
+	a := slices.Clone(aulas)
+	slices.SortFunc(a, func(x, y [2]int) int {
+		return cmp.Compare(x[0], y[0])
+	})
+	fins := &heapDeFins{}
+	for _, x := range a {
+		if fins.Len() > 0 && fins.IntSlice[0] <= x[0] {
+			heap.Pop(fins) // quem libera primeiro ja liberou
+		}
+		heap.Push(fins, x[1])
+	}
+	return fins.Len()
+}
+
+// sem heap: inicios e fins em slices ordenados
+func minSalasDoisSlices(iv [][2]int) int {
+	var inicios, fins []int
+	for _, x := range iv {
+		inicios = append(inicios, x[0])
+		fins = append(fins, x[1])
+	}
+	slices.Sort(inicios)
+	slices.Sort(fins)
+	salas, j := 0, 0
+	for _, s := range inicios {
+		if s >= fins[j] {
+			j++
+		} else {
+			salas++
+		}
+	}
+	return salas
+}
+
+func main() {
+	aulas := [][2]int{{0, 30}, {5, 10}, {15, 20}, {10, 15}}
+	fmt.Println("tatames:", tatames(aulas))
+	fmt.Println("encostando:", tatames([][2]int{{1, 5}, {5, 9}}))
+	fmt.Println("dois slices:", minSalasDoisSlices(aulas))
+}
+```
+
+```output
+tatames: 2
+encostando: 1
+dois slices: 2
+```
+
+```notes
+11 = "`container/heap` pede cinco métodos; no índice 0 fica o menor."
+33 = "A sala que libera primeiro já liberou: reaproveite."
+51 = "Não importa qual reunião terminou."
+```
+
 ```typescript name=tatames.ts
 // heap de minimo: JavaScript nao tem um pronto
 function inserir(h: number[], v: number): void {
@@ -876,7 +1092,7 @@ dois arrays: 2
 
 - Circular: 2n voltas com i % n, e só a 1ª empilha. Com <= no while, um igual também responde.
 - Em fluxo, cada item da pilha leva (preço, span). Para devolver qual sala, dois heaps.
-- Reservas o dia todo: um mapa ordenado por sala, olhando o vizinho de antes e o de depois. Só o banco impede a corrida.
+- Reservas o dia todo: um mapa ordenado por sala (no Java, TreeMap). Só o banco impede a corrida.
 
 ## Span.java
 
@@ -1039,6 +1255,67 @@ circular: [2, -1, 2]
 21 = "Os dias que ele cobria também são cobertos pelo novo."
 ```
 
+```go name=span.go
+package main
+
+import "fmt"
+
+func proximoMaiorCircular(nums []int) []int {
+	n := len(nums)
+	resposta := make([]int, n)
+	for i := range resposta {
+		resposta[i] = -1
+	}
+	var pilha []int
+	for i := range 2 * n {
+		v := nums[i%n]
+		for len(pilha) > 0 && nums[pilha[len(pilha)-1]] < v {
+			resposta[pilha[len(pilha)-1]] = v
+			pilha = pilha[:len(pilha)-1]
+		}
+		if i < n {
+			pilha = append(pilha, i)
+		}
+	}
+	return resposta
+}
+
+type dia struct{ preco, vao int }
+
+type Vao struct{ pilha []dia }
+
+func (s *Vao) Proximo(preco int) int {
+	vao := 1
+	for len(s.pilha) > 0 && s.pilha[len(s.pilha)-1].preco <= preco {
+		vao += s.pilha[len(s.pilha)-1].vao
+		s.pilha = s.pilha[:len(s.pilha)-1]
+	}
+	s.pilha = append(s.pilha, dia{preco, vao})
+	return vao
+}
+
+func main() {
+	var s Vao
+	fmt.Print("vaos:")
+	for _, p := range []int{100, 80, 60, 70, 60, 75, 85} {
+		fmt.Print(" ", s.Proximo(p))
+	}
+	fmt.Println()
+	fmt.Println("circular:", proximoMaiorCircular([]int{1, 2, 1}))
+}
+```
+
+```output
+vaos: 1 1 1 2 1 4 6
+circular: [2 -1 2]
+```
+
+```notes
+18 = "Só a 1ª volta empilha: cada índice ainda entra uma vez."
+31 = "Aqui <= é de propósito: o vão conta os dias menores OU IGUAIS."
+32 = "Os dias que ele cobria também ficam cobertos pelo novo."
+```
+
 ```typescript name=span.ts
 function proximoMaiorCircular(nums: number[]): number[] {
   const n = nums.length;
@@ -1093,7 +1370,7 @@ circular: [ 2, -1, 2 ]
 - **< ou <=:** a única linha que decide os repetidos.
 - **Fluxo:** a pilha guarda (preço, span). Quem sai soma o span ao novo.
 - **Qual sala:** dois heaps, livres por número e ocupadas por (fim, número).
-- **Reservas:** mapa ordenado por sala, vizinhos em O(log n).
+- **Reservas:** por sala, em ordem de início; vizinhos achados em O(log n).
 ```
 
 ```panel
@@ -1103,8 +1380,8 @@ header = ["Ele pergunta", "Você responde"]
 rows = [
   ["Dá para fazer sem heap?", "Inícios e fins em dois arrays ordenados e dois ponteiros."],
   ["Qual sala cada reunião recebe?", "Dois heaps: livres por número, ocupadas por (fim, número)."],
-  ["E num sistema de reservas?", "Mapa ordenado por sala, olhando o vizinho de antes e o de depois, e a regra no banco."],
-  ["E o merge em fluxo?", "Mapa ordenado por início: acha os vizinhos de antes e de depois, juntando só os vizinhos afetados."],
+  ["E num sistema de reservas?", "Em cada sala, olhe os vizinhos em ordem de início; a regra fica no banco."],
+  ["E o merge em fluxo?", "Blocos em ordem de início (no Java, um TreeMap); junte só os vizinhos afetados."],
 ]
 ```
 
@@ -1150,11 +1427,6 @@ public class Agenda {
 reservou 10-11
 conflito 10:30-11:30
 reservou 11-12
-```
-
-```notes
-8 = "floorEntry dá o vizinho de antes (floorKey, só a chave): O(log n) num TreeMap."
-11 = "ceilingEntry dá o vizinho de depois (ceilingKey, só a chave)."
 ```
 
 ```rust name=agenda.rs
@@ -1235,6 +1507,61 @@ reservou 11-12
 6 = "O `bisect_left` acha onde o novo início entra, por busca binária. Só os dois vizinhos podem colidir."
 ```
 
+```go name=agenda.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type reserva struct{ inicio, fim int } // minutos
+
+// uma sala: reservas em ordem de inicio
+func reservar(sala []reserva, inicio, fim int) ([]reserva, bool) {
+	i, _ := slices.BinarySearchFunc(sala, inicio,
+		func(b reserva, t int) int { return cmp.Compare(b.inicio, t) })
+	if i > 0 && sala[i-1].fim > inicio {
+		return sala, false
+	}
+	if i < len(sala) && sala[i].inicio < fim {
+		return sala, false
+	}
+	return slices.Insert(sala, i, reserva{inicio, fim}), true
+}
+
+func hm(m int) string {
+	if m%60 == 0 {
+		return fmt.Sprint(m / 60)
+	}
+	return fmt.Sprintf("%d:%d", m/60, m%60)
+}
+
+func main() {
+	var sala []reserva
+	for _, p := range [][2]int{{600, 660}, {630, 690}, {660, 720}} {
+		var ok bool
+		sala, ok = reservar(sala, p[0], p[1])
+		palavra := "conflito"
+		if ok {
+			palavra = "reservado"
+		}
+		fmt.Printf("%s %s-%s\n", palavra, hm(p[0]), hm(p[1]))
+	}
+}
+```
+
+```output
+reservado 10-11
+conflito 10:30-11:30
+reservado 11-12
+```
+
+```notes
+13 = "`slices.BinarySearchFunc` acha onde o novo início entra. Só os dois vizinhos podem colidir."
+```
+
 ```typescript name=agenda.ts
 type Reserva = [inicio: number, fim: number]; // em minutos
 
@@ -1279,7 +1606,7 @@ reservou 11-12
 ```panel
 kind = "text"
 title = "A regra no banco, em SQL (Structured Query Language, Linguagem de Consulta Estruturada)"
-caption = "A busca ordenada acha o conflito em O(log n); só o banco o impede com dois pods ao mesmo tempo. O GiST (Generalized Search Tree, Árvore de Busca Generalizada) é o índice que entende sobreposição."
+caption = "Uma busca ordenada acha o conflito em O(log n); só o banco o impede com dois pods ao mesmo tempo. O GiST (Generalized Search Tree, Árvore de Busca Generalizada) é o índice que entende sobreposição."
 lines = [
   "`CREATE EXTENSION IF NOT EXISTS btree_gist;`",
   "`CREATE TABLE reserva (`",

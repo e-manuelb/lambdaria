@@ -40,6 +40,11 @@ track = "js-ts"
 name = "temperaturas.ts"
 command = "node temperaturas.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "temperaturas.go"
+command = "go run temperaturas.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -74,6 +79,11 @@ command = "python3 histograma.py"
 track = "js-ts"
 name = "histograma.ts"
 command = "node histograma.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "histograma.go"
+command = "go run histograma.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -116,6 +126,11 @@ track = "js-ts"
 name = "manutencao.ts"
 command = "node manutencao.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "manutencao.go"
+command = "go run manutencao.go"
+
 [[chapters]]
 index = 4
 
@@ -144,6 +159,11 @@ command = "python3 tatames.py"
 track = "js-ts"
 name = "tatames.ts"
 command = "node tatames.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tatames.go"
+command = "go run tatames.go"
 
 [[chapters.files]]
 name = "incidente-reserva.log"
@@ -176,6 +196,11 @@ track = "js-ts"
 name = "span.ts"
 command = "node span.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "span.go"
+command = "go run span.go"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -201,3 +226,8 @@ command = "python3 agenda.py"
 track = "js-ts"
 name = "agenda.ts"
 command = "node agenda.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "agenda.go"
+command = "go run agenda.go"

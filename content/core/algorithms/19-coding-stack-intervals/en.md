@@ -176,6 +176,48 @@ stack operations: 14 (n = 8, max 2n = 16)
 11 = "That is why the stack holds the index: the answer is a distance."
 ```
 
+```go name=temperatures.go
+package main
+
+import "fmt"
+
+var ops int // pushes + pops
+
+// days until warmer: the stack holds who is waiting
+func waitForWarmer(t []int) []int {
+	answer := make([]int, len(t))
+	var stack []int
+	for i, today := range t {
+		for len(stack) > 0 && t[stack[len(stack)-1]] < today {
+			j := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			answer[j] = i - j
+			ops++
+		}
+		stack = append(stack, i)
+		ops++
+	}
+	return answer
+}
+
+func main() {
+	t := []int{73, 74, 75, 71, 69, 72, 76, 73}
+	fmt.Println(waitForWarmer(t))
+	fmt.Printf("stack operations: %d (n = %d, max 2n = %d)\n",
+		ops, len(t), 2*len(t))
+}
+```
+
+```output
+[1 1 4 2 1 1 0 0]
+stack operations: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+13 = "That is why the stack holds the index: the answer is a distance."
+14 = "A slice is the stack: `append` pushes, cutting the end pops."
+```
+
 ```typescript name=temperatures.ts
 let ops = 0; // pushes + pops
 
@@ -366,6 +408,52 @@ print(largest_rectangle_area([3, 3, 3]))
 8 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
 ```
 
+```go name=histogram.go
+package main
+
+import "fmt"
+
+func largestRectangleArea(h []int) int {
+	var stack []int
+	best := 0
+	for i := 0; i <= len(h); i++ {
+		// i == n counts as height 0: empties the stack
+		current := 0
+		if i < len(h) {
+			current = h[i]
+		}
+		for len(stack) > 0 && h[stack[len(stack)-1]] >= current {
+			height := h[stack[len(stack)-1]]
+			stack = stack[:len(stack)-1]
+			left := -1
+			if len(stack) > 0 {
+				left = stack[len(stack)-1]
+			}
+			best = max(best, height*(i-left-1))
+		}
+		stack = append(stack, i)
+	}
+	return best
+}
+
+func main() {
+	fmt.Println(largestRectangleArea([]int{2, 1, 5, 6, 2, 3}))
+	fmt.Println(largestRectangleArea([]int{2, 4}))
+	fmt.Println(largestRectangleArea([]int{3, 3, 3}))
+}
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+9 = "i == n counts as height 0: it knocks out everyone left over."
+19 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
+```
+
 ```typescript name=histogram.ts
 function largestRectangle(h: number[]): number {
   const stack: number[] = [];
@@ -407,7 +495,7 @@ console.log(largestRectangle([3, 3, 3]));
 
 - Sorted by start, an interval can only overlap the last block of the output.
 - It overlaps if current.start <= last.end, and the end becomes the max of the two: sorting by start does not sort the ends.
-- Cost O(n log n) from the sort. I sort a copy (in Java, with comparingInt, because subtraction overflows) and ask whether touching intervals merge.
+- Cost O(n log n) from the sort. In Java I use comparingInt (int subtraction overflows). I sort a copy and ask whether touching intervals merge.
 
 ## ideia.md
 
@@ -560,6 +648,54 @@ input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 5 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
 ```
 
+```go name=maintenance.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+// ranges [start, end]
+func merge(intervals [][2]int) [][2]int {
+	a := slices.Clone(intervals)
+	slices.SortFunc(a, func(x, y [2]int) int {
+		return cmp.Compare(x[0], y[0])
+	})
+	var out [][2]int
+	for _, iv := range a {
+		if n := len(out); n > 0 && iv[0] <= out[n-1][1] {
+			out[n-1][1] = max(out[n-1][1], iv[1])
+		} else {
+			out = append(out, iv)
+		}
+	}
+	return out
+}
+
+func main() {
+	in := [][2]int{{8, 10}, {1, 3}, {2, 6}, {15, 18}, {17, 20}}
+	fmt.Println(merge(in))
+	fmt.Println("touching", merge([][2]int{{1, 4}, {4, 5}}))
+	fmt.Println("contained", merge([][2]int{{1, 10}, {2, 3}}))
+	fmt.Println("input:", in)
+}
+```
+
+```output
+[[1 6] [8 10] [15 20]]
+touching [[1 5]]
+contained [[1 10]]
+input: [[8 10] [1 3] [2 6] [15 18] [17 20]]
+```
+
+```notes
+11 = "`slices.SortFunc` sorts in place and would reorder the caller's slice. Sort a copy."
+13 = "`cmp.Compare` compares without subtracting, so large values of opposite signs cannot wrap around."
+17 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
+```
+
 ```typescript name=maintenance.ts
 type Range = [start: number, end: number];
 
@@ -613,7 +749,7 @@ items = [
 # How many rooms at the same time
 
 - "How many at the same time" is the peak overlap: I sort by start and keep each busy room's end in a min-heap.
-- If the smallest end is <= the meeting's start, that room freed up: drop it. Push the current end. The heap size is the answer: O(n log n).
+- If the smallest end is <= the meeting's start, the room freed up: take that end out. Always put the current end in. The heap size is the answer: O(n log n).
 - The heap only answers "which end is smallest?": two sorted arrays or +1/-1 events work just as well.
 - In production, checking and then writing races between requests: the rule lives in the database.
 
@@ -802,6 +938,86 @@ two lists: 2
 9 = "The room that frees first has already freed: reuse it."
 ```
 
+```go name=tatamis.go
+package main
+
+import (
+	"cmp"
+	"container/heap"
+	"fmt"
+	"slices"
+	"sort"
+)
+
+type endHeap struct{ sort.IntSlice } // Len, Less, Swap
+
+func (h *endHeap) Push(x any) {
+	h.IntSlice = append(h.IntSlice, x.(int))
+}
+
+func (h *endHeap) Pop() any {
+	n := len(h.IntSlice) - 1
+	x := h.IntSlice[n]
+	h.IntSlice = h.IntSlice[:n]
+	return x
+}
+
+// heap with the end of each lesson in progress
+func tatamis(lessons [][2]int) int {
+	a := slices.Clone(lessons)
+	slices.SortFunc(a, func(x, y [2]int) int {
+		return cmp.Compare(x[0], y[0])
+	})
+	ends := &endHeap{}
+	for _, x := range a {
+		if ends.Len() > 0 && ends.IntSlice[0] <= x[0] {
+			heap.Pop(ends) // the one that frees first has freed
+		}
+		heap.Push(ends, x[1])
+	}
+	return ends.Len()
+}
+
+// without a heap: starts and ends in sorted slices
+func minRoomsTwoSlices(iv [][2]int) int {
+	var starts, ends []int
+	for _, x := range iv {
+		starts = append(starts, x[0])
+		ends = append(ends, x[1])
+	}
+	slices.Sort(starts)
+	slices.Sort(ends)
+	rooms, j := 0, 0
+	for _, s := range starts {
+		if s >= ends[j] {
+			j++
+		} else {
+			rooms++
+		}
+	}
+	return rooms
+}
+
+func main() {
+	lessons := [][2]int{{0, 30}, {5, 10}, {15, 20}, {10, 15}}
+	fmt.Println("tatamis:", tatamis(lessons))
+	fmt.Println("touching:", tatamis([][2]int{{1, 5}, {5, 9}}))
+	fmt.Println("two slices:", minRoomsTwoSlices(lessons))
+}
+```
+
+```output
+tatamis: 2
+touching: 1
+two slices: 2
+```
+
+```notes
+11 = "`container/heap` needs five methods; index 0 is the smallest."
+33 = "The room that frees first has already freed: reuse it."
+51 = "Which meeting ended does not matter."
+```
+
 ```typescript name=tatamis.ts
 // min-heap: JavaScript has no built-in one
 function insert(h: number[], v: number): void {
@@ -876,7 +1092,7 @@ two arrays: 2
 
 - Circular: 2n passes with i % n, and only the 1st pass pushes. With <= in the while, an equal value also answers.
 - On a stream, each stack item carries (price, span). To return which room, two heaps.
-- Bookings all day: an ordered map per room, checking the neighbor before and after. Only the database prevents the race.
+- Bookings all day: an ordered map per room (in Java, TreeMap). Only the database prevents the race.
 
 ## Span.java
 
@@ -1039,6 +1255,67 @@ circular: [2, -1, 2]
 21 = "The days it used to cover are also covered by the new one."
 ```
 
+```go name=span.go
+package main
+
+import "fmt"
+
+func nextGreaterCircular(nums []int) []int {
+	n := len(nums)
+	answer := make([]int, n)
+	for i := range answer {
+		answer[i] = -1
+	}
+	var stack []int
+	for i := range 2 * n {
+		v := nums[i%n]
+		for len(stack) > 0 && nums[stack[len(stack)-1]] < v {
+			answer[stack[len(stack)-1]] = v
+			stack = stack[:len(stack)-1]
+		}
+		if i < n {
+			stack = append(stack, i)
+		}
+	}
+	return answer
+}
+
+type day struct{ price, span int }
+
+type StockSpanner struct{ stack []day }
+
+func (s *StockSpanner) Next(price int) int {
+	span := 1
+	for len(s.stack) > 0 && s.stack[len(s.stack)-1].price <= price {
+		span += s.stack[len(s.stack)-1].span
+		s.stack = s.stack[:len(s.stack)-1]
+	}
+	s.stack = append(s.stack, day{price, span})
+	return span
+}
+
+func main() {
+	var s StockSpanner
+	fmt.Print("spans:")
+	for _, p := range []int{100, 80, 60, 70, 60, 75, 85} {
+		fmt.Print(" ", s.Next(p))
+	}
+	fmt.Println()
+	fmt.Println("circular:", nextGreaterCircular([]int{1, 2, 1}))
+}
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2 -1 2]
+```
+
+```notes
+18 = "Only the 1st pass pushes: each index still goes in once."
+31 = "Here <= is on purpose: the span counts days that are smaller OR EQUAL."
+32 = "The days it used to cover are also covered by the new one."
+```
+
 ```typescript name=span.ts
 function nextGreaterCircular(nums: number[]): number[] {
   const n = nums.length;
@@ -1093,7 +1370,7 @@ circular: [ 2, -1, 2 ]
 - **< or <=:** the only line that decides the repeated values.
 - **Stream:** the stack holds (price, span). Whoever comes out adds its span to the new one.
 - **Which room:** two heaps, free ones by number and busy ones by (end, number).
-- **Bookings:** an ordered map per room, neighbors in O(log n).
+- **Bookings:** per room, in start order; neighbors found in O(log n).
 ```
 
 ```panel
@@ -1103,8 +1380,8 @@ header = ["They ask", "You answer"]
 rows = [
   ["Can you do it without a heap?", "Starts and ends in two sorted arrays and two pointers."],
   ["Which room does each meeting get?", "Two heaps: free ones by number, busy ones by (end, number)."],
-  ["And in a booking system?", "An ordered map per room, checking the neighbor before and after, and the rule in the database."],
-  ["And merging on a stream?", "An ordered map by start: find the neighbors before and after, merging only the affected neighbors."],
+  ["And in a booking system?", "Per room, look at the neighbors in start order; the rule stays in the database."],
+  ["And merging on a stream?", "Blocks in start order (in Java, a TreeMap); merge only the affected neighbors."],
 ]
 ```
 
@@ -1150,11 +1427,6 @@ public class Schedule {
 booked 10-11
 conflict 10:30-11:30
 booked 11-12
-```
-
-```notes
-8 = "floorEntry gives the neighbor before (floorKey, only the key): O(log n) in a TreeMap."
-11 = "ceilingEntry gives the neighbor after (ceilingKey, only the key)."
 ```
 
 ```rust name=schedule.rs
@@ -1235,6 +1507,61 @@ booked 11-12
 6 = "`bisect_left` finds where the new start fits, by binary search. Only the two neighbors can collide."
 ```
 
+```go name=schedule.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type booking struct{ from, to int } // minutes
+
+// one room: bookings kept in start order
+func book(room []booking, from, to int) ([]booking, bool) {
+	i, _ := slices.BinarySearchFunc(room, from,
+		func(b booking, t int) int { return cmp.Compare(b.from, t) })
+	if i > 0 && room[i-1].to > from {
+		return room, false
+	}
+	if i < len(room) && room[i].from < to {
+		return room, false
+	}
+	return slices.Insert(room, i, booking{from, to}), true
+}
+
+func hm(m int) string {
+	if m%60 == 0 {
+		return fmt.Sprint(m / 60)
+	}
+	return fmt.Sprintf("%d:%d", m/60, m%60)
+}
+
+func main() {
+	var room []booking
+	for _, p := range [][2]int{{600, 660}, {630, 690}, {660, 720}} {
+		var ok bool
+		room, ok = book(room, p[0], p[1])
+		word := "conflict"
+		if ok {
+			word = "booked"
+		}
+		fmt.Printf("%s %s-%s\n", word, hm(p[0]), hm(p[1]))
+	}
+}
+```
+
+```output
+booked 10-11
+conflict 10:30-11:30
+booked 11-12
+```
+
+```notes
+13 = "`slices.BinarySearchFunc` finds where the new start fits. Only the two neighbors can collide."
+```
+
 ```typescript name=schedule.ts
 type Booking = [from: number, to: number]; // in minutes
 
@@ -1279,7 +1606,7 @@ booked 11-12
 ```panel
 kind = "text"
 title = "The rule in the database, in SQL (Structured Query Language)"
-caption = "The ordered search finds the conflict in O(log n); only the database prevents it with two pods at the same time. GiST (Generalized Search Tree) is the index that understands overlap."
+caption = "An ordered search finds the conflict in O(log n); only the database prevents it with two pods at the same time. GiST (Generalized Search Tree) is the index that understands overlap."
 lines = [
   "`CREATE EXTENSION IF NOT EXISTS btree_gist;`",
   "`CREATE TABLE booking (`",

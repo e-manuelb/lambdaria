@@ -40,6 +40,11 @@ track = "js-ts"
 name = "anagramas.ts"
 command = "node anagramas.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "anagramas.go"
+command = "go run anagramas.go"
+
 [[chapters.files]]
 name = "incidente-contagem.log"
 role = "incident"
@@ -74,6 +79,11 @@ command = "python3 soma_k.py"
 track = "js-ts"
 name = "soma-k.ts"
 command = "node soma-k.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "soma_k.go"
+command = "go run soma_k.go"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -116,6 +126,11 @@ track = "js-ts"
 name = "sem-repetir.ts"
 command = "node sem-repetir.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "sem_repetir.go"
+command = "go run sem_repetir.go"
+
 [[chapters]]
 index = 4
 
@@ -144,6 +159,11 @@ command = "python3 tres_soma.py"
 track = "js-ts"
 name = "tres-soma.ts"
 command = "node tres-soma.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tres_soma.go"
+command = "go run tres_soma.go"
 
 [[chapters]]
 index = 5
@@ -174,3 +194,8 @@ command = "python3 variacoes.py"
 track = "js-ts"
 name = "variacoes.ts"
 command = "node variacoes.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "variacoes.go"
+command = "go run variacoes.go"

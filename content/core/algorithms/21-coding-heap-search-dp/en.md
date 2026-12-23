@@ -17,21 +17,21 @@ desc = "A max-heap with the lower half and a min-heap with the upper half, balan
 
 [techniques.infinity-plus-one]
 name = "Infinity = amount + 1"
-desc = "In Coin Change, mark the impossible with amount + 1, not Integer.MAX_VALUE, which overflows when you add 1."
+desc = "In Coin Change, mark the impossible with amount + 1, not the largest integer, which overflows when you add 1."
 +++
 
 # Heap of size k: the worst of the best
 
 - For the k largest, a min-heap with at most k items: the top is the worst of the best and leaves when someone larger arrives.
 - Costs O(n log k) time and O(k) memory, against O(n log n) and O(n) for sorting everything; that's why it fits a stream.
-- PriorityQueue comes out in order only through poll(): iterating or printing the queue doesn't sort. And it isn't thread-safe (PriorityBlockingQueue is).
+- A heap is ordered only as you remove the top. Java's `PriorityQueue` isn't thread-safe.
 
 ## ideia.md
 
 ```md
 # Heap: the worst of the best
 A heap is a tree stored in an array: the parent is smaller than its children, so the smallest sits on top.
-`peek()` looks at the top in O(1). `offer` and `poll` cost O(log n): only one path of the tree changes.
+Looking at the top is O(1). Inserting and removing the top cost O(log n): only one path of the tree changes.
 **For the k largest: a MIN-heap with at most k items.** The top is the worst of the best and is the one that leaves when someone larger arrives.
 Cost: O(n log k) time and O(k) memory.
 Always the heap of the opposite type to the request: k largest or most frequent, min; k smallest or closest, max.
@@ -179,13 +179,82 @@ for ms, route in sorted(top, reverse=True):
 19 = "`sorted` returns an ordered copy, slowest first. Iterating the list itself shows the internal heap order."
 ```
 
+```go name=top_slowest.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"slices"
+)
+
+type Call struct {
+	route string
+	ms    int
+}
+
+type minHeap []Call
+
+func (h minHeap) Len() int           { return len(h) }
+func (h minHeap) Less(i, j int) bool { return h[i].ms < h[j].ms }
+func (h minHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *minHeap) Push(x any)        { *h = append(*h, x.(Call)) }
+
+func (h *minHeap) Pop() any {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
+}
+
+func main() {
+	stream := []Call{
+		{"/statement", 120},
+		{"/login", 45},
+		{"/pix", 310},
+		{"/balance", 30},
+		{"/boleto", 210},
+		{"/profile", 60},
+		{"/pix", 95},
+		{"/statement", 180},
+	}
+	const k = 3
+	top := &minHeap{}
+	for _, c := range stream {
+		heap.Push(top, c)
+		if top.Len() > k {
+			heap.Pop(top)
+		}
+	}
+	var slowest []Call
+	for top.Len() > 0 {
+		slowest = append(slowest, heap.Pop(top).(Call))
+	}
+	for _, c := range slices.Backward(slowest) {
+		fmt.Println(c.route, c.ms)
+	}
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+17 = "`container/heap` keeps the smallest by `Less` at the top. With `>` it becomes a max-heap."
+44 = "The fastest of the slow ones leaves: the top of the min-heap."
+51 = "Only `heap.Pop` comes out in order. Printing `*top` would show the internal slice order."
+```
+
 ```panel
 kind = "list"
 title = "In real life"
 items = [
-  "`ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
+  "In Java, `ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
   "Top 10 slowest endpoints per time window: this same code, with k = 10.",
-  "`PriorityQueue` isn't thread-safe. Between threads, use `PriorityBlockingQueue`.",
+  "Java's `PriorityQueue` isn't thread-safe: use `PriorityBlockingQueue`.",
 ]
 ```
 
@@ -197,7 +266,7 @@ items = [
 
 - Median of a stream: a max-heap with the lower half, a min-heap with the upper half; low has the same size or 1 more.
 - Each add goes through low, sends the largest to high and rebalances: O(log n) per insertion, median in O(1) by looking at the tops.
-- The average of the tops goes in a long or double: two Integer.MAX_VALUE added in an int overflow.
+- The average of the tops is converted before adding: two huge integers added together can overflow.
 - In production, latency percentiles use a fixed-memory approximate histogram, not two heaps that keep everything.
 
 ## MedianFinder.java
@@ -331,6 +400,73 @@ medians: 5.0 10.0 5.0 4.0
 ```notes
 11 = "Ensures everything in low is less than or equal to everything in high. The minus signs turn a min-heap into a max-heap."
 18 = "Python's `int` does not overflow, so the two tops can be added as they are. `/` always gives a float."
+```
+
+```go name=median.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"sort"
+)
+
+type minHeap struct{ sort.IntSlice }
+
+func (h *minHeap) Push(x any) { h.IntSlice = append(h.IntSlice, x.(int)) }
+
+func (h *minHeap) Pop() any {
+	n := len(h.IntSlice) - 1
+	x := h.IntSlice[n]
+	h.IntSlice = h.IntSlice[:n]
+	return x
+}
+
+type maxHeap struct{ minHeap }
+
+func (h *maxHeap) Less(i, j int) bool {
+	return h.IntSlice[i] > h.IntSlice[j]
+}
+
+type Median struct {
+	low  maxHeap
+	high minHeap
+}
+
+func (m *Median) add(x int) {
+	heap.Push(&m.low, x)
+	heap.Push(&m.high, heap.Pop(&m.low))
+	if m.high.Len() > m.low.Len() {
+		heap.Push(&m.low, heap.Pop(&m.high))
+	}
+}
+
+func (m *Median) median() float64 {
+	l := float64(m.low.IntSlice[0])
+	if m.low.Len() > m.high.Len() {
+		return l
+	}
+	return (l + float64(m.high.IntSlice[0])) / 2
+}
+
+func main() {
+	m := &Median{}
+	line := "medians:"
+	for _, x := range []int{5, 15, 1, 3} {
+		m.add(x)
+		line += fmt.Sprintf(" %.1f", m.median())
+	}
+	fmt.Println(line)
+}
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+33 = "Ensures everything in low is less than or equal to everything in high."
+44 = "Converted before adding: in `int`, two `math.MaxInt` wrap around to -2."
 ```
 
 ```panel
@@ -514,6 +650,56 @@ min v = 4
 12 = "mid works and may be the answer: don't discard it."
 ```
 
+```go name=bananas.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func hours(piles []int, v int) int {
+	t := 0
+	for _, p := range piles {
+		t += (p-1)/v + 1
+	}
+	return t
+}
+
+func minV(piles []int, h int) int {
+	lo, hi := 1, slices.Max(piles)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		t := hours(piles, mid)
+		fmt.Printf("[%d, %d] v=%d: %d h\n", lo, hi, mid, t)
+		if t <= h {
+			hi = mid // works: try smaller
+		} else {
+			lo = mid + 1 // doesn't work: go up
+		}
+	}
+	return lo
+}
+
+func main() {
+	piles := []int{3, 6, 7, 11}
+	fmt.Println("min v =", minV(piles, 8))
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+```
+
+```notes
+11 = "Ceiling without floats. A 64-bit `int` holds 1e5 piles of 1e9; a 32-bit one wraps."
+23 = "mid works and may be the answer: don't discard it."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -523,7 +709,7 @@ min v = 4
 - On a DP I've never seen: naive recursion out loud, point at the repeated subproblems, store them (memo) and, if it helps, turn it into a bottom-up table.
 - Four questions build the table: what dp[i] means in one sentence, where it comes from, what the base is and in what order to fill. Cost = states × transition.
 - Greedy doesn't work for change: coins 1, 3, 4 and amount 6, greedy gives 4 + 1 + 1, the DP finds 3 + 3, because it tries each coin as the last one.
-- "Impossible" is amount + 1, not Integer.MAX_VALUE: adding 1 to it wraps around to negative.
+- "Impossible" is amount + 1, not the largest integer: adding 1 to it wraps around to negative.
 - If each value depends only on the previous two, two variables are enough: O(1) memory.
 
 ## ideia.md
@@ -726,6 +912,76 @@ optimal: 2 (3 + 3)
 20 = "Each coin is tested as the last one: that's what greedy doesn't do."
 ```
 
+```go name=change.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+func join(l []int) string {
+	var parts []string
+	for _, c := range l {
+		parts = append(parts, strconv.Itoa(c))
+	}
+	return "(" + strings.Join(parts, " + ") + ")"
+}
+
+func greedy(coins []int, amount int) string {
+	var used []int
+	for _, c := range slices.Backward(coins) {
+		for c <= amount {
+			amount -= c
+			used = append(used, c)
+		}
+	}
+	return fmt.Sprint(len(used), " ", join(used))
+}
+
+func main() {
+	coins := []int{1, 3, 4}
+	amount := 6
+	inf := amount + 1
+	dp := slices.Repeat([]int{inf}, amount+1)
+	dp[0] = 0
+	for v := 1; v <= amount; v++ {
+		for _, c := range coins {
+			if c <= v && dp[v-c]+1 < dp[v] {
+				dp[v] = dp[v-c] + 1
+			}
+		}
+	}
+
+	fmt.Println("greedy:", greedy(coins, amount))
+	fmt.Println("dp:", strings.Trim(fmt.Sprint(dp), "[]"))
+	var used []int
+	for v := amount; v > 0; {
+		for _, c := range coins {
+			if c <= v && dp[v-c]+1 == dp[v] {
+				used = append(used, c)
+				v -= c
+				break
+			}
+		}
+	}
+	fmt.Println("optimal:", dp[amount], join(used))
+}
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+32 = "amount + 1 is never a real answer and adding 1 doesn't wrap around, unlike `math.MaxInt`."
+38 = "Each coin is tested as the last one: that's what greedy doesn't do."
+```
+
 ```panel
 kind = "text"
 title = "And greedy?"
@@ -753,7 +1009,7 @@ lines = [
 - Cost n + n/2 + n/4... ≈ 2n: O(n) on average. An always-bad pivot gives O(n²); a random pivot keeps the worst case away.
 - **Bucket sort by frequency:** the count never exceeds n. Each element goes in the bucket of its count; sweep from largest to smallest.
 - **Endless stream:** exact top k keeps one count per distinct key, and the long tail only grows. Fixed memory calls for a time window with counts that expire, or a **sketch**: a small matrix of counters with hashes, an approximate estimate.
-- **Why a min-heap:** in the bounded heap, the top is the one that leaves. The max-heap only works without a limit: `new PriorityQueue<>(collection)` does heapify in O(m), and k `poll()` add up to O(m + k log m).
+- **Why a min-heap:** in the bounded heap, the top is the one that leaves. The max-heap only works without a limit: heapify builds it from m items in O(m), and k removals add up to O(m + k log m).
 ```
 
 ```panel
@@ -883,4 +1139,44 @@ B: 4
 ```notes
 4 = "The right side is evaluated before either name changes. The two variables hold totals, not choices: to list the chosen houses, keep the dp list and walk backwards: O(n)."
 11 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
+
+```go name=circle.go
+package main
+
+import "fmt"
+
+func rob(houses []int) int {
+	without, with := 0, 0
+	for _, c := range houses {
+		without, with = with, max(with, without+c)
+	}
+	return with
+}
+
+func robCircle(c []int) int {
+	if len(c) == 1 {
+		return c[0]
+	}
+	return max(rob(c[:len(c)-1]), rob(c[1:]))
+}
+
+func main() {
+	a := []int{2, 3, 2}    // A
+	b := []int{1, 2, 3, 1} // B
+	fmt.Println("linear:", rob(a))
+	fmt.Println("A:", robCircle(a))
+	fmt.Println("B:", robCircle(b))
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+8 = "The swap erases the past: the variables hold totals, not choices. To say which houses went in, keep the whole dp slice and walk backwards: O(n) memory."
+17 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```
