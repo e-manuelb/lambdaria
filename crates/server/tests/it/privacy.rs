@@ -571,6 +571,9 @@ async fn delete_requires_confirm(pool: PgPool) {
         Some(r#"{"confirm": false}"#),
         Some(r#"{"confirm": "true"}"#),
         Some("confirm"),
+        // serde alone would read a struct from an array.
+        Some("[true]"),
+        Some(" \n[true]"),
     ] {
         let response = send(&app, delete_req(Some(&w.ana_cookie), body)).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body:?}");

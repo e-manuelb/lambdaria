@@ -19,6 +19,7 @@ use lambdaria_shared::progress::{master_done, newly_opened};
 use lambdaria_shared::study::{ClaimRequest, ClaimResult};
 
 use super::{AuthError, signed_in};
+use crate::moderation::routes::object_from;
 use crate::receipt::{self, Merged};
 use crate::rooms::Notice;
 use crate::{AppState, progress};
@@ -94,7 +95,7 @@ pub(crate) async fn claim(
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     // A signed-in account always comes with a pool.
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
-    let request: ClaimRequest = serde_json::from_slice(&body).map_err(|_| ClaimError::BadBody)?;
+    let request: ClaimRequest = object_from(&body).map_err(|_| ClaimError::BadBody)?;
     let outline = state
         .catalog
         .as_ref()

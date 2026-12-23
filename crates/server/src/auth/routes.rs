@@ -20,6 +20,7 @@ use super::{
 };
 use crate::AppState;
 use crate::moderation::appeals;
+use crate::moderation::routes::object_from;
 use crate::moderation::sanctions::{self, ActiveSanctions};
 use crate::privacy::{self, PrivacyError};
 
@@ -208,13 +209,14 @@ struct DeleteForm {
 // Book ch. 9 (errors as values): the body is read as bytes and parsed
 // here, so a missing body, bad JSON, or `confirm` that is not `true` all
 // become the same `NotConfirmed`, rather than axum's own rejections.
+// `object_from` also refuses `[true]`, which serde would take for the form.
 async fn delete(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PrivacyError> {
     let account = signed_in_even_banned(state.pool.as_ref(), &headers).await?;
-    let confirmed = serde_json::from_slice::<DeleteForm>(&body).is_ok_and(|form| form.confirm);
+    let confirmed = object_from::<DeleteForm>(&body).is_ok_and(|form| form.confirm);
     if !confirmed {
         return Err(PrivacyError::NotConfirmed);
     }

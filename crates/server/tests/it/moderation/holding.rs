@@ -660,7 +660,10 @@ async fn held_report_survives_its_reporters_deletion(pool: PgPool) {
     // Released, her deletion counts again: the report goes.
     assert_eq!(release(&c.app, &c.owner, id).await, DONE);
     assert_eq!(stored(&pool, id).await, (None, None, None));
-    assert_eq!(kinds(&pool).await, ["held", "sanctioned", "viewed", "released"]);
+    assert_eq!(
+        kinds(&pool).await,
+        ["held", "sanctioned", "viewed", "released"]
+    );
     let gone = get(&c.app, &uri(id, ""), &c.owner).await;
     assert_eq!(gone, refused(404, "not_found"));
 }
