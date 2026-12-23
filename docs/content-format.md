@@ -1468,15 +1468,29 @@ Names, string contents and comments may be translated. What may not differ:
 | `structure` | a code line holds a different sequence of keywords, names and literals |
 | `quoted` | the PT text quotes, in backticks, a name the EN code has but the PT code does not |
 
-`operators` and `structure` skip lines that read as prose in either language.
+Words of the language are compared as written (`if`, `true`, `None`, `null`,
+`volatile`, `synchronized`, the SQL join words and so on). `and`, `or`, `not`,
+`is` and `in` count only in Python, where they are reserved and where `//`
+divides instead of starting a comment. The language of an item is its track
+variant's, else its `lang` in `meta.toml`, else the folder's track (Java for
+the core).
+
+`operators` and `structure` skip lines that read as prose in either language:
+three words in a row and no mark of a statement (`{ } = ;`, a call such as
+`zorb(` outside a sentence, a spaced operator, a capitalized SQL clause, a
+Python header ending in `:`).
+
+Known escapes, to be read in review: numbers inside strings are not compared,
+and a prose line is held only to its numbers. Python code in a core item that
+declares no `lang` is read as Java.
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A
 library method can look like a lesson name, so read the line before changing
 it.
 
 In logs only the line count and the numbers of each line count, in any order.
-These are read as the same value: `1,000` and `1.000`, `1,5` and `1.5`, `14h`
-and `14:00`, `2 p.m.` and `14h`, `12 thousand` and `12 mil`, a month name next
+These are read as the same value: `7,000` and `7.000`, `0,7` and `0.7`, `13h`
+and `13:00`, `1 p.m.` and `13h`, `7 thousand` and `7 mil`, a month name next
 to a day and its number. Durations measured with decimals, thread ids and the
 column of a `file:line:column` position are ignored.
 

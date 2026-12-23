@@ -25,7 +25,8 @@ use crate::check::Report;
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{ContentTree, Master, toml_error};
 use crate::quiz::{
-    AttackFormat, Boss, IncidentText, QuestionText, QuizMaster, QuizTree, Source, TrapText,
+    AttackFormat, Boss, IncidentText, Question, QuestionText, QuizMaster, QuizTree, Source,
+    TrapText,
 };
 use scan::{log_numbers, scan};
 
@@ -140,7 +141,7 @@ fn renames_of(pt: &[Block], en: &[Block]) -> Dictionary {
     let mut declared: BTreeSet<String> = BTreeSet::new();
     for (pt, en) in pt.iter().zip(en) {
         let lang = language(&pt.lang);
-        let (pt, en) = (scan(&pt.code), scan(&en.code));
+        let (pt, en) = (scan(&pt.code, lang), scan(&en.code, lang));
         kept.entry(lang)
             .or_default()
             .extend(pt.iter().flat_map(|line| line.names.clone()));
@@ -226,6 +227,8 @@ struct Comparison<'a> {
     id: &'a str,
     track: Option<Track>,
     file: &'a Path,
+    /// The language of the item's code.
+    language: &'static str,
     renames: &'a Renames,
 }
 
@@ -252,7 +255,10 @@ impl Comparison<'_> {
 
     fn code(&self, found: &mut Findings, pt: Option<&str>, en: Option<&str>) {
         let (pt, en) = match (pt, en) {
-            (Some(pt), Some(en)) => (scan(pt.trim_end()), scan(en.trim_end())),
+            (Some(pt), Some(en)) => (
+                scan(pt.trim_end(), self.language),
+                scan(en.trim_end(), self.language),
+            ),
             (None, None) => return,
             _ => return self.add(found, "code", Kind::Lines, 1),
         };
@@ -289,7 +295,10 @@ impl Comparison<'_> {
         // Every word of the PT code, strings and comments included, so that
         // a name it mentions anywhere is never held against the text.
         let kept: BTreeSet<&str> = words(pt).collect();
-        let english: BTreeSet<String> = scan(en).into_iter().flat_map(|line| line.names).collect();
+        let english: BTreeSet<String> = scan(en, self.language)
+            .into_iter()
+            .flat_map(|line| line.names)
+            .collect();
         for (index, text) in texts.iter().enumerate() {
             // Splitting on the backtick, the odd pieces are the quoted ones.
             let stale = text
@@ -371,18 +380,26 @@ struct Folder<'a> {
     /// The language of an original item's code: the folder's track, and
     /// Java for the core.
     language: &'static str,
+    /// The originals whose `meta.toml` names another language.
+    item_languages: BTreeMap<&'a str, &'static str>,
     /// For items that name no renames of their language.
     none: Renames,
 }
 
 impl Folder<'_> {
     fn comparison<'a>(&'a self, id: &'a str, track: Option<Track>) -> Comparison<'a> {
-        let language = track.map_or(self.language, |track| language(track.id()));
+        // Book ch. 6 (`Option`): the variant's track decides first, then what
+        // the item declares, then the folder.
+        let language = track
+            .map(|track| language(track.id()))
+            .or_else(|| self.item_languages.get(id).copied())
+            .unwrap_or(self.language);
         Comparison {
             folder: self.name,
             id,
             track,
             file: &self.pt.path,
+            language,
             renames: self.renames.get(language).unwrap_or(&self.none),
         }
     }
@@ -436,6 +453,17 @@ impl Folder<'_> {
     }
 }
 
+/// The languages that questions declare for their own code.
+fn declared_languages(questions: &[Question]) -> BTreeMap<&str, &'static str> {
+    questions
+        .iter()
+        .filter_map(|question| {
+            let tag = question.lang.as_deref()?;
+            Some((question.id.as_str(), language(tag)))
+        })
+        .collect()
+}
+
 /// The code language of a master's originals, from its track folder.
 fn folder_language(key: &str) -> &'static str {
     match key.split_once('/') {
@@ -453,6 +481,7 @@ fn master_findings(master: Option<&Master>, quiz: &QuizMaster, found: &mut Findi
         pt: &pt.source,
         renames: master.map(renames).unwrap_or_default(),
         language: folder_language(&quiz.key),
+        item_languages: declared_languages(&quiz.questions),
         none: Renames::new(),
     };
     folder.questions(found, &pt.data.questions, &en.data.questions);
@@ -470,7 +499,8 @@ fn boss_findings(boss: &Boss, found: &mut Findings) {
         name: &name,
         pt: &pt.source,
         renames: Dictionary::new(),
-        language: "other",
+        language: folder_language(&boss.island),
+        item_languages: declared_languages(&boss.phase2),
         none: Renames::new(),
     };
     folder.questions(found, &pt.data.phase2, &en.data.phase2);
@@ -699,3 +729,110 @@ const HEADER: &str = "\
 #
 # Written by `lambdaria-content check-quiz --write-parity-baseline`.
 ";
+
+// Book ch. 11 (unit tests): the guards of the rename dictionary are private,
+// so they are pinned here.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(lang: &str, code: &str) -> Block {
+        Block {
+            lang: lang.to_string(),
+            code: code.to_string(),
+        }
+    }
+
+    /// Whether the dictionary of one PT and EN block renames `english`.
+    fn renamed(lang: &str, pt: &str, en: &str, english: &str) -> bool {
+        renames_of(&[block(lang, pt)], &[block(lang, en)])
+            .get(language(lang))
+            .is_some_and(|renames| renames.contains_key(english))
+    }
+
+    #[test]
+    fn only_a_declared_name_that_pt_never_keeps_is_a_rename() {
+        assert!(renamed(
+            "java",
+            "void contar() {}",
+            "void count() {}",
+            "count"
+        ));
+        // Nothing declares it: it may be a library's word.
+        assert!(!renamed("java", "contar();", "count();", "count"));
+        // A PT block writes the English name too.
+        assert!(!renamed(
+            "java",
+            "void contar() {}\ncount();",
+            "void count() {}\ncount();",
+            "count"
+        ));
+    }
+
+    #[test]
+    fn blocks_that_do_not_pair_give_no_renames() {
+        let pt = [block("java", "void contar() {}")];
+        let en = [block("java", "void count() {}"), block("java", "x();")];
+        assert!(renames_of(&pt, &en).is_empty());
+    }
+
+    #[test]
+    fn a_rename_belongs_to_the_language_that_made_it() {
+        let found = renames_of(
+            &[block("python", "def contar(): pass")],
+            &[block("python", "def count(): pass")],
+        );
+        assert!(found.contains_key("python") && !found.contains_key("java"));
+    }
+
+    #[test]
+    fn a_track_variant_is_held_to_the_renames_of_its_track() {
+        let source = Source {
+            path: "f".into(),
+            text: String::new(),
+        };
+        let renames = |name: &str| Renames::from([(name.to_string(), BTreeSet::new())]);
+        let folder = Folder {
+            name: "f",
+            pt: &source,
+            renames: Dictionary::from([("java", renames("qqq")), ("python", renames("zzz"))]),
+            language: "java",
+            item_languages: BTreeMap::new(),
+            none: Renames::new(),
+        };
+        let original = folder.comparison("i", None);
+        let variant = folder.comparison("i", Some(Track::Python));
+        assert!(original.renames.contains_key("qqq"));
+        assert!(variant.renames.contains_key("zzz"));
+    }
+
+    fn kinds(english: &str, portuguese: &str, pt: &str, en: &str, quote: &str) -> Vec<Kind> {
+        let renames = Renames::from([(
+            english.to_string(),
+            BTreeSet::from([portuguese.to_string()]),
+        )]);
+        let comparison = Comparison {
+            folder: "f",
+            id: "i",
+            track: None,
+            file: Path::new("f"),
+            language: "java",
+            renames: &renames,
+        };
+        let mut found = Findings::new();
+        comparison.code(&mut found, Some(pt), Some(en));
+        comparison.quoted(&mut found, &[quote], pt, en);
+        found.into_keys().map(|key| key.kind).collect()
+    }
+
+    #[test]
+    fn names_shorter_than_three_letters_are_left_alone() {
+        assert_eq!(
+            kinds("qqq", "zzz", "qqq();", "qqq();", "."),
+            [Kind::Identifier]
+        );
+        assert_eq!(kinds("qq", "zz", "qq();", "qq();", "."), []);
+        assert_eq!(kinds("-", "-", "zzz();", "qqq();", "`qqq`"), [Kind::Quoted]);
+        assert_eq!(kinds("-", "-", "zz();", "qq();", "`qq`"), []);
+    }
+}

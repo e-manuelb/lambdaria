@@ -238,3 +238,139 @@ fn a_baseline_value_bounds_the_lines_and_goes_stale() {
     fs::write(&path, entry(2).replace("c1-p1", "c1-gone") + &entry(2)).unwrap();
     one_error(&check(&tree), "stale parity baseline entry");
 }
+
+/// Replaces the first `from` in both languages of one quiz folder.
+fn edit_texts(tree: &Tree, folder: &str, pt: (&str, &str), en: (&str, &str)) {
+    let folder = tree.quiz.join(folder);
+    edit(&folder.join("pt.toml"), pt.0, pt.1);
+    edit(&folder.join("en.toml"), en.0, en.1);
+}
+
+#[test]
+fn a_trap_is_held_to_its_code_and_quoted_names() {
+    let tree = tree("parity-trap");
+    edit_texts(
+        &tree,
+        MASTER,
+        ("int timeoutMs = 3;", "int timeoutMs = 4;"),
+        ("int timeoutMs = 3;", "int timeoutMs = 3;"),
+    );
+    one_error(
+        &check(&tree),
+        "item c1-trap-1 (code), numbers, block line 3",
+    );
+
+    edit_texts(
+        &tree,
+        MASTER,
+        ("int timeoutMs = 4;", "int esperaMs = 3;"),
+        ("\"Three of what?\"", "\"Three of what?\""),
+    );
+    edit_texts(
+        &tree,
+        MASTER,
+        ("\"Três de quê?\"", "\"`timeoutMs` de quê?\""),
+        ("\"Three of what?\"", "\"Three of what?\""),
+    );
+    edit_texts(
+        &tree,
+        MASTER,
+        ("+ timeoutMs +", "+ esperaMs +"),
+        ("+ timeoutMs +", "+ timeoutMs +"),
+    );
+    one_error(&check(&tree), "item c1-trap-1 (text), quoted, text field 1");
+}
+
+#[test]
+fn a_track_variant_is_compared_on_its_own() {
+    let tree = tree("parity-variant");
+    add_code(&tree, "c1-p1", "x = 1", "x = 1");
+    append(
+        &tree.quiz.join(MASTER).join("meta.toml"),
+        "\n[[questions.variants]]\ntrack = \"python\"\nanswer = 0\ntag = \"neutral\"\n",
+    );
+    // `//` divides in Python, so the 2 and the 3 are read.
+    for (file, code) in [("pt.toml", "x = 7 // 2"), ("en.toml", "x = 7 // 3")] {
+        append(
+            &tree.quiz.join(MASTER).join(file),
+            &format!(
+                "\n[questions.c1-p1.variants.python]\nq = \"?\"\noptions = [\"a\", \"b\"]\ncode = '''\n{code}\n'''\nwhy = \".\"\n"
+            ),
+        );
+    }
+    one_error(
+        &check(&tree),
+        "item c1-p1 (python variant, code), numbers, block line 1",
+    );
+}
+
+#[test]
+fn an_original_is_read_in_the_language_it_declares() {
+    let tree = tree("parity-declared");
+    add_code(&tree, "c1-p1", "x = 7 // 2", "x = 7 // 3");
+    // The core is Java, where both lines end in a comment.
+    assert_eq!(errors(&check(&tree)), Vec::<String>::new());
+    edit(
+        &tree.quiz.join(MASTER).join("meta.toml"),
+        "id = \"c1-p1\"\n",
+        "id = \"c1-p1\"\nlang = \"python\"\n",
+    );
+    one_error(&check(&tree), "item c1-p1 (code), numbers");
+}
+
+#[test]
+fn only_one_side_having_code_is_a_difference() {
+    let tree = tree("parity-one-side");
+    add_code(&tree, "c1-p1", "x = 1", "x = 1");
+    edit(
+        &tree.quiz.join(MASTER).join("en.toml"),
+        "code = '''\nx = 1\n'''\n",
+        "",
+    );
+    one_error(&check(&tree), "item c1-p1 (code), lines, block line 1");
+}
+
+const BOSS: &str = "bosses/lag-wraith";
+
+#[test]
+fn a_boss_phase_two_question_is_compared() {
+    let tree = tree("parity-boss-phase2");
+    edit_texts(
+        &tree,
+        BOSS,
+        ("[phase2.p2-1]\n", "[phase2.p2-1]\ncode = \"zz = 7\"\n"),
+        ("[phase2.p2-1]\n", "[phase2.p2-1]\ncode = \"zz = 8\"\n"),
+    );
+    one_error(&check(&tree), "item p2-1 (code), numbers");
+}
+
+#[test]
+fn a_boss_log_is_compared_and_a_ticket_is_not() {
+    let tree = tree("parity-boss-log");
+    // The fixture's one attack is a ticket: its numbers may differ.
+    edit_texts(
+        &tree,
+        BOSS,
+        ("TICKET-1", "TICKET-7"),
+        ("TICKET-1", "TICKET-8"),
+    );
+    assert_eq!(errors(&check(&tree)), Vec::<String>::new());
+    edit(
+        &tree.quiz.join(BOSS).join("meta.toml"),
+        "format = \"ticket\"",
+        "format = \"log\"",
+    );
+    one_error(&check(&tree), "item endless-spinner (log), numbers");
+}
+
+#[test]
+fn a_recorded_finding_that_gets_worse_keeps_its_value() {
+    let tree = tree("parity-worse");
+    add_code(&tree, "c1-p1", "x = 1\ny = 2", "x = 3\ny = 2");
+    assert_eq!(write_baseline(&tree), 1);
+    edit(&tree.quiz.join(MASTER).join("en.toml"), "y = 2", "y = 4");
+    assert_eq!(write_baseline(&tree), 1);
+    let written = fs::read_to_string(tree.quiz.join(PARITY_BASELINE)).unwrap();
+    assert!(written.contains("lines = 1\n"), "{written}");
+    one_error(&check(&tree), "the baseline allows 1");
+}

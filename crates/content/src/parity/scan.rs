@@ -9,8 +9,8 @@
 // comparison, so two names are equal whatever they are called.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
-    /// One or more names in a row: `String nome` and `String name` are both
-    /// one `Name`, and so are `user name` and `usuário`.
+    /// One or more names in a row: `Zorb bolha` and `Zorb bubble` are both
+    /// one `Name`, and so are `blip name` and `bolha`.
     Name,
     /// A word of the language itself, which is not translated.
     Keyword(&'static str),
@@ -58,11 +58,56 @@ impl Line {
 /// changes what the code does, so they are compared as written. `new`, `go`
 /// and `final` are left out: they are also the English for `nova`, `ir` and
 /// `ultimo`.
-const KEYWORDS: [&str; 31] = [
-    "if", "else", "elif", "for", "foreach", "while", "do", "loop", "switch", "match", "case",
-    "break", "continue", "return", "yield", "throw", "raise", "try", "catch", "except", "finally",
-    "await", "async", "defer", "static", "const", "let", "var", "mut", "true", "false",
+const KEYWORDS: [&str; 44] = [
+    "if",
+    "else",
+    "elif",
+    "for",
+    "foreach",
+    "while",
+    "do",
+    "loop",
+    "switch",
+    "match",
+    "case",
+    "break",
+    "continue",
+    "return",
+    "yield",
+    "throw",
+    "raise",
+    "try",
+    "catch",
+    "except",
+    "finally",
+    "await",
+    "async",
+    "defer",
+    "static",
+    "const",
+    "let",
+    "var",
+    "mut",
+    "true",
+    "false",
+    "True",
+    "False",
+    "None",
+    "null",
+    "volatile",
+    "synchronized",
+    "JOIN",
+    "LEFT",
+    "RIGHT",
+    "INNER",
+    "OUTER",
+    "FULL",
+    "CROSS",
 ];
+
+/// Words reserved in Python only. Elsewhere `and`, `or` and `not` are the
+/// English of a plan, and `in` is a fine name for an input.
+const PYTHON_KEYWORDS: [&str; 5] = ["and", "or", "not", "is", "in"];
 
 /// What the reader is inside of when a line ends.
 #[derive(Clone, Copy)]
@@ -73,12 +118,14 @@ enum Open {
     LongText(&'static str),
 }
 
-/// Reads a block into its lines.
-pub fn scan(code: &str) -> Vec<Line> {
+/// Reads a block into its lines. `language` matters in one place: in Python
+/// `//` divides, everywhere else it starts a comment.
+pub fn scan(code: &str, language: &str) -> Vec<Line> {
+    let python = language == "python";
     let mut open = Open::Code;
     code.lines()
         .map(|line| {
-            let mut read = scan_line(line, &mut open);
+            let mut read = scan_line(line, &mut open, python);
             read.prose = is_prose(line);
             join_names(&mut read.tokens);
             read
@@ -92,7 +139,7 @@ const PROSE_WORDS: usize = 3;
 /// A sentence has several plain words in a row and none of the marks a
 /// statement needs.
 fn is_prose(line: &str) -> bool {
-    if line.contains(['{', '}', '=', ';']) {
+    if has_code_mark(line) {
         return false;
     }
     let mut run = 0;
@@ -104,8 +151,38 @@ fn is_prose(line: &str) -> bool {
     })
 }
 
+/// Operators that prose does not write between two spaces.
+const SPACED_OPERATORS: [&str; 10] = ["<", ">", "<=", ">=", "!=", "+", "*", "/", "&&", "||"];
+
+/// The words that open a SQL clause, when written in capitals.
+const SQL_CLAUSES: [&str; 4] = ["SELECT", "FROM", "WHERE", "JOIN"];
+
+/// The words that open a Python statement whose line ends in `:`.
+const PYTHON_HEADERS: [&str; 7] = ["if", "elif", "for", "while", "def", "class", "with"];
+
+/// Something only a statement has. A parenthesis alone is not enough, as
+/// sentences use them too: it has to touch the name before it, as in a call.
+fn has_code_mark(line: &str) -> bool {
+    let trimmed = line.trim();
+    // Book ch. 8 (strings): `char_indices` gives byte positions, so slicing
+    // at one of them never cuts a letter such as `á` in half.
+    let call = trimmed.char_indices().any(|(at, c)| {
+        matches!(c, '(' | '[') && trimmed[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+    });
+    let words = || trimmed.split_whitespace();
+    let header = trimmed.ends_with(':')
+        && words()
+            .next()
+            .is_some_and(|word| PYTHON_HEADERS.contains(&word));
+    // "Use the tool zorb(id) for blips." names a call inside a sentence.
+    (call && !trimmed.ends_with(['.', '?', '!']))
+        || header
+        || trimmed.contains(['{', '}', '=', ';'])
+        || words().any(|word| SPACED_OPERATORS.contains(&word) || SQL_CLAUSES.contains(&word))
+}
+
 /// Drops what a translated name may bring or take with it: the object
-/// shorthand, where `{ agente, sinal: corte }` is `{ agent, signal }`.
+/// shorthand, where `{ bolha, qux: q }` is `{ blip, qux }`.
 fn join_names(tokens: &mut Vec<Token>) {
     let opens = |token: &Token| matches!(token, Token::Symbol('{' | ','));
     let closes = |token: &Token| matches!(token, Token::Symbol('}' | ','));
@@ -126,7 +203,7 @@ fn join_names(tokens: &mut Vec<Token>) {
 
 // Book ch. 4 (slices): `rest` is a view into `line` that only moves forward,
 // so no text is copied while reading.
-fn scan_line(line: &str, open: &mut Open) -> Line {
+fn scan_line(line: &str, open: &mut Open, python: bool) -> Line {
     let mut found = Line::default();
     let mut rest = line;
     // The character before `rest`, to tell `don't` from the start of `'x'`.
@@ -152,7 +229,7 @@ fn scan_line(line: &str, open: &mut Open) -> Line {
         let Some(first) = rest.chars().next() else {
             return found;
         };
-        if starts_line_comment(rest, before) {
+        if starts_line_comment(rest, before, !python) {
             return found;
         }
         if let Some(after) = rest.strip_prefix("/*") {
@@ -189,7 +266,7 @@ fn scan_line(line: &str, open: &mut Open) -> Line {
             let length = rest
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(rest.len());
-            push_word(&mut found, &rest[..length]);
+            push_word(&mut found, &rest[..length], python);
             length
         } else {
             if !first.is_whitespace() {
@@ -198,8 +275,8 @@ fn scan_line(line: &str, open: &mut Open) -> Line {
             first.len_utf8()
         };
         // A dotted or hyphenated path is one name, however many words the
-        // translation needs: `loja.pedidos` and `example.shop.orders`,
-        // `testes.sh` and `unit-tests.sh`.
+        // translation needs: `zorb.blips` and `demo.zorb.blips`,
+        // `zz.sh` and `zz-check.sh`.
         let joins = (first == '.' || first == '-')
             && before.is_alphanumeric()
             && found.tokens.len() >= 2
@@ -213,17 +290,17 @@ fn scan_line(line: &str, open: &mut Open) -> Line {
     }
 }
 
-/// `//` anywhere; `#` and `--` only where a comment is usually written, at
+/// `//` anywhere (but not in Python); `#` and `--` only where a comment is usually written, at
 /// the start or after a space and followed by one, so `#include`, `#[..]`
 /// and `i--` stay code.
-fn starts_line_comment(rest: &str, before: char) -> bool {
+fn starts_line_comment(rest: &str, before: char, slashes_comment: bool) -> bool {
     let spaced = |marker: &str| {
         before.is_whitespace()
             && rest
                 .strip_prefix(marker)
                 .is_some_and(|after| after.chars().next().is_none_or(char::is_whitespace))
     };
-    rest.starts_with("//") || spaced("#") || spaced("--")
+    (slashes_comment && rest.starts_with("//")) || spaced("#") || spaced("--")
 }
 
 /// The bytes of the literal at the start of `rest`, quotes included, or
@@ -257,8 +334,10 @@ fn number_length(rest: &str) -> usize {
     length
 }
 
-fn push_word(line: &mut Line, word: &str) {
-    match KEYWORDS.iter().find(|keyword| **keyword == word) {
+fn push_word(line: &mut Line, word: &str, python: bool) {
+    let only_python: &[&str] = if python { &PYTHON_KEYWORDS } else { &[] };
+    // Book ch. 13 (iterators): `chain` walks one list and then the other.
+    match KEYWORDS.iter().chain(only_python).find(|k| **k == word) {
         Some(keyword) => line.tokens.push(Token::Keyword(keyword)),
         None => {
             line.names.push(word.to_string());
@@ -271,11 +350,11 @@ fn push_word(line: &mut Line, word: &str) {
 
 /// The numbers of each line of a log, sorted, because a translation may
 /// reorder a sentence. What a translation may write differently reads the
-/// same: `1,000`, `1.000` and `1 mil`; `0,5` and `0.5`; `14h`, `14:00` and
-/// `2 p.m.`; `01/11` and `Nov 1`; `v2` and `version 2`.
+/// same: `7,000`, `7.000` and `7 mil`; `0,7` and `0.7`; `13h`, `13:00` and
+/// `1 p.m.`; `03/09` and `Sep 3`; `v7` and `version 7`.
 ///
 /// Left out are the numbers a second run of the same program changes: the
-/// column of a `file:line:column`, a measured duration such as `0.255s`, a
+/// column of a `file:line:column`, a measured duration such as `9.999s`, a
 /// thread id, and anything else that is part of a word (a hash).
 pub fn log_numbers(log: &str) -> Vec<Vec<String>> {
     log.lines().map(line_numbers).collect()
@@ -308,7 +387,7 @@ fn line_numbers(line: &str) -> Vec<String> {
             .strip_prefix('v')
             .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
             .unwrap_or(word);
-        // `14h` and `0h10` are a time: hour, then minutes.
+        // `13h` and `0h07` are a time: hour, then minutes.
         let (hour, minutes) = word.split_once('h').unwrap_or((word, ""));
         let parts = if minutes.bytes().all(|b| b.is_ascii_digit()) {
             [hour, minutes]
@@ -322,7 +401,7 @@ fn line_numbers(line: &str) -> Vec<String> {
             if thread && number.len() >= THREAD_ID_DIGITS {
                 continue;
             }
-            // The `00` of `14:00` says nothing that `14h` does not.
+            // The `00` of `13:00` says nothing that `13h` does not.
             if part == "00" {
                 continue;
             }
@@ -336,7 +415,7 @@ fn line_numbers(line: &str) -> Vec<String> {
     numbers
 }
 
-/// `60 mil` is 60000 and `2 p.m.` is 14, judged by the word after.
+/// `70 mil` is 70000 and `1 p.m.` is 13, judged by the word after.
 fn scaled(number: String, next: &str) -> String {
     let Ok(value) = number.parse::<u64>() else {
         return number;
@@ -362,7 +441,7 @@ fn month_of(word: &str) -> Option<usize> {
 /// Thread ids are at least this long; line numbers in a panic are not.
 const THREAD_ID_DIGITS: usize = 5;
 
-/// `src/main.rs:16:29` without its `:29`. A time such as `09:00:12` keeps
+/// `zz/qq.rs:111:22` without its `:22`. A time such as `07:07:07` keeps
 /// all its parts, having no file name in front.
 fn without_column(word: &str) -> &str {
     let trimmed = word.trim_end_matches([':', ')', ',']);
@@ -420,7 +499,7 @@ mod tests {
     use super::*;
 
     fn line(code: &str) -> Line {
-        scan(code).remove(0)
+        scan(code, "java").remove(0)
     }
 
     #[test]
@@ -435,12 +514,12 @@ mod tests {
                 "select 'um'; -- comentario",
                 "select 'one'; -- a longer comment",
             ),
-            ("usuario.salvar(id)", "user.save(id)"),
-            ("loja.pedidos.x()", "shop.x()"),
-            ("./testes.sh &", "./unit-tests.sh &"),
+            ("bolha.estourar(id)", "bubble.pop(id)"),
+            ("zorb.blips.x()", "blips.x()"),
+            ("./zz.sh &", "./zz-check.sh &"),
             (
-                "f(url, { agent: agente, signal: s });",
-                "f(url, { agent, signal });",
+                "g(zeta, { blip: bolha, qux: q });",
+                "g(zeta, { blip, qux });",
             ),
             ("fn a<'a>(x: &'a str) {}", "fn b<'b>(y: &'b str) {}"),
         ] {
@@ -473,16 +552,18 @@ mod tests {
 
     #[test]
     fn block_comments_and_long_strings_span_lines() {
-        let lines = scan("a /* 1\n2 */ b\ns = \"\"\"3\n4\"\"\" + 5");
+        let lines = scan("a /* 1\n2 */ b\ns = \"\"\"3\n4\"\"\" + 5", "java");
         let numbers: Vec<Vec<&str>> = lines.iter().map(Line::numbers).collect();
         assert_eq!(numbers, [vec![], vec![], vec![], vec!["5"]]);
     }
 
     #[test]
     fn prose_starts_at_three_words_in_a_row() {
-        assert!(!line("public class Rtt").tokens.is_empty());
-        assert!(!line("return value").prose);
-        assert!(line("wait for it, then retry (twice)").prose);
+        assert!(!line("public class Zorb").tokens.is_empty());
+        assert!(!line("zorb blip, 7 qq zz").prose);
+        assert!(line("zorb the blip").prose);
+        assert!(!line("zorb blip").prose);
+        assert!(line("wait for the zorb, then retry (twice)").prose);
         assert!(!line("public static void main() {").prose);
         assert!(!line("a b c;").prose);
     }
@@ -490,20 +571,20 @@ mod tests {
     #[test]
     fn a_translated_log_has_the_same_numbers() {
         for (pt, en) in [
-            ("1.000 pedidos, 0,5 s", "1,000 orders, 0.5 s"),
-            ("60 mil por hora", "60,000 per hour"),
-            ("às 14h e 0h10", "at 2 p.m. and 0:10"),
-            ("às 14h", "at 14:00"),
-            ("em 01/11", "on Nov 1"),
-            ("versão 2 no ar", "v2 is live"),
-            ("  --> src/reles.rs:7:33", "  --> src/relay.rs:7:36"),
+            ("7.000 blips, 0,7 s", "7,000 blips, 0.7 s"),
+            ("70 mil zorbs", "70,000 zorbs"),
+            ("às 13h e 0h07", "at 1 p.m. and 0:07"),
+            ("às 13h", "at 13:00"),
+            ("em 03/09", "on Sep 3"),
+            ("versão 7 do zorb", "v7 of the zorb"),
+            ("  --> zz/bolha.rs:111:22", "  --> zz/bubble.rs:111:99"),
             (
-                "panicked at src/main.rs:3:37:",
-                "panicked at src/main.rs:3:35:",
+                "panicked at zz/qq.rs:111:22:",
+                "panicked at zz/qq.rs:111:33:",
             ),
-            ("thread 'main' (71925) x", "thread 'main' (71923) x"),
-            ("ok  escola 0.255s", "ok  school 0.246s"),
-            ("sha e580d4b1", "sha dac35507"),
+            ("thread 'demo' (99999) x", "thread 'demo' (88888) x"),
+            ("ok  zorb 9.999s", "ok  blip 8.888s"),
+            ("sha zz9zz9zz", "sha qq7qq7qq"),
         ] {
             assert_eq!(log_numbers(pt), log_numbers(en), "{pt} / {en}");
         }
@@ -512,20 +593,112 @@ mod tests {
     #[test]
     fn a_changed_log_has_other_numbers() {
         for (pt, en) in [
-            ("src/main.rs:16:29", "src/main.rs:17:29"),
-            ("09:00:12 ok", "09:00:13 ok"),
+            ("zz/qq.rs:111:22", "zz/qq.rs:112:22"),
+            ("07:07:07 ok", "07:07:08 ok"),
             // Four digits are not a thread id.
-            ("thread 'main' (7192) x", "thread 'main' (7193) x"),
-            ("timeout 30s", "timeout 31s"),
-            ("took 300 ms", "took 305 ms"),
+            ("thread 'demo' (7777) x", "thread 'demo' (7778) x"),
+            ("zorb 70s", "zorb 71s"),
+            ("zorb 700 ms", "zorb 705 ms"),
             // Two digits after the separator are a decimal, three a thousand.
-            ("1.50 reais", "150 reais"),
-            ("0.500 kg", "500 kg"),
-            ("512MB", "256MB"),
+            ("7.70 zorbs", "770 zorbs"),
+            ("0.700 blips", "700 blips"),
+            ("777MB", "666MB"),
         ] {
             assert_ne!(log_numbers(pt), log_numbers(en), "{pt} / {en}");
         }
         // A unit of up to two letters leaves a number; a longer word does not.
-        assert_eq!(log_numbers("5MB 5abc"), [["5"]]);
+        assert_eq!(log_numbers("7MB 7abc"), [["7"]]);
+    }
+
+    // Book ch. 11 (table tests): one loop over the list itself, so a keyword
+    // added later is covered without touching the test.
+    #[test]
+    fn every_keyword_is_compared_as_written() {
+        let read = |code: &str, language| scan(code, language).remove(0).tokens;
+        for keyword in KEYWORDS.iter().chain(&PYTHON_KEYWORDS) {
+            let code = format!("{keyword};");
+            assert_ne!(read(&code, "python"), read("zorb;", "python"), "{keyword}");
+        }
+        // Outside Python its own words are names like any other.
+        for word in PYTHON_KEYWORDS {
+            assert_eq!(read(word, "java"), read("zorb", "java"), "{word}");
+        }
+    }
+
+    #[test]
+    fn a_changed_program_word_is_not_a_translation() {
+        for (pt, en) in [
+            ("zz = True", "zz = False"),
+            ("if zz and qq:", "if zz or qq:"),
+            ("if zz is None:", "if zz is not None:"),
+            ("volatile int zz;", "int qq zz;"),
+            ("synchronized void zz() {}", "public void zz() {}"),
+            ("SELECT zz FROM a LEFT JOIN b", "SELECT zz FROM a JOIN b"),
+            ("zz == null", "zz == this"),
+        ] {
+            let (a, b) = (scan(pt, "python").remove(0), scan(en, "python").remove(0));
+            assert_ne!(a.tokens, b.tokens, "{pt} / {en}");
+            assert!(!a.prose && !b.prose, "{pt} / {en}");
+        }
+    }
+
+    #[test]
+    fn a_sentence_that_names_a_call_is_still_prose() {
+        assert!(line("Use the tool zorb_blip(id) for blips.").prose);
+    }
+
+    #[test]
+    fn two_slashes_divide_only_in_python() {
+        let numbers = |language| scan("zz = qq // 7", language)[0].numbers().len();
+        assert_eq!(numbers("python"), 1);
+        assert_eq!(numbers("java"), 0);
+    }
+
+    #[test]
+    fn dash_comments_and_apostrophes() {
+        assert_eq!(line("zz; -- blip 7").numbers(), Vec::<&str>::new());
+        assert_eq!(line("zz--; 7").numbers(), ["7"]);
+        // An apostrophe after a letter opens no literal that would hide the 7.
+        assert_eq!(line("zorb's 7 blips'").numbers(), ["7"]);
+    }
+
+    #[test]
+    fn thousands_need_groups_of_exactly_three_digits() {
+        for (written, read) in [
+            ("7,000", "7000"),
+            ("777.000", "777000"),
+            ("7,00", "7.00"),
+            ("7,0000", "7.0000"),
+            ("7777,000", "7777.000"),
+        ] {
+            assert_eq!(log_numbers(written), [[read]], "{written}");
+        }
+    }
+
+    #[test]
+    fn words_after_a_number_scale_it() {
+        for (written, read) in [
+            ("7 mil", "7000"),
+            ("7 thousand", "7000"),
+            ("11 p.m.", "23"),
+            ("12 p.m.", "12"),
+        ] {
+            assert_eq!(log_numbers(written), [[read]], "{written}");
+        }
+    }
+
+    #[test]
+    fn a_line_with_the_marks_of_a_statement_is_not_prose() {
+        for code in [
+            "for zz in blips: qq(zz)",
+            "public static int zorb(int a)",
+            "SELECT zz FROM blips",
+            "zz a b < qq",
+            "if zorb is ready:",
+            "give me zz[0]",
+            "zz run the qq(7)",
+        ] {
+            assert!(!line(code).prose, "{code}");
+        }
     }
 }
