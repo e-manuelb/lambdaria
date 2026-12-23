@@ -1392,7 +1392,8 @@ the language of the item's folder (`core` is Java).
 
 **Text** (the question, each option, `why`, hint and each note, and a boss
 attack's title, text and `why`, each field as one piece however many lines it
-has; a log line by line), against each line of the lesson: prose, summaries, the `md` files, comments, output, notes and panels.
+has; a log line by line, and also as a whole against each code block of the lesson,
+whatever its language), against each line of the lesson: prose, summaries, the `md` files, comments, output, notes and panels.
 Words are compared without case or punctuation:
 
 - a run of 10 words or more taken from one lesson line fails;

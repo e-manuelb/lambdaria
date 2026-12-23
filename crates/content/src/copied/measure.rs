@@ -127,6 +127,7 @@ impl Tokenizer<'_> {
     fn line<'a>(&mut self, number: usize, line: &'a str) -> Line<'a> {
         let hash = hash_comments(self.lang);
         let python = matches!(self.lang, "python" | "py");
+        let shell = matches!(self.lang, "bash" | "sh" | "shell");
         let marker = if hash { "#" } else { "//" };
         let mut tokens: Vec<String> = Vec::new();
         let mut comments = Vec::new();
@@ -144,7 +145,16 @@ impl Tokenizer<'_> {
                 rest = rest[end + open.close.len()..].trim_start();
                 continue;
             }
-            if let Some(comment) = rest.strip_prefix(marker) {
+            // In shell, `${#x}`, `$#` and `a#b` hold no comment: `#` opens
+            // one only where a word starts.
+            // Book ch. 8 (strings): `next_back` reads the last character.
+            let starts_word = line[..line.len() - rest.len()]
+                .chars()
+                .next_back()
+                .is_none_or(|c| c.is_whitespace() || ";&|()<>".contains(c));
+            if (!shell || starts_word)
+                && let Some(comment) = rest.strip_prefix(marker)
+            {
                 comments.push(comment.trim());
                 break;
             }
@@ -517,5 +527,64 @@ mod tests {
             lines.copied(&words("A heron waits very still until."), false),
             None
         );
+    }
+
+    #[test]
+    fn in_shell_a_hash_starts_a_comment_only_at_the_start_of_a_word() {
+        for lang in ["bash", "sh", "shell"] {
+            let lines = tokenize("echo ${#x} $# a#b ; rm -rf y", lang);
+            assert!(lines[0].1.is_empty(), "{lang}: {:?}", lines[0].1);
+            assert!(lines[0].0.ends_with(&["ID".into()]), "{lines:?}");
+            for code in [
+                "# note",
+                "  # note",
+                "a=1 # note",
+                "ls;# note",
+                "(ls)# note",
+            ] {
+                assert_eq!(tokenize(code, lang)[0].1, ["note"], "{lang}: {code}");
+            }
+        }
+        // Python needs no space before its `#`.
+        assert_eq!(tokenize("x = 1# note", "python")[0].1, ["note"]);
+    }
+
+    /// `n` different tokens, and a program with the first `edits` replaced.
+    fn edited(n: usize, edits: usize) -> (Vec<String>, Vec<String>) {
+        let code: Vec<String> = (0..n).map(|i| format!("t{i}")).collect();
+        let mut program = code.clone();
+        program[..edits].fill("other".to_string());
+        (code, program)
+    }
+
+    #[test]
+    fn the_code_thresholds_are_exact() {
+        // Literal numbers on purpose: a changed constant must fail here.
+        let (code, program) = edited(100, 10);
+        assert_eq!(code_similarity(&code, &program), Some((90, 99)));
+        let (code, program) = edited(100, 11);
+        assert_eq!(code_similarity(&code, &program), None);
+        let (code, program) = edited(20, 0);
+        assert_eq!(code_similarity(&code, &program), Some((100, 19)));
+        let (code, program) = edited(19, 0);
+        assert_eq!(code_similarity(&code, &program), None);
+    }
+
+    #[test]
+    fn the_text_thresholds_are_exact() {
+        let numbered = |from: usize, n: usize| -> Vec<String> {
+            (from..from + n).map(|i| format!("w{i}")).collect()
+        };
+        let mut lines = Lines::default();
+        lines.push(numbered(0, 100));
+        // A run of `run` lesson words followed by `own` new ones.
+        let field = |run, own| [numbered(0, run), numbered(500, own)].concat();
+        assert!(lines.copied(&field(10, 30), true).is_some());
+        assert!(lines.copied(&field(9, 30), true).is_none());
+        assert!(lines.copied(&field(6, 0), true).is_some());
+        assert!(lines.copied(&field(5, 0), true).is_none());
+        // 9 of 10 words is 90%; 8 of 9 is 88%.
+        assert!(lines.copied(&field(9, 1), true).is_some());
+        assert!(lines.copied(&field(8, 1), true).is_none());
     }
 }

@@ -97,6 +97,10 @@ struct Corpus {
     lines: Lines,
     /// The place of each line of `lines`, by its number.
     places: Vec<Place>,
+    /// Each code block as one long line, which only a `log` is compared
+    /// with: a block pasted as a log is a copy however short its lines are.
+    blocks: Lines,
+    block_places: Vec<Place>,
 }
 
 impl Corpus {
@@ -134,6 +138,7 @@ impl Corpus {
                 } else {
                     self.add_program(path, first, &block.code, &block.lang);
                 }
+                self.add_block(path, first, &block.code);
                 for text in block.output.iter().flat_map(|output| output.lines()) {
                     self.text(path, block.line, text);
                 }
@@ -146,6 +151,14 @@ impl Corpus {
                 self.add_panel(path, panel);
             }
         }
+    }
+
+    fn add_block(&mut self, path: &Path, first: usize, code: &str) {
+        self.blocks.push(words(code));
+        self.block_places.push(Place {
+            path: path.to_path_buf(),
+            line: first,
+        });
     }
 
     fn add_program(&mut self, path: &Path, first: usize, code: &str, lang: &str) {
@@ -253,6 +266,14 @@ impl Pass<'_> {
                     let place = &self.corpus.places[line];
                     self.record(item, Kind::Text, field, percent, place, findings);
                 }
+            }
+            // The whole log against each block. Like a line of it, it needs
+            // the long run: a short error message proves no copy.
+            if field == "log"
+                && let Some((percent, block)) = self.corpus.blocks.copied(&words(text), false)
+            {
+                let place = &self.corpus.block_places[block];
+                self.record(item, Kind::Text, field, percent, place, findings);
             }
             // A whole lesson program quoted in a prompt (`q`, or a boss
             // attack's `text`) or in an option.

@@ -388,3 +388,53 @@ fn a_program_quoted_in_a_boss_attack_fails() {
         "{found:#?}"
     );
 }
+
+/// Replaces the log of the fixture incident.
+fn set_log(root: &Path, log: &str) {
+    let path = root.join(MASTER).join("en.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    let (before, rest) = text.split_once("log = \"\"\"\n").unwrap();
+    let (_, after) = rest.split_once("\"\"\"\n").unwrap();
+    fs::write(&path, format!("{before}log = '''\n{log}\n'''\n{after}")).unwrap();
+}
+
+#[test]
+fn a_lesson_block_pasted_as_a_log_fails() {
+    for lang in ["text", "sql", "java"] {
+        // The fixture program, as a block of another language.
+        let content = fresh_dir(&format!("copied_log_content_{lang}"));
+        copy_dir(&fixtures().join("content"), &content);
+        let lesson_file = content.join(MASTER).join("en.md");
+        let text = fs::read_to_string(&lesson_file).unwrap();
+        fs::write(
+            &lesson_file,
+            text.replace("```java\n", &format!("```{lang}\n")),
+        )
+        .unwrap();
+        let root = quiz_tree(&format!("copied_log_{lang}"));
+        set_log(&root, LITERAL);
+        let report = copied::check(
+            &lesson::load_tree(&content).unwrap(),
+            &quiz::load_tree(&root).unwrap(),
+        );
+        let found = errors(&report);
+        assert_eq!(found.len(), 1, "{lang}: {found:#?}");
+        assert!(
+            found[0].contains("item c2-incident-1 (en, text, log) is 100% like"),
+            "{}",
+            found[0]
+        );
+    }
+}
+
+#[test]
+fn a_short_line_of_a_program_in_a_log_passes() {
+    let root = quiz_tree("copied_log_short");
+    let line = LITERAL.lines().nth(4).unwrap();
+    set_log(
+        &root,
+        &format!("10:00:01 the job began\n{line}\n10:00:09 the job ended"),
+    );
+    let report = check(&root);
+    assert!(report.is_ok(), "{report}");
+}
