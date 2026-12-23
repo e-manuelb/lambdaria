@@ -520,7 +520,7 @@ expand/contract
 # Deploying is not releasing
 
 - A feature flag separates deploying (the code is in production) from releasing (the customer sees it). Turning the flag off is faster than any rollback.
-- The bucket comes from hash(flag name + customer id): going from 10% to 50% only adds customers.
+- The bucket comes from the flag name and the customer id: going from 10% to 50% only adds customers.
 - An unknown flag is off. A release flag has an owner and a deadline, and leaves the code after 100%.
 
 ## ideia.md
@@ -783,7 +783,7 @@ mismatches: 1
 
 # Going deeper: what the interviewer digs into
 
-- Flyway at each pod's startup ties the migration to startup. I prefer a Job before the rollout, with spring.flyway.enabled=false in the app. Same for `alembic upgrade head` at container startup.
+- Flyway at each pod's startup ties the migration to startup. I prefer a Job before the rollout, with spring.flyway.enabled=false in the app.
 - Every ALTER TABLE asks for an exclusive lock and joins the queue: short lock_timeout and retry. A big index is CREATE INDEX CONCURRENTLY, alone in its file.
 - In GitOps, rollback is git revert. For the cloud, OIDC with an exact sub, no stored key.
 

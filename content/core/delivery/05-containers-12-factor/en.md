@@ -434,7 +434,7 @@ rows = [
   ["III", "application-prod.properties in the jar; `.env` in the image", "`SPRING_DATASOURCE_URL` or `${DB_URL}`; `os.environ[\"DATABASE_URL\"]`"],
   ["VI", "cart in the HttpSession or a dict", "Spring Session with Redis"],
   ["IX", "a deploy drops requests", "graceful + exec ENTRYPOINT"],
-  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation) on stdout, Boot 3.4+; `logging` likewise"],
+  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation) on stdout, Boot 3.4+; in `logging`, a JSON formatter on a `StreamHandler(sys.stdout)`"],
 ]
 ```
 
@@ -466,6 +466,7 @@ rows = [
 - `readOnlyRootFilesystem` + `emptyDir` on `/tmp`. `drop ALL` capabilities. `RUN --mount=type=secret`.
 - No shell: Actuator threaddump/heapdump on an internal management port, continuous **JFR** (Java Flight Recorder), `kubectl debug --target` with a JDK image and `jcmd`.
 - In Python: `kubectl debug --target` with the same Python and `SYS_PTRACE`, and `python -m profiling.sampling dump <pid>` (3.15).
+- In Python, C extensions can create threads of their own.
 ```
 
 ```panel
@@ -479,6 +480,7 @@ rows = [
   ["GraalVM native image", "reflection with hints, long build"],
   ["Python: `.pyc` in the build (`uv sync --compile-bytecode`)", "bigger image"],
   ["Python 3.15: `lazy import`", "an import error only shows up at first use"],
+  ["Python: process checkpoint with **CRIU** (Checkpoint/Restore In Userspace)", "Linux only, with extra privileges"],
 ]
 ```
 
@@ -488,6 +490,6 @@ title = "arm64 nodes"
 items = [
   "Multi-architecture image: an index with one variant per platform, under the same tag. Each node pulls its own.",
   "Java bytecode is the same. What breaks is the native library inside a dependency (compression codec, native TLS) with no aarch64 build, and only when the class tries to load it.",
-  "Pure Python is the same too. A package with no aarch64 wheel gets compiled during the image build, and fails if the image has no compiler.",
+  "A Python package with no aarch64 wheel gets compiled during the image build, and fails if the image has no compiler.",
 ]
 ```

@@ -520,7 +520,7 @@ expand/contract
 # Implantar não é liberar
 
 - Feature flag separa implantar (o código está em produção) de liberar (o cliente vê). Desligar a flag é mais rápido que qualquer rollback.
-- O balde vem de hash(nome da flag + id do cliente): subir de 10% para 50% só acrescenta clientes.
+- O balde vem do nome da flag e do id do cliente: subir de 10% para 50% só acrescenta clientes.
 - Flag desconhecida é desligada. Flag de liberação tem dono e prazo, e sai do código depois do 100%.
 
 ## ideia.md
@@ -783,7 +783,7 @@ diferenças: 1
 
 # Mais fundo: o que o entrevistador cava
 
-- Flyway na subida de cada pod amarra a migration ao startup. Prefiro um Job antes do rollout, com spring.flyway.enabled=false na app. Vale para `alembic upgrade head` na subida do contêiner.
+- Flyway na subida de cada pod amarra a migration ao startup. Prefiro um Job antes do rollout, com spring.flyway.enabled=false na app.
 - Todo ALTER TABLE pede lock exclusivo e entra na fila: lock_timeout curto e retry. Índice grande é CREATE INDEX CONCURRENTLY, sozinho no arquivo.
 - No GitOps, o rollback é git revert. Para a nuvem, OIDC com sub exato, sem chave guardada.
 

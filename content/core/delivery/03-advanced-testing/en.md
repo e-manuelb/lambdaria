@@ -242,9 +242,9 @@ header = ["Mutator", "What it swaps"]
 rows = [
   ["boundary", "`<` for `<=` and the reverse"],
   ["math", "`*` for `/`, `+` for `-`"],
-  ["negated condition", "`if (x)` becomes `if (!x)`; in Python, `if not x`"],
-  ["return", "the return becomes empty or 0"],
-  ["removed call", "the call vanishes"],
+  ["negated condition (PIT)", "`if (x)` becomes `if (!x)`"],
+  ["return (PIT)", "the return becomes empty or 0"],
+  ["removed call (PIT)", "the call vanishes"],
 ]
 ```
 
@@ -460,7 +460,7 @@ rows = [
 # Going deeper: what the interviewer digs into
 
 - A stateful test generates command sequences, checks the invariant after each one and shrinks the sequence.
-- A property that fails in CI and passes on rerun is not flaky: it is a rare input. I reproduce it by the seed, fix it and pin the case. Never @Disabled or skip.
+- A property that fails in CI and passes on rerun is not flaky: it is a rare input. I reproduce it by the seed, fix it and pin the case. Never @Disabled.
 - An equivalent mutant never dies; that is why the threshold is 80%, not 100%.
 
 ## estado.md

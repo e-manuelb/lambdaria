@@ -434,7 +434,7 @@ rows = [
   ["III", "application-prod.properties no jar; `.env` na imagem", "`SPRING_DATASOURCE_URL` ou `${DB_URL}`; `os.environ[\"DATABASE_URL\"]`"],
   ["VI", "carrinho na HttpSession ou num dict", "Spring Session com Redis"],
   ["IX", "deploy derruba requisições", "graceful + ENTRYPOINT exec"],
-  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) em stdout, Boot 3.4+; `logging` idem"],
+  ["XI", "/var/log/app.log", "`logging.structured.format.console=ecs`: **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) em stdout, Boot 3.4+; `logging`: formatter JSON em `StreamHandler(sys.stdout)`"],
 ]
 ```
 
@@ -466,6 +466,7 @@ rows = [
 - `readOnlyRootFilesystem` + `emptyDir` em `/tmp`. `drop ALL` capabilities. `RUN --mount=type=secret`.
 - Sem shell: threaddump/heapdump do Actuator em porta de gestão interna, **JFR** (Java Flight Recorder, Gravador de Voo do Java) contínuo, `kubectl debug --target` com imagem de JDK e `jcmd`.
 - Em Python: `kubectl debug --target` com o mesmo Python e `SYS_PTRACE`, e `python -m profiling.sampling dump <pid>` (3.15).
+- Em Python, extensões em C podem criar as próprias threads.
 ```
 
 ```panel
@@ -479,6 +480,7 @@ rows = [
   ["GraalVM native image", "reflexão com dicas, build longo"],
   ["Python: `.pyc` no build (`uv sync --compile-bytecode`)", "imagem maior"],
   ["Python 3.15: `lazy import`", "erro de import só aparece no primeiro uso"],
+  ["Python: checkpoint com **CRIU** (Checkpoint/Restore In Userspace, Checkpoint e Restauração no Espaço do Usuário)", "só Linux, com privilégios extras"],
 ]
 ```
 
@@ -488,6 +490,6 @@ title = "Nós arm64"
 items = [
   "Imagem multiarquitetura: um índice com uma variante por plataforma, na mesma tag. Cada nó baixa a sua.",
   "O bytecode Java é o mesmo. Quebra a biblioteca nativa dentro de uma dependência (codec de compressão, TLS nativo) sem build aarch64, e só quando a classe tenta carregá-la.",
-  "Python puro também é o mesmo. Um pacote sem wheel aarch64 é compilado no build da imagem, e falha se ela não tiver compilador.",
+  "Um pacote Python sem wheel aarch64 é compilado no build da imagem, e falha se ela não tiver compilador.",
 ]
 ```

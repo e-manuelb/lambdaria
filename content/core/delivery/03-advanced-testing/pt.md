@@ -19,7 +19,7 @@ desc = "Mutante sobrevivente pede um teste com assert no valor exato da regra: R
 # Propriedade em vez de exemplo
 
 - O teste por exemplo confere o caso em que pensei; a propriedade diz o que vale para qualquer entrada válida.
-- A ferramenta gera entradas, com bordas como 0 e 1, e encolhe a falha ao menor caso.
+- A ferramenta gera muitas entradas, com bordas como 0 e 1, e encolhe a falha ao menor caso que ainda falha.
 - Depois de corrigir, o caso encolhido vira um teste por exemplo fixo: outra semente pode não sortear esse caso.
 
 ## ideia.md
@@ -242,9 +242,9 @@ header = ["Mutador", "O que troca"]
 rows = [
   ["fronteira", "`<` por `<=` e o inverso"],
   ["matemática", "`*` por `/`, `+` por `-`"],
-  ["condição negada", "`if (x)` vira `if (!x)`; em Python, `if not x`"],
-  ["retorno", "o retorno vira vazio ou 0"],
-  ["chamada removida", "a chamada some"],
+  ["condição negada (PIT)", "`if (x)` vira `if (!x)`"],
+  ["retorno (PIT)", "o retorno vira vazio ou 0"],
+  ["chamada removida (PIT)", "a chamada some"],
 ]
 ```
 
@@ -460,7 +460,7 @@ rows = [
 # Mais fundo: o que o entrevistador cava
 
 - Teste com estado gera sequências de comandos, confere o invariante depois de cada um e encolhe a sequência.
-- Propriedade que falha na CI e passa no rerun não é instável: é uma entrada rara. Reproduzo pela semente, corrijo e fixo o caso. Nunca @Disabled nem skip.
+- Propriedade que falha na CI e passa no rerun não é instável: é uma entrada rara. Reproduzo pela semente, corrijo e fixo o caso. Nunca @Disabled.
 - Mutante equivalente nunca morre; por isso o limite é 80%, não 100%.
 
 ## estado.md
