@@ -207,6 +207,35 @@ a
 27 = "`[2]int` is a valid key; a slice `[]int` is not."
 ```
 
+```typescript name=anagrams.ts
+function group(words: string[]): string[][] {
+  const groups = new Map<string, string[]>();
+  for (const w of words) {
+    const counts = new Array<number>(26).fill(0);
+    for (const c of w) counts[c.charCodeAt(0) - 97] += 1;
+    const key = counts.join(",");
+    const members = groups.get(key);
+    if (members) members.push(w);
+    else groups.set(key, [w]);
+  }
+  return [...groups.values()];
+}
+
+console.log(group(["eat", "tea", "tan", "ate", "nat", "bat"]));
+const m = new Map<number[], string>([[[1, 0], "a"]]);
+console.log(m.get([1, 0]));
+```
+
+```output
+[ [ 'eat', 'tea', 'ate' ], [ 'tan', 'nat' ], [ 'bat' ] ]
+undefined
+```
+
+```notes
+5 = "Index: the letter."
+16 = "Array key: compared by reference."
+```
+
 ```panel
 kind = "table"
 title = "Counting letters"
@@ -448,6 +477,48 @@ window:       2 subarrays
 20 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
 
+```typescript name=subarray-sum.ts
+function prefix(a: number[], k: number): number {
+  const seen = new Map<number, number>([[0, 1]]); // empty prefix
+  let p = 0;
+  let total = 0;
+  for (const x of a) {
+    p += x;
+    total += seen.get(p - k) ?? 0;
+    seen.set(p, (seen.get(p) ?? 0) + 1);
+  }
+  return total;
+}
+
+function window(a: number[], k: number): number {
+  let start = 0;
+  let sum = 0;
+  let total = 0;
+  for (let end = 0; end < a.length; end++) {
+    sum += a[end];
+    while (sum > k && start <= end) sum -= a[start++];
+    if (sum === k && start <= end) total++;
+  }
+  return total;
+}
+
+const hits = [3, 4, -7, 1, 3, 3, 1, -4];
+console.log(`prefix + map: ${prefix(hits, 7)} subarrays`);
+console.log(`window:       ${window(hits, 7)} subarrays`);
+```
+
+```output
+prefix + map: 4 subarrays
+window:       2 subarrays
+```
+
+```notes
+2 = "The empty prefix."
+6 = "The sum reaches at most 10¹⁴, below 2^53: no `BigInt` needed. The 32-bit limit in the summary is Java's."
+7 = "Look up BEFORE recording."
+19 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -649,6 +720,41 @@ func main() {
 11 = "`[]rune(s)` counts characters: `range` on a string yields byte positions."
 12 = "A repeat from before the window does not move the start."
 17 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
+```typescript name=no-repeats.ts
+function longest(s: string): [number, number] {
+  const last = new Map<string, number>();
+  let start = 0;
+  let best = 0;
+  let steps = 0;
+  for (let end = 0; end < s.length; end++) {
+    const v = last.get(s[end]);
+    if (v !== undefined && v >= start) {
+      steps += v + 1 - start;
+      start = v + 1;
+    }
+    last.set(s[end], end);
+    best = Math.max(best, end - start + 1);
+  }
+  return [best, steps];
+}
+
+for (const s of ["abcabcbb", "abba", ""]) {
+  const [r, steps] = longest(s);
+  console.log(`"${s}" -> ${r} (n=${s.length}, start moved ${steps})`);
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+8 = "A repeat outside the window does not move the start."
+13 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
 ```panel
@@ -961,6 +1067,60 @@ func main() {
 42 = "After a hit, the two loops skip over the repeats."
 ```
 
+```typescript name=three-sum.ts
+function twoSorted(a: number[], target: number): number[] {
+  let left = 0;
+  let right = a.length - 1;
+  while (left < right) {
+    const sum = a[left] + a[right];
+    if (sum === target) return [left + 1, right + 1];
+    if (sum < target) left++;
+    else right--;
+  }
+  return [];
+}
+
+function threeSum(nums: number[]): number[][] {
+  const a = nums.toSorted((x, y) => x - y); // the original stays
+  const out: number[][] = [];
+  for (let i = 0; i < a.length - 2; i++) {
+    if (i > 0 && a[i] === a[i - 1]) continue;
+    let left = i + 1;
+    let right = a.length - 1;
+    while (left < right) {
+      const s = a[i] + a[left] + a[right];
+      if (s < 0) left++;
+      else if (s > 0) right--;
+      else {
+        out.push([a[i], a[left], a[right]]);
+        while (left < right && a[left] === a[left + 1]) left++;
+        while (left < right && a[right] === a[right - 1]) right--;
+        left++;
+        right--;
+      }
+    }
+  }
+  return out;
+}
+
+console.log(twoSorted([2, 7, 11, 15], 9));
+console.log(threeSum([-1, 0, 1, 2, -1, -4]));
+console.log(threeSum([0, 0, 0, 0]));
+```
+
+```output
+[ 1, 2 ]
+[ [ -1, -1, 2 ], [ -1, 0, 1 ] ]
+[ [ 0, 0, 0 ] ]
+```
+
+```notes
+8 = "Each step discards an index for good."
+14 = "`toSorted` returns a sorted copy: the caller's array is unchanged."
+17 = "Same first number, same triples."
+26 = "After a hit, the two whiles skip over the repeats."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Longest subarray with sum k: the map keeps the first position (in Java, putIfAbsent) and starts at {0: -1}.
@@ -1195,4 +1355,49 @@ adjusted: 7
 6 = "The empty prefix sits \"before\" index 0."
 13 = "Writes only if the key is new: the first position wins."
 24 = "`%` follows the dividend's sign: -3 % 5 is -3. Unadjusted, it becomes another key: 4 instead of 7."
+```
+
+```typescript name=variations.ts
+function longestSubarray(nums: number[], k: number): number {
+  const first = new Map<number, number>([[0, -1]]);
+  let p = 0;
+  let best = 0;
+  for (let i = 0; i < nums.length; i++) {
+    p += nums[i];
+    const start = first.get(p - k);
+    if (start !== undefined) best = Math.max(best, i - start);
+    if (!first.has(p)) first.set(p, i);
+  }
+  return best;
+}
+
+function divisible(nums: number[], k: number, adjust: boolean): number {
+  const remainders = new Map<number, number>([[0, 1]]);
+  let p = 0;
+  let total = 0;
+  for (const x of nums) {
+    p = (p + x) % k;
+    if (adjust && p < 0) p += k;
+    total += remainders.get(p) ?? 0;
+    remainders.set(p, (remainders.get(p) ?? 0) + 1);
+  }
+  return total;
+}
+
+console.log("longest:", longestSubarray([1, -1, 5, -2, 3], 3));
+const a = [4, 5, 0, -2, -3, 1];
+console.log("adjusted:", divisible(a, 5, true));
+console.log("%:       ", divisible(a, 5, false));
+```
+
+```output
+longest: 4
+adjusted: 7
+%:        4
+```
+
+```notes
+2 = "The empty prefix sits \"before\" index 0."
+9 = "Writes only if the key is new: the first position wins."
+19 = "`%` follows the dividend's sign: -3 % 5 gives -3. Unadjusted, it is another key: 4 instead of 7."
 ```

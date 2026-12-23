@@ -265,6 +265,59 @@ BST valida: False
 36 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor."
 ```
 
+```typescript name=arvore.ts
+type Arvore = { valor: number; esq?: Arvore; dir?: Arvore };
+
+const no = (valor: number, esq?: Arvore, dir?: Arvore): Arvore => ({ valor, esq, dir });
+
+function altura(a?: Arvore): number {
+  if (!a) return 0;
+  return 1 + Math.max(altura(a.esq), altura(a.dir));
+}
+
+function porNivel(raiz: Arvore): number[][] {
+  const fila = [raiz];
+  const niveis: number[][] = [];
+  let inicio = 0;
+  while (inicio < fila.length) {
+    const nivel: number[] = [];
+    for (let faltam = fila.length - inicio; faltam > 0; faltam--) {
+      const a = fila[inicio++];
+      nivel.push(a.valor);
+      if (a.esq) fila.push(a.esq);
+      if (a.dir) fila.push(a.dir);
+    }
+    niveis.push(nivel);
+  }
+  return niveis;
+}
+
+function ehBst(a?: Arvore, min = -Infinity, max = Infinity): boolean {
+  if (!a) return true;
+  if (a.valor <= min || a.valor >= max) return false;
+  return ehBst(a.esq, min, a.valor) && ehBst(a.dir, a.valor, max);
+}
+
+const arvore = no(3,
+  no(5, no(6), no(2, no(7), no(4))),
+  no(1, no(0), no(8)));
+console.log(JSON.stringify(porNivel(arvore)));
+console.log(`altura: ${altura(arvore)}`);
+console.log(`BST valida: ${ehBst(no(5, no(3, undefined, no(6))))}`);
+```
+
+```output
+[[3],[5,1],[6,2,0,8],[7,4]]
+altura: 4
+BST valida: false
+```
+
+```notes
+7 = "Cada chamada usa a pilha de chamadas, que é limitada. Uma corrente funda o bastante lança `RangeError`. Uma pilha explícita (um array) deixa a fronteira no heap."
+16 = "Lido uma vez, antes de o laço começar: é o tamanho do nível. O índice de início também evita o `shift()`, que move os itens que sobram."
+30 = "A esquerda herda o nó como teto: tudo abaixo dela tem de ser menor."
+```
+
 ```go name=arvore.go
 package main
 
@@ -584,6 +637,56 @@ ao desenfileirar: dist 58, add 1741
 26 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase com a metade do tamanho."
 ```
 
+```typescript name=grade.ts
+type Visita = [linha: number, coluna: number, dist: number];
+
+const direcoes = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+function passos(grade: string[], cedo: boolean): { dist: number; adds: number } {
+  const linhas = grade.length;
+  const colunas = grade[0].length;
+  const dist = grade.map(() => new Array<number>(colunas).fill(-1));
+  const fila: Visita[] = [[0, 0, 0]];
+  if (cedo) dist[0][0] = 0;
+  for (const [linha, coluna, d] of fila) {
+    if (!cedo) {
+      if (dist[linha][coluna] >= 0) continue;
+      dist[linha][coluna] = d;
+    }
+    if (linha === linhas - 1 && coluna === colunas - 1) return { dist: d, adds: fila.length };
+    for (const [dl, dc] of direcoes) {
+      const l = linha + dl;
+      const c = coluna + dc;
+      if (l < 0 || l >= linhas || c < 0 || c >= colunas) continue;
+      if (grade[l][c] === "#" || dist[l][c] >= 0) continue;
+      if (cedo) dist[l][c] = d + 1;
+      fila.push([l, c, d + 1]);
+    }
+  }
+  return { dist: -1, adds: fila.length };
+}
+
+const aberta = (n: number) => new Array<string>(n).fill(".".repeat(n));
+
+console.log(`4x4: ${passos(["..#.", ".##.", "....", "#.#."], true).dist}`);
+for (const cedo of [true, false]) {
+  const { dist, adds } = passos(aberta(30), cedo);
+  const quando = cedo ? "ao enfileirar" : "ao desenfileirar";
+  console.log(`${quando}: dist ${dist}, add ${adds}`);
+}
+```
+
+```output
+4x4: 6
+ao enfileirar: dist 58, add 900
+ao desenfileirar: dist 58, add 1741
+```
+
+```notes
+11 = "O `for...of` também visita o que entra durante o laço, então o array serve de fila, sem `shift()`."
+22 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase na metade."
+```
+
 ```go name=grade.go
 package main
 
@@ -826,6 +929,76 @@ tempo ate todos: 3
 21 = "Distância primeiro na tupla: o `heapq` compara tuplas a partir do primeiro elemento."
 ```
 
+```typescript name=rede.ts
+class HeapMin {
+  readonly itens: [dist: number, no: number][] = [];
+
+  push(dist: number, no: number): void {
+    let i = this.itens.length;
+    while (i > 0) {
+      const pai = (i - 1) >> 1;
+      if (this.itens[pai][0] <= dist) break;
+      this.itens[i] = this.itens[pai];
+      i = pai;
+    }
+    this.itens[i] = [dist, no];
+  }
+
+  pop(): [dist: number, no: number] {
+    const topo = this.itens[0];
+    const ultimo = this.itens.pop()!;
+    let i = 0;
+    while (2 * i + 1 < this.itens.length) {
+      let filho = 2 * i + 1;
+      if (this.itens[filho + 1]?.[0] < this.itens[filho][0]) filho++;
+      if (this.itens[filho][0] >= ultimo[0]) break;
+      this.itens[i] = this.itens[filho];
+      i = filho;
+    }
+    if (this.itens.length > 0) this.itens[i] = ultimo;
+    return topo;
+  }
+}
+
+// cada aresta é [de, para, peso]
+function tempoAteTodos(arestas: number[][], n: number, origem: number): number {
+  const adj = Array.from({ length: n + 1 }, (): [number, number][] => []);
+  for (const [de, para, peso] of arestas) adj[de].push([para, peso]);
+  const dist = new Array<number>(n + 1).fill(Infinity);
+  dist[origem] = 0;
+  const heap = new HeapMin();
+  heap.push(0, origem);
+  while (heap.itens.length > 0) {
+    const [d, u] = heap.pop();
+    if (d > dist[u]) {
+      console.log(`pulou (${u}, ${d}): dist[${u}] ja e ${dist[u]}`);
+      continue;
+    }
+    for (const [v, peso] of adj[u]) {
+      const nd = dist[u] + peso;
+      if (nd < dist[v]) {
+        dist[v] = nd;
+        heap.push(nd, v);
+      }
+    }
+  }
+  const longe = Math.max(...dist.slice(1));
+  return longe === Infinity ? -1 : longe;
+}
+
+console.log(`tempo ate todos: ${tempoAteTodos([[1, 2, 7], [1, 3, 2], [3, 2, 1]], 3, 1)}`);
+```
+
+```output
+pulou (2, 7): dist[2] ja e 3
+tempo ate todos: 3
+```
+
+```notes
+1 = "O JavaScript não traz heap pronto: basta um array em que o pai nunca é maior que os filhos."
+41 = "Achar a entrada velha para removê-la seria varrer o heap, O(n). Pular na saída é O(1)."
+```
+
 ```go name=rede.go
 package main
 
@@ -1052,6 +1225,40 @@ com ciclo: [0, 3], 2 de 4
 ```notes
 9 = "Aresta b → a: b vem antes. Trocar `a` por `b` inverte a ordem inteira."
 20 = "Menos que n elementos: sobrou um ciclo. `graphlib.TopologicalSorter` levanta `CycleError`."
+```
+
+```typescript name=katas.ts
+// cada par é [kata, exigido]: para treinar um kata, precisa do outro
+function ordenar(n: number, pares: number[][]): number[] {
+  const libera = Array.from({ length: n }, (): number[] => []);
+  const faltam = new Array<number>(n).fill(0);
+  for (const [kata, exigido] of pares) {
+    libera[exigido].push(kata);
+    faltam[kata]++;
+  }
+  const fila = [...faltam.keys()].filter((i) => faltam[i] === 0);
+  for (const feito of fila) {
+    for (const prox of libera[feito]) {
+      if (--faltam[prox] === 0) fila.push(prox);
+    }
+  }
+  return fila; // menos que n: há um ciclo
+}
+
+console.log(`ordem: ${JSON.stringify(ordenar(4, [[1, 0], [2, 0], [3, 1], [3, 2]]))}`);
+const travada = ordenar(4, [[1, 0], [2, 1], [1, 2], [3, 0]]);
+console.log(`com ciclo: ${JSON.stringify(travada)}, ${travada.length} de 4`);
+```
+
+```output
+ordem: [0,1,2,3]
+com ciclo: [0,3], 2 de 4
+```
+
+```notes
+6 = "Aresta exigido → kata: o exigido vem antes. Trocar os dois nomes inverte a ordem inteira."
+10 = "O laço também alcança o que entra enquanto ele roda: no fim, a fila é a ordem."
+15 = "Menos de n elementos: sobrou um ciclo."
 ```
 
 ```go name=katas.go
@@ -1354,6 +1561,65 @@ par (5, 3): ja eram iguais
 19 = "A menor pendura na maior: a árvore cresce devagar e o `find` continua curto."
 ```
 
+```typescript name=cadastros.ts
+class Turmas {
+  readonly pai: number[];
+  readonly tamanho: number[];
+  grupos: number;
+
+  constructor(n: number) {
+    this.pai = Array.from({ length: n }, (_, i) => i);
+    this.tamanho = new Array<number>(n).fill(1);
+    this.grupos = n;
+  }
+
+  raiz(x: number): number {
+    while (this.pai[x] !== x) {
+      this.pai[x] = this.pai[this.pai[x]];
+      x = this.pai[x];
+    }
+    return x;
+  }
+
+  unir(a: number, b: number): boolean {
+    let maior = this.raiz(a);
+    let menor = this.raiz(b);
+    if (maior === menor) return false;
+    if (this.tamanho[maior] < this.tamanho[menor]) [maior, menor] = [menor, maior];
+    this.pai[menor] = maior;
+    this.tamanho[maior] += this.tamanho[menor];
+    this.grupos--;
+    return true;
+  }
+}
+
+const cadastros = new Turmas(6);
+const pares: [number, number, string][] = [
+  [0, 1, "CPF"], [1, 2, "email"], [3, 4, "telefone"], [4, 5, "CPF"], [5, 3, "email"],
+];
+for (const [a, b, por] of pares) {
+  console.log(cadastros.unir(a, b)
+    ? `${a} e ${b} (${por}): ${cadastros.grupos} grupos`
+    : `par (${a}, ${b}): ja eram iguais`);
+}
+const porRaiz = Map.groupBy([0, 1, 2, 3, 4, 5], (i) => cadastros.raiz(i));
+console.log(JSON.stringify([...porRaiz.values()]));
+```
+
+```output
+0 e 1 (CPF): 5 grupos
+1 e 2 (email): 4 grupos
+3 e 4 (telefone): 3 grupos
+4 e 5 (CPF): 2 grupos
+par (5, 3): ja eram iguais
+[[0,1,2],[3,4,5]]
+```
+
+```notes
+14 = "Compressão: cada passo pula um nível, e o caminho fica mais curto na próxima vez."
+25 = "A menor pendura na maior: a árvore cresce devagar e `raiz` continua curta."
+```
+
 ```go name=cadastros.go
 package main
 
@@ -1559,6 +1825,38 @@ sem limite (Dijkstra): 3
 
 ```notes
 5 = "`dist[:]` faz uma cópia. Sem ela, `ant` é um segundo nome para a mesma lista, então uma rodada usa duas arestas: a busca de 1 parada usa 3 voos."
+```
+
+```typescript name=voos.ts
+type Voo = [de: number, para: number, preco: number];
+
+function maisBarato(n: number, voos: Voo[], origem: number, destino: number,
+  paradas: number, copiar: boolean): number {
+  const melhor = new Array<number>(n).fill(Infinity);
+  melhor[origem] = 0;
+  for (let volta = 0; volta <= paradas; volta++) {
+    const anterior = copiar ? [...melhor] : melhor;
+    for (const [de, para, preco] of voos) {
+      melhor[para] = Math.min(melhor[para], anterior[de] + preco);
+    }
+  }
+  return melhor[destino] === Infinity ? -1 : melhor[destino];
+}
+
+const voos: Voo[] = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]];
+console.log(`com copia, 1 parada: ${maisBarato(4, voos, 0, 3, 1, true)}`);
+console.log(`sem copia, 1 parada: ${maisBarato(4, voos, 0, 3, 1, false)}`);
+console.log(`sem limite (Dijkstra): ${maisBarato(4, voos, 0, 3, 4, true)}`);
+```
+
+```output
+com copia, 1 parada: 10
+sem copia, 1 parada: 3
+sem limite (Dijkstra): 3
+```
+
+```notes
+8 = "`[...melhor]` faz uma cópia. Sem ela, a mesma volta usa duas arestas: a busca de 1 parada pega 3 voos."
 ```
 
 ```go name=voos.go

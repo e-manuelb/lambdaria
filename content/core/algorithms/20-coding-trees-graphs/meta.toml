@@ -37,6 +37,11 @@ name = "arvore.py"
 command = "python3 arvore.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "arvore.ts"
+command = "node arvore.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "arvore.go"
 command = "go run arvore.go"
@@ -78,6 +83,11 @@ name = "grade.py"
 command = "python3 grade.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "grade.ts"
+command = "node grade.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "grade.go"
 command = "go run grade.go"
@@ -97,6 +107,11 @@ command = "cargo run --bin rede"
 track = "python"
 name = "rede.py"
 command = "python3 rede.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rede.ts"
+command = "node rede.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -126,6 +141,11 @@ command = "cargo run --bin katas"
 track = "python"
 name = "katas.py"
 command = "python3 katas.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "katas.ts"
+command = "node katas.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -163,6 +183,11 @@ name = "cadastros.py"
 command = "python3 cadastros.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "cadastros.ts"
+command = "node cadastros.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "cadastros.go"
 command = "go run cadastros.go"
@@ -192,6 +217,11 @@ command = "cargo run --bin voos"
 track = "python"
 name = "voos.py"
 command = "python3 voos.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "voos.ts"
+command = "node voos.ts"
 
 [[chapters.files.variants]]
 track = "go"
