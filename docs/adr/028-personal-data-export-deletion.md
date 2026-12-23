@@ -60,14 +60,15 @@ expand-only within M2 (ADR 022).
     30-day purge (ADR 027);
     *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
     evidence will follow its periods instead of 30 days (from M9 Task 18).
-    Deleting an account with an active ban will leave a ban mark, and the
+    Deleting an account with an active ban leaves a ban mark, and the
     same identity cannot sign in again until the ban ends (Task 17).
   - after the commit, every open WebSocket connection of the account is
     closed with code 1000 (`Rooms::close_account`), and the answer is
     204 with the session cookie cleared (`Max-Age=0`, the same attributes
     as at login);
   - signing in again with the same provider identity finds no identity,
-    so it creates a new account and starts the first-login flow.
+    so it creates a new account and starts the first-login flow, unless
+    a ban mark is in force (above).
 - **Migration `0007_reports_set_null.sql`.** 0006 made both columns
   `NOT NULL ... ON DELETE CASCADE`. 0006 is never edited (sqlx checks its
   checksum), so 0007 drops `NOT NULL` from `reports.reported_id` and

@@ -18,6 +18,7 @@ use futures_util::StreamExt;
 use lambdaria_server::auth::session::{self, COOKIE_NAME};
 use lambdaria_server::config::Allowlist;
 use lambdaria_server::{Settings, app_with, chat};
+use lambdaria_shared::moderation::SanctionLength;
 use lambdaria_shared::protocol::Lang;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -1043,4 +1044,23 @@ async fn export_shows_sanctions_without_moderator_or_reporter(pool: PgPool) {
     for secret in ["Ana", "Bia", "ana spammed", "Please slow down."] {
         assert!(!text.contains(secret), "{secret}: {text}");
     }
+}
+
+/// A mark is only on a ban whose account is gone, but even one stored early
+/// would not leave with the export (M9 Task 17).
+#[sqlx::test]
+async fn export_never_shows_a_ban_mark(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    support::moderation::ban(&pool, ana, SanctionLength::Day1).await;
+    let app = app_with(settings(), Some(pool.clone()));
+    let (_, before) = export_of(&app, &ana_cookie).await;
+    run(
+        &pool,
+        "UPDATE sanctions SET ban_mark = 'a-stored-mark' WHERE account_id = $1",
+        ana,
+    )
+    .await;
+    let (text, after) = export_of(&app, &ana_cookie).await;
+    assert_eq!(after["sanctions"], before["sanctions"]);
+    assert!(!text.contains("mark"), "{text}");
 }

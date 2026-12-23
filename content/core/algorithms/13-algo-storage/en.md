@@ -354,6 +354,68 @@ compacted: map[b:2 c:1 d:1]
 61 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
 ```
 
+```typescript name=mini-lsm.ts
+// a value nobody else can write by accident
+const TOMBSTONE = Symbol("tombstone");
+type Cell = string | typeof TOMBSTONE;
+
+let memtable = new Map<string, Cell>();
+// first in line = newest SSTable
+const sstables: ReadonlyMap<string, Cell>[] = [];
+
+const byKey = ([a]: [string, Cell], [b]: [string, Cell]) =>
+  a < b ? -1 : 1;
+
+function put(key: string, value: Cell): void {
+  memtable.set(key, value);
+  if (memtable.size < 2) return;
+  // full: flush, in key order
+  sstables.unshift(new Map([...memtable].sort(byKey)));
+  memtable = new Map();
+}
+
+function get(key: string): string | undefined {
+  let cell = memtable.get(key);
+  for (const table of sstables) { // from the newest
+    if (cell !== undefined) break;
+    cell = table.get(key);
+  }
+  return cell === TOMBSTONE ? undefined : cell;
+}
+
+put("a", "1"); put("b", "1");
+put("b", "2"); put("c", "1");
+put("a", TOMBSTONE); put("d", "1"); // delete a
+console.log("SSTables:", sstables.length);
+for (const key of ["a", "b", "c"]) {
+  console.log(`${key} = ${get(key)}`);
+}
+console.log("old b still on disk:", sstables.at(-1)?.get("b"));
+// compaction: from the oldest to the newest
+const merged = new Map<string, Cell>();
+for (const table of sstables.toReversed()) {
+  for (const [key, cell] of table) merged.set(key, cell);
+}
+const live = [...merged].sort(byKey)
+  .filter(([, cell]) => cell !== TOMBSTONE);
+console.log("compacted:", Object.fromEntries(live));
+```
+
+```output
+SSTables: 3
+a = undefined
+b = 2
+c = 1
+old b still on disk: 1
+compacted: { b: '2', c: '1', d: '1' }
+```
+
+```notes
+16 = "**Flush**: a sorted map goes to the front. `ReadonlyMap` is only a type: `tsc` refuses writes."
+22 = "Newest to oldest; the first that has the key decides. A Bloom filter skips files without it."
+31 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
+```
+
 # Deleting is writing a tombstone
 
 - An SSTable does not change: updating writes the new version, deleting writes a tombstone.
@@ -715,6 +777,76 @@ random    1462 leaves,  68% full, 723 touched
 61 = "Fixed seed; stands for v4."
 ```
 
+```typescript name=leaves.ts
+const CAP = 100; // keys/leaf
+const MIN_KEY = -(2n ** 63n);
+
+// fixed generator, so the output repeats
+function* randomLongs(seed: bigint, n: number) {
+  let state = seed ^ 0x5deece66dn;
+  const next = (): bigint => {
+    state = (state * 0x5deece66dn + 0xbn) % 2n ** 48n;
+    return BigInt.asIntN(32, state >> 16n);
+  };
+  for (let i = 0; i < n; i++) {
+    yield BigInt.asIntN(64, (next() << 32n) + next());
+  }
+}
+
+// how many items are <= key (binary search)
+function upTo(items: bigint[], key: bigint): number {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (items[mid] <= key) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function insert(name: string, keys: bigint[]): void {
+  // smallest key of each leaf, and the leaves
+  const starts = [MIN_KEY];
+  const leaves: bigint[][] = [[]];
+  const touched = new Set<bigint>();
+  for (const [i, key] of keys.entries()) {
+    const pos = upTo(starts, key) - 1;
+    const leaf = leaves[pos];
+    leaf.splice(upTo(leaf, key), 0, key);
+    if (i >= keys.length - 1000) touched.add(starts[pos]);
+    if (leaf.length <= CAP) continue;
+    const edge = key === leaf.at(-1) && pos === leaves.length - 1;
+    const fresh = leaf.splice(edge ? CAP : CAP / 2);
+    starts.splice(pos + 1, 0, fresh[0]);
+    leaves.splice(pos + 1, 0, fresh);
+  }
+  const count = String(leaves.length).padStart(4);
+  const fill = (100 * keys.length) / (leaves.length * CAP);
+  console.log(
+    `${name.padEnd(9)} ${count} leaves,`,
+    `${fill.toFixed(0).padStart(3)}% full,`,
+    `${String(touched.size).padStart(3)} touched`,
+  );
+}
+
+const n = 100_000;
+const rising = Array.from({ length: n }, (_, i) => BigInt(i));
+insert("rising", rising); // bigint, v7
+insert("random", [...randomLongs(42n, n)]); // UUID v4
+```
+
+```output
+rising    1000 leaves, 100% full,  11 touched
+random    1462 leaves,  68% full, 723 touched
+```
+
+```notes
+37 = "Pages that must stay in memory."
+40 = "Edge split: the old leaf stays full. Else, two halves."
+56 = "Stands for `crypto.randomUUID()` (v4). `crypto.randomUUIDv7()` is time-ordered."
+```
+
 ```panel
 kind = "bars"
 title = "Leaves touched in the last 1,000 inserts"
@@ -972,9 +1104,61 @@ below 600: [455=davi 505=gil]
 44 = "The points are already in order: the top 3 is the last three, reversed."
 ```
 
+```typescript name=scoreboard.ts
+import { setImmediate } from "node:timers/promises";
+
+// points kept in order, and points -> player
+const ranking: number[] = [];
+const names = new Map<number, string>();
+
+// first position holding `points` or more
+function place(points: number): number {
+  let low = 0;
+  let high = ranking.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (ranking[mid] < points) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+async function play(name: string, points: number) {
+  await setImmediate(); // the score arrives later
+  ranking.splice(place(points), 0, points);
+  names.set(points, name);
+}
+
+const plays = Object.entries({ ana: 870, bia: 640, caio: 910,
+  davi: 455, eva: 780, fabio: 720, gil: 505 });
+await Promise.all(plays.map(([name, pts]) => play(name, pts)));
+
+const show = (list: number[]) =>
+  list.map((p) => `${p}=${names.get(p)}`).join(" ");
+
+console.log("top 3:", show(ranking.slice(-3).reverse()));
+console.log("600 to 800:",
+  show(ranking.slice(place(600), place(801))));
+console.log("below 600:", show(ranking.slice(0, place(600))));
+console.log("1st above 700:", ranking[place(700)]);
+```
+
+```output
+top 3: 910=caio 870=ana 780=eva
+600 to 800: 640=bia 720=fabio 780=eva
+below 600: 455=davi 505=gil
+1st above 700: 720
+```
+
+```notes
+4 = "No built-in skip list: a sorted array. `splice` shifts items, O(n)."
+27 = "One thread: races need an `await` between steps. None here, no lock."
+32 = "Top 3: the last three, reversed."
+```
+
 ```panel
 kind = "list"
-title = "Which sorted map"
+title = "Which sorted map in Java"
 items = [
   "One thread: `TreeMap`, a red-black tree.",
   "Several threads: `ConcurrentSkipListMap`.",

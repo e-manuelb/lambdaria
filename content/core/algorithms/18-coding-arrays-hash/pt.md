@@ -135,6 +135,37 @@ Some("a")
 24 = "Em Rust, array é valor: `[i32; 2]` serve de chave."
 ```
 
+```python name=anagramas.py
+from collections import defaultdict
+
+
+def agrupar(palavras):
+    grupos = defaultdict(list)
+    for p in palavras:
+        cont = [0] * 26
+        for c in p:
+            cont[ord(c) - ord("a")] += 1
+        grupos[tuple(cont)].append(p)
+    return list(grupos.values())
+
+
+print(agrupar(["eat", "tea", "tan", "ate", "nat", "bat"]))
+try:
+    {[1, 0]: "a"}
+except TypeError:
+    print("TypeError: lista não serve de chave")
+```
+
+```output
+[['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
+TypeError: lista não serve de chave
+```
+
+```notes
+10 = "A tupla é imutável e faz hash pelo conteúdo: contagens iguais caem no mesmo grupo."
+16 = "A lista é mutável e não tem hash: como chave, levanta `TypeError` na hora."
+```
+
 ```panel
 kind = "table"
 title = "Contar letras"
@@ -284,6 +315,48 @@ janela:         2 subarrays
 19 = "A premissa: tirar do começo diminui a soma. O −7 quebra isso."
 ```
 
+```python name=soma_k.py
+from collections import Counter
+
+
+def prefixo(a, k):
+    vistos = Counter({0: 1})  # prefixo vazio
+    p = total = 0
+    for x in a:
+        p += x
+        total += vistos[p - k]
+        vistos[p] += 1
+    return total
+
+
+def janela(a, k):
+    ini = soma = total = 0
+    for fim, x in enumerate(a):
+        soma += x
+        while soma > k and ini <= fim:
+            soma -= a[ini]
+            ini += 1
+        if soma == k and ini <= fim:
+            total += 1
+    return total
+
+
+golpes = [3, 4, -7, 1, 3, 3, 1, -4]
+print(f"prefixo + mapa: {prefixo(golpes, 7)} trechos")
+print(f"janela:         {janela(golpes, 7)} trechos")
+```
+
+```output
+prefixo + mapa: 4 trechos
+janela:         2 trechos
+```
+
+```notes
+5 = "O `Counter` responde 0 para chave ausente; `{0: 1}` é o prefixo vazio."
+9 = "Consulte ANTES de registrar. O `int` do Python não estoura."
+18 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -413,6 +486,35 @@ fn main() {
 ```notes
 8 = "A correção da armadilha: repetição fora da janela não move o início."
 14 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que deixa o laço O(n)."
+```
+
+```python name=sem_repetir.py
+def maior(s):
+    ultima = {}
+    ini = melhor = passos = 0
+    for fim, c in enumerate(s):
+        if ultima.get(c, -1) >= ini:
+            passos += ultima[c] + 1 - ini
+            ini = ultima[c] + 1
+        ultima[c] = fim
+        melhor = max(melhor, fim - ini + 1)
+    return melhor, passos
+
+
+for s in ["abcabcbb", "abba", ""]:
+    r, passos = maior(s)
+    print(f'"{s}" -> {r} (n={len(s)}, início andou {passos})')
+```
+
+```output
+"abcabcbb" -> 3 (n=8, início andou 7)
+"abba" -> 2 (n=4, início andou 2)
+"" -> 0 (n=0, início andou 0)
+```
+
+```notes
+5 = "A correção da armadilha: o início nunca volta. Aqui, repetição fora da janela não o move. -1 marca letra nunca vista."
+9 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
 ```
 
 ```panel
@@ -594,6 +696,61 @@ fn main() {
 34 = "Depois de um acerto, os dois whiles pulam as repetições."
 ```
 
+```python name=tres_soma.py
+def dois_ordenado(a, alvo):
+    esq, dir = 0, len(a) - 1
+    while esq < dir:
+        soma = a[esq] + a[dir]
+        if soma == alvo:
+            return [esq + 1, dir + 1]
+        if soma < alvo:
+            esq += 1
+        else:
+            dir -= 1
+    return []
+
+
+def tres_soma(nums):
+    a = sorted(nums)  # uma cópia: o original fica
+    saida = []
+    for i, primeiro in enumerate(a):
+        if i > 0 and primeiro == a[i - 1]:
+            continue
+        esq, dir = i + 1, len(a) - 1
+        while esq < dir:
+            soma = primeiro + a[esq] + a[dir]
+            if soma < 0:
+                esq += 1
+            elif soma > 0:
+                dir -= 1
+            else:
+                saida.append([primeiro, a[esq], a[dir]])
+                while esq < dir and a[esq] == a[esq + 1]:
+                    esq += 1
+                while esq < dir and a[dir] == a[dir - 1]:
+                    dir -= 1
+                esq += 1
+                dir -= 1
+    return saida
+
+
+print(dois_ordenado([2, 7, 11, 15], 9))
+print(tres_soma([-1, 0, 1, 2, -1, -4]))
+print(tres_soma([0, 0, 0, 0]))
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+15 = "O `sorted` devolve uma lista nova: a de quem chamou não é reordenada."
+18 = "Mesmo primeiro número, mesmos trios."
+29 = "Depois do acerto, os dois while passam por cima dos repetidos."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Maior trecho com soma k: o mapa guarda a primeira posição (putIfAbsent) e começa em {0: -1}.
@@ -729,4 +886,48 @@ rem_euclid: 7
 5 = "O prefixo vazio fica \"antes\" do índice 0."
 12 = "`or_insert` é o putIfAbsent da API de entry: a primeira posição vale."
 22 = "Em Rust, `%` é o resto e segue o sinal do dividendo: -3 % 5 dá -3. O resto negativo vira outra chave: 4 em vez de 7."
+```
+
+```python name=variacoes.py
+import math
+from collections import Counter
+
+
+def maior_trecho(nums, k):
+    primeira = {0: -1}
+    p = melhor = 0
+    for i, x in enumerate(nums):
+        p += x
+        if p - k in primeira:
+            melhor = max(melhor, i - primeira[p - k])
+        primeira.setdefault(p, i)
+    return melhor
+
+
+def divisiveis(nums, k, piso):
+    restos = Counter({0: 1})
+    p = total = 0
+    for x in nums:
+        p = (p + x) % k if piso else math.fmod(p + x, k)
+        total += restos[p]
+        restos[p] += 1
+    return total
+
+
+print("maior trecho:", maior_trecho([1, -1, 5, -2, 3], 3))
+a = [4, 5, 0, -2, -3, 1]
+print("%:        ", divisiveis(a, 5, True))
+print("math.fmod:", divisiveis(a, 5, False))
+```
+
+```output
+maior trecho: 4
+%:         7
+math.fmod: 4
+```
+
+```notes
+6 = "O prefixo vazio fica \"antes\" do índice 0."
+12 = "O `setdefault` só grava se a chave é nova: a primeira posição vale."
+20 = "O `%` do Python segue o divisor: -3 % 5 dá 2. O `math.fmod` segue o dividendo, como o `%` do Java: conta 4, não 7."
 ```

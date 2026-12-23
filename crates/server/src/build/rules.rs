@@ -5,7 +5,7 @@
 //! Nothing here writes progress, lesson XP, ratings or gates: a build
 //! result is shown, never used to open anything (ADR 045).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lambdaria_content::project::TrackProject;
 use lambdaria_shared::build::{
@@ -326,7 +326,26 @@ pub(crate) fn profile<'a>(
         repo: projects
             .iter()
             .find_map(|project| project.repo.as_deref().and_then(repo_ref)),
+        // The route adds them, in the language it was asked for.
+        incident_titles: BTreeMap::new(),
     }
+}
+
+/// The titles of the incidents among `insignias`, by id. `title_of` gives
+/// one from the catalog; an incident that left it has none.
+pub(crate) fn incident_titles(
+    insignias: &[Insignia],
+    title_of: impl Fn(&str) -> Option<String>,
+) -> BTreeMap<String, String> {
+    // Book ch. 13 (iterators): `filter_map` keeps only the incidents with a
+    // title, and `collect` makes a map out of the pairs.
+    insignias
+        .iter()
+        .filter_map(|insignia| match insignia {
+            Insignia::Incident { id, .. } => Some((id.clone(), title_of(id)?)),
+            Insignia::Stage { .. } | Insignia::Portfolio { .. } => None,
+        })
+        .collect()
 }
 
 /// A stored full name, `owner/name`, as a [`RepoRef`].
@@ -375,8 +394,6 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use lambdaria_content::project::ProjectStage;
     use lambdaria_shared::build::passing_stages;
 

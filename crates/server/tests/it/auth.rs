@@ -449,6 +449,48 @@ async fn dev_login_signs_in_allowed_users_only(pool: PgPool) {
     assert!(provider_user_id.starts_with('-'), "{provider_user_id}");
 }
 
+/// The local login asks about a ban mark too (M9 Task 17).
+#[cfg(feature = "dev-login")]
+#[sqlx::test]
+async fn dev_login_refuses_a_marked_user(pool: PgPool) {
+    use lambdaria_server::config::Allowlist;
+    use lambdaria_shared::moderation::SanctionLength;
+
+    use crate::support::moderation::ban;
+
+    let everyone = Settings {
+        login_allowlist: Allowlist::Everyone,
+        ..settings()
+    };
+    let login = || {
+        let request = Request::get("/auth/dev?login=alice").body(Body::empty());
+        call(everyone.clone(), Some(pool.clone()), request.unwrap())
+    };
+    let response = login().await;
+    let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_string();
+    let (account,): (i64,) = sqlx::query_as("SELECT id FROM accounts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    ban(&pool, account, SanctionLength::Day1).await;
+    let delete = Request::post("/me/delete")
+        .header(header::COOKIE, cookie)
+        .body(Body::from(r#"{"confirm": true}"#))
+        .unwrap();
+    let deleted = call(everyone.clone(), Some(pool.clone()), delete).await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+
+    let refused = login().await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(refused.headers().get(header::SET_COOKIE).is_none());
+    let body = axum::body::to_bytes(refused.into_body(), 4096)
+        .await
+        .unwrap();
+    assert_eq!(&body[..], br#"{"reason":"banned"}"#);
+    assert_eq!(session_count(&pool).await, 0);
+}
+
 // ---------------------------------------------------------------------------
 // The GitHub login (M2 Task 7). GitHub's two endpoints are a mock server on
 // 127.0.0.1, so these tests never reach the network.

@@ -70,6 +70,7 @@ link-terms = Terms of use
 # notice when the session ended.
 login-error-cancelled = You cancelled the GitHub sign-in. Try again or play as a guest.
 login-error-allowlist = During testing, only invited accounts can sign in. You can play as a guest.
+login-error-banned = This GitHub account is banned for a limited time. You can play as a guest.
 login-error-unavailable = GitHub sign-in is unavailable right now. You can play as a guest.
 login-error-generic = Something went wrong while signing in. Try again.
 signed-out-expired = Your session ended. Sign in again to continue.
@@ -167,6 +168,18 @@ toast-blocked = You blocked { $name }.
 toast-unblocked = You unblocked { $name }.
 toast-reported = Report sent. Thank you!
 toast-report-failed = Could not send the report. Try again.
+# The player card's title line, wave and short labels (M4.6 Task 7). A short
+# label begins its `action-` text, which a screen reader says instead.
+card-workshop = Project · { $n ->
+    [one] 1 badge
+   *[other] { $n } badges
+}
+card-wave = Wave to { $name }
+card-mute = Mute
+card-unmute = Unmute
+card-block = Block
+card-unblock = Unblock
+card-report = Report
 
 # The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
 # the menu, the list of muted and blocked players, and the question before
@@ -682,6 +695,7 @@ oncall-stale = This list was out of date. Try again.
 insignia-stage = Stage { $n } insignia: { $title }
 insignia-portfolio = { $track } portfolio insignia
 insignia-incident = Incident insignia: { $title }
+insignia-incident-untitled = Incident insignia
 insignia-unearned = { $name } (not earned yet)
 profile-build-title = Build mode
 profile-build-xp = Project XP: { $xp } (separate from lesson XP)

@@ -286,6 +286,55 @@ put    actual 1  estimated 1
 46 = "head: actual 1, estimated 2."
 ```
 
+```typescript name=count-min.ts
+import { createHash } from "node:crypto";
+
+const DEPTH = 3, WIDTH = 8; // 3 x 8
+const rows = Array.from(
+  { length: DEPTH }, () => new Uint32Array(WIDTH));
+
+// one hash function per row: the row number goes into the digest
+const column = (row: number, key: string): number =>
+  createHash("sha256").update(`${row}:${key}`)
+    .digest().readUInt32BE(0) % WIDTH;
+
+function add(key: string): void {
+  rows.forEach((counters, row) =>
+    counters[column(row, key)]++);
+}
+
+const estimate = (key: string): number =>
+  Math.min(...rows.map(
+    (counters, row) => counters[column(row, key)]));
+
+const stream = ("get get post get put get post" +
+  " del get patch get post head opt").split(" ");
+const actual = new Map<string, number>();
+for (const key of stream) {
+  add(key);
+  actual.set(key, (actual.get(key) ?? 0) + 1);
+}
+for (const [key, n] of [...actual].sort()) {
+  console.log(`${key.padEnd(6)} actual ${n}  estimated ${estimate(key)}`);
+}
+```
+
+```output
+del    actual 1  estimated 3
+get    actual 6  estimated 6
+head   actual 1  estimated 1
+opt    actual 1  estimated 1
+patch  actual 1  estimated 1
+post   actual 3  estimated 3
+put    actual 1  estimated 1
+```
+
+```notes
+3 = "Only 8 columns, so collisions show."
+19 = "The smallest cell has the fewest intruders."
+29 = "del: actual 1, estimated 3."
+```
+
 ```panel
 kind = "bars"
 title = "Error on the page (1 million hits)"
@@ -550,6 +599,49 @@ tea    4 (error <= 3) - actual 1
 38 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
 ```
 
+```typescript name=space-saving.ts
+const SPOTS = 3; // spots on the board
+
+type Tally = { count: number; error: number };
+const board = new Map<string, Tally>();
+
+function add(item: string): void {
+  const tally = board.get(item);
+  if (tally) {
+    tally.count++;
+  } else if (board.size < SPOTS) {
+    board.set(item, { count: 1, error: 0 });
+  } else {
+    // the smallest leaves; its count becomes the newcomer's error
+    const [smallest, { count }] = [...board]
+      .reduce((low, next) =>
+        next[1].count < low[1].count ? next : low);
+    board.delete(smallest);
+    board.set(item, { count: count + 1, error: count });
+  }
+}
+
+const stream = ("coffee bread coffee juice coffee bread" +
+  " coffee juice coffee bread coffee" +
+  " cake pie tea").split(" ");
+stream.forEach(add);
+const actual = Map.groupBy(stream, (item) => item);
+for (const [item, { count, error }] of [...board].sort()) {
+  console.log(`${item.padEnd(6)} ${count} (error ≤ ${error})` +
+    ` · actual ${actual.get(item)?.length}`);
+}
+```
+
+```output
+coffee 6 (error ≤ 0) · actual 6
+pie    4 (error ≤ 3) · actual 1
+tea    4 (error ≤ 3) · actual 1
+```
+
+```notes
+18 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
+```
+
 ```panel
 kind = "list"
 title = "Who has the guarantee"
@@ -787,6 +879,57 @@ max: 20250
 ```notes
 15 = "i starts at 0: drawing among i + 1 positions is the same as k/i counting from 1."
 33 = "The 1st and the last have the same chance: that is what \"uniform\" means."
+```
+
+```typescript name=reservoir.ts
+// no seeded Math.random: a small generator (mulberry32)
+function generator(seed: number) {
+  return (limit: number): number => { // integer in 0..limit-1
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return Math.floor((((x ^ (x >>> 14)) >>> 0) / 2 ** 32) * limit);
+  };
+}
+
+// k uniform items from a stream, without knowing its size
+function reservoir<T>(stream: Iterable<T>, k: number,
+                      below: (limit: number) => number): T[] {
+  const sample: T[] = [];
+  let seen = 0;
+  for (const item of stream) {
+    if (seen < k) sample.push(item);
+    else {
+      const j = below(seen + 1);
+      if (j < k) sample[j] = item;
+    }
+    seen++;
+  }
+  return sample;
+}
+
+const below = generator(2026);
+const ids = Array.from({ length: 100 }, (_, i) => i);
+const times = ids.map(() => 0);
+for (let round = 0; round < 200_000; round++) {
+  for (const id of reservoir(ids, 10, below)) times[id]++;
+}
+console.log("expected: 20000 each");
+console.log("min:", Math.min(...times));
+console.log("max:", Math.max(...times));
+console.log(`1st item: ${times[0]} · last: ${times[99]}`);
+```
+
+```output
+expected: 20000 each
+min: 19750
+max: 20325
+1st item: 19750 · last: 20013
+```
+
+```notes
+19 = "Drawing among seen + 1 is k/i from 1."
+36 = "The 1st and the last have the same chance: that is what \"uniform\" means."
 ```
 
 ## armadilha.java
@@ -1181,6 +1324,72 @@ help       1      1      0
 ```notes
 37 = "It only holds with the same d, the same w and the same hash functions."
 52 = "Seed 6, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
+```
+
+```typescript name=merge.ts
+import { createHash } from "node:crypto";
+
+const DEPTH = 3, WIDTH = 8;
+
+class CountMin {
+  readonly rows = Array.from({ length: DEPTH },
+    () => new Array<number>(WIDTH).fill(0));
+  readonly seed: number; // picks the hash functions
+  constructor(seed: number) { this.seed = seed; }
+
+  #column(row: number, key: string): number {
+    return createHash("sha256").update(`${this.seed}:${row}:${key}`)
+      .digest().readUInt32BE(0) % WIDTH;
+  }
+  add(key: string): void {
+    this.rows.forEach((cells, row) =>
+      cells[this.#column(row, key)]++);
+  }
+  estimate(key: string): number {
+    return Math.min(...this.rows.map(
+      (c, row) => c[this.#column(row, key)]));
+  }
+  merge(...others: CountMin[]): this {
+    for (const other of others) {
+      this.rows.forEach((cells, row) =>
+        other.rows[row].forEach((n, i) => cells[i] += n));
+    }
+    return this;
+  }
+}
+
+const stream = ("home search home pay home login search" +
+  " home cart home search pay home help").split(" ");
+const single = new CountMin(3);
+const m1 = new CountMin(3), m2 = new CountMin(3); // two machines
+const m2x = new CountMin(9); // another seed
+stream.forEach((route, i) => {
+  single.add(route);
+  if (i % 2 === 0) m1.add(route);
+  else [m2, m2x].forEach((sketch) => sketch.add(route));
+});
+
+const same = new CountMin(3).merge(m1, m2);
+const skewed = new CountMin(3).merge(m1, m2x);
+console.log("route  single same other");
+for (const route of ["home", "search", "pay", "help"]) {
+  const [a, b, c] = [single, same, skewed]
+    .map((sketch, i) => String(sketch.estimate(route)).padStart(i ? 6 : 5));
+  console.log(route.padEnd(6), a, b, c);
+}
+```
+
+```output
+route  single same other
+home       6      6      5
+search     3      3      2
+pay        2      2      0
+help       1      1      0
+```
+
+```notes
+23 = "It only holds with the same d, the same w and the same hash functions."
+44 = "Seed 9, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
 ```
 
 ```panel

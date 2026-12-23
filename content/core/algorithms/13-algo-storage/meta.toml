@@ -41,6 +41,11 @@ track = "go"
 name = "mini_lsm.go"
 command = "go run mini_lsm.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mini-lsm.ts"
+command = "node mini-lsm.ts"
+
 [[chapters]]
 index = 2
 
@@ -90,6 +95,11 @@ track = "go"
 name = "folhas.go"
 command = "go run folhas.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "folhas.ts"
+command = "node folhas.ts"
+
 [[chapters.files]]
 name = "incidente-insert.log"
 role = "incident"
@@ -124,6 +134,11 @@ command = "python3 placar.py"
 track = "go"
 name = "placar.go"
 command = "go run placar.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "placar.ts"
+command = "node placar.ts"
 
 [[chapters]]
 index = 5

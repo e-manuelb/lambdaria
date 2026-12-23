@@ -291,6 +291,113 @@ steps = [
 
 {{quiz:c4-incident-1}}
 
+# The consumer writes the contract
+
+- The consumer's test runs against a stand-in for the provider; the request it expects and the response it declares it needs go into a file: that is the contract.
+- The provider's build replays each recorded request against its real code and compares the answers.
+- A matcher says how strict the comparison is: the exact value, or only the type.
+
+## ideia.md
+
+```md
+# What goes into the file
+- **Interaction**: one request and the response the consumer needs.
+- List only the fields your code reads: whatever else the provider sends is accepted.
+- **Matcher**: "any number" or "exactly 3", field by field.
+- **Provider state** ("given a quote exists"): names the data the provider sets up before replaying that request.
+- The contract checks what the consumer relies on. Whether the price is calculated right is for the provider's own tests.
+```
+
+## Matchers.java
+
+```java
+import java.util.*;
+
+public class Matchers {
+    static List<String> broken(Map<String, Object> want,
+            Map<String, Object> got, boolean byType) {
+        var out = new ArrayList<String>();
+        for (var e : want.entrySet()) {
+            Object g = got.get(e.getKey());
+            boolean ok = byType
+                ? g != null && g.getClass()
+                    == e.getValue().getClass()
+                : e.getValue().equals(g);
+            if (!ok) out.add(e.getKey());
+        }
+        return out;
+    }
+
+    public static void main(String[] args) {
+        var want = new LinkedHashMap<String, Object>();
+        want.put("price", 12.5);
+        want.put("days", 3);
+        Map<String, Object> dearer = Map.of(
+            "price", 19.9, "days", 3, "carrier", "Sul");
+        Map<String, Object> renamed = Map.of(
+            "price", 12.5, "eta", 3);
+        for (boolean byType : new boolean[] {false, true}) {
+            System.out.println("byType=" + byType);
+            System.out.println("  dearer: "
+                + broken(want, dearer, byType));
+            System.out.println("  renamed: "
+                + broken(want, renamed, byType));
+        }
+    }
+}
+```
+
+```output
+byType=false
+  dearer: [price]
+  renamed: [days]
+byType=true
+  dearer: []
+  renamed: [days]
+```
+
+```notes
+7 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
+12 = "Exact comparison turns a normal price change into a red build."
+```
+
+## incidente-contrato.log
+
+{{quiz:c5-incident-2}}
+
+# Verified before it ships
+
+- A broker (the Pact Broker, for Pact) keeps every contract and verification result under the app version that produced it.
+- Before a deploy I ask it whether this version was verified with the versions running in that environment.
+- After the deploy I record it, so the next answer is about what is really there.
+
+## ideia.md
+
+```md
+# The matrix of versions
+- The consumer's build **publishes** the contract; the provider's build **verifies** it and publishes the result.
+- The broker's **matrix**: consumer version × provider version, passed or failed.
+- **can-i-deploy**: looks up the partners' versions recorded in the target environment and answers yes or no.
+- **record-deployment**: tells the broker what now runs there.
+- Messages work the same way: the consumer lists the event fields it reads, and the provider verifies the code that builds the event, with no Kafka running.
+```
+
+```panel
+kind = "flow"
+title = "One change, two pipelines"
+steps = [
+  "publish the contract",
+  "provider verifies",
+  "can-i-deploy",
+  "deploy",
+  "record the deployment",
+]
+```
+
+## armadilha-pipeline.yaml
+
+{{quiz:c6-trap-1}}
+
 # Going deeper: what the interviewer digs into
 
 - Slow suite: I count how many contexts start; each combination of @MockitoBean, property or profile is a new context.

@@ -89,6 +89,40 @@ slot = "c4-incident-1"
 
 [[chapters]]
 index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Comparadores.java"
+role = "example"
+lang = "java"
+command = "java Comparadores.java"
+
+[[chapters.files]]
+name = "incidente-contrato.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters]]
+index = 6
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha-pipeline.yaml"
+role = "trap"
+lang = "yaml"
+slot = "c6-trap-1"
+
+[[chapters]]
+index = 7
 extra = true
 
 [[chapters.files]]

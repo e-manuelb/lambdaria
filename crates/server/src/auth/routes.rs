@@ -293,8 +293,8 @@ struct CallbackQuery {
 
 /// `GET /auth/github/callback?code&state`: finishes a GitHub login and
 /// sends the browser back to the client, signed in, or with
-/// `?login=cancelled|not_allowed|unavailable|failed`. The state cookie is
-/// deleted either way.
+/// `?login=cancelled|not_allowed|banned|unavailable|failed`. The state cookie
+/// is deleted either way.
 async fn github_callback(
     State(state): State<AppState>,
     headers: HeaderMap,

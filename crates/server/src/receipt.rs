@@ -24,7 +24,7 @@ use lambdaria_shared::lesson::{MasterOutline, Outline};
 use lambdaria_shared::progress::{self, Progress};
 use lambdaria_shared::study::{MAX_RECEIPTS, Receipt, ReceiptKind};
 use sha2::Sha256;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tokio::sync::OnceCell;
 
 use crate::study::{self, Finished};
@@ -41,9 +41,9 @@ pub const FUTURE_SKEW_SECS: u64 = 5 * 60;
 /// The row of `server_keys` that holds the receipts' key.
 const KEY_NAME: &str = "receipts";
 
-/// The length of the key, in bytes: as long as SHA-256's output, as
+/// The length of a server key, in bytes: as long as SHA-256's output, as
 /// RFC 2104 recommends.
-const KEY_LEN: usize = 32;
+pub(crate) const KEY_LEN: usize = 32;
 
 /// What the receipt text starts with, so a MAC made for something else
 /// with the same key can never pass as a receipt, and a new format can
@@ -84,35 +84,59 @@ impl KeySource for ReceiptKey {
 
 impl ReceiptKey {
     /// The receipts key from `pool`, made now if there is none yet.
-    ///
-    /// Race-safe: two servers (or two connections) making it at once both
-    /// try to insert their own random key, the database keeps the first
-    /// (`ON CONFLICT DO NOTHING`), and both read back that one.
     pub async fn load_or_create(pool: &PgPool) -> Result<ReceiptKey, KeyError> {
-        let mut fresh = [0u8; KEY_LEN];
-        getrandom::fill(&mut fresh).map_err(|_| KeyError::Random)?;
-        sqlx::query(
-            "INSERT INTO server_keys (name, key) VALUES ($1, $2)
-             ON CONFLICT (name) DO NOTHING",
-        )
-        .bind(KEY_NAME)
-        .bind(&fresh[..])
-        .execute(pool)
-        .await?;
-        let (stored,): (Vec<u8>,) = sqlx::query_as("SELECT key FROM server_keys WHERE name = $1")
-            .bind(KEY_NAME)
-            .fetch_one(pool)
-            .await?;
-        // Book ch. 8 (slices and arrays): the column is a `Vec<u8>` of any
-        // length; `try_from` turns it into a `[u8; 32]` only when it is
-        // exactly 32 bytes long.
-        let key = <[u8; KEY_LEN]>::try_from(stored.as_slice()).map_err(|_| KeyError::BadLength)?;
-        Ok(ReceiptKey(key))
+        let mut conn = pool.acquire().await?;
+        load_or_create_key(&mut conn, KEY_NAME)
+            .await
+            .map(ReceiptKey)
     }
 }
 
-/// Why the receipts key could not be had. No variant carries a byte of it.
-// Book ch. 9 (own error type): one enum for the three ways loading can
+/// The key called `name` in `server_keys`, made now if there is none yet.
+/// Each use of a key has a name, and so a key, of its own.
+///
+/// Race-safe: two servers (or two connections) making it at once both
+/// try to insert their own random key, the database keeps the first
+/// (`ON CONFLICT DO NOTHING`), and both read back that one.
+pub(crate) async fn load_or_create_key(
+    conn: &mut PgConnection,
+    name: &str,
+) -> Result<[u8; KEY_LEN], KeyError> {
+    let mut fresh = [0u8; KEY_LEN];
+    getrandom::fill(&mut fresh).map_err(|_| KeyError::Random)?;
+    sqlx::query(
+        "INSERT INTO server_keys (name, key) VALUES ($1, $2)
+         ON CONFLICT (name) DO NOTHING",
+    )
+    .bind(name)
+    .bind(&fresh[..])
+    .execute(&mut *conn)
+    .await?;
+    // Book ch. 6 (Option): the row is there now; if not, that is an error.
+    load_key(conn, name).await?.ok_or(KeyError::Missing)
+}
+
+/// The key called `name` in `server_keys`, or `None` if it was never made.
+pub(crate) async fn load_key(
+    conn: &mut PgConnection,
+    name: &str,
+) -> Result<Option<[u8; KEY_LEN]>, KeyError> {
+    let stored: Option<Vec<u8>> = sqlx::query_scalar("SELECT key FROM server_keys WHERE name = $1")
+        .bind(name)
+        .fetch_optional(conn)
+        .await?;
+    let Some(stored) = stored else {
+        return Ok(None);
+    };
+    // Book ch. 8 (slices and arrays): the column is a `Vec<u8>` of any
+    // length; `try_from` turns it into a `[u8; 32]` only when it is
+    // exactly 32 bytes long.
+    let key = <[u8; KEY_LEN]>::try_from(stored.as_slice()).map_err(|_| KeyError::BadLength)?;
+    Ok(Some(key))
+}
+
+/// Why a server key could not be had. No variant carries a byte of it.
+// Book ch. 9 (own error type): one enum for the ways loading can
 // fail; `From<sqlx::Error>` lets `?` turn a query error into it.
 #[derive(Debug)]
 pub enum KeyError {
@@ -121,6 +145,8 @@ pub enum KeyError {
     Random,
     /// The stored key is not 32 bytes long.
     BadLength,
+    /// The key is not stored, and something made with it is.
+    Missing,
 }
 
 impl From<sqlx::Error> for KeyError {
@@ -132,9 +158,10 @@ impl From<sqlx::Error> for KeyError {
 impl fmt::Display for KeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            KeyError::Database(error) => write!(f, "receipt key query failed: {error}"),
-            KeyError::Random => f.write_str("no random bytes for the receipt key"),
-            KeyError::BadLength => f.write_str("the stored receipt key has the wrong length"),
+            KeyError::Database(error) => write!(f, "server key query failed: {error}"),
+            KeyError::Random => f.write_str("no random bytes for a server key"),
+            KeyError::BadLength => f.write_str("a stored server key has the wrong length"),
+            KeyError::Missing => f.write_str("a server key that is in use is missing"),
         }
     }
 }
