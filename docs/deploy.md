@@ -673,7 +673,7 @@ if [ -n "$running" ]; then
   if [ -e restore.started ]; then
     echo 'STOP: run `docker compose stop server backup`, then paste B again'
   else
-    echo 'STOP: the game was opened again: paste "Give up", then start over'
+    echo 'STOP: the game was opened again: paste "Give up", then start over (if it refuses, see the notes under D)'
   fi
   exit 1
 fi
@@ -742,6 +742,10 @@ echo 'D done'
   newer one in `IMAGE_TAG` (`.env`), remove `deletions.csv` and
   `before-restore.sql.gz` (made just now), and paste A again.
 - To give up, or to start over, before B: the block "Give up" below.
+- "Give up" refuses when the database was lost. Then, before B:
+  `cd /opt/lambdaria && docker compose stop server backup && rm -f $(grep -oE '(deletions\.csv|before-restore\.sql\.gz)$' restore.ready)`
+  and paste A again. For a bad dump, first paste the check block and redo
+  point 2 of the lost database.
 - `STOP: dropdb failed` the first time B runs: nothing was dropped.
   `rm /opt/lambdaria/restore.started`, then give up or paste B again.
 - `FAILED` or `not whole` in B: before B ever ran (no `restore.started`), give
@@ -761,7 +765,7 @@ echo 'D done'
   `before-restore*.sql.gz`, `before-undo.sql.gz`, `db-volume-copy*.tgz`, any
   renamed copy and whatever an abandoned restore left.
 - To undo a restore that finished (D done), paste
-  `cd /opt/lambdaria && [ ! -e before-undo.sql.gz ] && mv before-restore.sql.gz before-undo.sql.gz && cp before-undo.sql.gz restore.sql.gz`
+  `cd /opt/lambdaria && [ ! -e before-undo.sql.gz ] && mv before-restore.sql.gz before-undo.sql.gz && cp before-undo.sql.gz restore.sql.gz || echo 'STOP: not done; rename an old before-undo.sql.gz, or read the error above'`
   and go through A to D (not the check block, which fetches another dump).
 - Steps 6 and 7 run any newer migration first. The dump includes the
   migrations table, so none runs twice.
@@ -797,8 +801,17 @@ set -eu
 umask 077
 cd /opt/lambdaria
 [ -e restore.started ] && [ -e restore.ready ] || { echo 'STOP: only for a B that failed'; exit 1; }
+[ ! -e restore.replayed ] || { echo 'STOP: block C already ran'; exit 1; }
+# Only the copy of this restore, not one an earlier restore left behind.
+grep -q ' before-restore.sql.gz$' restore.ready || { echo 'STOP: block A made no copy in this restore'; exit 1; }
+grep ' before-restore.sql.gz$' restore.ready | sha256sum -c - || { echo 'STOP: the copy changed since block A'; exit 1; }
 gunzip -t before-restore.sql.gz && gunzip -c before-restore.sql.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
   { echo 'STOP: no whole copy, so no undo'; exit 1; }
+# pg_dump writes the `COPY` line of an empty table too: ask for a row after it.
+gunzip -c before-restore.sql.gz | awk '/^COPY public\.accounts /{getline; row = ($0 != "\\.")} END {exit !row}' ||
+  { echo 'STOP: the copy has no accounts, it is of an empty database'; exit 1; }
+# Block C must not run before B has loaded this copy.
+rm -f restore.loaded
 cp before-restore.sql.gz restore.sql.gz
 files='restore.sql.gz before-restore.sql.gz'
 if grep -q ' deletions.csv$' restore.ready; then files="$files deletions.csv"; fi
@@ -807,10 +820,10 @@ echo 'undo ready: paste B, then C'
 )
 ```
 
-Without `before-restore.sql.gz` (block A went on with `restore.no-copy`) this
-undo does not exist. The old data is then only in `db-volume-copy.tgz`, and
-putting a volume back is not written here: keep the game closed, a person has
-to decide.
+If block A went on with `restore.no-copy`, or the copy is of the empty
+database of a new volume, this undo does not exist. The old data is then only
+in `db-volume-copy.tgz`, and putting a volume back is not written here: keep
+the game closed, a person has to decide.
 
 **If the old database does not open** (step 2 gives an error, or `db` does not
 start), nobody can know who left after the backup:
