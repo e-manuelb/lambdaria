@@ -9,11 +9,11 @@ after = "Número igual é suspeita, não prova. Sempre confira o pergaminho."
 
 [techniques.rolling-window]
 name = "Janela que rola"
-desc = "Atualiza o hash da janela em O(1): tira quem saiu, multiplica pela base, soma quem entrou, com floorMod."
+desc = "Atualiza o hash da janela em O(1): tira quem saiu, multiplica pela base, soma quem entrou, sem deixar o resto negativo."
 
 [techniques.check-collision]
 name = "Conferir quando o hash bate"
-desc = "Hash igual não prova texto igual: confirme com regionMatches antes de registrar o achado."
+desc = "Hash igual não prova texto igual: compare os caracteres antes de registrar o achado."
 
 [techniques.content-defined-chunking]
 name = "Corte por conteúdo"
@@ -383,9 +383,9 @@ duas sementes, mesmo Aa: false
 # Rabin-Karp: a janela que rola
 
 - Rolar a janela custa três contas, O(1): tira quem sai vezes B^(m−1), multiplica por B, soma quem entra, tudo módulo um primo M.
-- Quando os hashes batem, confiro com regionMatches. Esperado O(n + m); com muitas colisões, O(n·m).
-- Em Java: contas em long, M abaixo de 2³¹, e Math.floorMod porque o % devolve negativo.
-- Para um padrão só, uso String.indexOf. Rabin-Karp compensa com muitos padrões do mesmo tamanho ou para achar trechos repetidos.
+- Quando os hashes batem, comparo os caracteres. Esperado O(n + m); com muitas colisões, O(n·m).
+- M abaixo de 2³¹ mantém os produtos em 64 bits, e o resto depois da subtração nunca pode ficar negativo.
+- Para um padrão só, uso a busca da biblioteca padrão. Rabin-Karp compensa com muitos padrões do mesmo tamanho ou para achar trechos repetidos.
 
 ## ideia.md
 
@@ -393,13 +393,13 @@ duas sementes, mesmo Aa: false
 # A janela que rola
 Procurar 728 numa fita de dígitos: em vez de reler a janela a cada casa, mantenho o **número da janela**.
 Rolar custa três contas, **O(1)**: tira quem sai × B^(m−1), multiplica por B, soma quem entra.
-Tudo **módulo um primo M**. Em Java: contas em `long`, M abaixo de 2³¹.
-Hash bateu? **Confere** com `regionMatches`: pode ser colisão.
+Tudo **módulo um primo M** abaixo de 2³¹: os produtos cabem em 64 bits.
+Hash bateu? **Confere** os caracteres: pode ser colisão.
 Esperado **O(n + m)**. Com muitas colisões, volta a **O(n·m)**.
 ```
 
 ```notes
-4 = "Primo espalha os valores. Abaixo de 2³¹, dois valores menores que M multiplicados cabem num long."
+4 = "Primo espalha os valores. Abaixo de 2³¹, dois valores menores que M multiplicados cabem num inteiro de 64 bits."
 ```
 
 ```panel
@@ -420,7 +420,7 @@ title = "Quando usar o quê"
 caption = "Rabin-Karp: muitos padrões do mesmo tamanho, ou trechos repetidos."
 header = ["Caso", "Use"]
 rows = [
-  ["um padrão", "`String.indexOf`: otimizado, acelerado pela JVM, sem colisão"],
+  ["um padrão", "a busca padrão (`indexOf`, `find`): otimizada, sem colisão"],
   ["pior caso garantido", "KMP (Knuth-Morris-Pratt)"],
   ["muitos padrões de tamanhos variados", "Aho-Corasick"],
 ]
@@ -466,8 +466,10 @@ pos 7 abra: achou
 ```
 
 ```notes
+2 = "As contas são em `long`: com M abaixo de 2³¹, os produtos não estouram."
 7 = "B^(m−1) é calculado uma vez: é o peso do caractere que sai."
 15 = "Com M = 13 sobra colisão; com 1.000.000.007 quase nunca, mas a conferência fica."
+16 = "`regionMatches` compara no lugar, sem criar substring."
 24 = "O `%` do Java mantém o sinal: hj − sai pode dar negativo. `floorMod` devolve sempre de 0 a M − 1."
 ```
 
