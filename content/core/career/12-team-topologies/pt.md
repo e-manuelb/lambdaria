@@ -51,7 +51,7 @@ title = "Por camada ou por fluxo"
 header = ["Times", "Funcionalidade nova", "Custo típico"]
 rows = [
   ["Por camada", "passa por todos os times", "repasses e filas"],
-  ["Por fluxo", "fica quase toda num time", "alguma habilidade repetida"],
+  ["Por fluxo", "fica quase toda num time", "algumas habilidades repetidas"],
 ]
 ```
 
@@ -87,8 +87,8 @@ title = "Que time é este?"
 caption = "Pergunte o que o time deixa para trás."
 header = ["Tipo", "Deixa para trás"]
 rows = [
-  ["Alinhado a fluxo", "funcionalidades em uso"],
-  ["Plataforma", "serviços que se usam sozinhos"],
+  ["Alinhado a fluxo", "funcionalidades prontas e em uso"],
+  ["Plataforma", "serviços que os outros usam sozinhos"],
   ["Habilitação", "times que agora sabem fazer"],
   ["Subsistema complicado", "uma parte difícil funcionando"],
 ]
@@ -145,9 +145,9 @@ rows = [
 # Continue olhando o formato
 - Uma **plataforma como produto** tem usuários, um roadmap feito dos problemas deles e documentação que dá para seguir.
 - Comece pequeno: ofereça o que a maioria dos times sofre para construir sozinha.
-- Ofereça um **caminho pavimentado**: o jeito fácil e com suporte. Deixe espaço para quem tem razão de sair dele.
+- Ofereça um **caminho pavimentado**: o jeito fácil e com suporte. Deixe espaço para quem tem um motivo real para sair dele.
 - Meça quantos times a usam e quanto tempo um serviço novo leva até a produção.
-- Formatos envelhecem: olhe de novo quando o trabalho vive esperando outros ou o plantão está espalhado demais.
+- Formatos de time envelhecem: olhe de novo quando o trabalho vive esperando outros ou o plantão está espalhado demais.
 ```
 
 ```notes

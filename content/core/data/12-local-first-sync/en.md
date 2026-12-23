@@ -34,7 +34,7 @@ desc = "Keep rules that span all copies, such as limits and permissions, on the 
 
 ```md
 # Your own book first
-- A cache is there to read faster. A local-first copy also **accepts writes**, even offline.
+- A read cache only speeds up reads. A local-first copy also **accepts writes**, even offline.
 - The screen reads from the local database, such as SQLite or IndexedDB, so it never waits for a round trip.
 - A **sync engine** runs apart from the screen: it sends local changes and fetches the others'.
 - It pays off most where people edit often and the signal is poor.
@@ -179,8 +179,8 @@ after pull:  12
 # Join without asking who was first
 - A good merge gives the same result in any order, and running it again changes nothing.
 - A **grow-only counter**: each replica counts its own additions, and merging keeps the highest number per replica.
-- A **set with removals** marks each addition with its own tag, and a removal drops the tags it has seen.
-- Text editors use sequence CRDTs, which give every character a stable position.
+- One common **set with removals** marks each addition with its own tag, and a removal drops the tags it has seen.
+- Some collaborative text editors use sequence CRDTs, which give every character a stable position; others use Operational Transformation.
 - A removed item often leaves a **tombstone**, a mark saying it was removed, so old copies do not bring it back.
 ```
 
@@ -247,7 +247,7 @@ true
 
 - A rule that needs to see everything, such as the last free seat, cannot be decided on a device.
 - The server checks who may change what, on every push.
-- Devices stay old for a long time, and keep old data.
+- Devices can stay old for a long time, and keep old data.
 
 ## idea.md
 
@@ -256,7 +256,7 @@ true
 - Two offline devices can both take the last seat. Accept it as **pending** and let the server confirm.
 - A device is not trusted: the server checks permission for each change, not just once at sign-in.
 - Send a device only the data its user may see.
-- Old app versions keep sending old shapes of data for months.
+- Old app versions can keep sending old shapes of data for months.
 - Tombstones and the change log cannot grow forever, so decide how long they are kept.
 ```
 

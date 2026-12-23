@@ -2,7 +2,7 @@
 title = "Local-first e sincronização"
 npc = "Copista Baltazar Rascunho"
 hello = [
-  "Escrevo primeiro no meu caderno. O livrão espera o mensageiro.",
+  "Escrevo primeiro no meu caderno. O livrão pode esperar o mensageiro.",
   "O difícil não é escrever. É quando dois de nós escreveram ao mesmo tempo.",
 ]
 after = "Guarde a cópia, envie as mudanças e combine como elas se juntam antes de se encontrarem."
@@ -34,7 +34,7 @@ desc = "Mantenha no servidor as regras que abrangem todas as cópias, como limit
 
 ```md
 # Primeiro o seu caderno
-- Um cache existe para ler mais rápido. A cópia local-first também **aceita escritas**, até offline.
+- Um cache de leitura só acelera leituras. A cópia local-first também **aceita escritas**, até offline.
 - A tela lê do banco local, como SQLite ou IndexedDB, e por isso não espera ida e volta na rede.
 - O **motor de sincronização** roda à parte da tela: envia as mudanças locais e busca as dos outros.
 - Compensa mais onde se edita muito e o sinal é ruim.
@@ -108,7 +108,7 @@ online:  tela=[leite, ovos] servidor=[leite, ovos]
 # Enviar, buscar, aplicar de novo
 - A rede pode cair a qualquer momento, até depois de o servidor receber a mudança. Por isso o aparelho reenvia.
 - O servidor guarda os ids já aplicados e não aplica o mesmo duas vezes.
-- Envie **o que foi feito**, como "soma 2", e não só o valor final, para as mudanças de duas pessoas contarem.
+- Envie **o que foi feito**, como "soma 2", e não só o valor final, para que as mudanças das duas pessoas contem.
 - Mostre a mudança antes de o servidor confirmar (atualização **otimista**).
 - Depois de um pull, parta do estado do servidor e aplique por cima as mudanças ainda pendentes.
 ```
@@ -145,7 +145,7 @@ public class Reaplicar {
         pendentes.add(new Soma("p1", 2));
         pendentes.add(new Soma("p2", 1));
         System.out.println("antes do pull:  " + tela(5, pendentes));
-        // pull: 5 + 4 de outro aparelho + p1, ja aplicada
+        // pull: 5 + 4 de outro aparelho + p1, já aplicada
         var confirmadas = Set.of("p1");
         pendentes.removeIf(op -> confirmadas.contains(op.id()));
         System.out.println("depois do pull: " + tela(11, pendentes));
@@ -170,7 +170,7 @@ depois do pull: 12
 # Quando duas cópias mudaram a mesma coisa
 
 - Decidir pela hora (**last write wins**) é simples e pode perder uma edição, como visto em Consistência e consenso.
-- Juntar campo a campo guarda edições em campos diferentes.
+- Juntar campo a campo mantém as edições que mexem em campos diferentes.
 - Um **CRDT** é feito para réplicas que receberam as mesmas mudanças ficarem iguais.
 
 ## ideia.md
@@ -179,8 +179,8 @@ depois do pull: 12
 # Juntar sem perguntar quem veio antes
 - Uma boa junção dá o mesmo resultado em qualquer ordem, e rodar de novo não muda nada.
 - Um **contador que só cresce**: cada réplica conta as próprias somas, e a junção fica com o maior número de cada réplica.
-- Um **conjunto com remoção** marca cada inclusão com uma etiqueta própria, e a remoção tira as etiquetas que viu.
-- Editores de texto usam CRDTs de sequência, que dão a cada caractere uma posição estável.
+- Um tipo comum de **conjunto com remoção** marca cada inclusão com uma etiqueta própria, e a remoção tira as etiquetas que viu.
+- Alguns editores de texto colaborativos usam CRDTs de sequência, que dão a cada caractere uma posição estável; outros usam Operational Transformation.
 - Um item removido costuma deixar uma **tumba** (tombstone), uma marca de que saiu, para cópias antigas não o trazerem de volta.
 ```
 
@@ -247,7 +247,7 @@ true
 
 - Uma regra que precisa enxergar tudo, como a última vaga livre, não se decide no aparelho.
 - O servidor confere quem pode mudar o quê, a cada envio.
-- Aparelhos ficam desatualizados por muito tempo e guardam dados antigos.
+- Aparelhos podem ficar desatualizados por muito tempo e guardar dados antigos.
 
 ## ideia.md
 
@@ -256,7 +256,7 @@ true
 - Dois aparelhos offline podem pegar a última vaga. Aceite como **pendente** e deixe o servidor confirmar.
 - O aparelho não é confiável: o servidor confere a permissão de cada mudança, não só no login.
 - Envie a cada aparelho apenas os dados que o usuário pode ver.
-- Versões antigas do app continuam enviando formatos antigos por meses.
+- Versões antigas do app podem continuar enviando formatos antigos por meses.
 - Tumbas e o log de mudanças não podem crescer para sempre, então decida por quanto tempo ficam.
 ```
 
@@ -266,7 +266,7 @@ title = "Pergunte antes de ir local-first"
 items = [
   "Duas pessoas podem mudar isto ao mesmo tempo? O que deve acontecer?",
   "Quais regras precisam enxergar todas as cópias?",
-  "Por quanto tempo um aparelho fica offline?",
+  "Por quanto tempo um aparelho pode ficar offline?",
 ]
 ```
 
