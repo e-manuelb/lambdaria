@@ -134,7 +134,8 @@ imported. Alice's cookie is used for the `curl` calls below
 - [ ] **A1.9 Insignias and the player card.**
   - Steps: with 0, 1 and all stages passed, open Alice's profile and her
     player card from Bob's browser.
-  - Expected: insignias and project XP appear separately from lesson XP;
+  - Expected: insignias and project XP appear separately from lesson XP, on
+    the card under "Project · 1 badge", "Project · 2 badges" and so on;
     nothing for a guest or an account with no insignia; project XP appears
     in no ranking.
 

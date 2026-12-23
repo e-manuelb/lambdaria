@@ -45,11 +45,13 @@
 //!   `menu=<name>` the menu of their line, `report=message` (Duda's line)
 //!   or `report=player` (Gabi) the report dialog, `muted=<name>` and
 //!   `blocked=<name>` act as if the server had confirmed a mute or block,
+//!   `hidden=<name>` as if it hid them for a reason this tab never saw,
 //!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed` shows
 //!   that notice (for a minute), `longname` names a 16-character player
-//!   in it, and `chat=closed` collapses the chat first (`chat=open` and
-//!   `menu=` open it, on a phone too). Client-side only: the server never
-//!   hears of these guests, so acting on them goes nowhere.
+//!   in it and on the card, and `chat=closed` collapses the chat first
+//!   (`chat=open` and `menu=` open it, on a phone too). Client-side only:
+//!   the server never hears of these guests, so acting on them goes
+//!   nowhere.
 //! - `?social&account` (M2 Task 18): the account menu opens, its list
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
@@ -132,8 +134,8 @@
 //!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
 //!   account menu no, one or every build insignia, with no panel open.
 //!
-//! - `?cardBuild=0|some|all` (M4.5 Task 11): with `?social&card=<name>`, the
-//!   build profile the player card shows, instead of asking the server.
+//! - `?cardBuild=0|some|all|long` (M4.5 Task 11): with `?social&card=<name>`,
+//!   the build profile the player card shows, instead of asking the server.
 //!
 //! - `?uiSheet` (M4.6 Task 4, `debug/ui_sheet.rs`): instead of the game, a
 //!   page with every shared part of the interface in every state, and every
@@ -1101,13 +1103,14 @@ pub struct Social {
     pub report: Option<String>,
     pub muted: Option<String>,
     pub blocked: Option<String>,
+    pub hidden: Option<String>,
     pub toast: Option<String>,
     /// Collapse the chat before the lines come (the unread counter).
     pub closed: bool,
     /// `chat=open`: open the chat, on a phone too.
     pub open: bool,
-    /// `longname`: the notices name a player with the longest name
-    /// allowed (16 characters), to check how they wrap.
+    /// `longname`: the notices and the card name a player with the longest
+    /// name allowed (16 characters), to check how they wrap.
     pub long_name: bool,
     /// `account`: open the account menu (M2 Task 18).
     pub account: bool,
@@ -1148,6 +1151,7 @@ impl Social {
             report: value("report"),
             muted: value("muted"),
             blocked: value("blocked"),
+            hidden: value("hidden"),
             toast: value("toast"),
             closed: value("chat").as_deref() == Some("closed"),
             open: value("chat").as_deref() == Some("open"),
@@ -2190,8 +2194,9 @@ fn oncall_demo(
 
 /// `?cardBuild=<n>` (M4.5 Task 11): the build profile a player card shows
 /// instead of asking the server, with `?social&card=<name>`: `0` (none
-/// yet), `some` (stages 0 to 3, the link shown) or `all` (every stage, the
-/// portfolio and an incident, the link hidden).
+/// yet), `some` (stages 0 to 3, the link shown), `all` (every stage, the
+/// portfolio and an incident, the link hidden) or `long` (as `all`, with a
+/// long repository name under the longest owner GitHub allows).
 pub fn card_build(query: &str) -> Option<lambdaria_shared::build::BuildProfile> {
     use lambdaria_shared::build::{BuildProfile, Insignia, RepoRef, project_xp};
     let stages = |n: u8| {
@@ -2199,6 +2204,17 @@ pub fn card_build(query: &str) -> Option<lambdaria_shared::build::BuildProfile> 
             track: Track::Rust,
             n,
         })
+    };
+    let everything = || {
+        stages(9)
+            .chain([
+                Insignia::Portfolio { track: Track::Rust },
+                Insignia::Incident {
+                    track: Track::Rust,
+                    id: "slow-query".to_string(),
+                },
+            ])
+            .collect()
     };
     let (insignias, repo): (Vec<Insignia>, _) = match param(query, "cardBuild")? {
         "0" => (Vec::new(), None),
@@ -2209,17 +2225,13 @@ pub fn card_build(query: &str) -> Option<lambdaria_shared::build::BuildProfile> 
                 name: "tickets-rust".to_string(),
             }),
         ),
-        "all" => (
-            stages(9)
-                .chain([
-                    Insignia::Portfolio { track: Track::Rust },
-                    Insignia::Incident {
-                        track: Track::Rust,
-                        id: "slow-query".to_string(),
-                    },
-                ])
-                .collect(),
-            None,
+        "all" => (everything(), None),
+        "long" => (
+            everything(),
+            Some(RepoRef {
+                owner: "maximiliano-wolfgang-lobo-dalbuquerque0".to_string(),
+                name: "tickets-rust-with-a-rather-long-name".to_string(),
+            }),
         ),
         _ => return None,
     };

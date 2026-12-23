@@ -154,6 +154,11 @@ pub fn count_label(lang: Lang, n: usize) -> String {
     )
 }
 
+/// The title of the section on a player's card, "Project · 4 badges".
+pub fn card_title(lang: Lang, n: usize) -> String {
+    t_args(lang, "card-workshop", &[("n", Arg::Num(n as i64))])
+}
+
 /// What a screen reader says for an insignia: its stage and track, the
 /// track's portfolio or the incident, and "not earned yet" when grey.
 /// `title` is the incident's, in the player's language; without one the
@@ -305,6 +310,10 @@ mod tests {
         assert_eq!(xp_label(Lang::Pt, Whose::Other, 400), "XP de projeto: 400");
         assert_eq!(count_label(Lang::En, 1), "1 insignia");
         assert_eq!(count_label(Lang::Pt, 4), "4 insígnias");
+        assert_eq!(card_title(Lang::En, 1), "Project · 1 badge");
+        assert_eq!(card_title(Lang::En, 4), "Project · 4 badges");
+        assert_eq!(card_title(Lang::Pt, 1), "Projeto · 1 insígnia");
+        assert_eq!(card_title(Lang::Pt, 11), "Projeto · 11 insígnias");
         // Nothing earned yet: no section, as for a guest.
         let fresh = BuildScreen {
             projects: vec![project(Track::Rust, 0, &[])],

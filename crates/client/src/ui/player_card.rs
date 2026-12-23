@@ -1,10 +1,13 @@
-//! The player card (M2 Task 17): a tap on another player opens it, as in
-//! the approved reference `chat-ui.html` (`?card=`) and, for a blocked
-//! player and for a guest, `accounts-extra.html` (`?card=&blocked=`,
-//! `?chatState=guest&card=`). Beside the player on a wide screen, a sheet
-//! at the bottom on a phone: a 1:1 portrait, the name, where they are, and
-//! Mute, Block and Report. A guest may only mute, for this visit, and is
-//! shown the way to sign in.
+//! The player card (M2 Task 17, redrawn in M4.6 Task 7): a tap on another
+//! player opens it, beside them on a wide screen and at the bottom on a
+//! phone. It has the portrait, the name, where they are, what they earned
+//! with their project, "Wave to ..." as the main button, and Mute, Block
+//! and Report. A guest may only wave and mute, for this visit, and is shown
+//! the way to sign in.
+//!
+//! The look is `styles/card.css`. The menu of a chat line
+//! (`message_menu.rs`) shares `Action`, `Actions` and `GuestNote`, and still
+//! has the older look.
 //!
 //! Which actions it offers is [`card_model`], plain Rust tested on the
 //! host.
@@ -17,10 +20,12 @@ use leptos::html::{Canvas, Div};
 use leptos::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::build_profile::Whose;
 use crate::i18n::{Lang, t, t_text};
+use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
 use crate::safety::{Ask, Standing};
-use crate::ui::build_profile::build_section;
+use crate::ui::build_profile::card_build_section;
+use crate::ui::icon::Icon as Pixels;
+use crate::ui::parts::{Button, ButtonKind, IconButton, Panel};
 use crate::ui::{Anchor, Picked, place_beside};
 
 /// One action of the card or of the message menu.
@@ -62,15 +67,49 @@ impl Action {
             Action::Report => "action-report-player",
         }
     }
+
+    /// The Fluent key of the short label on the card's button. The whole
+    /// one (`key`), with the player's name, is what a screen reader says;
+    /// it starts with the same words.
+    fn short_key(self) -> &'static str {
+        match self {
+            Action::Mute | Action::MuteVisit => "card-mute",
+            Action::Unmute => "card-unmute",
+            Action::Block => "card-block",
+            Action::Unblock => "card-unblock",
+            Action::Report => "card-report",
+        }
+    }
+
+    /// The icon on the card's button.
+    fn icon(self) -> Pixels {
+        match self {
+            Action::Mute | Action::MuteVisit => Pixels::Mute,
+            Action::Unmute => Pixels::Sound,
+            Action::Block | Action::Unblock => Pixels::Block,
+            Action::Report => Pixels::Flag,
+        }
+    }
+}
+
+/// "Wave to ..." on the card: `wave` asks for the gesture and says whether
+/// it went out. Only then does the card close: a refused press (the pause
+/// after the last one, a lost connection) waved to nobody.
+// Book ch. 13 (closures): `FnOnce` is a closure run at most once, all this
+// needs; the test hands over its own two.
+fn wave_and_close(wave: impl FnOnce() -> bool, close: impl FnOnce()) {
+    if wave() {
+        close();
+    }
 }
 
 /// What a card shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardModel {
-    /// The actions, top to bottom.
+    /// The actions, in their order.
     pub actions: Vec<Action>,
     /// A blocked player: the portrait dimmed, the note "You blocked …"
-    /// and Unblock as the main button.
+    /// and no wave.
     pub blocked: bool,
     /// A guest: the note that blocking and reporting need an account, and
     /// the Sign in button.
@@ -97,10 +136,11 @@ pub fn card_model(guest: bool, standing: Standing) -> CardModel {
     }
 }
 
-/// The portrait's size in CSS pixels: the character at 1:1, as on the
-/// map, standing in a frame (reference `portrait()`).
-const PORTRAIT_W: u32 = 48;
-const PORTRAIT_H: u32 = 72;
+/// CSS pixels per character pixel of the portrait. The canvas holds the
+/// whole character and `.pcard-face` shows its head and shoulders.
+const PORTRAIT_ZOOM: u32 = 3;
+const PORTRAIT_W: u32 = SPRITE_W.unsigned_abs() * PORTRAIT_ZOOM;
+const PORTRAIT_H: u32 = SPRITE_H.unsigned_abs() * PORTRAIT_ZOOM;
 
 /// Draws a character's portrait into a canvas of a size in CSS pixels, at
 /// a whole-number zoom: the scene does it, since it holds the character
@@ -224,6 +264,27 @@ pub fn card_where(lang: Lang, place: &str) -> String {
     t_text(lang, "card-where", &[("place", place)])
 }
 
+/// One of the card's actions: a short label for the eye, the whole one,
+/// with the player's name, for a screen reader.
+#[component]
+fn ActionButton(
+    lang: RwSignal<Lang>,
+    name: StoredValue<String>,
+    action: Action,
+    on_action: Callback<Action>,
+) -> impl IntoView {
+    let kind = match action {
+        Action::Report => ButtonKind::Danger,
+        _ => ButtonKind::Secondary,
+    };
+    let whole = move || name.with_value(|n| t_text(lang.get(), action.key(false), &[("name", n)]));
+    view! {
+        <Button label=Signal::derive(move || t(lang.get(), action.short_key()))
+            name=Signal::derive(move || Some(whole())) kind=kind icon=action.icon()
+            on_press=Callback::new(move |()| on_action.run(action)) />
+    }
+}
+
 /// The player card.
 #[component]
 pub fn PlayerCard(
@@ -236,6 +297,10 @@ pub fn PlayerCard(
     model: Signal<CardModel>,
     wide: bool,
     portrait: DrawPortrait,
+    /// The HUD's wave button is disabled, so this one is too.
+    wave_off: Signal<bool>,
+    /// Waves as the HUD's button does; whether the wave went out.
+    on_wave: Callback<(), bool>,
     on_action: Callback<Action>,
     on_sign_in: Callback<()>,
     on_close: Callback<()>,
@@ -261,77 +326,84 @@ pub fn PlayerCard(
     let look = picked.look;
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
-            portrait(&canvas, &look, (PORTRAIT_W, PORTRAIT_H), 1);
+            portrait(&canvas, &look, (PORTRAIT_W, PORTRAIT_H), PORTRAIT_ZOOM);
         }
     });
-    let name = picked.name;
+    // Whoever else is muted or blocked while the card is open does not
+    // change it: a `Memo` passes on only a different model, so the buttons
+    // stay, with the focus one of them may have.
+    let model = Memo::new(move |_| model.get());
+    let blocked = move || model.with(|m| m.blocked);
+    // Book ch. 15 (smart pointers): one name, read by every closure below
+    // through a small `Copy` handle instead of a `String` cloned for each.
+    let name = StoredValue::new(picked.name);
+    let with_name =
+        move |key: &'static str| name.with_value(|n| t_text(lang.get(), key, &[("name", n)]));
     // Book ch. 13 (closures): `with` reads the label in place, so the
     // card follows the place after any trip or door.
     let where_ = move || place.with(|p| card_where(lang.get(), p));
-    // Book ch. 6 (match on the model): a blocked player's card has its own
-    // layout; the others list their actions, plus Sign in for a guest.
-    let body = {
-        let name = name.clone();
-        move || {
-            let m = model.get();
-            let name = name.clone();
-            if m.blocked {
-                let report: Vec<Action> = m
-                    .actions
-                    .iter()
-                    .copied()
-                    .filter(|a| *a != Action::Unblock)
-                    .collect();
-                let unblock_name = name.clone();
-                let note_name = name.clone();
-                view! {
-                    <p class="bnote">
-                        <Icon paths=icon_paths(Action::Block) />
-                        <span>{move || t_text(lang.get(), "card-blocked-note", &[("name", &note_name)])}</span>
-                    </p>
-                    <div class="cbtn">
-                        <button type="button" class="btn primary"
-                            on:click=move |_| on_action.run(Action::Unblock)>
-                            {move || t_text(lang.get(), Action::Unblock.key(false), &[("name", &unblock_name)])}
-                        </button>
-                    </div>
-                    <Actions lang=lang name=name actions=report menu=false on_action=on_action />
-                }
-                .into_any()
-            } else {
-                view! {
-                    <Actions lang=lang name=name actions=m.actions menu=false on_action=on_action />
-                    {m.sign_in.then(|| view! { <GuestNote lang=lang on_sign_in=on_sign_in /> })}
-                }
-                .into_any()
+    let body = move || {
+        let m = model.get();
+        // One or two actions take a row each; three share one.
+        let rows = m.blocked || m.sign_in;
+        // Book ch. 13 (iterators): each action becomes its button.
+        let actions = m
+            .actions
+            .into_iter()
+            .map(|action| view! { <ActionButton lang name action on_action /> })
+            .collect_view();
+        let wave = (!m.blocked).then(|| {
+            let press = move |()| wave_and_close(|| on_wave.run(()), || on_close.run(()));
+            view! {
+                <Button label=Signal::derive(move || with_name("card-wave"))
+                    kind=ButtonKind::Main icon=Pixels::Wave disabled=wave_off
+                    on_press=Callback::new(press) />
             }
+        });
+        let note = m
+            .blocked
+            .then(|| view! { <p class="pcard-note">{move || with_name("card-blocked-note")}</p> });
+        let sign_in = m.sign_in.then(|| {
+            view! {
+                <p class="pcard-note muted">{move || t(lang.get(), "guest-card-note")}</p>
+                <Button label=Signal::derive(move || t(lang.get(), "chat-guest-sign-in"))
+                    on_press=on_sign_in />
+            }
+        });
+        view! {
+            {note}
+            {wave}
+            <div class="pcard-acts" class:rows=rows>{actions}</div>
+            {sign_in}
         }
     };
-    let blocked = move || model.with(|m| m.blocked);
     view! {
-        <div class="pop card" class:sheetpop=!wide role="dialog" aria-label=name.clone()
+        <div class="pcard" class:sheet=!wide role="dialog" aria-label=name.get_value()
             node_ref=node style=wide.then_some("visibility:hidden")>
-            <div class="card-top">
-                <div class="pf" class:dim=blocked>
-                    <canvas class="portrait" node_ref=canvas
-                        style=format!("width:{PORTRAIT_W}px;height:{PORTRAIT_H}px")></canvas>
+            <Panel>
+                <div class="pcard-top">
+                    <div class="pcard-face" class:dim=blocked>
+                        <canvas class="portrait" node_ref=canvas
+                            style=format!("width:{PORTRAIT_W}px;height:{PORTRAIT_H}px")></canvas>
+                    </div>
+                    <div class="pcard-who">
+                        <h2 class="ui-title">{name.get_value()}</h2>
+                        <p>{where_}</p>
+                    </div>
+                    <IconButton icon=Pixels::Close
+                        label=Signal::derive(move || t(lang.get(), "dialog-close"))
+                        on_press=on_close />
                 </div>
-                <div class="who">
-                    <h3>{name.clone()}</h3>
-                    <p>{where_}</p>
+                <div class="pcard-body ui-scroll">
+                    // A blocked player's card shows nothing of theirs but
+                    // the name.
+                    {move || {
+                        let profile = profile.get().filter(|_| !blocked());
+                        card_build_section(lang.get(), profile.as_ref())
+                    }}
+                    {body}
                 </div>
-                <button class="icon-btn" type="button"
-                    aria-label=move || t(lang.get(), "dialog-close")
-                    on:click=move |_| on_close.run(())>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            </div>
-            // A blocked player's card shows nothing of theirs but the name.
-            {move || {
-                let profile = profile.get().filter(|_| !blocked());
-                build_section(lang.get(), profile.as_ref(), Whose::Other)
-            }}
-            {body}
+            </Panel>
         </div>
     }
 }
@@ -340,7 +412,9 @@ pub fn PlayerCard(
 mod tests {
     use super::*;
     use crate::app::{minimap_room, place_label};
-    use lambdaria_shared::protocol::RoomKind;
+    use crate::hud::{GESTURE_GAP_MS, GestureGate, Hud, send_gesture};
+    use lambdaria_shared::protocol::{Gesture, RoomKind};
+    use std::cell::Cell;
 
     // Book ch. 11 (tests): the card names the place the minimap names,
     // not the scene's map kind (on an island the scene draws a "plaza").
@@ -406,5 +480,65 @@ mod tests {
         assert_eq!(Action::Report.key(true), "action-report-message");
         assert_eq!(Action::MuteVisit.ask(), Some(Ask::Mute));
         assert_eq!(Action::Report.ask(), None);
+    }
+
+    // The card and the HUD's button hand the same gate to `send_gesture`,
+    // as `Scene::gesture` does, so a wave from one pauses the other.
+    #[test]
+    fn card_wave_obeys_the_gate() {
+        // Book ch. 15 (`Rc` and interior mutability): two owners of one
+        // gate; the `Cell` inside lets both change it.
+        let gate = Rc::new(Cell::new(GestureGate::default()));
+        let hud_gate = Rc::clone(&gate);
+        let hud = Hud::default();
+        let (sent, closed) = (Cell::new(0), Cell::new(0));
+        let press = |hud: &Hud, now: f64, online: bool| {
+            wave_and_close(
+                || {
+                    send_gesture(Gesture::Wave, hud, &gate, now, || {
+                        sent.set(sent.get() + i32::from(online));
+                        online
+                    })
+                },
+                || closed.set(closed.get() + 1),
+            );
+            (sent.get(), closed.get())
+        };
+        assert_eq!(press(&hud, 0.0, true), (1, 1), "waves and closes");
+        // Too soon: nothing goes out and the card stays.
+        assert_eq!(press(&hud, GESTURE_GAP_MS - 1.0, true), (1, 1));
+        // The pause over, but the HUD's button is disabled (a door trip).
+        let mut off = hud;
+        off.wave.disabled = true;
+        assert_eq!(press(&off, GESTURE_GAP_MS, true), (1, 1));
+        // No connection: the card stays, and no pause begins.
+        assert_eq!(press(&hud, GESTURE_GAP_MS, false), (1, 1));
+        assert_eq!(press(&hud, GESTURE_GAP_MS + 1.0, true), (2, 2));
+        // The other way round: a wave from the HUD holds the card's.
+        let later = 10.0 * GESTURE_GAP_MS;
+        assert!(send_gesture(Gesture::Wave, &hud, &hud_gate, later, || true));
+        assert_eq!(press(&hud, later + 1.0, true), (2, 2));
+        assert_eq!(press(&hud, later + GESTURE_GAP_MS, true), (3, 3));
+    }
+
+    // What a button shows is part of what a screen reader says, so saying
+    // "click Mute" to the computer finds it (WCAG 2.5.3).
+    #[test]
+    fn card_labels_are_part_of_the_accessible_names() {
+        for lang in [Lang::Pt, Lang::En] {
+            for action in [
+                Action::Mute,
+                Action::MuteVisit,
+                Action::Unmute,
+                Action::Block,
+                Action::Unblock,
+                Action::Report,
+            ] {
+                let shown = t(lang, action.short_key());
+                let said = t_text(lang, action.key(false), &[("name", "Enzo")]);
+                assert!(said.contains("Enzo"), "{lang:?} {said}");
+                assert!(said.starts_with(&shown), "{lang:?} {shown} in {said}");
+            }
+        }
     }
 }

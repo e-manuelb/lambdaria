@@ -168,6 +168,18 @@ toast-blocked = You blocked { $name }.
 toast-unblocked = You unblocked { $name }.
 toast-reported = Report sent. Thank you!
 toast-report-failed = Could not send the report. Try again.
+# The player card's title line, wave and short labels (M4.6 Task 7). A short
+# label begins its `action-` text, which a screen reader says instead.
+card-workshop = Project · { $n ->
+    [one] 1 badge
+   *[other] { $n } badges
+}
+card-wave = Wave to { $name }
+card-mute = Mute
+card-unmute = Unmute
+card-block = Block
+card-unblock = Unblock
+card-report = Report
 
 # The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
 # the menu, the list of muted and blocked players, and the question before

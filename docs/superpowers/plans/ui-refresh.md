@@ -282,11 +282,11 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{player_card,report,build_profile}.rs`, `styles/card.css`, both `main.ftl`.
 
-- [ ] Portrait, name, where they are, insignias, project XP and the repository link when its owner shows it.
-- [ ] The main button "Acenar para Enzo" sends the ordinary wave, which everyone in the room sees, and closes the card. It obeys the same pause as the HUD's button (`GestureGate`) and is disabled when that one is.
-- [ ] Mute, Block and Report in three equal columns, icon over text. The accessible name keeps the player's name ("Silenciar Enzo").
-- [ ] The blocked player's card and the guest's card keep today's actions (`card_model` does not change).
-- [ ] The report dialog, with the same fields. M9 Task 9 adds the categories.
+- [x] Portrait, name, where they are, insignias, project XP and the repository link when its owner shows it.
+- [x] The main button "Acenar para Enzo" sends the ordinary wave, which everyone in the room sees, and closes the card. It obeys the same pause as the HUD's button (`GestureGate`) and is disabled when that one is.
+- [x] Mute, Block and Report in three equal columns, icon over text. The accessible name keeps the player's name ("Silenciar Enzo").
+- [x] The blocked player's card and the guest's card keep today's actions (`card_model` does not change).
+- [ ] The report dialog, with the same fields. M9 Task 9 adds the categories, and gives the dialog its new look in the same change.
 
 **Tests (host):** today's `card_model` tests pass unchanged, plus `card_wave_obeys_the_gate`.
 

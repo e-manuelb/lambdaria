@@ -168,6 +168,18 @@ toast-blocked = Você bloqueou { $name }.
 toast-unblocked = Você desbloqueou { $name }.
 toast-reported = Denúncia enviada. Obrigado!
 toast-report-failed = Não deu para enviar a denúncia. Tente de novo.
+# The player card's title line, wave and short labels (M4.6 Task 7). A short
+# label begins its `action-` text, which a screen reader says instead.
+card-workshop = Projeto · { $n ->
+    [one] 1 insígnia
+   *[other] { $n } insígnias
+}
+card-wave = Acenar para { $name }
+card-mute = Silenciar
+card-unmute = Tirar o silêncio
+card-block = Bloquear
+card-unblock = Desbloquear
+card-report = Denunciar
 
 # The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
 # the menu, the list of muted and blocked players, and the question before
