@@ -442,7 +442,7 @@ rows = [
 
 {{quiz:c4-trap-1}}
 
-## incidente-log.log
+## incidente-email.log
 
 {{quiz:c4-incident-1}}
 

@@ -284,7 +284,7 @@ steps = [
 ]
 ```
 
-## incidente-gravacao.txt
+## incidente-mock.txt
 
 {{quiz:c4-incident-1}}
 
