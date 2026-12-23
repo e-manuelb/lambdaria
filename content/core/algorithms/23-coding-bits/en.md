@@ -40,7 +40,7 @@ desc = "In Java the byte becomes an int with sign extension; b & 0xFF gives back
 
 ```notes
 3 = "In Java, == comes before &: x & 1 == 0 doesn't even compile. Write (x & 1) == 0."
-4 = "Integer.MIN_VALUE is 1 followed by 31 zeros: -MIN_VALUE gives itself, and Math.abs(MIN_VALUE) is still negative."
+4 = "In Java, Integer.MIN_VALUE is 1 followed by 31 zeros: -MIN_VALUE gives itself, and Math.abs(MIN_VALUE) is still negative."
 ```
 
 ```panel
@@ -153,7 +153,7 @@ print("-(-2**31) =", -(-(2**31)))
 ```
 
 ```notes
-2 = "In Missing Number, the XOR of 0..n with the elements leaves what is missing, without the overflow of the sum formula."
+2 = "In Missing Number, the XOR of 0..n with the elements leaves what is missing, without the overflow the sum formula can have in Java."
 ```
 
 ```panel
@@ -419,7 +419,7 @@ True
 
 - Triples don't cancel in XOR: I count each bit position and take % 3.
 - With two singles, diff & -diff splits x from y and each group cancels its own pairs.
-- A Snowflake-style identifier is a long: time in the high bits, machine in the middle, sequence at the bottom.
+- A Snowflake-style identifier is a 64-bit integer: time in the high bits, machine in the middle, sequence at the bottom.
 
 ## Variations.java
 

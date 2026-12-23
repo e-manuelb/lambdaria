@@ -103,7 +103,7 @@ def subconjuntos(nums):
     caminho = []
 
     def andar(inicio):
-        saida.append(caminho[:])  # copia
+        saida.append(caminho[:])  # cópia
         for i in range(inicio, len(nums)):
             caminho.append(nums[i])  # escolhe
             andar(i + 1)             # explora
@@ -360,7 +360,7 @@ n=8: 92 soluções, 2057 nós
 
 ```python name=rainhas.py
 def colocar(n, linha=0, cols=0, d1=0, d2=0):
-    """Devolve (solucoes, nos visitados)."""
+    """Devolve (soluções, nós visitados)."""
     if linha == n:
         return 1, 1
     total, nos = 0, 1
@@ -379,15 +379,15 @@ def colocar(n, linha=0, cols=0, d1=0, d2=0):
 
 for n in range(4, 9):
     solucoes, nos = colocar(n)
-    print(f"n={n}: {solucoes} solucoes, {nos} nos")
+    print(f"n={n}: {solucoes} soluções, {nos} nós")
 ```
 
 ```output
-n=4: 2 solucoes, 17 nos
-n=5: 10 solucoes, 54 nos
-n=6: 4 solucoes, 153 nos
-n=7: 40 solucoes, 552 nos
-n=8: 92 solucoes, 2057 nos
+n=4: 2 soluções, 17 nós
+n=5: 10 soluções, 54 nós
+n=6: 4 soluções, 153 nós
+n=7: 40 soluções, 552 nós
+n=8: 92 soluções, 2057 nós
 ```
 
 ```notes

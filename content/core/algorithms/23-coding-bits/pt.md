@@ -40,7 +40,7 @@ desc = "Em Java o byte vira int com o sinal estendido; b & 0xFF devolve o valor 
 
 ```notes
 3 = "Em Java, == vem antes de &: x & 1 == 0 nem compila. Escreva (x & 1) == 0."
-4 = "Integer.MIN_VALUE é 1 seguido de 31 zeros: -MIN_VALUE dá ele mesmo, e Math.abs(MIN_VALUE) continua negativo."
+4 = "Em Java, Integer.MIN_VALUE é 1 seguido de 31 zeros: -MIN_VALUE dá ele mesmo, e Math.abs(MIN_VALUE) continua negativo."
 ```
 
 ```panel
@@ -99,7 +99,7 @@ def bin32(x):
     return format(x & 0xFFFFFFFF, "032b")
 
 
-print(bin(-8), "e o que bin() mostra para -8")
+print(bin(-8), "é o que bin() mostra para -8")
 print(bin32(-8), "= -8 em 32 bits")
 print(bin32(-8 >> 1), "=", -8 >> 1)
 logico = (-8 & 0xFFFFFFFF) >> 1
@@ -111,7 +111,7 @@ print("-(-2**31) =", -(-(2**31)))
 ```
 
 ```output
--0b1000 e o que bin() mostra para -8
+-0b1000 é o que bin() mostra para -8
 11111111111111111111111111111000 = -8 em 32 bits
 11111111111111111111111111111100 = -4
 01111111111111111111111111111100 = 2147483644
@@ -153,7 +153,7 @@ print("-(-2**31) =", -(-(2**31)))
 ```
 
 ```notes
-2 = "No Missing Number, XOR de 0..n com os elementos deixa o que falta, sem o estouro da fórmula da soma."
+2 = "No Missing Number, XOR de 0..n com os elementos deixa o que falta, sem o estouro que a fórmula da soma pode ter em Java."
 ```
 
 ```panel
@@ -419,7 +419,7 @@ True
 
 - Trincas não se cancelam no XOR: conto cada posição de bit e tiro % 3.
 - Com dois únicos, diff & -diff separa x de y e cada grupo cancela os seus pares.
-- Um identificador estilo Snowflake é um long: tempo nos bits altos, máquina no meio, sequência embaixo.
+- Um identificador estilo Snowflake é um inteiro de 64 bits: tempo nos bits altos, máquina no meio, sequência embaixo.
 
 ## Variacoes.java
 
@@ -475,7 +475,7 @@ def unico_entre_trincas(nums):
     for i in range(32):
         if sum(x >> i & 1 for x in nums) % 3:
             r |= 1 << i
-    # bit 31 ligado: le os 32 bits como numero negativo
+    # bit 31 ligado: lê os 32 bits como número negativo
     return r - (1 << 32) if r >> 31 else r
 
 
