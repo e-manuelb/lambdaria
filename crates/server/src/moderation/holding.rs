@@ -313,7 +313,8 @@ pub(super) async fn open(
 }
 
 /// Ends the hold of report `id`, all in `tx`: its content goes back to its
-/// row and the usual period applies again, from the day it was made. If the
+/// row and the usual periods apply again (`retention.rs`). The hold changed
+/// none of their dates, so an old report goes with the next purge. If the
 /// row is gone, so is the report: its reporter was deleted, or an older
 /// server purged it. That reads nothing, so it needs no key.
 pub(super) async fn release(

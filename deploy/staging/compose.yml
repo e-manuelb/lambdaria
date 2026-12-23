@@ -69,7 +69,8 @@ services:
   # content version only if every check passes. A failure fails the deploy
   # before the server restarts, so staging keeps its previous image and
   # content. The profile keeps it out of `up` and `pull`; naming the
-  # service in `run` enables its profile.
+  # service in `run` enables its profile. After a restore the operator also
+  # runs `replay-deletions` and `run-retention` through it (docs/deploy.md).
   import:
     image: ghcr.io/e-manuelb/lambdaria-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
     logging: *logging

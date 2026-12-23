@@ -56,10 +56,12 @@ expand-only within M2 (ADR 022).
     with their context copies;
   - `ON DELETE SET NULL` keeps the reports *about* the account
     (`reports.reported_id`) and its lines in other reports' copies
-    (`report_messages.account_id`), with the link nulled, until their own
-    30-day purge (ADR 027);
+    (`report_messages.account_id`), with the link nulled, until the
+    report's own period ends (at first 30 days for all, ADR 027).
     *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
-    evidence will follow its periods instead of 30 days (from M9 Task 18).
+    the periods are in its table. A deletion also writes the account's
+    number and the date in `account_deletions`, kept 30 days, so that it
+    can be done again after a backup is restored.
     *Amended 2026-12-23 by [ADR 054](054-held-reports-encrypted.md):* a
     held report has a sealed copy, `held_reports`, that neither deletion
     removes. Its links to the accounts are `ON DELETE SET NULL`.
@@ -82,8 +84,8 @@ expand-only within M2 (ADR 022).
   expand-only: a column only becomes nullable, and an older server never
   reads these columns. `reports.reporter_id` keeps its cascade. The
   check `reporter_id <> reported_id` still holds, since a NULL passes it.
-  The purge (`chat::purge`) deletes by `created_at` only, so unlinked
-  reports are purged as before, their copies with them.
+  Deleting old reports looks at no account, so unlinked reports go at the
+  end of their period as any other, their copies with them.
 - **Closing connections (`Rooms::close_account`).** Each connection of
   an account gets a oneshot receiver when it joins
   (`Membership::closed`); the directory keeps the senders by account. The
@@ -127,11 +129,12 @@ Alternatives that lost:
   `ON DELETE`: `CASCADE` for the account's own data, `SET NULL` for
   evidence others need. It must also add its rows to the export, and its
   table to the privacy tests (`tests/it/privacy.rs`, `rows_naming`).
-- A deleted player's lines stay in reports about others for up to 30
-  days, without a name. The privacy policy (Task 18) must say so.
+- A deleted player's lines stay in reports about others until those
+  reports go, without a name. The privacy policy says so.
   *Amended 2026-12-22 by [ADR 048](048-moderation-evidence-retention.md):*
-  the 30 days will give way to its periods (M9 Task 18), and the new
-  moderation tables will join the export.
+  its table has the periods, and the moderation tables are in the export.
+  `account_deletions` is the exception to the rule above: it has no foreign
+  key and names only accounts that are gone.
 - The client's account menu (Task 18) uses both routes: it asks for a
   confirmation before sending `{"confirm": true}`, and after the 204 it
   forgets the account and reconnects as a guest.

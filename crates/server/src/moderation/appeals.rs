@@ -26,15 +26,13 @@ use super::routes::{Actor, ModError, lift_locked, report_of};
 use super::sanctions::ACTIVE_SQL;
 use crate::auth::AuthError;
 use crate::config::Owners;
+use crate::retention::DISMISSED_REPORT;
 
 /// How many appeals one page of the owner's list has.
 const PAGE: i64 = 30;
 
 /// How long a player still sees how an appeal was decided.
 const DECIDED_DAYS: i32 = 30;
-
-/// How far back a player's list of their own reports goes (ADR 048).
-const REPORT_DAYS: i32 = 30;
 
 /// Stores the appeal of `account` in `tx`.
 // Book ch. 9 (errors as values): each way to be refused is a variant of
@@ -278,7 +276,8 @@ const OUTCOME_SQL: &str = "CASE WHEN reported_id IS NULL THEN 'not_acted'
                                 ELSE 'acted' END";
 
 /// The query for the list of a player's own reports. It binds `$1` the
-/// account, `$2` [`REPORT_DAYS`] and `$3` [`MAX_OWN_REPORTS`].
+/// account, `$2` the seconds of [`DISMISSED_REPORT`], as far
+/// back as the list goes (ADR 048), and `$3` [`MAX_OWN_REPORTS`].
 ///
 /// The list and the count of news both read from it, so the mark never
 /// counts a report the list does not show.
@@ -287,7 +286,7 @@ fn own_reports_sql() -> String {
         "SELECT id, floor(extract(epoch FROM created_at))::bigint AS at, room, details,
                 {OUTCOME_SQL} AS outcome, outcome_seen_at
          FROM reports
-         WHERE reporter_id = $1 AND created_at > now() - make_interval(days => $2)
+         WHERE reporter_id = $1 AND created_at > now() - make_interval(secs => $2)
          ORDER BY created_at DESC, id DESC LIMIT $3"
     )
 }
@@ -303,7 +302,7 @@ pub(crate) async fn own_reports(
     );
     let rows: Vec<(i64, i64, String, Option<String>, String)> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(account)
-        .bind(REPORT_DAYS)
+        .bind(DISMISSED_REPORT.as_secs_f64())
         .bind(MAX_OWN_REPORTS as i64)
         .fetch_all(pool)
         .await?;
@@ -330,7 +329,7 @@ pub(crate) async fn reports_news(pool: &PgPool, account: i64) -> Result<u32, sql
     );
     let (news,): (i64,) = sqlx::query_as(AssertSqlSafe(sql))
         .bind(account)
-        .bind(REPORT_DAYS)
+        .bind(DISMISSED_REPORT.as_secs_f64())
         .bind(MAX_OWN_REPORTS as i64)
         .fetch_one(pool)
         .await?;
