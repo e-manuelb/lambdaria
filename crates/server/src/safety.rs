@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::protocol::{MessageId, PlayerId};
 use lambdaria_shared::report::ReportDetails;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use tokio::sync::mpsc;
 
 /// Who a room member is, for muting and blocking: an account, the same on
@@ -68,14 +68,17 @@ impl std::error::Error for SafetyError {
 
 /// The accounts `account` does not hear: those it muted, those it
 /// blocked, and those that blocked it.
-pub(crate) async fn hidden_for(pool: &PgPool, account: i64) -> Result<HashSet<Who>, SafetyError> {
+pub(crate) async fn hidden_for(
+    db: impl PgExecutor<'_>,
+    account: i64,
+) -> Result<HashSet<Who>, SafetyError> {
     let rows: Vec<(i64,)> = sqlx::query_as(
         "SELECT muted_id FROM mutes WHERE muter_id = $1
          UNION SELECT blocked_id FROM blocks WHERE blocker_id = $1
          UNION SELECT blocker_id FROM blocks WHERE blocked_id = $1",
     )
     .bind(account)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     // Book ch. 13 (iterators): `map` then `collect` builds the set straight
     // from the rows.

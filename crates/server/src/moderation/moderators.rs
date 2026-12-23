@@ -7,8 +7,7 @@
 //! removal or refused.
 
 use lambdaria_shared::moderation::{Appointment, ModAction, ModeratorView, Role};
-use sqlx::PgPool;
-use sqlx::postgres::PgTransaction;
+use sqlx::postgres::{PgExecutor, PgTransaction};
 
 use super::history::{self, Action, secs};
 use super::reports::lock_accounts;
@@ -23,7 +22,7 @@ use crate::safety::Handle;
 const MAX_LOGIN: usize = 39;
 
 /// Every moderator, the first appointed first.
-pub(super) async fn list(pool: &PgPool) -> Result<Vec<ModeratorView>, sqlx::Error> {
+pub(super) async fn list(db: impl PgExecutor<'_>) -> Result<Vec<ModeratorView>, sqlx::Error> {
     // The handle settles the order of two appointed at the same moment.
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT m.handle::text, COALESCE(a.display_name, ''),
@@ -31,7 +30,7 @@ pub(super) async fn list(pool: &PgPool) -> Result<Vec<ModeratorView>, sqlx::Erro
          FROM moderators m JOIN accounts a ON a.id = m.account_id
          ORDER BY m.created_at, m.handle",
     )
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()

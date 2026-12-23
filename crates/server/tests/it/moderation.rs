@@ -35,6 +35,7 @@ use crate::support::moderation::{
     DETAILS, HOLD_KEY, SAID, active_mute, appoint, ban, github_id, lift_now, mute, report,
 };
 
+mod deadlines;
 mod holding;
 mod moderators;
 

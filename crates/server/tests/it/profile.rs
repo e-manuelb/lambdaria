@@ -211,6 +211,57 @@ async fn profile_refuses_bad_fields(pool: PgPool) {
     assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
 }
 
+/// The status for `body` as it is, from the client's page.
+async fn status_of(pool: &PgPool, cookie: &str, kind: Option<&str>, body: &str) -> StatusCode {
+    let mut request = Request::post("/me/profile")
+        .header(header::ORIGIN, CLIENT_ORIGIN)
+        .header(header::COOKIE, cookie);
+    if let Some(kind) = kind {
+        request = request.header(header::CONTENT_TYPE, kind);
+    }
+    let request = request.body(Body::from(body.to_string())).unwrap();
+    let app = app_with(settings(), Some(pool.clone()));
+    app.oneshot(request).await.unwrap().status()
+}
+
+/// serde also reads a struct from an array of its values in order. The route
+/// refuses that like any other body of the wrong shape, and stores nothing.
+#[sqlx::test]
+async fn profile_reads_only_an_object(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    let json = Some("application/json");
+    let array = json!(["Ana Clara", "en", "rust", TERMS_VERSION]).to_string();
+    let (bad, shape) = (StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY);
+    for (body, status) in [
+        (array.as_str(), shape),
+        ("[]", shape),
+        ("3", shape),
+        ("{}", shape),
+        (r#"{"name": 3}"#, shape),
+        (r#"{"name": "Ana", "name": "Bia"}"#, shape),
+        (r#"{"name": "#, bad),
+        ("", bad),
+    ] {
+        assert_eq!(
+            status_of(&pool, &cookie, json, body).await,
+            status,
+            "{body}"
+        );
+        // The body is read before the session.
+        assert_eq!(status_of(&pool, "a=b", json, body).await, status, "{body}");
+    }
+    let good = profile().to_string();
+    let kind = status_of(&pool, &cookie, None, &good).await;
+    assert_eq!(kind, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+
+    // A field nobody knows is ignored.
+    let mut body = profile();
+    body["later"] = json!(1);
+    let (status, _) = post_profile(&pool, &cookie, &body).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 #[sqlx::test]
 async fn filtered_name_is_refused(pool: PgPool) {
     let cookie = signed_in_account(&pool, true).await;
@@ -356,6 +407,29 @@ async fn ws_before_profile_joins_as_guest(pool: PgPool) {
     let (_, number) = name.rsplit_once(' ').expect("a guest name");
     assert!(number.parse::<u32>().is_ok(), "{name}");
     assert_eq!(lang, Lang::Pt);
+}
+
+/// The reads before the socket opens, each with its table locked: a database
+/// that does not answer lets the player in as a guest, and holds nobody up.
+#[sqlx::test]
+async fn ws_under_a_lock_joins_as_guest(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    let (status, _) = post_profile(&pool, &cookie, &profile()).await;
+    assert_eq!(status, StatusCode::OK);
+    let addr = spawn_server(pool.clone()).await;
+    for lock in [
+        "LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE",
+        // Read last, for the lesson a new account still owes.
+        "LOCK TABLE messages IN ACCESS EXCLUSIVE MODE",
+    ] {
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query(lock).execute(&mut *held).await.unwrap();
+        let joined = tokio::time::timeout(Duration::from_secs(20), join(addr, &cookie)).await;
+        let (name, _, _) = joined.expect("the join is not held up");
+        assert_ne!(name, "Ana Clara", "{lock}");
+        held.rollback().await.unwrap();
+    }
+    assert_eq!(join(addr, &cookie).await.0, "Ana Clara");
 }
 
 #[sqlx::test]
