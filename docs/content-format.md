@@ -274,7 +274,7 @@ A lesson file is Markdown with TOML front matter between `+++` lines.
 | `hello` | The NPC's greeting lines, in order. |
 | `after` | The NPC's line once the lesson is done. |
 | `[techniques.<id>]` | `name` and `desc` of each technique listed in `meta.toml`. |
-| `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound. Both languages list the same tracks. The views do not carry it yet: its use waits on the owner (C1 plan, open question 2; [ADR 035](adr/035-track-variants-in-the-core.md)). |
+| `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound, or whose chapter 1 is neutral and every other required chapter is bound to one language. Fill it only for tracks the master has variants for. Both languages list the same tracks. The views do not carry it yet, so the game still shows `title` to every track ([ADR 035](adr/035-track-variants-in-the-core.md)). |
 | `[[further_reading]]` | Optional: books to read after the lesson, shown at its end. See **Further reading** below. |
 
 **Further reading.** A lesson may end with a list of books, one

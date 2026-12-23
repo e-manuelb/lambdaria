@@ -325,10 +325,10 @@ fn view_carries_variants() {
         titles.get(&Track::Rust).map(String::as_str),
         Some("Money in Rust")
     );
+}
 
-    // A track title is only for a master whose required chapters are all
-    // language-bound.
-    let root = fresh_copy("track_title_needs_bound_chapters");
+/// Adds a Rust track title to both languages of the cents master.
+fn title_cents(root: &Path) {
     for lang in ["pt.md", "en.md"] {
         edit(
             &root.join(CENTS).join(lang),
@@ -336,8 +336,106 @@ fn view_carries_variants() {
             "\n[track_titles]\nrust = \"x\"\n+++\n\n#",
         );
     }
+}
+
+#[test]
+fn track_title_allows_a_neutral_first_chapter() {
+    // Chapter 1 of the cents master is neutral, chapter 2 is Java-bound and
+    // chapter 3 is extra: the shape of a practical-coding master.
+    let root = fresh_copy("track_title_neutral_first_chapter");
+    title_cents(&root);
+    let report = check_tree(&root);
+    assert!(!has_error(&report, "track_titles"), "{report}");
+}
+
+#[test]
+fn track_title_needs_the_later_chapters_bound() {
+    // Chapter 2 loses its language (and with it its variants).
+    let root = fresh_copy("track_title_needs_bound_chapters");
+    title_cents(&root);
+    edit(
+        &root.join(CENTS).join("meta.toml"),
+        "index = 2\nbound = \"java\"\n",
+        "index = 2\n",
+    );
     let report = check_tree(&root);
     assert!(has_error(&report, "all language-bound"), "{report}");
+}
+
+#[test]
+fn track_title_needs_one_language_after_a_neutral_chapter() {
+    // The extra chapter becomes a required one, bound to another language.
+    let root = fresh_copy("track_title_needs_one_language");
+    title_cents(&root);
+    edit(
+        &root.join(CENTS).join("meta.toml"),
+        "extra = true\n",
+        "bound = \"kotlin\"\n",
+    );
+    let report = check_tree(&root);
+    assert!(has_error(&report, "all language-bound"), "{report}");
+}
+
+/// `count` invented words on one line.
+fn words(count: usize) -> String {
+    vec!["lorem"; count].join(" ")
+}
+
+/// The cents master with an idea file in its neutral chapter 1: the file's
+/// own text has `own` words and its Python variant has `python` words.
+/// Returns the chapter length warnings as (what, words).
+fn idea_variant_lengths(name: &str, own: usize, python: usize) -> Vec<(String, usize)> {
+    let root = fresh_copy(name);
+    edit(
+        &root.join(CENTS).join("meta.toml"),
+        "[[chapters.files]]\n",
+        "[[chapters.files]]\nname = \"idea.md\"\nrole = \"idea\"\nlang = \"md\"\n\n\
+         [[chapters.files.variants]]\ntrack = \"python\"\nname = \"idea.md\"\n\n\
+         [[chapters.files]]\n",
+    );
+    let file = format!(
+        "## idea.md\n\n```md\n{}\n```\n\n```python name=idea.md\n{}\n```\n\n## Total.java",
+        words(own),
+        words(python)
+    );
+    for lang in ["pt.md", "en.md"] {
+        edit(&root.join(CENTS).join(lang), "## Total.java", &file);
+    }
+    let report = check_tree(&root);
+    assert!(report.errors.is_empty(), "{report}");
+    report
+        .warnings
+        .iter()
+        .filter(|warning| warning.path.ends_with(format!("{CENTS}/en.md")))
+        .filter_map(|warning| match &warning.kind {
+            ErrorKind::TooLong { what, words, .. } => Some((what.clone(), *words)),
+            _ => None,
+        })
+        .collect()
+}
+
+// Each view adds 9 words to the idea text: 5 of the summary and 4 of the
+// example's note.
+
+#[test]
+fn chapter_length_does_not_add_the_two_idea_blocks() {
+    assert_eq!(idea_variant_lengths("length_two_short_ideas", 300, 300), []);
+}
+
+#[test]
+fn chapter_length_measures_the_track_view() {
+    assert_eq!(
+        idea_variant_lengths("length_long_python_idea", 100, 600),
+        [("chapter 1 (python track)".to_string(), 609)]
+    );
+}
+
+#[test]
+fn chapter_length_measures_the_original_view() {
+    assert_eq!(
+        idea_variant_lengths("length_long_original_idea", 600, 100),
+        [("chapter 1".to_string(), 609)]
+    );
 }
 
 /// The real content tree, at the root of the repository.

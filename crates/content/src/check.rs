@@ -694,23 +694,35 @@ fn variant_blocks_problem(file: &IdeFile, file_meta: &FileMeta) -> Option<String
 }
 
 /// `[track_titles]` in the front matter (ADR 035): only a core master whose
-/// required chapters are all language-bound has them, each for a language
+/// required chapters are all language-bound has them (chapter 1 may be
+/// neutral, if the others are bound to one language), each for a language
 /// track.
 fn check_track_titles(master: &Master, lesson: &Lesson, report: &mut Report) {
     let titles = &lesson.front.track_titles;
     if titles.is_empty() {
         return;
     }
-    let all_bound = master
+    let required: Vec<&ChapterMeta> = master
         .meta
         .chapters
         .iter()
         .filter(|chapter| !chapter.extra)
-        .all(|chapter| chapter.bound.is_some());
+        .collect();
+    // Book ch. 19 (slice patterns): the neutral opening case
+    // takes chapter 1 apart from the chapters after it.
+    let language_master = match required.as_slice() {
+        [first, second, rest @ ..] if first.index == 1 && first.bound.is_none() => {
+            second.bound.is_some() && rest.iter().all(|chapter| chapter.bound == second.bound)
+        }
+        chapters => chapters.iter().all(|chapter| chapter.bound.is_some()),
+    };
     let problem = if titles.contains_key(&Track::Core) {
         Some("`track_titles` names language tracks, not `core`")
-    } else if !all_bound {
-        Some("`track_titles` is only for a master whose required chapters are all language-bound")
+    } else if !language_master {
+        Some(
+            "`track_titles` is only for a master whose required chapters are all language-bound \
+             (chapter 1 may be neutral)",
+        )
     } else {
         None
     };
@@ -772,13 +784,34 @@ fn chapter_notes_and_length(
     } else {
         CHAPTER_WORDS
     };
-    let words = chapter_words(chapter);
-    if words > limit {
+    // Each view is measured on its own: a player reads one version of a
+    // file, never the original and another track's together.
+    let original = chapter_words(chapter, None);
+    let tracks: BTreeSet<Track> = chapter
+        .files
+        .iter()
+        .flat_map(|file| &file.body)
+        .filter_map(|block| block.track)
+        .collect();
+    let mut views = vec![(None, original)];
+    // Book ch. 13 (iterators): a track that reads as many words as the
+    // original would only repeat its warning, so `filter` leaves it out.
+    views.extend(
+        tracks
+            .into_iter()
+            .map(|track| (Some(track), chapter_words(chapter, Some(track))))
+            .filter(|&(_, words)| words != original),
+    );
+    for (track, words) in views {
+        if words <= limit {
+            continue;
+        }
+        let suffix = track.map_or_else(String::new, |track| format!(" ({track} track)"));
         report.warning(
             &lesson.path,
             Some(chapter.line),
             ErrorKind::TooLong {
-                what: format!("chapter {}", chapter_meta.index),
+                what: format!("chapter {}{suffix}", chapter_meta.index),
                 words,
                 limit,
             },
@@ -786,22 +819,35 @@ fn chapter_notes_and_length(
     }
 }
 
-/// The prose words of a chapter: summary, idea files, notes and panels.
-/// Example code and outputs are not prose and do not count.
-fn chapter_words(chapter: &Chapter) -> usize {
+/// The block of a file that a player on `track` reads (`None` for the
+/// original view): the track's own, else one every track sees, else the
+/// first. The same rule as the client's `pick_variant`.
+// Book ch. 6 (`Option`): `and_then` searches only when there is a track, and
+// each `or_else` runs only when the search before it found nothing.
+fn seen_block(file: &IdeFile, track: Option<Track>) -> Option<&CodeBlock> {
+    track
+        .and_then(|track| file.body.iter().find(|block| block.track == Some(track)))
+        .or_else(|| file.body.iter().find(|block| block.track.is_none()))
+        .or_else(|| file.body.first())
+}
+
+/// The prose words of a chapter as a player on `track` reads it: summary,
+/// idea files, notes and panels. Example code and outputs are not prose and
+/// do not count.
+fn chapter_words(chapter: &Chapter, track: Option<Track>) -> usize {
     let count = |text: &str| text.split_whitespace().count();
     let summary: usize = chapter.summary.iter().map(|line| count(line)).sum();
     let files: usize = chapter
         .files
         .iter()
         .map(|file| {
+            let block = seen_block(file, track);
             let idea: usize = match file.role {
-                FileRole::Idea => file.body.iter().map(|block| count(&block.code)).sum(),
+                FileRole::Idea => block.map_or(0, |block| count(&block.code)),
                 _ => 0,
             };
-            let notes: usize = file
-                .body
-                .iter()
+            let notes: usize = block
+                .into_iter()
                 .flat_map(|block| block.notes.values())
                 .map(|note| count(note))
                 .sum();
