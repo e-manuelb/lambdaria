@@ -36,6 +36,11 @@ track = "python"
 name = "mini_lsm.py"
 command = "python3 mini_lsm.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "mini_lsm.go"
+command = "go run mini_lsm.go"
+
 [[chapters]]
 index = 2
 
@@ -80,6 +85,11 @@ track = "python"
 name = "folhas.py"
 command = "python3 folhas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "folhas.go"
+command = "go run folhas.go"
+
 [[chapters.files]]
 name = "incidente-insert.log"
 role = "incident"
@@ -109,6 +119,11 @@ command = "cargo run --bin placar"
 track = "python"
 name = "placar.py"
 command = "python3 placar.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "placar.go"
+command = "go run placar.go"
 
 [[chapters]]
 index = 5
