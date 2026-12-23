@@ -229,8 +229,17 @@ The database data is not a file here but the Docker volume
 `Caddyfile` and `certs/` sat directly in `/opt/lambdaria`; the first deploy
 with `install.sh` removes them.
 
-Unused images older than 14 days are pruned after each deploy; newer ones stay
-on the VM for a fast rollback.
+After a deploy passes its checks, the VM keeps these
+`ghcr.io/e-manuelb/lambdaria-server` images and removes the tags of the others:
+
+- the 10 newest (by build date);
+- the one in use;
+- the previous one: the `IMAGE_TAG` that `.env` had before the deploy.
+
+The cleanup only removes local tags (`docker rmi` without `-f`): nothing is
+deleted on GHCR, and images with other names and volumes are left alone, so
+old images of the other services stay until removed by hand. If it fails, the
+deploy only warns.
 
 ## The database
 
@@ -632,12 +641,13 @@ re-run the deploy of an older commit: it is older than the published one, so
 the run fails with "Not published" ([Which commit is
 published](#which-commit-is-published)) and changes nothing.
 
-**Manual, server only** (the image must still be on the VM or in GHCR):
+**Manual, server only** (the image must still be on the VM or in GHCR; an
+older version may have been removed from the VM, but it is still on GHCR):
 
 ```sh
 ssh deploy@<vm address>
 cd /opt/lambdaria
-docker image ls ghcr.io/e-manuelb/lambdaria-server   # pick the previous tag
+docker image ls ghcr.io/e-manuelb/lambdaria-server   # tags still on the VM
 printf 'IMAGE_TAG=%s\n' <previous commit SHA> > .env
 docker compose up -d server db caddy
 ```
