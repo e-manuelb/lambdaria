@@ -34,7 +34,7 @@ desc = "Keep rules that span all copies, such as limits and permissions, on the 
 
 ```md
 # Your own book first
-- A cache holds a copy to read faster. A local-first copy also **accepts writes**.
+- A cache is there to read faster. A local-first copy also **accepts writes**, even offline.
 - The screen reads from the local database, such as SQLite or IndexedDB, so it never waits for a round trip.
 - A **sync engine** runs apart from the screen: it sends local changes and fetches the others'.
 - It pays off most where people edit often and the signal is poor.
@@ -193,8 +193,8 @@ kind = "table"
 title = "Choosing a conflict rule"
 header = ["Rule", "Good for", "Loses"]
 rows = [
-  ["Last write wins", "a status, a setting", "the earlier edit"],
-  ["Field by field", "forms, records", "edits to one field"],
+  ["Last write wins", "a status, a setting", "the other edit"],
+  ["Field by field", "forms, records", "edits to the same field"],
   ["CRDT", "counters, sets, text", "rules across items"],
 ]
 ```
@@ -265,7 +265,7 @@ kind = "list"
 title = "Ask before going local-first"
 items = [
   "Can two people change this at once, and what should happen?",
-  "Which rules need every copy to be seen?",
+  "Which rules need to see every copy?",
   "How long can a device stay offline?",
 ]
 ```

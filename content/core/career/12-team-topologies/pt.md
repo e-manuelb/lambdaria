@@ -26,7 +26,7 @@ desc = "Trate os times que a usam como clientes e conquiste a adoção deles."
 
 # O sistema copia os times
 
-- **Lei de Conway**, vista em Monólito e microsserviços: o sistema tende a espelhar como as pessoas se comunicam.
+- **Lei de Conway**, vista em Monólito, SOA e microsserviços: o sistema tende a espelhar como as pessoas se comunicam.
 - Times divididos por camada tendem a gerar software dividido por camada, e uma funcionalidade passa por várias filas.
 - A **manobra inversa de Conway** molda os times para obter o desenho que você quer.
 
@@ -35,7 +35,7 @@ desc = "Trate os times que a usam como clientes e conquiste a adoção deles."
 ```md
 # Primeiro os times, depois as caixas
 - Olhe quem precisa conversar com quem, e muitas vezes dá para adivinhar onde o software é cortado.
-- Um **time de componente** cuida de uma camada: telas, API, banco. Um cartão-presente precisa dos três e espera em três filas.
+- Um **time de componente** cuida de uma camada: telas, API, banco. Uma funcionalidade de cartão-presente precisa dos três e espera em três filas.
 - Um **time de fluxo** cuida de um fluxo de trabalho do pedido à produção: telas, código e dados.
 - A **manobra inversa de Conway**: decida primeiro quais partes devem mudar sozinhas e monte os times em volta delas.
 - Um organograma novo não move código. Planeje a divisão do código junto com a mudança dos times.
@@ -73,7 +73,7 @@ rows = [
 - **Plataforma**: oferece serviços internos que os outros usam sozinhos, como logs e alertas.
 - **Habilitação**: especialistas que ajudam outro time a ganhar uma habilidade, como tracing, e depois saem.
 - **Subsistema complicado**: cuida de uma parte que exige conhecimento profundo, como um motor de cálculo de impostos.
-- Os três últimos existem para que os times de fluxo andem sem tropeçar neles.
+- Os três últimos devem aliviar os times de fluxo, sem virar uma fila de espera.
 - **Carga cognitiva**: o domínio, as ferramentas e a operação que o time precisa ter em mente. Passou do que cabe, toda mudança fica lenta e arriscada.
 ```
 

@@ -34,7 +34,7 @@ desc = "Mantenha no servidor as regras que abrangem todas as cópias, como limit
 
 ```md
 # Primeiro o seu caderno
-- Um cache guarda uma cópia para ler mais rápido. A cópia local-first também **aceita escritas**.
+- Um cache existe para ler mais rápido. A cópia local-first também **aceita escritas**, até offline.
 - A tela lê do banco local, como SQLite ou IndexedDB, e por isso não espera ida e volta na rede.
 - O **motor de sincronização** roda à parte da tela: envia as mudanças locais e busca as dos outros.
 - Compensa mais onde se edita muito e o sinal é ruim.
@@ -193,7 +193,7 @@ kind = "table"
 title = "Escolher a regra de conflito"
 header = ["Regra", "Serve para", "Perde"]
 rows = [
-  ["Last write wins", "um status, um ajuste", "a edição anterior"],
+  ["Last write wins", "um status, um ajuste", "a outra edição"],
   ["Campo a campo", "formulários, registros", "edições no mesmo campo"],
   ["CRDT", "contadores, conjuntos, texto", "regras entre itens"],
 ]
@@ -265,7 +265,7 @@ kind = "list"
 title = "Pergunte antes de ir local-first"
 items = [
   "Duas pessoas podem mudar isto ao mesmo tempo? O que deve acontecer?",
-  "Quais regras exigem ver todas as cópias?",
+  "Quais regras precisam enxergar todas as cópias?",
   "Por quanto tempo um aparelho fica offline?",
 ]
 ```

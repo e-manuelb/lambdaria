@@ -26,7 +26,7 @@ desc = "Treat the teams that use it as customers and earn their adoption."
 
 # The system copies the teams
 
-- **Conway's law**, met in Monolith and microservices: a system tends to mirror how its people communicate.
+- **Conway's law**, met in Monolith, SOA and microservices: a system tends to mirror how its people communicate.
 - Teams split by layer tend to produce software split by layer, so one feature crosses several queues.
 - The **inverse Conway maneuver** shapes the teams to get the design you want.
 
@@ -73,7 +73,7 @@ rows = [
 - **Platform**: offers internal services others use on their own, such as logs and alerts.
 - **Enabling**: specialists who help another team gain a skill, such as tracing, and then leave.
 - **Complicated-subsystem**: owns one part that needs deep knowledge, such as a tax calculation engine.
-- The last three are there so that stream teams can move without them in the way.
+- The last three should lighten stream teams, not become a queue they wait in.
 - **Cognitive load**: the domain, the tools and the operations a team must keep in mind. Past what fits, every change is slow and risky.
 ```
 
