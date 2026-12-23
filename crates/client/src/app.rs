@@ -140,6 +140,24 @@ fn card_profile(loaded: &Option<(PlayerId, BuildProfile)>, id: PlayerId) -> Opti
         .map(|(_, profile)| profile)
 }
 
+/// The message that sends `form` as a report, closing the `report` dialog.
+/// No category, no report: `None`, and the dialog stays open.
+// Book ch. 11 (tests): a function of its own, not lines inside `App`, so a
+// test can call it without a browser.
+fn take_report(
+    safety: RwSignal<Safety>,
+    report: RwSignal<Option<ReportForm>>,
+    form: &ReportForm,
+    now_ms: f64,
+) -> Option<ClientMsg> {
+    let mut msg = None;
+    safety.update(|s| msg = s.report(form, now_ms));
+    if msg.is_some() {
+        report.set(None);
+    }
+    msg
+}
+
 /// The window's width and height in CSS pixels right now.
 fn window_size() -> (f64, f64) {
     // Book ch. 6 (`Option`): `and_then` goes on only with a number.
@@ -1761,13 +1779,9 @@ pub fn App() -> impl IntoView {
     // The report goes out; its answer (or the lack of one in 10 s) gives
     // the notice.
     let on_report = Callback::new(move |form: ReportForm| {
-        let mut msg = None;
-        safety.update(|s| msg = s.report(&form, page_now_ms()));
-        // No category, no report: the dialog stays open.
-        let Some(msg) = msg else {
+        let Some(msg) = take_report(safety, report, &form, page_now_ms()) else {
             return;
         };
-        report.set(None);
         send_chat.run(msg);
         set_timeout(
             move || {
@@ -2630,6 +2644,8 @@ pub fn App() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::protocol::ReportCategory;
+
     use super::*;
 
     #[test]
@@ -2688,5 +2704,32 @@ mod tests {
             typing: true,
         };
         assert_eq!(bottom_inset(sheet, false), 500.0);
+    }
+
+    /// Without a category nothing is sent, and the dialog stays open with
+    /// what the player wrote; with one, the report goes out and it closes.
+    #[test]
+    fn report_dialog_closes_only_when_the_report_goes_out() {
+        Owner::new().with(|| {
+            let safety = RwSignal::new(Safety::default());
+            let mut form = ReportForm::new(ReportTarget {
+                id: PlayerId(4),
+                name: "Duda".to_string(),
+                msg: None,
+                repo: None,
+            });
+            form.set_details("rude");
+            let report = RwSignal::new(Some(form.clone()));
+
+            assert_eq!(take_report(safety, report, &form, 0.0), None);
+            assert_eq!(report.get_untracked(), Some(form.clone()));
+
+            form.category = Some(ReportCategory::Spam);
+            report.set(Some(form.clone()));
+            let sent = take_report(safety, report, &form, 0.0);
+            assert_eq!(sent, form.message());
+            assert!(sent.is_some());
+            assert_eq!(report.get_untracked(), None);
+        });
     }
 }

@@ -795,3 +795,33 @@ fn own_report_shapes_as_json() {
         assert!(read.is_err(), "{odd}");
     }
 }
+
+/// A category is a JSON string and nothing else, on its own and as the
+/// rule of a moderator's decision.
+#[test]
+fn a_category_is_only_ever_a_string() {
+    let decision = |rule: Value| {
+        serde_json::from_value::<Decision>(json!({
+            "type": "sanction",
+            "kind": "ban",
+            "length": "day1",
+            "rule": rule,
+            "message": "No spam.",
+        }))
+    };
+    for category in ReportCategory::ALL {
+        let id = category.id();
+        assert_json(category, json!(id));
+        assert!(decision(json!(id)).is_ok(), "{id}");
+
+        let map = json!({ id: null });
+        assert!(
+            serde_json::from_value::<ReportCategory>(map.clone()).is_err(),
+            "{map}"
+        );
+        assert!(decision(map.clone()).is_err(), "{map}");
+    }
+    for other in [json!("rude"), json!(["spam"]), json!(5), json!(null)] {
+        assert!(decision(other.clone()).is_err(), "{other}");
+    }
+}
