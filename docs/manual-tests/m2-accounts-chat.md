@@ -158,7 +158,7 @@ Table names used below: `accounts`, `auth_identities`, `sessions`,
    character.
    `select display_name, lang, track, age_confirmed_at, terms_version,
    terms_accepted_at, profile_done_at from accounts;` shows the row with all
-   columns filled and `terms_version` `2026-12-04`.
+   columns filled and `terms_version` `2026-12-22`.
 4. Repeat for Bob (`bob`, name `Bob`, PT).
    - [ ] A2.1 - A2.4 (one box for the four steps)
 
@@ -425,13 +425,11 @@ once with `?lang=pt` and once with `?lang=en` (put the query before the
 "Terms of use" links (Portuguese: "Privacidade", "Termos de uso") and from
 the first-login card.
 **Expected:** a long-text page in the chosen language (the text of
-`docs/legal/privacy.<lang>.md` and `terms.<lang>.md`), with headings, a
-"Back" link that returns to where you were, and the draft notice ("not
-reviewed by a lawyer", placeholders for the controller's identity and contact
-are expected in this draft). Readable on desktop and a phone-sized window; no
-Portuguese text on the English page or the reverse, except that every page
-starts on purpose with the English draft marker "Draft, not reviewed by a
-lawyer" (also on the Portuguese pages; the `legal.rs` test enforces it).
+`docs/legal/privacy.<lang>.md` and `terms.<lang>.md`), with a title, the
+date of the last change, a short list, and a "Back" link that returns to
+where you were. No draft notice and no blank to fill; the only e-mail address
+is privacy@lambdaria.dev. Readable on desktop and a phone-sized window; no
+Portuguese text on the English page or the reverse.
 - [ ] A7.1 PT privacy, PT terms
 - [ ] A7.2 EN privacy, EN terms
 

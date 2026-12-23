@@ -40,6 +40,11 @@ track = "go"
 name = "vizinhos.go"
 command = "go run vizinhos.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "vizinhos.ts"
+command = "node vizinhos.ts"
+
 [[chapters]]
 index = 2
 
@@ -68,6 +73,11 @@ command = "python3 escala.py"
 track = "go"
 name = "escala.go"
 command = "go run escala.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "escala.ts"
+command = "node escala.ts"
 
 [[chapters.files]]
 name = "incidente-similares.log"
@@ -108,6 +118,11 @@ command = "python3 vizinhos_heap.py"
 track = "go"
 name = "vizinhos_heap.go"
 command = "go run vizinhos_heap.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "vizinhos-heap.ts"
+command = "node vizinhos-heap.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -150,6 +165,11 @@ track = "go"
 name = "dimensoes.go"
 command = "go run dimensoes.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dimensoes.ts"
+command = "node dimensoes.ts"
+
 [[chapters]]
 index = 5
 extra = true
@@ -185,3 +205,8 @@ command = "python3 unitarios.py"
 track = "go"
 name = "unitarios.go"
 command = "go run unitarios.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "unitarios.ts"
+command = "node unitarios.ts"

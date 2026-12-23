@@ -44,7 +44,7 @@ if (!guest) {
   const p = await fetch(`${API}/me/profile`, {
     method: 'POST',
     headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ name, lang: 'pt', track: 'rust', accept_terms: '2026-12-04' }),
+    body: JSON.stringify({ name, lang: 'pt', track: 'rust', accept_terms: '2026-12-22' }),
   });
   console.log(login, 'profile', p.status);
 }

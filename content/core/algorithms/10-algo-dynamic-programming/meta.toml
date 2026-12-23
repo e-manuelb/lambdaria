@@ -40,6 +40,11 @@ track = "go"
 name = "mochila.go"
 command = "go run mochila.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mochila.ts"
+command = "node mochila.ts"
+
 [[chapters]]
 index = 2
 
@@ -68,6 +73,11 @@ command = "python3 palavras.py"
 track = "go"
 name = "palavras.go"
 command = "go run palavras.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "palavras.ts"
+command = "node palavras.ts"
 
 [[chapters.files]]
 name = "incidente-sugestao.txt"
@@ -110,6 +120,11 @@ track = "go"
 name = "mochila_memo.go"
 command = "go run mochila_memo.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mochila-memo.ts"
+command = "node mochila-memo.ts"
+
 [[chapters]]
 index = 4
 
@@ -148,6 +163,11 @@ command = "python3 mochila_por_valor.py"
 track = "go"
 name = "mochila_por_valor.go"
 command = "go run mochila_por_valor.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mochila-por-valor.ts"
+command = "node mochila-por-valor.ts"
 
 [[chapters.files]]
 name = "ideia.md"
