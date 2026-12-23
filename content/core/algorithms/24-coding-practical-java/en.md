@@ -18,6 +18,10 @@ desc = "Time comes in as a function (a LongSupplier in Java); the test advances 
 [techniques.cancel-on-timeout]
 name = "Timeout that cancels the task"
 desc = "A deadline on a thread's result does not stop the work: give the blocking call its own timeout. In Java, also keep the Future and call cancel(true)."
+
+[track_titles]
+python = "Practical coding in Python"
+go = "Practical coding in Go"
 +++
 
 # LRU: the index and the usage order

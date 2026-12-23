@@ -123,11 +123,11 @@ track is M4's.
 **The per-track master title** is an optional `[track_titles]` table in the
 front matter (`rust = "Money in Rust"`), read with a serde default so old
 files stay valid. It is only allowed on a core master whose required
-chapters are all language-bound, and PT and EN list the same tracks. Its
-use by content waits on the owner (C1 plan, open question 2), so the views
-and the client do not carry it yet (it would cost about 1.7 KB of gzip in
-the client for a field no content sets). The task that writes the first
-track title adds it to the views and the client.
+chapters are all language-bound (chapter 1 may be neutral when every other
+required chapter is bound to one language), and PT and EN list the same
+tracks. Masters now set it, but the views and the client do not carry it
+yet (about 1.7 KB of gzip in the client), so the game still shows `title`
+to every track until they do.
 
 **Unchanged for Java players.** Every new view field is left out of the
 JSON when empty, so the views of the C0 tree are byte for byte what they
