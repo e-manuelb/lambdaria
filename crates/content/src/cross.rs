@@ -15,6 +15,7 @@ use crate::bias;
 use crate::check::{
     CHAPTER_WORDS, EXTRA_CHAPTER_WORDS, I18nStatus, NOTE_WORDS, Report, missing_en,
 };
+use crate::copied;
 use crate::error::{ContentError, ErrorKind};
 use crate::gaps::{self, Gap};
 use crate::lesson::{
@@ -75,6 +76,10 @@ pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
             let biased = bias::check(&quiz, &bias::chapter_tracks(&content));
             report.errors.extend(biased.errors);
             report.warnings.extend(biased.warnings);
+            // Like the bias gate, a quality gate that never stops a deploy.
+            let copies = copied::check(&content, &quiz);
+            report.errors.extend(copies.errors);
+            report.warnings.extend(copies.warnings);
         }
         Err(errors) => report.errors.extend(errors),
     }
@@ -139,6 +144,15 @@ pub fn write_bias_baseline(
     // Book ch. 9 (error handling): `map_err` turns the one error into the
     // list of errors this function returns.
     bias::write_baseline(&quiz, &bias::chapter_tracks(&content)).map_err(|error| vec![error])
+}
+
+/// `check-quiz --write-copy-baseline`: the same for the copy gate.
+pub fn write_copy_baseline(
+    content_dir: &Path,
+    quiz_dir: &Path,
+) -> Result<usize, Vec<ContentError>> {
+    let (content, quiz) = load_trees(content_dir, quiz_dir)?;
+    copied::write_baseline(&content, &quiz).map_err(|error| vec![error])
 }
 
 /// What to do with a quiz master or boss that `content/` does not have yet.

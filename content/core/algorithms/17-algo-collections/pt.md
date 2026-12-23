@@ -21,6 +21,7 @@ desc = "Numa List<Integer>, remove(1) tira o índice 1; para tirar o valor 1, re
 [track_titles]
 rust = "Rust para coleções"
 python = "Custo das coleções do Python"
+go = "Custo das coleções do Go"
 +++
 
 # Escolher pela operação que se repete
@@ -323,6 +324,106 @@ n=4000 lista=4000 set=1 set ruim=5157
 
 {{quiz:c1-incident-3}}
 
+# Escolha o tipo pela operação que se repete {track=go}
+
+- Escolho pela operação que mais repito: slice por índice, map por chave, container/heap para o menor, slice ordenada para vizinhos.
+- O(1) amortizado: numa slice cheia, o append muda para um array maior; esse append custa O(n), a média segue O(1).
+- A busca num map é O(1) em média.
+- Fila pode ser q = q[1:], O(1); slices.Delete(q, 0, 1) desloca tudo.
+
+## ideia.md
+
+```md
+# Escolha pela operação que se repete
+- **slice**: acesso por índice e `append` no fim.
+- **map**: busca por chave, "já vi este?". Um conjunto é `map[K]bool`.
+- **Fila**: entra com `append`, sai com `q = q[1:]`. O Go não tem tipo deque.
+- **container/heap**: o menor primeiro, em cima de uma slice.
+- **Slice ordenada** com `slices.BinarySearch`: "o próximo depois de X".
+Pergunte qual operação roda mil vezes. Ela escolhe a estrutura.
+```
+
+```notes
+2 = "O `append` é O(1) **amortizado**: a capacidade cresce aos saltos, e quase todo append não copia nada."
+4 = "`q = q[1:]` só move o começo: nenhum item é copiado, por maior que seja a fila."
+```
+
+```panel
+kind = "table"
+title = "Onde é rápido, onde engana"
+header = ["Estrutura", "Rápido", "Engana"]
+rows = [
+  ["slice", "`s[i]`, `append` O(1)", "`slices.Delete` no 0 O(n)"],
+  ["map", "busca O(1) média", "busca por valor O(n)"],
+  ["heap", "`h[0]` O(1), `heap.Pop` O(log n)", "busca O(n)"],
+  ["slice ordenada", "`BinarySearch` O(log n)", "inserir O(n)"],
+]
+```
+
+## contagem.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+)
+
+// comparacoes de uma busca linear e de uma busca binaria
+func passos(ids []int, x int) (linear, binaria int) {
+	_ = slices.IndexFunc(ids, func(id int) bool {
+		linear++
+		return id == x
+	})
+	_, _ = slices.BinarySearchFunc(ids, x, func(id, x int) int {
+		binaria++
+		return id - x
+	})
+	return linear, binaria
+}
+
+// quantas vezes o append mudou para um array maior
+func mudancas(n int) (vezes int) {
+	var s []string
+	for i := range n {
+		antes := cap(s)
+		s = append(s, strconv.Itoa(i))
+		if cap(s) != antes {
+			vezes++
+		}
+	}
+	return vezes
+}
+
+func main() {
+	for _, n := range []int{1_000, 4_000} {
+		ids := make([]int, n)
+		for i := range ids {
+			ids[i] = i
+		}
+		linear, binaria := passos(ids, n-1)
+		fmt.Printf("n=%d linear=%d binaria=%d mudancas=%d\n",
+			n, linear, binaria, mudancas(n))
+	}
+}
+```
+
+```output
+n=1000 linear=1000 binaria=11 mudancas=10
+n=4000 linear=4000 binaria=13 mudancas=14
+```
+
+```notes
+11 = "Big O conta passos, não tempo: qualquer máquina imprime o mesmo."
+28 = "Mudou a capacidade, o `append` mudou de array: 10 vezes em 1.000 appends."
+```
+
+## incidente-fila.log
+
+{{quiz:c1-incident-4}}
+
 # Ordem tem preço
 
 - HashMap não promete ordem; LinkedHashMap lembra a ordem de inserção; TreeMap mantém as chaves ordenadas e paga O(log n) por operação.
@@ -569,6 +670,106 @@ heappop: [1, 2, 3, 4, 5]
 ## armadilha.py
 
 {{quiz:c2-trap-3}}
+
+# Toda ordem tem um preço {track=go}
+
+- O map não promete ordem, e o for range muda entre execuções; ordem de inserção exige uma slice de chaves ao lado.
+- Uma slice ordenada responde vizinhança em O(log n) com slices.BinarySearch; inserir ainda custa O(n).
+- slices.Sorted(maps.Keys(m)) dá as chaves de um map em ordem.
+- O container/heap mantém uma slice como heap: só h[0] é com certeza o menor. Em ordem, só com heap.Pop em sequência.
+
+## ideia.md
+
+```md
+# Toda ordem tem um preço
+- **Nenhuma**: `map`. O(1) em média, e a ordem do `for range` muda entre execuções.
+- **Inserção**: não vem na `std`. Uma slice de chaves ao lado do map.
+- **Ordenada**: uma slice mantida em ordem, consultada com `slices.BinarySearch`.
+- **Prioridade**: `container/heap`. Só o primeiro item está no lugar.
+```
+
+```notes
+4 = "`BinarySearch` diz onde `x` está ou entraria, e se está lá. Ele nunca confere se a slice está ordenada."
+5 = "Você escreve `Len`, `Less`, `Swap`, `Push` e `Pop`; `Less` decide o que sai primeiro."
+```
+
+```panel
+kind = "table"
+title = "Vizinhos com BinarySearch"
+caption = "`i, achou := slices.BinarySearch(s, x)`. Índice igual a `len(s)` quer dizer que não há."
+header = ["Você quer", "Índice"]
+rows = [
+  ["menor item ≥ x", "`i`"],
+  ["menor item > x", "`i+1` se `achou`, senão `i`"],
+]
+```
+
+## agenda.go
+
+```go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// HeapMin: os metodos que container/heap pede
+type HeapMin []int
+
+func (h HeapMin) Len() int           { return len(h) }
+func (h HeapMin) Less(i, j int) bool { return h[i] < h[j] }
+func (h HeapMin) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *HeapMin) Push(x any)        { *h = append(*h, x.(int)) }
+func (h *HeapMin) Pop() any {
+	ultimo := (*h)[len(*h)-1]
+	*h = (*h)[:len(*h)-1]
+	return ultimo
+}
+
+func main() {
+	// uma slice ordenada das chaves do map
+	tarefas := map[int]string{18: "limpeza", 9: "backup", 13: "relatorio"}
+	horas := slices.Sorted(maps.Keys(tarefas))
+	i, _ := slices.BinarySearch(horas, 10)
+	fmt.Println("depois de 10:", horas[i], tarefas[horas[i]])
+	i, achou := slices.BinarySearch(horas, 13)
+	if achou {
+		i++ // estritamente depois
+	}
+	fmt.Println("depois de 13:", horas[i], tarefas[horas[i]])
+
+	// um heap: percorrer a slice nao e ordenar
+	h := &HeapMin{}
+	for _, n := range []int{5, 1, 4, 2, 3} {
+		heap.Push(h, n)
+	}
+	fmt.Println("slice:", *h)
+	var ordem []int
+	for h.Len() > 0 {
+		ordem = append(ordem, heap.Pop(h).(int))
+	}
+	fmt.Println("heap.Pop:", ordem)
+}
+```
+
+```output
+depois de 10: 13 relatorio
+depois de 13: 18 limpeza
+slice: [1 2 4 5 3]
+heap.Pop: [1 2 3 4 5]
+```
+
+```notes
+31 = "13 está na slice: pule-o para pegar o estritamente depois."
+40 = "O heap só garante pai ≤ filhos; os irmãos vêm em qualquer ordem."
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-4}}
 
 # A API que morde
 
@@ -906,6 +1107,104 @@ RuntimeError: dictionary changed size during iteration
 
 {{quiz:c3-incident-3}}
 
+# O que o compilador deixa passar {track=go}
+
+- Uma sub-slice divide o array: escrever por ela, ou um append com capacidade sobrando, muda a original.
+- slices.Delete desloca no lugar: fico com a slice que ele devolve.
+- Chave ausente devolve o valor zero: v, ok diferencia. Escrever num map nil dá panic.
+- O valor do for range é uma cópia: para mudar um item, uso s[i].
+
+## ideia.md
+
+```md
+# Cinco mordidas de slices e maps
+- `s[:2]` é uma visão do **mesmo array**, com espaço para o `append` escrever sobre `s[2]`.
+- `slices.Delete` desloca **no lugar** e devolve a slice menor: use o retorno.
+- Chave ausente é lida como o **valor zero**; `v, ok` diferencia.
+- Um **map nil** pode ser lido, mas escrever nele dá **panic**.
+- Em `for _, v := range s`, `v` é uma **cópia**.
+```
+
+```notes
+2 = "`s[:2:2]` ou `slices.Clone` impedem o `append` de alcançar `s`."
+```
+
+```panel
+kind = "table"
+title = "Muda a original?"
+header = ["Código", "Muda `s`?"]
+rows = [
+  ["`t := s[:2]; t[0] = 9`", "sim"],
+  ["`t := slices.Clone(s)` e escrever", "não"],
+  ["`append(s[:2], x)`", "sim, o `s[2]`"],
+  ["`append(s[:2:2], x)`", "não: array novo"],
+]
+```
+
+## mordidas.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Item struct{ Qtd int }
+
+func main() {
+	// uma sub-slice divide o array
+	nums := []int{1, 2, 3}
+	inicio := nums[:2]
+	inicio[0] = 9
+	fmt.Println("nums:", nums)
+	// o append escreve no espaco que sobra
+	inicio = append(inicio, 7)
+	fmt.Println("depois do append:", nums)
+
+	// slices.Delete desloca no lugar e zera o fim
+	ids := []int{1, 2, 3}
+	menor := slices.Delete(ids, 0, 1)
+	fmt.Println("Delete:", menor, "antiga:", ids)
+
+	// chave ausente devolve o valor zero
+	estoque := map[string]int{"A1": 5, "B2": 0}
+	qtd, ok := estoque["Z9"]
+	fmt.Println("Z9:", qtd, ok)
+
+	// o valor do range e uma copia
+	itens := []Item{{1}, {2}}
+	for _, it := range itens {
+		it.Qtd += 10
+	}
+	fmt.Println("copia:", itens)
+	for i := range itens {
+		itens[i].Qtd += 10
+	}
+	fmt.Println("indice:", itens)
+}
+```
+
+```output
+nums: [9 2 3]
+depois do append: [9 2 7]
+Delete: [2 3] antiga: [2 3 0]
+Z9: 0 false
+copia: [{1} {2}]
+indice: [{11} {12}]
+```
+
+```notes
+17 = "Tamanho 2 e capacidade 3: o 7 cai sobre o antigo terceiro item."
+22 = "A slice antiga mantém o tamanho e enxerga o deslocamento, com um zero no fim."
+32 = "`it` é uma cópia: os itens ficam como estavam."
+```
+
+## incidente-tolist.log
+
+{{quiz:c3-incident-4}}
+
 # Coleção dividida entre threads
 
 - Bean do Spring é singleton: uma coleção num campo é dividida por todas as threads de requisição.
@@ -1215,6 +1514,111 @@ filas: 3
 ```notes
 13 = "Sob a trava do mapa: duas threads não criam duas filas para um usuário."
 14 = "A trava já foi solta: o append no deque não precisa de nenhuma."
+```
+
+# Compartilhada por toda requisição {track=go}
+
+- O net/http roda cada requisição numa goroutine: um map em variável de pacote ou no struct do handler é de todas.
+- O map não é seguro para isso: uma escrita ao lado de outro acesso pode derrubar o processo. Protejo com sync.Mutex ou RWMutex.
+- Travo o menor pedaço: um Mutex por usuário, não o serviço inteiro.
+- Antes de escolher, a conta de memória: usuários × itens × bytes por item.
+
+## ideia.md
+
+```md
+# Compartilhou? Proteja a coleção
+- O map de um handler é **dividido** por todas as goroutines de requisição.
+- `sync.Mutex`, ou `sync.RWMutex` quando há muito mais leitura que escrita.
+- **Guardar os últimos N** de cada usuário: uma slice por usuário, aparada sob o lock dela.
+- **Segurar o produtor**: um canal com buffer, `make(chan T, n)`, bloqueia quem envia quando enche.
+- `go test -race` aponta os acessos sem proteção que acontecem durante os testes.
+```
+
+```notes
+3 = "`sync.Map` é para casos especiais: chave escrita uma vez e lida muitas, ou goroutines em chaves separadas."
+```
+
+```panel
+kind = "table"
+title = "Compartilhou? Proteja com"
+header = ["Hoje", "Use"]
+rows = [
+  ["`map`", "`sync.RWMutex` ao lado"],
+  ["fila entre produtor e consumidor", "canal com buffer"],
+  ["contador", "`atomic.Int64`"],
+]
+```
+
+## incidente-hashmap.log
+
+{{quiz:c4-incident-4}}
+
+## eventos_recentes.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+)
+
+type Fila struct {
+	mu      sync.Mutex
+	eventos []int
+}
+
+var (
+	mu         sync.Mutex // so para achar ou criar a fila
+	porUsuario = map[int]*Fila{}
+)
+
+func registrar(usuario, evento int) {
+	mu.Lock()
+	f := porUsuario[usuario]
+	if f == nil {
+		f = &Fila{}
+		porUsuario[usuario] = f
+	}
+	mu.Unlock()
+
+	f.mu.Lock() // lock por usuario
+	defer f.mu.Unlock()
+	f.eventos = append(f.eventos, evento)
+	if len(f.eventos) > 1_000 {
+		f.eventos = f.eventos[1:] // descarta o mais antigo
+	}
+}
+
+func main() {
+	var wg sync.WaitGroup
+	for t := range 4 {
+		wg.Go(func() {
+			for i := t; i < 10_000; i += 4 {
+				registrar(i%3, i)
+			}
+		})
+	}
+	wg.Wait()
+	for _, u := range slices.Sorted(maps.Keys(porUsuario)) {
+		fmt.Printf("usuario %d: %d\n", u, len(porUsuario[u].eventos))
+	}
+	fmt.Println("filas:", len(porUsuario))
+}
+```
+
+```output
+usuario 0: 1000
+usuario 1: 1000
+usuario 2: 1000
+filas: 3
+```
+
+```notes
+21 = "Sob o lock do map: duas goroutines não criam duas filas para o mesmo usuário."
+29 = "O append segura só o lock deste usuário: os outros esperam apenas o lock curto do map."
 ```
 
 # Mais fundo: Big O contra a máquina
@@ -1527,4 +1931,98 @@ items = [
   "`__slots__`: objetos menores, sem um `__dict__` por instância.",
   "NumPy: números contíguos e operações no array inteiro, em C.",
 ]
+```
+
+# Mais fundo: Big O contra a máquina, em Go {track=go}
+
+- Big O conta passos, não o preço de cada acesso: a slice é contígua e a CPU busca adiantado; o container/list pula de nó em nó.
+- Com o mesmo O(1), um map grande é mais lento que um pequeno: não cabe no cache. Meça com testing.B.
+- []T guarda os valores lado a lado; []*T guarda ponteiros, e cada valor é mais uma coisa para o GC.
+
+## ideia.md
+
+```md
+# O(1) não quer dizer tempo fixo
+- A CPU lê a memória em **linhas de cache** de 64 bytes.
+- Viu um acesso em sequência? Ela busca as próximas antes (**prefetch**).
+- **Slice**: array contíguo, o próximo item já está no cache.
+- **container/list**: cada nó num lugar; cada salto pode ser um cache miss.
+- Um **map** que cresce: os mesmos passos, mas a tabela não cabe no cache.
+- `[]int` guarda os valores; `[]*int` guarda ponteiros para valores que ficam em outro lugar.
+```
+
+```notes
+5 = "Um cache miss custa centenas de vezes um acerto."
+```
+
+```panel
+kind = "list"
+title = "Quando o map não é o melhor"
+items = [
+  "Uma slice indexada por um id pequeno e denso: sem hash.",
+  "Um `[]uint64` usado como bitset: um bit por id.",
+  "Uma slice ordenada com `slices.BinarySearch`, para dados que mudam pouco.",
+]
+```
+
+## incidente-benchmark.log
+
+{{quiz:c5-incident-4}}
+
+## memoria.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"runtime/debug"
+	"testing"
+	"unsafe"
+)
+
+const n = 100_000
+
+var (
+	valores   []int
+	ponteiros []*int
+)
+
+func main() {
+	// sem coleta no meio da contagem
+	debug.SetGCPercent(-1)
+
+	a := testing.AllocsPerRun(5, func() {
+		valores = make([]int, n)
+		for i := range valores {
+			valores[i] = i
+		}
+	})
+	fmt.Println("[]int alocacoes:", a)
+
+	b := testing.AllocsPerRun(5, func() {
+		ponteiros = make([]*int, n)
+		for i := range ponteiros {
+			v := i
+			ponteiros[i] = &v
+		}
+	})
+	fmt.Println("[]*int alocacoes:", b)
+
+	var x int
+	fmt.Println("int:", unsafe.Sizeof(x), "bytes")
+	fmt.Println("posicao *int:", unsafe.Sizeof(&x), "bytes, mais o int")
+}
+```
+
+```output
+[]int alocacoes: 1
+[]*int alocacoes: 100001
+int: 8 bytes
+posicao *int: 8 bytes, mais o int
+```
+
+```notes
+22 = "Uma única alocação guarda os 100.000 valores."
+33 = "Cada `v` escapa para o heap: uma alocação por item, e mais um objeto para o GC seguir."
 ```
