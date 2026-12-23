@@ -126,8 +126,8 @@ async fn report(
     lines: &[(i64, i64, &str)],
 ) -> i64 {
     let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO reports (reporter_id, reported_id, room, message_id, details)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO reports (reporter_id, reported_id, room, message_id, category, details)
+         VALUES ($1, $2, $3, $4, 'spam', $5) RETURNING id",
     )
     .bind(reporter)
     .bind(reported)
@@ -368,10 +368,11 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(messages[0]["text"], "ana says hi");
     assert_eq!(messages[0]["room"], ROOM);
 
-    // The report it filed, with its details.
+    // The report it filed, with its category and details.
     let reports = export["reports_filed"].as_array().unwrap();
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0]["reported_id"], w.bia);
+    assert_eq!(reports[0]["category"], "spam");
     assert_eq!(reports[0]["details"], "she was rude");
     assert_eq!(reports[0]["status"], "open");
     assert_eq!(reports[0]["decided_at"], serde_json::Value::Null);
@@ -438,6 +439,10 @@ async fn export_does_not_reveal_reports_about_account(pool: PgPool) {
     assert_eq!(export["report_context_lines"].as_array().unwrap().len(), 0);
     assert!(!text.contains("reported ana"), "{text}");
     assert!(!text.contains("report_id"), "{text}");
+    assert!(
+        !text.contains("category") && !text.contains("spam"),
+        "{text}"
+    );
     // Her messages from the chat stay, once.
     let messages = export["messages"].as_array().unwrap();
     assert_eq!(messages.len(), 1);

@@ -263,7 +263,7 @@ pub fn split_page(blocks: Vec<Block>) -> Page {
 pub const TERMS_UPDATED: (u16, u8, u8) = (2026, 12, 22);
 
 /// The day the privacy policy last changed.
-pub const PRIVACY_UPDATED: (u16, u8, u8) = (2026, 12, 22);
+pub const PRIVACY_UPDATED: (u16, u8, u8) = (2026, 12, 23);
 
 /// A date in `lang`'s words: "4 de dezembro de 2026", "December 4, 2026".
 pub fn date_text(lang: Lang, (year, month, day): (u16, u8, u8)) -> String {
@@ -502,11 +502,11 @@ mod tests {
 
     #[test]
     fn each_page_has_its_own_date() {
-        assert_eq!(Doc::Privacy.updated(), (2026, 12, 22));
+        assert_eq!(Doc::Privacy.updated(), (2026, 12, 23));
         assert_eq!(Doc::Terms.updated(), (2026, 12, 22));
         assert_eq!(
             date_text(Lang::En, Doc::Privacy.updated()),
-            "December 22, 2026"
+            "December 23, 2026"
         );
     }
 

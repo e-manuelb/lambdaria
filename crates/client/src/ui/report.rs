@@ -1,21 +1,26 @@
-//! The report dialog (M2 Task 17), as in the approved reference
-//! `chat-ui.html` (`?report=message` and `?report=player`): a window in the
-//! middle on a wide screen, a sheet at the bottom on a phone, over a dark
-//! veil. It quotes the message (or says who is reported), has an optional
-//! details field (up to 300 characters), "Also mute" ticked by default and
-//! the note that moderators see the message and the ones before it.
+//! The report dialog (M2 Task 17, M9 Task 9), as in the approved reference
+//! `docs/superpowers/specs/assets/m9-moderation/` (`mod.html?screen=report-message`,
+//! `report-player` and `report-child`): a panel over a veil, in the middle
+//! on a wide screen and filling a phone's. It quotes the message, asks what
+//! the problem is ([`ReportCategory`]), has an optional details field (up
+//! to 300 characters) and "Also mute", ticked by default. A note says what
+//! the moderators will see. Only the middle scrolls: the title and the
+//! buttons stay in sight.
 //!
 //! [`ReportForm`] holds what the player filled in, as plain Rust tested on
 //! the host. The server checks the report again (ADR 027).
 
 use lambdaria_shared::chat::MessageId;
-use lambdaria_shared::protocol::{ClientMsg, PlayerId};
+use lambdaria_shared::protocol::{ClientMsg, PlayerId, ReportCategory};
 use lambdaria_shared::report::{MAX_REPORT_DETAILS_CHARS, ReportDetails};
+use leptos::html;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::Closure;
 
 use crate::i18n::{Lang, t, t_text, t_with};
-use crate::ui::CheckIcon;
-use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::{Button, ButtonKind, CheckBox, Panel, TitleBar};
 
 /// A message quoted in the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +47,8 @@ pub struct ReportTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportForm {
     pub target: ReportTarget,
+    /// What the report is about: `None` until the player picks it.
+    pub category: Option<ReportCategory>,
     details: String,
     /// "Also mute": ticked when the dialog opens.
     pub also_mute: bool,
@@ -51,6 +58,7 @@ impl ReportForm {
     pub fn new(target: ReportTarget) -> ReportForm {
         ReportForm {
             target,
+            category: None,
             details: String::new(),
             also_mute: true,
         }
@@ -69,9 +77,13 @@ impl ReportForm {
         &self.details
     }
 
-    /// The report to send: the details cleaned as the server will clean
-    /// them, or none when blank.
-    pub fn message(&self) -> ClientMsg {
+    /// The report to send, or `None` while no category is picked. The
+    /// details are cleaned as the server will clean them, or none when
+    /// blank.
+    pub fn message(&self) -> Option<ClientMsg> {
+        // Book ch. 9 (the `?` operator): on an `Option`, `?` returns `None`
+        // at once when there is no value, so no report leaves without one.
+        let category = self.category?;
         // Book ch. 6 (match on `Option`): with a repository, its link
         // leads the details; the whole stays within the server's limit,
         // so what the player typed is cut first, never the link.
@@ -84,12 +96,13 @@ impl ReportForm {
             .ok()
             .flatten()
             .map(|d| d.as_str().to_string());
-        ClientMsg::Report {
+        Some(ClientMsg::Report {
             id: self.target.id,
             msg: self.target.msg.as_ref().map(|q| q.msg),
+            category: Some(category),
             details,
             also_mute: self.also_mute,
-        }
+        })
     }
 }
 
@@ -100,65 +113,213 @@ pub fn minutes_ago(at: u64, now: u64) -> Option<u64> {
     (minutes > 0).then_some(minutes)
 }
 
-/// The report dialog, over a dark veil, while `form` holds a report.
-/// `now` is the unix time, for the quote's age.
+/// The text of a category's option.
+pub fn category_key(category: ReportCategory) -> &'static str {
+    // Book ch. 6 (match): every variant needs its arm, so a new category
+    // does not compile until it has a text.
+    match category {
+        ReportCategory::Harassment => "mod-cat-harassment",
+        ReportCategory::Hate => "mod-cat-hate",
+        ReportCategory::Sexual => "mod-cat-sexual",
+        ReportCategory::ChildSafety => "mod-cat-child-safety",
+        ReportCategory::PersonalInfo => "mod-cat-personal-info",
+        ReportCategory::Spam => "mod-cat-spam",
+        ReportCategory::Name => "mod-cat-name",
+        ReportCategory::Other => "mod-cat-other",
+    }
+}
+
+/// The note that says what the moderators will see. It follows what the
+/// server copies: the message and the ones before it, or the room's latest
+/// ones when the report is about the player.
+pub fn note_key(target: &ReportTarget) -> &'static str {
+    match target.msg {
+        Some(_) => "report-context-note",
+        None => "mod-note-player",
+    }
+}
+
+/// The id of the line that says a category is still missing; the options
+/// and the send button point at it.
+const NEEDS_ID: &str = "report-needs";
+
+/// The id of the details field, which its label points at.
+const DETAILS_ID: &str = "report-details-field";
+
+/// The part of the page the player sees, as the style of a fixed box. Most
+/// phones do not resize the page for the on-screen keyboard: only the
+/// visual viewport gets shorter, and it may slide down. Zoomed in, it is a
+/// window over the page, and the box stays as it is.
+fn seen_area(top: f64, height: f64, scale: f64) -> String {
+    if scale > 1.01 {
+        return String::new();
+    }
+    format!("top:{}px;height:{}px", top.round(), height.round())
+}
+
+/// [`seen_area`], kept up to date while the dialog is open.
+fn keep_in_view() -> RwSignal<String> {
+    let area = RwSignal::new(String::new());
+    let measure = move || {
+        let Some(view) = window().visual_viewport() else {
+            return;
+        };
+        let now = seen_area(view.offset_top(), view.height(), view.scale());
+        if area.try_get_untracked().is_none_or(|before| before == now) {
+            return;
+        }
+        area.set(now);
+        // Once the dialog has its new height, the field being typed in is
+        // brought back into sight.
+        request_animation_frame(|| {
+            let field = document().active_element();
+            if let Some(field) = field.filter(|el| el.id() == DETAILS_ID) {
+                field.scroll_into_view_with_bool(false);
+            }
+        });
+    };
+    Effect::new(move |_| {
+        measure();
+        let Some(view) = window().visual_viewport() else {
+            return;
+        };
+        // Book ch. 15 (Drop): the browser may call the closure only while it
+        // is alive, so it is stored with the dialog, and taken off the
+        // viewport before the dialog goes.
+        let on_change = Closure::<dyn Fn()>::new(measure);
+        for kind in ["resize", "scroll"] {
+            let _ = view.add_event_listener_with_callback(kind, on_change.as_ref().unchecked_ref());
+        }
+        let kept = StoredValue::new_local((view, on_change));
+        on_cleanup(move || {
+            kept.try_with_value(|(view, on_change)| {
+                for kind in ["resize", "scroll"] {
+                    let _ = view.remove_event_listener_with_callback(
+                        kind,
+                        on_change.as_ref().unchecked_ref(),
+                    );
+                }
+            });
+        });
+    });
+    area
+}
+
+/// The report dialog, over a veil, while `form` holds a report. `now` is
+/// the unix time, for the quote's age. Here is what needs a browser: the
+/// focus, the keys and the room left on the page; [`ReportPanel`] is the
+/// rest.
 #[component]
 pub fn ReportDialog(
     lang: RwSignal<Lang>,
     form: RwSignal<Option<ReportForm>>,
-    wide: bool,
     now: u64,
     on_send: Callback<ReportForm>,
 ) -> impl IntoView {
-    let close = move || form.set(None);
+    // The dialog takes the focus when it opens, so the keyboard and the
+    // screen reader start inside it, and no phone opens its keyboard.
+    let dialog = NodeRef::<html::Div>::new();
+    dialog.on_load(|el| {
+        let _ = el.focus();
+    });
+    let area = keep_in_view();
+    view! {
+        <div class="report-veil" on:click=move |_| form.set(None)></div>
+        <div class="report" style=move || area.get()>
+            <div class="report-box" role="dialog" aria-modal="true" aria-labelledby="report-title"
+                tabindex="-1" node_ref=dialog
+                on:keydown=|e| {
+                    // The arrows, Enter and the letters belong to the dialog,
+                    // not to the world behind it. Escape closes it from the
+                    // page (`app.rs`).
+                    if e.key() != "Escape" {
+                        e.stop_propagation();
+                    }
+                }>
+                <ReportPanel lang=lang form=form now=now on_send=on_send />
+            </div>
+        </div>
+    }
+}
+
+/// The panel of the dialog: the quote, the options, the details and the
+/// buttons.
+#[component]
+fn ReportPanel(
+    lang: RwSignal<Lang>,
+    form: RwSignal<Option<ReportForm>>,
+    now: u64,
+    on_send: Callback<ReportForm>,
+) -> impl IntoView {
+    let close = Callback::new(move |()| form.set(None));
     // Read once: who and what is reported does not change while it is open.
     let Some(target) = form.with_untracked(|f| f.as_ref().map(|f| f.target.clone())) else {
         return ().into_any();
+    };
+    // Book ch. 13 (closures): `change` takes what to do to the form as a
+    // closure, and `update` lends it the form inside the signal.
+    let change = move |edit: &dyn Fn(&mut ReportForm)| {
+        form.update(|f| {
+            if let Some(f) = f {
+                edit(f);
+            }
+        });
     };
     let name = target.name.clone();
     let title = {
         let name = name.clone();
         let is_message = target.msg.is_some();
-        move || {
+        Signal::derive(move || {
             if is_message {
                 t(lang.get(), "report-title-message")
             } else {
                 t_text(lang.get(), "report-title-player", &[("name", &name)])
             }
-        }
+        })
     };
-    // Book ch. 6 (`Option` and `match`): a quote for a message, the lead
-    // sentence for a player.
-    let lead = match target.msg {
-        Some(quote) => {
-            let ago = minutes_ago(quote.at, now).map(|minutes| {
-                let count = i64::try_from(minutes).unwrap_or(i64::MAX);
-                view! {
-                    " "
-                    <span class="ago">
-                        {move || t_with(lang.get(), "time-minutes-ago", &[("count", count)])}
-                    </span>
-                }
-            });
+    let note = note_key(&target);
+    let author = name.clone();
+    let quote = target.msg.map(|quote| {
+        let ago = minutes_ago(quote.at, now).map(|minutes| {
+            let count = i64::try_from(minutes).unwrap_or(i64::MAX);
             view! {
-                <blockquote class="quote">
-                    <b>{name.clone()}</b>
-                    {ago}
-                    <span class="qt">{quote.text}</span>
-                </blockquote>
+                <span class="report-age">
+                    {move || t_with(lang.get(), "time-minutes-ago", &[("count", count)])}
+                </span>
+                " "
             }
-            .into_any()
+        });
+        view! {
+            <div class="report-said">
+                <Panel>
+                    <blockquote class="report-quote">
+                        <b>{author}</b>
+                        " "
+                        {ago}
+                        {quote.text}
+                    </blockquote>
+                </Panel>
+            </div>
         }
-        None => {
-            let name = name.clone();
-            view! {
-                <p class="sub">
-                    {move || t_text(lang.get(), "report-player-lead", &[("name", &name)])}
-                </p>
-            }
-            .into_any()
+    });
+    // A memo, so typing in the details does not redraw what hangs on it.
+    let picked = Memo::new(move |_| form.with(|f| f.as_ref().and_then(|f| f.category)));
+    let missing = Signal::derive(move || picked.get().is_none());
+    // The options are one radio group: the arrows move in it, and Tab
+    // leaves it. The browser does both for radios with the same `name`.
+    let options = ReportCategory::ALL.map(|category| {
+        view! {
+            <label class="ui-opt report-opt">
+                <input type="radio" name="report-category" value=category.id()
+                    prop:checked=move || picked.get() == Some(category)
+                    on:change=move |_| change(&|f| f.category = Some(category)) />
+                <span class="ui-face">
+                    <span class="report-dot" aria-hidden="true"></span>
+                    <span class="ui-answer">{move || t(lang.get(), category_key(category))}</span>
+                </span>
+            </label>
         }
-    };
+    });
     let details = move || {
         form.with(|f| {
             f.as_ref()
@@ -166,66 +327,69 @@ pub fn ReportDialog(
                 .unwrap_or_default()
         })
     };
-    let also_mute = move || form.with(|f| f.as_ref().is_some_and(|f| f.also_mute));
-    let send = move |_| {
+    let also_mute = Signal::derive(move || form.with(|f| f.as_ref().is_some_and(|f| f.also_mute)));
+    let send = Callback::new(move |()| {
         if let Some(f) = form.get_untracked() {
             on_send.run(f);
         }
-    };
-    let mute_name = name.clone();
+    });
     view! {
-        <div class="scrim" on:click=move |_| close()></div>
-        <div class="dlg pop-dlg" class:sheetpop=!wide role="dialog" aria-modal="true"
-            aria-labelledby="dlg-title">
-            <div class="dh">
-                <h3 id="dlg-title">{title}</h3>
-                <button class="icon-btn" type="button"
-                    aria-label=move || t(lang.get(), "dialog-close") on:click=move |_| close()>
-                    <Icon paths=CLOSE_ICON />
-                </button>
+        <Panel>
+            <TitleBar title=title icon=Icon::Flag id="report-title"
+                close_label=Signal::derive(move || t(lang.get(), "dialog-close"))
+                on_close=close />
+            <div class="ui-scroll report-body">
+                {quote}
+                <p class="report-small">{move || t(lang.get(), note)}</p>
+                <fieldset class="report-options" aria-describedby=NEEDS_ID>
+                    <legend>{move || t(lang.get(), "mod-cat-title")}</legend>
+                    <div class="report-grid">{options}</div>
+                </fieldset>
+                <label class="ui-label report-label" for=DETAILS_ID>
+                    {move || t(lang.get(), "report-details")}
+                </label>
+                <div class="ui-input report-text">
+                    <textarea id=DETAILS_ID rows="2"
+                        // The browser counts UTF-16 units;
+                        // `set_details` keeps the 300 characters the
+                        // server counts.
+                        maxlength=MAX_REPORT_DETAILS_CHARS * 2
+                        placeholder=move || t(lang.get(), "report-details-hint")
+                        prop:value=details
+                        on:input=move |e| {
+                            let text = event_target_value(&e);
+                            change(&|f| f.set_details(&text));
+                        }>
+                    </textarea>
+                </div>
+                <CheckBox on=also_mute
+                    on_change=Callback::new(move |on| change(&|f| f.also_mute = on))>
+                    {move || t_text(lang.get(), "report-also-mute", &[("name", &name)])}
+                </CheckBox>
+                <p class="report-small" id=NEEDS_ID hidden=move || !missing.get()>
+                    // Emptied too: a description is read out even
+                    // from a hidden line.
+                    {move || missing.get().then(|| t(lang.get(), "mod-report-needs-category"))}
+                </p>
             </div>
-            {lead}
-            <label class="fl" for="rep-note">{move || t(lang.get(), "report-details")}</label>
-            <textarea id="rep-note" rows="3"
-                // The browser counts UTF-16 units; `set_details` keeps the
-                // 300 characters the server counts.
-                maxlength=MAX_REPORT_DETAILS_CHARS * 2
-                placeholder=move || t(lang.get(), "report-details-hint")
-                prop:value=details
-                on:input=move |e| {
-                    let text = event_target_value(&e);
-                    // Book ch. 13 (closures): `update` hands the closure a
-                    // mutable borrow of the form inside the signal.
-                    form.update(|f| {
-                        if let Some(f) = f {
-                            f.set_details(&text);
-                        }
-                    });
-                }>
-            </textarea>
-            <label class="chk">
-                <input type="checkbox" id="rep-mute" prop:checked=also_mute
-                    on:change=move |e| {
-                        let on = event_target_checked(&e);
-                        form.update(|f| {
-                            if let Some(f) = f {
-                                f.also_mute = on;
-                            }
-                        });
-                    } />
-                <span class="box"><CheckIcon /></span>
-                <span>{move || t_text(lang.get(), "report-also-mute", &[("name", &mute_name)])}</span>
-            </label>
-            <p class="fine">{move || t(lang.get(), "report-context-note")}</p>
-            <div class="row-btns">
-                <button type="button" class="btn ghost" on:click=move |_| close()>
-                    {move || t(lang.get(), "dialog-cancel")}
-                </button>
-                <button type="button" class="btn danger" on:click=send>
-                    {move || t(lang.get(), "report-send")}
-                </button>
+            // Always on the page: a screen reader announces a change
+            // inside a status, not a status that has just appeared.
+            <div class="report-urgent" role="status">
+                {move || (picked.get() == Some(ReportCategory::ChildSafety)).then(|| view! {
+                    <Panel>
+                        <Glyph icon=Icon::Warn />
+                        <span>{move || t(lang.get(), "mod-child-emergency")}</span>
+                    </Panel>
+                })}
             </div>
-        </div>
+            <div class="report-foot">
+                <Button label=Signal::derive(move || t(lang.get(), "dialog-cancel"))
+                    on_press=close />
+                <Button label=Signal::derive(move || t(lang.get(), "report-send"))
+                    kind=ButtonKind::Main disabled=missing on_press=send
+                    attr:aria-describedby=NEEDS_ID />
+            </div>
+        </Panel>
     }
     .into_any()
 }
@@ -247,14 +411,113 @@ mod tests {
         }
     }
 
+    /// A form with a category picked, so it can be sent.
+    fn ready(target: ReportTarget) -> ReportForm {
+        let mut form = ReportForm::new(target);
+        form.category = Some(ReportCategory::Spam);
+        form
+    }
+
+    /// The panel's HTML for `form`, drawn on the host.
+    fn drawn(form: ReportForm) -> String {
+        let owner = Owner::new();
+        owner.with(|| {
+            let lang = RwSignal::new(Lang::En);
+            let form = RwSignal::new(Some(form));
+            view! { <ReportPanel lang=lang form=form now=0 on_send=Callback::new(|_| ()) /> }
+                .to_html()
+        })
+    }
+
+    #[test]
+    fn nothing_is_sent_without_a_category() {
+        let mut form = ReportForm::new(target());
+        form.set_details("rude");
+        assert_eq!(form.message(), None);
+        for category in ReportCategory::ALL {
+            form.category = Some(category);
+            let Some(ClientMsg::Report { category: sent, .. }) = form.message() else {
+                panic!("a report");
+            };
+            assert_eq!(sent, Some(category));
+        }
+    }
+
+    /// The send button is off, and says why, until a category is picked.
+    #[test]
+    fn send_is_off_until_a_category_is_picked() {
+        let send = |html: &str| {
+            let at = html.find("ui-main").expect("the send button");
+            let start = html[..at].rfind('<').expect("its tag");
+            let end = start + html[start..].find('>').expect("the tag's end");
+            html[start..end].to_string()
+        };
+        let html = drawn(ReportForm::new(target()));
+        assert!(send(&html).contains(" disabled"), "{}", send(&html));
+        assert!(send(&html).contains("aria-describedby=\"report-needs\""));
+        assert!(html.contains("id=\"report-needs\""));
+        assert!(html.contains("Pick the problem to send."));
+        assert_eq!(html.matches("type=\"radio\"").count(), 8);
+        let html = drawn(ready(target()));
+        assert!(!send(&html).contains(" disabled"), "{}", send(&html));
+        assert!(!html.contains("Pick the problem to send."));
+    }
+
+    #[test]
+    fn child_safety_shows_the_emergency_line() {
+        let line = "call your local emergency number";
+        for category in ReportCategory::ALL {
+            let mut form = ReportForm::new(target());
+            form.category = Some(category);
+            let shown = drawn(form).contains(line);
+            assert_eq!(shown, category == ReportCategory::ChildSafety);
+        }
+        assert!(!drawn(ReportForm::new(target())).contains(line));
+    }
+
+    /// The note says what the server copies; the test of the same name in
+    /// the server (`tests/it/report.rs`) checks the copy itself.
+    #[test]
+    fn note_matches_what_is_copied() {
+        assert_eq!(note_key(&target()), "report-context-note");
+        let player = ReportTarget {
+            msg: None,
+            ..target()
+        };
+        assert_eq!(note_key(&player), "mod-note-player");
+        let html = drawn(ReportForm::new(player));
+        assert!(html.contains("Moderators see the latest messages of the room."));
+    }
+
+    /// Opening the dialog again makes a new form: nothing is left of the
+    /// last one.
+    #[test]
+    fn a_new_form_starts_clean() {
+        let mut form = ready(target());
+        form.set_details("rude");
+        form.also_mute = false;
+        let form = ReportForm::new(form.target);
+        assert_eq!(form.category, None);
+        assert_eq!(form.details(), "");
+        assert!(form.also_mute);
+        assert!(!drawn(form).contains("rude"));
+    }
+
+    #[test]
+    fn the_dialog_follows_the_keyboard_but_not_the_zoom() {
+        assert_eq!(seen_area(0.0, 460.4, 1.0), "top:0px;height:460px");
+        assert_eq!(seen_area(120.0, 460.0, 1.0), "top:120px;height:460px");
+        assert_eq!(seen_area(120.0, 230.0, 2.0), "");
+    }
+
     #[test]
     fn report_details_capped_at_300() {
-        let mut form = ReportForm::new(target());
+        let mut form = ready(target());
         // Multi-byte characters count as one each, as on the server.
         let long = "é".repeat(MAX_REPORT_DETAILS_CHARS + 20);
         form.set_details(&long);
         assert_eq!(form.details().chars().count(), MAX_REPORT_DETAILS_CHARS);
-        let ClientMsg::Report { details, msg, .. } = form.message() else {
+        let Some(ClientMsg::Report { details, msg, .. }) = form.message() else {
             panic!("a report");
         };
         let details = details.expect("details");
@@ -266,7 +529,7 @@ mod tests {
         assert_eq!(msg, Some(MessageId(12)));
         // Blank details are no details.
         form.set_details("  \n ");
-        let ClientMsg::Report { details, .. } = form.message() else {
+        let Some(ClientMsg::Report { details, .. }) = form.message() else {
             panic!("a report");
         };
         assert_eq!(details, None);
@@ -274,46 +537,46 @@ mod tests {
 
     #[test]
     fn also_mute_default_on() {
-        let mut form = ReportForm::new(target());
+        let mut form = ready(target());
         assert!(form.also_mute, "ticked when the dialog opens");
         assert!(matches!(
             form.message(),
-            ClientMsg::Report {
+            Some(ClientMsg::Report {
                 also_mute: true,
                 ..
-            }
+            })
         ));
         form.also_mute = false;
         assert!(matches!(
             form.message(),
-            ClientMsg::Report {
+            Some(ClientMsg::Report {
                 also_mute: false,
                 ..
-            }
+            })
         ));
     }
 
     #[test]
     fn a_player_report_has_no_message() {
-        let form = ReportForm::new(ReportTarget {
+        let form = ready(ReportTarget {
             msg: None,
             ..target()
         });
         assert!(matches!(
             form.message(),
-            ClientMsg::Report { msg: None, .. }
+            Some(ClientMsg::Report { msg: None, .. })
         ));
     }
 
     #[test]
     fn a_report_covers_the_repo_link() {
-        let mut form = ReportForm::new(ReportTarget {
+        let mut form = ready(ReportTarget {
             msg: None,
             repo: Some("https://github.com/enzo-rs/tickets-rust".into()),
             ..target()
         });
         let details = |form: &ReportForm| match form.message() {
-            ClientMsg::Report { details, .. } => details,
+            Some(ClientMsg::Report { details, .. }) => details,
             _ => None,
         };
         // Nothing typed: the link alone.

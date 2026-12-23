@@ -1,0 +1,24 @@
+<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lambdaria · moderação (?screen=&mode=&lang=)</title>
+<link rel="stylesheet" href="base/fonts.css"><link rel="stylesheet" href="base/tokens.css"><link rel="stylesheet" href="base/ui.css"><link rel="stylesheet" href="base/telas.css">
+<style>
+.cats{display:grid;grid-template-columns:1fr 1fr;gap:6px}.cats .opt{font-size:14px}
+.radio-dot{transform:rotate(45deg);width:15px;height:15px;margin:0 2px;flex:none;border:2px solid var(--field-edge);border-radius:0;background:var(--bg-code);display:grid;place-items:center}
+.opt.on{border-color:var(--edge);background:var(--bg-2)}.opt.on .radio-dot::after{content:"";width:8px;height:8px;background:var(--title)}
+.foot{display:flex;gap:var(--s2);justify-content:flex-end;flex-wrap:wrap;margin-top:var(--s3)}
+.ta{min-height:72px;align-items:flex-start;padding-top:10px;padding-bottom:10px;line-height:1.4}.ta::before{margin-top:-2px}
+.count{font:400 12px var(--font-mono);color:var(--muted);text-align:right;margin-top:2px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+.ctx{border:1px solid var(--line);padding:var(--s2) var(--s3);display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.ctx .hit{background:var(--danger-bg);border-left:3px solid var(--danger-edge);padding:4px 6px}
+.item{display:flex;align-items:center;gap:var(--s3);justify-content:space-between;flex-wrap:wrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips .btn{min-height:var(--touch);white-space:normal}
+.mtabs{flex-wrap:wrap}
+.msg,.card{overflow-wrap:anywhere}
+ul.plain{margin:0;padding-left:18px}
+@media (max-width:699px){.cats{grid-template-columns:1fr}.foot .btn{flex:1}.mtabs{justify-content:flex-start;column-gap:14px}}
+</style></head>
+<body><div id="root"></div>
+<script src="base/icones.js"></script><script src="base/ftl.js"></script><script src="base/textos.js"></script><script src="base/minimapa.js"></script>
+<script src="base/telas.js"></script><script src="textos-mod.js"></script><script src="mod.js"></script><script src="render.js"></script>
+</body></html>

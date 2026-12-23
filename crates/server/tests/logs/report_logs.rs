@@ -1,7 +1,8 @@
-//! Report logs carry no details, no message text and no names (M2
+//! Report logs carry no details, no message text, no category and no names (M2
 //! Task 12, ADR 027).
 
 use futures_util::SinkExt;
+use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg, encode};
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
@@ -27,6 +28,7 @@ async fn report_logs_never_contain_details_or_text(pool: PgPool) {
     let report = ClientMsg::Report {
         id: b.id,
         msg: Some(msg),
+        category: Some(ReportCategory::PersonalInfo),
         details: Some(DETAILS.to_string()),
         also_mute: true,
     };
@@ -50,7 +52,17 @@ async fn report_logs_never_contain_details_or_text(pool: PgPool) {
     // ...and nowhere in the logs.
     let logs = captured.text();
     assert!(logs.contains("client connected"), "the capture works");
-    for secret in [TEXT, DETAILS, "walrus", "giraffe", "Anastacia", "Bianca"] {
+    for secret in [
+        TEXT,
+        DETAILS,
+        "walrus",
+        "giraffe",
+        "Anastacia",
+        "Bianca",
+        // The category, by its id and by its name in the code.
+        "personal_info",
+        "PersonalInfo",
+    ] {
         assert!(!logs.contains(secret), "{secret:?} in the logs:\n{logs}");
     }
 }

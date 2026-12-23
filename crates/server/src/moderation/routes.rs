@@ -27,6 +27,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgTransaction;
 
 use super::history::{self, Action};
+use super::reports::Cursor;
 use super::sanctions::{self, SanctionError};
 use super::{appeals, moderators, reports, role_of};
 use crate::AppState;
@@ -256,9 +257,12 @@ struct QueueQuery {
     state: Option<ReportStatus>,
     /// The last report the reader has.
     after: Option<i64>,
+    /// Whether that report is a child-safety one; left out, it is not.
+    after_child: Option<bool>,
 }
 
-/// `GET /mod/reports?state=open&after=<id>`: a page of the queue.
+/// `GET /mod/reports?state=open&after=<id>&after_child=true`: a page of the
+/// queue.
 // The arguments are read in order, so a request without a role is refused
 // before anything else in it is looked at.
 async fn queue(
@@ -268,8 +272,18 @@ async fn queue(
 ) -> Result<Json<Vec<ReportSummary>>, ModError> {
     let Query(query) = query.map_err(|_| ModError::BadRequest)?;
     let status = query.state.unwrap_or(ReportStatus::Open);
+    // Book ch. 19 (patterns): matching the pair names every combination.
+    let after = match (query.after, query.after_child) {
+        (Some(id), child) => Some(Cursor {
+            id,
+            child_safety: child.unwrap_or(false),
+        }),
+        (None, None) => None,
+        // It says something about a report it does not name.
+        (None, Some(_)) => return Err(ModError::BadRequest),
+    };
     let owners = &state.settings.owners;
-    let page = reports::queue(pool(&state)?, owners, actor, status, query.after).await?;
+    let page = reports::queue(pool(&state)?, owners, actor, status, after).await?;
     Ok(Json(page))
 }
 
