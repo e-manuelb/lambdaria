@@ -253,6 +253,43 @@ pilha (DFS): thom
 29 = "peggy entra duas vezes: marcar ao enfileirar evita."
 ```
 
+```typescript name=vendedor.ts
+const grafo = new Map<string, string[]>([
+  ["voce", ["alice", "bob", "claire"]],
+  ["alice", ["peggy"]],
+  ["bob", ["anuj", "peggy"]],
+  ["claire", ["thom", "jonny"]],
+]);
+// alice e amiga direta; thom, de 2o grau
+const vende = new Set(["alice", "thom"]);
+
+function procura(usaFila: boolean): string {
+  const espera = [...grafo.get("voce")!];
+  const vistos = new Set<string>();
+  while (espera.length > 0) {
+    const p = usaFila ? espera.shift()! : espera.pop()!;
+    if (vistos.has(p)) continue; // ja vi
+    vistos.add(p);
+    if (vende.has(p)) return p;
+    espera.push(...(grafo.get(p) ?? []));
+  }
+  return "ninguem";
+}
+
+console.log(`fila (BFS):  ${procura(true)}`);
+console.log(`pilha (DFS): ${procura(false)}`);
+```
+
+```output
+fila (BFS):  alice
+pilha (DFS): thom
+```
+
+```notes
+14 = "BFS tira da frente; DFS, do fim."
+15 = "Marca ao tirar: peggy entra duas vezes."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -525,6 +562,82 @@ piano: 35 via livro -> lp -> bateria -> piano
 ```notes
 53 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
 59 = "Entrada velha: o container/heap não atualiza preços, então adiciono de novo e ignoro a repetida."
+```
+
+```typescript name=dijkstra.ts
+type No = { id: string; custo: number };
+
+const g = new Map<string, [string, number][]>([
+  ["livro", [["poster", 0], ["lp", 5]]],
+  ["poster", [["baixo", 30], ["bateria", 35]]],
+  ["lp", [["baixo", 15], ["bateria", 20]]],
+  ["baixo", [["piano", 20]]],
+  ["bateria", [["piano", 10]]],
+  ["piano", []],
+]);
+
+// JavaScript nao tem fila de prioridade: um heap binario pequeno
+const monte: No[] = [];
+
+function inserir(no: No): void {
+  let i = monte.push(no) - 1;
+  while (i > 0) {
+    const pai = (i - 1) >> 1;
+    if (monte[pai].custo <= monte[i].custo) break;
+    [monte[pai], monte[i]] = [monte[i], monte[pai]];
+    i = pai;
+  }
+}
+
+function retirar(): No {
+  const topo = monte[0];
+  const ultimo = monte.pop()!;
+  if (monte.length === 0) return topo;
+  monte[0] = ultimo;
+  let i = 0;
+  while (true) {
+    let menor = i;
+    for (const f of [2 * i + 1, 2 * i + 2]) {
+      if (f < monte.length && monte[f].custo < monte[menor].custo) menor = f;
+    }
+    if (menor === i) return topo;
+    [monte[i], monte[menor]] = [monte[menor], monte[i]];
+    i = menor;
+  }
+}
+
+const custos = new Map([["livro", 0]]);
+const pais = new Map<string, string>();
+const fechados = new Set<string>();
+inserir({ id: "livro", custo: 0 });
+while (monte.length > 0) {
+  const u = retirar();
+  if (fechados.has(u.id)) continue;
+  fechados.add(u.id);
+  for (const [v, peso] of g.get(u.id)!) {
+    const novo = u.custo + peso;
+    if (novo < (custos.get(v) ?? Infinity)) {
+      custos.set(v, novo);
+      pais.set(v, u.id);
+      inserir({ id: v, custo: novo });
+    }
+  }
+}
+
+const rota: string[] = [];
+for (let n: string | undefined = "piano"; n; n = pais.get(n)) {
+  rota.unshift(n);
+}
+console.log(`piano: ${custos.get("piano")} via ${rota.join(" → ")}`);
+```
+
+```output
+piano: 35 via livro → lp → bateria → piano
+```
+
+```notes
+48 = "Entrada velha: este heap não atualiza preços, então insiro o nó de novo e ignoro a repetida."
+49 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
 ```
 
 ## armadilha.java
@@ -838,6 +951,60 @@ ciclo: sobraram [app api infra dominio]
 65 = "Para sair do ciclo, tire uma seta: o que os dois usam vai para um terceiro."
 ```
 
+```typescript name=kahn.ts
+type Deps = Map<string, string[]>;
+
+function ordem(deps: Deps): string[] {
+  const pendentes = new Map<string, number>();
+  const libera = new Map<string, string[]>();
+  for (const [m, ds] of deps) {
+    pendentes.set(m, ds.length);
+    for (const d of ds) libera.set(d, [...(libera.get(d) ?? []), m]);
+  }
+  const prontos = [...deps.keys()].filter((m) => pendentes.get(m) === 0);
+  // o laco tambem visita o que entra enquanto ele roda
+  for (const m of prontos) {
+    for (const x of libera.get(m) ?? []) {
+      pendentes.set(x, pendentes.get(x)! - 1);
+      if (pendentes.get(x) === 0) prontos.push(x);
+    }
+  }
+  return prontos;
+}
+
+function montar(deps: Deps): void {
+  const feitos = ordem(deps);
+  if (feitos.length === deps.size) {
+    console.log(`build: [${feitos.join(", ")}]`);
+  } else {
+    const resto = [...deps.keys()].filter((m) => !feitos.includes(m));
+    console.log(`ciclo: sobraram [${resto.join(", ")}]`);
+  }
+}
+
+// modulo -> do que ele depende
+const deps: Deps = new Map([
+  ["app", ["api", "infra"]],
+  ["api", ["dominio"]],
+  ["infra", ["dominio"]],
+  ["dominio", []],
+]);
+montar(deps);
+deps.set("dominio", ["app"]);
+montar(deps);
+```
+
+```output
+build: [dominio, api, infra, app]
+ciclo: sobraram [app, api, infra, dominio]
+```
+
+```notes
+7 = "Pendências = setas que chegam: quantos módulos precisam vir antes."
+23 = "A detecção de ciclo sai de graça: basta comparar os tamanhos."
+39 = "Uma seta a mais fecha a volta domínio, app, api, domínio. Ninguém fica com zero."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1098,6 +1265,56 @@ pedido -> pagamento -> pedido
 ```notes
 25 = "Cinza = ainda no caminho atual: uma seta de volta, e isso é um ciclo."
 34 = "Preto: chegar nele por outro ramo não é volta. No 1º teste, pagamento já está preto."
+```
+
+```typescript name=ciclo.ts
+type Cor = "branco" | "cinza" | "preto";
+
+function acharCiclo(nomes: string[], setas: [number, number][]): string {
+  const grafo: number[][] = nomes.map(() => []);
+  for (const [de, para] of setas) grafo[de].push(para);
+  const cor: Cor[] = nomes.map(() => "branco");
+  const trilha: number[] = [];
+
+  function visitar(u: number): boolean {
+    cor[u] = "cinza";
+    trilha.push(u);
+    for (const v of grafo[u]) {
+      if (cor[v] === "cinza") {
+        trilha.push(v);
+        return true;
+      }
+      if (cor[v] === "branco" && visitar(v)) return true;
+    }
+    trilha.pop();
+    cor[u] = "preto";
+    return false;
+  }
+
+  for (let u = 0; u < nomes.length; u++) {
+    if (cor[u] === "branco" && visitar(u)) {
+      const volta = trilha.slice(trilha.indexOf(trilha.at(-1)!));
+      return volta.map((x) => nomes[x]).join(" → ");
+    }
+  }
+  return "sem ciclo";
+}
+
+const beans = ["controller", "pedido", "pagamento"];
+// o controller usa os dois; o pedido usa o pagamento
+console.log(acharCiclo(beans, [[0, 1], [0, 2], [1, 2]]));
+// e agora o pagamento usa o pedido de volta
+console.log(acharCiclo(beans, [[0, 1], [1, 2], [2, 1]]));
+```
+
+```output
+sem ciclo
+pedido → pagamento → pedido
+```
+
+```notes
+13 = "Cinza = ainda no caminho atual: é uma aresta de volta, ou seja, um ciclo."
+20 = "Preto: chegar nele por outro ramo não é laço. No 1º teste, o pagamento já está preto."
 ```
 
 ```panel

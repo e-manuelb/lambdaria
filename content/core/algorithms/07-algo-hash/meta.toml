@@ -40,6 +40,11 @@ track = "go"
 name = "tabela_hash.go"
 command = "go run tabela_hash.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "tabela-hash.ts"
+command = "node tabela-hash.ts"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -114,6 +119,26 @@ name = "armadilha.go"
 role = "trap"
 lang = "go"
 slot = "c2-trap-4"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "crescimento.ts"
+role = "example"
+lang = "typescript"
+command = "node crescimento.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-5"
 
 [[chapters]]
 index = 3
@@ -196,6 +221,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-4"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contrato.ts"
+role = "example"
+lang = "typescript"
+command = "node contrato.ts"
+
+[[chapters.variants.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-5"
+
 [[chapters]]
 index = 4
 
@@ -224,6 +269,11 @@ command = "python3 usos.py"
 track = "go"
 name = "usos.go"
 command = "go run usos.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "usos.ts"
+command = "node usos.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -266,3 +316,8 @@ command = "python3 mod_vs_anel.py"
 track = "go"
 name = "mod_vs_anel.go"
 command = "go run mod_vs_anel.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mod-vs-anel.ts"
+command = "node mod-vs-anel.ts"

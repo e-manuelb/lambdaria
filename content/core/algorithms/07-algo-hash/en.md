@@ -234,6 +234,42 @@ djb2      : longest list = 1
 27 = "slots[:] views the array as a slice. The longest list is the most a lookup has to walk."
 ```
 
+```typescript name=hash-table.ts
+type Hash = (key: string, slots: number) => number;
+
+const firstLetter: Hash = (key, slots) => key.charCodeAt(0) % slots;
+
+const djb2: Hash = (key, slots) => {
+  let h = 5381;
+  for (const c of key) h = (h * 33 + c.charCodeAt(0)) >>> 0;
+  return h % slots;
+};
+
+const items = ["avocado", "apple", "almond", "anise",
+  "acorn", "arugula", "asparagus", "artichoke"];
+
+function fill(name: string, hash: Hash): void {
+  const slots = new Array<number>(16).fill(0);
+  for (const item of items) slots[hash(item, slots.length)] += 1;
+  console.log(`${name}: longest list = ${Math.max(...slots)}`);
+}
+
+console.log(`8 items in 16 slots: factor ${items.length / 16}`);
+fill("1st letter", firstLetter);
+fill("djb2      ", djb2);
+```
+
+```output
+8 items in 16 slots: factor 0.5
+1st letter: longest list = 8
+djb2      : longest list = 1
+```
+
+```notes
+3 = "They all start with \"a\": 97 % 16 = 1. Everything in slot 1."
+7 = "`>>> 0` cuts to 32 bits, always the same way: the machine stays consistent."
+```
+
 ```panel
 kind = "list"
 title = "Machines that don't work"
@@ -513,6 +549,65 @@ func main() {
 ## armadilha.go
 
 {{quiz:c2-trap-4}}
+
+# A Map grows by itself {track=js-ts}
+
+- `Map` and `Set` have no capacity setting: they grow on their own.
+- In Node's engine, V8, a full table is rebuilt with twice the room, so inserts are amortized O(1).
+- Insertion order survives every resize.
+- The language only promises lookups faster than a full scan on average; a table you write must recompute slots itself.
+
+## ideia.md
+
+```md
+# A Map grows by itself
+- **V8** starts a `Map` with room for 4 entries, in buckets that hold a short chain each.
+- **Load factor** here is entries ÷ buckets, and V8 lets it reach **2**.
+- When full, V8 builds a table **twice as big** and places every entry again.
+- That costs O(n), but rarely: each `set` is **amortized O(1)**.
+- There's nothing to reserve: the constructor takes entries, not a size.
+- **ECMAScript** asks for sublinear access on average. O(1) is what V8 gives, also on average.
+```
+
+```notes
+3 = "Why not fill every bucket just once? Short chains are cheap, and fewer buckets save memory."
+4 = "Doubling is what makes the expensive step rare."
+```
+
+## grow.ts
+
+```typescript
+const size = JSON.parse("1000");
+try {
+  new Map<string, number>(size);
+} catch (error) {
+  console.log((error as Error).name);
+}
+console.log(Object.keys(Object.getOwnPropertyDescriptors(Map.prototype))
+  .filter((name) => /capacity|reserve|resize/.test(name)));
+
+const tickets = new Map<string, number>();
+for (let n = 0; n < 100_000; n++) tickets.set(`ticket-${n}`, n);
+console.log(tickets.size, tickets.get("ticket-0"));
+console.log([...tickets.keys()].slice(0, 3));
+```
+
+```output
+TypeError
+[]
+100000 0
+[ 'ticket-0', 'ticket-1', 'ticket-2' ]
+```
+
+```notes
+3 = "A number isn't a list of entries: it is not a size."
+8 = "`Map.prototype` has nothing to reserve or resize with."
+13 = "After many resizes, the first keys in are still first."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-5}}
 
 # hashCode picks the slot, equals decides
 
@@ -870,6 +965,83 @@ recovered: runtime error: hash of unhashable type []string
 
 {{quiz:c3-incident-4}}
 
+# Same value or same object {track=js-ts}
+
+- `Map` and `Set` compare keys with SameValueZero: primitives by value, objects by identity.
+- There is no `hashCode` or `equals` to override.
+- Changing an object's fields doesn't move its entry.
+- To key by contents, build a primitive from the fields.
+
+## ideia.md
+
+```md
+# Two kinds of key
+- **SameValueZero** is like `===`, except that `NaN` equals `NaN`.
+- Strings and numbers match by value: two equal texts are one key.
+- An object matches only **itself**. Another object with the same fields is another key.
+- There is no `hashCode` to write: an `equals` method changes nothing.
+- The object is the key, not its fields: editing them leaves the entry findable.
+- To match by contents, turn the fields into one **string**.
+```
+
+```notes
+4 = "Identity, not contents."
+5 = "Java asks your class; a `Map` never does."
+```
+
+```panel
+kind = "flow"
+title = "What get does"
+steps = [
+  "`get(key)`",
+  "hash the key",
+  "compare with SameValueZero",
+  "value or `undefined`",
+]
+```
+
+## contract.ts
+
+```typescript
+class Cpf {
+  number: string;
+  constructor(number: string) {
+    this.number = number;
+  }
+  equals(other: Cpf): boolean {
+    return this.number === other.number;
+  }
+}
+
+const seen = new Set<Cpf>([new Cpf("123")]);
+console.log("same fields:", seen.has(new Cpf("123")));
+const byText = new Set<string>(["123"]);
+console.log("same text:", byText.has(new Cpf("123").number));
+const key = new Cpf("456");
+const names = new Map<Cpf, string>([[key, "Ana"]]);
+key.number = "789";
+console.log("changed key:", names.get(key));
+console.log("NaN:", new Set([NaN]).has(Number("x")));
+```
+
+```output
+same fields: false
+same text: true
+changed key: Ana
+NaN: true
+```
+
+```notes
+6 = "Never called by `Set` or `Map`."
+12 = "A CPF is a Brazilian taxpayer ID. Two `new` calls make two objects, so two keys."
+14 = "The same number as a string is found."
+18 = "The object was changed after the insert, and the entry is still found."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-5}}
+
 # Seen it, count and cache
 
 - Three uses solve almost everything: "seen it?" with HashSet, "how many?" with merge, and cache.
@@ -1058,6 +1230,34 @@ duplicate: m2
 7 = "Only lowercase? A [26]int indexed by c - 'a' is a hash table whose function is the letter itself."
 9 = "A missing key reads as 0, so ++ adds 1 in the slot or creates it with 1."
 11 = "The map keeps no order: the string is what gives the order."
+```
+
+```typescript name=uses.ts
+function firstUnique(text: string): number {
+  const count = new Map<string, number>();
+  for (const c of text) count.set(c, (count.get(c) ?? 0) + 1);
+  return [...text].findIndex((c) => count.get(c) === 1);
+}
+
+const seen = new Set<string>();
+for (const id of ["m1", "m2", "m3", "m2"]) {
+  if (seen.has(id)) console.log(`duplicate: ${id}`);
+  seen.add(id);
+}
+
+const text = "aabbcdc";
+const i = firstUnique(text);
+console.log(`1st unique: '${text[i]}' at index ${i}`);
+```
+
+```output
+duplicate: m2
+1st unique: 'd' at index 5
+```
+
+```notes
+3 = "Adds 1 to the letter, or starts it at 1. A `Map` iterates in insertion order."
+4 = "The string gives the index you have to return."
 ```
 
 ## armadilha.java
@@ -1345,6 +1545,61 @@ ring: 2196 change node
 
 ```notes
 41 = "BinarySearch on the sorted slice gives the \"next one clockwise\". Past the end, % wraps to the start."
+```
+
+```typescript name=mod-vs-ring.ts
+// spreads the bits (MurmurHash3)
+function mix(text: string): number {
+  let h = 0;
+  for (const c of text) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  return h ^ (h >>> 16);
+}
+
+const mod = (key: string, n: number) => ((mix(key) % n) + n) % n;
+
+// 100 points per server on the ring
+function ring(n: number): (key: string) => number {
+  const owner = new Map<number, number>();
+  for (let node = 0; node < n; node++)
+    for (let v = 0; v < 100; v++) owner.set(mix(`${node}#${v}`), node);
+  const points = [...owner.keys()].sort((a, b) => a - b);
+  return (key) => {
+    const h = mix(key);
+    let low = 0, high = points.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (points[mid] < h) low = mid + 1;
+      else high = mid;
+    }
+    return owner.get(points[low % points.length])!;
+  };
+}
+
+const [four, five] = [ring(4), ring(5)];
+let byMod = 0, byRing = 0;
+for (let i = 0; i < 10_000; i++) {
+  const key = `order:${i}`;
+  if (mod(key, 4) !== mod(key, 5)) byMod++;
+  if (four(key) !== five(key)) byRing++;
+}
+console.log("4 -> 5 nodes, 10000 keys");
+console.log(`% n : ${byMod} change node`);
+console.log(`ring: ${byRing} change node`);
+```
+
+```output
+4 -> 5 nodes, 10000 keys
+% n : 7912 change node
+ring: 2196 change node
+```
+
+```notes
+4 = "`Math.imul` multiplies as 32-bit integers, and `| 0` keeps the result in 32 bits."
+23 = "A binary search for the \"next one clockwise\". Past the end, `%` wraps to the start."
 ```
 
 ```panel
