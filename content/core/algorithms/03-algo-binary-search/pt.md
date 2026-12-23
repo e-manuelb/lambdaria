@@ -553,15 +553,6 @@ k=1000: 1.000.000.000 x 19.951.500, vence ordenar
 7 = "Ordenar, O(n log n), mais k buscas binárias de log n."
 ```
 
-```panel
-kind = "list"
-title = "E se a busca é por chave exata?"
-caption = "Com k = 20, quase empate: a virada fica perto de log₂ n ≈ 20."
-items = [
-  "`HashSet` ou `HashMap`: O(1) em média, sem ordenar. Ordem só se paga para faixa, vizinho, menor ou maior.",
-]
-```
-
 ```kotlin name=ordenar_compensa.kt
 import java.util.Locale
 import kotlin.math.log2
@@ -591,6 +582,15 @@ k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
 ```notes
 9 = "k buscas lineares: k · n."
 11 = "Uma ordenação O(n log n), mais k buscas binárias de log n."
+```
+
+```panel
+kind = "list"
+title = "E se a busca é por chave exata?"
+caption = "Com k = 20, quase empate: a virada fica perto de log₂ n ≈ 20."
+items = [
+  "`HashSet` ou `HashMap`: O(1) em média, sem ordenar. Ordem só se paga para faixa, vizinho, menor ou maior.",
+]
 ```
 
 ## incidente-conciliacao.log
@@ -1112,7 +1112,7 @@ Começa com `lo = 0` e `hi = a.lastIndex`: a lista inteira.
 `while (lo <= hi)`: o intervalo ainda não está vazio.
 Cortes `mid + 1` e `mid - 1`: a[mid] já foi olhado, e o intervalo sempre encolhe.
 Meio: `lo + (hi - lo) / 2`. Somar `lo + hi` num array enorme passa de `Int.MAX_VALUE` (~2,1 bilhões) e vira negativo.
-O `binarySearch` vale para arrays e para `List`; o `binarySearchBy` busca numa lista por um dos campos.
+O `binarySearch` vale para arrays e `List`, com `fromIndex` e `toIndex` para um trecho; o `binarySearchBy` busca por um campo.
 ```
 
 ```notes
@@ -1134,7 +1134,7 @@ lines = [
 
 ## meio_sem_estouro.kt
 
-```kotlin name=meio_sem_estouro.kt
+```kotlin
 fun main() {
     val inicio = 1_500_000_000
     val fim = 2_000_000_000 // índices perto do limite do Int
@@ -1158,7 +1158,7 @@ início + metade:        1750000000
 
 ## primeira_ocorrencia.kt
 
-```kotlin name=primeira_ocorrencia.kt
+```kotlin
 fun primeira(a: IntArray, alvo: Int): Int {
     var inicio = 0
     var fim = a.lastIndex

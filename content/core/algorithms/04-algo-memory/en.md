@@ -295,7 +295,8 @@ fun main() {
         shifts++
     }
     arr[0] = "milk"
-    println("array: $shifts shifts, arr[2] = ${arr[2]}")
+    println("array: $shifts shifts, " +
+        "arr[2] = ${arr[2]}")
 
     // list: inserting at the start changes 1 arrow
     var head = Node("coffee",
@@ -320,7 +321,7 @@ list: 1 arrow, 2 hops to bread
 
 ```notes
 7 = "Back to front, or an item overwrites its neighbor."
-17 = "The new node points to the old first one: nobody moves."
+18 = "The new node points to the old first one: nobody moves."
 ```
 
 ## armadilha.java
@@ -815,28 +816,13 @@ rows = [
 - Spread over the adds: **amortized O(1)**.
 - Know how many items are coming? `ArrayList<T>(n)` and no copies at all.
 - `add(0, x)` and `removeAt(0)` shift everyone: a queue on a list becomes O(n²).
-- **ArrayDeque**, from the Kotlin stdlib: a round table. Head and tail move, nobody gets up.
-```
-
-```notes
-7 = "The CPU (Central Processing Unit) fetches 64 bytes at a time: the array uses the whole block, the linked list jumps to a new address at every node."
-```
-
-```panel
-kind = "flow"
-title = "ArrayDeque: the array that wraps around"
-caption = "Nobody gets shifted: only the two ends move."
-steps = [
-  "`addLast(x)`",
-  "`removeFirst()`",
-  "went past the end of the array",
-  "full",
-]
+- **ArrayDeque**, from the Kotlin stdlib: a round table. Head and tail move, nobody gets up: `addLast`, `removeFirst`.
+- `removeAt`, `remove` and `removeAll` delete; `take`, `slice` and `subList` hand back a part.
 ```
 
 ## growth.kt
 
-```kotlin name=growth.kt
+```kotlin
 import java.util.Locale
 
 const val N = 1_000_000
@@ -853,12 +839,13 @@ fun copies(initial: Int, geometric: Boolean): Long {
 }
 
 fun main() {
+    val us = Locale.US
     val g = copies(10, geometric = true)
-    println(String.format(Locale.US,
+    println(String.format(us,
         "geometric: %,d copies (%.1f per add)",
         g, g.toDouble() / N))
     val d = copies(10, geometric = false)
-    println(String.format(Locale.US,
+    println(String.format(us,
         "10 at a time: %,d copies (%,d per add)",
         d, d / N))
     println("pre-sized: ${copies(N, true)} copies")
@@ -874,18 +861,6 @@ pre-sized: 0 copies
 ```notes
 10 = "Each copy is bigger than the last: the sum becomes n²/20."
 11 = "Add half the capacity: it grows 50%, as java.util.ArrayList does on the JVM."
-```
-
-```panel
-kind = "table"
-title = "1,000,000 adds at the end"
-caption = "Geometric: a few times n. Arithmetic: n²/20."
-header = ["Growth", "Copies", "Per add"]
-rows = [
-  ["1.5× (ArrayList's)", "~2.4 million", "2.4"],
-  ["10 at a time", "~50 billion", "~50 thousand"],
-  ["`ArrayList<Int>(1_000_000)`", "0", "0"],
-]
 ```
 
 ## incidente-fila.log

@@ -553,15 +553,6 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 7 = "Sorting, O(n log n), plus k binary searches of log n."
 ```
 
-```panel
-kind = "list"
-title = "What if the search is by exact key?"
-caption = "With k = 20, almost a tie: the turning point is near log₂ n ≈ 20."
-items = [
-  "`HashSet` or `HashMap`: O(1) on average, no sorting. Order only pays off for a range, neighbor, smallest or largest.",
-]
-```
-
 ```kotlin name=sort_pays_off.kt
 import java.util.Locale
 import kotlin.math.log2
@@ -591,6 +582,15 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 ```notes
 9 = "k linear searches: k · n."
 11 = "An O(n log n) sort, plus k binary searches of log n."
+```
+
+```panel
+kind = "list"
+title = "What if the search is by exact key?"
+caption = "With k = 20, almost a tie: the turning point is near log₂ n ≈ 20."
+items = [
+  "`HashSet` or `HashMap`: O(1) on average, no sorting. Order only pays off for a range, neighbor, smallest or largest.",
+]
 ```
 
 ## incidente-conciliacao.log
@@ -1112,7 +1112,7 @@ Start with `lo = 0` and `hi = a.lastIndex`: the whole list.
 `while (lo <= hi)`: the range is not empty yet.
 Cuts `mid + 1` and `mid - 1`: a[mid] was already checked, and the range always shrinks.
 Middle: `lo + (hi - lo) / 2`. Adding `lo + hi` in a huge array goes past `Int.MAX_VALUE` (~2.1 billion) and turns negative.
-`binarySearch` works on arrays and on a `List`; `binarySearchBy` searches a list by one of its fields.
+`binarySearch` works on arrays and on a `List`, with `fromIndex` and `toIndex` for a stretch; `binarySearchBy` searches by a field.
 ```
 
 ```notes
@@ -1134,20 +1134,21 @@ lines = [
 
 ## safe_midpoint.kt
 
-```kotlin name=safe_midpoint.kt
+```kotlin
 fun main() {
     val lo = 1_500_000_000
     val hi = 2_000_000_000 // indexes near the Int limit
     println("(lo + hi) / 2:      ${(lo + hi) / 2}")
     println("(lo + hi) ushr 1:   ${(lo + hi) ushr 1}")
-    println("lo + (hi - lo) / 2: ${lo + (hi - lo) / 2}")
+    val mid = lo + (hi - lo) / 2
+    println("lo + half:          $mid")
 }
 ```
 
 ```output
 (lo + hi) / 2:      -397483648
 (lo + hi) ushr 1:   1750000000
-lo + (hi - lo) / 2: 1750000000
+lo + half:          1750000000
 ```
 
 ```notes
@@ -1157,7 +1158,7 @@ lo + (hi - lo) / 2: 1750000000
 
 ## first_occurrence.kt
 
-```kotlin name=first_occurrence.kt
+```kotlin
 fun first(a: IntArray, target: Int): Int {
     var lo = 0
     var hi = a.lastIndex

@@ -288,8 +288,7 @@ class No(val item: String, var prox: No?)
 
 fun main() {
     // array: inserir no início empurra todos
-    val array =
-        arrayOf<String?>("café", "pão", "ovos", null)
+    val array = arrayOf<String?>("café", "pão", "ovos", null)
     var empurroes = 0
     for (i in 2 downTo 0) {
         array[i + 1] = array[i]
@@ -321,8 +320,8 @@ lista: 1 seta, 2 saltos até pão
 ```
 
 ```notes
-8 = "De trás para frente, senão um item apaga o vizinho."
-19 = "O novo aponta para o antigo primeiro: ninguém sai do lugar."
+7 = "De trás para frente, senão um item apaga o vizinho."
+18 = "O novo aponta para o antigo primeiro: ninguém sai do lugar."
 ```
 
 ## armadilha.java
@@ -817,28 +816,13 @@ rows = [
 - Diluído entre os adds: **O(1) amortizado**.
 - Sabe quantos itens vêm? `ArrayList<T>(n)` e nenhuma cópia.
 - `add(0, x)` e `removeAt(0)` empurram todos: fila em lista vira O(n²).
-- **ArrayDeque**, da stdlib do Kotlin: mesa redonda. Cabeça e cauda andam, ninguém levanta.
-```
-
-```notes
-7 = "A CPU (Central Processing Unit, Unidade Central de Processamento) traz 64 bytes de cada vez: o array aproveita o bloco inteiro, a lista ligada salta de endereço a cada nó."
-```
-
-```panel
-kind = "flow"
-title = "ArrayDeque: o array que dá a volta"
-caption = "Ninguém é empurrado: só as duas pontas andam."
-steps = [
-  "`addLast(x)`",
-  "`removeFirst()`",
-  "passou da ponta do array",
-  "cheio",
-]
+- **ArrayDeque**, da stdlib do Kotlin: mesa redonda. Cabeça e cauda andam, ninguém levanta: `addLast`, `removeFirst`.
+- `removeAt`, `remove` e `removeAll` apagam; `take`, `slice` e `subList` devolvem um pedaço.
 ```
 
 ## crescimento.kt
 
-```kotlin name=crescimento.kt
+```kotlin
 import java.util.Locale
 
 const val N = 1_000_000
@@ -877,18 +861,6 @@ pré-dimensionado: 0 cópias
 ```notes
 10 = "Cada cópia é maior que a anterior: a soma vira n²/20."
 11 = "Soma metade da capacidade: cresce 50%, como o java.util.ArrayList na JVM."
-```
-
-```panel
-kind = "table"
-title = "1.000.000 de adds no fim"
-caption = "Geométrico: algumas vezes n. Aritmético: n²/20."
-header = ["Crescimento", "Cópias", "Por add"]
-rows = [
-  ["1,5× (o do ArrayList)", "~2,4 milhões", "2,4"],
-  ["de 10 em 10", "~50 bilhões", "~50 mil"],
-  ["`ArrayList<Int>(1_000_000)`", "0", "0"],
-]
 ```
 
 ## incidente-fila.log
