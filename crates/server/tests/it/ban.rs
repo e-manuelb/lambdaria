@@ -17,7 +17,7 @@ use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::config::Allowlist;
 use lambdaria_server::moderation::sanctions::{Standing, standing};
-use lambdaria_server::receipt::ReceiptKey;
+use lambdaria_server::receipt::{ReceiptKey, hmac_sha256};
 use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::moderation::SanctionLength;
@@ -1150,6 +1150,114 @@ async fn a_failed_lookup_refuses_the_sign_in(pool: PgPool) {
         execute(&pool, repair).await;
         assert_eq!(footprint(&pool).await.0, accounts, "{broken}");
     }
+}
+
+/// Waits until a query waits for a lock in this test's database.
+async fn until_waiting(pool: &PgPool) {
+    tokio::time::timeout(LIMIT, async {
+        while waiting(pool).await == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("nobody waits for the lock");
+}
+
+/// How many queries wait for a lock in this test's database.
+async fn waiting(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A lookup that takes too long refuses the sign-in too, and neither the
+/// server nor the database goes on with it. The lock is there all along.
+#[sqlx::test]
+async fn a_slow_lookup_refuses_the_sign_in(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    leave_under_a_ban(&pool, &app).await;
+    let accounts = footprint(&pool).await.0;
+    let mut lock = pool.begin().await.unwrap();
+
+    for table in ["sanctions", "server_keys"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"
+        )))
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+        // Book ch. 17 (join): the sign-in and the look at the database run
+        // together, so the lock is seen to be what the sign-in waits for.
+        let refused = async {
+            tokio::join!(
+                assert_refused(&app, "code-alice", "failed"),
+                until_waiting(&pool)
+            )
+        };
+        // Its own limit is 3 seconds; the rest is for a slow machine.
+        tokio::time::timeout(Duration::from_secs(10), refused)
+            .await
+            .expect("the sign-in is still waiting");
+        tokio::time::timeout(LIMIT, async {
+            while waiting(&pool).await > 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the database still works on the lookup");
+        // Back to no lock, for the next table.
+        lock.rollback().await.unwrap();
+        lock = pool.begin().await.unwrap();
+    }
+
+    lock.rollback().await.unwrap();
+    assert_eq!(footprint(&pool).await.0, accounts);
+    assert_refused(&app, "code-alice", "banned").await;
+}
+
+/// The very first mark is stored, with its key, while a sign-in is looking.
+/// Read in the other order, there would be no key yet and then a mark.
+#[sqlx::test]
+async fn the_marks_are_read_before_the_key(pool: PgPool) {
+    let (app, _) = github_app(&pool).await;
+    let cookie = sign_in(&app).await;
+    let account = id_of(&app, &cookie).await;
+    let id = ban(&pool, account, SanctionLength::Days7).await;
+    // A deletion by hand, stopped just before its commit.
+    let mut deletion = pool.begin().await.unwrap();
+    for sql in [
+        "LOCK TABLE sanctions IN ACCESS EXCLUSIVE MODE",
+        "INSERT INTO server_keys (name, key) VALUES ('ban_marks', decode(repeat('07', 32), 'hex'))",
+    ] {
+        sqlx::query(sql).execute(&mut *deletion).await.unwrap();
+    }
+    let mark = hmac_sha256(
+        &[7; 32],
+        format!("lambdaria-ban-mark-v1\ngithub\n{ALICE}").as_bytes(),
+    );
+    sqlx::query("UPDATE sanctions SET ban_mark = $2 WHERE id = $1")
+        .bind(id)
+        .bind(mark)
+        .execute(&mut *deletion)
+        .await
+        .unwrap();
+    // The account is already gone, so the sign-in asks about the mark. It
+    // goes in a transaction of its own, since the sign-in must see it.
+    execute(
+        &pool,
+        "DELETE FROM auth_identities WHERE provider_user_id = '101'",
+    )
+    .await;
+
+    let commit = async {
+        until_waiting(&pool).await;
+        deletion.commit().await.unwrap();
+    };
+    tokio::join!(assert_refused(&app, "code-alice", "banned"), commit);
 }
 
 /// A deletion that cannot leave the mark does not happen: it would end the
