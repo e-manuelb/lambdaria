@@ -234,7 +234,7 @@ processing takes 45 s, visibility 90 s:
 ```notes
 13 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
 14 = "In boto3, you delete it yourself: `delete_message`."
-15 = "A 2nd delivery in ApproximateReceiveCount means slow processing."
+15 = "A 2nd delivery in ApproximateReceiveCount is a sign of slow or failed processing."
 ```
 
 ## incidente-nota.log

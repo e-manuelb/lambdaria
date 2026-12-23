@@ -234,7 +234,7 @@ processa em 45 s, visibilidade 90 s:
 ```notes
 13 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
 14 = "No boto3, quem apaga é você: `delete_message`."
-15 = "2ª entrega no ApproximateReceiveCount: processamento lento."
+15 = "2ª entrega no ApproximateReceiveCount: sinal de processamento lento ou que falhou."
 ```
 
 ## incidente-nota.log
