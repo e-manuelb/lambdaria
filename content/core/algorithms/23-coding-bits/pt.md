@@ -17,25 +17,25 @@ desc = "Como a ^ a = 0, o XOR de todos deixa só o número sem par, com memória
 
 [techniques.byte-mask]
 name = "Máscara & 0xFF no byte"
-desc = "O byte vira int com o sinal estendido; b & 0xFF devolve o valor de 0 a 255."
+desc = "Em Java o byte vira int com o sinal estendido; b & 0xFF devolve o valor de 0 a 255."
 +++
 
 # 32 interruptores e o bit do sinal
 
 - Com uma máscara eu testo, ligo, desligo ou inverto o bit i de um int.
-- O bit 31 é o sinal: -x é ~x + 1, e Integer.MIN_VALUE não tem positivo.
-- >> copia o sinal; >>> enche de zeros e lê o int como bits sem sinal.
-- O shift de int usa só distância & 31: 1 << 32 é 1. Passou de 31, use 1L << i.
+- Em Java, o bit 31 é o sinal: -x é ~x + 1, e Integer.MIN_VALUE não tem positivo.
+- Em Java, >> copia o sinal; >>> enche de zeros e lê o int como bits sem sinal.
+- Em Java, o shift de int usa só distância & 31: 1 << 32 é 1. Passou de 31, use 1L << i.
 
 ## ideia.md
 
 ```md
 # 32 interruptores num int
-- `&`, `|`, `^` e `~` agem nos 32 bits de uma vez. O `^` é o **XOR** (exclusive or, ou exclusivo): 1 quando os bits diferem.
+- `&`, `|`, `^` e `~` agem em todos os bits de uma vez (os 32 de um int Java). O `^` é o **XOR** (exclusive or, ou exclusivo): 1 quando os bits diferem.
 - A máscara escolhe o bit: `&` deixa passar, `|` liga, `^` inverte. Testar é `(x >> i & 1) == 1`.
-- O bit 31 é o sinal. Negativo é complemento de dois: **-x = ~x + 1**.
-- `>>` copia o sinal. `>>>` enche de zeros: lê o int como sem sinal.
-- A distância do shift vale só `& 31`: `1 << 32` é 1. Passou de 31, use `1L << i`.
+- Num int Java, o bit 31 é o sinal. Negativo é complemento de dois: **-x = ~x + 1**.
+- `>>` copia o sinal. Em Java, `>>>` enche de zeros: lê o int como sem sinal.
+- Em Java, a distância do shift vale só `& 31`: `1 << 32` é 1. Passou de 31, use `1L << i`.
 ```
 
 ```notes
@@ -138,18 +138,18 @@ print("-(-2**31) =", -(-(2**31)))
 
 - O XOR de tudo cancela os pares e sobra o único, com memória O(1).
 - x & (x - 1) apaga o bit ligado mais baixo; x & -x o isola.
-- Potência de 2 é x > 0 && (x & (x - 1)) == 0: o x > 0 tira o zero e o MIN_VALUE.
-- Em produção uso Integer.bitCount; o laço de Kernighan é para a entrevista.
+- Potência de 2 é x > 0 && (x & (x - 1)) == 0: o x > 0 tira o zero (e, em Java, o MIN_VALUE).
+- Em produção com Java uso Integer.bitCount; o laço de Kernighan é para a entrevista.
 
 ## ideia.md
 
 ```md
 # Três truques
 - Festa das lâmpadas: cada convidado acende ou apaga a do seu nome. Quem chega em par some. É o XOR: `a ^ a = 0`, `a ^ 0 = a`.
-- Sobra só o único, em memória O(1). Um HashSet gastaria O(n).
+- Sobra só o único, em memória O(1). Um conjunto gastaria O(n).
 - `x - 1` inverte o bit ligado mais baixo e os zeros abaixo dele. Então `x & (x - 1)` apaga esse bit e `x & -x` o isola.
 - Potência de 2 tem um bit só: `x > 0 && (x & (x - 1)) == 0`.
-- Em produção, `Integer.bitCount`: a **JVM** (Java Virtual Machine, Máquina Virtual Java) o troca por uma instrução da **CPU** (Central Processing Unit, Unidade Central de Processamento).
+- Em produção com Java, `Integer.bitCount`: a **JVM** (Java Virtual Machine, Máquina Virtual Java) o troca por uma instrução da **CPU** (Central Processing Unit, Unidade Central de Processamento).
 ```
 
 ```notes
@@ -159,7 +159,7 @@ print("-(-2**31) =", -(-(2**31)))
 ```panel
 kind = "flow"
 title = "x = 176"
-caption = "x & -x daria 00010000: o bit isolado, Integer.lowestOneBit."
+caption = "x & -x daria 00010000: o bit isolado (Java: Integer.lowestOneBit)."
 steps = [
   "10110000",
   "x - 1 = 10101111",

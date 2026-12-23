@@ -17,25 +17,25 @@ desc = "Since a ^ a = 0, the XOR of everything leaves only the number without a 
 
 [techniques.byte-mask]
 name = "Mask & 0xFF on the byte"
-desc = "The byte becomes an int with sign extension; b & 0xFF gives back the value from 0 to 255."
+desc = "In Java the byte becomes an int with sign extension; b & 0xFF gives back the value from 0 to 255."
 +++
 
 # 32 switches and the sign bit
 
 - With a mask I test, set, clear or flip bit i of an int.
-- Bit 31 is the sign: -x is ~x + 1, and Integer.MIN_VALUE has no positive.
-- >> copies the sign; >>> fills with zeros and reads the int as unsigned bits.
-- An int shift uses only distance & 31: 1 << 32 is 1. Past 31, use 1L << i.
+- In Java, bit 31 is the sign: -x is ~x + 1, and Integer.MIN_VALUE has no positive.
+- In Java, >> copies the sign; >>> fills with zeros and reads the int as unsigned bits.
+- In Java, an int shift uses only distance & 31: 1 << 32 is 1. Past 31, use 1L << i.
 
 ## ideia.md
 
 ```md
 # 32 switches in an int
-- `&`, `|`, `^` and `~` act on all 32 bits at once. `^` is the **XOR** (exclusive or): 1 when the bits differ.
+- `&`, `|`, `^` and `~` act on every bit (all 32 of a Java int) at once. `^` is the **XOR** (exclusive or): 1 when the bits differ.
 - The mask picks the bit: `&` lets it through, `|` sets it, `^` flips it. Testing is `(x >> i & 1) == 1`.
-- Bit 31 is the sign. Negative is two's complement: **-x = ~x + 1**.
-- `>>` copies the sign. `>>>` fills with zeros: it reads the int as unsigned.
-- The shift distance counts only `& 31`: `1 << 32` is 1. Past 31, use `1L << i`.
+- In a Java int, bit 31 is the sign. Negative is two's complement: **-x = ~x + 1**.
+- `>>` copies the sign. In Java, `>>>` fills with zeros: it reads the int as unsigned.
+- In Java, the shift distance counts only `& 31`: `1 << 32` is 1. Past 31, use `1L << i`.
 ```
 
 ```notes
@@ -138,18 +138,18 @@ print("-(-2**31) =", -(-(2**31)))
 
 - The XOR of everything cancels the pairs and leaves the single one, with O(1) memory.
 - x & (x - 1) clears the lowest set bit; x & -x isolates it.
-- A power of 2 is x > 0 && (x & (x - 1)) == 0: the x > 0 rules out zero and MIN_VALUE.
-- In production I use Integer.bitCount; the Kernighan loop is for the interview.
+- A power of 2 is x > 0 && (x & (x - 1)) == 0: the x > 0 rules out zero (and, in Java, MIN_VALUE).
+- In production Java I use Integer.bitCount; the Kernighan loop is for the interview.
 
 ## ideia.md
 
 ```md
 # Three tricks
 - Lamp party: each guest lights or puts out the lamp with their name. Whoever arrives in a pair vanishes. That is the XOR: `a ^ a = 0`, `a ^ 0 = a`.
-- Only the single one is left, in O(1) memory. A HashSet would cost O(n).
+- Only the single one is left, in O(1) memory. A set would cost O(n).
 - `x - 1` flips the lowest set bit and the zeros below it. So `x & (x - 1)` clears that bit and `x & -x` isolates it.
 - A power of 2 has a single bit: `x > 0 && (x & (x - 1)) == 0`.
-- In production, `Integer.bitCount`: the **JVM** (Java Virtual Machine) swaps it for one **CPU** (Central Processing Unit) instruction.
+- In production Java, `Integer.bitCount`: the **JVM** (Java Virtual Machine) swaps it for one **CPU** (Central Processing Unit) instruction.
 ```
 
 ```notes
@@ -159,7 +159,7 @@ print("-(-2**31) =", -(-(2**31)))
 ```panel
 kind = "flow"
 title = "x = 176"
-caption = "x & -x would give 00010000: the isolated bit, Integer.lowestOneBit."
+caption = "x & -x would give 00010000: the isolated bit (Java: Integer.lowestOneBit)."
 steps = [
   "10110000",
   "x - 1 = 10101111",

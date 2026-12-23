@@ -13,7 +13,7 @@ desc = "Adiciona o elemento, desce na recursão e remove na volta, reaproveitand
 
 [techniques.copy-the-answer]
 name = "Resposta numa lista nova"
-desc = "Ao registrar uma resposta, guarde new ArrayList<>(atual): a lista do caminho continua mudando e termina vazia."
+desc = "Ao registrar uma resposta, guarde uma cópia (em Java, new ArrayList<>(atual)): a lista do caminho continua mudando e termina vazia."
 
 [techniques.skip-duplicates-at-level]
 name = "Pular igual no mesmo nível"
@@ -32,10 +32,10 @@ desc = "Com a entrada ordenada, if (i > ini && a[i] == a[i - 1]) continue evita 
 # Escolher, explorar, desfazer
 "Liste todas as formas de..." quase sempre é backtracking.
 É uma **DFS** (Depth-First Search, Busca em Profundidade) na árvore de decisões: cada nível decide uma coisa, e cada folha é resposta ou beco sem saída.
-É o novelo no labirinto: o fio é a lista atual, e enrolar o fio é o removeLast().
+É o novelo no labirinto: o fio é a lista atual, e enrolar o fio é desfazer (em Java, removeLast()).
 Três perguntas definem o problema: qual o **estado**, quais as **escolhas** a partir dele e **quando é resposta**.
-O laço escolhe, desce e desfaz. Subconjuntos só olham para a frente (i a partir de ini), por isso não saem {1, 2} e {2, 1}. Permutações marcam os usados num boolean[].
-Guarde a resposta copiada, new ArrayList<>(atual). Custo: O(n · 2ⁿ) ou O(n · n!), o tamanho da saída manda. A pilha extra é O(n).
+O laço escolhe, desce e desfaz. Subconjuntos só olham para a frente (i a partir de ini), por isso não saem {1, 2} e {2, 1}. Permutações marcam os usados (em Java, num boolean[]).
+Guarde a resposta copiada (em Java, new ArrayList<>(atual)). Custo: O(n · 2ⁿ) ou O(n · n!), o tamanho da saída manda. A pilha extra é O(n).
 ```
 
 ```notes

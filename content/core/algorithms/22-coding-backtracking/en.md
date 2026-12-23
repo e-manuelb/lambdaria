@@ -13,7 +13,7 @@ desc = "Add the element, go down the recursion and remove it on the way back, re
 
 [techniques.copy-the-answer]
 name = "Answer in a new list"
-desc = "When recording an answer, store new ArrayList<>(current): the path list keeps changing and ends up empty."
+desc = "When recording an answer, store a copy (in Java, new ArrayList<>(current)): the path list keeps changing and ends up empty."
 
 [techniques.skip-duplicates-at-level]
 name = "Skip equals at the same level"
@@ -32,10 +32,10 @@ desc = "With sorted input, if (i > start && a[i] == a[i - 1]) continue avoids ge
 # Choose, explore, undo
 "List all the ways to..." is almost always backtracking.
 It is a **DFS** (Depth-First Search) over the tree of decisions: each level decides one thing, and each leaf is an answer or a dead end.
-It is the yarn in the maze: the thread is the current list, and winding it up is removeLast().
+It is the yarn in the maze: the thread is the current list, and winding it up is the undo (in Java, removeLast()).
 Three questions define the problem: what is the **state**, what are the **choices** from it, and **when is it an answer**.
-The loop chooses, goes down and undoes. Subsets only look ahead (i from start), which is why {1, 2} and {2, 1} don't both come out. Permutations mark the used ones in a boolean[].
-Store the answer as a copy, new ArrayList<>(current). Cost: O(n · 2ⁿ) or O(n · n!), the output size rules. The extra stack is O(n).
+The loop chooses, goes down and undoes. Subsets only look ahead (i from start), which is why {1, 2} and {2, 1} don't both come out. Permutations mark the used ones (in Java, a boolean[]).
+Store the answer as a copy (in Java, new ArrayList<>(current)). Cost: O(n · 2ⁿ) or O(n · n!), the output size rules. The extra stack is O(n).
 ```
 
 ```notes
