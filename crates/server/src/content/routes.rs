@@ -38,7 +38,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/content/workshop/{track}", get(workshop))
 }
 
-/// The `?lang=` of every content route.
+/// The `?lang=` of every content route, and of the build profile.
 #[derive(Debug, Deserialize)]
 pub(crate) struct LangQuery {
     lang: Option<String>,
@@ -47,7 +47,7 @@ pub(crate) struct LangQuery {
 impl LangQuery {
     /// The language asked for; Portuguese when it is missing or unknown,
     /// as every master has a Portuguese lesson.
-    fn lang(&self) -> Lang {
+    pub(crate) fn lang(&self) -> Lang {
         self.lang.as_deref().and_then(lang_of).unwrap_or(Lang::Pt)
     }
 }
