@@ -76,6 +76,8 @@
 .msg b {
   margin-right: 6px;
   font-weight: 700;
+  /* A long word after it breaks, the name does not. */
+  white-space: nowrap;
 }
 .msg .n1 {
   color: var(--name-1);
@@ -183,14 +185,6 @@
   flex: 1;
   min-width: 0;
   cursor: text;
-}
-/* The title font's own λ here, not the drawn one of the other fields. */
-.chat form > div::before {
-  content: none;
-}
-.chat-lambda {
-  color: var(--teal);
-  font: 600 16px/1 var(--font-title);
 }
 .chat .lock {
   min-height: var(--touch);

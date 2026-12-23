@@ -511,7 +511,6 @@ pub fn ChatPanel(
                     <form autocomplete="off" hidden=move || !field.get().has_input()
                         on:submit=submit>
                         <div class="ui-input" on:mousedown=to_field>
-                            <span class="chat-lambda" aria-hidden="true">"λ"</span>
                             <input
                                 id="chat-in"
                                 node_ref=input
