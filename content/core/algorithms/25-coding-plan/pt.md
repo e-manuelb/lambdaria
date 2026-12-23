@@ -207,6 +207,46 @@ revisões nos dias 3 e 10
 9 = "Uma revisão em 3 dias e outra em 10."
 ```
 
+```go name=plano.go
+package main
+
+import "fmt"
+
+const (
+	minNovo    = 40 // estimativa
+	minRevisao = 15 // estimativa
+)
+
+func plano(nome string, problemas, semanas int) {
+	novos := (problemas + semanas - 1) / semanas // por semana
+	revisoes := novos * 2                        // 3 e 10 dias
+	minutos := novos*minNovo + revisoes*minRevisao
+	fmt.Printf("%-9s %d novos + %d rev = %.1f h/sem\n",
+		nome, novos, revisoes, float64(minutos)/60)
+}
+
+func main() {
+	// semanas de novos (+1 de revisao)
+	plano("nucleo", 78, 9)
+	plano("completo", 122, 14)
+	plano("leve", 78, 14)
+	dia := 0 // resolvido hoje
+	fmt.Println("revisoes nos dias", dia+3, "e", dia+10)
+}
+```
+
+```output
+nucleo    9 novos + 18 rev = 10.5 h/sem
+completo  9 novos + 18 rev = 10.5 h/sem
+leve      6 novos + 12 rev = 7.0 h/sem
+revisoes nos dias 3 e 10
+```
+
+```notes
+11 = "Arredonda para cima: 78 em 9 semanas dá 9 por semana, não 8."
+12 = "Uma revisão aos 3 dias e outra aos 10."
+```
+
 ## incidente-semana.log
 
 {{quiz:c3-incident-1}}

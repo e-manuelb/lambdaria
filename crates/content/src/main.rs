@@ -8,6 +8,7 @@
 //! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline] [--write-bias-baseline]
 //!                                [--write-copy-baseline]
 //! lambdaria-content import-check --content <dir> --quiz <dir>
+//! lambdaria-content check-ids <previous-dir> <new-dir> [--write-retired]
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
 //! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|php|c-cpp|shell]
@@ -52,7 +53,7 @@ use lambdaria_content::run::workshop::WorkshopRunner;
 use lambdaria_content::run::{self, RunnerKind, Verdict, python, rust, shell};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::varies::VariesList;
-use lambdaria_content::{atlas, bundle, cross, lesson, pair, quiz};
+use lambdaria_content::{atlas, bundle, cross, ids, lesson, pair, quiz};
 use lambdaria_shared::content::{Lang, Track};
 
 const USAGE: &str = "usage:
@@ -76,6 +77,12 @@ const USAGE: &str = "usage:
                                                  run the server import's checks on the pair, without a
                                                  database; quiz-only masters and bosses are skipped
                                                  with a warning. Exit 1 on errors
+  lambdaria-content check-ids <previous-dir> <new-dir> [--write-retired]
+                                                 compare two versions of content/ or of the quiz:
+                                                 no master, slot, question or boss id is renamed,
+                                                 reused or removed without a line in
+                                                 <new-dir>/retired-ids.txt. --write-retired first
+                                                 adds the missing lines. Exit 1 on errors
   lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
                                                  print a seeded sample of questions, PT and EN paired
   lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
@@ -156,6 +163,11 @@ enum Command {
     ImportCheck {
         content: PathBuf,
         quiz: PathBuf,
+    },
+    CheckIds {
+        previous: PathBuf,
+        new: PathBuf,
+        write_retired: bool,
     },
     Pair {
         quiz: PathBuf,
@@ -271,6 +283,14 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             Ok(Command::ImportCheck {
                 content: required(&flags, "content")?.into(),
                 quiz: required(&flags, "quiz")?.into(),
+            })
+        }
+        ["check-ids", previous, new, rest @ ..] => {
+            let flags = flags(rest, &[], &["write-retired"])?;
+            Ok(Command::CheckIds {
+                previous: previous.into(),
+                new: new.into(),
+                write_retired: flags.contains_key("write-retired"),
             })
         }
         ["pair", rest @ ..] => {
@@ -417,6 +437,11 @@ fn main() -> ExitCode {
             )
         }
         Command::ImportCheck { content, quiz } => run_import_check(&content, &quiz),
+        Command::CheckIds {
+            previous,
+            new,
+            write_retired,
+        } => run_check_ids(&previous, &new, write_retired),
         Command::Pair {
             quiz,
             island,
@@ -798,6 +823,45 @@ fn run_import_check(content: &Path, quiz: &Path) -> ExitCode {
                 "lambdaria-content {what}: import check: {} errors",
                 errors.len()
             );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `check-ids`: writes the missing retirements when asked, then compares.
+fn run_check_ids(previous: &Path, new: &Path, write_retired: bool) -> ExitCode {
+    let result = if write_retired {
+        ids::write_retired(previous, new).map(|added| {
+            println!("lambdaria-content check-ids: retired {added} ids");
+        })
+    } else {
+        Ok(())
+    };
+    // Book ch. 9 (Result): `and_then` runs the check only if the write,
+    // when there was one, succeeded.
+    match result.and_then(|()| ids::check(previous, new)) {
+        Ok(report) => {
+            for notice in &report.notices {
+                eprintln!("NOTICE {notice}");
+            }
+            for problem in &report.problems {
+                eprintln!("error: {problem}");
+            }
+            println!(
+                "lambdaria-content check-ids {} {}: {} errors, {} notices",
+                previous.display(),
+                new.display(),
+                report.problems.len(),
+                report.notices.len()
+            );
+            if report.problems.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
             ExitCode::FAILURE
         }
     }
@@ -1193,5 +1257,14 @@ mod tests {
         assert!(parse_args(&args(&[])).is_err());
         assert!(parse_args(&args(&["check"])).is_err());
         assert!(parse_args(&args(&["check", "a", "b"])).is_err());
+        assert_eq!(
+            parse_args(&args(&["check-ids", "a", "b", "--write-retired"])),
+            Ok(Command::CheckIds {
+                previous: "a".into(),
+                new: "b".into(),
+                write_retired: true,
+            })
+        );
+        assert!(parse_args(&args(&["check-ids", "a"])).is_err());
     }
 }

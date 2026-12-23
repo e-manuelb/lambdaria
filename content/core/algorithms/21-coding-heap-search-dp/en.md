@@ -179,6 +179,77 @@ for ms, route in sorted(top, reverse=True):
 19 = "`sorted` returns an ordered copy, slowest first. Iterating the list itself shows the internal heap order."
 ```
 
+```typescript name=top-slowest.ts
+class Heap<T> {
+  readonly items: T[] = [];
+  readonly before: (a: T, b: T) => boolean;
+
+  constructor(before: (a: T, b: T) => boolean) {
+    this.before = before;
+  }
+
+  push(item: T): void {
+    let i = this.items.length;
+    while (i > 0 && this.before(item, this.items[(i - 1) >> 1])) {
+      this.items[i] = this.items[(i - 1) >> 1];
+      i = (i - 1) >> 1;
+    }
+    this.items[i] = item;
+  }
+
+  pop(): T {
+    const top = this.items[0];
+    const last = this.items.pop()!;
+    if (this.items.length === 0) return top;
+    let i = 0;
+    while (2 * i + 1 < this.items.length) {
+      let child = 2 * i + 1;
+      const right = child + 1;
+      if (right < this.items.length && this.before(this.items[right], this.items[child])) child = right;
+      if (!this.before(this.items[child], last)) break;
+      this.items[i] = this.items[child];
+      i = child;
+    }
+    this.items[i] = last;
+    return top;
+  }
+}
+
+type Call = { route: string; ms: number };
+
+const stream: Call[] = [
+  { route: "/statement", ms: 120 },
+  { route: "/login", ms: 45 },
+  { route: "/pix", ms: 310 },
+  { route: "/balance", ms: 30 },
+  { route: "/boleto", ms: 210 },
+  { route: "/profile", ms: 60 },
+  { route: "/pix", ms: 95 },
+  { route: "/statement", ms: 180 },
+];
+const k = 3;
+const top = new Heap<Call>((a, b) => a.ms < b.ms);
+for (const call of stream) {
+  top.push(call);
+  if (top.items.length > k) top.pop();
+}
+const slowest: Call[] = [];
+while (top.items.length > 0) slowest.unshift(top.pop());
+for (const { route, ms } of slowest) console.log(`${route} ${ms}`);
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+1 = "JavaScript has no built-in heap. The function passed in decides who goes to the top."
+52 = "The fastest of the slow ones leaves: the top of the min-heap. (/pix is Brazil's instant payment; /boleto, a payment slip.)"
+55 = "Only `pop()` comes out in order. Printing `top.items` would show the internal array order."
+```
+
 ```go name=top_slowest.go
 package main
 
@@ -400,6 +471,72 @@ medians: 5.0 10.0 5.0 4.0
 ```notes
 11 = "Ensures everything in low is less than or equal to everything in high. The minus signs turn a min-heap into a max-heap."
 18 = "Python's `int` does not overflow, so the two tops can be added as they are. `/` always gives a float."
+```
+
+```typescript name=median.ts
+class Heap<T> {
+  readonly items: T[] = [];
+  readonly before: (a: T, b: T) => boolean;
+
+  constructor(before: (a: T, b: T) => boolean) {
+    this.before = before;
+  }
+
+  push(item: T): void {
+    let i = this.items.length;
+    while (i > 0 && this.before(item, this.items[(i - 1) >> 1])) {
+      this.items[i] = this.items[(i - 1) >> 1];
+      i = (i - 1) >> 1;
+    }
+    this.items[i] = item;
+  }
+
+  pop(): T {
+    const top = this.items[0];
+    const last = this.items.pop()!;
+    if (this.items.length === 0) return top;
+    let i = 0;
+    while (2 * i + 1 < this.items.length) {
+      let child = 2 * i + 1;
+      const right = child + 1;
+      if (right < this.items.length && this.before(this.items[right], this.items[child])) child = right;
+      if (!this.before(this.items[child], last)) break;
+      this.items[i] = this.items[child];
+      i = child;
+    }
+    this.items[i] = last;
+    return top;
+  }
+}
+
+const low = new Heap<number>((a, b) => a > b); // max-heap
+const high = new Heap<number>((a, b) => a < b); // min-heap
+
+function addNum(x: number): void {
+  low.push(x);
+  high.push(low.pop());
+  if (high.items.length > low.items.length) low.push(high.pop());
+}
+
+function findMedian(): number {
+  if (low.items.length > high.items.length) return low.items[0];
+  return (low.items[0] + high.items[0]) / 2;
+}
+
+const medians = [5, 15, 1, 3].map((x) => {
+  addNum(x);
+  return findMedian().toFixed(1);
+});
+console.log(`medians: ${medians.join(" ")}`);
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+41 = "Ensures everything in low is less than or equal to everything in high."
+47 = "`number` is a 64-bit float: adding two large tops does not wrap around to negative."
 ```
 
 ```go name=median.go
@@ -648,6 +785,39 @@ min v = 4
 ```notes
 2 = "Ceiling with integers only, and Python's `int` does not overflow on a large total."
 12 = "mid works and may be the answer: don't discard it."
+```
+
+```typescript name=bananas.ts
+const hours = (piles: number[], speed: number): number =>
+  piles.reduce((total, pile) => total + Math.ceil(pile / speed), 0);
+
+function minSpeed(piles: number[], limit: number): number {
+  let lo = 1;
+  let hi = Math.max(...piles);
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    const needed = hours(piles, mid);
+    console.log(`[${lo}, ${hi}] v=${mid}: ${needed} h`);
+    if (needed <= limit) hi = mid; // works: try smaller
+    else lo = mid + 1; // doesn't work: go up
+  }
+  return lo;
+}
+
+console.log(`min v = ${minSpeed([3, 6, 7, 11], 8)}`);
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+```
+
+```notes
+2 = "`/` gives a fraction, so round each pile up. The total stays exact: 1e5 piles of 1e9 are far below 2^53."
+11 = "mid works and may be the answer: don't discard it."
 ```
 
 ```go name=bananas.go
@@ -912,6 +1082,50 @@ optimal: 2 (3 + 3)
 20 = "Each coin is tested as the last one: that's what greedy doesn't do."
 ```
 
+```typescript name=change.ts
+function greedy(coins: number[], amount: number): number[] {
+  const used: number[] = [];
+  for (const coin of coins.toSorted((a, b) => b - a)) {
+    while (coin <= amount) {
+      amount -= coin;
+      used.push(coin);
+    }
+  }
+  return used;
+}
+
+const coins = [1, 3, 4];
+const amount = 6;
+const dp = new Array<number>(amount + 1).fill(amount + 1);
+dp[0] = 0;
+for (let v = 1; v <= amount; v++) {
+  for (const c of coins) {
+    if (c <= v) dp[v] = Math.min(dp[v], dp[v - c] + 1);
+  }
+}
+
+const used: number[] = [];
+for (let v = amount; v > 0; v -= used.at(-1)!) {
+  used.push(coins.find((c) => c <= v && dp[v - c] + 1 === dp[v])!);
+}
+
+const show = (list: number[]) => `${list.length} (${list.join(" + ")})`;
+console.log(`greedy: ${show(greedy(coins, amount))}`);
+console.log(`dp: ${dp.join(" ")}`);
+console.log(`optimal: ${show(used)}`);
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+14 = "amount + 1 is never a real answer, so it can stand for \"impossible\". A JS `number` never wraps: past `Number.MAX_SAFE_INTEGER` it loses precision."
+18 = "Each coin is tested as the last one: that's what greedy doesn't do."
+```
+
 ```go name=change.go
 package main
 
@@ -1138,6 +1352,38 @@ B: 4
 
 ```notes
 4 = "The right side is evaluated before either name changes. The two variables hold totals, not choices: to list the chosen houses, keep the dp list and walk backwards: O(n)."
+11 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
+
+```typescript name=circle.ts
+function rob(houses: number[]): number {
+  let [skipped, best] = [0, 0];
+  for (const cash of houses) {
+    [skipped, best] = [best, Math.max(best, skipped + cash)];
+  }
+  return best;
+}
+
+function robCircle(houses: number[]): number {
+  if (houses.length === 1) return houses[0];
+  return Math.max(rob(houses.slice(0, -1)), rob(houses.slice(1)));
+}
+
+const a = [2, 3, 2]; // A
+const b = [1, 2, 3, 1]; // B
+console.log(`linear: ${rob(a)}`);
+console.log(`A: ${robCircle(a)}`);
+console.log(`B: ${robCircle(b)}`);
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+4 = "The right side is built before either name changes. The two variables hold totals, not choices: to list the houses, keep the whole dp and walk backwards: O(n) memory."
 11 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```
 

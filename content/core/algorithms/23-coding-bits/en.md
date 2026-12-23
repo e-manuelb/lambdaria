@@ -130,6 +130,51 @@ print("-(-2**31) =", -(-(2**31)))
 13 = "There is no smallest int: every negative has its positive."
 ```
 
+```go name=sign.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func bin(x int32) string {
+	return fmt.Sprintf("%032b", uint32(x))
+}
+
+func main() {
+	x, one, n := int32(-8), int32(1), 31
+	fmt.Println(bin(x), "=", x)
+	fmt.Println(bin(x>>1), "=", x>>1)
+	logical := uint32(x) >> 1
+	fmt.Println(bin(int32(logical)), "=", logical)
+	fmt.Println("1<<31 =", one<<n)
+	fmt.Println("1<<32 =", one<<(n+1))
+	fmt.Println("int64 1<<32 =", int64(1)<<(n+1))
+	smallest := int32(math.MinInt32)
+	fmt.Println("-MIN =", -smallest)
+	fmt.Println("^5 =", ^5, "and 7&^2 =", 7&^2)
+}
+```
+
+```output
+11111111111111111111111111111000 = -8
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1<<31 = -2147483648
+1<<32 = 0
+int64 1<<32 = 4294967296
+-MIN = -2147483648
+^5 = -6 and 7&^2 = 5
+```
+
+```notes
+15 = "On a signed type, from `int8` to `int64`, `>>` copies the sign. Go has no `>>>`."
+16 = "On an unsigned type, from `uint8` to `uint64`, `>>` fills with zeros: convert, then shift."
+19 = "Go does not mask the distance: 32 or more on an `int32` leaves no bit."
+23 = "Unary `^` flips every bit, the `~` of the text above; `x &^ m` clears the bits of `m`. In Go, `x&1 == 0` is `(x&1) == 0`."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -249,6 +294,52 @@ ones: 3
 6 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
 10 = "`x > 0` rules out zero and every negative."
 19 = "`int.bit_count()` (Python 3.10+) replaces the Kernighan loop in production."
+```
+
+```go name=bits.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/bits"
+)
+
+func single(nums ...int) (r int) {
+	for _, x := range nums {
+		r ^= x // pairs vanish
+	}
+	return r
+}
+
+func pow2(x int) bool {
+	return x > 0 && x&(x-1) == 0
+}
+
+func main() {
+	fmt.Println("single(4,1,2,1,2) =", single(4, 1, 2, 1, 2))
+	x := 0b1011_0000 // 176
+	fmt.Printf("x         = %b\n", x)
+	fmt.Printf("x & (x-1) = %b\n", x&(x-1))
+	fmt.Printf("x & -x    = %b\n", x&-x)
+	fmt.Println("pow2:", pow2(64), pow2(96), pow2(math.MinInt))
+	fmt.Println("ones:", bits.OnesCount(uint(x)))
+}
+```
+
+```output
+single(4,1,2,1,2) = 4
+x         = 10110000
+x & (x-1) = 10100000
+x & -x    = 10000
+pow2: true false false
+ones: 3
+```
+
+```notes
+11 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
+17 = "`x > 0` rules out zero and every negative, including `math.MinInt`."
+27 = "`math/bits` replaces the Kernighan loop in production. It takes unsigned values."
 ```
 
 ## armadilha.java
@@ -415,6 +506,90 @@ True
 
 {{quiz:c3-incident-2}}
 
+# Bits at Go's border {track=go}
+
+- A byte is a uint8, 0 to 255; int8(b) reads the same bits with a sign.
+- hex.EncodeToString writes two digits per byte.
+- Flags: int only at the border (database, token, protocol); in the domain, a named type with 1 << iota.
+- % keeps the sign of h, so h % n can be negative; with n a power of 2, h & (n - 1) never is.
+
+## ideia.md
+
+```md
+# Bytes, flags and remainders
+- `byte` is another name for `uint8`: there is no negative byte until you convert it.
+- A field that can be negative arrives as two's complement: convert to `int8`, `int16` and so on when reading it.
+- `const` with `iota` numbers the lines, so `1 << iota` gives each flag its own bit.
+- Go's `%` truncates toward zero, so `-7 % 4` is -3.
+```
+
+```panel
+kind = "table"
+title = "Instead of / Use"
+header = ["Instead of", "Use"]
+rows = [
+  ["Kernighan loop", "`bits.OnesCount`"],
+  ["loose int constants", "a named type with `1 << iota`"],
+  ["shifting each byte by hand", "`encoding/binary`"],
+]
+```
+
+## boundary.go
+
+```go
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+)
+
+type Permission uint8
+
+const (
+	Read Permission = 1 << iota
+	Write
+	Delete
+	Admin
+)
+
+func main() {
+	b := byte(0xF0)
+	fmt.Println(b, "and", int8(b))
+	fmt.Println(hex.EncodeToString([]byte{0xAB, 0x0A}))
+
+	fromDB := Permission(0b0011)
+	fmt.Println(fromDB&Write != 0, fromDB&Admin != 0)
+	fmt.Println(fromDB | Admin)
+
+	h := -1873622913
+	fmt.Println(h%100, h&15, h%16)
+}
+```
+
+```output
+240 and -16
+ab0a
+true false
+11
+-13 15 -1
+```
+
+```notes
+19 = "Same eight bits, two readings."
+11 = "Each line shifts one place more: 1, 2, 4, 8."
+23 = "A flag is on when the `&` with it is not zero."
+27 = "`%` keeps the sign of `h`; the `&` with a power of 2 minus one does not."
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-3}}
+
+## incidente-assinatura.log
+
+{{quiz:c3-incident-3}}
+
 # Going deeper: what the interviewer digs into
 
 - Triples don't cancel in XOR: I count each bit position and take % 3.
@@ -510,6 +685,62 @@ print(two_singles([-6, 9, 4, 4]))
 4 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
 7 = "Bit 31 is not a sign in a Python int: without this, -4 would come out as 4294967292. The loop assumes values that fit in 32 signed bits."
 14 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
+```
+
+```go name=variations.go
+package main
+
+import (
+	"fmt"
+	"math/bits"
+)
+
+func singleAmongTriples(nums ...int) (r int) {
+	for i := range bits.UintSize {
+		sum := 0
+		for _, x := range nums {
+			sum += x >> i & 1
+		}
+		if sum%3 == 1 {
+			r |= 1 << i
+		}
+	}
+	return r
+}
+
+func twoSingles(nums ...int) (a, b int) {
+	diff := 0
+	for _, x := range nums {
+		diff ^= x
+	}
+	bit := diff & -diff
+	for _, x := range nums {
+		if x&bit == 0 {
+			a ^= x
+		} else {
+			b ^= x
+		}
+	}
+	return a, b
+}
+
+func main() {
+	fmt.Println(singleAmongTriples(2, 2, 3, 2))
+	fmt.Println(singleAmongTriples(-4, -4, -4, 7))
+	fmt.Println(twoSingles(1, 2, 1, 3, 2, 5))
+}
+```
+
+```output
+3
+7
+5 3
+```
+
+```notes
+12 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
+15 = "`int` has `bits.UintSize` bits and the top one is the sign, so negatives come out right."
+26 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
 ```
 
 ## armadilha.java

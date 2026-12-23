@@ -110,6 +110,28 @@ renamed one would orphan that progress, so ids are never renamed or reused
 one; do not edit an existing id into another. The `NN-` prefix of a master
 folder is only its order and may change; `id` in `meta.toml` may not.
 
+`lambdaria-content check-ids <previous-dir> <new-dir>` enforces this on every
+pull request, for `content/` and for the quiz tree. It reads the ids in the
+`meta.toml` files of both versions and fails when:
+
+- an id is gone without being retired (removed or renamed);
+- a retired id is in the tree (reused);
+- a line of the ledger was removed (it only grows);
+- a question changed `type`, or a slot turned from trap into incident or back.
+
+A question that moved to another chapter of its master is only a notice: the
+chapter is not part of the stored key.
+
+The ledger is `retired-ids.txt` at the root of each tree: one id per line,
+sorted, `#` comments allowed, ids only. The key says where the id is unique:
+`master:<id>`, `boss:<id>`, `slot:<master>/<slot>`,
+`question:<master>/<id>`, `boss-question:<boss>/<id>`. `--write-retired`
+adds the lines that are missing, for a deliberate removal.
+
+The check does not notice an id that keeps its type while its text becomes
+another item, a reordering of options, or the ids of techniques, attacks,
+islands, workshop exercises and project incidents.
+
 **Changing the view builder.** Any change to the view shape or to the code
 that builds the views (`crates/content/src/view.rs`) must bump
 `BUNDLE_FORMAT_VERSION`, so the next import writes the views again instead
