@@ -172,6 +172,11 @@ track = "js-ts"
 name = "mini_proxy.ts"
 command = "node mini_proxy.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mini_proxy.kt"
+command = "kotlinc mini_proxy.kt -include-runtime -d mini_proxy.jar && java -jar mini_proxy.jar"
+
 [[chapters.files]]
 name = "incidente-relatorio.log"
 role = "incident"
@@ -211,6 +216,11 @@ command = "go run balanceador.go"
 track = "js-ts"
 name = "balanceador.ts"
 command = "node balanceador.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "balanceador.kt"
+command = "kotlinc balanceador.kt -include-runtime -d balanceador.jar && java -jar balanceador.jar"
 
 [[chapters.files]]
 name = "upstream.conf"
@@ -272,3 +282,8 @@ command = "go run hash_anel.go"
 track = "js-ts"
 name = "hash_anel.ts"
 command = "node hash_anel.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "hash_anel.kt"
+command = "kotlinc hash_anel.kt -include-runtime -d hash_anel.jar && java -jar hash_anel.jar"

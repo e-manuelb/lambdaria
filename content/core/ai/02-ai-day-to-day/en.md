@@ -352,6 +352,42 @@ cents: rounding necessary
 29 = "Combined with the trap's swallowed error, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
 ```
 
+```kotlin name=discount.kt
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+fun main() {
+    println("double: ${BigDecimal(0.1)}")
+    println("String: ${"0.10".toBigDecimal()}")
+    println("toBigDecimal: ${0.1.toBigDecimal()}")
+
+    val amount = "19.99".toBigDecimal()
+    val raw = amount - amount * "0.10".toBigDecimal()
+    println("raw: $raw")
+    val even = raw.setScale(2, RoundingMode.HALF_EVEN)
+    println("HALF_EVEN: $even")
+    try {
+        raw.setScale(2)
+    } catch (e: ArithmeticException) {
+        println("setScale(2): ${e.message}")
+    }
+}
+```
+
+```output
+double: 0.1000000000000000055511151231257827021181583404541015625
+String: 0.10
+toBigDecimal: 0.1
+raw: 17.9910
+HALF_EVEN: 17.99
+setScale(2): Rounding necessary
+```
+
+```notes
+7 = "On a `Double`, `toBigDecimal()` goes through its text and gives 0.1. `BigDecimal(0.1)` keeps the binary error."
+15 = "Combined with the trap's catch, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -630,6 +666,45 @@ kg=0 capital=false: 0 -> 15
 ```notes
 9 = "The clean version changed kg=0: it used to return 0, now it charges the base."
 20 = "A characterization test doesn't say what is right: it says what changed."
+```
+
+```kotlin name=characterization.kt
+// version in production, no tests
+fun legacy(kg: Int, capital: Boolean): Int =
+    if (kg <= 0) 0 else (if (capital) 10 else 15) + 2 * kg
+
+// "clean" version the assistant returned
+fun cleaned(kg: Int, capital: Boolean): Int {
+    val base = if (capital) 10 else 15
+    return base + 2 * maxOf(kg, 0)
+}
+
+// characterization test: pins down what exists
+fun main() {
+    val cases = listOf(0, 1, 5)
+        .flatMap { listOf(it to true, it to false) }
+    val changed = cases.filter { (kg, capital) ->
+        legacy(kg, capital) != cleaned(kg, capital)
+    }
+    for ((kg, capital) in changed) {
+        val before = legacy(kg, capital)
+        val after = cleaned(kg, capital)
+        println("kg=$kg capital=$capital: $before -> $after")
+    }
+    println("${changed.size} of ${cases.size} cases changed: " +
+        "do not approve")
+}
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 of 6 cases changed: do not approve
+```
+
+```notes
+8 = "The clean version changed kg=0: it used to return 0, now it charges the base."
+15 = "A characterization test doesn't say what is right: it says what changed."
 ```
 
 ## incidente-pr.txt

@@ -935,6 +935,86 @@ proxy.close();
 42 = "Refused or went down: 502. A `request` failure arrives in the `error` event, and `code` says why."
 ```
 
+```kotlin name=mini_proxy.kt
+import com.sun.net.httpserver.*
+import java.net.*
+import java.net.http.*
+import java.net.http.HttpResponse.BodyHandlers
+import java.time.Duration
+
+val http: HttpClient = HttpClient.newHttpClient()
+
+fun serve(handler: HttpExchange.() -> Unit): HttpServer =
+    HttpServer.create(
+        InetSocketAddress("127.0.0.1", 0), 0,
+    ).apply {
+        createContext("/") { it.handler() }
+        start()
+    }
+
+fun HttpExchange.reply(status: Int, text: String) {
+    val bytes = text.toByteArray()
+    sendResponseHeaders(status, bytes.size.toLong())
+    responseBody.write(bytes)
+    close()
+}
+
+fun HttpServer.url(path: String): URI =
+    URI.create("http://127.0.0.1:${address.port}$path")
+
+fun send(request: HttpRequest): HttpResponse<String> =
+    http.send(request, BodyHandlers.ofString())
+
+fun main() {
+    val app = serve {
+        val ip = requestHeaders.getFirst("X-Forwarded-For")
+        val proto = requestHeaders.getFirst("X-Forwarded-Proto")
+        if (requestURI.path == "/slow") Thread.sleep(3000)
+        reply(200, "app saw IP=$ip proto=$proto")
+    }
+    val proxy = serve {
+        val target = app.url(requestURI.toString())
+        val request = HttpRequest.newBuilder(target)
+            .timeout(Duration.ofSeconds(1))
+            .header("X-Forwarded-For", "200.150.10.7")
+            .header("X-Forwarded-Proto", "https")
+            .build()
+        try {
+            val response = send(request)
+            reply(response.statusCode(), response.body())
+        } catch (e: HttpTimeoutException) {
+            reply(504, "Gateway Timeout")
+        } catch (e: Exception) {
+            val kind = e.javaClass.simpleName
+            reply(502, "Bad Gateway: $kind")
+        }
+    }
+    fun call(path: String) {
+        val uri = proxy.url(path)
+        val r = send(HttpRequest.newBuilder(uri).build())
+        println("$path → ${r.statusCode()} | ${r.body()}")
+    }
+    call("/orders")
+    call("/slow")
+    app.stop(0) // deploy, OOM, crash
+    call("/orders")
+    proxy.stop(0)
+}
+```
+
+```output
+/orders → 200 | app saw IP=200.150.10.7 proto=https
+/slow → 504 | Gateway Timeout
+/orders → 502 | Bad Gateway: ConnectException
+```
+
+```notes
+40 = "proxy_read_timeout's role: 1 s without the response headers and it gives up."
+48 = "Waited and gave up: 504. The app keeps sleeping its 3 s."
+51 = "Refused or went down: 502."
+61 = "Deploy, OOM, crash: nobody listens, and the refusal becomes 502."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -1212,6 +1292,47 @@ fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
 11 = "Round robin: each one's turn, without looking at the load."
 17 = "Least connections: switches to whoever has the fewest requests in progress."
 23 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
+```
+
+```kotlin name=load_balancer.kt
+// ticks to serve: app-3 is 5x slower
+val duration = intArrayOf(1, 1, 5)
+
+fun run(name: String, fewer: Boolean) {
+    val freeAt = IntArray(3)
+    val worst = IntArray(3)
+    val ends = List(3) { mutableListOf<Int>() }
+    for (t in 0 until 60) { // 1 request per tick
+        fun active(i: Int) = ends[i].count { it > t }
+        val turn = t % 3    // each one's turn
+        val target =
+            if (!fewer) turn
+            else (listOf(turn) + (0..2)).minBy(::active)
+        val end = maxOf(t, freeAt[target]) + duration[target]
+        freeAt[target] = end
+        ends[target] += end
+        worst[target] = maxOf(worst[target], end - t)
+    }
+    val count = ends.map { it.size }
+    println("$name  requests $count  " +
+        "worst wait ${worst.toList()} ticks")
+}
+
+fun main() {
+    run("round robin      ", fewer = false)
+    run("fewer connections", fewer = true)
+}
+```
+
+```output
+round robin        requests [20, 20, 20]  worst wait [1, 1, 43] ticks
+fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
+```
+
+```notes
+10 = "Round robin: each one's turn, without looking at the load."
+13 = "Least connections: switches to whoever has the fewest requests in progress."
+17 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
 ```
 
 ## upstream.conf
@@ -1597,6 +1718,51 @@ ring: 26% moved
 5 = "A hash with a random seed would make two instances disagree. SHA-1 (Secure Hash Algorithm) gives the same number everywhere."
 30 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
 38 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
+```
+
+```kotlin name=hash_ring.kt
+import java.util.TreeMap
+
+fun hash(key: String): Long {
+    var h = 0xcbf29ce484222325uL // FNV-1a
+    for (c in key)
+        h = (h xor c.code.toULong()) * 0x100000001b3uL
+    h = h xor (h shr 33) // mix the bits
+    h *= 0xff51afd7ed558ccduL
+    return (h xor (h shr 33)).toLong()
+}
+
+fun ring(servers: Int) = TreeMap<Long, Int>().apply {
+    for (s in 0 until servers)
+        repeat(100) { put(hash("srv$s#$it"), s) } // virtual
+}
+
+fun TreeMap<Long, Int>.owner(key: String): Int =
+    (ceilingEntry(hash(key)) ?: firstEntry()) // close the ring
+        .value
+
+fun main() {
+    val with3 = ring(3)
+    val with4 = ring(4)
+    val keys = List(10_000) { "tenant-$it" }
+    val simple = keys.count { hash(it).mod(3) != hash(it).mod(4) }
+    val consistent = keys.count {
+        with3.owner(it) != with4.owner(it)
+    }
+    println("hash % N: ${simple / 100}% of the keys moved")
+    println("ring: ${consistent / 100}% moved")
+}
+```
+
+```output
+hash % N: 74% of the keys moved
+ring: 24% moved
+```
+
+```notes
+14 = "This ring is the ketama of Nginx's `hash $tenant consistent`. Envoy's Maglev spreads more evenly."
+25 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
+26 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
 ```
 
 ```panel
