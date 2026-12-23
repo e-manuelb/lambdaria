@@ -30,7 +30,7 @@ use crate::lesson::{
 use crate::quiz::{
     Boss, Question, QuestionKind, QuestionText, QuizMaster, QuizTree, TrackText, checked_tracks,
 };
-use measure::{Lines, Tokenizer, code_similarity, hash_comments, program_tokens, words};
+use measure::{CODE_PERCENT, Lines, code_similarity, program_tokens, tokenize, words};
 
 /// Where the baseline lives, relative to the `lambdaria-quiz` root.
 pub const COPY_BASELINE: &str = "checks/copy-baseline.toml";
@@ -132,7 +132,7 @@ impl Corpus {
                         self.text(path, first + offset, text);
                     }
                 } else {
-                    self.add_program(path, first, &block.code, hash_comments(&block.lang));
+                    self.add_program(path, first, &block.code, &block.lang);
                 }
                 for text in block.output.iter().flat_map(|output| output.lines()) {
                     self.text(path, block.line, text);
@@ -148,11 +148,9 @@ impl Corpus {
         }
     }
 
-    fn add_program(&mut self, path: &Path, first: usize, code: &str, hash: bool) {
+    fn add_program(&mut self, path: &Path, first: usize, code: &str, lang: &str) {
         let (mut tokens, mut places) = (Vec::new(), Vec::new());
-        let mut tokenizer = Tokenizer::new(hash);
-        for (offset, line) in code.lines().enumerate() {
-            let (found, comments) = tokenizer.line(line);
+        for (offset, (found, comments)) in tokenize(code, lang).into_iter().enumerate() {
             let place = Place {
                 path: path.to_path_buf(),
                 line: first + offset,
@@ -228,9 +226,8 @@ struct Pass<'a> {
 
 impl Pass<'_> {
     fn compare(&self, item: &Item, findings: &mut Findings) {
-        let hash = hash_comments(item.code_lang);
         if let Some(code) = &item.code {
-            let tokens = program_tokens(code, hash);
+            let tokens = program_tokens(code, item.code_lang);
             for (program, places) in &self.corpus.programs {
                 if let Some((percent, end)) = code_similarity(&tokens, program) {
                     // `end` is the last token of the match; its start is
@@ -250,20 +247,45 @@ impl Pass<'_> {
                 vec![text]
             };
             for part in parts {
-                if let Some((percent, line)) = self.corpus.lines.copied(&words(part)) {
+                if let Some((percent, line)) =
+                    self.corpus.lines.copied(&words(part), field != "log")
+                {
                     let place = &self.corpus.places[line];
                     self.record(item, Kind::Text, field, percent, place, findings);
                 }
             }
-            // A whole lesson program quoted in the prompt or in an option.
-            // The arguments are swapped on purpose: how much of the program
-            // is inside the field, not how much of the field is program.
-            if field == "q" || field.starts_with("option-") {
-                let tokens = program_tokens(text, hash);
-                for (program, places) in &self.corpus.programs {
-                    if let Some((percent, _)) = code_similarity(program, &tokens) {
-                        self.record(item, Kind::Code, field, percent, &places[0], findings);
-                    }
+            // A whole lesson program quoted in a prompt (`q`, or a boss
+            // attack's `text`) or in an option.
+            if field == "q" || field == "text" || field.starts_with("option-") {
+                self.compare_quoted(item, field, text, findings);
+            }
+        }
+    }
+
+    fn compare_quoted(&self, item: &Item, field: &str, text: &str, findings: &mut Findings) {
+        // Markdown: a fence line is not code, and a backtick around code must
+        // not be read as the start of a string. Some languages do use
+        // backticks, so both readings are compared and the higher one stays.
+        let unfenced: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("```"))
+            .collect();
+        let unfenced = unfenced.join("\n");
+        let mut readings = vec![unfenced.replace('`', " ")];
+        if unfenced.contains('`') {
+            readings.push(unfenced);
+        }
+        for reading in readings {
+            let tokens = program_tokens(&reading, item.code_lang);
+            for (program, places) in &self.corpus.programs {
+                // The arguments are swapped on purpose: how much of the
+                // program is inside the field, not the other way round.
+                // A text this much shorter than a program cannot hold it;
+                // most fields are, so this saves most of the work.
+                if tokens.len() * 100 >= CODE_PERCENT * program.len()
+                    && let Some((percent, _)) = code_similarity(program, &tokens)
+                {
+                    self.record(item, Kind::Code, field, percent, &places[0], findings);
                 }
             }
         }

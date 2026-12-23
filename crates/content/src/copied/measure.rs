@@ -2,7 +2,7 @@
 //! trees: how close a piece of code is to a lesson program, and how long a
 //! run of words a text shares with a lesson line.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Code shorter than this, in tokens, looks like any other code: a loop
 /// header or a single call proves no copy.
@@ -95,69 +95,108 @@ pub fn hash_comments(lang: &str) -> bool {
     )
 }
 
-/// Reads a program line by line into tokens, remembering a block comment or a
-/// multi-line string that is still open at the end of a line.
+/// The tokens of one line, and the text of each comment in it.
+// Book ch. 10 (lifetimes): the comments are slices of the program, so they
+// live as long as it does; nothing is copied.
+pub type Line<'a> = (Vec<String>, Vec<&'a str>);
+
+/// A comment or multi-line string that is still open.
+#[derive(Clone, Copy)]
+struct Open {
+    close: &'static str,
+    /// Its text is a comment, not part of the program.
+    comment: bool,
+    /// Line and byte where it opened.
+    at: (usize, usize),
+}
+
+/// Reads a program line by line into tokens.
 ///
 /// Renamed copies are the common case, so bare names become `ID`, numbers
 /// `N` and strings `S`. A name after a `.` (a method or a field) is kept:
 /// it is part of what the code does.
-pub struct Tokenizer {
-    hash: bool,
-    /// What closes the comment or string that is open, if one is.
+struct Tokenizer<'l> {
+    lang: &'l str,
     // Book ch. 6 (`Option`): `None` means the next line starts as plain code.
-    open: Option<&'static str>,
+    open: Option<Open>,
+    /// Openings that never closed, so were not openings at all.
+    ignored: HashSet<(usize, usize)>,
 }
 
-impl Tokenizer {
-    /// A tokenizer for a language that comments with `#` (`hash`) or with
-    /// `//` and `/* */`.
-    pub fn new(hash: bool) -> Self {
-        Tokenizer { hash, open: None }
-    }
-
-    /// The tokens of one line, and the text of each comment in it.
-    // Book ch. 10 (lifetimes): the comments are slices of `line`, so they
-    // live as long as it does; nothing is copied.
-    pub fn line<'a>(&mut self, line: &'a str) -> (Vec<String>, Vec<&'a str>) {
-        let marker = if self.hash { "#" } else { "//" };
+impl Tokenizer<'_> {
+    fn line<'a>(&mut self, number: usize, line: &'a str) -> Line<'a> {
+        let hash = hash_comments(self.lang);
+        let python = matches!(self.lang, "python" | "py");
+        let marker = if hash { "#" } else { "//" };
         let mut tokens: Vec<String> = Vec::new();
         let mut comments = Vec::new();
         // Book ch. 8 (strings): a `&str` can only be cut at character
         // borders, so the scan moves `rest` forward by whole characters.
         let mut rest = line.trim_start();
         while let Some(first) = rest.chars().next() {
-            if let Some(close) = self.open {
-                let end = closing(rest, close);
-                if close == "*/" {
-                    // A leading `*` only decorates a `/** */` block.
-                    let comment = &rest[..end.unwrap_or(rest.len())];
-                    comments.push(comment.trim().trim_start_matches('*').trim());
+            if let Some(open) = self.open {
+                let end = closing(rest, open.close);
+                if open.comment {
+                    comments.push(comment_text(&rest[..end.unwrap_or(rest.len())]));
                 }
                 let Some(end) = end else { break };
                 self.open = None;
-                rest = rest[end + close.len()..].trim_start();
+                rest = rest[end + open.close.len()..].trim_start();
                 continue;
             }
             if let Some(comment) = rest.strip_prefix(marker) {
                 comments.push(comment.trim());
                 break;
             }
+            let at = (number, line.len() - rest.len());
+            let may_open = !self.ignored.contains(&at);
+            // A Python string that starts a line is a docstring.
+            let docstring = python && tokens.is_empty();
+            let quoted = if docstring {
+                rest.strip_prefix(['r', 'R']).unwrap_or(rest)
+            } else {
+                rest
+            };
+            let triple = ["\"\"\"", "'''"]
+                .into_iter()
+                .find(|close| (python || !hash) && quoted.starts_with(close))
+                .filter(|_| may_open);
             // Strings are read first, so a `/*` inside one opens nothing.
-            let length = if !self.hash && rest.starts_with("/*") {
-                self.open = Some("*/");
+            // `[/*]` is a set of characters in a regular expression.
+            let length = if may_open
+                && !hash
+                && rest.starts_with("/*")
+                && !(rest.starts_with("/*]") && tokens.last().is_some_and(|last| last == "["))
+            {
+                self.open = Some(Open {
+                    close: "*/",
+                    comment: true,
+                    at,
+                });
                 2
-            } else if !self.hash && rest.starts_with("\"\"\"") {
-                tokens.push("S".to_string());
-                self.open = Some("\"\"\"");
-                3
+            } else if let Some(close) = triple {
+                if !docstring {
+                    tokens.push("S".to_string());
+                }
+                self.open = Some(Open {
+                    close,
+                    comment: docstring,
+                    at,
+                });
+                rest.len() - quoted.len() + close.len()
             } else if matches!(first, '"' | '\'' | '`')
-                && let Some(length) = string_length(rest, first)
+                // A Go raw string has no escapes: `C:\` is closed.
+                && let Some(length) = string_length(rest, first, self.lang != "go" || first != '`')
             {
                 tokens.push("S".to_string());
                 length
-            } else if first == '`' && !self.hash {
+            } else if first == '`' && !hash && may_open {
                 tokens.push("S".to_string());
-                self.open = Some("`");
+                self.open = Some(Open {
+                    close: "`",
+                    comment: false,
+                    at,
+                });
                 1
             } else if first == '\\' {
                 // Outside a string this is a regular expression, where the
@@ -192,11 +231,42 @@ impl Tokenizer {
     }
 }
 
+/// A comment's words, without the decoration of a `/** */` block.
+fn comment_text(text: &str) -> &str {
+    text.trim().trim_start_matches('*').trim()
+}
+
+/// Every line of a program written in `lang`. A comment or string that is
+/// still open at the end was a mistake of this simple reader (a regular
+/// expression, a raw string), so the program is read again without it:
+/// losing real code would let a copy pass.
+// Book ch. 8 (hash sets): the openings to ignore are only asked "is it in?".
+pub fn tokenize<'a>(code: &'a str, lang: &str) -> Vec<Line<'a>> {
+    let mut ignored = HashSet::new();
+    loop {
+        let mut tokenizer = Tokenizer {
+            lang,
+            open: None,
+            ignored,
+        };
+        let lines = code
+            .lines()
+            .enumerate()
+            .map(|(number, line)| tokenizer.line(number, line))
+            .collect();
+        let Some(open) = tokenizer.open else {
+            return lines;
+        };
+        ignored = tokenizer.ignored;
+        ignored.insert(open.at);
+    }
+}
+
 /// The tokens of a whole piece of code, comments dropped.
-pub fn program_tokens(code: &str, hash: bool) -> Vec<String> {
-    let mut tokenizer = Tokenizer::new(hash);
-    code.lines()
-        .flat_map(|line| tokenizer.line(line).0)
+pub fn program_tokens(code: &str, lang: &str) -> Vec<String> {
+    tokenize(code, lang)
+        .into_iter()
+        .flat_map(|line| line.0)
         .collect()
 }
 
@@ -204,7 +274,7 @@ pub fn program_tokens(code: &str, hash: bool) -> Vec<String> {
 fn closing(text: &str, close: &str) -> Option<usize> {
     text.match_indices(close)
         .map(|(index, _)| index)
-        .find(|&index| close == "*/" || !text[..index].ends_with('\\'))
+        .find(|&index| close == "*/" || close == "`" || !text[..index].ends_with('\\'))
 }
 
 /// The bytes of the run of characters at the start of `text` that pass.
@@ -216,12 +286,12 @@ fn run_length(text: &str, keep: impl Fn(char) -> bool) -> usize {
 
 /// The bytes of the string literal that opens `text`; `None` when the line
 /// never closes it (a Rust lifetime, say).
-fn string_length(text: &str, quote: char) -> Option<usize> {
+fn string_length(text: &str, quote: char, escapes: bool) -> Option<usize> {
     let mut escaped = false;
     for (index, c) in text.char_indices().skip(1) {
         if escaped {
             escaped = false;
-        } else if c == '\\' {
+        } else if c == '\\' && escapes {
             escaped = true;
         } else if c == quote {
             return Some(index + c.len_utf8());
@@ -314,8 +384,9 @@ impl Lines {
     }
 
     /// Whether `field` is copied from one of the lines: the share of its
-    /// words in the longest shared run, in percent, and that line.
-    pub fn copied(&self, field: &[String]) -> Option<(usize, usize)> {
+    /// words in the longest shared run, in percent, and that line. With
+    /// `short` off, only a run of `TEXT_RUN` words counts.
+    pub fn copied(&self, field: &[String], short: bool) -> Option<(usize, usize)> {
         let mut longest: Option<(usize, usize)> = None;
         for (at, run) in field.windows(SHORT_RUN).enumerate() {
             // Book ch. 8 (hash maps): a map keyed by `Vec<String>` can be
@@ -333,7 +404,7 @@ impl Lines {
         }
         let (length, line) = longest?;
         let percent = length * 100 / field.len();
-        (length >= TEXT_RUN || percent >= SHORT_PERCENT).then_some((percent, line))
+        (length >= TEXT_RUN || (short && percent >= SHORT_PERCENT)).then_some((percent, line))
     }
 }
 
@@ -346,22 +417,22 @@ mod tests {
     #[test]
     fn renaming_keeps_the_tokens_and_methods_stay() {
         assert_eq!(
-            tokens("total += box.weigh(\"a\", 3); // sum", false),
-            tokens("sum += crate.weigh(\"b\", 40)", false),
+            tokens("total += box.weigh(\"a\", 3); // sum", "java"),
+            tokens("sum += crate.weigh(\"b\", 40)", "java"),
         );
-        assert_ne!(tokens("a.push(1)", false), tokens("a.pop(1)", false));
-        assert_eq!(Tokenizer::new(true).line("x = 7 // 2  # half").1, ["half"]);
+        assert_ne!(tokens("a.push(1)", "java"), tokens("a.pop(1)", "java"));
+        assert_eq!(tokenize("x = 7 // 2  # half", "python")[0].1, ["half"]);
     }
 
     #[test]
     fn block_comments_are_dropped_across_lines() {
-        let plain = tokens("int a = 1;\nint b = a + 2;", false);
+        let plain = tokens("int a = 1;\nint b = a + 2;", "java");
         let padded =
             "/** Adds.\n * Two numbers.\n */\nint /* one */ a = 1; /*\nmore */\nint b = a + 2;";
-        assert_eq!(tokens(padded, false), plain);
-        let mut tokenizer = Tokenizer::new(false);
-        assert_eq!(tokenizer.line("/** Adds.").1, ["Adds."]);
-        assert_eq!(tokenizer.line(" * Two numbers. */ x").1, ["Two numbers."]);
+        assert_eq!(tokens(padded, "java"), plain);
+        let lines = tokenize("/** Adds.\n * Two numbers. */ x", "java");
+        assert_eq!(lines[0].1, ["Adds."]);
+        assert_eq!(lines[1].1, ["Two numbers."]);
     }
 
     #[test]
@@ -372,7 +443,7 @@ mod tests {
             "a = \"\"\"\n/* text\n\"\"\";\nb = 2;",
             "a = /\\/*$/;\nb = 2;",
         ] {
-            let found = tokens(code, false);
+            let found = tokens(code, "js");
             assert!(
                 found.ends_with(&["ID".into(), "=".into(), "N".into()]),
                 "{found:?}"
@@ -381,8 +452,37 @@ mod tests {
     }
 
     #[test]
+    fn code_is_not_lost_after_what_only_looks_like_an_opening() {
+        let last: Vec<String> = ["ID", "=", "N"].map(String::from).to_vec();
+        for (lang, code) in [
+            ("js", "a = /[/*]/;\nb = 2;\n/* real */"),
+            ("js", "a = x.split(/a[/*]b/);\nb = 2;"),
+            ("rust", "let a = r#\"\n \" /* \n\"#;\nb = 2;"),
+            ("csharp", "a = @\"\n/* text\n\";\nb = 2;"),
+            ("go", "a = `C:\\`\nb = 2;"),
+            ("go", "a = `C:\\`\nc = 3;\nd = `x`\nb = 2;"),
+            ("js", "a = `x ${ `y` } /*`;\nb = 2;"),
+        ] {
+            let found = tokens(code, lang);
+            assert!(found.ends_with(&last), "{lang}: {code} -> {found:?}");
+        }
+    }
+
+    #[test]
+    fn python_docstrings_are_comments() {
+        let plain = tokens("def f(a):\n    return a", "python");
+        let padded = "\"\"\"Module.\nMore words.\n\"\"\"\ndef f(a):\n    '''One line.'''\n    r\"\"\"Raw\n    text\"\"\"\n    return a";
+        assert_eq!(tokens(padded, "python"), plain);
+        let lines = tokenize("\"\"\"Module.\nMore words.\"\"\"", "python");
+        assert_eq!(lines[0].1, ["Module."]);
+        assert_eq!(lines[1].1, ["More words."]);
+        // A string that is a value stays a string.
+        assert_eq!(tokens("x = \"\"\"a\nb\"\"\"", "python"), ["ID", "=", "S"]);
+    }
+
+    #[test]
     fn an_unclosed_quote_is_a_token_of_its_own() {
-        assert_eq!(tokens("&'a str", false), ["&", "'", "ID", "ID"]);
+        assert_eq!(tokens("&'a str", "rust"), ["&", "'", "ID", "ID"]);
     }
 
     #[test]
@@ -396,19 +496,25 @@ mod tests {
             lines
                 .copied(&words(
                     "Now the story: a heron waits very still until the small fish swims away, and the rest of this text is new and long enough."
-                ))
+                ), true)
                 .is_some()
         );
         // Six words that are the whole text.
         assert_eq!(
-            lines.copied(&words("A heron waits very still until.")),
+            lines.copied(&words("A heron waits very still until."), true),
             Some((100, 0))
         );
         // Six words inside a long text of one's own.
         assert_eq!(
-            lines.copied(&words(
-                "I saw that a heron waits very still until night falls on the lake"
-            )),
+            lines.copied(
+                &words("I saw that a heron waits very still until night falls on the lake"),
+                true
+            ),
+            None
+        );
+        // A short line of a log may be what any program prints.
+        assert_eq!(
+            lines.copied(&words("A heron waits very still until."), false),
             None
         );
     }

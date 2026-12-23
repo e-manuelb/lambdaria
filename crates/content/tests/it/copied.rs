@@ -343,3 +343,48 @@ fn a_python_folder_strips_python_comments() {
         "{found:#?}"
     );
 }
+
+/// Puts `option` as the first option of a new question and returns the errors.
+fn with_option(name: &str, option: &str) -> Vec<String> {
+    let root = quiz_tree(name);
+    add_question(&root, "new", ORIGINAL, "Short and new.");
+    let path = root.join(MASTER).join("en.toml");
+    let text = fs::read_to_string(&path).unwrap().replace(
+        "options = [\"Yes\", \"No\"]",
+        &format!("options = ['''{option}''', \"No\"]"),
+    );
+    fs::write(&path, text).unwrap();
+    errors(&check(&root))
+}
+
+#[test]
+fn a_program_quoted_in_markdown_backticks_fails() {
+    for (name, option) in [
+        ("fenced", format!("Run this:\n```java\n{LITERAL}\n```")),
+        ("inline", format!("Run this: `{LITERAL}`")),
+    ] {
+        let found = with_option(&format!("copied_{name}"), &option);
+        assert!(
+            found.iter().any(|e| e.contains("(en, code, option-0)")),
+            "{name}: {found:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_program_quoted_in_a_boss_attack_fails() {
+    let root = quiz_tree("copied_attack");
+    let path = root.join("bosses/lag-wraith/en.toml");
+    let text = fs::read_to_string(&path).unwrap().replace(
+        "text = \"TICKET-1 · The checkout page spins for minutes when the payment service is slow.\"",
+        &format!("text = '''\n{LITERAL}\n'''"),
+    );
+    fs::write(&path, text).unwrap();
+    let found = errors(&check(&root));
+    assert!(
+        found
+            .iter()
+            .any(|e| e.contains("item endless-spinner (en, code, text)")),
+        "{found:#?}"
+    );
+}

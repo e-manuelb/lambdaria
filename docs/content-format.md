@@ -1376,15 +1376,16 @@ lesson, a boss's items with the lessons of the masters it requires.
 with the right option put in the gap):
 
 - both sides are read as tokens. Comments are dropped (`/* */` blocks too,
-  except in languages that comment with `#`), and every number,
+  except in languages that comment with `#`, and Python docstrings), and every number,
   string and bare name counts as the same number, string or name, so renaming
   variables or changing values hides nothing. Keywords and names after a `.`
   (methods, fields) are kept;
 - the item is compared with the closest stretch of each code block of the
   lesson (token edit distance);
 - at least 90% alike fails. Code shorter than 20 tokens is not judged;
-- a prompt or an option that holds at least 90% of a whole lesson program (of
-  20 tokens or more) fails too.
+- a prompt (a boss attack's `text` too) or an option that holds at least 90%
+  of a whole lesson program (of 20 tokens or more) fails too, also inside
+  Markdown backticks.
 
 An item that names no code language uses its track's view; in the originals,
 the language of the item's folder (`core` is Java).
@@ -1395,7 +1396,9 @@ has; a log line by line), against each line of the lesson: prose, summaries, the
 Words are compared without case or punctuation:
 
 - a run of 10 words or more taken from one lesson line fails;
-- so does a run of 6 to 9 words that is at least 90% of the field.
+- so does a run of 6 to 9 words that is at least 90% of the field. Not in a
+  `log` line, which needs the 10 words: a standard runtime error line is the
+  same everywhere.
 
 The output names the quiz file, the item id, the measure, the percentage (how
 alike the code is, or the share of the field that is copied) and the lesson
