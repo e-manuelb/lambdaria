@@ -241,8 +241,8 @@ kind = "table"
 title = "Contar letras"
 header = ["Estrutura", "Quando", "Custo escondido"]
 rows = [
-  ["26 contadores", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
-  ["128 contadores", "ASCII", "igual, com mais espaço"],
+  ["`int[26]`", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
+  ["`int[128]`", "ASCII", "igual, com mais espaço"],
   ["mapa hash", "Unicode, qualquer chave", "hash, nós no heap; no Java, boxing"],
 ]
 ```
@@ -256,7 +256,7 @@ rows = [
 - A soma de i..j é prefixo[j] − prefixo[i−1]: em cada posição pergunto ao mapa quantos prefixos anteriores valem prefixo − k.
 - O mapa começa com {0: 1} e eu consulto antes de registrar.
 - Com negativos a janela quebra, porque encolher pode aumentar a soma. Prefixo + mapa é O(n) e O(n) com qualquer sinal.
-- Com 10⁵ valores de até 10⁹, o prefixo chega a 10¹⁴: confiro se o meu tipo numérico comporta.
+- Com 10⁵ valores de até 10⁹, o prefixo estoura 32 bits: uso inteiro de 64 bits.
 
 ## ideia.md
 
@@ -514,7 +514,7 @@ janela:         2 trechos
 
 ```notes
 2 = "O prefixo vazio."
-6 = "A soma chega no máximo a 10¹⁴, abaixo de 2^53: não precisa de `BigInt`."
+6 = "A soma chega no máximo a 10¹⁴, abaixo de 2^53: não precisa de `BigInt`. O limite de 32 bits do resumo é do Java."
 7 = "Consulta ANTES de registrar."
 19 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
 ```
@@ -761,7 +761,7 @@ for (const s of ["abcabcbb", "abba", ""]) {
 kind = "text"
 title = "Espaço"
 lines = [
-  "O(min(n, alfabeto)). Se só minúsculas, um array de 26 últimas posições serve (cap. 1).",
+  "O(min(n, alfabeto)). Se só minúsculas, um `int[26]` de última posição serve (cap. 1).",
 ]
 ```
 
@@ -1133,7 +1133,7 @@ console.log(tresSoma([0, 0, 0, 0]));
 # Variações do prefixo
 - **"Quantos"**: o mapa conta. **"Maior"**: guarda a primeira posição e mede `i − p`.
 - **"Divisível por k"**: a chave é o resto do prefixo, mantido não negativo (no Java, `Math.floorMod`).
-- Anagramas numa janela fixa: 26 contadores do que falta e um contador de letras que não batem, O(1) por passo.
+- Anagramas numa janela fixa: um `int[26]` de falta e um contador de letras que não batem, O(1) por passo.
 - 3Sum fica em O(n²): pela **conjectura do 3SUM**, não há algoritmo prático abaixo disso. Otimizo com cortes: pulo repetidos e paro quando `a[i] > 0`.
 ```
 
