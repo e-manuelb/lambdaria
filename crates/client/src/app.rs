@@ -310,6 +310,12 @@ fn url_without_hash() -> String {
     )
 }
 
+/// Whether `el` has the focus and the browser shows it, as it does for
+/// someone on the keyboard.
+fn shows_focus(el: &web_sys::Element) -> bool {
+    el.matches(":focus-visible").unwrap_or(false)
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     // Book ch. 15 (shared state): `RwSignal` is a handle to one value that
@@ -1662,20 +1668,26 @@ pub fn App() -> impl IntoView {
     // Card and menu actions: mute, unmute, block and unblock go to the
     // server at once; report opens its dialog first.
     let guest = Memo::new(move |_| gate.with(Gate::is_guest));
-    // Where the focus goes when the report dialog closes: the actions
-    // button of the reported line. The menu itself is gone by then, and a
-    // card opens from the canvas, which takes no focus.
+    // Where the focus goes when a report dialog asked for from the keyboard
+    // closes: the actions button of the reported line. The menu itself is
+    // gone by then, and a card opens from the canvas, which takes no focus.
     let report_from = StoredValue::new_local(None::<HtmlElement>);
     let act = move |action: Action| {
         let Some(open) = pop.get_untracked() else {
             return;
         };
-        // Before the menu closes, while its line is still marked.
+        // Before the menu closes, while its line is still marked. Asked for
+        // with the mouse, nothing: Enter goes on opening the chat.
         report_from.set_value(
             document()
-                .query_selector(".chat-list li.sel .more")
-                .ok()
-                .flatten()
+                .active_element()
+                .filter(shows_focus)
+                .and_then(|_| {
+                    document()
+                        .query_selector(".chat-list li.sel .more")
+                        .ok()
+                        .flatten()
+                })
                 .and_then(|el| el.dyn_into().ok()),
         );
         pop.set(None);
@@ -2145,6 +2157,11 @@ pub fn App() -> impl IntoView {
                 report_from.try_update_value(|from| {
                     if let Some(el) = from.take() {
                         let _ = el.focus();
+                        // Closed with the mouse, the button would hold the
+                        // focus unseen and take the next Enter for itself.
+                        if !shows_focus(&el) {
+                            let _ = el.blur();
+                        }
                     }
                 });
             });

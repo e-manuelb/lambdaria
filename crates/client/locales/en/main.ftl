@@ -152,7 +152,6 @@ action-report-player = Report { $name }
 action-report-message = Report message
 report-title-message = Report message
 report-title-player = Report { $name }
-report-player-lead = Tell us what { $name } did. Moderators get the report.
 report-details = Anything to add? (optional)
 report-details-hint = What happened
 report-also-mute = Also mute { $name }

@@ -44,18 +44,6 @@
   flex-direction: column;
   min-width: 0;
 }
-/* While the chat is open the whole page has its class (`main.chat`), and
-   styles/chat.css still speaks of every h2 and button inside. These two say
-   again what styles/parts.css says, until the chat has its new look. */
-.report .report-box h2 {
-  color: var(--title);
-  font: 600 var(--fs-h2) / 1.2 var(--font-title);
-  white-space: normal;
-}
-.report .report-box button:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
 .report-body {
   flex: 0 1 auto;
   min-height: 0;
@@ -196,11 +184,14 @@
   .report-grid {
     grid-template-columns: 1fr;
   }
-  /* iOS zooms into a field with smaller letters. */
-  .report-text > textarea {
-    font-size: 16px;
-  }
   .report-foot > button {
     flex: 1;
+  }
+}
+/* As the one-line field in styles/parts.css: iOS zooms into a field with
+   smaller letters, also with the phone on its side. */
+@media (max-width: 699px), (pointer: coarse) {
+  .report-text > textarea {
+    font-size: 16px;
   }
 }

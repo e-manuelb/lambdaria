@@ -101,7 +101,6 @@ const KEYS: &[&str] = &[
     "action-report-message",
     "report-title-message",
     "report-title-player",
-    "report-player-lead",
     "report-details",
     "report-details-hint",
     "report-also-mute",

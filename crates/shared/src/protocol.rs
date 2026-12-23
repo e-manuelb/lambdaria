@@ -50,11 +50,13 @@ pub use crate::world::{Barred, Place};
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
 /// [`ClientMsg::Sail`], [`ServerMsg::SailRefused`] and
 /// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`] and
-/// [`ChatRefusal::Muted`], and an optional `category` in
-/// [`ClientMsg::Report`], which an older server ignores.
+/// [`ChatRefusal::Muted`].
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
+/// M9 also adds an optional `category` to [`ClientMsg::Report`], a message
+/// that already existed: an older server ignores the field and stores the
+/// report.
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The close code after which a client must not reconnect by itself.
@@ -342,6 +344,8 @@ pub enum ClientMsg {
         // Book ch. 6 (Option): "no category" is a value of the type, so the
         // compiler makes the server handle it. A category this enum does
         // not have is not `None`: the message does not decode at all.
+        // serde reads a missing `Option` as `None` even without the
+        // attribute below; it is there to say the field may be missing.
         #[serde(default)]
         category: Option<ReportCategory>,
         details: Option<String>,

@@ -152,7 +152,6 @@ action-report-player = Denunciar { $name }
 action-report-message = Denunciar mensagem
 report-title-message = Denunciar mensagem
 report-title-player = Denunciar { $name }
-report-player-lead = Conte o que { $name } fez. A moderação recebe a denúncia.
 report-details = Quer contar mais? (opcional)
 report-details-hint = O que aconteceu
 report-also-mute = Silenciar { $name } também
