@@ -114,7 +114,7 @@ shrunk: 2 in 4 = [1, 1, 1, -1]
 31 = "Tries smaller inputs and keeps the first one that still fails."
 ```
 
-## incidente-jqwik.log
+## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
 

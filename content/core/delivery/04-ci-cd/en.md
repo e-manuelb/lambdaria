@@ -116,7 +116,7 @@ public class Pipeline {
 28 = "Staging and production get the SAME digest: what was tested is what goes live."
 ```
 
-## incidente-imagem-reconstruida.log
+## incidente-commit.log
 
 {{quiz:c1-incident-1}}
 
@@ -532,7 +532,7 @@ mismatches: 1
 - Every ALTER TABLE asks for an exclusive lock and joins the queue: short lock_timeout and retry. A big index is CREATE INDEX CONCURRENTLY, alone in its file.
 - In GitOps, rollback is git revert. For the cloud, OIDC with an exact sub, no stored key.
 
-## incidente-flyway-startup.log
+## incidente-oidc.log
 
 {{quiz:c5-incident-1}}
 
@@ -557,6 +557,6 @@ rows = [
 ]
 ```
 
-## incidente-lock-fila.log
+## incidente-sync.log
 
 {{quiz:c5-incident-2}}

@@ -114,7 +114,7 @@ encolhido: 2 em 4 = [1, 1, 1, -1]
 31 = "Tenta entradas menores e fica com a primeira que ainda falha."
 ```
 
-## incidente-jqwik.log
+## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
 

@@ -116,7 +116,7 @@ public class Esteira {
 28 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
 ```
 
-## incidente-imagem-reconstruida.log
+## incidente-commit.log
 
 {{quiz:c1-incident-1}}
 
@@ -532,7 +532,7 @@ diferenças: 1
 - Todo ALTER TABLE pede lock exclusivo e entra na fila: lock_timeout curto e retry. Índice grande é CREATE INDEX CONCURRENTLY, sozinho no arquivo.
 - No GitOps, o rollback é git revert. Para a nuvem, OIDC com sub exato, sem chave guardada.
 
-## incidente-flyway-startup.log
+## incidente-oidc.log
 
 {{quiz:c5-incident-1}}
 
@@ -557,6 +557,6 @@ rows = [
 ]
 ```
 
-## incidente-lock-fila.log
+## incidente-sync.log
 
 {{quiz:c5-incident-2}}

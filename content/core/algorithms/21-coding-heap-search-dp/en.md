@@ -17,7 +17,7 @@ desc = "A max-heap with the lower half and a min-heap with the upper half, balan
 
 [techniques.infinity-plus-one]
 name = "Infinity = amount + 1"
-desc = "In Coin Change, mark the impossible with amount + 1, not the largest integer, which overflows when you add 1."
+desc = "In Coin Change, mark the impossible with amount + 1: no real answer reaches it, and adding 1 to it is safe."
 +++
 
 # Heap of size k: the worst of the best
@@ -879,7 +879,7 @@ min v = 4
 - On a DP I've never seen: naive recursion out loud, point at the repeated subproblems, store them (memo) and, if it helps, turn it into a bottom-up table.
 - Four questions build the table: what dp[i] means in one sentence, where it comes from, what the base is and in what order to fill. Cost = states × transition.
 - Greedy doesn't work for change: coins 1, 3, 4 and amount 6, greedy gives 4 + 1 + 1, the DP finds 3 + 3, because it tries each coin as the last one.
-- "Impossible" is amount + 1, not the largest integer: adding 1 to it wraps around to negative.
+- "Impossible" is amount + 1: no real answer reaches it, and adding 1 to it is safe, unlike with a fixed-size largest integer.
 - If each value depends only on the previous two, two variables are enough: O(1) memory.
 
 ## ideia.md

@@ -209,7 +209,7 @@ git log --graph --oneline
 9 = "No new commit: main only advances the label to 46cbb77."
 ```
 
-## incidente-pull.log
+## incidente-release.log
 
 {{quiz:c2-incident-1}}
 
@@ -282,7 +282,7 @@ cff7e29 A: create charge
 5 = "The object never left the database: only the label moved. The reflog keeps the previous hash."
 ```
 
-## incidente-chave.txt
+## incidente-reset.log
 
 {{quiz:c3-incident-1}}
 
