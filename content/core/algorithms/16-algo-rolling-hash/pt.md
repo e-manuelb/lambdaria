@@ -192,6 +192,98 @@ duas sementes, mesmo Aa: false
 
 {{quiz:c1-incident-2}}
 
+# O hash que o Python oferece {track=python}
+
+- O hash() de uma str é aleatorizado por processo: cada execução sorteia a sua semente, então o número não serve para guardar nem para compartilhar.
+- À mão, h = 31 * h + c: o int do Python nunca dá overflow, então sem máscara ou módulo ele só cresce, e cada passo fica mais lento.
+- Fórmula conhecida permite fabricar colisão; hash igual é suspeita, não prova.
+
+## ideia.md
+
+```md
+# O hash que o Python oferece
+"472" = 4·100 + 7·10 + 2: um **hash polinomial** de base 10. Cada caractere é um dígito.
+O `hash("Aa")` é **aleatorizado**: a semente muda a cada processo. `PYTHONHASHSEED` fixa a semente.
+Chave de dict ou set precisa de `__hash__` e `__eq__` que concordem. Uma `list` não tem hash.
+À mão, base 31: `(31 * h + ord(c)) & 0xFFFFFFFF` guarda 32 bits. Sem a máscara, o `int` **cresce sem limite**.
+Fórmula pública quer dizer **colisão se fabrica**: "Aa" e "BB" dão 2112.
+Foi o **HashDoS** de 2011. Uma semente secreta torna a gaveta imprevisível.
+```
+
+```notes
+3 = "Para `str` e `bytes`, o CPython usa SipHash com essa semente como chave. Um `int` pequeno e não negativo tem como hash o próprio valor, sem semente."
+5 = "A conta com um `int` enorme custa tempo proporcional ao tamanho dele."
+```
+
+## hash_polinomial.py
+
+```python
+import os
+import subprocess
+import sys
+
+
+def hash_na_mao(s):
+    h = 0
+    for c in s:
+        h = (31 * h + ord(c)) & 0xFFFFFFFF
+    return h
+
+
+print("Aa à mão:", hash_na_mao("Aa"))
+print("BB:", hash_na_mao("BB"))
+for s in ["AaAa", "AaBB", "BBAa", "BBBB"]:
+    print(f"{s}: {hash_na_mao(s)}")
+
+# 10 pedaços, cada um Aa ou BB: 2^10 strings
+textos = [""]
+for _ in range(10):
+    textos = [t + p for t in textos for p in ("Aa", "BB")]
+hashes = {hash_na_mao(t) for t in textos}
+print(f"{len(textos)} strings, {len(hashes)} hash")
+
+# sem máscara: o int não dá a volta, só cresce
+h = 0
+for c in "abracadabra" * 100:
+    h = 31 * h + ord(c)
+print("bits sem máscara:", h.bit_length())
+
+
+# o hash() embutido de uma str, em outros processos
+def hash_embutido(semente):
+    env = {**os.environ, "PYTHONHASHSEED": semente}
+    codigo = "print(hash('Aa'))"
+    cmd = [sys.executable, "-c", codigo]
+    return subprocess.check_output(cmd, env=env)
+
+
+print("mesma semente:", hash_embutido("1") == hash_embutido("1"))
+print("outra semente:", hash_embutido("1") == hash_embutido("2"))
+```
+
+```output
+Aa à mão: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+bits sem máscara: 5452
+mesma semente: True
+outra semente: False
+```
+
+```notes
+9 = "A máscara guarda os 32 bits de baixo, como faria o overflow num inteiro de largura fixa."
+28 = "Um `int` de milhares de bits: cada passo novo multiplica o número inteiro."
+41 = "Outra semente, outro número: o atacante não prevê a gaveta."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-3}}
+
 # Rabin-Karp: a janela que rola
 
 - Rolar a janela custa três contas, O(1): tira quem sai vezes B^(m−1), multiplica por B, soma quem entra, tudo módulo um primo M.
@@ -329,6 +421,39 @@ pos 7 abra: achou
 3 = "Com M = 13 sobra colisão; com 1.000.000.007 quase nunca, mas a conferência fica."
 7 = "B^(m−1) é calculado uma vez: é o peso do caractere que sai."
 30 = "`u64` não tem negativos: `hj - sai` daria panic em build de debug. Somar `M` antes mantém o resultado de 0 a M − 1."
+```
+
+```python name=rabin_karp.py
+B, M = 31, 13  # M pequeno
+
+txt, pad = "abracadabra", "abra"
+m = len(pad)
+bm = pow(B, m - 1, M)  # B^(m-1) mod M
+hp = hj = 0
+for i in range(m):
+    hp = (hp * B + ord(pad[i])) % M
+    hj = (hj * B + ord(txt[i])) % M
+
+for i in range(len(txt) - m + 1):
+    if hp == hj:
+        janela = txt[i:i + m]
+        ok = janela == pad
+        veredito = "achou" if ok else "colisão"
+        print(f"pos {i} {janela}: {veredito}")
+    if i + m < len(txt):
+        sai = ord(txt[i]) * bm
+        hj = ((hj - sai) * B + ord(txt[i + m])) % M
+```
+
+```output
+pos 0 abra: achou
+pos 1 brac: colisão
+pos 7 abra: achou
+```
+
+```notes
+5 = "`pow(B, m - 1, M)` tira o resto no caminho, então o número continua pequeno."
+19 = "O `%` do Python com `M` positivo nunca dá negativo: não precisa de correção depois da subtração."
 ```
 
 ## armadilha.java
@@ -514,6 +639,60 @@ por conteudo: 376 de 377 (99,7%)
 46 = "A `std` não tem números aleatórios: um LCG pequeno com `wrapping_mul` dá o mesmo texto a cada execução."
 ```
 
+```python name=blocos.py
+import random
+
+B, M = 256, 1_000_000_007
+
+
+def por_conteudo(s, w, bits):
+    blocos = []
+    bw = pow(B, w - 1, M)  # B^(w-1) mod M
+    mascara = (1 << bits) - 1
+    h = ini = 0
+    for i, c in enumerate(s):
+        if i >= w:
+            h -= ord(s[i - w]) * bw
+        h = (h * B + ord(c)) % M
+        if i + 1 - ini >= w and h & mascara == 0:
+            blocos.append(s[ini:i + 1])
+            ini = i + 1
+    if ini < len(s):
+        blocos.append(s[ini:])
+    return blocos
+
+
+def fixos(s, tam):
+    return [s[i:i + tam] for i in range(0, len(s), tam)]
+
+
+def reuso(v1, v2):
+    antes = set(v1)
+    r = sum(bloco in antes for bloco in v2)
+    pct = f"{r / len(v2):.1%}".replace(".", ",")
+    return f"{r} de {len(v2)} ({pct})"
+
+
+palavras = ["pedido", "cliente", "pagamento", "status", "valor",
+            "entrega", "nota", "boleto", "pix", "cartao"]
+rng = random.Random(9)
+v1 = "".join(rng.choice(palavras) + " " for _ in range(4_000))
+v2 = "CABEÇALHO NOVO " + v1
+print("fixos de 64: ", reuso(fixos(v1, 64), fixos(v2, 64)))
+print("por conteúdo:", reuso(por_conteudo(v1, 16, 6),
+                             por_conteudo(v2, 16, 6)))
+```
+
+```output
+fixos de 64:  0 de 432 (0,0%)
+por conteúdo: 398 de 399 (99,7%)
+```
+
+```notes
+15 = "Ainda não tem janela cheia desde o último corte: não corta."
+36 = "Um `Random` com semente fixa dá o mesmo texto a cada execução."
+```
+
 ```panel
 kind = "bars"
 title = "Blocos reaproveitados na versão 2"
@@ -646,6 +825,39 @@ fn main() {
 ```notes
 17 = "Empurra a letra mais velha para fora; a máscara corta o que passou de 20 bits."
 19 = "`insert` devolve false quando o valor já estava lá: essa é a repetição."
+```
+
+```python name=repetidos10.py
+CODIGOS = {"A": 0, "C": 1, "G": 2, "T": 3}
+
+
+def repetidos10(s):
+    k = 10
+    mascara = (1 << (2 * k)) - 1
+    vistos, ja_na_resposta = set(), set()
+    resposta = []
+    janela = 0
+    for i, letra in enumerate(s):
+        janela = ((janela << 2) | CODIGOS[letra]) & mascara
+        if i < k - 1:
+            continue
+        if janela not in vistos:
+            vistos.add(janela)
+        elif janela not in ja_na_resposta:
+            ja_na_resposta.add(janela)
+            resposta.append(s[i - k + 1:i + 1])
+    return resposta
+
+
+print(repetidos10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
+```
+
+```output
+['AAAAACCCCC', 'CCCCCAAAAA']
+```
+
+```notes
+11 = "Empurra a letra mais velha para fora; a máscara corta o que passou de 20 bits. Um `int` do Python guardaria todos."
 ```
 
 ## incidente-backup.log

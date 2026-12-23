@@ -20,6 +20,7 @@ name = "Remover pelo valor"
 desc = "Numa List<Integer>, remove(1) tira o índice 1; para tirar o valor 1, remove(Integer.valueOf(1))."
 [track_titles]
 rust = "Rust para coleções"
+python = "Custo das coleções do Python"
 +++
 
 # Escolher pela operação que se repete
@@ -235,6 +236,93 @@ n=4000 vec=4000 conjunto=1 conjunto ruim=4000
 
 {{quiz:c1-incident-2}}
 
+# Escolha a estrutura pela operação que se repete {track=python}
+
+- Eu escolho pela operação que mais repito: list por índice, deque nas pontas, dict/set por chave, heapq para o menor, lista ordenada com bisect para vizinhos em ordem.
+- O(1) amortizado: a list cheia reserva espaço extra proporcional ao tamanho; esse append custa O(n), mas a média fica O(1).
+- A busca no dict é O(1) em média; chaves com o mesmo hash se amontoam e são comparadas uma a uma, sem árvore: O(n).
+- Fila é collections.deque, não list com pop(0): O(1) nas duas pontas.
+
+## ideia.md
+
+```md
+# Escolha pela operação que se repete
+- **list**: acesso por índice e `append` no fim.
+- **deque**: fila e pilha, entra e sai pelas pontas.
+- **dict / set**: busca por chave, "já vi isto?".
+- **heapq**: o menor primeiro, em cima de uma list.
+- **bisect**: lista ordenada, para achar "o próximo depois de X".
+Pergunte qual operação roda mil vezes. Ela escolhe a estrutura.
+```
+
+```notes
+2 = "O `append` é O(1) **amortizado**: a list cresce em saltos, não uma vaga por vez."
+6 = "O `bisect` acha o lugar em O(log n); inserir ali com `insort` ainda desloca itens, O(n)."
+```
+
+```panel
+kind = "table"
+title = "Onde é rápido e onde é lento"
+header = ["Estrutura", "Rápido", "Pegadinha"]
+rows = [
+  ["list", "`a[i]`, `append` O(1)", "`pop(0)`, `in` O(n)"],
+  ["deque", "pontas O(1)", "meio O(n)"],
+  ["dict / set", "busca O(1) em média", "busca por valor O(n)"],
+  ["heapq", "`h[0]` O(1), `heappop` O(log n)", "busca O(n)"],
+  ["lista ordenada", "`bisect` O(log n)", "inserir O(n)"],
+]
+```
+
+## contagem.py
+
+```python
+passos = 0  # quantas vezes o __eq__ rodou
+
+
+class Id:
+    def __init__(self, v, ruim=False):
+        self.v = v
+        self.ruim = ruim
+
+    def __hash__(self):
+        return 42 if self.ruim else hash(self.v)
+
+    def __eq__(self, outro):
+        global passos
+        passos += 1
+        return self.v == outro.v
+
+
+def buscar(colecao, x):
+    global passos
+    passos = 0
+    assert x in colecao
+    return passos
+
+
+for n in (1_000, 4_000):
+    lista = [Id(i) for i in range(n)]
+    bom = {Id(i) for i in range(n)}
+    ruim = {Id(i, ruim=True) for i in range(n)}
+    x, y = Id(n - 1), Id(n - 1, ruim=True)
+    print(f"n={n} lista={buscar(lista, x)}"
+          f" set={buscar(bom, x)} set ruim={buscar(ruim, y)}")
+```
+
+```output
+n=1000 lista=1000 set=1 set ruim=1361
+n=4000 lista=4000 set=1 set ruim=5157
+```
+
+```notes
+10 = "Com 42 fixo, toda chave tem o mesmo hash e é o `__eq__` que precisa distinguir."
+25 = "Big O conta passos, não tempo: aqui não há cronômetro."
+```
+
+## incidente-fila.log
+
+{{quiz:c1-incident-3}}
+
 # Ordem tem preço
 
 - HashMap não promete ordem; LinkedHashMap lembra a ordem de inserção; TreeMap mantém as chaves ordenadas e paga O(log n) por operação.
@@ -401,6 +489,86 @@ menor: Some(1)
 ## armadilha.rs
 
 {{quiz:c2-trap-2}}
+
+# Toda ordem tem um preço {track=python}
+
+- O dict mantém a ordem de inserção, o set não promete ordem, e a stdlib não tem mapa ordenado: eu mantenho uma lista ordenada e busco nela com bisect.
+- O bisect responde perguntas de vizinhança em O(log n): bisect_left é o teto, bisect_right - 1 é o piso. Inserir na lista ainda custa O(n).
+- O heapq mantém uma list como min-heap: só h[0] é com certeza o menor. Em ordem, só com heappop em sequência.
+- O bisect e o heapq comparam os itens com <, então os itens precisam ter uma ordem.
+
+## ideia.md
+
+```md
+# Toda ordem tem um preço
+- **Nenhuma**: `set`. O(1) em média.
+- **Inserção**: `dict`. Tira chaves repetidas e mantém a ordem.
+- **Ordenada**: uma `list` mantida com `insort`, buscada com `bisect`.
+- **Prioridade**: `heapq`. Só o primeiro item está no lugar.
+```
+
+```notes
+3 = "`list(dict.fromkeys(itens))` tira repetidos e mantém a primeira aparição."
+4 = "O `bisect` confia que a lista está ordenada e nunca confere."
+```
+
+```panel
+kind = "table"
+title = "Vizinhos numa lista ordenada"
+caption = "Índice -1 ou len(a) quer dizer que não há: confira antes de ler."
+header = ["Índice", "Dá"]
+rows = [
+  ["`bisect_right(a, x) - 1`", "maior item ≤ x"],
+  ["`bisect_left(a, x) - 1`", "maior item < x"],
+  ["`bisect_left(a, x)`", "menor item ≥ x"],
+  ["`bisect_right(a, x)`", "menor item > x"],
+]
+```
+
+## agenda.py
+
+```python
+import heapq
+from bisect import bisect_left, bisect_right
+
+# uma lista ordenada de horas ao lado do dict de tarefas
+tarefas = {9: "backup", 13: "relatorio", 18: "limpeza"}
+horas = sorted(tarefas)
+
+
+def mostrar(rotulo, i):
+    print(f"{rotulo}: {horas[i]}={tarefas[horas[i]]}")
+
+
+mostrar("depois das 10", bisect_left(horas, 10))
+mostrar("antes das 10", bisect_right(horas, 10) - 1)
+mostrar("depois das 13", bisect_right(horas, 13))
+
+# heapq: percorrer não é ordenar
+heap = []
+for n in [5, 1, 4, 2, 3]:
+    heapq.heappush(heap, n)
+print("percurso:", heap)
+ordem = [heapq.heappop(heap) for _ in range(len(heap))]
+print("heappop:", ordem)
+```
+
+```output
+depois das 10: 13=relatorio
+antes das 10: 9=backup
+depois das 13: 18=limpeza
+percurso: [1, 2, 4, 5, 3]
+heappop: [1, 2, 3, 4, 5]
+```
+
+```notes
+15 = "13 está na lista, e o `bisect_right` passa dele: estritamente maior."
+21 = "O heap só garante pai ≤ filhos; irmãos vêm em qualquer ordem."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
 
 # A API que morde
 
@@ -632,6 +800,111 @@ error: could not compile `recusa` (bin "recusa") due to 1 previous error
 ## incidente-tolist.log
 
 {{quiz:c3-incident-2}}
+
+# O que o Python deixa passar {track=python}
+
+- remove(x) apaga o primeiro valor igual; pop(i) e del a[i] recebem uma posição.
+- Remover de uma list dentro de um for sobre ela não lança nada e pula itens; um dict ou set que muda de tamanho durante o próprio for lança RuntimeError.
+- Chave ausente: d[k] lança KeyError, get devolve None, e o defaultdict cria a chave só de ser lido.
+- [[0] * 3] * 2 repete uma referência: as duas linhas são uma lista só.
+
+## ideia.md
+
+```md
+# Cinco mordidas das coleções
+- `pop(1)` remove a **posição** 1, não o valor 1. Para um valor, `remove`.
+- Um **for** sobre uma list que remove dela **pula** itens: monte uma lista nova.
+- Um `dict` que muda de tamanho dentro do próprio `for`: **RuntimeError**.
+- `defaultdict`: `d[k]` numa chave ausente **insere** a chave. O `get` não.
+- `[linha] * n` coloca a **mesma** lista n vezes: use `[[0] * 3 for _ in range(2)]`.
+```
+
+```notes
+4 = "Para apagar enquanto percorre, faça o laço sobre uma cópia: `for k in list(d):`."
+```
+
+```panel
+kind = "table"
+title = "Chave ausente"
+header = ["Chamada", "O que acontece"]
+rows = [
+  ["`d[k]` num `dict`", "`KeyError`"],
+  ["`d.get(k)`", "`None`, nada é inserido"],
+  ["`d[k]` num `defaultdict`", "o padrão é inserido e devolvido"],
+  ["`k in d`", "`False`, nada é inserido"],
+]
+```
+
+## mordidas.py
+
+```python
+from collections import defaultdict
+
+# pop(i) recebe uma posição, remove(x) recebe um valor
+ids = [3, 2, 1]
+ids.pop(1)
+print("pop(1):", ids)
+ids = [3, 2, 1]
+ids.remove(1)
+print("remove(1):", ids)
+
+# remover dentro do for pula o item seguinte
+nums = [1, 1, 2, 3]
+for n in nums:
+    if n == 1:
+        nums.remove(n)
+print("for + remove:", nums)
+nums = [n for n in [1, 1, 2, 3] if n != 1]
+print("lista nova:", nums)
+
+# ler uma chave ausente de um defaultdict cria a chave
+estoque = defaultdict(int, {"A1": 5})
+print("Z9:", estoque["Z9"], "Z9" in estoque)
+
+# * repete a referência, não a linha
+grade = [[0] * 3] * 2
+grade[0][0] = 7
+print("grade:", grade)
+```
+
+```output
+pop(1): [3, 1]
+remove(1): [3, 2]
+for + remove: [1, 2, 3]
+lista nova: [2, 3]
+Z9: 0 True
+grade: [[7, 0, 0], [7, 0, 0]]
+```
+
+```notes
+15 = "O primeiro 1 sai, tudo desliza para a esquerda, e o laço passa do segundo 1."
+22 = "Ler `Z9` criou a chave, com 0."
+```
+
+## recusa.py
+
+```python
+estoque = {"A1": 5, "B2": 0}
+for sku in estoque:
+    if estoque[sku] == 0:
+        del estoque[sku]
+```
+
+```output
+Traceback (most recent call last):
+  File "recusa.py", line 2, in <module>
+    for sku in estoque:
+               ^^^^^^^
+RuntimeError: dictionary changed size during iteration
+```
+
+```notes
+2 = "O erro aparece no passo seguinte do laço, não no `del`."
+```
+
+## incidente-tolist.log
+
+{{quiz:c3-incident-3}}
 
 # Coleção dividida entre threads
 
@@ -867,6 +1140,83 @@ filas: 3
 15 = "A disputa é entre requisições do mesmo usuário, não do serviço inteiro."
 ```
 
+# Compartilhada por toda requisição {track=python}
+
+- Uma coleção no nível do módulo é uma só para o processo inteiro: toda thread de requisição lê e escreve o mesmo objeto.
+- Entre produtor e consumidor, queue.Queue(maxsize=n) faz o put esperar quando está cheia; deque(maxlen=n) joga fora a outra ponta.
+- Um passo composto, olhar e depois gravar, fica sob uma Lock; eu seguro a trava só enquanto esse passo dura.
+- Antes de escolher, faço a conta de memória: usuários × itens × bytes por item.
+
+## ideia.md
+
+```md
+# Compartilhada? Escolha quem segura o limite
+- Um `dict` no topo do módulo vive enquanto o processo viver e é **compartilhado**.
+- **Guardar só os últimos N** de cada usuário: `deque(maxlen=N)`.
+- **Não perder nada** e segurar o produtor: `queue.Queue(maxsize=N)`.
+- Crie a entrada de um usuário novo dentro de uma `Lock`, num bloco só.
+- Cada processo worker tem a sua **própria** memória: estado que todos enxergam vai para fora, no Redis ou no banco.
+```
+
+```notes
+3 = "`append` e `appendleft` num deque são thread-safe; uma decisão baseada no que você leu não é."
+```
+
+```panel
+kind = "table"
+title = "Qual usar"
+header = ["Preciso de", "Uso"]
+rows = [
+  ["últimos N eventos por usuário", "`dict` de `deque(maxlen=N)`"],
+  ["trabalho esperando consumidor, sem perder nada", "`queue.Queue(maxsize=N)`"],
+  ["cache com limite e expiração", "`cachetools.TTLCache` com trava, ou Redis"],
+]
+```
+
+## incidente-hashmap.log
+
+{{quiz:c4-incident-3}}
+
+## eventos_recentes.py
+
+```python
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+
+por_usuario = {}  # um só para o processo inteiro
+trava_mapa = Lock()  # só para achar ou criar a fila
+
+
+def registrar(usuario, n):
+    with trava_mapa:
+        fila = por_usuario.get(usuario)
+        if fila is None:
+            fila = por_usuario[usuario] = deque(maxlen=1_000)
+    fila.appendleft(n)  # o maxlen descarta o mais antigo
+
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    for n in range(10_000):
+        pool.submit(registrar, n % 3, n)
+
+for usuario in sorted(por_usuario):
+    print(f"usuário {usuario}: {len(por_usuario[usuario])}")
+print("filas:", len(por_usuario))
+```
+
+```output
+usuário 0: 1000
+usuário 1: 1000
+usuário 2: 1000
+filas: 3
+```
+
+```notes
+13 = "Sob a trava do mapa: duas threads não criam duas filas para um usuário."
+14 = "A trava já foi solta: o append no deque não precisa de nenhuma."
+```
+
 # Mais fundo: Big O contra a máquina
 
 - Big O conta passos, não o preço de cada acesso: o ArrayList anda em memória contígua e a CPU busca adiantado; a LinkedList salta de nó em nó.
@@ -1095,4 +1445,86 @@ n=4096 casa do hash: 4096 eq, arvore: 34 cmp
 ```notes
 27 = "Todas as chaves têm o mesmo hash, então a busca compara a casa inteira: sem árvore como a do Java 8."
 59 = "A árvore só precisa de `Ord`: compara cerca de log n chaves, indo para a esquerda ou a direita."
+```
+
+# Mais fundo: Big O contra a máquina, em Python {track=python}
+
+- Big O conta passos, não o preço de cada um: um passo que roda em bytecode Python custa muito mais que o mesmo passo dentro de um laço em C.
+- Uma list guarda referências, de 8 bytes cada, para objetos em outro lugar da memória; o array guarda os valores crus lado a lado.
+- Todo int é um objeto com cabeçalho: 28 bytes para um pequeno, fora a referência.
+- Meça antes de trocar a estrutura, com timeit, em dados do tamanho real.
+
+## ideia.md
+
+```md
+# O(1) não quer dizer tempo fixo
+- A CPU lê a memória em **linhas de cache** de 64 bytes.
+- Uma **list** guarda ponteiros lado a lado; cada objeto apontado pode estar em qualquer lugar.
+- Um **array** do módulo `array` guarda os próprios números, contíguos.
+- Um `dict` ou `set` grande sai do cache: mesmos passos, passos mais lentos.
+- Funções embutidas como `sum` e o `in` percorrem em C, sem rodar bytecode por item.
+```
+
+```notes
+3 = "O CPython mantém um objeto só para cada int de -5 a 256, então valores pequenos não se repetem."
+```
+
+```panel
+kind = "table"
+title = "Um milhão de ints"
+caption = "Tamanhos impressos pelo programa da página, no CPython de 64 bits."
+header = ["Contêiner", "Guarda", "Tamanho"]
+rows = [
+  ["list", "ponteiros e objetos int", "36 MB"],
+  ["array('i')", "valores de 4 bytes", "4 MB"],
+]
+```
+
+## incidente-benchmark.log
+
+{{quiz:c5-incident-3}}
+
+## memoria.py
+
+```python
+import sys
+from array import array
+
+n = 1_000_000
+valores = range(1_000, 1_000 + n)
+
+numeros = list(valores)
+ponteiros = sys.getsizeof(numeros)
+objetos = sum(sys.getsizeof(v) for v in numeros)
+print(f"um int: {sys.getsizeof(1_000)} bytes")
+print(f"list: {ponteiros // n} por ponteiro"
+      f" + {objetos // n} por objeto")
+
+compacto = array("i", valores)
+print(f"array('i'): {compacto.itemsize} bytes por valor")
+print(f"list: {(ponteiros + objetos) / 1e6:.0f} MB")
+print(f"array: {sys.getsizeof(compacto) / 1e6:.0f} MB")
+```
+
+```output
+um int: 28 bytes
+list: 8 por ponteiro + 28 por objeto
+array('i'): 4 bytes por valor
+list: 36 MB
+array: 4 MB
+```
+
+```notes
+8 = "O `getsizeof` de uma list conta os ponteiros dela, não os objetos apontados."
+14 = "`'i'` é um `int` C com sinal: um valor maior lança `OverflowError`."
+```
+
+```panel
+kind = "list"
+title = "Quando uma list de objetos é demais"
+items = [
+  "`array` ou `bytearray`: números crus, um tipo por contêiner.",
+  "`__slots__`: objetos menores, sem um `__dict__` por instância.",
+  "NumPy: números contíguos e operações no array inteiro, em C.",
+]
 ```

@@ -20,6 +20,7 @@ name = "Remove by value"
 desc = "On a List<Integer>, remove(1) removes index 1; to remove the value 1, remove(Integer.valueOf(1))."
 [track_titles]
 rust = "Rust for collections"
+python = "Cost of Python collections"
 +++
 
 # Choose by the operation that repeats
@@ -235,6 +236,93 @@ n=4000 vec=4000 set=1 bad set=4000
 
 {{quiz:c1-incident-2}}
 
+# Pick the structure by the operation that repeats {track=python}
+
+- I pick by the operation I repeat most: list by index, deque at the ends, dict/set by key, heapq for the smallest, a sorted list with bisect for ordered neighbors.
+- Amortized O(1): a full list reserves extra room in proportion to its size; that append costs O(n), but the average stays O(1).
+- dict lookup is O(1) on average; keys with the same hash pile up and are compared one by one, with no tree: O(n).
+- A queue is a collections.deque, not a list with pop(0): O(1) at both ends.
+
+## ideia.md
+
+```md
+# Choose by the operation that repeats
+- **list**: access by index and `append` at the end.
+- **deque**: queue and stack, in and out at the ends.
+- **dict / set**: lookup by key, "have I seen this?".
+- **heapq**: the smallest first, on top of a list.
+- **bisect**: a sorted list, to find "the next one after X".
+Ask which operation runs a thousand times. It chooses the structure.
+```
+
+```notes
+2 = "`append` is **amortized** O(1): the list grows in jumps, not one slot at a time."
+6 = "`bisect` finds the place in O(log n); inserting there with `insort` still shifts items, O(n)."
+```
+
+```panel
+kind = "table"
+title = "Fast and slow spots"
+header = ["Structure", "Fast", "Catch"]
+rows = [
+  ["list", "`a[i]`, `append` O(1)", "`pop(0)`, `in` O(n)"],
+  ["deque", "ends O(1)", "middle O(n)"],
+  ["dict / set", "lookup O(1) average", "search by value O(n)"],
+  ["heapq", "`h[0]` O(1), `heappop` O(log n)", "search O(n)"],
+  ["sorted list", "`bisect` O(log n)", "insert O(n)"],
+]
+```
+
+## counting.py
+
+```python
+steps = 0  # how many times __eq__ ran
+
+
+class Id:
+    def __init__(self, v, bad=False):
+        self.v = v
+        self.bad = bad
+
+    def __hash__(self):
+        return 42 if self.bad else hash(self.v)
+
+    def __eq__(self, other):
+        global steps
+        steps += 1
+        return self.v == other.v
+
+
+def find(container, x):
+    global steps
+    steps = 0
+    assert x in container
+    return steps
+
+
+for n in (1_000, 4_000):
+    items = [Id(i) for i in range(n)]
+    good = {Id(i) for i in range(n)}
+    bad = {Id(i, bad=True) for i in range(n)}
+    x, y = Id(n - 1), Id(n - 1, bad=True)
+    print(f"n={n} list={find(items, x)}"
+          f" set={find(good, x)} bad set={find(bad, y)}")
+```
+
+```output
+n=1000 list=1000 set=1 bad set=1361
+n=4000 list=4000 set=1 bad set=5157
+```
+
+```notes
+10 = "With a fixed 42, every key has the same hash and `__eq__` has to tell them apart."
+25 = "Big O counts steps, not time: no stopwatch here."
+```
+
+## incidente-fila.log
+
+{{quiz:c1-incident-3}}
+
 # Order has a price
 
 - HashMap makes no promise of order; LinkedHashMap remembers insertion order; TreeMap keeps the keys sorted and pays O(log n) per operation.
@@ -401,6 +489,86 @@ smallest: Some(1)
 ## armadilha.rs
 
 {{quiz:c2-trap-2}}
+
+# Every order has a price {track=python}
+
+- dict keeps insertion order, set promises no order, and the stdlib has no sorted map: I keep a sorted list and search it with bisect.
+- bisect answers neighbor questions in O(log n): bisect_left is the ceiling, bisect_right - 1 is the floor. Inserting into the list still costs O(n).
+- heapq keeps a list as a min-heap: only h[0] is surely the smallest. In order, only with heappop in sequence.
+- bisect and heapq compare items with <, so the items need an order.
+
+## ideia.md
+
+```md
+# Every order has a price
+- **None**: `set`. O(1) average.
+- **Insertion**: `dict`. It removes duplicate keys and keeps the order.
+- **Sorted**: a `list` kept with `insort`, searched with `bisect`.
+- **Priority**: `heapq`. Only the first item is in place.
+```
+
+```notes
+3 = "`list(dict.fromkeys(items))` removes duplicates and keeps the first appearance."
+4 = "`bisect` trusts that the list is sorted and never checks it."
+```
+
+```panel
+kind = "table"
+title = "Neighbors in a sorted list"
+caption = "An index of -1 or len(a) means there is none: check it before reading."
+header = ["Index", "Gives"]
+rows = [
+  ["`bisect_right(a, x) - 1`", "largest item ≤ x"],
+  ["`bisect_left(a, x) - 1`", "largest item < x"],
+  ["`bisect_left(a, x)`", "smallest item ≥ x"],
+  ["`bisect_right(a, x)`", "smallest item > x"],
+]
+```
+
+## schedule.py
+
+```python
+import heapq
+from bisect import bisect_left, bisect_right
+
+# a sorted list of hours beside the dict of jobs
+jobs = {9: "backup", 13: "report", 18: "cleanup"}
+hours = sorted(jobs)
+
+
+def show(label, i):
+    print(f"{label}: {hours[i]}={jobs[hours[i]]}")
+
+
+show("after 10", bisect_left(hours, 10))
+show("before 10", bisect_right(hours, 10) - 1)
+show("after 13", bisect_right(hours, 13))
+
+# heapq: iterating is not sorting
+heap = []
+for n in [5, 1, 4, 2, 3]:
+    heapq.heappush(heap, n)
+print("iter:", heap)
+order = [heapq.heappop(heap) for _ in range(len(heap))]
+print("heappop:", order)
+```
+
+```output
+after 10: 13=report
+before 10: 9=backup
+after 13: 18=cleanup
+iter: [1, 2, 4, 5, 3]
+heappop: [1, 2, 3, 4, 5]
+```
+
+```notes
+15 = "13 is in the list, and `bisect_right` goes past it: strictly greater."
+21 = "The heap only guarantees parent ≤ children; siblings come in any order."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
 
 # The API that bites
 
@@ -632,6 +800,111 @@ error: could not compile `refuses` (bin "refuses") due to 1 previous error
 ## incidente-tolist.log
 
 {{quiz:c3-incident-2}}
+
+# What Python lets through {track=python}
+
+- remove(x) deletes the first equal value; pop(i) and del a[i] take a position.
+- Removing from a list inside a for over it raises nothing and skips items; a dict or set that changes size during its for raises RuntimeError.
+- A missing key: d[k] raises KeyError, get returns None, and a defaultdict creates the key just by being read.
+- [[0] * 3] * 2 repeats a reference: the two rows are one list.
+
+## ideia.md
+
+```md
+# Five bites of the collections
+- `pop(1)` removes **position** 1, not the value 1. For a value, `remove`.
+- A **for** over a list that removes from it **skips** items: build a new list.
+- A `dict` that changes size inside its own `for`: **RuntimeError**.
+- `defaultdict`: `d[k]` on a missing key **inserts** it. `get` does not.
+- `[row] * n` puts the **same** list n times: use `[[0] * 3 for _ in range(2)]`.
+```
+
+```notes
+4 = "To delete while walking, loop over a copy: `for k in list(d):`."
+```
+
+```panel
+kind = "table"
+title = "A missing key"
+header = ["Call", "What happens"]
+rows = [
+  ["`d[k]` on a `dict`", "`KeyError`"],
+  ["`d.get(k)`", "`None`, nothing is inserted"],
+  ["`d[k]` on a `defaultdict`", "the default is inserted and returned"],
+  ["`k in d`", "`False`, nothing is inserted"],
+]
+```
+
+## bites.py
+
+```python
+from collections import defaultdict
+
+# pop(i) takes a position, remove(x) takes a value
+ids = [3, 2, 1]
+ids.pop(1)
+print("pop(1):", ids)
+ids = [3, 2, 1]
+ids.remove(1)
+print("remove(1):", ids)
+
+# removing inside a for skips the next item
+nums = [1, 1, 2, 3]
+for n in nums:
+    if n == 1:
+        nums.remove(n)
+print("for + remove:", nums)
+nums = [n for n in [1, 1, 2, 3] if n != 1]
+print("new list:", nums)
+
+# reading a missing key of a defaultdict creates it
+stock = defaultdict(int, {"A1": 5})
+print("Z9:", stock["Z9"], "Z9" in stock)
+
+# * repeats the reference, not the row
+grid = [[0] * 3] * 2
+grid[0][0] = 7
+print("grid:", grid)
+```
+
+```output
+pop(1): [3, 1]
+remove(1): [3, 2]
+for + remove: [1, 2, 3]
+new list: [2, 3]
+Z9: 0 True
+grid: [[7, 0, 0], [7, 0, 0]]
+```
+
+```notes
+15 = "The first 1 leaves, everything shifts left, and the loop moves past the second 1."
+22 = "Reading `Z9` created it, with 0."
+```
+
+## refuses.py
+
+```python
+stock = {"A1": 5, "B2": 0}
+for sku in stock:
+    if stock[sku] == 0:
+        del stock[sku]
+```
+
+```output
+Traceback (most recent call last):
+  File "refuses.py", line 2, in <module>
+    for sku in stock:
+               ^^^^^
+RuntimeError: dictionary changed size during iteration
+```
+
+```notes
+2 = "The error appears on the next step of the loop, not on the `del`."
+```
+
+## incidente-tolist.log
+
+{{quiz:c3-incident-3}}
 
 # Collection shared between threads
 
@@ -867,6 +1140,83 @@ queues: 3
 15 = "The contention is between requests from the same user, not the whole service."
 ```
 
+# Shared by every request {track=python}
+
+- A module-level collection is one for the whole process: every request thread reads and writes the same object.
+- Between producer and consumer, queue.Queue(maxsize=n) makes put wait when full; deque(maxlen=n) throws away the other end instead.
+- A compound step, look and then write, goes under one Lock; I lock only as long as that step lasts.
+- Before choosing, I do the memory math: users × items × bytes per item.
+
+## ideia.md
+
+```md
+# Shared? Choose who holds the limit
+- A `dict` at the top of a module lives as long as the process and is **shared**.
+- **Keep only the last N** of each user: `deque(maxlen=N)`.
+- **Lose nothing** and hold the producer back: `queue.Queue(maxsize=N)`.
+- Create the entry of a new user inside a `Lock`, in one block.
+- Each worker process has its **own** memory: state seen by all of them goes outside, to Redis or the database.
+```
+
+```notes
+3 = "`append` and `appendleft` on a deque are thread-safe; a decision based on what you read is not."
+```
+
+```panel
+kind = "table"
+title = "Which one"
+header = ["Need", "Use"]
+rows = [
+  ["last N events per user", "`dict` of `deque(maxlen=N)`"],
+  ["work waiting for a consumer, none lost", "`queue.Queue(maxsize=N)`"],
+  ["cache with limit and expiry", "`cachetools.TTLCache` with a lock, or Redis"],
+]
+```
+
+## incidente-hashmap.log
+
+{{quiz:c4-incident-3}}
+
+## recent_events.py
+
+```python
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+
+by_user = {}  # one for the whole process
+map_lock = Lock()  # only to find or create a queue
+
+
+def register(user, n):
+    with map_lock:
+        queue = by_user.get(user)
+        if queue is None:
+            queue = by_user[user] = deque(maxlen=1_000)
+    queue.appendleft(n)  # maxlen drops the oldest
+
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    for n in range(10_000):
+        pool.submit(register, n % 3, n)
+
+for user in sorted(by_user):
+    print(f"user {user}: {len(by_user[user])}")
+print("queues:", len(by_user))
+```
+
+```output
+user 0: 1000
+user 1: 1000
+user 2: 1000
+queues: 3
+```
+
+```notes
+13 = "Under the map lock: two threads don't create two queues for one user."
+14 = "The lock is already released: the append on the deque needs none."
+```
+
 # Deeper: Big O against the machine
 
 - Big O counts steps, not the price of each access: the ArrayList walks contiguous memory and the CPU prefetches; the LinkedList hops from node to node.
@@ -1095,4 +1445,86 @@ n=4096 hash slot: 4096 eq, tree: 34 cmp
 ```notes
 27 = "Every key hashes alike, so the lookup compares the whole slot: no tree like Java 8's."
 59 = "The tree needs only `Ord`: it compares about log n keys, going left or right."
+```
+
+# Deeper: Big O against the machine, in Python {track=python}
+
+- Big O counts steps, not the price of each one: a step that runs in Python bytecode costs far more than the same step inside a C loop.
+- A list stores references, 8 bytes each, to objects elsewhere in memory; array stores the raw values side by side.
+- Every int is an object with a header: 28 bytes for a small one, besides the reference.
+- Measure before changing the structure, with timeit, on data of the real size.
+
+## ideia.md
+
+```md
+# O(1) doesn't mean fixed time
+- The CPU reads memory in **cache lines** of 64 bytes.
+- A **list** holds pointers side by side; each object they point to may be anywhere.
+- An **array** of the `array` module holds the numbers themselves, contiguous.
+- A large `dict` or `set` falls out of the cache: same steps, slower steps.
+- Built-ins such as `sum` and `in` walk in C, without running bytecode per item.
+```
+
+```notes
+3 = "CPython keeps one object for each int from -5 to 256, so small values are not repeated."
+```
+
+```panel
+kind = "table"
+title = "One million ints"
+caption = "Sizes printed by the page's program, on 64-bit CPython."
+header = ["Container", "Holds", "Size"]
+rows = [
+  ["list", "pointers and int objects", "36 MB"],
+  ["array('i')", "4-byte values", "4 MB"],
+]
+```
+
+## incidente-benchmark.log
+
+{{quiz:c5-incident-3}}
+
+## memory.py
+
+```python
+import sys
+from array import array
+
+n = 1_000_000
+values = range(1_000, 1_000 + n)
+
+numbers = list(values)
+pointers = sys.getsizeof(numbers)
+objects = sum(sys.getsizeof(v) for v in numbers)
+print(f"one int: {sys.getsizeof(1_000)} bytes")
+print(f"list: {pointers // n} per pointer"
+      f" + {objects // n} per object")
+
+packed = array("i", values)
+print(f"array('i'): {packed.itemsize} bytes per value")
+print(f"list: {(pointers + objects) / 1e6:.0f} MB")
+print(f"array: {sys.getsizeof(packed) / 1e6:.0f} MB")
+```
+
+```output
+one int: 28 bytes
+list: 8 per pointer + 28 per object
+array('i'): 4 bytes per value
+list: 36 MB
+array: 4 MB
+```
+
+```notes
+8 = "`getsizeof` of a list counts its pointers, not the objects they point to."
+14 = "`'i'` is a signed C `int`: a larger value raises `OverflowError`."
+```
+
+```panel
+kind = "list"
+title = "When a list of objects is too much"
+items = [
+  "`array` or `bytearray`: raw numbers, one type per container.",
+  "`__slots__`: smaller objects, with no `__dict__` per instance.",
+  "NumPy: contiguous numbers and whole-array operations in C.",
+]
 ```

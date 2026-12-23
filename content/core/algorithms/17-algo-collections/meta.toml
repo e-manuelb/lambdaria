@@ -55,6 +55,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-2"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contagem.py"
+role = "example"
+lang = "python"
+command = "python3 contagem.py"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-3"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -95,6 +115,26 @@ name = "armadilha.rs"
 role = "trap"
 lang = "rust"
 slot = "c2-trap-2"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "agenda.py"
+role = "example"
+lang = "python"
+command = "python3 agenda.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-3"
 
 [[chapters]]
 index = 3
@@ -143,6 +183,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-2"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "mordidas.py"
+role = "example"
+lang = "python"
+command = "python3 mordidas.py"
+
+[[chapters.variants.files]]
+name = "recusa.py"
+role = "example"
+lang = "python"
+command = "python3 recusa.py"
+
+[[chapters.variants.files]]
+name = "incidente-tolist.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -190,6 +256,26 @@ role = "example"
 lang = "rust"
 command = "cargo run --bin eventos_recentes"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-hashmap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
+[[chapters.variants.files]]
+name = "eventos_recentes.py"
+role = "example"
+lang = "python"
+command = "python3 eventos_recentes.py"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -231,3 +317,23 @@ name = "colisao.rs"
 role = "example"
 lang = "rust"
 command = "cargo run --bin colisao"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-benchmark.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-3"
+
+[[chapters.variants.files]]
+name = "memoria.py"
+role = "example"
+lang = "python"
+command = "python3 memoria.py"
