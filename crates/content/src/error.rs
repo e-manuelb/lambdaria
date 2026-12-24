@@ -556,7 +556,8 @@ pub enum RunError {
     BuildTimedOut,
     /// An example needs a PostgreSQL (it uses `sqlx`, the Kotlin
     /// `postgresql` pin, the Python `sqlalchemy` pin, the JS/TS `pg` pin or
-    /// the Go `pgx` pin, the PHP `pdo-pgsql` pin, the C/C++ `libpq` pin) but
+    /// the Go `pgx` pin, the PHP `pdo-pgsql` pin, the C/C++ `libpq` pin, the
+    /// Ruby `pg` or `rails` pin) but
     /// `DATABASE_URL` is not set.
     NoDatabase { example: String, uses: String },
     /// Creating or dropping an example's database failed; `psql`'s output.
@@ -674,6 +675,20 @@ pub enum RunError {
     Php(String),
     /// The install and the checks of the PHP examples went past their limit.
     PhpPrepareTimedOut,
+    /// A bundled file of `data/ruby-examples/` that cannot be read, or two
+    /// that disagree.
+    RubyPinFile(String),
+    /// A Ruby example's `deps` names a pin that is not in the pin table.
+    UnknownRubyPin { name: String, example: String },
+    /// A Ruby example's command is not one of the shapes the runner runs, or
+    /// its file is not the heading's; with why.
+    BadRubyCommand { command: String, reason: String },
+    /// A Ruby example's file or `deps` break a rule; with why.
+    BadRubyExample { example: String, reason: String },
+    /// Bundler or RuboCop failed; its output.
+    Ruby(String),
+    /// The install and the checks of the Ruby examples went past their limit.
+    RubyPrepareTimedOut,
     /// A bundled file of `data/c-cpp-examples/` that cannot be read.
     CCppPinFile(String),
     /// A C or C++ example's `deps` names a pin that is not in the pin table.
@@ -908,6 +923,24 @@ impl fmt::Display for RunError {
             }
             RunError::BadPhpExample { example, reason } => write!(f, "{example}: {reason}"),
             RunError::Php(message) => write!(f, "php: {message}"),
+            RunError::RubyPinFile(message) => {
+                write!(f, "crates/content/data/ruby-examples: {message}")
+            }
+            RunError::UnknownRubyPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the Ruby pin table (crates/content/data/ruby-examples/pins.toml); adding a gem is a Dev PR"
+            ),
+            RunError::BadRubyCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see the Ruby command shapes in docs/content-format.md"
+            ),
+            RunError::BadRubyExample { example, reason } => write!(f, "{example}: {reason}"),
+            RunError::Ruby(message) => write!(f, "ruby: {message}"),
+            RunError::RubyPrepareTimedOut => write!(
+                f,
+                "the install and the checks of the Ruby examples took longer than {:?}",
+                crate::run::ruby::PREPARE_LIMIT
+            ),
             RunError::CCppPinFile(message) => {
                 write!(f, "crates/content/data/c-cpp-examples: {message}")
             }

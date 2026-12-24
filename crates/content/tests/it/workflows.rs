@@ -136,7 +136,14 @@ fn large_caches_are_saved_on_main_only() {
     // The order of the jobs does not matter, so both sides are sorted.
     restored.sort();
     saved.sort();
-    let large = ["go-cache", "kotlin-m2", "llvm", "m2", "rust-examples-cache"];
+    let large = [
+        "go-cache",
+        "kotlin-m2",
+        "llvm",
+        "m2",
+        "ruby-gems",
+        "rust-examples-cache",
+    ];
     assert_eq!(restored, large);
     assert_eq!(saved, large);
 }

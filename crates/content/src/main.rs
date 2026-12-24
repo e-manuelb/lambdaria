@@ -11,7 +11,7 @@
 //! lambdaria-content check-ids <previous-dir> <new-dir> [--write-retired]
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|php|c-cpp|shell]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|php|c-cpp|ruby|shell]
 //!                                 [--masters <key>,<key>,...]
 //! ```
 //!
@@ -92,7 +92,7 @@ const USAGE: &str = "usage:
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
-  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|php|c-cpp|shell]
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|csharp|php|c-cpp|ruby|shell]
                                  [--masters <key>,<key>,...]
                                                  run each example that has an output and compare what
                                                  it prints with it (ADR 017, ADR 034): Java with
@@ -341,7 +341,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                         .filter(|kind| run::has_runner(*kind))
                         .ok_or_else(|| {
                             format!(
-                                "`--track {id}` is not java, rust, kotlin, python, js-ts, go, csharp, php, c-cpp or shell"
+                                "`--track {id}` is not java, rust, kotlin, python, js-ts, go, csharp, php, c-cpp, ruby or shell"
                             )
                         })?,
                 ),
@@ -1271,8 +1271,16 @@ mod tests {
         assert!(parse_args(&args(&["run-examples", "content", "--masters"])).is_err());
         // Only tracks with a runner.
         assert!(parse_args(&args(&["run-examples", "content", "--track", "swift"])).is_err());
-        // Ruby is a track but has no runner yet (C9 Task 1 adds it).
-        assert!(parse_args(&args(&["run-examples", "content", "--track", "ruby"])).is_err());
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--track", "ruby"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(RunnerKind::Track(Track::Ruby)),
+                masters: None
+            })
+        );
         assert!(parse_args(&args(&["run-examples", "content", "--track", "cobol"])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--lang", "de"])).is_err());
         assert!(parse_args(&args(&[])).is_err());

@@ -47,10 +47,16 @@
 //! `PATH`, Valgrind, libpq and x86-64 Linux, and need the network for the
 //! pinned headers (or a warm cache), and the PostgreSQL one also
 //! `DATABASE_URL` and `psql`; the workflow runs them in its `c-cpp-examples`
+//! job. The Ruby ones (named `ruby_...`) run the examples of
+//! `fixtures/ruby-content` with the Ruby of
+//! `crates/content/data/ruby-examples/.ruby-version` first on `PATH` and need
+//! rubygems.org (or a warm cache), and the `rails` and `pg` ones also
+//! `DATABASE_URL` and `psql`; the workflow runs them in its `ruby-examples`
 //! job.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::common;
@@ -59,8 +65,8 @@ use lambdaria_content::error::RunError;
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
     self, CCppRunner, CSharpRunner, Example, Exit, GoRunner, JavaRunner, JsTsRunner, KotlinRunner,
-    PhpRunner, PythonRunner, Runner, RunnerKind, RustRunner, ShellRunner, Verdict, c_cpp, csharp,
-    go, js_ts, kotlin, php, python, rust, shell,
+    PhpRunner, PythonRunner, RubyRunner, Runner, RunnerKind, RustRunner, ShellRunner, Verdict,
+    c_cpp, csharp, go, js_ts, kotlin, php, python, ruby, rust, shell,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -2705,6 +2711,310 @@ fn workflow_runs_the_composer_job() {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
     assert!(!php::PREPARE_LIMIT.is_zero());
+}
+
+// The Ruby runner (ADR 034, "Ruby"), against `fixtures/ruby-content`.
+
+fn ruby_fixture() -> PathBuf {
+    common::fixtures().join("ruby-content")
+}
+
+/// The PT Ruby example of the Ruby fixture with the file name `file`.
+fn ruby_example(file: &str) -> Example {
+    let tree = lesson::load_tree(&ruby_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .find(|example| example.kind == RunnerKind::Track(Track::Ruby) && example.file_name == file)
+        .expect("the fixture has the file")
+}
+
+/// `file` of the fixture with its code and recorded output replaced.
+fn ruby_example_with(file: &str, code: &str, output: &str) -> Example {
+    let mut example = ruby_example(file);
+    example.code = code.to_string();
+    example.expected = output.to_string();
+    example
+}
+
+fn ruby_runners() -> Vec<Box<dyn Runner>> {
+    vec![Box::new(RubyRunner::new(
+        PathBuf::from("ruby"),
+        ruby::cache_dir(),
+    ))]
+}
+
+/// Runs Ruby examples with the `ruby` on `PATH`.
+fn run_ruby(examples: &[Example], name: &str) -> Vec<Verdict> {
+    run_examples(&mut ruby_runners(), examples, name)
+        .into_iter()
+        .map(|(_, verdict)| verdict)
+        .collect()
+}
+
+/// Held by the tests whose examples use the database. Each one numbers its
+/// examples from 0, so two of them at once would create and drop the same
+/// `ex_<index>`.
+// Book ch. 16 (shared state): the guard unlocks when it is dropped.
+static RUBY_DATABASE: Mutex<()> = Mutex::new(());
+
+fn ruby_database() -> MutexGuard<'static, ()> {
+    // A test that failed while holding the lock must not fail the others.
+    RUBY_DATABASE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Asserts that the fixture's `file` matches `times` times in a row.
+fn ruby_matches(file: &str, times: usize, name: &str) {
+    let examples = vec![ruby_example(file); times];
+    assert_eq!(run_ruby(&examples, name), vec![Verdict::Match; times]);
+}
+
+/// The `stderr` and `actual` of a mismatch.
+fn ruby_mismatch(example: Example, name: &str) -> (String, String) {
+    match run_ruby(&[example], name).remove(0) {
+        Verdict::Mismatch { stderr, actual, .. } => (stderr, actual),
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_example_runs_and_matches() {
+    ruby_matches("hello.rb", 1, "ruby-runs");
+    // A wrong recorded output is a mismatch.
+    let mut example = ruby_example("hello.rb");
+    example.expected.insert(0, '!');
+    let verdicts = run_ruby(&[example], "ruby-wrong-output");
+    assert!(verdicts[0].fails(), "{:?}", verdicts[0]);
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_exception_example_matches() {
+    ruby_matches("nil_error.rb", 1, "ruby-exception");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_syntax_error_matches() {
+    ruby_matches("broken.rb", 1, "ruby-syntax");
+    // A file that does not parse fails when it is not recorded as such.
+    let example = ruby_example_with("hello.rb", "def a\n", "1");
+    let (why, _) = ruby_mismatch(example, "ruby-syntax-unrecorded");
+    assert!(why.contains("ruby -c"), "{why}");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_unlinted_file_fails() {
+    // It runs and prints the right thing, but the variable is never read.
+    let mut example = ruby_example_with("threads.rb", "total = 1\nputs 2\n", "2");
+    let (why, actual) = ruby_mismatch(example.clone(), "ruby-unlinted");
+    assert!(why.contains("RuboCop"), "{why}");
+    assert!(actual.contains("Lint/UselessAssignment"), "{actual}");
+    // The fundamentals island is not linted.
+    example.master = "ruby/ruby-fundamentals/01-hello".to_string();
+    assert_eq!(run_ruby(&[example], "ruby-fundamentals"), [Verdict::Match]);
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_undeclared_gem_fails() {
+    // `pg` is installed, but this example does not list its pin.
+    let example = ruby_example_with("menu.rb", "require \"pg\"\n\nputs PG::VERSION\n", "1.7.1");
+    let (_, actual) = ruby_mismatch(example, "ruby-undeclared");
+    assert!(!actual.contains("1.7.1"), "{actual}");
+    let printed = "begin\n  require \"pg\"\nrescue LoadError => e\n  puts e.message\nend\n";
+    let example = ruby_example_with("menu.rb", printed, "cannot load such file -- pg");
+    assert_eq!(run_ruby(&[example], "ruby-load-error"), [Verdict::Match]);
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby, its gems, psql and DATABASE_URL; the content workflow runs it"]
+fn ruby_pin_features_load_with_their_pin_alone() {
+    let examples: Vec<Example> = ruby::pins()
+        .expect("the pins")
+        .table
+        .iter()
+        .flat_map(|(name, pin)| pin.features.iter().map(move |feature| (name, feature)))
+        .map(|(name, feature)| {
+            let code = format!("require \"{feature}\"\n\nputs \"loaded\"\n");
+            let mut example = ruby_example_with("menu.rb", &code, "loaded");
+            example.deps = vec![name.clone()];
+            // `require "minitest/autorun"` would also print an empty report.
+            if feature == "minitest/autorun" {
+                example.code = "require \"minitest\"\n\nputs \"loaded\"\n".to_string();
+            }
+            example
+        })
+        .collect();
+    let verdicts = run_ruby(&examples, "ruby-features");
+    for (example, verdict) in examples.iter().zip(&verdicts) {
+        assert_eq!(*verdict, Verdict::Match, "{}", example.code);
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_lint_mode_matches() {
+    ruby_matches("unused.rb", 1, "ruby-lint");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_minitest_mode_matches() {
+    // The same order and report every time.
+    ruby_matches("price_test.rb", 3, "ruby-minitest");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_rspec_mode_matches() {
+    ruby_matches("price_spec.rb", 3, "ruby-rspec");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_thread_example_is_stable() {
+    ruby_matches("threads.rb", 20, "ruby-threads");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_ractor_example_matches() {
+    ruby_matches("ractor.rb", 20, "ruby-ractor");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_async_example_matches() {
+    ruby_matches("loopback.rb", 20, "ruby-async");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_rack_test_example_matches() {
+    ruby_matches("menu.rb", 1, "ruby-rack");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby, its gems, psql and DATABASE_URL; the content workflow runs it"]
+fn ruby_rails_single_file_app_matches() {
+    let _database = ruby_database();
+    ruby_matches("greetings.rb", 1, "ruby-rails");
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby, its gems, psql and DATABASE_URL; the content workflow runs it"]
+fn ruby_active_record_example_gets_a_fresh_database() {
+    let _database = ruby_database();
+    // Twice: `create_table` would fail on the database of the first run.
+    for round in ["ruby-database", "ruby-database-again"] {
+        ruby_matches("books.rb", 1, round);
+        // Dropped afterwards.
+        assert!(!database_exists(&run::database_name(0)));
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_variables_outside_the_list_do_not_reach_the_example() {
+    // Cargo sets this one for every test, so this process has it.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let code = "p ENV[\"CARGO_MANIFEST_DIR\"]\np ENV[\"DATABASE_URL\"]\n";
+    let example = ruby_example_with("hello.rb", code, "nil\nnil");
+    assert_eq!(run_ruby(&[example], "ruby-env"), [Verdict::Match]);
+}
+
+/// Runs one Ruby example with its own `timeout`, after a normal preparation.
+fn run_ruby_with_timeout(example: &Example, name: &str, timeout: Duration) -> Verdict {
+    let dir = fresh_dir(name);
+    let work = dir.join("work");
+    let out = dir.join("out");
+    std::fs::create_dir_all(&work).expect("the work folder");
+    std::fs::create_dir_all(&out).expect("the output folder");
+    let mut runner = RubyRunner::new(PathBuf::from("ruby"), ruby::cache_dir());
+    runner.prepare(&[(0, example)], &work).expect("prepared");
+    runner.run(0, example, &out, timeout).expect("it runs")
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_looping_example_times_out_and_dies() {
+    let pids = fresh_dir("ruby-loop-pid").join("pids");
+    let code = format!(
+        "File.write(\"{}\", Process.pid.to_s)\nloop do\n  Math.sqrt(2)\nend\n",
+        pids.display()
+    );
+    let example = ruby_example_with("hello.rb", &code, "never");
+    let started = Instant::now();
+    let verdict = run_ruby_with_timeout(&example, "ruby-loop", Duration::from_secs(3));
+    assert_eq!(verdict, Verdict::TimedOut);
+    assert!(started.elapsed() < Duration::from_secs(120));
+    assert_dead(&std::fs::read_to_string(&pids).expect("the example wrote its id"));
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_forked_child_does_not_survive_the_example() {
+    let pids = fresh_dir("ruby-fork-pid").join("pids");
+    // One ending per case: a normal finish and an exception.
+    for (end, output) in [
+        ("puts \"parent done\"", "parent done"),
+        ("raise \"boom\"", "never"),
+    ] {
+        let code = format!(
+            "child = fork do\n  sleep 1234\nend\nFile.write(\"{}\", child.to_s)\n{end}\n",
+            pids.display()
+        );
+        let example = ruby_example_with("hello.rb", &code, output);
+        let verdict = run_ruby_with_timeout(&example, "ruby-orphan", Duration::from_secs(20));
+        assert_eq!(verdict.fails(), output == "never", "{verdict:?}");
+        assert_dead(&std::fs::read_to_string(&pids).expect("the example wrote the id"));
+    }
+}
+
+/// `run-examples --track ruby` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs the pinned Ruby, its gems, psql and DATABASE_URL; the content workflow runs it"]
+fn ruby_run_examples_on_the_fixture_passes() {
+    let _database = ruby_database();
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(ruby_fixture())
+            .args(["--track", "ruby", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+        assert!(stdout.contains("13 examples, 13 match"), "{lang}: {stdout}");
+    }
+}
+
+/// The `content` workflow's Ruby job runs the Ruby tests and both languages
+/// with the release of `.ruby-version`, and the other jobs skip the Ruby
+/// tests.
+#[test]
+fn workflow_runs_the_ruby_job() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "ruby-examples:",
+        "needs.scope.outputs.ruby == 'true'",
+        "working-directory: crates/content/data/ruby-examples",
+        "bundler-cache: false",
+        "bundle check",
+        "CHECKSUMS",
+        ruby::CACHE_VAR,
+        "--ignored run::ruby_",
+        "--track ruby --lang pt",
+        "--track ruby --lang en",
+        "--skip ruby_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
 }
 
 /// Stopping the tool (Ctrl-C, a cancelled job, a closed terminal) stops the

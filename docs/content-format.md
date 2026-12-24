@@ -250,8 +250,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for C#, `dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` or `dotnet build <File>.cs`; for PHP, `php [-d name=value]... <file>`, `php -l <file>`, `vendor/bin/phpunit <file>` or `vendor/bin/phpstan analyse --level <n> <file>`; for C and C++, one of seven `clang`, `clang++` or `clang-tidy` shapes; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. C#: pin names only, such as `["npgsql", "xunit"]`, each from `crates/content/data/csharp-examples/pins.toml`, whose packages `Directory.Packages.props` pins and `packages.lock.json` hashes; the base class library is always there. PHP: pin names only, such as `["psr7", "phpunit"]`, each from `extra.lambdaria-pins` in `crates/content/data/php-examples/composer.json`, installed from its `composer.lock`; PHP's own extensions are always there. C and C++: pin names only, such as `["json", "doctest"]`, each from `crates/content/data/c-cpp-examples/pins.toml`, which holds the version and SHA-256; the standard libraries are always there. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for C#, `dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` or `dotnet build <File>.cs`; for PHP, `php [-d name=value]... <file>`, `php -l <file>`, `vendor/bin/phpunit <file>` or `vendor/bin/phpstan analyse --level <n> <file>`; for C and C++, one of seven `clang`, `clang++` or `clang-tidy` shapes; for Ruby, `ruby <file>`, `ruby -c <file>`, `rspec <file>` or `rubocop <file>` with their options; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. C#: pin names only, such as `["npgsql", "xunit"]`, each from `crates/content/data/csharp-examples/pins.toml`, whose packages `Directory.Packages.props` pins and `packages.lock.json` hashes; the base class library is always there. PHP: pin names only, such as `["psr7", "phpunit"]`, each from `extra.lambdaria-pins` in `crates/content/data/php-examples/composer.json`, installed from its `composer.lock`; PHP's own extensions are always there. C and C++: pin names only, such as `["json", "doctest"]`, each from `crates/content/data/c-cpp-examples/pins.toml`, which holds the version and SHA-256; the standard libraries are always there. Ruby: pin names only, such as `["rails", "pg"]`, each from `crates/content/data/ruby-examples/pins.toml`, whose gems the `Gemfile` pins and `Gemfile.lock` hashes; the standard library is always there. They belong to the file's own language (`files.lang`). |
 | `files.transcript` | no | `example` only, any track: `true` marks a **transcript**, shown with its output but never run (see Shell examples and transcripts). Its first code line must be a comment starting with `# Transcript` in `en.md` (`# Transcrição` in `pt.md`), and it must have an output. |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
@@ -932,6 +932,36 @@ int main() {
 
 The `content` workflow runs the C and C++ examples in a job of their own, in
 PT and EN.
+
+**Ruby.** Each `ruby` or `rb` block of an `example` file that has an
+`output` runs on the Ruby release of
+`crates/content/data/ruby-examples/.ruby-version`
+([ADR 034](adr/034-per-language-example-runners.md), "Ruby"), for up to
+30 s. The file name has ASCII letters, digits and `_` and ends in `.rb`; a
+Minitest file ends in `_test.rb`, an RSpec file in `_spec.rb`.
+`files.command` picks the mode (without one, `ruby <file>`):
+
+| `files.command` | What is compared with the `output` block |
+|---|---|
+| `ruby <file>`, with any of `-w`, `-W:deprecated`, `--yjit`, `--disable-frozen-string-literal` | stdout; then stderr when the block shows a warning, an uncaught exception or a last line `exit status N` (the program called `exit N` or `abort`) |
+| `ruby -c <file>` | `Syntax OK`, or the syntax error |
+| `ruby <file>_test.rb` | the Minitest report (pin `minitest` or `rails`; seed 0 unless the command sets `SEED=`) |
+| `rspec <file>_spec.rb`, optionally `--format documentation` | the RSpec report (pin `rspec`) |
+| `rubocop <file>`, optionally `--only Department/Cop` | RuboCop's report |
+
+A command may start with one of `RUBY_YJIT_ENABLE=`,
+`RUBY_GC_HEAP_GROWTH_FACTOR=`, `RUBY_GC_MALLOC_LIMIT=`, `RACK_ENV=`,
+`RAILS_ENV=` or `SEED=`. An example loads only the gems of its `files.deps`
+pins. With the `pg` or `rails` pin it gets an empty database in
+`DATABASE_URL`. Every file passes `ruby -c`, and run and test examples
+outside `ruby/ruby-fundamentals` pass RuboCop with the committed
+`.rubocop.yml`. Before comparing, paths become the file name, `$GEMS/...` or
+`$RUBY_LIB/...`, addresses in `inspect` output become zeros and test times
+become zeros, so a lesson may paste what the terminal shows. Print the
+results of threads, Ractors and tasks after joining them, in a fixed order.
+
+The `content` workflow runs the Ruby examples in a job of their own, in PT
+and EN.
 
 **Shell examples and transcripts.** An `example` file with `lang =
 "bash"` (or `sh`) and an output runs as `bash <file>` on bash 5.2
