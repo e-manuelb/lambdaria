@@ -305,6 +305,83 @@ autocommit: map[ana:70 bia:100] total 170
 42 = "Atomicidade: só reaplica transação com COMMIT no log. O resto some inteiro."
 ```
 
+```typescript name=wal-atomicidade.ts
+// tipo: UPDATE (conta = valor) ou COMMIT
+type Registro =
+  | { tx: number; tipo: "UPDATE"; conta: string; valor: number }
+  | { tx: number; tipo: "COMMIT" };
+
+class Banco {
+  disco = new Map([["ana", 100], ["bia", 100]]);
+  memoria = new Map(this.disco);
+  logMem: Registro[] = [];
+  logNoDisco: Registro[] = [];
+
+  update(tx: number, c: string, v: number): void {
+    this.logMem.push(
+      { tx, tipo: "UPDATE", conta: c, valor: v });
+    this.memoria.set(c, v); // a página vem depois
+  }
+  commit(tx: number): void {
+    this.logMem.push({ tx, tipo: "COMMIT" });
+    this.logNoDisco.push(...this.logMem); // fsync do log
+    this.logMem = [];
+  }
+  cair(): void {
+    this.memoria.clear();
+    this.logMem = [];
+  }
+  recuperar(): void {
+    const ok = new Set<number>();
+    for (const r of this.logNoDisco)
+      if (r.tipo === "COMMIT") ok.add(r.tx);
+    this.memoria = new Map(this.disco);
+    for (const r of this.logNoDisco)
+      if (r.tipo === "UPDATE" && ok.has(r.tx))
+        this.memoria.set(r.conta, r.valor);
+  }
+}
+
+const ver = (m: Map<string, number>): string =>
+  JSON.stringify(Object.fromEntries(m));
+
+const b1 = new Banco();
+b1.update(1, "ana", 70);
+b1.cair();
+b1.recuperar();
+console.log(`antes do COMMIT: ${ver(b1.memoria)}`);
+
+const b2 = new Banco();
+b2.update(2, "ana", 70);
+b2.update(2, "bia", 130);
+b2.commit(2);
+console.log(`disco na queda: ${ver(b2.disco)}`);
+b2.cair();
+b2.recuperar();
+console.log(`depois do COMMIT: ${ver(b2.memoria)}`);
+
+const b3 = new Banco(); // autocommit
+b3.update(3, "ana", 70);
+b3.commit(3);
+b3.cair();
+b3.recuperar(); // bia nunca rodou
+const total = [...b3.memoria.values()]
+  .reduce((s, v) => s + v, 0);
+console.log(`autocommit: ${ver(b3.memoria)} total ${total}`);
+```
+
+```output
+antes do COMMIT: {"ana":100,"bia":100}
+disco na queda: {"ana":100,"bia":100}
+depois do COMMIT: {"ana":70,"bia":130}
+autocommit: {"ana":70,"bia":100} total 170
+```
+
+```notes
+19 = "Durabilidade: o OK do COMMIT só sai depois disto."
+29 = "Atomicidade: só reaplica transação com COMMIT no log. O resto some inteiro."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -504,6 +581,60 @@ RR saldo: 130 (B repete a transação inteira)
 ```notes
 24 = "B calculou com o 100 velho: o lock da linha só fez B esperar. O depósito de 30 some sem erro."
 29 = "Em READ COMMITTED o banco reavalia sobre a versão nova. Em REPEATABLE READ, esta mesma linha também daria 40001."
+```
+
+```typescript name=dois-depositos.ts
+let saldo = 100;
+let versao = 1;
+
+function reset(): void {
+  saldo = 100;
+  versao = 1;
+}
+
+// REPEATABLE READ: a linha mudou depois
+// da minha foto? O banco aborta com 40001.
+function gravarRR(foto: number, novo: number): string {
+  if (versao !== foto) return "ERROR 40001";
+  saldo = novo;
+  versao++;
+  return "UPDATE 1";
+}
+
+reset(); // READ COMMITTED, ler e gravar
+let a = saldo;
+let b = saldo; // os dois leem 100
+saldo = a + 30; // depósito de A
+saldo = b + 50; // B grava sobre o 100
+console.log(`RC ler e gravar: ${saldo}`);
+
+reset(); // UPDATE ... SET saldo = saldo + x
+saldo = saldo + 30;
+saldo = saldo + 50; // reavalia a versão nova
+console.log(`RC saldo + x:    ${saldo}`);
+
+reset(); // REPEATABLE READ, ler e gravar
+const fotoA = versao;
+const fotoB = versao;
+a = saldo;
+b = saldo;
+const ra = gravarRR(fotoA, a + 30);
+const rb = gravarRR(fotoB, b + 50);
+console.log(`RR A: ${ra}, B: ${rb}`);
+console.log(`RR saldo: ${saldo}`
+  + " (B repete a transação inteira)");
+```
+
+```output
+RC ler e gravar: 150
+RC saldo + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR saldo: 130 (B repete a transação inteira)
+```
+
+```notes
+22 = "B calculou com o 100 velho: o lock da linha só fez B esperar. O depósito de 30 some sem erro."
+27 = "Em READ COMMITTED o banco reavalia sobre a versão nova. Em REPEATABLE READ, esta mesma linha também daria 40001."
 ```
 
 ## armadilha.sql
@@ -827,6 +958,96 @@ otimista: B relê 0, saque negado
 78 = "0 linhas não é erro: confira a contagem e releia."
 ```
 
+```typescript name=saques.ts
+// o lock da linha, que o FOR UPDATE pega
+class Lock {
+  #fim: Promise<void> = Promise.resolve();
+
+  async travar(): Promise<() => void> {
+    const anterior = this.#fim;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#fim = promise;
+    await anterior;
+    return resolve;
+  }
+}
+
+class Conta {
+  saldo = 100;
+  versao = 1;
+  linha = new Lock();
+  // UPDATE conta SET saldo = ?, versao = versao + 1
+  //  WHERE id = 1 AND versao = ?
+  gravar(novo: number, lida: number): number {
+    if (this.versao !== lida) return 0;
+    this.saldo = novo;
+    this.versao++;
+    return 1;
+  }
+}
+
+const rede = () => new Promise((ok) => setImmediate(ok));
+const saque = (s: number) => (s >= 100 ? "ok" : "negado");
+
+// 1) sem proteção: os dois leem, depois gravam
+const c = new Conta();
+async function semProtecao(): Promise<void> {
+  const lido = c.saldo;
+  await rede();
+  if (lido >= 100) c.saldo = lido - 100;
+}
+await Promise.all([semProtecao(), semProtecao()]);
+console.log(`sem proteção: saldo ${c.saldo},`
+  + " saíram R$ 200");
+
+// 2) pessimista: SELECT ... FOR UPDATE
+const p = new Conta();
+async function sacaA(): Promise<void> {
+  const soltar = await p.linha.travar();
+  await rede();
+  if (p.saldo >= 100) p.saldo -= 100;
+  console.log("pessimista: A sacou,"
+    + " COMMIT solta o lock");
+  soltar();
+}
+async function sacaB(): Promise<void> {
+  console.log("pessimista: B espera");
+  const soltar = await p.linha.travar();
+  console.log(`pessimista: B lê ${p.saldo}, `
+    + `saque ${saque(p.saldo)}`);
+  soltar();
+}
+await Promise.all([sacaA(), sacaB()]);
+
+// 3) otimista: os dois leem versao 1
+const o = new Conta();
+const sA = o.saldo, vA = o.versao;
+const sB = o.saldo, vB = o.versao;
+console.log(`otimista: A grava versao=${vA} → `
+  + `${o.gravar(sA - 100, vA)} linha`);
+const n = o.gravar(sB - 100, vB);
+console.log(`otimista: B grava versao=${vB} → `
+  + `${n} linhas`);
+if (n === 0)
+  console.log(`otimista: B relê ${o.saldo}, `
+    + `saque ${saque(o.saldo)}`);
+```
+
+```output
+sem proteção: saldo 0, saíram R$ 200
+pessimista: B espera
+pessimista: A sacou, COMMIT solta o lock
+pessimista: B lê 0, saque negado
+otimista: A grava versao=1 → 1 linha
+otimista: B grava versao=1 → 0 linhas
+otimista: B relê 0, saque negado
+```
+
+```notes
+54 = "B fica neste `await` até o COMMIT de A, e então lê a versão nova da linha."
+67 = "0 linhas: a aplicação precisa conferir a contagem, reler e decidir. Ninguém esperou."
+```
+
 # @Transactional sem surpresas
 
 - @Transactional é um proxy: pega conexão, desliga o autocommit, chama o método e faz COMMIT ou ROLLBACK.
@@ -944,6 +1165,50 @@ Quem segura a tx assina o movimento todo.
 ## armadilha.go
 
 {{quiz:c4-trap-3}}
+
+# Transações com pg sem surpresas {track=js-ts}
+
+- BEGIN, COMMIT e ROLLBACK são consultas comuns: todas passam pelo mesmo cliente, pego com pool.connect().
+- pool.query usa qualquer conexão livre: não faz parte da minha transação.
+- Um comando que falha aborta a transação: até o ROLLBACK, o resto falha.
+- Transação curta: sem HTTP, e-mail ou fila dentro; release no finally.
+
+## ideia.md
+
+```md
+# A transação mora na conexão
+pool.connect() -> um cliente, só meu
+BEGIN ... COMMIT / ROLLBACK: consultas comuns
+client.query: dentro da transação
+pool.query: a conexão que estiver livre
+Comando que falha aborta a tx (25P02).
+SAVEPOINT s / ROLLBACK TO s: desfaz um passo
+Um segundo BEGIN não abre nada: só um aviso.
+finally: client.release()
+```
+
+```notes
+6 = "COMMIT numa transação abortada não lança erro: a resposta traz `command` igual a `ROLLBACK`."
+7 = "Voltar ao savepoint tira a transação do estado abortado."
+```
+
+```panel
+kind = "table"
+title = "Onde a consulta roda"
+header = ["Chamada", "Onde roda"]
+rows = [
+  ["`client.query`", "na transação aberta nesse cliente"],
+  ["`pool.query`", "em outra conexão, com commit próprio"],
+]
+```
+
+## incidente-bonus.log
+
+{{quiz:c4-incident-4}}
+
+## armadilha.ts
+
+{{quiz:c4-trap-4}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -1165,6 +1430,67 @@ e-mail depois do commit:
 ```notes
 37 = "A unidade de retry é a transação inteira, recomeçando do BEGIN. Depois do erro, a antiga só aceita rollback."
 30 = "Só sai depois que o COMMIT deu certo, então o retry não reenvia. Outbox é a versão robusta: veja entrega garantida."
+```
+
+```typescript name=retentativa.ts
+class Erro40001 extends Error {}
+
+let commits = 0;
+let emails = 0;
+
+// o "banco": os 2 primeiros COMMITs dão 40001
+function commit(): void {
+  if (++commits <= 2) throw new Erro40001();
+}
+
+// a transação inteira: grava, avisa, confirma
+function reservar(aposCommit: boolean): string {
+  // ... insert into reserva ...
+  if (!aposCommit) emails++; // já saiu
+  commit();
+  if (aposCommit) emails++; // só se confirmou
+  return `  tentativa ${commits}: COMMIT`;
+}
+
+function executar<T>(tx: () => T): T {
+  for (let i = 1; ; i++) {
+    try {
+      return tx();
+    } catch (e) {
+      if (!(e instanceof Erro40001)) throw e;
+      console.log(`  tentativa ${i}: 40001, ROLLBACK`);
+      if (i === 3) throw e;
+    }
+  }
+}
+
+for (const nc of [false, true]) {
+  commits = 0;
+  emails = 0;
+  console.log(nc
+    ? "e-mail depois do commit:"
+    : "e-mail dentro da transação:");
+  console.log(executar(() => reservar(nc)));
+  console.log(`  e-mails: ${emails}`);
+}
+```
+
+```output
+e-mail dentro da transação:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 3
+e-mail depois do commit:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 1
+```
+
+```notes
+16 = "Envie só depois que o COMMIT voltar. Outbox é a versão robusta: veja entrega garantida."
+21 = "A unidade de retry é a transação inteira, com o BEGIN. Depois do erro, o PostgreSQL só aceita ROLLBACK."
 ```
 
 ```panel

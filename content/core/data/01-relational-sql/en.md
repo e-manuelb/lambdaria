@@ -280,6 +280,74 @@ FULL: 5 rows
 36 = "The leftover enters once, with NULL on the other side."
 ```
 
+```typescript name=hand-join.ts
+type Customer = { id: number; name: string };
+type Order = { id: number; customerId: number | null };
+
+const CUSTOMERS: Customer[] = [
+  { id: 1, name: "Ana" },
+  { id: 2, name: "Bruno" },
+  { id: 3, name: "Carla" },
+];
+const ORDERS: Order[] = [
+  { id: 10, customerId: 1 },
+  { id: 11, customerId: 1 },
+  { id: 12, customerId: 2 },
+  { id: 13, customerId: null },
+];
+
+function nestedLoop(type: string): string[] {
+  const output: string[] = [];
+  const matchedIds = new Set<number>();
+  for (const c of CUSTOMERS) {
+    let found = false;
+    for (const p of ORDERS) {
+      if (p.customerId === c.id) {
+        output.push(`${c.name} | ${p.id}`);
+        found = true;
+        matchedIds.add(p.id);
+      }
+    }
+    if (!found && type !== "INNER")
+      output.push(`${c.name} | NULL`);
+  }
+  if (type === "FULL")
+    for (const p of ORDERS)
+      if (!matchedIds.has(p.id))
+        output.push(`NULL | ${p.id}`);
+  return output;
+}
+
+for (const t of ["INNER", "LEFT", "FULL"]) {
+  const r = nestedLoop(t);
+  console.log(`${t}: ${r.length} rows`);
+  for (const l of r) console.log(`  ${l}`);
+}
+```
+
+```output
+INNER: 3 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+22 = "`null` matches no id, so order 13 never pairs. Careful: in JS `null === null` is `true`; in SQL it isn't."
+28 = "The leftover enters once, with NULL on the other side."
+```
+
 ```panel
 kind = "table"
 title = "Who shows up"
@@ -504,6 +572,56 @@ WHERE amount > 50:
 
 ```notes
 65 = "The WHERE runs after the join: for Carla, `NULL > 50` is unknown and the row drops."
+```
+
+```typescript name=card-join.ts
+type Order = { id: number; cli: number | null; amount: number };
+type Row = { name: string; p: Order | null };
+
+const CLI = new Map([[1, "Ana"], [2, "Bruno"], [3, "Carla"]]);
+const ORDERS: Order[] = [
+  { id: 10, cli: 1, amount: 120 },
+  { id: 11, cli: 1, amount: 35 },
+  { id: 12, cli: 2, amount: 80 },
+  { id: 13, cli: null, amount: 42 },
+];
+
+function leftJoin(on: (p: Order) => boolean): Row[] {
+  const r: Row[] = [];
+  for (const [id, name] of CLI) {
+    const before = r.length;
+    for (const p of ORDERS) // NULL never matches
+      if (p.cli === id && on(p)) r.push({ name, p });
+    if (r.length === before) // leftover with NULL
+      r.push({ name, p: null });
+  }
+  return r;
+}
+
+const show = (rows: Row[]): string =>
+  "[" + rows
+    .map((l) => `${l.name} | ${l.p?.id ?? "NULL"}`)
+    .join(", ") + "]";
+
+console.log("ON amount > 50:");
+console.log(`  ${show(leftJoin((p) => p.amount > 50))}`);
+// WHERE runs later: NULL > 50 is unknown
+const later = leftJoin(() => true).filter(
+  (l) => l.p !== null && l.p.amount > 50,
+);
+console.log("WHERE amount > 50:");
+console.log(`  ${show(later)}`);
+```
+
+```output
+ON amount > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE amount > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+33 = "The WHERE runs after the join: Carla has no order, `NULL > 50` is unknown and the row drops."
 ```
 
 ## armadilha.sql
@@ -740,6 +858,54 @@ Hash join: 21,000 operations, 20,000 pairs
 21 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
 ```
 
+```typescript name=join-cost.ts
+const nCust = 1_000;
+const nOrd = 20_000;
+const custOfOrder = Array.from(
+  { length: nOrd },
+  (_, i) => 1 + (i % nCust),
+);
+
+// nested loop without index: each customer
+// walks all the orders
+let comparisons = 0;
+let pairs = 0;
+for (let c = 1; c <= nCust; c++)
+  for (const owner of custOfOrder) {
+    comparisons++;
+    if (owner === c) pairs++;
+  }
+
+// hash join: build with the smaller,
+// probe with the larger
+const hash = new Set<number>();
+let ops = 0;
+let hashPairs = 0;
+for (let c = 1; c <= nCust; c++) {
+  hash.add(c);
+  ops++;
+}
+for (const owner of custOfOrder) {
+  ops++;
+  if (hash.has(owner)) hashPairs++;
+}
+
+const n = (v: number) => v.toLocaleString("en-US");
+console.log(`Nested loop: ${n(comparisons)}`
+  + ` comparisons, ${n(pairs)} pairs`);
+console.log(`Hash join: ${n(ops)}`
+  + ` operations, ${n(hashPairs)} pairs`);
+```
+
+```output
+Nested loop: 20,000,000 comparisons, 20,000 pairs
+Hash join: 21,000 operations, 20,000 pairs
+```
+
+```notes
+12 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -866,6 +1032,45 @@ Caio  7000   3    3     2
 
 ```notes
 12 = "Without the tiebreaker id in the ORDER BY, which of the 9000s gets the 1 is arbitrary and can change between runs."
+```
+
+```typescript name=top-n.ts
+type Emp = { id: number; name: string; sal: number };
+
+// already in order by sal desc, id
+const dept: Emp[] = [
+  { id: 1, name: "Ana", sal: 9000 },
+  { id: 2, name: "Bia", sal: 9000 },
+  { id: 3, name: "Caio", sal: 7000 },
+];
+
+let rank = 0;
+let dense = 0;
+let previous = -1;
+console.log("name  sal  row rank dense");
+dept.forEach((e, i) => {
+  const row = i + 1;
+  if (e.sal !== previous) {
+    rank = row; // skips the tied
+    dense++; // doesn't skip
+    previous = e.sal;
+  }
+  const col = (v: number, width: number) =>
+    String(v).padStart(width);
+  console.log(`${e.name.padEnd(4)} ${col(e.sal, 5)}`
+    + ` ${col(row, 3)} ${col(rank, 4)} ${col(dense, 5)}`);
+});
+```
+
+```output
+name  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+3 = "Without the tiebreaker id in the ORDER BY, which of the 9000s gets the 1 is arbitrary and can change between runs."
 ```
 
 ```panel
