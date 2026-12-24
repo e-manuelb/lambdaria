@@ -954,8 +954,10 @@ D. No notice is needed then.
    If it is lost, give `db` an empty volume, in which it makes an empty
    `lambdaria` by itself. The dump comes first (`run` works with `backup`
    stopped), and `backup` stays stopped, so that no backup of the empty
-   database takes the place of today's. The volume is copied before it goes,
-   because the list may still be in it; delete the copy within 30 days.
+   database takes the place of today's. The volume is always copied before it
+   goes, because the list may still be in it; delete the copy within 30 days.
+   A copy that A listed stays as it is, and the new one has the date in its
+   name.
 
    ```sh
    (
@@ -965,7 +967,7 @@ D. No notice is needed then.
    trap 'rm -f restore.sql.gz.part.gz db-volume-copy.tmp' EXIT
    trap 'exit 1' HUP INT TERM
    [ ! -e restore.replayed ] || { echo 'STOP: block C already ran'; exit 1; }
-   # A volume copy that block A of this restore listed is kept, not made again.
+   # A volume copy that block A of this restore listed stays under its name.
    kept=
    if grep -q ' db-volume-copy.tgz$' restore.ready 2>/dev/null; then
      grep ' db-volume-copy.tgz$' restore.ready | sha256sum -c - || { echo 'STOP: the volume copy changed since block A'; exit 1; }
@@ -986,11 +988,15 @@ D. No notice is needed then.
      *) echo 'STOP: this image does not know the restore commands'; exit 1 ;;
    esac
    docker compose stop server backup db
-   if [ -z "$kept" ]; then
-     docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 tar cz -C /v . </dev/null > db-volume-copy.tmp
-     gunzip -t < db-volume-copy.tmp
-     mv db-volume-copy.tmp db-volume-copy.tgz
-   fi
+   # With a listed copy, the volume of now is copied under a dated name.
+   copy=db-volume-copy.tgz
+   [ -z "$kept" ] || copy="db-volume-copy-$(date -u +%FT%H%M%S).tgz"
+   docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 tar cz -C /v . </dev/null > db-volume-copy.tmp
+   gunzip -t < db-volume-copy.tmp
+   # `mv -n` never overwrites: a file still there was not renamed.
+   mv -n db-volume-copy.tmp "$copy" || true
+   [ ! -e db-volume-copy.tmp ] || { echo "STOP: $copy already exists, paste this again"; exit 1; }
+   echo "volume copied to $copy"
    docker compose rm -f db
    # From here on "Give up" refuses: only D removes this mark.
    : > restore.new-volume
