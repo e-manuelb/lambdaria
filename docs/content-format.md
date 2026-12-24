@@ -955,7 +955,8 @@ A command may start with one of `RUBY_YJIT_ENABLE=`,
 pins. With the `pg` or `rails` pin it gets an empty database in
 `DATABASE_URL`. Every file passes `ruby -c`, and run and test examples
 outside `ruby/ruby-fundamentals` pass RuboCop with the committed
-`.rubocop.yml`. Before comparing, paths into installed gems and Ruby's
+`.rubocop.yml`. No file may turn off every cop with `# rubocop:disable all`
+(or `todo`, or their `-next` forms); name the cops instead. Before comparing, paths into installed gems and Ruby's
 library on stack and warning lines become `$GEMS/...` and `$RUBY_LIB/...`,
 addresses in `inspect` output become zeros and, in Minitest and RSpec
 reports, times become zeros, so a lesson may paste what the terminal shows. The example's own file is written by its name alone (as
