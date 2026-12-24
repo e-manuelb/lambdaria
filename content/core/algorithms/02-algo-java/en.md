@@ -3,21 +3,21 @@ title = "Java: types and structures"
 npc = "Tomás, the Librarian of Types"
 hello = [
   "Every idea has a shelf here, label and all.",
-  "Tell me the problem and I'll tell you the class: a queue lives in ArrayDeque, a hash table in HashMap.",
+  "Tell me the problem and I'll tell you the shelf: queue, stack, hash table. Each has its own.",
 ]
-after = "Forgot a type? Come back to my shelf. I don't lend out ==, only equals."
+after = "Forgot a type? Come back to my shelf. I never mistake the same object for the same content."
 
 [techniques.string-equals]
-name = "String with equals"
-desc = "== asks whether it is the same object; equals compares the String's content."
+name = "Text by its content"
+desc = "Compare text by content, not by being the same object: know what your language's operator compares (in Java, equals, not ==)."
 
 [techniques.arraydeque-queue]
-name = "Queue with ArrayDeque"
-desc = "addLast puts at the end and pollFirst takes from the front; push and pop touch only the top, like a stack."
+name = "The right end for each"
+desc = "A queue takes in at one end and gives out at the other; a stack uses the same end for both (in Java, ArrayDeque: addLast and pollFirst for a queue, push and pop for a stack)."
 
 [techniques.list-of-integer]
-name = "Integer in a collection"
-desc = "Collections hold only objects: List<Integer>, never List<int>; Java wraps the int by itself."
+name = "What the collection holds"
+desc = "Know whether the collection holds the number itself or an object (in Java, only objects: List<Integer>, never List<int>, and the int is wrapped by itself)."
 
 [track_titles]
 rust = "Rust for algorithms"

@@ -13,7 +13,7 @@ desc = "Compare recipes by the number of steps and how it grows with n, not by t
 
 [techniques.contains-in-loop]
 name = "Set for lookups in the loop"
-desc = "contains on a List costs O(n) per item; a HashSet built before the loop looks up in O(1)."
+desc = "Searching a list costs O(n) per item; a hash set built before the loop answers in O(1) (in Java, contains on a List and a HashSet)."
 
 [techniques.two-pointers]
 name = "Two fingers on sorted lists"

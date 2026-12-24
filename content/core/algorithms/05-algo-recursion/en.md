@@ -13,7 +13,7 @@ desc = "Every recursion needs a point to stop and a call that gets closer to it.
 
 [techniques.explicit-stack]
 name = "Explicit stack on the heap"
-desc = "Recursion that goes too deep becomes a loop with ArrayDeque, which lives on the heap and doesn't overflow the thread's stack."
+desc = "Recursion that goes too deep becomes a loop with a stack of your own, which lives on the heap (in Java, ArrayDeque)."
 
 [techniques.memoized-fib]
 name = "Write the answers down"

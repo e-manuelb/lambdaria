@@ -13,7 +13,7 @@ desc = "A response with user data carries private or no-store, so the shared CDN
 
 [techniques.version-etag]
 name = "ETag from the row version"
-desc = "ETag taken from @Version: the same on every instance, and checkNotModified answers 304 without building the body."
+desc = "ETag taken from the row version: the same on every instance, and the 304 goes out without building the body (in Spring, @Version and checkNotModified)."
 
 [techniques.vary-header]
 name = "Vary on what changes"

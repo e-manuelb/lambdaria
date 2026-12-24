@@ -17,7 +17,7 @@ desc = "Since a ^ a = 0, the XOR of everything leaves only the number without a 
 
 [techniques.byte-mask]
 name = "Mask & 0xFF on the byte"
-desc = "In Java the byte becomes an int with sign extension; b & 0xFF gives back the value from 0 to 255."
+desc = "Where a byte is signed (as in Java), it becomes an int with sign extension; b & 0xFF gives back the value from 0 to 255."
 +++
 
 # 32 switches and the sign bit

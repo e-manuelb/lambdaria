@@ -12,8 +12,8 @@ name = "Regra dentro do UPDATE"
 desc = "No UPDATE do SQL, saldo = saldo + x ou WHERE saldo >= :valor faz o banco decidir na versão mais nova, em READ COMMITTED; confira as linhas afetadas."
 
 [techniques.optimistic-lock]
-name = "Versão no WHERE (@Version)"
-desc = "O UPDATE só passa se a versão ainda for a lida; 0 linhas vira exceção, e a aplicação relê e decide de novo."
+name = "Versão no WHERE"
+desc = "O UPDATE só passa se a versão ainda for a lida; 0 linhas é conflito, e a aplicação relê e decide de novo (em JPA, @Version)."
 
 [techniques.serializable-retry]
 name = "SERIALIZABLE com retentativa"

@@ -9,11 +9,11 @@ after = "Linhagem completa, nome certo na carta, prazo em dia. Esse cadeado fech
 
 [techniques.full-chain]
 name = "Mandar a cadeia inteira"
-desc = "O servidor envia folha e intermediárias; o Java não busca a que falta e falha com PKIX."
+desc = "O servidor envia folha e intermediárias; nem todo cliente busca a que falta (o Java não busca e falha com PKIX)."
 
 [techniques.dedicated-truststore]
 name = "Truststore dedicado"
-desc = "A CA interna ou do parceiro vai num truststore só daquele uso, nunca num TrustManager que aceita tudo."
+desc = "A CA interna ou do parceiro é confiável só naquele uso, nunca aceitando qualquer certificado (em Java, um truststore dedicado, nunca um TrustManager que aceita tudo)."
 
 [techniques.acme-renewal]
 name = "Renovação automática por ACME"

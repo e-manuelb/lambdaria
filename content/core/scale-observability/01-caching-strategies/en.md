@@ -9,7 +9,7 @@ after = "Now the database needle doesn't peak when the hot key expires."
 
 [techniques.single-flight]
 name = "Single-flight on reload"
-desc = "When the hot key expires, only one request goes to the database; the others wait on the same CompletableFuture."
+desc = "When the hot key expires, only one request goes to the database; the others wait for the same result (in Java, the same CompletableFuture)."
 
 [techniques.delete-on-write]
 name = "Delete the key on write"

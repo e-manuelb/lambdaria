@@ -13,7 +13,7 @@ desc = "No .proto, nunca mude nem reaproveite o número de um campo; ao remover,
 
 [techniques.always-deadline]
 name = "Deadline em toda chamada"
-desc = "Chamada gRPC sem withDeadlineAfter espera para sempre e prende as threads de quem chamou."
+desc = "Chamada gRPC sem deadline espera para sempre e prende os recursos de quem chamou (em Java, withDeadlineAfter)."
 
 [techniques.query-cost-limit]
 name = "Limite de profundidade e custo"

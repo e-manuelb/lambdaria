@@ -13,7 +13,7 @@ desc = "Compare receitas pelo número de passos e por como ele cresce com n, nã
 
 [techniques.contains-in-loop]
 name = "Set para consultar no laço"
-desc = "contains numa List custa O(n) por item; um HashSet montado antes do laço consulta em O(1)."
+desc = "Procurar numa lista custa O(n) por item; um conjunto hash montado antes do laço consulta em O(1) (em Java, contains numa List e um HashSet)."
 
 [techniques.two-pointers]
 name = "Dois dedos em listas ordenadas"

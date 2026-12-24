@@ -5,7 +5,7 @@ hello = [
   "Já fui o estafeta mais cansado das catacumbas: um volume por viagem, cinquenta viagens por lista.",
   "Hoje eu conto as viagens antes de subir a escada. Vem que eu te mostro o contador.",
 ]
-after = "Uma viagem só, com JOIN FETCH, e as minhas pernas agradecem."
+after = "Buscou tudo de uma vez, e as minhas pernas agradecem."
 
 [track_titles]
 python = "ORM, SQLAlchemy e o problema N+1"
@@ -14,16 +14,16 @@ js-ts = "N+1 com node-postgres"
 kotlin = "N+1 com a DSL do Exposed"
 
 [techniques.join-fetch]
-name = "JOIN FETCH no caso de uso"
-desc = "Quando a tela vai usar a associação, busque junto (JOIN FETCH ou @EntityGraph): 1 consulta em vez de 1 + N."
+name = "Buscar junto no caso de uso"
+desc = "Quando a tela vai usar a associação, busque junto: poucas consultas, em número fixo, em vez de 1 + N (em JPA, JOIN FETCH ou @EntityGraph)."
 
 [techniques.paginate-ids-first]
 name = "Paginar os ids primeiro"
-desc = "JOIN FETCH de coleção com Pageable pagina em memória e conta errado; pagine só os ids e depois busque esses pedidos com os itens."
+desc = "Paginar sobre um join de coleção conta errado: pagine só os ids e depois busque esses pedidos com os itens (em JPA, JOIN FETCH com Pageable ainda pagina em memória)."
 
 [techniques.open-in-view-off]
-name = "Desligar o open-in-view"
-desc = "Com spring.jpa.open-in-view=false, o lazy loading não escapa para o JSON nem prende a conexão; cada caso vira fetch explícito ou DTO."
+name = "Nada de consulta na resposta"
+desc = "O que a resposta usa vem por busca explícita ou DTO, sem consulta nem conexão presa na hora do JSON (em Spring, spring.jpa.open-in-view=false)."
 +++
 
 # Uma ida ao banco por pedido

@@ -9,15 +9,15 @@ after = "Compare before you write. And when the queue gets tight, give each appr
 
 [techniques.cas-loop]
 name = "CAS loop"
-desc = "Read, try compareAndSet and, if another thread wrote first, read again and retry, without blocking anyone."
+desc = "Read, try to write only if the value has not changed and, if another thread wrote first, read again and retry, without blocking anyone (in Java, compareAndSet)."
 
 [techniques.long-adder]
-name = "LongAdder cells"
-desc = "A heavily contended counter adds into per-thread cells and joins them only on read; for an exact ID, AtomicLong."
+name = "Cells per thread"
+desc = "A heavily contended counter adds into separate cells and joins them only on read (in Java, LongAdder); for an exact ID, a single counter (AtomicLong)."
 
 [techniques.atomic-merge]
 name = "One call on the map"
-desc = "Check and write on a ConcurrentHashMap go in one atomic call (merge, computeIfAbsent), never containsKey and then put."
+desc = "Check and write on a shared map go in one step, never checking and then writing separately (in Java, ConcurrentHashMap with merge or computeIfAbsent)."
 
 [track_titles]
 rust = "Concurrent structures in Rust"

@@ -9,7 +9,7 @@ after = "Conferido até o último dente, molde novo no lugar do velho, pepper tr
 
 [techniques.constant-time-compare]
 name = "Comparar em tempo constante"
-desc = "MessageDigest.isEqual percorre todos os bytes e não vaza onde a comparação parou."
+desc = "A comparação em tempo constante percorre todos os bytes e não vaza onde parou (em Java, MessageDigest.isEqual)."
 
 [techniques.rehash-on-login]
 name = "Rehash no login"

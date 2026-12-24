@@ -9,7 +9,7 @@ after = "New one firm first, old one leaves slowly. And nobody turns off the lig
 
 [techniques.readiness-rollout]
 name = "Readiness in the rollout"
-desc = "With a readiness probe, the pod only joins the Service and counts as available once Spring is up, and the old one leaves only after that."
+desc = "With a readiness probe, the pod only joins the Service and counts as available once the application is up, and the old one leaves only after that."
 
 [techniques.cpu-request]
 name = "HPA measures by the request"
@@ -17,7 +17,7 @@ desc = "The HPA's CPU utilization is usage divided by the request; without reque
 
 [techniques.prestop-sleep]
 name = "preStop before SIGTERM"
-desc = "A preStop sleep of a few seconds lets the pod leave the endpoints before Spring stops accepting connections."
+desc = "A preStop sleep of a few seconds lets the pod leave the endpoints before the application stops accepting connections."
 +++
 
 # Switching versions without taking anyone down

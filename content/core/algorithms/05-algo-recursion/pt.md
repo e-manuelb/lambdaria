@@ -13,7 +13,7 @@ desc = "Toda recursão precisa de quando parar e de uma chamada que chega mais p
 
 [techniques.explicit-stack]
 name = "Pilha explícita no heap"
-desc = "Recursão funda demais vira loop com ArrayDeque, que mora no heap e não estoura a pilha da thread."
+desc = "Recursão funda demais vira loop com uma pilha sua, que mora no heap (em Java, ArrayDeque)."
 
 [techniques.memoized-fib]
 name = "Anotar as respostas"
