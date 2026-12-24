@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Plan.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "plan.go"
+command = "go run plan.go"
+
 [[chapters.files]]
 name = "incidente-drift.log"
 role = "incident"
@@ -66,6 +71,11 @@ name = "Trava.java"
 role = "example"
 lang = "java"
 command = "java Trava.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "trava.go"
+command = "go run trava.go"
 
 [[chapters.files]]
 name = "incidente-orfao.log"

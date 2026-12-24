@@ -121,6 +121,76 @@ new name:      +   create
 45 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
 ```
 
+```go name=plan.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// attributes that don't change in place (ForceNew)
+var forceNew = []string{"availability_zone", "bucket"}
+
+// compares the state (has) with the code (wants)
+func action(has, wants map[string]string) string {
+	if has == nil {
+		return "+   create"
+	}
+	if wants == nil {
+		return "-   destroy"
+	}
+	result := "    nothing to do"
+	for _, key := range slices.Sorted(maps.Keys(wants)) {
+		if wants[key] == has[key] {
+			continue
+		}
+		if slices.Contains(forceNew, key) {
+			return "-/+ recreate (" + key + ")"
+		}
+		result = "~   change " + key
+	}
+	return result
+}
+
+func db(class, az string) map[string]string {
+	return map[string]string{
+		"instance_class": class, "availability_zone": az}
+}
+
+func scenario(name string, has, wants map[string]string) {
+	fmt.Printf("%-14s %s\n", name, action(has, wants))
+}
+
+func main() {
+	st := db("db.t3.medium", "eu-west-1a")
+	scenario("same:", st,
+		db("db.t3.medium", "eu-west-1a"))
+	scenario("bigger class:", st,
+		db("db.r6g.large", "eu-west-1a"))
+	scenario("other zone:", st,
+		db("db.t3.medium", "eu-west-1b"))
+	// renamed in the code, with no moved block:
+	scenario("old name:", st, nil)
+	scenario("new name:", nil, st)
+}
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ recreate (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+10 = "An attribute that doesn't change on an existing resource, like a database's zone. The provider marks \"forces replacement\"."
+48 = "Same code change, opposite effect to the class: a new database is born empty."
+50 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
+```
+
 ```panel
 kind = "table"
 title = "The symbols on a database"
@@ -279,6 +349,83 @@ with lock: [db, api, queue, bucket] orphans: []
 26 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
 36 = "Last write wins: a lost update, like two transactions without @Version in JPA (Java Persistence API)."
 42 = "Terraform doesn't queue either: it fails, and the loser reruns with the new state."
+```
+
+```go name=lock.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+)
+
+type State struct {
+	v     int
+	items []string
+}
+
+var (
+	state State
+	cloud []string
+	lock  sync.Mutex
+)
+
+func reset() {
+	state = State{1, []string{"db", "api"}}
+	cloud = slices.Clone(state.items)
+}
+
+// apply: creates in the cloud and saves a new state
+func apply(read State, added string) {
+	cloud = append(cloud, added)
+	items := append(slices.Clone(read.items), added)
+	state = State{read.v + 1, items}
+}
+
+func show(title string) {
+	var orphans []string
+	for _, item := range cloud {
+		if !slices.Contains(state.items, item) {
+			orphans = append(orphans, item)
+		}
+	}
+	fmt.Println(title, state.items, "orphans:", orphans)
+}
+
+func main() {
+	reset() // no lock: both read v1
+	ana := state
+	bruno := state
+	apply(ana, "queue")
+	apply(bruno, "bucket") // overwrites
+	show("no lock:")
+
+	reset() // with lock: Ana gets it first
+	lock.Lock()
+	ana = state
+	if !lock.TryLock() {
+		fmt.Println("Bruno: Error acquiring the state lock")
+	}
+	apply(ana, "queue")
+	lock.Unlock() // Ana released it
+	lock.Lock()
+	apply(state, "bucket") // rereads v2
+	lock.Unlock()
+	show("with lock:")
+}
+```
+
+```output
+no lock: [db api bucket] orphans: [queue]
+Bruno: Error acquiring the state lock
+with lock: [db api queue bucket] orphans: []
+```
+
+```notes
+33 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
+47 = "Last write wins: a lost update, like two SQL UPDATEs with no version column."
+53 = "`TryLock` does not wait. By default Terraform does not either: it fails, and the loser reruns with the new state."
 ```
 
 ## incidente-orfao.log
