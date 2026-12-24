@@ -174,6 +174,52 @@ replay:   400 code já usado
 38 = "O code chegou pelo redirect; o verifier nunca passou por lá."
 ```
 
+```typescript name=pkce.ts
+import { createHash } from "node:crypto";
+
+const s256 = (verifier: string): string =>
+  createHash("sha256")
+    .update(verifier, "ascii")
+    .digest("base64url");
+
+// o servidor guarda o challenge de cada code
+const codes = new Map<string, string>();
+
+function trocar(code: string,
+    verifier?: string): string {
+  const challenge = codes.get(code);
+  codes.delete(code); // uso único
+  if (challenge === undefined)
+    return "400 code já usado";
+  if (!verifier || s256(verifier) !== challenge)
+    return "400 invalid_grant";
+  return "200 tokens";
+}
+
+// verifier do apêndice B da RFC 7636
+const v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r"
+  + "_wW1gFWFOEjXk";
+const ch = s256(v);
+console.log(`challenge: ${ch}`);
+codes.set("c1", ch);
+console.log(`atacante: ${trocar("c1")}`);
+codes.set("c2", ch);
+console.log(`legítimo: ${trocar("c2", v)}`);
+console.log(`replay:   ${trocar("c2", v)}`);
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+atacante: 400 invalid_grant
+legítimo: 200 tokens
+replay:   400 code já usado
+```
+
+```notes
+14 = "Uso único: o code some na 1ª troca, certa ou errada."
+30 = "O code chegou pelo redirect; o verifier nunca passou por lá."
+```
+
 ```panel
 kind = "table"
 title = "O que viaja por onde"

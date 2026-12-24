@@ -150,6 +150,44 @@ cursor id < 9 [8 7 6 5]
 32 = "As novas empurram tudo duas posições."
 ```
 
+```typescript name=paginas.ts
+// ids crescem com o tempo: mais novas primeiro
+let tabela: number[] = [];
+
+function inserir(...ids: number[]) {
+  tabela = [...tabela, ...ids].sort((a, b) => b - a);
+}
+
+function porOffset(pular: number): number[] {
+  return tabela.slice(pular, pular + 4);
+}
+
+function porCursor(ultimo: number): number[] {
+  return tabela.filter((id) => id < ultimo).slice(0, 4);
+}
+
+for (let i = 1; i <= 12; i++) inserir(i);
+const p1 = porOffset(0);
+console.log("página 1:      ", p1.join(", "));
+inserir(13, 14); // 2 novas
+console.log("offset 4:      ",
+  porOffset(4).join(", "), " repete 10 e 9");
+const ultimo = p1[p1.length - 1];
+console.log(`cursor id < ${ultimo}:`,
+  porCursor(ultimo).join(", "));
+```
+
+```output
+página 1:       12, 11, 10, 9
+offset 4:       10, 9, 8, 7  repete 10 e 9
+cursor id < 9: 8, 7, 6, 5
+```
+
+```notes
+9 = "Remoção também desloca: sem 12 e 11 depois da página 1, o offset 4 pularia 8 e 7."
+19 = "As novas empurram tudo duas posições."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -312,6 +350,57 @@ func main() {
 33 = "Cabeçalhos vêm antes de WriteHeader, que os envia; o que mudar depois é ignorado."
 ```
 
+```typescript name=cobranca-nao-encontrada.ts
+type Problema = {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  [extensao: string]: unknown;
+};
+
+class CobrancaNaoEncontrada extends Error {
+  readonly problema: Problema;
+  constructor(id: number) {
+    super(`cobrança ${id} não encontrada`);
+    this.problema = {
+      type: "https://api.loja.com.br"
+        + "/problemas/cobranca-nao-encontrada",
+      title: "Cobrança não encontrada",
+      status: 404,
+      detail: `A cobrança ${id} não existe.`,
+      cobrancaId: id,
+    };
+  }
+}
+
+try {
+  throw new CobrancaNaoEncontrada(999);
+} catch (e) {
+  if (!(e instanceof CobrancaNaoEncontrada)) throw e;
+  const { type, title, status, detail, ...extensoes }
+    = e.problema;
+  console.log(type);
+  console.log(title);
+  console.log(status);
+  console.log(detail);
+  console.log(extensoes);
+}
+```
+
+```output
+https://api.loja.com.br/problemas/cobranca-nao-encontrada
+Cobrança não encontrada
+404
+A cobrança 999 não existe.
+{ cobrancaId: 999 }
+```
+
+```notes
+14 = "Estável e documentada: o cliente faz switch nela, nunca no detail."
+19 = "Membro de extensão, permitido pela RFC: sai no nível de cima do JSON."
+```
+
 ```panel
 kind = "table"
 title = "Respostas reais da aplicação"
@@ -446,6 +535,33 @@ status desconhecido "ESTORNADA"
 10 = "Um tipo string puro aceitaria ESTORNADA calado: este método torna o leitor estrito."
 26 = "Campo desconhecido é ignorado, a não ser que o decoder chame DisallowUnknownFields."
 30 = "Para o backend era só mais um valor."
+```
+
+```typescript name=enum-novo.ts
+import { z } from "zod";
+
+const Cobranca = z.object({
+  id: z.number(),
+  status: z.enum(["PENDENTE", "PAGA"]),
+});
+
+console.log(Cobranca.parse(JSON.parse(
+  '{"id":1,"status":"PAGA","campoNovo":"x"}')));
+
+const resultado = Cobranca.safeParse(JSON.parse(
+  '{"id":1,"status":"ESTORNADA"}'));
+if (!resultado.success)
+  console.log(resultado.error.issues[0]?.message);
+```
+
+```output
+{ id: 1, status: 'PAGA' }
+Invalid option: expected one of "PENDENTE"|"PAGA"
+```
+
+```notes
+3 = "O `z.object` descarta campo desconhecido; um `z.strictObject` falharia já no campo novo."
+13 = "Para o backend era só um valor a mais."
 ```
 
 ## incidente-estornada.log
@@ -697,6 +813,56 @@ cobrança 5
 26 = "O limite de 4 é o tamanho da página: em SQL seria LIMIT 4."
 43 = "O cursor é o último id visto. Uma coluna de ordenação nula quebraria a comparação."
 23 = "Com outra coluna de ordenação, o id vai no fim: o desempate do cap. 1."
+```
+
+```typescript name=janela.ts
+type Cobranca = { id: number; status: string };
+type Fatia = { itens: Cobranca[]; temMais: boolean };
+
+const TABELA: Cobranca[] = [10, 9, 8, 7, 6, 5]
+  .map((id) => ({ id, status: "PAID" }));
+const TAMANHO = 4;
+
+// repositório falso: keyset pelo id, novas primeiro
+async function buscarPorStatus(status: string,
+    antes: number): Promise<Fatia> {
+  const linhas = TABELA
+    .filter((c) => c.status === status)
+    .filter((c) => c.id < antes);
+  return {
+    itens: linhas.slice(0, TAMANHO),
+    temMais: linhas.length > TAMANHO,
+  };
+}
+
+async function* rolar(status: string) {
+  let antes = Number.MAX_SAFE_INTEGER;
+  while (true) {
+    const { itens, temMais } =
+      await buscarPorStatus(status, antes);
+    yield* itens;
+    if (!temMais) return;
+    antes = itens[itens.length - 1].id;
+  }
+}
+
+for await (const c of rolar("PAID"))
+  console.log(`cobrança ${c.id}`);
+```
+
+```output
+cobrança 10
+cobrança 9
+cobrança 8
+cobrança 7
+cobrança 6
+cobrança 5
+```
+
+```notes
+6 = "O tamanho de cada janela é um limite fixo, decidido pelo servidor."
+13 = "Coluna de ordenação nula quebra a comparação de linha."
+27 = "O id é único, então basta sozinho. Ordenando por outra coluna, ponha a chave primária no fim: o desempate do cap. 1."
 ```
 
 ```panel

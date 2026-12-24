@@ -413,7 +413,7 @@ caption = "Even with 2 days of spike, P85 drops and the range narrows."
 unit = "days"
 items = [
   { label = "P85 before", value = 31.5, color = "erro", text = "31.5" },
-  { label = "P85 after", value = 29.6, color = "ok", text = "29.6" },
+  { label = "P85 after", value = 29.9, color = "ok", text = "29.9" },
   { label = "P10-P95 width before", value = 10.6, color = "erro", text = "10.6" },
   { label = "P10-P95 width after", value = 7.3, color = "ok", text = "7.3" },
 ]

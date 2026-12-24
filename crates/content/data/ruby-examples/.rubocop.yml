@@ -1,0 +1,29 @@
+# The lint configuration of every Ruby example (ADR 034, "Ruby").
+AllCops:
+  TargetRubyVersion: 4.0
+  NewCops: enable
+  # Nothing is suggested or downloaded: only the pinned RuboCop runs.
+  SuggestExtensions: false
+
+# A lesson explains its classes in prose, next to the code.
+Style/Documentation:
+  Enabled: false
+
+# One comment line per file would repeat in every lesson; frozen string
+# literals are taught where they matter.
+Style/FrozenStringLiteralComment:
+  Enabled: false
+
+# An example is one file, so it may hold several classes.
+Style/OneClassPerFile:
+  Enabled: false
+
+# A test group or a routes block is long by nature.
+Metrics/BlockLength:
+  Enabled: false
+
+# Double quotes everywhere: an interpolation is added without changing them.
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+Style/StringLiteralsInInterpolation:
+  EnforcedStyle: double_quotes
