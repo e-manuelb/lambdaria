@@ -407,7 +407,7 @@ async fn leave_is_broadcast() {
     next_msg(&mut a.client).await; // Joined (b)
 
     b.client.close(None).await.unwrap();
-    // `next_msg` fails after 2 s, the limit the plan sets.
+    // `next_msg` fails instead of hanging when `Left` never comes.
     assert_eq!(next_msg(&mut a.client).await, ServerMsg::Left { id: b.id });
 }
 

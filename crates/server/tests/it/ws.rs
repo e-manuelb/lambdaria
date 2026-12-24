@@ -602,8 +602,8 @@ async fn others_see_left_and_joined_on_door() {
     next_msg(&mut a.client).await; // Joined (b)
     enter_study(&mut a).await;
 
-    // `b` saw `a` walk to the door, then leave; `next_msg` fails after
-    // 2 s, the limit of the Review Focus.
+    // `b` saw `a` walk to the door, then leave; `next_msg` fails instead
+    // of hanging when a message never comes.
     assert!(matches!(
         next_about(&mut b.client, a.id).await,
         ServerMsg::Walk { .. }
