@@ -288,6 +288,32 @@ async fn login_matches_in_any_case_and_spacing(pool: PgPool) {
     assert_eq!(kinds(&pool).await, ["moderator_added"]);
 }
 
+/// The database lowers a login as the Rust side does, only A to Z, whatever
+/// language its text is in. The column gets Unicode's rules here, under which
+/// the Kelvin sign would turn into `k`, and Ana into whoever has "kilo-ana".
+#[sqlx::test]
+async fn login_ignores_the_language_of_the_database(pool: PgPool) {
+    let c = cast(&pool).await;
+    sqlx::query(r#"ALTER TABLE auth_identities ALTER COLUMN login TYPE text COLLATE "und-x-icu""#)
+        .execute(&pool)
+        .await
+        .unwrap();
+    rename(&pool, c.ana.id, "\u{212a}ilo-Ana").await;
+    // The rules did change, or the rest of this test would prove nothing.
+    let lowered: String =
+        sqlx::query_scalar("SELECT lower(login) FROM auth_identities WHERE account_id = $1")
+            .bind(c.ana.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(lowered, "kilo-ana");
+    let answer = ask(&c.app, &c.owner, "kilo-ana", false).await;
+    assert_eq!(answer, refused(404, "unknown_login"));
+    // A to Z still count as one, and Bia's own login is still hers.
+    let answer = ask(&c.app, &c.owner, "LOGIN-bia", false).await;
+    assert_eq!(answer, named("Bia", false));
+}
+
 /// Ana was renamed on GitHub and has not signed in since; Bia took her old
 /// login, in another case. Appointing either could be the wrong one.
 #[sqlx::test]
@@ -425,6 +451,33 @@ async fn appointment_and_removal_are_stored_whole(pool: PgPool) {
     let handle = handle_of(&pool, c.other.id).await;
     assert_eq!(remove(&c.app, &c.owner, &handle).await, failed);
     assert_eq!(team(&pool).await, before);
+}
+
+/// An appointment that waited is from when it was made, not from when it was
+/// asked for: the list is in that order.
+#[sqlx::test]
+async fn appointment_has_the_time_after_the_wait(pool: PgPool) {
+    let c = cast(&pool).await;
+    let held = hold(&pool, c.bia.id).await;
+    let appointing = start_appoint(&c.app, &c.owner, "login-Bia");
+    until_waiting(&pool, 1).await;
+    // Its transaction has begun, so `now()` there is before this moment. As
+    // text, which keeps every microsecond.
+    let waiting: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    held.rollback().await.unwrap();
+    assert_eq!(finish(appointing).await, named("Bia", true));
+    let after: bool = sqlx::query_scalar(
+        "SELECT created_at >= $2::timestamptz FROM moderators WHERE account_id = $1",
+    )
+    .bind(c.bia.id)
+    .bind(waiting)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(after);
 }
 
 /// Both saw no moderator before the lock; only the first adds one.

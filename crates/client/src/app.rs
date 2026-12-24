@@ -1738,7 +1738,7 @@ pub fn App() -> impl IntoView {
     let play_as = move |me: &Me| {
         ban.set(Ban::None);
         mute.set(me.mute.clone());
-        mod_state.role.set(me.role);
+        mod_state.signed_in(me);
         // Book ch. 6 (`Option::unwrap_or_else`): the display name, or the
         // GitHub login if the profile somehow has none.
         account.set(Some(Account {
@@ -2304,6 +2304,8 @@ pub fn App() -> impl IntoView {
         profile_state.reset();
         profile_open.set(true);
         load_rows(profile_state, on_leave);
+        // This menu is the way back to the moderation panel.
+        mod_state.look_again();
         // The path needs the islands of the track.
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
             load_outline();
@@ -3179,7 +3181,7 @@ pub fn App() -> impl IntoView {
             profile_open.set(false);
             lessons.set(None);
             sanction_window.set(None);
-            mod_state.close();
+            mod_state.taken_over();
         }
     });
     let on_play_here = Callback::new(move |()| {
