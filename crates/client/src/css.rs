@@ -40,6 +40,12 @@ impl Rule {
         all.find(|(name, _)| name == property)
             .map(|(_, value)| value.as_str())
     }
+
+    /// The names of the variables (`--name`) this rule sets.
+    pub fn variables(&self) -> impl Iterator<Item = &str> {
+        let names = self.declarations.iter().map(|(name, _)| name.as_str());
+        names.filter(|name| name.starts_with("--"))
+    }
 }
 
 /// `text` with one way of spacing, so two of the same CSS compare equal.
@@ -55,6 +61,22 @@ fn tidy(text: &str) -> String {
         text = text.replace(loose, tight);
     }
     text
+}
+
+/// The selectors of a list. A comma inside `:is(.a, .b)` does not end one.
+fn split_list(list: &str) -> Vec<&str> {
+    // Book ch. 13 (closures): `split` takes any test of a character, and this
+    // one changes `depth`, which it borrows from around it, as it goes.
+    let mut depth = 0;
+    list.split(|c| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        c == ',' && depth == 0
+    })
+    .collect()
 }
 
 /// Every rule of `css`, in its order.
@@ -82,7 +104,7 @@ pub fn rules(css: &str) -> Vec<Rule> {
                     let selector = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
                     rules.push(Rule {
                         at: around.join(" "),
-                        selectors: head.split(',').map(selector).collect(),
+                        selectors: split_list(&head).into_iter().map(selector).collect(),
                         declarations,
                     });
                 }
@@ -111,7 +133,8 @@ pub fn value<'a>(rules: &'a [Rule], at: &str, selector: &str, property: &str) ->
 #[test]
 fn a_rule_is_read_with_its_selector_and_its_media() {
     let css = "/* .a { top: 9px; } */ .a,\n .b  .c{top:1px;top : 2px}
-        @media (max-width:9px),( max-height: 8px ) { .a { top: 3px; } } .a.b { left: 4px; }";
+        @media (max-width:9px),( max-height: 8px ) { .a { top: 3px; } } .a.b { left: 4px; }
+        :is(.a, .b) .d, .e { top: 5px; }";
     let rules = rules(css);
     let low = "@media (max-width:9px),(max-height:8px)";
     for (at, selector, property, expected) in [
@@ -121,6 +144,9 @@ fn a_rule_is_read_with_its_selector_and_its_media() {
         (low, ".b .c", "top", None),
         ("", ".a", "left", None),
         ("", ".b", "left", None),
+        ("", ":is(.a, .b) .d", "top", Some("5px")),
+        ("", ".e", "top", Some("5px")),
+        ("", ".b) .d", "top", None),
     ] {
         let found = value(&rules, at, selector, property);
         assert_eq!(found, expected, "{at} {selector} {property}");

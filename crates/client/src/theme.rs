@@ -140,7 +140,7 @@ mod tests {
     use leptos::prelude::{GetUntracked, Owner};
 
     use super::*;
-    use crate::css::read;
+    use crate::css::{Rule, read, rules, rules_for, value};
     use crate::render::life::top::Fade;
     use crate::storage::Memory;
     use crate::ui::icon::{CLASSES, Icon};
@@ -389,6 +389,167 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// The classes `highlight.rs` gives to code, read from its own `match`, so
+    /// a new kind is in these tests from its first day.
+    fn code_classes() -> Vec<String> {
+        let source = read("src/ui/ide/highlight.rs");
+        let (_, arms) = source.split_once("pub fn class(").expect("Kind::class");
+        let (arms, _) = arms.split_once("\n    }\n").expect("its end");
+        let quoted = arms.lines().filter_map(|line| line.split('"').nth(1));
+        let classes: Vec<String> = quoted.map(|class| format!(".{class}")).collect();
+        // Plain text has no class: it is the colour of the line itself.
+        let mut parts: Vec<String> = classes.into_iter().filter(|c| c != ".").collect();
+        assert!(parts.len() >= 12, "{parts:?}");
+        parts.push(".l".to_string());
+        parts
+    }
+
+    /// What `ide.css` gives `part` of the open lesson for `property`. The
+    /// lesson's own rules (`.ide-les`) win over the ones it shares.
+    fn lesson_value<'a>(ide: &'a [Rule], part: &str, property: &str) -> Option<&'a str> {
+        [".ide-les", ":is(.ide, .battle)", ".ide"]
+            .iter()
+            .find_map(|root| value(ide, "", &format!("{root} {part}"), property))
+    }
+
+    /// The `#rrggbb` a value of `ide.css` comes to in the lesson: through the
+    /// variables of `.ide`, then the tokens.
+    fn lesson_color(ide: &[Rule], tokens: &BTreeMap<String, String>, paint: &str) -> String {
+        let mut color = paint.to_string();
+        while let Some(name) = color.strip_prefix("var(") {
+            let name = name.trim_end_matches(')').to_string();
+            let own = value(ide, "", ".ide", &name).map(str::to_string);
+            color = own
+                .or_else(|| tokens.get(&name).cloned())
+                .unwrap_or_else(|| panic!("no {name}"));
+        }
+        color
+    }
+
+    /// Parts of the open lesson that are text, and what each stands on: a
+    /// part's name, or `=` when it paints its own background.
+    const LESSON_TEXT: &[(&str, &[&str])] = &[
+        (".cx.mh1", &[".edw", ".l.sel"]),
+        (".cx.mh2", &[".edw", ".l.sel"]),
+        (".mhm", &[".edw", ".l.sel"]),
+        (".mb", &[".edw", ".l.sel", ".note", ".pn", ".fstep"]),
+        (".mc", &["="]),
+        (".l .g", &["="]),
+        (".l.sel .g", &["="]),
+        (".l.bad .g", &["="]),
+        (".l.good .g", &["="]),
+        (".term-b", &[".term"]),
+        (".term-b .pr", &[".term"]),
+        (".term-b .cm", &[".term"]),
+        (".term-b .ex", &[".term"]),
+        (".term-b .idle", &[".term"]),
+        (".term-b .bad", &[".term"]),
+        (".term-b .hint", &[".term"]),
+        (".term-b .good", &[".term"]),
+        (".term-b .why", &[".term"]),
+        (".fr.cur", &["="]),
+        (".fr.locked", &[".exp"]),
+        (".ft", &["="]),
+        (".ft[aria-selected=\"true\"]", &["="]),
+        (".note .nl", &["="]),
+        (".note.empty", &[".note"]),
+        (".pn h5", &[".pn"]),
+        (".pn h5 .pk", &[".pn"]),
+        (".pn p", &[".pn"]),
+        (".pn li", &[".pn"]),
+        (".pn .cap", &[".pn"]),
+        (".pn .mc", &["="]),
+        (".ptab th", &["="]),
+        (".ptab td", &[".pn"]),
+        (".bar", &[".pn"]),
+        (".bar .bv", &[".pn"]),
+        (".legend", &[".pn"]),
+    ];
+
+    /// Marks and drawings: a note's square, a step's outline, a bar.
+    const LESSON_MARKS: &[(&str, &str, &[&str])] = &[
+        (".l .g.nt::before", "background", &[".l .g", ".l.sel .g"]),
+        (".tcur", "background", &[".edw"]),
+        (".mli", "background", &[".edw", ".l.sel"]),
+        (".term-b .ex::before", "background", &[".term"]),
+        (".farr", "background", &[".pn"]),
+        (".bar .bt i", "background", &[".bar .bt"]),
+        (".bc-ok", "background", &[".pn"]),
+        (".bc-erro", "background", &[".pn"]),
+        (".bc-num", "background", &[".pn"]),
+        (".bc-tipo", "background", &[".pn"]),
+        (".bc-fn", "background", &[".pn"]),
+        (".bc-acento", "background", &[".pn"]),
+    ];
+
+    /// The pairs of tokens are checked above; this one checks the rules of
+    /// `ide.css` that paint the lesson, in both themes: the code's colours on
+    /// the editor, on the highlighted line and on a line picked in a trap.
+    #[test]
+    fn lesson_colors_meet_contrast() {
+        let (css, ide) = (read("styles/tokens.css"), rules(&read("styles/ide.css")));
+        let code = code_classes();
+        let lines: &[&str] = &[".edw", ".l.sel", ".l.bad", ".l.good"];
+        // Book ch. 13 (iterators): three lists of different shapes become one
+        // of (part, property, backgrounds, least ratio).
+        let code = code.iter().map(|c| (c.as_str(), "color", lines, 4.5));
+        let text = LESSON_TEXT.iter().map(|(p, on)| (*p, "color", *on, 4.5));
+        let marks = LESSON_MARKS
+            .iter()
+            .map(|(p, prop, on)| (*p, *prop, *on, 3.0));
+        let pairs: Vec<_> = code.chain(text).chain(marks).collect();
+        let mut bad = Vec::new();
+        for theme in [Theme::Light, Theme::Night] {
+            let tokens = tokens(&css, theme);
+            let paint = |part: &str, property: &str| {
+                let paint = lesson_value(&ide, part, property)
+                    .unwrap_or_else(|| panic!("no {property} for {part}"));
+                lesson_color(&ide, &tokens, paint)
+            };
+            for (part, property, backs, least) in &pairs {
+                for back in *backs {
+                    let back = if *back == "=" { part } else { back };
+                    let (front, under) = (paint(part, property), paint(back, "background"));
+                    // A see-through colour has no contrast of its own.
+                    if !front.starts_with('#') || !under.starts_with('#') {
+                        bad.push(format!("{theme:?} {part} on {back}: {front} on {under}"));
+                        continue;
+                    }
+                    let ratio = contrast(&front, &under);
+                    if ratio < *least {
+                        bad.push(format!(
+                            "{theme:?} {part} on {back}: {ratio:.2} < {least} ({front} on {under})"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// The screens that still have the old look sit in or beside the lesson
+    /// and share its rules. One that lacked a variable of `.ide` would get the
+    /// theme's colour in the middle of its dark ones.
+    #[test]
+    fn older_screens_keep_every_color_of_their_own() {
+        let ide = rules(&read("styles/ide.css"));
+        let names = |selector: &str| -> Vec<String> {
+            let all = rules_for(&ide, selector).into_iter();
+            all.flat_map(Rule::variables).map(str::to_string).collect()
+        };
+        let lesson = names(".ide");
+        assert!(lesson.len() > 20, "{lesson:?}");
+        for older in [".ide.ws", ".ide.rvw", ".ide .qz", ".ide .ask", ".battle"] {
+            let own = names(older);
+            let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
+            assert!(missing.is_empty(), "{older}: {missing:?}");
+            for name in &own {
+                let value = value(&ide, "", older, name).unwrap_or_default();
+                assert!(!value.contains("var("), "{older} {name}: {value}");
+            }
+        }
     }
 
     /// The contrast of `--bar-fill` only counts if the bar is painted with it.
