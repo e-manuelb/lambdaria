@@ -22,4 +22,5 @@ mod quiz_variants;
 mod run;
 mod variants;
 mod view;
+mod workflows;
 mod workshop;
