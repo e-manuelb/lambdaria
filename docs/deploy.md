@@ -1008,9 +1008,20 @@ D. No notice is needed then.
    [ ! -e db-volume-copy.tmp ] || { echo "STOP: $copy already exists, paste this again"; exit 1; }
    echo "volume copied to $copy"
    docker compose rm -f db
-   # From here on "Give up" refuses: only D removes this mark.
-   : > restore.new-volume
-   docker volume rm lambdaria_db_data
+   # From here on "Give up" refuses: only D removes this mark. It is made
+   # before the removal, so that a lost session in between leaves it.
+   made=
+   [ -e restore.new-volume ] || { : > restore.new-volume; made=yes; }
+   docker volume rm lambdaria_db_data || {
+     docker volume inspect lambdaria_db_data >/dev/null 2>&1 ||
+       { echo 'STOP: could not remove the volume or see it: restore.new-volume stays'; exit 1; }
+     # Only the mark of this run: an older one is still true.
+     [ -z "$made" ] || rm restore.new-volume
+     echo 'STOP: the old volume is still there. See what uses it (docker ps -a --filter volume=lambdaria_db_data), then paste this again (rename the copy if it asks), or "Give up" if the old database works'
+     exit 1
+   }
+   # The notes under D compare this date with the day of the dump.
+   touch restore.new-volume
    docker compose up -d --wait db
    echo 'new volume done'
    )
