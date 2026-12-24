@@ -7,6 +7,10 @@ hello = [
 ]
 after = "One single trip, with JOIN FETCH, and my legs thank you."
 
+[track_titles]
+python = "ORM, SQLAlchemy and the N+1 problem"
+go = "N+1 with plain queries"
+
 [techniques.join-fetch]
 name = "JOIN FETCH in the use case"
 desc = "When the screen will use the association, fetch it together (JOIN FETCH or @EntityGraph): 1 query instead of 1 + N."
@@ -18,9 +22,6 @@ desc = "JOIN FETCH of a collection with Pageable paginates in memory and counts 
 [techniques.open-in-view-off]
 name = "Turn open-in-view off"
 desc = "With spring.jpa.open-in-view=false, lazy loading doesn't leak into the JSON or hold the connection; each case becomes an explicit fetch or a DTO."
-
-[track_titles]
-go = "N+1 with plain queries"
 +++
 
 # One trip to the database per order
@@ -123,6 +124,128 @@ join fetch: 150 items in 1 query
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
+
+# One trip to the database per order {track=python}
+
+- SQLAlchemy builds the SQL from select() and the mapping, and a driver sends it: the queries that run depend on how I declared and used the relationships.
+- A relationship is lazy by default (lazy="select"): the query goes out the first time I access the attribute, such as order.items.
+- Accessing each parent's relationship in a loop makes 1 + N queries; on a many-to-one, N is the number of distinct parents.
+- The cost is queries × RTT: I look at the SQL in development and count the queries in a test.
+
+## ideia.md
+
+```md
+# One trip to the database per order
+- **SQLAlchemy** is the **ORM** (Object-Relational Mapping): classes are mapped to tables, `select()` becomes **SQL** (Structured Query Language).
+- Below it there is a **DB-API** (Python Database API) driver, such as pg8000 or psycopg, over a connection from the **pool**.
+- `relationship()` is **lazy** by default: the SELECT goes out on the first access to the attribute.
+- `order.items` in a loop: 1 query for the list + **N**, one per order.
+- Many-to-one, `order.customer`: N is the number of **distinct customers**. The Session finds the ones it already has by primary key.
+```
+
+```notes
+4 = "In dev, `create_engine(..., echo=True)` prints the SQL. In a test, count with the `before_cursor_execute` event."
+6 = "It's like going to the market 30 times for 30 items, instead of taking the cart."
+```
+
+```panel
+kind = "bars"
+title = "Queries with lazy"
+caption = "With an RTT (Round-Trip Time) of 1 ms, 1001 queries are 1 s of network alone."
+unit = "queries"
+items = [
+  { label = "N = 10", value = 11.0, color = "ok" },
+  { label = "N = 100", value = 101.0, color = "num" },
+  { label = "N = 1000", value = 1001.0, color = "erro" },
+]
+```
+
+## query_counter.py
+
+```python
+import os
+
+from sqlalchemy import (
+    ForeignKey, create_engine, event, select)
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session,
+    joinedload, mapped_column, relationship)
+
+class Base(DeclarativeBase):
+    pass
+
+class Customer(Base):
+    __tablename__ = "customer"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customer.id"))
+    customer: Mapped[Customer] = relationship()
+    items: Mapped[list["Item"]] = relationship()
+
+class Item(Base):
+    __tablename__ = "item"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id"))
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+with Session(engine) as session, session.begin():
+    session.add_all(
+        Customer(id=c) for c in range(1, 6))
+    session.add_all(
+        Order(id=n, customer_id=n % 5 + 1,
+              items=[Item(), Item(), Item()])
+        for n in range(1, 51))
+
+sql = []  # every statement sent to the database
+
+@event.listens_for(engine, "before_cursor_execute")
+def count(conn, cursor, statement, *args):
+    sql.append(statement)
+
+with Session(engine) as session:
+    orders = session.scalars(select(Order)).all()
+    total = sum(len(o.items) for o in orders)
+    print(f"lazy, items: {total} items "
+          f"in {len(sql)} queries")
+
+sql.clear()
+with Session(engine) as session:
+    orders = session.scalars(select(Order)).all()
+    buyers = {o.customer.id for o in orders}
+    print(f"lazy, customer: {len(sql)} queries "
+          f"(1 + {len(buyers)} distinct)")
+
+sql.clear()
+with Session(engine) as session:
+    orders = session.scalars(
+        select(Order).options(joinedload(Order.items))
+    ).unique().all()
+    total = sum(len(o.items) for o in orders)
+    print(f"joinedload: {total} items "
+          f"in {len(sql)} query")
+```
+
+```output
+lazy, items: 150 items in 51 queries
+lazy, customer: 6 queries (1 + 5 distinct)
+joinedload: 150 items in 1 query
+```
+
+```notes
+42 = "An engine event: it runs before every statement, lazy loads included."
+55 = "Five customers only: the Session's identity map answers the repeats, which is why it's 6 and not 51."
+62 = "One query with a JOIN: 150 rows, fewer trips."
+```
+
+## armadilha.py
+
+{{quiz:c1-trap-2}}
 
 # Every query in the loop is a trip {track=go}
 
@@ -245,7 +368,7 @@ JOIN: 150 items in 1 query
 
 ## armadilha.go
 
-{{quiz:c1-trap-2}}
+{{quiz:c1-trap-3}}
 
 # Fetch together, without paying another bill
 
@@ -331,6 +454,112 @@ N = 1000  lazy: 1001 | join fetch: 1 | batch of 50: 21
 ## incidente-pagina.log
 
 {{quiz:c2-incident-1}}
+
+# Fetch together, without paying another bill {track=python}
+
+- Relationships stay lazy in the model, and each query says what to load with options(): selectinload, joinedload or raiseload.
+- selectinload adds one query per relationship, by the parents' keys, 500 at a time; joinedload uses a single JOIN and multiplies rows, so a collection needs unique().
+- With limit(), joinedload wraps the page in a subquery; a join of mine with contains_eager limits rows, not parents. When in doubt, I page the parents and load the children after.
+- Reports and bulk work fit a select of columns, or Core, better than entities; the ORM shines at transactional writes.
+
+## ideia.md
+
+```md
+# Ways to fetch together
+- **selectinload**: after the parents, one `SELECT ... WHERE order_id IN (...)`; 500 parents per query.
+- **joinedload**: parent and children in one query, one row per child.
+- Two collections with joinedload give **children × children** rows per parent.
+- **contains_eager**: fills the collection from a `join()` I wrote, with whatever rows that join returns.
+- **raiseload**: the access raises instead of querying.
+- Screens and reports: `select(Order.id, Customer.name)` brings rows, not entities.
+```
+
+```notes
+2 = "Nested relationships chain the loaders: `selectinload(A.bs).selectinload(B.cs)`."
+5 = "Filtering the join also filters the collection that gets filled."
+```
+
+```panel
+kind = "table"
+title = "1000 orders, 3 items each"
+header = ["Strategy", "Queries", "Rows", "When to use"]
+rows = [
+  ["lazy", "1001", "4000", "nobody looks at the items"],
+  ["joinedload", "1", "3000", "many-to-one, small collection"],
+  ["selectinload", "3", "4000", "collections, several of them"],
+  ["columns only", "1", "as asked", "read for a screen or report"],
+]
+```
+
+## loading.py
+
+```python
+import os
+
+from sqlalchemy import (
+    ForeignKey, create_engine, event, select)
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session, joinedload,
+    mapped_column, relationship, selectinload)
+
+class Base(DeclarativeBase):
+    pass
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    items: Mapped[list["Item"]] = relationship()
+
+class Item(Base):
+    __tablename__ = "item"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id"), index=True)
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+with Session(engine) as session, session.begin():
+    session.add_all(
+        Order(id=n, items=[Item(), Item(), Item()])
+        for n in range(1, 1001))
+
+stats = {"queries": 0, "rows": 0}
+
+@event.listens_for(engine, "after_cursor_execute")
+def count(conn, cursor, *args):
+    stats["queries"] += 1
+    stats["rows"] += cursor.rowcount
+
+strategies = {
+    "lazy": [],
+    "selectinload": [selectinload(Order.items)],
+    "joinedload": [joinedload(Order.items)],
+}
+for name, options in strategies.items():
+    stats.update(queries=0, rows=0)
+    with Session(engine) as session:
+        query = select(Order).options(*options)
+        orders = session.scalars(query).unique().all()
+        for order in orders:
+            len(order.items)
+    print(f"{name:12} queries={stats['queries']:<4} "
+          f"rows={stats['rows']}")
+```
+
+```output
+lazy         queries=1001 rows=4000
+selectinload queries=3    rows=4000
+joinedload   queries=1    rows=3000
+```
+
+```notes
+32 = "rowcount of a SELECT: the rows that came back."
+46 = "With joinedload on a collection, unique() is required: one row per item."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-2}}
 
 # Fetching together in plain SQL {track=go}
 
@@ -429,7 +658,7 @@ N = 1000  loop: 1001 queries | ANY: 2 queries, 3000 item rows, 1000 groups
 
 ## incidente-pagina.log
 
-{{quiz:c2-incident-2}}
+{{quiz:c2-incident-3}}
 
 # The context remembers everything
 
@@ -570,6 +799,124 @@ public class PersistenceContext {
 
 {{quiz:c3-trap-1}}
 
+# The Session remembers everything {track=python}
+
+- The Session keeps an identity map: one primary key, one object; get() of an object it already has emits no SQL.
+- It tracks what I changed and, at flush, UPDATEs only those columns. Flush happens at commit and, with autoflush, before a query; there is no save().
+- commit() expires the objects: the next access reloads them. Outside the Session they are detached, and merge() brings one back.
+- Any change to a loaded object becomes SQL at commit, even if I only wanted to format the response.
+
+## ideia.md
+
+```md
+# The Session remembers everything
+- **Identity map**: inside the Session, one primary key, one instance.
+- **Unit of work**: changes are recorded and written at **flush**, in order.
+- **Autoflush**: before a query, pending changes are sent.
+- **Commit** expires the loaded attributes: reading one reloads it in a new transaction.
+- States: **transient**, **pending**, **persistent**, **detached**. There is also deleted.
+```
+
+```notes
+2 = "get() looks in the map first; the key is the class and the primary key."
+5 = "`expire_on_commit=False` turns expiry off."
+```
+
+```panel
+kind = "flow"
+title = "The life of an object"
+steps = [
+  "transient",
+  "add()",
+  "flush + commit",
+  "Session closes",
+  "merge()",
+]
+```
+
+## persistence_context.py
+
+```python
+import os
+
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session, mapped_column)
+
+class Base(DeclarativeBase):
+    pass
+
+class Customer(Base):
+    __tablename__ = "customer"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    city: Mapped[str]
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+with Session(engine) as session, session.begin():
+    session.add(Customer(id=1, name="Ana", city="Faro"))
+
+@event.listens_for(engine, "before_cursor_execute")
+def show(conn, cursor, statement, *args):
+    words = statement.split()
+    end = words.index("WHERE")
+    if words[0] == "SELECT":
+        print("  SQL: SELECT ...", *words[end:end + 2])
+    else:
+        print("  SQL:", *words[:end])
+
+with Session(engine) as session:
+    print("1) get(1) twice:")
+    a = session.get(Customer, 1)
+    print("  same instance?", a is session.get(Customer, 1))
+    print("2) new name, then a query:")
+    a.name = "Ana Souza"
+    session.scalars(select(Customer).where(
+        Customer.city == "Faro")).all()
+    print("3) commit:")
+    session.commit()
+    print("4) read the name after the commit:")
+    print(" ", a.name)
+
+print("5) closed session:")
+a.name = "Ana S."  # a is detached
+print("  no SQL")
+print("6) merge() in a new session:")
+with Session(engine) as session, session.begin():
+    b = session.merge(a)
+    print("  other instance?", b is not a)
+```
+
+```output
+1) get(1) twice:
+  SQL: SELECT ... WHERE customer.id
+  same instance? True
+2) new name, then a query:
+  SQL: UPDATE customer SET name=%s::VARCHAR
+  SQL: SELECT ... WHERE customer.city
+3) commit:
+4) read the name after the commit:
+  SQL: SELECT ... WHERE customer.id
+  Ana Souza
+5) closed session:
+  no SQL
+6) merge() in a new session:
+  SQL: SELECT ... WHERE customer.id
+  other instance? True
+  SQL: UPDATE customer SET name=%s::VARCHAR
+```
+
+```notes
+33 = "Identity map: already there, no SQL."
+35 = "Nothing is sent here; the query below flushes first."
+48 = "merge() loads the row, copies the state and returns another object."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-2}}
+
 # Rows become copies {track=go}
 
 - pgx keeps no context and no snapshot: each read builds new values.
@@ -663,7 +1010,7 @@ the other copy: Ana
 
 ## armadilha.go
 
-{{quiz:c3-trap-2}}
+{{quiz:c3-trap-3}}
 
 # When the context closes
 
@@ -706,6 +1053,47 @@ rows = [
 
 {{quiz:c4-incident-2}}
 
+# When the Session closes {track=python}
+
+- DetachedInstanceError: a lazy or expired attribute accessed after the Session closed, often in the response.
+- Fix: load inside the Session what the use case uses, with a loader option or a column select, and return plain data.
+- A Session holds its connection from the first query until commit, rollback or close. I don't keep a transaction open across a slow call.
+- Many-to-one is lazy="select" too. expire_on_commit=False keeps, after the commit, what was already loaded.
+
+## ideia.md
+
+```md
+# When the Session closes
+- **DetachedInstanceError**: "is not bound to a Session".
+- A **Session per request**, opened by a dependency: the connection stays checked out from the first query.
+- The price of a long request: the pool (5 + 10 overflow by default) runs out while everyone waits.
+- `lazy="raise"` or `raiseload("*")` turn a hidden query into an error in the tests.
+- Fix: load **inside the block** what the response uses and convert it to a dict or a schema.
+```
+
+```notes
+4 = "Default pool: `pool_size=5`, `max_overflow=10`, `pool_timeout=30`."
+```
+
+```panel
+kind = "table"
+title = "Loading strategies declared on the relationship"
+header = ["lazy=", "On access", "Use"]
+rows = [
+  ['`"select"` (default)', "runs a query", "per-query options override it"],
+  ['`"selectin"`, `"joined"`', "already loaded", "always needed"],
+  ['`"raise"`', "raises", "finding hidden queries"],
+]
+```
+
+## incidente-lazy.log
+
+{{quiz:c4-incident-3}}
+
+## incidente-pool.log
+
+{{quiz:c4-incident-4}}
+
 # Rows hold a connection {track=go}
 
 - A pool Query keeps one connection until its Rows close.
@@ -729,11 +1117,11 @@ rows = [
 
 ## incidente-aninhado.log
 
-{{quiz:c4-incident-3}}
+{{quiz:c4-incident-5}}
 
 ## incidente-pool.log
 
-{{quiz:c4-incident-4}}
+{{quiz:c4-incident-6}}
 
 # Going deeper: the context is a cache
 
@@ -821,6 +1209,84 @@ hash of the class: contains = true
 24 = "Looks odd, but it doesn't change on persist. It costs only in huge Sets of the same entity."
 ```
 
+# Going deeper: the Session is a cache {track=python}
+
+- An ORM update() through the Session also updates the loaded objects; text() SQL goes around it, and I refresh or expire afterwards.
+- A select of columns returns rows that are not tracked: nothing to flush and less memory.
+- Exporting millions of entities: yield_per builds them in batches instead of all at once; better still, select only the columns.
+- In an entity, the default equality is identity. If I write __eq__ and __hash__, I use a business key that never changes, not the id generated at flush.
+
+## incidente-bulk.log
+
+{{quiz:c5-incident-2}}
+
+## ideia.md
+
+```md
+# The Session does not see what goes around it
+- `session.execute(update(Order)...)` synchronizes the objects already loaded.
+- `session.execute(text("update ..."))` does not: the objects keep the old values until **expire** or **refresh**.
+- The identity map holds clean objects **weakly**: the list you keep is what holds the memory.
+- `.all()` builds every object before the loop; `execution_options(yield_per=1000)` goes 1000 at a time.
+- To export, I select **columns** and write each row as it comes.
+```
+
+```notes
+5 = "yield_per also asks the driver for a streaming cursor, where it has one."
+```
+
+## id_in_hash.py
+
+```python
+import os
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session, mapped_column)
+
+class Base(DeclarativeBase):
+    pass
+
+class ById(Base):
+    __tablename__ = "by_id"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    def __eq__(self, other):
+        return (isinstance(other, ById)
+                and self.id == other.id)
+
+    def __hash__(self):
+        return hash(self.id)
+
+class ByDefault(Base):  # no __eq__, no __hash__
+    __tablename__ = "by_default"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+
+with Session(engine) as session:
+    a, b = ById(), ByDefault()
+    set_a, set_b = {a}, {b}  # id is still None
+    session.add_all([a, b])
+    session.flush()  # the database generates the id
+    print(f"hash of the id: id={a.id} "
+          f"in the set? {a in set_a}")
+    print(f"default hash: id={b.id} "
+          f"in the set? {b in set_b}")
+```
+
+```output
+hash of the id: id=1 in the set? False
+default hash: id=1 in the set? True
+```
+
+```notes
+18 = "The hash depends on the id, which is still None before the flush."
+30 = "Each set files the object under the hash it has now."
+32 = "The id is assigned here, and the object stays in the old bucket."
+```
+
 # Large volumes and stale structs {track=go}
 
 - A set-based UPDATE changes rows, not the structs I already read.
@@ -901,4 +1367,4 @@ ForEachRow: rows seen: 100000 | sum: 5000050000
 
 ## incidente-bulk.log
 
-{{quiz:c5-incident-2}}
+{{quiz:c5-incident-3}}

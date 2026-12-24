@@ -28,6 +28,11 @@ lang = "java"
 command = "java WalAtomicidade.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "wal_atomicidade.py"
+command = "python3 wal_atomicidade.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "wal_atomicidade.go"
 command = "go run wal_atomicidade.go"
@@ -51,6 +56,11 @@ name = "DoisDepositos.java"
 role = "example"
 lang = "java"
 command = "java DoisDepositos.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "dois_depositos.py"
+command = "python3 dois_depositos.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -84,6 +94,11 @@ lang = "java"
 command = "java Saques.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "saques.py"
+command = "python3 saques.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "saques.go"
 command = "go run saques.go"
@@ -110,6 +125,26 @@ lang = "java"
 slot = "c4-trap-1"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-rollback-only.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-2"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -121,13 +156,13 @@ lang = "md"
 name = "incidente-reserva.log"
 role = "incident"
 lang = "log"
-slot = "c4-incident-2"
+slot = "c4-incident-3"
 
 [[chapters.variants.files]]
 name = "armadilha.go"
 role = "trap"
 lang = "go"
-slot = "c4-trap-2"
+slot = "c4-trap-3"
 
 [[chapters]]
 index = 5
@@ -144,6 +179,11 @@ name = "Retentativa.java"
 role = "example"
 lang = "java"
 command = "java Retentativa.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "retentativa.py"
+command = "python3 retentativa.py"
 
 [[chapters.files.variants]]
 track = "go"

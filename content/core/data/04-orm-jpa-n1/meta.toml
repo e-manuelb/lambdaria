@@ -33,6 +33,27 @@ lang = "java"
 slot = "c1-trap-1"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "conta_consultas.py"
+role = "example"
+lang = "python"
+command = "python3 conta_consultas.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-2"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -51,7 +72,7 @@ deps = ["pgx"]
 name = "armadilha.go"
 role = "trap"
 lang = "go"
-slot = "c1-trap-2"
+slot = "c1-trap-3"
 
 [[chapters]]
 index = 2
@@ -75,6 +96,27 @@ lang = "log"
 slot = "c2-incident-1"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "lotes.py"
+role = "example"
+lang = "python"
+command = "python3 lotes.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "incidente-pagina.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -93,7 +135,7 @@ deps = ["pgx"]
 name = "incidente-pagina.log"
 role = "incident"
 lang = "log"
-slot = "c2-incident-2"
+slot = "c2-incident-3"
 
 [[chapters]]
 index = 3
@@ -117,6 +159,27 @@ lang = "java"
 slot = "c3-trap-1"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contexto_de_persistencia.py"
+role = "example"
+lang = "python"
+command = "python3 contexto_de_persistencia.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-2"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -135,7 +198,7 @@ deps = ["pgx"]
 name = "armadilha.go"
 role = "trap"
 lang = "go"
-slot = "c3-trap-2"
+slot = "c3-trap-3"
 
 [[chapters]]
 index = 4
@@ -159,6 +222,26 @@ lang = "log"
 slot = "c4-incident-2"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-lazy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
+[[chapters.variants.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -170,13 +253,13 @@ lang = "md"
 name = "incidente-aninhado.log"
 role = "incident"
 lang = "log"
-slot = "c4-incident-3"
+slot = "c4-incident-5"
 
 [[chapters.variants.files]]
 name = "incidente-pool.log"
 role = "incident"
 lang = "log"
-slot = "c4-incident-4"
+slot = "c4-incident-6"
 
 [[chapters]]
 index = 5
@@ -201,6 +284,27 @@ lang = "java"
 command = "java IdNoHash.java"
 
 [[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "incidente-bulk.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "id_no_hash.py"
+role = "example"
+lang = "python"
+command = "python3 id_no_hash.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -219,4 +323,4 @@ deps = ["pgx"]
 name = "incidente-bulk.log"
 role = "incident"
 lang = "log"
-slot = "c5-incident-2"
+slot = "c5-incident-3"

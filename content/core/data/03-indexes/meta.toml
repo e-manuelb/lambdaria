@@ -28,6 +28,11 @@ lang = "java"
 command = "java BuscaComIndice.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "indice_busca.py"
+command = "python3 indice_busca.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "busca_com_indice.go"
 command = "go run busca_com_indice.go"
@@ -51,6 +56,11 @@ name = "IndiceComposto.java"
 role = "example"
 lang = "java"
 command = "java IndiceComposto.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "indice_composto.py"
+command = "python3 indice_composto.py"
 
 [[chapters.files.variants]]
 track = "go"

@@ -28,6 +28,11 @@ lang = "java"
 command = "java JoinNaMao.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "join_na_mao.py"
+command = "python3 join_na_mao.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "join_na_mao.go"
 command = "go run join_na_mao.go"
@@ -45,6 +50,11 @@ name = "JoinFichas.java"
 role = "example"
 lang = "java"
 command = "java JoinFichas.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "join_fichas.py"
+command = "python3 join_fichas.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -92,6 +102,11 @@ lang = "java"
 command = "java CustoDoJoin.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "custo_do_join.py"
+command = "python3 custo_do_join.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "custo_do_join.go"
 command = "go run custo_do_join.go"
@@ -111,6 +126,11 @@ name = "TopN.java"
 role = "example"
 lang = "java"
 command = "java TopN.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "top_n.py"
+command = "python3 top_n.py"
 
 [[chapters.files.variants]]
 track = "go"

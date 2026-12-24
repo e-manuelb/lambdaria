@@ -137,6 +137,79 @@ autocommit: {ana=70, bia=100} total 170
 27 = "Atomicity: only transactions with a COMMIT in the log are replayed. The rest vanishes entirely."
 ```
 
+```python name=wal_atomicity.py
+from typing import NamedTuple
+
+class LogEntry(NamedTuple):
+    tx: int
+    kind: str  # UPDATE (account = value) or COMMIT
+    account: str = ""
+    value: int = 0
+
+class Bank:
+    def __init__(self):
+        self.disk = {"ana": 100, "bia": 100}
+        self.memory = dict(self.disk)
+        self.log_mem, self.log_on_disk = [], []
+
+    def update(self, tx, account, value):
+        self.log_mem.append(
+            LogEntry(tx, "UPDATE", account, value))
+        self.memory[account] = value  # page comes later
+
+    def commit(self, tx):
+        self.log_mem.append(LogEntry(tx, "COMMIT"))
+        self.log_on_disk += self.log_mem  # log fsync
+        self.log_mem.clear()
+
+    def crash(self):
+        self.memory.clear()
+        self.log_mem.clear()
+
+    def recover(self):
+        ok = {r.tx for r in self.log_on_disk
+              if r.kind == "COMMIT"}
+        self.memory = dict(self.disk)
+        for r in self.log_on_disk:
+            if r.kind == "UPDATE" and r.tx in ok:
+                self.memory[r.account] = r.value
+
+b1 = Bank()
+b1.update(1, "ana", 70)
+b1.crash()
+b1.recover()
+print(f"before COMMIT: {b1.memory}")
+
+b2 = Bank()
+b2.update(2, "ana", 70)
+b2.update(2, "bia", 130)
+b2.commit(2)
+print(f"disk at crash: {b2.disk}")
+b2.crash()
+b2.recover()
+print(f"after COMMIT: {b2.memory}")
+
+b3 = Bank()  # autocommit
+b3.update(3, "ana", 70)
+b3.commit(3)
+b3.crash()
+b3.recover()  # bia never ran
+total = sum(b3.memory.values())
+print(f"autocommit: {b3.memory} total {total}")
+```
+
+```output
+before COMMIT: {'ana': 100, 'bia': 100}
+disk at crash: {'ana': 100, 'bia': 100}
+after COMMIT: {'ana': 70, 'bia': 130}
+autocommit: {'ana': 70, 'bia': 100} total 170
+```
+
+```notes
+24 = "Durability: COMMIT's OK only goes out after this."
+32 = "Atomicity: only transactions with a COMMIT in the log are replayed. The rest vanishes entirely."
+```
+
 ```go name=wal_atomicity.go
 package main
 
@@ -326,6 +399,55 @@ RR balance: 130 (B repeats the whole transaction)
 ```notes
 19 = "B computed from the stale 100: the row lock only made B wait. A's deposit of 30 vanishes without an error."
 24 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
+```
+
+```python name=two_deposits.py
+balance, version = 100, 1
+
+def reset():
+    global balance, version
+    balance, version = 100, 1
+
+# REPEATABLE READ: did the row change after
+# my snapshot? The database aborts with 40001.
+def write_rr(snapshot, new_value):
+    global balance, version
+    if version != snapshot:
+        return "ERROR 40001"
+    balance, version = new_value, version + 1
+    return "UPDATE 1"
+
+reset()  # READ COMMITTED, read and write
+a = b = balance  # both read 100
+balance = a + 30  # A's deposit
+balance = b + 50  # B writes over the 100
+print(f"RC read and write: {balance}")
+
+reset()  # UPDATE ... SET balance = balance + x
+balance = balance + 30
+balance = balance + 50  # reevaluates the new version
+print(f"RC balance + x:    {balance}")
+
+reset()  # REPEATABLE READ, read and write
+snapshot_a = snapshot_b = version
+a = b = balance
+ra = write_rr(snapshot_a, a + 30)
+rb = write_rr(snapshot_b, b + 50)
+print(f"RR A: {ra}, B: {rb}")
+print(f"RR balance: {balance}"
+      " (B repeats the whole transaction)")
+```
+
+```output
+RC read and write: 150
+RC balance + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR balance: 130 (B repeats the whole transaction)
+```
+
+```notes
+22 = "B computed from the stale 100: the row lock only makes B wait. A's deposit of 30 vanishes without an error."
+27 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
 ```
 
 ```go name=two_deposits.go
@@ -518,6 +640,91 @@ optimistic: B rereads 0, withdrawal denied
 63 = "0 rows: JPA throws the exception, and the application rereads and decides. Nobody waited."
 ```
 
+```python name=withdrawals.py
+from threading import Event, Lock, Thread
+
+class Account:
+    def __init__(self):
+        self.balance, self.version = 100, 1
+        self.row = Lock()  # the row lock of FOR UPDATE
+        self._write = Lock()
+
+    # UPDATE account SET balance = ?,
+    #  version = version + 1 WHERE id = 1 AND version = ?
+    def write(self, new_value, read):
+        with self._write:
+            if self.version != read:
+                return 0
+            self.balance = new_value
+            self.version += 1
+            return 1
+
+# 1) unprotected: both read, then both write
+c = Account()
+read_a = read_b = c.balance
+if read_a >= 100:
+    c.balance = read_a - 100
+if read_b >= 100:
+    c.balance = read_b - 100
+print(f"unprotected: balance {c.balance}, R$ 200 left")
+
+# 2) pessimistic: SELECT ... FOR UPDATE
+p = Account()
+a_locked, b_waiting = Event(), Event()
+
+def client_a():
+    with p.row:
+        a_locked.set()
+        b_waiting.wait()  # B is about to queue
+        if p.balance >= 100:
+            p.balance -= 100
+        print("pessimistic: A withdrew,"
+              " COMMIT releases the lock")
+
+def client_b():
+    a_locked.wait()
+    print("pessimistic: B waits")
+    b_waiting.set()
+    with p.row:
+        ok = "ok" if p.balance >= 100 else "denied"
+        print(f"pessimistic: B reads {p.balance},"
+              f" withdrawal {ok}")
+
+threads = [Thread(target=client_a), Thread(target=client_b)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+
+# 3) optimistic: both read version 1
+o = Account()
+bal_a, v_a = o.balance, o.version
+bal_b, v_b = o.balance, o.version
+print(f"optimistic: A writes version={v_a} →"
+      f" {o.write(bal_a - 100, v_a)} row")
+n = o.write(bal_b - 100, v_b)
+print(f"optimistic: B writes version={v_b} → {n} rows")
+if n == 0:
+    ok = "ok" if o.balance >= 100 else "denied"
+    print(f"optimistic: B rereads {o.balance},"
+          f" withdrawal {ok}")
+```
+
+```output
+unprotected: balance 0, R$ 200 left
+pessimistic: B waits
+pessimistic: A withdrew, COMMIT releases the lock
+pessimistic: B reads 0, withdrawal denied
+optimistic: A writes version=1 → 1 row
+optimistic: B writes version=1 → 0 rows
+optimistic: B rereads 0, withdrawal denied
+```
+
+```notes
+47 = "B stops at `with p.row` until A's COMMIT, and then reads the row's new version."
+64 = "0 rows: with `version_id_col`, SQLAlchemy raises `StaleDataError`, and the application rereads and decides. Nobody waited."
+```
+
 ```go name=withdrawals.go
 package main
 
@@ -663,6 +870,49 @@ rows = [
 
 {{quiz:c4-trap-1}}
 
+# Session and transaction without surprises {track=python}
+
+- The Session opens the transaction on first use; `with session.begin():` does COMMIT at the end of the block and ROLLBACK if any exception leaves it.
+- A function that receives the session works in the caller's transaction; a new `Session(engine)` takes another connection and commits on its own.
+- `begin_nested()` is a SAVEPOINT: it can undo one step and keep the rest.
+- Short transaction: no HTTP, email or queue inside, or the pool runs dry.
+
+## ideia.md
+
+```md
+# Session and transaction without surprises
+In SQLAlchemy 2.1 the transaction belongs to the **Session**: there is no annotation on the method.
+`session.add` only marks the object. `flush()` sends the pending SQL, and the transaction goes on.
+`with Session(engine) as session, session.begin():` COMMIT at the end, ROLLBACK on an exception. Python has no checked exceptions.
+`session.begin_nested()` opens a **SAVEPOINT**: an exception leaving its block undoes only what was done inside.
+The transaction holds a pool connection and row locks until it ends: keep it short.
+By default the pool keeps 5 connections and opens 10 extra; after that, a request waits up to 30 s.
+```
+
+```notes
+2 = "The Session begins the transaction on its own at the first use (autobegin); calling `begin()` after that raises `InvalidRequestError`."
+6 = "`create_engine` takes `pool_size`, `max_overflow` and `pool_timeout`."
+```
+
+```panel
+kind = "table"
+title = "Three ways to call a step"
+header = ["Call", "Where it runs"]
+rows = [
+  ["pass the `session`", "the same transaction"],
+  ["`session.begin_nested()`", "a savepoint inside it"],
+  ["a new `Session(engine)`", "another connection and transaction"],
+]
+```
+
+## incidente-rollback-only.log
+
+{{quiz:c4-incident-2}}
+
+## armadilha.py
+
+{{quiz:c4-trap-2}}
+
 # Transactions in pgx without surprises {track=go}
 
 - The pool opens a transaction with Begin, or with BeginTx and pgx.TxOptions to choose the level.
@@ -689,11 +939,11 @@ Whoever holds the tx signs the whole move.
 
 ## incidente-reserva.log
 
-{{quiz:c4-incident-2}}
+{{quiz:c4-incident-3}}
 
 ## armadilha.go
 
-{{quiz:c4-trap-2}}
+{{quiz:c4-trap-3}}
 
 # Going deeper: what the interviewer digs into
 
@@ -771,6 +1021,65 @@ email after the commit:
 ```notes
 18 = "That's what @TransactionalEventListener(phase = AFTER_COMMIT) does. Outbox is the robust version: see guaranteed delivery."
 23 = "The retry unit is the whole transaction, called from outside the proxy. After the error, PostgreSQL only accepts ROLLBACK."
+```
+
+```python name=retry.py
+class SerializationFailure(Exception):
+    pass  # SQLSTATE 40001
+
+commits = emails = 0
+
+# the "database": the first 2 COMMITs give 40001
+def commit():
+    global commits
+    commits += 1
+    if commits <= 2:
+        raise SerializationFailure
+
+# the whole transaction: write, notify, commit
+def reserve(after_commit):
+    global emails
+    # ... insert into reservation ...
+    if not after_commit:
+        emails += 1  # already sent
+    commit()
+    if after_commit:
+        emails += 1  # only if committed
+    return f"  attempt {commits}: COMMIT"
+
+def execute(tx):
+    for i in (1, 2, 3):
+        try:
+            return tx()
+        except SerializationFailure:
+            print(f"  attempt {i}: 40001, ROLLBACK")
+            if i == 3:
+                raise
+
+for after in (False, True):
+    commits = emails = 0
+    print("email after the commit:" if after
+          else "email inside the transaction:")
+    print(execute(lambda: reserve(after)))
+    print(f"  emails: {emails}")
+```
+
+```output
+email inside the transaction:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 3
+email after the commit:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 1
+```
+
+```notes
+24 = "With SQLAlchemy, the session's `after_commit` event runs only after a real COMMIT. Outbox is the robust version."
+31 = "The retry unit is the whole transaction. After the error, PostgreSQL only accepts ROLLBACK. To raise the level of one transaction only: `session.connection(execution_options={\"isolation_level\": \"SERIALIZABLE\"})`."
 ```
 
 ```go name=retry.go
