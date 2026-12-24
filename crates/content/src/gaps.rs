@@ -29,7 +29,9 @@
 //! variants is for, on what a player of that track reads (the chapter
 //! variant, the code blocks and the question, trap and incident variants
 //! of the track, with the original standing in where it has none). A gap
-//! that the Java pass already found is reported once, as Java's.
+//! that the Java pass already found is reported once, as Java's. A last
+//! pass without a track (`Track::Core`) runs only when some original text
+//! is read by none of the others.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -302,7 +304,7 @@ fn push_taught(out: &mut String, chapter: &ChapterView, check: GapCheck) {
     for file in &chapter.lesson.files {
         match &file.role {
             FileRole::Idea | FileRole::Example => {
-                for block in file.blocks_for(chapter.track) {
+                if let Some(block) = file.block_for(Some(chapter.track)) {
                     push(out, &block.code);
                     if let Some(output) = &block.output {
                         push(out, output);

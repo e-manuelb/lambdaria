@@ -108,8 +108,15 @@ const KEYWORDS: [&str; 43] = [
 /// of a plan, `in` is a fine name for an input and `match` for a function.
 const PYTHON_KEYWORDS: [&str; 6] = ["and", "or", "not", "is", "in", "match"];
 
-/// `match` is reserved in Rust too.
-const RUST_KEYWORDS: [&str; 1] = ["match"];
+/// `match` is reserved in Rust too. `unsafe` changes what a function may do.
+const RUST_KEYWORDS: [&str; 2] = ["match", "unsafe"];
+
+/// A `suspend` function of Kotlin can only be called from a coroutine.
+const KOTLIN_KEYWORDS: [&str; 1] = ["suspend"];
+
+/// Reserved words that Portuguese also writes inside a name: `do` ("of the")
+/// and `for`, as in `notas-do-dia`.
+const NAME_WORDS: [&str; 2] = ["do", "for"];
 
 /// `go` starts a goroutine in Go; elsewhere it is the English for `ir`.
 const GO_KEYWORDS: [&str; 1] = ["go"];
@@ -133,8 +140,9 @@ fn read_line(line: &str, language: &str) -> Line {
     // A trailing comment full of words must not turn the statement before it
     // into a sentence.
     let before = &line[..first_mark(line)];
-    found.prose =
-        is_prose(line, language) && (before.trim().is_empty() || is_prose(before, language));
+    found.prose = is_prose(line, language)
+        && (before.trim().is_empty() || is_prose(before, language))
+        && !runs_after_comment(line, language);
     join_names(&mut found.tokens);
     found
 }
@@ -152,10 +160,24 @@ fn first_mark(line: &str) -> usize {
         .unwrap_or(line.len())
 }
 
+fn has_block_comments(language: &str) -> bool {
+    !matches!(language, "shell" | "config" | "python" | "ruby")
+}
+
+/// Whether something follows a `*/`: it may be code that runs after a block
+/// comment, so the line is not a sentence however many words the comment has.
+fn runs_after_comment(line: &str, language: &str) -> bool {
+    // Book ch. 6 (`Option`): `split_once` gives `None` without a `*/`.
+    has_block_comments(language)
+        && line
+            .split_once("*/")
+            .is_some_and(|(_, tail)| !tail.trim().is_empty())
+}
+
 /// The line without its comments and with `TEXT` for each string, or `None`
 /// when one of them may not start or end where it seems to.
 fn without_text(line: &str, language: &str) -> Option<String> {
-    let blocks = !matches!(language, "shell" | "config" | "python" | "ruby");
+    let blocks = has_block_comments(language);
     let mut kept = String::new();
     // Book ch. 4 (slices): `rest` is a view into the line that only moves
     // forward, so no text is copied to look ahead.
@@ -309,7 +331,13 @@ fn tokenize(code: &str, language: &str) -> Line {
             let length = rest
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(rest.len());
-            push_word(&mut found, &rest[..length], language);
+            let word = &rest[..length];
+            let read = &code[..code.len() - rest.len()];
+            if NAME_WORDS.contains(&word) && in_hyphenated_name(read, &rest[length..]) {
+                push_name(&mut found, word);
+            } else {
+                push_word(&mut found, word, language);
+            }
             length
         } else {
             if !first.is_whitespace() {
@@ -332,6 +360,18 @@ fn tokenize(code: &str, language: &str) -> Line {
         rest = &rest[used..];
     }
     found
+}
+
+/// Whether a hyphen glues the word between `read` and `after` to another one.
+/// The two dashes of a flag such as `--for` glue it to nothing.
+fn in_hyphenated_name(read: &str, after: &str) -> bool {
+    // Book ch. 8 (strings): `strip_suffix` and `strip_prefix` give what is
+    // left beyond the hyphen, if there is one.
+    read.strip_suffix('-')
+        .is_some_and(|read| read.ends_with(char::is_alphanumeric))
+        || after
+            .strip_prefix('-')
+            .is_some_and(|after| after.starts_with(char::is_alphabetic))
 }
 
 /// Every number of a raw line, wherever it stands: `int64`, `\n5` and a
@@ -521,17 +561,20 @@ fn push_word(line: &mut Line, word: &str, language: &str) {
         "go" => &GO_KEYWORDS,
         "python" => &PYTHON_KEYWORDS,
         "rust" => &RUST_KEYWORDS,
+        "kotlin" => &KOTLIN_KEYWORDS,
         _ => &[],
     };
     // Book ch. 13 (iterators): `chain` walks one list and then the other.
     match KEYWORDS.iter().chain(own).find(|k| **k == word) {
         Some(keyword) => line.tokens.push(Token::Keyword(keyword)),
-        None => {
-            line.names.push(word.to_string());
-            if line.tokens.last() != Some(&Token::Name) {
-                line.tokens.push(Token::Name);
-            }
-        }
+        None => push_name(line, word),
+    }
+}
+
+fn push_name(line: &mut Line, word: &str) {
+    line.names.push(word.to_string());
+    if line.tokens.last() != Some(&Token::Name) {
+        line.tokens.push(Token::Name);
     }
 }
 
@@ -1280,6 +1323,53 @@ mod tests {
         ] {
             assert!(!differs(pt, en, language), "{language}: {pt} / {en}");
         }
+    }
+
+    #[test]
+    fn a_reserved_word_inside_a_hyphenated_name_is_part_of_the_name() {
+        for (pt, en) in [
+            ("cat zorbs-do-dia.txt", "cat daily-zorbs.txt"),
+            ("./do-zorb.sh", "./zorb.sh"),
+            ("open zorbs-do;", "open zorbs;"),
+            ("x = \u{60}blip-for-zorb\u{60}", "x = \u{60}zorb-blip\u{60}"),
+        ] {
+            assert!(!reported(pt, en, "shell"), "{pt} / {en}");
+        }
+        // On its own, or after a flag's dashes, the word is still compared.
+        for (pt, en) in [("zz; do", "zz; zorb"), ("zz --for", "zz --zorb")] {
+            assert!(reported(pt, en, "shell"), "{pt} / {en}");
+        }
+    }
+
+    #[test]
+    fn a_modifier_of_a_function_is_compared() {
+        for (pt, en, language) in [
+            ("unsafe fn zorb() {}", "fn blip() {}", "rust"),
+            ("suspend fun zorb() {}", "fun blip() {}", "kotlin"),
+        ] {
+            assert!(reported(pt, en, language), "{language}: {pt} / {en}");
+        }
+        // Elsewhere both are names that a translation may change.
+        for word in ["unsafe", "suspend"] {
+            let pt = format!("{word} zorb();");
+            assert!(!reported(&pt, "blip();", "java"), "{word}");
+        }
+    }
+
+    #[test]
+    fn code_after_a_closing_block_comment_is_not_prose() {
+        for language in [
+            "java", "rust", "go", "kotlin", "js-ts", "c-cpp", "sql", "other",
+        ] {
+            for (pt, en) in [
+                ("veja a nota */ count++", "see the note */ count--"),
+                ("see the note */ count++", "see the note */ count--"),
+                ("/* veja a nota */ count++", "/* see the note */ count--"),
+            ] {
+                assert!(reported(pt, en, language), "{language}: {pt} / {en}");
+            }
+        }
+        assert!(line("zorb the blip */").prose);
     }
 
     #[test]

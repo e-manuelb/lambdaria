@@ -311,6 +311,67 @@ módulos antes, mudou gomod: 4 de 5
 41 = "No multi-stage, só o binário segue para a imagem final; com `CGO_ENABLED=0` ele é estático e roda até em `scratch`."
 ```
 
+```typescript name=camadas.ts
+// instrução do Dockerfile e o que ela lê
+type Passo = { texto: string; le: string };
+
+function build(nome: string, passos: Passo[], mudou: string): void {
+  let cache = true;
+  let refeitas = 0;
+  const linhas = passos.map(({ texto, le }) => {
+    // perdeu o cache: as de cima refazem
+    cache &&= !le.includes(mudou);
+    if (!cache) refeitas++;
+    return `  ${cache ? "CACHE" : "REFAZ"} ${texto}`;
+  });
+  console.log(`${nome}, mudou ${mudou}: ` +
+    `${refeitas} de ${passos.length}`);
+  console.log(linhas.join("\n"));
+}
+
+const passo = (texto: string, le: string): Passo => ({ texto, le });
+
+const tudoJunto = [
+  passo("FROM node:26-slim", "base"),
+  passo("COPY . .", "lock src"),
+  passo("RUN npm ci && npm run build", ""),
+];
+const depsAntes = [
+  passo("FROM node:26-slim", "base"),
+  passo("COPY package*.json ./", "lock"),
+  passo("RUN npm ci", ""),
+  passo("COPY . .", "lock src"),
+  passo("RUN npm run build", ""),
+];
+build("COPY . . primeiro", tudoJunto, "src");
+build("dependências antes", depsAntes, "src");
+build("dependências antes", depsAntes, "lock");
+```
+
+```output
+COPY . . primeiro, mudou src: 2 de 3
+  CACHE FROM node:26-slim
+  REFAZ COPY . .
+  REFAZ RUN npm ci && npm run build
+dependências antes, mudou src: 2 de 5
+  CACHE FROM node:26-slim
+  CACHE COPY package*.json ./
+  CACHE RUN npm ci
+  REFAZ COPY . .
+  REFAZ RUN npm run build
+dependências antes, mudou lock: 4 de 5
+  CACHE FROM node:26-slim
+  REFAZ COPY package*.json ./
+  REFAZ RUN npm ci
+  REFAZ COPY . .
+  REFAZ RUN npm run build
+```
+
+```notes
+9 = "Perdeu o cache uma vez, perdeu para tudo que está acima, mesmo em camadas de conteúdo idêntico."
+28 = "O RUN não olha arquivos: só o texto do comando e a camada de baixo."
+```
+
 ## Dockerfile
 
 {{quiz:c2-trap-1}}
@@ -567,6 +628,87 @@ vivo 1100, GOMEMLIMIT 920: pico 1100
 ## incidente-oom.log
 
 {{quiz:c3-incident-3}}
+
+# O Node dentro do limite {track=js-ts}
+
+- O teto padrão do heap no V8 é cerca de metade do limite do cgroup de 1 a 4 GiB. Com 256 MiB ele é de 262 MiB: acima do próprio limite.
+- Buffers e memória nativa ficam fora do heap e contam no limite: deixo folga.
+- os.cpus() lista os núcleos do nó; os.availableParallelism() segue a cota de CPU.
+- "JavaScript heap out of memory" é o V8 desistindo; OOMKilled, exit 137, é o kernel com SIGKILL, sem stack trace.
+
+## ideia.md
+
+```md
+# Pergunte quanto cabe no quarto
+O **V8** (o motor JavaScript dentro do Node) escolhe o teto do heap pela memória que enxerga.
+Num contêiner, isso é o limite do cgroup, não a memória do host.
+`--max-old-space-size`, em MiB, define à mão o teto da geração velha.
+Cada processo tem o próprio heap: 4 processos multiplicam a conta.
+A conta: (heap + fora) × processos ≤ limite.
+```
+
+```notes
+4 = "Passe sem mexer no ENTRYPOINT: env NODE_OPTIONS=--max-old-space-size=768 no Deployment."
+5 = "Um processo filho criado por fork escolhe o próprio teto pelo mesmo limite: com -m 1g, pai e filho tiveram 536 MiB."
+```
+
+```panel
+kind = "table"
+title = "Medido no Node 26.15.0, docker run"
+header = ["O que", "Resultado"]
+rows = [
+  ["Teto padrão do heap, `-m 256m`", "262 MiB"],
+  ["Teto padrão do heap, `-m 1g`", "536 MiB"],
+  ["`os.cpus().length` com `--cpus=2`", "14"],
+  ["`os.availableParallelism()` com `--cpus=2`", "2"],
+  ["Alocar 300 MiB em Buffers, `-m 100m`, sem swap", "exit 137, sem erro do JavaScript"],
+]
+```
+
+## cabe.ts
+
+```typescript
+const LIMITE = 1024; // MiB
+const FORA = 200; // Buffers, código e pilhas, por processo
+
+function veredito(soma: number): string {
+  const dif = LIMITE - soma;
+  if (dif < 0) return "passa do limite: OOMKilled";
+  if (dif > 256) return `cabe, mas ${dif} MiB pagos sem uso`;
+  return `cabe, sobram ${dif} MiB`;
+}
+
+// processos e o --max-old-space-size de cada um
+const planos: [number, number][] = [
+  [1, 512], [1, 768], [1, 920], [4, 512],
+];
+for (const [processos, heap] of planos) {
+  const soma = processos * (heap + FORA);
+  console.log(`${processos} x (${heap} + ${FORA}) = ${soma}`);
+  console.log(`    ${veredito(soma)}`);
+}
+```
+
+```output
+1 x (512 + 200) = 712
+    cabe, mas 312 MiB pagos sem uso
+1 x (768 + 200) = 968
+    cabe, sobram 56 MiB
+1 x (920 + 200) = 1120
+    passa do limite: OOMKilled
+4 x (512 + 200) = 2848
+    passa do limite: OOMKilled
+```
+
+```notes
+2 = "Um valor de exemplo: meça o seu sob carga, no pico."
+13 = "Tetos de heap que se poderiam configurar. O último plano repete o primeiro em 4 processos."
+16 = "Cada processo traz o próprio heap e a própria parte fora dele."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-4}}
 
 # Descartável e sem estado
 

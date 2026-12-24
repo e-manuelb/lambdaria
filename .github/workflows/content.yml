@@ -172,6 +172,9 @@ jobs:
       # "group:artifact:version" strings of the meta.toml files (other
       # languages' pins have no colons), so it changes only when that set
       # does, not when an edit repeats or reorders dependencies.
+      # Main has no `restore-keys` (nor do the other download caches below):
+      # what it saves under a new key would carry the old key's files along,
+      # so it downloads again instead.
       - name: Key the Maven cache
         id: m2-key
         run: |
@@ -184,7 +187,7 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.m2-key.outputs.key }}
-          restore-keys: m2-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'm2-' || '' }}
 
       - name: Install Rust toolchain
         run: |
@@ -391,7 +394,7 @@ jobs:
         with:
           path: ~/.m2/repository
           key: kotlin-m2-${{ hashFiles('crates/content/data/kotlin-examples/kotlin-version.toml', 'crates/content/data/kotlin-examples/pins.toml', 'crates/content/data/kotlin-examples/lock.txt') }}
-          restore-keys: kotlin-m2-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'kotlin-m2-' || '' }}
 
       # The compile cache: an example whose code, pins and command did not
       # change is not compiled again. Its entries are keyed on the code, so
@@ -507,7 +510,7 @@ jobs:
         with:
           path: ~/python-examples-cache
           key: python-envs-${{ hashFiles('crates/content/data/python-examples/pyproject.toml', 'crates/content/data/python-examples/uv.lock', 'crates/content/data/python-examples/.python-version') }}
-          restore-keys: python-envs-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'python-envs-' || '' }}
 
       - name: uv, Python and psql versions
         working-directory: crates/content/data/python-examples
@@ -665,6 +668,12 @@ jobs:
           version="$(sed -n 's/^toolchain go//p' go.mod)"
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The runner image's operating system (`ubuntu24`, ...), which
+          # decides the C compiler of cgo and `-race`, for the cache key.
+          # `ImageVersion` would be exact, but it changes about weekly and
+          # would save this large cache again each time.
+          test -n "$ImageOS"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -703,7 +712,7 @@ jobs:
         id: go-cache
         with:
           path: ~/go-examples-cache
-          key: go-examples-v2-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+          key: go-examples-v2-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
 
       # The same settings as the runner (cgo only for `-race`). `-tags pins`
       # selects pins.go, which imports every pinned module.
@@ -937,7 +946,7 @@ jobs:
         with:
           path: ~/php-examples-cache/composer
           key: php-examples-${{ hashFiles('crates/content/data/php-examples/composer.lock', 'crates/content/data/php-examples/php-version.toml') }}
-          restore-keys: php-examples-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'php-examples-' || '' }}
 
       - name: PHP, Composer and psql versions
         run: |

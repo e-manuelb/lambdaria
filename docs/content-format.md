@@ -274,7 +274,7 @@ A lesson file is Markdown with TOML front matter between `+++` lines.
 | `hello` | The NPC's greeting lines, in order. |
 | `after` | The NPC's line once the lesson is done. |
 | `[techniques.<id>]` | `name` and `desc` of each technique listed in `meta.toml`. |
-| `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound, or whose chapter 1 is neutral and every other required chapter is bound to one language. Fill it only for tracks the master has variants for. Both languages list the same tracks. The views do not carry it yet, so the game still shows `title` to every track ([ADR 035](adr/035-track-variants-in-the-core.md)). |
+| `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound, or whose chapter 1 is neutral and every other required chapter is bound to one language. `check` refuses a blank title and a track with no chapter or file variant in the lesson. Both languages list the same tracks. The views do not carry it yet, so the game still shows `title` to every track ([ADR 035](adr/035-track-variants-in-the-core.md)). |
 | `[[further_reading]]` | Optional: books to read after the lesson, shown at its end. See **Further reading** below. |
 
 **Further reading.** A lesson may end with a list of books, one
@@ -354,6 +354,8 @@ player sees their track's variant, else one shown to every track, else the
 file's own code with the notice "shown in X" (spec 7.1); a guest sees the
 file's own code.
 
+- **Track marks.** `{track=<id>}` goes only on a `#` chapter heading;
+  `check` refuses it on a `##` file heading.
 - **A file's variant.** The first block of a section is the file's own
   code, named by the `##` heading. Every later block must have a track
   language. Another track's variant is a later block
@@ -1256,8 +1258,8 @@ boss phase 2 items follow the same rule. A guest gets the originals.
 checks once for Java, on the originals, and once more for each other
 track that one of the master's variants is for (in the lesson or in the
 assessment). That track's pass reads what its players read: the chapter
-variant, the code blocks shown to every track and the track's own (the
-original standing in where it has none), and the track's question, trap
+variant, one code block per file (the track's own, else one shown to
+every track, else the original), and the track's question, trap
 and incident variants. A finding that the Java pass also makes is reported
 once, as Java's; a finding of another pass names its track. `stats
 --by-tag` counts each variant by its own tag.
@@ -1496,8 +1498,9 @@ swapped for another pass. What may not differ:
 
 Words of the language are compared as written (`if`, `true`, `None`, `null`,
 `volatile`, `synchronized`, the SQL join words and so on). `and`, `or`, `not`,
-`is` and `in` count only in Python, `match` only in Python and Rust, and `go`
-only in Go, where they are reserved. The language of an item is its track
+`is` and `in` count only in Python, `match` only in Python and Rust, `unsafe`
+only in Rust, `suspend` only in Kotlin, and `go` only in Go. `do` and `for`
+glued to a word by a hyphen (`notas-do-dia`) are part of that name. The language of an item is its track
 variant's, else its `lang` in `meta.toml`, else the folder's track. A core
 item that declares neither is read as **unknown**.
 
@@ -1534,7 +1537,8 @@ configuration, when it closes on the same line with a space, bracket, `,` or
 `;` (or the line's edge) on each outer side. In an unknown language it must
 also stand at the start of the line or after `; { }`.
 
-`operators` and `structure` skip lines that read as prose in either language:
+`operators` and `structure` skip lines that read as prose in either language
+(never a line with something after a `*/`, in the languages with `/* */`):
 three words in a row and no mark of a statement. The marks are `{ } = ;`, a
 call such as `zorb(` outside a sentence, a capitalized SQL clause, a Python
 header ending in `:`, and one of these operators with a space (or the line's
@@ -1563,6 +1567,11 @@ Known limits, to be read in review:
 - `.` and `,` between digits read as the same number (`1,5` and `1.5`,
   `1.000` and `1,000`). In code, `f(1,5)` and `f(1.5)` still differ by their
   operators, but not on a line read as prose.
+- A sentence with a spaced `-`, `->`, `|` or `?` (or another listed operator)
+  is compared as code, so a translation that changes its punctuation is
+  reported.
+- `unsafe` and `suspend` are not read in an item of unknown language. Other
+  modifiers (`private`, `override`, `inline`) are names.
 
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A

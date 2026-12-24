@@ -242,6 +242,57 @@ C igual a C'? false
 37 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
 ```
 
+```typescript name=objetos-do-git.ts
+import { createHash } from "node:crypto";
+
+// nome = SHA-1 de "tipo tamanho\0conteudo"
+function nomeDe(tipo: string, corpo: Buffer): Buffer {
+  const cabecalho = Buffer.from(`${tipo} ${corpo.length}\0`);
+  return createHash("sha1").update(cabecalho).update(corpo).digest();
+}
+
+function commit(tree: string, pai: string | null, msg: string) {
+  const quem = "Ana Souza <ana@exemplo.com.br> 1700000000 -0300";
+  const acima = pai ? `parent ${pai}\n` : "";
+  const texto = `tree ${tree}\n${acima}`
+    + `author ${quem}\ncommitter ${quem}\n`
+    + `\n${msg}\n`;
+  return nomeDe("commit", Buffer.from(texto)).toString("hex");
+}
+
+const blob = nomeDe("blob", Buffer.from("Cobrança via Pix\n"));
+// na tree: os 20 bytes crus do blob, não texto hex
+const entrada = Buffer.concat([Buffer.from("100644 README.md\0"), blob]);
+const tree = nomeDe("tree", entrada).toString("hex");
+const raiz = commit(tree, null, "Primeiro commit");
+console.log("blob  ", blob.toString("hex"));
+console.log("tree  ", tree);
+console.log("commit", raiz);
+
+const outra = commit(tree, null, "Primeiro!");
+const c = commit(tree, raiz, "C");
+const c2 = commit(tree, outra, "C");
+console.log("C ", c);
+console.log("C'", c2);
+console.log("C igual a C'?", c === c2);
+```
+
+```output
+blob   6306f476d441c232a5a9866b76b1da96a1f58abc
+tree   b5c4609b6569dc672b0099d5a1ce7da18ccfa160
+commit ff58d21c913bf6fc4bb6b80bb0a56fe08aa8dc67
+C  5ff9f5ac00f2f15182da1e22a46479476a1e3658
+C' cdf1c44480c2bf0fdb9a2d0c73c4e5ccd96817b2
+C igual a C'? false
+```
+
+```notes
+3 = "É isso que `git hash-object` calcula: o tipo, o tamanho, um byte zero e o conteúdo."
+11 = "Aqui nasce a cascata: o hash do pai é texto dentro do commit. Pai novo, hash novo."
+19 = "Na tree o hash entra em binário, 20 bytes, não em hexadecimal."
+29 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
+```
+
 ```panel
 kind = "list"
 title = "Confira no terminal"
@@ -556,6 +607,42 @@ timeout=CONFLITO
 
 ```notes
 18 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"só nós\" de \"só eles\"."
+```
+
+```typescript name=tres-vias.ts
+type Config = Record<string, string>;
+
+const base: Config = {
+  port: "8080", pool: "10", log: "INFO", retry: "3", timeout: "3s",
+};
+const nos: Config = { ...base, pool: "20", retry: "5", timeout: "5s" };
+const eles: Config = { ...base, log: "DEBUG", retry: "5", timeout: "8s" };
+
+function mescla(antes: string, meu: string, outro: string): string {
+  if (meu === outro) {
+    const igual = meu === antes ? "ninguém mexeu" : "os dois, igual";
+    return `${meu} (${igual})`;
+  }
+  if (meu === antes) return `${outro} (só eles)`;
+  if (outro === antes) return `${meu} (só nós)`;
+  return "CONFLITO";
+}
+
+for (const [chave, antes] of Object.entries(base)) {
+  console.log(`${chave}=${mescla(antes, nos[chave]!, eles[chave]!)}`);
+}
+```
+
+```output
+port=8080 (ninguém mexeu)
+pool=20 (só nós)
+log=DEBUG (só eles)
+retry=5 (os dois, igual)
+timeout=CONFLITO
+```
+
+```notes
+14 = "Sem a base não dá para saber quem mudou: só comparar com ela separa \"só nós\" de \"só eles\"."
 ```
 
 ```panel

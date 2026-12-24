@@ -45,6 +45,11 @@ track = "js-ts"
 name = "tabela-hash.ts"
 command = "node tabela-hash.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "tabela_hash.kt"
+command = "kotlinc tabela_hash.kt -include-runtime -d tabela_hash.jar && java -jar tabela_hash.jar"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -139,6 +144,26 @@ name = "armadilha.ts"
 role = "trap"
 lang = "typescript"
 slot = "c2-trap-5"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "capacidade.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc capacidade.kt -include-runtime -d capacidade.jar && java -jar capacidade.jar"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-6"
 
 [[chapters]]
 index = 3
@@ -241,6 +266,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contrato.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc contrato.kt -include-runtime -d contrato.jar && java -jar contrato.jar"
+
+[[chapters.variants.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-6"
+
 [[chapters]]
 index = 4
 
@@ -274,6 +319,11 @@ command = "go run usos.go"
 track = "js-ts"
 name = "usos.ts"
 command = "node usos.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "usos.kt"
+command = "kotlinc usos.kt -include-runtime -d usos.jar && java -jar usos.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -321,3 +371,8 @@ command = "go run mod_vs_anel.go"
 track = "js-ts"
 name = "mod-vs-anel.ts"
 command = "node mod-vs-anel.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mod_vs_anel.kt"
+command = "kotlinc mod_vs_anel.kt -include-runtime -d mod_vs_anel.jar && java -jar mod_vs_anel.jar"
