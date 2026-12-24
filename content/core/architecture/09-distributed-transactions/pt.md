@@ -43,6 +43,20 @@ Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hi
 6 = "Como o relay busca o pendente é assunto da Entrega garantida."
 ```
 
+```python name=ideia.md
+# Sem borracha para dois livros
+O cartório recusou depois que o banco liberou o financiamento: o banco faz um lançamento novo, não apaga o antigo.
+O `with session.begin():` do SQLAlchemy abre uma transação **ACID** (Atomicity, Consistency, Isolation, Durability, Atomicidade, Consistência, Isolamento, Durabilidade) numa conexão, com um banco só.
+Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto), mensagem no Kafka e e-mail ficam fora: o rollback não os desfaz.
+**Escrita dupla** (gravar e publicar) erra dos dois jeitos: antes do commit, espalha evento falso; depois, perde o evento se o processo cair no meio.
+**Outbox**: o evento vai para uma tabela no mesmo commit do dado, e um relay publica depois, pelo menos uma vez.
+```
+
+```notes
+5 = "O COMMIT pode falhar no fim, por deadlock, timeout ou constraint no flush."
+6 = "Como o relay busca o pendente é assunto da Entrega garantida."
+```
+
 ```go name=ideia.md
 # Sem borracha para dois livros
 O cartório recusou depois que o banco liberou o financiamento: o banco faz um lançamento novo, não apaga o antigo.
@@ -136,6 +150,65 @@ C broker: [PedidoFechado 42] | banco: [Pedido 42]
 32 = "Mesmo commit: os dois ou nenhum."
 ```
 
+```python name=escrita_dupla.py
+from collections.abc import Callable
+
+banco: list[str] = []
+outbox: list[str] = []
+broker: list[str] = []
+
+
+# a transação: no fim, COMMIT ou ROLLBACK
+def tx(
+    commit_ok: bool, trabalho: Callable[[], None]
+) -> None:
+    banco_antes, out_antes = banco[:], outbox[:]
+    trabalho()
+    if not commit_ok:  # constraint no flush
+        banco[:] = banco_antes
+        outbox[:] = out_antes
+
+
+# A: publica antes do commit
+def publica_antes() -> None:
+    banco.append("Pedido 42")
+    broker.append("PedidoFechado 42")
+
+
+tx(False, publica_antes)
+print(f"A broker: {broker} | banco: {banco}")
+
+broker.clear()
+
+
+# B: evento na outbox, mesma transação
+def grava_outbox() -> None:
+    banco.append("Pedido 42")
+    outbox.append("PedidoFechado 42")
+
+
+tx(False, grava_outbox)
+print(f"B outbox: {outbox} | banco: {banco}")
+
+# C: o commit passa; o relay publica depois
+tx(True, grava_outbox)
+broker.extend(outbox)  # relay
+outbox.clear()
+print(f"C broker: {broker} | banco: {banco}")
+```
+
+```output
+A broker: ['PedidoFechado 42'] | banco: []
+B outbox: [] | banco: []
+C broker: ['PedidoFechado 42'] | banco: ['Pedido 42']
+```
+
+```notes
+22 = "Publicado antes do commit: o mundo já ouviu, e o rollback não alcança o broker."
+34 = "Mesmo commit: ou os dois, ou nenhum."
+```
+
+
 ```go name=escrita_dupla.go
 package main
 
@@ -209,6 +282,15 @@ Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém s
 Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
 Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
 Em Java, o XA vem pela **JTA** (Jakarta Transactions API, API de Transações Jakarta). E a disponibilidade de todos fica amarrada à do coordenador.
+```
+
+```python name=ideia.md
+# Todos dizem sim, depois alguém decide
+Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém sabe se casou.
+**2PC** (two-phase commit, confirmação em duas fases). Fase 1: o coordenador pede **prepare**. Quem vota SIM grava, segura os locks e não decide mais sozinho.
+Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
+Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
+Em Python, alguns drivers expõem `tpc_prepare` e `tpc_commit` (DB-API); o coordenador e o log dele ficam por sua conta. E a disponibilidade de todos fica amarrada à do coordenador.
 ```
 
 ```go name=ideia.md
@@ -332,6 +414,105 @@ Coordenador volta, lê o log e termina a fase 2: COMMIT
 14 = "É o lock de linha do banco, preso até a fase 2."
 38 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
 59 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
+```
+
+```python name=dois_pc_bloqueado.py
+import threading
+
+
+class Participante:
+    def __init__(self, nome: str) -> None:
+        self.nome = nome
+        self.trava_linha = threading.Lock()
+        self.estado = "ATIVO"
+
+    def prepare(self) -> bool:  # fase 1
+        self.trava_linha.acquire()
+        self.estado = "PREPARED"
+        diga(
+            f"{self.nome}: PREPARED, vota SIM"
+            " e segura o lock da linha"
+        )
+        return True
+
+    def decidir(self, commit: bool) -> None:  # fase 2
+        self.estado = (
+            "COMMITTED" if commit else "ROLLED_BACK"
+        )
+        self.trava_linha.release()
+        diga(f"{self.nome}: {self.estado}, lock liberado")
+
+
+def diga(s: str) -> None:
+    print("  " + s)
+
+
+# outra transação quer a mesma linha
+def outra_tenta(p: Participante) -> None:
+    def tentativa() -> None:
+        pegou = p.trava_linha.acquire(timeout=0.3)
+        diga(
+            f"outra transação em {p.nome}: "
+            + (
+                "pegou o lock"
+                if pegou
+                else "esperou 300 ms e desistiu (linha"
+                f" travada, estado {p.estado})"
+            )
+        )
+        if pegou:
+            p.trava_linha.release()
+
+    t = threading.Thread(target=tentativa)
+    t.start()
+    t.join()
+
+
+estoque = Participante("estoque-db")
+pagamentos = Participante("pagamentos-db")
+log_duravel: list[str] = []
+print("Fase 1 (prepare):")
+sim = all([estoque.prepare(), pagamentos.prepare()])
+log_duravel.append("COMMIT" if sim else "ABORT")
+diga(
+    f"coordenador grava a decisão no log: {log_duravel}"
+)
+print("Coordenador MORRE antes de enviar a fase 2.")
+outra_tenta(estoque)
+outra_tenta(pagamentos)
+diga(
+    "participantes não podem dar rollback sozinhos: "
+    "o coordenador pode ter decidido COMMIT"
+)
+d = log_duravel[0]
+print(
+    "Coordenador volta, lê o log e termina a fase 2: "
+    + d
+)
+estoque.decidir(d == "COMMIT")
+pagamentos.decidir(d == "COMMIT")
+outra_tenta(estoque)
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARED, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARED, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: ['COMMIT']
+Coordenador MORRE antes de enviar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARED)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARED)
+  participantes não podem dar rollback sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: COMMITTED, lock liberado
+  pagamentos-db: COMMITTED, lock liberado
+  outra transação em estoque-db: pegou o lock
+```
+
+```notes
+11 = "É o lock de linha do banco, preso até a fase 2."
+34 = "Outra transação na mesma linha desiste. Na vida real é timeout para o cliente."
+57 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
 ```
 
 ```go name=dois_pc_bloqueado.go
@@ -531,6 +712,51 @@ desfaz: cancela o pedido
 26 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
 ```
 
+```python name=saga.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Passo:
+    faz: str
+    desfaz: str
+
+
+passos = [
+    Passo("criar pedido PENDENTE", "cancelar o pedido"),
+    Passo("reservar 2 unidades", "liberar a reserva"),
+    Passo("cobrar R$ 180,00", "estornar R$ 180,00"),
+    Passo("agendar a entrega", "cancelar a coleta"),
+]
+feitos: list[Passo] = []
+falhou = False
+for s in passos:
+    if s.faz.startswith("agendar"):
+        print("FALHOU: endereço sem transportadora")
+        falhou = True
+        break
+    print("ok: " + s.faz)
+    feitos.append(s)  # o último fica no fim
+# do último feito até o primeiro
+while falhou and feitos:
+    print("desfaz: " + feitos.pop().desfaz)
+```
+
+```output
+ok: criar pedido PENDENTE
+ok: reservar 2 unidades
+ok: cobrar R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estornar R$ 180,00
+desfaz: liberar a reserva
+desfaz: cancelar o pedido
+```
+
+```notes
+24 = "Uma lista usada como pilha: o `pop()` tira primeiro o último feito, e o desfazer anda em ordem inversa."
+```
+
+
 ```go name=saga.go
 package main
 
@@ -642,6 +868,19 @@ Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, 
 
 ```notes
 5 = "Para só auditar, uma tabela de histórico (ou o Hibernate Envers, que versiona as entidades) basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
+```
+
+```python name=ideia.md
+# O extrato, não o saldo
+O extrato guarda cada depósito, Pix e estorno. O saldo é a conta feita em cima.
+**Event sourcing**: guarda os eventos (PixEnviado, PixEstornado), imutáveis, e só acrescenta.
+O estado é o **fold** dos eventos: aplicados em ordem. "Como estava no dia 4" sai relendo até o dia 4.
+Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, snapshots e consultas difíceis.
+**CQRS** (Command Query Responsibility Segregation, Separação de Responsabilidade entre Comando e Consulta): o lado que valida comandos fica separado do lado de leitura, feito de projeções e eventualmente consistente.
+```
+
+```notes
+5 = "Para só auditar, uma tabela de histórico (o SQLAlchemy traz um exemplo de histórico versionado) basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
 ```
 
 ```go name=ideia.md
@@ -760,6 +999,114 @@ em 2026-10-04: 380.00
 52 = "O comando valida contra o estado ATUAL. A data passada é só para leitura."
 59 = "Só acrescenta. Nada se edita nem se apaga."
 ```
+
+```python name=event_sourcing_conta.py
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Evento:
+    conta: str
+    data: date
+
+
+@dataclass(frozen=True)
+class ContaAberta(Evento): ...
+
+
+@dataclass(frozen=True)
+class Depositado(Evento):
+    valor: Decimal
+
+
+@dataclass(frozen=True)
+class PixEnviado(Evento):
+    valor: Decimal
+
+
+@dataclass(frozen=True)
+class PixEstornado(Evento):
+    valor: Decimal
+
+
+@dataclass(frozen=True)
+class Conta:
+    saldo: Decimal = Decimal(0)
+
+    def aplicar(self, e: Evento) -> "Conta":
+        match e:
+            case ContaAberta():
+                return Conta()
+            case (
+                Depositado(valor=v) | PixEstornado(valor=v)
+            ):
+                return Conta(self.saldo + v)
+            case PixEnviado(valor=v):
+                return Conta(self.saldo - v)
+            case _:
+                raise ValueError(
+                    f"evento desconhecido: {e}"
+                )
+
+
+event_store: list[Evento] = []
+
+
+def carregar(
+    id_conta: str, ate: date = date.max
+) -> Conta:
+    c = Conta()
+    for e in event_store:
+        if e.conta == id_conta and e.data <= ate:
+            c = c.aplicar(e)
+    return c
+
+
+def enviar_pix(
+    id_conta: str, dia: date, valor: str
+) -> None:
+    c = carregar(id_conta)
+    v = Decimal(valor)
+    if c.saldo < v:
+        print(
+            f"recusado: Pix de {valor} "
+            f"com saldo {c.saldo}"
+        )
+        return
+    event_store.append(PixEnviado(id_conta, dia, v))
+
+
+d1 = date(2026, 10, 1)
+event_store.append(ContaAberta("c-77", d1))
+event_store.append(
+    Depositado("c-77", d1, Decimal("500.00"))
+)
+enviar_pix("c-77", d1 + timedelta(days=2), "120.00")
+enviar_pix("c-77", d1 + timedelta(days=4), "900.00")
+event_store.append(
+    PixEstornado(
+        "c-77", d1 + timedelta(days=5), Decimal("120.00")
+    )
+)
+print(f"saldo atual: {carregar('c-77').saldo}")
+dia4 = d1 + timedelta(days=3)
+print(f"em {dia4}: {carregar('c-77', dia4).saldo}")
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+60 = "Isto é o fold: estado = eventos aplicados em ordem."
+67 = "O comando valida contra o estado ATUAL. A data passada é só para leitura."
+75 = "Só acrescenta. Nada se edita nem se apaga."
+```
+
 
 ```go name=event_sourcing_conta.go
 package main
@@ -917,6 +1264,40 @@ formas: 8
 12 = "A fila é mais uma peça que precisa estar de pé."
 ```
 
+```python name=formas_da_saga.py
+import math
+
+no_ar = 0.999  # cada serviço
+passos = 4
+
+# síncrono: todos precisam responder na mesma chamada
+sincrono = math.pow(no_ar, passos)
+print(
+    f"cadeia síncrona:   {round(sincrono * 10000) / 100}%"
+)
+
+# assíncrono: só a entrada e a fila
+assincrono = no_ar * 0.9999
+print(
+    f"entrada assíncrona: {round(assincrono * 10000) / 100}%"
+)
+
+# três escolhas de sim ou não
+print(f"formas: {2 * 2 * 2}")
+```
+
+```output
+cadeia síncrona:   99.6%
+entrada assíncrona: 99.89%
+formas: 8
+```
+
+```notes
+3 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
+13 = "A fila é mais uma peça que precisa estar de pé."
+```
+
+
 ```go name=formas_da_saga.go
 package main
 
@@ -1029,6 +1410,74 @@ public class AppendOtimista {
 
 ```notes
 15 = "Mesma ideia do @Version do JPA (Jakarta Persistence API, API de Persistência Jakarta)."
+```
+
+```python name=append_otimista.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Evento:
+    tipo: str
+    valor: int
+
+
+class ConflitoDeVersao(Exception):
+    pass
+
+
+store: dict[str, list[Evento]] = {}
+
+
+def append(
+    stream: str, versao_esperada: int, ev: Evento
+) -> None:
+    evs = store.setdefault(stream, [])
+    if len(evs) != versao_esperada:
+        raise ConflitoDeVersao()
+    evs.append(ev)
+
+
+def saldo_de(evs: list[Evento]) -> int:
+    return sum(e.valor for e in evs)
+
+
+# o comando lembra a versão que leu
+def pix(
+    stream: str, versao: int, saldo: int, valor: int
+) -> str:
+    if saldo < valor:
+        return f"recusado, saldo {saldo}"
+    try:
+        append(stream, versao, Evento("PixEnviado", -valor))
+        return f"gravou v{versao + 1}"
+    except ConflitoDeVersao:
+        evs = store[stream]  # recarrega
+        print(
+            f"  conflito: o stream já está na v{len(evs)}"
+        )
+        return pix(
+            stream, len(evs), saldo_de(evs), valor
+        )
+
+
+append("c-77", 0, Evento("Aberta", 0))
+append("c-77", 1, Evento("Deposito", 500))
+# os dois comandos leem v2, saldo 500
+evs = store["c-77"]
+v, s = len(evs), saldo_de(evs)
+print("1º Pix de 400: " + pix("c-77", v, s, 400))
+print("2º Pix de 400: " + pix("c-77", v, s, 400))
+```
+
+```output
+1º Pix de 400: gravou v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+21 = "Mesma ideia do `version_id_col` do SQLAlchemy: a gravação só passa se a versão não mudou."
 ```
 
 ```go name=append_otimista.go

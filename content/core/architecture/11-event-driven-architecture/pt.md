@@ -126,6 +126,85 @@ cadastro fora do ar:
 19 = "Só os campos que o frete usa, não a tabela inteira."
 ```
 
+```python name=notificacao_vs_estado.py
+from dataclasses import dataclass
+
+
+# o serviço de cadastro, dono dos dados
+class Cadastro:
+    def __init__(self) -> None:
+        self.cidades: dict[str, str] = {}
+        self.no_ar = True
+        self.chamadas = 0
+
+    def buscar_por_api(self, id_cliente: str) -> str | None:
+        self.chamadas += 1  # como um GET /clientes/{id}
+        if not self.no_ar:
+            raise ConnectionError("cadastro fora do ar")
+        return self.cidades.get(id_cliente)
+
+
+@dataclass(frozen=True)
+class ClienteAlterado:
+    cliente_id: str
+
+
+@dataclass(frozen=True)
+class ClienteComDados:
+    cliente_id: str
+    cidade: str
+
+
+cad = Cadastro()
+copia: dict[str, str] = {}
+
+
+def por_notificacao(e: ClienteAlterado) -> str:
+    try:
+        cidade = cad.buscar_por_api(e.cliente_id)
+        return f"recalcula frete para {cidade}"
+    except ConnectionError as ex:
+        return f"FALHOU ({ex})"
+
+
+def por_estado(e: ClienteComDados) -> str:
+    copia[e.cliente_id] = e.cidade
+    return (
+        "recalcula frete para "
+        f"{copia[e.cliente_id]} (cópia local)"
+    )
+
+
+cad.cidades["c-1"] = "Recife"
+for _ in range(3):
+    por_notificacao(ClienteAlterado("c-1"))
+print(f"chamadas de volta ao cadastro: {cad.chamadas}")
+
+cad.no_ar = False
+print("cadastro fora do ar:")
+print(
+    "  notificação: "
+    + por_notificacao(ClienteAlterado("c-2"))
+)
+print(
+    "  estado: "
+    + por_estado(ClienteComDados("c-2", "Porto Alegre"))
+)
+```
+
+```output
+chamadas de volta ao cadastro: 3
+cadastro fora do ar:
+  notificação: FALHOU (cadastro fora do ar)
+  estado: recalcula frete para Porto Alegre (cópia local)
+```
+
+```notes
+12 = "Como um GET no HTTP (Hypertext Transfer Protocol): uma chamada de volta por evento, por consumidor."
+42 = "Só os campos que o frete usa, não a tabela inteira."
+```
+
+
 ```go name=notificacao_vs_estado.go
 package main
 
@@ -335,6 +414,108 @@ PAGO duas vezes, deduplicando:
 20 = "A chave errada: o id do evento espalha o mesmo pedido por partições. Publicar sem chave dá no mesmo."
 36 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
 ```
+
+```python name=ordem_e_idempotencia.py
+import zlib
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Evento:
+    id: str
+    pedido: str
+    tipo: str
+
+
+PARTICOES = 3
+# o status exigido antes de cada transição
+ANTES = {
+    "CRIADO": "-",
+    "PAGO": "CRIADO",
+    "ENVIADO": "PAGO",
+}
+
+
+# a partição de número maior é lida primeiro:
+# consumidores andam em ritmos diferentes
+def ler(
+    evs: list[Evento], chave_pedido: bool
+) -> list[Evento]:
+    partes: list[list[Evento]] = [
+        [] for _ in range(PARTICOES)
+    ]
+    for e in evs:
+        chave = e.pedido if chave_pedido else e.id
+        p = zlib.crc32(chave.encode()) % PARTICOES
+        partes[p].append(e)
+    return [e for parte in reversed(partes) for e in parte]
+
+
+def aplicar(lidos: list[Evento], deduplicar: bool) -> str:
+    status = "-"
+    comissoes = recusados = 0
+    processados: set[str] = set()
+    for e in lidos:
+        if deduplicar:
+            if e.id in processados:
+                continue
+            processados.add(e.id)
+        t = e.tipo
+        # repetir o status atual é aceito
+        if ANTES[t] != status and t != status:
+            recusados += 1
+            continue
+        status = t
+        if t == "PAGO":
+            comissoes += 1
+    return (
+        f"status = {status}, comissões = {comissoes}, "
+        f"recusados = {recusados}"
+    )
+
+
+def tipos(evs: list[Evento]) -> list[str]:
+    return [e.tipo for e in evs]
+
+
+stream = [
+    Evento("ev-1", "pedido-7", "CRIADO"),
+    Evento("ev-2", "pedido-7", "PAGO"),
+    Evento("ev-3", "pedido-7", "ENVIADO"),
+]
+errado = ler(stream, False)
+print(f"chave = id do evento: {tipos(errado)}")
+print("  " + aplicar(errado, True))
+certo = ler(stream, True)
+print(f"chave = id do pedido: {tipos(certo)}")
+print("  " + aplicar(certo, True))
+
+# rebalance: o PAGO chega de novo
+repetido = list(certo)
+repetido.insert(1, stream[1])
+print("PAGO duas vezes, sem deduplicar:")
+print("  " + aplicar(repetido, False))
+print("PAGO duas vezes, deduplicando:")
+print("  " + aplicar(repetido, True))
+```
+
+```output
+chave = id do evento: ['PAGO', 'CRIADO', 'ENVIADO']
+  status = CRIADO, comissões = 0, recusados = 2
+chave = id do pedido: ['CRIADO', 'PAGO', 'ENVIADO']
+  status = ENVIADO, comissões = 1, recusados = 0
+PAGO duas vezes, sem deduplicar:
+  status = ENVIADO, comissões = 2, recusados = 0
+PAGO duas vezes, deduplicando:
+  status = ENVIADO, comissões = 1, recusados = 0
+```
+
+```notes
+30 = "A chave errada: o id do evento espalha o mesmo pedido entre partições. Sem chave, o produtor também espalha os registros."
+31 = "`crc32` em vez de `hash()`: o `hash()` de uma string muda de um processo para outro."
+39 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
+```
+
 
 ```go name=ordem_e_idempotencia.go
 package main
@@ -552,6 +733,71 @@ FORWARD + remover cupom sem padrão: recusado
 13 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
 ```
 
+```python name=compat.py
+# schema: campo -> tem valor padrão?
+def le(
+    leitor: dict[str, bool], dado: dict[str, bool]
+) -> bool:
+    return all(
+        f in dado or padrao
+        for f, padrao in leitor.items()
+    )
+
+
+def checar(
+    modo: str, velho: dict[str, bool], novo: dict[str, bool]
+) -> str:
+    match modo:
+        case "BACKWARD":  # leitor novo, dado velho
+            ok = le(novo, velho)
+        case "FORWARD":  # leitor velho, dado novo
+            ok = le(velho, novo)
+        case _:  # FULL
+            ok = le(novo, velho) and le(velho, novo)
+    return "aceito" if ok else "recusado"
+
+
+v1 = {"pedidoId": False, "cupom": False}
+com_padrao = {**v1, "canal": True}
+sem_padrao = {**v1, "canal": False}
+sem_cupom = {"pedidoId": False}
+
+print(
+    "BACKWARD + canal com padrão: "
+    + checar("BACKWARD", v1, com_padrao)
+)
+print(
+    "BACKWARD + canal sem padrão: "
+    + checar("BACKWARD", v1, sem_padrao)
+)
+print(
+    "BACKWARD + remover cupom: "
+    + checar("BACKWARD", v1, sem_cupom)
+    + (
+        ""
+        if le(v1, sem_cupom)
+        else " (consumidor antigo quebra)"
+    )
+)
+print(
+    "FORWARD + remover cupom sem padrão: "
+    + checar("FORWARD", v1, sem_cupom)
+)
+```
+
+```output
+BACKWARD + canal com padrão: aceito
+BACKWARD + canal sem padrão: recusado
+BACKWARD + remover cupom: aceito (consumidor antigo quebra)
+FORWARD + remover cupom sem padrão: recusado
+```
+
+```notes
+2 = "Simplificado: o registry real também confere tipos."
+11 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
+```
+
+
 ```go name=compat.go
 package main
 
@@ -749,6 +995,93 @@ incluir o CRM, quem muda:
 56 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
 ```
 
+```python name=onboarding.py
+from collections.abc import Mapping
+
+fora_do_ar = {"antifraude"}
+
+# coreografia: serviço -> evento que assina
+assina = {
+    "antifraude": "ClienteCadastrado",
+    "contas": "ClienteAprovado",
+    "boas-vindas": "ContaAberta",
+}
+filas: dict[str, list[str]] = {}
+erros = 0
+
+
+def publicar(evento: str, corr: str) -> None:
+    # o broker aceita: quem publica não vê erro
+    for servico, quer in assina.items():
+        if quer == evento and servico in fora_do_ar:
+            filas.setdefault(servico, []).append(
+                f"{evento} {corr}"
+            )
+
+
+# orquestração: o fluxo escrito num lugar só
+passos = ["antifraude", "contas", "boas-vindas"]
+
+
+def orquestrar(cliente: str) -> str:
+    for p in passos:
+        if p in fora_do_ar:
+            return (
+                f"{cliente} parado em {p}: "
+                "timeout 30 s, retry 1/3"
+            )
+    return f"{cliente} concluído"
+
+
+def mudou(
+    a: Mapping[str, object], d: Mapping[str, object]
+) -> list[str]:
+    return sorted(k for k in d if d[k] != a.get(k))
+
+
+publicar("ClienteCadastrado", "onb-123")
+print("coreografia:")
+print(f"  erros vistos: {erros}")
+print("  onde está o 123? ninguém sabe")
+print(f"  fila: {filas}")
+print("orquestração:")
+print("  " + orquestrar("123"))
+
+coreo = {**assina, "crm": "ClienteAprovado"}
+orq = {"orquestrador": passos}
+orq2 = {
+    "orquestrador": [
+        "antifraude",
+        "crm",
+        "contas",
+        "boas-vindas",
+    ],
+    "crm": ["CriarLead"],
+}
+print("incluir o CRM, quem muda:")
+print(f"  coreografia: {mudou(assina, coreo)}")
+print(f"  orquestração: {mudou(orq, orq2)}")
+```
+
+```output
+coreografia:
+  erros vistos: 0
+  onde está o 123? ninguém sabe
+  fila: {'antifraude': ['ClienteCadastrado onb-123']}
+orquestração:
+  123 parado em antifraude: timeout 30 s, retry 1/3
+incluir o CRM, quem muda:
+  coreografia: ['crm']
+  orquestração: ['crm', 'orquestrador']
+```
+
+```notes
+19 = "O id de correlação vai em todo evento: é ele que deixa o trace atravessar o broker."
+46 = "Ninguém recebe erro: a mensagem só espera. O sinal é o consumer lag, se houver alerta."
+52 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
+```
+
+
 ```go name=onboarding.go
 package main
 
@@ -926,6 +1259,54 @@ um só escritor:
 19 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
 28 = "Um dono numera 2 e depois 3: toda cópia termina igual."
 ```
+
+```python name=um_so_escritor.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PrecoMudou:
+    versao: int
+    centavos: int
+
+
+def copia(eventos: list[PrecoMudou]) -> int:
+    versao, centavos = 0, 0
+    for e in eventos:
+        if e.versao > versao:
+            versao, centavos = e.versao, e.centavos
+    return centavos
+
+
+# dois escritores, cada um com o seu contador
+catalogo = PrecoMudou(2, 900)
+promo = PrecoMudou(2, 700)
+print("dois escritores:")
+print(f"  busca:    {copia([catalogo, promo])}")
+print(f"  carrinho: {copia([promo, catalogo])}")
+
+# um escritor: a promoção manda um comando
+primeiro = PrecoMudou(2, 900)
+segundo = PrecoMudou(3, 700)
+print("um só escritor:")
+print(f"  busca:    {copia([primeiro, segundo])}")
+print(f"  carrinho: {copia([segundo, primeiro])}")
+```
+
+```output
+dois escritores:
+  busca:    900
+  carrinho: 700
+um só escritor:
+  busca:    700
+  carrinho: 700
+```
+
+```notes
+20 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
+27 = "Um dono numera 2 e depois 3: toda cópia termina igual."
+```
+
 
 ```go name=um_so_escritor.go
 package main

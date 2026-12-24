@@ -78,6 +78,15 @@ rows = [
 - `String cpf` in 40 methods: validated here, forgotten there. The **CPF** becomes `record Cpf`, and the compiler refuses a **ZIP code** in its place.
 ```
 
+```python name=ideia.md
+# Value without identity
+- An **entity** has an identity: order 4512 is still itself when it changes address.
+- A **value object** is just its values: `Money`, `Email`. Immutable; two equal ones are interchangeable.
+- A R$ 20 bill is worth any other. Your cart is yours, even if you swap half the purchases.
+- In Python: **frozen dataclass with `__post_init__`**. It validates at birth, and `__eq__` comes for free.
+- `cpf: str` in 40 methods: validated here, forgotten there. The **CPF** becomes `class Cpf`, and mypy refuses a **ZIP code** in its place.
+```
+
 ```go name=ideia.md
 # Value without identity
 - An **entity** has an identity: order 4512 is still itself when it changes address.
@@ -172,6 +181,90 @@ rejected: invalid email: bia@shop
 19 = "`BigDecimal.equals` compares the scale: without this, 19.9 and 19.90 would be different."
 39 = "With `String, String`, the swap would compile and the bug would go to production."
 ```
+
+```python name=values.py
+import re
+from dataclasses import dataclass
+from decimal import ROUND_HALF_EVEN, Decimal
+
+
+@dataclass(frozen=True)
+class Email:
+    value: str
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[^@]+@[^@]+\..+", self.value):
+            raise ValueError(
+                f"invalid email: {self.value}"
+            )
+        object.__setattr__(
+            self, "value", self.value.lower()
+        )
+
+
+@dataclass(frozen=True)
+class Money:
+    value: Decimal
+
+    def __post_init__(self) -> None:
+        if self.value < 0:
+            raise ValueError("negative value")
+        cents = self.value.quantize(
+            Decimal("0.01"), ROUND_HALF_EVEN
+        )
+        object.__setattr__(self, "value", cents)
+
+    @classmethod
+    def brl(cls, v: str) -> "Money":
+        return cls(Decimal(v))
+
+
+@dataclass(frozen=True)
+class Cpf:
+    value: str
+
+    def __post_init__(self) -> None:
+        digits = re.sub(r"\D", "", self.value)
+        if len(digits) != 11:
+            raise ValueError(f"invalid CPF: {digits}")
+        object.__setattr__(self, "value", digits)
+
+
+@dataclass(frozen=True)
+class ZipCode:
+    value: str
+
+
+def register(cpf: Cpf, zip_code: ZipCode) -> None: ...
+
+
+# register(zip_code, cpf) -> mypy refuses
+
+
+print(Email("Ana@Shop.com") == Email("ana@shop.com"))
+print(Money.brl("19.9") == Money.brl("19.90"))
+print(Money.brl("19.9"))
+print(Cpf("123.456.789-09"))
+try:
+    Email("bia@shop")
+except ValueError as e:
+    print(f"rejected: {e}")
+```
+
+```output
+True
+True
+Money(value=Decimal('19.90'))
+Cpf(value='12345678909')
+rejected: invalid email: bia@shop
+```
+
+```notes
+10 = "`__post_init__` runs after the fields are set. In a frozen class, `object.__setattr__` writes them: validate and normalize here."
+27 = "`quantize` leaves every value with 2 decimal places, so they all print the same way."
+49 = "With `str, str`, mypy would accept the swap and the bug would go to production."
+```
+
 
 ```go name=values.go
 package main
@@ -279,6 +372,15 @@ rejected: invalid email: bia@shop
 - The **root** is the only door. Nobody outside holds a subscription's user or saves it directly.
 - **One repository per root**, not per table: it loads and saves the whole aggregate.
 - An aggregate is not a **JPA** entity (Jakarta Persistence API). JPA lets you navigate and save anything; DDD asks for limits.
+```
+
+```python name=ideia.md
+# The aggregate guards the rule
+- **Aggregate**: the group that changes together to protect an **invariant**. The subscription and its users: at most N.
+- At the express checkout, "up to 10 items" is checked by looking at the whole cart, not each product.
+- The **root** is the only door. Nobody outside holds a subscription's user or saves it directly.
+- **One repository per root**, not per table: it loads and saves the whole aggregate.
+- An aggregate is not an **ORM** (Object-Relational Mapping) class. SQLAlchemy lets you navigate and save anything; DDD asks for limits.
 ```
 
 ```go name=ideia.md
@@ -421,6 +523,104 @@ req2 reloads (version 2) → limit of 4 users reached
 51 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
 ```
 
+```python name=subscription_aggregate.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Email:  # the one from ch. 2
+    value: str
+
+
+class User:  # entity
+    def __init__(self, email: Email, name: str) -> None:
+        self.email = email
+        self.name = name  # changes and stays the same
+
+
+class Subscription:  # the root
+    def __init__(self, sub_id: str, limit: int) -> None:
+        self.id = sub_id
+        self.limit = limit
+        self._users: list[User] = []
+        self.version = 0  # the repository controls it
+
+    def add_user(
+        self, email: Email, name: str
+    ) -> None:
+        if len(self._users) >= self.limit:
+            raise ValueError(
+                f"limit of {self.limit} users reached"
+            )
+        self._users.append(User(email, name))
+
+    def copy(
+        self,
+    ) -> "Subscription":  # "read from the database"
+        c = Subscription(self.id, self.limit)
+        c._users.extend(self._users)
+        c.version = self.version
+        return c
+
+
+class Repository:
+    def __init__(self) -> None:
+        self.database: dict[str, Subscription] = {}
+
+    def find(self, sub_id: str) -> Subscription:
+        return self.database[sub_id].copy()
+
+    def save(self, s: Subscription) -> None:
+        current = self.database.get(s.id)
+        if current and current.version != s.version:
+            raise RuntimeError(
+                f"conflict: read at version {s.version}, "
+                f"database is at {current.version}"
+            )
+        s.version += 1
+        self.database[s.id] = s.copy()
+
+
+def email_of(n: str) -> Email:
+    return Email(f"{n}@shop.com")
+
+
+repo = Repository()
+fresh = Subscription("sub-1", 4)
+for n in ["ana", "bia", "caio"]:
+    fresh.add_user(email_of(n), n)
+repo.save(fresh)
+print(f"3 users, version {fresh.version}")
+
+req1 = repo.find("sub-1")
+req2 = repo.find("sub-1")
+req1.add_user(email_of("davi"), "Davi")
+req2.add_user(email_of("eva"), "Eva")
+repo.save(req1)
+print(f"req1 saved → version {req1.version}")
+try:
+    repo.save(req2)
+except RuntimeError as e:
+    print(f"req2 rejected → {e}")
+retry = repo.find("sub-1")
+try:
+    retry.add_user(email_of("eva"), "Eva")
+except ValueError as e:
+    print(f"req2 reloads (version {retry.version}) → {e}")
+```
+
+```output
+3 users, version 1
+req1 saved → version 2
+req2 rejected → conflict: read at version 1, database is at 2
+req2 reloads (version 2) → limit of 4 users reached
+```
+
+```notes
+25 = "The rule can only live here: only the root sees all the users."
+49 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
+```
+
 ```go name=subscription_aggregate.go
 package main
 
@@ -521,6 +721,19 @@ items = [
 ]
 ```
 
+```panel
+kind = "list"
+track = "python"
+title = "With SQLAlchemy"
+items = [
+  "`version_id_col` on the root.",
+  'Children with `relationship(cascade="all, delete-orphan")`.',
+  "No `SubscriptionUserRepository`.",
+  "The conflict arrives as `StaleDataError`: reload and try again.",
+  "Changing only the children, even adding one, does not bump the root's version: change a column of the root too.",
+]
+```
+
 # Boundaries: id, event and translator
 
 - Another aggregate I reference by id (Long customerId), not by @ManyToOne: it makes clear that changing it is another transaction and does not drag in half the database through lazy loading.
@@ -541,6 +754,20 @@ items = [
 
 ```notes
 4 = "In Spring Data, `AbstractAggregateRoot.registerEvent` publishes on `save()`, in memory and inside the transaction. Only `@TransactionalEventListener` waits for the commit."
+```
+
+```python name=ideia.md
+# Boundaries: id, event and translator
+- Another aggregate, **by id only**: `customer_id: int`, not a `relationship` to `Customer`.
+- **One transaction changes one aggregate.** The rest changes later, each in its own.
+- What announces it is the **domain event**, in the past tense: `InvoiceClosed`.
+- The delay between the two is **eventual consistency**, agreed with the business.
+- **Conformist**: I adopt the outside model as it comes.
+- **Anti-corruption layer**: a translator at the boundary puts the outside model in my language, in one place.
+```
+
+```notes
+4 = "SQLAlchemy events are persistence hooks, not domain events. One option: the root keeps a list and the application service publishes after the commit."
 ```
 
 ```go name=ideia.md
@@ -647,6 +874,84 @@ blocked: unknown status: chargeback_opened
 30 = "Cents become `BigDecimal` with 2 decimal places: `amount_cents` does not cross the boundary."
 ```
 
+```python name=anti_corruption_layer.py
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum, auto
+
+
+# gateway model: we don't control it
+@dataclass(frozen=True)
+class GatewayCharge:
+    charge_id: str
+    amount_cents: int
+    status: str
+    decline_code: str | None = None
+
+
+# our language, in the Payments context
+class Status(Enum):
+    APPROVED = auto()
+    DECLINED_NO_FUNDS = auto()
+    DECLINED_OTHER = auto()
+
+
+@dataclass(frozen=True)
+class Payment:
+    external_id: str
+    amount: Decimal
+    status: Status
+
+
+# the only place that knows the gateway
+def translate(c: GatewayCharge) -> Payment:
+    match c.status:
+        case "succeeded" | "captured":
+            s = Status.APPROVED
+        case "declined" if (
+            c.decline_code == "insufficient_funds"
+        ):
+            s = Status.DECLINED_NO_FUNDS
+        case "declined":
+            s = Status.DECLINED_OTHER
+        case _:
+            raise ValueError(
+                f"unknown status: {c.status}"
+            )
+    amount = Decimal(c.amount_cents).scaleb(-2)
+    return Payment(c.charge_id, amount, s)
+
+
+responses = [
+    GatewayCharge("ch_1", 18000, "succeeded"),
+    GatewayCharge("ch_2", 18000, "captured"),
+    GatewayCharge(
+        "ch_3", 4990, "declined", "insufficient_funds"
+    ),
+    GatewayCharge("ch_4", 100, "chargeback_opened"),
+]
+for c in responses:
+    try:
+        p = translate(c)
+        print(f"{c.status} → {p.status.name} R$ {p.amount}")
+    except ValueError as e:
+        print(f"blocked: {e}")
+```
+
+```output
+succeeded → APPROVED R$ 180.00
+captured → APPROVED R$ 180.00
+declined → DECLINED_NO_FUNDS R$ 49.90
+blocked: unknown status: chargeback_opened
+```
+
+```notes
+32 = "Two versions of the gateway API, one concept of ours."
+40 = "Anything new from outside is stopped here, it does not leak into the domain."
+44 = "Cents become `Decimal` with 2 decimal places: `amount_cents` does not cross the boundary."
+```
+
+
 ```go name=anti_corruption_layer.go
 package main
 
@@ -741,6 +1046,15 @@ The rule "who may transfer to whom" belongs to neither wallet, so a referee hold
 - First try the root or a value object: a service for everything leaves entities empty.
 ```
 
+```python name=idea.md
+# A referee for two teams
+The rule "who may transfer to whom" belongs to neither wallet, so a referee holds it.
+- **Domain service**: stateless, named in the business language (`TransferPolicy`).
+- **Application service**: `with session.begin():`, repositories, events. No business `if`.
+- Credit limit across accounts: the service receives the totals and **decides**; a `CreditLine` aggregate still guards simultaneous spends.
+- First try the root or a value object: a service for everything leaves entities empty.
+```
+
 ```go name=ideia.md
 # A referee for two teams
 The rule "who may transfer to whom" belongs to neither wallet, so a referee holds it.
@@ -798,6 +1112,45 @@ not enough balance
 ```notes
 6 = "No field: the same instance can serve every request."
 ```
+
+```python name=transfer_rule.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Wallet:
+    owner: str
+    balance: int
+
+
+# domain service: a business rule, no state
+class TransferPolicy:
+    def check(
+        self, source: Wallet, target: Wallet, cents: int
+    ) -> str:
+        if source.owner == target.owner:
+            return "same owner"
+        if source.balance < cents:
+            return "not enough balance"
+        return "allowed"
+
+
+policy = TransferPolicy()
+ana = Wallet("ana", 5000)
+bia = Wallet("bia", 100)
+print(policy.check(ana, bia, 3000))
+print(policy.check(bia, ana, 3000))
+```
+
+```output
+allowed
+not enough balance
+```
+
+```notes
+11 = "No attribute: the same instance can serve every request."
+```
+
 
 ```go name=transfer_rule.go
 package main
@@ -859,6 +1212,16 @@ The archive hands you the complete folder and takes it back complete.
 - Inside: `cascade = ALL` and `orphanRemoval = true`, so removing from the list deletes the row.
 - Across: never cascade to another root; deleting it would take someone else's data.
 - `LazyInitializationException`: the session closed. Use a `join fetch` or an entity graph.
+- Reports need no repository per table: query a read model.
+```
+
+```python name=idea.md
+# The whole folder, not loose sheets
+The archive hands you the complete folder and takes it back complete.
+- `OrderRepository` yes; `OrderItemRepository` no: an item saved alone skips the root's rules.
+- Inside: `relationship(cascade="all, delete-orphan")`, so removing from the list deletes the row.
+- Across: never cascade to another root; deleting it would take someone else's data.
+- `DetachedInstanceError`: the session closed. Load it in the query with `selectinload` or `joinedload`.
 - Reports need no repository per table: query a read model.
 ```
 
@@ -936,6 +1299,48 @@ after save:  [intro, outro]
 14 = "The repository speaks in lists, never in single tracks."
 ```
 
+```python name=whole_aggregate.py
+class Playlist:
+    def __init__(
+        self, playlist_id: str, tracks: list[str]
+    ) -> None:
+        self.id = playlist_id
+        self.tracks = list(tracks)
+
+
+# one repository for the root; none for tracks
+class Playlists:
+    def __init__(self) -> None:
+        self.rows: dict[str, tuple[str, ...]] = {}
+
+    def save(self, p: Playlist) -> None:
+        self.rows[p.id] = tuple(p.tracks)
+
+    def by_id(self, playlist_id: str) -> Playlist:
+        return Playlist(
+            playlist_id, list(self.rows[playlist_id])
+        )
+
+
+repo = Playlists()
+repo.save(Playlist("p1", ["intro", "solo", "outro"]))
+loaded = repo.by_id("p1")
+loaded.tracks.remove("solo")
+print(f"before save: {repo.by_id('p1').tracks}")
+repo.save(loaded)
+print(f"after save:  {repo.by_id('p1').tracks}")
+```
+
+```output
+before save: ['intro', 'solo', 'outro']
+after save:  ['intro', 'outro']
+```
+
+```notes
+10 = "The repository takes and returns whole playlists, never single tracks."
+```
+
+
 ```go name=whole_aggregate.go
 package main
 
@@ -998,6 +1403,15 @@ after save:  [intro outro]
 Showing the certificate again later is not a new birth.
 - `new Order()` plus five setters leaves a half-built order anyone can save.
 - **Factory method on the root**: `auction.placeBid(...)` creates a bid with the auction's rules.
+- **Separate factory**: many collaborators, or several kinds to choose.
+- **Reconstitution** (from the database) must not fire "created" events or apply today's limits to old records.
+```
+
+```python name=idea.md
+# A birth certificate is issued once
+Showing the certificate again later is not a new birth.
+- `Order()` plus five assignments leaves a half-built order anyone can save.
+- **Factory method on the root**: `auction.place_bid(...)` creates a bid with the auction's rules.
 - **Separate factory**: many collaborators, or several kinds to choose.
 - **Reconstitution** (from the database) must not fire "created" events or apply today's limits to old records.
 ```
@@ -1069,6 +1483,52 @@ refused: at most 14 days
 15 = "The only way to make a new loan: it checks and records the event."
 25 = "No check, no event: the loan already exists."
 ```
+
+```python name=birth_and_load.py
+class Loan:
+    def __init__(self, book: str, days: int) -> None:
+        self.book = book
+        self.days = days
+        self.events: list[str] = []
+
+    # creation: checks the rules of today
+    @classmethod
+    def open(cls, book: str, days: int) -> "Loan":
+        if days > 14:
+            raise ValueError("at most 14 days")
+        loan = cls(book, days)
+        loan.events.append("LoanOpened")
+        return loan
+
+    # reconstitution: it already happened
+    @classmethod
+    def restore(
+        cls, book: str, days: int
+    ) -> "Loan":
+        return cls(book, days)
+
+
+print(f"new: {Loan.open('Dune', 7).events}")
+print(
+    f"loaded: {Loan.restore('Dune', 30).events}"
+)
+try:
+    Loan.open("Dune", 30)
+except ValueError as e:
+    print(f"refused: {e}")
+```
+
+```output
+new: ['LoanOpened']
+loaded: []
+refused: at most 14 days
+```
+
+```notes
+9 = "Code that creates a loan calls this: it checks and records the event."
+18 = "No check, no event: the loan already exists."
+```
+
 
 ```go name=birth_and_load.go
 package main
@@ -1206,6 +1666,44 @@ req B → already registered by req A
 20 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
 ```
 
+```python name=email_reservation.py
+email = "ana@shop.com"
+
+# query first: table without UNIQUE
+users: list[str] = []
+free_a = email not in users
+free_b = email not in users
+if free_a:
+    users.append(email)  # req A
+if free_b:
+    users.append(email)  # req B
+print(f"query first: {users}")
+
+# unique key: the email is the identity
+reservations: dict[str, str] = {}
+for req in ["req A", "req B"]:
+    owner = reservations.setdefault(email, req)
+    print(
+        f"{req} → "
+        + (
+            "reserved"
+            if owner == req
+            else f"already registered by {owner}"
+        )
+    )
+```
+
+```output
+query first: ['ana@shop.com', 'ana@shop.com']
+req A → reserved
+req B → already registered by req A
+```
+
+```notes
+16 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
+```
+
+
 ```go name=email_reservation.go
 package main
 
@@ -1259,6 +1757,14 @@ req B → already registered by req A
 - A **domain event** uses the internal model and changes with it. An **integration event** is a contract: schema, version, consumers I don't control.
 - `AbstractAggregateRoot` publishes in memory on `save()`. Before the commit, a rolled-back event can go out; after it, a crash loses the event.
 - Way out: an outbox in the same transaction, or Spring Modulith's publication registry. Details in Guaranteed delivery.
+- "Can we read your tables?" No: **an open service with a published language**, an API or events with a documented schema.
+```
+
+```python name=evento-para-fora.md
+# From the domain event to the other service
+- A **domain event** uses the internal model and changes with it. An **integration event** is a contract: schema, version, consumers I don't control.
+- Events the root collects in a list live in memory. Published before the commit, a rolled-back event can go out; after it, a crash loses the event.
+- Way out: an outbox in the same transaction. Details in Guaranteed delivery.
 - "Can we read your tables?" No: **an open service with a published language**, an API or events with a documented schema.
 ```
 

@@ -26,6 +26,11 @@ lang = "java"
 command = "java NotificacaoVsEstado.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "notificacao_vs_estado.py"
+command = "python3 notificacao_vs_estado.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "notificacao_vs_estado.go"
 command = "go run notificacao_vs_estado.go"
@@ -49,6 +54,11 @@ name = "OrdemEIdempotencia.java"
 role = "example"
 lang = "java"
 command = "java OrdemEIdempotencia.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ordem_e_idempotencia.py"
+command = "python3 ordem_e_idempotencia.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -76,6 +86,11 @@ lang = "java"
 command = "java Compat.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "compat.py"
+command = "python3 compat.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "compat.go"
 command = "go run compat.go"
@@ -101,6 +116,11 @@ lang = "java"
 command = "java Onboarding.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "onboarding.py"
+command = "python3 onboarding.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "onboarding.go"
 command = "go run onboarding.go"
@@ -124,6 +144,11 @@ name = "UmSoEscritor.java"
 role = "example"
 lang = "java"
 command = "java UmSoEscritor.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "um_so_escritor.py"
+command = "python3 um_so_escritor.py"
 
 [[chapters.files.variants]]
 track = "go"

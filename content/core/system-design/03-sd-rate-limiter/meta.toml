@@ -27,6 +27,11 @@ lang = "java"
 command = "java Limitadores.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "limitadores.py"
+command = "python3 limitadores.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "limitadores.kt"
 command = "kotlinc limitadores.kt -include-runtime -d limitadores.jar && java -jar limitadores.jar"
@@ -45,6 +50,11 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" PodsContando.java"
 deps = ["io.github.resilience4j:resilience4j-ratelimiter:2.3.0", "io.github.resilience4j:resilience4j-core:2.3.0", "org.slf4j:slf4j-api:1.7.30"]
+
+[[chapters.files.variants]]
+track = "python"
+name = "pods_contando.py"
+command = "python3 pods_contando.py"
 
 [[chapters.files.variants]]
 track = "kotlin"
@@ -71,6 +81,10 @@ slot = "c3-incident-1"
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters]]
 index = 4

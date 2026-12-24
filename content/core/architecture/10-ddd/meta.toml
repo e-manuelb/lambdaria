@@ -34,6 +34,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.md"
 
@@ -42,6 +46,11 @@ name = "Valores.java"
 role = "example"
 lang = "java"
 command = "java Valores.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "valores.py"
+command = "python3 valores.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -63,6 +72,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.md"
 
@@ -79,6 +92,11 @@ lang = "java"
 command = "java AgregadoAssinatura.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "agregado_assinatura.py"
+command = "python3 agregado_assinatura.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "agregado_assinatura.go"
 command = "go run agregado_assinatura.go"
@@ -90,6 +108,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "go"
@@ -108,6 +130,11 @@ lang = "java"
 command = "java CamadaAnticorrupcao.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "camada_anticorrupcao.py"
+command = "python3 camada_anticorrupcao.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "camada_anticorrupcao.go"
 command = "go run camada_anticorrupcao.go"
@@ -121,6 +148,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.md"
 
@@ -129,6 +160,11 @@ name = "RegraTransferencia.java"
 role = "example"
 lang = "java"
 command = "java RegraTransferencia.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "regra_transferencia.py"
+command = "python3 regra_transferencia.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -150,6 +186,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.md"
 
@@ -158,6 +198,11 @@ name = "AgregadoInteiro.java"
 role = "example"
 lang = "java"
 command = "java AgregadoInteiro.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "agregado_inteiro.py"
+command = "python3 agregado_inteiro.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -178,11 +223,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "NascerECarregar.java"
 role = "example"
 lang = "java"
 command = "java NascerECarregar.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "nascer_e_carregar.py"
+command = "python3 nascer_e_carregar.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -217,6 +271,11 @@ lang = "java"
 command = "java ReservaDeEmail.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "reserva_de_email.py"
+command = "python3 reserva_de_email.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "reserva_de_email.go"
 command = "go run reserva_de_email.go"
@@ -225,6 +284,10 @@ command = "go run reserva_de_email.go"
 name = "evento-para-fora.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "evento-para-fora.md"
 
 [[chapters.files.variants]]
 track = "go"

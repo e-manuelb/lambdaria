@@ -4,7 +4,7 @@
 
 > **Status:** Approved by the Tech Lead on 2026-12-13. The owner delegated tracks C2–C9 to the Tech Lead (2026-12-13).
 
-**Goal:** the JavaScript/TypeScript track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Island 1 teaches plain modern JavaScript; from island 2 on, the code is strict TypeScript. Every shown output comes from really running the code on a pinned Node.js 26 LTS, and every TypeScript example is also type-checked by a pinned `tsc`. The 95 core masters also get their JS/TS variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the JS/TS track sees JavaScript or TypeScript everywhere it exists, with syntax colors in the IDE.
+**Goal:** the JavaScript/TypeScript track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Island 1 teaches plain modern JavaScript; from island 2 on, the code is strict TypeScript. Every shown output comes from really running the code on a pinned Node.js 26 LTS, and every TypeScript example is also type-checked by a pinned `tsc`. The core masters with Java code also get their JS/TS variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the JS/TS track sees JavaScript or TypeScript everywhere it exists, with syntax colors in the IDE.
 
 **Architecture:**
 - **`crates/content` (`lambdaria-content`):**
@@ -1013,7 +1013,7 @@ The work goes island by island, in order. Inside an island: the masters in their
   - **Prerequisite:** 7.1.
 - [ ] **10.5 · boss `js-shape-shifter`.** It requires 10.1–10.4.
 
-### Tasks 11–34: JS/TS variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 11–34 and 37–41: JS/TS variants of the core (Conteúdo; QA Conteúdo)
 
 The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1 on `main`. They start after island 8 (Task 10) is merged, so the track is complete first (choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`.
 
@@ -1071,6 +1071,15 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 | 32 | System Design | 05–08 | 0 | |
 | 33 | Career | 01–05 | 0 | |
 | 34 | Career | 06–09 | 2 (`project-service`, `project-platform`) | Fastify services |
+| 37 | Networking + AI | networking 04, ai 03–05 | 0 | `Map` keeps insertion order, but the tokenizer breaks ties by sorted key: sort first; `toFixed` for the printed numbers |
+| 38 | Architecture | 14–17 | 0 | structural interfaces for the ports; object literals can be adapters |
+| 39 | Architecture | 18–20 | 0 | classes behind one interface for the sealed type (the example teaches polymorphism, so no `switch` on a tag); durable steps as functions |
+| 40 | Data | 09–12 | 0 | `Map` for state; numeric keys of a plain object come out in ascending order, not insertion order |
+| 41 | Delivery + Scale & Observability | delivery 10, scale-observability 07–08 | 0 | hand-written doubles as object literals, no mocking; `Intl.NumberFormat` with an explicit locale for the grouped numbers |
+
+**Tasks 37–41** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 34 and before the close (Task 36). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant.
 
 The counts are read from the C0 tagging table, as in C1–C3. The Conteúdo bot confirms them at the start of each batch.
 
@@ -1107,6 +1116,8 @@ The counts are read from the C0 tagging table, as in C1–C3. The Conteúdo bot 
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 36: Close C4 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 11–34 and 37–41) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c4-js-ts-track.md`, the checklist below, rerun by QA Conteúdo whenever JS/TS content changes.
@@ -1164,8 +1175,8 @@ C4 is an **active track** (the owner opened it on 2026-12-13). Five tracks are a
 | 1 | Path filter, C2 Task 1, C3 Task 1. | Task 2 (skeleton), right away: it is C4's open board row until Task 1 lands. No outputs, so it merges on its own. | Continue as planned. |
 | 2 | C4 Task 1 (JS/TS runner), then its review. | Waits: no island starts before Task 1 is on `main`. | Continue. |
 | 3 | Task 1 merged; `deploy-staging` green. Dev moves to C5 Task 1 (Go runner), then back to the milestone. | Task 3 (island 1) starts at once. | Continue. |
-| 4 | Pin PRs only when a C4 batch needs a library (rare). Task 35 after C1 Task 68. | Tasks 3–10 (one island per PR), in order, then Tasks 11–34 (core variants). | Continue. |
-| 5 | — | Task 36, with QA Conteúdo. | — |
+| 4 | Pin PRs only when a C4 batch needs a library (rare). Task 35 after C1 Task 68. | Tasks 3–10 (one island per PR), in order, then Tasks 11–34 and 37–41 (core variants). | Continue. |
+| 5 | — | Task 36, after every core batch, with QA Conteúdo. | — |
 
 **Rules:**
 - **No JS/TS island starts before Task 1 is on `main`.** Before that, nothing would check its outputs.
