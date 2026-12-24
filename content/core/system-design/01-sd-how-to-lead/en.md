@@ -113,6 +113,47 @@ public class Nines {
 4 = "Downtime comes from the unavailable fraction, 1 - slo."
 ```
 
+```kotlin name=nines.kt
+import java.util.Locale
+import kotlin.math.roundToInt
+
+// minutes of downtime for an SLO target
+fun downtime(slo: Double, minutes: Int) =
+    minutes * (1 - slo)
+
+fun readable(min: Double) = when {
+    min >= 60 -> "%.1f h".format(Locale.ROOT, min / 60)
+    min >= 1 -> "%.1f min".format(Locale.ROOT, min)
+    else -> "${(min * 60).roundToInt()} s"
+}
+
+fun main() {
+    val targets = listOf(
+        Triple("99%", 0.99, "automatic restart"),
+        Triple("99.9%", 0.999, "redundancy"),
+        Triple("99.99%", 0.9999, "multiple zones"),
+        Triple("99.999%", 0.99999, "multiple regions"),
+    )
+    for ((name, slo, requires) in targets) {
+        val month = readable(downtime(slo, 43_200))
+        val year = readable(downtime(slo, 525_600))
+        println("$name: $month/month, " +
+            "$year/year, $requires")
+    }
+}
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+6 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -188,6 +229,48 @@ conclusion: reads rule; cache in front
 ```notes
 18 = "Size for this number."
 27 = "Only writes accumulate; reads take no disk."
+```
+
+```kotlin name=estimate.kt
+import java.util.Locale
+import kotlin.math.roundToLong
+
+const val DAY = 86_400.0 // seconds
+
+fun perSec(perDay: Double, peak: Int = 1) =
+    (perDay / DAY * peak).roundToLong()
+
+fun main() {
+    val dau = 10_000_000.0
+    val reads = dau * 10   // per day
+    val writes = dau * 0.1  // per day
+    val peak = 3
+
+    println("reads/s: ${perSec(reads)} average, " +
+        "${perSec(reads, peak)} peak")
+    println("writes/s: ${perSec(writes)} average, " +
+        "${perSec(writes, peak)} peak")
+    val ratio = reads / writes
+    println("read:write = %.0f:1".format(Locale.ROOT, ratio))
+
+    // 500 bytes, 5 years, 3 replicas
+    val bytes = writes * 500 * 365 * 5
+    println("disk: %.1f TB".format(Locale.ROOT, bytes * 3 / 1e12))
+    println("conclusion: reads rule; cache in front")
+}
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+7 = "Size for this number."
+23 = "Only writes accumulate; reads take no disk."
 ```
 
 ```panel
@@ -309,6 +392,51 @@ peak 10x: 34720
 ```notes
 6 = "It comes from load testing or from Little's law (Plant): 200 threads ÷ 0.1 s."
 10 = "The database only sees the misses."
+```
+
+```kotlin name=bottleneck.kt
+data class Stage(val name: String, val cap: Double)
+
+fun smallest(api: Int, hit: Double) = listOf(
+    Stage("API", api * 2_000.0),
+    Stage("redis", if (hit > 0) 100_000.0 else 1e9),
+    Stage("database", 10_000 / (1 - hit)),
+).minBy { it.cap }
+
+fun show(cfg: String, api: Int, h: Double) {
+    val m = smallest(api, h)
+    println("$cfg: ${m.cap.toLong()} req/s, limited by ${m.name}")
+}
+
+fun main() {
+    show("no cache, 10 API", 10, 0.0)
+    show("cache 90%, 10 API", 10, 0.9)
+    show("cache 90%, 40 API", 40, 0.9)
+    show("cache 80%, 40 API", 40, 0.8)
+    val peak = 3_472 * 10.0
+    println("peak 10x: ${peak.toLong()}")
+    for (n in listOf(10, 20)) {
+        val m = smallest(n, 0.9)
+        val verdict =
+            if (m.cap >= peak) "holds" else "breaks"
+        println("$n API: $verdict (${m.cap.toLong()})")
+    }
+}
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+4 = "It comes from load testing or from Little's law (Plant): 200 threads ÷ 0.1 s."
+6 = "The database only sees the misses."
 ```
 
 ## incidente-black-friday.log
@@ -442,6 +570,37 @@ R=1 W=3: R+W>N true, crosses true
 ```notes
 15 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
 20 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+```
+
+```kotlin name=quorum.kt
+const val N = 3
+
+// does every read cross every write?
+fun crosses(r: Int, w: Int): Boolean {
+    val sets = 0 until (1 shl N)
+    return sets.filter { it.countOneBits() == w }.all { ws ->
+        sets.filter { it.countOneBits() == r }
+            .all { rs -> ws and rs != 0 }
+    }
+}
+
+fun main() {
+    for ((r, w) in listOf(2 to 2, 1 to 1, 1 to 3)) {
+        println("R=$r W=$w: R+W>N ${r + w > N}, " +
+            "crosses ${crosses(r, w)}")
+    }
+}
+```
+
+```output
+R=2 W=2: R+W>N true, crosses true
+R=1 W=1: R+W>N false, crosses false
+R=1 W=3: R+W>N true, crosses true
+```
+
+```notes
+13 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+14 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
 ```
 
 ```panel

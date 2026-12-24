@@ -106,6 +106,59 @@ minute turn: fixed=20 bucket=10 of 20
 19 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```kotlin name=limiters.kt
+const val LIMIT = 10 // per minute
+
+// fixed window: the counter resets at the turn
+class FixedWindow {
+    private var window = -1L
+    private var count = 0
+
+    fun allow(t: Long): Boolean {
+        if (t / 60_000 != window) {
+            window = t / 60_000
+            count = 0
+        }
+        if (count >= LIMIT) return false
+        count++
+        return true
+    }
+}
+
+// bucket of 10 tokens, +1 token every 6 s
+class Bucket {
+    private var tokens = LIMIT.toDouble()
+    private var last = 0L
+
+    fun allow(t: Long): Boolean {
+        tokens = (tokens + (t - last) / 6_000.0)
+            .coerceAtMost(LIMIT.toDouble())
+        last = t
+        if (tokens < 1) return false
+        tokens--
+        return true
+    }
+}
+
+fun main() {
+    // 10 requests at t=59s and 10 at t=61s
+    val arrivals = List(10) { 59_000L } + List(10) { 61_000L }
+    val fixed = arrivals.count(FixedWindow()::allow)
+    val bucket = arrivals.count(Bucket()::allow)
+    println("minute turn: fixed=$fixed " +
+        "bucket=$bucket of 20")
+}
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+26 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+27 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 # One scoreboard for all instances
 
 - With N pods counting in memory, the quota becomes N × limit. Resilience4j is per instance.
@@ -189,6 +242,47 @@ single scoreboard: 100 accepted
 ```notes
 21 = "Each pod only knows its own calls: 12 independent counters."
 28 = "Here the shared thing is an object in the same JVM (Java Virtual Machine). Between pods, Redis plays that role."
+```
+
+```kotlin name=counting_pods.kt
+import io.ktor.server.plugins.ratelimit.RateLimiter
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.runBlocking
+
+// the in-memory limiter of Ktor's RateLimit plugin
+fun create() =
+    RateLimiter.default(limit = 100, refillPeriod = 1.minutes)
+
+suspend fun RateLimiter.accepts() =
+    tryConsume() is RateLimiter.State.Available
+
+fun main() = runBlocking {
+    // 12 pods, each with its own limiter
+    val pods = List(12) { create() }
+    var perPod = 0
+    repeat(1_500) { i ->
+        if (pods[i % 12].accepts()) perPod++ // round robin
+    }
+    println("one per pod: $perPod accepted")
+
+    // a single scoreboard that every call consults
+    val single = create()
+    var scoreboard = 0
+    repeat(1_500) {
+        if (single.accepts()) scoreboard++
+    }
+    println("single scoreboard: $scoreboard accepted")
+}
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+14 = "Each pod only knows its own calls: 12 independent counters. Ktor's plugin, as used here, also counts per instance."
+22 = "Here the shared thing is an object in the same JVM (Java Virtual Machine). Between pods, Redis plays that role."
 ```
 
 ## armadilha.java
