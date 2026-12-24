@@ -521,7 +521,7 @@ rows = [
 ```
 
 ```notes
-2 = "Each PK value handles about 1,000 writes/s, however big the table is. If all the traffic lands on one PK, the excess is rejected."
+2 = "Each partition takes about 1,000 writes/s (items up to 1 KB), however big the table is. Traffic piled on one PK can hit that limit and be rejected."
 6 = "Another PK and SK over the same items, updated asynchronously: a read on it may be late."
 ```
 
@@ -708,7 +708,7 @@ Scan would read: 2005
 
 # Hot key: an idle table that rejects
 
-- Each PK value handles about 1,000 writes and 3,000 reads per second, no matter how much capacity the table has.
+- Each partition handles about 1,000 writes and 3,000 reads per second, no matter the table's capacity. A hot PK can hit that ceiling.
 - I find the key with CloudWatch Contributor Insights, which shows the most accessed and the most rejected PKs.
 - I fix it with a suffix on the PK, paying N Queries on read, or with a high-cardinality PK and a GSI. On-demand does not fix a hot key.
 
@@ -928,7 +928,7 @@ PK = orderId (UUID)        ▂▆▂▂▆▂▆▂▂▆  rejected    0
 ```panel
 kind = "table"
 title = "Two paths"
-caption = "On-demand mode adjusts the capacity of the whole table, not the limit of each key."
+caption = "On-demand mode adjusts the capacity of the whole table, not the limit of each partition."
 header = ["Fix", "Write", "Read"]
 rows = [
   ["suffix on the hot PK", "spreads over N keys", "N parallel Queries, then merge"],
