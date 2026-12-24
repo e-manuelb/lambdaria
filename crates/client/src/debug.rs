@@ -107,7 +107,7 @@
 //!   force the zoom (`?zoom=1` in a 1536 × 1152 window shows the whole JVM
 //!   island).
 //!   `&others=x,y;x,y` (M4 Task 16) adds other players standing on those
-//!   tiles, so the minimap shows their white dots. On `island_generic`
+//!   tiles, so the minimap shows their teal dots. On `island_generic`
 //!   and `arena_generic` (M4 Task 17), `&isl=<track>/<island>` picks the
 //!   island shown (default `core/networking`): its masters and its tint.
 //! - `?masters=new,done,review,none` (M4 Task 13): the island masters
@@ -423,7 +423,7 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
         .unwrap_or_else(|| spawn_of(map));
     let you = PlayerId(FIRST_ID);
     // `&others=x,y;x,y` (M4 Task 16): other players standing on those
-    // tiles, for the minimap's white dots.
+    // tiles, for the minimap's teal dots.
     let names = ["Ana", "Caio", "Duda", "Enzo", "Gabi", "Kai"];
     let others = param(query, "others")
         .into_iter()

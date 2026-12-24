@@ -23,14 +23,14 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 
 use super::art::Pixels;
 use super::floors;
-use super::minimap::TopMinimap;
+use super::minimap::{StillKey, still};
 use super::palette::Tint;
 use super::scene::{self, Anim, Stage};
 use super::sprite::{self, SpriteKey};
 use crate::render::cache::{Capped, Freshness, SPRITE_CAP, offscreen};
 use crate::render::life::top::{Fade, TopLife};
 use crate::render::order::DepthKey;
-use crate::render::palette::CHARACTERS;
+use crate::render::palette::{CHARACTERS, Palette};
 use crate::render::rect::Rect;
 use lambdaria_shared::map::Map;
 
@@ -147,9 +147,9 @@ pub struct TopDownState {
     pub life: Option<(&'static str, TopLife)>,
     /// A sprite-sized canvas to darken a character at night.
     pub scratch: Option<(HtmlCanvasElement, CanvasRenderingContext2d)>,
-    /// The minimap's still picture, for one map, panel size, hour and
-    /// biome.
-    pub mini: Option<MiniArt>,
+    /// The minimap's still picture, for one map, hour and biome: a new one
+    /// takes its place.
+    pub mini: MiniStill,
     /// The character pictures drawn so far.
     pub sprites: Sprites,
 }
@@ -179,11 +179,27 @@ impl Sprites {
     }
 }
 
-/// The top-down minimap's still picture.
-pub struct MiniArt {
-    pub key: (&'static str, bool, bool, Option<Tint>),
-    pub layout: TopMinimap,
-    pub canvas: HtmlCanvasElement,
+/// The minimap's still picture as a canvas: only the last one, so it takes
+/// the same memory after an evening of sailing.
+pub struct MiniStill {
+    kept: Capped<StillKey, HtmlCanvasElement>,
+}
+
+impl Default for MiniStill {
+    fn default() -> MiniStill {
+        MiniStill {
+            kept: Capped::new(1),
+        }
+    }
+}
+
+impl MiniStill {
+    /// The canvas for `key`, whose map is `map`, drawn on the first request.
+    pub fn get(&mut self, key: StillKey, map: &Map, pal: &Palette) -> Option<&HtmlCanvasElement> {
+        let (_, night, biome) = key;
+        self.kept
+            .get_or_make(key, || to_canvas(&still::picture(map, pal, night, biome)))
+    }
 }
 
 impl TopDownState {
