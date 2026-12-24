@@ -820,8 +820,8 @@ Status does not contain element with name 'REVERSED' at path $.status
 ```
 
 ```notes
-11 = "The default `Json` already fails on the new field; this makes it ignore unknown fields."
-16 = "For the backend it was just one more value."
+8 = "`coerceInputValues` uses the default when a non-null field arrives as `null`; `isLenient` accepts loose syntax."
+11 = "The default `Json` already fails on the new field."
 ```
 
 ## incidente-estornada.log

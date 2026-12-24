@@ -820,8 +820,8 @@ Status does not contain element with name 'ESTORNADA' at path $.status
 ```
 
 ```notes
-11 = "O `Json` padrão já falha no campo novo; isto o faz ignorar campos desconhecidos."
-16 = "Para o backend foi só mais um valor."
+8 = "`coerceInputValues` usa o padrão quando um campo não nulo chega `null`; `isLenient` aceita sintaxe frouxa."
+11 = "O `Json` padrão já falha no campo novo."
 ```
 
 ## incidente-estornada.log
