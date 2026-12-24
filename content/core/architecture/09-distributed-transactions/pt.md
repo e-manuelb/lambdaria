@@ -218,7 +218,7 @@ Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém s
 **2PC** (two-phase commit, confirmação em duas fases). Fase 1: o coordenador pede **prepare**. Quem vota SIM grava, segura os locks e não decide mais sozinho.
 Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
 Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
-Em Python, os drivers expõem `tpc_prepare` e `tpc_commit` (DB-API); o coordenador e o log dele ficam por sua conta. E a disponibilidade de todos fica amarrada à do coordenador.
+Em Python, alguns drivers expõem `tpc_prepare` e `tpc_commit` (DB-API); o coordenador e o log dele ficam por sua conta. E a disponibilidade de todos fica amarrada à do coordenador.
 ```
 
 ```panel

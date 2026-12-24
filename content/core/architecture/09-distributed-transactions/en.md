@@ -218,7 +218,7 @@ At a wedding, the judge faints between the last "yes" and the declaration: nobod
 **2PC** (two-phase commit). Phase 1: the coordinator asks for **prepare**. Whoever votes YES writes, holds the locks and no longer decides alone.
 Phase 2: the coordinator writes the decision to the log and only then sends it. If it dies in the middle, the participant is **in doubt**.
 Everyone must speak **XA** (eXtended Architecture). Kafka and **REST** (Representational State Transfer) **APIs** (Application Programming Interface) don't.
-In Python, drivers expose `tpc_prepare` and `tpc_commit` (DB-API); the coordinator and its log are yours to provide. And everyone's availability is tied to the coordinator's.
+In Python, some drivers expose `tpc_prepare` and `tpc_commit` (DB-API); the coordinator and its log are yours to provide. And everyone's availability is tied to the coordinator's.
 ```
 
 ```panel
