@@ -1155,7 +1155,7 @@ req B → já cadastrado por req A
 ```
 
 ```notes
-18 = "É o papel do UNIQUE: a colisão acontece na gravação, não na consulta."
+18 = "Sem await entre o get e o set, nenhum outro pedido entra no meio: faz o papel do UNIQUE, que recusa na gravação."
 ```
 
 ## evento-para-fora.md

@@ -1155,7 +1155,7 @@ req B → already registered by req A
 ```
 
 ```notes
-18 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
+18 = "With no await between get and set, no other request slips in: it stands for UNIQUE, which rejects at write time."
 ```
 
 ## evento-para-fora.md
