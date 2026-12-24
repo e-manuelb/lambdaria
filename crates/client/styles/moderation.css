@@ -61,10 +61,10 @@
 /* ---- The tabs ----
    The list scrolls under the row of tabs, and the line about old rows stays
    in sight. */
-.mod-wide .ui-tabs {
+.mod-wide [role="tablist"] {
   flex: none;
 }
-.mod-wide .ui-tabpanel {
+.mod-wide [role="tabpanel"] {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -120,10 +120,10 @@
   gap: var(--s2);
   margin: var(--s2) 0 var(--s3);
 }
-.mod-login > .ui-field {
+.mod-login > div {
   flex: 1;
 }
-.mod-login > .ui-btn {
+.mod-login > button {
   flex: none;
   margin-top: calc(var(--fs-small) * var(--lh) + var(--s1));
 }
@@ -150,7 +150,7 @@
   margin: var(--s2) 0 0;
 }
 /* What a confirmation says: it scrolls before its buttons leave the screen. */
-.mod-small .mod-line.ui-scroll {
+.mod-small div.mod-line {
   min-height: 0;
   margin: var(--s1) calc(-1 * var(--s1)) 0;
 }
@@ -314,7 +314,7 @@
   .mod-urgent .mod-about {
     flex-basis: 100%;
   }
-  .mod-wide .ui-tabpanel {
+  .mod-wide [role="tabpanel"] {
     flex: 1;
   }
   /* The small windows stand at the bottom, by the thumb. */
