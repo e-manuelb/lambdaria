@@ -10,7 +10,7 @@
 //! island's arena door opens (ADR 040), and forwards what the room sends
 //! back.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,8 +35,10 @@ use lambdaria_shared::world::{self, Barred, Place, Visitor};
 use serde::Deserialize;
 use sqlx::PgPool;
 use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::task::JoinHandle;
 
 use crate::auth::{self, AuthError};
+use crate::chat::Stored;
 use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
@@ -278,6 +280,99 @@ impl Check {
     }
 }
 
+/// A chat message that passed `Chat::judge`, and the room where it was said.
+struct Line {
+    room: RoomName,
+    text: ChatText,
+}
+
+/// The messages of one connection that nobody has heard yet: one on its way
+/// to the database and the others in a row behind it, so they are stored, and
+/// heard, in the order they were sent.
+///
+/// As with a [`Check`], a task of its own does the database's part and the
+/// loop only waits for the answer, among everything else: the player walks on
+/// while a message is being stored.
+struct Lines {
+    storing: Option<Storing>,
+    waiting: VecDeque<Line>,
+    /// The most that may wait.
+    most: usize,
+}
+
+/// A message on its way to the database.
+struct Storing {
+    /// Where it was said.
+    room: RoomName,
+    /// Gives the text back with what the database made of it; `None` for a
+    /// message a sanction keeps out (`chat::store`).
+    task: JoinHandle<Result<Option<(Stored, ChatText)>, sqlx::Error>>,
+}
+
+/// What became of the message that was being stored.
+struct Answer {
+    room: RoomName,
+    stored: Result<Option<(Stored, ChatText)>, sqlx::Error>,
+}
+
+impl Lines {
+    /// `burst` is how many messages the chat limit lets through at once
+    /// (`Settings::chat_messages`), and so many may wait: a whole burst always
+    /// fits. The limit then lets one more through every 2 seconds, the
+    /// longest a message waits for a lock (`db::limited`), so the row only
+    /// fills up when the database is worse than locked.
+    fn new(burst: u32) -> Lines {
+        Lines {
+            storing: None,
+            waiting: VecDeque::new(),
+            // Book ch. 3 (integers): `usize` may be smaller than `u32` on
+            // some machine, so the conversion has to say what happens then.
+            most: usize::try_from(burst).unwrap_or(usize::MAX),
+        }
+    }
+
+    /// How many messages nobody has heard yet.
+    fn len(&self) -> usize {
+        self.waiting.len() + usize::from(self.storing.is_some())
+    }
+
+    /// Starts to store `line`.
+    fn store(&mut self, writer: &Writer, line: Line) {
+        let Line { room, text } = line;
+        let (pool, account) = (writer.pool.clone(), writer.account);
+        let key = chat::room_key(&room);
+        // Book ch. 17 (tasks): the task may outlive this connection, so it
+        // must own all it uses, which is what `move` does. It ends by itself:
+        // `chat::store` has a time limit.
+        let task = tokio::spawn(async move {
+            let stored = chat::store(&pool, &key, account, &text).await?;
+            Ok(stored.map(|stored| (stored, text)))
+        });
+        self.storing = Some(Storing { room, task });
+    }
+
+    /// Completes once the message being stored has its answer; never while
+    /// there is none.
+    // Book ch. 17 (async): `select!` may drop this future and call it again,
+    // as with `Check::next`. The task stays in `self` until it has answered,
+    // so no answer is lost.
+    async fn next(&mut self) -> Answer {
+        let Some(Storing { room, task }) = &mut self.storing else {
+            return std::future::pending().await;
+        };
+        // The outer error is a task that panicked: nobody knows whether the
+        // message is stored, as after any other error.
+        let stored = task.await.unwrap_or(Err(sqlx::Error::WorkerCrashed));
+        let room = room.clone();
+        self.storing = None;
+        Answer { room, stored }
+    }
+}
+
+/// How long the messages of a player who left may still take to be stored and
+/// heard ([`Session::finish_lines`]): as long as one waits for a lock.
+const LAST_LINES: Duration = Duration::from_secs(2);
+
 /// Waits for one of the server's turns to check, then reads the sanctions
 /// and sends them to `answer`. A check whose player left before its turn came
 /// ends there, without a read.
@@ -448,6 +543,8 @@ struct Session {
     limit: RateLimit,
     gesture_limit: RateLimit,
     chat: Chat,
+    /// The messages on their way, stored beside the loop.
+    lines: Lines,
     hides: Hides,
     /// The account's progress, sent after each `Welcome`; `None` for a
     /// guest, who has no stored progress (ADR 031; a guest's progress on
@@ -916,11 +1013,7 @@ impl Chat {
     /// Checks one message in the plan's order: access, then the limit,
     /// then the text. A message that passes takes a token from the
     /// account's bucket; one with a bad text takes none.
-    fn judge(
-        &self,
-        raw: &str,
-        now: tokio::time::Instant,
-    ) -> Result<(&Writer, ChatText), ChatRefusal> {
+    fn judge(&self, raw: &str, now: tokio::time::Instant) -> Result<ChatText, ChatRefusal> {
         if let Some(refusal) = self.access().refusal() {
             return Err(refusal);
         }
@@ -940,7 +1033,7 @@ impl Chat {
         // Another connection of the account may have taken the last token
         // since `check`; `take` decides.
         self.buckets.take(writer.account, now).map_err(slow_down)?;
-        Ok((writer, text))
+        Ok(text)
     }
 }
 
@@ -1118,6 +1211,7 @@ async fn handle(
             counts: ChatCounts::default(),
             told: None,
         },
+        lines: Lines::new(settings.chat_messages),
         hides,
         progress,
         notices,
@@ -1172,6 +1266,8 @@ async fn handle(
             found = session.check.next(session.chat.wait_until()) => {
                 session.on_check(found).await
             }
+            // The database answered about the message being stored.
+            answer = session.lines.next() => session.on_stored(answer).await,
             // This account's mutes or blocks changed, maybe on another tab.
             () = next_change(&mut session.hides.changes) => {
                 session.reload_hides().await
@@ -1199,6 +1295,14 @@ async fn handle(
             break;
         }
     }
+    // Whoever the server closes is done talking. A player who left is not: a
+    // "bye" just before the tab is closed is still heard.
+    if !session.closing {
+        session.finish_lines().await;
+    }
+    // What is left nobody hears. The task of the one being stored goes on
+    // alone, within its time limit.
+    session.chat.counts.not_sent += session.lines.len() as u64;
     session.chat.counts.log();
     session.study.counts.log();
     session.world.log();
@@ -1642,12 +1746,12 @@ impl Session {
         // `also_mute` is a Task 11 mute, stored the same way, also when the
         // answer could not be sent: the player asked for both.
         if also_mute {
-            if let Err(error) = safety::apply(&pool, Change::Mute, reporter, reported).await {
-                tracing::error!("{error}");
-            }
             // After `Reported`, so the client gets the toast before the new
             // hidden list; every tab of the reporter reads its list again,
             // also after an error (see `on_hide`).
+            if let Err(error) = safety::apply(&pool, Change::Mute, reporter, reported).await {
+                tracing::error!("{error}");
+            }
             self.hides.watchers.changed(reporter);
         }
         next
@@ -1694,20 +1798,60 @@ impl Session {
         });
     }
 
-    /// Handles one chat message (ADR 025). Everything that can wait happens
-    /// here, in the connection: the checks and the database write. The room
-    /// gets the stored message and only broadcasts it, so it never awaits
-    /// (ADR 010). Filtered words are masked before the text is stored or
-    /// sent (see `judge` and [`filter`]). The text is never logged.
+    /// Handles one chat message (ADR 025): checks it and puts it in the row of
+    /// [`Lines`], which are stored one at a time beside the loop. The room gets
+    /// a message once it is stored and only broadcasts it, so it never awaits
+    /// (ADR 010). Filtered words are masked before the text is stored or sent
+    /// (see `judge` and [`filter`]). The text is never logged.
+    ///
+    /// Every message gets one answer: it is heard ([`Self::on_stored`]) or
+    /// refused. The refusals given here do not wait for the row, so they may
+    /// come before the answers to earlier messages.
     async fn on_say(&mut self, raw: &str) -> Next {
         let now = tokio::time::Instant::now();
-        let (account, pool, text) = match self.chat.judge(raw, now) {
-            Ok((writer, text)) => (writer.account, writer.pool.clone(), text),
+        let text = match self.chat.judge(raw, now) {
+            Ok(text) => text,
             Err(reason) => return self.refuse_say(reason).await,
         };
-        let room = chat::room_key(self.member.room());
-        match chat::store(&pool, &room, account, &text).await {
-            Ok(Some(stored)) => {
+        if self.lines.waiting.len() >= self.lines.most {
+            // The player kept to the limit; it is the database that does not
+            // keep up. So it is the same refusal as when it fails.
+            return self.refuse_line(ChatRefusal::NotSent).await;
+        }
+        let room = self.member.room().clone();
+        self.lines.waiting.push_back(Line { room, text });
+        self.store_next().await
+    }
+
+    /// Starts to store the message whose turn it is, if none is being stored.
+    /// What changed while the messages waited is seen here: after a mute, or
+    /// in another room, they are refused, each one, and not stored.
+    async fn store_next(&mut self) -> Next {
+        // Book ch. 19 (`while let`): it goes on until a message is being
+        // stored or none is left.
+        while self.lines.storing.is_none()
+            && let Some(line) = self.lines.waiting.pop_front()
+        {
+            let reason = match (self.chat.access().refusal(), &self.chat.writer) {
+                (Some(reason), _) => reason,
+                (None, Some(writer)) if line.room == *self.member.room() => {
+                    self.lines.store(writer, line);
+                    break;
+                }
+                (None, _) => ChatRefusal::NotSent,
+            };
+            if let Next::Close = self.refuse_line(reason).await {
+                return Next::Close;
+            }
+        }
+        Next::Continue
+    }
+
+    /// The database answered about a message: the room hears it, or the sender
+    /// is told why not. Then the next one goes.
+    async fn on_stored(&mut self, answer: Answer) -> Next {
+        let next = match answer.stored {
+            Ok(Some((stored, text))) if answer.room == *self.member.room() => {
                 self.chat.counts.sent += 1;
                 self.member.send(Command::Say {
                     id: self.member.id,
@@ -1717,9 +1861,15 @@ impl Session {
                     text: text.into_string(),
                     at: stored.at,
                 });
+                Next::Continue
             }
+            // The player went through a door or sailed meanwhile. The room
+            // where it was said no longer knows them, and to the new one they
+            // said nothing. It is stored although nobody heard it, as may
+            // happen after an error too.
+            Ok(Some(_)) => self.refuse_line(ChatRefusal::NotSent).await,
             // A mute or a ban this connection had not heard of.
-            Ok(None) => return self.refuse_sanctioned().await,
+            Ok(None) => self.refuse_sanctioned().await,
             // Nobody hears an unstored message: a report must be able to
             // point at every message (Task 12). The sender is told, and may
             // send it again. When the time ran out during the commit, the
@@ -1728,13 +1878,40 @@ impl Session {
             // it. The error names the failure only.
             Err(error) => {
                 tracing::error!("storing a message failed: {error}");
-                let reason = ChatRefusal::NotSent;
-                self.chat.counts.refused(reason);
-                // Not `refuse_say`: a fault of the database is not flooding.
-                return self.send(&ServerMsg::ChatRefused { reason }).await;
+                self.refuse_line(ChatRefusal::NotSent).await
             }
+        };
+        match next {
+            Next::Continue => self.store_next().await,
+            Next::Close => Next::Close,
         }
-        Next::Continue
+    }
+
+    /// Refuses a message that had passed the checks: counts it and tells the
+    /// sender. Unlike [`Self::refuse_say`] it is not flooding: when the player
+    /// sent it, nothing said that it would fail.
+    async fn refuse_line(&mut self, reason: ChatRefusal) -> Next {
+        self.chat.counts.refused(reason);
+        self.send(&ServerMsg::ChatRefused { reason }).await
+    }
+
+    /// The player left with messages on their way: gives them
+    /// [`LAST_LINES`] to be heard, all together, in the room the player is
+    /// still in. A newer connection of the account does not wait for that.
+    async fn finish_lines(&mut self) {
+        let heard = async {
+            while self.lines.storing.is_some() {
+                let next = tokio::select! {
+                    _ = seat_ended(&mut self.member.seat) => Next::Close,
+                    answer = self.lines.next() => self.on_stored(answer).await,
+                };
+                if let Next::Close = next {
+                    return;
+                }
+            }
+        };
+        // Out of time: `handle` counts what is left.
+        let _ = tokio::time::timeout(LAST_LINES, heard).await;
     }
 
     /// Refuses a chat message: counts it, tells the sender why, and closes a
@@ -2716,6 +2893,7 @@ mod tests {
                 counts: ChatCounts::default(),
                 told: None,
             },
+            lines: Lines::new(settings.chat_messages),
             hides: Hides {
                 watchers: Arc::default(),
                 changes: None,
@@ -3364,6 +3542,19 @@ mod tests {
         account: i64,
         wait: Option<Wait>,
     ) -> (Client, tokio::task::JoinHandle<()>) {
+        start_watched(small, rooms, buckets, &Arc::default(), account, wait).await
+    }
+
+    /// [`start_account`], for accounts that share `watchers`, as on a server:
+    /// what one does about another reaches both.
+    async fn start_watched(
+        small: &PgPool,
+        rooms: &Arc<Rooms>,
+        buckets: &Arc<ChatBuckets>,
+        watchers: &Arc<Watchers>,
+        account: i64,
+        wait: Option<Wait>,
+    ) -> (Client, tokio::task::JoinHandle<()>) {
         let (socket, client) = socket_pair().await;
         let player = Player::Account {
             name: "Ana".to_string(),
@@ -3382,7 +3573,7 @@ mod tests {
             socket,
             Arc::clone(rooms),
             Arc::clone(buckets),
-            Arc::default(),
+            Arc::clone(watchers),
             None,
             Arc::new(KeyStore::new(None)),
             player,
@@ -3392,8 +3583,8 @@ mod tests {
 
     /// `players` accounts say something while as many of their checks as may
     /// run wait for a lock. Once the lock is free, the checks must end
-    /// although each player's loop is busy with the message, and every
-    /// message must be stored.
+    /// although each player also has a message to store, and every message must
+    /// be stored.
     async fn talk_during_slow_checks(pool: &PgPool, players: u32) {
         let small = pool_of(pool, players);
         let rooms = Arc::new(Rooms::new(Settings {
@@ -3401,7 +3592,7 @@ mod tests {
             ..Settings::default()
         }));
         // One message a minute: an account without a token has a message
-        // that passed the checks, and its handler went on to store it.
+        // that passed the checks, and it is on its way to be stored.
         let buckets = Arc::new(ChatBuckets::new(1, Duration::from_secs(60)));
         let mut connected = Vec::new();
         for _ in 0..players {
@@ -4031,49 +4222,463 @@ mod tests {
         let (_, mut client, task) = connect_player(&small, &rooms, &buckets).await;
         heard_after(&mut client, None).await;
         let first = connection(&small).await;
-        let say = |text: &str| {
-            Some(ClientMsg::Say {
-                text: text.to_string(),
-            })
-        };
 
         let held = hold_table(&pool, "messages").await;
-        let not_sent = ServerMsg::ChatRefused {
-            reason: ChatRefusal::NotSent,
-        };
+        let not_sent = refused(ChatRefusal::NotSent);
         for _ in 0..3 {
-            // The loop answers the ping only once it is done with the message.
-            let heard = heard_after(&mut client, say("first")).await;
-            assert_eq!(heard, std::slice::from_ref(&not_sent));
+            send_msg(&mut client, &say("first")).await;
+            assert_eq!(next_answer(&mut client).await, not_sent);
         }
         assert_eq!(connection(&small).await, first);
         held.rollback().await.unwrap();
 
-        // The room's answer may come after the pong.
-        let mut heard = heard_after(&mut client, say("second")).await;
-        if heard.is_empty() {
-            heard = heard_after(&mut client, None).await;
-        }
-        assert!(
-            matches!(&heard[..], [ServerMsg::Said { text, .. }] if text == "second"),
-            "{heard:?}"
-        );
-        let stored: Vec<String> = sqlx::query_scalar("SELECT text FROM messages")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-        assert_eq!(stored, ["second"]);
+        send_msg(&mut client, &say("second")).await;
+        assert_said(&next_answer(&mut client).await, "second");
+        assert_eq!(stored_texts(&pool).await, ["second"]);
         // The sender has heard the second one, so the room is past anything
         // it was given before it.
+        assert_eq!(said_so_far(&mut other), ["second"]);
+        drop(client);
+        task.await.unwrap();
+        small.close().await;
+    }
+
+    fn say(text: &str) -> ClientMsg {
+        ClientMsg::Say {
+            text: text.to_string(),
+        }
+    }
+
+    fn refused(reason: ChatRefusal) -> ServerMsg {
+        ServerMsg::ChatRefused { reason }
+    }
+
+    async fn send_msg(client: &mut Client, msg: &ClientMsg) {
+        let frame = tungstenite::Message::text(encode(msg));
+        futures_util::SinkExt::send(client, frame).await.unwrap();
+    }
+
+    /// The next answer to a chat message: heard or refused.
+    async fn next_answer(client: &mut Client) -> ServerMsg {
+        let answer = async {
+            loop {
+                let msg = next_msg(client).await;
+                if let ServerMsg::Said { .. } | ServerMsg::ChatRefused { .. } = msg {
+                    return msg;
+                }
+            }
+        };
+        tokio::time::timeout(LIMIT, answer)
+            .await
+            .expect("every message gets an answer")
+    }
+
+    #[track_caller]
+    fn assert_said(msg: &ServerMsg, expected: &str) {
+        assert!(
+            matches!(msg, ServerMsg::Said { text, .. } if text == expected),
+            "not {expected}: {msg:?}"
+        );
+    }
+
+    /// The texts in the database, in the order they were stored.
+    async fn stored_texts(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT text FROM messages ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    /// What `member` has heard and not read yet.
+    fn said_so_far(member: &mut Membership) -> Vec<String> {
         let mut said = Vec::new();
-        while let Ok(msg) = other.outbox.try_recv() {
+        while let Ok(msg) = member.outbox.try_recv() {
             if let ServerMsg::Said { text, .. } = msg {
                 said.push(text);
             }
         }
-        assert_eq!(said, ["second"]);
+        said
+    }
+
+    /// How many queries wait for a lock now.
+    async fn waiting_now(pool: &PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    /// Rooms where no check of the sanctions comes by itself during a test,
+    /// and where one refusal counted as flooding closes the connection.
+    fn strict_rooms() -> Arc<Rooms> {
+        Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            over_limit_close_after: Duration::ZERO,
+            ..Settings::default()
+        }))
+    }
+
+    /// Room for many messages at once.
+    fn many() -> Arc<ChatBuckets> {
+        Arc::new(ChatBuckets::new(100, Duration::from_secs(10)))
+    }
+
+    /// A pool of one connection, for the tests that keep messages waiting by
+    /// taking it. Unlike a query behind a lock, which PostgreSQL ends after 2
+    /// seconds, the wait for a connection here lasts longer than any test, so
+    /// a slow machine changes nothing. A message waits as soon as a ping sent
+    /// after it is answered.
+    fn pool_to_hold(pool: &PgPool) -> PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(3 * LIMIT)
+            .connect_lazy_with(pool.connect_options().as_ref().clone())
+    }
+
+    /// Board row 951: the player walks on while a message waits for the
+    /// database. Each step is answered before the message is, and none is
+    /// taken back.
+    #[sqlx::test]
+    async fn steps_are_answered_while_a_message_is_stored(pool: PgPool) {
+        let rooms = strict_rooms();
+        let account = new_account(&pool).await;
+        let (mut client, task) = start_account(&pool, &rooms, &many(), account, None).await;
+        let home = loop {
+            if let ServerMsg::Welcome { you, players, .. } = next_msg(&mut client).await {
+                break players.iter().find(|p| p.id == you).unwrap().pos;
+            }
+        };
+        heard_after(&mut client, None).await;
+        let beside = TilePos {
+            x: home.x + 1,
+            y: home.y,
+        };
+
+        let held = hold_table(&pool, "messages").await;
+        send_msg(&mut client, &say("wait for me")).await;
+        until_waiting(&pool, 1).await;
+        let mut refused = false;
+        for (seq, to) in (1..).zip([beside, home, beside]) {
+            send_msg(&mut client, &ClientMsg::Step { to, seq }).await;
+            loop {
+                match next_msg(&mut client).await {
+                    ServerMsg::Walk { path, .. } => break assert_eq!(path, [to]),
+                    // A slow machine may take the 2 seconds for the rest.
+                    ServerMsg::ChatRefused { .. } if seq > 1 => refused = true,
+                    other => panic!("step {seq} waited for the message: {other:?}"),
+                }
+            }
+            // The step takes this long; the next one may not come before.
+            let step = lambdaria_shared::protocol::STRAIGHT_STEP_MS;
+            tokio::time::sleep(Duration::from_millis(step)).await;
+        }
+        held.rollback().await.unwrap();
+        if !refused {
+            next_answer(&mut client).await;
+        }
         drop(client);
         task.await.unwrap();
+    }
+
+    /// Messages are stored one at a time, and heard in the order they were
+    /// sent. A refusal does not wait behind them.
+    #[sqlx::test]
+    async fn messages_that_wait_keep_their_order(pool: PgPool) {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        // The whole burst of the chat limit, and no more for a long time.
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(3_600)));
+        let (_, mut client, task) = connect_player(&pool, &rooms, &buckets).await;
+        heard_after(&mut client, None).await;
+        let texts = ["one", "two", "three", "four", "five"];
+
+        let held = hold_table(&pool, "messages").await;
+        for text in texts {
+            send_msg(&mut client, &say(text)).await;
+        }
+        until_waiting(&pool, 1).await;
+        let heard = heard_after(&mut client, Some(say("six"))).await;
+        assert!(
+            matches!(
+                heard[..],
+                [ServerMsg::ChatRefused {
+                    reason: ChatRefusal::SlowDown { .. }
+                }]
+            ),
+            "{heard:?}"
+        );
+        assert_eq!(waiting_now(&pool).await, 1, "one at a time");
+        held.rollback().await.unwrap();
+        for text in texts {
+            assert_said(&next_answer(&mut client).await, text);
+        }
+        assert_eq!(stored_texts(&pool).await, texts);
+        drop(client);
+        task.await.unwrap();
+    }
+
+    /// The row of messages has an end. One over it is refused at once, never
+    /// dropped in silence, and that is not flooding.
+    #[sqlx::test]
+    async fn a_message_too_many_is_refused(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        let rooms = Arc::new(Rooms::new(Settings {
+            chat_messages: 2,
+            over_limit_close_after: Duration::ZERO,
+            ..Settings::default()
+        }));
+        let (_, mut client, task) = connect_player(&small, &rooms, &many()).await;
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        for text in ["one", "two", "three"] {
+            assert_eq!(heard_after(&mut client, Some(say(text))).await, []);
+        }
+        for text in ["four", "five"] {
+            let heard = heard_after(&mut client, Some(say(text))).await;
+            assert_eq!(heard, [refused(ChatRefusal::NotSent)]);
+        }
+        drop(held);
+        for text in ["one", "two", "three"] {
+            assert_said(&next_answer(&mut client).await, text);
+        }
+        send_msg(&mut client, &say("six")).await;
+        assert_said(&next_answer(&mut client).await, "six");
+        assert_eq!(stored_texts(&pool).await, ["one", "two", "three", "six"]);
+        drop(client);
+        task.await.unwrap();
+        small.close().await;
+    }
+
+    /// Walks `client` to the study room's door on the plaza, and waits until
+    /// it stands there.
+    async fn walk_to_the_study(client: &mut Client) {
+        let to = TilePos { x: 10, y: 12 };
+        send_msg(client, &ClientMsg::MoveTo { to }).await;
+        let path = loop {
+            if let ServerMsg::Walk { path, .. } = next_msg(client).await {
+                break path;
+            }
+        };
+        // As if every step were a diagonal one: long enough for any path.
+        let step = Duration::from_millis(lambdaria_shared::protocol::DIAGONAL_STEP_MS);
+        tokio::time::sleep(step * path.len() as u32).await;
+    }
+
+    /// Through the door the player stands on, into the study room.
+    async fn go_in(client: &mut Client) {
+        send_msg(client, &ClientMsg::UseDoor).await;
+        let inside = async {
+            loop {
+                match next_msg(client).await {
+                    ServerMsg::Welcome { room, .. } => return room.key,
+                    ServerMsg::ChatRefused { reason } => panic!("too late: {reason:?}"),
+                    _ => {}
+                }
+            }
+        };
+        let room = tokio::time::timeout(LIMIT, inside).await;
+        assert_eq!(room.expect("the door opens"), RoomKind::StudyRoom);
+    }
+
+    /// The player goes through a door while one message is being stored and
+    /// another waits: neither is heard in the new room, the sender is told,
+    /// and the one that waited is not even stored.
+    #[sqlx::test]
+    async fn a_message_does_not_follow_its_player_through_a_door(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        let rooms = strict_rooms();
+        let (_, mut reader, reader_task) = connect_player(&small, &rooms, &many()).await;
+        let (_, mut client, task) = connect_player(&small, &rooms, &many()).await;
+        let mut plaza = rooms.join(Lang::Pt);
+        walk_to_the_study(&mut reader).await;
+        go_in(&mut reader).await;
+        walk_to_the_study(&mut client).await;
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        send_msg(&mut client, &say("one")).await;
+        send_msg(&mut client, &say("two")).await;
+        assert_eq!(heard_after(&mut client, None).await, []);
+        go_in(&mut client).await;
+        // This one is said in the new room, behind the other two.
+        send_msg(&mut client, &say("three")).await;
+        drop(held);
+
+        let not_sent = refused(ChatRefusal::NotSent);
+        assert_eq!(next_answer(&mut client).await, not_sent);
+        assert_eq!(next_answer(&mut client).await, not_sent);
+        assert_said(&next_answer(&mut client).await, "three");
+        assert_said(&next_answer(&mut reader).await, "three");
+        assert_eq!(said_so_far(&mut plaza), [""; 0]);
+        assert_eq!(stored_texts(&pool).await, ["one", "three"]);
+        drop((client, reader));
+        task.await.unwrap();
+        reader_task.await.unwrap();
+        small.close().await;
+    }
+
+    /// The database keeps a message out, because of a mute whose notice was
+    /// lost. The ones behind it get the same answer, one each, without being
+    /// stored, and the connection stays.
+    #[sqlx::test]
+    async fn a_mute_found_by_a_message_covers_those_behind_it(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        // Not `strict_rooms`: the refusal of a sanction counts as flooding.
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            ..Settings::default()
+        }));
+        let (account, mut client, task) = connect_player(&small, &rooms, &many()).await;
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        for text in ["one", "two", "three"] {
+            send_msg(&mut client, &say(text)).await;
+        }
+        assert_eq!(heard_after(&mut client, None).await, []);
+        sanction(&pool, account, "chat_mute").await;
+        drop(held);
+
+        for _ in 0..3 {
+            let answer = next_answer(&mut client).await;
+            let ServerMsg::ChatRefused {
+                reason: ChatRefusal::Muted { .. },
+            } = answer
+            else {
+                panic!("not refused as muted: {answer:?}");
+            };
+        }
+        // Still here, with nothing more to say about the three.
+        let heard = heard_after(&mut client, None).await;
+        assert_eq!(heard, []);
+        assert_eq!(count_of(&pool, "messages").await, 0);
+        drop(client);
+        task.await.unwrap();
+        small.close().await;
+    }
+
+    /// Reads until the server closes, and gives the code of its Close frame.
+    async fn next_close(client: &mut Client) -> u16 {
+        let closed = async {
+            loop {
+                match client.next().await {
+                    Some(Ok(tungstenite::Message::Close(Some(frame)))) => return frame.code.into(),
+                    Some(Ok(_)) => {}
+                    other => panic!("expected the close frame, got {other:?}"),
+                }
+            }
+        };
+        tokio::time::timeout(LIMIT, closed)
+            .await
+            .expect("the server closes")
+    }
+
+    /// The same with a ban: the connection ends, and nobody hears what
+    /// waited.
+    #[sqlx::test]
+    async fn a_ban_found_by_a_message_drops_those_behind_it(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        let rooms = strict_rooms();
+        let (account, mut client, task) = connect_player(&small, &rooms, &many()).await;
+        let mut other = rooms.join(Lang::Pt);
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        send_msg(&mut client, &say("one")).await;
+        send_msg(&mut client, &say("two")).await;
+        assert_eq!(heard_after(&mut client, None).await, []);
+        sanction(&pool, account, "ban").await;
+        drop(held);
+
+        assert_eq!(next_close(&mut client).await, CLOSE_NO_RECONNECT);
+        drop(client);
+        task.await.unwrap();
+        assert_eq!(said_so_far(&mut other), [""; 0]);
+        assert_eq!(count_of(&pool, "messages").await, 0);
+        small.close().await;
+    }
+
+    /// A player says something and closes the tab at once: what was on its
+    /// way is still heard, in order, if the database answers soon.
+    #[sqlx::test]
+    async fn the_last_words_are_heard_after_the_player_left(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        let rooms = strict_rooms();
+        let (_, mut client, task) = connect_player(&small, &rooms, &many()).await;
+        let mut other = rooms.join(Lang::Pt);
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        send_msg(&mut client, &say("good night")).await;
+        send_msg(&mut client, &say("bye")).await;
+        assert_eq!(heard_after(&mut client, None).await, []);
+        client.close(None).await.unwrap();
+        // The answer to the close: the server has seen the player leave.
+        let seen = async {
+            while !matches!(
+                client.next().await,
+                Some(Ok(tungstenite::Message::Close(_)))
+            ) {}
+        };
+        tokio::time::timeout(LIMIT, seen).await.unwrap();
+        drop(held);
+        task.await.unwrap();
+
+        // The room answers in order: past this it has heard everything.
+        other.identify(other.id).await;
+        assert_eq!(said_so_far(&mut other), ["good night", "bye"]);
+        assert_eq!(stored_texts(&pool).await, ["good night", "bye"]);
+        small.close().await;
+    }
+
+    /// With the database stuck, a player who left does not stay in the room
+    /// for all the messages that wait, and nobody hears them.
+    #[sqlx::test]
+    async fn a_player_who_left_does_not_wait_for_the_database(pool: PgPool) {
+        let rooms = strict_rooms();
+        let (_, mut client, task) = connect_player(&pool, &rooms, &many()).await;
+        let mut other = rooms.join(Lang::Pt);
+        let held = hold_table(&pool, "messages").await;
+        for text in ["one", "two", "three", "four", "five"] {
+            send_msg(&mut client, &say(text)).await;
+        }
+        until_waiting(&pool, 1).await;
+        drop(client);
+        // Five messages behind a lock take 10 seconds.
+        tokio::time::timeout(Duration::from_secs(7), task)
+            .await
+            .expect("the connection ends")
+            .unwrap();
+        held.rollback().await.unwrap();
+        other.identify(other.id).await;
+        assert_eq!(said_so_far(&mut other), [""; 0]);
+        assert_eq!(count_of(&pool, "messages").await, 0);
+    }
+
+    /// A newer connection of the account takes over while a message is being
+    /// stored: the old one ends at once, and does not wait for the database.
+    #[sqlx::test]
+    async fn a_takeover_does_not_wait_for_a_message(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        let rooms = strict_rooms();
+        let (account, mut client, task) = connect_player(&small, &rooms, &many()).await;
+        let mut other = rooms.join(Lang::Pt);
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        send_msg(&mut client, &say("one")).await;
+        assert_eq!(heard_after(&mut client, None).await, []);
+        let _seat = rooms.take_seat(account);
+        assert_eq!(next_close(&mut client).await, CLOSE_NO_RECONNECT);
+        assert_eq!(count_of(&pool, "messages").await, 0, "not waited for");
+        drop(client);
+        task.await.unwrap();
+        drop(held);
+        other.identify(other.id).await;
+        assert_eq!(said_so_far(&mut other), [""; 0]);
         small.close().await;
     }
 

@@ -26,6 +26,15 @@ tabs when the server is deployed.
   only then sends `Command::Say` to its room. The room broadcasts `Said`
   with `try_send`, like every other message (ADR 010). A message the
   database did not take is heard by nobody.
+  *Amended 2026-12-24:* a task beside the connection's loop does the insert
+  (`Lines` in `ws.rs`), so a slow database no longer holds up the player's
+  steps. A connection stores one message at a time, in the order they were
+  sent, and at most one burst of the limit (5) waits behind it; one more is
+  refused with `not_sent`. Every message still gets one answer. A mute found
+  meanwhile refuses all that wait, and a message whose player changed rooms
+  before it was stored is refused with `not_sent` and heard in neither room.
+  After the player leaves, what is on its way has 2 seconds to be heard;
+  when the server closes the connection, it has none.
 - **Access** (`ChatAccess`): sent right after every `Welcome`, and again when
   it changes. `Guest` for guests, banned accounts (M9) and signed-in
   accounts without a finished profile (they read but cannot write); `NewAccount { opens_at }` until
@@ -80,7 +89,8 @@ Alternatives that lost:
 ## Consequences
 
 - A contributor must never log a message's text, and never call the
-  database from a room task: anything that awaits goes in the connection.
+  database from a room task: anything that awaits goes in the connection, or
+  in a task of its own when the player should not wait for it.
 - Every change to `messages` is expand-only within M2; mute and block
   (Task 11) filter on delivery in the room, reports (Task 12) copy rows by
   `MessageId`.
