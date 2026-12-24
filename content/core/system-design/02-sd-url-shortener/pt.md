@@ -109,6 +109,55 @@ api-2: 1001 a 2000, sem rede
 16 = "No JPA (Jakarta Persistence API, API de Persistência Jakarta) é o allocationSize do @SequenceGenerator. Reiniciar deixa buracos: num link, não importa."
 ```
 
+```kotlin name=base62.kt
+const val A = "0123456789" +
+    "abcdefghijklmnopqrstuvwxyz" +
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+fun codificar(id: Long): String {
+    val sb = StringBuilder()
+    var n = id
+    do {
+        sb.insert(0, A[(n % 62).toInt()])
+        n /= 62
+    } while (n > 0)
+    return sb.toString()
+}
+
+var sequencia = 1L // SEQUENCE no banco
+
+// 1 ida ao banco
+fun reservar(tamanho: Int): LongRange {
+    val ini = sequencia
+    sequencia += tamanho
+    return ini until sequencia
+}
+
+fun main() {
+    for (id in listOf(61L, 62L, 1_000_000L))
+        println("$id -> ${codificar(id)}")
+    val a = reservar(1000)
+    val b = reservar(1000)
+    println("api-1: ${a.first} a ${a.last}, sem rede")
+    println("api-2: ${b.first} a ${b.last}, sem rede")
+    println("62^7 = ${(1..7).fold(1L) { p, _ -> p * 62 }}")
+}
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 a 1000, sem rede
+api-2: 1001 a 2000, sem rede
+62^7 = 3521614606208
+```
+
+```notes
+9 = "O resto da divisão é o dígito menos significativo e sai primeiro."
+21 = "No JPA (Jakarta Persistence API, API de Persistência Jakarta) é o allocationSize do @SequenceGenerator. Reiniciar deixa buracos: num link, não importa."
+```
+
 ```panel
 kind = "list"
 title = "Por que faixa e não um id por link"
@@ -207,6 +256,40 @@ cache 95%, clique na fila:  6000
 17 = "O Kafka absorve, e o banco principal só vê faltas e criações."
 ```
 
+```kotlin name=carga_no_banco.kt
+import kotlin.math.roundToLong
+
+const val LER = 100_000L
+const val CRIAR = 1_000L
+
+// operações no banco para LER redirecionamentos
+fun banco(acerto: Double, sync: Boolean): Long {
+    val faltas = (LER * (1 - acerto)).roundToLong()
+    val cliques = if (sync) LER else 0L
+    return faltas + cliques + CRIAR
+}
+
+fun main() {
+    println("sem cache, clique síncrono: " +
+        banco(0.0, sync = true))
+    println("cache 95%, clique síncrono: " +
+        banco(0.95, sync = true))
+    println("cache 95%, clique na fila:  " +
+        banco(0.95, sync = false))
+}
+```
+
+```output
+sem cache, clique síncrono: 201000
+cache 95%, clique síncrono: 106000
+cache 95%, clique na fila:  6000
+```
+
+```notes
+9 = "Cada leitura vira uma escrita."
+19 = "O Kafka absorve, e o banco principal só vê faltas e criações."
+```
+
 ## incidente-kafka.log
 
 {{quiz:c2-incident-1}}
@@ -287,6 +370,40 @@ cache local 1 s, 50 pods:
 
 ```notes
 23 = "O preço: um link desativado segue redirecionando até o TTL vencer."
+```
+
+```kotlin name=chave_quente.kt
+const val RPS = 200_000L // um link viral
+
+// a chave mora em um nó só: os outros ficam livres
+fun noMaisCheio(nos: Int): Long {
+    val dono = "aZ3k9Qx".hashCode().mod(nos)
+    val carga = LongArray(nos) { if (it == dono) RPS else 0 }
+    return carga.max()
+}
+
+// cada instância busca no Redis 1 vez por TTL
+fun redisVe(instancias: Int, ttlSeg: Int) =
+    instancias / ttlSeg
+
+fun main() {
+    for (nos in listOf(3, 12))
+        println("$nos nós: mais cheio " +
+            "${noMaisCheio(nos)} req/s")
+    println("cache local 1 s, 50 pods:")
+    println("  Redis vê ${redisVe(50, 1)} req/s")
+}
+```
+
+```output
+3 nós: mais cheio 200000 req/s
+12 nós: mais cheio 200000 req/s
+cache local 1 s, 50 pods:
+  Redis vê 50 req/s
+```
+
+```notes
+12 = "O preço: um link desativado segue redirecionando até o TTL vencer."
 ```
 
 ## armadilha.java

@@ -132,6 +132,69 @@ P3 2/2 Card R$ 50 -> invalid
 31 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
 ```
 
+```typescript name=split.ts
+type Item = { type: string; name: string };
+type Stamp = {
+  correlationId: string;
+  sequenceNumber: number;
+  sequenceSize: number;
+};
+type Message = { headers: Stamp; body: Item };
+
+// splitter: one message per item
+function splitter(id: string, items: Item[]): Message[] {
+  return items.map((body, i) => ({
+    headers: { correlationId: id, sequenceNumber: i + 1,
+      sequenceSize: items.length },
+    body,
+  }));
+}
+
+const invalid: Message[] = [];
+const channel = (name: string) => (m: Message) => show(m, name);
+const routes = new Map([
+  ["physical", channel("warehouse")],
+  ["digital", channel("licenses")],
+  ["service", channel("schedule")],
+]);
+
+// content router: reads the item type
+function router(m: Message) {
+  const deliver = routes.get(m.body.type);
+  if (deliver) deliver(m);
+  else invalid.push(m);
+}
+
+function show({ headers: h, body }: Message, c: string) {
+  console.log(`${h.correlationId} ${h.sequenceNumber}`
+    + `/${h.sequenceSize} ${body.name} -> ${c}`);
+}
+
+splitter("P1", [
+  { type: "physical", name: "Laptop" },
+  { type: "digital", name: "Antivirus" },
+  { type: "service", name: "Installation" },
+]).forEach(router);
+splitter("P3", [
+  { type: "digital", name: "E-book" },
+  { type: "gift-card", name: "Card R$ 50" },
+]).forEach(router);
+invalid.forEach((m) => show(m, "invalid"));
+```
+
+```output
+P1 1/3 Laptop -> warehouse
+P1 2/3 Antivirus -> licenses
+P1 3/3 Installation -> schedule
+P3 1/2 E-book -> licenses
+P3 2/2 Card R$ 50 -> invalid
+```
+
+```notes
+13 = "The aggregator can only join because the splitter said where it came from and how many parts to expect."
+30 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -252,6 +315,68 @@ set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
 37 = "Here, by hand; in Spring Integration, it's the `groupTimeout`."
 ```
 
+```typescript name=aggregator.ts
+type Reply = { order: string; itemId: string;
+  total: number; body: string };
+type Group = { items: Set<string>; bodies: string[]; total: number };
+
+const groups = new Map<string, Group>();
+let bySet = false;
+
+function receive(r: Reply) {
+  const g = groups.get(r.order)
+    ?? { items: new Set<string>(), bodies: [], total: r.total };
+  groups.set(r.order, g);
+  if (bySet && g.items.has(r.itemId)) {
+    log(`duplicate ${r.itemId} ignored`);
+    return;
+  }
+  g.items.add(r.itemId);
+  g.bodies.push(r.body);
+  const n = bySet ? g.items.size : g.bodies.length;
+  if (n === g.total) {
+    log(`${r.order} COMPLETE -> [${g.bodies.join(", ")}]`);
+    groups.delete(r.order);
+  }
+}
+
+// group timeout expired: release the partial
+function expireGroups() {
+  for (const [order, g] of groups)
+    log(`${order} PARTIAL on timeout (${g.bodies.length} of `
+      + `${g.total}) -> [${g.bodies.join(", ")}]`);
+  groups.clear();
+}
+
+function log(s: string) {
+  console.log((bySet ? "set: " : "counter: ") + s);
+}
+
+// P2 = Chair + Table. The Table is still in the warehouse;
+// the broker delivers the Chair twice.
+const chair = { order: "P2", itemId: "P2-1", total: 2,
+  body: "warehouse:Chair" };
+for (const mode of [false, true]) {
+  bySet = mode;
+  receive(chair);
+  receive(chair);
+  expireGroups();
+}
+```
+
+```output
+counter: P2 COMPLETE -> [warehouse:Chair, warehouse:Chair]
+set: duplicate P2-1 ignored
+set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
+```
+
+```notes
+5 = "This map only groups what this process receives. In Kafka, a key always goes to the same partition, read by one consumer of the group."
+12 = "`has` finds a repeated id, so it doesn't count twice."
+18 = "Counting can't tell two responses apart from the same response twice: two chairs, no table."
+26 = "By hand here: on expiry, release the partial."
+```
+
 ## incidente-replicas.log
 
 {{quiz:c2-incident-1}}
@@ -362,6 +487,57 @@ audit: 3 messages
 42 = "A copy of each message for audit: the main flow doesn't change."
 ```
 
+```typescript name=boundary.ts
+// the canonical event, which the services know
+type InvoiceIssued = { number: string; customerId: string;
+  cents: number; city: string | null };
+
+const registrations = new Map([["C-42", "Recife"], ["C-7", "Natal"]]);
+const audit: string[] = [];
+
+// translator: ERP format -> canonical
+function translate(line: string): InvoiceIssued {
+  const [number, customerId, amount] =
+    line.split(";") as [string, string, string];
+  const [reais, rest] = amount.split(",") as [string, string];
+  const cents = Number(reais) * 100 + Number(rest);
+  return { number, customerId, cents, city: null };
+}
+
+// enricher: completes with another source
+function enrich(n: InvoiceIssued): InvoiceIssued | null {
+  const city = registrations.get(n.customerId);
+  return city ? { ...n, city } : null;
+}
+
+// adapter: the file the ERP left behind
+const file = `NF-881;C-42;150,00
+NF-882;C-7;89,90
+NF-883;C-99;42,00`;
+// splitter: one message per line
+for (const line of file.split("\n")) {
+  audit.push(line); // wire tap
+  const n = enrich(translate(line));
+  console.log(n === null
+    ? `invalid: ${line}`
+    : `${n.number} ${(n.cents / 100).toFixed(2)} ${n.city}`);
+}
+console.log(`audit: ${audit.length} messages`);
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+invalid: NF-883;C-99;42,00
+audit: 3 messages
+```
+
+```notes
+13 = "Money never in floating point: whole cents keep 89.90 exact."
+19 = "The ERP sends only the id; the city comes from the registrations."
+29 = "A copy of each message for audit: the main flow doesn't change."
+```
+
 ```panel
 kind = "table"
 title = "Where the flow runs"
@@ -464,6 +640,64 @@ public class RequestReply {
 20 = "`null` = nobody is waiting for this correlation anymore."
 36 = "The error to the client doesn't cancel anything in the credit system."
 37 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
+```
+
+```typescript name=request-reply.ts
+const pending = new Map<string, PromiseWithResolvers<string>>();
+let now = 0; // logical clock, in s
+
+// the request goes out with replyTo and correlationId
+function request(corr: string): Promise<void> {
+  const reply = Promise.withResolvers<string>();
+  pending.set(corr, reply);
+  return reply.promise.then(
+    (r) => log(`${corr} ${r}: client ok`),
+    () => log(`${corr}: client gets error`),
+  );
+}
+
+function take(corr: string) {
+  const reply = pending.get(corr);
+  pending.delete(corr);
+  return reply;
+}
+
+// arrives on the reply queue, with the correlation
+function respond(corr: string, r: string) {
+  const reply = take(corr);
+  if (reply) reply.resolve(r);
+  else log(`${corr} ${r} arrived late: discarded`);
+}
+
+function expire(corr: string) {
+  take(corr)?.reject(new Error("timeout"));
+}
+
+function log(s: string) {
+  console.log(`[${now} s] ${s}`);
+}
+
+const c1 = request("C-1");
+const c2 = request("C-2");
+now = 2; respond("C-1", "APPROVED");
+await c1;
+now = 5; expire("C-2"); // 5 s deadline
+await c2;
+now = 7; respond("C-2", "APPROVED");
+log("but C-2's credit was approved");
+```
+
+```output
+[2 s] C-1 APPROVED: client ok
+[5 s] C-2: client gets error
+[7 s] C-2 APPROVED arrived late: discarded
+[7 s] but C-2's credit was approved
+```
+
+```notes
+15 = "`undefined` = nobody is waiting for this correlation anymore."
+39 = "The error to the client doesn't cancel anything in the credit system."
+41 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
 ```
 
 ```panel
