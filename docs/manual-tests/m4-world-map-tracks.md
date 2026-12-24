@@ -322,8 +322,8 @@ dialogue to its end.
   the place you are in, whole, over a veil: the title is "Map: " with the
   whole name of the place, however long, and the legend names the marks that
   are on this map ("You" and "Other people" always). Every tile is a square of
-  whole pixels. The dots move while it is open, and a door or a crossing by
-  another tab changes the map, its title and its legend.
+  whole pixels. The dots move while it is open. Tap a door and open the map
+  before you get there: the map, its title and its legend change with the room.
   Esc, the X and a tap beside the dialog close it, and "expand" has the focus
   again. Tab and Shift+Tab stay on the X. The arrows, WASD, L and a tap on the
   map do nothing in the world, and a key held while it opens stops the walk.
