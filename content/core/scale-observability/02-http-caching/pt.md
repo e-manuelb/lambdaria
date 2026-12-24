@@ -312,7 +312,7 @@ for path in ("/catalogo", "/pedidos", "/extrato", "/app.3f9a1c.js"):
 ```
 
 ```notes
-2 = "O 304 tem de repetir o Cache-Control do 200 (RFC 9110, 15.4.5), senão o cache não renova o prazo. Para não ir ao banco, busque só a versão."
+2 = "O 304 tem de repetir o Cache-Control do 200 (RFC 9110, 15.4.5). Para não ir ao banco, busque só a versão."
 ```
 
 ```panel

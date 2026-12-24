@@ -312,7 +312,7 @@ for path in ("/catalog", "/orders", "/statement", "/app.3f9a1c.js"):
 ```
 
 ```notes
-2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5), or the cache won't renew the lifetime. To avoid the database, fetch only the version."
+2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5). To avoid the database, fetch only the version."
 ```
 
 ```panel
