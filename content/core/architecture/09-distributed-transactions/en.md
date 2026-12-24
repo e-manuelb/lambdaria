@@ -43,6 +43,20 @@ A **dual write** (save and publish) goes wrong both ways: before the commit, it 
 6 = "How the relay fetches what is pending is a matter for Guaranteed delivery."
 ```
 
+```go name=ideia.md
+# No eraser for two books
+The registry office refused after the bank released the loan: the bank makes a new entry, it doesn't erase the old one.
+`db.BeginTx` opens an **ACID** (Atomicity, Consistency, Isolation, Durability) transaction on one connection, held by the `*sql.Tx` until `Commit` or `Rollback`, with a single database.
+An **HTTP** (Hypertext Transfer Protocol) call, a Kafka message and an email stay outside: rollback doesn't undo them.
+A **dual write** (save and publish) goes wrong both ways: before the commit, it spreads a false event; after, it loses the event if the process dies in between.
+**Outbox**: the event goes to a table in the same commit as the data, and a relay publishes later, at least once.
+```
+
+```notes
+5 = "`Commit` can fail at the end, from a serialization conflict, a lost connection or a deferred constraint: check its error."
+6 = "How the relay fetches what is pending is a matter for Guaranteed delivery."
+```
+
 ```panel
 kind = "table"
 title = "Where to publish the event"
@@ -122,6 +136,64 @@ C broker: [OrderClosed 42] | database: [Order 42]
 32 = "Same commit: both or neither."
 ```
 
+```go name=double_write.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+var database, outbox, broker []string
+
+// the transaction: at the end, COMMIT or ROLLBACK
+func tx(commitOK bool, fn func()) {
+	d := slices.Clone(database)
+	o := slices.Clone(outbox)
+	fn()
+	if !commitOK { // the commit failed
+		database = d
+		outbox = o
+	}
+}
+
+func main() {
+	// A: publishes before the commit
+	tx(false, func() {
+		database = append(database, "Order 42")
+		broker = append(broker, "OrderClosed 42")
+	})
+	fmt.Println("A broker:", broker, "| database:", database)
+
+	broker = nil
+	// B: event in the outbox, same transaction
+	tx(false, func() {
+		database = append(database, "Order 42")
+		outbox = append(outbox, "OrderClosed 42")
+	})
+	fmt.Println("B outbox:", outbox, "| database:", database)
+
+	// C: the commit passes; the relay publishes later
+	tx(true, func() {
+		database = append(database, "Order 42")
+		outbox = append(outbox, "OrderClosed 42")
+	})
+	broker = append(broker, outbox...) // relay
+	outbox = nil
+	fmt.Println("C broker:", broker, "| database:", database)
+}
+```
+
+```output
+A broker: [OrderClosed 42] | database: []
+B outbox: [] | database: []
+C broker: [OrderClosed 42] | database: [Order 42]
+```
+
+```notes
+25 = "Published before the commit: the world has already heard, and rollback can't reach the broker."
+```
+
 # 2PC: atomic, but it blocks
 
 - In 2PC, the coordinator asks for prepare. Whoever votes YES writes, holds the locks and no longer decides alone.
@@ -137,6 +209,15 @@ At a wedding, the judge faints between the last "yes" and the declaration: nobod
 Phase 2: the coordinator writes the decision to the log and only then sends it. If it dies in the middle, the participant is **in doubt**.
 Everyone must speak **XA** (eXtended Architecture). Kafka and **REST** (Representational State Transfer) **APIs** (Application Programming Interface) don't.
 In Java, XA comes through **JTA** (Jakarta Transactions API). And everyone's availability is tied to the coordinator's.
+```
+
+```go name=ideia.md
+# Everyone says yes, then someone decides
+At a wedding, the judge faints between the last "yes" and the declaration: nobody knows whether they got married.
+**2PC** (two-phase commit). Phase 1: the coordinator asks for **prepare**. Whoever votes YES writes, holds the locks and no longer decides alone.
+Phase 2: the coordinator writes the decision to the log and only then sends it. If it dies in the middle, the participant is **in doubt**.
+Everyone must speak **XA** (eXtended Architecture). Kafka and **REST** (Representational State Transfer) **APIs** (Application Programming Interface) don't.
+In Go, `database/sql` has no XA or two-phase API: you send `PREPARE TRANSACTION` yourself. And everyone's availability is tied to the coordinator's.
 ```
 
 ```panel
@@ -253,6 +334,103 @@ Coordinator comes back, reads the log and finishes phase 2: COMMIT
 59 = "Written before sending: on coming back, the coordinator rereads it and finishes."
 ```
 
+```go name=two_pc_blocked.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type participant struct {
+	name    string
+	rowLock chan struct{} // room for one holder
+	state   string
+}
+
+func newParticipant(name string) *participant {
+	return &participant{name, make(chan struct{}, 1), "ACTIVE"}
+}
+
+func (p *participant) prepare() bool { // phase 1
+	p.rowLock <- struct{}{}
+	p.state = "PREPARED"
+	say(p.name + ": PREPARED, votes YES and holds the row lock")
+	return true
+}
+
+func (p *participant) decide(commit bool) { // phase 2
+	p.state = "ROLLED_BACK"
+	if commit {
+		p.state = "COMMITTED"
+	}
+	<-p.rowLock
+	say(p.name + ": " + p.state + ", lock released")
+}
+
+func say(s string) { fmt.Println("  " + s) }
+
+// another transaction wants the same row
+func otherTries(p *participant) {
+	select {
+	case p.rowLock <- struct{}{}:
+		say("other transaction on " + p.name + ": got the lock")
+		<-p.rowLock
+	case <-time.After(300 * time.Millisecond):
+		say("other transaction on " + p.name + ": waited 300 ms" +
+			" and gave up (row locked, state " + p.state + ")")
+	}
+}
+
+func main() {
+	inventory := newParticipant("inventory-db")
+	payments := newParticipant("payments-db")
+	var durableLog []string
+	fmt.Println("Phase 1 (prepare):")
+	yesInventory := inventory.prepare()
+	yesPayments := payments.prepare()
+	decision := "ABORT"
+	if yesInventory && yesPayments {
+		decision = "COMMIT"
+	}
+	durableLog = append(durableLog, decision)
+	say(fmt.Sprint("coordinator writes the decision to the log: ",
+		durableLog))
+	fmt.Println("Coordinator DIES before sending phase 2.")
+	otherTries(inventory)
+	otherTries(payments)
+	say("participants can't roll back on their own:" +
+		" the coordinator may have decided COMMIT")
+	d := durableLog[0]
+	fmt.Println("Coordinator comes back, reads the log" +
+		" and finishes phase 2: " + d)
+	inventory.decide(d == "COMMIT")
+	payments.decide(d == "COMMIT")
+	otherTries(inventory)
+}
+```
+
+```output
+Phase 1 (prepare):
+  inventory-db: PREPARED, votes YES and holds the row lock
+  payments-db: PREPARED, votes YES and holds the row lock
+  coordinator writes the decision to the log: [COMMIT]
+Coordinator DIES before sending phase 2.
+  other transaction on inventory-db: waited 300 ms and gave up (row locked, state PREPARED)
+  other transaction on payments-db: waited 300 ms and gave up (row locked, state PREPARED)
+  participants can't roll back on their own: the coordinator may have decided COMMIT
+Coordinator comes back, reads the log and finishes phase 2: COMMIT
+  inventory-db: COMMITTED, lock released
+  payments-db: COMMITTED, lock released
+  other transaction on inventory-db: got the lock
+```
+
+```notes
+10 = "It plays the database's row lock, held until phase 2."
+42 = "Another order for the same T-shirt gives up. In real life it's a timeout for the customer."
+59 = "Written before sending: on coming back, the coordinator rereads it and finishes."
+```
+
 ```panel
 kind = "list"
 title = "In PostgreSQL"
@@ -353,6 +531,59 @@ undo: cancel the order
 26 = "Stack: the last one done stays on top, and pop returns them in reverse order."
 ```
 
+```go name=saga.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type step struct{ does, undoes string }
+
+func main() {
+	steps := []step{
+		{"create PENDING order", "cancel the order"},
+		{"reserve 2 units", "release the reservation"},
+		{"charge R$ 180.00", "reverse R$ 180.00"},
+		{"schedule the delivery", "cancel the pickup"},
+	}
+	var done []step
+	failed := false
+	for _, s := range steps {
+		if strings.HasPrefix(s.does, "schedule") {
+			fmt.Println("FAILED: address with no carrier")
+			failed = true
+			break
+		}
+		fmt.Println("ok:", s.does)
+		done = append(done, s)
+	}
+	if !failed {
+		return
+	}
+	// from the last done back to the first
+	for _, s := range slices.Backward(done) {
+		fmt.Println("undo:", s.undoes)
+	}
+}
+```
+
+```output
+ok: create PENDING order
+ok: reserve 2 units
+ok: charge R$ 180.00
+FAILED: address with no carrier
+undo: reverse R$ 180.00
+undo: release the reservation
+undo: cancel the order
+```
+
+```notes
+33 = "Walks the slice from the end: the last step done is the first one undone."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -411,6 +642,19 @@ It gains auditing, time queries and new views. It pays with event schema, snapsh
 
 ```notes
 5 = "To only audit, a history table (or Hibernate Envers, which versions the entities) is enough. Event sourcing pays off when the history is the business: account, ledger, tracking."
+```
+
+```go name=ideia.md
+# The statement, not the balance
+The statement keeps every deposit, Pix and reversal. The balance is the arithmetic done on top.
+**Event sourcing**: keeps the events (PixSent, PixReversed), immutable, and only appends.
+The state is the **fold** of the events: applied in order. "How it was on day 4" comes from rereading up to day 4.
+It gains auditing, time queries and new views. It pays with event schema, snapshots and hard queries.
+**CQRS** (Command Query Responsibility Segregation): the side that validates commands is kept apart from the read side, made of projections and eventually consistent.
+```
+
+```notes
+5 = "To only audit, a history table is enough. Event sourcing pays off when the history is the business: account, ledger, tracking."
 ```
 
 ```panel
@@ -517,6 +761,94 @@ on 2026-10-04: 380.00
 59 = "Append only. Nothing is edited or deleted."
 ```
 
+```go name=event_sourcing_account.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// money in cents, never float
+type event struct {
+	kind, account string
+	date          time.Time
+	cents         int64
+}
+
+type account struct{ balance int64 }
+
+func (a account) apply(e event) account {
+	switch e.kind {
+	case "Deposited", "PixReversed":
+		a.balance += e.cents
+	case "PixSent":
+		a.balance -= e.cents
+	}
+	return a
+}
+
+var eventStore []event
+
+func load(id string, until time.Time) account {
+	var a account
+	for _, e := range eventStore {
+		if e.account == id && !e.date.After(until) {
+			a = a.apply(e)
+		}
+	}
+	return a
+}
+
+var forever = day(9999, 12, 31)
+
+func day(y int, m time.Month, d int) time.Time {
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func brl(c int64) string {
+	return fmt.Sprintf("%d.%02d", c/100, c%100)
+}
+
+func sendPix(id string, date time.Time, cents int64) {
+	a := load(id, forever)
+	if a.balance < cents {
+		fmt.Println("refused: Pix of", brl(cents),
+			"with balance", brl(a.balance))
+		return
+	}
+	eventStore = append(eventStore,
+		event{"PixSent", id, date, cents})
+}
+
+func main() {
+	d1 := day(2026, 10, 1)
+	eventStore = append(eventStore,
+		event{"AccountOpened", "c-77", d1, 0},
+		event{"Deposited", "c-77", d1, 500_00})
+	sendPix("c-77", d1.AddDate(0, 0, 2), 120_00)
+	sendPix("c-77", d1.AddDate(0, 0, 4), 900_00)
+	eventStore = append(eventStore,
+		event{"PixReversed", "c-77", d1.AddDate(0, 0, 5), 120_00})
+	fmt.Println("current balance:", brl(load("c-77", forever).balance))
+	day4 := d1.AddDate(0, 0, 3)
+	fmt.Println("on "+day4.Format(time.DateOnly)+":",
+		brl(load("c-77", day4).balance))
+}
+```
+
+```output
+refused: Pix of 900.00 with balance 380.00
+current balance: 500.00
+on 2026-10-04: 380.00
+```
+
+```notes
+33 = "This is the fold: state = events applied in order."
+50 = "The command validates against the CURRENT state. The past date is only for reading."
+57 = "Append only. Nothing is edited or deleted."
+```
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -583,6 +915,44 @@ shapes: 8
 ```notes
 3 = "The same 99.9% for each service: the point is how they add up."
 12 = "The queue is one more piece that must be up."
+```
+
+```go name=saga_shapes.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func percent(p float64) string {
+	return fmt.Sprint(math.Round(p*10000)/100, "%")
+}
+
+func main() {
+	up := 0.999 // each service
+	steps := 4.0
+
+	// sync: all must answer in the same call
+	fmt.Println("sync chain: ", percent(math.Pow(up, steps)))
+
+	// async: only the entry and the queue
+	fmt.Println("async entry:", percent(up*0.9999))
+
+	// three yes/no choices
+	fmt.Println("shapes:", 2*2*2)
+}
+```
+
+```output
+sync chain:  99.6%
+async entry: 99.89%
+shapes: 8
+```
+
+```notes
+13 = "The same 99.9% for each service: the point is how they add up."
+20 = "The queue is one more piece that must be up."
 ```
 
 # Going deeper: what the interviewer digs into
@@ -659,6 +1029,73 @@ public class OptimisticAppend {
 
 ```notes
 15 = "Same idea as JPA's @Version (Jakarta Persistence API)."
+```
+
+```go name=optimistic_append.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type event struct {
+	kind   string
+	amount int
+}
+
+var errVersionConflict = errors.New("version conflict")
+
+var store = map[string][]event{}
+
+func appendAt(stream string, expected int, ev event) error {
+	if len(store[stream]) != expected {
+		return errVersionConflict
+	}
+	store[stream] = append(store[stream], ev)
+	return nil
+}
+
+func balance(evs []event) (total int) {
+	for _, e := range evs {
+		total += e.amount
+	}
+	return total
+}
+
+// the command remembers the version it read
+func pix(id string, version, bal, amount int) string {
+	if bal < amount {
+		return fmt.Sprint("refused, balance ", bal)
+	}
+	err := appendAt(id, version, event{"PixSent", -amount})
+	if errors.Is(err, errVersionConflict) {
+		evs := store[id] // reload
+		fmt.Printf("  conflict: the stream is already at v%d\n",
+			len(evs))
+		return pix(id, len(evs), balance(evs), amount)
+	}
+	return fmt.Sprintf("wrote v%d", version+1)
+}
+
+func main() {
+	appendAt("c-77", 0, event{"Opened", 0})
+	appendAt("c-77", 1, event{"Deposit", 500})
+	// both commands read v2, balance 500
+	v, b := len(store["c-77"]), balance(store["c-77"])
+	fmt.Println("1st Pix of 400:", pix("c-77", v, b, 400))
+	fmt.Println("2nd Pix of 400:", pix("c-77", v, b, 400))
+}
+```
+
+```output
+1st Pix of 400: wrote v3
+  conflict: the stream is already at v3
+2nd Pix of 400: refused, balance 100
+```
+
+```notes
+18 = "The expected version is the guard: the event only goes in if the stream has not moved."
 ```
 
 ```panel

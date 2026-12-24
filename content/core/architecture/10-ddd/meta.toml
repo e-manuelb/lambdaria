@@ -33,11 +33,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Valores.java"
 role = "example"
 lang = "java"
 command = "java Valores.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "valores.go"
+command = "go run valores.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -53,6 +62,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -65,6 +78,11 @@ role = "example"
 lang = "java"
 command = "java AgregadoAssinatura.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "agregado_assinatura.go"
+command = "go run agregado_assinatura.go"
+
 [[chapters]]
 index = 4
 
@@ -72,6 +90,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-fechamento.log"
@@ -85,6 +107,11 @@ role = "example"
 lang = "java"
 command = "java CamadaAnticorrupcao.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "camada_anticorrupcao.go"
+command = "go run camada_anticorrupcao.go"
+
 [[chapters]]
 index = 5
 
@@ -93,11 +120,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "RegraTransferencia.java"
 role = "example"
 lang = "java"
 command = "java RegraTransferencia.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "regra_transferencia.go"
+command = "go run regra_transferencia.go"
 
 [[chapters.files]]
 name = "armadilha-servico.java"
@@ -113,11 +149,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "AgregadoInteiro.java"
 role = "example"
 lang = "java"
 command = "java AgregadoInteiro.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "agregado_inteiro.go"
+command = "go run agregado_inteiro.go"
 
 [[chapters.files]]
 name = "incidente-cascade.log"
@@ -138,6 +183,11 @@ name = "NascerECarregar.java"
 role = "example"
 lang = "java"
 command = "java NascerECarregar.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "nascer_e_carregar.go"
+command = "go run nascer_e_carregar.go"
 
 [[chapters.files]]
 name = "armadilha-fabrica.java"
@@ -166,7 +216,16 @@ role = "example"
 lang = "java"
 command = "java ReservaDeEmail.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "reserva_de_email.go"
+command = "go run reserva_de_email.go"
+
 [[chapters.files]]
 name = "evento-para-fora.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "evento-para-fora.md"

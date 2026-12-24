@@ -126,6 +126,77 @@ cadastro fora do ar:
 19 = "Só os campos que o frete usa, não a tabela inteira."
 ```
 
+```go name=notificacao_vs_estado.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// o servico de cadastro, dono do dado
+type cadastro struct {
+	cidades  map[string]string
+	noAr     bool
+	chamadas int
+}
+
+func (c *cadastro) buscarPorAPI(id string) (string, error) {
+	c.chamadas++ // como um GET /clientes/{id}
+	if !c.noAr {
+		return "", errors.New("cadastro fora do ar")
+	}
+	return c.cidades[id], nil
+}
+
+type clienteAtualizado struct{ clienteID string }
+type clienteComDados struct{ clienteID, cidade string }
+
+var cad = &cadastro{cidades: map[string]string{}, noAr: true}
+var copia = map[string]string{}
+
+func porNotificacao(e clienteAtualizado) string {
+	cidade, err := cad.buscarPorAPI(e.clienteID)
+	if err != nil {
+		return "FALHOU (" + err.Error() + ")"
+	}
+	return "recalcula o frete para " + cidade
+}
+
+func porEstado(e clienteComDados) string {
+	copia[e.clienteID] = e.cidade
+	return "recalcula o frete para " +
+		copia[e.clienteID] + " (cópia local)"
+}
+
+func main() {
+	cad.cidades["c-1"] = "Recife"
+	for range 3 {
+		porNotificacao(clienteAtualizado{"c-1"})
+	}
+	fmt.Println("chamadas de volta ao cadastro:", cad.chamadas)
+
+	cad.noAr = false
+	fmt.Println("cadastro fora do ar:")
+	fmt.Println("  notificação:",
+		porNotificacao(clienteAtualizado{"c-2"}))
+	fmt.Println("  estado:",
+		porEstado(clienteComDados{"c-2", "Porto Alegre"}))
+}
+```
+
+```output
+chamadas de volta ao cadastro: 3
+cadastro fora do ar:
+  notificação: FALHOU (cadastro fora do ar)
+  estado: recalcula o frete para Porto Alegre (cópia local)
+```
+
+```notes
+16 = "Como um GET em HTTP (Hypertext Transfer Protocol): uma chamada de volta por evento, por consumidor."
+24 = "Só os campos que o frete usa, não a tabela inteira."
+```
+
 ## incidente-cadastro.log
 
 {{quiz:c1-incident-1}}
@@ -265,6 +336,118 @@ PAGO duas vezes, deduplicando:
 36 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
 ```
 
+```go name=ordem_e_idempotencia.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type evento struct{ id, pedido, tipo string }
+
+const particoes = 3
+
+// o status exigido antes de cada transicao
+var antes = map[string]string{
+	"CRIADO": "-", "PAGO": "CRIADO", "ENVIADO": "PAGO",
+}
+
+// um hash simples e estavel da chave
+func hash(s string) (h uint32) {
+	for _, b := range []byte(s) {
+		h = 31*h + uint32(b)
+	}
+	return h
+}
+
+// a particao de numero maior e lida primeiro:
+// consumidores andam em ritmos diferentes
+func ler(evs []evento, chaveDoPedido bool) []evento {
+	var partes [particoes][]evento
+	for _, e := range evs {
+		chave := e.id
+		if chaveDoPedido {
+			chave = e.pedido
+		}
+		p := hash(chave) % particoes
+		partes[p] = append(partes[p], e)
+	}
+	var consumidos []evento
+	for _, p := range slices.Backward(partes[:]) {
+		consumidos = append(consumidos, p...)
+	}
+	return consumidos
+}
+
+func aplicar(consumidos []evento, deduplica bool) string {
+	status := "-"
+	comissoes, recusados := 0, 0
+	vistos := map[string]bool{}
+	for _, e := range consumidos {
+		if deduplica && vistos[e.id] {
+			continue
+		}
+		vistos[e.id] = true
+		// repetir o status atual e aceito
+		if antes[e.tipo] != status && e.tipo != status {
+			recusados++
+			continue
+		}
+		status = e.tipo
+		if e.tipo == "PAGO" {
+			comissoes++
+		}
+	}
+	return fmt.Sprintf("status = %s, comissões = %d, recusados = %d",
+		status, comissoes, recusados)
+}
+
+func tipos(evs []evento) (saida []string) {
+	for _, e := range evs {
+		saida = append(saida, e.tipo)
+	}
+	return saida
+}
+
+func main() {
+	fluxo := []evento{
+		{"ev-1", "pedido-7", "CRIADO"},
+		{"ev-2", "pedido-7", "PAGO"},
+		{"ev-3", "pedido-7", "ENVIADO"},
+	}
+	errado := ler(fluxo, false)
+	fmt.Println("chave = id do evento:", tipos(errado))
+	fmt.Println(" ", aplicar(errado, true))
+	certo := ler(fluxo, true)
+	fmt.Println("chave = id do pedido:", tipos(certo))
+	fmt.Println(" ", aplicar(certo, true))
+
+	// rebalance: o PAGO chega de novo
+	repetidos := slices.Insert(slices.Clone(certo), 1, fluxo[1])
+	fmt.Println("PAGO duas vezes, sem deduplicar:")
+	fmt.Println(" ", aplicar(repetidos, false))
+	fmt.Println("PAGO duas vezes, deduplicando:")
+	fmt.Println(" ", aplicar(repetidos, true))
+}
+```
+
+```output
+chave = id do evento: [PAGO CRIADO ENVIADO]
+  status = CRIADO, comissões = 0, recusados = 2
+chave = id do pedido: [CRIADO PAGO ENVIADO]
+  status = ENVIADO, comissões = 1, recusados = 0
+PAGO duas vezes, sem deduplicar:
+  status = ENVIADO, comissões = 2, recusados = 0
+PAGO duas vezes, deduplicando:
+  status = ENVIADO, comissões = 1, recusados = 0
+```
+
+```notes
+30 = "A chave errada: o id do evento espalha o mesmo pedido pelas partições. Publicar sem chave dá no mesmo."
+52 = "Em produção: tabela com chave única, na mesma transação da comissão. Um map em memória some ao reiniciar."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -367,6 +550,74 @@ FORWARD + remover cupom sem padrão: recusado
 ```notes
 4 = "Simplificado: o registry real também confere tipos."
 13 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
+```
+
+```go name=compat.go
+package main
+
+import "fmt"
+
+// esquema: campo -> tem valor padrao?
+type esquema map[string]bool
+
+func le(leitor, dado esquema) bool {
+	for campo, temPadrao := range leitor {
+		if _, achou := dado[campo]; !achou && !temPadrao {
+			return false
+		}
+	}
+	return true
+}
+
+func conferir(modo string, velho, novo esquema) string {
+	var ok bool
+	switch modo {
+	case "BACKWARD": // leitor novo, dado velho
+		ok = le(novo, velho)
+	case "FORWARD": // leitor velho, dado novo
+		ok = le(velho, novo)
+	default: // FULL
+		ok = le(novo, velho) && le(velho, novo)
+	}
+	if ok {
+		return "aceito"
+	}
+	return "recusado"
+}
+
+func main() {
+	v1 := esquema{"pedidoId": false, "cupom": false}
+	comPadrao := esquema{"pedidoId": false, "cupom": false,
+		"canal": true}
+	semPadrao := esquema{"pedidoId": false, "cupom": false,
+		"canal": false}
+	semCupom := esquema{"pedidoId": false}
+
+	fmt.Println("BACKWARD + canal com padrão:",
+		conferir("BACKWARD", v1, comPadrao))
+	fmt.Println("BACKWARD + canal sem padrão:",
+		conferir("BACKWARD", v1, semPadrao))
+	aviso := ""
+	if !le(v1, semCupom) {
+		aviso = " (consumidor velho quebra)"
+	}
+	fmt.Println("BACKWARD + remover cupom:",
+		conferir("BACKWARD", v1, semCupom)+aviso)
+	fmt.Println("FORWARD + remover cupom sem padrão:",
+		conferir("FORWARD", v1, semCupom))
+}
+```
+
+```output
+BACKWARD + canal com padrão: aceito
+BACKWARD + canal sem padrão: recusado
+BACKWARD + remover cupom: aceito (consumidor velho quebra)
+FORWARD + remover cupom sem padrão: recusado
+```
+
+```notes
+6 = "Simplificado: o registry real também confere tipos."
+17 = "Rode no CI (Continuous Integration), com `auto.register.schemas: false` na aplicação: incompatível quebra o build."
 ```
 
 ## incidente-cupom.log
@@ -498,6 +749,97 @@ incluir o CRM, quem muda:
 56 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
 ```
 
+```go name=onboarding.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+var foraDoAr = map[string]bool{"antifraude": true}
+
+// coreografia: servico -> evento que assina
+var assina = map[string]string{
+	"antifraude":  "ClienteCadastrado",
+	"contas":      "ClienteAprovado",
+	"boas-vindas": "ContaAberta",
+}
+var filas = map[string][]string{}
+var errosVistos = 0
+
+func publicar(evento, corr string) {
+	// o broker aceita: quem publica nao ve erro
+	for servico, esperado := range assina {
+		if esperado == evento && foraDoAr[servico] {
+			filas[servico] = append(filas[servico], evento+" "+corr)
+		}
+	}
+}
+
+// orquestracao: o fluxo escrito num lugar so
+var passos = []string{"antifraude", "contas", "boas-vindas"}
+
+func orquestrar(cliente string) string {
+	for _, p := range passos {
+		if foraDoAr[p] {
+			return cliente + " parado em " + p +
+				": timeout 30 s, retry 1/3"
+		}
+	}
+	return cliente + " concluído"
+}
+
+func mudaram[V any](a, d map[string]V) (s []string) {
+	for _, k := range slices.Sorted(maps.Keys(d)) {
+		if fmt.Sprint(d[k]) != fmt.Sprint(a[k]) {
+			s = append(s, k)
+		}
+	}
+	return s
+}
+
+func main() {
+	publicar("ClienteCadastrado", "onb-123")
+	fmt.Println("coreografia:")
+	fmt.Println("  erros vistos:", errosVistos)
+	fmt.Println("  onde está o 123? ninguém sabe")
+	fmt.Println("  fila:", filas)
+	fmt.Println("orquestração:")
+	fmt.Println(" ", orquestrar("123"))
+
+	coreo := maps.Clone(assina)
+	coreo["crm"] = "ClienteAprovado"
+	orq := map[string][]string{"orquestrador": passos}
+	orq2 := map[string][]string{
+		"orquestrador": {"antifraude", "crm", "contas", "boas-vindas"},
+		"crm":          {"CriarLead"},
+	}
+	fmt.Println("entrando o CRM, quem muda:")
+	fmt.Println("  coreografia:", mudaram(assina, coreo))
+	fmt.Println("  orquestração:", mudaram(orq, orq2))
+}
+```
+
+```output
+coreografia:
+  erros vistos: 0
+  onde está o 123? ninguém sabe
+  fila: map[antifraude:[ClienteCadastrado onb-123]]
+orquestração:
+  123 parado em antifraude: timeout 30 s, retry 1/3
+entrando o CRM, quem muda:
+  coreografia: [crm]
+  orquestração: [crm orquestrador]
+```
+
+```notes
+52 = "O id de correlação vai em todo evento: é o que deixa o trace cruzar o broker."
+54 = "Ninguém recebe erro: a mensagem só espera. O sinal é o lag do consumidor, se houver alerta."
+61 = "CRM (Customer Relationship Management): o passo novo cria o lead quando o cliente é aprovado."
+```
+
 ## ticket-onboarding.txt
 
 {{quiz:c4-incident-1}}
@@ -583,6 +925,55 @@ um só escritor:
 ```notes
 19 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
 28 = "Um dono numera 2 e depois 3: toda cópia termina igual."
+```
+
+```go name=um_so_escritor.go
+package main
+
+import "fmt"
+
+type precoMudou struct{ versao, centavos int }
+
+func ultimo(eventos ...precoMudou) int {
+	versao, centavos := 0, 0
+	for _, e := range eventos {
+		if e.versao > versao {
+			versao = e.versao
+			centavos = e.centavos
+		}
+	}
+	return centavos
+}
+
+func main() {
+	// dois escritores, cada um com o seu contador
+	catalogo := precoMudou{2, 900}
+	promo := precoMudou{2, 700}
+	fmt.Println("dois escritores:")
+	fmt.Println("  busca:   ", ultimo(catalogo, promo))
+	fmt.Println("  carrinho:", ultimo(promo, catalogo))
+
+	// um escritor: a promo manda um comando para ele
+	primeiro := precoMudou{2, 900}
+	segundo := precoMudou{3, 700}
+	fmt.Println("um só escritor:")
+	fmt.Println("  busca:   ", ultimo(primeiro, segundo))
+	fmt.Println("  carrinho:", ultimo(segundo, primeiro))
+}
+```
+
+```output
+dois escritores:
+  busca:    900
+  carrinho: 700
+um só escritor:
+  busca:    700
+  carrinho: 700
+```
+
+```notes
+21 = "As duas dizem versão 2, então cada cópia fica com a que chegou antes."
+28 = "Um dono numera 2 e depois 3: todas as cópias terminam iguais."
 ```
 
 ## armadilha-comando.java

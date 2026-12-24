@@ -43,6 +43,20 @@ Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hi
 6 = "Como o relay busca o pendente é assunto da Entrega garantida."
 ```
 
+```go name=ideia.md
+# Sem borracha para dois livros
+O cartório recusou depois que o banco liberou o financiamento: o banco faz um lançamento novo, não apaga o antigo.
+`db.BeginTx` abre uma transação **ACID** (Atomicity, Consistency, Isolation, Durability) numa conexão, presa ao `*sql.Tx` até o `Commit` ou o `Rollback`, com um banco só.
+Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto), mensagem no Kafka e e-mail ficam fora: o rollback não os desfaz.
+**Escrita dupla** (gravar e publicar) erra dos dois jeitos: antes do commit, espalha evento falso; depois, perde o evento se o processo cair no meio.
+**Outbox**: o evento vai para uma tabela no mesmo commit do dado, e um relay publica depois, pelo menos uma vez.
+```
+
+```notes
+5 = "O `Commit` pode falhar no fim, por conflito de serialização, conexão perdida ou constraint adiada: confira o erro."
+6 = "Como o relay busca o pendente é assunto da Entrega garantida."
+```
+
 ```panel
 kind = "table"
 title = "Onde publicar o evento"
@@ -122,6 +136,64 @@ C broker: [PedidoFechado 42] | banco: [Pedido 42]
 32 = "Mesmo commit: os dois ou nenhum."
 ```
 
+```go name=escrita_dupla.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+var banco, outbox, broker []string
+
+// a transacao: no fim, COMMIT ou ROLLBACK
+func tx(commitOK bool, fn func()) {
+	b := slices.Clone(banco)
+	o := slices.Clone(outbox)
+	fn()
+	if !commitOK { // o commit falhou
+		banco = b
+		outbox = o
+	}
+}
+
+func main() {
+	// A: publica antes do commit
+	tx(false, func() {
+		banco = append(banco, "Pedido 42")
+		broker = append(broker, "PedidoFechado 42")
+	})
+	fmt.Println("A broker:", broker, "| banco:", banco)
+
+	broker = nil
+	// B: evento na outbox, mesma transacao
+	tx(false, func() {
+		banco = append(banco, "Pedido 42")
+		outbox = append(outbox, "PedidoFechado 42")
+	})
+	fmt.Println("B outbox:", outbox, "| banco:", banco)
+
+	// C: o commit passa; o relay publica depois
+	tx(true, func() {
+		banco = append(banco, "Pedido 42")
+		outbox = append(outbox, "PedidoFechado 42")
+	})
+	broker = append(broker, outbox...) // relay
+	outbox = nil
+	fmt.Println("C broker:", broker, "| banco:", banco)
+}
+```
+
+```output
+A broker: [PedidoFechado 42] | banco: []
+B outbox: [] | banco: []
+C broker: [PedidoFechado 42] | banco: [Pedido 42]
+```
+
+```notes
+25 = "Publicou antes do commit: o mundo já soube, e o rollback não alcança o broker."
+```
+
 # 2PC: atômico, mas trava
 
 - No 2PC, o coordenador pede prepare. Quem vota SIM grava, segura os locks e não decide mais sozinho.
@@ -137,6 +209,15 @@ Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém s
 Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
 Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
 Em Java, o XA vem pela **JTA** (Jakarta Transactions API, API de Transações Jakarta). E a disponibilidade de todos fica amarrada à do coordenador.
+```
+
+```go name=ideia.md
+# Todos dizem sim, depois alguém decide
+Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém sabe se casou.
+**2PC** (two-phase commit, confirmação em duas fases). Fase 1: o coordenador pede **prepare**. Quem vota SIM grava, segura os locks e não decide mais sozinho.
+Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
+Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
+Em Go, o `database/sql` não tem API de XA nem de duas fases: o `PREPARE TRANSACTION` vai por sua conta. E a disponibilidade de todos fica presa à do coordenador.
 ```
 
 ```panel
@@ -253,6 +334,103 @@ Coordenador volta, lê o log e termina a fase 2: COMMIT
 59 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
 ```
 
+```go name=dois_pc_bloqueado.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type participante struct {
+	nome        string
+	lockDaLinha chan struct{} // cabe um dono so
+	estado      string
+}
+
+func novoParticipante(nome string) *participante {
+	return &participante{nome, make(chan struct{}, 1), "ATIVO"}
+}
+
+func (p *participante) preparar() bool { // fase 1
+	p.lockDaLinha <- struct{}{}
+	p.estado = "PREPARADO"
+	diz(p.nome + ": PREPARADO, vota SIM e segura o lock da linha")
+	return true
+}
+
+func (p *participante) decidir(commit bool) { // fase 2
+	p.estado = "DESFEITO"
+	if commit {
+		p.estado = "CONFIRMADO"
+	}
+	<-p.lockDaLinha
+	diz(p.nome + ": " + p.estado + ", lock liberado")
+}
+
+func diz(s string) { fmt.Println("  " + s) }
+
+// outra transacao quer a mesma linha
+func outraTenta(p *participante) {
+	select {
+	case p.lockDaLinha <- struct{}{}:
+		diz("outra transação em " + p.nome + ": conseguiu o lock")
+		<-p.lockDaLinha
+	case <-time.After(300 * time.Millisecond):
+		diz("outra transação em " + p.nome + ": esperou 300 ms" +
+			" e desistiu (linha travada, estado " + p.estado + ")")
+	}
+}
+
+func main() {
+	estoque := novoParticipante("estoque-db")
+	pagto := novoParticipante("pagamentos-db")
+	var logDuravel []string
+	fmt.Println("Fase 1 (prepare):")
+	simEstoque := estoque.preparar()
+	simPagto := pagto.preparar()
+	decisao := "ABORT"
+	if simEstoque && simPagto {
+		decisao = "COMMIT"
+	}
+	logDuravel = append(logDuravel, decisao)
+	diz(fmt.Sprint("coordenador grava a decisão no log: ",
+		logDuravel))
+	fmt.Println("Coordenador CAI antes de mandar a fase 2.")
+	outraTenta(estoque)
+	outraTenta(pagto)
+	diz("os participantes não podem desfazer sozinhos:" +
+		" o coordenador pode ter decidido COMMIT")
+	d := logDuravel[0]
+	fmt.Println("Coordenador volta, lê o log" +
+		" e termina a fase 2: " + d)
+	estoque.decidir(d == "COMMIT")
+	pagto.decidir(d == "COMMIT")
+	outraTenta(estoque)
+}
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARADO, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARADO, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: [COMMIT]
+Coordenador CAI antes de mandar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  os participantes não podem desfazer sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: CONFIRMADO, lock liberado
+  pagamentos-db: CONFIRMADO, lock liberado
+  outra transação em estoque-db: conseguiu o lock
+```
+
+```notes
+10 = "Faz o papel do lock de linha do banco, segurado até a fase 2."
+42 = "Outro pedido da mesma camiseta desiste. Na vida real, é timeout para o cliente."
+59 = "Gravado antes de enviar: ao voltar, o coordenador relê e termina."
+```
+
 ```panel
 kind = "list"
 title = "No PostgreSQL"
@@ -353,6 +531,59 @@ desfaz: cancela o pedido
 26 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
 ```
 
+```go name=saga.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type etapa struct{ faz, desfaz string }
+
+func main() {
+	etapas := []etapa{
+		{"cria pedido PENDENTE", "cancela o pedido"},
+		{"reserva 2 unidades", "libera a reserva"},
+		{"cobra R$ 180,00", "estorna R$ 180,00"},
+		{"agenda a entrega", "cancela a coleta"},
+	}
+	var feitas []etapa
+	falhou := false
+	for _, e := range etapas {
+		if strings.HasPrefix(e.faz, "agenda") {
+			fmt.Println("FALHOU: endereço sem transportadora")
+			falhou = true
+			break
+		}
+		fmt.Println("ok:", e.faz)
+		feitas = append(feitas, e)
+	}
+	if !falhou {
+		return
+	}
+	// da ultima feita para a primeira
+	for _, e := range slices.Backward(feitas) {
+		fmt.Println("desfaz:", e.desfaz)
+	}
+}
+```
+
+```output
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
+```
+
+```notes
+33 = "Percorre o slice do fim para o começo: a última etapa feita é a primeira desfeita."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -411,6 +642,19 @@ Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, 
 
 ```notes
 5 = "Para só auditar, uma tabela de histórico (ou o Hibernate Envers, que versiona as entidades) basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
+```
+
+```go name=ideia.md
+# O extrato, não o saldo
+O extrato guarda cada depósito, Pix e estorno. O saldo é a conta feita em cima.
+**Event sourcing**: guarda os eventos (PixEnviado, PixEstornado), imutáveis, e só acrescenta.
+O estado é o **fold** dos eventos: aplicados em ordem. "Como estava no dia 4" sai relendo até o dia 4.
+Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, snapshots e consultas difíceis.
+**CQRS** (Command Query Responsibility Segregation, Separação de Responsabilidade entre Comando e Consulta): o lado que valida comandos fica separado do lado de leitura, feito de projeções e eventualmente consistente.
+```
+
+```notes
+5 = "Para só auditar, uma tabela de histórico basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
 ```
 
 ```panel
@@ -517,6 +761,94 @@ em 2026-10-04: 380.00
 59 = "Só acrescenta. Nada se edita nem se apaga."
 ```
 
+```go name=event_sourcing_conta.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// dinheiro em centavos, nunca float
+type evento struct {
+	tipo, conta string
+	data        time.Time
+	centavos    int64
+}
+
+type conta struct{ saldo int64 }
+
+func (c conta) aplicar(e evento) conta {
+	switch e.tipo {
+	case "Depositado", "PixEstornado":
+		c.saldo += e.centavos
+	case "PixEnviado":
+		c.saldo -= e.centavos
+	}
+	return c
+}
+
+var eventStore []evento
+
+func carregar(id string, ate time.Time) conta {
+	var c conta
+	for _, e := range eventStore {
+		if e.conta == id && !e.data.After(ate) {
+			c = c.aplicar(e)
+		}
+	}
+	return c
+}
+
+var sempre = dia(9999, 12, 31)
+
+func dia(a int, m time.Month, d int) time.Time {
+	return time.Date(a, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func brl(c int64) string {
+	return fmt.Sprintf("%d.%02d", c/100, c%100)
+}
+
+func enviarPix(id string, data time.Time, centavos int64) {
+	c := carregar(id, sempre)
+	if c.saldo < centavos {
+		fmt.Println("recusado: Pix de", brl(centavos),
+			"com saldo", brl(c.saldo))
+		return
+	}
+	eventStore = append(eventStore,
+		evento{"PixEnviado", id, data, centavos})
+}
+
+func main() {
+	d1 := dia(2026, 10, 1)
+	eventStore = append(eventStore,
+		evento{"ContaAberta", "c-77", d1, 0},
+		evento{"Depositado", "c-77", d1, 500_00})
+	enviarPix("c-77", d1.AddDate(0, 0, 2), 120_00)
+	enviarPix("c-77", d1.AddDate(0, 0, 4), 900_00)
+	eventStore = append(eventStore,
+		evento{"PixEstornado", "c-77", d1.AddDate(0, 0, 5), 120_00})
+	fmt.Println("saldo atual:", brl(carregar("c-77", sempre).saldo))
+	dia4 := d1.AddDate(0, 0, 3)
+	fmt.Println("em "+dia4.Format(time.DateOnly)+":",
+		brl(carregar("c-77", dia4).saldo))
+}
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+33 = "Este é o fold: estado = eventos aplicados em ordem."
+50 = "O comando valida no estado ATUAL. A data passada é só para leitura."
+57 = "Só se acrescenta. Nada é editado nem apagado."
+```
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -583,6 +915,44 @@ formas: 8
 ```notes
 3 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
 12 = "A fila é mais uma peça que precisa estar de pé."
+```
+
+```go name=formas_da_saga.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func porcento(p float64) string {
+	return fmt.Sprint(math.Round(p*10000)/100, "%")
+}
+
+func main() {
+	noAr := 0.999 // cada servico
+	passos := 4.0
+
+	// sincrono: todos respondem na mesma chamada
+	fmt.Println("cadeia síncrona:   ", porcento(math.Pow(noAr, passos)))
+
+	// assincrono: so a entrada e a fila
+	fmt.Println("entrada assíncrona:", porcento(noAr*0.9999))
+
+	// tres escolhas de dois lados
+	fmt.Println("formas:", 2*2*2)
+}
+```
+
+```output
+cadeia síncrona:    99.6%
+entrada assíncrona: 99.89%
+formas: 8
+```
+
+```notes
+13 = "O mesmo 99,9% para cada serviço: o que importa é como eles se somam."
+20 = "A fila é mais uma peça que precisa estar no ar."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -659,6 +1029,73 @@ public class AppendOtimista {
 
 ```notes
 15 = "Mesma ideia do @Version do JPA (Jakarta Persistence API, API de Persistência Jakarta)."
+```
+
+```go name=append_otimista.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type evento struct {
+	tipo  string
+	valor int
+}
+
+var errConflitoDeVersao = errors.New("conflito de versao")
+
+var store = map[string][]evento{}
+
+func gravarEm(stream string, esperada int, ev evento) error {
+	if len(store[stream]) != esperada {
+		return errConflitoDeVersao
+	}
+	store[stream] = append(store[stream], ev)
+	return nil
+}
+
+func saldo(evs []evento) (total int) {
+	for _, e := range evs {
+		total += e.valor
+	}
+	return total
+}
+
+// o comando lembra a versao que leu
+func pix(id string, versao, sal, valor int) string {
+	if sal < valor {
+		return fmt.Sprint("recusado, saldo ", sal)
+	}
+	err := gravarEm(id, versao, evento{"PixEnviado", -valor})
+	if errors.Is(err, errConflitoDeVersao) {
+		evs := store[id] // recarrega
+		fmt.Printf("  conflito: o stream já está na v%d\n",
+			len(evs))
+		return pix(id, len(evs), saldo(evs), valor)
+	}
+	return fmt.Sprintf("gravou a v%d", versao+1)
+}
+
+func main() {
+	gravarEm("c-77", 0, evento{"Aberta", 0})
+	gravarEm("c-77", 1, evento{"Deposito", 500})
+	// os dois comandos leram v2, saldo 500
+	v, s := len(store["c-77"]), saldo(store["c-77"])
+	fmt.Println("1º Pix de 400:", pix("c-77", v, s, 400))
+	fmt.Println("2º Pix de 400:", pix("c-77", v, s, 400))
+}
+```
+
+```output
+1º Pix de 400: gravou a v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+18 = "A versão esperada é a guarda: o evento só entra se o stream não andou."
 ```
 
 ```panel
