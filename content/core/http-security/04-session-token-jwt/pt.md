@@ -298,6 +298,106 @@ GET    A  200 ana
 65 = "Nada para apagar: o cap. 3 resolve isso."
 ```
 
+```typescript name=sessao-em-tres-instancias.ts
+import { createHmac, timingSafeEqual }
+  from "node:crypto";
+
+type Inst = { nome: string; mem: Map<string, string> };
+type Estrategia = {
+  login(i: Inst, usuario: string): string;
+  quemE(i: Inst, cred: string): string | undefined;
+  logout(i: Inst, cred: string): void;
+};
+
+// em memória: só a réplica do login conhece
+const emMemoria: Estrategia = {
+  login(i, usuario) {
+    i.mem.set("sid=s1", usuario);
+    return "sid=s1";
+  },
+  quemE: (i, cred) => i.mem.get(cred),
+  logout: (i, cred) => void i.mem.delete(cred),
+};
+
+// o que um store de sessão no Redis faz
+const redis = new Map<string, string>();
+const compartilhada: Estrategia = {
+  login(_i, usuario) {
+    redis.set("sid=r1", usuario);
+    return "sid=r1";
+  },
+  quemE: (_i, cred) => redis.get(cred),
+  logout: (_i, cred) => void redis.delete(cred),
+};
+
+// token: ninguém guarda, todos têm a chave
+const assinar = (usuario: string) =>
+  createHmac("sha256", "chave")
+    .update(usuario).digest("base64url");
+const tokenAssinado: Estrategia = {
+  login: (_i, u) => `${u}.${assinar(u)}`,
+  quemE(_i, cred) {
+    const [u = "", mac = ""] = cred.split(".");
+    const veio = Buffer.from(mac);
+    const certa = Buffer.from(assinar(u));
+    return veio.length === certa.length
+      && timingSafeEqual(veio, certa) ? u : undefined;
+  },
+  logout() {},
+};
+
+function rodar(titulo: string, e: Estrategia): void {
+  const pool = ["A", "B", "C"].map((nome): Inst =>
+    ({ nome, mem: new Map() }));
+  const ordem = [0, 1, 2, 1, 0]; // o balanceador
+  console.log(`== ${titulo}`);
+  const cred = e.login(pool[0]!, "ana");
+  console.log(`login  A  ${cred.slice(0, 12)}`); // corte
+  for (let k = 1; k < 5; k++) {
+    const i = pool[ordem[k]!]!;
+    if (k === 3) {
+      e.logout(i, cred);
+      console.log(`logout ${i.nome}`);
+      continue;
+    }
+    const u = e.quemE(i, cred);
+    console.log(`GET    ${i.nome}  `
+      + (u ? `200 ${u}` : "401"));
+  }
+}
+
+rodar("memória", emMemoria);
+rodar("Redis", compartilhada);
+rodar("token", tokenAssinado);
+```
+
+```output
+== memória
+login  A  sid=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  sid=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.a1ZdDfhN
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+11 = "Sessão guardada na memória do processo mora só naquela réplica. Reiniciou a réplica, a sessão some junto."
+34 = "Um HMAC com chave de brinquedo, só para caber; o cap. 2 monta o JWT de verdade."
+45 = "Nada para apagar: o cap. 3 resolve isso."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -472,6 +572,55 @@ virou admin: false
 26 = "Conferir é refazer a assinatura com a mesma chave: quem confere sabe assinar. No **RS256** (RSA with SHA-256, RSA com SHA-256), a privada assina e a pública confere."
 29 = "Compara em tempo constante: não vaza quantos bytes bateram."
 44 = "O atacante troca o payload e mantém a assinatura antiga: não tem a chave."
+```
+
+```typescript name=jwt.ts
+import { createHmac, timingSafeEqual }
+  from "node:crypto";
+
+// 256 bits
+const CHAVE = "segredo-de-exemplo-com-32-bytes!";
+
+const b64 = (json: object): string =>
+  Buffer.from(JSON.stringify(json))
+    .toString("base64url");
+
+const hmac = (dados: string): string =>
+  createHmac("sha256", CHAVE).update(dados)
+    .digest("base64url");
+
+function confere(jwt: string): boolean {
+  const i = jwt.lastIndexOf(".");
+  const certa = Buffer.from(hmac(jwt.slice(0, i)));
+  const veio = Buffer.from(jwt.slice(i + 1));
+  return certa.length === veio.length
+    && timingSafeEqual(certa, veio);
+}
+
+const h = b64({ alg: "HS256" });
+const p = b64({ sub: "ana", papel: "cliente" });
+const jwt = `${h}.${p}.${hmac(`${h}.${p}`)}`;
+for (const parte of jwt.split("."))
+  console.log(parte);
+console.log(`original: ${confere(jwt)}`);
+
+const admin = b64({ sub: "ana", papel: "admin" });
+console.log(`virou admin: `
+  + `${confere(jwt.replace(p, admin))}`);
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJwYXBlbCI6ImNsaWVudGUifQ
+3gmuNgtaypk4nSqEaQZj8QQ_0jIoeFOfLS0TMaI7TBA
+original: true
+virou admin: false
+```
+
+```notes
+17 = "Conferir é refazer a assinatura com a mesma chave: quem confere sabe assinar. No **RS256** (RSA with SHA-256, RSA com SHA-256), a privada assina e a pública confere."
+20 = "Compara em tempo constante: não vaza quantos bytes bateram."
+30 = "O atacante troca o payload e mantém a assinatura antiga: não tem a chave."
 ```
 
 ## armadilha.java
@@ -658,6 +807,59 @@ negado: sessão revogada
 ```notes
 26 = "Vazou o banco, não vazam refresh tokens: só o hash fica guardado, como senha."
 42 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com dois pedidos juntos, só um leva."
+```
+
+```typescript name=refresh-rotacao.ts
+import { createHash, randomBytes } from "node:crypto";
+
+type Reg = { familia: string; usado: boolean };
+const banco = new Map<string, Reg>();
+const revogadas = new Set<string>();
+
+const sha256 = (s: string): string =>
+  createHash("sha256").update(s).digest("hex");
+
+function emitir(familia: string): string {
+  // 256 bits aleatórios
+  const refresh = randomBytes(32).toString("hex");
+  banco.set(sha256(refresh), { familia, usado: false });
+  return refresh;
+}
+
+function renovar(refresh: string): string {
+  const hash = sha256(refresh);
+  const r = banco.get(hash)!;
+  if (revogadas.has(r.familia)) {
+    console.log("negado: sessão revogada");
+    return "";
+  }
+  if (r.usado) {
+    revogadas.add(r.familia);
+    console.log("reuso: família revogada");
+    return "";
+  }
+  banco.set(hash, { ...r, usado: true });
+  console.log("renovado: refresh novo");
+  return emitir(r.familia);
+}
+
+const r1 = emitir("familia-1");
+console.log("login: emite r1");
+const r2 = renovar(r1); // o usuário
+renovar(r1); // atacante, com a cópia
+renovar(r2); // o usuário, de novo
+```
+
+```output
+login: emite r1
+renovado: refresh novo
+reuso: família revogada
+negado: sessão revogada
+```
+
+```notes
+13 = "Vazou o banco, não vazam refresh tokens: só o hash fica guardado, como senha."
+29 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com dois pedidos juntos, só um leva."
 ```
 
 # Cookie, header e o navegador

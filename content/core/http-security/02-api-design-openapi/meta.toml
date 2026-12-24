@@ -32,6 +32,11 @@ track = "go"
 name = "paginas.go"
 command = "go run paginas.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "paginas.ts"
+command = "node paginas.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -64,6 +69,11 @@ track = "go"
 name = "cobranca_nao_encontrada.go"
 command = "go run cobranca_nao_encontrada.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cobranca-nao-encontrada.ts"
+command = "node cobranca-nao-encontrada.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -89,6 +99,12 @@ deps = ["com.fasterxml.jackson.core:jackson-databind:2.19.2", "com.fasterxml.jac
 track = "go"
 name = "enum_novo.go"
 command = "go run enum_novo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "enum-novo.ts"
+command = "node enum-novo.ts"
+deps = ["zod"]
 
 [[chapters.files]]
 name = "incidente-estornada.log"
@@ -147,3 +163,8 @@ deps = ["org.springframework.data:spring-data-commons:3.3.11", "org.springframew
 track = "go"
 name = "janela.go"
 command = "go run janela.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "janela.ts"
+command = "node janela.ts"

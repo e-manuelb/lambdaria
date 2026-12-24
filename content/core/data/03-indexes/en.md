@@ -270,6 +270,74 @@ Index Scan: 3 + 1 = 4 pages
 42 = "In each page, binary search picks the right child: one page read per level."
 ```
 
+```typescript name=index-search.ts
+const ROWS = 81; // per page
+const KEYS = 366; // per page
+
+type Page = { keys: number[]; children: Page[] | null };
+
+// bottom up: leaves, then internal nodes
+function build(sorted: number[]): Page {
+  let level: Page[] = [];
+  for (let i = 0; i < sorted.length; i += KEYS)
+    level.push(
+      { keys: sorted.slice(i, i + KEYS), children: null });
+  while (level.length > 1) {
+    const above: Page[] = [];
+    for (let i = 0; i < level.length; i += KEYS) {
+      const g = level.slice(i, i + KEYS);
+      above.push(
+        { keys: g.map((p) => p.keys[0]), children: g });
+    }
+    level = above;
+  }
+  return level[0];
+}
+
+// position of the largest key <= k
+function position(keys: number[], k: number): number {
+  let low = 0;
+  let high = keys.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (keys[mid] <= k) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
+}
+
+function pagesToFind(p: Page, k: number): number {
+  let reads = 0;
+  while (true) {
+    reads++;
+    const pos = position(p.keys, k);
+    if (p.children === null)
+      return p.keys[pos] === k ? reads : -1;
+    p = p.children[Math.max(pos, 0)];
+  }
+}
+
+const n = 1_000_000;
+const ids = Array.from({ length: n }, (_, i) => i + 1);
+const pages = Math.ceil(n / ROWS);
+const f = (v: number) => v.toLocaleString("en-US");
+console.log(`Table: ${f(n)} rows in ${f(pages)} pages`);
+const h = pagesToFind(build(ids), 500_000);
+console.log(`B-tree: ${h} levels`);
+console.log(`Index Scan: ${h} + 1 = ${h + 1} pages`);
+```
+
+```output
+Table: 1,000,000 rows in 12,346 pages
+B-tree: 3 levels
+Index Scan: 3 + 1 = 4 pages
+```
+
+```notes
+2 = "Measured on `orders_pkey`: 1 million keys in ~2,745 pages."
+40 = "In each page, binary search picks the right child: one page read per level."
+```
+
 ```panel
 kind = "table"
 title = "The height grows as a log of base ~366"
@@ -472,6 +540,68 @@ Seq Scan: 1235 pages, 100000 rows read
 ```notes
 29 = "Descend and read a contiguous stretch: that's what an Index Scan does."
 34 = "Without the 1st column, there's no stretch: it reads everything."
+```
+
+```typescript name=composite-index.ts
+const M = 1_000_000; // room for the id
+const n = 100_000;
+
+const custHour: number[] = []; // B-tree
+const hourCust: number[] = [];
+for (let id = 0; id < n; id++) {
+  const cust = id % 1000;
+  const hour = id % 24;
+  custHour.push((cust * 100 + hour) * M + id);
+  hourCust.push((hour * 10_000 + cust) * M + id);
+}
+custHour.sort((x, y) => x - y);
+hourCust.sort((x, y) => x - y);
+
+// first position with key >= k, without scanning
+function firstAt(keys: number[], k: number): number {
+  let low = 0;
+  let high = keys.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (keys[mid] < k) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+const stretch = (keys: number[], from: number, to: number) =>
+  keys.slice(firstAt(keys, from), firstAt(keys, to));
+
+console.log(`Seq Scan: ${Math.ceil(n / 81)} pages, `
+  + `${n} rows read`);
+// (customer_id, hour) WHERE customer_id = 42
+const a = stretch(custHour, 4200 * M, 4300 * M);
+console.log(`(customer, hour) customer=42: `
+  + `${a.length} entries read`);
+// (customer_id, hour) WHERE hour = 10:
+// the 10s are scattered, reads everything
+let reads = 0;
+let found = 0;
+for (const k of custHour) {
+  reads++;
+  if (Math.floor(k / M) % 100 === 10) found++;
+}
+console.log(`(customer, hour) hour=10: `
+  + `${reads} read, ${found} found`);
+// (hour, customer_id) WHERE hour = 10
+const c = stretch(hourCust, 100_000 * M, 110_000 * M);
+console.log(`(hour, customer) hour=10: ${c.length} read`);
+```
+
+```output
+Seq Scan: 1235 pages, 100000 rows read
+(customer, hour) customer=42: 100 entries read
+(customer, hour) hour=10: 100000 read, 4167 found
+(hour, customer) hour=10: 4167 read
+```
+
+```notes
+32 = "Descend and read a contiguous stretch: that's what an Index Scan does."
+39 = "Without the 1st column, there's no stretch: it reads everything."
 ```
 
 ## incidente-relatorio.log

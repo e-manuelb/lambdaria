@@ -37,6 +37,11 @@ track = "go"
 name = "wal_atomicidade.go"
 command = "go run wal_atomicidade.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "wal-atomicidade.ts"
+command = "node wal-atomicidade.ts"
+
 [[chapters.files]]
 name = "incidente-autocommit.log"
 role = "incident"
@@ -66,6 +71,11 @@ command = "python3 dois_depositos.py"
 track = "go"
 name = "dois_depositos.go"
 command = "go run dois_depositos.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dois-depositos.ts"
+command = "node dois-depositos.ts"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -102,6 +112,11 @@ command = "python3 saques.py"
 track = "go"
 name = "saques.go"
 command = "go run saques.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "saques.ts"
+command = "node saques.ts"
 
 [[chapters]]
 index = 4
@@ -164,6 +179,26 @@ role = "trap"
 lang = "go"
 slot = "c4-trap-3"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-bonus.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c4-trap-4"
+
 [[chapters]]
 index = 5
 extra = true
@@ -189,6 +224,11 @@ command = "python3 retentativa.py"
 track = "go"
 name = "retentativa.go"
 command = "go run retentativa.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "retentativa.ts"
+command = "node retentativa.ts"
 
 [[chapters.files]]
 name = "banco-segurado.md"
