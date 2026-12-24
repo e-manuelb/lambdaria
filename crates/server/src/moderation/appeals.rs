@@ -84,7 +84,10 @@ pub(crate) async fn appeal(
 /// those of an active sanction, and those decided in the last
 /// [`DECIDED_DAYS`] days. The second kind is how a player reads "lifted",
 /// when the sanction itself is no longer shown.
-pub(crate) async fn own(pool: &PgPool, account: i64) -> Result<Vec<OwnAppeal>, sqlx::Error> {
+pub(crate) async fn own(
+    db: impl PgExecutor<'_>,
+    account: i64,
+) -> Result<Vec<OwnAppeal>, sqlx::Error> {
     // Only constants are put into the text; the values are bound.
     let sql = format!(
         "SELECT id, kind, floor(extract(epoch FROM appealed_at))::bigint, appeal_outcome
@@ -96,7 +99,7 @@ pub(crate) async fn own(pool: &PgPool, account: i64) -> Result<Vec<OwnAppeal>, s
     let rows: Vec<(i64, String, i64, Option<String>)> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(account)
         .bind(DECIDED_DAYS)
-        .fetch_all(pool)
+        .fetch_all(db)
         .await?;
     Ok(rows
         .into_iter()
@@ -322,7 +325,10 @@ pub(crate) async fn own_reports(
 
 /// How many reports of that list have an answer the reporter has not seen.
 /// Those of a deleted account count too, as a dismissed one does.
-pub(crate) async fn reports_news(pool: &PgPool, account: i64) -> Result<u32, sqlx::Error> {
+pub(crate) async fn reports_news(
+    db: impl PgExecutor<'_>,
+    account: i64,
+) -> Result<u32, sqlx::Error> {
     let sql = format!(
         "SELECT count(*) FROM ({}) AS own WHERE outcome <> 'open' AND outcome_seen_at IS NULL",
         own_reports_sql()
@@ -331,7 +337,7 @@ pub(crate) async fn reports_news(pool: &PgPool, account: i64) -> Result<u32, sql
         .bind(account)
         .bind(DISMISSED_REPORT.as_secs_f64())
         .bind(MAX_OWN_REPORTS as i64)
-        .fetch_one(pool)
+        .fetch_one(db)
         .await?;
     // Never more than the list has.
     Ok(u32::try_from(news).unwrap_or(0))

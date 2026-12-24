@@ -12,9 +12,10 @@ use lambdaria_server::auth::session::SESSION_TTL;
 use lambdaria_server::retention::{self, LIMIT, Outcome, Rule};
 use lambdaria_shared::protocol::Lang;
 use sqlx::PgPool;
+use sqlx::postgres::PgTransaction;
 
 use crate::support::chat::account;
-use crate::support::moderation::{purge, report};
+use crate::support::moderation::{marks, purge, report};
 
 /// The last day kept and the first day gone, a minute from the period.
 const DAY_30: [&str; 2] = ["29 days 23 hours 59 minutes", "30 days 1 minute"];
@@ -329,6 +330,15 @@ async fn first_run_and_two_at_once(pool: PgPool) {
     assert_eq!(ids(&pool, "SELECT id FROM messages").await, [0; 0]);
 }
 
+/// Locks the row `id` with `sql`, as somebody else's work would, until the
+/// transaction it returns is rolled back.
+async fn lock_row(pool: &PgPool, sql: &'static str, id: i64) -> PgTransaction<'static> {
+    let mut other = pool.begin().await.unwrap();
+    let locked = sqlx::query(sql).bind(id).execute(&mut *other).await;
+    assert_eq!(locked.unwrap().rows_affected(), 1);
+    other
+}
+
 /// One old row that somebody else has locked: the others go without waiting
 /// for it, and it goes on a later run. A job that waited would reach the
 /// limit of its rule, and `purge` fails then.
@@ -346,17 +356,56 @@ async fn locked_row_is_left_for_the_next_run(pool: PgPool) {
     .unwrap();
     let messages = "SELECT id FROM messages ORDER BY id";
     // The first in the job's order, so every other row comes after it.
-    let mut other = pool.begin().await.unwrap();
-    sqlx::query("SELECT id FROM messages WHERE id = $1 FOR UPDATE")
-        .bind(made[0])
-        .execute(&mut *other)
-        .await
-        .unwrap();
+    let lock = "SELECT id FROM messages WHERE id = $1 FOR UPDATE";
+    let other = lock_row(&pool, lock, made[0]).await;
     assert_eq!(purge(&pool, Rule::ChatMessages).await, 2);
     assert_eq!(ids(&pool, messages).await, [made[0]]);
     other.rollback().await.unwrap();
     assert_eq!(purge(&pool, Rule::ChatMessages).await, 1);
     assert_eq!(ids(&pool, messages).await, [0; 0]);
+}
+
+/// The same for the reports, whose rule has a query of its own.
+#[sqlx::test]
+async fn locked_report_is_left_for_the_next_run(pool: PgPool) {
+    let people = two(&pool).await;
+    let first = closed(&pool, people, "dismissed", DAY_30[1]).await;
+    for _ in 0..2 {
+        closed(&pool, people, "dismissed", DAY_30[1]).await;
+    }
+    let lock = "SELECT id FROM reports WHERE id = $1 FOR UPDATE";
+    let other = lock_row(&pool, lock, first).await;
+    assert_eq!(purge(&pool, Rule::Reports).await, 2);
+    assert_eq!(ids(&pool, REPORTS).await, [first]);
+    other.rollback().await.unwrap();
+    assert_eq!(purge(&pool, Rule::Reports).await, 1);
+    assert_eq!(ids(&pool, REPORTS).await, [0; 0]);
+}
+
+/// And for the ban marks, which are erased while their sanctions stay.
+#[sqlx::test]
+async fn locked_ban_mark_is_left_for_the_next_run(pool: PgPool) {
+    let (_, ana) = two(&pool).await;
+    let mut all = Vec::new();
+    for _ in 0..3 {
+        let id = ban(&pool, ana, None).await;
+        run(&pool, ENDED, id, "1 second").await;
+        all.push(id);
+    }
+    let mark = [1_u8];
+    sqlx::query("UPDATE sanctions SET ban_mark = $1")
+        .bind(&mark[..])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let lock = "SELECT id FROM sanctions WHERE id = $1 FOR UPDATE";
+    let other = lock_row(&pool, lock, all[0]).await;
+    assert_eq!(purge(&pool, Rule::BanMarks).await, 2);
+    assert_eq!(marks(&pool).await, [(all[0], mark.to_vec())]);
+    other.rollback().await.unwrap();
+    assert_eq!(purge(&pool, Rule::BanMarks).await, 1);
+    assert_eq!(marks(&pool).await, []);
+    assert_eq!(ids(&pool, SANCTIONS).await, all);
 }
 
 /// The outcomes of the rules that did not finish.

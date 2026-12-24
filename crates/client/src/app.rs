@@ -1204,7 +1204,7 @@ pub fn App() -> impl IntoView {
             // (ADR 027); otherwise it is about your last chat line.
             ServerMsg::ChatRefused { reason } => {
                 let mut failed = None;
-                safety.update(|s| failed = s.on_refused());
+                safety.update(|s| failed = s.on_refused(*reason));
                 match failed {
                     Some(failed) => toast.update(|t| t.show(failed)),
                     None => gate.update(|g| g.on_refused(*reason, unix_now())),
