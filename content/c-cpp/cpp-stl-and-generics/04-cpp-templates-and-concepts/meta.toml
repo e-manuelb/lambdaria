@@ -1,0 +1,113 @@
+id = "cpp-templates-and-concepts"
+order = 4
+techniques = ["cpp-constrain-template-parameters-with-a-concept", "cpp-constexpr-for-tables-known-at-compile-time", "cpp-templates-for-algorithms-virtual-for-runtime-choice"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#c68642"
+hair = "#1c1c1c"
+shirt = "#8d3b3b"
+pants = "#24303f"
+hat = "#d9a441"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-algorithms-and-ranges"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "etiquetas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-algorithms-and-ranges"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contador_por_tipo.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_build.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "incidente_plugins.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-algorithms-and-ranges"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "areas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_nota.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_compilacao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-algorithms-and-ranges"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tabela_de_quadrados.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_partida.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-algorithms-and-ranges"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lista_de_presenca.cpp"
+role = "example"
+lang = "cpp"
