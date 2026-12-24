@@ -1,0 +1,124 @@
+id = "php-warnings-and-error-handlers"
+order = 2
+techniques = ["php-warnings-as-exceptions", "php-no-silence-operator", "php-display-errors-off", "php-global-exception-handler"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0ac82"
+hair = "#6b6b73"
+shirt = "#7a3b3b"
+pants = "#23303f"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-exceptions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "missing.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "list.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-invoice.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "quiet.php"
+role = "example"
+lang = "php"
+command = "php -d display_errors=0 quiet.php"
+
+[[chapters.files]]
+name = "mute.php"
+role = "example"
+lang = "php"
+command = "php -d error_reporting=0 mute.php"
+
+[[chapters.files]]
+name = "incident-page.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "handler.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "lastnet.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "silence.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "lastwords.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "load.php"
+role = "trap"
+lang = "php"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incident-worker.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "old.php"
+role = "example"
+lang = "php"
