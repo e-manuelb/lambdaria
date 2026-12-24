@@ -440,6 +440,8 @@ fn is_npm_cache(path: &str, env: &serde_json::Map<String, Value>) -> bool {
         .map(|segment| {
             variable(segment)
                 .and_then(|name| text(env.get(name)?))
+                // The path already has its own `/` after the variable.
+                .map(|value| value.trim_end_matches('/').to_string())
                 .unwrap_or_else(|| segment.to_string())
         })
         .collect();
@@ -459,9 +461,9 @@ fn is_npm_cache(path: &str, env: &serde_json::Map<String, Value>) -> bool {
 
 /// The word that ends the heredoc a line opens, as in `cat <<EOF`.
 ///
-/// Limits: only the first heredoc of a line is seen, and a `<<` inside quotes
-/// or arithmetic is taken for one, which at worst hides a later install and so
-/// fails the check instead of passing it.
+/// Limits: only the first heredoc of a line is seen, so the body of a second
+/// one is read as commands. A `<<` inside quotes or arithmetic is taken for a
+/// heredoc, which hides the lines after it.
 fn heredoc_end(line: &str) -> Option<&str> {
     let (_, after) = line.split_once("<<")?;
     // `<<<` is a here-string, which has no body: its third `<` stops here.
@@ -478,10 +480,20 @@ fn heredoc_end(line: &str) -> Option<&str> {
 /// Whether one line of a script starts by installing the locked packages:
 /// `npm ci` or a bare `npm install`, possibly after `cd <folder> &&`.
 ///
-/// This is no shell parser: an install written any other way does not count,
-/// which fails the check instead of passing it. An `||` after the install is
-/// not looked at.
+/// Limits: this is no shell parser, and it can err both ways. A script is read
+/// line by line, so an install counts even where it never runs: inside
+/// `if false; then ... fi`, in a function nobody calls, as a line of a
+/// multi-line `echo "..."`, or in the body of the second heredoc of
+/// `cat <<A <<B`. An indented copy of the end word also ends a heredoc early.
+/// An install written another way, such as `(npm ci)`, does not count. What
+/// follows an `||` is not looked at, so `npm ci || true` counts.
 fn is_npm_install(line: &str) -> bool {
+    // The shell needs no spaces around these, so they are added here to make
+    // each one a word of its own. `||` becomes two `|`.
+    let line = line
+        .replace(';', " ; ")
+        .replace('|', " | ")
+        .replace("&&", " && ");
     let mut words = line.split_whitespace().peekable();
     if words.next_if_eq(&"cd").is_some() {
         words.next();
@@ -493,7 +505,10 @@ fn is_npm_install(line: &str) -> bool {
         return false;
     }
     // Book ch. 13 (iterators): `take_while` stops where the command ends.
-    let mut arguments = words.take_while(|word| !["&&", "||", ";", "|", "#"].contains(word));
+    let mut arguments = words
+        .take_while(|word| !["&&", ";", "|", "#"].contains(word))
+        // The shell removes the quotes before npm sees the argument.
+        .map(|word| word.trim_matches(['"', '\'']));
     let mut plain = Vec::new();
     while let Some(argument) = arguments.next() {
         match argument {
@@ -713,6 +728,8 @@ fn an_npm_cache_path_given_through_env_is_caught() {
         ("$DIR", ["{}", "{}", cache]),
         ("${DIR}/_cacache", [cache, "{}", "{}"]),
         ("${{ env.DIR }}/.npm", ["{DIR: /home/runner}", "{}", "{}"]),
+        ("${{ env.DIR }}/_cacache", ["{DIR: ~/.npm/}", "{}", "{}"]),
+        ("${{ env.H }}/.npm", ["{H: /home/runner/}", "{}", "{}"]),
     ] {
         assert_eq!(caught_saving(path, envs), ["build"], "{path}");
     }
@@ -750,6 +767,11 @@ fn an_npm_ci_that_does_not_install_does_not_count() {
         "run: |\n  cat << EOF\n  npm ci\n  EOF",
         "run: |\n  cat <<\\END\n  npm ci\n  END",
         "run: |\n  cat > x <<-'END_1'\n  EOF\n  npm ci\n  END_1",
+        "run: |\n  cat <<\"EOF\"\n  npm ci\n  EOF",
+        "run: npm ci --dry-run; echo",
+        "run: npm ci --dry-run&& echo",
+        "run: npm ci \"--dry-run\"",
+        "run: npm ci '--dry-run'",
     ] {
         assert_eq!(caught_after(install), ["build"], "{install}");
     }
@@ -767,6 +789,12 @@ fn an_npm_ci_that_runs_counts() {
         "run: |\n  grep x <<< word\n  npm ci",
         "run: |\n  cat <<END_1\n  text\n  END_1\n  npm ci",
         "run: |\n  # see <<EOF\n  npm ci",
+        "run: |\n  if true; then\n    # see <<EOF\n    npm ci\n  fi",
+        "run: |\n  cat <<-EOF\n  text\n    EOF\n  npm ci",
+        "run: npm ci ; echo --dry-run",
+        "run: npm ci; echo --dry-run",
+        "run: npm ci | tee log --dry-run",
+        "run: npm ci|tee log --dry-run",
     ] {
         assert_eq!(caught_after(install), Vec::<String>::new(), "{install}");
     }
@@ -785,6 +813,7 @@ fn other_ways_to_install_count() {
         "npm install --prefix x",
         "npm install && npm run build",
         "npm install # the locked packages",
+        "npm install || true",
     ] {
         let step = format!("run: |\n  {install}");
         assert_eq!(caught_after(&step), Vec::<String>::new(), "{install}");
@@ -797,6 +826,8 @@ fn other_commands_are_not_installs() {
         "cd x && ls",
         "cd x || npm ci",
         "echo npm ci",
+        "pnpm ci",
+        "yarn install",
         "echo 'a && npm ci'",
         "cd x # && npm ci",
         "npm --prefix ci test",
