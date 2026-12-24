@@ -886,6 +886,7 @@ fn question_reports_json() {
                     question: "c1-q1".to_string(),
                     variant: Some("rust".to_string()),
                     lang: Lang::En,
+                    open: 2,
                     reports: vec![report, bare.clone()],
                 },
                 QuestionGroup {
@@ -893,6 +894,7 @@ fn question_reports_json() {
                     question: "p2-1".to_string(),
                     variant: None,
                     lang: Lang::Pt,
+                    open: 3,
                     reports: vec![QuestionReportView {
                         place: QuestionPlace::Boss,
                         ..bare
@@ -908,6 +910,7 @@ fn question_reports_json() {
                     "question": "c1-q1",
                     "variant": "rust",
                     "lang": "en",
+                    "open": 2,
                     "reports": [
                         {
                             "id": 7,
@@ -930,6 +933,7 @@ fn question_reports_json() {
                     "source": "lag-wraith",
                     "question": "p2-1",
                     "lang": "pt",
+                    "open": 3,
                     "reports": [{
                         "id": 9,
                         "place": "boss",

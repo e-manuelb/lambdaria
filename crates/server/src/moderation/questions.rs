@@ -12,12 +12,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 
-use lambdaria_shared::content::{Lang, QuestionId, Track};
+use lambdaria_shared::content::{QuestionId, Track};
 use lambdaria_shared::moderation::{
     QUESTION_REPORTS_PAGE, QuestionCategory, QuestionGroup, QuestionPlace, QuestionReportView,
     QuestionReports,
 };
-use lambdaria_shared::protocol::MAX_JUDGED_QUESTIONS;
+use lambdaria_shared::protocol::{Lang, MAX_JUDGED_QUESTIONS};
 use lambdaria_shared::report::ReportDetails;
 use sqlx::PgPool;
 use sqlx::postgres::PgTransaction;
@@ -213,6 +213,8 @@ struct Row {
     details: Option<String>,
     reported_at: i64,
     same_version: bool,
+    /// How many open reports are about the same text, this one included.
+    in_group: i64,
 }
 
 /// The oldest [`QUESTION_REPORTS_PAGE`] open reports, grouped by question.
@@ -221,11 +223,13 @@ pub(super) async fn open(
     tx: &mut PgTransaction<'_>,
     quiz_digest: Option<&str>,
 ) -> Result<QuestionReports, sqlx::Error> {
-    // One more than the page, to know whether there are more.
+    // One more than the page, to know whether there are more. `count(*) OVER`
+    // is worked out before `LIMIT` cuts the rows, so it counts them all.
     let mut rows: Vec<Row> = sqlx::query_as(
         "SELECT id, place, source, question, variant, lang, category, details,
                 extract(epoch FROM created_at)::bigint AS reported_at,
-                quiz_digest IS NOT DISTINCT FROM $1 AS same_version
+                quiz_digest IS NOT DISTINCT FROM $1 AS same_version,
+                count(*) OVER (PARTITION BY source, question, variant, lang) AS in_group
          FROM question_reports
          WHERE closed_at IS NULL
          ORDER BY id
@@ -254,7 +258,7 @@ fn grouped(rows: Vec<Row>) -> Vec<QuestionGroup> {
         let (Some(place), Some(category), Some(lang)) = (
             QuestionPlace::from_id(&row.place),
             QuestionCategory::from_id(&row.category),
-            Lang::ALL.into_iter().find(|lang| lang.code() == row.lang),
+            Lang::from_tag(&row.lang),
         ) else {
             continue;
         };
@@ -271,6 +275,7 @@ fn grouped(rows: Vec<Row>) -> Vec<QuestionGroup> {
                 question: key.question,
                 variant: (!key.variant.is_empty()).then_some(key.variant),
                 lang,
+                open: u32::try_from(row.in_group).unwrap_or(u32::MAX),
                 reports: Vec::new(),
             });
             groups.len() - 1
@@ -287,9 +292,11 @@ fn grouped(rows: Vec<Row>) -> Vec<QuestionGroup> {
     groups
 }
 
-/// Closes the report `id` and every open one of its group, whoever sent
-/// them, and says how many. A report sent after this one read the group
-/// stays open: nobody has read it.
+/// Closes the report `id` and every other report of its group that is open
+/// when this reads the group, whoever sent them, and says how many. That
+/// includes reports the moderator has not read: those that came after they
+/// loaded the list, and those beyond its [`QUESTION_REPORTS_PAGE`]. Only a
+/// report sent after this read the group stays open.
 ///
 /// [`ModError::NotFound`] when there is no such report, and
 /// [`ModError::AlreadyClosed`] when it was closed before, also by a request
@@ -329,6 +336,8 @@ pub(super) async fn close(tx: &mut PgTransaction<'_>, id: i64) -> Result<u64, Mo
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::content::Lang as ContentLang;
+
     use super::*;
 
     fn judged(place: QuestionPlace, question: &str, quiz_digest: &str) -> JudgedQuestion {
@@ -338,7 +347,7 @@ mod tests {
                 source: "round-trip-time".to_string(),
                 question: QuestionId::new(question).unwrap(),
                 variant: None,
-                lang: Lang::Pt,
+                lang: ContentLang::Pt,
             },
             quiz_digest: quiz_digest.to_string(),
         }
@@ -415,6 +424,7 @@ mod tests {
             details: None,
             reported_at: id,
             same_version: true,
+            in_group: 3,
         };
         let groups = grouped(vec![
             row(1, "c1-q1", "", "pt"),
@@ -435,6 +445,7 @@ mod tests {
             .map(|group| group.reports.iter().map(|report| report.id).collect())
             .collect();
         assert_eq!(ids, [vec![1, 5], vec![2], vec![3], vec![4]]);
+        assert_eq!(groups[0].open, 3);
         assert_eq!(groups[0].variant, None);
         assert_eq!(groups[2].variant.as_deref(), Some("rust"));
     }

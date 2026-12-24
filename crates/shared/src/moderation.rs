@@ -993,6 +993,9 @@ pub struct QuestionGroup {
     pub variant: Option<String>,
     /// The language of the text shown.
     pub lang: Lang,
+    /// How many open reports the question has, in this variant and language.
+    /// More than `reports` holds when the page cut the group.
+    pub open: u32,
     /// Oldest first, never empty.
     pub reports: Vec<QuestionReportView>,
 }

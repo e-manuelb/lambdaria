@@ -9,6 +9,7 @@ use lambdaria_shared::moderation::{
     QUESTION_REPORTS_PAGE, QuestionCategory, QuestionPlace, QuestionReports,
 };
 
+use crate::support::capture::capture_errors;
 use crate::support::locks::waits_with;
 use crate::support::study::catalog;
 
@@ -191,29 +192,61 @@ async fn closing_one_report_closes_its_group(pool: PgPool) {
 #[sqlx::test]
 async fn two_closings_at_once_are_one(pool: PgPool) {
     let c = cast(&pool).await;
-    let first = sent(&pool, &c.ana, "c1-q1").await;
-    let second = sent(&pool, &c.bia, "c1-q1").await;
-    let mut held = pool.begin().await.unwrap();
-    sqlx::query("SELECT 1 FROM question_reports WHERE id = $1 FOR UPDATE")
-        .bind(first)
-        .execute(&mut *held)
-        .await
-        .unwrap();
-    let start = |id: i64, who: &Who| {
+    let start = |id: i64, who: &Who| -> Running {
         let (app, cookie) = (c.app.clone(), who.cookie.clone());
         tokio::spawn(async move { call(&app, "POST", &close_uri(id), Some(&cookie), "").await })
     };
-    let one = start(first, &c.moderator);
-    let other = start(second, &c.other);
-    assert!(waits_with(&pool, 2, &[&one, &other]).await, "both wait");
-    // Sent while they wait: neither has read it, so it stays open.
-    let later = sent(&pool, &c.owner, "c1-q1").await;
-    held.rollback().await.unwrap();
+    let mut tries = 0;
+    // Each request gives up after 2 seconds of waiting, so on a slow machine
+    // one may be over before the two meet. Then they do it again, with a new
+    // question. Nothing else is a reason to: the log of the try must say it.
+    loop {
+        tries += 1;
+        assert!(tries <= 10, "the two never meet");
+        let (_listening, log) = capture_errors();
+        let question = format!("c1-q{tries}");
+        let first = sent(&pool, &c.ana, &question).await;
+        let second = sent(&pool, &c.bia, &question).await;
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM question_reports WHERE id = $1 FOR UPDATE")
+            .bind(first)
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        let one = start(first, &c.moderator);
+        let other = start(second, &c.other);
+        let met = waits_with(&pool, 2, &[&one, &other]).await;
+        // Sent after both read the group, so it stays open.
+        let later = sent(&pool, &c.owner, &question).await;
+        held.rollback().await.unwrap();
 
-    let mut answers = [one.await.unwrap(), other.await.unwrap()];
-    answers.sort_by_key(|(status, _)| *status);
-    assert_eq!(answers, [DONE, refused(409, "already_closed")]);
-    assert_eq!(listed(&c.app, &c.moderator).await, [vec![later]]);
+        let mut answers = [finish(one).await, finish(other).await];
+        let failed = answers.iter().filter(|a| **a == FAILED).count();
+        assert_eq!(log.out_of_time(), failed, "{}", log.text());
+        if failed == 0 {
+            assert!(met, "{answers:?}");
+            answers.sort_by_key(|(status, _)| *status);
+            assert_eq!(answers, [DONE, refused(409, "already_closed")]);
+            let left = listed(&c.app, &c.moderator).await;
+            assert_eq!(left.last(), Some(&vec![later]));
+            break;
+        }
+    }
+}
+
+/// `n` reports by `who`, each of another question.
+async fn fill(pool: &PgPool, who: &Who, n: usize) {
+    sqlx::query(
+        "INSERT INTO question_reports
+             (account_id, place, source, question, variant, lang, quiz_digest, category)
+         SELECT $1, 'chapter', 'dns', 'c1-q' || n, '', 'pt', 'd', 'typo'
+         FROM generate_series(1, $2) AS n",
+    )
+    .bind(who.id)
+    .bind(i32::try_from(n).unwrap())
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 /// The list is one bounded read, and says when there is more.
@@ -221,21 +254,39 @@ async fn two_closings_at_once_are_one(pool: PgPool) {
 async fn the_list_is_bounded(pool: PgPool) {
     let c = cast(&pool).await;
     let page = QUESTION_REPORTS_PAGE;
-    sqlx::query(
-        "INSERT INTO question_reports
-             (account_id, place, source, question, variant, lang, quiz_digest, category)
-         SELECT $1, 'chapter', 'dns', 'c1-q' || n, '', 'pt', 'd', 'typo'
-         FROM generate_series(1, $2) AS n",
-    )
-    .bind(c.ana.id)
-    .bind(i32::try_from(page).unwrap())
-    .execute(&pool)
-    .await
-    .unwrap();
+    fill(&pool, &c.ana, page).await;
     let list: QuestionReports = read(&c.app, QUESTIONS, &c.moderator).await;
     assert_eq!((list.groups.len(), list.more), (page, false));
     sent(&pool, &c.bia, "c2-q1").await;
     let list: QuestionReports = read(&c.app, QUESTIONS, &c.moderator).await;
     assert_eq!((list.groups.len(), list.more), (page, true));
     assert_eq!(list.groups[0].question, "c1-q1");
+}
+
+/// The last group of the page is cut: its count is of all its open reports,
+/// also those not listed, and closing closes them all.
+#[sqlx::test]
+async fn a_cut_group_has_the_true_count(pool: PgPool) {
+    let c = cast(&pool).await;
+    fill(&pool, &c.ana, QUESTION_REPORTS_PAGE - 1).await;
+    let shown = sent(&pool, &c.ana, "c2-q1").await;
+    sent(&pool, &c.bia, "c2-q1").await;
+    sent(&pool, &c.other, "c2-q1").await;
+    // Of another text, and closed: neither counts.
+    sent_as(&pool, &c.owner, "c2-q1", "", "en").await;
+    let closed = sent(&pool, &c.moderator, "c2-q1").await;
+    let close_it = "UPDATE question_reports SET closed_at = now() WHERE id = $1";
+    run(&pool, close_it, closed).await;
+
+    let list: QuestionReports = read(&c.app, QUESTIONS, &c.moderator).await;
+    assert!(list.more);
+    assert_eq!(list.groups[0].open, 1);
+    let cut = list.groups.last().unwrap();
+    let ids: Vec<i64> = cut.reports.iter().map(|report| report.id).collect();
+    assert_eq!((ids, cut.open), (vec![shown], 3));
+
+    assert_eq!(close(&c.app, &c.moderator, shown).await, DONE);
+    let list: QuestionReports = read(&c.app, QUESTIONS, &c.moderator).await;
+    let last = list.groups.last().unwrap();
+    assert_eq!((last.lang, last.open, list.more), (Lang::En, 1, false));
 }
