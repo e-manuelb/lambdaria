@@ -15,6 +15,7 @@ dress = true
 
 [[chapters]]
 index = 1
+prerequisites = ["algo-recursion#2"]
 
 [[chapters.files]]
 name = "ideia.md"
@@ -46,6 +47,11 @@ command = "go run vendedor.go"
 track = "js-ts"
 name = "vendedor.ts"
 command = "node vendedor.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "vendedor.kt"
+command = "kotlinc vendedor.kt -include-runtime -d vendedor.jar && java -jar vendedor.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -93,6 +99,11 @@ track = "js-ts"
 name = "dijkstra.ts"
 command = "node dijkstra.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "dijkstra.kt"
+command = "kotlinc dijkstra.kt -include-runtime -d dijkstra.jar && java -jar dijkstra.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -133,6 +144,11 @@ track = "js-ts"
 name = "kahn.ts"
 command = "node kahn.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "kahn.kt"
+command = "kotlinc kahn.kt -include-runtime -d kahn.jar && java -jar kahn.jar"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -168,6 +184,11 @@ command = "go run ciclo.go"
 track = "js-ts"
 name = "ciclo.ts"
 command = "node ciclo.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ciclo.kt"
+command = "kotlinc ciclo.kt -include-runtime -d ciclo.jar && java -jar ciclo.jar"
 
 [[chapters.files]]
 name = "incidente-subida.log"

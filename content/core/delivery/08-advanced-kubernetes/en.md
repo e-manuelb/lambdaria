@@ -125,6 +125,48 @@ limits(4, 50, 0)  # never below 4
 17 = "maxUnavailable 0 costs extra pods, but never loses capacity."
 ```
 
+```go name=rollout.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+// maxSurge rounds up;
+// maxUnavailable rounds down
+func limits(replicas, surgePct, unavailPct int) {
+	surge := int(math.Ceil(
+		float64(replicas*surgePct) / 100))
+	unavail := int(math.Floor(
+		float64(replicas*unavailPct) / 100))
+	fmt.Printf(
+		"%2d replicas (%d%%/%d%%): up to %2d pods,"+
+			" at least %2d ready\n",
+		replicas, surgePct, unavailPct,
+		replicas+surge, replicas-unavail)
+}
+
+func main() {
+	limits(4, 25, 25)  // the default
+	limits(10, 25, 25) // 2.5 becomes 3 and 2
+	limits(3, 25, 25)  // 0.75 becomes 1 and 0
+	limits(4, 50, 0)   // never below 4
+}
+```
+
+```output
+ 4 replicas (25%/25%): up to  5 pods, at least  3 ready
+10 replicas (25%/25%): up to 13 pods, at least  8 ready
+ 3 replicas (25%/25%): up to  4 pods, at least  3 ready
+ 4 replicas (50%/0%): up to  6 pods, at least  4 ready
+```
+
+```notes
+25 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
+26 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -326,6 +368,53 @@ import 4 s, 1 thr. 4000 ms -> 4000 ms (limit 1.0)
 17 = "One thread only throttles with a limit below 1 CPU."
 ```
 
+```go name=cpu_quota.go
+package main
+
+import "fmt"
+
+const period = 100.0 // ms
+
+// clock of a job of cpuMs on n threads
+func clock(cpuMs float64, n int, limit float64) float64 {
+	quota := limit * period
+	left, t := cpuMs, 0.0
+	for {
+		use := min(quota, left)
+		left -= use
+		if left <= 1e-9 {
+			return t + use/float64(n)
+		}
+		t += period // quota ran out: wait
+	}
+}
+
+func run(name string, cpuMs float64, n int, limit float64) {
+	fmt.Printf("%-18s %4.0f ms -> %4.0f ms (limit %.1f)\n",
+		name, cpuMs/float64(n), clock(cpuMs, n, limit),
+		limit)
+}
+
+func main() {
+	run("request 120 ms", 120, 1, 0.5)
+	run("200 ms, 4 threads", 200, 4, 1.0)
+	run("report 8 s, 1 CPU", 8000, 4, 1.0)
+	run("report 8 s, 4 CPU", 8000, 4, 4.0)
+}
+```
+
+```output
+request 120 ms      120 ms ->  220 ms (limit 0.5)
+200 ms, 4 threads    50 ms ->  125 ms (limit 1.0)
+report 8 s, 1 CPU  2000 ms -> 7925 ms (limit 1.0)
+report 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
+```
+
+```notes
+17 = "Quota ran out: the thread sits idle until the next period. That is what throttling is."
+29 = "4 threads burn 1 CPU's quota in 25 ms and wait 75. Go 1.25+ lowers the default `GOMAXPROCS`, but never below 2."
+```
+
 ## incidente-crashloop.log
 
 {{quiz:c3-incident-1}}
@@ -451,6 +540,53 @@ calculate(5, 0, 1500, 500)
 ```notes
 13 = "The new pods do not receive traffic yet: counting them as 0% avoids scaling twice."
 15 = "Without the 10%, metric noise would make pods go up and down all the time."
+```
+
+```go name=hpa_calc.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const tolerance = 0.1
+
+// usage and request: millicores per pod
+func calculate(ready, starting, usage, request int) {
+	const target, maxPods = 70, 10
+	current := ready + starting
+	util := 100 * float64(usage) / float64(request)
+	ratio := util / target
+	if ratio > 1 && starting > 0 {
+		ratio = util * float64(ready) / float64(current) / target
+	}
+	n := current
+	if math.Abs(ratio-1) > tolerance {
+		n = int(math.Ceil(float64(current) * ratio))
+	}
+	fmt.Printf("%d+%d pods at %3.0f%%: wants %2d, gets %2d\n",
+		ready, starting, util, n, min(n, maxPods))
+}
+
+func main() {
+	calculate(3, 0, 700, 500)
+	calculate(4, 0, 370, 250)
+	calculate(3, 3, 700, 500)
+	calculate(5, 0, 1500, 500)
+}
+```
+
+```output
+3+0 pods at 140%: wants  6, gets  6
+4+0 pods at 148%: wants  9, gets  9
+3+3 pods at 140%: wants  6, gets  6
+5+0 pods at 300%: wants 22, gets 10
+```
+
+```notes
+16 = "The new pods do not receive traffic yet: counting them as 0% avoids scaling twice."
+20 = "Without the 10%, metric noise would make pods go up and down all the time."
 ```
 
 # Going deeper: what the interviewer digs into
