@@ -979,7 +979,7 @@ D. No notice is needed then.
    set -eu
    umask 077
    cd /opt/lambdaria
-   trap 'rm -f restore.sql.gz.part.gz db-volume-copy.tmp' EXIT
+   trap 'rm -f restore.sql.gz.part.gz db-volume-copy.tmp mark-date.tmp' EXIT
    trap 'exit 1' HUP INT TERM
    [ ! -e restore.replayed ] || { echo 'STOP: block C already ran'; exit 1; }
    # A volume copy that block A of this restore listed stays under its name.
@@ -1019,16 +1019,18 @@ D. No notice is needed then.
    # It holds the time of the FIRST new volume; its file date is the last one's.
    [ -e restore.new-volume ] ||
      { date -u +'%F %T' > restore.new-volume || { rm -f restore.new-volume; exit 1; }; made=yes; }
+   # The notes under D compare the file date with the day of the dump. Renew it
+   # before the removal, so that a lost session leaves the newer one.
+   touch -r restore.new-volume mark-date.tmp
+   touch restore.new-volume
    docker volume rm lambdaria_db_data || {
      docker volume inspect lambdaria_db_data >/dev/null 2>&1 ||
        { echo 'STOP: could not remove the volume or see it: restore.new-volume stays'; exit 1; }
-     # Only the mark of this run: an older one is still true.
-     [ -z "$made" ] || rm restore.new-volume
+     # The mark of this run goes; an older one gets its date back.
+     if [ -n "$made" ]; then rm restore.new-volume; else touch -r mark-date.tmp restore.new-volume; fi
      echo 'STOP: the old volume is still there. See what uses it (docker ps -a --filter volume=lambdaria_db_data), then paste this again (rename the copy if it asks), or "Give up" if the old database works'
      exit 1
    }
-   # The notes under D compare this date with the day of the dump.
-   touch restore.new-volume
    docker compose up -d --wait db
    echo 'new volume done'
    )
