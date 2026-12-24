@@ -32,6 +32,27 @@ role = "trap"
 lang = "java"
 slot = "c1-trap-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "conta_consultas.py"
+role = "example"
+lang = "python"
+command = "python3 conta_consultas.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-2"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -52,6 +73,27 @@ name = "incidente-pagina.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "lotes.py"
+role = "example"
+lang = "python"
+command = "python3 lotes.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "incidente-pagina.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
 
 [[chapters]]
 index = 3
@@ -74,6 +116,27 @@ role = "trap"
 lang = "java"
 slot = "c3-trap-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contexto_de_persistencia.py"
+role = "example"
+lang = "python"
+command = "python3 contexto_de_persistencia.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-2"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -94,6 +157,26 @@ name = "incidente-pool.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-2"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-lazy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
+[[chapters.variants.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
 
 [[chapters]]
 index = 5
@@ -116,3 +199,24 @@ name = "IdNoHash.java"
 role = "example"
 lang = "java"
 command = "java IdNoHash.java"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "incidente-bulk.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "id_no_hash.py"
+role = "example"
+lang = "python"
+command = "python3 id_no_hash.py"
+deps = ["sqlalchemy"]

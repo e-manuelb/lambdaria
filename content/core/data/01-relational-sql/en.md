@@ -130,6 +130,72 @@ FULL: 5 rows
 27 = "The leftover enters once, with NULL on the other side."
 ```
 
+```python name=hand_join.py
+from typing import NamedTuple
+
+class Customer(NamedTuple):
+    id: int
+    name: str
+
+class Order(NamedTuple):
+    id: int
+    customer_id: int | None
+
+CUSTOMERS = [Customer(1, "Ana"), Customer(2, "Bruno"),
+             Customer(3, "Carla")]
+ORDERS = [Order(10, 1), Order(11, 1),
+          Order(12, 2), Order(13, None)]
+
+def equals(a, b):
+    if a is None or b is None:
+        return None  # unknown, as in SQL
+    return a == b
+
+def nested_loop(kind):
+    output, matched = [], set()
+    for c in CUSTOMERS:
+        found = False
+        for o in ORDERS:
+            if equals(o.customer_id, c.id):
+                output.append(f"{c.name} | {o.id}")
+                matched.add(o.id)
+                found = True
+        if not found and kind != "INNER":
+            output.append(f"{c.name} | NULL")
+    if kind == "FULL":
+        output += [f"NULL | {o.id}" for o in ORDERS
+                   if o.id not in matched]
+    return output
+
+for kind in ("INNER", "LEFT", "FULL"):
+    rows = nested_loop(kind)
+    print(f"{kind}: {len(rows)} rows")
+    for row in rows:
+        print(f"  {row}")
+```
+
+```output
+INNER: 3 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+22 = "In Python, `None == None` is `True`; in SQL, `NULL = NULL` is unknown. The function has to say so."
+```
+
 ```panel
 kind = "table"
 title = "Who shows up"
@@ -227,6 +293,51 @@ WHERE amount > 50:
 
 ```notes
 37 = "The WHERE runs after the join: for Carla, `NULL > 50` is unknown and the row drops."
+```
+
+```python name=card_join.py
+from typing import NamedTuple
+
+class Order(NamedTuple):
+    id: int
+    cust: int | None
+    amount: int
+
+CUST = {1: "Ana", 2: "Bruno", 3: "Carla"}
+ORDERS = [Order(10, 1, 120), Order(11, 1, 35),
+          Order(12, 2, 80), Order(13, None, 42)]
+
+def left_join(on):
+    for cid, name in CUST.items():
+        found = [o for o in ORDERS
+                 if o.cust == cid and on(o)]
+        for o in found or [None]:  # leftover: None
+            yield name, o
+
+def show(rows):
+    return ", ".join(
+        f"{name} | {o.id if o else 'NULL'}"
+        for name, o in rows)
+
+on_rows = left_join(lambda o: o.amount > 50)
+print(f"ON amount > 50:\n  {show(on_rows)}")
+
+# WHERE runs later: NULL > 50 is unknown
+where_rows = ((name, o)
+              for name, o in left_join(lambda o: True)
+              if o is not None and o.amount > 50)
+print(f"WHERE amount > 50:\n  {show(where_rows)}")
+```
+
+```output
+ON amount > 50:
+  Ana | 10, Bruno | 12, Carla | NULL
+WHERE amount > 50:
+  Ana | 10, Bruno | 12
+```
+
+```notes
+30 = "The WHERE runs after the join. For Carla, `o` is `None`: in Python the filter has to test it before reading `o.amount`."
 ```
 
 ## armadilha.sql
@@ -360,6 +471,45 @@ Hash join: 21,000 operations, 20,000 pairs
 10 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
 ```
 
+```python name=join_cost.py
+N_CUST, N_ORD = 1_000, 20_000
+cust_of_order = [1 + i % N_CUST for i in range(N_ORD)]
+
+# nested loop without index: each customer
+# walks all the orders
+comparisons = pairs = 0
+for c in range(1, N_CUST + 1):
+    for cust in cust_of_order:
+        comparisons += 1
+        if cust == c:
+            pairs += 1
+
+# hash join: build with the smaller,
+# probe with the larger
+table, ops, hash_pairs = set(), 0, 0
+for c in range(1, N_CUST + 1):
+    table.add(c)
+    ops += 1
+for cust in cust_of_order:
+    ops += 1
+    if cust in table:
+        hash_pairs += 1
+
+print(f"Nested loop: {comparisons:,} comparisons,"
+      f" {pairs:,} pairs")
+print(f"Hash join: {ops:,} operations,"
+      f" {hash_pairs:,} pairs")
+```
+
+```output
+Nested loop: 20,000,000 comparisons, 20,000 pairs
+Hash join: 21,000 operations, 20,000 pairs
+```
+
+```notes
+8 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -411,6 +561,37 @@ Caio  7000   3    3     2
 
 ```notes
 7 = "Without the tiebreaker id in the ORDER BY, which of the 9000s gets the 1 is arbitrary and can change between runs."
+```
+
+```python name=top_n.py
+from itertools import groupby
+from operator import itemgetter
+
+# already in order by sal desc, id
+dept = [(1, "Ana", 9000), (2, "Bia", 9000),
+        (3, "Caio", 7000)]
+
+print("name  sal  row rank dense")
+row = 0
+ties = groupby(dept, key=itemgetter(2))
+for dense, (sal, group) in enumerate(ties, 1):
+    rank = row + 1  # the same for the whole tie
+    for _, name, _ in group:
+        row += 1
+        print(f"{name:<4} {sal:>5} {row:>3}"
+              f" {rank:>4} {dense:>5}")
+```
+
+```output
+name  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+10 = "`groupby` only groups neighbors: the list has to arrive already sorted by salary."
+5 = "The id is the tiebreaker: without it in the ORDER BY, which of the 9000s gets the 1 can change between runs."
 ```
 
 ```panel
