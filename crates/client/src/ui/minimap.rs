@@ -11,6 +11,7 @@ use web_sys::{Element, HtmlElement};
 
 use crate::app::minimap_label;
 use crate::i18n::{Lang, t};
+use crate::ui::focus::shows_focus;
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Button, IconButton, Panel, TipSide};
 
@@ -119,35 +120,41 @@ const EXPAND: &str = ".mini-grow button";
 /// Gives the focus to the one button on screen that shows or hides the map.
 fn focus_shown_button(root: NodeRef<Div>) {
     // A frame later, the minimap itself may be gone.
-    if let Some(root) = root.try_get_untracked().flatten() {
-        focus_shown(&root, TOGGLES);
+    if let Some(root) = root.try_get_untracked().flatten()
+        && let Some(button) = shown(&root, TOGGLES)
+    {
+        let _ = button.focus();
     }
 }
 
 /// The whole map closed: the focus goes back to the button that opened it.
 /// The map around it may be hidden by now (a turned phone, the chat's
 /// sheet); then to the button that shows it.
+///
+/// This is for someone on the keyboard. Closed with the mouse or a finger,
+/// the button would hold the focus unseen, and the next Enter would open the
+/// map again instead of the chat.
 pub fn focus_expand() {
     let Some(root) = document().query_selector(".mini").ok().flatten() else {
         return;
     };
-    if !focus_shown(&root, EXPAND) {
-        focus_shown(&root, TOGGLES);
+    let Some(button) = shown(&root, EXPAND).or_else(|| shown(&root, TOGGLES)) else {
+        return;
+    };
+    let _ = button.focus();
+    if !shows_focus(&button) {
+        let _ = button.blur();
     }
 }
 
-/// Focuses the first element of `root` for `selector` that is on screen, and
-/// says whether there was one.
-fn focus_shown(root: &Element, selector: &str) -> bool {
-    let Ok(found) = root.query_selector_all(selector) else {
-        return false;
-    };
+/// The first element of `root` for `selector` that is on screen.
+fn shown(root: &Element, selector: &str) -> Option<HtmlElement> {
+    let found = root.query_selector_all(selector).ok()?;
     // Book ch. 13 (iterators): `find` stops at the first button with a size;
     // a hidden one has none.
-    let shown = (0..found.length())
+    (0..found.length())
         .filter_map(|i| found.item(i)?.dyn_into::<HtmlElement>().ok())
-        .find(|b| b.offset_width() > 0);
-    shown.is_some_and(|button| button.focus().is_ok())
+        .find(|b| b.offset_width() > 0)
 }
 
 #[cfg(test)]

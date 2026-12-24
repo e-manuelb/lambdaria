@@ -59,6 +59,7 @@ use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
+use crate::ui::focus::shows_focus;
 use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
@@ -433,12 +434,6 @@ fn url_without_hash() -> String {
         location.pathname().unwrap_or_default(),
         location.search().unwrap_or_default()
     )
-}
-
-/// Whether `el` has the focus and the browser shows it, as it does for
-/// someone on the keyboard.
-fn shows_focus(el: &web_sys::Element) -> bool {
-    el.matches(":focus-visible").unwrap_or(false)
 }
 
 /// Whether the focus is somewhere inside the element `selector` finds.

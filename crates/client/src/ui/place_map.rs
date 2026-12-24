@@ -18,7 +18,7 @@ use crate::render::color::Rgba;
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::topdown::minimap::Mark;
-use crate::ui::focus::wrap_focus;
+use crate::ui::focus::{hold_focus, wrap_focus};
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Panel, TitleBar};
 use crate::ui::player_card::SizeWatch;
@@ -132,6 +132,8 @@ pub fn PlaceMap(
     dialog.on_load(|el| {
         let _ = el.focus();
     });
+    // The notices stay above the veil: a click on one takes the focus out.
+    hold_focus(dialog);
     let measure = move || {
         // The browser may still call this while the dialog goes away.
         let parts = (

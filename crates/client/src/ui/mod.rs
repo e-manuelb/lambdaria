@@ -22,7 +22,7 @@ pub mod dialogue;
 pub mod dock;
 pub mod entry;
 pub mod first_login;
-mod focus;
+pub mod focus;
 pub mod hud;
 pub mod icon;
 pub mod ide;

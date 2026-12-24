@@ -324,9 +324,13 @@ dialogue to its end.
   are on this map ("You" and "Other people" always). Every tile is a square of
   whole pixels. The dots move while it is open. Tap a door and open the map
   before you get there: the map, its title and its legend change with the room.
-  Esc, the X and a tap beside the dialog close it, and "expand" has the focus
-  again. Tab and Shift+Tab stay on the X. The arrows, WASD, L and a tap on the
-  map do nothing in the world, and a key held while it opens stops the walk.
+  Esc, the X and a tap beside the dialog close it. Closed from the keyboard,
+  "expand" has the focus again, with its outline; closed with the mouse or a
+  finger, it has not, and Enter opens the chat. Tab and Shift+Tab stay on the X,
+  also after a click on the text of a notice over the map, and then Enter and
+  Space press nothing behind it. The notice's own button works with the mouse.
+  The arrows, WASD, L and a tap on the map do nothing in the world, and a key
+  held while it opens stops the walk.
   Run it on the plaza, in the study room, on the JVM island, its arena and the
   islands of two other tracks, with the keyboard and by touch, at 1000 × 800,
   390 × 844, 360 × 800, 320 × 568 and 844 × 390 (there the dialog may scroll),
