@@ -1,7 +1,8 @@
 # M9 moderation: manual test script
 
-The moderation panel (M9 Task 11): the queue of reports, one report and the
-decision. Run it on this machine with three dev users.
+The moderation panel (M9 Tasks 11 and 12): the queue of reports, one report and
+the decision, the history and the moderators. Run it on this machine with three
+dev users.
 
 ## Set up
 
@@ -79,6 +80,42 @@ FROM reports, generate_series(1, 35) ORDER BY id LIMIT 35;
   decision already written Escape stays: only "Back to the queue" and the ✕
   leave. At 360×800 and with the phone on its side, the buttons at the bottom
   stay on the screen.
+
+The rest is about the other tabs. Alice is an owner and carla a moderator,
+except where a step says otherwise. Bob has no sanction: lift what P7 gave.
+
+- [ ] **P12 The tabs.** Alice has "Queue", "History" and "Moderators"; carla
+  has the first two. The arrows, Home and End move between them and the focus
+  stays on the row of tabs. A report and a decision have no tabs. While the
+  history is open, the queue is not asked for each minute (network tab).
+- [ ] **P13 The history.** Alice reads what everyone did, with names; carla
+  only what she did, as "You". The newest is on top. With more than 30 entries,
+  "Show 30 more" adds the next ones and none shows twice.
+- [ ] **P14 Lift.** As carla, ban bob for 1 day. "Lift" shows on that line, and
+  not on others. The confirmation names bob, the ban and its end. Confirm: a
+  notice says that it was lifted, the line says when, "Lift" is gone, and bob
+  can play again.
+- [ ] **P15 Lifted meanwhile.** Ban bob again as carla. Open the confirmation
+  as alice and as carla, lift it as alice, then as carla: carla reads that it
+  is already over, and her history shows it lifted.
+- [ ] **P16 Lift without a connection.** Open the confirmation of an active
+  sanction, stop the server and press "Lift": the window stays, and says that
+  the change may have been saved. Start the server and press again.
+- [ ] **P17 Add a moderator.** As alice, type `BOB` and press "Find": the
+  confirmation names bob and nothing is stored yet ("Cancel", and the list is
+  the same). Add him: the notice has his name, and he is in the list. After he
+  reloads, his menu has "Moderation".
+- [ ] **P18 Who can't be added.** Each has its own text, under the field: no
+  login, `nobody`, `alice` (her own), `carla` (already a moderator), and a
+  banned player. The text goes when the login changes.
+- [ ] **P19 Remove a moderator.** "Remove" on bob asks once more, by name.
+  Confirm: he leaves the list, and the next thing he does in the panel says
+  that he is no longer a moderator. The history has both changes.
+- [ ] **P20 The states.** With the server stopped, "History" and "Moderators"
+  say that they could not load, with "Try again", and never that they are
+  empty. With rows on the screen, they stay and a line says they may be old.
+- [ ] **P21 A deleted account.** Delete the account of a player who has
+  entries in the history: they read "deleted account", without "Lift".
 
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at
