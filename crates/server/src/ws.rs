@@ -4628,27 +4628,44 @@ mod tests {
     }
 
     /// With the database stuck, a player who left does not stay in the room
-    /// for all the messages that wait, and nobody hears them.
+    /// until it answers, and nobody hears what was waiting.
     #[sqlx::test]
     async fn a_player_who_left_does_not_wait_for_the_database(pool: PgPool) {
+        let small = pool_to_hold(&pool);
         let rooms = strict_rooms();
-        let (_, mut client, task) = connect_player(&pool, &rooms, &many()).await;
+        let (_, mut client, task) = connect_player(&small, &rooms, &many()).await;
         let mut other = rooms.join(Lang::Pt);
-        let held = hold_table(&pool, "messages").await;
-        for text in ["one", "two", "three", "four", "five"] {
-            send_msg(&mut client, &say(text)).await;
-        }
-        until_waiting(&pool, 1).await;
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        send_msg(&mut client, &say("one")).await;
+        send_msg(&mut client, &say("two")).await;
+        assert_eq!(heard_after(&mut client, None).await, []);
         drop(client);
-        // Five messages behind a lock take 10 seconds.
-        tokio::time::timeout(Duration::from_secs(7), task)
+        // The message being stored waits far longer than this.
+        tokio::time::timeout(LIMIT, task)
             .await
             .expect("the connection ends")
             .unwrap();
-        held.rollback().await.unwrap();
+        drop(held);
         other.identify(other.id).await;
         assert_eq!(said_so_far(&mut other), [""; 0]);
-        assert_eq!(count_of(&pool, "messages").await, 0);
+        small.close().await;
+    }
+
+    /// The task that stores a message panics: that is an error like any
+    /// other, and the next message may go.
+    #[tokio::test]
+    async fn a_store_that_panics_is_an_error() {
+        let mut lines = Lines::new(1);
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        lines.storing = Some(Storing {
+            room: rooms.join(Lang::Pt).room().clone(),
+            task: tokio::spawn(async { panic!("a panic of the test") }),
+        });
+        let answer = lines.next().await;
+        assert!(matches!(answer.stored, Err(sqlx::Error::WorkerCrashed)));
+        assert_eq!(lines.len(), 0);
     }
 
     /// A newer connection of the account takes over while a message is being
