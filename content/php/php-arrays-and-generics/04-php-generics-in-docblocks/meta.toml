@@ -1,0 +1,127 @@
+id = "php-generics-in-docblocks"
+order = 4
+techniques = ["php-template-for-collections", "php-array-shape-at-boundary", "php-analyse-docblock-types"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#a9714b"
+hair = "#d8d8d8"
+shirt = "#6b6b2e"
+pants = "#2a2a33"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-type-system"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "anything.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "bare.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpstan analyse --level 8 bare.php"
+
+[[chapters.files]]
+name = "incident-checkout.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "wrong_list.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpstan analyse --level 8 wrong_list.php"
+
+[[chapters.files]]
+name = "template.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "orders.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bag.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "wrong_bag.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpstan analyse --level 8 wrong_bag.php"
+
+[[chapters.files]]
+name = "incident-profile.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "invariant.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpstan analyse --level 8 invariant.php"
+
+[[chapters.files]]
+name = "factory.php"
+role = "example"
+lang = "php"
+command = "php factory.php # dynamic-class"
+
+[[chapters.files]]
+name = "incident-mailer.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "at_runtime.php"
+role = "example"
+lang = "php"
