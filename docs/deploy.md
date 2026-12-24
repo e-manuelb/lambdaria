@@ -784,18 +784,23 @@ echo 'D done'
   and compare it with the day of the dump (the one in the `fetch` line):
   - **The dump is of a later day:** its list is good, so no `restore.no-list`.
     Run `rm /opt/lambdaria/restore.new-volume`, then paste the same block
-    again. From then on use only dumps of a later day than that one, also in
-    "Fetch the dump again": with an older one, C would delete the accounts of
-    other people. If only an older one is left, stop: a person has to decide.
+    again. From then on, in later restores too, use only dumps of a later day
+    than that one, also in "Fetch the dump again": with an older one, C would
+    delete the accounts of other people. If only an older one is left, stop: a
+    person has to decide.
   - **The same day, an earlier one, or not sure:** keep the mark. Who left
     between the dump and the new volume is not in this list, and would come
     back without a notice. Go on with point 2 of "If the old database does not
-    open", also when the game has been open on this database since. A
-    `deletions*.csv` written **before** the new volume was made (`ls -l`) is
-    still worth replaying, but only after C, and once the notice of point 3
-    is on the site: then do point 4. Before that it would be lost, or the game
-    would open without the notice. Never replay one written after the volume
-    was made: its numbers are of other accounts.
+    open", also when the game has been open on this database since.
+    A `deletions*.csv` written before the **first** new volume is still worth
+    replaying. The mark holds that time, and this prints the lists older than
+    it:
+    `cd /opt/lambdaria && t=$(cat restore.new-volume) && for f in deletions*.csv; do [ -f "$f" ] && [ "$(date -u -r "$f" +'%F %T')" \< "$t" ] && echo "$f"; done`
+    Replay only a list it prints, after C and once the notice of point 3 is on
+    the site: then do point 4. Before that it would be lost, or the game would
+    open without the notice. Never replay another: its numbers may be of other
+    accounts. If `cat restore.new-volume` shows nothing (the mark of an older
+    version of this page), replay none: a person has to decide.
 - The game was opened on the empty database of a new volume, between A and B:
   do not give up, even if somebody signed up there. Run
   `cd /opt/lambdaria && docker compose stop server backup`, then paste B.
@@ -1011,7 +1016,9 @@ D. No notice is needed then.
    # From here on "Give up" refuses: only D removes this mark. It is made
    # before the removal, so that a lost session in between leaves it.
    made=
-   [ -e restore.new-volume ] || { : > restore.new-volume; made=yes; }
+   # It holds the time of the FIRST new volume; its file date is the last one's.
+   [ -e restore.new-volume ] ||
+     { date -u +'%F %T' > restore.new-volume || { rm -f restore.new-volume; exit 1; }; made=yes; }
    docker volume rm lambdaria_db_data || {
      docker volume inspect lambdaria_db_data >/dev/null 2>&1 ||
        { echo 'STOP: could not remove the volume or see it: restore.new-volume stays'; exit 1; }
