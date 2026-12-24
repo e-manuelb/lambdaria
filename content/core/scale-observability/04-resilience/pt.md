@@ -151,6 +151,7 @@ catálogo: atendido
 
 ```panel
 kind = "list"
+track = "java"
 title = "O mesmo no Resilience4j (application.yml)"
 items = [
   "`maxConcurrentCalls: 10`: no máximo 10 chamadas ao antifraude ao mesmo tempo.",
@@ -196,6 +197,7 @@ steps = [
 
 ```panel
 kind = "table"
+track = "java"
 title = "Resilience4j: padrão × exemplo"
 caption = "Os padrões pensam em tráfego alto."
 header = ["Parâmetro", "Padrão", "Aqui"]
@@ -383,6 +385,7 @@ t=16s ok                   FECHADO
 
 ```panel
 kind = "table"
+track = "java"
 title = "O bloco retry do application.yml"
 caption = "Ordem dos aspectos: Retry por fora, CircuitBreaker por dentro."
 header = ["Chave", "Valor", "O que faz"]

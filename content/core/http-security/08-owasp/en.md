@@ -358,6 +358,7 @@ id 9999 | without: 404 | owner: 404
 
 ```panel
 kind = "list"
+track = "java"
 title = "In Spring, in three steps"
 items = [
   "`Long.valueOf(jwt.getSubject())`: the customer comes from the token",
@@ -583,6 +584,7 @@ items = [
 
 ```panel
 kind = "table"
+track = "java"
 title = "Boot 3 default and the risk when changing it"
 header = ["Property", "Default", "When changed"]
 rows = [
