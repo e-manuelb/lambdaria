@@ -53,7 +53,7 @@ desc = "Tag de métrica só com poucos valores (método, status, rota); id de pe
 
 ```notes
 3 = "Os spans formam uma árvore: o tempo de quem chama inclui o dos filhos. A causa é o span que gasta o tempo sozinho."
-6 = "Monitoramento responde o que você previu (\"a CPU passou de 80%?\"). Observabilidade responde o que não previu, cruzando os sinais."
+5 = "Monitoramento responde o que você previu (\"a CPU passou de 80%?\"). Observabilidade responde o que não previu, cruzando os sinais."
 ```
 
 ```panel
@@ -413,14 +413,14 @@ pedidos sem cabeçalho:
 
 ```typescript name=ideia.md
 # Média mente, tag demais derruba
-- **prom-client** é uma biblioteca comum de métricas no Node: **Counter** (só sobe), **Gauge** (sobe e desce), **Histogram** e **Summary**.
+- **prom-client** é uma biblioteca comum de métricas no Node (o npm a marca como substituída por `@prometheus-io/client`): **Counter** (só sobe), **Gauge** (sobe e desce), **Histogram** e **Summary**.
 - O Histogram publica uma contagem por bucket, mais a soma e o total. O Summary calcula percentis dentro do processo.
 - **Percentil não se soma**: a média dos p99 não é o p99. Publique os buckets e o servidor calcula.
 - Cada combinação de **tags** (labels, no Prometheus) é uma série. Tag boa tem poucos valores. Id vai no span ou no log.
 ```
 
 ```notes
-5 = "Painel padrão por serviço: RED, ou seja, taxa, erros e duração das requisições."
+2 = "Painel padrão por serviço: RED, ou seja, taxa, erros e duração das requisições."
 ```
 
 ```panel

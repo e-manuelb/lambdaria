@@ -53,7 +53,7 @@ desc = "A metric tag has only a few values (method, status, route); the order id
 
 ```notes
 3 = "Spans form a tree: the caller's time includes the children's. The cause is the span that spends the time on its own."
-6 = "Monitoring answers what you foresaw (\"did CPU pass 80%?\"). Observability answers what you didn't, crossing the signals."
+5 = "Monitoring answers what you foresaw (\"did CPU pass 80%?\"). Observability answers what you didn't, crossing the signals."
 ```
 
 ```panel
@@ -413,14 +413,14 @@ orders without header:
 
 ```typescript name=ideia.md
 # The average lies, too many tags bring it down
-- **prom-client** is a usual Node library for metrics: **Counter** (only goes up), **Gauge** (up and down), **Histogram** and **Summary**.
+- **prom-client** is a usual Node library for metrics (npm marks it as replaced by `@prometheus-io/client`): **Counter** (only goes up), **Gauge** (up and down), **Histogram** and **Summary**.
 - A Histogram publishes a count per bucket, plus the sum and the total count. A Summary computes percentiles inside the process.
 - **Percentiles don't add up**: the average of p99s is not the p99. Publish the buckets and let the server compute.
 - Each combination of **tags** (labels, in Prometheus) is a series. A good tag has few values. Ids go on the span or in the log.
 ```
 
 ```notes
-5 = "Standard per-service panel: RED, that is, rate, errors and duration of the requests."
+2 = "Standard per-service panel: RED, that is, rate, errors and duration of the requests."
 ```
 
 ```panel
