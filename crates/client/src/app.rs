@@ -164,8 +164,8 @@ fn open_card(guest: bool, safety: &Safety, profiles: &CardProfiles, id: PlayerId
 }
 
 /// Asks for `ask` about player `id`, shown as `name`: the message to send.
-/// Of a player who may be a guest, a block still waiting is forgotten, as
-/// the server may have ignored it (`Safety::forget_block_ask`).
+/// The server ignores a block of a guest without a word, so the block of a
+/// player who may be one is in doubt (`Safety::block_in_doubt`).
 fn ask_about(
     safety: &mut Safety,
     profiles: &CardProfiles,
@@ -174,10 +174,20 @@ fn ask_about(
     ask: Ask,
     guest: bool,
 ) -> ClientMsg {
-    if profiles.may_be_guest(id) {
-        safety.forget_block_ask(id);
+    if ask == Ask::Block && profiles.may_be_guest(id) {
+        return safety.block_in_doubt(id, name, guest);
     }
     safety.ask(id, name, ask, guest)
+}
+
+/// An answer about player `id` came. If it says that they have an account,
+/// a block in doubt is one: the notices of what waited for that.
+fn learned(safety: &mut Safety, profiles: &CardProfiles, id: PlayerId) -> Vec<Toast> {
+    if profiles.is_account(id) {
+        safety.on_account(id)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The repository a report from the open window covers: the link its card
@@ -457,6 +467,12 @@ pub fn App() -> impl IntoView {
     let pop = RwSignal::new(None::<Pop>);
     let report = RwSignal::new(None::<ReportForm>);
     let toast = RwSignal::new(Toasts::default());
+    let notify = move |toasts: Vec<Toast>| {
+        // Book ch. 13 (iterators): only the last notice stays on screen.
+        if let Some(last) = toasts.into_iter().last() {
+            toast.update(|t| t.show(last));
+        }
+    };
 
     // The profile (M2 Task 18, M4.6 Task 10): the signed-in account (`None`
     // for a guest), whether its profile is open, the profile's state, and
@@ -566,6 +582,12 @@ pub fn App() -> impl IntoView {
     // `GET /build/profile/{handle}`.
     let own_build = Memo::new(move |_| build.with(|b| b.as_ref().map(own_profile)));
     let card_build = RwSignal::new(CardProfiles::default());
+    // After each answer about a player: a block may have waited for it.
+    let tell_learned = move |id: PlayerId| {
+        let mut toasts = Vec::new();
+        safety.update(|s| toasts = card_build.with_untracked(|c| learned(s, c, id)));
+        notify(toasts);
+    };
     // Each time a card opens, an account asks for that player's profile;
     // a guest sees none (build mode is for accounts). The answer names the
     // incidents in the language of the page, so a new language asks again.
@@ -598,6 +620,7 @@ pub fn App() -> impl IntoView {
                 Ok(profile) => c.answered(n, id, profile),
                 Err(_) => c.no_answer(n, id),
             });
+            tell_learned(id);
         });
         // Nor must a slow one.
         set_timeout(
@@ -758,12 +781,6 @@ pub fn App() -> impl IntoView {
             });
         }
     });
-    let notify = move |toasts: Vec<Toast>| {
-        // Book ch. 13 (iterators): only the last notice stays on screen.
-        if let Some(last) = toasts.into_iter().last() {
-            toast.update(|t| t.show(last));
-        }
-    };
     // Book ch. 17 (async): the outline is fetched in the background, once
     // per language and version (`ContentCache`); the catalog shows
     // "Loading…" until it comes.
@@ -1072,6 +1089,19 @@ pub fn App() -> impl IntoView {
                 let mut toasts = Vec::new();
                 safety.update(|s| toasts = s.on_hidden(ids));
                 notify(toasts);
+                // A block the list cannot tell from a mute, of a player
+                // whose profile did not come: the server is asked again.
+                for id in safety.try_update(Safety::to_look_up).unwrap_or_default() {
+                    let n = card_build.with_untracked(CardProfiles::latest);
+                    spawn_local(async move {
+                        let base = api::api_base(SERVER_URL);
+                        let asked = lang.get_untracked();
+                        if let Ok(profile) = api::get_build_profile(&base, id.0, asked).await {
+                            card_build.update(|c| c.answered_beside(n, id, profile.is_some()));
+                            tell_learned(id);
+                        }
+                    });
+                }
             }
             // The card of a player who left closes.
             ServerMsg::Left { id } => {
@@ -1831,6 +1861,9 @@ pub fn App() -> impl IntoView {
         // While the card is still what it was.
         let repo =
             safety.with_untracked(|s| card_build.with_untracked(|c| reported_link(&open, s, c)));
+        if let Pop::Menu(line) = &open {
+            card_build.update(|c| c.wrote(line.id));
+        }
         pop.set(None);
         let (id, name, quote) = match open {
             Pop::Card(picked) => (picked.id, picked.name, None),
@@ -3028,36 +3061,167 @@ mod tests {
         assert!(!card.waiting && card.actions.contains(&Action::Report));
     }
 
-    /// The request failed, so Block was offered; the server ignored it, as
-    /// the player is a guest. Muting them then says only that, and the card
-    /// keeps its way back. For an account both asks count.
-    #[test]
-    fn a_block_the_server_ignored_is_not_told_with_a_later_mute() {
-        let toasts = |profiles: &CardProfiles| {
-            let mut safety = Safety::default();
-            for ask in [Ask::Block, Ask::Mute] {
-                ask_about(&mut safety, profiles, ENZO, "Enzo", ask, false);
+    /// What the server keeps about Enzo and lists after each ask, for the
+    /// test below. It ignores a block of a guest without a word.
+    #[derive(Debug, Clone, Default)]
+    struct Judge {
+        account: bool,
+        muted: bool,
+        blocked: bool,
+        lists: Vec<Vec<PlayerId>>,
+    }
+
+    impl Judge {
+        fn take(&mut self, msg: &ClientMsg) {
+            match msg {
+                ClientMsg::Mute { .. } => self.muted = true,
+                ClientMsg::Unmute { .. } => self.muted = false,
+                ClientMsg::Block { .. } | ClientMsg::Unblock { .. } if !self.account => return,
+                ClientMsg::Block { .. } => self.blocked = true,
+                ClientMsg::Unblock { .. } => self.blocked = false,
+                other => panic!("not about a player: {other:?}"),
             }
-            let toasts = safety.on_hidden(&[ENZO]);
-            (toasts, open_card(false, &safety, profiles, ENZO).actions)
-        };
-        let muted = Toast::Muted("Enzo".to_string());
+            let hidden = self.muted || self.blocked;
+            self.lists
+                .push(hidden.then_some(ENZO).into_iter().collect());
+        }
+
+        fn standing(&self) -> Standing {
+            match (self.muted, self.blocked) {
+                (_, true) => Standing::Blocked,
+                (true, false) => Standing::Muted,
+                (false, false) => Standing::Heard,
+            }
+        }
+    }
+
+    /// When the lists of the server arrive.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Lists {
+        /// Each before the next press.
+        AtOnce,
+        /// All after the last press.
+        Late,
+        /// The same, but the server sent one for them all.
+        Merged,
+    }
+
+    /// Board row 967. The first request about Enzo failed, so nobody knows
+    /// what he is until a later one answers. Whatever is pressed meanwhile,
+    /// of what the card offers, no block is claimed that the server did not
+    /// make, and once he is known the card says what the server has.
+    #[test]
+    fn block_and_mute_in_every_order_end_as_the_server_has_them() {
+        const PRESSES: [Ask; 4] = [Ask::Block, Ask::Mute, Ask::Unmute, Ask::Unblock];
+        // Every order of three presses: the digits of a number in base 4.
+        let orders = (0..64).map(|n| [n / 16, n / 4 % 4, n % 4].map(|i: usize| PRESSES[i]));
+        let mut bad = Vec::new();
+        let mut cases = 0;
+        for presses in orders {
+            for (account, you_guest) in [(true, false), (false, false), (true, true)] {
+                for lists in [Lists::AtOnce, Lists::Late, Lists::Merged] {
+                    // Who he is comes before a press, before the last lists
+                    // or after everything.
+                    for known_at in 0..=presses.len() + 1 {
+                        let Some(wrong) = play(presses, account, you_guest, lists, known_at) else {
+                            continue;
+                        };
+                        cases += 1;
+                        if !wrong.is_empty() {
+                            bad.push(format!(
+                                "{presses:?} account {account}, you a guest {you_guest}, \
+                                 {lists:?}, known at {known_at}: {wrong}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(cases > 100, "only {cases} cases");
+        assert!(bad.is_empty(), "{} of {cases}: {bad:#?}", bad.len());
+    }
+
+    /// One case of the test above: what went wrong, or nothing. `None` when
+    /// the card does not offer one of the presses.
+    fn play(
+        presses: [Ask; 3],
+        account: bool,
+        you_guest: bool,
+        lists: Lists,
+        known_at: usize,
+    ) -> Option<String> {
+        let mut safety = Safety::default();
         let mut profiles = CardProfiles::default();
+        let mut judge = Judge {
+            account,
+            ..Judge::default()
+        };
+        let mut wrong = String::new();
+        let mut told = Vec::new();
         let n = profiles.ask();
         profiles.no_answer(n, ENZO);
-        let (told, actions) = toasts(&profiles);
-        assert_eq!(told, vec![muted.clone()]);
-        assert!(actions.contains(&Action::Unmute));
-        // The late answer: a guest.
-        profiles.answered(n, ENZO, None);
-        assert_eq!(
-            toasts(&profiles),
-            (vec![muted.clone()], vec![Action::Unmute])
-        );
-        let n = profiles.ask();
-        profiles.answered(n, ENZO, Some(linked()));
+        let know = |safety: &mut Safety, profiles: &mut CardProfiles| {
+            if you_guest {
+                return Vec::new();
+            }
+            let n = profiles.ask();
+            profiles.answered(n, ENZO, account.then(linked));
+            learned(safety, profiles, ENZO)
+        };
+        let mut made = 0;
+        for (i, ask) in presses.into_iter().enumerate() {
+            if i == known_at {
+                told.extend(know(&mut safety, &mut profiles));
+            }
+            let card = open_card(you_guest, &safety, &profiles, ENZO);
+            if !card.actions.iter().any(|a| a.ask() == Some(ask)) {
+                return None;
+            }
+            let msg = ask_about(&mut safety, &profiles, ENZO, "Enzo", ask, you_guest);
+            let before = judge.blocked;
+            judge.take(&msg);
+            made += usize::from(judge.blocked && !before);
+            if lists == Lists::AtOnce {
+                for list in std::mem::take(&mut judge.lists) {
+                    told.extend(safety.on_hidden(&list));
+                }
+            }
+        }
+        if known_at == presses.len() {
+            told.extend(know(&mut safety, &mut profiles));
+        }
+        if lists == Lists::Merged {
+            judge.lists = judge.lists.split_off(judge.lists.len().saturating_sub(1));
+        }
+        for list in std::mem::take(&mut judge.lists) {
+            told.extend(safety.on_hidden(&list));
+        }
         let blocked = Toast::Blocked("Enzo".to_string());
-        assert_eq!(toasts(&profiles).0, vec![blocked, muted]);
+        // Not known yet: the card may say less than the server has, but
+        // never a block that is not there.
+        if safety.standing(ENZO) == Standing::Blocked && !judge.blocked {
+            wrong += "claims a block; ";
+        }
+        if known_at > presses.len() {
+            told.extend(know(&mut safety, &mut profiles));
+        }
+        if safety.standing(ENZO) != judge.standing() {
+            wrong += &format!("{:?}, not {:?}; ", safety.standing(ENZO), judge.standing());
+        }
+        let times = told.iter().filter(|t| **t == blocked).count();
+        if times > made || judge.blocked && times == 0 {
+            wrong += &format!("told {told:?}; ");
+        }
+        // Nothing is left for a later list to tell.
+        let list: &[PlayerId] = match judge.standing() {
+            Standing::Heard => &[],
+            _ => &[ENZO],
+        };
+        let late = safety.on_hidden(list);
+        if !late.is_empty() {
+            wrong += &format!("told late {late:?}; ");
+        }
+        Some(wrong)
     }
 
     /// Remembered as a guest, then a request that failed: Block and Report

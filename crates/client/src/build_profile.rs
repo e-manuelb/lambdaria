@@ -157,6 +157,9 @@ enum Who {
 #[derive(Debug, Default)]
 pub struct CardProfiles {
     asked: u64,
+    /// The first ask of this connection: a player's number in an older
+    /// answer may be someone else's now.
+    since: u64,
     /// Whether the server answered the latest ask.
     answered: bool,
     loaded: Option<(PlayerId, BuildProfile)>,
@@ -180,12 +183,25 @@ impl CardProfiles {
 
     /// The server's answer to ask number `n`, about player `id`: their
     /// profile, or `None` when there is no account behind the handle.
+    ///
+    /// Too late for its card, it still says who the player is, when they
+    /// have an account: that does not change.
     pub fn answered(&mut self, n: u64, id: PlayerId, profile: Option<BuildProfile>) {
+        self.answered_beside(n, id, profile.is_some());
         if n == self.asked {
             self.answered = true;
             let who = profile.as_ref().map_or(Who::Guest, |_| Who::Account);
             self.who.insert(id, who);
             self.loaded = profile.map(|p| (id, p));
+        }
+    }
+
+    /// An answer that is not for the open card, asked for when `n` was the
+    /// latest ask: whether there is an `account` behind player `id`. Without
+    /// one nothing is noted, as in [`CardProfiles::no_answer`].
+    pub fn answered_beside(&mut self, n: u64, id: PlayerId, account: bool) {
+        if n >= self.since && account {
+            self.who.insert(id, Who::Account);
         }
     }
 
@@ -205,6 +221,23 @@ impl CardProfiles {
     /// players.
     pub fn on_welcome(&mut self) {
         self.who.clear();
+        self.since = self.ask();
+    }
+
+    /// The number of the latest ask, for a question of who a player is that
+    /// is not about the open card.
+    pub fn latest(&self) -> u64 {
+        self.asked
+    }
+
+    /// Player `id` wrote in the chat, which only an account can.
+    pub fn wrote(&mut self, id: PlayerId) {
+        self.who.insert(id, Who::Account);
+    }
+
+    /// Whether player `id` is known to have an account.
+    pub fn is_account(&self, id: PlayerId) -> bool {
+        self.who.get(&id) == Some(&Who::Account)
     }
 
     /// Player `id`'s profile, once it is here.
@@ -580,6 +613,35 @@ mod tests {
         p.ask();
         p.answered(bia, BIA, with_xp(10));
         assert_eq!(xp(&p, BIA), None);
+    }
+
+    /// Board row 967: the card asked, was closed and opened again before
+    /// the answer. It is too late for the first card, but says who they are;
+    /// not after a new connection, where the number may be someone else's.
+    #[test]
+    fn a_late_answer_still_tells_an_account() {
+        let id = PlayerId(3);
+        let mut p = CardProfiles::default();
+        let first = p.ask();
+        p.no_answer(first, id);
+        let second = p.ask();
+        p.answered(first, id, Some(BuildProfile::default()));
+        assert!(p.is_account(id));
+        assert_eq!(p.of(id), None, "the second card's own is on its way");
+        p.no_answer(second, id);
+        assert!(p.is_account(id), "a failure takes nothing back");
+
+        p.on_welcome();
+        assert!(!p.is_account(id));
+        p.answered(second, id, Some(BuildProfile::default()));
+        assert!(!p.is_account(id), "asked before the new connection");
+        // A question beside the card, and a chat line.
+        p.answered_beside(p.latest(), id, false);
+        assert!(p.is_waiting(id));
+        p.answered_beside(p.latest(), id, true);
+        assert!(p.is_account(id));
+        p.wrote(PlayerId(4));
+        assert!(p.is_account(PlayerId(4)));
     }
 
     #[test]

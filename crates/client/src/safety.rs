@@ -110,6 +110,24 @@ struct Asked {
     guest: bool,
     /// No toast when it is done: the mute that comes with a report.
     quiet: bool,
+    /// What a `Hidden` that lists the player says of it.
+    doubt: Doubt,
+    /// Whether a `Hidden` came since.
+    heard: bool,
+}
+
+/// Whether the server took an ask at all. It ignores the block of a guest
+/// without a word, and the `Hidden` of a mute would seem to answer it.
+// Book ch. 6 (enums): three cases with names, where two `bool`s would allow
+// a fourth that means nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Doubt {
+    /// It did: any ask but the block of a player who may be a guest.
+    No,
+    /// Unknown, until the player turns out to have an account.
+    Yes,
+    /// The same, and the game already asked the server who they are.
+    LookedUp,
 }
 
 /// What this client knows about who it hears, and the report on its way.
@@ -150,12 +168,32 @@ impl Safety {
     /// `name`. `guest` says whether you play as a guest. Returns the
     /// message to send; nothing changes until the server's `Hidden`.
     pub fn ask(&mut self, id: PlayerId, name: &str, ask: Ask, guest: bool) -> ClientMsg {
+        self.ask_with(Doubt::No, id, name, ask, guest)
+    }
+
+    /// Asks to block `id`, who may be a guest. It is told and shown only
+    /// when the server's list shows that it did block them, or once they are
+    /// known to have an account ([`Safety::on_account`]).
+    pub fn block_in_doubt(&mut self, id: PlayerId, name: &str, guest: bool) -> ClientMsg {
+        self.ask_with(Doubt::Yes, id, name, Ask::Block, guest)
+    }
+
+    fn ask_with(
+        &mut self,
+        doubt: Doubt,
+        id: PlayerId,
+        name: &str,
+        ask: Ask,
+        guest: bool,
+    ) -> ClientMsg {
         self.wait_for(Asked {
             id,
             ask,
             name: name.to_string(),
             guest,
             quiet: false,
+            doubt,
+            heard: false,
         });
         ask.message(id)
     }
@@ -174,13 +212,6 @@ impl Safety {
         self.asked.push(new);
     }
 
-    /// Forgets a block or unblock of `id` still waiting. For a player who
-    /// may be a guest: the server ignores a block of one without a word, so
-    /// the `Hidden` of a later mute would seem to answer it.
-    pub fn forget_block_ask(&mut self, id: PlayerId) {
-        self.asked.retain(|a| a.id != id || a.ask.is_mute());
-    }
-
     /// A new room (`Welcome`): its own `Hidden` comes right after, and an
     /// ask still unanswered from the last room will not be.
     pub fn on_welcome(&mut self) {
@@ -191,14 +222,63 @@ impl Safety {
     /// The server's list of players you do not hear. Returns the toasts
     /// for the asks it confirms.
     pub fn on_hidden(&mut self, ids: &[PlayerId]) -> Vec<Toast> {
-        self.hidden = ids.iter().copied().collect();
+        // Book ch. 4 (ownership): `replace` puts the new set in and hands
+        // over the old one, with no copy of either.
+        let before = std::mem::replace(&mut self.hidden, ids.iter().copied().collect());
+        let muting: HashSet<PlayerId> = self
+            .asked
+            .iter()
+            .filter(|a| a.ask == Ask::Mute)
+            .map(|a| a.id)
+            .collect();
+        for a in &mut self.asked {
+            a.heard = true;
+            // Hidden just now, and no mute on its way that would do it: only
+            // the block can have. Then they are no guest.
+            let now = self.hidden.contains(&a.id) && !before.contains(&a.id);
+            if now && !muting.contains(&a.id) {
+                a.doubt = Doubt::No;
+            }
+        }
         // Book ch. 13 (closures): `retain` keeps what we know only about
         // players still hidden; the closure borrows `self.hidden`.
         let hidden = &self.hidden;
         self.known.retain(|id, _| hidden.contains(id));
+        self.settle()
+    }
+
+    /// Player `id` has an account, so the server took their block. Returns
+    /// the toasts for the asks that waited to know it.
+    pub fn on_account(&mut self, id: PlayerId) -> Vec<Toast> {
+        for a in &mut self.asked {
+            if a.id == id {
+                a.doubt = Doubt::No;
+            }
+        }
+        self.settle()
+    }
+
+    /// The players whose block is still in doubt after the server's list,
+    /// to ask it who they are: once for each block.
+    pub fn to_look_up(&mut self) -> Vec<PlayerId> {
+        let mut ids = Vec::new();
+        for a in &mut self.asked {
+            if a.heard && a.doubt == Doubt::Yes {
+                a.doubt = Doubt::LookedUp;
+                ids.push(a.id);
+            }
+        }
+        ids
+    }
+
+    /// Notes what the last `Hidden` confirms of the asks made before it, and
+    /// returns their toasts. An ask in doubt goes on waiting.
+    fn settle(&mut self) -> Vec<Toast> {
+        let ready = |a: &Asked| a.heard && a.doubt == Doubt::No;
+        let hidden = &self.hidden;
         // Every mute and block asked for a player in the list first: one
         // list may answer several asks, and an undo looks at what is left.
-        for a in &self.asked {
+        for a in self.asked.iter().filter(|a| ready(a)) {
             if matches!(a.ask, Ask::Mute | Ask::Block) && hidden.contains(&a.id) {
                 // Book ch. 8 (the entry API): what is known of the player,
                 // or an empty `Reasons` put in now, changed in place.
@@ -213,7 +293,7 @@ impl Safety {
         // empty `Vec`, so each one is owned here and its name can move on.
         for a in std::mem::take(&mut self.asked) {
             let hidden = self.hidden.contains(&a.id);
-            if !self.reasons(a.id).answers(a.ask, hidden) {
+            if !ready(&a) || !self.reasons(a.id).answers(a.ask, hidden) {
                 self.asked.push(a);
                 continue;
             }
@@ -249,6 +329,8 @@ impl Safety {
                 name: target.name.clone(),
                 guest: false,
                 quiet: true,
+                doubt: Doubt::No,
+                heard: false,
             });
         }
         Some(msg)
@@ -415,6 +497,48 @@ mod tests {
         s.ask(DUDA, "Duda", Ask::Unblock, false);
         s.on_hidden(&[DUDA]);
         assert_eq!(s.standing(DUDA), Standing::Muted);
+    }
+
+    // Board row 967: a block of someone who may be a guest, beside a mute.
+    // The list does not say which of the two it answers.
+    #[test]
+    fn a_block_in_doubt_waits_until_the_player_is_known() {
+        let name = || "Gabi".to_string();
+        let mut s = Safety::default();
+        assert_eq!(
+            s.block_in_doubt(GABI, "Gabi", false),
+            ClientMsg::Block { id: GABI }
+        );
+        assert_eq!(s.to_look_up(), vec![], "no list yet");
+        s.ask(GABI, "Gabi", Ask::Mute, false);
+        assert_eq!(s.on_hidden(&[GABI]), vec![Toast::Muted(name())]);
+        assert_eq!(s.standing(GABI), Standing::Muted);
+        assert_eq!(s.to_look_up(), vec![GABI]);
+        assert_eq!(s.to_look_up(), vec![], "once");
+        assert_eq!(s.on_hidden(&[GABI]), vec![], "still in doubt");
+        // An unmute changes nothing on the list while the block stands.
+        s.ask(GABI, "Gabi", Ask::Unmute, false);
+        assert_eq!(s.on_hidden(&[GABI]), vec![]);
+        assert_eq!(s.on_account(DUDA), vec![], "someone else");
+        assert_eq!(
+            s.on_account(GABI),
+            vec![Toast::Blocked(name()), Toast::Unmuted(name())]
+        );
+        assert_eq!(s.standing(GABI), Standing::Blocked);
+        assert_eq!(s.on_account(GABI), vec![], "told once");
+
+        // Alone, the list is enough: only the block can have hidden them.
+        let mut s = Safety::default();
+        s.block_in_doubt(GABI, "Gabi", false);
+        assert_eq!(s.on_hidden(&[DUDA]), vec![], "a list about someone else");
+        assert_eq!(s.on_hidden(&[GABI]), vec![Toast::Blocked(name())]);
+
+        // Known before the server's list: nothing is told early.
+        let mut s = Safety::default();
+        s.block_in_doubt(GABI, "Gabi", false);
+        assert_eq!(s.on_account(GABI), vec![]);
+        assert_eq!(s.standing(GABI), Standing::Heard);
+        assert_eq!(s.on_hidden(&[GABI]), vec![Toast::Blocked(name())]);
     }
 
     /// What the server keeps about one player, for the test below.
