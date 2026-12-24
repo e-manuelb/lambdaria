@@ -41,6 +41,11 @@ track = "js-ts"
 name = "pkce.ts"
 command = "node pkce.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pkce.kt"
+command = "kotlinc pkce.kt -include-runtime -d pkce.jar && java -jar pkce.jar"
+
 [[chapters]]
 index = 2
 

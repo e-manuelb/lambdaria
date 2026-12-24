@@ -504,6 +504,111 @@ GET    A  200 ana
 45 = "Nothing to delete: ch. 3 solves this."
 ```
 
+```kotlin name=session_instances.kt
+class Inst(val name: String) {
+    val mem = mutableMapOf<String, String>()
+}
+
+interface Strategy {
+    fun login(i: Inst, user: String): String
+    fun whoIs(i: Inst, cred: String): String?
+    fun logout(i: Inst, cred: String) {}
+}
+
+// in memory: only the login's replica knows it
+class InMemory : Strategy {
+    override fun login(i: Inst, user: String) =
+        "SESSION=s1".also { i.mem[it] = user }
+
+    override fun whoIs(i: Inst, cred: String) =
+        i.mem[cred]
+
+    override fun logout(i: Inst, cred: String) {
+        i.mem -= cred
+    }
+}
+
+// a store outside the replicas, like Redis
+class Shared : Strategy {
+    private val redis = mutableMapOf<String, String>()
+
+    override fun login(i: Inst, user: String) =
+        "SESSION=r1".also { redis[it] = user }
+
+    override fun whoIs(i: Inst, cred: String) =
+        redis[cred]
+
+    override fun logout(i: Inst, cred: String) {
+        redis -= cred
+    }
+}
+
+// token: nobody stores anything, everyone has the key
+class SignedToken : Strategy {
+    private fun seal(u: String) =
+        (u + "key").hashCode().toUInt().toString(16)
+
+    override fun login(i: Inst, user: String) =
+        "$user.${seal(user)}"
+
+    override fun whoIs(i: Inst, cred: String): String? {
+        val (u, s) = cred.split('.')
+        return u.takeIf { s == seal(u) }
+    }
+}
+
+fun run(title: String, s: Strategy) {
+    val pool = listOf("A", "B", "C").map(::Inst)
+    val order = "ABCBA" // the load balancer
+    println("== $title")
+    val c = s.login(pool[0], "ana")
+    println("login  A  $c")
+    for (k in 1..4) {
+        val i = pool[order[k] - 'A']
+        if (k == 3) {
+            s.logout(i, c)
+            println("logout ${i.name}")
+            continue
+        }
+        val r = s.whoIs(i, c)?.let { "200 $it" } ?: "401"
+        println("GET    ${i.name}  $r")
+    }
+}
+
+fun main() {
+    run("memory", InMemory())
+    run("Redis", Shared())
+    run("token", SignedToken())
+}
+```
+
+```output
+== memory
+login  A  SESSION=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  SESSION=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.abc1e40b
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+2 = "Like Ktor's `SessionStorageMemory`: it lives in the replica's heap. Restart the replica and the session vanishes with it."
+40 = "There is nothing to delete at logout: ch. 3 solves that."
+42 = "hashCode in place of a signature just to keep it short; ch. 2 signs for real."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -776,6 +881,63 @@ became admin: false
 17 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public key verifies."
 20 = "Compares in constant time: it does not leak how many bytes matched."
 30 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
+```
+
+```kotlin name=jwt.kt
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
+
+val KEY = // 256 bits
+    "example-secret-with-32-bytes-ok!"
+        .encodeToByteArray()
+val B64 = Base64.UrlSafe
+    .withPadding(Base64.PaddingOption.ABSENT)
+
+fun b64(json: String) =
+    B64.encode(json.encodeToByteArray())
+
+fun hmac(data: String): String {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(KEY, "HmacSHA256"))
+    return B64.encode(
+        mac.doFinal(data.encodeToByteArray()))
+}
+
+fun verify(jwt: String): Boolean {
+    val expected = hmac(jwt.substringBeforeLast('.'))
+    return MessageDigest.isEqual(
+        expected.encodeToByteArray(),
+        jwt.substringAfterLast('.').encodeToByteArray(),
+    )
+}
+
+fun main() {
+    val h = b64("""{"alg":"HS256"}""")
+    val p = b64("""{"sub":"ana","role":"customer"}""")
+    val jwt = "$h.$p.${hmac("$h.$p")}"
+    jwt.split('.').forEach(::println)
+    println("original: ${verify(jwt)}")
+
+    val admin = b64("""{"sub":"ana","role":"admin"}""")
+    println("became admin: " +
+        verify(jwt.replace(p, admin)))
+}
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJyb2xlIjoiY3VzdG9tZXIifQ
+WcJA6ukJkpf1UfLujSktCVdP-KLzIXw4l3k4VLUw4xA
+original: true
+became admin: false
+```
+
+```notes
+22 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
+24 = "Compares in constant time: it doesn't leak how many bytes matched."
+39 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
 ```
 
 ## armadilha.java
@@ -1074,6 +1236,65 @@ denied: session revoked
 ```notes
 13 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
 29 = "In a database it is UPDATE ... SET used = true WHERE hash = ? AND used = false: with two requests at once, only one gets it."
+```
+
+```kotlin name=refresh_rotation.kt
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+data class Reg(val family: String, val used: Boolean)
+
+val db = mutableMapOf<String, Reg>()
+val revoked = mutableSetOf<String>()
+
+fun sha256(s: String) =
+    MessageDigest.getInstance("SHA-256")
+        .digest(s.encodeToByteArray()).toHexString()
+
+fun issue(family: String): String {
+    val bytes = ByteArray(32) // 256 random bits
+    SecureRandom().nextBytes(bytes)
+    val refresh = bytes.toHexString()
+    db[sha256(refresh)] = Reg(family, false)
+    return refresh
+}
+
+fun renew(refresh: String): String? {
+    val hash = sha256(refresh)
+    val r = db.getValue(hash)
+    if (r.family in revoked) {
+        println("denied: session revoked")
+        return null
+    }
+    if (r.used) {
+        revoked += r.family
+        println("reuse: family revoked")
+        return null
+    }
+    db[hash] = r.copy(used = true)
+    println("renewed: new refresh")
+    return issue(r.family)
+}
+
+fun main() {
+    val r1 = issue("family-1")
+    println("login: issues r1")
+    val r2 = checkNotNull(renew(r1)) // the user
+    renew(r1) // attacker, with the copy
+    renew(r2) // the user, again
+}
+```
+
+```output
+login: issues r1
+renewed: new refresh
+reuse: family revoked
+denied: session revoked
+```
+
+```notes
+17 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
+33 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
 ```
 
 # Cookie, header and the browser

@@ -40,6 +40,11 @@ track = "js-ts"
 name = "rodadas.ts"
 command = "node rodadas.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rodadas.kt"
+command = "kotlinc rodadas.kt -include-runtime -d rodadas.jar && java -jar rodadas.jar"
+
 [[chapters.files]]
 name = "incidente-wsdl.txt"
 role = "incident"
@@ -74,6 +79,11 @@ command = "go run protobuf.go"
 track = "js-ts"
 name = "protobuf.ts"
 command = "node protobuf.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "protobuf.kt"
+command = "kotlinc protobuf.kt -include-runtime -d protobuf.jar && java -jar protobuf.jar"
 
 [[chapters.files]]
 name = "armadilha.proto"
@@ -135,6 +145,11 @@ command = "go run resolvers.go"
 track = "js-ts"
 name = "resolvers.ts"
 command = "node resolvers.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "resolvers.kt"
+command = "kotlinc resolvers.kt -include-runtime -d resolvers.jar && java -jar resolvers.jar"
 
 [[chapters]]
 index = 5
