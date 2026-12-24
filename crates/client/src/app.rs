@@ -38,6 +38,7 @@ use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
+use crate::over::{Esc, Over};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
@@ -2533,20 +2534,27 @@ pub fn App() -> impl IntoView {
         map_open.set(false);
         request_animation_frame(focus_expand);
     });
+    // What is over the game now; the rules are in `over.rs`.
+    let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
+    let over = Memo::new(move |_| Over {
+        other_screen: screen.get() != Screen::Plaza,
+        replaced: replaced.get(),
+        at_sea: at_sea.get(),
+        dock: dock_open.get(),
+        profile: profile_open.get(),
+        lessons: lessons.with(Option::is_some),
+        card: pop.with(Option::is_some),
+        report: report.with(Option::is_some),
+        legal: legal.with(Option::is_some),
+        sanction: sanction_window.with(Option::is_some),
+    });
     // Esc closes the legal page first, then a sanction's window, then the
     // whole map; otherwise the card, the menu, the dialog and the profile
     // (or its delete question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
             // L opens the catalog while playing with nothing else open.
-            let free = screen.get_untracked() == Screen::Plaza
-                && legal.with_untracked(Option::is_none)
-                && lessons.with_untracked(Option::is_none)
-                && report.with_untracked(Option::is_none)
-                && !profile_open.get_untracked()
-                && sanction_window.with_untracked(Option::is_none)
-                && !map_open.get_untracked();
-            if free {
+            if over.get_untracked().frees_letters(map_open.get_untracked()) {
                 match window_key(&e) {
                     KeyIntent::OpenLessons => open_catalog(),
                     KeyIntent::OpenBackpack => open_backpack(Tab::Techniques),
@@ -2558,17 +2566,11 @@ pub fn App() -> impl IntoView {
             }
             return;
         }
-        if legal.with_untracked(Option::is_some) {
-            close_legal();
-            return;
-        }
-        if sanction_window.with_untracked(Option::is_some) {
-            close_sanction.run(());
-            return;
-        }
-        if map_open.get_untracked() {
-            close_map.run(());
-            return;
+        match over.get_untracked().esc(map_open.get_untracked()) {
+            Esc::Legal => return close_legal(),
+            Esc::Sanction => return close_sanction.run(()),
+            Esc::Map => return close_map.run(()),
+            Esc::Rest => {}
         }
         // An open exercise or download card closes before its panel.
         if ws.step_back() {
@@ -3009,7 +3011,6 @@ pub fn App() -> impl IntoView {
     };
     // The crossing's band, built when the boat leaves and dropped when it
     // lands (M4 Task 12); the percentage follows the scene's HUD.
-    let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
     let crossing_view = move || {
         at_sea.get().then(|| {
             let l = lang.get_untracked();
@@ -3040,28 +3041,17 @@ pub fn App() -> impl IntoView {
     // Another screen takes the page (a battle the server started, the notice
     // of another tab, a sign-in, a notice's button): the whole map closes, and
     // the focus stays with that screen. A door only changes its place.
-    let elsewhere = Memo::new(move |_| {
-        screen.get() != Screen::Plaza
-            || replaced.get()
-            || at_sea.get()
-            || dock_open.get()
-            || profile_open.get()
-            || lessons.with(Option::is_some)
-            || pop.with(Option::is_some)
-            || report.with(Option::is_some)
-            || legal.with(Option::is_some)
-            || sanction_window.with(Option::is_some)
-    });
+    let elsewhere = Memo::new(move |_| over.get().any());
     Effect::new(move |_| {
         if elsewhere.get() {
             map_open.set(false);
         }
     });
-    // The minimap's button. Tab still reaches it behind some windows, and
-    // then it does nothing: the map would open under them.
+    // The minimap's button. A card gives way to the map; behind another
+    // window nothing happens, and the card stays too.
     let open_map = Callback::new(move |()| {
-        pop.set(None);
-        if !elsewhere.get_untracked() {
+        if over.get_untracked().lets_map_open() {
+            pop.set(None);
             map_open.set(true);
         }
     });
@@ -3264,7 +3254,7 @@ pub fn App() -> impl IntoView {
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
                 max=max_shown.into()
                 panel_open=Signal::derive(move || {
-                    lessons.with(Option::is_some) || map_open.get()
+                    over.get().holds_guest_notice(map_open.get())
                 }) />
             {replaced_view}
             {legal_view}
