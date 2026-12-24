@@ -1116,8 +1116,8 @@ poll: [1, 2, 3, 4, 5]
 ```
 
 ```notes
-15 = "13 existe, mas `higher` quer estritamente maior. `ceilingEntry(13)` devolveria o próprio 13."
-19 = "O heap só garante pai ≤ filhos; irmãos ficam em qualquer ordem. O `toString` mostra o array do heap."
+13 = "13 existe, mas `higher` quer estritamente maior. `ceilingEntry(13)` devolveria o próprio 13."
+17 = "O heap só garante pai ≤ filhos; irmãos ficam em qualquer ordem. O `toString` mostra o array do heap."
 ```
 
 ## armadilha.kt
@@ -2848,7 +2848,7 @@ com compareTo: 23 equals
 
 ```notes
 5 = "É por isso que a JVM monta a árvore: String é Comparable, então colisões fabricadas custam O(log n)."
-19 = "Sem compareTo, a árvore não sabe para que lado ir e procura nos dois."
+18 = "Sem compareTo, a árvore não sabe para que lado ir e procura nos dois."
 ```
 
 ```panel

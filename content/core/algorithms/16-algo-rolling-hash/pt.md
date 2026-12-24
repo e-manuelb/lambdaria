@@ -1284,7 +1284,7 @@ por conteúdo: 349 de 350 (99,7%)
 
 ```notes
 17 = "Janela cheia desde o último corte e 6 bits zero (1 em 64): corta."
-34 = "`java.util.Random` com semente fixa dá o mesmo texto em toda execução."
+37 = "`java.util.Random` com semente fixa dá o mesmo texto em toda execução."
 ```
 
 ```panel

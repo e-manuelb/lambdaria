@@ -1284,7 +1284,7 @@ by content: 357 of 358 (99.7%)
 
 ```notes
 17 = "A full window since the last cut and 6 zero bits (1 in 64): cut."
-34 = "`java.util.Random` with a fixed seed gives the same text on every run."
+37 = "`java.util.Random` with a fixed seed gives the same text on every run."
 ```
 
 ```panel
