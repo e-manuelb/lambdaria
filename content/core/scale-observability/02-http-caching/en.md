@@ -108,6 +108,54 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 34 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
 ```
 
+```python name=revalidate.py
+version = 7  # the row's version column
+stored_etag = None  # in the browser
+fresh_until = -1  # max-age=60
+
+
+def origin(if_none_match: str | None) -> tuple[int, str]:
+    etag = f'"42-v{version}"'
+    if etag == if_none_match:
+        return 304, etag  # no body
+    return 200, etag  # whole body
+
+
+def get(t: int) -> None:
+    global stored_etag, fresh_until
+    print(f"t={t:3}s  ", end="")
+    if t < fresh_until:
+        print(f"fresh, uses {stored_etag}")
+        return
+    request = (
+        f"If-None-Match: {stored_etag}" if stored_etag else "GET"
+    )
+    status, stored_etag = origin(stored_etag)
+    fresh_until = t + 60  # 200 and 304 renew
+    print(f"{request} -> {status} {stored_etag}")
+
+
+get(0)
+get(30)
+get(90)
+version = 8  # price changes at the origin
+get(120)  # still fresh: old price
+get(160)
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresh, uses "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresh, uses "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+23 = "The 304 also renews the lifetime: the copy gains another 60 s without downloading anything."
+30 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -186,6 +234,61 @@ app.js     max-age=31536000, public, immutable
 20 = "Only with a hash in the file name: the browser doesn't even revalidate."
 ```
 
+```python name=policies.py
+from fastapi import Depends, FastAPI, Response
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+
+
+def cache_control(value: str):
+    def set_header(response: Response) -> None:
+        response.headers["Cache-Control"] = value
+
+    return [Depends(set_header)]
+
+
+CATALOG = "public, max-age=60, s-maxage=300, stale-while-revalidate=30"
+ASSET = "public, max-age=31536000, immutable"
+
+
+@app.get("/catalog", dependencies=cache_control(CATALOG))
+def catalog() -> list:
+    return []
+
+
+@app.get("/orders", dependencies=cache_control("private, no-cache"))
+def orders() -> list:
+    return []
+
+
+@app.get("/statement", dependencies=cache_control("no-store"))
+def statement() -> list:
+    return []
+
+
+@app.get("/app.3f9a1c.js", dependencies=cache_control(ASSET))
+def asset() -> str:
+    return ""
+
+
+client = TestClient(app)
+for path in ("/catalog", "/orders", "/statement", "/app.3f9a1c.js"):
+    print(f"{path:16}{client.get(path).headers['cache-control']}")
+```
+
+```output
+/catalog        public, max-age=60, s-maxage=300, stale-while-revalidate=30
+/orders         private, no-cache
+/statement      no-store
+/app.3f9a1c.js  public, max-age=31536000, immutable
+```
+
+```notes
+14 = "stale-while-revalidate: it may serve the stale copy for another 30 s while revalidating in the background (RFC 5861)."
+15 = "Only with a hash in the file name: the browser doesn't even revalidate."
+```
+
 ## incidente-cdn.log
 
 {{quiz:c2-incident-1}}
@@ -241,6 +344,85 @@ items = [
 ## incidente-security.log
 
 {{quiz:c3-incident-1}}
+
+# ETag in FastAPI without fooling anyone {track=python}
+
+- The cheap ETag comes from the row's version column: compare If-None-Match and answer 304 before loading and serializing the body.
+- A middleware that hashes the finished body saves bandwidth, not database or CPU.
+- The ETag must come out the same in every process and instance: it comes from stored data.
+- FastAPI adds no Cache-Control on its own: each route declares its policy.
+
+## idea.md
+
+```md
+# Two ways to generate the ETag
+- **Version column** (SQLAlchemy `version_id_col`): every UPDATE through the ORM raises it. Read it, compare, answer **304**.
+- **Hash of the body** in a middleware: the route runs whole, then the hash decides. It saves bandwidth only.
+- The ETag goes between quotes, and the client sends it back exactly as it got it.
+```
+
+```notes
+2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5), or the cache won't renew the lifetime."
+```
+
+```panel
+kind = "table"
+title = "What each ETag saves on a 304"
+header = ["ETag from where", "Saves"]
+rows = [
+  ["hash of the finished body", "bandwidth only"],
+  ["version column", "load, serialization and bandwidth"],
+]
+```
+
+## etag_route.py
+
+```python
+from fastapi import FastAPI, Request, Response
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+PRODUCT = {"version": 7, "name": "Coffee maker"}
+loads = 0
+
+
+@app.get("/catalog/42")
+def product(request: Request, response: Response):
+    global loads
+    etag = f'"42-v{PRODUCT["version"]}"'
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=60"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    loads += 1  # the expensive load
+    response.headers.update(headers)
+    return PRODUCT
+
+
+client = TestClient(app)
+first = client.get("/catalog/42")
+etag = first.headers["etag"]
+print(first.status_code, etag, f"loads={loads}")
+again = client.get("/catalog/42", headers={"If-None-Match": etag})
+print(again.status_code, f"body={len(again.content)} bytes", f"loads={loads}")
+```
+
+```output
+200 "42-v7" loads=1
+304 body=0 bytes loads=1
+```
+
+```notes
+14 = "The comparison comes before the expensive load: that is where the work is saved."
+15 = "The 304 takes the same ETag and Cache-Control, and no body."
+```
+
+## trap.py
+
+{{quiz:c3-trap-2}}
+
+## incident-cdn-zero.log
+
+{{quiz:c3-incident-2}}
 
 # Going deeper: what the interviewer digs into
 

@@ -96,6 +96,37 @@ a instância entrega: 100 req/s (limite: CPU)
 15 = "L ÷ W: um pool de 10 a 50 ms aguenta no máximo 200 req/s. A instância entrega o menor número."
 ```
 
+```python name=little.py
+arrival = 800  # req/s
+hold = 0.050  # s segurando a conexão
+print(f"conexões em uso: {arrival * hold:.0f}")
+
+nucleos = 2  # um processo worker por núcleo
+cpu_per_req = 0.020  # 20 ms de CPU
+pool = 10  # conexões da instância inteira
+cpu = nucleos / cpu_per_req
+conexoes = pool / hold
+limite = "CPU" if cpu < conexoes else "pool"
+print(f"CPU da instância: {cpu:.0f} req/s")
+print(f"pool da instância: {conexoes:.0f} req/s")
+print(
+    f"a instância entrega: {min(cpu, conexoes):.0f} req/s"
+    f" (limite: {limite})"
+)
+```
+
+```output
+conexões em uso: 40
+CPU da instância: 100 req/s
+pool da instância: 200 req/s
+a instância entrega: 100 req/s (limite: CPU)
+```
+
+```notes
+3 = "L = λ × W: itens em andamento = taxa de chegada × tempo de cada um."
+9 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -162,6 +193,35 @@ public class PodsNoBanco {
 
 ```notes
 3 = "A 10ª instância fica com 7 das 10 conexões do pool (faltam 3); da 11ª em diante, sem nenhuma conexão."
+```
+
+```python name=pods_no_banco.py
+def testar(processos: int, por_processo: int) -> None:
+    livres = 100 - 3  # 3 são do superusuário
+    pedidas = processos * por_processo
+    faltam = max(0, pedidas - livres)
+    print(
+        f"{processos} processos x {por_processo} pedem "
+        f"{pedidas}, faltam {faltam}"
+    )
+
+
+# SQLAlchemy: pool_size=5 + max_overflow=10
+for n in (6, 7, 10):
+    testar(n, 5 + 10)
+testar(10, 5 + 0)  # max_overflow=0
+```
+
+```output
+6 processos x 15 pedem 90, faltam 0
+7 processos x 15 pedem 105, faltam 8
+10 processos x 15 pedem 150, faltam 53
+10 processos x 5 pedem 50, faltam 0
+```
+
+```notes
+12 = "Padrão: pool_size 5 mais max_overflow 10, por processo."
+13 = "O 7º processo já não cabe: 105 contra 97."
 ```
 
 ## armadilha.java
@@ -292,6 +352,78 @@ POST moedor -> app-2  carrinho: [café, filtro, caneca, moedor]
 28 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
 ```
 
+```python name=carrinho.py
+APPS = ["app-1", "app-2", "app-3"]
+SESSION = "SESSION=8f3a"
+
+
+class Frota:
+    def __init__(self, modo: str):
+        self.modo = modo  # "memory", "sticky" ou "redis"
+        self.up = [True, True, True]
+        self.local: list[dict] = [{}, {}, {}]
+        self.redis: dict = {}
+        self.proxima = 0
+        self.presa = None
+
+    def escolher(self) -> int:
+        if self.presa is not None and self.up[self.presa]:
+            return self.presa  # só escolhe o destino
+        while True:
+            i, self.proxima = self.proxima, (self.proxima + 1) % 3
+            if self.up[i]:
+                break
+        if self.modo == "sticky":
+            self.presa = i
+        return i
+
+    def somar(self, item: str) -> None:
+        i = self.escolher()
+        store = self.redis if self.modo == "redis" else self.local[i]
+        store[SESSION] = store.get(SESSION, ()) + (item,)
+        print(f"POST {item} -> {APPS[i]}  carrinho: {list(store[SESSION])}")
+
+
+for modo, title in (
+    ("memory", "em memória, round robin"),
+    ("sticky", "em memória, sticky session"),
+    ("redis", "externa (Redis), round robin"),
+):
+    frota = Frota(modo)
+    print(f"== sessão {title}")
+    for item in ("café", "filtro", "caneca"):
+        frota.somar(item)
+    frota.up[0] = False
+    print("   app-1 caiu")
+    frota.somar("moedor")
+```
+
+```output
+== sessão em memória, round robin
+POST café -> app-1  carrinho: ['café']
+POST filtro -> app-2  carrinho: ['filtro']
+POST caneca -> app-3  carrinho: ['caneca']
+   app-1 caiu
+POST moedor -> app-2  carrinho: ['filtro', 'moedor']
+== sessão em memória, sticky session
+POST café -> app-1  carrinho: ['café']
+POST filtro -> app-1  carrinho: ['café', 'filtro']
+POST caneca -> app-1  carrinho: ['café', 'filtro', 'caneca']
+   app-1 caiu
+POST moedor -> app-2  carrinho: ['moedor']
+== sessão externa (Redis), round robin
+POST café -> app-1  carrinho: ['café']
+POST filtro -> app-2  carrinho: ['café', 'filtro']
+POST caneca -> app-3  carrinho: ['café', 'filtro', 'caneca']
+   app-1 caiu
+POST moedor -> app-2  carrinho: ['café', 'filtro', 'caneca', 'moedor']
+```
+
+```notes
+16 = "Sticky só escolhe o destino, não copia a sessão."
+27 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -362,6 +494,24 @@ teto: 20x
 
 ```notes
 10 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
+```
+
+```python name=amdahl.py
+p = 0.95  # 95% paraleliza, 5% é serial
+for n in (16, 1024):
+    ganho = 1 / ((1 - p) + p / n)
+    print(f"N={n}: {ganho:.2f}x")
+print(f"teto: {1 / (1 - p):.0f}x")
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+teto: 20x
+```
+
+```notes
+2 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
 ```
 
 ## incidente-linha-quente.log
