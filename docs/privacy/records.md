@@ -223,7 +223,7 @@ Where a table has an account column, each of its rows is personal data.
 - Why: learning progress
 - Basis: contract
 - Kept: as the account
-- Who: the server
+- Who: the server; indirectly the public, since a stage badge shows only when its island was won
 - On deletion: cascade
 - Export: all but `account_id`
 
@@ -234,7 +234,7 @@ Where a table has an account column, each of its rows is personal data.
 - Why: learning progress
 - Basis: contract
 - Kept: as the account
-- Who: the server
+- Who: the server; indirectly the public, since a stage badge shows only when its island was won
 - On deletion: cascade
 - Export: all but `account_id`
 
@@ -256,7 +256,7 @@ Where a table has an account column, each of its rows is personal data.
 - Why: build mode, the player's linked repository
 - Basis: contract
 - Kept: until unlinked or the account is deleted
-- Who: the player; other players if `show_on_profile` is on; GitHub (the server asks its public API about the repository, ADR 042)
+- Who: the player. **Anyone, without signing in**, can ask for the public profile of a player who is online (`GET /build/profile/{handle}`): it shows the badges of stages passed (with their island won) and incidents fixed, by track, and the project XP, whatever `show_on_profile` says. The repository name is shown only if it is on. GitHub (the server asks its public API about the repository, ADR 042)
 - On deletion: cascade
 - Export: `track`, `repo_id`, `full_name`, `default_branch`, `show_on_profile`, `linked_at`
 
@@ -267,7 +267,7 @@ Where a table has an account column, each of its rows is personal data.
 - Why: build mode results read from GitHub. No source code is stored
 - Basis: contract
 - Kept: as its project
-- Who: as its project
+- Who: the player; anyone, through the public profile, as said under `build_projects`
 - On deletion: cascade with the project
 - Export: all, with the project's `track` and `full_name`
 
@@ -302,7 +302,7 @@ No personal data: sqlx's list of the migrations already applied.
 |---|---|---|---|
 | Backups | A daily `pg_dump` of the whole database, gzipped, so also `held_reports` (still encrypted) and `server_keys` (`deploy/staging/backup.sh`). To recover from loss | Copies more than 30 days old are removed after each successful upload; if uploads fail, nothing is removed | Cloudflare R2, private bucket; the owner |
 | Restore files | A restore writes dumps and lists of deleted accounts on the VM ([deploy.md](../deploy.md#replacing-the-live-data-with-a-backup)) | Removed by hand, within 30 days | The owner |
-| Container logs | Server, database, backup and Caddy output. The server logs counts and fixed texts, no account data. Caddy has no access log; its error lines can include the IP address and request headers | By size only: 3 files of 10 MB per container, no time limit; gone when a container is recreated | The owner |
+| Container logs | Server, database, backup and Caddy output. The server mostly logs counts and fixed texts, but some error lines carry the database's own message, which can quote stored values (`crates/server/src/ws.rs`; comment in `crates/server/src/moderation/routes.rs`). PostgreSQL's own log can quote values and statements too; the repository sets no log option for it. Caddy has no access log; its error lines can include the IP address and request headers | By size only: 3 files of 10 MB per container, no time limit; gone when a container is recreated | The owner |
 | Session cookie | `__Host-lambdaria_session` | 30 days | The player's browser |
 | Sign-in cookie | `__Host-lambdaria_oauth`: state, 16+ confirmation, language | 10 minutes | The player's browser |
 | Browser storage | `lambdaria.guest.receipts.v1` (signed proofs of a guest's progress, valid 30 days), `lambdaria.theme.v1`, `lambdaria.visited.v1`, `lambdaria.workshop.done.v1`, `lambdaria.workshop.runtime.v1` | Until the player clears the site's data | The player's browser; receipts are sent to the server when claimed |
@@ -321,7 +321,8 @@ No personal data: sqlx's list of the migrations already applied.
 | GitHub | Sign-in provider; public API for linked repositories | That the player signs in to Lambdaria; names of linked repositories |
 | The mailbox provider | Receives the forwarded mail | The mail |
 | Moderators and the owner | People of the project | As in the tables above |
-| Other players | | Name, look, chat messages, a shown build project |
+| Other players | | Name, look, chat messages |
+| Anyone, while the player is online | | Build mode badges and project XP; the repository name only if the player turned it on |
 
 No ads, analytics or tracking, and no data is sold. Data processing terms with
 these providers, and whether each acts as a processor or as a controller of its
@@ -336,7 +337,7 @@ it; no procedure for that exists yet (to confirm).
 - Held reports are encrypted; ban marks are keyed hashes.
 - Settings files with secrets are readable only by their owner (mode 600); secrets are GitHub Actions secrets.
 - The server checks the request origin and gives moderation access by role, read on every request.
-- Server logs carry counts and fixed texts.
+- Server logs are meant to carry counts and fixed texts; database error messages are an exception (see above).
 - Daily backups to a private bucket, and a written restore. The backup files are not encrypted by the project itself.
 
 ## Requests by e-mail
@@ -344,13 +345,15 @@ it; no procedure for that exists yet (to confirm).
 Most of this the player does alone, signed in: "Download my data" and "Delete
 my account" in the account menu. A banned player can use both.
 
-**Deadlines.** We work to **15 days** for every request.
+**Deadlines.** We work to **15 days** for every request. One thing is faster:
+a simple confirmation of whether we hold data about them is given at once
+(LGPD Art. 19 I).
 
 | Law | Deadline |
 |---|---|
 | GDPR Art. 12(3) | One month; two more if needed, saying so within the first month |
 | GDPR Art. 12(4) | If we will not act: say why, and the right to complain, within one month |
-| LGPD Art. 19 | Simple confirmation at once; a full statement within 15 days |
+| LGPD Art. 19 | I: simple confirmation at once. II: a full statement within 15 days |
 | LGPD Art. 18 §4 | If we cannot act at once: answer with the reasons |
 
 Answers are free (GDPR Art. 12(5), LGPD Art. 18 §5). Longer LGPD deadlines
@@ -360,7 +363,7 @@ for small agents exist (Resolução CD/ANPD 2/2022, Art. 14); we do not rely on 
 
 1. Write down the date received. Never ask for an identity document.
 2. If the menu can do what they ask, tell them to sign in and use it. Signing in is the proof.
-3. If you must act for them, ask for their GitHub login and ask them to sign out and sign in again inside a short time window that you choose.
+3. If you must act for them, ask for their GitHub login and ask them to sign out and sign in again inside a short time window that you choose. The sign-in also stores their present login.
 4. On the VM, find the account and check that a session began in that window:
 
    ```sh
@@ -369,9 +372,15 @@ for small agents exist (Resolução CD/ANPD 2/2022, Art. 14); we do not rely on 
    ```
 
    ```sql
-   SELECT account_id FROM auth_identities WHERE login = 'their-login';
-   SELECT created_at FROM sessions WHERE account_id = 123 ORDER BY created_at DESC;
+   SELECT i.account_id, i.provider_user_id, i.login, s.created_at
+   FROM auth_identities i JOIN sessions s USING (account_id)
+   WHERE lower(i.login) = lower('their-login')
+   ORDER BY s.created_at DESC;
    ```
+
+   GitHub logins can be renamed and reused, so only a row with a session in
+   your window counts. If there is none, check the spelling, or search by the
+   numeric GitHub id (`WHERE i.provider_user_id = '123456'`).
 
 5. Never send data to the e-mail address alone: an address proves nothing about an account.
 
