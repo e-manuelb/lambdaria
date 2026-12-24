@@ -2900,7 +2900,7 @@ pub mod tests {
     fn team_page_only_for_the_owner() {
         use Tab::*;
         for (role, offered) in [
-            (Some(Role::Owner), &[Queue, History, Team][..]),
+            (Some(Role::Owner), &[Queue, History, Team, Appeals][..]),
             (Some(Role::Moderator), &[Queue, History][..]),
             (None, &[Queue, History][..]),
         ] {
@@ -3443,7 +3443,10 @@ pub mod tests {
         assert_eq!(desk.step(), Step::Held);
         assert_eq!(desk.step().tab(), Some(Tab::Queue), "no tab of its own");
         assert_eq!(desk.held.shown(), Shown::Loading);
-        assert_eq!(tabs(OWNER).len(), 3);
+        assert_eq!(
+            tabs(OWNER),
+            [Tab::Queue, Tab::History, Tab::Team, Tab::Appeals]
+        );
     }
 
     #[test]

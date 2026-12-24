@@ -1418,8 +1418,13 @@ mod tests {
         let owner = Owner::new();
         owner.set();
         let html = |lang, message: &str, why| {
-            let state = opened(report(7));
+            let state = ModState::new(RwSignal::new(Toasts::default()));
             state.change(|desk| {
+                // The queue is there, so the next minute asks for it again.
+                let page = desk.open();
+                desk.page_came(page.n, Ok(Vec::new()));
+                let ask = desk.open_report(7);
+                desk.report_came(ask.n, Ok(report(7)));
                 desk.decide(Role::Moderator);
                 desk.edit(|form| {
                     form.choose(Action::Mute);

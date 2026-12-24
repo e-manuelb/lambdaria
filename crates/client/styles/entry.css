@@ -100,12 +100,10 @@ main.front .chat-btn {
   height: 22px;
   flex: none;
 }
-/* A mark of the new set on an old yellow button: its lines take the text's
-   colour, by day and at night. */
-.btn.primary > .ui-glyph {
-  --ico-line: #1d1a24;
-}
 .btn.primary {
+  /* The lines of a mark of the new set take the text's colour, by day and at
+     night. */
+  --ico-line: #1d1a24;
   background: #ffd75e;
   color: #1d1a24;
   border-color: #b8962e;

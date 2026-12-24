@@ -1176,6 +1176,9 @@ mod tests {
         ];
         // Their view leaves them out for a banned guest.
         const LEFT_OUT: [&str; 2] = ["catalog-guest-note", "battle-guest-kept"];
+        // Their session ended: signing in again is how they get back to the
+        // ban, and the server lets them.
+        const SESSION_ENDED: [&str; 2] = ["account-export-signed-out", "appeal-error-signed-out"];
         for line in EN_SOURCE.lines().filter(|line| !line.starts_with('#')) {
             // Book ch. 6 (`let ... else`): only the lines `key = text`.
             let Some((key, text)) = line.split_once(" = ") else {
@@ -1185,7 +1188,10 @@ mod tests {
                 continue;
             }
             assert!(
-                guest_key(true, key) != key || START.contains(&key) || LEFT_OUT.contains(&key),
+                guest_key(true, key) != key
+                    || START.contains(&key)
+                    || LEFT_OUT.contains(&key)
+                    || SESSION_ENDED.contains(&key),
                 "{key} asks a banned guest to sign in"
             );
         }
