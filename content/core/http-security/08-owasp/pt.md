@@ -129,7 +129,7 @@ st = PAGO' OR '1'='1
 ```
 
 ```notes
-10 = "O texto entra no comando."
+10 = "O texto do usuário entra no meio do comando."
 28 = "O comando é fixo, o valor viaja à parte."
 ```
 
@@ -260,7 +260,7 @@ st = PAGO' OR '1'='1
 ```
 
 ```notes
-16 = "O texto entra no comando."
+16 = "O texto do usuário entra no meio do comando."
 36 = "O comando é fixo, o valor viaja à parte."
 ```
 

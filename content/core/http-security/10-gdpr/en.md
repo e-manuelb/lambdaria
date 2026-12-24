@@ -620,9 +620,9 @@ bytes in backup: 41
 ```
 
 ```notes
-11 = "The key stays in the KMS, apart from database and backups."
+11 = "The data subject's key stays in the KMS, apart from the database and backups."
 23 = "Fresh IV for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
-61 = "Only the key goes: the copies become noise."
+61 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
 ```
 
 ```python name=key_erasure.py
@@ -755,9 +755,9 @@ bytes in backup: 41
 ```
 
 ```notes
-13 = "The key stays in the KMS, apart from database and backups."
+13 = "The data subject's key stays in the KMS, apart from the database and backups."
 37 = "Fresh IV for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
-57 = "Only the key goes: the copies become noise."
+57 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
 ```
 
 # It leaked: the clock and the border

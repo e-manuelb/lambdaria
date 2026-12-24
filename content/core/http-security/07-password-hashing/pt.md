@@ -825,7 +825,7 @@ def confere(senha: str, guardado: str) -> bool:
         derivar(senha, salt, custo), esperado)
 
 
-def precisa_rehash(guardado: str) -> bool:
+def desatualizado(guardado: str) -> bool:
     tipo, custo, _, _ = separar(guardado)
     return tipo != ATUAL or custo < CODIFICADORES[tipo][1]
 
@@ -835,13 +835,13 @@ print(novo[:len("{scrypt}131072$")])
 
 velho = codificar("pbkdf2-sha256", "Pix#2026")
 print("confere {pbkdf2-sha256}:", confere("Pix#2026", velho))
-print("precisa_rehash:", precisa_rehash(velho))
+print("desatualizado:", desatualizado(velho))
 ```
 
 ```output
 {scrypt}131072$
 confere {pbkdf2-sha256}: True
-precisa_rehash: True
+desatualizado: True
 ```
 
 ```notes

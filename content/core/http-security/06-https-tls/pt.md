@@ -351,7 +351,7 @@ dia 201:  vencido: api.loja.com.br
 ```
 
 ```notes
-13 = "O PKIX sobe de emissor em emissor até uma raiz."
+13 = "É isso que o PKIX faz: monta o caminho, de emissor em emissor, até uma raiz do truststore."
 21 = "O Java só confere o nome se o `endpointIdentificationAlgorithm` for \"HTTPS\". Num `SSLSocket` puro, quem liga é você."
 ```
 

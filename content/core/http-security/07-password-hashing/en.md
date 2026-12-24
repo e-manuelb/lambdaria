@@ -825,7 +825,7 @@ def matches(password: str, stored: str) -> bool:
         derive(password, salt, cost), expected)
 
 
-def needs_rehash(stored: str) -> bool:
+def outdated(stored: str) -> bool:
     kind, cost, _, _ = split(stored)
     return kind != CURRENT or cost < ENCODERS[kind][1]
 
@@ -835,13 +835,13 @@ print(fresh[:len("{scrypt}131072$")])
 
 old = encode("pbkdf2-sha256", "Pix#2026")
 print("matches {pbkdf2-sha256}:", matches("Pix#2026", old))
-print("needs_rehash:", needs_rehash(old))
+print("outdated:", outdated(old))
 ```
 
 ```output
 {scrypt}131072$
 matches {pbkdf2-sha256}: True
-needs_rehash: True
+outdated: True
 ```
 
 ```notes

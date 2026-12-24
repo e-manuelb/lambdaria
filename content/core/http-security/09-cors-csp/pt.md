@@ -386,7 +386,7 @@ https://loja.com.br content-type
 25 = "A ordem importa: aqui o auth para o OPTIONS antes de o CORS responder."
 ```
 
-## incidente-barra.log
+## incidente-origem.log
 
 {{quiz:c2-incident-3}}
 

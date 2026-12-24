@@ -386,7 +386,7 @@ https://shop.example.com content-type
 25 = "Order matters: here auth stops the OPTIONS before CORS can answer."
 ```
 
-## incidente-barra.log
+## incidente-origem.log
 
 {{quiz:c2-incident-3}}
 

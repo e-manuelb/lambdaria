@@ -81,7 +81,7 @@ command = "python3 preflight.py"
 deps = ["fastapi"]
 
 [[chapters.variants.files]]
-name = "incidente-barra.log"
+name = "incidente-origem.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-3"
