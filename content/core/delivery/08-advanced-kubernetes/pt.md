@@ -167,6 +167,38 @@ func main() {
 26 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
 ```
 
+```typescript name=rollout.ts
+// maxSurge arredonda para cima;
+// maxUnavailable arredonda para baixo
+function limites(replicas: number,
+                 surgePct: number, indispPct: number): void {
+  const surge = Math.ceil(replicas * surgePct / 100);
+  const indisp = Math.floor(replicas * indispPct / 100);
+  console.log(`${String(replicas).padStart(2)} réplicas ` +
+    `(${surgePct}%/${indispPct}%): ` +
+    `até ${String(replicas + surge).padStart(2)} pods, ` +
+    `no mínimo ${String(replicas - indisp).padStart(2)} ` +
+    "prontos");
+}
+
+limites(4, 25, 25); // o padrão
+limites(10, 25, 25); // 2,5 vira 3 e 2
+limites(3, 25, 25); // 0,75 vira 1 e 0
+limites(4, 50, 0); // nunca abaixo de 4
+```
+
+```output
+ 4 réplicas (25%/25%): até  5 pods, no mínimo  3 prontos
+10 réplicas (25%/25%): até 13 pods, no mínimo  8 prontos
+ 3 réplicas (25%/25%): até  4 pods, no mínimo  3 prontos
+ 4 réplicas (50%/0%): até  6 pods, no mínimo  4 prontos
+```
+
+```notes
+16 = "Com 3 réplicas, 0,75 arredonda para 1 pod a mais e para 0 indisponíveis: o padrão mantém os 3 prontos."
+17 = "maxUnavailable 0 paga com pods a mais e nunca abre mão de capacidade."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -246,6 +278,25 @@ uvicorn.run("pedidos:app", host="0.0.0.0", port=8000,
 ```notes
 4 = "No SIGTERM, o Uvicorn para de aceitar e termina o que está em curso."
 5 = "5 + 20 s cabem nos 30 s."
+```
+
+```typescript name=servidor.ts
+// pod: grace 30 s, preStop sleep 5 s
+import Fastify from "fastify";
+
+const app = Fastify();
+await app.listen({ host: "0.0.0.0", port: 8000 });
+
+process.once("SIGTERM", () => {
+  // um prazo de 20 s para o que está em curso
+  setTimeout(() => process.exit(1), 20_000).unref();
+  void app.close();
+});
+```
+
+```notes
+9 = "Os 5 s de preStop mais este prazo de 20 s cabem nos 30 s."
+10 = "app.close() para de aceitar conexões novas e espera as requisições em curso."
 ```
 
 # Requests, limits e a cota da CPU
@@ -413,6 +464,49 @@ relat. 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```notes
 17 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
 29 = "4 threads gastam a cota de 1 CPU em 25 ms e esperam 75. Go 1.25+ baixa o `GOMAXPROCS` padrão, nunca abaixo de 2."
+```
+
+```typescript name=cota-de-cpu.ts
+const PERIODO = 100; // ms
+
+// tempo de relógio de um trabalho de cpuMs em n threads
+function relogio(cpuMs: number, n: number,
+                 limit: number): number {
+  const cota = limit * PERIODO;
+  let resta = cpuMs;
+  let t = 0;
+  while (resta > cota + 1e-9) {
+    resta -= cota;
+    t += PERIODO; // cota acabou: espera
+  }
+  return t + resta / n;
+}
+
+const casos: [string, number, number, number][] = [
+  ["requisição 120 ms", 120, 1, 0.5],
+  ["scrypt 200 ms, 4th", 200, 4, 1.0],
+  ["subida 3 s, 1 th.", 3000, 1, 0.5],
+  ["subida 3 s, 1 th.", 3000, 1, 1.0],
+];
+for (const [nome, cpuMs, n, limit] of casos) {
+  const livre = (cpuMs / n).toFixed(0).padStart(4);
+  const real = relogio(cpuMs, n, limit).toFixed(0).padStart(4);
+  console.log(`${nome.padEnd(18)} ${livre} ms -> ` +
+    `${real} ms (limit ${limit.toFixed(1)})`);
+}
+```
+
+```output
+requisição 120 ms   120 ms ->  220 ms (limit 0.5)
+scrypt 200 ms, 4th   50 ms ->  125 ms (limit 1.0)
+subida 3 s, 1 th.  3000 ms -> 5950 ms (limit 0.5)
+subida 3 s, 1 th.  3000 ms -> 3000 ms (limit 1.0)
+```
+
+```notes
+11 = "Cota gasta, a thread espera o próximo período: é o throttling."
+18 = "4 threads do pool da libuv gastam a cota em 25 ms e depois esperam 75."
+19 = "Trabalho numa única thread só sofre throttling quando o limit fica abaixo de 1 CPU."
 ```
 
 ## incidente-crashloop.log
@@ -587,6 +681,46 @@ func main() {
 ```notes
 16 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
 20 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
+```
+
+```typescript name=hpa-calculo.ts
+const TOLERANCIA = 0.1;
+
+// uso e request: milicores por pod
+function calcular(prontos: number, subindo: number,
+                  uso: number, request: number): void {
+  const alvo = 70;
+  const maximo = 10;
+  const atuais = prontos + subindo;
+  const util = 100 * uso / request;
+  let razao = util / alvo;
+  if (razao > 1 && subindo > 0) {
+    razao = util * prontos / atuais / alvo;
+  }
+  const n = Math.abs(razao - 1) <= TOLERANCIA
+    ? atuais : Math.ceil(atuais * razao);
+  console.log(`${prontos}+${subindo} pods a ` +
+    `${util.toFixed(0).padStart(3)}%: ` +
+    `pede ${String(n).padStart(2)}, ` +
+    `fica ${String(Math.min(n, maximo)).padStart(2)}`);
+}
+
+calcular(3, 0, 700, 500);
+calcular(4, 0, 370, 250);
+calcular(3, 3, 700, 500);
+calcular(5, 0, 1500, 500);
+```
+
+```output
+3+0 pods a 140%: pede  6, fica  6
+4+0 pods a 148%: pede  9, fica  9
+3+3 pods a 140%: pede  6, fica  6
+5+0 pods a 300%: pede 22, fica 10
+```
+
+```notes
+12 = "Pods que ainda estão subindo não recebem tráfego: contam como 0% e o HPA não escala duas vezes."
+14 = "A tolerância de 10% impede que o ruído da métrica fique criando e removendo pods."
 ```
 
 # Mais fundo: o que o entrevistador cava
