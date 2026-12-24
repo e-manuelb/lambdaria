@@ -196,6 +196,7 @@ const KEYS: &[&str] = &[
     "mod-confirm-dismiss",
     "mod-confirm-dismiss-gone",
     "mod-confirm",
+    "mod-sending",
     "mod-decided",
     "mod-already-decided",
     "mod-already-decided-maybe-you",

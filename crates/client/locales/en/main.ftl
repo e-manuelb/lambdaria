@@ -824,6 +824,8 @@ mod-confirm-mute = Pause { $name }’s chat for { $length }.
 mod-confirm-dismiss = Dismiss the report about { $name }.
 mod-confirm-dismiss-gone = Dismiss the report about a deleted account.
 mod-confirm = Confirm
+# Read aloud while the button shows the blocks.
+mod-sending = Sending the decision…
 # What the server answered to a decision.
 mod-decided = Decision saved.
 mod-already-decided = Someone else already decided this report. The queue was updated.

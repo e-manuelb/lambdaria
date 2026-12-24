@@ -226,6 +226,11 @@ pub fn Confirm(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) ->
         <TitleBar title=label("mod-confirm-title") icon=Icon::Warn id=TITLE_ID
             close_label=label("dialog-close") on_close=on_close />
         <p class="mod-line" id=NEWS_ID><b>{sentence}</b></p>
+        // The blocks on the button are only for the eye. Always on the page:
+        // a screen reader reads what changes inside a status.
+        <p class="ui-hidden" role="status">
+            {move || sending.get().then(|| t(lang.get(), "mod-sending"))}
+        </p>
         <div class="report-foot">
             // `off` and not `disabled`: whoever has the focus keeps it.
             <Button label=label("dialog-cancel") off=sending

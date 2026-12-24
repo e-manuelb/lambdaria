@@ -550,7 +550,7 @@ pub fn App() -> impl IntoView {
     let profile_open = profile_state.open;
     let account_button = NodeRef::<leptos::html::Button>::new();
     // The moderation panel (M9 Task 11) and the role that opens it.
-    let mod_state = ModState::new();
+    let mod_state = ModState::new(toast);
     let moderates = Memo::new(move |_| {
         may_open(
             mod_state.role.get(),
@@ -1362,7 +1362,13 @@ pub fn App() -> impl IntoView {
         &window().location().search().unwrap_or_default(),
     ));
     #[cfg(debug_assertions)]
-    let toast_ms = if social.with_value(|s| s.as_ref().is_some_and(|s| s.toast.is_some())) {
+    let toast_ms = if social.with_value(|s| s.as_ref().is_some_and(|s| s.toast.is_some()))
+        || crate::debug::moderation_demo(
+            &window().location().search().unwrap_or_default(),
+            unix_now(),
+        )
+        .is_some()
+    {
         60_000
     } else {
         TOAST_MS
@@ -1579,7 +1585,7 @@ pub fn App() -> impl IntoView {
             mod_state.role.set(Some(demo.role));
             load_outline();
             match demo.desk {
-                Some(desk) => mod_state.desk.set(desk),
+                Some(desk) => mod_state.show(desk),
                 None => {
                     profile_state.reset();
                     profile_state
@@ -3204,7 +3210,8 @@ pub fn App() -> impl IntoView {
     // at sea and `landing` just after, when a band names the place; `aside`
     // while the notices step aside for the open card; `carded` with a
     // player's card open (on a phone, what it would half cover hides);
-    // `card-alone` when that is on a low window (`ui::card_alone`).
+    // `card-alone` when that is on a low window (`ui::card_alone`);
+    // `moderating` with the moderation panel open, which the notice lies over.
     let plan = Memo::new(move |_| {
         let l = layout.get();
         let room = NoticeRoom {
@@ -3230,6 +3237,7 @@ pub fn App() -> impl IntoView {
             (l.typing, "kb"),
             (pop.with(|p| matches!(p, Some(Pop::Card(_)))), "carded"),
             (covered.get(), "card-alone"),
+            (moderating.get(), "moderating"),
         ];
         // Book ch. 13 (iterators): keep the classes that apply, then join
         // their names.

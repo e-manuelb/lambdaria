@@ -2653,7 +2653,7 @@ mod tests {
         let entry = moderation_demo("?moderation=entry&role=moderator", now).unwrap();
         assert!(entry.desk.is_none() && entry.role == Role::Moderator);
         let decided = moderation_demo("?moderation=decided", now).unwrap().desk;
-        assert_eq!(decided.unwrap().notice(), Some("mod-already-decided"));
+        assert_eq!(decided.unwrap().take_notice(), Some("mod-already-decided"));
         let ids: Vec<i64> = made_up_queue(now).iter().map(|row| row.id).collect();
         assert!(
             ids.len() == 30 && ids[0] == 41 && ids[1] == DEMO_REPORT,

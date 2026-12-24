@@ -13,8 +13,8 @@
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{
     DISMISSED_REPORT_DAYS, Decision, MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError,
-    ReportDetail, ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength,
-    lengths,
+    REPORTS_PAGE, ReportDetail, ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind,
+    SanctionLength, lengths,
 };
 use lambdaria_shared::protocol::{ReportCategory, RoomKind, RoomName};
 use serde::Deserialize;
@@ -28,10 +28,6 @@ use crate::ui::dock::island_place;
 
 /// How often an open panel asks for the queue again.
 pub const POLL_MS: u32 = 60_000;
-
-/// The reports in a full page of the queue, as the server sends them. A page
-/// with fewer is the last one.
-pub const PAGE: usize = 30;
 
 /// Whether the queue is asked for when the minute is over: only while the
 /// panel is open, on a browser tab that somebody sees.
@@ -405,7 +401,7 @@ impl Queue {
             self.wants_more = false;
             return None;
         };
-        let full = page.len() >= PAGE;
+        let full = page.len() >= REPORTS_PAGE;
         match asking {
             Asking::More => {
                 add(&mut self.rows, page);
@@ -591,6 +587,12 @@ impl Form {
         }
     }
 
+    /// Whether there is something to lose: more than the action, which one
+    /// press brings back.
+    fn is_written(&self) -> bool {
+        self.length.is_some() || self.rule.is_some() || !self.message.trim().is_empty()
+    }
+
     /// The letters of the message, counted as the server counts them.
     pub fn count(&self) -> usize {
         self.message.chars().count()
@@ -711,7 +713,7 @@ pub struct Desk {
     at: Option<i64>,
     report: Option<Opened>,
     form: Option<Form>,
-    /// The line at the bottom of the queue.
+    /// How the last thing went, until the page shows it in a notice.
     notice: Option<&'static str>,
     /// The number of the last report asked for or decision sent, and whether
     /// its answer is still to come.
@@ -741,8 +743,11 @@ impl Desk {
         self.form.as_ref()
     }
 
-    pub fn notice(&self) -> Option<&'static str> {
-        self.notice
+    /// The Fluent key of what to tell the player now, once.
+    // Book ch. 6 (`Option::take`): the key goes to the caller and `None`
+    // stays, so no notice is shown twice.
+    pub fn take_notice(&mut self) -> Option<&'static str> {
+        self.notice.take()
     }
 
     /// A decision is on its way.
@@ -814,13 +819,20 @@ impl Desk {
         }
     }
 
-    /// The close button and a tap beside the panel. While a decision is
-    /// written it is a step back, which keeps it: a stray tap must not throw
-    /// the message away.
+    /// The close button. While a decision is written it is a step back, which
+    /// keeps it.
     pub fn dismiss(&mut self) {
         match self.step {
             Step::Decide | Step::Confirm => self.back(),
             _ => self.close(),
+        }
+    }
+
+    /// A tap beside the panel. It closes as the button does, but not over
+    /// something written: a stray tap must not throw that away.
+    pub fn tap_outside(&mut self) {
+        if !self.form.as_ref().is_some_and(Form::is_written) {
+            self.dismiss();
         }
     }
 
@@ -834,7 +846,6 @@ impl Desk {
 
     /// "Refresh", or "Try again" where the queue should be.
     pub fn refresh(&mut self) -> Option<Page> {
-        self.notice = None;
         self.queue.refresh()
     }
 
@@ -878,20 +889,27 @@ impl Desk {
         self.at = Some(id);
         self.report = Some(Opened::Loading);
         self.form = None;
-        self.notice = None;
         AskReport { n: self.next(), id }
     }
 
-    /// The answer to a request for a report.
-    pub fn report_came(&mut self, n: u32, answer: Result<ReportDetail, ModError>) {
+    /// The answer to a request for a report. Returns the queue to ask for
+    /// again, when the report is no longer in it.
+    pub fn report_came(&mut self, n: u32, answer: Result<ReportDetail, ModError>) -> Option<Page> {
         if !self.is_awaited(n) {
-            return;
+            return None;
         }
         match answer {
             Ok(report) => self.report = Some(Opened::Ready(report)),
             Err(why) if why.ends_it() => self.end(why),
-            Err(why) => self.report = Some(Opened::Failed(why)),
+            Err(why) => {
+                self.report = Some(Opened::Failed(why));
+                if let (ModError::NotFound, Some(id)) = (why, self.at) {
+                    self.queue.remove(id);
+                    return Some(self.queue.restart());
+                }
+            }
         }
+        None
     }
 
     /// "Decide": the form, with what was already written for this report.
@@ -971,6 +989,10 @@ impl Desk {
                 if answer == Err(ModError::AccountGone) {
                     form.gone = true;
                     form.action = None;
+                    // The report on the screen still has the name.
+                    if let Some(Opened::Ready(report)) = &mut self.report {
+                        report.reported = None;
+                    }
                 }
                 self.step = Step::Decide;
                 None
@@ -1477,6 +1499,42 @@ pub mod tests {
         assert_eq!(form.actions(), [Action::Dismiss]);
         assert_eq!(form.error, Some("mod-account-gone"));
         assert_eq!(form.missing(), Some("mod-needs-action"));
+
+        // The name is gone from the report and from the confirmation.
+        desk.edit(|form| form.choose(Action::Dismiss));
+        desk.review();
+        let Some(Opened::Ready(report)) = desk.report() else {
+            panic!("the report stays open");
+        };
+        let person = Person::of(report);
+        assert_eq!(person, Person::Gone);
+        let decision = desk.review_of().unwrap();
+        for (lang, text) in [
+            (Lang::Pt, "Arquivar a denúncia sobre uma conta excluída."),
+            (Lang::En, "Dismiss the report about a deleted account."),
+        ] {
+            assert_eq!(confirm_text(lang, decision, &person), text);
+        }
+    }
+
+    /// The report went away meanwhile: its row does not stay behind.
+    #[test]
+    fn a_report_that_is_gone_leaves_the_queue() {
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        let page = desk.report_came(ask.n, Err(ModError::NotFound));
+        assert!(page.is_some_and(|page| page.after.is_none()));
+        // The window says why, until the player goes back.
+        assert_eq!(desk.step(), Step::Report);
+        assert_eq!(desk.report(), Some(&Opened::Failed(ModError::NotFound)));
+        desk.back();
+        assert_eq!(ids(&desk.queue), [1, 3]);
+
+        // Any other failure says nothing about the queue.
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        assert_eq!(desk.report_came(ask.n, Err(ModError::Offline)), None);
+        assert_eq!(ids(&desk.queue), [1, 2, 3]);
     }
 
     #[test]
@@ -1568,7 +1626,7 @@ pub mod tests {
         let page = desk.decided(sent.n, Ok(()));
         assert!(page.is_some_and(|page| page.after.is_none()));
         assert_eq!(desk.step(), Step::Queue);
-        assert_eq!(desk.notice(), Some("mod-decided"));
+        assert_eq!(desk.take_notice(), Some("mod-decided"));
         assert_eq!(ids(&desk.queue), [1, 3]);
     }
 
@@ -1599,7 +1657,7 @@ pub mod tests {
             let page = desk.decided(sent.n, Err(error));
             assert!(page.is_some_and(|page| page.after.is_none()), "{error:?}");
             assert_eq!(desk.step(), Step::Queue);
-            assert_eq!(desk.notice(), Some(notice));
+            assert_eq!(desk.take_notice(), Some(notice));
         }
     }
 
@@ -1617,7 +1675,7 @@ pub mod tests {
                 desk.decided(sent.n, Err(ModError::AlreadyDecided))
                     .is_some()
             );
-            assert_eq!(desk.notice(), Some("mod-already-decided-maybe-you"));
+            assert_eq!(desk.take_notice(), Some("mod-already-decided-maybe-you"));
         }
     }
 
@@ -1666,6 +1724,31 @@ pub mod tests {
             }
         );
         assert!(desk.queue.rows().is_empty());
+    }
+
+    #[test]
+    fn a_tap_outside_does_nothing_over_a_written_decision() {
+        let mut desk = to_confirm();
+        for step in [Step::Confirm, Step::Decide, Step::Report] {
+            assert_eq!(desk.step(), step);
+            desk.tap_outside();
+            assert_eq!(desk.step(), step);
+            assert_eq!(desk.form().unwrap().draft(), Ok(ban_7_days()));
+            desk.back();
+        }
+        // The queue has nothing to lose, and neither has a report only read.
+        desk.tap_outside();
+        assert_eq!(desk.step(), Step::Closed);
+        let mut desk = with_queue();
+        desk.open_report(2);
+        desk.tap_outside();
+        assert_eq!(desk.step(), Step::Closed);
+        // The button still closes over a written decision.
+        let mut desk = to_confirm();
+        desk.back();
+        desk.back();
+        desk.dismiss();
+        assert_eq!(desk.step(), Step::Closed);
     }
 
     /// Without the role, or the session, nothing of a report stays.

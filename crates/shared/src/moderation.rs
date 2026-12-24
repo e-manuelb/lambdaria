@@ -199,6 +199,10 @@ pub fn may_sanction(role: Role, kind: SanctionKind, length: SanctionLength) -> b
 /// keeps a dismissed report that long, and the panel says the number.
 pub const DISMISSED_REPORT_DAYS: u32 = 30;
 
+/// How many reports one page of the queue has. The server sends no more, and
+/// the panel takes a page with fewer for the last one.
+pub const REPORTS_PAGE: usize = 30;
+
 /// The longest moderator's message, counted in `char`s, like report details.
 pub const MAX_MOD_MESSAGE_CHARS: usize = 300;
 

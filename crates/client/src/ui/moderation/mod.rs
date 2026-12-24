@@ -33,6 +33,7 @@ use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, Panel, TitleBar};
 use crate::ui::report::keep_in_view;
 use crate::ui::sanction::keep_keys;
+use crate::ui::toast::{Toast, Toasts};
 
 use decide::{Confirm, Decide, MESSAGE_ID};
 use queue::QueueView;
@@ -52,13 +53,16 @@ pub struct ModState {
     pub desk: RwSignal<Desk>,
     /// The role of the account that plays. The account menu follows it.
     pub role: RwSignal<Option<Role>>,
+    /// The page's notices: how a decision went shows there, over the queue.
+    toasts: RwSignal<Toasts>,
 }
 
 impl ModState {
-    pub fn new() -> ModState {
+    pub fn new(toasts: RwSignal<Toasts>) -> ModState {
         ModState {
             desk: RwSignal::new(Desk::default()),
             role: RwSignal::new(None),
+            toasts,
         }
     }
 
@@ -67,11 +71,18 @@ impl ModState {
     }
 
     /// Changes the desk. When that ends the moderation (the role is gone),
-    /// the entry in the menu goes too.
+    /// the entry in the menu goes too. What the change has to tell goes to
+    /// the notices.
     // Book ch. 10 (generics): `T` is whatever the change returns, most often
     // the request to send.
     fn change<T>(self, change: impl FnOnce(&mut Desk) -> T) -> Option<T> {
-        let made = self.desk.try_update(change)?;
+        let (made, notice) = self
+            .desk
+            .try_update(|desk| (change(desk), desk.take_notice()))?;
+        if let Some(key) = notice {
+            self.toasts
+                .update(|toasts| toasts.show(Toast::Moderation(key)));
+        }
         if self.desk.with_untracked(Desk::is_over) {
             self.role.set(None);
         }
@@ -102,6 +113,12 @@ impl ModState {
         self.change(|desk| desk.edit(edit));
     }
 
+    /// Shows a made-up desk (`?moderation=`).
+    #[cfg(debug_assertions)]
+    pub fn show(self, made_up: Desk) {
+        self.change(|desk| *desk = made_up);
+    }
+
     /// Opens the panel on the queue.
     pub fn open(self) {
         self.ask(|desk| Some(desk.open()));
@@ -113,7 +130,7 @@ impl ModState {
         };
         spawn_local(async move {
             let answer = api::get_report(&api_base(SERVER_URL), ask.id).await;
-            self.change(|desk| desk.report_came(ask.n, answer));
+            self.ask(|desk| desk.report_came(ask.n, answer));
         });
     }
 
@@ -151,12 +168,13 @@ pub fn Moderation(
     on_closed: Callback<()>,
 ) -> impl IntoView {
     let desk = state.desk;
-    let dismiss = Callback::new(move |()| {
-        state.change(Desk::dismiss);
+    let leave = move |how: fn(&mut Desk)| {
+        state.change(how);
         if !desk.with_untracked(Desk::is_open) {
             on_closed.run(());
         }
-    });
+    };
+    let dismiss = Callback::new(move |()| leave(Desk::dismiss));
     // Another moderator may decide meanwhile. A tab in the background does
     // not ask: `poll` looks at `hidden`.
     let every = Duration::from_millis(u64::from(POLL_MS));
@@ -209,7 +227,7 @@ pub fn Moderation(
     };
     let area = keep_in_view(MESSAGE_ID);
     view! {
-        <div class="report-veil" on:click=move |_| dismiss.run(())></div>
+        <div class="report-veil" on:click=move |_| leave(Desk::tap_outside)></div>
         <div class="report" style=move || area.get()>{window}</div>
     }
 }
@@ -229,10 +247,10 @@ fn Window(
     let desk = state.desk;
     dialog.on_load(move |el| {
         // Back from a report, the focus goes to where it left the queue. A
-        // line about how it went is read first, from the dialog.
+        // report just decided has no row there, and the dialog takes it.
         let row = desk.with_untracked(|desk| {
             let at = desk.at().filter(|_| desk.step() == Step::Queue)?;
-            desk.notice().is_none().then(|| queue::open_id(at))
+            Some(queue::open_id(at))
         });
         let button = row
             .and_then(|id| document().get_element_by_id(&id))
@@ -302,7 +320,7 @@ mod tests {
 
     /// The panel on `detail`, as if the server had just sent it.
     fn opened(detail: ReportDetail) -> ModState {
-        let state = ModState::new();
+        let state = ModState::new(RwSignal::new(Toasts::default()));
         state.role.set(Some(Role::Moderator));
         state.change(|desk| {
             desk.open();
@@ -408,12 +426,33 @@ mod tests {
         assert!(!html().contains("<textarea"));
     }
 
+    /// How a decision went is a notice of the page, shown once.
+    #[test]
+    fn a_decided_report_shows_a_notice() {
+        let owner = Owner::new();
+        owner.set();
+        let state = opened(report(7));
+        let shown = move || state.toasts.with_untracked(|toasts| toasts.now().cloned());
+        assert_eq!(shown(), None);
+        state.change(|desk| {
+            desk.decide(Role::Moderator);
+            desk.edit(|form| form.choose(Action::Dismiss));
+            desk.review();
+            let sent = desk.confirm().expect("a decision to send");
+            desk.decided(sent.n, Err(ModError::AlreadyDecided));
+        });
+        assert_eq!(shown(), Some(Toast::Moderation("mod-already-decided")));
+        state.toasts.update(Toasts::hide);
+        state.change(Desk::refresh);
+        assert_eq!(shown(), None);
+    }
+
     /// The server says that the role is gone: the menu entry goes with it.
     #[test]
     fn a_lost_role_takes_the_entry_away() {
         let owner = Owner::new();
         owner.set();
-        let state = ModState::new();
+        let state = ModState::new(RwSignal::new(Toasts::default()));
         state.role.set(Some(Role::Owner));
         let ask = state.change(|desk| desk.open_report(7)).unwrap();
         assert!(state.role.get_untracked().is_some());

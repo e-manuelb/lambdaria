@@ -69,7 +69,7 @@ FROM reports, generate_series(1, 35) ORDER BY id LIMIT 35;
   connection". Start the server and send it again.
 - [ ] **P9 Already decided.** Open the same report as alice and as carla.
   Decide it as alice, then as carla: carla reads that someone else decided it,
-  and her queue no longer has it.
+  in a notice over the panel, and her queue no longer has it.
 - [ ] **P10 The role is gone.** As a moderator, delete alice's row from
   `moderators` and press "Refresh": only "You are no longer a moderator"
   shows. Close it: the account menu has no "Moderation".

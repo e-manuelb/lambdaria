@@ -4,7 +4,7 @@ use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::ReportSummary;
 use leptos::prelude::*;
 
-use super::{ModState, News, TITLE_ID};
+use super::{ModState, TITLE_ID};
 use crate::i18n::{Lang, t, t_with};
 use crate::moderation::{Desk, Shown, day_text, is_urgent, place_text};
 use crate::ui::chat::{local_time, unix_now};
@@ -34,7 +34,6 @@ pub fn QueueView(
     let rows = Memo::new(move |_| desk.with(|desk| desk.queue.rows().to_vec()));
     let has_more = Memo::new(move |_| desk.with(|desk| desk.queue.has_more()));
     let stale = Memo::new(move |_| desk.with(|desk| desk.queue.stale()));
-    let notice = Memo::new(move |_| desk.with(Desk::notice));
     let refreshing = Signal::derive(move || desk.with(|desk| desk.queue.refreshing()));
     let loading_more = Signal::derive(move || desk.with(|desk| desk.queue.loading_more()));
     let refresh = Callback::new(move |()| state.ask(Desk::refresh));
@@ -98,9 +97,6 @@ pub fn QueueView(
                 <span>{t(lang.get(), "mod-queue-stale")}</span>
             })}
         </p>
-        {move || notice.get().map(|key| {
-            view! { <News icon=Icon::Info text=t(lang.get(), key) /> }
-        })}
     }
 }
 

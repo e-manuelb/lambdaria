@@ -829,6 +829,8 @@ mod-confirm-mute = Pausar a conversa de { $name } por { $length }.
 mod-confirm-dismiss = Arquivar a denúncia sobre { $name }.
 mod-confirm-dismiss-gone = Arquivar a denúncia sobre uma conta excluída.
 mod-confirm = Confirmar
+# Read aloud while the button shows the blocks.
+mod-sending = Enviando a decisão…
 # What the server answered to a decision.
 mod-decided = Decisão registrada.
 mod-already-decided = Outra pessoa já decidiu esta denúncia. A fila foi atualizada.
