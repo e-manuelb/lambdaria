@@ -304,6 +304,67 @@ impostor:    false
 22 = "This is the CertificateVerify: it proves possession of the private key."
 ```
 
+```kotlin name=handshake.kt
+import java.security.*
+import javax.crypto.KeyAgreement
+
+fun pair(alg: String): KeyPair =
+    KeyPairGenerator.getInstance(alg).generateKeyPair()
+
+fun agree(mine: KeyPair, theirs: PublicKey): ByteArray =
+    KeyAgreement.getInstance("X25519").run {
+        init(mine.private)
+        doPhase(theirs, true)
+        generateSecret()
+    }
+
+fun verify(
+    p: KeyPair, data: ByteArray, sig: ByteArray,
+): Boolean =
+    Signature.getInstance("Ed25519").run {
+        initVerify(p.public)
+        update(data)
+        verify(sig)
+    }
+
+fun main() {
+    // ECDHE: a fresh pair for each side
+    val cli = pair("X25519")
+    val srv = pair("X25519")
+    val sc = agree(cli, srv.public)
+    val ss = agree(srv, cli.public)
+    println("same secrets? ${sc.contentEquals(ss)}" +
+        " (${sc.size} bytes)")
+
+    // the certificate's fixed pair only signs
+    val cert = pair("Ed25519")
+    val transcript =
+        "ClientHello|ServerHello|...".toByteArray()
+    val sig = Signature.getInstance("Ed25519").run {
+        initSign(cert.private)
+        update(transcript)
+        sign()
+    }
+
+    val impostor = pair("Ed25519")
+    println("certificate: ${verify(cert, transcript, sig)}")
+    println("impostor:    " +
+        verify(impostor, transcript, sig))
+}
+```
+
+```output
+same secrets? true (32 bytes)
+certificate: true
+impostor:    false
+```
+
+```notes
+25 = "Fresh pair per connection = ephemeral."
+27 = "The AES-GCM key comes from here. One flipped bit and decrypting throws `AEADBadTagException`."
+37 = "This is the CertificateVerify: it proves possession of the private key."
+```
+
 ## incidente-mitm.log
 
 {{quiz:c1-incident-1}}
@@ -566,6 +627,61 @@ day 201:   expired: api.shop.example.com
 ```notes
 14 = "This is what PKIX does: it builds the path, issuer by issuer, up to a truststore root."
 20 = "Node's TLS client checks the name by default: there is nothing to turn on."
+```
+
+```kotlin name=lineage.kt
+data class Cert(
+    val name: String,
+    val issuer: String,
+    val san: List<String>,
+    val expiresDay: Int,
+)
+
+// the guard only knows the root (truststore)
+val truststore = setOf("Root R4")
+
+fun validate(
+    sent: List<Cert>, host: String, today: Int,
+): String {
+    val leaf = sent.first()
+    val issuer = sent.drop(1)
+        .fold(leaf.issuer) { current, c ->
+            if (c.name == current) c.issuer else current
+        }
+    val expired = sent.firstOrNull { today > it.expiresDay }
+    return when {
+        issuer !in truststore ->
+            "PKIX: doesn't reach a root"
+        expired != null -> "expired: ${expired.name}"
+        host !in leaf.san -> "name not in SAN: $host"
+        else -> "ok, chain up to $issuer"
+    }
+}
+
+fun main() {
+    val h = "api.shop.example.com"
+    val leaf = Cert(h, "WE1", listOf(h), 200)
+    val inter = Cert("WE1", "Root R4", emptyList(), 900)
+    val all = listOf(leaf, inter)
+    println("complete:  " + validate(all, h, 100))
+    println("leaf only: " + validate(listOf(leaf), h, 100))
+    println("by IP:     " +
+        validate(all, "10.0.3.17", 100))
+    println("day 201:   " + validate(all, h, 201))
+}
+```
+
+```output
+complete:  ok, chain up to Root R4
+leaf only: PKIX: doesn't reach a root
+by IP:     name not in SAN: 10.0.3.17
+day 201:   expired: api.shop.example.com
+```
+
+```notes
+12 = "In Ktor, the chain sent comes from the `KeyStore` given to `sslConnector`."
+16 = "PKIX does this climb: it builds the path, issuer by issuer, up to a root in the truststore."
+24 = "On the JVM, `TrustManagerFactory` does this check from a `KeyStore`. On a bare `SSLSocket`, the name is checked only if you turn on `endpointIdentificationAlgorithm` \"HTTPS\"."
 ```
 
 ## incidente-parceiro.log
