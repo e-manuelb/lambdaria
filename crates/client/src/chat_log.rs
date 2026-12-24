@@ -61,8 +61,10 @@ pub struct ChatLog {
     you: Option<PlayerId>,
     room: Option<RoomName>,
     open: bool,
+    /// The open panel is under a player's card (`ui::card_alone`).
+    covered: bool,
     /// The key of the last line read: lines after it, while the panel is
-    /// collapsed, are new. The counter is worked out from the lines, so a
+    /// not seen, are new. The counter is worked out from the lines, so a
     /// later `Hidden` takes that player's lines out of it too.
     read_upto: u64,
     next_key: u64,
@@ -159,7 +161,18 @@ impl ChatLog {
         while self.lines.len() > MAX_LINES {
             self.lines.pop_front();
         }
-        if self.open {
+        self.read();
+    }
+
+    /// Whether the player sees the lines: the panel is open, with no card
+    /// over it.
+    pub fn is_seen(&self) -> bool {
+        self.open && !self.covered
+    }
+
+    /// Every line so far is read, when the player sees them.
+    fn read(&mut self) {
+        if self.is_seen() {
             self.read_upto = self.next_key;
         }
     }
@@ -186,20 +199,24 @@ impl ChatLog {
     /// Opens or collapses the panel; opening reads every new line.
     pub fn set_open(&mut self, open: bool) {
         self.open = open;
-        if open {
-            self.read_upto = self.next_key;
-        }
+        self.read();
+    }
+
+    /// A card hides the panel, or no longer does: then an open one is read.
+    pub fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
+        self.read();
     }
 
     pub fn is_open(&self) -> bool {
         self.open
     }
 
-    /// Lines from other players that came while the panel was collapsed.
+    /// Lines from other players that came while the panel was not seen.
     /// Your own lines, "arrived" lines and lines of players you do not
     /// hear are not counted.
     pub fn unread(&self) -> u32 {
-        if self.open {
+        if self.is_seen() {
             return 0;
         }
         let new = self
@@ -590,14 +607,24 @@ const BOTTOM_SLACK_PX: f64 = 4.0;
 /// is at the bottom; once they scroll up to read, nothing moves the list
 /// (a new line, a note appearing or going, the sheet resizing) until they
 /// scroll back down.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// The browser tells of a scroll one frame late. Meanwhile another line may
+/// come, or the window may shrink, so the end is no longer where the scroll
+/// left the list. That distance alone does not mean that the player left:
+/// only a list that went *up* does (board row 938).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Follow {
     at_bottom: bool,
+    /// Where the list was when it was last at its newest line.
+    top: f64,
 }
 
 impl Default for Follow {
     fn default() -> Follow {
-        Follow { at_bottom: true }
+        Follow {
+            at_bottom: true,
+            top: 0.0,
+        }
     }
 }
 
@@ -606,7 +633,21 @@ impl Follow {
     /// down it is, `height` how tall its content is and `client` how tall
     /// its window is.
     pub fn on_scroll(&mut self, top: f64, height: f64, client: f64) {
-        self.at_bottom = height - top - client <= BOTTOM_SLACK_PX;
+        if height - top - client <= BOTTOM_SLACK_PX {
+            self.placed(top);
+        } else if top < self.top {
+            self.at_bottom = false;
+        }
+    }
+
+    /// The list is at its newest line, `top` down.
+    pub fn placed(&mut self, top: f64) {
+        // Book ch. 4 (references): through `&mut self` the caller's own
+        // value changes, not a copy of it.
+        *self = Follow {
+            at_bottom: true,
+            top,
+        };
     }
 
     /// Whether to put the list back at its newest line after it changed.
@@ -733,6 +774,31 @@ mod tests {
         assert_eq!(log.unread(), 0);
         assert_eq!(badge(0), None);
         assert_eq!(badge(12).as_deref(), Some("9+"));
+    }
+
+    /// A card over the open panel, on a low window: what comes meanwhile was
+    /// not read, until the panel is seen again.
+    #[test]
+    fn lines_under_a_card_are_unread() {
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&said(2, 1, "oi"));
+        log.set_covered(true);
+        assert!(log.is_open() && !log.is_seen());
+        assert_eq!(log.unread(), 0, "read before the card came");
+        log.apply(&said(2, 2, "tudo bem?"));
+        assert_eq!(log.unread(), 1);
+        // Opened while the card is still there: not seen yet.
+        log.set_open(true);
+        assert_eq!(log.unread(), 1);
+        log.set_covered(false);
+        assert_eq!(log.unread(), 0);
+        // Collapsed, the card changes nothing.
+        log.set_open(false);
+        log.apply(&said(2, 3, "bora"));
+        log.set_covered(true);
+        log.set_covered(false);
+        assert_eq!(log.unread(), 1);
     }
 
     #[test]
@@ -1207,5 +1273,45 @@ mod tests {
         // A list too short to scroll is always at the bottom.
         follow.on_scroll(0.0, 150.0, 200.0);
         assert!(follow.sticks());
+    }
+
+    /// Board row 938: the first line put the list at 400; the browser tells
+    /// of it only when a second line is there too.
+    #[test]
+    fn a_second_line_before_the_scroll_is_told_keeps_following() {
+        let mut follow = Follow::default();
+        follow.on_scroll(400.0, 600.0, 200.0);
+        follow.placed(420.0);
+        follow.on_scroll(420.0, 660.0, 200.0);
+        assert!(follow.sticks(), "nobody scrolled up");
+        // The player did scroll up, in that same frame: the list lets go.
+        follow.on_scroll(405.0, 660.0, 200.0);
+        assert!(!follow.sticks());
+        // More lines, and a scroll down that stops short of the end, do
+        // not take the player back.
+        follow.on_scroll(430.0, 700.0, 200.0);
+        assert!(!follow.sticks());
+        follow.on_scroll(500.0, 700.0, 200.0);
+        assert!(follow.sticks());
+    }
+
+    /// Board row 938: a note puts the list lower, and before the browser
+    /// tells of it the window of a phone on its side shrinks.
+    #[test]
+    fn a_window_that_shrinks_before_the_scroll_is_told_keeps_following() {
+        let mut follow = Follow::default();
+        follow.placed(440.0);
+        follow.on_scroll(440.0, 600.0, 100.0);
+        assert!(follow.sticks());
+        // A window that grows moves the list up by itself, to its end.
+        follow.on_scroll(380.0, 600.0, 220.0);
+        assert!(follow.sticks());
+        // Scrolled up pixel by pixel, the first ones still at the end.
+        for top in [378.0, 376.0] {
+            follow.on_scroll(top, 600.0, 220.0);
+            assert!(follow.sticks());
+        }
+        follow.on_scroll(375.0, 600.0, 220.0);
+        assert!(!follow.sticks());
     }
 }

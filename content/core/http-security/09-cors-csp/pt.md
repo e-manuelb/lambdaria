@@ -98,6 +98,59 @@ https://loja.com.br:8443/pedidos
 6 = "Sem porta na URL, vale a padrão do esquema: 443 no https."
 ```
 
+```go name=origem.go
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/url"
+)
+
+func origem(endereco string) string {
+	u, err := url.Parse(endereco)
+	if err != nil {
+		log.Fatal(err)
+	}
+	p := u.Port()
+	if p == "" {
+		p = "80"
+		if u.Scheme == "https" {
+			p = "443"
+		}
+	}
+	return u.Scheme + "://" + u.Hostname() + ":" + p
+}
+
+func main() {
+	pagina := "https://loja.com.br"
+	for _, alvo := range []string{
+		"https://loja.com.br/api/pedidos",
+		"https://api.loja.com.br/pedidos",
+		"http://loja.com.br/pedidos",
+		"https://loja.com.br:8443/pedidos",
+	} {
+		fmt.Printf("%s\n  mesma origem? %t\n",
+			alvo, origem(pagina) == origem(alvo))
+	}
+}
+```
+
+```output
+https://loja.com.br/api/pedidos
+  mesma origem? true
+https://api.loja.com.br/pedidos
+  mesma origem? false
+http://loja.com.br/pedidos
+  mesma origem? false
+https://loja.com.br:8443/pedidos
+  mesma origem? false
+```
+
+```notes
+18 = "Sem porta na URL, vale a padrão do esquema: 443 no https."
+```
+
 ## incidente-frete.log
 
 {{quiz:c1-incident-1}}
@@ -199,6 +252,149 @@ https://evil.example content-type
 
 {{quiz:c2-incident-1}}
 
+# O preflight e o middleware de CORS {track=go}
+
+- Requisição simples sai direto. PUT, DELETE, application/json ou Authorization mandam antes um OPTIONS sem cookie nem token.
+- O net/http não traz CORS: um middleware responde o preflight antes do handler. Fora da lista: 403.
+- Como o preflight não leva token, o CORS envolve a autenticação, e não o contrário.
+
+## ideia.md
+
+```md
+# O navegador pergunta antes
+- **Simples** é o que um formulário já fazia: GET, HEAD ou POST de formulário ou texto. Sai direto.
+- PUT, DELETE, `application/json` ou `Authorization`: antes vai um `OPTIONS`, o **preflight**.
+- É o interfone: o porteiro confirma antes de a carta subir.
+- Esse `OPTIONS` vai **sem cookie e sem token**.
+- No Go quem responde é um **middleware**, uma função que recebe um `http.Handler` e devolve outro que o envolve.
+- `cors(auth(api))`: o CORS roda primeiro. Ao contrário, o preflight sem token para na autenticação.
+- `Access-Control-Max-Age` diz por quantos segundos o navegador pode reaproveitar a resposta do preflight.
+```
+
+```panel
+kind = "flow"
+title = "A ordem da cadeia"
+steps = [
+  "pedido chega",
+  "cors: é preflight? responde e para",
+  "auth: confere o token",
+  "handler",
+]
+```
+
+## preflight.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+)
+
+const loja = "https://loja.com.br"
+
+var metodos = []string{"GET", "POST", "PUT"}
+
+func cabecalhosOk(pedidos string) bool {
+	for h := range strings.SplitSeq(pedidos, ",") {
+		h = strings.TrimSpace(h)
+		if h != "" && !strings.EqualFold(h, "content-type") {
+			return false
+		}
+	}
+	return true
+}
+
+func libera(w http.ResponseWriter, origem string) {
+	w.Header().Set("Access-Control-Allow-Origin", origem)
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+}
+
+func cors(proximo http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origem := r.Header.Get("Origin")
+		metodo := r.Header.Get("Access-Control-Request-Method")
+		w.Header().Add("Vary", "Origin")
+		if r.Method == http.MethodOptions && metodo != "" {
+			h := r.Header.Get("Access-Control-Request-Headers")
+			if origem != loja || !cabecalhosOk(h) ||
+				!slices.Contains(metodos, metodo) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			libera(w, origem)
+			w.Header().Set("Access-Control-Allow-Methods",
+				strings.Join(metodos, ", "))
+			w.Header().Set("Access-Control-Allow-Headers", h)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if origem == loja {
+			libera(w, origem)
+		}
+		proximo.ServeHTTP(w, r)
+	})
+}
+
+func auth(proximo http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		proximo.ServeHTTP(w, r)
+	})
+}
+
+func tenta(h http.Handler, origem, cab string) {
+	r := httptest.NewRequest("OPTIONS", "/api/pedidos", nil)
+	r.Header.Set("Origin", origem)
+	r.Header.Set("Access-Control-Request-Method", "POST")
+	r.Header.Set("Access-Control-Request-Headers", cab)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	fmt.Println(origem, cab)
+	fmt.Printf("  status=%d Allow-Origin=%q\n", w.Code,
+		w.Header().Get("Access-Control-Allow-Origin"))
+}
+
+func main() {
+	api := http.NotFoundHandler()
+	h := cors(auth(api))
+	tenta(h, loja, "content-type")
+	tenta(h, loja, "authorization")
+	tenta(h, "https://evil.example", "content-type")
+	fmt.Println("-- auth por fora do cors --")
+	tenta(auth(cors(api)), loja, "content-type")
+}
+```
+
+```output
+https://loja.com.br content-type
+  status=204 Allow-Origin="https://loja.com.br"
+https://loja.com.br authorization
+  status=403 Allow-Origin=""
+https://evil.example content-type
+  status=403 Allow-Origin=""
+-- auth por fora do cors --
+https://loja.com.br content-type
+  status=401 Allow-Origin=""
+```
+
+```notes
+35 = "É preflight se for OPTIONS com Access-Control-Request-Method."
+39 = "Origem, método ou cabeçalho fora da lista: 403, sem nenhum Allow-Origin."
+85 = "A ordem importa: o auth barra o OPTIONS antes de o CORS responder."
+```
+
+## incidente-rota.log
+
+{{quiz:c2-incident-2}}
+
 # Credenciais pedem origem explícita
 
 - Com cookie ou Authorization, o navegador exige a origem exata e Allow-Credentials: true. O * é recusado.
@@ -260,6 +456,66 @@ public class Credenciais {
 
 ```notes
 20 = "null quer dizer: sem Allow-Origin, o navegador esconde a resposta."
+```
+
+```go name=credenciais.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+type Politica struct {
+	origem      string // exata, "*" ou "https://*.dominio"
+	credenciais bool
+}
+
+// quem responde ao pedido: a origem liberada, ou ""
+func (p Politica) liberada(origem string) (string, error) {
+	if p.origem == "*" && p.credenciais {
+		return "", errors.New(`"*" não vale com credenciais: liste as origens`)
+	}
+	dominio, curinga := strings.CutPrefix(p.origem, "https://*")
+	if curinga {
+		u, err := url.Parse(origem)
+		if err == nil && u.Scheme == "https" &&
+			strings.HasSuffix(u.Host, dominio) {
+			return origem, nil
+		}
+		return "", nil
+	}
+	if origem == p.origem {
+		return origem, nil
+	}
+	return "", nil
+}
+
+func main() {
+	errada := Politica{"*", true}
+	_, err := errada.liberada("https://loja.com.br")
+	fmt.Println("1)", err)
+
+	certa := Politica{"https://*.loja.com.br", true}
+	a, _ := certa.liberada("https://admin.loja.com.br")
+	fmt.Printf("2) %q\n", a)
+	b, _ := certa.liberada("https://evil.example")
+	fmt.Printf("3) %q\n", b)
+}
+```
+
+```output
+1) "*" não vale com credenciais: liste as origens
+2) "https://admin.loja.com.br"
+3) ""
+```
+
+```notes
+17 = "A biblioteca padrão do Go não traz CORS: recusar \"*\" com credenciais é tarefa sua."
+24 = "O sufixo guarda o ponto: sem ele, evilloja.com.br passaria."
+44 = "Vazio quer dizer: sem Allow-Origin, o navegador esconde a resposta."
 ```
 
 # CSP: só roda script com a marca
@@ -334,6 +590,69 @@ iguais? false
 ```notes
 9 = "SecureRandom, não Random: o nonce não pode ser previsível."
 14 = "No Spring, policyDirectives escreve texto fixo e não troca {nonce}: o valor vem de um filtro ou HeaderWriter seu, exposto ao template."
+```
+
+```go name=nonce.go
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+)
+
+func nonce() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func csp(nonce string) string {
+	return "script-src 'self' 'nonce-" + nonce +
+		"'; form-action 'self'; " +
+		"frame-ancestors 'none'"
+}
+
+func comCSP(proximo func(http.ResponseWriter, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n := nonce()
+		w.Header().Set("Content-Security-Policy", csp(n))
+		proximo(w, n)
+	}
+}
+
+func main() {
+	var usados []string
+	h := comCSP(func(w http.ResponseWriter, n string) {
+		usados = append(usados, n)
+	})
+	var cabecalhos []string
+	for range 2 {
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest("GET", "/", nil))
+		cabecalhos = append(cabecalhos,
+			rec.Header().Get("Content-Security-Policy"))
+	}
+	a, b := usados[0], usados[1]
+	fmt.Println("tamanho:", len(a))
+	fmt.Println("no cabeçalho?",
+		strings.Contains(cabecalhos[0], "'nonce-"+a+"'"))
+	fmt.Println("iguais?", a == b)
+}
+```
+
+```output
+tamanho: 24
+no cabeçalho? true
+iguais? false
+```
+
+```notes
+14 = "crypto/rand, não math/rand: o nonce não pode ser previsível."
+27 = "net/http não manda CSP sozinho: o middleware gera o nonce a cada resposta e o entrega ao template."
 ```
 
 ## incidente-painel.log

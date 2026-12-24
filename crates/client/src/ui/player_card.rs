@@ -543,6 +543,7 @@ pub fn PlayerCard(
 mod tests {
     use super::*;
     use crate::app::{minimap_room, place_label};
+    use crate::css;
     use crate::hud::{GESTURE_GAP_MS, GestureGate, Hud, send_gesture};
     use lambdaria_shared::protocol::{Gesture, RoomKind};
     use std::cell::Cell;
@@ -758,5 +759,30 @@ mod tests {
                 assert!(said.starts_with(&shown), "{lang:?} {shown} in {said}");
             }
         }
+    }
+
+    /// The text of a card fades at the bottom while there is more of it: a
+    /// mask as long as `--cfade`, which the scroll takes to nothing.
+    #[test]
+    fn the_cards_text_fades_until_its_end() {
+        let card = css::rules(&css::read("styles/card.css"));
+        let scrolls = "@supports (animation-timeline:scroll())";
+        let body = |property| css::value(&card, scrolls, ".pcard-body", property);
+        for mask in ["mask-image", "-webkit-mask-image"] {
+            let fade = "linear-gradient(to top,transparent,#000 var(--cfade))";
+            assert_eq!(body(mask), Some(fade), "{mask}");
+        }
+        assert_eq!(body("animation"), Some("cfade linear both"));
+        assert_eq!(body("animation-timeline"), Some("scroll(self block)"));
+        // Without a type, a browser would not move the length step by step.
+        let syntax = css::value(&card, "", "@property --cfade", "syntax");
+        assert_eq!(syntax, Some("\"<length>\""));
+        // Whole until near the end, gone at the end. A link reached with Tab
+        // stops above it.
+        let at = |step| css::value(&card, "@keyframes cfade", step, "--cfade");
+        let long = css::value(&card, "", ".pcard-body", "scroll-padding-bottom");
+        assert!(long.is_some_and(|px| px != "0px"), "{long:?}");
+        assert_eq!((at("0%"), at("80%")), (long, long));
+        assert_eq!(at("100%"), Some("0px"));
     }
 }

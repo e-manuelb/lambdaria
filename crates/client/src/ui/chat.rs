@@ -210,6 +210,16 @@ pub struct SheetLayout {
     pub typing: bool,
 }
 
+/// The chat field's `id`.
+const FIELD_ID: &str = "chat-in";
+
+/// Whether the player is writing in the chat: its field has the focus.
+pub fn has_focus() -> bool {
+    document()
+        .active_element()
+        .is_some_and(|el| el.id() == FIELD_ID)
+}
+
 /// The chat panel and its collapsed button.
 #[component]
 pub fn ChatPanel(
@@ -221,6 +231,8 @@ pub fn ChatPanel(
     /// Your own typing dots: `true` when a `ChatTyping` went out, `false`
     /// when you cleared the field.
     on_typing: Callback<bool>,
+    /// The player asked for the chat: what would hide it goes away.
+    on_ask: Callback<()>,
     layout: RwSignal<SheetLayout>,
     /// A line's "⋯" was pressed: open its menu (M2 Task 17).
     on_menu: Callback<MenuLine>,
@@ -317,6 +329,11 @@ pub fn ChatPanel(
 
     let is_open = move || log.with(ChatLog::is_open);
     let set_open = move |open: bool| log.update(|l| l.set_open(open));
+    // Every way in: a chat the player asks for is always seen.
+    let ask = move || {
+        on_ask.run(());
+        set_open(true);
+    };
 
     // Enter opens the chat and puts the cursor in the field; Esc leaves
     // the field, back to walking (`input::world_key_intent`).
@@ -337,7 +354,7 @@ pub fn ChatPanel(
                     return;
                 }
                 e.prevent_default();
-                set_open(true);
+                ask();
                 focus_field();
             }
             KeyIntent::LeaveField => {
@@ -393,10 +410,10 @@ pub fn ChatPanel(
     // keyboard resizing), so the newest line never hides behind the note;
     // but only while the player is at the bottom (`Follow`): scrolled up
     // to read, the list stays put.
-    let follow = StoredValue::new(Follow::default());
+    let follow = RwSignal::new(Follow::default());
     let on_scroll = move |_| {
         if let Some(list) = list.get_untracked() {
-            follow.update_value(|f| {
+            follow.update(|f| {
                 f.on_scroll(
                     f64::from(list.scroll_top()),
                     f64::from(list.scroll_height()),
@@ -414,9 +431,11 @@ pub fn ChatPanel(
         let _ = layout.get();
         request_animation_frame(move || {
             if let Some(list) = list.get_untracked()
-                && follow.get_value().sticks()
+                && follow.get_untracked().sticks()
             {
                 list.set_scroll_top(list.scroll_height());
+                // The browser stops at the end: where it really is.
+                follow.update(|f| f.placed(f64::from(list.scroll_top())));
             }
         });
     });
@@ -509,7 +528,8 @@ pub fn ChatPanel(
                     <IconButton icon=Icon::Down label=tr("chat-collapse")
                         on_press=Callback::new(move |()| set_open(false)) />
                 </div>
-                <ol class="chat-list" node_ref=list aria-live="polite" on:scroll=on_scroll>
+                <ol class="chat-list" class:follows=move || follow.get().sticks() node_ref=list
+                    aria-live="polite" on:scroll=on_scroll>
                     <For each=lines key=|line| line.key let:line>
                         {line_view(lang, line, room, selected, on_menu)}
                     </For>
@@ -530,7 +550,7 @@ pub fn ChatPanel(
                         on:submit=submit>
                         <div class="ui-input" on:mousedown=to_field>
                             <input
-                                id="chat-in"
+                                id=FIELD_ID
                                 node_ref=input
                                 // The browser counts UTF-16 units, the server counts chars; a
                                 // char is at most 2 units, so every accepted message fits.
@@ -597,14 +617,15 @@ pub fn ChatPanel(
                 </div>
             </Panel>
         </section>
-        <div class="chat-btn" hidden=is_open>
+        // There too while a card hides the open panel, with what is unread.
+        <div class="chat-btn" hidden=move || log.with(ChatLog::is_seen)>
             <Button label=tr("chat-button") icon=Icon::Chat shortcut="Enter"
                 name=Signal::derive(move || Some(match unread.get() {
                     0 => t(lang.get(), "chat-open"),
                     n => t_with(lang.get(), "chat-open-unread", &[("count", i64::from(n))]),
                 }))
                 on_press=Callback::new(move |()| {
-                    set_open(true);
+                    ask();
                     if wide.get_untracked() {
                         focus_field();
                     }
@@ -713,6 +734,7 @@ fn line_anchor(e: &ev::MouseEvent) -> Anchor {
 mod tests {
     use super::*;
     use crate::chat_log::Missing;
+    use crate::css;
 
     #[test]
     fn room_texts_in_both_languages() {
@@ -875,5 +897,15 @@ mod tests {
         let classes = [4, 5, 6, 7].map(|id| name_class(PlayerId(id)));
         assert_eq!(classes, ["n1", "n2", "n3", "n4"]);
         assert_eq!(name_class(PlayerId(8)), "n1");
+    }
+
+    /// While the list follows, the browser may not hold its place when the
+    /// oldest line goes. For who scrolled up, it must.
+    #[test]
+    fn only_a_list_that_follows_gives_up_the_browsers_anchor() {
+        let chat = css::rules(&css::read("styles/chat.css"));
+        let anchor = |selector| css::value(&chat, "", selector, "overflow-anchor");
+        assert_eq!(anchor(".chat-list.follows"), Some("none"));
+        assert_eq!(anchor(".chat-list"), None);
     }
 }

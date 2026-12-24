@@ -117,6 +117,52 @@ fix: a new V11
 28 = "In real Flyway: `Migration checksum mismatch for migration version 1`."
 ```
 
+```python name=migrations.py
+# revision -> (previous revision, SQL); order here is irrelevant
+folder = {
+    "9f1c": ("b7e2", "create index ix on t(c)"),
+    "4a0d": (None, "create table t(id int)"),
+    "b7e2": ("4a0d", "alter table t add c int"),
+}
+
+def pending(current):
+    # linear chain: each revision has a single next one
+    following = {prev: rev for rev, (prev, _) in folder.items()}
+    while current in following:
+        current = following[current]
+        yield current
+
+def upgrade(current):
+    for rev in pending(current):
+        print(f"applied {rev}: {folder[rev][1]}")
+        current = rev
+    print("alembic_version:", current)
+    return current
+
+print("== empty database")
+database = upgrade(None)
+print("== next deploy, with one new revision")
+folder["c3a8"] = ("9f1c", "alter table t add d text")
+database = upgrade(database)
+```
+
+```output
+== empty database
+applied 4a0d: create table t(id int)
+applied b7e2: alter table t add c int
+applied 9f1c: create index ix on t(c)
+alembic_version: 9f1c
+== next deploy, with one new revision
+applied c3a8: alter table t add d text
+alembic_version: c3a8
+```
+
+```notes
+3 = "The order comes from `down_revision`, not the file name."
+10 = "With two heads, `upgrade head` refuses."
+19 = "Alembic keeps only the current revision id, no checksum."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -249,6 +295,88 @@ waiting: 0 of 5
 ```notes
 36 = "The SELECT does not conflict with the report, but it conflicts with the ACCESS EXCLUSIVE requested before it."
 65 = "The migration failed, the API did not."
+```
+
+```python name=lock_queue.py
+from enum import Enum, auto
+
+class Mode(Enum):
+    ACCESS_SHARE = auto()
+    ROW_EXCLUSIVE = auto()
+    SHARE_UPDATE_EXCLUSIVE = auto()
+    SHARE = auto()
+    ACCESS_EXCLUSIVE = auto()
+
+# what each mode conflicts with (Postgres docs)
+CONFLICTS = {
+    Mode.ACCESS_SHARE: {Mode.ACCESS_EXCLUSIVE},
+    Mode.ROW_EXCLUSIVE: {
+        Mode.SHARE, Mode.ACCESS_EXCLUSIVE},
+    Mode.SHARE_UPDATE_EXCLUSIVE: {
+        Mode.SHARE_UPDATE_EXCLUSIVE,
+        Mode.SHARE, Mode.ACCESS_EXCLUSIVE},
+    Mode.SHARE: {
+        Mode.ROW_EXCLUSIVE,
+        Mode.SHARE_UPDATE_EXCLUSIVE,
+        Mode.ACCESS_EXCLUSIVE},
+    Mode.ACCESS_EXCLUSIVE: set(Mode),
+}
+
+held, queue = [], []
+
+# returns the blocker, or None if it runs
+def blocker(mode):
+    for who, other in held:
+        if other in CONFLICTS[mode]:
+            return who
+    for who, other in queue:
+        if other in CONFLICTS[mode]:
+            return who + ", queued"
+    return None
+
+def arrive(requests):
+    for who, mode in requests:
+        b = blocker(mode)
+        (held if b is None else queue).append((who, mode))
+        state = "runs" if b is None else "waits for " + b
+        print(f"{who:<9} {mode.name:<16} {state}")
+    print(f"waiting: {len(queue)} of 5")
+
+print("== ADD COLUMN")
+arrive([("report", Mode.ACCESS_SHARE),
+        ("alembic", Mode.ACCESS_EXCLUSIVE),
+        ("api-1", Mode.ACCESS_SHARE),
+        ("api-2", Mode.ROW_EXCLUSIVE),
+        ("api-3", Mode.ACCESS_SHARE)])
+
+print("== 3 s later: lock_timeout")
+who, _ = queue.pop(0)
+print(who + "   canceling statement due to lock timeout")
+rest = queue[:]
+queue.clear()
+arrive(rest)
+```
+
+```output
+== ADD COLUMN
+report    ACCESS_SHARE     runs
+alembic   ACCESS_EXCLUSIVE waits for report
+api-1     ACCESS_SHARE     waits for alembic, queued
+api-2     ROW_EXCLUSIVE    waits for alembic, queued
+api-3     ACCESS_SHARE     waits for alembic, queued
+waiting: 4 of 5
+== 3 s later: lock_timeout
+alembic   canceling statement due to lock timeout
+api-1     ACCESS_SHARE     runs
+api-2     ROW_EXCLUSIVE    runs
+api-3     ACCESS_SHARE     runs
+waiting: 0 of 5
+```
+
+```notes
+48 = "The SELECT does not conflict with the report, but it does with the ACCESS EXCLUSIVE that asked first."
+53 = "The migration failed, the API did not."
+47 = "By default, one PostgreSQL `upgrade head` is one transaction."
 ```
 
 ## incidente-pg-locks.log
@@ -421,6 +549,66 @@ V23 contract    v4 ok
 23 = "A NOT NULL that the version does not write breaks the INSERT: that is why V22 comes before v4."
 44 = "v1 runs on the old pods and is the rollback target."
 50 = "v3 still writes amount: the contract waits for it to leave the rollback."
+```
+
+```python name=expand_contract.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Version:
+    name: str
+    uses: tuple[str, ...]
+    writes: tuple[str, ...]
+
+V, C = "amount", "amount_cents"
+# v2 reads amount, v3 reads amount_cents
+v1 = Version("v1", (V,), (V,))
+v2 = Version("v2", (V, C), (V, C))
+v3 = Version("v3", (V, C), (V, C))
+v4 = Version("v4", (C,), (C,))
+
+# None if the version works with the schema
+def error(v, cols, not_null):
+    for c in v.uses:
+        if c not in cols:
+            return "missing " + c
+    for c in sorted(not_null):
+        if c not in v.writes:
+            return "INSERT without " + c
+    return None
+
+def step(name, cols, not_null, *live):
+    parts = [f"{name:<15}"]
+    for v in live:
+        e = error(v, cols, not_null)
+        parts.append(
+            f"{v.name} {'ok' if e is None else 'BREAKS: ' + e}")
+    print(" ".join(parts))
+
+vc = {V, C}
+print("== a single migration")
+step("V20 converts", {C}, {C}, v1, v4)
+print("== expand/contract")
+step("V20 expand", vc, {V}, v1, v2)
+step("V21 not null", vc, vc, v2, v3)
+step("V22 null amount", vc, {C}, v3, v4)
+step("V23 contract", {C}, {C}, v4)
+```
+
+```output
+== a single migration
+V20 converts    v1 BREAKS: missing amount v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 null amount v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+21 = "A NOT NULL column the version does not write breaks the INSERT: that is why V22 comes before v4."
+11 = "v1 runs on the old pods and is the rollback target."
+13 = "v3 still writes amount: the contract waits for it to leave the rollback."
 ```
 
 # Going deeper: what the interviewer digs into

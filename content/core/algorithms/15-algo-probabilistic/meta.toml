@@ -45,6 +45,11 @@ track = "js-ts"
 name = "contagem-min.ts"
 command = "node contagem-min.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "contagem_min.kt"
+command = "kotlinc contagem_min.kt -include-runtime -d contagem_min.jar && java -jar contagem_min.jar"
+
 [[chapters.files]]
 name = "incidente-ratelimit.log"
 role = "incident"
@@ -85,6 +90,11 @@ track = "js-ts"
 name = "espaco-poupado.ts"
 command = "node espaco-poupado.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "espaco_poupado.kt"
+command = "kotlinc espaco_poupado.kt -include-runtime -d espaco_poupado.jar && java -jar espaco_poupado.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -124,6 +134,11 @@ command = "go run reservatorio.go"
 track = "js-ts"
 name = "reservatorio.ts"
 command = "node reservatorio.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "reservatorio.kt"
+command = "kotlinc reservatorio.kt -include-runtime -d reservatorio.jar && java -jar reservatorio.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -180,6 +195,11 @@ command = "go run mesclar.go"
 track = "js-ts"
 name = "mesclar.ts"
 command = "node mesclar.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mesclar.kt"
+command = "kotlinc mesclar.kt -include-runtime -d mesclar.jar && java -jar mesclar.jar"
 
 [[chapters.files]]
 name = "incidente-validar.log"

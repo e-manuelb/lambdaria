@@ -97,13 +97,16 @@ pub enum Icon {
     Heart,
 }
 
-/// The CSS class of each character of a drawing; `.` is transparent. A
-/// danger button paints the same classes in the danger colours.
-const CLASSES: &[(char, &str)] = &[
+/// The CSS class of each character of a drawing; `.` is transparent. `o` is a
+/// mark on top of a filled shape: the outline's colour is light at Night and
+/// would vanish on the fill. A danger button paints the same classes in the
+/// danger colours.
+pub(crate) const CLASSES: &[(char, &str)] = &[
     ('#', "ui-line"),
     ('+', "ui-fill"),
     ('=', "ui-metal"),
     ('w', "ui-wood"),
+    ('o', "ui-mark"),
 ];
 
 impl Icon {
@@ -180,7 +183,7 @@ impl Icon {
 
     /// The drawing, one text per pixel row: 12 × 12, but the hammer is
     /// 16 × 16.
-    fn rows(self) -> &'static [&'static str] {
+    pub(crate) fn rows(self) -> &'static [&'static str] {
         match self {
             Icon::Book => &[
                 "............",
@@ -526,12 +529,12 @@ impl Icon {
                 ".....##.....",
                 "....#++#....",
                 "....#++#....",
-                "...#+##+#...",
-                "...#+##+#...",
-                "..#++##++#..",
-                "..#++##++#..",
+                "...#+oo+#...",
+                "...#+oo+#...",
+                "..#++oo++#..",
+                "..#++oo++#..",
                 ".#++++++++#.",
-                ".#+++##+++#.",
+                ".#+++oo+++#.",
                 "#++++++++++#",
                 "############",
                 "............",

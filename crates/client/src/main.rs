@@ -10,6 +10,9 @@ mod chat_log;
 mod chat_wait;
 mod content;
 mod crossing;
+// Only the tests read the style sheets.
+#[cfg(test)]
+mod css;
 // Screenshot and review views, only in debug builds (`trunk serve`).
 #[cfg(debug_assertions)]
 mod debug;

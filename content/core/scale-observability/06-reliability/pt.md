@@ -98,6 +98,32 @@ orçamento a 99,9%: 86.400 erros
 18 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
 ```
 
+```python name=orcamento.py
+MINUTOS_NO_MES = 30 * 24 * 60  # 43.200
+
+for slo in (99, 99.9, 99.99):
+    fora = (100 - slo) / 100 * MINUTOS_NO_MES
+    print(f"SLO {slo:.2f}%: {fora:.1f} min/mês".replace(".", ","))
+
+pedidos = 2_000 * MINUTOS_NO_MES  # 2.000 req/min
+erros = f"{pedidos * 0.001:,.0f}".replace(",", ".")
+print(f"orçamento a 99,9%: {erros} erros")
+
+print(f"3 dependências: {0.999 ** 3:.2%}".replace(".", ","))
+```
+
+```output
+SLO 99,00%: 432,0 min/mês
+SLO 99,90%: 43,2 min/mês
+SLO 99,99%: 4,3 min/mês
+orçamento a 99,9%: 86.400 erros
+3 dependências: 99,70%
+```
+
+```notes
+11 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -187,6 +213,47 @@ orçamento: 43,2 min/mês
 ```notes
 13 = "As duas janelas precisam concordar."
 25 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
+```
+
+```python name=queima.py
+ORCAMENTO = 1 - 0.999  # 0,1%
+
+
+def queima(erro: float) -> float:
+    return erro / ORCAMENTO
+
+
+def decidir(hora: float, cinco_min: float) -> str:
+    agora = queima(hora) >= 14.4 and queima(cinco_min) >= 14.4
+    return "acorda o plantão" if agora else "não acorda ninguém"
+
+
+minutos = f"{ORCAMENTO * 30 * 24 * 60:.1f}".replace(".", ",")
+print(f"orçamento: {minutos} min/mês")
+# erro na última 1 h e nos últimos 5 min
+casos = [
+    (0.020, 0.030),   # queda acontecendo
+    (0.020, 0.0005),  # queda já passou
+    (0.004, 0.004),   # lenta: vira ticket
+]
+for h1, m5 in casos:
+    taxas = f"1h {queima(h1):4.1f}x, 5min {queima(m5):4.1f}x"
+    print(f"{taxas.replace('.', ',')}: {decidir(h1, m5)}")
+# fração do orçamento do mês gasta em 1 h
+print(f"1 h a 14,4x gasta {14.4 / (30 * 24):.0%}")
+```
+
+```output
+orçamento: 43,2 min/mês
+1h 20,0x, 5min 30,0x: acorda o plantão
+1h 20,0x, 5min  0,5x: não acorda ninguém
+1h  4,0x, 5min  4,0x: não acorda ninguém
+1 h a 14,4x gasta 2%
+```
+
+```notes
+9 = "As duas janelas precisam concordar."
+18 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
 ```
 
 ## armadilha.java
@@ -337,6 +404,57 @@ planoB=true
 21 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
 ```
 
+```python name=experimento.py
+import asyncio
+
+LIMITE_S = 0.2
+ESTOQUE_S = 0.04 + 0.3  # 300 ms injetados
+
+
+async def checkout(plano_b: bool) -> bool:
+    try:  # um checkout com o serviço de estoque lento
+        async with asyncio.timeout(LIMITE_S):
+            await asyncio.sleep(ESTOQUE_S)
+        return True
+    except TimeoutError:
+        return plano_b  # o estoque em cache responde no lugar
+
+
+async def experimento(plano_b: bool) -> None:
+    print(f"plano_b={plano_b}")
+    for porcento in (1, 5, 25):
+        usuarios = 1000 * porcento // 100
+        chamadas = (checkout(plano_b) for _ in range(usuarios))
+        ok = sum(await asyncio.gather(*chamadas))
+        taxa = 100 * ok // usuarios
+        print(f"  {usuarios} usuários: {taxa}% ok")
+        if taxa < 99:
+            print("  pare: tire o atraso")
+            return
+    print("  hipótese se manteve")
+
+
+asyncio.run(experimento(plano_b=False))
+asyncio.run(experimento(plano_b=True))
+```
+
+```output
+plano_b=False
+  10 usuários: 0% ok
+  pare: tire o atraso
+plano_b=True
+  10 usuários: 100% ok
+  50 usuários: 100% ok
+  250 usuários: 100% ok
+  hipótese se manteve
+```
+
+```notes
+9 = "Aos 200 ms o asyncio.timeout cancela a espera e levanta TimeoutError."
+18 = "1%, depois 5%, depois 25% de 1.000 usuários: cada passo só roda depois que o anterior passou."
+24 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -412,6 +530,43 @@ public class Capacidade {
 ```notes
 9 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
 18 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
+```
+
+```python name=capacidade.py
+from typing import NamedTuple
+
+
+class Degrau(NamedTuple):  # um degrau de carga de uma só instância
+    rps: int
+    p99_ms: int
+
+
+def util(teste: list[Degrau], slo_ms: int) -> int:
+    dentro = (d.rps for d in teste if d.p99_ms <= slo_ms)
+    return max(dentro, default=0)
+
+
+app = [Degrau(100, 80), Degrau(200, 95),
+       Degrau(300, 140), Degrau(400, 900)]
+por_app = util(app, slo_ms=300)
+banco = 1400  # req/s que aguenta, mesmo teste
+print(f"útil por app: {por_app}")
+for n in (4, 6, 12):
+    apps = n * por_app
+    limite = "apps" if apps < banco else "banco"
+    print(f"{n:2} apps: sistema {min(apps, banco)} ({limite})")
+```
+
+```output
+útil por app: 300
+ 4 apps: sistema 1200 (apps)
+ 6 apps: sistema 1400 (banco)
+12 apps: sistema 1400 (banco)
+```
+
+```notes
+10 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
+17 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
 ```
 
 ## armadilha-previsao.java

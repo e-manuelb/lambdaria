@@ -238,7 +238,7 @@ pub fn notice_spot(card: Anchor, room: NoticeRoom) -> Option<NoticeSpot> {
     // Where a notice may go instead: never over a strip of the phone's.
     let (edge, right) = (safe.left + POP_MARGIN, end - safe.right);
     let left = start.max(edge);
-    let low = safe.bottom + if vh < 480.0 { 72.0 } else { 80.0 };
+    let low = safe.bottom + if notices::is_low(vh) { 72.0 } else { 80.0 };
     // Over a phone's chat sheet, when that leaves the notice its height.
     let bottom = if room.sheet > 0.0 && vh - room.sheet - POP_GAP >= NOTICE_H {
         room.sheet + POP_GAP
@@ -340,6 +340,14 @@ pub fn notice_plan(pop: Option<&Pop>, card_box: Option<Anchor>, room: NoticeRoom
             max: notices::max_notices(room.view.0, room.view.1),
         },
     }
+}
+
+/// Whether a player's card has the window, `h` CSS pixels high, for itself:
+/// on a low one there is no room beside it, so the chat and the minimap hide
+/// under it (`main.card-alone` in `styles/hud.css`) and a chat asked for
+/// closes it.
+pub fn card_alone(pop: Option<&Pop>, h: f64) -> bool {
+    matches!(pop, Some(Pop::Card(_))) && notices::is_low(h)
 }
 
 /// The value of `name` in a URL query such as `?a=1&login=failed`, or
@@ -467,6 +475,7 @@ mod tests {
     use lambdaria_shared::protocol::MessageId;
 
     use super::*;
+    use crate::css;
 
     fn me(needs_profile: bool) -> Me {
         Me {
@@ -710,8 +719,8 @@ mod tests {
         assert_eq!(px_length("env(safe-area-inset-left)"), 0.0);
     }
 
-    #[test]
-    fn only_a_card_moves_the_notices_and_leaves_room_for_one() {
+    /// A player's card, and a line's menu.
+    fn pops() -> (Pop, Pop) {
         let card = Pop::Card(Picked {
             id: PlayerId(5),
             name: "Enzo".to_string(),
@@ -737,6 +746,59 @@ mod tests {
             },
             anchor: Anchor::default(),
         });
+        (card, menu)
+    }
+
+    #[test]
+    fn a_card_has_only_a_low_window_for_itself() {
+        let (card, menu) = pops();
+        for (h, low) in [(320.0, true), (479.0, true), (480.0, false), (800.0, false)] {
+            assert_eq!(card_alone(Some(&card), h), low, "{h}");
+            assert!(!card_alone(Some(&menu), h), "{h}");
+            assert!(!card_alone(None, h), "{h}");
+        }
+    }
+
+    /// `card_alone` already looked at the height, so its class hides the two
+    /// with no `@media` around the rule: a second limit could disagree.
+    #[test]
+    fn a_card_alone_hides_the_minimap_and_the_chat() {
+        let hud = css::rules(&css::read("styles/hud.css"));
+        for under in [".mini", ".chat"] {
+            let selector = format!("main.card-alone {under}");
+            let seen = css::value(&hud, "", &selector, "visibility");
+            assert_eq!(seen, Some("hidden"), "{selector}");
+        }
+    }
+
+    /// Wave and Dance go from under a card on a narrow window, and also on a
+    /// low one of any width: the two limits are those of `WIDE_PX` and
+    /// `is_low`, which the styles cannot read.
+    #[test]
+    fn a_card_hides_the_gestures_on_a_narrow_or_a_low_window() {
+        let hud = css::rules(&css::read("styles/hud.css"));
+        // Book ch. 13 (iterators): a range is one, so this is the last whole
+        // height still low.
+        let lows = (0..2_000).take_while(|h| notices::is_low(f64::from(*h)));
+        let low = lows.last().expect("a low window");
+        let gone: Vec<&str> = css::rules_for(&hud, "main.carded .gest")
+            .into_iter()
+            .filter(|rule| rule.value("display") == Some("none"))
+            .filter_map(|rule| rule.at.strip_prefix("@media "))
+            // A comma in a `@media` means "or".
+            .flat_map(|media| media.split(','))
+            .collect();
+        for limit in [
+            format!("(max-width:{}px)", WIDE_PX - 1.0),
+            format!("(max-height:{low}px)"),
+        ] {
+            assert!(gone.contains(&limit.as_str()), "{limit} in {gone:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_card_moves_the_notices_and_leaves_room_for_one() {
+        let (card, menu) = pops();
         let room = alone(1000.0, 800.0);
         let usual = notices::max_notices(1000.0, 800.0);
         assert!(usual > 1);

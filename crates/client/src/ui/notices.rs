@@ -32,10 +32,10 @@ pub const ACTION_MS: u64 = 6_000;
 pub const MAX_WIDE: usize = 3;
 pub const MAX_PHONE: usize = 2;
 pub const MAX_SIDEWAYS: usize = 1;
-/// A phone held sideways: under this height and at least this wide (an
-/// upright phone with its keyboard up is short too, but narrower). The same
-/// numbers as the `@media` rule in `styles/hud.css`.
-const SIDEWAYS_UNDER_H: f64 = 480.0;
+/// Under this height a window is low (`is_low`).
+const LOW_UNDER_H: f64 = 480.0;
+/// A phone held sideways: a low window at least this wide (an upright phone
+/// with its keyboard up is low too, but narrower).
 const SIDEWAYS_FROM_W: f64 = 480.0;
 /// The most technique names a "master done" notice lists.
 const MAX_NAMES: usize = 3;
@@ -176,11 +176,18 @@ impl Notice {
     }
 }
 
+/// Whether a window `h` CSS pixels high is low, as a phone on its side is.
+/// The other half of the rule is `@media (max-height: 479px)` in the styles,
+/// which cannot read a number from here.
+pub fn is_low(h: f64) -> bool {
+    h < LOW_UNDER_H
+}
+
 /// How many notices fit at once in a window `w`×`h`, in CSS pixels. Held
 /// sideways, a phone has room for one between the buttons at the top, the
 /// minimap and the gestures.
 pub fn max_notices(w: f64, h: f64) -> usize {
-    if h < SIDEWAYS_UNDER_H && w >= SIDEWAYS_FROM_W {
+    if is_low(h) && w >= SIDEWAYS_FROM_W {
         MAX_SIDEWAYS
     } else if w >= WIDE_PX {
         MAX_WIDE

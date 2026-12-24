@@ -118,7 +118,10 @@ chat-lang-en = EN
 chat-collapse = Recolher conversa
 chat-button = Conversa
 chat-open = Abrir conversa
-chat-open-unread = Abrir conversa, { $count } novas
+chat-open-unread = Abrir conversa, { $count ->
+    [one] { $count } nova
+   *[other] { $count } novas
+}
 chat-input = Mensagem para a praça
 chat-input-room = Mensagem para a sala
 chat-placeholder = Escreva uma mensagem
@@ -136,18 +139,18 @@ chat-not-sent = Sua mensagem não foi enviada. Tente de novo.
 # 24-hour. `-date` is for a day that is neither today nor tomorrow (a wrong
 # clock), with `$date` as in `legal-date`.
 chat-new-account-study = Estudar
-chat-new-account-today = Você poderá escrever aqui hoje { chat-new-account-at }.
-chat-new-account-tomorrow = Você poderá escrever aqui amanhã { chat-new-account-at }.
-chat-new-account-date = Você poderá escrever aqui em { $date } { chat-new-account-at }.
+chat-new-account-today = Você poderá escrever aqui hoje { at-time }.
+chat-new-account-tomorrow = Você poderá escrever aqui amanhã { at-time }.
+chat-new-account-date = Você poderá escrever aqui em { $date } { at-time }.
 chat-new-account-lesson = Você poderá escrever aqui depois do 1º capítulo.
 chat-new-account-both = { $day ->
-    [today] Você poderá escrever aqui hoje { chat-new-account-at }, depois do 1º capítulo.
-    [tomorrow] Você poderá escrever aqui amanhã { chat-new-account-at }, depois do 1º capítulo.
-   *[date] Você poderá escrever aqui em { $date } { chat-new-account-at }, depois do 1º capítulo.
+    [today] Você poderá escrever aqui hoje { at-time }, depois do 1º capítulo.
+    [tomorrow] Você poderá escrever aqui amanhã { at-time }, depois do 1º capítulo.
+   *[date] Você poderá escrever aqui em { $date } { at-time }, depois do 1º capítulo.
 }
-# "à 1:05", but "às" for every other hour. `[1]` is the number itself; the
-# plural `[one]` would take 0:30 too.
-chat-new-account-at = { $hour ->
+# Every text with an hour uses this one: "à 1:05", but "às" for every other
+# hour. `[1]` is the number itself; the plural `[one]` would take 0:30 too.
+at-time = { $hour ->
     [1] à { $time }
    *[other] às { $time }
 }
@@ -653,10 +656,10 @@ build-next-title = Próxima etapa
 build-open-guide = Abrir o guia ({ $path })
 build-check-button = Verificar meu CI
 build-checking = Verificando…
-build-last-check = Última verificação: hoje às { $time }
+build-last-check = Última verificação: hoje { at-time }
 build-xp = XP de projeto: { $xp } · fora de rankings
-build-too-soon = Você verificou há pouco. Tente de novo às { $time }.
-build-busy = O GitHub está ocupado agora. Tente de novo às { $time }.
+build-too-soon = Você verificou há pouco. Tente de novo { at-time }.
+build-busy = O GitHub está ocupado agora. Tente de novo { at-time }.
 build-relink = Não achamos o branch { $branch }. Vincule de novo.
 build-relink-button = Vincular de novo
 build-show-repo = Mostrar o link do repositório no meu perfil
