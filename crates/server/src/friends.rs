@@ -31,7 +31,7 @@ pub const REQUEST_WINDOW: Duration = Duration::from_secs(60);
 
 /// The limit on how often one account asks, kept in memory and shared by all
 /// of its connections, like the chat limit. The server makes one.
-// Book ch. 5 (the newtype pattern): the wrapper fixes the numbers, so no
+// Book ch. 5 (tuple structs, the newtype pattern): the wrapper fixes the numbers, so no
 // caller can ask through a bucket with other ones.
 #[derive(Debug)]
 pub struct RequestLimit(ChatBuckets);
@@ -203,7 +203,8 @@ async fn befriend(tx: &mut PgTransaction<'_>, a: i64, b: i64) -> Result<bool, sq
 /// Account `from` asks account `to` to be friends.
 ///
 /// Every call counts against `limit`, whatever becomes of it.
-// Book ch. 17 (async): the function waits for the database, never a room.
+// Book ch. 17 (async): `async fn` returns a future; nothing runs until the
+// caller awaits it.
 pub async fn ask(
     pool: &PgPool,
     limit: &RequestLimit,
