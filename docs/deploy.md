@@ -612,7 +612,7 @@ trap 'exit 1' HUP INT TERM
 # Once block B has started, the database is no longer the one to list and copy.
 [ ! -e restore.started ] || { echo 'STOP: block B already started, paste B again, not A'; exit 1; }
 # A finished A stays as it is: B needs exactly what it listed.
-[ ! -e restore.ready ] || { echo 'STOP: block A already finished, paste B'; exit 1; }
+[ ! -e restore.ready ] || { ls -l restore.ready; echo 'STOP: block A already finished, at the time above: paste B. If that was an earlier restore, see the notes under D'; exit 1; }
 whole() { gunzip -t "$1" && gunzip -c "$1" | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$'; }
 # Before the game is touched: no dump, no restore.
 whole restore.sql.gz || { echo 'STOP: restore.sql.gz is missing or not whole. This block changed nothing'; exit 1; }
@@ -757,6 +757,10 @@ echo 'D done'
 - A file listed in `restore.ready` keeps its name, or B refuses.
 - **Once A is done, never go back to A.** Only "Give up" starts over, and
   only while the old database still works.
+- `STOP: block A already finished`, but in an earlier restore that was
+  abandoned: its list is old, do not paste B. Run
+  `cd /opt/lambdaria && mv -n restore.ready "restore-ready-$(date -u +%FT%H%M%S)"`,
+  then paste A again, and rename the files that its STOPs name.
 - To give up before B: the block "Give up" below. It refuses once the volume
   block has replaced the volume (`restore.new-volume`): finish the restore.
 - The game was opened on the empty database of a new volume, between A and B:
