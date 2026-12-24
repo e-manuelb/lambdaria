@@ -119,6 +119,61 @@ replay:   400 code já usado
 36 = "O code chegou pelo redirect; o verifier nunca passou por lá."
 ```
 
+```go name=pkce.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+)
+
+func s256(verificador string) string {
+	h := sha256.Sum256([]byte(verificador))
+	return base64.RawURLEncoding.EncodeToString(h[:])
+}
+
+// o servidor guarda o challenge de cada code
+var codigos = map[string]string{}
+
+func trocar(codigo, ver string) string {
+	ch, ok := codigos[codigo]
+	delete(codigos, codigo) // uso único
+	if !ok {
+		return "400 code já usado"
+	}
+	if ver == "" || s256(ver) != ch {
+		return "400 invalid_grant"
+	}
+	return "200 tokens"
+}
+
+func main() {
+	// verifier da RFC 7636, apêndice B
+	v := "dBjftJeZ4CVP-mB92K27uhbUJU1p1r" +
+		"_wW1gFWFOEjXk"
+	ch := s256(v)
+	fmt.Println("challenge: " + ch)
+	codigos["c1"] = ch
+	fmt.Println("atacante: " + trocar("c1", ""))
+	codigos["c2"] = ch
+	fmt.Println("legítimo: " + trocar("c2", v))
+	fmt.Println("replay:   " + trocar("c2", v))
+}
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+atacante: 400 invalid_grant
+legítimo: 200 tokens
+replay:   400 code já usado
+```
+
+```notes
+19 = "Uso único: o code some na 1ª troca, certa ou errada."
+38 = "O code chegou pelo redirect; o verifier nunca passou por lá."
+```
+
 ```panel
 kind = "table"
 title = "O que viaja por onde"
