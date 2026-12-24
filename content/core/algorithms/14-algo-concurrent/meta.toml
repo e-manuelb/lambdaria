@@ -47,6 +47,11 @@ track = "js-ts"
 name = "placar.ts"
 command = "node placar.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "placar.kt"
+command = "kotlinc placar.kt -include-runtime -d placar.jar && java -jar placar.jar"
+
 [[chapters.files]]
 name = "incidente-contador.log"
 role = "incident"
@@ -123,6 +128,21 @@ name = "laco_cas.ts"
 role = "example"
 lang = "typescript"
 command = "node laco_cas.ts"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "laco_cas.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc laco_cas.kt -include-runtime -d laco_cas.jar && java -jar laco_cas.jar"
+deps = ["coroutines"]
 
 [[chapters]]
 index = 3
@@ -225,6 +245,27 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contadores.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc contadores.kt -include-runtime -d contadores.jar && java -jar contadores.jar"
+deps = ["coroutines"]
+
+[[chapters.variants.files]]
+name = "incidente-ids.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-6"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -326,6 +367,26 @@ role = "example"
 lang = "typescript"
 command = "node uma_busca.ts"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-6"
+
+[[chapters.variants.files]]
+name = "uma_busca.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc uma_busca.kt -include-runtime -d uma_busca.jar && java -jar uma_busca.jar"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -395,5 +456,19 @@ slot = "c5-incident-5"
 
 [[chapters.variants.files]]
 name = "versoes.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-6"
+
+[[chapters.variants.files]]
+name = "aba.md"
 role = "idea"
 lang = "md"

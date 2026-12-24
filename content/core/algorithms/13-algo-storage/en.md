@@ -416,6 +416,62 @@ compacted: { b: '2', c: '1', d: '1' }
 31 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
 ```
 
+```kotlin name=mini_lsm.kt
+const val TOMBSTONE = "<tombstone>"
+
+class Lsm {
+    private var memtable = sortedMapOf<String, String>()
+    // first in line = newest SSTable
+    val sstables = ArrayDeque<Map<String, String>>()
+
+    fun put(k: String, v: String) {
+        memtable[k] = v
+        if (memtable.size == 2) { // full: flush
+            sstables.addFirst(memtable.toMap())
+            memtable = sortedMapOf()
+        }
+    }
+
+    fun get(k: String): String? {
+        val v = memtable[k] ?: sstables
+            .firstNotNullOfOrNull { it[k] } // newest first
+        return v.takeIf { it != TOMBSTONE }
+    }
+}
+
+fun main() {
+    val db = Lsm()
+    listOf(
+        "a" to "1", "b" to "1", "b" to "2", "c" to "1",
+        "a" to TOMBSTONE, "d" to "1", // delete a
+    ).forEach { (k, v) -> db.put(k, v) }
+    println("SSTables: ${db.sstables.size}")
+    for (k in listOf("a", "b", "c"))
+        println("$k = ${db.get(k)}")
+    println("old b still on disk: ${db.sstables.last()["b"]}")
+    // compaction: from the oldest to the newest
+    val merged = sortedMapOf<String, String>()
+    db.sstables.asReversed().forEach { merged.putAll(it) }
+    merged.values.removeIf { it == TOMBSTONE }
+    println("compacted: $merged")
+}
+```
+
+```output
+SSTables: 3
+a = null
+b = 2
+c = 1
+old b still on disk: 1
+compacted: {b=2, c=1, d=1}
+```
+
+```notes
+11 = "**Flush**: `toMap()` hands over a read-only copy. From here on, nobody changes this SSTable."
+18 = "Memtable first, then newest to oldest: `firstNotNullOfOrNull` stops at the first SSTable that has the key. A Bloom filter per file skips the ones that certainly do not have it."
+27 = "Deleting removes nothing: it writes a tombstone. The next chapter explains why."
+```
+
 # Deleting is writing a tombstone
 
 - An SSTable does not change: updating writes the new version, deleting writes a tombstone.
@@ -847,6 +903,56 @@ random    1462 leaves,  68% full, 723 touched
 56 = "Stands for `crypto.randomUUID()` (v4). `crypto.randomUUIDv7()` is time-ordered."
 ```
 
+```kotlin name=leaves.kt
+import java.util.Random
+import java.util.TreeMap
+import java.util.TreeSet
+import kotlin.math.roundToInt
+
+const val CAP = 100 // keys/leaf
+
+fun insert(name: String, keys: LongArray) {
+    // smallest key of the leaf -> the leaf
+    val leaves = TreeMap<Long, TreeSet<Long>>()
+    leaves[Long.MIN_VALUE] = TreeSet()
+    val touched = mutableSetOf<Long>()
+    for ((i, k) in keys.withIndex()) {
+        val (start, leaf) = leaves.floorEntry(k)
+        leaf += k
+        if (i >= keys.size - 1000) touched += start
+        if (leaf.size <= CAP) continue
+        val edge = k == leaf.last() &&
+            leaf === leaves.lastEntry().value
+        val middle = if (edge) k else leaf.elementAt(CAP / 2)
+        leaves[middle] = TreeSet(leaf.tailSet(middle))
+        leaf.tailSet(middle).clear()
+    }
+    val fill = (100.0 * keys.size / (leaves.size * CAP))
+        .roundToInt()
+    println("%-9s %4d leaves, %3d%% full, %3d touched"
+        .format(name, leaves.size, fill, touched.size))
+}
+
+fun main() {
+    val n = 100_000
+    val rnd = Random(42)
+    insert("rising", LongArray(n) { it.toLong() }) // bigint, v7
+    insert("random", LongArray(n) { rnd.nextLong() }) // UUID v4
+}
+```
+
+```output
+rising    1000 leaves, 100% full,  11 touched
+random    1462 leaves,  68% full, 723 touched
+```
+
+```notes
+16 = "Leaves touched at the end: the pages that need to be in memory."
+18 = "Edge split: the full leaf stays full and the new one starts with only the new key. A sequence leaves no half-empty leaf."
+20 = "Middle split: two half leaves, all over the index."
+32 = "Fixed seed, to repeat the output; stands for `UUID.randomUUID()`."
+```
+
 ```panel
 kind = "bars"
 title = "Leaves touched in the last 1,000 inserts"
@@ -1154,6 +1260,44 @@ below 600: 455=davi 505=gil
 4 = "No built-in skip list: a sorted array. `splice` shifts items, O(n)."
 27 = "One thread: races need an `await` between steps. None here, no lock."
 32 = "Top 3: the last three, reversed."
+```
+
+```kotlin name=scoreboard.kt
+import java.util.concurrent.ConcurrentSkipListMap
+import java.util.concurrent.Executors
+
+fun main() {
+    // points -> player, always in order
+    val board = ConcurrentSkipListMap<Int, String>()
+    val plays = mapOf(
+        "ana" to 870, "bia" to 640, "caio" to 910,
+        "davi" to 455, "eva" to 780, "fabio" to 720,
+        "gil" to 505,
+    )
+    Executors.newVirtualThreadPerTaskExecutor().use { pool ->
+        for ((name, pts) in plays) {
+            pool.submit { board[pts] = name }
+        }
+    } // close() waits for all the threads
+
+    println("top 3: ${board.descendingMap().entries.take(3)}")
+    println("600 to 800: ${board.subMap(600, true, 800, true)}")
+    println("below 600: ${board.headMap(600)}")
+    println("1st above 700: ${board.ceilingKey(700)}")
+}
+```
+
+```output
+top 3: [910=caio, 870=ana, 780=eva]
+600 to 800: {640=bia, 720=fabio, 780=eva}
+below 600: {455=davi, 505=gil}
+1st above 700: 720
+```
+
+```notes
+6 = "The JDK's skip list, used as it is: sorted and safe for several threads. Insert and search cost expected O(log n)."
+14 = "Seven virtual threads write at the same time, with no global lock. Each put only touches the new node's neighbors."
+18 = "The map is already in order: the top 3 is walking from back to front."
 ```
 
 ```panel
