@@ -121,7 +121,7 @@ pub fn Appoint(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) ->
         <Sure lang=lang state=state title=says("mod-team-add-title")
             yes="mod-team-add" kind=ButtonKind::Main sending_text="mod-saving"
             on_yes=Callback::new(move |()| state.appoint(Desk::add)) on_close=on_close>
-            <p>{says("mod-team-add-lead")}</p>
+            <p><b>{says("mod-team-add-lead")}</b></p>
         </Sure>
     }
 }
@@ -135,7 +135,7 @@ pub fn Remove(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> 
         <Sure lang=lang state=state title=says("mod-team-remove-title")
             yes="mod-team-remove" kind=ButtonKind::Danger sending_text="mod-saving"
             on_yes=Callback::new(move |()| state.remove()) on_close=on_close>
-            <p>{says("mod-team-remove-lead")}</p>
+            <p><b>{says("mod-team-remove-lead")}</b></p>
         </Sure>
     }
 }

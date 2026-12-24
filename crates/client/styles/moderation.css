@@ -80,6 +80,10 @@
   padding: 0;
   list-style: none;
 }
+/* Who sees what, over the list. */
+.mod-wide .report-body > .report-small {
+  margin-bottom: var(--s2);
+}
 /* A panel inside the panel: a thin outline, and no shadow of its own. */
 .mod-item > div {
   display: flex;
