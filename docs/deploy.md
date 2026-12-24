@@ -132,7 +132,9 @@ quotes, an allowlist or owners entry that is not a number, or a hold key
 that is not 64 hex digits) stops the
 deploy before anything changes on the VM, with an error that names the
 secret, not the value. So does an allowlist or owner id above
-9223372036854775807, the largest the server reads. The four `STAGING_R2_*`
+9223372036854775807, the largest the server reads. So does a list of more
+than 1000 ids, a client ID of more than 64 characters or a client secret of
+more than 128. The four `STAGING_R2_*`
 values are checked in the same step, before anything is sent to the VM
 (tested by `.github/scripts/deploy-settings-test.sh`).
 
@@ -462,7 +464,7 @@ keeps at most 3 files of about 10 MB, at most about 180 MB for the six
 services.
 The oldest lines are dropped; `docker compose logs` shows only what is left.
 `.github/scripts/compose-logs-test.sh` (run by `ci`) fails if a service has
-no limit.
+no limit or keeps more than 10 files.
 
 A change to these options applies only to a container that is created again,
 and the old container's log goes away with it. In a deploy that changes them:
