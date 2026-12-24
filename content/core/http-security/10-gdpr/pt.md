@@ -1044,7 +1044,7 @@ titulares expostos: 3 [cli-12, cli-7, cli-9]
 
 ```notes
 18 = "Somar em hora local erra 1 h no horário de verão; em UTC, não."
-29 = "Esta contagem decide se os titulares são avisados."
+29 = "Esta contagem decide se o risco é alto e se os titulares também são avisados."
 ```
 
 ```go name=prazo.go
