@@ -143,6 +143,61 @@ log invoice still reads ['p2', 'p3', 'p4']
 16 = "A new group at offset 0 is earliest. The default would start at the end."
 ```
 
+```go name=queue_and_log.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func main() {
+	msgs := []string{"p1", "p2", "p3", "p4"}
+
+	// queue: consumers compete
+	queue := make(chan string, len(msgs))
+	for _, m := range msgs {
+		queue <- m
+	}
+	close(queue)
+	cons := []string{"billing", "invoice"}
+	i := 0
+	for m := range queue { // ack: deletes
+		fmt.Println("queue", m, "->", cons[i%2])
+		i++
+	}
+	fmt.Println("queue after:", len(queue))
+
+	// log: reading does not erase; offset per group
+	offset := map[string]int{
+		"billing":   4,
+		"invoice":   1,
+		"antifraud": 0, // new group
+	}
+	for _, g := range slices.Sorted(maps.Keys(offset)) {
+		fmt.Println("log", g, "still reads",
+			msgs[offset[g]:])
+	}
+}
+```
+
+```output
+queue p1 -> billing
+queue p2 -> invoice
+queue p3 -> billing
+queue p4 -> invoice
+queue after: 0
+log antifraud still reads [p1 p2 p3 p4]
+log billing still reads []
+log invoice still reads [p2 p3 p4]
+```
+
+```notes
+20 = "Range delivers and removes at once. A broker separates delivery and ack."
+30 = "A new group at offset 0 is earliest. The default would start at the end."
+```
+
 ```panel
 kind = "list"
 title = "Really going back in time"
@@ -295,6 +350,71 @@ stock.low.mg -> discarded
 ```notes
 7 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
 25 = "No binding matched: the exchange discards it, and the producer never finds out."
+```
+
+```go name=topic.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// * = exactly one word; # = zero or more
+func matches(p, k []string) bool {
+	if len(p) == 0 {
+		return len(k) == 0
+	}
+	if p[0] == "#" {
+		for t := range len(k) + 1 {
+			if matches(p[1:], k[t:]) {
+				return true
+			}
+		}
+		return false
+	}
+	return len(k) > 0 &&
+		(p[0] == "*" || p[0] == k[0]) &&
+		matches(p[1:], k[1:])
+}
+
+type binding struct{ pattern, queue string }
+
+func main() {
+	binds := []binding{
+		{"order.created.*", "q.invoicing"},
+		{"*.*.sp", "q.sp"},
+		{"payment.#", "q.reconciliation"},
+		{"order.#", "q.audit"},
+	}
+	keys := []string{"order.created.sp",
+		"order.created", "stock.low.mg"}
+	for _, rk := range keys {
+		var queues []string
+		for _, b := range binds {
+			if matches(strings.Split(b.pattern, "."),
+				strings.Split(rk, ".")) {
+				queues = append(queues, b.queue)
+			}
+		}
+		if len(queues) == 0 {
+			fmt.Println(rk, "-> discarded")
+			continue
+		}
+		fmt.Println(rk, "->", queues)
+	}
+}
+```
+
+```output
+order.created.sp -> [q.invoicing q.sp q.audit]
+order.created -> [q.audit]
+stock.low.mg -> discarded
+```
+
+```notes
+14 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
+46 = "No binding matched: the exchange discards it, and the producer never finds out."
 ```
 
 ```panel
@@ -466,6 +586,79 @@ from 3 to 6 partitions: 2 of 10 keys changed
 27 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
 ```
 
+```go name=partitions.go
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+)
+
+func partition(key string, n int) int {
+	h := fnv.New32a()
+	h.Write([]byte(key))
+	return int(h.Sum32() % uint32(n))
+}
+
+// Range: P / C consecutive partitions per
+// consumer; the first ones take one extra
+func assign(parts, cons int) [][]int {
+	base, extra := parts/cons, parts%cons
+	out := make([][]int, cons)
+	p := 0
+	for i := range cons {
+		n := base
+		if i < extra {
+			n++
+		}
+		for range n {
+			out[i] = append(out[i], p)
+			p++
+		}
+	}
+	return out
+}
+
+func main() {
+	k1 := "order-1001"
+	for _, ev := range []string{"created", "paid",
+		"shipped"} {
+		fmt.Printf("%s %s -> P%d\n", k1, ev,
+			partition(k1, 3))
+	}
+
+	changed := 0
+	for i := 1001; i <= 1010; i++ {
+		k := fmt.Sprintf("order-%d", i)
+		if partition(k, 3) != partition(k, 6) {
+			changed++
+		}
+	}
+	fmt.Printf("from 3 to 6 partitions: "+
+		"%d of 10 keys changed\n", changed)
+
+	for c := 1; c <= 4; c++ {
+		fmt.Println(c, "consumer(s):", assign(3, c))
+	}
+}
+```
+
+```output
+order-1001 created -> P1
+order-1001 paid -> P1
+order-1001 shipped -> P1
+from 3 to 6 partitions: 3 of 10 keys changed
+1 consumer(s): [[0 1 2]]
+2 consumer(s): [[0 1] [2]]
+3 consumer(s): [[0] [1] [2]]
+4 consumer(s): [[0] [1] [2] []]
+```
+
+```notes
+11 = "FNV here. The reference producer uses murmur2 on the key bytes, and each client has its own default: check before mixing producers."
+52 = "With 4 consumers and 3 partitions, the fourth gets [] and sits idle in the group."
+```
+
 ```panel
 kind = "text"
 track = "java"
@@ -616,6 +809,46 @@ timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
 ```notes
 1 = "In aiokafka, max_poll_interval_ms: the limit between two getmany() calls."
 14 = "The timeout alone is not enough."
+```
+
+```go name=batch.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+const limit = 5 * time.Minute
+
+func batch(name string, records int,
+	perRecord time.Duration) {
+	total := time.Duration(records) * perRecord
+	verdict := "ok"
+	if total > limit {
+		verdict = "KICKED OUT"
+	}
+	fmt.Printf("%s: %d x %v = %v -> %s\n", name,
+		records, perRecord, total, verdict)
+}
+
+func main() {
+	batch("default", 500, 700*time.Millisecond)
+	batch("smaller batch", 50, 700*time.Millisecond)
+	// read timeout of 1 s: the worst case
+	batch("timeout only", 500, time.Second)
+}
+```
+
+```output
+default: 500 x 700ms = 5m50s -> KICKED OUT
+smaller batch: 50 x 700ms = 35s -> ok
+timeout only: 500 x 1s = 8m20s -> KICKED OUT
+```
+
+```notes
+8 = "5 min is the Java client default. Check your Go library."
+25 = "The timeout alone is not enough. But with no read timeout, one record can hold the loop forever."
 ```
 
 ## incidente-rebalance.log

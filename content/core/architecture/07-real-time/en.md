@@ -176,6 +176,72 @@ SSE/WebSocket   100 ms  only the initial connection
 7 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
 ```
 
+```go name=channels.go
+package main
+
+import "fmt"
+
+// the lab's five events, in ms
+var events = []int{2300, 7100, 7400,
+	15800, 24000}
+
+const (
+	trip    = 100 // one trip over the network
+	clients = 100_000
+)
+
+func main() {
+	// short polling: asks every 5 s
+	reqs, sum, i := 0, 0, 0
+	for t := 0; t < 30_000; t += 5_000 {
+		reqs++
+		for i < len(events) && events[i] <= t+trip {
+			sum += t + 2*trip - events[i]
+			i++
+		}
+	}
+	show("polling 5 s", sum, reqs)
+
+	// long polling: holds until the event
+	reqs, sum, i = 0, 0, 0
+	for t := 0; t < 30_000; {
+		reqs++
+		resp := t + trip + 20_000 // timeout
+		if i < len(events) {
+			resp = min(resp, max(t+trip, events[i]))
+		}
+		for i < len(events) && events[i] <= resp {
+			sum += resp + trip - events[i]
+			i++
+		}
+		t = resp + trip // asks again right away
+	}
+	show("long polling", sum, reqs)
+
+	// SSE and WebSocket: connection already open
+	fmt.Printf("SSE/WebSocket   %d ms  "+
+		"only the initial connection\n", trip)
+}
+
+func show(name string, sum, r int) {
+	rps := r * clients / 30 // = N / interval
+	fmt.Printf("%-13s %5d ms  %d req  %d/s\n",
+		name, sum/len(events), r, rps)
+}
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  only the initial connection
+```
+
+```notes
+20 = "The event waits for the next question plus the way back: 2.3 s waits until 5.2 s."
+38 = "One request per event or timeout, not per interval. With rare events, only the timeout one remains."
+48 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
+```
+
 ## incidente-decisao.txt
 
 {{quiz:c1-incident-1}}
@@ -378,6 +444,106 @@ id: 4
 
 ## armadilha.py
 
+{{quiz:c2-trap-3}}
+
+# SSE in Go: resuming where it stopped {track=go}
+
+- SSE is text: id, event and data blocks, separated by a blank line, in a response that never ends.
+- On reconnect, EventSource sends Last-Event-ID, and the server resends what came after it, if it kept a history.
+- In net/http the handler writes each event and sends it with Flush; the stream lives while the handler has not returned.
+- When the client leaves, r.Context() is canceled: the handler returns and removes its channel.
+
+## ideia.md
+
+```md
+# SSE in Go
+- The handler sets `Content-Type: text/event-stream`, writes each event and calls Flush.
+- `http.NewResponseController(w).Flush()` sends what is in the buffer now.
+- Each client has a channel; the handler waits on it and on `r.Context().Done()`.
+- On reconnect, EventSource sends **Last-Event-ID**; the server rereads what came after it.
+- The server's **WriteTimeout** covers the whole response: clear it for the stream with `SetWriteDeadline(time.Time{})`.
+```
+
+```notes
+5 = "Use the order version or the offset as the id: that is what lets you reread."
+6 = "`WriteTimeout` is zero, no limit, unless you set it. An idle stream still holds a goroutine, a connection and a file descriptor."
+```
+
+## resume.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+)
+
+var history = []string{"out for delivery", "on your street"}
+
+func events(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	// an absent header reads as 0
+	last, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	rc := http.NewResponseController(w)
+	for i := max(last, 0); i < len(history); i++ {
+		fmt.Fprintf(w, "id: %d\ndata: %s\n\n",
+			i+1, history[i])
+		rc.Flush() // send it now
+	}
+}
+
+func connect(url, lastEventID string) {
+	fmt.Println("> GET /events Last-Event-ID:", lastEventID)
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Last-Event-ID", lastEventID)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	fmt.Print(string(body))
+}
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(events))
+	defer srv.Close()
+	connect(srv.URL, "0")
+	// the connection drops; two events arrive
+	history = append(history, "arriving", "delivered")
+	// EventSource reconnects with the last id
+	connect(srv.URL, "2")
+}
+```
+
+```output
+> GET /events Last-Event-ID: 0
+id: 1
+data: out for delivery
+
+id: 2
+data: on your street
+
+> GET /events Last-Event-ID: 2
+id: 3
+data: arriving
+
+id: 4
+data: delivered
+```
+
+```notes
+11 = "Without a stored history, there is nothing to reread: the server only sends the new."
+18 = "IDs start at 1, so index `last` is the first event the client has not seen."
+```
+
+## armadilha.go
+
 {{quiz:c2-trap-2}}
 
 # The event reached the wrong instance
@@ -496,6 +662,57 @@ with channel: 5 of 5 received ['Ana', 'Davi', 'Bruno', 'Eva', 'Carla']
 
 ```notes
 15 = "With one group id per instance, each reads all the records. The cost is every instance processing 100% of the topic."
+```
+
+```go name=fanout.go
+package main
+
+import "fmt"
+
+var (
+	// connections in each instance's memory
+	connections = map[string][]string{
+		"A": {"Ana", "Davi"},
+		"B": {"Bruno", "Eva"},
+		"C": {"Carla"},
+	}
+	// instances subscribed to the channel
+	channel = []string{"A", "B", "C"}
+)
+
+func deliverLocal(inst string) []string {
+	return connections[inst]
+}
+
+// the Kafka record landed on one instance only
+func receive(inst string, channelOn bool) {
+	var who []string
+	label := "without"
+	if channelOn { // publishes; all deliver
+		label = "with"
+		for _, i := range channel {
+			who = append(who, deliverLocal(i)...)
+		}
+	} else {
+		who = append(who, deliverLocal(inst)...)
+	}
+	fmt.Printf("%s channel: %d of 5 received %v\n",
+		label, len(who), who)
+}
+
+func main() {
+	receive("A", false)
+	receive("A", true)
+}
+```
+
+```output
+without channel: 2 of 5 received [Ana Davi]
+with channel: 5 of 5 received [Ana Davi Bruno Eva Carla]
+```
+
+```notes
+13 = "With one group id per instance, each reads all the records. The cost is every instance processing 100% of the topic."
 ```
 
 # A long connection also needs operating

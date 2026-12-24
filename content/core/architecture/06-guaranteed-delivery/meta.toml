@@ -34,6 +34,11 @@ track = "python"
 name = "reentrega.py"
 command = "python3 reentrega.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "reentrega.go"
+command = "go run reentrega.go"
+
 [[chapters.files]]
 name = "incidente-rebalance.log"
 role = "incident"
@@ -58,6 +63,11 @@ command = "java ConsumidorIdempotente.java"
 track = "python"
 name = "consumidor_idempotente.py"
 command = "python3 consumidor_idempotente.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "consumidor_idempotente.go"
+command = "go run consumidor_idempotente.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -88,6 +98,11 @@ track = "python"
 name = "relay_outbox.py"
 command = "python3 relay_outbox.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "relay_outbox.go"
+command = "go run relay_outbox.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -116,6 +131,11 @@ command = "java Fronteira.java"
 track = "python"
 name = "fronteira.py"
 command = "python3 fronteira.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fronteira.go"
+command = "go run fronteira.go"
 
 [[chapters.files]]
 name = "incidente-email.txt"

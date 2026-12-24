@@ -32,6 +32,11 @@ track = "python"
 name = "sessao_replicas.py"
 command = "python3 sessao_replicas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "sessao_replicas.go"
+command = "go run sessao_replicas.go"
+
 [[chapters.files]]
 name = "incidente-refresh.log"
 role = "incident"
@@ -57,6 +62,11 @@ track = "python"
 name = "replicas_quorum.py"
 command = "python3 replicas_quorum.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "quorum_replicas.go"
+command = "go run quorum_replicas.go"
+
 [[chapters.files]]
 name = "RelogioVetorial.java"
 role = "example"
@@ -67,6 +77,11 @@ command = "java RelogioVetorial.java"
 track = "python"
 name = "relogio_vetorial.py"
 command = "python3 relogio_vetorial.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "relogio_vetorial.go"
+command = "go run relogio_vetorial.go"
 
 [[chapters]]
 index = 3
@@ -86,6 +101,11 @@ command = "java Votacao.java"
 track = "python"
 name = "votacao.py"
 command = "python3 votacao.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "votacao.go"
+command = "go run votacao.go"
 
 [[chapters.files]]
 name = "incidente-zona.log"
@@ -123,6 +143,11 @@ command = "java TokenDeCerca.java"
 track = "python"
 name = "token_de_cerca.py"
 command = "python3 token_de_cerca.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "token_de_cerca.go"
+command = "go run token_de_cerca.go"
 
 [[chapters]]
 index = 5

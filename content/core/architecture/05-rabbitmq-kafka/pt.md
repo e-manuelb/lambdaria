@@ -143,6 +143,61 @@ log nota ainda lê ['p2', 'p3', 'p4']
 16 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
 ```
 
+```go name=fila_e_log.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func main() {
+	msgs := []string{"p1", "p2", "p3", "p4"}
+
+	// fila: consumidores competem
+	fila := make(chan string, len(msgs))
+	for _, m := range msgs {
+		fila <- m
+	}
+	close(fila)
+	cons := []string{"cobranca", "nota"}
+	i := 0
+	for m := range fila { // ack: apaga
+		fmt.Println("fila", m, "->", cons[i%2])
+		i++
+	}
+	fmt.Println("fila depois:", len(fila))
+
+	// log: ler não apaga; offset por grupo
+	offset := map[string]int{
+		"cobranca":   4,
+		"nota":       1,
+		"antifraude": 0, // grupo novo
+	}
+	for _, g := range slices.Sorted(maps.Keys(offset)) {
+		fmt.Println("log", g, "ainda lê",
+			msgs[offset[g]:])
+	}
+}
+```
+
+```output
+fila p1 -> cobranca
+fila p2 -> nota
+fila p3 -> cobranca
+fila p4 -> nota
+fila depois: 0
+log antifraude ainda lê [p1 p2 p3 p4]
+log cobranca ainda lê []
+log nota ainda lê [p2 p3 p4]
+```
+
+```notes
+20 = "O range entrega e remove juntos. O broker separa entrega e ack."
+30 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
+```
+
 ```panel
 kind = "list"
 title = "Voltar no tempo de verdade"
@@ -295,6 +350,71 @@ estoque.baixo.mg -> descartada
 ```notes
 7 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
 25 = "Nenhum binding casou: o exchange descarta, e o produtor não fica sabendo."
+```
+
+```go name=topico.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// * = exatamente uma palavra; # = zero ou mais
+func casa(p, k []string) bool {
+	if len(p) == 0 {
+		return len(k) == 0
+	}
+	if p[0] == "#" {
+		for t := range len(k) + 1 {
+			if casa(p[1:], k[t:]) {
+				return true
+			}
+		}
+		return false
+	}
+	return len(k) > 0 &&
+		(p[0] == "*" || p[0] == k[0]) &&
+		casa(p[1:], k[1:])
+}
+
+type ligacao struct{ padrao, fila string }
+
+func main() {
+	ligacoes := []ligacao{
+		{"pedido.criado.*", "q.faturamento"},
+		{"*.*.sp", "q.sp"},
+		{"pagamento.#", "q.conciliacao"},
+		{"pedido.#", "q.auditoria"},
+	}
+	chaves := []string{"pedido.criado.sp",
+		"pedido.criado", "estoque.baixo.mg"}
+	for _, rk := range chaves {
+		var filas []string
+		for _, l := range ligacoes {
+			if casa(strings.Split(l.padrao, "."),
+				strings.Split(rk, ".")) {
+				filas = append(filas, l.fila)
+			}
+		}
+		if len(filas) == 0 {
+			fmt.Println(rk, "-> descartada")
+			continue
+		}
+		fmt.Println(rk, "->", filas)
+	}
+}
+```
+
+```output
+pedido.criado.sp -> [q.faturamento q.sp q.auditoria]
+pedido.criado -> [q.auditoria]
+estoque.baixo.mg -> descartada
+```
+
+```notes
+14 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
+46 = "Nenhum binding casou: o exchange descarta, e o produtor nem fica sabendo."
 ```
 
 ```panel
@@ -466,6 +586,79 @@ de 3 para 6 partições: 4 de 10 chaves mudaram
 27 = "Com 4 consumidores e 3 partições, C4 recebe [] e fica ocioso no grupo."
 ```
 
+```go name=particoes.go
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+)
+
+func particao(chave string, n int) int {
+	h := fnv.New32a()
+	h.Write([]byte(chave))
+	return int(h.Sum32() % uint32(n))
+}
+
+// Range: P / C partições seguidas por
+// consumidor; os primeiros levam uma a mais
+func distribuir(partes, cons int) [][]int {
+	base, extra := partes/cons, partes%cons
+	saida := make([][]int, cons)
+	p := 0
+	for i := range cons {
+		n := base
+		if i < extra {
+			n++
+		}
+		for range n {
+			saida[i] = append(saida[i], p)
+			p++
+		}
+	}
+	return saida
+}
+
+func main() {
+	k1 := "pedido-1001"
+	for _, ev := range []string{"criado", "pago",
+		"enviado"} {
+		fmt.Printf("%s %s -> P%d\n", k1, ev,
+			particao(k1, 3))
+	}
+
+	mudaram := 0
+	for i := 1001; i <= 1010; i++ {
+		k := fmt.Sprintf("pedido-%d", i)
+		if particao(k, 3) != particao(k, 6) {
+			mudaram++
+		}
+	}
+	fmt.Printf("de 3 para 6 partições: "+
+		"%d de 10 chaves mudaram\n", mudaram)
+
+	for c := 1; c <= 4; c++ {
+		fmt.Println(c, "consumidor(es):", distribuir(3, c))
+	}
+}
+```
+
+```output
+pedido-1001 criado -> P1
+pedido-1001 pago -> P1
+pedido-1001 enviado -> P1
+de 3 para 6 partições: 6 de 10 chaves mudaram
+1 consumidor(es): [[0 1 2]]
+2 consumidor(es): [[0 1] [2]]
+3 consumidor(es): [[0] [1] [2]]
+4 consumidor(es): [[0] [1] [2] []]
+```
+
+```notes
+11 = "Aqui o hash é FNV. O produtor de referência usa murmur2 nos bytes da chave, e cada cliente tem o seu padrão: confira antes de misturar produtores."
+52 = "Com 4 consumidores e 3 partições, o quarto recebe [] e fica ocioso no grupo."
+```
+
 ```panel
 kind = "text"
 track = "java"
@@ -616,6 +809,46 @@ só timeout: 500 x 1000 ms = 500 s -> EXPULSO
 ```notes
 1 = "No aiokafka, max_poll_interval_ms: o limite entre dois getmany()."
 14 = "O timeout sozinho não basta."
+```
+
+```go name=lote.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+const limite = 5 * time.Minute
+
+func lote(nome string, registros int,
+	porRegistro time.Duration) {
+	total := time.Duration(registros) * porRegistro
+	veredito := "ok"
+	if total > limite {
+		veredito = "EXPULSO"
+	}
+	fmt.Printf("%s: %d x %v = %v -> %s\n", nome,
+		registros, porRegistro, total, veredito)
+}
+
+func main() {
+	lote("padrão", 500, 700*time.Millisecond)
+	lote("lote menor", 50, 700*time.Millisecond)
+	// timeout de leitura de 1 s: o pior caso
+	lote("só o timeout", 500, time.Second)
+}
+```
+
+```output
+padrão: 500 x 700ms = 5m50s -> EXPULSO
+lote menor: 50 x 700ms = 35s -> ok
+só o timeout: 500 x 1s = 8m20s -> EXPULSO
+```
+
+```notes
+8 = "5 min é o padrão do cliente Java. Confira o da sua biblioteca Go."
+25 = "O timeout sozinho não basta. Mas sem read timeout, um registro pode prender o loop para sempre."
 ```
 
 ## incidente-rebalance.log

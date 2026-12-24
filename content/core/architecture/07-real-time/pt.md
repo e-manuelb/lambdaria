@@ -176,6 +176,72 @@ SSE/WebSocket   100 ms  só a conexão inicial
 7 = "6 perguntas em 30 s são uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase tudo vazio."
 ```
 
+```go name=canais.go
+package main
+
+import "fmt"
+
+// os cinco eventos do lab, em ms
+var eventos = []int{2300, 7100, 7400,
+	15800, 24000}
+
+const (
+	ida      = 100 // uma ida pela rede
+	clientes = 100_000
+)
+
+func main() {
+	// short polling: pergunta a cada 5 s
+	reqs, soma, i := 0, 0, 0
+	for t := 0; t < 30_000; t += 5_000 {
+		reqs++
+		for i < len(eventos) && eventos[i] <= t+ida {
+			soma += t + 2*ida - eventos[i]
+			i++
+		}
+	}
+	mostrar("polling 5 s", soma, reqs)
+
+	// long polling: segura até o evento
+	reqs, soma, i = 0, 0, 0
+	for t := 0; t < 30_000; {
+		reqs++
+		resp := t + ida + 20_000 // timeout
+		if i < len(eventos) {
+			resp = min(resp, max(t+ida, eventos[i]))
+		}
+		for i < len(eventos) && eventos[i] <= resp {
+			soma += resp + ida - eventos[i]
+			i++
+		}
+		t = resp + ida // já pergunta de novo
+	}
+	mostrar("long polling", soma, reqs)
+
+	// SSE e WebSocket: conexão já aberta
+	fmt.Printf("SSE/WebSocket   %d ms  "+
+		"só a conexão inicial\n", ida)
+}
+
+func mostrar(nome string, soma, r int) {
+	rps := r * clientes / 30 // = N / intervalo
+	fmt.Printf("%-13s %5d ms  %d req  %d/s\n",
+		nome, soma/len(eventos), r, rps)
+}
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  só a conexão inicial
+```
+
+```notes
+20 = "O evento espera a próxima pergunta, mais a volta: 2,3 s espera até 5,2 s."
+38 = "Uma requisição por evento ou por timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
+48 = "6 perguntas em 30 s é uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase todas vazias."
+```
+
 ## incidente-decisao.txt
 
 {{quiz:c1-incident-1}}
@@ -378,6 +444,106 @@ id: 4
 
 ## armadilha.py
 
+{{quiz:c2-trap-3}}
+
+# SSE em Go: retomar de onde parou {track=go}
+
+- SSE é texto: blocos id, event e data, separados por linha em branco, numa resposta que não termina.
+- Ao reconectar, o EventSource manda Last-Event-ID, e o servidor reenvia o que veio depois, se guardou histórico.
+- No net/http o handler escreve cada evento e envia com Flush; o stream vive enquanto o handler não retorna.
+- Quando o cliente vai embora, r.Context() é cancelado: o handler retorna e remove o seu canal.
+
+## ideia.md
+
+```md
+# SSE em Go
+- O handler define `Content-Type: text/event-stream`, escreve cada evento e chama Flush.
+- `http.NewResponseController(w).Flush()` envia na hora o que está no buffer.
+- Cada cliente tem um channel; o handler espera nele e em `r.Context().Done()`.
+- Ao reconectar, o EventSource manda **Last-Event-ID**; o servidor relê o que veio depois.
+- O **WriteTimeout** do servidor vale para a resposta inteira: tire-o do stream com `SetWriteDeadline(time.Time{})`.
+```
+
+```notes
+5 = "Use a versão do pedido ou o offset como id: é o que permite reler."
+6 = "O `WriteTimeout` é zero, sem limite, se você não definir. Um stream ocioso ainda segura uma goroutine, uma conexão e um descritor de arquivo."
+```
+
+## retomar.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+)
+
+var historico = []string{"saiu para entrega", "na sua rua"}
+
+func eventos(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	// cabeçalho ausente vale 0
+	ultimo, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	rc := http.NewResponseController(w)
+	for i := max(ultimo, 0); i < len(historico); i++ {
+		fmt.Fprintf(w, "id: %d\ndata: %s\n\n",
+			i+1, historico[i])
+		rc.Flush() // envia já
+	}
+}
+
+func conectar(url, ultimoID string) {
+	fmt.Println("> GET /eventos Last-Event-ID:", ultimoID)
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Last-Event-ID", ultimoID)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+	corpo, _ := io.ReadAll(resp.Body)
+	fmt.Print(string(corpo))
+}
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(eventos))
+	defer srv.Close()
+	conectar(srv.URL, "0")
+	// a conexão cai; chegam dois eventos
+	historico = append(historico, "chegando", "entregue")
+	// EventSource reconecta com o último id
+	conectar(srv.URL, "2")
+}
+```
+
+```output
+> GET /eventos Last-Event-ID: 0
+id: 1
+data: saiu para entrega
+
+id: 2
+data: na sua rua
+
+> GET /eventos Last-Event-ID: 2
+id: 3
+data: chegando
+
+id: 4
+data: entregue
+```
+
+```notes
+11 = "Sem histórico guardado, não há o que reler: o servidor só manda o novo."
+18 = "Os ids começam em 1, então o índice `ultimo` é o primeiro evento que o cliente não viu."
+```
+
+## armadilha.go
+
 {{quiz:c2-trap-2}}
 
 # O evento chegou na instância errada
@@ -496,6 +662,57 @@ com canal: 5 de 5 receberam ['Ana', 'Davi', 'Bruno', 'Eva', 'Carla']
 
 ```notes
 15 = "Com um group id por instância, cada uma lê todos os registros. O custo é toda instância processar 100% do tópico."
+```
+
+```go name=fanout.go
+package main
+
+import "fmt"
+
+var (
+	// conexões na memória de cada instância
+	conexoes = map[string][]string{
+		"A": {"Ana", "Davi"},
+		"B": {"Bruno", "Eva"},
+		"C": {"Carla"},
+	}
+	// instâncias inscritas no canal
+	canal = []string{"A", "B", "C"}
+)
+
+func entregarLocal(inst string) []string {
+	return conexoes[inst]
+}
+
+// o registro do Kafka caiu numa instância só
+func receber(inst string, comCanal bool) {
+	var quem []string
+	rotulo := "sem"
+	if comCanal { // publica; todas entregam
+		rotulo = "com"
+		for _, i := range canal {
+			quem = append(quem, entregarLocal(i)...)
+		}
+	} else {
+		quem = append(quem, entregarLocal(inst)...)
+	}
+	fmt.Printf("%s canal: %d de 5 receberam %v\n",
+		rotulo, len(quem), quem)
+}
+
+func main() {
+	receber("A", false)
+	receber("A", true)
+}
+```
+
+```output
+sem canal: 2 de 5 receberam [Ana Davi]
+com canal: 5 de 5 receberam [Ana Davi Bruno Eva Carla]
+```
+
+```notes
+13 = "Num group id por instância, cada uma lê todos os registros. O custo é cada instância processar 100% do tópico."
 ```
 
 # Conexão longa também se opera

@@ -162,6 +162,52 @@ cobranças com id: 1
 22 = "Valor final: a 2ª escrita não muda nada."
 ```
 
+```go name=reentrega.go
+package main
+
+import "fmt"
+
+type msg struct{ id, pedido string }
+
+func main() {
+	// caiu antes do ack: a mesma mensagem
+	// chega duas vezes (at-least-once)
+	m := msg{"msg-7f3a", "1001"}
+	entregas := []msg{m, m}
+
+	saldo := 500     // efeito como delta
+	status := "NOVO" // valor absoluto
+	feitas := map[string]bool{}
+	cobrancas := 0 // com o id marcado
+
+	for _, e := range entregas {
+		saldo -= 120
+		status = "PAGO"
+		if !feitas[e.id] {
+			feitas[e.id] = true
+			cobrancas++
+		}
+	}
+	fmt.Println("entregas:", len(entregas))
+	fmt.Println("saldo - 120:", saldo,
+		"(esperado 380)")
+	fmt.Println("status = PAGO:", status)
+	fmt.Println("cobranças com id:", cobrancas)
+}
+```
+
+```output
+entregas: 2
+saldo - 120: 260 (esperado 380)
+status = PAGO: PAGO
+cobranças com id: 1
+```
+
+```notes
+19 = "Delta: cada entrega subtrai de novo."
+20 = "Valor final: a 2ª escrita não muda nada."
+```
+
 ## incidente-rebalance.log
 
 {{quiz:c1-incident-1}}
@@ -339,6 +385,75 @@ cenario("2. ack depois, idempotente:", True)
 15 = "O sqlite3 aceita a mesma cláusula ON CONFLICT: o rowcount é 0 quando o id já existe."
 12 = "A cobrança e a marca entram juntas, ou nenhuma. Sair do bloco faz commit; uma exceção faz rollback."
 21 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
+```
+
+```go name=consumidor_idempotente.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type msg struct{ id, pedido string }
+
+var (
+	// banco: a transação só aparece no COMMIT
+	cobrancas   []string
+	processadas map[string]bool
+	// broker: só sai da fila no ack
+	fila []msg
+)
+
+func consumir(idem, cair bool) {
+	m := fila[0]
+	cob := slices.Clone(cobrancas)
+	proc := maps.Clone(processadas)
+	if idem && proc[m.id] {
+		fmt.Println("  " + m.id +
+			" já processada: pula e só confirma")
+	} else {
+		proc[m.id] = true
+		cob = append(cob, m.pedido+" R$ 120")
+	}
+	cobrancas, processadas = cob, proc // COMMIT
+	if cair {
+		fmt.Println("  caiu antes do ack")
+		return
+	}
+	fila = fila[1:] // ack
+}
+
+func cenario(titulo string, idem bool) {
+	fmt.Println(titulo)
+	cobrancas, processadas = nil, map[string]bool{}
+	fila = []msg{{"msg-7f3a", "pedido 1001"}}
+	consumir(idem, true)  // cobra e cai
+	consumir(idem, false) // volta e relê
+	fmt.Println("  cobranças:", cobrancas)
+}
+
+func main() {
+	cenario("1. ack depois, sem idempotência:", false)
+	cenario("2. ack depois, idempotente:", true)
+}
+```
+
+```output
+1. ack depois, sem idempotência:
+  caiu antes do ack
+  cobranças: [pedido 1001 R$ 120 pedido 1001 R$ 120]
+2. ack depois, idempotente:
+  caiu antes do ack
+  msg-7f3a já processada: pula e só confirma
+  cobranças: [pedido 1001 R$ 120]
+```
+
+```notes
+23 = "No banco, essa conferência e a marca são um `INSERT ... ON CONFLICT DO NOTHING`: zero linhas quer dizer que o id já existe."
+30 = "Cobrança e marca entram juntas, ou nenhuma."
+31 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
 ```
 
 ```panel
@@ -554,6 +669,85 @@ print(f"   → consumidor aplicou {len(set(topico))} vez")
 31 = "Caiu aqui: a linha continua pendente e sai de novo na próxima rodada."
 ```
 
+```go name=relay_outbox.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type linha struct {
+	ev        string
+	publicada bool
+}
+
+var (
+	pedidos []string
+	outbox  []*linha
+	topico  []string
+)
+
+func dualWrite(p string, noAr bool) error {
+	pedidos = append(pedidos, p) // COMMIT
+	if !noAr {
+		return errors.New("broker fora do ar")
+	}
+	topico = append(topico, "ev-00") // send
+	return nil
+}
+
+func criarComOutbox(p, ev string) {
+	pedidos = append(pedidos, p)
+	outbox = append(outbox, &linha{ev: ev})
+}
+
+// lê por estado, publica e só então marca
+func relay(cairAntesDeMarcar bool) {
+	for _, l := range outbox {
+		if l.publicada {
+			continue
+		}
+		topico = append(topico, l.ev) // send + ack
+		if cairAntesDeMarcar {
+			return
+		}
+		l.publicada = true
+	}
+}
+
+func main() {
+	_ = dualWrite("pedido 1001", false)
+	fmt.Println("1. dual write: banco", pedidos,
+		"| tópico", topico)
+	fmt.Println("   → pedido existe, evento perdido")
+
+	criarComOutbox("pedido 1002", "ev-02")
+	relay(true)  // publica e cai
+	relay(false) // a linha segue pendente
+	fmt.Println("2. outbox: tópico", topico)
+	vistos := map[string]bool{}
+	for _, e := range topico {
+		vistos[e] = true
+	}
+	fmt.Println("   → consumidor aplicou",
+		len(vistos), "vez")
+}
+```
+
+```output
+1. dual write: banco [pedido 1001] | tópico []
+   → pedido existe, evento perdido
+2. outbox: tópico [ev-02 ev-02]
+   → consumidor aplicou 1 vez
+```
+
+```notes
+29 = "BEGIN; INSERT pedidos; INSERT outbox; COMMIT: tudo ou nada."
+36 = "Pelo estado, não por cursor de id: o COMMIT não sai na ordem dos ids, e o cursor pularia a linha atrasada."
+40 = "Caiu aqui: a linha segue pendente e sai de novo na próxima rodada."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -683,6 +877,49 @@ banco: ['cobrança 1001', 'cobrança 1001'] → repetido
 
 ```notes
 11 = "`async with produtor.transaction()` não cobre o banco: se abortar, a cobrança fica."
+```
+
+```go name=fronteira.go
+package main
+
+import "fmt"
+
+var (
+	topicoB []string
+	banco   []string
+	offsetA int
+)
+
+// lê de A, cobra no banco, escreve em B
+func ciclo(msg string, cair bool) {
+	// transação Kafka: B e o offset de A
+	tx := []string{"nota-" + msg}
+	banco = append(banco, "cobranca "+msg) // fora dela
+	if cair {
+		fmt.Println("caiu antes do commit")
+		return // a transação aborta
+	}
+	topicoB = append(topicoB, tx...) // commit: os dois
+	offsetA++                        // juntos ou nenhum
+}
+
+func main() {
+	topicoA := []string{"1001"}
+	ciclo(topicoA[offsetA], true)
+	ciclo(topicoA[offsetA], false) // volta
+	fmt.Println("tópico B:", topicoB, "→ uma vez")
+	fmt.Println("banco:", banco, "→ repetido")
+}
+```
+
+```output
+caiu antes do commit
+tópico B: [nota-1001] → uma vez
+banco: [cobranca 1001 cobranca 1001] → repetido
+```
+
+```notes
+15 = "O banco não entra na transação do Kafka: quando ela aborta, a cobrança fica."
 ```
 
 ## incidente-email.txt

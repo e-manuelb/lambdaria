@@ -5,7 +5,7 @@ use lambdaria_server::{restore, retention};
 use lambdaria_shared::protocol::Lang;
 use sqlx::PgPool;
 
-use crate::capture::capture;
+use crate::support::capture::capture;
 use crate::support::chat::account;
 use crate::support::moderation::{DETAILS, SAID, report};
 

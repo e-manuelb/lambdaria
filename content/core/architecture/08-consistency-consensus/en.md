@@ -169,6 +169,73 @@ session u-42: A v2
 30 = "Or keep the last version seen and read only up-to-date replicas, as the Library did with the **WAL** (Write-Ahead Log)."
 ```
 
+```go name=replica_session.go
+package main
+
+import (
+	"fmt"
+	"hash/crc32"
+)
+
+type replica struct {
+	name    string
+	version int
+}
+
+// the primary already has v2 of the address
+var replicas = []replica{
+	{"A", 2}, // up to date
+	{"B", 1}, // behind
+}
+
+var turn, seen int
+
+// load balancer: each read goes to one replica
+func roundRobin() replica {
+	r := replicas[turn%len(replicas)]
+	turn++
+	return r
+}
+
+// pinned session: same user, same replica
+func ofSession(userID string) replica {
+	i := int(crc32.ChecksumIEEE([]byte(userID)))
+	return replicas[i%len(replicas)]
+}
+
+func read(how string, r replica) {
+	warning := ""
+	if r.version < seen {
+		warning = "  <- went back in time"
+	}
+	seen = r.version
+	fmt.Printf("%s: %s v%d%s\n",
+		how, r.name, r.version, warning)
+}
+
+func main() {
+	read("round-robin", roundRobin())
+	read("round-robin", roundRobin())
+	seen = 0
+	for range 2 {
+		read("session u-42", ofSession("u-42"))
+	}
+}
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- went back in time
+session u-42: A v2
+session u-42: A v2
+```
+
+```notes
+23 = "The balancer ignores the user: the 2nd refresh lands on the lagging replica."
+31 = "Pinned to B, it would read v1 twice: stale, but not going back."
+39 = "Another way: remember the last version seen and read only from an up-to-date replica. The Library did this with the **WAL** (Write-Ahead Log)."
+```
+
 ## incidente-refresh.log
 
 {{quiz:c1-incident-1}}
@@ -342,6 +409,106 @@ W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
 30 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
 ```
 
+```go name=quorum_replicas.go
+package main
+
+import "fmt"
+
+type value struct {
+	version int
+	text    string
+}
+
+type replica struct {
+	up   bool
+	data value
+}
+
+var rs []*replica
+
+// writes in order until W replicas acknowledge
+func write(w int) bool {
+	acks := 0
+	for _, r := range rs {
+		if acks == w {
+			break
+		}
+		if !r.up {
+			continue
+		}
+		r.data = value{2, "shipping=R$ 25"}
+		acks++
+	}
+	return acks == w
+}
+
+// worst case: starts with the lagging ones, at the end
+func read(r int) value {
+	var highest value
+	answered := 0
+	for i := len(rs) - 1; i >= 0 && answered < r; i-- {
+		if !rs[i].up {
+			continue
+		}
+		if d := rs[i].data; d.version > highest.version {
+			highest = d
+		}
+		answered++
+	}
+	return highest
+}
+
+func scenario(w, r int, r3Up bool) {
+	rs = nil
+	for range 3 {
+		old := value{1, "shipping=R$ 20"}
+		rs = append(rs, &replica{true, old})
+	}
+	rs[2].up = r3Up // is r3 up?
+	ok := write(w)
+	got := read(r)
+	sign, refused, age := " <= ", "", " OLD"
+	if r+w > 3 {
+		sign = " > "
+	}
+	if !ok {
+		refused = "write REFUSED, "
+	}
+	if got.version == 2 {
+		age = " new"
+	}
+	fmt.Printf("W=%d R=%d (R+W%sN): %s%s%s\n",
+		w, r, sign, refused, got.text, age)
+}
+
+func main() {
+	fmt.Println("N=3, writes v2, reads:")
+	scenario(1, 1, true)
+	scenario(2, 1, true)
+	scenario(2, 2, true)
+	scenario(1, 3, true)
+	fmt.Println("r3 down:")
+	scenario(2, 2, false)
+	scenario(3, 1, false)
+}
+```
+
+```output
+N=3, writes v2, reads:
+W=1 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=1 R=3 (R+W > N): shipping=R$ 25 new
+r3 down:
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
+```
+
+```notes
+37 = "The read starts with the lagging replicas: it is the worst case. With R + W > N, it still reaches one that has v2."
+63 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
+```
+
 ## VectorClock.java
 
 ```java
@@ -469,6 +636,88 @@ b and c: b before c
 ```notes
 6 = "A tuple never changes: each step builds a new clock. The Lamport clock is a single counter and can't find concurrency."
 33 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
+```
+
+```go name=vector_clock.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// one counter per replica
+type vc []int
+
+func (v vc) tick(i int) vc {
+	x := slices.Clone(v)
+	x[i]++
+	return x
+}
+
+func (v vc) merge(o vc, i int) vc {
+	x := slices.Clone(v)
+	for k := range x {
+		x[k] = max(x[k], o[k])
+	}
+	x[i]++
+	return x
+}
+
+// no position greater and one smaller
+func (v vc) isBefore(o vc) bool {
+	smaller := false
+	for k := range v {
+		if v[k] > o[k] {
+			return false
+		}
+		if v[k] < o[k] {
+			smaller = true
+		}
+	}
+	return smaller
+}
+
+func show(na string, a vc, nb string, b vc) {
+	r := "CONCURRENT: conflict"
+	if a.isBefore(b) {
+		r = na + " before " + nb
+	}
+	if b.isBefore(a) {
+		r = nb + " before " + na
+	}
+	fmt.Printf("%s and %s: %s\n", na, nb, r)
+}
+
+func main() {
+	// replica 0 writes "1 T-shirt"
+	base := vc{0, 0}.tick(0)
+	// replica 1 receives that write
+	r1 := base.merge(vc{0, 0}, 1)
+	a := base.tick(0) // 0: adds a cap
+	b := r1.tick(1)   // 1: removes the T-shirt
+	fmt.Println("a (cap)      =", a)
+	fmt.Println("b (T-shirt)  =", b)
+	show("a", a, "b", b)
+	c := a.merge(b, 0) // merges both
+	fmt.Println("c (merge)    =", c)
+	show("a", a, "c", c)
+	show("b", b, "c", c)
+}
+```
+
+```output
+a (cap)      = [2 0]
+b (T-shirt)  = [1 2]
+a and b: CONCURRENT: conflict
+c (merge)    = [3 2]
+a and c: a before c
+b and c: b before c
+```
+
+```notes
+9 = "The Lamport clock is a single counter: if a caused b, L(a) < L(b). The converse doesn't hold, so it can't find concurrency."
+60 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
 ```
 
 ```panel
@@ -660,6 +909,91 @@ n1 sees term 3: becomes follower
 48 = "Updates the term and follows."
 ```
 
+```go name=voting.go
+package main
+
+import "fmt"
+
+func majority(n int) int {
+	return n/2 + 1
+}
+
+// end of the log: term and index of the last
+type node struct {
+	id          string
+	term, index int
+}
+
+// n1, the leader, went down. Entry 3 is in
+// n0, n1 and n2: majority, so committed.
+var alive = []*node{
+	{"n0", 1, 3}, {"n2", 1, 3},
+	{"n3", 1, 2}, {"n4", 1, 2}}
+
+// election rule: is the candidate's log at
+// least as up to date as mine?
+func upToDate(cand, me *node) bool {
+	return cand.term > me.term ||
+		(cand.term == me.term &&
+			cand.index >= me.index)
+}
+
+func election(cand *node, term int) {
+	votes := 1 // votes for itself
+	for _, me := range alive {
+		if me == cand {
+			continue
+		}
+		if upToDate(cand, me) {
+			votes++
+		} else {
+			fmt.Println("  " + me.id + " denies: " +
+				cand.id + "'s log is behind")
+		}
+	}
+	result := "loses"
+	if votes >= majority(5) {
+		result = "LEADER"
+	}
+	fmt.Printf("term %d: %s has %d of 5 -> %s\n",
+		term, cand.id, votes, result)
+}
+
+func main() {
+	for n := 3; n <= 5; n++ {
+		fmt.Printf("N=%d: majority %d, "+
+			"tolerates %d failure(s)\n",
+			n, majority(n), n-majority(n))
+	}
+	election(alive[3], 2) // n4, without entry 3
+	election(alive[0], 3) // n0, up to date
+
+	// n1 comes back thinking it leads term 1
+	mine, fromMessage := 1, 3
+	if fromMessage > mine {
+		fmt.Printf("n1 sees term %d: "+
+			"becomes follower\n", fromMessage)
+	}
+}
+```
+
+```output
+N=3: majority 2, tolerates 1 failure(s)
+N=4: majority 3, tolerates 1 failure(s)
+N=5: majority 3, tolerates 2 failure(s)
+  n0 denies: n4's log is behind
+  n2 denies: n4's log is behind
+term 2: n4 has 2 of 5 -> loses
+term 3: n0 has 4 of 5 -> LEADER
+n1 sees term 3: becomes follower
+```
+
+```notes
+35 = "In Raft, the vote is also one per term; omitted here. The full simulation is on the page."
+54 = "N=4 tolerates 1 failure, same as N=3: the fourth node only adds latency."
+61 = "No arguing: updates the term and becomes a follower."
+```
+
 ## incidente-zona.log
 
 {{quiz:c3-incident-1}}
@@ -801,6 +1135,59 @@ REFUSED: A came with 33, already saw 34
 ```notes
 6 = "In real life, etcd grants it, and the key's revision serves as the token."
 19 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
+```
+
+```go name=fencing_token.go
+package main
+
+import "fmt"
+
+type lockService struct{ next int64 }
+
+func (l *lockService) grant(who string) int64 {
+	token := l.next // grows
+	l.next++
+	fmt.Printf("lock for %s, token %d\n", who, token)
+	return token
+}
+
+// the fence lives in the resource, not in the lock
+type storage struct{ highestSeen int64 }
+
+func (s *storage) write(who string, token int64) {
+	if token < s.highestSeen {
+		fmt.Printf("REFUSED: %s came with %d, "+
+			"already saw %d\n",
+			who, token, s.highestSeen)
+		return
+	}
+	s.highestSeen = token
+	fmt.Printf("%s wrote the batch with %d\n",
+		who, token)
+}
+
+func main() {
+	lock := &lockService{next: 33}
+	store := &storage{}
+	a := lock.grant("A")
+	fmt.Println("A pauses 41 s: the lock expires")
+	b := lock.grant("B")
+	store.write("B", b)
+	store.write("A", a) // A wakes up and tries
+}
+```
+
+```output
+lock for A, token 33
+A pauses 41 s: the lock expires
+lock for B, token 34
+B wrote the batch with 34
+REFUSED: A came with 33, already saw 34
+```
+
+```notes
+8 = "In real life, etcd grants it."
+18 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
 ```
 
 # Going deeper: what the interviewer digs into

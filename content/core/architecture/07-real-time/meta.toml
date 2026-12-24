@@ -33,6 +33,11 @@ track = "python"
 name = "canais.py"
 command = "python3 canais.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "canais.go"
+command = "go run canais.go"
+
 [[chapters.files]]
 name = "incidente-decisao.txt"
 role = "incident"
@@ -79,6 +84,26 @@ deps = ["fastapi"]
 name = "armadilha.py"
 role = "trap"
 lang = "python"
+slot = "c2-trap-3"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "retomar.go"
+role = "example"
+lang = "go"
+command = "go run retomar.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
 slot = "c2-trap-2"
 
 [[chapters]]
@@ -105,6 +130,11 @@ command = "java Fanout.java"
 track = "python"
 name = "fanout.py"
 command = "python3 fanout.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fanout.go"
+command = "go run fanout.go"
 
 [[chapters]]
 index = 4

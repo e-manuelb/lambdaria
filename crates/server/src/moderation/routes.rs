@@ -191,15 +191,18 @@ pub(crate) enum ModError {
     /// reading the answer; the middleware refuses only what may write.
     OtherOrigin,
     /// The database failed. The error itself is dropped: its text can quote
-    /// a row, and nothing here may log or show one.
-    Db,
+    /// a row, and nothing here may log or show one. Only whether it ran out
+    /// of time is kept (`late`), which the log tells and the answer does not.
+    Db { late: bool },
 }
 
 // Book ch. 9 (`?` and `From`): with these, one `?` serves for every
 // error the handlers meet.
 impl From<sqlx::Error> for ModError {
-    fn from(_: sqlx::Error) -> Self {
-        ModError::Db
+    fn from(error: sqlx::Error) -> Self {
+        ModError::Db {
+            late: db::out_of_time(&error),
+        }
     }
 }
 
@@ -208,7 +211,7 @@ impl From<AuthError> for ModError {
         match error {
             // `AuthError` logs the database's own text, which can quote a
             // row; here it is logged as every other failure of the panel.
-            AuthError::Database(_) => ModError::Db,
+            AuthError::Database(error) => error.into(),
             other => ModError::Auth(other),
         }
     }
@@ -225,7 +228,7 @@ impl From<SanctionError> for ModError {
         match error {
             SanctionError::AccountGone => ModError::AccountGone,
             SanctionError::LongerActive => ModError::LongerActive,
-            SanctionError::Db(_) => ModError::Db,
+            SanctionError::Db(error) => error.into(),
         }
     }
 }
@@ -234,8 +237,12 @@ impl IntoResponse for ModError {
     fn into_response(self) -> Response {
         let (status, reason) = match self {
             ModError::Auth(error) => return error.into_response(),
-            ModError::Db => {
-                tracing::error!("a moderation query failed");
+            ModError::Db { late } => {
+                if late {
+                    tracing::error!("a moderation query failed: out of time");
+                } else {
+                    tracing::error!("a moderation query failed");
+                }
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
             // No body, as for every request from another origin.
@@ -671,4 +678,30 @@ async fn remove_moderator(
     .await?;
     tracing::info!("a moderator was removed");
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whichever way a database error comes in, only running out of time
+    /// counts as that.
+    #[test]
+    fn a_database_error_keeps_whether_it_was_late() {
+        let late = || sqlx::Error::Io(std::io::ErrorKind::TimedOut.into());
+        let other = || sqlx::Error::RowNotFound;
+        for (error, expected) in [
+            (ModError::from(late()), true),
+            (AuthError::Database(late()).into(), true),
+            (SanctionError::Db(late()).into(), true),
+            (ModError::from(other()), false),
+            (AuthError::Database(other()).into(), false),
+            (SanctionError::Db(other()).into(), false),
+        ] {
+            let ModError::Db { late } = error else {
+                panic!("{error:?}");
+            };
+            assert_eq!(late, expected);
+        }
+    }
 }

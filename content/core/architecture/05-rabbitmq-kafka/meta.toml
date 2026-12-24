@@ -30,6 +30,11 @@ track = "python"
 name = "fila_e_log.py"
 command = "python3 fila_e_log.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fila_e_log.go"
+command = "go run fila_e_log.go"
+
 [[chapters.files]]
 name = "incidente-antifraude.log"
 role = "incident"
@@ -58,6 +63,11 @@ command = "java Topico.java"
 track = "python"
 name = "topico.py"
 command = "python3 topico.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "topico.go"
+command = "go run topico.go"
 
 [[chapters.files]]
 name = "incidente-pdf.log"
@@ -88,6 +98,11 @@ track = "python"
 name = "particoes.py"
 command = "python3 particoes.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "particoes.go"
+command = "go run particoes.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -116,6 +131,11 @@ command = "java Lote.java"
 track = "python"
 name = "lote.py"
 command = "python3 lote.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "lote.go"
+command = "go run lote.go"
 
 [[chapters.files]]
 name = "incidente-rebalance.log"

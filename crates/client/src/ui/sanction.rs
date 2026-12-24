@@ -151,8 +151,10 @@ pub fn BanScreen(
     let ask_unlink = move |open: bool| {
         unlink_asked.set(open);
         request_animation_frame(move || {
+            // `try_`: the screen may be gone before this frame.
             let button = unlink_slot
-                .get_untracked()
+                .try_get_untracked()
+                .flatten()
                 .and_then(|slot| slot.query_selector("button").ok().flatten())
                 .and_then(|el| el.dyn_into::<HtmlElement>().ok());
             if let Some(button) = button {
