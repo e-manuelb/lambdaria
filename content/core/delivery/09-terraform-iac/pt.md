@@ -178,6 +178,76 @@ nome novo:     +   criar
 40 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
+```go name=plan.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// atributos que não mudam no lugar (ForceNew)
+var forceNew = []string{"availability_zone", "bucket"}
+
+// compara o state (tem) com o código (quer)
+func acao(tem, quer map[string]string) string {
+	if tem == nil {
+		return "+   criar"
+	}
+	if quer == nil {
+		return "-   destruir"
+	}
+	saida := "    nada a fazer"
+	for _, chave := range slices.Sorted(maps.Keys(quer)) {
+		if quer[chave] == tem[chave] {
+			continue
+		}
+		if slices.Contains(forceNew, chave) {
+			return "-/+ recriar (" + chave + ")"
+		}
+		saida = "~   alterar " + chave
+	}
+	return saida
+}
+
+func db(classe, az string) map[string]string {
+	return map[string]string{
+		"instance_class": classe, "availability_zone": az}
+}
+
+func caso(nome string, tem, quer map[string]string) {
+	fmt.Printf("%-14s %s\n", nome, acao(tem, quer))
+}
+
+func main() {
+	st := db("db.t3.medium", "eu-west-1a")
+	caso("igual:", st,
+		db("db.t3.medium", "eu-west-1a"))
+	caso("classe maior:", st,
+		db("db.r6g.large", "eu-west-1a"))
+	caso("outra zona:", st,
+		db("db.t3.medium", "eu-west-1b"))
+	// renomeado no código, sem bloco moved:
+	caso("nome antigo:", st, nil)
+	caso("nome novo:", nil, st)
+}
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+10 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+48 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+50 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
 ```panel
 kind = "table"
 title = "Os símbolos num banco"
@@ -393,6 +463,83 @@ com trava: ['db', 'api', 'fila', 'bucket'] órfãos: []
 21 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
 30 = "A última escrita vence: lost update, como duas sessões do SQLAlchemy gravando a mesma linha sem `version_id_col`."
 36 = "O Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
+```
+
+```go name=trava.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+)
+
+type State struct {
+	v     int
+	itens []string
+}
+
+var (
+	state State
+	nuvem []string
+	trava sync.Mutex
+)
+
+func zera() {
+	state = State{1, []string{"db", "api"}}
+	nuvem = slices.Clone(state.itens)
+}
+
+// apply: cria na nuvem e grava um state novo
+func apply(lido State, novo string) {
+	nuvem = append(nuvem, novo)
+	itens := append(slices.Clone(lido.itens), novo)
+	state = State{lido.v + 1, itens}
+}
+
+func mostra(titulo string) {
+	var orfaos []string
+	for _, item := range nuvem {
+		if !slices.Contains(state.itens, item) {
+			orfaos = append(orfaos, item)
+		}
+	}
+	fmt.Println(titulo, state.itens, "órfãos:", orfaos)
+}
+
+func main() {
+	zera() // sem trava: os dois leem a v1
+	ana := state
+	bruno := state
+	apply(ana, "fila")
+	apply(bruno, "bucket") // grava por cima
+	mostra("sem trava:")
+
+	zera() // com trava: Ana pega primeiro
+	trava.Lock()
+	ana = state
+	if !trava.TryLock() {
+		fmt.Println("Bruno: Error acquiring the state lock")
+	}
+	apply(ana, "fila")
+	trava.Unlock() // Ana soltou
+	trava.Lock()
+	apply(state, "bucket") // relê a v2
+	trava.Unlock()
+	mostra("com trava:")
+}
+```
+
+```output
+sem trava: [db api bucket] órfãos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db api fila bucket] órfãos: []
+```
+
+```notes
+33 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+47 = "A última escrita vence: lost update, como dois UPDATEs sem coluna de versão."
+53 = "`TryLock` não espera. O Terraform, por padrão, também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
 ```
 
 ## incidente-orfao.log

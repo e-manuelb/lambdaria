@@ -1,5 +1,5 @@
 +++
-title = "AWS na prática com Java"
+title = "AWS na prática"
 npc = "Seu Abílio Conferente"
 hello = [
   "Todo contêiner que entra leva etiqueta, e a etiqueta diz em que pilha ele fica.",
@@ -171,6 +171,67 @@ publicador enviou 6 mensagens, não 18
 ```notes
 23 = "Publica uma vez; o SNS copia para cada fila assinante."
 30 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+```
+
+```go name=fan_out.go
+package main
+
+import "fmt"
+
+var servicos = []string{"antifraude", "e-mail", "contabilidade"}
+
+func ver(titulo string, n []int) {
+	fmt.Println(titulo)
+	for i, nome := range servicos {
+		fmt.Printf("  %s: %d\n", nome, n[i])
+	}
+}
+
+func main() {
+	// uma fila: cada mensagem vai para um só
+	fila := make([]int, len(servicos))
+	for p := range 6 {
+		fila[p%len(fila)]++
+	}
+	ver("uma fila (de 6):", fila)
+
+	// tópico + uma fila por serviço
+	filas := make([]int, len(servicos))
+	enviadas := 0
+	for range 6 {
+		enviadas++ // o publicador envia cada uma só uma vez
+		for i := range filas {
+			filas[i]++
+		}
+	}
+	ver("tópico + filas (de 6):", filas)
+
+	// o e-mail cai; os outros consomem tudo
+	filas[0], filas[2] = 0, 0
+	ver("e-mail caiu (pendentes):", filas)
+	fmt.Println("publicador enviou", enviadas, "mensagens, não 18")
+}
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador enviou 6 mensagens, não 18
+```
+
+```notes
+28 = "Publica uma vez; o SNS copia para cada fila assinante."
+35 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ## incidente-pagamento.log
@@ -346,6 +407,85 @@ bytes do arquivo na API: 0
 15 = "Assinatura feita à mão, para ver por dentro; com boto3, use `generate_presigned_url`. É conta local: não chama a rede."
 ```
 
+```go name=assinar.go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// chaves falsas, só para rodar offline
+const chave, segredo = "AKIAFALSA", "segredo-falso"
+const regiao = "eu-west-1"
+
+func mac(k []byte, dado string) []byte {
+	h := hmac.New(sha256.New, k)
+	h.Write([]byte(dado))
+	return h.Sum(nil)
+}
+
+// assinar monta uma URL do S3 assinada (SigV4), offline
+func assinar(metodo, host, caminho string,
+	agora time.Time, ttl time.Duration) string {
+	dia := agora.Format("20060102")
+	hora := agora.Format("20060102T150405Z")
+	escopo := dia + "/" + regiao + "/s3/aws4_request"
+	q := url.Values{
+		"X-Amz-Algorithm":     {"AWS4-HMAC-SHA256"},
+		"X-Amz-Credential":    {chave + "/" + escopo},
+		"X-Amz-Date":          {hora},
+		"X-Amz-Expires":       {strconv.Itoa(int(ttl.Seconds()))},
+		"X-Amz-SignedHeaders": {"host"},
+	}.Encode() // em ordem de nome, como a assinatura pede
+	pedido := strings.Join([]string{metodo, caminho, q,
+		"host:" + host + "\n", "host", "UNSIGNED-PAYLOAD"}, "\n")
+	soma := sha256.Sum256([]byte(pedido))
+	aAssinar := "AWS4-HMAC-SHA256\n" + hora + "\n" + escopo + "\n" +
+		hex.EncodeToString(soma[:])
+	k := mac([]byte("AWS4"+segredo), dia)
+	k = mac(mac(mac(k, regiao), "s3"), "aws4_request")
+	return "https://" + host + caminho + "?" + q +
+		"&X-Amz-Signature=" + hex.EncodeToString(mac(k, aAssinar))
+}
+
+func main() {
+	host := "acme-comprovantes.s3." + regiao + ".amazonaws.com"
+	assinada := assinar("PUT", host, "/pagamentos/p233.pdf",
+		time.Now().UTC(), 10*time.Minute)
+	u, err := url.Parse(assinada)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("método: PUT")
+	fmt.Println("host:", u.Host)
+	fmt.Println("caminho:", u.Path)
+	fmt.Println("expira (s):", u.Query().Get("X-Amz-Expires"))
+	fmt.Println("assinados:", u.Query().Get("X-Amz-SignedHeaders"))
+	fmt.Println("bytes do arquivo na API:", 0)
+}
+```
+
+```output
+método: PUT
+host: acme-comprovantes.s3.eu-west-1.amazonaws.com
+caminho: /pagamentos/p233.pdf
+expira (s): 600
+assinados: host
+bytes do arquivo na API: 0
+```
+
+```notes
+15 = "Em produção, nada de chave aqui: a cadeia padrão de credenciais acha a task role do ECS (Elastic Container Service, Serviço de Contêineres Elástico)."
+25 = "Em produção, o aws-sdk-go-v2 faz isso (s3.NewPresignClient): um cliente por aplicação, seguro para uso concorrente. A assinatura é matemática local: não chama a rede."
+```
+
 ```panel
 kind = "table"
 title = "No Spring Boot (Spring Cloud AWS 3.x)"
@@ -497,6 +637,71 @@ Scan leria: 2005
 33 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
+```go name=tabela.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type Item struct{ SK, Valor string }
+
+// PK -> itens mantidos em ordem de SK
+var tabela = map[string][]Item{}
+
+func posicao(itens []Item, sk string) int {
+	i, _ := slices.BinarySearchFunc(itens, sk,
+		func(it Item, sk string) int { return cmp.Compare(it.SK, sk) })
+	return i
+}
+
+func put(pk, sk, valor string) {
+	itens := tabela[pk]
+	i := posicao(itens, sk)
+	tabela[pk] = slices.Insert(itens, i, Item{sk, valor})
+}
+
+func main() {
+	pk := "CLIENTE#42"
+	put(pk, "PERFIL", "Ana")
+	put(pk, "PEDIDO#2026-09-12", "39,90")
+	put(pk, "PEDIDO#2026-10-01", "120,00")
+	put(pk, "PEDIDO#2026-10-15", "15,50")
+	put(pk, "PEDIDO#2026-11-02", "42,00")
+	for c := range 2000 {
+		put(fmt.Sprintf("CLIENTE#%d", 1001+c),
+			"PEDIDO#2026-10-05", "10,00")
+	}
+
+	// Query: uma PK e uma faixa de SK
+	itens := tabela[pk]
+	outubro := itens[posicao(itens, "PEDIDO#2026-10"):posicao(itens,
+		"PEDIDO#2026-11")]
+	fmt.Println("Query:", outubro)
+	fmt.Println("itens lidos:", len(outubro))
+
+	// Scan: lê a tabela toda e filtra depois
+	lidos := 0
+	for _, todos := range tabela {
+		lidos += len(todos)
+	}
+	fmt.Println("Scan leria:", lidos)
+}
+```
+
+```output
+Query: [{PEDIDO#2026-10-01 120,00} {PEDIDO#2026-10-15 15,50}]
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+40 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
+46 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -637,6 +842,87 @@ PK = pedidoId (UUID)       ▂▆▂▆▆▂▂▆▆▂  rejeitadas    0
 41 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
 44 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 45 = "Espalha bem, mas só responde \"o pedido X\"."
+```
+
+```go name=particoes.go
+package main
+
+import (
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+	"uuid"
+)
+
+const n, limite = 10, 1000
+
+func particao(pk string) int {
+	return int(crc32.ChecksumIEEE([]byte(pk)) % n)
+}
+
+func barra(x int) string {
+	switch {
+	case x > limite:
+		return "█"
+	case x > limite/2:
+		return "▆"
+	case x > 0:
+		return "▂"
+	}
+	return "·"
+}
+
+// 5.000 escritas/s; cada chave cai numa partição
+func carga(nome string, chave func() string) {
+	var p [n]int
+	for range 5000 {
+		p[particao(chave())]++
+	}
+	rej := 0
+	var b strings.Builder
+	for _, x := range p {
+		rej += max(0, x-limite)
+		b.WriteString(barra(x))
+	}
+	fmt.Printf("%-26s %s  rejeitadas %4d\n", nome, b.String(), rej)
+}
+
+func main() {
+	r := rand.New(rand.NewPCG(1, 2))
+	// 200 lojas; a loja-1 tem 40% do tráfego
+	loja := func() string {
+		if r.Float64() < 0.4 {
+			return "loja-1"
+		}
+		return "loja-" + strconv.Itoa(2+r.IntN(199))
+	}
+	carga("PK = data", func() string { return "2026-10-29" })
+	carga("PK = lojaId", loja)
+	carga("PK = lojaId + sufixo 0..9",
+		func() string { return loja() + "#" + strconv.Itoa(r.IntN(10)) })
+	carga("PK = pedidoId (UUID)", func() string {
+		var id uuid.UUID
+		binary.BigEndian.PutUint64(id[:8], r.Uint64())
+		binary.BigEndian.PutUint64(id[8:], r.Uint64())
+		return id.String()
+	})
+}
+```
+
+```output
+PK = data                  ········█·  rejeitadas 4000
+PK = lojaId                ▂█▂▂▂▂▂▂▂▂  rejeitadas 1357
+PK = lojaId + sufixo 0..9  ▂▂▆▆▂▂▂▂▆▆  rejeitadas    0
+PK = pedidoId (UUID)       ▂▆▂▂▆▂▆▂▂▆  rejeitadas    0
+```
+
+```notes
+55 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
+58 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+59 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
 ```panel

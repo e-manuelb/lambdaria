@@ -31,6 +31,11 @@ track = "python"
 name = "fan_out.py"
 command = "python3 fan_out.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fan_out.go"
+command = "go run fan_out.go"
+
 [[chapters.files]]
 name = "incidente-pagamento.log"
 role = "incident"
@@ -63,6 +68,11 @@ track = "python"
 name = "assinar.py"
 command = "python3 assinar.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "assinar.go"
+command = "go run assinar.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -87,6 +97,11 @@ command = "java Tabela.java"
 track = "python"
 name = "tabela.py"
 command = "python3 tabela.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tabela.go"
+command = "go run tabela.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -113,6 +128,11 @@ command = "java Particoes.java"
 track = "python"
 name = "particoes.py"
 command = "python3 particoes.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "particoes.go"
+command = "go run particoes.go"
 
 [[chapters]]
 index = 5
