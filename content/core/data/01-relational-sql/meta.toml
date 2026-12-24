@@ -37,6 +37,11 @@ track = "go"
 name = "join_na_mao.go"
 command = "go run join_na_mao.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "join-na-mao.ts"
+command = "node join-na-mao.ts"
+
 [[chapters]]
 index = 2
 
@@ -60,6 +65,11 @@ command = "python3 join_fichas.py"
 track = "go"
 name = "join_fichas.go"
 command = "go run join_fichas.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "join-fichas.ts"
+command = "node join-fichas.ts"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -111,6 +121,11 @@ track = "go"
 name = "custo_do_join.go"
 command = "go run custo_do_join.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "custo-do-join.ts"
+command = "node custo-do-join.ts"
+
 [[chapters.files]]
 name = "incidente-fk.log"
 role = "incident"
@@ -136,6 +151,11 @@ command = "python3 top_n.py"
 track = "go"
 name = "top_n.go"
 command = "go run top_n.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "top-n.ts"
+command = "node top-n.ts"
 
 [[chapters.files]]
 name = "armadilha.sql"

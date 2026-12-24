@@ -303,10 +303,28 @@ pub struct CodeVariant {
 pub struct PanelView {
     pub title: Option<String>,
     pub caption: Option<String>,
+    /// The one track whose players see this panel; `None` means everyone.
+    // `default` reads an old server's panel, which has no `track`, and
+    // `skip_serializing_if` leaves the key out when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<Track>,
     // `flatten` writes `kind` and the kind's fields next to `title`, the
     // same shape as a `panel` block in the lesson files.
     #[serde(flatten)]
     pub content: PanelKindView,
+}
+
+impl PanelView {
+    /// Whether a player on `player`'s track sees this panel. A guest
+    /// (`None`) has no track and sees every panel.
+    pub fn shown_to(&self, player: Option<Track>) -> bool {
+        // Book ch. 6 (`match` on a tuple): only two tracks that differ hide
+        // the panel; every other combination shows it.
+        match (self.track, player) {
+            (Some(tag), Some(player)) => tag == player,
+            _ => true,
+        }
+    }
 }
 
 /// The kind of a panel, with its fields.
@@ -432,5 +450,21 @@ mod tests {
         let view = lesson(named);
         let json = serde_json::to_string(&view).unwrap();
         assert_eq!(serde_json::from_str::<LessonView>(&json).unwrap(), view);
+    }
+
+    #[test]
+    fn a_panel_track_is_optional_on_the_wire() {
+        let plain = r#"{"title":null,"caption":null,"kind":"list","items":[]}"#;
+        let panel: PanelView = serde_json::from_str(plain).unwrap();
+        assert_eq!(panel.track, None);
+        assert_eq!(serde_json::to_string(&panel).unwrap(), plain);
+
+        let tagged = PanelView {
+            track: Some(Track::CSharp),
+            ..panel
+        };
+        let json = serde_json::to_string(&tagged).unwrap();
+        assert!(json.contains(r#""track":"csharp""#), "{json}");
+        assert_eq!(serde_json::from_str::<PanelView>(&json).unwrap(), tagged);
     }
 }

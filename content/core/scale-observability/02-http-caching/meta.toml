@@ -32,6 +32,11 @@ track = "python"
 name = "revalida.py"
 command = "python3 revalida.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "revalida.go"
+command = "go run revalida.go"
+
 [[chapters.files]]
 name = "incidente-catalogo.log"
 role = "incident"
@@ -58,6 +63,11 @@ track = "python"
 name = "politicas.py"
 command = "python3 politicas.py"
 deps = ["fastapi"]
+
+[[chapters.files.variants]]
+track = "go"
+name = "politicas.go"
+command = "go run politicas.go"
 
 [[chapters.files]]
 name = "incidente-cdn.log"
@@ -112,6 +122,32 @@ name = "incidente-cdn-zero.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-2"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "rota_etag.go"
+role = "example"
+lang = "go"
+command = "go run rota_etag.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-estoque-csv.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
 
 [[chapters]]
 index = 4

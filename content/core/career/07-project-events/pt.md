@@ -12,8 +12,8 @@ name = "Polling antes do CDC"
 desc = "Neste tamanho o relay por polling é mais simples; o Debezium compensa com volume alto, ao custo de Kafka Connect e de um slot de replicação para vigiar."
 
 [techniques.in-memory-gauge]
-name = "Gauge num AtomicLong"
-desc = "O gauge da outbox lê um AtomicLong que o relay atualiza a cada rodada, e a exportação nunca roda um count(*)."
+name = "Gauge num contador em memória"
+desc = "O gauge da outbox lê um número em memória que o relay atualiza a cada rodada, e a exportação nunca roda um count(*)."
 
 [techniques.failure-criteria]
 name = "Falha como critério"
@@ -177,7 +177,7 @@ notifications sent=2
 # A mensagem que não melhora
 
 - Erro transitório (banco fora) melhora com retry e backoff. Erro permanente (JSON inválido, versão de evento desconhecida) vai direto para a DLT.
-- Sem configurar, o DefaultErrorHandler tenta 10 vezes sem intervalo, loga e segue: a mensagem some em silêncio.
+- Sem configurar, o DefaultErrorHandler do Spring Kafka tenta 10 vezes sem intervalo, loga e segue: a mensagem some em silêncio.
 - Retry infinito à mão é o oposto: a partição para.
 - Pronto é quando as falhas passam: Kafka parado, evento repetido, evento inválido.
 
@@ -186,7 +186,7 @@ notifications sent=2
 ```md
 # A mensagem que não melhora
 Erros transitórios melhoram esperando. Os permanentes não.
-O padrão do DefaultErrorHandler é tentar 10 vezes sem intervalo, logar e seguir. A mensagem some.
+O padrão do DefaultErrorHandler do Spring Kafka é tentar 10 vezes sem intervalo, logar e seguir. A mensagem some.
 Configure backoff e um DeadLetterPublishingRecoverer: a DLT (Dead Letter Topic, Tópico de Mensagens Mortas) guarda headers e exceção, para inspecionar e reprocessar. Alerte sobre a DLT e sobre o lag.
 addNotRetryableExceptions manda direto para a DLT o erro que nunca vai passar.
 A desserialização falha antes do listener: coloque o ErrorHandlingDeserializer em volta do real.
@@ -233,7 +233,7 @@ O trace viaja no header traceparent (W3C Trace Context).
 No Spring Kafka, observation-enabled vem desligado nos dois lados. Sem ela, o consumidor começa um trace novo.
 A outbox traz um salto a mais: guarde o traceparent na linha e restaure no relay antes do send. Senão o trace quebra no @Scheduled.
 A amostragem padrão é 10% (local: 1.0).
-Métricas: pendentes na outbox (gauge num AtomicLong, nunca count(*)), eventos na DLT e lag do consumidor. Id nunca vai em tag.
+Métricas: pendentes na outbox (gauge num número em memória, nunca count(*)), eventos na DLT e lag do consumidor. Id nunca vai em tag.
 Log em JSON com traceId e spanId, sem dados pessoais: logo o id do devedor, não o CPF nem o e-mail (LGPD, Lei Geral de Proteção de Dados).
 ```
 
@@ -355,7 +355,7 @@ rows = [
   ["Latência", "até um intervalo de polling", "quase imediata"],
   ["Carga no banco", "um SELECT por rodada", "nenhuma consulta; lê o log"],
   ["Ordem", "depende de como as réplicas dividem as linhas", "ordem de commit"],
-  ["Operação", "um @Scheduled no serviço", "Kafka Connect, conector, slot"],
+  ["Operação", "um job agendado no serviço", "Kafka Connect, conector, slot"],
 ]
 ```
 

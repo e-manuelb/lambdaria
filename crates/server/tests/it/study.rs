@@ -209,6 +209,7 @@ async fn slot_opened_carries_panels(pool: PgPool) {
     // The trap's two panels, in the content's order and in English.
     let expected = vec![
         PanelView {
+            track: None,
             title: Some("Time units".to_string()),
             caption: None,
             content: PanelKindView::Table {
@@ -220,6 +221,7 @@ async fn slot_opened_carries_panels(pool: PgPool) {
             },
         },
         PanelView {
+            track: None,
             title: None,
             caption: Some("Read the name before the number.".to_string()),
             content: PanelKindView::List {
@@ -270,6 +272,7 @@ async fn incident_slot_carries_panels(pool: PgPool) {
     };
     // The incident's panel, in English.
     let expected = vec![PanelView {
+        track: None,
         title: Some("Waiting without a limit".to_string()),
         caption: None,
         content: PanelKindView::List {

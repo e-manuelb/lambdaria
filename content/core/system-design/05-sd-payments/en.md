@@ -314,10 +314,10 @@ Unknown      PENDING 202 IN_PROGRESS
 kind = "table"
 title = "The exception tells the outcome"
 caption = "It's the Harbor's table of exceptions by layer, now with money at stake."
-header = ["HTTP client exception", "Outcome"]
+header = ["HTTP client failure", "Outcome"]
 rows = [
-  ["`ConnectException`", "not sent: release the key"],
-  ["`HttpTimeoutException` (read)", "unknown: PENDING"],
+  ["couldn't connect", "not sent: release the key"],
+  ["read timeout", "unknown: PENDING"],
   ["PSP 402 response", "declined: FAILED"],
 ]
 ```

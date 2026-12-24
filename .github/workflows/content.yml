@@ -15,7 +15,8 @@ name: content
 # with the pinned Composer and the locked packages of
 # crates/content/data/php-examples; C and C++ examples on the pinned LLVM
 # release of crates/content/data/c-cpp-examples, with the Valgrind and libpq
-# of Ubuntu 24.04;
+# of Ubuntu 24.04; Ruby examples on the pinned Ruby release, with the locked
+# gems of crates/content/data/ruby-examples;
 # shell (bash) examples on Ubuntu 24.04's bash 5.2, in a sandbox (an
 # unprivileged user, no network, a throwaway folder).
 # Each language has its own job, and they run in parallel. It is slow, so it
@@ -55,9 +56,9 @@ defaults:
 
 # Caches: GitHub keeps 10 GB per repository, and a cache saved by a pull
 # request is visible to that pull request only. So the large ones (rust-cache,
-# the Go, Rust, Maven, LLVM, uv and npm folders) are saved by runs on main and
-# only restored by pull requests. A missing cache only makes a job slower:
-# every example still runs.
+# the Go, Rust, Maven, LLVM, Ruby gem, uv and npm folders) are saved by runs on
+# main and only restored by pull requests. A missing cache only makes a job
+# slower: every example still runs.
 env:
   CARGO_TERM_COLOR: always
 
@@ -99,6 +100,8 @@ jobs:
       php_masters: ${{ steps.scope.outputs.php_masters }}
       c-cpp: ${{ steps.scope.outputs.c-cpp }}
       c-cpp_masters: ${{ steps.scope.outputs.c-cpp_masters }}
+      ruby: ${{ steps.scope.outputs.ruby }}
+      ruby_masters: ${{ steps.scope.outputs.ruby_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,7 +216,7 @@ jobs:
       - name: Run tests (with Java)
         # A block, because YAML reads ": " in a plain value as a new key.
         run: |
-          cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_ --skip ccpp_
+          cargo test -p lambdaria-content --locked --test it -- --ignored run:: --skip ruby_ --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip csharp_ --skip shell_ --skip php_ --skip ccpp_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -1124,6 +1127,113 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --locked -- run-examples content --track c-cpp --lang en "${args[@]}"
+
+  ruby-examples:
+    name: ruby-examples
+    needs: scope
+    if: needs.scope.outputs.ruby == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # PostgreSQL for the examples with the `pg` or `rails` pins: the runner
+    # creates a fresh database `ex_<index>` for each one (ADR 034). Same image
+    # and throwaway password as the rust-examples job.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.ruby_masters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Name the gem folder
+        run: echo "LAMBDARIA_RUBY_EXAMPLES_CACHE=$HOME/ruby-examples-cache" >> "$GITHUB_ENV"
+
+      # The release named in .ruby-version, prebuilt. Its `bundler-cache`
+      # would save from pull requests too, so the gems are cached below.
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          working-directory: crates/content/data/ruby-examples
+          bundler-cache: false
+
+      # The installed gems, keyed on the release and the lock. The runner
+      # installs them (frozen, checksums verified) when they are missing.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ruby-gems
+        with:
+          path: ~/ruby-examples-cache
+          key: ruby-gems-${{ runner.os }}-${{ hashFiles('crates/content/data/ruby-examples/.ruby-version', 'crates/content/data/ruby-examples/Gemfile.lock') }}
+
+      - name: Toolchain versions
+        working-directory: crates/content/data/ruby-examples
+        run: |
+          ruby -v
+          ruby -e 'puts RUBY_DESCRIPTION'
+          ruby --yjit -e 'puts "YJIT enabled: #{RubyVM::YJIT.enabled?}"'
+          bundle -v
+          psql --version
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The Ruby runner's tests, against the synthetic fixtures. They also
+      # install the gems.
+      - name: Run tests (with Ruby)
+        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::ruby_
+
+      # `bundle check` in frozen mode fails when the Gemfile and the lock
+      # disagree; every gem in the lock must have its checksum.
+      - name: Check the lock and the RuboCop version
+        working-directory: crates/content/data/ruby-examples
+        run: |
+          installs=("$LAMBDARIA_RUBY_EXAMPLES_CACHE"/*/bundle)
+          if [ "${#installs[@]}" -ne 1 ]; then
+            echo "expected one gem install, found: ${installs[*]}" >&2
+            exit 1
+          fi
+          export BUNDLE_PATH="${installs[0]}"
+          BUNDLE_FROZEN=true bundle check
+          awk '/^CHECKSUMS$/ { inside = 1; found = 1; next }
+               /^$/ { inside = 0 }
+               inside && !/ sha256=[0-9a-f]+/ { print "no checksum:" $0; bad = 1 }
+               END { exit !found || bad }' Gemfile.lock
+          bundle exec rubocop -V
+
+      - name: Run the PT examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --locked -- run-examples content --track ruby --lang pt "${args[@]}"
+
+      - name: Run the EN examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --locked -- run-examples content --track ruby --lang en "${args[@]}"
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.ruby-gems.outputs.cache-hit != 'true'
+        with:
+          path: ~/ruby-examples-cache
+          key: ${{ steps.ruby-gems.outputs.cache-primary-key }}
 
   # The shell (bash) examples (ADR 034, "Shell"). They are few and quick, so
   # this job always runs the full set, with no scope. Pinned to Ubuntu

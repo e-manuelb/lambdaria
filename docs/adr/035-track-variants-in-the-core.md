@@ -126,7 +126,7 @@ files stay valid. It is only allowed on a core master whose required
 chapters are all language-bound (chapter 1 may be neutral when every other
 required chapter is bound to one language), and PT and EN list the same
 tracks. The outline and the lesson views carry it as `track_titles` (since
-bundle format 10), and one function in `shared::lesson` picks: the player's
+bundle format 11), and one function in `shared::lesson` picks: the player's
 track's own title, else `title`, which is what Java players, guests and
 tracks without a title of their own see. The client uses it wherever it
 names a master: the lessons catalog, the dialogue, the backpack, the review,
@@ -237,7 +237,9 @@ for every other track that one of the master's variants (lesson or
 assessment) is for (`quiz::checked_tracks`). When some original text has
 its own version for every one of those tracks, one more pass reads it as a
 visitor, or a player of a track without a variant, does (`Track::Core`,
-"no track" in messages). A track's pass reads what its
+"no track" in messages). A lesson panel marked with a track adds a pass
+for that track and the pass without a track; for the gap checks, a
+prerequisite's marked panels do too. A track's pass reads what its
 players read: the chapter variant, one code block per file (the track's
 own, else one shown to every track, else the first), and the track's question, trap and incident variants. A finding the Java
 pass also makes is reported once, as Java's, so a master without variants

@@ -191,7 +191,7 @@ items = [
 ```notes
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
-6 = "Kafka's send() returns a future; .get() would wait for the broker. Before that, it waits for the topic metadata up to max.block.ms (default 60,000 ms)."
+6 = "In Kafka's Java client, send() returns a future; .get() would wait for the broker. Before that, it waits for the topic metadata up to max.block.ms (default 60,000 ms)."
 ```
 
 ```panel
@@ -323,7 +323,7 @@ title = "Deactivating: layer by layer"
 header = ["Layer", "How to clear", "Worst case"]
 rows = [
   ["Redis", "`DEL`", "none"],
-  ["Caffeine", "invalidation event", "TTL of seconds"],
+  ["local cache", "invalidation event", "TTL of seconds"],
   ["CDN", "purge", "short TTL"],
   ["browser with 301", "impossible", "forever"],
 ]

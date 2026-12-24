@@ -1,0 +1,118 @@
+id = "csharp-projects-and-namespaces"
+order = 4
+techniques = ["internal-for-what-other-assemblies-must-not-use", "one-file-scoped-namespace-per-file", "project-references-point-one-way"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#6b4226"
+hair = "#111827"
+shirt = "#2563eb"
+pants = "#3f3f46"
+hat = "#9ca3af"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-methods-and-classes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "Ferramenta.xml"
+role = "example"
+lang = "xml"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Carrinho.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Paginas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-conflito.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cofre.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "ArmadilhaCobranca.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-biblioteca.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "arvore.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "Loja.xml"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "incidente-ciclo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Taxa.cs"
+role = "example"
+lang = "csharp"

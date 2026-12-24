@@ -39,9 +39,11 @@ use crate::quiz::Boss;
 ///
 /// 9 (M4.6 Task 18): so does each project stage, with its title.
 ///
-/// 10 (M4.6 Task 11): the outline and the lessons carry each master's title
+/// 10: a lesson panel may belong to one track.
+///
+/// 11 (M4.6 Task 11): the outline and the lessons carry each master's title
 /// per track.
-pub const BUNDLE_FORMAT_VERSION: u32 = 10;
+pub const BUNDLE_FORMAT_VERSION: u32 = 11;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).
@@ -360,6 +362,7 @@ fn panel_view(panel: &Panel) -> PanelView {
     PanelView {
         title: panel.title.clone(),
         caption: panel.caption.clone(),
+        track: panel.track,
         content: panel_content(&panel.content),
     }
 }

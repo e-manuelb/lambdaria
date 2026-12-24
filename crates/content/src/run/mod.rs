@@ -65,6 +65,7 @@ pub mod js_ts;
 pub mod kotlin;
 pub mod php;
 pub mod python;
+pub mod ruby;
 pub mod rust;
 pub mod shell;
 pub mod workshop;
@@ -97,6 +98,7 @@ pub use js_ts::JsTsRunner;
 pub use kotlin::KotlinRunner;
 pub use php::PhpRunner;
 pub use python::PythonRunner;
+pub use ruby::RubyRunner;
 pub use rust::RustRunner;
 pub use shell::ShellRunner;
 
@@ -107,7 +109,7 @@ pub use shell::ShellRunner;
 /// (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
 /// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`,
 /// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`, `php::PREPARE_LIMIT`,
-/// `c_cpp::PREPARE_LIMIT`).
+/// `c_cpp::PREPARE_LIMIT`, `ruby::PREPARE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -145,7 +147,7 @@ impl fmt::Display for RunnerKind {
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
 // `JsTsRunner`, `GoRunner`, `CSharpRunner`, `PhpRunner`, `CCppRunner`,
-// `ShellRunner`) and the loop in `run` only knows this trait.
+// `RubyRunner`, `ShellRunner`) and the loop in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
 pub trait Runner {
@@ -174,7 +176,8 @@ pub trait Runner {
 }
 
 /// Every runner `run-examples` has: one per track (Java, Rust, Kotlin,
-/// Python, JavaScript/TypeScript, Go, C#, PHP and C/C++), then the shell.
+/// Python, JavaScript/TypeScript, Go, C#, PHP, C/C++ and Ruby), then the
+/// shell.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
@@ -195,6 +198,8 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
         // Book ch. 18 (trait objects): one `Box<dyn Runner>` for two
         // languages, C and C++; the block's info string picks between them.
         Box::new(CCppRunner::new(PathBuf::from("clang"), c_cpp::cache_dir())),
+        // Book ch. 18 (trait objects): the Ruby runner is one more too.
+        Box::new(RubyRunner::new(PathBuf::from("ruby"), ruby::cache_dir())),
         // Book ch. 18 (trait objects): the shell runner is one more
         // `Box<dyn Runner>`; nothing in the loop of `run` changes for it.
         Box::new(ShellRunner::default()),
@@ -869,6 +874,7 @@ mod tests {
                 RunnerKind::Track(Track::CSharp),
                 RunnerKind::Track(Track::Php),
                 RunnerKind::Track(Track::CCpp),
+                RunnerKind::Track(Track::Ruby),
                 RunnerKind::Shell,
             ]
         );
@@ -882,6 +888,7 @@ mod tests {
             Track::CSharp,
             Track::Php,
             Track::CCpp,
+            Track::Ruby,
         ] {
             assert!(has_runner(RunnerKind::Track(track)));
         }

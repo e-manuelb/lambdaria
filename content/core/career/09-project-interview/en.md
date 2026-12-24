@@ -125,7 +125,7 @@ kind = "table"
 title = "Defaults you inherit"
 header = ["Piece", "Default"]
 rows = [
-  ["HikariCP", "`maximumPoolSize` 10, `connectionTimeout` 30 s"],
+  ["HikariCP (Java)", "`maximumPoolSize` 10, `connectionTimeout` 30 s"],
   ["PostgreSQL", "`max_connections` 100 (check with `SHOW max_connections`)"],
 ]
 ```
@@ -192,7 +192,7 @@ Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, 
 ```
 
 ```notes
-4 = "RestTemplate: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
+4 = "Spring RestTemplate: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
 5 = "If it must be synchronous: one short attempt and almost no retry."
 ```
 

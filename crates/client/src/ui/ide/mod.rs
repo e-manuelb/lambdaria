@@ -106,8 +106,8 @@ impl FileData {
     }
 }
 
-/// Every file of `chapter`, with the code variant for a player on `track`
-/// (`None` for a guest).
+/// Every file of `chapter`, with the code variant and the panels for a
+/// player on `track` (`None` for a guest).
 pub fn prepare(chapter: &ChapterView, track: Option<Track>) -> Vec<FileData> {
     chapter
         .files
@@ -136,7 +136,14 @@ pub fn prepare(chapter: &ChapterView, track: Option<Track>) -> Vec<FileData> {
                 notes: pick.map(|p| p.variant.notes.clone()).unwrap_or_default(),
                 command,
                 output: pick.and_then(|p| p.variant.output.clone()),
-                panels: file.panels.clone(),
+                // Book ch. 13 (iterators): `filter` keeps the panels
+                // this player sees, and `cloned` copies each kept one.
+                panels: file
+                    .panels
+                    .iter()
+                    .filter(|panel| panel.shown_to(track))
+                    .cloned()
+                    .collect(),
                 notice,
                 slot: file.slot.clone(),
             }
@@ -1705,6 +1712,36 @@ mod tests {
             track: None,
             variants: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_panel_of_another_track_is_not_shown() {
+        use lambdaria_shared::lesson::PanelKindView;
+
+        let panel = |track| PanelView {
+            title: None,
+            caption: None,
+            track,
+            content: PanelKindView::List { items: Vec::new() },
+        };
+        let mut chapter = chapter();
+        chapter.files[0].panels = vec![
+            panel(None),
+            panel(Some(Track::Java)),
+            panel(Some(Track::Go)),
+        ];
+        let tracks = |mine| -> Vec<Option<Track>> {
+            prepare(&chapter, mine)[0]
+                .panels
+                .iter()
+                .map(|panel| panel.track)
+                .collect()
+        };
+        assert_eq!(tracks(Some(Track::Java)), [None, Some(Track::Java)]);
+        assert_eq!(tracks(Some(Track::Go)), [None, Some(Track::Go)]);
+        assert_eq!(tracks(Some(Track::Python)), [None]);
+        // A guest has no track and reads everything, as before.
+        assert_eq!(tracks(None), [None, Some(Track::Java), Some(Track::Go)]);
     }
 
     #[test]

@@ -23,6 +23,7 @@ desc = "Check and write on a ConcurrentHashMap go in one atomic call (merge, com
 rust = "Concurrent structures in Rust"
 python = "Concurrent structures in Python"
 go = "Concurrent structures in Go"
+kotlin = "Concurrent structures in Kotlin"
 js-ts = "Concurrent structures in JavaScript/TypeScript"
 +++
 
@@ -182,6 +183,30 @@ expected:    44
 
 ```notes
 7 = "The await lets the other call in."
+```
+
+```kotlin name=scoreboard.kt
+import java.util.concurrent.atomic.AtomicLong
+
+fun main() {
+    // count++ is read, add, write
+    val scoreboard = AtomicLong(42)
+    val t1 = scoreboard.get() // t1 reads 42
+    val t2 = scoreboard.get() // t2 reads 42
+    scoreboard.set(t1 + 1) // t1 writes 43
+    scoreboard.set(t2 + 1) // t2 writes 43
+    println("unprotected: ${scoreboard.get()}")
+    println("expected:    44")
+}
+```
+
+```output
+unprotected: 43
+expected:    44
+```
+
+```notes
+9 = "t1's increment vanished: each call is atomic, the pair is not."
 ```
 
 ## incidente-contador.log
@@ -615,6 +640,102 @@ CAS loop: 4000 of 4000
 17 = "Each job is chained after the last one, so the second reads 43."
 ```
 
+# Lock or CAS {track=kotlin}
+
+- `synchronized` parks the thread that waits; a coroutine `Mutex` suspends the coroutine and frees the thread.
+- CAS writes only if the value is still what I read; it is a processor instruction, and `incrementAndGet` is one atomic step.
+- A failed CAS writes nothing: the loop reads again and retries. Nobody blocks, but under heavy contention the retries pile up.
+
+## ideia.md
+
+```md
+# Lock or CAS
+**Lock** (`synchronized`): only whoever holds it goes on. Correct, but the other threads stand still in line.
+A coroutine **Mutex** (`withLock`) also lets one in at a time, but who waits gives its thread back.
+**CAS** (Compare-And-Swap; on an `AtomicLong`, `compareAndSet`): "it was 42, I'll put 43". If it changed, you get `false`.
+It is a **CPU** (Central Processing Unit) instruction: compare and swap in one go.
+The CAS loop is for updates that are not an add, such as a multiplication; `updateAndGet { }` is that loop, ready-made.
+A failed CAS parks nobody; with little contention it costs less than a lock.
+```
+
+```notes
+4 = "`false` does not say what was found: read with `get` again before the next attempt."
+5 = "On x86 it is LOCK CMPXCHG: compare and swap in memory in a single step."
+```
+
+```panel
+kind = "flow"
+title = "The compareAndSet loop"
+steps = [
+  "read the value",
+  "compareAndSet(seen, seen + 1)",
+  "false: read again",
+  "true: done",
+]
+```
+
+## cas_loop.kt
+
+```kotlin
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.*
+
+fun main() = runBlocking {
+    // CAS: writes only if it is still what was read
+    val at = AtomicLong(42)
+    val l1 = at.get()
+    var l2 = at.get()
+    println("t1: ${at.compareAndSet(l1, l1 + 1)}")
+    println("t2: ${at.compareAndSet(l2, l2 + 1)}")
+    l2 = at.get() // read again and retry
+    println("t2: ${at.compareAndSet(l2, l2 + 1)}")
+    println("with CAS: ${at.get()}")
+
+    // 4 threads add 1000 times with a CAS loop
+    val total = AtomicLong()
+    List(4) {
+        thread {
+            repeat(1000) {
+                while (true) {
+                    val seen = total.get()
+                    if (total.compareAndSet(seen, seen + 1)) break
+                    // false: someone wrote first, try again
+                }
+            }
+        }
+    }.forEach { it.join() }
+    println("CAS loop: ${total.get()} of 4000")
+
+    // 4 coroutines add 1000 times behind one Mutex
+    val mutex = Mutex()
+    var locked = 0
+    coroutineScope {
+        repeat(4) {
+            launch(Dispatchers.Default) {
+                repeat(1000) { mutex.withLock { locked++ } }
+            }
+        }
+    }
+    println("Mutex: $locked of 4000")
+}
+```
+
+```output
+t1: true
+t2: false
+t2: true
+with CAS: 44
+CAS loop: 4000 of 4000
+Mutex: 4000 of 4000
+```
+
+```notes
+12 = "false: the value is already 43, not the 42 that t2 read. Nothing was written."
+23 = "Read on every turn: after a failure, the next attempt expects the value that is there now."
+```
+
 # AtomicLong or LongAdder
 
 - With many cores on the same AtomicLong, the cache line bounces between them and most CAS attempts fail: the cost is cache coherence, not the addition.
@@ -1046,6 +1167,78 @@ Distinct IDs: 4000 of 4000
 ## incidente-bytes.log
 
 {{quiz:c3-incident-5}}
+
+# AtomicLong or LongAdder {track=kotlin}
+
+- Many cores on one AtomicLong fight over its cache line: the cost is cache coherence, not the addition.
+- LongAdder gives contending threads separate cells and adds them up only on read; `sum()` is not an atomic snapshot.
+- A metric that is written a lot and read little: LongAdder. A unique ID or an exact value right now: AtomicLong or a database sequence.
+
+## ideia.md
+
+```md
+# When AtomicLong chokes
+Each core's cache holds memory in 64-byte blocks: the **cache line**.
+To write, the core must own the line, and it invalidates the others' copy.
+Every CAS, even a failing one, asks for the line. With many cores, it bounces between them.
+**LongAdder**: starts with a `base` field; under contention it creates **cells** and threads add into different ones.
+`sum()` walks the cells: cheap, but not an atomic snapshot while writes are going on; `reset()` sets them to zero.
+Coroutines on `Dispatchers.Default` run on several threads, so they contend like threads.
+```
+
+```notes
+5 = "Each cell has padding so it doesn't share a line with its neighbor: that is the defense against false sharing."
+```
+
+```panel
+kind = "table"
+title = "Which counter"
+header = ["Need", "Use"]
+rows = [
+  ["a metric that is written a lot, read at each collection", "`LongAdder`"],
+  ["next unique ID (Identifier)", "`AtomicLong.incrementAndGet()` or a database sequence"],
+]
+```
+
+## counters.kt
+
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.*
+import kotlinx.coroutines.*
+
+fun main() {
+    val hits = LongAdder() // metric
+    val seq = AtomicLong() // ID generator
+    val ids = ConcurrentHashMap.newKeySet<Long>()
+    runBlocking(Dispatchers.Default) {
+        repeat(4) {
+            launch {
+                repeat(1000) {
+                    hits.increment()
+                    ids.add(seq.incrementAndGet())
+                }
+            }
+        }
+    } // returns when the 4 coroutines end
+    println("LongAdder: ${hits.sum()} of 4000")
+    println("Distinct IDs: ${ids.size} of 4000")
+}
+```
+
+```output
+LongAdder: 4000 of 4000
+Distinct IDs: 4000 of 4000
+```
+
+```notes
+13 = "`increment()` returns nothing: LongAdder has no way to hand out a unique number on each call."
+18 = "`runBlocking` waits for its child coroutines, so both reads are exact."
+```
+
+## incidente-ids.log
+
+{{quiz:c3-incident-6}}
 
 # ConcurrentHashMap: lock the slot
 
@@ -1531,6 +1724,96 @@ counted: 8000 of 8000
 29 = "The await comes before the read, not between read and write: no count is lost."
 ```
 
+# ConcurrentHashMap: lock the slot {track=kotlin}
+
+- `mutableMapOf` is not safe between threads; `Collections.synchronizedMap` locks the whole map. ConcurrentHashMap locks only the slot being written and reads without a lock.
+- An empty slot gets its 1st node by CAS; an occupied slot does `synchronized` only on its 1st node.
+- Check and write go in one call (`merge`, `computeIfAbsent`, `putIfAbsent`): check and then write has the same race as count++.
+
+## ideia.md
+
+```md
+# Lock the drawer, not the room
+A steel filing cabinet with drawers. `synchronizedMap` locks the room: one clerk at a time, even on different drawers.
+Kotlin's `mutableMapOf` gives a `LinkedHashMap`: no protection at all between threads.
+**ConcurrentHashMap** is an array of slots (bins). Empty slot: the 1st node goes in by **CAS**, with no lock. Occupied: `synchronized` only on its 1st node.
+`get` doesn't lock: the fields are volatile and see the latest published write.
+Check and write go in **one call**: `merge`, `computeIfAbsent`, `putIfAbsent`.
+`size` is an estimate while writes are going on.
+```
+
+```notes
+4 = "On resize, the threads that do put help transfer the slots."
+6 = "The computeIfAbsent function runs with the slot locked: keep it short, and don't touch the map itself."
+```
+
+```panel
+kind = "table"
+title = "One lock for everything or one per slot"
+header = ["", "synchronizedMap", "ConcurrentHashMap"]
+rows = [
+  ["write on different slots", "one at a time", "in parallel"],
+  ["read", "waits for the lock", "no lock"],
+  ["empty slot", "locks the map", "CAS, no lock"],
+]
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-6}}
+
+## one_fetch.kt
+
+```kotlin
+import java.util.concurrent.*
+import java.util.concurrent.atomic.LongAdder
+import kotlin.concurrent.thread
+
+val fetches = LongAdder()
+
+fun fetch(currency: String): Long {
+    fetches.increment()
+    Thread.sleep(50) // slow API
+    return 545
+}
+
+// 8 threads start together
+fun inParallel(job: () -> Unit) {
+    val start = CountDownLatch(1)
+    val threads = List(8) {
+        thread {
+            start.await()
+            job()
+        }
+    }
+    start.countDown()
+    threads.forEach { it.join() }
+}
+
+fun main() {
+    val cache = ConcurrentHashMap<String, Long>()
+    inParallel { cache.computeIfAbsent("EUR", ::fetch) }
+    println("API fetches: ${fetches.sum()} of 8 requests")
+
+    val count = ConcurrentHashMap<Int, Int>()
+    inParallel {
+        for (i in 0 until 100_000)
+            count.merge(i % 1_000, 1, Int::plus)
+    }
+    println("merge: ${count.values.sum()} of 800000")
+}
+```
+
+```output
+API fetches: 1 of 8 requests
+merge: 800000 of 800000
+```
+
+```notes
+28 = "Atomic per key: the other 7 threads wait for the 1st load and get the same value."
+34 = "8 threads x 100,000 over 1,000 keys: no count is lost."
+```
+
 # Deeper: what the interviewer digs into
 
 - The computeIfAbsent function holds the slot: a slow load blocks other keys; the way out is a CompletableFuture per key or Caffeine's AsyncCache.
@@ -1710,5 +1993,41 @@ rows = [
   ["a shared map", "a `Map` in one owner thread"],
   ["a value loaded once and awaited by many", "one promise per key"],
   ["data tied to the life of an object", "`WeakMap`"],
+]
+```
+
+# Deeper: slow loads, caches and ABA {track=kotlin}
+
+- The computeIfAbsent function holds the slot: a slow load blocks other keys; the way out is a `Deferred` per key (or a CompletableFuture, or Caffeine's AsyncCache).
+- A ConcurrentHashMap as a cache removes nothing: it needs a size limit and expiry, which it doesn't have.
+- CAS checks the value, not the history: in ABA the value goes back to A and the CAS passes; the fix is a version stamp (AtomicStampedReference).
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-6}}
+
+## aba.md
+
+```md
+# ABA: CAS checks the value, not the history
+T1 reads **A**. T2 swaps A for B and then B back for A. T1's CAS sees A and passes.
+On a counter it is harmless: 5 is 5.
+On a lock-free stack with reused nodes, "the top is still X" doesn't guarantee the same next node: the CAS corrupts the stack.
+Fix: a **version stamp** that only grows. `AtomicStampedReference` does the CAS on the reference and the int together.
+It compares references, not `equals`: watch out with boxed numbers.
+```
+
+```notes
+5 = "You read both, `reference` and `stamp`, and the swap asks that both still be there."
+```
+
+```panel
+kind = "table"
+title = "Pick the structure"
+header = ["Need", "Use"]
+rows = [
+  ["a shared sorted map", "`ConcurrentSkipListMap`"],
+  ["a list that is read a lot and rarely changed", "`CopyOnWriteArrayList`"],
+  ["a shared map", "`ConcurrentHashMap`, never `Hashtable`"],
 ]
 ```

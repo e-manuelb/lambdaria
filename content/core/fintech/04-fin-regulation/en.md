@@ -24,7 +24,7 @@ desc = "An ICT supplier with an exit strategy and tested continuity, so you can 
 
 - The less the backend touches the card, the smaller the PCI scope: the PAN goes straight to the provider and I store only the token.
 - The CVV is never stored after authorization, not even encrypted. Screen and log show at most the first 6 and the last 4 digits.
-- The most common leak comes from the log: a generated toString or a log of the request body.
+- The most common leak comes from the log: an object printed with all its fields or a log of the request body.
 
 ## ideia.md
 
@@ -508,7 +508,7 @@ classified 29/10 23:10 -> notify by 30/10 02:10
 # Deeper: what the interviewer digs into
 
 - With PSD3 and the PSR, the provider is liable for impersonation fraud: technical controls now carry financial weight.
-- ISO 20022 in Java: I validate against the XSD and convert to the domain at the boundary, without losing the EndToEndId.
+- ISO 20022 in code: I validate against the XSD and convert to the domain at the boundary, without losing the EndToEndId.
 - A hosted field doesn't bring PCI scope to zero: the page that loads the field still needs script control.
 
 ## ticket-golpe.txt

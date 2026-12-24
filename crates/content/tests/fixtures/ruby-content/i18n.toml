@@ -1,0 +1,3 @@
+# Synthetic test fixture for the Ruby runner. Islands whose English must be
+# complete.
+islands = ["ruby/ruby-fundamentals", "ruby/ruby-tooling", "core/money"]
