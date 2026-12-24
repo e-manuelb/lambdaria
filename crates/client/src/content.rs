@@ -271,6 +271,7 @@ mod tests {
         LessonView {
             master: MasterId::new(master).unwrap(),
             title: master.to_string(),
+            track_titles: Default::default(),
             npc: "Ada".to_string(),
             npc_look: None,
             hello: Vec::new(),

@@ -1,7 +1,306 @@
-/* ===== M3 Task 15: the lessons (reference m3-lessons-ide,
-   lessons.html, screens 1 to 3). The catalog (a large panel on a wide
-   screen, a full-screen sheet on a phone) and the master dialogue (a box
-   at the bottom, a bottom sheet on a phone). ===== */
+/* ===== The lesson catalog (M4.6 Task 11): src/ui/catalog.rs builds it from
+   the parts of styles/parts.css, in the colours and sizes of
+   styles/tokens.css. A window in the middle of a wide screen, over the whole
+   of a phone. Its head and tabs stay; what does not fit scrolls. ===== */
+.les-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
+}
+.les {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 820px;
+  max-width: calc(100vw - 24px);
+  height: fit-content;
+  margin: auto;
+}
+/* It takes the focus only to hand it on to the first Tab. */
+.les:focus {
+  outline: none;
+}
+.les > div {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  /* The window keeps its size from tab to tab. `dvh` is the height you
+     really see: a phone's browser bars take some of it. */
+  height: min(680px, calc(100vh - 24px));
+  height: min(
+    680px,
+    calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+  );
+  padding: var(--s4);
+}
+.les > div > * {
+  flex: none;
+}
+.les-msg {
+  margin: auto;
+}
+.les p,
+.les h3,
+.les h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.les-now {
+  color: var(--muted);
+}
+.les-now,
+.les [role="tablist"] {
+  margin-top: 6px;
+}
+/* Below the head it is one column: the guest's note, the choice of a track,
+   and the two lists, which scroll each by itself. The padding gives the
+   focus rings their room, which a scrolling box would cut, and the margin
+   takes the same back. */
+.les [role="tabpanel"] {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: var(--s2) calc(-1 * var(--s1)) calc(-1 * var(--s1));
+  padding: var(--s1);
+  scroll-padding: var(--s1);
+}
+.les [role="tabpanel"] > * {
+  flex: none;
+}
+.les [role="tabpanel"]:focus-visible {
+  outline-offset: -2px;
+}
+.les-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.les [role="tabpanel"] > .les-cols {
+  flex: 1 0 240px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / 250px minmax(0, 1fr);
+  gap: var(--s3);
+  min-height: 0;
+}
+.les-trail,
+.les-right {
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: calc(-1 * var(--s1));
+  padding: var(--s1);
+  scroll-padding: var(--s1);
+}
+.les-islands {
+  display: grid;
+  gap: 6px;
+}
+/* An island's row. */
+.les-isl {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--touch);
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--field-edge);
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--fs-body) / var(--lh) var(--font-text);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.les-isl.off {
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .les-isl:hover {
+    border-color: var(--edge);
+    background: var(--bg-hover);
+  }
+}
+/* The second pixel of the outline is a shadow, so the text stays put. */
+.les-isl[aria-pressed="true"],
+.les-isl.les-toggle {
+  border-color: var(--edge);
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.les-isl:focus-visible,
+.les-go:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.les-n {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--teal);
+  color: var(--teal-text);
+  font: 400 var(--fs-small) / 1 var(--font-mono);
+}
+.les-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Read by screen readers, not seen. */
+.les-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.les-isl.les-toggle {
+  display: none;
+}
+/* The cards on the right, with the stepped corners of a panel. */
+.les-stack {
+  position: relative;
+  display: grid;
+  gap: 10px;
+}
+.les-small {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.les-card {
+  position: relative;
+  isolation: isolate;
+  padding: var(--s3);
+}
+.les-card::before,
+.les-card::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: var(--step-panel);
+}
+.les-card::before {
+  inset: 0;
+  background: var(--line);
+}
+.les-card::after {
+  inset: 1px;
+  background: var(--bg);
+}
+.les-card.sel::before {
+  background: var(--edge);
+}
+.les-card.sel::after {
+  inset: 2px;
+  background: var(--bg-2);
+}
+.les-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1) var(--s2);
+}
+.les-top h4 {
+  min-width: 0;
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.3 var(--font-title);
+}
+.les-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: 10px;
+}
+.les-go {
+  min-height: var(--touch);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+/* A long reason goes to a second line inside its chip. */
+.les-why > span {
+  white-space: normal;
+}
+.les-guest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.les-guest > p {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+/* A phone, also on its side: one column that scrolls as a whole, with the
+   chosen island as a button that opens the others. */
+@media (max-width: 699px), (max-height: 479px) {
+  .les [role="tabpanel"] > .les-cols {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+  }
+  .les-trail,
+  .les-right {
+    overflow: visible;
+  }
+  .les-isl.les-toggle {
+    display: flex;
+  }
+  .les-islands {
+    margin-top: 6px;
+  }
+  .les-trail:not(.open) > .les-islands {
+    display: none;
+  }
+}
+@media (max-width: 699px) {
+  .les {
+    inset: calc(6px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px))
+      calc(6px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
+    width: auto;
+    max-width: none;
+    height: auto;
+    margin: 0;
+  }
+  .les > div {
+    height: 100%;
+    padding: var(--s3);
+  }
+  .les-count {
+    display: none;
+  }
+  .les [role="tab"] {
+    font-size: 14px;
+  }
+  .les-acts > button,
+  .les-guest > button {
+    flex: 1 1 100%;
+  }
+}
+
+/* ===== M3 Task 15, in the look of that time: the panel that the backpack,
+   the boatman, the world map and the workshop still use (`.cat`), and the
+   master dialogue (a box at the bottom, a bottom sheet on a phone). ===== */
 .cat,
 .dlgbox,
 .battle {
@@ -55,10 +354,7 @@
   color: #cfc8dc;
   letter-spacing: 0.2px;
 }
-.grp {
-  margin: 14px 0 6px;
-}
-/* The catalog. */
+/* The panel. */
 .cat {
   left: 50%;
   top: 50%;
@@ -236,66 +532,6 @@
   background: rgba(127, 224, 138, 0.16);
   color: #b8f0be;
 }
-.isl-lock {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  font: 600 13px/1.35 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.isl-lock svg,
-.isl-guest > svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-.isl-guest {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 10px 0 0;
-  padding: 6px 6px 6px 10px;
-  border-radius: 8px;
-  background: rgba(255, 215, 94, 0.07);
-  border: 1px solid #5a4a22;
-  font: 600 13px/1.35 system-ui, sans-serif;
-  color: #ffe7a3;
-}
-.isl-guest span {
-  flex: 1;
-  min-width: 0;
-}
-.isl-guest .btn {
-  flex: none;
-  box-shadow: 0 2px 0 #8a6d1c;
-}
-.msts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.mst {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 68px;
-  margin: 0;
-  padding: 6px 8px 6px 6px;
-  border-radius: 10px;
-  border: 2px solid #3a3346;
-  background: rgba(255, 255, 255, 0.03);
-  text-align: left;
-  cursor: pointer;
-}
-.mst:hover {
-  border-color: #5a5168;
-  background: rgba(255, 255, 255, 0.06);
-}
 /* The master's portrait: the character at 1:1 on the light card
    background of the player card. */
 .pf1 {
@@ -315,62 +551,6 @@
   flex: none;
   image-rendering: pixelated;
 }
-.mst-t {
-  flex: 1;
-  min-width: 0;
-}
-.mst-t b {
-  display: block;
-  font: 700 14px/1.25 system-ui, sans-serif;
-  color: #f4efe4;
-}
-.mst-t i {
-  display: block;
-  font-style: normal;
-  font: 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-  margin-top: 1px;
-}
-.mst .prog {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 5px;
-}
-.mst .pb {
-  flex: 1;
-  max-width: 120px;
-  height: 6px;
-  background: #3a3346;
-  position: relative;
-}
-.mst .pb i {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: #ffd75e;
-}
-.mst .pb.full i {
-  background: #7fe08a;
-}
-.mst .prog > span:last-child {
-  font: 700 11.5px/1 system-ui, sans-serif;
-  color: #cfc8dc;
-  white-space: nowrap;
-}
-.mst-s {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  flex: none;
-}
-.ind {
-  display: flex;
-  gap: 5px;
-}
-.okc,
 .rev {
   width: 22px;
   height: 22px;
@@ -380,93 +560,10 @@
   justify-content: center;
   font: 900 13px/1 system-ui, sans-serif;
 }
-.okc {
-  background: #7fe08a;
-  color: #173a1c;
-}
-.okc svg {
-  width: 14px;
-  height: 14px;
-}
 .rev {
   background: #3f8fe0;
   color: #fff;
   box-shadow: 0 0 0 2px #1d1a24, 0 0 0 3px #7fc8ff;
-}
-.xc {
-  font: 700 10.5px/1 system-ui, sans-serif;
-  padding: 3px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-.xc.available {
-  background: rgba(201, 167, 255, 0.18);
-  color: #dcc8ff;
-}
-.xc.done {
-  background: rgba(127, 224, 138, 0.14);
-  color: #b8f0be;
-}
-.xc.locked {
-  background: #2e2838;
-  color: #9d95ad;
-}
-.bosses {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.boss {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 4px 6px 4px 8px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 2px solid #3a3346;
-}
-.boss .bi {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #1d1a24;
-  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
-}
-.boss .bi svg {
-  width: 24px;
-  height: 24px;
-}
-.boss b {
-  flex: 1;
-  min-width: 0;
-  font: 700 14px/1.25 system-ui, sans-serif;
-}
-.boss .chip {
-  margin-left: 4px;
-}
-.bst {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: 600 12.5px/1.2 system-ui, sans-serif;
-  color: #cfc8dc;
-  text-align: right;
-}
-.bst svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.bst.beaten {
-  color: #b8f0be;
-}
-.boss .btn.small {
-  box-shadow: 0 2px 0 #8a6d1c;
-  min-width: 96px;
 }
 @media (max-width: 699px) {
   .cat {
@@ -484,8 +581,5 @@
   }
   .isl {
     padding: 10px 10px 12px;
-  }
-  .msts {
-    grid-template-columns: 1fr;
   }
 }

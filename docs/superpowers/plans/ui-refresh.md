@@ -363,11 +363,11 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/catalog.rs`, `styles/lessons.css`, both `main.ftl`.
 
-- [ ] The islands' trail on the left (done, current, open, locked), and the masters and the boss of the chosen island on the right. On a phone, the trail comes first and the island opens below it or as a second step, as the reference draws.
-- [ ] The first open island that is not finished is chosen on opening. The player can choose any other; a locked one says what opens it.
-- [ ] Each master with progress in chapters, "Continuar lição" or "Começar", and "Revisar" when its review is due.
-- [ ] Tabs for the core, your track and the others. The guest's note and the way to sign in stay.
-- [ ] States come from `shared::progress`, as today. Nothing new is locked or opened.
+- [x] The islands' trail on the left (done, current, open, locked), and the masters and the boss of the chosen island on the right. On a phone, the trail comes first and the island opens below it or as a second step, as the reference draws.
+- [x] The first open island that is not finished is chosen on opening. The player can choose any other; a locked one says what opens it.
+- [x] Each master with progress in chapters, "Continuar lição" or "Começar", and "Revisar" when its review is due.
+- [x] Tabs for the core, your track and the others. The guest's note and the way to sign in stay.
+- [x] States come from `shared::progress`, as today. Nothing new is locked or opened.
 
 **Tests (host):** today's state tests pass unchanged, plus `opens_on_the_first_unfinished_island`, `opens_on_the_last_when_all_are_done`.
 

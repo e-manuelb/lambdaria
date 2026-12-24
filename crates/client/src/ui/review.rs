@@ -414,6 +414,7 @@ mod tests {
         LessonView {
             master: lambdaria_shared::content::MasterId::new("rtt").unwrap(),
             title: "RTT".to_string(),
+            track_titles: Default::default(),
             npc: "Ada".to_string(),
             npc_look: None,
             hello: Vec::new(),

@@ -304,6 +304,7 @@ mod tests {
         let m = |id: &str| MasterOutline {
             id: master(id),
             title: id.to_string(),
+            track_titles: Default::default(),
             npc: id.to_string(),
             npc_look: None,
             required_chapters: 1,
