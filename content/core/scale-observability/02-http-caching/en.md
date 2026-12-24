@@ -156,6 +156,64 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 30 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
 ```
 
+```go name=revalidate.go
+package main
+
+import "fmt"
+
+var (
+	version    = 7    // the row's version column
+	storedETag string // in the browser
+	freshUntil = -1   // max-age=60
+)
+
+func origin(ifNoneMatch string) (int, string) {
+	etag := fmt.Sprintf(`"42-v%d"`, version)
+	if etag == ifNoneMatch {
+		return 304, etag // no body
+	}
+	return 200, etag // whole body
+}
+
+func get(t int) {
+	fmt.Printf("t=%3ds  ", t)
+	if t < freshUntil {
+		fmt.Println("fresh, uses", storedETag)
+		return
+	}
+	request := "GET"
+	if storedETag != "" {
+		request = "If-None-Match: " + storedETag
+	}
+	status, etag := origin(storedETag)
+	storedETag = etag
+	freshUntil = t + 60 // 200 and 304 renew
+	fmt.Println(request, "->", status, etag)
+}
+
+func main() {
+	get(0)
+	get(30)
+	get(90)
+	version = 8 // price changes at the origin
+	get(120)    // still fresh: old price
+	get(160)
+}
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresh, uses "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresh, uses "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+31 = "The 304 also renews the lifetime: the copy gains another 60 s without downloading anything."
+39 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -287,6 +345,53 @@ for path in ("/catalog", "/orders", "/statement", "/app.3f9a1c.js"):
 ```notes
 14 = "stale-while-revalidate: it may serve the stale copy for another 30 s while revalidating in the background (RFC 5861)."
 15 = "Only with a hash in the file name: the browser doesn't even revalidate."
+```
+
+```go name=policies.go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+// each route declares its own policy
+func cached(policy string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", policy)
+	}
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.Handle("GET /catalog", cached(
+		"public, max-age=60, s-maxage=300, stale-while-revalidate=30"))
+	mux.Handle("GET /orders", cached("private, no-cache"))
+	mux.Handle("GET /statement", cached("no-store"))
+	mux.Handle("GET /app.3f9a1c.js", cached(
+		"public, max-age=31536000, immutable"))
+
+	for _, path := range []string{
+		"/catalog", "/orders", "/statement", "/app.3f9a1c.js",
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		fmt.Printf("%-16s%s\n", path, rec.Header().Get("Cache-Control"))
+	}
+}
+```
+
+```output
+/catalog        public, max-age=60, s-maxage=300, stale-while-revalidate=30
+/orders         private, no-cache
+/statement      no-store
+/app.3f9a1c.js  public, max-age=31536000, immutable
+```
+
+```notes
+19 = "stale-while-revalidate: it may serve the stale copy for another 30 s while revalidating in the background (RFC 5861)."
+23 = "Only with a hash in the file name: the browser doesn't even revalidate."
 ```
 
 ## incidente-cdn.log
@@ -423,6 +528,105 @@ print(again.status_code, f"body={len(again.content)} bytes", f"loads={loads}")
 ## incident-cdn-zero.log
 
 {{quiz:c3-incident-2}}
+
+# ETag in net/http without fooling anyone {track=go}
+
+- The cheap ETag comes from the row's version column: compare If-None-Match and answer 304 before loading and serializing the body.
+- A wrapper that hashes the finished body saves bandwidth, not database or CPU.
+- The ETag must come out the same in every process and instance: it comes from stored data.
+- net/http adds no Cache-Control on its own: each route declares its policy.
+
+## idea.md
+
+```md
+# Two places to take the ETag from
+- **Version column**: every UPDATE adds 1 to it. Read it, compare, answer **304**.
+- **Hash of the body**: the handler writes into a buffer and `sha256` decides afterwards. All the work is already done.
+- An ETag is a quoted string: build it with the quotes, and compare it as it arrives.
+- **http.ServeContent** reads If-None-Match by itself once the handler has set an ETag.
+```
+
+```notes
+2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5)."
+```
+
+```panel
+kind = "table"
+title = "What a 304 spares with each ETag"
+header = ["Taken from", "Spares"]
+rows = [
+  ["the version column", "load, serialization, bandwidth"],
+  ["a hash of the body", "bandwidth only"],
+]
+```
+
+## etag_route.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+type product struct {
+	version int
+	name    string
+}
+
+var (
+	row   = product{7, "Coffee maker"}
+	loads int
+)
+
+func show(w http.ResponseWriter, r *http.Request) {
+	etag := fmt.Sprintf(`"42-v%d"`, row.version)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	loads++ // the expensive load
+	fmt.Fprintf(w, `{"name":%q}`, row.name)
+}
+
+func get(etag string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", "/catalog/42", nil)
+	r.Header.Set("If-None-Match", etag)
+	rec := httptest.NewRecorder()
+	show(rec, r)
+	return rec
+}
+
+func main() {
+	first := get("")
+	etag := first.Header().Get("ETag")
+	fmt.Println(first.Code, etag, "loads =", loads)
+	again := get(etag)
+	fmt.Println(again.Code, "body =", again.Body.Len(), "bytes, loads =", loads)
+}
+```
+
+```output
+200 "42-v7" loads = 1
+304 body = 0 bytes, loads = 1
+```
+
+```notes
+23 = "The comparison comes before the expensive load: that is where the work is saved."
+24 = "The 304 leaves with the ETag and Cache-Control set above, and no body."
+```
+
+## trap.go
+
+{{quiz:c3-trap-3}}
+
+## incident-stock-csv.log
+
+{{quiz:c3-incident-3}}
 
 # Going deeper: what the interviewer digs into
 

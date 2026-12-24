@@ -170,6 +170,60 @@ t=70s  18.90 (banco)  <- invalidado
 35 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
 ```
 
+```go name=cache_aside.go
+package main
+
+import "fmt"
+
+type entrada struct {
+	valor   string
+	venceEm int
+}
+
+var (
+	cache = map[string]entrada{}
+	banco = "19.90"
+	agora int // segundos "de mentira"
+)
+
+func ler(id string, ttl int) string {
+	if e, ok := cache[id]; ok && agora < e.venceEm {
+		return e.valor + " (cache)"
+	}
+	cache[id] = entrada{banco, agora + ttl}
+	return banco + " (banco)"
+}
+
+func passo(t int, nota string) {
+	agora = t
+	fmt.Printf("t=%ds  %s%s\n", t, ler("42", 60), nota)
+}
+
+func main() {
+	passo(0, "")
+	passo(10, "")
+	banco = "21.90" // ninguem apagou a chave
+	passo(30, "  <- dado velho")
+	passo(61, "")
+	banco = "18.90"
+	delete(cache, "42") // a escrita apaga a chave
+	passo(70, "  <- invalidado")
+}
+```
+
+```output
+t=0s  19.90 (banco)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- dado velho
+t=61s  21.90 (banco)
+t=70s  18.90 (banco)  <- invalidado
+```
+
+```notes
+32 = "O banco mudou e ninguém apagou a chave: o TTL é o único limite do dado velho."
+36 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
+```
+
 ```panel
 kind = "table"
 title = "Onde mora o cache"
@@ -324,6 +378,64 @@ single-flight: idas ao banco = 1
 17 = "Sem await entre o get e guardar a tarefa: um só event loop dispensa lock."
 19 = "Isto vale para um processo. Entre workers e instâncias, SET NX PX no Redis."
 22 = "Quem chega depois aguarda a mesma tarefa."
+```
+
+```go name=estampida.go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+
+	"golang.org/x/sync/singleflight"
+)
+
+var consultas atomic.Int64
+
+// o banco so responde quando liberar for fechado
+func consultar(liberar <-chan struct{}) string {
+	consultas.Add(1)
+	<-liberar
+	return "9.90"
+}
+
+func main() {
+	liberar := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 100 { // a chave quente venceu: 100 pedidos
+		wg.Go(func() { consultar(liberar) })
+	}
+	close(liberar)
+	wg.Wait()
+	fmt.Println("sem protecao: idas ao banco =", consultas.Load())
+
+	consultas.Store(0)
+	liberar = make(chan struct{})
+	var grupo singleflight.Group
+	var respostas []<-chan singleflight.Result
+	for range 100 {
+		ch := grupo.DoChan("vitrine", func() (any, error) {
+			return consultar(liberar), nil
+		})
+		respostas = append(respostas, ch)
+	}
+	close(liberar) // o banco responde
+	for _, ch := range respostas {
+		<-ch
+	}
+	fmt.Println("single-flight: idas ao banco =", consultas.Load())
+}
+```
+
+```output
+sem protecao: idas ao banco = 100
+single-flight: idas ao banco = 1
+```
+
+```notes
+24 = "Cada requisição consulta sozinha."
+35 = "O DoChan registra antes de voltar; as seguintes dividem. Só num processo."
 ```
 
 ## incidente-jitter.log
@@ -514,6 +626,89 @@ items = [
 
 {{quiz:c4-incident-2}}
 
+# O wrapper de cache por dentro {track=go}
+
+- Go não tem anotação de cache: cache é um tipo que eu escrevo em volta da chamada.
+- O embedding promove métodos, sem despacho virtual: Carrinho segue chamando o Preco de Catalogo, nunca o de ComCache.
+- Para corrigir, o carrinho recebe uma interface pequena, e eu entrego o wrapper.
+- Um wrapper também pode ser uma função que recebe uma função e devolve outra do mesmo tipo, e wrappers se empilham.
+
+## cache_embutido.go
+
+```go
+package main
+
+import "fmt"
+
+type Catalogo struct {
+	idas int
+}
+
+func (c *Catalogo) Preco(id int) string {
+	c.idas++ // a parte cara: SELECT no banco
+	return fmt.Sprintf("R$ %d.90", 10+id)
+}
+
+func (c *Catalogo) Carrinho(ids ...int) []string {
+	var linhas []string
+	for _, id := range ids {
+		linhas = append(linhas, c.Preco(id))
+	}
+	return linhas
+}
+
+// ComCache embute o catalogo e redefine Preco
+type ComCache struct {
+	*Catalogo
+	precos map[int]string
+}
+
+func (c ComCache) Preco(id int) string {
+	if p, ok := c.precos[id]; ok {
+		return p
+	}
+	p := c.Catalogo.Preco(id)
+	c.precos[id] = p
+	return p
+}
+
+func main() {
+	interno := &Catalogo{}
+	comCache := ComCache{interno, map[int]string{}}
+	comCache.Preco(1)
+	comCache.Preco(1)
+	comCache.Preco(1)
+	fmt.Println("3 chamadas de fora: idas =", interno.idas)
+	interno.idas = 0
+	comCache.Carrinho(1, 1, 1)
+	fmt.Println("Carrinho(1, 1, 1): idas =", interno.idas, " <- Preco de dentro")
+}
+```
+
+```output
+3 chamadas de fora: idas = 1
+Carrinho(1, 1, 1): idas = 3  <- Preco de dentro
+```
+
+```notes
+24 = "ComCache ganha Carrinho do ponteiro embutido, e parece herança."
+17 = "Aqui c é um *Catalogo: ele não sabe de ComCache, e a chamada pula o cache."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: o que conferir"
+items = [
+  "Que tipo quem chama tem em mãos: o wrapper ou o de dentro.",
+  "Que receptor cada chamada interna usa.",
+  "Se o wrapper é criado uma vez e compartilhado.",
+]
+```
+
+## incidente-pagina-traduzida.log
+
+{{quiz:c4-incident-3}}
+
 # Memória cheia e a thread única
 
 - O Redis vem sem limite e com noeviction: para cache, defino maxmemory e allkeys-lru ou allkeys-lfu, e ponho TTL em toda chave.
@@ -651,6 +846,95 @@ LFU: 6 acertos; saíram ['C', 'D']
 ```notes
 16 = "last=False tira da frente: a chave usada há mais tempo."
 32 = "min percorre todas as chaves, O(n). Serve para a aula, não para um cache grande."
+```
+
+```go name=remocao_lru_lfu.go
+package main
+
+import (
+	"container/list"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// LRU: a frente da lista guarda a chave recem usada
+type lru struct {
+	capacidade int
+	ordem      *list.List
+	itens      map[string]*list.Element
+	removidas  []string
+}
+
+func (c *lru) acessar(chave string) bool {
+	if e, ok := c.itens[chave]; ok {
+		c.ordem.MoveToFront(e)
+		return true
+	}
+	c.itens[chave] = c.ordem.PushFront(chave)
+	if c.ordem.Len() > c.capacidade {
+		velha := c.ordem.Remove(c.ordem.Back()).(string)
+		delete(c.itens, velha)
+		c.removidas = append(c.removidas, velha)
+	}
+	return false
+}
+
+// LFU ingenuo: remove a menos usada
+type lfu struct {
+	capacidade int
+	chaves     []string // ordem de chegada, para empates
+	usos       map[string]int
+	removidas  []string
+}
+
+func (c *lfu) acessar(chave string) bool {
+	if _, ok := c.usos[chave]; ok {
+		c.usos[chave]++
+		return true
+	}
+	if len(c.usos) == c.capacidade {
+		vitima := slices.MinFunc(c.chaves, func(a, b string) int {
+			return c.usos[a] - c.usos[b]
+		})
+		i := slices.Index(c.chaves, vitima)
+		c.chaves = slices.Delete(c.chaves, i, i+1)
+		delete(c.usos, vitima)
+		c.removidas = append(c.removidas, vitima)
+	}
+	c.chaves = append(c.chaves, chave)
+	c.usos[chave] = 1
+	return false
+}
+
+func main() {
+	// A e B vendem mais; um relatorio le C, D, E, F
+	seq := strings.Fields("A B A B A B C D E F A B")
+	recente := &lru{capacidade: 4, ordem: list.New(),
+		itens: map[string]*list.Element{}}
+	frequente := &lfu{capacidade: 4, usos: map[string]int{}}
+	acertosRecente, acertosFrequente := 0, 0
+	for _, k := range seq {
+		if recente.acessar(k) {
+			acertosRecente++
+		}
+		if frequente.acessar(k) {
+			acertosFrequente++
+		}
+	}
+	fmt.Println("LRU:", acertosRecente, "acertos; removidas", recente.removidas)
+	fmt.Println("LFU:", acertosFrequente, "acertos; removidas", frequente.removidas)
+}
+```
+
+```output
+LRU: 4 acertos; removidas [A B C D]
+LFU: 6 acertos; removidas [C D]
+```
+
+```notes
+20 = "A chave recém-usada vai para a frente; o fim da lista é o que o LRU remove."
+46 = "O MinFunc percorre todas as chaves, O(n). Serve na aula, não num cache grande."
 ```
 
 ```panel
