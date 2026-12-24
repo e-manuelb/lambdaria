@@ -173,9 +173,12 @@ pub fn Release(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) ->
         // and the report kept one.
         let name = state.desk.with(gone).flatten();
         let name = name.filter(|name| !name.trim().is_empty());
+        // The lead says what a released report goes on to. One that the
+        // release erases has nothing to go on to, so the warning stands there
+        // instead.
+        let lead = warning.unwrap_or("mod-release-lead");
         view! {
-            <p><b>{t(lang, "mod-release-lead")}</b></p>
-            {warning.map(|key| view! { <p><b>{t(lang, key)}</b></p> })}
+            <p><b>{t(lang, lead)}</b></p>
             <p>{t(lang, "mod-release-now")}</p>
             {name.map(|name| view! {
                 <p>{t_text(lang, "mod-release-gone", &[("name", &name)])}</p>

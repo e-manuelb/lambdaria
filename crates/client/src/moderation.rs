@@ -1328,8 +1328,10 @@ impl Desk {
                         // It stays held: only its status is another.
                         Ok(()) => self.held.change(id, |row| {
                             row.status = status;
-                            // A decision starts a new period; the refresh
-                            // tells the rest.
+                            // Not known until the refresh: a decision starts
+                            // a new period, but one that no report is left
+                            // for when the reporter's account is gone.
+                            // `false` claims nothing (`release_warning`).
                             row.release_deletes = false;
                         }),
                         Err(ModError::NotFound) => self.held.remove(id),
@@ -1404,6 +1406,10 @@ impl Desk {
     /// What the confirmation of a release has to say about this report beyond
     /// the general rule, as a Fluent key.
     pub fn release_warning(&self) -> Option<&'static str> {
+        // A decision without its answer may have started a new period.
+        if self.form.as_ref().is_some_and(|form| form.unsure) {
+            return None;
+        }
         let Some(Opened::Ready(report)) = &self.report else {
             return None;
         };
@@ -2930,6 +2936,30 @@ pub mod tests {
         assert_eq!(desk.lifted(sent.n, Err(ModError::Offline)), None, "late");
     }
 
+    /// It ended while the history was open, with its button still there.
+    #[test]
+    fn a_lift_of_a_sanction_that_ended_says_so() {
+        let mut desk = on_history(vec![banned(5)]);
+        let page = desk.ask_lift(5, 1000).expect("asks for the list again");
+        assert_eq!(page.after, None);
+        assert_eq!(desk.step(), Step::History);
+        assert_eq!(desk.take_notice(), Some("mod-error-not-active".into()));
+        assert_eq!(desk.lifting(), None);
+    }
+
+    /// The next page failed: "Try again" asks for that page, not for the
+    /// whole list.
+    #[test]
+    fn a_failed_page_of_the_history_can_be_asked_for_again() {
+        let mut desk = on_history((1..=30).rev().map(banned).collect());
+        let page = desk.more_history().unwrap();
+        desk.history_came(page.n, Err(ModError::Offline));
+        assert!(desk.history.more_failed());
+        assert_eq!(desk.history.rows().len(), 30);
+        let again = desk.more_history().unwrap();
+        assert_eq!((again.after, page.after), (Some(1), Some(1)));
+    }
+
     #[test]
     fn a_lift_that_failed_never_says_it_worked() {
         // Another try can work: the confirmation stays, and says why.
@@ -3002,30 +3032,6 @@ pub mod tests {
         assert_eq!(desk.step(), Step::Appoint);
         assert_eq!(desk.team.found(), Some("Ana"));
         desk
-    }
-
-    /// It ended while the history was open, with its button still there.
-    #[test]
-    fn a_lift_of_a_sanction_that_ended_says_so() {
-        let mut desk = on_history(vec![banned(5)]);
-        let page = desk.ask_lift(5, 1000).expect("asks for the list again");
-        assert_eq!(page.after, None);
-        assert_eq!(desk.step(), Step::History);
-        assert_eq!(desk.take_notice(), Some("mod-error-not-active".into()));
-        assert_eq!(desk.lifting(), None);
-    }
-
-    /// The next page failed: "Try again" asks for that page, not for the
-    /// whole list.
-    #[test]
-    fn a_failed_page_of_the_history_can_be_asked_for_again() {
-        let mut desk = on_history((1..=30).rev().map(banned).collect());
-        let page = desk.more_history().unwrap();
-        desk.history_came(page.n, Err(ModError::Offline));
-        assert!(desk.history.more_failed());
-        assert_eq!(desk.history.rows().len(), 30);
-        let again = desk.more_history().unwrap();
-        assert_eq!((again.after, page.after), (Some(1), Some(1)));
     }
 
     #[test]
@@ -3662,6 +3668,46 @@ pub mod tests {
         assert_eq!(desk.release_warning(), Some("mod-release-deletes"));
         // A report that is not in the list yet.
         desk.held.remove(2);
+        assert_eq!(desk.release_warning(), None);
+    }
+
+    /// A decision starts a new period, but not for a reporter who is gone:
+    /// until the refresh tells, no warning says either.
+    #[test]
+    fn after_a_decision_the_refresh_says_what_a_release_does() {
+        let sent_with = |answer| {
+            let mut desk = on_held_report();
+            desk.held.change(2, |row| row.release_deletes = true);
+            write_ban(&mut desk);
+            desk.review();
+            let sent = desk.confirm().unwrap();
+            let ask = desk.decided(sent.n, answer);
+            (desk, ask)
+        };
+        for (deletes, warning) in [(true, Some("mod-release-deletes")), (false, None)] {
+            let (mut desk, ask) = sent_with(Ok(()));
+            let Some(Ask::Held(page)) = ask else {
+                panic!("the held reports are asked for again");
+            };
+            let ask = desk.open_held_report(2);
+            let decided = ReportDetail {
+                status: ReportStatus::Acted,
+                ..held_report(2)
+            };
+            desk.report_came(ask.n, Ok(decided));
+            assert_eq!(desk.release_warning(), None, "not known yet");
+            let row = HeldSummary {
+                status: ReportStatus::Acted,
+                release_deletes: deletes,
+                ..kept(2)
+            };
+            desk.held_came(page.n, Ok(vec![row]));
+            assert_eq!(desk.release_warning(), warning);
+        }
+        // Whether the decision was stored is not known.
+        let (mut desk, _) = sent_with(Err(ModError::Offline));
+        desk.back();
+        assert_eq!(desk.step(), Step::Report);
         assert_eq!(desk.release_warning(), None);
     }
 

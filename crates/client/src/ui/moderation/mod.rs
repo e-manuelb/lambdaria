@@ -1121,7 +1121,7 @@ mod tests {
                 Lang::En,
                 "Hold report 7?",
                 "Release report 7?",
-                "Decide it first.",
+                "To decide it, do so before releasing.",
             ),
         ] {
             let lang = RwSignal::new(lang);
@@ -1138,6 +1138,8 @@ mod tests {
             let html = || view! { <Release lang=lang state=state on_close=close() /> }.to_html();
             assert!(html().contains(release), "{}", html());
             assert!(!html().contains(deletes), "{}", html());
+            let lead = t(lang.get_untracked(), "mod-release-lead");
+            assert!(html().contains(&lead), "{}", html());
             state.change(|desk| {
                 let page = desk.refresh_held().expect("the list again");
                 let row = HeldSummary {

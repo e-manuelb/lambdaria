@@ -161,8 +161,11 @@ except where a step says otherwise. Bob has no sanction: lift what P7 gave.
 - [ ] **P29 A release that deletes.** Hold a report of bob and one of carla,
   both made by a fourth dev user, and delete that user's account. Refresh the
   held list, open one and press "Release for erasing": the window warns that
-  the release erases it, and tells to decide it first. A report whose reporter
-  still has an account and is recent has no such line.
+  the release erases it, and that a decision has to come before the release. It
+  does not say that moderators will see the report. Cancel, dismiss the report
+  and open it again: the warning is still there, without the part about a
+  decision, because the reporter's account is gone. A recent report whose
+  reporter still has an account has no warning.
 - [ ] **P30 No key.** Start the server without `LAMBDARIA_HOLD_KEYS`. Holding
   says that the server has no key and that nothing changed. The held list still
   shows, and opening a report of it says that the key is missing.

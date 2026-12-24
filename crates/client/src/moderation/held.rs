@@ -48,11 +48,13 @@ pub fn status_key(status: ReportStatus) -> &'static str {
 /// is not known. `row` is the report in the list, and `status` that of the
 /// report on the screen, which is newer.
 ///
-/// The list may be old, and the text must be true all the same. A period that
-/// is over stays over, and an account that is gone stays gone: only a
-/// decision, which starts a new period, makes `release_deletes` false again.
-/// So the row counts while no decision came after it, and the text for an
-/// open report says that a decision changes it.
+/// The list may be old, and the text must be true all the same. There are two
+/// reasons for `release_deletes`, and the row does not say which. An account
+/// that is gone stays gone, whatever is decided. A period that is over stays
+/// over until a decision starts a new one. So the row only counts while no
+/// decision came after it: the list, which is asked for again after each one,
+/// then says what holds. And the text for an open report does not promise
+/// that a decision saves it.
 pub(super) fn release_warning(
     row: Option<&HeldSummary>,
     status: ReportStatus,
@@ -123,7 +125,7 @@ mod tests {
                 Some("mod-release-deletes"),
             ),
             (Some(row(Open, false)), Open, None),
-            // Decided after the list came: the period started again.
+            // Decided after the list came: a new period, or no report left.
             (Some(row(Open, true)), Acted, None),
             (None, Open, None),
         ] {
