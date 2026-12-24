@@ -115,6 +115,73 @@ sessão u-42: A v2
 24 = "Outra saída: lembrar a última versão vista e ler só de réplica em dia. A Biblioteca fez isso com o **WAL** (Write-Ahead Log, Log de Escrita Antecipada)."
 ```
 
+```go name=sessao_replicas.go
+package main
+
+import (
+	"fmt"
+	"hash/crc32"
+)
+
+type replica struct {
+	nome   string
+	versao int
+}
+
+// o primário já tem a v2 do endereço
+var replicas = []replica{
+	{"A", 2}, // em dia
+	{"B", 1}, // atrasada
+}
+
+var vez, vista int
+
+// balanceador: cada leitura vai a uma réplica
+func rodizio() replica {
+	r := replicas[vez%len(replicas)]
+	vez++
+	return r
+}
+
+// sessão fixa: mesmo usuário, mesma réplica
+func daSessao(usuario string) replica {
+	i := int(crc32.ChecksumIEEE([]byte(usuario)))
+	return replicas[i%len(replicas)]
+}
+
+func ler(como string, r replica) {
+	aviso := ""
+	if r.versao < vista {
+		aviso = "  <- voltou no tempo"
+	}
+	vista = r.versao
+	fmt.Printf("%s: %s v%d%s\n",
+		como, r.nome, r.versao, aviso)
+}
+
+func main() {
+	ler("rodízio", rodizio())
+	ler("rodízio", rodizio())
+	vista = 0
+	for range 2 {
+		ler("sessão u-42", daSessao("u-42"))
+	}
+}
+```
+
+```output
+rodízio: A v2
+rodízio: B v1  <- voltou no tempo
+sessão u-42: A v2
+sessão u-42: A v2
+```
+
+```notes
+23 = "O balanceador ignora o usuário: o 2º refresh cai na réplica atrasada."
+31 = "Presa em B, leria v1 duas vezes: velho, mas sem voltar."
+39 = "Outra saída: lembrar a última versão vista e ler só de réplica em dia. A Biblioteca fez isso com o **WAL** (Write-Ahead Log, Log de Escrita Antecipada)."
+```
+
 ## incidente-refresh.log
 
 {{quiz:c1-incident-1}}
@@ -227,6 +294,106 @@ W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
 65 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura acha. Quórum não é transação."
 ```
 
+```go name=quorum_replicas.go
+package main
+
+import "fmt"
+
+type valor struct {
+	versao int
+	texto  string
+}
+
+type replica struct {
+	viva  bool
+	dados valor
+}
+
+var rs []*replica
+
+// grava em ordem até W réplicas confirmarem
+func gravar(w int) bool {
+	acks := 0
+	for _, r := range rs {
+		if acks == w {
+			break
+		}
+		if !r.viva {
+			continue
+		}
+		r.dados = valor{2, "frete=R$ 25"}
+		acks++
+	}
+	return acks == w
+}
+
+// pior caso: começa pelas atrasadas, no fim
+func ler(r int) valor {
+	var maior valor
+	respostas := 0
+	for i := len(rs) - 1; i >= 0 && respostas < r; i-- {
+		if !rs[i].viva {
+			continue
+		}
+		if d := rs[i].dados; d.versao > maior.versao {
+			maior = d
+		}
+		respostas++
+	}
+	return maior
+}
+
+func cenario(w, r int, r3Viva bool) {
+	rs = nil
+	for range 3 {
+		velho := valor{1, "frete=R$ 20"}
+		rs = append(rs, &replica{true, velho})
+	}
+	rs[2].viva = r3Viva // o r3 está vivo?
+	ok := gravar(w)
+	lido := ler(r)
+	sinal, recusa, idade := " <= ", "", " VELHO"
+	if r+w > 3 {
+		sinal = " > "
+	}
+	if !ok {
+		recusa = "escrita RECUSADA, "
+	}
+	if lido.versao == 2 {
+		idade = " novo"
+	}
+	fmt.Printf("W=%d R=%d (R+W%sN): %s%s%s\n",
+		w, r, sinal, recusa, lido.texto, idade)
+}
+
+func main() {
+	fmt.Println("N=3, grava v2, leituras:")
+	cenario(1, 1, true)
+	cenario(2, 1, true)
+	cenario(2, 2, true)
+	cenario(1, 3, true)
+	fmt.Println("r3 fora:")
+	cenario(2, 2, false)
+	cenario(3, 1, false)
+}
+```
+
+```output
+N=3, grava v2, leituras:
+W=1 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=1 R=3 (R+W > N): frete=R$ 25 novo
+r3 fora:
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
+```
+
+```notes
+37 = "A leitura começa pelas réplicas atrasadas: é o pior caso. Com R + W > N, ainda assim alcança uma que tem a v2."
+63 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura acha. Quórum não é transação."
+```
+
 ## RelogioVetorial.java
 
 ```java
@@ -300,6 +467,88 @@ b e c: b antes de c
 ```notes
 4 = "O relógio de Lamport é um contador só: se a causou b, L(a) < L(b). A recíproca não vale, então ele não acha concorrência."
 50 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria em silêncio."
+```
+
+```go name=relogio_vetorial.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// um contador por réplica
+type rv []int
+
+func (v rv) avancar(i int) rv {
+	x := slices.Clone(v)
+	x[i]++
+	return x
+}
+
+func (v rv) mesclar(o rv, i int) rv {
+	x := slices.Clone(v)
+	for k := range x {
+		x[k] = max(x[k], o[k])
+	}
+	x[i]++
+	return x
+}
+
+// nenhuma posição maior e uma menor
+func (v rv) antesDe(o rv) bool {
+	menor := false
+	for k := range v {
+		if v[k] > o[k] {
+			return false
+		}
+		if v[k] < o[k] {
+			menor = true
+		}
+	}
+	return menor
+}
+
+func mostrar(na string, a rv, nb string, b rv) {
+	r := "CONCORRENTES: conflito"
+	if a.antesDe(b) {
+		r = na + " antes de " + nb
+	}
+	if b.antesDe(a) {
+		r = nb + " antes de " + na
+	}
+	fmt.Printf("%s e %s: %s\n", na, nb, r)
+}
+
+func main() {
+	// a réplica 0 grava "1 camiseta"
+	base := rv{0, 0}.avancar(0)
+	// a réplica 1 recebe essa escrita
+	r1 := base.mesclar(rv{0, 0}, 1)
+	a := base.avancar(0) // 0: põe um boné
+	b := r1.avancar(1)   // 1: tira a camiseta
+	fmt.Println("a (boné)     =", a)
+	fmt.Println("b (camiseta) =", b)
+	mostrar("a", a, "b", b)
+	c := a.mesclar(b, 0) // mescla as duas
+	fmt.Println("c (mescla)   =", c)
+	mostrar("a", a, "c", c)
+	mostrar("b", b, "c", c)
+}
+```
+
+```output
+a (boné)     = [2 0]
+b (camiseta) = [1 2]
+a e b: CONCORRENTES: conflito
+c (mescla)   = [3 2]
+a e c: a antes de c
+b e c: b antes de c
+```
+
+```notes
+9 = "O relógio de Lamport é um contador só: se a causou b, L(a) < L(b). A recíproca não vale, então ele não acha concorrência."
+60 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria em silêncio."
 ```
 
 ```panel
@@ -422,6 +671,91 @@ n1 vê o mandato 3: vira seguidor
 50 = "Não discute: atualiza o mandato e vira seguidor."
 ```
 
+```go name=votacao.go
+package main
+
+import "fmt"
+
+func maioria(n int) int {
+	return n/2 + 1
+}
+
+// fim do log: termo e índice do último
+type no struct {
+	id            string
+	termo, indice int
+}
+
+// n1, o líder, caiu. A entrada 3 está no
+// n0, n1 e n2: maioria, logo committed.
+var vivos = []*no{
+	{"n0", 1, 3}, {"n2", 1, 3},
+	{"n3", 1, 2}, {"n4", 1, 2}}
+
+// regra do voto: o log do candidato está
+// pelo menos tão atual quanto o meu?
+func emDia(cand, eu *no) bool {
+	return cand.termo > eu.termo ||
+		(cand.termo == eu.termo &&
+			cand.indice >= eu.indice)
+}
+
+func eleicao(cand *no, termo int) {
+	votos := 1 // vota em si mesmo
+	for _, eu := range vivos {
+		if eu == cand {
+			continue
+		}
+		if emDia(cand, eu) {
+			votos++
+		} else {
+			fmt.Println("  " + eu.id + " nega: log do " +
+				cand.id + " está atrasado")
+		}
+	}
+	resultado := "perde"
+	if votos >= maioria(5) {
+		resultado = "LÍDER"
+	}
+	fmt.Printf("termo %d: %s tem %d de 5 -> %s\n",
+		termo, cand.id, votos, resultado)
+}
+
+func main() {
+	for n := 3; n <= 5; n++ {
+		fmt.Printf("N=%d: maioria %d, "+
+			"tolera %d falha(s)\n",
+			n, maioria(n), n-maioria(n))
+	}
+	eleicao(vivos[3], 2) // n4, sem a entrada 3
+	eleicao(vivos[0], 3) // n0, em dia
+
+	// n1 volta achando que lidera o termo 1
+	meu, daMensagem := 1, 3
+	if daMensagem > meu {
+		fmt.Printf("n1 vê o termo %d: "+
+			"vira seguidor\n", daMensagem)
+	}
+}
+```
+
+```output
+N=3: maioria 2, tolera 1 falha(s)
+N=4: maioria 3, tolera 1 falha(s)
+N=5: maioria 3, tolera 2 falha(s)
+  n0 nega: log do n4 está atrasado
+  n2 nega: log do n4 está atrasado
+termo 2: n4 tem 2 de 5 -> perde
+termo 3: n0 tem 4 de 5 -> LÍDER
+n1 vê o termo 3: vira seguidor
+```
+
+```notes
+35 = "No Raft, o voto também é um só por mandato; aqui ficou de fora. A simulação completa está na página."
+54 = "N=4 aguenta 1 queda, igual a N=3: o quarto nó só soma latência."
+61 = "Não discute: atualiza o mandato e vira seguidor."
+```
+
 ## incidente-zona.log
 
 {{quiz:c3-incident-1}}
@@ -515,6 +849,59 @@ RECUSADO: A veio com 33, já vi 34
 ```notes
 5 = "Na vida real, o etcd concede, e o revision da chave serve de token."
 16 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
+```
+
+```go name=token_de_cerca.go
+package main
+
+import "fmt"
+
+type servicoTrava struct{ proximo int64 }
+
+func (s *servicoTrava) conceder(quem string) int64 {
+	token := s.proximo // cresce
+	s.proximo++
+	fmt.Printf("trava para %s, token %d\n", quem, token)
+	return token
+}
+
+// a cerca mora no recurso, não na trava
+type armazenamento struct{ maiorVisto int64 }
+
+func (a *armazenamento) salvar(quem string, token int64) {
+	if token < a.maiorVisto {
+		fmt.Printf("RECUSADO: %s veio com %d, "+
+			"já vi o %d\n",
+			quem, token, a.maiorVisto)
+		return
+	}
+	a.maiorVisto = token
+	fmt.Printf("%s salvou o lote com %d\n",
+		quem, token)
+}
+
+func main() {
+	trava := &servicoTrava{proximo: 33}
+	banco := &armazenamento{}
+	a := trava.conceder("A")
+	fmt.Println("A pausa 41 s: a trava expira")
+	b := trava.conceder("B")
+	banco.salvar("B", b)
+	banco.salvar("A", a) // A acorda e tenta
+}
+```
+
+```output
+trava para A, token 33
+A pausa 41 s: a trava expira
+trava para B, token 34
+B salvou o lote com 34
+RECUSADO: A veio com 33, já vi o 34
+```
+
+```notes
+8 = "Na vida real, o etcd concede."
+18 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
 ```
 
 # Mais fundo: o que o entrevistador cava
