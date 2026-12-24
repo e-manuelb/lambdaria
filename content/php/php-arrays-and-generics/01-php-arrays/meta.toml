@@ -1,0 +1,123 @@
+id = "php-arrays"
+order = 1
+techniques = ["php-distrust-numeric-string-keys", "php-list-check-with-array-is-list", "php-key-exists-for-null"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#e0ac80"
+hair = "#3a2a1a"
+shirt = "#2f6f5e"
+pants = "#2b2f3a"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-values-and-references"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "order.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "is_list.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-worker.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "coercion.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "round_trip.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-catalog.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reading.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "groups.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-import.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "unpack.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "spread.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "mail_merge.php"
+role = "trap"
+lang = "php"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "layouts.php"
+role = "example"
+lang = "php"
