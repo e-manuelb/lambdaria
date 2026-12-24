@@ -6,13 +6,13 @@
 //! The texts are the Markdown files in `docs/legal/`, compiled into the
 //! client. A small parser turns the part of Markdown they use (`#` and `##`
 //! headings, paragraphs, `-` lists, `**bold**` and links) into [`Block`]s,
-//! which the view draws as elements, never as raw HTML. The layout is the
-//! approved reference `m2-accounts-extra` (`?page=privacy`, `?page=terms`).
+//! which the view draws as elements, never as raw HTML.
 
 use leptos::prelude::*;
 
 use crate::i18n::{Lang, t, t_text};
-use crate::ui::Logo;
+use crate::ui::icon::Icon;
+use crate::ui::parts::Button;
 
 // `include_str!` (a standard macro) reads the file at compile time, from a
 // path relative to this source file, so the four texts live in the `.wasm`
@@ -232,8 +232,8 @@ fn spans_view(spans: Vec<Span>) -> impl IntoView {
         .collect_view()
 }
 
-/// A page cut into the parts the reference lays out apart: the title, and
-/// the rest.
+/// A page cut into the parts that are laid out apart: the title, and the
+/// rest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     pub title: Vec<Span>,
@@ -310,17 +310,13 @@ fn page_view(lang: Lang, doc: Doc, on_close: Callback<()>) -> impl IntoView {
     // variables of the same names.
     let Page { title, body } = split_page(parse(doc.source(lang)));
     view! {
-        <main>
-            <button type="button" class="back" on:click=move |_| on_close.run(())>
-                // An arrow pointing back.
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M19 12H5M11 6l-6 6 6 6"></path>
-                </svg>
-                <span>{t(lang, "legal-back")}</span>
-            </button>
+        // Its own <main>, inside the page's: what styles/base.css gives the
+        // page's does not reach this one.
+        <main class="ui-panel legal-page">
+            <Button label=Signal::derive(move || t(lang, "legal-back")) icon=Icon::Back
+                on_press=on_close />
             <h1 id="legal-title">{spans_view(title)}</h1>
-            <p class="upd">
+            <p class="legal-date">
                 {t_text(lang, "legal-updated", &[("date", &date_text(lang, doc.updated()))])}
             </p>
             {blocks_view(body)}
@@ -328,10 +324,9 @@ fn page_view(lang: Lang, doc: Doc, on_close: Callback<()>) -> impl IntoView {
     }
 }
 
-/// The page `doc` over everything else, in the UI language, as the
-/// reference draws it (`accounts-extra.html`, `?page=`): a header with the
-/// Lambdaria logo, then the page in a column of about 68 characters.
-/// `on_close` runs on "Back to the game".
+/// The page `doc` over everything else, in the UI language: one panel with
+/// the way back, the title, the date and the text. `on_close` runs on "Back
+/// to the game".
 #[component]
 pub fn LegalPage(lang: RwSignal<Lang>, doc: Doc, on_close: Callback<()>) -> impl IntoView {
     // Every page opens at its top. Leptos may reuse the page's element when
@@ -350,14 +345,8 @@ pub fn LegalPage(lang: RwSignal<Lang>, doc: Doc, on_close: Callback<()>) -> impl
     });
     view! {
         <div class="legal" role="dialog" aria-modal="true" aria-labelledby="legal-title">
-            <div class="lwrap">
-                <header class="lhead">
-                    <Logo />
-                    <b>{move || t(lang.get(), "app-title")}</b>
-                </header>
-                // The page follows the language choice at once.
-                {move || page_view(lang.get(), doc, on_close)}
-            </div>
+            // The page follows the language choice at once.
+            {move || page_view(lang.get(), doc, on_close)}
         </div>
     }
 }

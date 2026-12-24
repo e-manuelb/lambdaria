@@ -1,120 +1,86 @@
-/* A legal page covers the whole window and scrolls by itself: the
-   header with the logo, "Back to the game", the title, the date,
-   and the text in a column of 550 px (about 68 characters of
-   17 px text). */
+/* The privacy policy and the terms (src/ui/legal.rs, M4.6 Task 20): one panel
+   on the page's plain background, over the whole window. The page scrolls,
+   not the panel. It stands inside <main>, so it sets what base.css gives
+   there. */
 .legal {
   position: fixed;
   inset: 0;
   z-index: 30;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  background: #1d1a24;
-  color: #f4efe4;
-  font: 17px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-.legal *,
-.legal *::before,
-.legal *::after {
   box-sizing: border-box;
+  padding: calc(var(--s5) + env(safe-area-inset-top, 0px))
+    calc(var(--s2) + env(safe-area-inset-right, 0px))
+    calc(var(--s5) + env(safe-area-inset-bottom, 0px))
+    calc(var(--s2) + env(safe-area-inset-left, 0px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-code);
+  color: var(--text);
+  font: 400 var(--fs-body) / var(--lh) var(--font-text);
+  font-variant-ligatures: none;
+  color-scheme: var(--scheme);
 }
-.lwrap {
-  max-width: 598px;
+/* Long text: lines further apart than in the rest of the interface, and a
+   long address breaks instead of widening the page. */
+.legal-page {
+  display: block;
+  max-width: 640px;
   margin: 0 auto;
-  padding: env(safe-area-inset-top, 0px) 24px
-    calc(72px + env(safe-area-inset-bottom, 0px));
+  padding: var(--s4);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-.lhead {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 64px;
-  border-bottom: 1px solid #3a3346;
+.legal-page h1 {
+  margin: var(--s3) 0 0;
+  color: var(--title);
+  font: 600 var(--fs-h1) / 1.2 var(--font-title);
 }
-.lhead .logo {
-  width: 40px;
-  height: 36px;
+.legal-page h2,
+.legal-page h3 {
+  margin: var(--s5) 0 var(--s2);
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.3 var(--font-title);
 }
-.lhead b {
-  font: 900 20px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #fff3c4;
-  letter-spacing: 0.3px;
+.legal-page h3 {
+  margin-top: var(--s4);
+  font-size: var(--fs-body);
 }
-.legal .back {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  margin: 12px 0 0 -8px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: #ffd75e;
-  font: 700 16px/1 system-ui, sans-serif;
-  cursor: pointer;
+.legal-page p,
+.legal-page ul {
+  margin-block: 0 var(--s3);
 }
-.legal .back:hover {
-  background: rgba(255, 255, 255, 0.06);
+.legal-page .legal-date {
+  margin-block: var(--s1) var(--s4);
+  color: var(--muted);
+  font-size: var(--fs-small);
 }
-.legal .back svg {
-  width: 20px;
-  height: 20px;
+.legal-page ul {
+  padding-left: 20px;
 }
-.legal .back:focus {
-  outline: none;
+.legal-page li {
+  margin: var(--s1) 0;
 }
-.legal .back:focus-visible,
-.legal a:focus-visible {
-  outline: 3px solid #ffd75e;
+.legal-page strong {
+  font-weight: 700;
+}
+.legal-page a {
+  color: var(--link);
+}
+.legal-page a:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.legal h1 {
-  margin: 12px 0 6px;
-  font: 800 32px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #fff3c4;
-}
-.legal .upd {
-  margin: 0 0 18px;
-  font: 15px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.legal h2 {
-  margin: 34px 0 10px;
-  font: 800 22px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #f4efe4;
-}
-.legal h3 {
-  margin: 22px 0 8px;
-  font: 800 18px/1.3 system-ui, sans-serif;
-}
-.legal main p,
-.legal main ul {
-  margin: 0 0 14px;
-  color: #e6e0d4;
-  overflow-wrap: break-word;
-}
-.legal main ul {
-  padding-left: 22px;
-}
-.legal main li {
-  margin: 4px 0;
-}
-.legal strong {
-  color: #fff;
-}
-.legal main a {
-  color: #ffd75e;
-}
-@media (max-width: 560px) {
-  .lwrap {
-    padding-left: 18px;
-    padding-right: 18px;
+@media (max-width: 699px) {
+  .legal {
+    padding-top: calc(var(--s2) + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(var(--s2) + env(safe-area-inset-bottom, 0px));
   }
-  .legal h1 {
-    font-size: 27px;
+  .legal-page h1 {
+    font-size: var(--fs-h2);
   }
-  .legal h2 {
-    font-size: 20px;
+  /* The shadow of a panel this tall is a picture as big as the text, too
+     much for a phone to redraw. */
+  .legal-page {
+    filter: none;
   }
 }
