@@ -167,7 +167,7 @@ The Tech Lead does not commit. The Dev commits this file in a **docs-only PR** (
 
 Eight islands, one per topic of spec 7.2's minimum curriculum, in its order. Spec 7.2's own C# islands (".NET, LINQ, async/await, ASP.NET") are all covered: LINQ in island 3, async/await in island 5, ASP.NET Core in island 6, and .NET itself (the SDK, NuGet, the CLR, the JIT and the GC) in islands 7 and 8.
 - Each master has 5 chapters: 4 required plus 1 extra. A master may have 4 (3 + extra) when the topic is small.
-- Each master teaches 3 techniques. The table under each boss lists their **names**; the ids are chosen in the master's task.
+- Each master teaches 3 or 4 techniques. The table under each boss lists their **names**; the ids are chosen in the master's task.
 - `topic` in each master's `meta.toml` is the island's curriculum topic (the plain core topic ids, unchanged).
 
 | Order | Island id | EN name | PT name | `topic` | Masters | Boss |

@@ -1,0 +1,118 @@
+id = "csharp-methods-and-classes"
+order = 3
+techniques = ["named-arguments-for-look-alike-parameters", "properties-not-getter-setter-methods", "primary-constructor-for-simple-dependencies"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#4a2c2a"
+shirt = "#c2410c"
+pants = "#1f2937"
+hat = "#fde68a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-types-and-control-flow"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Area.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Faixa.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Soma.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "ArmadilhaCorreio.cs"
+role = "trap"
+lang = "csharp"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Metade.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Distancia.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-etiquetas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Hospede.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-progresso.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cracha.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-envio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Caneca.cs"
+role = "example"
+lang = "csharp"

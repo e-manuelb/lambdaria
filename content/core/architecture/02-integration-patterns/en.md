@@ -292,6 +292,7 @@ It's the hardest piece of the flow because it's the only one that keeps state.
 
 ```panel
 kind = "table"
+track = "java"
 title = "The four questions in Spring Integration"
 caption = "By default, the group lives in an in-memory `SimpleMessageStore`."
 header = ["Question", "Where it lives"]
@@ -737,6 +738,7 @@ audit: 3 messages
 
 ```panel
 kind = "table"
+track = "java"
 title = "Where the flow runs"
 header = ["Option", "Strength", "Caution"]
 rows = [

@@ -479,6 +479,7 @@ Card   tax 500 days 30
 
 ```panel
 kind = "list"
+track = "java"
 title = "Try it"
 items = [
   "Delete `case Card c -> 30;` and run: `Taxes.java:21: error: the switch expression does not cover all possible input values`.",
@@ -684,6 +685,7 @@ The gift gets a box, paper and ribbon: each layer adds, and the order matters. T
 
 ```panel
 kind = "table"
+track = "java"
 title = "Where Spring and Java already use them"
 header = ["Pattern", "Where"]
 rows = [

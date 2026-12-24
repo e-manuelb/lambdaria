@@ -240,6 +240,7 @@ A call center with ten agents: Ms. Maria's notice landed on agent 3, and she is 
 
 ```panel
 kind = "table"
+track = "java"
 title = "WebSocket in Spring comes with STOMP (Simple Text Oriented Messaging Protocol)"
 caption = "The broker relay is the ready-made fan-out: RabbitMQ delivers to whoever is subscribed on any instance."
 header = ["Piece", "Does"]
@@ -376,6 +377,7 @@ items = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "Slow client"
 items = [
   "The buffer that grows is the server's, not the client's.",

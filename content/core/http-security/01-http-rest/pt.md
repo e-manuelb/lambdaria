@@ -132,6 +132,70 @@ POST /cobrancas
 20 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
 ```
 
+```python name=repetir.py
+cobrancas: dict[int, str] = {}
+proximo_id = 43
+
+
+def servidor(metodo: str, ident: int,
+             corpo: str) -> tuple[int, str]:
+    global proximo_id
+    if metodo == "PUT":
+        cobrancas[ident] = corpo
+        return 200, corpo
+    if metodo == "DELETE":
+        if cobrancas.pop(ident, None) is not None:
+            return 204, "sem corpo"
+        return 404, "não existe"
+    novo = proximo_id  # POST
+    proximo_id += 1
+    cobrancas[novo] = corpo
+    return 201, f"/cobrancas/{novo}"
+
+
+# as 2 primeiras respostas se perdem na rede
+def com_retry(metodo: str, ident: int,
+              corpo: str) -> None:
+    caminho = "/cobrancas"
+    if ident:
+        caminho += f"/{ident}"
+    print(metodo, caminho)
+    for t in range(1, 4):
+        status, resp = servidor(metodo, ident, corpo)
+        fim = "(perdida)" if t < 3 else "(recebida)"
+        print(f"  {t}: {status} {resp} {fim}")
+    print("  estado:", cobrancas)
+
+
+cobrancas[42] = "R$ 100,00 PENDENTE"
+com_retry("PUT", 42, "R$ 100,00 PAGA")
+com_retry("DELETE", 42, "")
+com_retry("POST", 0, "R$ 250,00")
+```
+
+```output
+PUT /cobrancas/42
+  1: 200 R$ 100,00 PAGA (perdida)
+  2: 200 R$ 100,00 PAGA (perdida)
+  3: 200 R$ 100,00 PAGA (recebida)
+  estado: {42: 'R$ 100,00 PAGA'}
+DELETE /cobrancas/42
+  1: 204 sem corpo (perdida)
+  2: 404 não existe (perdida)
+  3: 404 não existe (recebida)
+  estado: {}
+POST /cobrancas
+  1: 201 /cobrancas/43 (perdida)
+  2: 201 /cobrancas/44 (perdida)
+  3: 201 /cobrancas/45 (recebida)
+  estado: {43: 'R$ 250,00', 44: 'R$ 250,00', 45: 'R$ 250,00'}
+```
+
+```notes
+14 = "A resposta mudou, o efeito não: trate esse 404 como sucesso."
+15 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
+```
+
 ```go name=repetir.go
 package main
 
@@ -377,6 +441,45 @@ POST /cobrancas
 
 ```notes
 6 = "Aqui é um mapa. Em produção é uma tabela com chave única; o mapa só protege uma JVM (Java Virtual Machine, Máquina Virtual Java), como o Extra mostra."
+```
+
+```python name=repetir_com_chave.py
+cobrancas: dict[int, str] = {}
+respostas_por_chave: dict[str, str] = {}
+proximo_id = 43
+
+
+def post(chave: str, corpo: str) -> str:
+    global proximo_id
+    if guardada := respostas_por_chave.get(chave):
+        return guardada
+    ident = proximo_id
+    proximo_id += 1
+    cobrancas[ident] = corpo
+    r = f"201 Location: /cobrancas/{ident}"
+    respostas_por_chave[chave] = r
+    return r
+
+
+chave = "7f3c9a10-pedido-981"
+print("POST /cobrancas")
+print("  Idempotency-Key:", chave)
+for t in range(1, 4):
+    print(f"  {t}: {post(chave, 'R$ 250,00')}")
+print("  estado:", cobrancas)
+```
+
+```output
+POST /cobrancas
+  Idempotency-Key: 7f3c9a10-pedido-981
+  1: 201 Location: /cobrancas/43
+  2: 201 Location: /cobrancas/43
+  3: 201 Location: /cobrancas/43
+  estado: {43: 'R$ 250,00'}
+```
+
+```notes
+2 = "Dict sem trava: um pedido por vez. Em produção, uma tabela com chave única; o dict só cobre um processo, como o Extra mostra."
 ```
 
 ```go name=repetir_com_chave.go
@@ -669,6 +772,66 @@ reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
 ```notes
 16 = "O latch força as duas a checar antes de qualquer uma inserir: a corrida acontece em toda execução."
 28 = "putIfAbsent é a UNIQUE de uma JVM só. No banco, é o INSERT que falha."
+```
+
+```python name=reserva.py
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+chaves: dict[str, list[str]] = {}
+cobrancas: list[str] = []
+checaram = threading.Barrier(2)
+viu = threading.Event()
+
+
+# checar e depois inserir: dois passos
+def ingenua(chave: str) -> str:
+    existe = chave in chaves
+    checaram.wait()  # as 2 já checaram
+    if existe:
+        return "guardada"
+    cobrancas.append("R$ 250,00")
+    chaves[chave] = ["CONCLUIDA"]
+    return "201"
+
+
+# reservar antes de cobrar: um passo só
+def com_reserva(chave: str) -> str:
+    checaram.wait()  # chegam juntas
+    minha = ["EM_ANDAMENTO"]
+    atual = chaves.setdefault(chave, minha)
+    if atual is not minha:
+        viu.set()
+        return f"409 {atual[0]}"
+    viu.wait()  # a outra chega no meio
+    cobrancas.append("R$ 250,00")
+    minha[0] = "CONCLUIDA"
+    return "201"
+
+
+def rodar(nome, rota) -> None:
+    chaves.clear()
+    cobrancas.clear()
+    viu.clear()
+    k = "pedido-981"
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        r = sorted(ex.map(rota, [k, k]))
+    print(f"{nome}: {len(cobrancas)} cobrança(s)",
+          f"[{', '.join(r)}]")
+
+
+rodar("ingênua", ingenua)
+rodar("reserva", com_reserva)
+```
+
+```output
+ingênua: 2 cobrança(s) [201, 201]
+reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
+```
+
+```notes
+13 = "A barreira faz as duas checarem antes de qualquer uma inserir: a corrida acontece em toda execução."
+25 = "setdefault com chave str é a UNIQUE de um processo só. No banco, é o INSERT que falha."
 ```
 
 ```go name=reserva.go

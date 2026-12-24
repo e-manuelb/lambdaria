@@ -264,9 +264,9 @@ pub enum Field {
     /// No field: a new account waits (spec 9: 24 h and one finished
     /// chapter), for what is still missing.
     Wait(Missing),
-    /// No field: a moderator muted the account. No text yet: M9 Task 10
-    /// writes it, and the lock row shows only its padlock until then.
-    Muted,
+    /// No field: a moderator muted the account until this instant (unix
+    /// seconds). `sanction::muted_text` puts it in words (M9 Task 10).
+    Muted { until: u64 },
 }
 
 /// What a new account still needs before it may write (M3 Task 13).
@@ -293,12 +293,12 @@ impl Missing {
 
 impl Field {
     /// The Fluent key of the note or lock text, if the field alone says it.
-    /// Not so for a wait: its text needs the clock too
-    /// (`chat_wait::wait_key`). Every text comes from a key: a server's or an
+    /// Not so for a wait or a mute: their texts need the clock too
+    /// (`chat_wait::wait_key`, `sanction::muted_text`). Every text comes from a key: a server's or an
     /// error's own text never reaches the screen.
     pub fn key(self) -> Option<&'static str> {
         match self {
-            Field::Write | Field::Muted | Field::Wait(_) => None,
+            Field::Write | Field::Muted { .. } | Field::Wait(_) => None,
             Field::Invalid => Some("chat-invalid"),
             Field::NotSent => Some("chat-not-sent"),
             Field::SlowDown { .. } => Some("chat-slow-down"),
@@ -323,7 +323,6 @@ impl Field {
 /// The Fluent key shown for each reason the server can refuse a message:
 /// what [`Gate::field`] shows after [`Gate::on_refused`]. The tests use it
 /// to check every reason has a text in both languages.
-/// `None` for a reason that has no text yet.
 #[cfg(test)]
 pub fn refusal_key(reason: ChatRefusal) -> Option<&'static str> {
     // Book ch. 6 (match): no `_` arm, so a new reason does not compile
@@ -334,7 +333,7 @@ pub fn refusal_key(reason: ChatRefusal) -> Option<&'static str> {
         ChatRefusal::NeedsLesson => Some("chat-new-account-lesson"),
         ChatRefusal::SlowDown { .. } => Some("chat-slow-down"),
         ChatRefusal::Invalid => Some("chat-invalid"),
-        ChatRefusal::Muted { .. } => None,
+        ChatRefusal::Muted { .. } => Some("sanction-muted"),
         ChatRefusal::NotSent => Some("chat-not-sent"),
     }
 }
@@ -355,7 +354,8 @@ pub struct Gate {
     sent: Option<String>,
     /// How many messages went out and have no answer yet.
     unanswered: usize,
-    /// A refused text waiting to go back into the field.
+    /// A refused text waiting to go back into the field, also through a
+    /// mute or a new account's wait: there is no field until it ends.
     restore: Option<Restore>,
     /// A message was refused: your own typing dots must go now, as when
     /// the field is cleared (board row 247), since no `Said` will come to
@@ -399,6 +399,10 @@ impl Gate {
 
     pub fn on_access(&mut self, access: ChatAccess) {
         self.access = access;
+        // A guest never gets the field: nothing to give back.
+        if self.is_guest() {
+            self.restore = None;
+        }
     }
 
     /// Your messages that the room heard, or a new connection.
@@ -417,6 +421,8 @@ impl Gate {
     /// themselves, though, so when this one answers the only message left, it
     /// is about the last text. Only then does the text go back: with more on
     /// their way it could be one that the others heard, and be sent twice.
+    /// A mute or a wait gives it back once the server opens the chat, with
+    /// no focus: that may be hours later, while the player walks.
     pub fn on_refused(&mut self, reason: ChatRefusal, now: u64) {
         self.stop_typing = true;
         // Book ch. 6 (`Option`): `take_if` empties the option only when the
@@ -426,7 +432,7 @@ impl Gate {
         self.unanswered = self.unanswered.saturating_sub(1);
         let restore = |focus| refused.map(|text| Restore { text, focus });
         match reason {
-            ChatRefusal::Guest => self.access = ChatAccess::Guest,
+            ChatRefusal::Guest => self.on_access(ChatAccess::Guest),
             ChatRefusal::NewAccount { opens_at } => {
                 // The wait is refused first (`ChatAccess::refusal`): a
                 // missing chapter the server told before still holds.
@@ -441,9 +447,16 @@ impl Gate {
                     opens_at,
                     needs_lesson,
                 };
+                self.restore = restore(false);
             }
-            ChatRefusal::NeedsLesson => self.access = ChatAccess::NeedsLesson,
-            ChatRefusal::Muted { until } => self.access = ChatAccess::Muted { until },
+            ChatRefusal::NeedsLesson => {
+                self.access = ChatAccess::NeedsLesson;
+                self.restore = restore(false);
+            }
+            ChatRefusal::Muted { until } => {
+                self.access = ChatAccess::Muted { until };
+                self.restore = restore(false);
+            }
             ChatRefusal::SlowDown { retry_after_secs } => {
                 self.slow_until = now.saturating_add(u64::from(retry_after_secs));
                 self.notes += 1;
@@ -479,8 +492,11 @@ impl Gate {
     /// The text of a refused message, once, to put back into the field that
     /// now holds `draft`. What the player typed meanwhile is never
     /// overwritten: the refused text is dropped then, and the note alone says
-    /// that it was not sent.
+    /// that it was not sent. While the chat is locked it stays here.
     pub fn take_restore(&mut self, draft: &str) -> Option<Restore> {
+        if self.access != ChatAccess::Open {
+            return None;
+        }
         // Book ch. 6 (`Option`): `take` moves the value out and leaves
         // `None` behind.
         self.restore.take().filter(|_| draft.is_empty())
@@ -494,21 +510,20 @@ impl Gate {
             // Locked until the server says otherwise, not until `until` by
             // this clock: it sends the next access when the mute ends, and
             // only it knows whether a new account's wait still applies.
-            ChatAccess::Muted { .. } => Field::Muted,
+            ChatAccess::Muted { until } => Field::Muted { until },
+            // The same for a new account's wait (board row 814): a clock
+            // that runs ahead would open a field whose message is refused.
             ChatAccess::NewAccount {
                 opens_at,
-                needs_lesson,
-            } if opens_at > now => Field::Wait(if needs_lesson {
-                Missing::Both { opens_at }
-            } else {
-                Missing::Time { opens_at }
-            }),
+                needs_lesson: false,
+            } => Field::Wait(Missing::Time { opens_at }),
+            ChatAccess::NewAccount {
+                opens_at,
+                needs_lesson: true,
+            } if opens_at > now => Field::Wait(Missing::Both { opens_at }),
             // The wait is over by the clock, but no chapter yet.
-            ChatAccess::NeedsLesson
-            | ChatAccess::NewAccount {
-                needs_lesson: true, ..
-            } => Field::Wait(Missing::Lesson),
-            ChatAccess::Open | ChatAccess::NewAccount { .. } => {
+            ChatAccess::NeedsLesson | ChatAccess::NewAccount { .. } => Field::Wait(Missing::Lesson),
+            ChatAccess::Open => {
                 if self.slow_until > now {
                     Field::SlowDown {
                         seconds: self.slow_until - now,
@@ -891,8 +906,10 @@ mod tests {
         let wait = Field::Wait(Missing::Time { opens_at });
         assert_eq!(gate.field(now), wait);
         assert_eq!(gate.field(opens_at - 1), wait, "until the last second");
-        // The wait is over, even before the server says so.
-        assert_eq!(gate.field(opens_at), Field::Write);
+        // Past it by this clock, but only the server opens the field: its
+        // next access comes when the wait ends (board row 814).
+        assert_eq!(gate.field(opens_at + 3600), wait);
+        assert_eq!(gate.send("oi", opens_at + 3600), None);
         // With a chapter missing too, the chapter is what is left.
         gate.on_access(ChatAccess::NewAccount {
             opens_at,
@@ -928,9 +945,8 @@ mod tests {
         by_refusal.on_refused(ChatRefusal::Muted { until: now + 60 }, now);
         for mut gate in [by_access, by_refusal] {
             for at in [now, now + 59, now + 61] {
-                assert_eq!(gate.field(at), Field::Muted);
+                assert_eq!(gate.field(at), Field::Muted { until: now + 60 });
                 assert!(!gate.field(at).has_input());
-                assert_eq!(gate.field(at).key(), None);
                 assert_eq!(gate.send("oi", at), None);
             }
             gate.on_access(ChatAccess::Open);
@@ -1016,6 +1032,7 @@ mod tests {
             let field = gate.field(0);
             let key = match field {
                 Field::Wait(missing) => Some(wait_key(missing, Day::Today)),
+                Field::Muted { .. } => Some("sanction-muted"),
                 _ => field.key(),
             };
             assert_eq!(key, refusal_key(reason), "{reason:?}");
@@ -1041,6 +1058,47 @@ mod tests {
         }
         gate.edited();
         assert_eq!(gate.field(0), Field::Write);
+    }
+
+    /// Board rows 771 and 814: a mute or a wait that lands on a message
+    /// keeps its text, which comes back when the server opens the chat.
+    #[test]
+    fn a_text_refused_by_a_mute_or_a_wait_comes_back_when_the_chat_opens() {
+        for reason in [
+            ChatRefusal::Muted { until: 9 },
+            ChatRefusal::NewAccount { opens_at: 9 },
+            ChatRefusal::NeedsLesson,
+        ] {
+            let refused = |sent: &[&str]| {
+                let mut gate = Gate::default();
+                for text in sent {
+                    assert!(gate.send(text, 0).is_some());
+                }
+                gate.on_refused(reason, 0);
+                gate
+            };
+            let mut gate = refused(&["oi"]);
+            // Not by the clock, nor by another lock.
+            assert_eq!(gate.take_restore(""), None, "{reason:?}");
+            gate.on_access(ChatAccess::Muted { until: 99 });
+            assert_eq!(gate.take_restore(""), None, "{reason:?}");
+            gate.on_access(ChatAccess::Open);
+            assert_eq!(gate.take_restore(""), back("oi", false), "{reason:?}");
+            assert_eq!(gate.take_restore(""), None, "once");
+            // Never over a new draft.
+            let mut gate = refused(&["oi"]);
+            gate.on_access(ChatAccess::Open);
+            assert_eq!(gate.take_restore("tudo b"), None);
+            // It may be about either of two messages.
+            let mut gate = refused(&["a", "b"]);
+            gate.on_access(ChatAccess::Open);
+            assert_eq!(gate.take_restore(""), None);
+            // The page plays as a guest now.
+            let mut gate = refused(&["oi"]);
+            gate.on_access(ChatAccess::Guest);
+            gate.on_access(ChatAccess::Open);
+            assert_eq!(gate.take_restore(""), None);
+        }
     }
 
     /// What the player typed meanwhile stays, and the refused text does not
@@ -1113,8 +1171,8 @@ mod tests {
             let mut gate = Gate::default();
             assert!(gate.send("a", 0).is_some());
             gate.on_refused(reason, 0);
-            assert_eq!(gate.take_restore(""), None);
             gate.on_access(ChatAccess::Open);
+            let _ = gate.take_restore("");
             let long = "a".repeat(lambdaria_shared::chat::MAX_CHAT_CHARS + 1);
             assert_eq!(gate.send(&long, 0), None);
             assert_eq!(gate.send(" ", 0), None);

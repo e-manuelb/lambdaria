@@ -292,6 +292,7 @@ Na expedição, o pacote só fecha com os itens da etiqueta. Meia hora faltando 
 
 ```panel
 kind = "table"
+track = "java"
 title = "As quatro perguntas no Spring Integration"
 caption = "O grupo fica, por padrão, num `SimpleMessageStore` em memória."
 header = ["Pergunta", "Onde mora"]
@@ -737,6 +738,7 @@ auditoria: 3 mensagens
 
 ```panel
 kind = "table"
+track = "java"
 title = "Onde o fluxo roda"
 header = ["Opção", "Ponto forte", "Cuidado"]
 rows = [

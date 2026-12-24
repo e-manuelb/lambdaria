@@ -531,6 +531,7 @@ rows = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "Cliente Java endurecido"
 items = [
   "TLS 1.0 e 1.1 estão em `jdk.tls.disabledAlgorithms` desde o JDK 16 e os updates de 2021: confira que ninguém tirou.",
