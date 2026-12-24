@@ -208,6 +208,45 @@ charges with id: 1
 20 = "Final value: the 2nd write changes nothing."
 ```
 
+```typescript name=redelivery.ts
+type Msg = { id: string; order: string };
+
+// crashed before the ack: the same message
+// arrives twice (at-least-once)
+const m: Msg = { id: "msg-7f3a", order: "1001" };
+const deliveries = [m, m];
+
+let balance = 500;      // effect as a delta
+let status = "NEW";     // absolute value
+const done = new Set<string>();
+let charges = 0;        // with the id marked
+
+for (const e of deliveries) {
+  balance = balance - 120;
+  status = "PAID";
+  if (!done.has(e.id)) {
+    done.add(e.id);
+    charges++;
+  }
+}
+console.log(`deliveries: ${deliveries.length}`);
+console.log(`balance - 120: ${balance} (expected 380)`);
+console.log(`status = PAID: ${status}`);
+console.log(`charges with id: ${charges}`);
+```
+
+```output
+deliveries: 2
+balance - 120: 260 (expected 380)
+status = PAID: PAID
+charges with id: 1
+```
+
+```notes
+14 = "Delta: each delivery subtracts again."
+15 = "Final value: the 2nd write changes nothing."
+```
+
 ## incidente-rebalance.log
 
 {{quiz:c1-incident-1}}
@@ -454,6 +493,64 @@ func main() {
 23 = "In a database, this check and the mark are one `INSERT ... ON CONFLICT DO NOTHING`: zero rows means the id already exists."
 30 = "The charge and the mark go in together, or neither does."
 31 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
+```
+
+```typescript name=idempotent-consumer.ts
+type Msg = { id: string; order: string };
+
+// database: the transaction only shows at COMMIT
+let charges: string[] = [];
+let processed = new Set<string>();
+// broker: only leaves the queue on the ack
+let queue: Msg[] = [];
+
+function consume(idem: boolean, crash: boolean) {
+  const m = queue[0];
+  const chg = [...charges];
+  const proc = new Set(processed);
+  const repeated = idem && proc.has(m.id);
+  if (idem) proc.add(m.id);
+  if (repeated)
+    console.log(`  ${m.id} already processed:`
+      + " skips and just acks");
+  else chg.push(`${m.order} R$ 120`);
+  charges = chg;
+  processed = proc;     // COMMIT
+  if (crash) {
+    console.log("  crashed before the ack");
+    return;
+  }
+  queue.shift();        // ack
+}
+
+function scenario(title: string, idem: boolean) {
+  console.log(title);
+  charges = [];
+  processed = new Set();
+  queue = [{ id: "msg-7f3a", order: "order 1001" }];
+  consume(idem, true);    // charges and crashes
+  consume(idem, false);   // comes back, rereads
+  console.log(`  charges: [${charges.join(", ")}]`);
+}
+
+scenario("1. ack after, no idempotency:", false);
+scenario("2. ack after, idempotent:", true);
+```
+
+```output
+1. ack after, no idempotency:
+  crashed before the ack
+  charges: [order 1001 R$ 120, order 1001 R$ 120]
+2. ack after, idempotent:
+  crashed before the ack
+  msg-7f3a already processed: skips and just acks
+  charges: [order 1001 R$ 120]
+```
+
+```notes
+13 = "`has` plus `add` is safe here: nothing awaits in between. In the database, `INSERT ... ON CONFLICT DO NOTHING` does it in one step."
+20 = "The charge and the mark go in together, or neither does."
+21 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
 ```
 
 ```panel
@@ -748,6 +845,61 @@ func main() {
 40 = "Crashed here: the row stays pending and goes out again in the next round."
 ```
 
+```typescript name=outbox-relay.ts
+type Row = { ev: string; published: boolean };
+
+const orders: string[] = [];
+const outbox: Row[] = [];
+const topic: string[] = [];
+
+function dualWrite(o: string, up: boolean) {
+  orders.push(o);              // COMMIT
+  if (!up) throw new Error("broker down");
+  topic.push("ev-00");         // send
+}
+
+function createWithOutbox(o: string, ev: string) {
+  orders.push(o);
+  outbox.push({ ev, published: false });
+}
+
+// reads by state, publishes and only then marks
+function relay(crashBeforeMarking: boolean) {
+  for (const r of outbox) {
+    if (r.published) continue;
+    topic.push(r.ev);         // send + ack
+    if (crashBeforeMarking) return;
+    r.published = true;
+  }
+}
+
+try { dualWrite("order 1001", false); }
+catch {}
+console.log(`1. dual write: database [${orders.join(", ")}]`
+  + ` | topic [${topic.join(", ")}]`);
+console.log("   → order exists, event lost");
+
+createWithOutbox("order 1002", "ev-02");
+relay(true);   // publishes and crashes
+relay(false);  // the row is still pending
+console.log(`2. outbox: topic [${topic.join(", ")}]`);
+const applied = new Set(topic).size;
+console.log(`   → consumer applied ${applied} time`);
+```
+
+```output
+1. dual write: database [order 1001] | topic []
+   → order exists, event lost
+2. outbox: topic [ev-02, ev-02]
+   → consumer applied 1 time
+```
+
+```notes
+13 = "BEGIN; INSERT orders; INSERT outbox; COMMIT: all or nothing."
+21 = "By state, not by id cursor: COMMIT doesn't come out in id order, and the cursor would skip the late row."
+23 = "Crashed here: the row stays pending and goes out again in the next round."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -920,6 +1072,42 @@ database: [charge 1001 charge 1001] → repeated
 
 ```notes
 15 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
+```
+
+```typescript name=boundary.ts
+const topicB: string[] = [];
+const database: string[] = [];
+let offsetA = 0;
+
+// reads from A, charges in the database, writes to B
+function cycle(msg: string, crash: boolean) {
+  // Kafka transaction: B and the offset of A
+  const tx: string[] = [];
+  tx.push(`invoice-${msg}`);
+  database.push(`charge ${msg}`); // outside it
+  if (crash) {
+    console.log("crashed before the commit");
+    return;        // the transaction aborts
+  }
+  topicB.push(...tx);  // commit: both
+  offsetA++;           // together or neither
+}
+
+const topicA = ["1001"];
+cycle(topicA[offsetA], true);
+cycle(topicA[offsetA], false); // comes back
+console.log(`topic B: [${topicB.join(", ")}] → once`);
+console.log(`database: [${database.join(", ")}] → repeated`);
+```
+
+```output
+crashed before the commit
+topic B: [invoice-1001] → once
+database: [charge 1001, charge 1001] → repeated
+```
+
+```notes
+10 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
 ```
 
 ## incidente-email.txt

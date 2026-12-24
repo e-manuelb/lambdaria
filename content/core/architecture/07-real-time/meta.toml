@@ -38,6 +38,11 @@ track = "go"
 name = "canais.go"
 command = "go run canais.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "canais.ts"
+command = "node canais.ts"
+
 [[chapters.files]]
 name = "incidente-decisao.txt"
 role = "incident"
@@ -106,6 +111,26 @@ role = "trap"
 lang = "go"
 slot = "c2-trap-2"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "retomar.ts"
+role = "example"
+lang = "typescript"
+command = "node retomar.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-4"
+
 [[chapters]]
 index = 3
 
@@ -135,6 +160,11 @@ command = "python3 fanout.py"
 track = "go"
 name = "fanout.go"
 command = "go run fanout.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fanout.ts"
+command = "node fanout.ts"
 
 [[chapters]]
 index = 4

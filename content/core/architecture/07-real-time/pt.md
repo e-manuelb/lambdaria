@@ -242,6 +242,57 @@ SSE/WebSocket   100 ms  só a conexão inicial
 48 = "6 perguntas em 30 s é uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase todas vazias."
 ```
 
+```typescript name=canais.ts
+// os cinco eventos do laboratório, em ms
+const EV = [2300, 7100, 7400, 15800, 24000];
+const D = 100;     // uma ida pela rede
+const N = 100_000; // clientes
+
+// short polling: pergunta a cada 5 s
+let reqs = 0, soma = 0, i = 0;
+for (let t = 0; t < 30_000; t += 5_000) {
+  reqs++;
+  while (i < EV.length && EV[i] <= t + D)
+    soma += t + 2 * D - EV[i++];
+}
+mostrar("polling 5 s", soma, reqs);
+
+// long polling: segura até o evento
+reqs = 0; soma = 0; i = 0;
+for (let t = 0; t < 30_000; ) {
+  reqs++;
+  let resp = t + D + 20_000; // timeout
+  if (i < EV.length) resp = Math.min(
+    resp, Math.max(t + D, EV[i]));
+  while (i < EV.length && EV[i] <= resp)
+    soma += resp + D - EV[i++];
+  t = resp + D; // pede de novo na hora
+}
+mostrar("long polling", soma, reqs);
+
+// SSE e WebSocket: conexão já aberta
+console.log(`SSE/WebSocket   ${D} ms  só a conexão inicial`);
+
+function mostrar(s: string, total: number, r: number) {
+  const rps = Math.trunc((r * N) / 30); // = N / intervalo
+  const ms = Math.trunc(total / EV.length);
+  console.log(`${s.padEnd(13)} ${String(ms).padStart(5)} ms`
+    + `  ${r} req  ${rps}/s`);
+}
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  só a conexão inicial
+```
+
+```notes
+11 = "O evento espera a próxima pergunta, mais a volta: 2,3 s espera até 5,2 s."
+24 = "Uma requisição por evento ou por timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
+32 = "6 perguntas em 30 s é uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase todas vazias."
+```
+
 ## incidente-decisao.txt
 
 {{quiz:c1-incident-1}}
@@ -546,6 +597,114 @@ data: entregue
 
 {{quiz:c2-trap-2}}
 
+# SSE no Node.js: retomar de onde parou {track=js-ts}
+
+- SSE é texto: blocos id, event e data, separados por linha em branco, numa resposta que não termina.
+- Ao reconectar, o EventSource manda Last-Event-ID, e o servidor reenvia o que veio depois, se guardou histórico.
+- Com node:http o handler deixa a resposta aberta, guarda por pedido e remove quando ela fecha.
+- Conexão ociosa não segura thread, mas segura conexão, buffer e descritor de arquivo.
+
+## ideia.md
+
+```md
+# SSE no Node.js
+- Com **node:http**, o handler manda `content-type: text/event-stream` e deixa a resposta aberta: cada `res.write` envia um pedaço.
+- O servidor guarda as respostas abertas por pedido, num `Map` de `Set`s, e escreve em cada uma.
+- O cliente foi embora: a resposta emite `close`. É ali que ela sai do `Set`.
+- Ao reconectar, o EventSource manda **Last-Event-ID**, lido em `req.headers["last-event-id"]`.
+- O servidor relê do histórico o que veio depois desse id.
+```
+
+```notes
+2 = "Por padrão o Node não corta uma resposta ociosa; quem costuma cortar é o balanceador na frente."
+6 = "Use a versão do agregado ou o offset como id: é o que permite reler."
+```
+
+```panel
+kind = "text"
+title = "Como sai no fio"
+caption = "Linha que começa com `:` é comentário e serve de heartbeat. Uma camada de compressão pode segurar o evento: dê flush."
+lines = [
+  "`id: 7`",
+  "`event: status`",
+  "`data: {\"pedido\":1001,\"status\":\"SAIU_PARA_ENTREGA\"}`",
+  "(linha em branco fecha o evento)",
+  "`: ping`",
+]
+```
+
+```panel
+kind = "table"
+title = "WebSocket no Node.js: a biblioteca `ws`"
+caption = "O `ws` não tem broker: o fan-out entre instâncias é você quem monta."
+header = ["Peça", "Faz"]
+rows = [
+  ["`new WebSocketServer({ server })`", "liga o suporte"],
+  ["`socket.on(\"message\", ...)`", "recebe de um cliente"],
+  ["`socket.send(data)`", "envia a uma conexão"],
+  ["um `Set` de sockets por tópico", "em memória: só esta instância"],
+  ["Redis Pub/Sub", "alcança todas as instâncias"],
+]
+```
+
+## retomar.ts
+
+```typescript
+type Evento = { id: number; dado: string };
+const log: Evento[] = [];
+
+// um evento no formato text/event-stream
+function sse(e: Evento): string {
+  return `id: ${e.id}\ndata: ${e.dado}\n`;
+}
+
+// o servidor relê do log o que veio depois
+function conectar(lastEventId: number) {
+  console.log(`> GET /eventos Last-Event-ID: ${lastEventId}`);
+  for (const e of log)
+    if (e.id > lastEventId)
+      console.log(sse(e));
+}
+
+function publicar(dado: string) {
+  log.push({ id: log.length + 1, dado });
+}
+
+publicar("saiu para entrega");
+publicar("na sua rua");
+conectar(0);
+// a conexão cai; chegam dois eventos
+publicar("chegando");
+publicar("entregue");
+// EventSource reconecta com o último id
+conectar(2);
+```
+
+```output
+> GET /eventos Last-Event-ID: 0
+id: 1
+data: saiu para entrega
+
+id: 2
+data: na sua rua
+
+> GET /eventos Last-Event-ID: 2
+id: 3
+data: chegando
+
+id: 4
+data: entregue
+```
+
+```notes
+2 = "Sem histórico guardado, não há o que reler: o servidor só manda o novo."
+13 = "O id é o último que o cliente JÁ tem: maior estrito."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-4}}
+
 # O evento chegou na instância errada
 
 - Emitters e sessões WebSocket vivem na memória de uma instância; o evento pode cair noutra.
@@ -713,6 +872,41 @@ com canal: 5 de 5 receberam [Ana Davi Bruno Eva Carla]
 
 ```notes
 13 = "Num group id por instância, cada uma lê todos os registros. O custo é cada instância processar 100% do tópico."
+```
+
+```typescript name=fanout.ts
+// conexões na memória de cada instância
+const conexoes = new Map([
+  ["A", ["Ana", "Davi"]],
+  ["B", ["Bruno", "Eva"]],
+  ["C", ["Carla"]],
+]);
+// instâncias que assinam o canal
+const canal = ["A", "B", "C"];
+
+const entregarLocal = (inst: string) =>
+  conexoes.get(inst) ?? [];
+
+// o registro do Kafka caiu numa instância só
+function receber(inst: string, canalOn: boolean) {
+  const quem = canalOn // publica; todas entregam
+    ? canal.flatMap(entregarLocal)
+    : entregarLocal(inst);
+  console.log(`${canalOn ? "com" : "sem"} canal: `
+    + `${quem.length} de 5 receberam [${quem.join(", ")}]`);
+}
+
+receber("A", false);
+receber("A", true);
+```
+
+```output
+sem canal: 2 de 5 receberam [Ana, Davi]
+com canal: 5 de 5 receberam [Ana, Davi, Bruno, Eva, Carla]
+```
+
+```notes
+8 = "Num group id por instância, cada uma lê todos os registros. O custo é cada instância processar 100% do tópico."
 ```
 
 # Conexão longa também se opera
