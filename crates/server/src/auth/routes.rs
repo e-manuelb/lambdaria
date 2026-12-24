@@ -174,6 +174,7 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
 /// A `GET`, so the general `Origin` check lets it through; it checks the
 /// origin itself, because the answer is personal data: a page on another
 /// site gets 403 (CORS would already stop it from reading the answer).
+/// 503 while [`privacy::EXPORTS_AT_ONCE`] others run.
 async fn export(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -184,6 +185,15 @@ async fn export(
     let account = signed_in_even_banned(state.pool.as_ref(), &headers).await?;
     // A signed-in account always comes with a pool.
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
+    // Refused at once when the places are taken, never queued.
+    // Book ch. 15 (`Drop`): the permit gives its place back when it goes out
+    // of scope: at the end of this function, at any `?` below, and when the
+    // client leaves, which drops the whole future. Named, as `let _ =` would
+    // drop it right here.
+    let _place = state
+        .exports
+        .try_acquire()
+        .map_err(|_| PrivacyError::Busy)?;
     // `None`: deleted between the session check and the export.
     let export = privacy::export(pool, account.id)
         .await?
