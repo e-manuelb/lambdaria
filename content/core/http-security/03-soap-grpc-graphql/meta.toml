@@ -26,6 +26,11 @@ lang = "java"
 command = "java Rodadas.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "rodadas.py"
+command = "python3 rodadas.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "rodadas.go"
 command = "go run rodadas.go"
@@ -54,6 +59,11 @@ name = "Protobuf.java"
 role = "example"
 lang = "java"
 command = "java Protobuf.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "protobuf.py"
+command = "python3 protobuf.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -110,6 +120,11 @@ name = "Resolvers.java"
 role = "example"
 lang = "java"
 command = "java Resolvers.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "resolvers.py"
+command = "python3 resolvers.py"
 
 [[chapters.files.variants]]
 track = "go"

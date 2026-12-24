@@ -29,6 +29,7 @@ use crate::study::Study;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, Panel, Tabs, TitleBar, Tone};
 use crate::ui::player_card::DrawPortrait;
+use crate::ui::sanction::{guest_text, is_banned_guest};
 
 /// An open book: the Lessons button and the catalog's title.
 pub const BOOK_ICON: &str = concat!(
@@ -673,17 +674,7 @@ fn Tracks(
         }
     });
 
-    let sign_in = actions.sign_in;
-    let note = guest.then(|| {
-        view! {
-            <div class="les-card les-guest">
-                <Glyph icon=Icon::Info />
-                <p>{t(lang, "catalog-guest-note")}</p>
-                <Button label=t(lang, "chat-guest-sign-in") kind=ButtonKind::Main
-                    on_press=sign_in />
-            </div>
-        }
-    });
+    let note = guest_note(lang, guest, actions.sign_in);
     let pick_track = move || {
         // A single other track needs no choice: the title names it.
         if tab.get() != CatalogTab::Others || others.len() < 2 {
@@ -735,6 +726,21 @@ fn Tracks(
             </div>
         </Tabs>
     }
+}
+
+/// The card that tells a guest where the progress is kept, with the way to
+/// sign in. "Moves to your account when you sign in" is not for a banned one.
+fn guest_note(lang: Lang, guest: bool, sign_in: Callback<()>) -> Option<impl IntoView> {
+    (guest && !is_banned_guest()).then(|| {
+        view! {
+            <div class="les-card les-guest">
+                <Glyph icon=Icon::Info />
+                <p>{t(lang, "catalog-guest-note")}</p>
+                <Button label=t(lang, "chat-guest-sign-in") kind=ButtonKind::Main
+                    on_press=sign_in />
+            </div>
+        }
+    })
 }
 
 /// Opens `to`, a tab or one of the other tracks, on the island it opens on by
@@ -1003,8 +1009,8 @@ fn island_view(
         IslandState::SignIn => view! {
             <div class="les-card les-guest">
                 <Glyph icon=Icon::Lock />
-                <p>{t(lang, "island-guest-sign-in")}</p>
-                <Button label=t(lang, "chat-guest-sign-in") on_press=actions.sign_in />
+                <p>{guest_text(lang, "island-guest-sign-in")}</p>
+                <Button label=guest_text(lang, "chat-guest-sign-in") on_press=actions.sign_in />
             </div>
         }
         .into_any(),
@@ -1253,6 +1259,7 @@ mod tests {
 
     use super::*;
     use crate::css;
+    use crate::ui::sanction::BannedGuest;
 
     fn m(id: &str) -> MasterId {
         MasterId::new(id).unwrap()
@@ -1549,6 +1556,59 @@ mod tests {
         // Nothing open at all: the first, which says what opens it.
         let states = [("one", IslandState::SignIn), ("two", IslandState::SignIn)];
         assert_eq!(opens_on(&states), Some(&"one"));
+    }
+
+    /// The two places of the screen that ask a guest to sign in, drawn on the
+    /// host: the note over the islands and the card of an island beyond the
+    /// first. `banned` is what `app.rs` says of the player.
+    fn guest_places(guest: bool, banned: bool) -> (Option<String>, String) {
+        Owner::new().with(|| {
+            provide_context(BannedGuest(Signal::derive(move || banned)));
+            let actions = CatalogActions {
+                open_master: Callback::new(|_| ()),
+                fight: Callback::new(|_| ()),
+                retry: Callback::new(|()| ()),
+                sign_in: Callback::new(|()| ()),
+                close: Callback::new(|()| ()),
+                review: Callback::new(|_| ()),
+            };
+            let note = guest_note(Lang::En, guest, actions.sign_in).map(|note| note.to_html());
+            let outline = outline();
+            let core = outline.tracks.iter().find(|t| t.track == Track::Core);
+            let card = island_view(
+                Lang::En,
+                &outline,
+                &Progress::default(),
+                &[],
+                &core.expect("the core").islands[1],
+                IslandState::SignIn,
+                None,
+                actions,
+            );
+            (note, card.to_html())
+        })
+    }
+
+    #[test]
+    fn a_banned_guest_is_never_asked_to_sign_in() {
+        let has = |html: &str, key| html.contains(&t(Lang::En, key));
+
+        let (note, card) = guest_places(true, false);
+        let note = note.expect("a guest reads where the progress is kept");
+        assert!(has(&note, "catalog-guest-note"), "{note}");
+        assert!(has(&note, "chat-guest-sign-in"), "{note}");
+        assert!(has(&card, "island-guest-sign-in"), "{card}");
+        assert!(has(&card, "chat-guest-sign-in"), "{card}");
+
+        // Banned: no note, and the card says why with the way back to the ban.
+        let (note, card) = guest_places(true, true);
+        assert_eq!(note, None);
+        assert!(!card.contains("Sign in"), "{card}");
+        assert!(has(&card, "sanction-ban-title"), "{card}");
+        assert!(has(&card, "sanction-back-to-ban"), "{card}");
+
+        // An account has no note.
+        assert_eq!(guest_places(false, false).0, None);
     }
 
     #[test]

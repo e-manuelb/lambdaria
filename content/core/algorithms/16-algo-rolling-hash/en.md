@@ -459,6 +459,83 @@ SHA-256 of Aa: 81acaafba961bb83
 
 {{quiz:c1-incident-5}}
 
+# The hash Kotlin takes from Java {track=kotlin}
+
+- On the JVM, a Kotlin String is Java's String: hashCode() is the base-31 polynomial, in an Int that wraps with no error.
+- By hand, h = 31 * h + c.code: a Char only enters the math through its code.
+- A known formula lets anyone manufacture collisions; an equal hash is a suspicion, not proof.
+
+## ideia.md
+
+```md
+# The hash Kotlin takes from Java
+"472" = 4·100 + 7·10 + 2: a **polynomial hash** of base 10. Each character is a digit.
+On the **JVM** (Java Virtual Machine), a Kotlin `String` is Java's: `hashCode()` uses base 31.
+By hand: `fold(0) { h, c -> 31 * h + c.code }`, one step per character.
+Past 2³¹, the `Int` **wraps with no error**, and the result may be negative.
+A public formula means **collisions can be manufactured**: "Aa" and "BB" give 2112.
+That was **HashDoS** in 2011. To identify content, use `MessageDigest` (**SHA-256**, Secure Hash Algorithm).
+```
+
+```notes
+4 = "`fold` carries the hash from one character to the next; `c.code` is the number of the `Char`."
+```
+
+## polynomial_hash.kt
+
+```kotlin
+import java.security.MessageDigest
+
+fun hashByHand(s: String): Int =
+    s.fold(0) { h, c -> 31 * h + c.code }
+
+fun main() {
+    println("Aa by hand: ${hashByHand("Aa")}")
+    println("BB: ${"BB".hashCode()}")
+    for (s in listOf("AaAa", "AaBB", "BBAa", "BBBB")) {
+        println("$s: ${s.hashCode()}")
+    }
+
+    // 10 pieces, each Aa or BB: 2^10 strings
+    var texts = listOf("")
+    repeat(10) {
+        texts = texts.flatMap { listOf(it + "Aa", it + "BB") }
+    }
+    val hashes = texts.map { it.hashCode() }.toSet()
+    println("${texts.size} strings, ${hashes.size} hash")
+
+    // past 2^31 - 1, an Int wraps around
+    var big = Int.MAX_VALUE
+    big += 1
+    println("MAX_VALUE + 1: $big")
+
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest("Aa".toByteArray())
+    println("SHA-256: ${digest.size} bytes, hashCode: ${Int.SIZE_BYTES}")
+}
+```
+
+```output
+Aa by hand: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+MAX_VALUE + 1: -2147483648
+SHA-256: 32 bytes, hashCode: 4
+```
+
+```notes
+4 = "31 times the previous value, plus the character."
+23 = "No exception: the value jumps to the most negative `Int`."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-6}}
+
 # Rabin-Karp: the rolling window
 
 - Rolling the window costs three operations, O(1): remove the outgoing character times B^(m−1), multiply by B, add the incoming one, all modulo a prime M.
@@ -719,6 +796,50 @@ pos 7 abra: found
 4 = "Weight of the outgoing character."
 21 = "`%` keeps the sign: add `M` first."
 22 = "A `number` is exact to 2⁵³: one factor here is just B."
+```
+
+```kotlin name=rabin_karp.kt
+const val B = 31L
+const val M = 13L // small M
+
+fun main() {
+    val txt = "abracadabra"
+    val pat = "abra"
+    val m = pat.length
+    var bm = 1L // B^(m-1) mod M
+    repeat(m - 1) { bm = bm * B % M }
+    var hp = 0L
+    var hw = 0L
+    for (i in 0 until m) {
+        hp = (hp * B + pat[i].code) % M
+        hw = (hw * B + txt[i].code) % M
+    }
+    for (i in 0..txt.length - m) {
+        if (hp == hw) {
+            val window = txt.substring(i, i + m)
+            val verdict = if (window == pat) "found" else "collision"
+            println("pos $i $window: $verdict")
+        }
+        if (i + m < txt.length) {
+            val out = txt[i].code * bm % M
+            hw = (hw - out).mod(M)
+            hw = (hw * B + txt[i + m].code) % M
+        }
+    }
+}
+```
+
+```output
+pos 0 abra: found
+pos 1 brac: collision
+pos 7 abra: found
+```
+
+```notes
+2 = "A small M forces collisions."
+9 = "Weight of the outgoing character, computed once."
+19 = "Equal hashes only raise a suspicion: the text is checked before it counts."
+24 = "`%` keeps the sign, so `mod` brings the result back to 0 to M − 1."
 ```
 
 ## armadilha.java
@@ -1109,6 +1230,63 @@ by content: 347 of 348 (99.7%)
 40 = "`Math.random` takes no seed, so a small generator gives the same text on every run."
 ```
 
+```kotlin name=chunks.kt
+import java.util.Locale
+import java.util.Random
+
+const val B = 256L
+const val M = 1_000_000_007L
+
+fun byContent(s: String, w: Int, bits: Int): List<String> {
+    val chunks = mutableListOf<String>()
+    var bw = 1L // B^(w-1) mod M
+    repeat(w - 1) { bw = bw * B % M }
+    val mask = (1L shl bits) - 1
+    var h = 0L
+    var start = 0
+    for (i in s.indices) {
+        if (i >= w) h = (h - s[i - w].code * bw % M).mod(M)
+        h = (h * B + s[i].code) % M
+        if (i + 1 - start >= w && (h and mask) == 0L) {
+            chunks.add(s.substring(start, i + 1))
+            start = i + 1
+        }
+    }
+    if (start < s.length) chunks.add(s.substring(start))
+    return chunks
+}
+
+fun reuse(v1: List<String>, v2: List<String>): String {
+    val before = v1.toHashSet()
+    val r = v2.count { it in before }
+    val pct = "%.1f".format(Locale.US, 100.0 * r / v2.size)
+    return "$r of ${v2.size} ($pct%)"
+}
+
+fun main() {
+    val words = listOf("order", "customer",
+        "payment", "status", "amount", "delivery", "note",
+        "voucher", "transfer", "card")
+    val rng = Random(9)
+    val doc = StringBuilder()
+    repeat(4_000) { doc.append(words[rng.nextInt(words.size)]).append(' ') }
+    val v1 = doc.toString()
+    val v2 = "THE NEW HEADER " + v1
+    println("fixed 64:   " + reuse(v1.chunked(64), v2.chunked(64)))
+    println("by content: " + reuse(byContent(v1, 16, 6), byContent(v2, 16, 6)))
+}
+```
+
+```output
+fixed 64:   0 of 458 (0.0%)
+by content: 357 of 358 (99.7%)
+```
+
+```notes
+17 = "A full window since the last cut and 6 zero bits (1 in 64): cut."
+37 = "`java.util.Random` with a fixed seed gives the same text on every run."
+```
+
 ```panel
 kind = "bars"
 title = "Chunks reused in version 2"
@@ -1351,6 +1529,44 @@ console.log(repeated10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"));
 ```notes
 11 = "Pushes the oldest letter out; the mask cuts off what went past 20 bits."
 15 = "Seen before and not yet listed: that is the repeat."
+```
+
+```kotlin name=repeated10.kt
+fun repeated10(s: String): List<String> {
+    val k = 10
+    val mask = (1 shl (2 * k)) - 1
+    val seen = HashSet<Int>()
+    val alreadyInAnswer = HashSet<Int>()
+    val answer = mutableListOf<String>()
+    var window = 0
+    for ((i, letter) in s.withIndex()) {
+        val code = when (letter) {
+            'A' -> 0
+            'C' -> 1
+            'G' -> 2
+            else -> 3
+        }
+        window = ((window shl 2) or code) and mask
+        if (i >= k - 1 && !seen.add(window) && alreadyInAnswer.add(window)) {
+            answer.add(s.substring(i - k + 1, i + 1))
+        }
+    }
+    return answer
+}
+
+fun main() {
+    println(repeated10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
+}
+```
+
+```output
+[AAAAACCCCC, CCCCCAAAAA]
+```
+
+```notes
+8 = "`withIndex()` hands each character with its position."
+15 = "`shl` pushes the oldest letter out; `and` cuts what went past 20 bits."
+16 = "`add` returns false when it was already there: that is the repeat."
 ```
 
 ## incidente-backup.log

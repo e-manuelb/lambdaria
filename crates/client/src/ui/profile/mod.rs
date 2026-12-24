@@ -37,8 +37,9 @@ use crate::ui::toast::Toast;
 use appearance::Appearance;
 #[cfg(test)]
 pub use data::DELETE_ITEMS;
+use data::Data;
+pub use data::DeleteQuestion;
 pub use data::DeleteStep;
-use data::{Data, DeleteQuestion};
 use security::Security;
 use you::You;
 pub use you::{Path, path_state};

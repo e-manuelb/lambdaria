@@ -358,6 +358,7 @@ id 9999 | sem: 404 | dono: 404
 
 ```panel
 kind = "list"
+track = "java"
 title = "No Spring, em três passos"
 items = [
   "`Long.valueOf(jwt.getSubject())`: o cliente vem do token",
@@ -583,6 +584,7 @@ items = [
 
 ```panel
 kind = "table"
+track = "java"
 title = "Padrão do Boot 3 e o risco ao mudar"
 header = ["Propriedade", "Padrão", "Ao mudar"]
 rows = [

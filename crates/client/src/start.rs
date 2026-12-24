@@ -1,0 +1,199 @@
+//! How the page starts: what each answer of `GET /me` leads to, and when to
+//! ask again. The decisions are plain Rust, tested on the host; `app.rs`
+//! asks and shows.
+//!
+//! The browser's cookie, not the button pressed, decides who the server
+//! takes the player for. So nobody joins "as a guest" before the server said
+//! that this browser has no account (board row 949), or that it is banned.
+
+use crate::api::{ApiError, Me, MeAnswer, get_me};
+use crate::net::backoff_ms;
+use crate::ui::{Screen, screen_for};
+
+/// How long the start waits for the first answer before the entry screen
+/// shows anyway: a server that hangs is no reason for an empty page.
+pub const FIRST_ANSWER_MS: u32 = 8_000;
+
+/// What an answer of `GET /me` leads to.
+// Book ch. 6 (enums): the decision is a value, so a test can read it and
+// only `app.rs` carries it out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// This screen shows. It may be the one already there.
+    Show(Screen),
+    /// Into the game as this account.
+    Join(Me),
+    /// Into the game as a guest, as the player asked.
+    Guest,
+}
+
+/// The step after `answer`, with `now` on the page. `wants_guest`: the
+/// player already pressed "Play as a guest" and waits for this answer.
+pub fn next_step(answer: &Result<MeAnswer, ApiError>, now: &Screen, wants_guest: bool) -> Step {
+    match (answer, screen_for(answer)) {
+        // No answer changes nothing, except that the page stops waiting for
+        // the first one.
+        (Err(_), entry) => Step::Show(match now {
+            Screen::Loading => entry,
+            other => other.clone(),
+        }),
+        (Ok(MeAnswer::SignedIn(me)), Screen::Plaza) => Step::Join(me.clone()),
+        // A guest for sure: nobody is signed in.
+        (Ok(_), Screen::Entry) if wants_guest => Step::Guest,
+        // A banned account visits as a guest, asked on the ban screen: from
+        // anywhere else, the player reads of the ban first.
+        (Ok(_), Screen::Ban) if wants_guest && *now == Screen::Ban => Step::Guest,
+        (Ok(_), screen) => Step::Show(screen),
+    }
+}
+
+/// What a player who waits is told, if anything: `waiting` for the answer
+/// to "Play as a guest", and `silent` when the last request failed.
+pub fn waiting_key(waiting: bool, silent: bool) -> Option<&'static str> {
+    match (waiting, silent) {
+        (true, true) => Some("entry-no-answer"),
+        (true, false) => Some("status-connecting"),
+        (false, _) => None,
+    }
+}
+
+/// Asks `GET /me` until the server answers, waiting longer after each
+/// failure. `still` says whether anybody still waits for the answer, and
+/// `failed` hears each failure.
+// Book ch. 13 (closures as arguments): the callers differ only in these two.
+pub async fn ask_me(
+    base: &str,
+    still: impl Fn() -> bool,
+    failed: impl Fn(ApiError),
+) -> Option<MeAnswer> {
+    let mut attempt = 0;
+    loop {
+        let answer = get_me(base).await;
+        if !still() {
+            return None;
+        }
+        match answer {
+            Ok(answer) => return Some(answer),
+            Err(error) => failed(error),
+        }
+        sleep_ms(backoff_ms(attempt)).await;
+        if !still() {
+            return None;
+        }
+        attempt += 1;
+    }
+}
+
+/// Waits `ms` milliseconds without stopping the page.
+pub async fn sleep_ms(ms: u32) {
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::js_sys::Promise;
+
+    // Book ch. 17 (async): a JavaScript `Promise` that the browser's timer
+    // resolves, awaited as a Rust future.
+    let promise = Promise::new(&mut |done, _| {
+        if let Some(window) = web_sys::window() {
+            let ms = i32::try_from(ms).unwrap_or(i32::MAX);
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, ms);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sanction::tests::ban;
+
+    fn me(needs_profile: bool, banned: bool) -> Me {
+        Me {
+            login: "lia-dev".to_string(),
+            name: None,
+            lang: None,
+            track: None,
+            needs_profile,
+            ban: banned.then(|| ban(90)),
+            mute: None,
+        }
+    }
+
+    const SIGNED_OUT: Result<MeAnswer, ApiError> = Ok(MeAnswer::SignedOut {
+        login_available: true,
+    });
+
+    /// Board row 949: a player with a cookie, whose first `/me` failed, was
+    /// shown the entry screen and joined as the account while the page took
+    /// them for a guest.
+    #[test]
+    fn nobody_joins_as_a_guest_before_the_server_answers() {
+        for wants_guest in [false, true] {
+            for error in [ApiError::Network, ApiError::Status(500)] {
+                let failed = Err(error);
+                // The entry screen shows, but the game does not start.
+                assert_eq!(
+                    next_step(&failed, &Screen::Loading, wants_guest),
+                    Step::Show(Screen::Entry)
+                );
+                for now in [Screen::Entry, Screen::Ban] {
+                    let step = next_step(&failed, &now, wants_guest);
+                    assert_eq!(step, Step::Show(now));
+                }
+            }
+            // The cookie is an account's: it joins as the account, also
+            // after "Play as a guest".
+            let account = Ok(MeAnswer::SignedIn(me(false, false)));
+            assert_eq!(
+                next_step(&account, &Screen::Entry, wants_guest),
+                Step::Join(me(false, false))
+            );
+        }
+        // Only the server's word makes a guest.
+        assert_eq!(next_step(&SIGNED_OUT, &Screen::Entry, true), Step::Guest);
+        assert_eq!(
+            next_step(&SIGNED_OUT, &Screen::Loading, false),
+            Step::Show(Screen::Entry)
+        );
+    }
+
+    #[test]
+    fn a_player_who_waits_is_told_so() {
+        assert_eq!(waiting_key(true, false), Some("status-connecting"));
+        assert_eq!(waiting_key(true, true), Some("entry-no-answer"));
+        for silent in [false, true] {
+            assert_eq!(waiting_key(false, silent), None);
+        }
+    }
+
+    #[test]
+    fn a_ban_goes_before_the_first_login() {
+        for needs_profile in [false, true] {
+            let banned = Ok(MeAnswer::SignedIn(me(needs_profile, true)));
+            assert_eq!(
+                next_step(&banned, &Screen::Loading, false),
+                Step::Show(Screen::Ban)
+            );
+            assert_eq!(next_step(&banned, &Screen::Ban, true), Step::Guest);
+            // Pressed on the entry screen, before anybody knew of the ban:
+            // the player reads of it first.
+            assert_eq!(
+                next_step(&banned, &Screen::Entry, true),
+                Step::Show(Screen::Ban)
+            );
+        }
+        // The ban over, the game starts where it would have.
+        let over = Ok(MeAnswer::SignedIn(me(true, false)));
+        assert_eq!(
+            next_step(&over, &Screen::Ban, false),
+            Step::Show(Screen::FirstLogin(me(true, false)))
+        );
+        let over = Ok(MeAnswer::SignedIn(me(false, false)));
+        assert_eq!(
+            next_step(&over, &Screen::Ban, false),
+            Step::Join(me(false, false))
+        );
+        assert_eq!(
+            next_step(&SIGNED_OUT, &Screen::Ban, false),
+            Step::Show(Screen::Entry)
+        );
+    }
+}
