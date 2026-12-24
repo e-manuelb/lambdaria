@@ -54,7 +54,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "incident-coupon.log"
+name = "incident-blocklist.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"
@@ -78,7 +78,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "incident-ranking.log"
+name = "incident-queue.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-1"
@@ -102,7 +102,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "incident-settings.log"
+name = "incident-scores.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-1"

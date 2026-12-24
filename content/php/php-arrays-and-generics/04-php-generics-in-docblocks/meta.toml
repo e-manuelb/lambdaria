@@ -12,7 +12,7 @@ beard = true
 
 [[chapters]]
 index = 1
-prerequisites = ["php-type-system"]
+prerequisites = ["php-type-system", "php-iterators-and-generators"]
 
 [[chapters.files]]
 name = "ideia.md"
