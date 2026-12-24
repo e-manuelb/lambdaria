@@ -172,6 +172,132 @@ GET    A  200 ana
 55 = "Nothing to delete: ch. 3 solves that."
 ```
 
+```go name=session_instances.go
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+	"strings"
+)
+
+type Inst struct {
+	name string
+	mem  map[string]string
+}
+
+type Strategy interface {
+	login(i Inst, user string) string
+	whoIs(i Inst, cred string) (string, bool)
+	logout(i Inst, cred string)
+}
+
+// in memory: only the login's replica knows it
+type InMemory struct{}
+
+func (InMemory) login(i Inst, u string) string {
+	i.mem["SESSION=s1"] = u
+	return "SESSION=s1"
+}
+func (InMemory) whoIs(i Inst, c string) (string, bool) {
+	u, ok := i.mem[c]
+	return u, ok
+}
+func (InMemory) logout(i Inst, c string) {
+	delete(i.mem, c)
+}
+
+// one store for all replicas, like Redis
+type Shared struct{ redis map[string]string }
+
+func (s Shared) login(i Inst, u string) string {
+	s.redis["SESSION=r1"] = u
+	return "SESSION=r1"
+}
+func (s Shared) whoIs(i Inst, c string) (string, bool) {
+	u, ok := s.redis[c]
+	return u, ok
+}
+func (s Shared) logout(i Inst, c string) {
+	delete(s.redis, c)
+}
+
+// token: nobody stores anything, everyone has the key
+type SignedToken struct{}
+
+func seal(u string) string {
+	h := fnv.New32a()
+	h.Write([]byte(u + "key"))
+	return fmt.Sprintf("%x", h.Sum32())
+}
+func (SignedToken) login(i Inst, u string) string {
+	return u + "." + seal(u)
+}
+func (SignedToken) whoIs(i Inst, c string) (string, bool) {
+	u, s, _ := strings.Cut(c, ".")
+	return u, s == seal(u)
+}
+func (SignedToken) logout(Inst, string) {}
+
+func run(title string, s Strategy) {
+	pool := []Inst{
+		{"A", map[string]string{}},
+		{"B", map[string]string{}},
+		{"C", map[string]string{}},
+	}
+	order := "ABCBA" // the load balancer
+	fmt.Println("==", title)
+	c := s.login(pool[0], "ana")
+	fmt.Println("login  A ", c)
+	for k := 1; k < 5; k++ {
+		i := pool[order[k]-'A']
+		if k == 3 {
+			s.logout(i, c)
+			fmt.Println("logout", i.name)
+			continue
+		}
+		r := "401"
+		if u, ok := s.whoIs(i, c); ok {
+			r = "200 " + u
+		}
+		fmt.Println("GET   ", i.name, "", r)
+	}
+}
+
+func main() {
+	run("memory", InMemory{})
+	run("Redis", Shared{map[string]string{}})
+	run("token", SignedToken{})
+}
+```
+
+```output
+== memory
+login  A  SESSION=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  SESSION=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.5c52352c
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+21 = "A map in this process is the usual start: it lives in the replica's memory. Restart the replica and the session vanishes with it."
+54 = "An FNV hash in place of a signature just to keep it short; ch. 2 signs for real."
+65 = "Nothing to delete: ch. 3 solves that."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -283,6 +409,69 @@ became admin: false
 30 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
 31 = "Compares in constant time: it doesn't leak how many bytes matched."
 51 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
+```
+
+```go name=jwt.go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"strings"
+)
+
+var key = []byte( // 256 bits
+	"example-secret-with-32-bytes-ok!")
+
+var b64 = base64.RawURLEncoding
+
+func enc(json string) string {
+	return b64.EncodeToString([]byte(json))
+}
+
+func sign(data string) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(data))
+	return b64.EncodeToString(mac.Sum(nil))
+}
+
+func verify(jwt string) bool {
+	i := strings.LastIndexByte(jwt, '.')
+	expected := sign(jwt[:i])
+	return hmac.Equal(
+		[]byte(expected),
+		[]byte(jwt[i+1:]))
+}
+
+func main() {
+	h := enc(`{"alg":"HS256"}`)
+	p := enc(`{"sub":"ana","role":"customer"}`)
+	jwt := h + "." + p + "." + sign(h+"."+p)
+	for _, part := range strings.Split(jwt, ".") {
+		fmt.Println(part)
+	}
+	fmt.Println("original:", verify(jwt))
+
+	admin := enc(`{"sub":"ana","role":"admin"}`)
+	forged := strings.Replace(jwt, p, admin, 1)
+	fmt.Println("became admin:", verify(forged))
+}
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJyb2xlIjoiY3VzdG9tZXIifQ
+WcJA6ukJkpf1UfLujSktCVdP-KLzIXw4l3k4VLUw4xA
+original: true
+became admin: false
+```
+
+```notes
+26 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
+29 = "Compares in constant time: it doesn't leak how many bytes matched."
+44 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
 ```
 
 ## armadilha.java
@@ -401,6 +590,74 @@ denied: session revoked
 ```notes
 20 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
 40 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
+```
+
+```go name=refresh_rotation.go
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+)
+
+type Reg struct {
+	family string
+	used   bool
+}
+
+var db = map[string]Reg{}
+var revoked = map[string]bool{}
+
+func hashOf(s string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s)))
+}
+
+func issue(fam string) string {
+	b := make([]byte, 32) // 256 random bits
+	rand.Read(b)
+	refresh := hex.EncodeToString(b)
+	db[hashOf(refresh)] = Reg{fam, false}
+	return refresh
+}
+
+func renew(refresh string) string {
+	hash := hashOf(refresh)
+	r := db[hash]
+	if revoked[r.family] {
+		fmt.Println("denied: session revoked")
+		return ""
+	}
+	if r.used {
+		revoked[r.family] = true
+		fmt.Println("reuse: family revoked")
+		return ""
+	}
+	db[hash] = Reg{r.family, true}
+	fmt.Println("renewed: new refresh")
+	return issue(r.family)
+}
+
+func main() {
+	r1 := issue("family-1")
+	fmt.Println("login: issues r1")
+	r2 := renew(r1) // the user
+	renew(r1)       // attacker, with the copy
+	renew(r2)       // the user, again
+}
+```
+
+```output
+login: issues r1
+renewed: new refresh
+reuse: family revoked
+denied: session revoked
+```
+
+```notes
+26 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
+42 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
 ```
 
 # Cookie, header and the browser

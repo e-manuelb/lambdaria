@@ -99,6 +99,57 @@ cursor id < 9: [8, 7, 6, 5]
 23 = "As novas empurram tudo duas posições."
 ```
 
+```go name=paginas.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// ids crescem com o tempo: mais novas primeiro
+var tabela []int
+
+func porOffset(pular int) []int {
+	resto := tabela[min(pular, len(tabela)):]
+	return slices.Clone(resto[:min(4, len(resto))])
+}
+
+func porCursor(ultimo int) []int {
+	var pagina []int
+	for _, id := range tabela {
+		if id < ultimo && len(pagina) < 4 {
+			pagina = append(pagina, id)
+		}
+	}
+	return pagina
+}
+
+func main() {
+	for id := 12; id >= 1; id-- {
+		tabela = append(tabela, id)
+	}
+	p1 := porOffset(0)
+	fmt.Println("página 1:      ", p1)
+	tabela = slices.Insert(tabela, 0, 14, 13) // 2 novas
+	fmt.Println("offset 4:      ",
+		porOffset(4), " repete 10 e 9")
+	ultimo := p1[len(p1)-1]
+	fmt.Println("cursor id <", ultimo, porCursor(ultimo))
+}
+```
+
+```output
+página 1:       [12 11 10 9]
+offset 4:       [10 9 8 7]  repete 10 e 9
+cursor id < 9 [8 7 6 5]
+```
+
+```notes
+12 = "Apagar também desloca: sem 12 e 11 depois da página 1, o offset 4 pularia 8 e 7."
+32 = "As novas empurram tudo duas posições."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -195,6 +246,72 @@ A cobrança 999 não existe.
 19 = "Extensão permitida pela RFC. No Spring Boot sai no nível de cima do JSON."
 ```
 
+```go name=cobranca_nao_encontrada.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+type problema struct {
+	Type       string `json:"type"`
+	Title      string `json:"title"`
+	Status     int    `json:"status"`
+	Detail     string `json:"detail"`
+	CobrancaID int    `json:"cobrancaId"`
+}
+
+func naoEncontrada(id int) problema {
+	return problema{
+		Type: "https://api.loja.com.br" +
+			"/problemas/cobranca-nao-encontrada",
+		Title:  "Cobrança não encontrada",
+		Status: http.StatusNotFound,
+		Detail: fmt.Sprintf(
+			"A cobrança %d não existe.", id),
+		CobrancaID: id,
+	}
+}
+
+func escrever(w http.ResponseWriter, p problema) {
+	h := w.Header()
+	h.Set("Content-Type", "application/problem+json")
+	w.WriteHeader(p.Status)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(p); err != nil {
+		fmt.Println(err)
+	}
+}
+
+func main() {
+	w := httptest.NewRecorder()
+	escrever(w, naoEncontrada(999))
+	fmt.Println(w.Code, w.Header().Get("Content-Type"))
+	fmt.Print(w.Body)
+}
+```
+
+```output
+404 application/problem+json
+{
+  "type": "https://api.loja.com.br/problemas/cobranca-nao-encontrada",
+  "title": "Cobrança não encontrada",
+  "status": 404,
+  "detail": "A cobrança 999 não existe.",
+  "cobrancaId": 999
+}
+```
+
+```notes
+21 = "Estável e documentado: o cliente decide por ele, nunca pelo detail."
+15 = "Uma extensão que a RFC permite: mais um campo no topo do JSON."
+33 = "Cabeçalhos vêm antes de WriteHeader, que os envia; o que mudar depois é ignorado."
+```
+
 ```panel
 kind = "table"
 title = "Respostas reais da aplicação"
@@ -284,6 +401,51 @@ not one of the values accepted for Enum class: [PAGA, PENDENTE]
 ```notes
 12 = "Um new ObjectMapper() puro falharia já no campo novo."
 22 = "Para o backend era só um valor a mais."
+```
+
+```go name=enum_novo.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Status string
+
+func (s *Status) UnmarshalText(b []byte) error {
+	switch v := Status(b); v {
+	case "PENDENTE", "PAGA":
+		*s = v
+		return nil
+	}
+	return fmt.Errorf("status desconhecido %q", b)
+}
+
+type cobranca struct {
+	ID     int    `json:"id"`
+	Status Status `json:"status"`
+}
+
+func main() {
+	var c cobranca
+	corpo := `{"id":1,"status":"PAGA","campoNovo":"x"}`
+	err := json.Unmarshal([]byte(corpo), &c)
+	fmt.Println(c, err)
+	corpo = `{"id":1,"status":"ESTORNADA"}`
+	fmt.Println(json.Unmarshal([]byte(corpo), &c))
+}
+```
+
+```output
+{1 PAGA} <nil>
+status desconhecido "ESTORNADA"
+```
+
+```notes
+10 = "Um tipo string puro aceitaria ESTORNADA calado: este método torna o leitor estrito."
+26 = "Campo desconhecido é ignorado, a não ser que o decoder chame DisallowUnknownFields."
+30 = "Para o backend era só mais um valor."
 ```
 
 ## incidente-estornada.log
@@ -464,6 +626,77 @@ cobrança 5
 17 = "No Spring Data, o findFirst4 do nome do método dá o limite da janela."
 26 = "Coluna de ordenação nula quebra a comparação de linha."
 29 = "O Spring acrescenta a chave primária ao fim da ordenação: o desempate do cap. 1."
+```
+
+```go name=janela.go
+package main
+
+import (
+	"fmt"
+	"iter"
+	"math"
+)
+
+type cobranca struct {
+	id     int
+	status string
+}
+
+var tabela = []cobranca{
+	{10, "PAID"}, {9, "PAID"}, {8, "PAID"},
+	{7, "PAID"}, {6, "PAID"}, {5, "PAID"},
+}
+
+// repositório de mentira: keyset pelo id
+func paginaApos(status string,
+	antes int) (pagina []cobranca, mais bool) {
+	for _, c := range tabela {
+		if c.status == status && c.id < antes {
+			pagina = append(pagina, c)
+		}
+		if len(pagina) == 4 {
+			return pagina, true
+		}
+	}
+	return pagina, false
+}
+
+func percorrer(status string) iter.Seq[cobranca] {
+	return func(yield func(cobranca) bool) {
+		antes, mais := math.MaxInt, true
+		for mais {
+			var pagina []cobranca
+			pagina, mais = paginaApos(status, antes)
+			for _, c := range pagina {
+				if !yield(c) {
+					return
+				}
+				antes = c.id
+			}
+		}
+	}
+}
+
+func main() {
+	for c := range percorrer("PAID") {
+		fmt.Println("cobrança", c.id)
+	}
+}
+```
+
+```output
+cobrança 10
+cobrança 9
+cobrança 8
+cobrança 7
+cobrança 6
+cobrança 5
+```
+
+```notes
+26 = "O limite de 4 é o tamanho da página: em SQL seria LIMIT 4."
+43 = "O cursor é o último id visto. Uma coluna de ordenação nula quebraria a comparação."
+23 = "Com outra coluna de ordenação, o id vai no fim: o desempate do cap. 1."
 ```
 
 ```panel
