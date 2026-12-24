@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java FilaELog.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fila_e_log.go"
+command = "go run fila_e_log.go"
+
 [[chapters.files]]
 name = "incidente-antifraude.log"
 role = "incident"
@@ -44,6 +49,11 @@ name = "Topico.java"
 role = "example"
 lang = "java"
 command = "java Topico.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "topico.go"
+command = "go run topico.go"
 
 [[chapters.files]]
 name = "incidente-pdf.log"
@@ -65,6 +75,11 @@ role = "example"
 lang = "java"
 command = "java Particoes.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "particoes.go"
+command = "go run particoes.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -84,6 +99,11 @@ name = "Lote.java"
 role = "example"
 lang = "java"
 command = "java Lote.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "lote.go"
+command = "go run lote.go"
 
 [[chapters.files]]
 name = "incidente-rebalance.log"

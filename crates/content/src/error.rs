@@ -60,6 +60,8 @@ pub enum ErrorKind {
     SummaryMissing { lang: Lang },
     /// An incident's summary in `lang` that has a line break.
     SummaryLineBreak { lang: Lang },
+    /// An incident's title in `lang` that has a line break.
+    TitleLineBreak { lang: Lang },
     /// An incident's summary in `lang` that is too long for its row.
     SummaryTooLong {
         lang: Lang,
@@ -361,6 +363,9 @@ impl fmt::Display for ErrorKind {
                     f,
                     "the summary in `{lang}` has a line break: it is one line"
                 )
+            }
+            ErrorKind::TitleLineBreak { lang } => {
+                write!(f, "the title in `{lang}` has a line break: it is one line")
             }
             ErrorKind::SummaryTooLong { lang, chars, limit } => write!(
                 f,

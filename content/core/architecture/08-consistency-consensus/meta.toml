@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java SessaoReplicas.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "sessao_replicas.go"
+command = "go run sessao_replicas.go"
+
 [[chapters.files]]
 name = "incidente-refresh.log"
 role = "incident"
@@ -47,11 +52,21 @@ role = "example"
 lang = "java"
 command = "java QuorumReplicas.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "quorum_replicas.go"
+command = "go run quorum_replicas.go"
+
 [[chapters.files]]
 name = "RelogioVetorial.java"
 role = "example"
 lang = "java"
 command = "java RelogioVetorial.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "relogio_vetorial.go"
+command = "go run relogio_vetorial.go"
 
 [[chapters]]
 index = 3
@@ -66,6 +81,11 @@ name = "Votacao.java"
 role = "example"
 lang = "java"
 command = "java Votacao.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "votacao.go"
+command = "go run votacao.go"
 
 [[chapters.files]]
 name = "incidente-zona.log"
@@ -98,6 +118,11 @@ name = "TokenDeCerca.java"
 role = "example"
 lang = "java"
 command = "java TokenDeCerca.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "token_de_cerca.go"
+command = "go run token_de_cerca.go"
 
 [[chapters]]
 index = 5

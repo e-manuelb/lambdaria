@@ -79,7 +79,7 @@ pub struct BakedIsland {
     pub relief: Relief,
     pub pole: (i32, i32),
     pub spots: &'static [(i32, i32)],
-    pub shape: &'static [u16],
+    pub shape: &'static [i16],
 }
 
 /// One link: from island `from` to island `to` (indexes into the baked
@@ -124,24 +124,43 @@ impl Zone {
 /// every other turn of a polygon whose edges are all horizontal or
 /// vertical. Filling it by the even-odd rule only needs its vertical
 /// edges: each one flips every pixel to its right on the rows it spans.
-pub fn fill_shape(shape: &[u16], w: usize, h: usize) -> Vec<bool> {
+///
+/// A ring's first corner is where it is on the grid; each next one is its
+/// distance from the corner before. A coast moves a pixel or two at a time,
+/// so the same small numbers repeat, which is what compression looks for:
+/// written as positions, the shapes added about 7 KB to the download.
+pub fn fill_shape(shape: &[i16], w: usize, h: usize) -> Vec<bool> {
     let mut mask = vec![false; w * h];
-    let mut i = 0;
-    while i < shape.len() {
-        let n = usize::from(shape[i]);
-        let ring = &shape[i + 1..i + 1 + 2 * n];
-        i += 1 + 2 * n;
-        for j in 0..n {
-            let x = usize::from(ring[2 * j]);
-            let y0 = usize::from(ring[2 * ((j + n - 1) % n) + 1]);
-            let y1 = usize::from(ring[2 * j + 1]);
-            for y in y0.min(y1)..y0.max(y1).min(h) {
-                // Book ch. 8 (slices): a row of the mask is a slice; `iter_mut`
-                // lends each cell to flip.
-                for cell in mask[y * w + x..(y + 1) * w].iter_mut() {
+    let mut rest = shape;
+    // Book ch. 19 (patterns): a slice pattern takes the count off the front
+    // and leaves the rest; on an empty slice it does not match, and the loop
+    // ends.
+    while let [n, tail @ ..] = rest {
+        let (steps, next) = tail.split_at(2 * *n as usize);
+        rest = next;
+        let (mut x, mut y) = (0, 0);
+        let ring: Vec<(usize, usize)> = steps
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[dx, dy]| {
+                x += dx;
+                y += dy;
+                (x as usize, y as usize)
+            })
+            .collect();
+        // Each vertical edge comes from the corner before; the first
+        // corner's comes from the last one, which closes the ring.
+        let mut before = ring.last().map_or(0, |corner| corner.1);
+        for (x, y) in ring {
+            for row in before.min(y)..before.max(y).min(h) {
+                // Book ch. 4 (slices): a row of the mask is a slice;
+                // `iter_mut` lends each cell to flip.
+                for cell in mask[row * w + x..(row + 1) * w].iter_mut() {
                     *cell = !*cell;
                 }
             }
+            before = y;
         }
     }
     mask
@@ -665,7 +684,7 @@ impl Geometry {
             islands.push(IslandGeo::new(&mask));
         }
         // A layer of one value per track (or zone) from its shapes.
-        let layer = |shapes: &[&[u16]]| {
+        let layer = |shapes: &[&[i16]]| {
             let mut out = vec![-1i8; N];
             for (g, shape) in shapes.iter().enumerate() {
                 for (cell, on) in out.iter_mut().zip(fill_shape(shape, w, h)) {

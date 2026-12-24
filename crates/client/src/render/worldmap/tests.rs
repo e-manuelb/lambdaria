@@ -82,11 +82,13 @@ fn layout_is_deterministic() {
         banners(&view, 2, &n, &measure),
         banners(&view, 2, &n, &measure)
     );
-    // A fill of a baked shape round-trips its rule: a 2 × 1 box.
-    let box_shape: &[u16] = &[2, 1, 1, 3, 2];
-    let mask = fill_shape(box_shape, 4, 3);
+    // A fill of a baked shape round-trips its rule: a 2 × 1 box from (1, 1)
+    // to (3, 2), and a second ring, which starts again from the grid's
+    // corner: one pixel at (0, 0).
+    let boxes: &[i16] = &[2, 1, 1, 2, 1, 2, 0, 0, 1, 1];
+    let mask = fill_shape(boxes, 4, 3);
     let on: Vec<usize> = (0..12).filter(|i| mask[*i]).collect();
-    assert_eq!(on, vec![5, 6]);
+    assert_eq!(on, vec![0, 5, 6]);
 }
 
 #[test]

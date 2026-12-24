@@ -1,0 +1,46 @@
+//! Build script: turns the Fluent files in `locales/` into the texts that go
+//! inside the `.wasm`. Fluent's own parser reads them here, on the computer
+//! that compiles, so neither the parser nor the comments are downloaded by
+//! the players.
+//!
+//! Each message becomes one line, `key=text`, in the order of the keys. What
+//! changes inside a text stays in braces:
+//!
+//! - `{$name}`: an argument;
+//! - `{other-key}`: another message;
+//! - `{$count|0=none|one=one new|*=many new}`: a choice, one `|case=text`
+//!   for each case; `*` is the default, always the last. A case is a number
+//!   (`0`), a word (`today`) or `one`, the singular; a number given as
+//!   `Arg::Text` is a word.
+//!
+//! `src/i18n.rs` fills them in. It covers the part of Fluent the game uses;
+//! anything else in a `.ftl` file stops the build here, saying which message
+//! has it, instead of showing wrong on the screen.
+
+use std::path::Path;
+use std::{env, fs};
+
+// The reading itself, in a file of its own because the tests use it too.
+mod build_texts;
+
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build_texts.rs");
+    println!("cargo:rerun-if-changed=locales");
+    // Two checkouts that share one `target` folder share this script's output
+    // as well, and going from one to the other changes no date in `locales`.
+    // `touch src/main.rs` compiles the crate again there; this line makes it
+    // read the texts again too.
+    println!("cargo:rerun-if-changed=src/main.rs");
+    // Cargo gives a build script a folder for what it writes.
+    let out = env::var("OUT_DIR").expect("Cargo sets OUT_DIR");
+    for lang in ["pt", "en"] {
+        let path = format!("locales/{lang}/main.ftl");
+        let source = fs::read_to_string(&path).expect("the locale file is there");
+        // Book ch. 9 (`panic!` or `Result`): a build script has nobody to
+        // hand an error to, so a wrong file stops the build with its reason.
+        let texts =
+            build_texts::messages(&source).unwrap_or_else(|reason| panic!("{path}: {reason}"));
+        fs::write(Path::new(&out).join(format!("{lang}.txt")), texts).expect("OUT_DIR is ours");
+    }
+}
