@@ -155,10 +155,10 @@ a tela mostra 5 e lê 3906 KB
 ```python name=avaliacoes.py
 KB = 1024
 MB = KB * KB
-PER_REVIEW = 200  # bytes (premissa)
+POR_AVALIACAO = 200  # bytes (premissa)
 BASE = 500        # produto sem avaliações
 
-def report(n: int, doc: int,
+def relatar(n: int, doc: int,
            embutido: int, separado: int) -> None:
     print(f"{n} avaliações:")
     print(f"  documento: {doc // KB} KB")
@@ -168,14 +168,14 @@ def report(n: int, doc: int,
 doc = BASE
 embutido = separado = 0
 for n in range(1, 20_001):
-    doc += PER_REVIEW
+    doc += POR_AVALIACAO
     embutido += doc          # regrava tudo
-    separado += PER_REVIEW   # 1 doc novo
+    separado += POR_AVALIACAO   # 1 doc novo
     if n in (1_000, 20_000):
-        report(n, doc, embutido, separado)
+        relatar(n, doc, embutido, separado)
 
 teto = 16 * MB  # 16 MiB por documento
-print(f"teto: {(teto - BASE) // PER_REVIEW} avaliações")
+print(f"teto: {(teto - BASE) // POR_AVALIACAO} avaliações")
 print(f"a tela mostra 5 e lê {doc // KB} KB")
 ```
 
@@ -310,9 +310,9 @@ class Pedido:
     total: int  # centavos
 
     def com(
-        self, item: str, value: int
+        self, item: str, valor: int
     ) -> "Pedido":
-        return Pedido((*self.itens, item), self.total + value)
+        return Pedido((*self.itens, item), self.total + valor)
 
 def novo() -> Pedido:
     return Pedido(("CAF-500 x2", "FLT-103", "CAN-01"), 11730)
@@ -320,9 +320,9 @@ def novo() -> Pedido:
 banco = novo()  # documento 981
 
 # updateOne: $push + $inc
-def push_inc(item: str, value: int) -> None:
+def push_inc(item: str, valor: int) -> None:
     global banco
-    banco = banco.com(item, value)
+    banco = banco.com(item, valor)
 
 def mostra(como: str) -> None:
     reais, centavos = divmod(banco.total, 100)
@@ -466,7 +466,7 @@ def cenario(majority: bool) -> None:
     print(f"1. OK ao cliente: {[a, b, c]}")
     # 2. A cai antes de replicar mais
     # 3. eleição entre B e C
-    eleito = max(b, c, key=lambda node: len(node.oplog))
+    eleito = max(b, c, key=lambda no: len(no.oplog))
     print(f"3. eleito: {eleito}")
     # 4. pedido 991 entra no novo primário
     eleito.oplog.append(991)
@@ -615,8 +615,8 @@ def ler(n: int) -> None:
         particao[job_id] = TOMBSTONE   # DELETE
     particao[n] = "job"
     mortos = 0
-    for _, value in sorted(particao.items()):
-        if value is not TOMBSTONE:
+    for _, valor in sorted(particao.items()):
+        if valor is not TOMBSTONE:
             break
         mortos += 1
         if mortos > 100_000:

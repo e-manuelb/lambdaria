@@ -160,7 +160,7 @@ alembic_version: c3a8
 ```notes
 3 = "The order comes from `down_revision`, not the file name."
 10 = "With two heads, `upgrade head` refuses."
-19 = "Alembic keeps only the id, no checksum: an edited revision does not run again."
+19 = "Alembic keeps only the current revision id, no checksum."
 ```
 
 ## incidente-typo.log

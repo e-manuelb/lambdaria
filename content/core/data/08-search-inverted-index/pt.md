@@ -138,27 +138,27 @@ STOP = {"de", "da", "do", "e", "em", "para", "com", "o", "a"}
 indice: defaultdict[str, list[int]] = defaultdict(list)
 
 # só minúsculas (cap. 2)
-def analisar(text: str) -> list[str]:
-    words = re.findall(r"[^\W_]+", text.lower())
-    return [w for w in words if w not in STOP]
+def analisar(texto: str) -> list[str]:
+    palavras = re.findall(r"[^\W_]+", texto.lower())
+    return [w for w in palavras if w not in STOP]
 
-def indexar(doc_id: int, text: str) -> None:
-    for term in set(analisar(text)):
-        indice[term].append(doc_id)
+def indexar(doc_id: int, texto: str) -> None:
+    for termo in set(analisar(texto)):
+        indice[termo].append(doc_id)
 
 def cruzar(a: list[int], b: list[int]) -> list[int]:
-    out: list[int] = []
+    saida: list[int] = []
     i = j = 0
     while i < len(a) and j < len(b):
         if a[i] == b[j]:
-            out.append(a[i])
+            saida.append(a[i])
             i += 1
             j += 1
         elif a[i] < b[j]:
             i += 1
         else:
             j += 1
-    return out
+    return saida
 
 docs = [
     "Café torrado em grãos 1kg",
@@ -170,8 +170,8 @@ docs = [
     "Café café café: kit degustação"
     " com três cafés especiais",
 ]
-for doc_id, text in enumerate(docs, start=1):
-    indexar(doc_id, text)
+for doc_id, texto in enumerate(docs, start=1):
+    indexar(doc_id, texto)
 cafe = indice["café"]
 coado = indice["coado"]
 print("café →", cafe)
@@ -290,21 +290,21 @@ import unicodedata
 
 STOP = {"de", "para"}
 
-def analisar(text: str) -> list[str]:
-    nfd = unicodedata.normalize("NFD", text)
-    plain = "".join(
+def analisar(texto: str) -> list[str]:
+    nfd = unicodedata.normalize("NFD", texto)
+    simples = "".join(
         c for c in nfd if not unicodedata.combining(c)
     )
-    words = re.findall(r"[^\W_]+", plain.lower())
-    return [w for w in words if w not in STOP]
+    palavras = re.findall(r"[^\W_]+", simples.lower())
+    return [w for w in palavras if w not in STOP]
 
 q = analisar("Café")[0]
 print(f"Café → {q}")
-for text in ("Filtro de Papel para CAFÉ", "cafés", "cafeteira"):
-    terms = analisar(text)
-    found = q in terms
-    veredito = "casa" if found else "não casa"
-    print(f"{text} → {terms} {veredito}")
+for texto in ("Filtro de Papel para CAFÉ", "cafés", "cafeteira"):
+    termos = analisar(texto)
+    achou = q in termos
+    veredito = "casa" if achou else "não casa"
+    print(f"{texto} → {termos} {veredito}")
 ```
 
 ```output
@@ -425,13 +425,13 @@ import unicodedata
 STOP = {"de", "com"}
 
 # o MESMO analyzer indexa e consulta
-def analisar(text: str) -> list[str]:
-    nfd = unicodedata.normalize("NFD", text)
-    plain = "".join(
+def analisar(texto: str) -> list[str]:
+    nfd = unicodedata.normalize("NFD", texto)
+    simples = "".join(
         c for c in nfd if not unicodedata.combining(c)
     )
-    words = re.findall(r"[^\W_]+", plain.lower())
-    return [w for w in words if w not in STOP]
+    palavras = re.findall(r"[^\W_]+", simples.lower())
+    return [w for w in palavras if w not in STOP]
 
 docs = [
     "Café coado",
@@ -440,17 +440,17 @@ docs = [
 ]
 q = analisar("CAFÉ")[0]
 print(f'"CAFÉ" vira {q}')
-analyzed = [analisar(d) for d in docs]
+analisados = [analisar(d) for d in docs]
 total = len(docs)
-n = sum(q in terms for terms in analyzed)
-avg = sum(map(len, analyzed)) / total
+n = sum(q in termos for termos in analisados)
+media = sum(map(len, analisados)) / total
 k1, b = 1.2, 0.75
 idf = math.log(1 + (total - n + 0.5) / (n + 0.5))
-for doc_id, terms in enumerate(analyzed, start=1):
-    f = terms.count(q)
-    norm = 1 - b + b * len(terms) / avg
-    score = idf * f / (f + k1 * norm)
-    print(f"doc {doc_id} tf={f} dl={len(terms)} bm25={score:.3f}")
+for doc_id, termos in enumerate(analisados, start=1):
+    f = termos.count(q)
+    norm = 1 - b + b * len(termos) / media
+    nota = idf * f / (f + k1 * norm)
+    print(f"doc {doc_id} tf={f} dl={len(termos)} bm25={nota:.3f}")
 ```
 
 ```output
