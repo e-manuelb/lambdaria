@@ -17,6 +17,8 @@ use lambdaria_shared::report::ReportDetails;
 use sqlx::{PgExecutor, PgPool};
 use tokio::sync::mpsc;
 
+use crate::db;
+
 /// Who a room member is, for muting and blocking: an account, the same on
 /// every device, or a guest, known only by this connection's player id.
 // Book ch. 6 (enums): a guest has no account id, so the two cases are two
@@ -95,7 +97,8 @@ pub(crate) enum Change {
 }
 
 /// Stores `change` from account `by` about account `of`. Doing it twice
-/// is the same as once.
+/// is the same as once. It has the time limit of [`db::limited`], as the
+/// connection's loop waits for it.
 pub(crate) async fn apply(
     pool: &PgPool,
     change: Change,
@@ -114,8 +117,15 @@ pub(crate) async fn apply(
         }
         Change::Unblock => "DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2",
     };
-    sqlx::query(sql).bind(by).bind(of).execute(pool).await?;
-    Ok(())
+    db::limited(pool, async |tx| {
+        sqlx::query(sql)
+            .bind(by)
+            .bind(of)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    })
+    .await
 }
 
 /// Whether a row of the account's own list is a mute or a block.
@@ -315,98 +325,102 @@ impl std::error::Error for ReportError {
 /// Stores a report with a copy of its context, in one transaction: the
 /// reported message and up to 20 messages before it from the same room,
 /// sent in the 30 minutes before it. Without a message, the room's 20
-/// latest messages of the last 30 minutes.
+/// latest messages of the last 30 minutes. It has the time limit of
+/// [`db::limited`].
 pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), ReportError> {
     // Book ch. 17 (async): every query below awaits the database; the
     // connection task waits here, never the room (ADR 010).
-    let mut tx = pool.begin().await?;
-    // Locks the reporter's account row until the commit, so two tabs of
-    // one account count and insert one after the other and cannot both
-    // pass the limit. `NO KEY`: storing a report also takes a key-share lock
-    // on the reported account, for its foreign key. A plain `FOR UPDATE`
-    // would hold that up, and two players who report each other at once
-    // would each wait for the other (a deadlock).
-    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
-        .bind(new.reporter)
-        .execute(&mut *tx)
-        .await?;
-    let (count, oldest_leaves_in): (i64, Option<f64>) = sqlx::query_as(
-        "SELECT count(*),
-                extract(epoch FROM min(created_at) + interval '1 hour' - now())::float8
-         FROM reports
-         WHERE reporter_id = $1 AND created_at > now() - interval '1 hour'",
-    )
-    .bind(new.reporter)
-    .fetch_one(&mut *tx)
-    .await?;
-    if count >= REPORTS_PER_HOUR {
-        // Rounded up, so a retry at that time goes through.
-        let secs = oldest_leaves_in.unwrap_or(0.0).max(0.0).ceil();
-        return Err(ReportError::OverLimit {
-            retry_after_secs: secs as u32,
-        });
-    }
-    if let Some(msg) = new.msg {
-        let found: Option<(i64,)> = sqlx::query_as(
-            "SELECT id FROM messages WHERE id = $1 AND account_id = $2 AND room = $3",
+    // `Err` leaves through `limited`, which rolls back: a refused report
+    // stores nothing either.
+    db::limited(pool, async |tx| {
+        // Locks the reporter's account row until the commit, so two tabs of
+        // one account count and insert one after the other and cannot both
+        // pass the limit. `NO KEY`: storing a report also takes a key-share lock
+        // on the reported account, for its foreign key. A plain `FOR UPDATE`
+        // would hold that up, and two players who report each other at once
+        // would each wait for the other (a deadlock).
+        sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(new.reporter)
+            .execute(&mut **tx)
+            .await?;
+        let (count, oldest_leaves_in): (i64, Option<f64>) = sqlx::query_as(
+            "SELECT count(*),
+                    extract(epoch FROM min(created_at) + interval '1 hour' - now())::float8
+             FROM reports
+             WHERE reporter_id = $1 AND created_at > now() - interval '1 hour'",
         )
-        .bind(msg.0)
+        .bind(new.reporter)
+        .fetch_one(&mut **tx)
+        .await?;
+        if count >= REPORTS_PER_HOUR {
+            // Rounded up, so a retry at that time goes through.
+            let secs = oldest_leaves_in.unwrap_or(0.0).max(0.0).ceil();
+            return Err(ReportError::OverLimit {
+                retry_after_secs: secs as u32,
+            });
+        }
+        if let Some(msg) = new.msg {
+            let found: Option<(i64,)> = sqlx::query_as(
+                "SELECT id FROM messages WHERE id = $1 AND account_id = $2 AND room = $3",
+            )
+            .bind(msg.0)
+            .bind(new.reported)
+            .bind(new.room)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if found.is_none() {
+                return Err(ReportError::ForeignMessage);
+            }
+        }
+        let (id,): (i64,) = sqlx::query_as(
+            "INSERT INTO reports (reporter_id, reported_id, room, message_id, category, details)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id",
+        )
+        .bind(new.reporter)
         .bind(new.reported)
         .bind(new.room)
-        .fetch_optional(&mut *tx)
+        // Book ch. 6 (Option): `map` reaches inside the `Option`; sqlx binds
+        // `None` as NULL.
+        .bind(new.msg.map(|msg| msg.0))
+        .bind(new.category.map(ReportCategory::id))
+        .bind(new.details.map(ReportDetails::as_str))
+        .fetch_one(&mut **tx)
         .await?;
-        if found.is_none() {
-            return Err(ReportError::ForeignMessage);
-        }
-    }
-    let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO reports (reporter_id, reported_id, room, message_id, category, details)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id",
-    )
-    .bind(new.reporter)
-    .bind(new.reported)
-    .bind(new.room)
-    // Book ch. 6 (Option): `map` reaches inside the `Option`; sqlx binds
-    // `None` as NULL.
-    .bind(new.msg.map(|msg| msg.0))
-    .bind(new.category.map(ReportCategory::id))
-    .bind(new.details.map(ReportDetails::as_str))
-    .fetch_one(&mut *tx)
-    .await?;
-    // The copy, made by the database from `messages` straight into
-    // `report_messages`: no text passes through the server.
-    let copied = match new.msg {
-        Some(msg) => sqlx::query(
-            "INSERT INTO report_messages (report_id, message_id, account_id, text, sent_at)
-             SELECT $1, id, account_id, text, created_at FROM messages
-             WHERE room = $2 AND id <= $3
-               AND created_at >= (SELECT created_at FROM messages WHERE id = $3)
-                                 - make_interval(mins => $4)
-             ORDER BY id DESC
-             LIMIT $5",
-        )
-        .bind(id)
-        .bind(new.room)
-        .bind(msg.0)
-        .bind(CONTEXT_MINUTES)
-        // The reported message and the ones before it.
-        .bind(CONTEXT_BEFORE + 1),
-        None => sqlx::query(
-            "INSERT INTO report_messages (report_id, message_id, account_id, text, sent_at)
-             SELECT $1, id, account_id, text, created_at FROM messages
-             WHERE room = $2 AND created_at >= now() - make_interval(mins => $3)
-             ORDER BY id DESC
-             LIMIT $4",
-        )
-        .bind(id)
-        .bind(new.room)
-        .bind(CONTEXT_MINUTES)
-        .bind(CONTEXT_BEFORE),
-    };
-    copied.execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
+        // The copy, made by the database from `messages` straight into
+        // `report_messages`: no text passes through the server.
+        let copied = match new.msg {
+            Some(msg) => sqlx::query(
+                "INSERT INTO report_messages (report_id, message_id, account_id, text, sent_at)
+                 SELECT $1, id, account_id, text, created_at FROM messages
+                 WHERE room = $2 AND id <= $3
+                   AND created_at >= (SELECT created_at FROM messages WHERE id = $3)
+                                     - make_interval(mins => $4)
+                 ORDER BY id DESC
+                 LIMIT $5",
+            )
+            .bind(id)
+            .bind(new.room)
+            .bind(msg.0)
+            .bind(CONTEXT_MINUTES)
+            // The reported message and the ones before it.
+            .bind(CONTEXT_BEFORE + 1),
+            None => sqlx::query(
+                "INSERT INTO report_messages (report_id, message_id, account_id, text, sent_at)
+                 SELECT $1, id, account_id, text, created_at FROM messages
+                 WHERE room = $2 AND created_at >= now() - make_interval(mins => $3)
+                 ORDER BY id DESC
+                 LIMIT $4",
+            )
+            .bind(id)
+            .bind(new.room)
+            .bind(CONTEXT_MINUTES)
+            .bind(CONTEXT_BEFORE),
+        };
+        copied.execute(&mut **tx).await?;
+        Ok(())
+    })
+    .await
 }
 
 /// The live connections of each account, so a change made on one device

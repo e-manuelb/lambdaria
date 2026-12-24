@@ -19,7 +19,7 @@ use lambdaria_shared::moderation::{AppealEntry, OwnReport, SanctionKind, Sanctio
 use lambdaria_shared::protocol::{ChatAccess, Lang, ServerMsg};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use sqlx::postgres::PgTransaction;
+use sqlx::postgres::{PgPoolOptions, PgTransaction};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
@@ -1532,6 +1532,41 @@ async fn news_are_counted_and_cleared(pool: PgPool) {
     assert_eq!(news(&c.app, &c.bia).await, 0);
     lift_now(&pool, id).await;
     assert_eq!(news(&c.app, &c.bia).await, 1);
+}
+
+/// `/me` counts the news of the reports. With that table locked it answers an
+/// error instead of leaving the page on "Loading", and gives its connection
+/// back as it was.
+#[sqlx::test]
+async fn me_does_not_wait_for_locked_reports(pool: PgPool) {
+    let c = cast(&pool).await;
+    // One connection, kept when it comes back, as the server does.
+    let small = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_lazy_with(pool.connect_options().as_ref().clone());
+    let app = app_with(c.settings.clone(), Some(small.clone()));
+    let connection = async || -> (i32, String) {
+        sqlx::query_as("SELECT pg_backend_pid(), current_setting('statement_timeout')")
+            .fetch_one(&small)
+            .await
+            .expect("the connection is free")
+    };
+    let before = connection().await;
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE reports IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let asked = call(&app, "GET", "/me", &c.bia, "");
+    let answer = tokio::time::timeout(LIMIT, asked).await;
+    let failed = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
+    assert_eq!(answer.expect("an answer"), failed);
+    // The same connection, and nothing of the limit left on it.
+    assert_eq!(connection().await, before);
+    held.rollback().await.unwrap();
+    assert_eq!(news(&app, &c.bia).await, 0);
+    small.close().await;
 }
 
 #[sqlx::test]

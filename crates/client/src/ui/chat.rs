@@ -93,7 +93,9 @@ pub fn field_text(
     let key = field.key()?;
     let number = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     Some(match field {
-        Field::Write | Field::Guest | Field::Muted | Field::Wait(_) => t(lang, key),
+        Field::Write | Field::NotSent | Field::Guest | Field::Muted | Field::Wait(_) => {
+            t(lang, key)
+        }
         Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
         Field::SlowDown { seconds } => t_with(lang, key, &[("seconds", number(seconds))]),
     })
@@ -103,7 +105,7 @@ pub fn field_text(
 fn foot_icon(field: Field) -> Option<Icon> {
     match field {
         Field::Write => None,
-        Field::Invalid => Some(Icon::Warn),
+        Field::Invalid | Field::NotSent => Some(Icon::Warn),
         Field::SlowDown { .. } | Field::Wait(_) => Some(Icon::Hourglass),
         Field::Guest | Field::Muted => Some(Icon::Lock),
     }
@@ -258,6 +260,15 @@ pub fn ChatPanel(
             }
         });
     };
+    // The gate counts your messages that have no answer yet: the ones the
+    // room heard come through the log.
+    Effect::new(move |_| {
+        log.track();
+        // Nothing on the screen follows either, so nobody is woken.
+        if let Some(answers) = log.try_update_untracked(ChatLog::take_answers) {
+            gate.update_untracked(|g| g.on_answers(answers));
+        }
+    });
     // A message the server refused goes back into the field, unless the
     // player already typed something new.
     Effect::new(move |_| {
@@ -265,13 +276,11 @@ pub fn ChatPanel(
         // wake it again (`update_untracked`).
         gate.track();
         let mut back = None;
-        gate.update_untracked(|g| back = g.take_restore());
-        if let Some(text) = back
-            && draft.with_untracked(String::is_empty)
-        {
-            draft.set(text);
+        draft.with_untracked(|d| gate.update_untracked(|g| back = g.take_restore(d)));
+        if let Some(back) = back {
+            draft.set(back.text);
             // Sending left the field: come back, to try again.
-            if wide.get_untracked() {
+            if back.focus && wide.get_untracked() {
                 focus_field();
             }
         }
@@ -798,6 +807,7 @@ mod tests {
             Field::Wait(Missing::Time { opens_at }),
             Field::Write,
             Field::Invalid,
+            Field::NotSent,
             Field::SlowDown { seconds: 5 },
             Field::Guest,
             Field::Muted,
@@ -826,6 +836,15 @@ mod tests {
             text(Lang::En, Field::Invalid).as_deref(),
             Some("A message needs 1 to 200 characters.")
         );
+        assert_eq!(
+            text(Lang::En, Field::NotSent).as_deref(),
+            Some("Your message was not sent. Try again.")
+        );
+        assert_eq!(
+            text(Lang::Pt, Field::NotSent).as_deref(),
+            Some("Sua mensagem não foi enviada. Tente de novo.")
+        );
+        assert_eq!(foot_icon(Field::NotSent), Some(Icon::Warn));
         assert_eq!(
             text(Lang::Pt, Field::Guest).as_deref(),
             Some("Entre com GitHub para conversar. Como convidado, você só lê.")

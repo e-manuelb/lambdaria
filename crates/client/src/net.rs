@@ -508,6 +508,24 @@ mod tests {
         );
     }
 
+    /// The server refuses the upgrade with a 503 when it cannot tell whose
+    /// session it is (ADR 023). A browser hides that status and reports a
+    /// socket that never opened: 1006, no reason, no `Hello` before it.
+    #[test]
+    fn a_refused_upgrade_is_retried_slower_and_never_given_up() {
+        let mut session = Session::new();
+        let mut waits = Vec::new();
+        for _ in 0..50 {
+            let Action::Reconnect { after_ms } = session.on_close(1006, "") else {
+                panic!("it gave up after {waits:?}");
+            };
+            waits.push(after_ms);
+        }
+        assert_eq!(waits[..6], [1_000, 2_000, 4_000, 8_000, 16_000, 30_000]);
+        // Book ch. 13 (iterators): `all` checks the rest in one line.
+        assert!(waits[6..].iter().all(|wait| *wait == 30_000));
+    }
+
     #[test]
     fn hello_resets_backoff() {
         let mut session = Session::new();
