@@ -106,6 +106,59 @@ virada do minuto: fixa=20 balde=10 de 20
 19 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
+```kotlin name=limitadores.kt
+const val LIMITE = 10 // por minuto
+
+// janela fixa: o contador zera na virada
+class JanelaFixa {
+    private var janela = -1L
+    private var cont = 0
+
+    fun permitir(t: Long): Boolean {
+        if (t / 60_000 != janela) {
+            janela = t / 60_000
+            cont = 0
+        }
+        if (cont >= LIMITE) return false
+        cont++
+        return true
+    }
+}
+
+// balde de 10 fichas, +1 ficha a cada 6 s
+class Balde {
+    private var fichas = LIMITE.toDouble()
+    private var ult = 0L
+
+    fun permitir(t: Long): Boolean {
+        fichas = (fichas + (t - ult) / 6_000.0)
+            .coerceAtMost(LIMITE.toDouble())
+        ult = t
+        if (fichas < 1) return false
+        fichas--
+        return true
+    }
+}
+
+fun main() {
+    // 10 pedidos em t=59s e 10 em t=61s
+    val chegadas = List(10) { 59_000L } + List(10) { 61_000L }
+    val fixa = chegadas.count(JanelaFixa()::permitir)
+    val balde = chegadas.count(Balde()::permitir)
+    println("virada do minuto: fixa=$fixa " +
+        "balde=$balde de 20")
+}
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+26 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+27 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
 # Um placar para todas as instâncias
 
 - Com N pods contando em memória, a cota vira N × limite. O Resilience4j é por instância.
@@ -189,6 +242,47 @@ placar único: 100 aceitas
 ```notes
 21 = "Cada pod só conhece as suas chamadas: 12 contadores independentes."
 28 = "Aqui o compartilhado é um objeto na mesma JVM (Java Virtual Machine, Máquina Virtual Java). Entre pods, esse papel é do Redis."
+```
+
+```kotlin name=pods_contando.kt
+import io.ktor.server.plugins.ratelimit.RateLimiter
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.runBlocking
+
+// o limitador em memória do plugin RateLimit do Ktor
+fun novo() =
+    RateLimiter.default(limit = 100, refillPeriod = 1.minutes)
+
+suspend fun RateLimiter.aceita() =
+    tryConsume() is RateLimiter.State.Available
+
+fun main() = runBlocking {
+    // 12 pods, cada um com o seu limitador
+    val pods = List(12) { novo() }
+    var porPod = 0
+    repeat(1_500) { i ->
+        if (pods[i % 12].aceita()) porPod++ // rodízio
+    }
+    println("um por pod: $porPod aceitas")
+
+    // um placar só, que toda chamada consulta
+    val unico = novo()
+    var placar = 0
+    repeat(1_500) {
+        if (unico.aceita()) placar++
+    }
+    println("placar único: $placar aceitas")
+}
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+14 = "Cada pod só conhece as suas chamadas: 12 contadores independentes. O plugin do Ktor, como está aqui, também conta por instância."
+22 = "Aqui o compartilhado é um objeto na mesma JVM (Java Virtual Machine, Máquina Virtual Java). Entre pods, esse papel é do Redis."
 ```
 
 ## armadilha.java
