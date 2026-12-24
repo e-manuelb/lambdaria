@@ -1,7 +1,7 @@
 # M9 moderation: manual test script
 
 The moderation panel (M9 Tasks 11 and 12): the queue of reports, one report and
-the decision, the history and the moderators. Run it on this machine with three
+the decision, the history, the moderators and the held reports. Run it on this machine with three
 dev users.
 
 ## Set up
@@ -40,6 +40,20 @@ INSERT INTO reports (reporter_id, reported_id, category, room)
 SELECT reporter_id, reported_id, category, room
 FROM reports, generate_series(1, 35) ORDER BY id LIMIT 35;
 ```
+
+### Turn on the held reports
+
+Only for P23 to P32. The key is a secret, also on a test machine: make one for
+the run and keep it out of files and notes. In the shell that starts the server,
+with `LAMBDARIA_OWNERS` set as above:
+
+```sh
+export LAMBDARIA_HOLD_KEYS=$(openssl rand -hex 32)
+```
+
+Start the server again from that same shell while the test lasts: a report held
+with one key does not open with another. `unset LAMBDARIA_HOLD_KEYS` is the
+server without a key.
 
 ## Checks
 
@@ -123,6 +137,38 @@ except where a step says otherwise. Bob has no sanction: lift what P7 gave.
   "Decide" on the same report shows what was written. On another report the form
   is empty. "Back to the queue" throws it away, and so does a reload: it is
   only ever in the memory of the page.
+- [ ] **P23 Only an owner.** As the owner alice, "Held reports" is beside
+  "Refresh" in the queue, also when the queue is empty. As a moderator, carla
+  has neither that button nor "Keep for authorities" on a report.
+- [ ] **P24 The empty list.** "Held reports" says that there are none.
+  "Back to the queue" puts the focus on the button again, and Escape does the
+  same.
+- [ ] **P25 Hold a report.** On a report, press "Keep for authorities". The
+  window has the number of the report; "Cancel" changes nothing. Confirm: the
+  queue is back without the report, and a notice has its number. The report is
+  in the held list, with both dates and "not decided". Carla does not see it.
+- [ ] **P26 One held report.** Open it: the "held" mark, the same content as
+  before and the status. "Back to held reports" puts the focus on its row. The
+  history has the hold and each time it was opened.
+- [ ] **P27 Decide it there.** Press "Decide" and dismiss it. The held list is
+  back, the row says "dismissed", and "Decide" is gone from the report.
+- [ ] **P28 Release it.** "Release for erasing" asks once more. Confirm: the
+  held list is back without it, with a notice.
+- [ ] **P29 A release that deletes.** Hold a report of bob and one of carla,
+  both made by a fourth dev user, and delete that user's account. Refresh the
+  held list, open one and press "Release for erasing": the window warns that
+  the release erases it, and tells to decide it first. A report whose reporter
+  still has an account and is recent has no such line.
+- [ ] **P30 No key.** Start the server without `LAMBDARIA_HOLD_KEYS`. Holding
+  says that the server has no key and that nothing changed. The held list still
+  shows, and opening a report of it says that the key is missing.
+- [ ] **P31 The network.** Stop the server with the hold window open and
+  confirm: the text says that it is not sure if the change was made, never that
+  it was. The same with a release. With the held list open, "Refresh" keeps
+  the rows and says that they may be old.
+- [ ] **P32 Two owners at once.** Open the same held report in two browsers
+  with an owner in each. Release it in one and then in the other: the second
+  says why it can't, and its list no longer has the report.
 
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at
