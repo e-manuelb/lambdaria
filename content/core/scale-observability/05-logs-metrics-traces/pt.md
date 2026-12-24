@@ -44,6 +44,7 @@ desc = "Tag de métrica só com poucos valores (método, status, rota); id de pe
 
 ```panel
 kind = "table"
+track = "java"
 title = "Os sinais no Spring Boot 3"
 header = ["Sinal", "Responde", "Custo", "Ferramenta"]
 rows = [
@@ -152,7 +153,7 @@ pedidos sem cabeçalho:
 
 ```notes
 6 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
-19 = "O papel do MDC. Uma thread de executor nasce sem ele: veja o mestre de logs da JVM."
+19 = "O papel do MDC (Mapped Diagnostic Context). Uma thread de executor nasce sem ele: veja o mestre de logs da JVM."
 38 = "O bug clássico: pedidos chama sem o cabeçalho, por ex. com um cliente criado com new."
 ```
 
@@ -342,7 +343,7 @@ p99   1500 ms
 # Observation: timer e span de uma vez
 - No Spring Boot 3, uma **Observation** vira um timer e um span. `lowCardinality` vira tag da métrica e do span. `highCardinality` vai só para o span.
 - O Micrometer Tracing faz a ponte para o **OpenTelemetry**, que exporta por OTLP para um **Collector**. Trocar Jaeger, Tempo ou Datadog não mexe no código.
-- traceId e spanId entram no MDC sozinhos. Com `logging.structured.format.console=ecs` (Boot 3.4+), o log sai em JSON (JavaScript Object Notation, Notação de Objetos JavaScript) no formato ECS (Elastic Common Schema), e o trace id vira campo.
+- traceId e spanId entram no MDC (Mapped Diagnostic Context) sozinhos. Com `logging.structured.format.console=ecs` (Boot 3.4+), o log sai em JSON (JavaScript Object Notation, Notação de Objetos JavaScript) no formato ECS (Elastic Common Schema), e o trace id vira campo.
 - O Boot guarda **10%** dos traces, decidido no início, sem saber se vai dar erro.
 ```
 
