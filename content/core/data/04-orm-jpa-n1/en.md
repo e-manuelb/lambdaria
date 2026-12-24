@@ -334,7 +334,7 @@ N = 1000  lazy: 1001 | join fetch: 1 | batch of 50: 21
 # Fetch together, without paying another bill {track=python}
 
 - Relationships stay lazy in the model, and each query says what to load with options(): selectinload, joinedload or raiseload.
-- selectinload adds one query per relationship, by the parents' keys; joinedload uses a single JOIN and multiplies rows, so a collection needs unique().
+- selectinload adds one query per relationship, by the parents' keys, 500 at a time; joinedload uses a single JOIN and multiplies rows, so a collection needs unique().
 - With limit(), joinedload wraps the page in a subquery; a join of mine with contains_eager limits rows, not parents. When in doubt, I page the parents and load the children after.
 - Reports and bulk work fit a select of columns, or Core, better than entities; the ORM shines at transactional writes.
 
@@ -581,7 +581,7 @@ public class PersistenceContext {
 - The Session keeps an identity map: one primary key, one object; get() of an object it already has emits no SQL.
 - It tracks what I changed and, at flush, UPDATEs only those columns. Flush happens at commit and, with autoflush, before a query; there is no save().
 - commit() expires the objects: the next access reloads them. Outside the Session they are detached, and merge() brings one back.
-- Any assignment to a loaded object becomes SQL at commit, even if I only wanted to format the response.
+- Any change to a loaded object becomes SQL at commit, even if I only wanted to format the response.
 
 ## ideia.md
 
@@ -740,7 +740,7 @@ rows = [
 - DetachedInstanceError: a lazy or expired attribute accessed after the Session closed, often in the response.
 - Fix: load inside the Session what the use case uses, with a loader option or a column select, and return plain data.
 - A Session holds its connection from the first query until commit, rollback or close. I don't keep a transaction open across a slow call.
-- Many-to-one is lazy="select" too. expire_on_commit=False keeps loaded values but loads no relationship.
+- Many-to-one is lazy="select" too. expire_on_commit=False keeps, after the commit, what was already loaded.
 
 ## ideia.md
 
@@ -878,7 +878,7 @@ hash of the class: contains = true
 ```md
 # The Session does not see what goes around it
 - `session.execute(update(Order)...)` synchronizes the objects already loaded.
-- `session.execute(text("update ..."))` does not: the objects keep the old values until **expire**, **refresh** or commit.
+- `session.execute(text("update ..."))` does not: the objects keep the old values until **expire** or **refresh**.
 - The identity map holds clean objects **weakly**: the list you keep is what holds the memory.
 - `.all()` builds every object before the loop; `execution_options(yield_per=1000)` goes 1000 at a time.
 - To export, I select **columns** and write each row as it comes.

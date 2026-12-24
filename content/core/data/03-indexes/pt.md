@@ -175,7 +175,7 @@ Index Scan: 3 + 1 = 4 páginas
 ```
 
 ```notes
-11 = "Medido em `pedidos_pkey`: 1 milhão de chaves em ~2.745 páginas."
+5 = "Medido em `pedidos_pkey`: 1 milhão de chaves em ~2.745 páginas."
 25 = "Em cada página, a busca binária (`bisect`) escolhe o filho certo: uma leitura de página por nível."
 ```
 

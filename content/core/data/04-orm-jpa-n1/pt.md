@@ -334,7 +334,7 @@ N = 1000  lazy: 1001 | join fetch: 1 | batch de 50: 21
 # Buscar junto, sem pagar outra conta {track=python}
 
 - Os relacionamentos ficam lazy no modelo, e cada consulta diz o que carregar com options(): selectinload, joinedload ou raiseload.
-- selectinload soma uma consulta por relacionamento, pelas chaves dos pais; joinedload usa um único JOIN e multiplica linhas, por isso uma coleção pede unique().
+- selectinload soma uma consulta por relacionamento, pelas chaves dos pais, 500 por vez; joinedload usa um único JOIN e multiplica linhas, por isso uma coleção pede unique().
 - Com limit(), o joinedload põe a página numa subconsulta; um join meu com contains_eager limita linhas, não pais. Na dúvida, pagino os pais e carrego os filhos depois.
 - Relatório e bulk ficam melhor com um select de colunas, ou com o Core, do que com entidades; o ORM brilha em escrita transacional.
 
@@ -581,7 +581,7 @@ public class ContextoDePersistencia {
 - A Session guarda um mapa de identidade: uma chave primária, um objeto; get() de um objeto que ela já tem não gera SQL.
 - Ela anota o que mudei e, no flush, faz UPDATE só dessas colunas. O flush acontece no commit e, com autoflush, antes de uma consulta; não existe save().
 - commit() expira os objetos: o próximo acesso recarrega. Fora da Session eles ficam detached, e merge() traz um de volta.
-- Qualquer atribuição num objeto carregado vira SQL no commit, mesmo que eu só quisesse formatar a resposta.
+- Qualquer mudança num objeto carregado vira SQL no commit, mesmo que eu só quisesse formatar a resposta.
 
 ## ideia.md
 
@@ -740,7 +740,7 @@ rows = [
 - DetachedInstanceError é um atributo lazy ou expirado acessado depois que a Session fechou, em geral na resposta.
 - A correção é carregar dentro da Session o que o caso de uso usa, com uma opção de carga ou um select de colunas, e devolver dados simples.
 - A Session segura a conexão da primeira consulta até commit, rollback ou close. Não deixo transação aberta durante uma chamada lenta.
-- Muitos-para-um também é lazy="select". expire_on_commit=False mantém o que foi carregado, mas não carrega relacionamentos.
+- Muitos-para-um também é lazy="select". expire_on_commit=False mantém, depois do commit, o que já estava carregado.
 
 ## ideia.md
 
@@ -878,7 +878,7 @@ hash da classe: contains = true
 ```md
 # A Session não vê o que passa por fora
 - `session.execute(update(Pedido)...)` sincroniza os objetos já carregados.
-- `session.execute(text("update ..."))` não: os objetos ficam com os valores velhos até **expire**, **refresh** ou commit.
+- `session.execute(text("update ..."))` não: os objetos ficam com os valores velhos até **expire** ou **refresh**.
 - O mapa de identidade segura objetos limpos de forma **fraca**: quem segura a memória é a lista que você guarda.
 - `.all()` monta todos os objetos antes do laço; `execution_options(yield_per=1000)` vai de 1000 em 1000.
 - Para exportar, seleciono **colunas** e gravo cada linha conforme chega.

@@ -175,7 +175,7 @@ Index Scan: 3 + 1 = 4 pages
 ```
 
 ```notes
-11 = "Measured on `orders_pkey`: 1 million keys in ~2,745 pages."
+5 = "Measured on `orders_pkey`: 1 million keys in ~2,745 pages."
 25 = "In each page, binary search (`bisect`) picks the right child: one page read per level."
 ```
 
