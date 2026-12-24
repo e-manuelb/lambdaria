@@ -321,10 +321,10 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** create `src/ui/place_map.rs`; modify `src/{app,scene}.rs`, `src/render/topdown/{cache,minimap}.rs`, `src/ui/minimap.rs`, `styles/minimap.css`, both `main.ftl`.
 
-- [ ] "Ampliar" opens the place you are in, whole, at the largest whole number of pixels per tile that fits, with the same drawing as Task 8 and a short legend.
-- [ ] It is a dialog: Esc and the close button leave it, focus goes back to where it was, and the world's keys do nothing while it is open.
-- [ ] It only shows. A tap on it does not walk. The dots move while it is open.
-- [ ] It is not the world map of the archipelagos, which stays at the dock (Task 17).
+- [x] "Ampliar" opens the place you are in, whole, at the largest whole number of pixels per tile that fits, with the same drawing as Task 8 and a short legend.
+- [x] It is a dialog: Esc and the close button leave it, focus goes back to where it was, and the world's keys do nothing while it is open.
+- [x] It only shows. A tap on it does not walk. The dots move while it is open.
+- [x] It is not the world map of the archipelagos, which stays at the dock (Task 17).
 
 **Tests (host):** `whole_map_fits_each_screen`, `legend_names_every_mark`.
 
