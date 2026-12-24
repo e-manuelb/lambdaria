@@ -200,6 +200,70 @@ FAILED test_bench.py::test_forgotten_script - AssertionError: assert None == ...
 20 = "The charge passed `None` on: the error shows only in the assert."
 ```
 
+```go name=bench_test.go
+package bench
+
+import (
+	"errors"
+	"testing"
+)
+
+type gateway interface{ Authorize(cents int64) string }
+
+// double: returns what was agreed; otherwise, ""
+type stub map[int64]string
+
+func (s stub) Authorize(cents int64) string { return s[cents] }
+
+func charge(g gateway, cents int64) (string, error) {
+	if cents <= 0 {
+		return "", errors.New("amount <= 0")
+	}
+	return g.Authorize(cents), nil
+}
+
+func TestCharge(t *testing.T) {
+	cases := []struct {
+		name  string
+		g     stub
+		cents int64
+		want  string
+	}{
+		// each row arranges its own scenario
+		{"authorizes 1990", stub{1990: "AUT-7"}, 1990, "AUT-7"},
+		{"forgotten script", stub{}, 500, "AUT-1"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := charge(c.g, c.cents) // act
+			if err != nil || got != c.want { // assert
+				t.Errorf("want %q, got %q", c.want, got)
+			}
+		})
+	}
+}
+```
+
+```output
+=== RUN   TestCharge
+=== RUN   TestCharge/authorizes_1990
+=== RUN   TestCharge/forgotten_script
+    bench_test.go:37: want "AUT-1", got ""
+--- FAIL: TestCharge (0.00s)
+    --- PASS: TestCharge/authorizes_1990 (0.00s)
+    --- FAIL: TestCharge/forgotten_script (0.00s)
+FAIL
+FAIL	command-line-arguments	0.214s
+FAIL
+```
+
+```notes
+1 = "`go test` builds one test binary per package."
+13 = "A missing key gives the zero value: the double answers \"\", with no error."
+22 = "With `TestMain(m)`, this test runs only if it calls `m.Run()`."
+31 = "charge passed the \"\" on: the error shows only at the assert, far from the empty map."
+```
+
 ## incidente-refatoracao.log
 
 {{quiz:c2-incident-1}}
@@ -384,6 +448,102 @@ red: duplicate key value violates unique constraint "pix_key_value_key"
 
 {{quiz:c3-incident-2}}
 
+# Integration: a real database, a real transaction {track=go}
+
+- A handler gets httptest and a fake store; a repository gets a real database.
+- SQLite is not PostgreSQL: locks and constraint errors need the real one, in a container.
+- A rolled-back test never runs what waits for COMMIT: I force it before the assert.
+- A failing database test should print the SQL error code, not just `false`.
+
+## ideia.md
+
+```md
+# Dress rehearsal on the real stage
+- Handler: `httptest.NewRecorder`, no port opened.
+- Repository: a real PostgreSQL, URL from the environment.
+- The test rolls its transaction back at the end.
+- Migrations run there too.
+- Each package is a binary; several run at once.
+- `SET CONSTRAINTS` picks when PostgreSQL checks a deferrable one.
+SQLite is rehearsing in a classroom.
+```
+
+```notes
+4 = "What waited for COMMIT is thrown away."
+```
+
+```panel
+kind = "table"
+title = "What SQLite doesn't prove"
+header = ["Feature", "In SQLite", "In PostgreSQL"]
+rows = [
+  ["`FOR UPDATE SKIP LOCKED`", "syntax error", "locks the rows"],
+  ["`@>` on JSONB", "unknown token", "tests containment"],
+  ["Text in an integer column", "stored as text", "refused"],
+  ["Duplicate key error", "its own message", "SQLSTATE `23505`"],
+]
+```
+
+## delayed_write.go
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var (
+	db    = map[string]bool{}
+	queue []string
+)
+
+func save(k string) { queue = append(queue, k) }
+
+func flush() error {
+	for _, k := range queue {
+		if db[k] {
+			return errors.New("duplicate key " +
+				"value violates unique constraint")
+		}
+		db[k] = true
+	}
+	queue = nil
+	return nil
+}
+
+func rollback() { queue = nil }
+
+func main() {
+	save("ana@example.com")
+	save("ana@example.com")
+	rollback()
+	fmt.Println("green: passed (false positive)")
+
+	save("ana@example.com")
+	save("ana@example.com")
+	if err := flush(); err != nil {
+		fmt.Println("red:", err)
+	}
+}
+```
+
+```output
+green: passed (false positive)
+red: duplicate key value violates unique constraint
+```
+
+```notes
+13 = "A pgx Batch also sends queued statements later."
+32 = "The write never goes out, so no constraint sees it."
+37 = "Forcing it out lets the check run."
+```
+
+## incidente-pedidos.log
+
+{{quiz:c3-incident-3}}
+
 # End to end without a flaky test
 
 - End to end is @SpringBootTest with RANDOM_PORT and REST Assured: real HTTP, one test per critical flow.
@@ -467,6 +627,51 @@ steps = [
 ## incidente-relogio.log
 
 {{quiz:c4-incident-2}}
+
+# End to end without a flaky test {track=go}
+
+- End to end builds the whole router, serves it with httptest.NewServer and calls it with a real client: one test per critical flow.
+- NewRecorder stays in memory: there is no server and no port.
+- For anything asynchronous, I wait for the condition with a deadline, never a fixed sleep.
+- A flaky test is a bug: quarantine, a ticket with an owner, and a hunt for the usual causes.
+
+## ideia.md
+
+```md
+# The mystery shopper
+- `t.Cleanup(f)` runs f after the test and its subtests end.
+- A `t.Parallel` subtest pauses until its parent function returns.
+- `go test` may answer with a stored result, marked `(cached)`, without running.
+- `httptest.NewServer(router)` listens on a free port; `srv.URL` is its address.
+- A real client calls it: check the status, `Location` and body.
+- `NewRecorder` starts no server: it is the tool for a single handler.
+- Few, only critical flows. The cousin is the smoke test, in the real environment, after the deploy.
+- An asynchronous effect (queue, Kafka) has no exact time: a fixed wait is sometimes too short, sometimes too long. Poll the condition, with a ceiling.
+- A flaky test is a bug, not bad luck: rerun teaches the team to ignore red. Take it out of the blocking pipeline (`t.Skip` with the ticket), give it an owner and find the cause: shared state, real clock, sleep.
+```
+
+```notes
+7 = "Its response never crosses the network: there is no address to call."
+```
+
+```panel
+kind = "flow"
+title = "The order API test"
+steps = [
+  "POST /orders",
+  "201",
+  "GET /orders/{id}",
+  "200",
+]
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-3}}
+
+## incidente-fretes.log
+
+{{quiz:c4-incident-3}}
 
 # The consumer writes the contract
 
@@ -571,6 +776,61 @@ by_type=True
 ```notes
 3 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
 6 = "Exact comparison turns a normal price change into a red build."
+```
+
+```go name=matchers.go
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type field struct {
+	name  string
+	value any
+}
+
+func broken(want []field, got map[string]any, byType bool) []string {
+	var out []string
+	for _, f := range want {
+		g := got[f.name]
+		ok := g == f.value
+		if byType {
+			ok = reflect.TypeOf(g) == reflect.TypeOf(f.value)
+		}
+		if !ok {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
+func main() {
+	want := []field{{"price", 12.5}, {"days", 3}}
+	dearer := map[string]any{
+		"price": 19.9, "days": 3, "carrier": "Sul"}
+	renamed := map[string]any{"price": 12.5, "eta": 3}
+	for _, byType := range []bool{false, true} {
+		fmt.Printf("byType=%t\n", byType)
+		fmt.Println("  dearer:", broken(want, dearer, byType))
+		fmt.Println("  renamed:", broken(want, renamed, byType))
+	}
+}
+```
+
+```output
+byType=false
+  dearer: [price]
+  renamed: [days]
+byType=true
+  dearer: []
+  renamed: [days]
+```
+
+```notes
+15 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
+17 = "Exact comparison turns a normal price change into a red build."
 ```
 
 ## incidente-contrato.log

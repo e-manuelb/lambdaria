@@ -161,6 +161,61 @@ run("e4f5a6b", {"tests"})
 19 = "Staging and production get the SAME digest: what was tested is what goes live."
 ```
 
+```go name=pipeline.go
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+)
+
+func digest(commit string) string {
+	h := sha256.Sum256([]byte(commit))
+	return fmt.Sprintf("sha256:%x", h[:6])
+}
+
+func run(commit string, fail string) {
+	fmt.Println("== commit", commit)
+	// build once: the image is created only once
+	image := "orders@" + digest(commit)
+	for _, stage := range []string{"build", "tests",
+		"image", "staging", "smoke", "production"} {
+		if stage == fail {
+			fmt.Printf("  X %s: pipeline stops here\n", stage)
+			return
+		}
+		suffix := ""
+		if stage == "staging" || stage == "production" {
+			suffix = " <- " + image
+		}
+		fmt.Println("  ok " + stage + suffix)
+	}
+}
+
+func main() {
+	run("a1b2c3d", "")
+	run("e4f5a6b", "tests")
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok tests
+  ok image
+  ok staging <- orders@sha256:c660617cef9b
+  ok smoke
+  ok production <- orders@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X tests: pipeline stops here
+```
+
+```notes
+16 = "The image is born once, before any environment. The digest comes from the commit."
+25 = "Staging and production get the SAME digest: what was tested is what goes live."
+```
+
 ## incidente-commit.log
 
 {{quiz:c1-incident-1}}
@@ -346,6 +401,91 @@ PROMOTED
 45 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
 ```
 
+```go name=canary_analysis.go
+package main
+
+import "fmt"
+
+type Window struct {
+	weight     int
+	reqE, errE int // stable
+	reqC, errC int // canary
+}
+
+const (
+	minSample   = 500
+	margin      = 0.01
+	maxFailures = 1
+)
+
+func rate(errs, total int) float64 {
+	return float64(errs) / float64(total)
+}
+
+func evaluate(w Window) string {
+	if w.reqC < minSample {
+		return "INCONCLUSIVE"
+	}
+	if rate(w.errC, w.reqC) <= rate(w.errE, w.reqE)+margin {
+		return "PASSED"
+	}
+	return "FAILED"
+}
+
+func execute(name string, windows []Window) {
+	fmt.Println("==", name)
+	failures := 0
+	for _, w := range windows {
+		v := evaluate(w)
+		fmt.Printf("weight %2d%% | stable %.2f%% | "+
+			"canary %.2f%% (%d req) -> %s\n",
+			w.weight, 100*rate(w.errE, w.reqE),
+			100*rate(w.errC, w.reqC), w.reqC, v)
+		switch v {
+		case "FAILED":
+			failures++
+			if failures > maxFailures {
+				fmt.Println("ROLLBACK: weight 0%")
+				return
+			}
+		case "PASSED":
+			failures = 0
+		}
+	}
+	fmt.Println("PROMOTED")
+}
+
+func main() {
+	execute("bug that only shows up under load", []Window{
+		{5, 19_000, 95, 1_000, 7},
+		{25, 15_000, 75, 5_000, 160},
+		{25, 15_000, 78, 5_000, 410},
+		{50, 10_000, 50, 10_000, 1_200}})
+	execute("night with little traffic", []Window{
+		{5, 2_280, 11, 120, 3},
+		{5, 11_400, 57, 600, 3}})
+}
+```
+
+```output
+== bug that only shows up under load
+weight  5% | stable 0.50% | canary 0.70% (1000 req) -> PASSED
+weight 25% | stable 0.50% | canary 3.20% (5000 req) -> FAILED
+weight 25% | stable 0.52% | canary 8.20% (5000 req) -> FAILED
+ROLLBACK: weight 0%
+== night with little traffic
+weight  5% | stable 0.48% | canary 2.50% (120 req) -> INCONCLUSIVE
+weight  5% | stable 0.50% | canary 0.50% (600 req) -> PASSED
+PROMOTED
+```
+
+```notes
+12 = "With 120 requests, 1 error is almost 1 point. A small sample misleads."
+25 = "Same-interval comparison: a slow database for everyone isn't the canary's fault."
+44 = "The stable never went offline. Rollback is just routing."
+57 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
+```
+
 ```panel
 kind = "list"
 title = "In the cluster"
@@ -517,6 +657,83 @@ expand/contract
 38 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
 ```
 
+```go name=expand_contract.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+var uses = map[string][]string{
+	"v1": {"cpf"},
+	"v2": {"cpf", "document"},
+	"v3": {"document"},
+}
+
+type Step struct {
+	name    string
+	schema  []string
+	running []string
+	back    string
+}
+
+func serve(p Step, version string) bool {
+	for _, column := range uses[version] {
+		if !slices.Contains(p.schema, column) {
+			return false
+		}
+	}
+	return true
+}
+
+func run(name string, steps []Step) {
+	fmt.Println(name)
+	for _, p := range steps {
+		var broken []string
+		for _, v := range p.running {
+			if !serve(p, v) {
+				broken = append(broken, v)
+			}
+		}
+		end := "BREAKS"
+		if serve(p, p.back) {
+			end = "ok"
+		}
+		fmt.Printf("  %s: breaks %v | back to %s: %s\n",
+			p.name, broken, p.back, end)
+	}
+}
+
+func main() {
+	both := []string{"cpf", "document"}
+	only := []string{"document"}
+	run("all at once", []Step{
+		{"RENAME cpf to document", only,
+			[]string{"v1", "v3"}, "v1"}})
+	run("expand/contract", []Step{
+		{"ADD document", both, []string{"v1"}, "v1"},
+		{"deploy v2", both, []string{"v1", "v2"}, "v1"},
+		{"deploy v3", both, []string{"v2", "v3"}, "v2"},
+		{"DROP cpf", only, []string{"v3"}, "v2"}})
+}
+```
+
+```output
+all at once
+  RENAME cpf to document: breaks [v1] | back to v1: BREAKS
+expand/contract
+  ADD document: breaks [] | back to v1: ok
+  deploy v2: breaks [] | back to v1: ok
+  deploy v3: breaks [] | back to v2: ok
+  DROP cpf: breaks [] | back to v2: BREAKS
+```
+
+```notes
+21 = "The schema serves the version if it has all the columns that version uses."
+58 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
+```
+
 # Deploying is not releasing
 
 - A feature flag separates deploying (the code is in production) from releasing (the customer sees it). Turning the flag off is faster than any rollback.
@@ -667,6 +884,78 @@ flag that doesn't exist: False
 30 = "No build, no deploy: just zero the percentage."
 ```
 
+```go name=feature_flags.go
+package main
+
+import (
+	"fmt"
+	"hash/crc32"
+	"sync"
+)
+
+// flag -> % enabled (comes from a flag service)
+var pct sync.Map
+
+// bucket 0 to 99: depends on flag and customer
+func bucket(flag, customer string) int {
+	sum := crc32.ChecksumIEEE([]byte(flag + ":" + customer))
+	return int(sum % 100)
+}
+
+func enabled(flag, customer string) bool {
+	p, ok := pct.Load(flag)
+	return ok && bucket(flag, customer) < p.(int)
+}
+
+func enabledSet(flag string) map[int]bool {
+	who := map[int]bool{}
+	for i := 1; i <= 10_000; i++ {
+		if enabled(flag, fmt.Sprintf("customer-%d", i)) {
+			who[i] = true
+		}
+	}
+	return who
+}
+
+func main() {
+	flag := "pix-installments"
+	pct.Store(flag, 10)
+	before := enabledSet(flag)
+	fmt.Printf("10%%: %d of 10000\n", len(before))
+	pct.Store(flag, 50)
+	after := enabledSet(flag)
+	lost := 0
+	for i := range before {
+		if !after[i] {
+			lost++
+		}
+	}
+	fmt.Printf("50%%: %d of 10000, lost: %d\n",
+		len(after), lost)
+	c := "customer-42"
+	fmt.Printf("%s in bucket %d: %t\n",
+		c, bucket(flag, c), enabled(flag, c))
+	pct.Store(flag, 0)
+	fmt.Println("kill switch:", len(enabledSet(flag)))
+	fmt.Println("flag that does not exist:",
+		enabled("forgotten-flag", c))
+}
+```
+
+```output
+10%: 1009 of 10000
+50%: 5009 of 10000, lost: 0
+customer-42 in bucket 49: true
+kill switch: 0
+flag that does not exist: false
+```
+
+```notes
+14 = "The flag name spreads the risk across customers. Without it, the same 10% get every novelty first."
+20 = "An unknown flag is off: a safe default."
+51 = "No build, no deploy: just zero the percentage."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -775,6 +1064,53 @@ mismatches: 1
 
 ```notes
 13 = "The new result is computed and never returned."
+```
+
+```go name=dark_launch.go
+package main
+
+import "fmt"
+
+func oldShipping(grams int) int {
+	if grams <= 1000 {
+		return 1500
+	}
+	return 2500
+}
+
+func newShipping(grams int) int {
+	if grams < 1000 {
+		return 1500
+	}
+	return 2500
+}
+
+func main() {
+	mismatches := 0
+	var shown []int
+	for _, grams := range []int{300, 1000, 1800} {
+		price := oldShipping(grams)
+		dark := newShipping(grams) // nobody sees it
+		if dark != price {
+			mismatches++
+			fmt.Printf("differs at %d g: old %d, new %d\n",
+				grams, price, dark)
+		}
+		shown = append(shown, price)
+	}
+	fmt.Println("customer saw:", shown)
+	fmt.Println("mismatches:", mismatches)
+}
+```
+
+```output
+differs at 1000 g: old 1500, new 2500
+customer saw: [1500 1500 2500]
+mismatches: 1
+```
+
+```notes
+24 = "The new result is computed and never returned."
 ```
 
 ## trap-dark.java

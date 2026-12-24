@@ -32,6 +32,11 @@ track = "python"
 name = "objetos_do_git.py"
 command = "python3 objetos_do_git.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "objetos_do_git.go"
+command = "go run objetos_do_git.go"
+
 [[chapters]]
 index = 2
 
@@ -108,6 +113,11 @@ command = "java TresVias.java"
 track = "python"
 name = "tres_vias.py"
 command = "python3 tres_vias.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tres_vias.go"
+command = "go run tres_vias.go"
 
 [[chapters.files]]
 name = "incidente-squash.log"

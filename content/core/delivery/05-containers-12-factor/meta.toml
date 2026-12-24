@@ -47,6 +47,11 @@ track = "python"
 name = "camadas.py"
 command = "python3 camadas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "camadas.go"
+command = "go run camadas.go"
+
 [[chapters.files]]
 name = "Dockerfile"
 role = "trap"
@@ -93,6 +98,26 @@ name = "incidente-oom.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-2"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cabe.go"
+role = "example"
+lang = "go"
+command = "go run cabe.go"
+
+[[chapters.variants.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-3"
 
 [[chapters]]
 index = 4
