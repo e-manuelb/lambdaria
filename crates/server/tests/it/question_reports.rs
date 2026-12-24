@@ -496,6 +496,8 @@ async fn limit_is_separate(pool: PgPool) {
         player_report(&pool, ada_id, bob_id).await;
     }
     sent_before(&pool, ada_id, 9).await;
+    // Bob is at his own limit, which is not hers.
+    sent_before(&pool, bob_id, 10).await;
     let (mut rec, ..) = studier(addr, Some(&ada)).await;
     answer_first(&mut rec, 2).await;
     assert_eq!(
