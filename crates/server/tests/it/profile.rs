@@ -6,7 +6,9 @@
 
 use crate::support;
 use crate::support::chat::try_connect;
+use crate::support::locks::{connection, pool_locking, pool_of};
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -398,6 +400,72 @@ async fn ws_before_profile_joins_as_guest(pool: PgPool) {
     let (_, number) = name.rsplit_once(' ').expect("a guest name");
     assert!(number.parse::<u32>().is_ok(), "{name}");
     assert_eq!(lang, Lang::Pt);
+}
+
+/// The whole account row, as text.
+async fn stored_account(pool: &PgPool) -> String {
+    sqlx::query_scalar("SELECT to_jsonb(accounts)::text FROM accounts")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+const FAILED: (StatusCode, Value) = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
+
+/// Far above any wait in these tests.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// The account's row is locked by someone else, a deletion for example. That
+/// stops the `UPDATE` only: the session check just reads the row.
+#[sqlx::test]
+async fn profile_does_not_wait_for_a_locked_row(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    let small = pool_of(&pool, 1);
+    let first = connection(&small).await;
+    let before = stored_account(&pool).await;
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM accounts FOR UPDATE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let body = profile();
+    let answer = tokio::time::timeout(LIMIT, post_profile(&small, &cookie, &body)).await;
+    assert_eq!(answer, Ok(FAILED));
+    // The same connection, and nothing of the limit left on it.
+    assert_eq!(connection(&small).await, first);
+    held.rollback().await.unwrap();
+    assert_eq!(stored_account(&pool).await, before);
+
+    let (status, _) = post_profile(&small, &cookie, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    small.close().await;
+}
+
+/// The account is read again after the `UPDATE`. A lock on the logins that
+/// is there from the start stops the session check, so here it comes when the
+/// request takes its connection for the second time: to save. The `UPDATE`
+/// goes through and the read does not, so the profile must not be stored.
+#[sqlx::test]
+async fn profile_is_not_stored_when_it_cannot_be_read_back(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    let (small, late) = pool_locking(&pool, "auth_identities");
+    let first = connection(&small).await;
+    let before = stored_account(&pool).await;
+    late.taken.store(0, Ordering::SeqCst);
+    late.at.store(2, Ordering::SeqCst);
+
+    let body = profile();
+    let answer = tokio::time::timeout(LIMIT, post_profile(&small, &cookie, &body)).await;
+    assert_eq!(answer, Ok(FAILED));
+    assert_eq!(late.taken.load(Ordering::SeqCst), 2);
+    assert_eq!(connection(&small).await, first);
+    late.release().await;
+    assert_eq!(stored_account(&pool).await, before);
+
+    let (status, _) = post_profile(&small, &cookie, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    small.close().await;
 }
 
 /// The reads before the socket opens, each with its table locked: the

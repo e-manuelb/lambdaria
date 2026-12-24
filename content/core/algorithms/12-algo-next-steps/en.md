@@ -338,6 +338,53 @@ sorted array, first > 5: 6
 28 = "A sorted array is searched by halves, but inserting in the middle is O(n)."
 ```
 
+```kotlin name=tree.kt
+import java.util.TreeSet
+
+class Node(val key: Int) {
+    var left: Node? = null // smaller
+    var right: Node? = null // larger
+}
+
+// "larger or smaller?" until an empty branch
+fun insert(node: Node?, key: Int): Node {
+    if (node == null) return Node(key)
+    if (key < node.key) node.left = insert(node.left, key)
+    else if (key > node.key) node.right = insert(node.right, key)
+    return node
+}
+
+// height = most questions in one search
+fun height(node: Node?): Int =
+    if (node == null) 0
+    else 1 + maxOf(height(node.left), height(node.right))
+
+fun main() {
+    val orders = listOf(
+        listOf(1, 2, 3, 4, 5, 6, 7),
+        listOf(4, 2, 6, 1, 3, 5, 7),
+    )
+    for (order in orders) {
+        val root = order.fold(null, ::insert)
+        println("$order -> height ${height(root)}")
+    }
+    // TreeSet: red-black, balances itself
+    val set = TreeSet(orders[0])
+    println("TreeSet, first > 5: ${set.higher(5)}")
+}
+```
+
+```output
+[1, 2, 3, 4, 5, 6, 7] -> height 7
+[4, 2, 6, 1, 3, 5, 7] -> height 3
+TreeSet, first > 5: 6
+```
+
+```notes
+24 = "The same 7 numbers, only the order changes."
+31 = "sortedSetOf() and sortedMapOf() use these trees."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -633,6 +680,45 @@ hi go: none
 ```notes
 7 = "A Set keeps insertion order, so the pages come out as they were indexed."
 16 = "Keeps only what is in both sets: it is the AND of the search."
+```
+
+```kotlin name=index.kt
+// word -> pages where it appears
+val index = mutableMapOf<String, MutableSet<String>>()
+
+fun addPage(page: String, text: String) {
+    for (word in text.split(" "))
+        index.getOrPut(word) { sortedSetOf() }.add(page)
+}
+
+// AND search: only pages with all the words
+fun search(query: String): Set<String> {
+    val sets = query.split(" ").map { index[it].orEmpty() }
+    val result = sets.first().toSortedSet()
+    for (pages in sets.drop(1)) result.retainAll(pages)
+    return result
+}
+
+fun main() {
+    addPage("A", "hi all well over there")
+    addPage("B", "hi this is adit")
+    addPage("C", "there we go")
+    for (query in listOf("hi", "hi adit", "hi go")) {
+        val found = search(query)
+        println("$query: ${if (found.isEmpty()) "none" else found}")
+    }
+}
+```
+
+```output
+hi: [A, B]
+hi adit: [B]
+hi go: none
+```
+
+```notes
+6 = "Each word is found by its hashCode(). sortedSetOf() keeps the output in order."
+13 = "Keeps only what is in both sets: it is the AND of the search."
 ```
 
 # Certainty or memory: Bloom filter
@@ -1047,6 +1133,69 @@ memory: 16 bytes, for 1 or 1 million
 40 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
 ```
 
+```kotlin name=bloom.kt
+import java.util.BitSet
+import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.pow
+
+const val M = 128 // lamps (bits)
+const val K = 3 // hash functions
+val lamps = BitSet(M)
+
+fun hash(s: String, seed: Int): Int { // FNV-1a
+    var h = seed
+    for (c in s) {
+        h = h xor c.code
+        h *= 0x01000193
+    }
+    h = h xor (h ushr 16)
+    h *= 0x85ebca6b.toInt() // mixing
+    h = h xor (h ushr 13)
+    h *= 0xc2b2ae35.toInt()
+    return h xor (h ushr 16)
+}
+
+fun positions(s: String): List<Int> {
+    val h1 = hash(s, 0x811c9dc5.toInt())
+    val h2 = hash(s, 0x9747b28c.toInt()) or 1
+    return List(K) { Integer.remainderUnsigned(h1 + it * h2, M) }
+}
+
+fun store(s: String) = positions(s).forEach { lamps.set(it) }
+
+// true = probably yes
+fun mightContain(s: String) = positions(s).all { lamps[it] }
+
+fun main() {
+    val site = "example.org"
+    println("lamps ${positions(site)}")
+    store(site)
+    val seen = mightContain("example.com")
+    println("example.com: ${if (seen) "probably yes" else "definitely not"}")
+    for (i in 1..49) store("site$i.example")
+    val falses = (0..<1000).count { mightContain("test$it.example") }
+    val formula = (1 - exp(-K * 50.0 / M)).pow(K)
+    println("false alarm measured: %.1f%%".format(Locale.US, falses / 10.0))
+    println("false alarm by formula: %.1f%%".format(Locale.US, formula * 100))
+    println("memory: ${M / 8} bytes, for 1 or 1 million")
+}
+```
+
+```output
+lamps [35, 26, 17]
+example.com: definitely not
+false alarm measured: 33.6%
+false alarm by formula: 32.9%
+memory: 16 bytes, for 1 or 1 million
+```
+
+```notes
+26 = "Two hashes generate the k: h1 + i·h2."
+32 = "One unlit is enough to be sure."
+41 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1398,6 +1547,64 @@ ana's login: true
 15 = "N sets the CPU and memory cost: doubling it doubles the attacker's time, and yours."
 ```
 
+```kotlin name=passwords.kt
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+const val ITERATIONS = 600_000
+
+fun sha256(s: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(s.toByteArray())
+        .toHexString()
+        .take(16)
+
+class Stored(val salt: ByteArray, val key: ByteArray)
+
+fun slowHash(password: String, salt: ByteArray): ByteArray {
+    val spec = PBEKeySpec(password.toCharArray(), salt, ITERATIONS, 256)
+    return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(spec)
+        .encoded
+}
+
+fun protect(password: String): Stored {
+    val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    return Stored(salt, slowHash(password, salt))
+}
+
+fun matches(password: String, stored: Stored): Boolean =
+    MessageDigest.isEqual(slowHash(password, stored.salt), stored.key)
+
+fun main() {
+    val password = "orange123" // ana and bia
+    println("SHA ana: ${sha256(password)}")
+    println("SHA bia: ${sha256(password)}")
+
+    val ana = protect(password)
+    val bia = protect(password)
+    println("PBKDF2, $ITERATIONS iterations")
+    println("ana equals bia? ${ana.key.contentEquals(bia.key)}")
+    println("ana's login: ${matches(password, ana)}")
+}
+```
+
+```output
+SHA ana: b3c1dff0ef0e8461
+SHA bia: b3c1dff0ef0e8461
+PBKDF2, 600000 iterations
+ana equals bia? false
+ana's login: true
+```
+
+```notes
+12 = "Only the first 8 bytes, in hexadecimal, to fit on screen."
+17 = "PBKDF2 ships with the JDK: each attempt costs 600,000 rounds, for the attacker and for you. bcrypt and Argon2 come from libraries."
+25 = "The random salt is stored next to the key, so the check can redo the math."
+```
+
 # Deeper: what the interviewer digs into
 
 - The red-black tree guarantees the longest path is at most double the shortest: height up to ~2 log n, still O(log n).
@@ -1640,6 +1847,48 @@ with triple the items: 44%
 1 = "In practice, a ready-made Bloom filter package does this math."
 13 = "The ideal k is ~0.7 × bits per item."
 23 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
+```
+
+```kotlin name=sizing.kt
+import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+val LN2 = ln(2.0)
+
+fun bits(n: Double, error: Double) = -n * ln(error) / (LN2 * LN2)
+
+fun main() {
+    val n = 100_000_000.0 // expected items
+    for (p in listOf(0.1, 0.01, 0.001)) {
+        val m = bits(n, p)
+        val k = (m / n * LN2).roundToInt()
+        println(
+            "%4.1f%%: %4.1f bits/item, k=%2d, %3.0f MB"
+                .format(Locale.US, p * 100, m / n, k, m / 8 / 1e6),
+        )
+    }
+    // planned for 1%, but triple arrived
+    val m = bits(n, 0.01)
+    val k = 7
+    val error = (1 - exp(-k * 3 * n / m)).pow(k)
+    println("with triple the items: %.0f%%".format(Locale.US, error * 100))
+}
+```
+
+```output
+10.0%:  4.8 bits/item, k= 3,  60 MB
+ 1.0%:  9.6 bits/item, k= 7, 120 MB
+ 0.1%: 14.4 bits/item, k=10, 180 MB
+with triple the items: 44%
+```
+
+```notes
+13 = "In practice, Guava's BloomFilter.create(funnel, expected, 0.01) does this math."
+15 = "The ideal k is ~0.7 × bits per item."
+24 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
 ```
 
 ## incidente-bloom.log

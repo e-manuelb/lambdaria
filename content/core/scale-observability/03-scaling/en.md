@@ -96,6 +96,37 @@ the instance delivers: 100 req/s (limit: CPU)
 15 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
 ```
 
+```python name=little.py
+arrival = 800  # req/s
+hold = 0.050  # s holding the connection
+print(f"connections in use: {arrival * hold:.0f}")
+
+cores = 2  # one worker process per core
+cpu_per_req = 0.020  # 20 ms of CPU
+pool = 10  # connections of the whole instance
+cpu = cores / cpu_per_req
+connections = pool / hold
+limit = "CPU" if cpu < connections else "pool"
+print(f"instance CPU: {cpu:.0f} req/s")
+print(f"instance pool: {connections:.0f} req/s")
+print(
+    f"the instance delivers: {min(cpu, connections):.0f} req/s"
+    f" (limit: {limit})"
+)
+```
+
+```output
+connections in use: 40
+instance CPU: 100 req/s
+instance pool: 200 req/s
+the instance delivers: 100 req/s (limit: CPU)
+```
+
+```notes
+3 = "L = λ × W: items in progress = arrival rate × time each one takes."
+9 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -162,6 +193,35 @@ public class PodsVsDatabase {
 
 ```notes
 3 = "The 10th instance gets 7 of the pool's 10 connections (3 missing); from the 11th on, none at all."
+```
+
+```python name=pods_vs_database.py
+def check(processes: int, per_process: int) -> None:
+    free = 100 - 3  # 3 belong to the superuser
+    requested = processes * per_process
+    missing = max(0, requested - free)
+    print(
+        f"{processes} processes x {per_process} ask for "
+        f"{requested}, missing {missing}"
+    )
+
+
+# SQLAlchemy: pool_size=5 + max_overflow=10
+for n in (6, 7, 10):
+    check(n, 5 + 10)
+check(10, 5 + 0)  # max_overflow=0
+```
+
+```output
+6 processes x 15 ask for 90, missing 0
+7 processes x 15 ask for 105, missing 8
+10 processes x 15 ask for 150, missing 53
+10 processes x 5 ask for 50, missing 0
+```
+
+```notes
+12 = "Defaults: pool_size 5 plus max_overflow 10, per process."
+13 = "The 7th process no longer fits: 105 against 97."
 ```
 
 ## armadilha.java
@@ -292,6 +352,78 @@ POST grinder -> app-2  cart: [coffee, filter, mug, grinder]
 28 = "In Redis mode they all read the same place: the cart survives the failure."
 ```
 
+```python name=cart.py
+APPS = ["app-1", "app-2", "app-3"]
+SESSION = "SESSION=8f3a"
+
+
+class Cluster:
+    def __init__(self, mode: str):
+        self.mode = mode  # "memory", "sticky" or "redis"
+        self.up = [True, True, True]
+        self.local: list[dict] = [{}, {}, {}]
+        self.redis: dict = {}
+        self.next = 0
+        self.pinned = None
+
+    def pick(self) -> int:
+        if self.pinned is not None and self.up[self.pinned]:
+            return self.pinned  # only picks the destination
+        while True:
+            i, self.next = self.next, (self.next + 1) % 3
+            if self.up[i]:
+                break
+        if self.mode == "sticky":
+            self.pinned = i
+        return i
+
+    def add(self, item: str) -> None:
+        i = self.pick()
+        store = self.redis if self.mode == "redis" else self.local[i]
+        store[SESSION] = store.get(SESSION, ()) + (item,)
+        print(f"POST {item} -> {APPS[i]}  cart: {list(store[SESSION])}")
+
+
+for mode, title in (
+    ("memory", "in memory, round robin"),
+    ("sticky", "in memory, sticky session"),
+    ("redis", "external (Redis), round robin"),
+):
+    cluster = Cluster(mode)
+    print(f"== session {title}")
+    for item in ("coffee", "filter", "mug"):
+        cluster.add(item)
+    cluster.up[0] = False
+    print("   app-1 went down")
+    cluster.add("grinder")
+```
+
+```output
+== session in memory, round robin
+POST coffee -> app-1  cart: ['coffee']
+POST filter -> app-2  cart: ['filter']
+POST mug -> app-3  cart: ['mug']
+   app-1 went down
+POST grinder -> app-2  cart: ['filter', 'grinder']
+== session in memory, sticky session
+POST coffee -> app-1  cart: ['coffee']
+POST filter -> app-1  cart: ['coffee', 'filter']
+POST mug -> app-1  cart: ['coffee', 'filter', 'mug']
+   app-1 went down
+POST grinder -> app-2  cart: ['grinder']
+== session external (Redis), round robin
+POST coffee -> app-1  cart: ['coffee']
+POST filter -> app-2  cart: ['coffee', 'filter']
+POST mug -> app-3  cart: ['coffee', 'filter', 'mug']
+   app-1 went down
+POST grinder -> app-2  cart: ['coffee', 'filter', 'mug', 'grinder']
+```
+
+```notes
+16 = "Sticky only picks the destination, it doesn't copy the session."
+27 = "In Redis mode they all read the same place: the cart survives the failure."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -362,6 +494,24 @@ ceiling: 20x
 
 ```notes
 10 = "64 times more machines than 16 yield only double: the serial part rules."
+```
+
+```python name=amdahl.py
+p = 0.95  # 95% parallelizes, 5% is serial
+for n in (16, 1024):
+    gain = 1 / ((1 - p) + p / n)
+    print(f"N={n}: {gain:.2f}x")
+print(f"ceiling: {1 / (1 - p):.0f}x")
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+ceiling: 20x
+```
+
+```notes
+2 = "64 times more machines than 16 yield only double: the serial part rules."
 ```
 
 ## incidente-linha-quente.log

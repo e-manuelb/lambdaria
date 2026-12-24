@@ -45,6 +45,11 @@ track = "js-ts"
 name = "mochila.ts"
 command = "node mochila.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mochila.kt"
+command = "kotlinc mochila.kt -include-runtime -d mochila.jar && java -jar mochila.jar"
+
 [[chapters]]
 index = 2
 
@@ -78,6 +83,11 @@ command = "go run palavras.go"
 track = "js-ts"
 name = "palavras.ts"
 command = "node palavras.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "palavras.kt"
+command = "kotlinc palavras.kt -include-runtime -d palavras.jar && java -jar palavras.jar"
 
 [[chapters.files]]
 name = "incidente-sugestao.txt"
@@ -125,6 +135,11 @@ track = "js-ts"
 name = "mochila-memo.ts"
 command = "node mochila-memo.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mochila_memo.kt"
+command = "kotlinc mochila_memo.kt -include-runtime -d mochila_memo.jar && java -jar mochila_memo.jar"
+
 [[chapters]]
 index = 4
 
@@ -168,6 +183,11 @@ command = "go run mochila_por_valor.go"
 track = "js-ts"
 name = "mochila-por-valor.ts"
 command = "node mochila-por-valor.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mochila_por_valor.kt"
+command = "kotlinc mochila_por_valor.kt -include-runtime -d mochila_por_valor.jar && java -jar mochila_por_valor.jar"
 
 [[chapters.files]]
 name = "ideia.md"
