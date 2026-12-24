@@ -46,6 +46,11 @@ track = "js-ts"
 name = "troco.ts"
 command = "node troco.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "troco.kt"
+command = "kotlinc troco.kt -include-runtime -d troco.jar && java -jar troco.jar"
+
 [[chapters]]
 index = 2
 
@@ -85,6 +90,11 @@ command = "go run agenda.go"
 track = "js-ts"
 name = "agenda.ts"
 command = "node agenda.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "agenda.kt"
+command = "kotlinc agenda.kt -include-runtime -d agenda.jar && java -jar agenda.jar"
 
 [[chapters]]
 index = 3

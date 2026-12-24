@@ -9,6 +9,7 @@ pub mod build;
 pub mod chat;
 pub mod content;
 pub mod github;
+pub mod locks;
 pub mod moderation;
 pub mod study;
 pub mod world;

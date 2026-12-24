@@ -109,6 +109,53 @@ cobranças: 1
 19 = "Resposta nula: outra cópia ainda processa. O cliente espera e repete com a mesma chave."
 ```
 
+```kotlin name=idempotencia.kt
+import java.util.concurrent.ConcurrentHashMap
+
+// resposta null = ainda em andamento
+data class Reg(val hashCorpo: Int, val resposta: String?)
+
+val chaves = ConcurrentHashMap<String, Reg>()
+var cobrancas = 0
+
+fun pagar(chave: String, corpo: String): String {
+    val h = corpo.hashCode()
+    // grava a chave ANTES do efeito, de forma atômica
+    val r = chaves.putIfAbsent(chave, Reg(h, null))
+    if (r != null) {
+        if (r.hashCorpo != h) return "422 outro corpo"
+        val salva = r.resposta ?: return "409 em andamento"
+        return "200 $salva (replay)"
+    }
+    // efeito: cobrar
+    val resp = "ch_${++cobrancas}"
+    chaves[chave] = Reg(h, resp)
+    return "201 $resp"
+}
+
+fun main() {
+    // a chave nasce uma vez, antes da 1ª tentativa
+    val chave = "k-123"
+    println(pagar(chave, "valor=4990"))
+    println(pagar(chave, "valor=4990"))
+    println(pagar(chave, "valor=9990"))
+    println("cobranças: $cobrancas")
+}
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 outro corpo
+cobranças: 1
+```
+
+```notes
+10 = "Na vida real, o hash é um SHA-256 (Secure Hash Algorithm, Algoritmo de Hash Seguro) do corpo canônico."
+12 = "Só uma thread grava. A outra recebe o registro que já existe."
+15 = "Resposta nula: outra cópia ainda processa. O cliente espera e repete com a mesma chave."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -203,6 +250,50 @@ cobranças no adquirente: 1
 ```notes
 13 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
 22 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
+```
+
+```kotlin name=queda_no_meio.kt
+import java.util.concurrent.ConcurrentHashMap
+
+val adquirente = mutableMapOf<String, String>()
+val resposta = ConcurrentHashMap<String, String>()
+var cobrancas = 0
+
+// o adquirente deduplica pela chave
+fun cobrar(chave: String): String =
+    adquirente.getOrPut(chave) { "ch_${++cobrancas}" }
+
+fun pagar(chave: String, cai: Boolean): String {
+    val antes = resposta.putIfAbsent(chave, "")
+    if (!antes.isNullOrEmpty())
+        return "200 $antes (replay)"
+    // novo, ou em andamento de uma cópia que caiu
+    val ch = cobrar(chave)
+    check(!cai)
+    resposta[chave] = ch
+    return "201 $ch"
+}
+
+fun main() {
+    try {
+        pagar("k-1", true)
+    } catch (e: IllegalStateException) {
+        println("1ª tentativa: caiu depois de cobrar")
+    }
+    println("retry: ${pagar("k-1", false)}")
+    println("cobranças no adquirente: $cobrancas")
+}
+```
+
+```output
+1ª tentativa: caiu depois de cobrar
+retry: 201 ch_1
+cobranças no adquirente: 1
+```
+
+```notes
+9 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
+16 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
 ```
 
 ```panel
@@ -318,6 +409,61 @@ AUTORIZADO → ESTORNADO ilegal
 8 = "Sem default: um estado novo no enum vira erro de compilação aqui."
 23 = "Em produção, quem garante isso é o banco, com o UPDATE condicional."
 24 = "É isto que torna o webhook duplicado inofensivo."
+```
+
+```kotlin name=pagamento.kt
+enum class Status {
+    CRIADO, AUTORIZADO, CAPTURADO, FALHOU, ESTORNADO;
+
+    fun proximos(): Set<Status> = when (this) {
+        CRIADO -> setOf(AUTORIZADO, FALHOU)
+        AUTORIZADO -> setOf(CAPTURADO, FALHOU)
+        CAPTURADO -> setOf(ESTORNADO)
+        FALHOU, ESTORNADO -> emptySet()
+    }
+}
+
+class Pagamento {
+    var status = Status.CRIADO
+        private set
+    var versao = 0
+        private set
+
+    @Synchronized
+    fun mudar(novo: Status): Boolean {
+        if (status == novo) return false
+        check(novo in status.proximos()) {
+            "$status → $novo ilegal"
+        }
+        status = novo
+        versao++
+        return true
+    }
+}
+
+fun main() {
+    val p = Pagamento()
+    val a = Status.AUTORIZADO
+    println("CRIADO → AUTORIZADO: ${p.mudar(a)}")
+    println("de novo: ${p.mudar(a)}, versão ${p.versao}")
+    try {
+        p.mudar(Status.ESTORNADO)
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+}
+```
+
+```output
+CRIADO → AUTORIZADO: true
+de novo: false, versão 1
+AUTORIZADO → ESTORNADO ilegal
+```
+
+```notes
+4 = "Sem `else`: um estado novo no enum vira erro de compilação aqui."
+18 = "Em produção, quem garante isso é o banco, com o UPDATE condicional."
+20 = "É isto que torna o webhook duplicado inofensivo."
 ```
 
 ## incidente-webhook.log
