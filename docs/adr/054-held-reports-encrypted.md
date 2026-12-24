@@ -79,11 +79,24 @@ To a moderator a held report does not exist: not in the queue, and 404 by number
 ### Finding and deciding
 
 - The queue (`GET /mod/reports`) leaves held reports out, for everyone. The owner has a list of their own: `GET /mod/reports/held`, oldest first, with number, dates and status.
-- A held report **cannot be decided** (409 `held`): the owner releases it first. A report that was already decided can be held; it keeps its decision.
+- **The owner decides a held report without releasing it** (`POST /mod/reports/{id}/decide`). It stays held and sealed: a decision opens nothing, so it needs no key and leaves no `viewed` row. A report that was already decided can be held; it keeps its decision, and a second one is 409 `already_decided`.
+- To a moderator it still does not exist: 404 `not_found`, and nothing is stored.
+
+At first a held report had to be released before it was decided. An open one past its period then went with the next purge, up to an hour later, and with it the case the hold was for.
+
+A decision locks, in this order, the accounts (the owner's, the reporter's and the reported player's), the row in `reports` and the sealed row. A hold, a release and a deletion of any of those accounts take the same locks, so each finds the other done or not begun. The status is written to both rows, because the sealed one can outlive the other.
+
+| Who is gone | Dismissal | Sanction |
+|---|---|---|
+| Nobody | 204 | 204 |
+| The reporter, and so the row in `reports` | 204. The status is in the sealed row only, and the history has the dismissal without a report. | 204. The sanction and its line in the history name no report. |
+| The reported player | 204 | 409 `account_gone`, and nothing is stored |
 
 ### Releasing
 
-`POST /mod/reports/{id}/release` puts the content back and deletes the sealed copy, in one transaction. The report's dates did not change, so its normal period (ADR 048) applies: if it has passed, the next purge takes the report.
+`POST /mod/reports/{id}/release` puts the content back and deletes the sealed copy, in one transaction. Neither the hold nor the release changes a date of the report, so its normal period (ADR 048) applies: if it has passed, the next purge takes the report. **A decision made while it was held counts as any other:** the period starts at it, or at the end of its sanction, so a report the owner has just decided stays after the release.
+
+Each line of the owner's list says in `release_deletes` whether a release now would lose the report: its period is over, or its reporter's account is gone. It asks the condition the purge uses, so the two cannot differ.
 
 **The sealed names are not put back:** `reports` has no place for them. A report held again after a release takes the names of that day, so the one a deleted account used is lost. For this reason a report like that is not released only to change its key (docs/deploy.md).
 
@@ -95,10 +108,14 @@ If the reporter's account is gone, so is the row in `reports`, and their right t
 | Not held | 204 | 409 `not_held` |
 | Held | 409 `already_held` | 204 |
 | Past its period, not purged yet | 204 | 204, and the next purge takes it |
+| Past the period of an open report, then decided while held | 409 `already_held` | 204, and it stays for the period of its decision |
+| Its reporter's account is gone | 409 `already_held` | 204, and it is deleted at once |
 
 ### What a player sees
 
 No answer to a player says that a report is held. In the list of their own reports and in the data copy, the row looks like a report made without details, from an unknown place, and it leaves the data copy at the end of its usual period as every other does.
+
+A decision made while it is held reaches the reporter as every other does, in the list and its news, without a word about the hold. **One made after the period of an open report does not bring the row back to the data copy** while the report is held: a row that had left and returns would tell of the hold. After the release it is there again, for as long as the report is kept. A decision older than the hold hides nothing, since that row never left the copy.
 
 **A limit, stated plainly:** a reporter who remembers what they wrote may notice, while the row is in that list, that the text is missing, that the place in their list became "other", or that the copied lines left the data copy. The alternatives tell more: a report that vanishes is a louder sign, and showing the text would need the plain copy, or opening the seal for someone who is not the owner.
 
@@ -107,9 +124,10 @@ No answer to a player says that a report is held. In the list of their own repor
 Migration 0020 only adds a table. A server from before it knows nothing about holding, and during a rollback:
 
 - its purge deletes the emptied row 30 days after the report was made, and a reporter's deletion takes it too. **The sealed content survives both,** and stays in the owner's list when the new server is back. PostgreSQL itself empties the links to deleted accounts, whatever the server's version;
-- it shows the emptied row to moderators: no text, place or category, but the current names of the reporter and of the reported player, while their accounts exist, and that player's sanctions. They can decide it, and the decision stays;
+- it shows the emptied row to moderators: no text, place or category, but the current names of the reporter and of the reported player, while their accounts exist, and that player's sanctions. They can decide it, and the decision stays: the new server refuses a second one while that row is there. If the reporter then deletes their account, the row goes and the sealed one still says `open`, so the owner can decide it again;
 - nobody can open, hold or release;
-- a report whose emptied row its purge took is past its period: releasing it later deletes it.
+- a report whose emptied row its purge took is past its period: releasing it later deletes it;
+- a server with migration 0020 but from before the owner could decide a held report does not hide a late decision: the emptied row is back in the reporter's data copy until the new server returns.
 
 Alternatives that lost:
 
@@ -125,7 +143,8 @@ Alternatives that lost:
 - **Rule:** nothing but the owner's `GET` opens a seal, and nothing opened is logged. The type that holds it has no `Debug`.
 - **Rule:** new code that reads `reports` or `report_messages` decides what a held row means there. New content columns of a report are sealed and emptied too.
 - **After restoring a backup** from before a hold, the report is back in the clear and not held: the owner holds it again (docs/deploy.md).
-- With a lost key, a held report whose reporter still has an account can be neither read nor released. It stays, sealed.
+- With a lost key, a held report whose reporter still has an account can be neither read nor released. It can be decided, and stays, sealed.
+- A decision made after the reporter left cannot be traced to its report in the history. The sealed row keeps the status until the release.
 - There is no screen yet; it comes with the panel (M9 plan).
 
 ## Links

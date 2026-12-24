@@ -378,8 +378,57 @@ pub(super) async fn player(
     })
 }
 
+/// A report locked for its decision.
+// Book ch. 5 (structs): two ids of the same type, so each gets a name.
+pub(super) struct ToDecide {
+    /// The reported account (`None`: deleted).
+    pub target: Option<i64>,
+    /// The report, for the sanction and the history to name it. `None` for a
+    /// held one whose row in `reports` is gone: they could not point at it.
+    pub report: Option<i64>,
+}
+
+/// Closes report `id` with `status`, if it is still open, and returns whether
+/// it was. The caller has locked it.
+async fn close(
+    tx: &mut PgTransaction<'_>,
+    id: i64,
+    in_reports: bool,
+    status: ReportStatus,
+) -> Result<bool, sqlx::Error> {
+    if in_reports {
+        // The condition is what makes the second decision fail: it waited
+        // for the first one to commit, and finds the report no longer open.
+        let closed = sqlx::query(
+            "UPDATE reports SET status = $2, decided_at = clock_timestamp()
+             WHERE id = $1 AND status = 'open'",
+        )
+        .bind(id)
+        .bind(status.id())
+        .execute(&mut **tx)
+        .await?;
+        if closed.rows_affected() == 0 {
+            return Ok(false);
+        }
+    }
+    // The copy of a held report's status, which outlives the row above
+    // (ADR 054). With that row gone it is the only one, and says itself
+    // whether the report was open. For any other report it changes nothing.
+    let copied = sqlx::query(
+        "UPDATE held_reports SET status = $2
+         WHERE report_id = $1 AND ($3 OR status = 'open')",
+    )
+    .bind(id)
+    .bind(status.id())
+    .bind(in_reports)
+    .execute(&mut **tx)
+    .await?;
+    Ok(in_reports || copied.rows_affected() == 1)
+}
+
 /// Decides report `id`, all in `tx`, and returns the account whose sanctions
-/// changed, if any. Nothing is stored until the caller commits: dropping
+/// changed, if any. An owner decides a held one too: it stays held, and
+/// nothing is opened. Nothing is stored until the caller commits: dropping
 /// `tx` after an error leaves the report open.
 pub(super) async fn decide(
     tx: &mut PgTransaction<'_>,
@@ -401,27 +450,14 @@ pub(super) async fn decide(
         }
     };
 
-    let locked = lock(tx, owners, actor, id).await;
-    // Asked after the lock, which a hold takes too. Its row in `reports` may
-    // be gone (`NotFound`) and the report still held.
-    if actor.role == Role::Owner
-        && matches!(locked, Ok(_) | Err(ModError::NotFound))
-        && holding::is_held(&mut **tx, id).await?
-    {
-        return Err(ModError::Held);
-    }
-    let target = locked?;
-    // The condition is what makes the second decision fail: it waited above
-    // for the first one to commit, and finds the report no longer open.
-    let decided = sqlx::query(
-        "UPDATE reports SET status = $2, decided_at = clock_timestamp()
-         WHERE id = $1 AND status = 'open'",
-    )
-    .bind(id)
-    .bind(status.id())
-    .execute(&mut **tx)
-    .await?;
-    if decided.rows_affected() == 0 {
+    let ToDecide { target, report } = match actor.role {
+        Role::Owner => holding::lock_to_decide(tx, owners, actor, id).await?,
+        Role::Moderator => ToDecide {
+            target: lock(tx, owners, actor, id).await?,
+            report: Some(id),
+        },
+    };
+    if !close(tx, id, report.is_some(), status).await? {
         return Err(ModError::AlreadyDecided);
     }
 
@@ -443,7 +479,7 @@ pub(super) async fn decide(
                 kind: ModAction::Dismissed,
                 actor: actor.account,
                 target,
-                report: Some(id),
+                report,
                 sanction: None,
             };
             history::record(tx, dismissed).await?;
@@ -464,7 +500,7 @@ pub(super) async fn decide(
             }
             let new = NewSanction {
                 target,
-                report: Some(id),
+                report,
                 kind,
                 rule,
                 message,

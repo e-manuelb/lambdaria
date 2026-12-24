@@ -355,7 +355,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
 **Merge:** this PR touches `docs/legal/`, so its merge waits for the owner (see Global Constraints).
 
-**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety), encrypted with a key from the server's settings. `GET /mod/reports/held?after=<id>` lists the held ones for the owner, 30 at a time and without content; `GET /mod/reports/{id}` opens one. To a moderator a held report does not exist. In this same PR, today's purge learns to skip a held report, and the policy's line on reports says so. The policy also gains the line about Task 13's appeals (see Global Constraints).
+**Behavior:** `POST /mod/reports/{id}/hold` and `/release`, owner only: keep a report past its purge (ADR 048, child safety), encrypted with a key from the server's settings. `GET /mod/reports/held?after=<id>` lists the held ones for the owner, 30 at a time and without content; `GET /mod/reports/{id}` opens one, and `POST /mod/reports/{id}/decide` decides it without releasing it. To a moderator a held report does not exist. In this same PR, today's purge learns to skip a held report, and the policy's line on reports says so. The policy also gains the line about Task 13's appeals (see Global Constraints).
 
 - [ ] **Step 1: Failing tests.** `held_report_is_not_purged`, `only_the_owner_holds_and_releases`.
 - [ ] **Step 2: Implement.**
