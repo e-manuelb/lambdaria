@@ -113,6 +113,43 @@ public class Noves {
 4 = "O tempo fora vem da fração indisponível, 1 - slo."
 ```
 
+```python name=noves.py
+# minutos fora do ar para uma meta de SLO
+def fora_do_ar(slo: float, minutos: int) -> float:
+    return minutos * (1 - slo)
+
+
+def legivel(minutos: float) -> str:
+    if minutos >= 60:
+        return f"{minutos / 60:.1f} h"
+    if minutos >= 1:
+        return f"{minutos:.1f} min"
+    return f"{round(minutos * 60)} s"
+
+
+metas = [
+    ("99%", 0.99, "reinício automático"),
+    ("99.9%", 0.999, "redundância"),
+    ("99.99%", 0.9999, "várias zonas"),
+    ("99.999%", 0.99999, "várias regiões"),
+]
+for nome, slo, exige in metas:
+    mes = legivel(fora_do_ar(slo, 43_200))
+    ano = legivel(fora_do_ar(slo, 525_600))
+    print(f"{nome}: {mes}/mês, {ano}/ano, {exige}")
+```
+
+```output
+99%: 7.2 h/mês, 87.6 h/ano, reinício automático
+99.9%: 43.2 min/mês, 8.8 h/ano, redundância
+99.99%: 4.3 min/mês, 52.6 min/ano, várias zonas
+99.999%: 26 s/mês, 5.3 min/ano, várias regiões
+```
+
+```notes
+3 = "O tempo fora vem da fração indisponível, 1 - slo."
+```
+
 ```kotlin name=noves.kt
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -229,6 +266,44 @@ conclusao: leitura manda; cache na frente
 ```notes
 18 = "Dimensione por este número."
 27 = "Só as escritas acumulam; leitura não ocupa disco."
+```
+
+```python name=estimativa.py
+DIA = 86_400  # segundos
+
+
+def por_seg(por_dia: float, pico: int = 1) -> int:
+    return round(por_dia / DIA * pico)
+
+
+dau = 10_000_000
+leituras = dau * 10      # por dia
+escritas = dau // 10     # por dia
+pico = 3
+
+print(f"leituras/s: {por_seg(leituras)} média, "
+      f"{por_seg(leituras, pico)} pico")
+print(f"escritas/s: {por_seg(escritas)} média, "
+      f"{por_seg(escritas, pico)} pico")
+print(f"leitura:escrita = {leituras / escritas:.0f}:1")
+
+# 500 bytes, 5 anos, 3 réplicas
+tamanho = escritas * 500 * 365 * 5
+print(f"disco: {tamanho * 3 / 1e12:.1f} TB")
+print("conclusão: leitura manda; cache na frente")
+```
+
+```output
+leituras/s: 1157 média, 3472 pico
+escritas/s: 12 média, 35 pico
+leitura:escrita = 100:1
+disco: 2.7 TB
+conclusão: leitura manda; cache na frente
+```
+
+```notes
+5 = "Dimensione por este número."
+20 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
 ```kotlin name=estimativa.kt
@@ -392,6 +467,56 @@ pico 10x: 34720
 ```notes
 6 = "Vem de teste de carga ou da lei de Little (Usina): 200 threads ÷ 0,1 s."
 10 = "O banco só vê as faltas."
+```
+
+```python name=gargalo.py
+from typing import NamedTuple
+
+
+class Etapa(NamedTuple):
+    nome: str
+    teto: float
+
+
+def menor(api: int, acerto: float) -> Etapa:
+    etapas = [
+        Etapa("API", api * 2_000),
+        Etapa("redis", 100_000 if acerto > 0 else 1e9),
+        Etapa("banco", 10_000 / (1 - acerto)),
+    ]
+    return min(etapas, key=lambda e: e.teto)
+
+
+def mostrar(cfg: str, api: int, acerto: float) -> None:
+    m = menor(api, acerto)
+    print(f"{cfg}: {int(m.teto)} req/s, limita {m.nome}")
+
+
+mostrar("sem cache, 10 API", 10, 0)
+mostrar("cache 90%, 10 API", 10, 0.9)
+mostrar("cache 90%, 40 API", 40, 0.9)
+mostrar("cache 80%, 40 API", 40, 0.8)
+pico = 3_472 * 10
+print(f"pico 10x: {pico}")
+for n in (10, 20):
+    m = menor(n, 0.9)
+    veredito = "aguenta" if m.teto >= pico else "quebra"
+    print(f"{n} API: {veredito} ({int(m.teto)})")
+```
+
+```output
+sem cache, 10 API: 10000 req/s, limita banco
+cache 90%, 10 API: 20000 req/s, limita API
+cache 90%, 40 API: 80000 req/s, limita API
+cache 80%, 40 API: 50000 req/s, limita banco
+pico 10x: 34720
+10 API: quebra (20000)
+20 API: aguenta (40000)
+```
+
+```notes
+11 = "Vem de teste de carga ou da lei de Little (Usina): 200 threads ÷ 0,1 s."
+13 = "O banco só vê as faltas."
 ```
 
 ```kotlin name=gargalo.kt
@@ -570,6 +695,37 @@ R=1 W=3: R+W>N true, cruza true
 ```notes
 15 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
 20 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
+```
+
+```python name=quorum.py
+from itertools import combinations
+
+N = 3
+
+
+# toda leitura cruza toda escrita?
+def cruza(r: int, w: int) -> bool:
+    return all(
+        set(ws) & set(rs)
+        for ws in combinations(range(N), w)
+        for rs in combinations(range(N), r)
+    )
+
+
+for r, w in [(2, 2), (1, 1), (1, 3)]:
+    print(f"R={r} W={w}: R+W>N {r + w > N}, "
+          f"cruza {cruza(r, w)}")
+```
+
+```output
+R=2 W=2: R+W>N True, cruza True
+R=1 W=1: R+W>N False, cruza False
+R=1 W=3: R+W>N True, cruza True
+```
+
+```notes
+15 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
+17 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
 ```
 
 ```kotlin name=quorum.kt

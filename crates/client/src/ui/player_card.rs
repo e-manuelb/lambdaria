@@ -255,14 +255,14 @@ fn put_beside(el: &web_sys::HtmlDivElement, anchor: Anchor) {
 
 /// Runs a closure when an element is first laid out and at each new size of
 /// it, before the browser paints that size. Dropped, it stops.
-struct SizeWatch {
+pub(super) struct SizeWatch {
     observer: web_sys::ResizeObserver,
     /// The browser calls this one, so it must live as long as `observer`.
     _on_size: Closure<dyn FnMut()>,
 }
 
 impl SizeWatch {
-    fn new(el: &web_sys::Element, on_size: impl FnMut() + 'static) -> Option<SizeWatch> {
+    pub(super) fn new(el: &web_sys::Element, on_size: impl FnMut() + 'static) -> Option<SizeWatch> {
         let on_size = Closure::<dyn FnMut()>::new(on_size);
         let observer = web_sys::ResizeObserver::new(on_size.as_ref().unchecked_ref()).ok()?;
         observer.observe(el);

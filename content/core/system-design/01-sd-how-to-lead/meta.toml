@@ -28,6 +28,11 @@ lang = "java"
 command = "java Noves.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "noves.py"
+command = "python3 noves.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "noves.kt"
 command = "kotlinc noves.kt -include-runtime -d noves.jar && java -jar noves.jar"
@@ -53,6 +58,11 @@ lang = "java"
 command = "java Estimativa.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "estimativa.py"
+command = "python3 estimativa.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "estimativa.kt"
 command = "kotlinc estimativa.kt -include-runtime -d estimativa.jar && java -jar estimativa.jar"
@@ -76,6 +86,11 @@ name = "Gargalo.java"
 role = "example"
 lang = "java"
 command = "java Gargalo.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "gargalo.py"
+command = "python3 gargalo.py"
 
 [[chapters.files.variants]]
 track = "kotlin"
@@ -122,6 +137,11 @@ name = "Quorum.java"
 role = "example"
 lang = "java"
 command = "java Quorum.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "quorum.py"
+command = "python3 quorum.py"
 
 [[chapters.files.variants]]
 track = "kotlin"

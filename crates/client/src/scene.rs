@@ -79,8 +79,8 @@ use crate::render::order::{self, Backrest, DepthKey, Footprint};
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::rect::Rect;
-use crate::render::topdown::cache::{TopDownState, to_canvas};
-use crate::render::topdown::minimap::{self, still};
+use crate::render::topdown::cache::{MiniStill, TopDownState, to_canvas};
+use crate::render::topdown::minimap::{self, Mark, still};
 use crate::render::topdown::palette::{self, Tint, VOID};
 use crate::render::topdown::sprite::{
     self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
@@ -151,11 +151,28 @@ impl Texts {
     }
 }
 
+/// The enlarged map (M4.6 Task 9), from the moment its dialog opens until it
+/// closes. Its picture goes away with it.
+struct Enlarged {
+    canvas: HtmlCanvasElement,
+    /// The room its dialog leaves for the map, in CSS pixels, once measured.
+    room: Option<(i32, i32)>,
+    /// Its own still picture, so it and the minimap's never take each
+    /// other's place.
+    still: MiniStill,
+    /// Tells the dialog which marks its legend names; the last ones sent, so
+    /// they are only sent again when they change.
+    marks: Vec<Mark>,
+    set_marks: WriteSignal<Vec<Mark>>,
+}
+
 /// The scene on the canvas: the map you are on, drawn from the cache.
 pub struct Scene {
     canvas: HtmlCanvasElement,
     /// The minimap's canvas, inside the HUD button (`app.rs`).
     minimap: HtmlCanvasElement,
+    /// The enlarged map, while it is open.
+    enlarged: RefCell<Option<Enlarged>>,
     /// Tells the HUD which room you are in, for the minimap's title.
     set_room: WriteSignal<RoomKind>,
     /// Tells the HUD how the gesture buttons and the door notice look; the
@@ -428,6 +445,7 @@ impl Scene {
         Some(Scene {
             canvas,
             minimap,
+            enlarged: RefCell::new(None),
             set_room,
             set_hud,
             hud: Cell::new(Hud::default()),
@@ -534,6 +552,34 @@ impl Scene {
         if !self.keys_taken.replace(taken) && taken {
             self.let_go();
         }
+    }
+
+    /// Draws the whole place on `canvas` from now on, once `set_place_room`
+    /// says how large it may be, and tells `set_marks` what a legend has to
+    /// name. A map already open gives its place to this one.
+    pub fn show_place_map(&self, canvas: HtmlCanvasElement, set_marks: WriteSignal<Vec<Mark>>) {
+        let marks = self.marks_here(self.map.get());
+        set_marks.try_set(marks.clone());
+        *self.enlarged.borrow_mut() = Some(Enlarged {
+            canvas,
+            room: None,
+            still: MiniStill::default(),
+            marks,
+            set_marks,
+        });
+    }
+
+    /// The room for the enlarged map, in CSS pixels: another one when the
+    /// window or the dialog's texts change size.
+    pub fn set_place_room(&self, room: (i32, i32)) {
+        if let Some(big) = self.enlarged.borrow_mut().as_mut() {
+            big.room = Some(room);
+        }
+    }
+
+    /// The dialog closed: its canvas and its picture go.
+    pub fn hide_place_map(&self) {
+        *self.enlarged.borrow_mut() = None;
     }
 
     /// Gives the scene the connection to send your moves on.
@@ -1956,7 +2002,8 @@ impl Scene {
         if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
             self.draw_veil(&ctx, veil, dpr);
         }
-        self.draw_minimap(map, &world, &players, now);
+        self.draw_minimap(map, (&world, &players), now);
+        self.draw_place_map(map, (&world, &players), now);
     }
 
     /// The names: light text on a dark pill above each player (yours on a
@@ -2018,54 +2065,104 @@ impl Scene {
         self.draw_name_layer(ctx, world, &tags, style, dpr, now);
     }
 
-    /// Paints the minimap: the piece of its still picture around you, then
-    /// the masters and the players in view. Nothing while it is hidden.
-    fn draw_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
+    /// Paints the minimap: the part of the map around you. Nothing while it
+    /// is hidden.
+    fn draw_minimap(&self, map: &Map, people: (&World, &[Drawn]), now: f64) {
         // A hidden minimap's canvas (`display: none`) has no width.
         if self.minimap.client_width() == 0 {
             return;
         }
-        let night = self.is_night(now);
-        let mine = world.your_pos(now).map(|p| (p.x, p.y));
+        let mine = people.0.your_pos(now).map(|p| (p.x, p.y));
         let view = minimap::View::new((map.width(), map.height()), mine);
-        let (w, h) = (minimap::VIEW.0 as u32, minimap::VIEW.1 as u32);
-        if self.minimap.width() != w || self.minimap.height() != h {
-            self.minimap.set_width(w);
-            self.minimap.set_height(h);
+        let mut td = self.topdown.borrow_mut();
+        self.paint_map(&self.minimap, view, &mut td.mini, map, people, now);
+    }
+
+    /// Paints the enlarged map, while its dialog is open: the whole place,
+    /// as large as fits, and the marks for its legend. Closed, it costs one
+    /// look at an empty `Option` per frame.
+    fn draw_place_map(&self, map: &Map, people: (&World, &[Drawn]), now: f64) {
+        let mut enlarged = self.enlarged.borrow_mut();
+        // Book ch. 6 (let-else): not open, or not measured yet, and there is
+        // nothing to draw.
+        let Some(big) = enlarged.as_mut() else {
+            return;
+        };
+        let Some(room) = big.room else {
+            return;
+        };
+        let view = minimap::View::whole(map, minimap::fit(map, room));
+        self.paint_map(&big.canvas, view, &mut big.still, map, people, now);
+        let marks = self.marks_here(map);
+        if marks != big.marks {
+            big.marks.clone_from(&marks);
+            let set_marks = big.set_marks;
+            // Book ch. 15 (`RefCell`): the borrow ends before the page hears
+            // of it, as it may call the scene back.
+            drop(enlarged);
+            // `try_set`: the dialog may be closing in this very frame, and
+            // its signal is gone before its canvas is.
+            set_marks.try_set(marks);
         }
-        let Some(ctx) = context(&self.minimap) else {
+    }
+
+    /// The marks on the map you are on, for a legend.
+    fn marks_here(&self, map: &Map) -> Vec<Mark> {
+        let crew = self.masters.borrow();
+        let here = crew.map == Some(self.map_id.get());
+        let placed = crew.placement.placed.iter().filter(|_| here);
+        minimap::marks(map, placed.map(|p| p.master.marker))
+    }
+
+    /// Paints what `view` shows of the map on `canvas`: the piece of its
+    /// still picture, then the masters and the players in view. The minimap
+    /// and the enlarged map are both this, each with its own view and its
+    /// own `still`.
+    fn paint_map(
+        &self,
+        canvas: &HtmlCanvasElement,
+        view: minimap::View,
+        still: &mut MiniStill,
+        map: &Map,
+        (world, players): (&World, &[Drawn]),
+        now: f64,
+    ) {
+        let night = self.is_night(now);
+        let (w, h) = view.size();
+        if canvas.width() != w as u32 || canvas.height() != h as u32 {
+            canvas.set_width(w as u32);
+            canvas.set_height(h as u32);
+        }
+        let Some(ctx) = context(canvas) else {
             return;
         };
         let mut paint = FramePaint::new(&ctx);
-        {
-            let mut td = self.topdown.borrow_mut();
-            let key = (self.map_id.get(), night, self.biome());
-            let Some(picture) = td.mini.get(key, map, &self.palette, |p| to_canvas(&p)) else {
-                return;
-            };
-            let size = (picture.width() as i32, picture.height() as i32);
-            let piece = view.piece(size, still::PAD);
-            // A room is smaller than the canvas: the ground goes around it.
-            if piece.size != minimap::VIEW {
-                let ground = still::ground(map, &self.palette, night);
-                paint.fill_rect(0, 0, minimap::VIEW.0, minimap::VIEW.1, ground);
-            }
-            // Book ch. 4 (borrowing): the picture is only borrowed from the
-            // cache, for this one copy.
-            let (pw, ph) = (f64::from(piece.size.0), f64::from(piece.size.1));
-            let _ = ctx
-                .draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-                    picture,
-                    piece.from.0.into(),
-                    piece.from.1.into(),
-                    pw,
-                    ph,
-                    piece.to.0.into(),
-                    piece.to.1.into(),
-                    pw,
-                    ph,
-                );
+        let key = (self.map_id.get(), night, self.biome());
+        let picture = still.get(key, view.px(), map, &self.palette, |p| to_canvas(&p));
+        let Some(picture) = picture else {
+            return;
+        };
+        let size = (picture.width() as i32, picture.height() as i32);
+        let piece = view.piece(size, still::pad(view.px()));
+        // A room is smaller than the minimap: the ground goes around it.
+        if piece.size != (w, h) {
+            let ground = still::ground(map, &self.palette, night);
+            paint.fill_rect(0, 0, w, h, ground);
         }
+        // Book ch. 4 (borrowing): the picture is only borrowed from the
+        // cache, for this one copy.
+        let (pw, ph) = (f64::from(piece.size.0), f64::from(piece.size.1));
+        let _ = ctx.draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+            picture,
+            piece.from.0.into(),
+            piece.from.1.into(),
+            pw,
+            ph,
+            piece.to.0.into(),
+            piece.to.1.into(),
+            pw,
+            ph,
+        );
         // The island's masters, once they stand on this map.
         {
             let crew = self.masters.borrow();
@@ -2083,6 +2180,7 @@ impl Scene {
             .iter()
             .filter(|p| Some(p.id) != you && !is_npc(p.id))
             .map(|p| (p.pos.x, p.pos.y));
+        let mine = world.your_pos(now).map(|p| (p.x, p.y));
         view.draw_dots(&mut paint, others, mine, &self.palette, night);
     }
 
