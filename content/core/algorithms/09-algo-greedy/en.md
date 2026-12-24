@@ -282,6 +282,50 @@ change 6: greedy 4+1+1, minimum 2
 28 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
 ```
 
+```kotlin name=change.kt
+fun greedy(amount: Int, coins: List<Int>): List<Int> {
+    var left = amount
+    return buildList {
+        for (coin in coins) // largest to smallest
+            while (coin <= left) {
+                add(coin)
+                left -= coin
+            }
+    }
+}
+
+// answer key: fewest[v] = fewest coins for v
+fun minimum(amount: Int, coins: List<Int>): Int {
+    val fewest = IntArray(amount + 1)
+    for (v in 1..amount) {
+        val fit = coins.filter { it <= v }
+        fewest[v] = 1 + fit.minOf { fewest[v - it] }
+    }
+    return fewest[amount]
+}
+
+fun test(amount: Int, coins: List<Int>) {
+    println("change $amount: greedy ${greedy(amount, coins)}, " +
+        "minimum ${minimum(amount, coins)}")
+}
+
+fun main() {
+    test(90, listOf(100, 50, 25, 10, 5, 1))
+    test(6, listOf(4, 3, 1))
+}
+```
+
+```output
+change 90: greedy [50, 25, 10, 5], minimum 4
+change 6: greedy [4, 1, 1], minimum 2
+```
+
+```notes
+4 = "The coins must come from largest to smallest."
+14 = "This is **DP** (Dynamic Programming): each amount uses smaller answers. O(amount × coins). Details in the next master."
+29 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
+```
+
 # The right rule and the proof
 
 - To fit the most meetings into one room, I sort by end time and take the next one that starts when the room is already free: O(n log n), because of the sort.
@@ -592,6 +636,53 @@ Trap 2: end 3, start 3, shortest 2
 ```notes
 5 = "The sort dominates: O(n log n). The filter after it is O(n)."
 8 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
+```
+
+```kotlin name=schedule.kt
+data class Lesson(val name: String, val start: Int, val end: Int)
+
+fun schedule(lessons: List<Lesson>, rule: (Lesson) -> Int): Int {
+    var freeFrom = 0
+    var booked = 0
+    for (lesson in lessons.sortedBy(rule))
+        if (lesson.start >= freeFrom) {
+            booked++
+            freeFrom = lesson.end
+        }
+    return booked
+}
+
+fun test(name: String, lessons: List<Lesson>) {
+    val byEnd = schedule(lessons, Lesson::end)
+    val byStart = schedule(lessons, Lesson::start)
+    val shortest = schedule(lessons) { it.end - it.start }
+    println("$name: end $byEnd, start $byStart, shortest $shortest")
+}
+
+// minutes since midnight: 8:00 = 480, 8:30 = 510
+fun main() {
+    test("Trap 1", listOf(
+        Lesson("Talk", 480, 780),
+        Lesson("Chemistry", 510, 570),
+        Lesson("Physics", 570, 630),
+        Lesson("History", 630, 690),
+        Lesson("Geography", 690, 750)))
+    test("Trap 2", listOf(
+        Lesson("Biology", 480, 660),
+        Lesson("Meeting", 630, 690),
+        Lesson("Philosophy", 660, 840),
+        Lesson("Writing", 840, 900)))
+}
+```
+
+```output
+Trap 1: end 4, start 1, shortest 4
+Trap 2: end 3, start 3, shortest 2
+```
+
+```notes
+6 = "The sort dominates: O(n log n). The loop after it is O(n)."
+7 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 ```
 
 ```panel
