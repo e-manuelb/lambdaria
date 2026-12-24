@@ -38,6 +38,7 @@ pub mod npc;
 #[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
 pub mod parts;
 pub mod pixel;
+pub mod place_map;
 pub mod player_card;
 pub mod profile;
 pub mod replaced;

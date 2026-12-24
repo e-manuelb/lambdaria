@@ -1,17 +1,18 @@
 //! The minimap's panel in the top right corner (M4.6 Task 8): the map, the
-//! place's name under it and the button that hides it. The scene paints the
-//! canvas (`draw_minimap` in scene.rs). Where each thing stands is in
+//! place's name under it, the button that opens the whole map (Task 9,
+//! `place_map.rs`) and the one that hides it. The scene paints the canvas
+//! (`draw_minimap` in scene.rs). Where each thing stands is in
 //! styles/minimap.css.
 
 use leptos::html::{Canvas, Div};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
-use web_sys::HtmlElement;
+use web_sys::{Element, HtmlElement};
 
 use crate::app::minimap_label;
 use crate::i18n::{Lang, t};
 use crate::ui::icon::Icon;
-use crate::ui::parts::{IconButton, Panel, TipSide};
+use crate::ui::parts::{Button, IconButton, Panel, TipSide};
 
 /// Under this height the window is a phone's on its side, as in
 /// styles/minimap.css.
@@ -40,11 +41,15 @@ fn open_at_start(w: f64, h: f64) -> bool {
 ///
 /// The canvas stays in the page while it is hidden: it has no size then, and
 /// the scene draws nothing on it.
+///
+/// `whole` says whether the whole map is open, and `on_expand` opens it.
 #[component]
 pub fn Minimap(
     lang: RwSignal<Lang>,
     title: Signal<String>,
     canvas: NodeRef<Canvas>,
+    whole: RwSignal<bool>,
+    on_expand: Callback<()>,
 ) -> impl IntoView {
     let side = |v: Result<wasm_bindgen::JsValue, _>| v.ok().and_then(|v| v.as_f64());
     let open = RwSignal::new(
@@ -52,7 +57,7 @@ pub fn Minimap(
             .zip(side(window().inner_height()))
             .is_none_or(|(w, h)| open_at_start(w, h)),
     );
-    view! { <MapAndButtons lang title canvas open /> }
+    view! { <MapAndButtons lang title canvas open whole on_expand /> }
 }
 
 /// What [`Minimap`] shows for `open`. It asks nothing of the browser before
@@ -66,6 +71,8 @@ fn MapAndButtons(
     title: Signal<String>,
     canvas: NodeRef<Canvas>,
     open: RwSignal<bool>,
+    whole: RwSignal<bool>,
+    on_expand: Callback<()>,
 ) -> impl IntoView {
     let root = NodeRef::<Div>::new();
     // Book ch. 13 (closures): it captures two signals, both `Copy`, so the
@@ -90,6 +97,11 @@ fn MapAndButtons(
                         // A name longer than two lines is cut; `title` keeps
                         // it whole.
                         <span title=move || title.get()>{move || title.get()}</span>
+                        <div class="mini-grow">
+                            <Button label=Signal::derive(move || t(lang.get(), "minimap-expand"))
+                                name=Signal::derive(move || t(lang.get(), "minimap-expand-name"))
+                                popup=whole on_press=on_expand />
+                        </div>
                         <IconButton icon=Icon::Close label on_press=toggle tip=TipSide::Below />
                     </div>
                 </Panel>
@@ -98,31 +110,53 @@ fn MapAndButtons(
     }
 }
 
-/// Gives the focus to the one button of the minimap that is on screen.
+/// The buttons that show and hide the map: the corner's and the "×".
+const TOGGLES: &str = ".mini-btn button, .mini-foot > .ui-tipped button";
+
+/// The button that opens the whole map.
+const EXPAND: &str = ".mini-grow button";
+
+/// Gives the focus to the one button on screen that shows or hides the map.
 fn focus_shown_button(root: NodeRef<Div>) {
-    let Some(buttons) = root
-        .get_untracked()
-        .and_then(|el| el.query_selector_all("button").ok())
-    else {
+    if let Some(root) = root.get_untracked() {
+        focus_shown(&root, TOGGLES);
+    }
+}
+
+/// The whole map closed: the focus goes back to the button that opened it.
+/// The map around it may be hidden by now (a turned phone, the chat's
+/// sheet); then to the button that shows it.
+pub fn focus_expand() {
+    let Some(root) = document().query_selector(".mini").ok().flatten() else {
         return;
+    };
+    if !focus_shown(&root, EXPAND) {
+        focus_shown(&root, TOGGLES);
+    }
+}
+
+/// Focuses the first element of `root` for `selector` that is on screen, and
+/// says whether there was one.
+pub(super) fn focus_shown(root: &Element, selector: &str) -> bool {
+    let Ok(found) = root.query_selector_all(selector) else {
+        return false;
     };
     // Book ch. 13 (iterators): `find` stops at the first button with a size;
     // a hidden one has none.
-    let shown = (0..buttons.length())
-        .filter_map(|i| buttons.item(i)?.dyn_into::<HtmlElement>().ok())
+    let shown = (0..found.length())
+        .filter_map(|i| found.item(i)?.dyn_into::<HtmlElement>().ok())
         .find(|b| b.offset_width() > 0);
-    if let Some(button) = shown {
-        let _ = button.focus();
-    }
+    shown.is_some_and(|button| button.focus().is_ok())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css;
 
     #[test]
     fn the_corner_button_says_whether_the_map_is_open() {
-        // The opening tag of each button, the corner's first.
+        // The opening tag of each button, in the order of the page.
         let buttons = |open: bool| -> Vec<String> {
             let html = view! {
                 <MapAndButtons
@@ -130,6 +164,8 @@ mod tests {
                     title=Signal::stored("Plaza".to_string())
                     canvas=NodeRef::new()
                     open=RwSignal::new(open)
+                    whole=RwSignal::new(false)
+                    on_expand=Callback::new(|()| {})
                 />
             }
             .to_html();
@@ -143,8 +179,8 @@ mod tests {
             (false, "Show map", "aria-expanded=\"false\""),
             (true, "Hide map", "aria-expanded=\"true\""),
         ] {
-            let [corner, close] = &buttons(open)[..] else {
-                panic!("two buttons");
+            let [corner, _expand, close] = &buttons(open)[..] else {
+                panic!("three buttons");
             };
             assert!(corner.contains(state), "{corner}");
             assert!(
@@ -154,6 +190,55 @@ mod tests {
             // It opens no dialog, and the "×" has no state to say.
             assert!(!corner.contains("aria-haspopup"), "{corner}");
             assert!(!close.contains("aria-expanded"), "{close}");
+        }
+    }
+
+    #[test]
+    fn expand_says_what_it_opens_and_whether_it_is_open() {
+        for (lang, word, name) in [
+            (Lang::Pt, "ampliar", "ampliar o mapa"),
+            (Lang::En, "expand", "expand the map"),
+        ] {
+            // Said out loud, the name has the word on the button, so voice
+            // control finds it.
+            assert!(name.contains(word));
+            for whole in [false, true] {
+                let html = view! {
+                    <MapAndButtons
+                        lang=RwSignal::new(lang)
+                        title=Signal::stored("Praça Lambda".to_string())
+                        canvas=NodeRef::new()
+                        open=RwSignal::new(true)
+                        whole=RwSignal::new(whole)
+                        on_expand=Callback::new(|()| {})
+                    />
+                }
+                .to_html();
+                let (_, from) = html.split_once("mini-grow").expect("the button");
+                let (button, _) = from.split_once("</button>").expect("its end");
+                for part in [
+                    format!("aria-label=\"{name}\""),
+                    format!("aria-expanded=\"{whole}\""),
+                    "aria-haspopup=\"dialog\"".to_string(),
+                    word.to_string(),
+                ] {
+                    assert!(button.contains(&part), "{part}: {button}");
+                }
+            }
+        }
+    }
+
+    /// On a phone the band that names the island you land on covers the
+    /// corner for a moment. The button and its map wait for it together, so
+    /// the button never says "open" with no map on screen.
+    #[test]
+    fn map_and_button_wait_for_the_band_together() {
+        let css = css::rules(&css::read("styles/minimap.css"));
+        let phone = "@media (max-width:699px),(max-height:479px)";
+        let seen = |selector| css::value(&css, phone, selector, "visibility");
+        assert_eq!(seen("main.landing .mini"), Some("hidden"));
+        for alone in ["main.landing .mini-map", "main.landing .mini-btn"] {
+            assert_eq!(seen(alone), None, "{alone}");
         }
     }
 

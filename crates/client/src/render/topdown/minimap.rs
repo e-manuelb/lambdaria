@@ -407,7 +407,7 @@ impl View {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
 
     use super::super::cache::MiniStill;
@@ -432,7 +432,7 @@ mod tests {
 
     /// Every map of the repository, read from its folder: a new map is
     /// tested by being there.
-    fn every_map() -> Vec<(String, Map)> {
+    pub(crate) fn every_map() -> Vec<(String, Map)> {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/maps");
         let files = std::fs::read_dir(folder).expect("the maps' folder");
         let found: Vec<_> = files
