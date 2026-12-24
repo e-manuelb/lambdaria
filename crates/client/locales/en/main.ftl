@@ -898,7 +898,8 @@ mod-until = until { $end }
 # Lifting a sanction.
 mod-lift = Lift
 mod-lift-title = Lift the sanction?
-mod-lift-lead = { $name } gets access back now.
+mod-lift-lead-mute = { $name }’s chat pause ends now.
+mod-lift-lead-ban = { $name }’s ban ends now.
 mod-lift-mute = Chat paused until { $end }.
 mod-lift-ban = Banned until { $end }.
 mod-lifted = Sanction lifted.

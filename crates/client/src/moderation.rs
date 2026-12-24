@@ -1488,15 +1488,21 @@ impl Desk {
         self.history.more()
     }
 
-    /// "Lift" on the entry `id`, if it is offered there.
-    pub fn ask_lift(&mut self, id: i64, now: u64) {
-        let entry = self.history.rows().iter().find(|entry| entry.id == id);
+    /// "Lift" on the entry `id`: its confirmation. The sanction may have ended
+    /// since its button was drawn; that is said, and the history is asked for
+    /// again.
+    pub fn ask_lift(&mut self, id: i64, now: u64) -> Option<Page<i64>> {
         // Book ch. 4 (ownership): the desk keeps a copy, so a refresh behind
         // the confirmation does not change what it is about.
-        if let Some(entry) = entry.filter(|entry| history::may_lift(entry, now)).cloned() {
+        let mut rows = self.history.rows().iter();
+        let entry = rows.find(|entry| entry.id == id).cloned()?;
+        if history::may_lift(&entry, now) {
             self.lifting = Some(entry);
             self.show(Step::Lift);
+            return None;
         }
+        self.notice = Some(ModError::NotActive.key().into());
+        Some(self.history.restart())
     }
 
     /// "Lift" on the confirmation: the sanction to lift, once.
@@ -2835,11 +2841,9 @@ pub mod tests {
     #[test]
     fn lift_is_confirmed_and_sent_once() {
         let mut desk = on_history(vec![banned(5), banned(4)]);
-        desk.ask_lift(5, 1000);
-        assert_eq!(desk.step(), Step::History, "over: nothing to lift");
-        desk.ask_lift(6, 999);
+        assert_eq!(desk.ask_lift(6, 999), None);
         assert_eq!(desk.step(), Step::History, "no such entry");
-        desk.ask_lift(5, 999);
+        assert_eq!(desk.ask_lift(5, 999), None);
         assert_eq!(desk.step(), Step::Lift);
         assert_eq!(desk.lifting().unwrap().id, 5);
         let sent = desk.lift().unwrap();
@@ -2930,6 +2934,30 @@ pub mod tests {
         assert_eq!(desk.step(), Step::Appoint);
         assert_eq!(desk.team.found(), Some("Ana"));
         desk
+    }
+
+    /// It ended while the history was open, with its button still there.
+    #[test]
+    fn a_lift_of_a_sanction_that_ended_says_so() {
+        let mut desk = on_history(vec![banned(5)]);
+        let page = desk.ask_lift(5, 1000).expect("asks for the list again");
+        assert_eq!(page.after, None);
+        assert_eq!(desk.step(), Step::History);
+        assert_eq!(desk.take_notice(), Some("mod-error-not-active".into()));
+        assert_eq!(desk.lifting(), None);
+    }
+
+    /// The next page failed: "Try again" asks for that page, not for the
+    /// whole list.
+    #[test]
+    fn a_failed_page_of_the_history_can_be_asked_for_again() {
+        let mut desk = on_history((1..=30).rev().map(banned).collect());
+        let page = desk.more_history().unwrap();
+        desk.history_came(page.n, Err(ModError::Offline));
+        assert!(desk.history.more_failed());
+        assert_eq!(desk.history.rows().len(), 30);
+        let again = desk.more_history().unwrap();
+        assert_eq!((again.after, page.after), (Some(1), Some(1)));
     }
 
     #[test]

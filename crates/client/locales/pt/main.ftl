@@ -903,7 +903,8 @@ mod-until = até { $end }
 # Lifting a sanction.
 mod-lift = Retirar
 mod-lift-title = Retirar a punição?
-mod-lift-lead = { $name } volta a ter acesso agora.
+mod-lift-lead-mute = A pausa na conversa de { $name } termina agora.
+mod-lift-lead-ban = O banimento de { $name } termina agora.
 mod-lift-mute = Conversa pausada até { $end }.
 mod-lift-ban = Banimento até { $end }.
 mod-lifted = Punição retirada.

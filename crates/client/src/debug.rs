@@ -502,7 +502,9 @@ fn history_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()>
             desk.history_came(page.n, Err(ModError::Offline));
             return Some(());
         }
-        "lift" | "lift-failed" | "lifted" => desk.ask_lift(DEMO_LIFT, now),
+        "lift" | "lift-failed" | "lifted" => {
+            desk.ask_lift(DEMO_LIFT, now);
+        }
         _ => return None,
     }
     if word == "lift" {

@@ -111,7 +111,8 @@ except where a step says otherwise. Bob has no sanction: lift what P7 gave.
   can play again.
 - [ ] **P15 Lifted meanwhile.** Ban bob again as carla. Open the confirmation
   as alice and as carla, lift it as alice, then as carla: carla reads that it
-  is already over, and her history shows it lifted.
+  is already over, and her history shows it lifted. A sanction that ended with
+  the history open says the same when "Lift" is pressed, and loses its button.
 - [ ] **P16 Lift without a connection.** Open the confirmation of an active
   sanction, stop the server and press "Lift": the window stays, and says that
   the change may have been saved. Start the server and press again.
@@ -128,6 +129,8 @@ except where a step says otherwise. Bob has no sanction: lift what P7 gave.
 - [ ] **P20 The states.** With the server stopped, "History" and "Moderators"
   say that they could not load, with "Try again", and never that they are
   empty. With rows on the screen, they stay and a line says they may be old.
+  "Show 30 more" says under the rows that it could not load, and "Try again"
+  brings that page once the server is back.
 - [ ] **P21 A deleted account.** Delete the account of a player who has
   entries in the history: they read "deleted account", without "Lift".
 - [ ] **P22 A decision taken off the screen.** As a moderator, write a ban with

@@ -995,6 +995,63 @@ mod tests {
         assert!(!html.contains("may be out of date"), "{html}");
     }
 
+    /// The same for the history: the next page is what is missing.
+    #[test]
+    fn a_failed_page_of_the_history_offers_another_try() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_tab(Role::Owner, Tab::History, |desk, ask| {
+            let Ask::History(page) = ask else {
+                panic!("the history is asked for");
+            };
+            let rows = (1..=30).rev().map(|id| HistoryEntry { id, ..banned() });
+            desk.history_came(page.n, Ok(rows.collect()));
+            let page = desk.more_history().expect("a full page has a next one");
+            desk.history_came(page.n, Err(ModError::Offline));
+        });
+        for (lang, failed, again) in [
+            (
+                Lang::Pt,
+                "Não deu para carregar o histórico.",
+                "Tentar de novo",
+            ),
+            (Lang::En, "Could not load the history.", "Try again"),
+        ] {
+            let lang = RwSignal::new(lang);
+            let html = view! {
+                <history::HistoryList lang=lang state=state>"the rows"</history::HistoryList>
+            }
+            .to_html();
+            assert!(html.contains("the rows") && html.contains(failed), "{html}");
+            assert_eq!(html.matches(again).count(), 1, "{html}");
+            let stale = t(lang.get_untracked(), "mod-history-stale");
+            assert!(!html.contains(&stale), "{html}");
+        }
+    }
+
+    /// A mute may be lifted under a ban that goes on, so neither text says
+    /// that the player is back.
+    #[test]
+    fn a_lift_says_only_what_ends() {
+        let owner = Owner::new();
+        owner.set();
+        for (kind, pt, en) in [
+            (
+                SanctionKind::ChatMute,
+                "A pausa na conversa de Ana termina agora.",
+                "Ana’s chat pause ends now.",
+            ),
+            (
+                SanctionKind::Ban,
+                "O banimento de Ana termina agora.",
+                "Ana’s ban ends now.",
+            ),
+        ] {
+            assert_eq!(history::lift_lead(Lang::Pt, kind, "Ana"), pt);
+            assert_eq!(history::lift_lead(Lang::En, kind, "Ana"), en);
+        }
+    }
+
     /// Hold, release and "Decide", each only where it can be done.
     #[test]
     fn the_buttons_of_a_report_follow_the_role_and_the_status() {
@@ -1058,7 +1115,7 @@ mod tests {
                 Lang::Pt,
                 "Guardar denúncia 7?",
                 "Liberar denúncia 7?",
-                "Decida antes.",
+                "Para decidir, decida antes de liberar.",
             ),
             (
                 Lang::En,
@@ -1090,6 +1147,8 @@ mod tests {
                 desk.held_came(page.n, Ok(vec![row]));
             });
             assert!(html().contains(deletes), "{}", html());
+            // It is erased: nothing beside that says what comes after.
+            assert!(!html().contains(&lead), "{}", html());
         }
     }
 

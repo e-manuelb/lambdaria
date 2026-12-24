@@ -1,7 +1,7 @@
 //! The history: what moderation did, the newest first, and lifting a
 //! sanction from the line that gave it.
 
-use lambdaria_shared::moderation::{HistoryEntry, Role};
+use lambdaria_shared::moderation::{HistoryEntry, Role, SanctionKind};
 use leptos::prelude::*;
 
 use super::ModState;
@@ -42,27 +42,50 @@ pub fn HistoryView(lang: RwSignal<Lang>, state: ModState) -> impl IntoView {
         Role::Owner => "mod-history-intro",
         Role::Moderator => "mod-history-own",
     };
-    let rows = Memo::new(move |_| desk.with(|desk| desk.history.rows().to_vec()));
+    // Each entry with whether it can be lifted now, so that "Lift" goes with
+    // the first change after the sanction ended.
+    let rows = Memo::new(move |_| {
+        let now = unix_now();
+        desk.with(|desk| {
+            let rows = desk.history.rows().iter();
+            rows.map(|entry| (may_lift(entry, now), entry.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
     view! {
-        <Listing lang=lang state=state pages=pages texts=TEXTS again=true
-            refresh=Callback::new(move |()| state.ask(Desk::refresh_history))
-            more=Callback::new(move |()| state.ask(Desk::more_history))>
+        <HistoryList lang=lang state=state>
             <p class="report-small">{move || t(lang.get(), intro)}</p>
             <ul class="mod-rows">
-                <For each=move || rows.get() key=drawn_as let(entry)>
+                <For each=move || rows.get() key=drawn_as let((_, entry))>
                     {row(lang, state, entry, role, unix_now(), local_time)}
                 </For>
             </ul>
+        </HistoryList>
+    }
+}
+
+/// The list, with `children` for its rows: those need the browser's clock,
+/// which the tests do not have.
+#[component]
+pub fn HistoryList(lang: RwSignal<Lang>, state: ModState, children: ChildrenFn) -> impl IntoView {
+    view! {
+        <Listing lang=lang state=state pages=pages texts=TEXTS again=true more_again=true
+            refresh=Callback::new(move |()| state.ask(Desk::refresh_history))
+            more=Callback::new(move |()| state.ask(Desk::more_history))>
+            {children()}
         </Listing>
     }
 }
 
-/// What makes an entry another one to draw: its sanction may be lifted later,
-/// and a player renamed or deleted.
-fn drawn_as(entry: &HistoryEntry) -> (i64, Option<u64>, Option<String>, Option<String>) {
+/// What makes an entry another one to draw: its sanction may end or be lifted
+/// later, and a player renamed or deleted.
+type DrawnAs = (i64, bool, Option<u64>, Option<String>, Option<String>);
+
+fn drawn_as((liftable, entry): &(bool, HistoryEntry)) -> DrawnAs {
     let lifted_at = entry.sanction.as_ref().and_then(|given| given.lifted_at);
     (
         entry.id,
+        *liftable,
         lifted_at,
         entry.actor.clone(),
         entry.target.clone(),
@@ -91,7 +114,7 @@ pub fn row(
         view! {
             <Button label=Signal::derive(move || t(lang.get(), "mod-lift")) name=full
                 on_press=Callback::new(move |()| {
-                    state.change(|desk| desk.ask_lift(id, unix_now()));
+                    state.ask(|desk| desk.ask_lift(id, unix_now()));
                 })
                 attr:id=lift_id(id) />
         }
@@ -115,18 +138,27 @@ pub fn row(
     }
 }
 
-/// "Lift the sanction?": whose, which one, and what it gives back.
+/// What a lift does. Another sanction of the player may go on.
+pub fn lift_lead(lang: Lang, kind: SanctionKind, name: &str) -> String {
+    let key = match kind {
+        SanctionKind::ChatMute => "mod-lift-lead-mute",
+        SanctionKind::Ban => "mod-lift-lead-ban",
+    };
+    t_text(lang, key, &[("name", name)])
+}
+
+/// "Lift the sanction?": whose, which one, and that it ends now.
 #[component]
 pub fn Lift(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> impl IntoView {
     let lines = move || {
         let lang = lang.get();
         state.desk.with(|desk| {
-            desk.lifting().map(|entry| {
-                let name = target(entry).text(lang);
-                view! {
-                    <p><b>{t_text(lang, "mod-lift-lead", &[("name", &name)])}</b></p>
-                    <p>{sanction_text(lang, entry, unix_now(), local_time)}</p>
-                }
+            let entry = desk.lifting()?;
+            let kind = entry.sanction.as_ref()?.kind;
+            let lead = lift_lead(lang, kind, &target(entry).text(lang));
+            Some(view! {
+                <p><b>{lead}</b></p>
+                <p>{sanction_text(lang, entry, unix_now(), local_time)}</p>
             })
         })
     };
