@@ -156,8 +156,8 @@ pub(crate) async fn blocked_between(
 }
 
 /// [`apply`], then tells every live connection it concerns to read its list
-/// again (`true` when the change was stored): those of `by`, and for a block, which hides both ways, those of
-/// `of`.
+/// again: those of `by`, and for a block, which hides both ways, those of
+/// `of`. `true` when the change was stored.
 ///
 /// After an error only `by` is told, to be shown what the list says. `of` is
 /// not: most likely nothing changed for them, and a list that cannot be read

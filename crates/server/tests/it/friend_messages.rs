@@ -315,6 +315,13 @@ async fn the_sixth_request_in_a_minute_says_slow_down(pool: PgPool) {
     // The first list shows that the requests are being handled.
     next_lists(&mut first.client).await;
     next_lists(&mut second.client).await;
+    // The sixth on the same connection is answered after the five before it.
+    let msg = ClientMsg::AskFriend { id: second.id };
+    let reason = refused(&mut first, msg).await;
+    assert!(
+        matches!(reason, FriendRefusal::SlowDown { .. }),
+        "{reason:?}"
+    );
     let (mut again, ..) = settled(url, &ana).await;
     let msg = ClientMsg::AskFriend { id: second.id };
     let reason = refused(&mut again, msg).await;
@@ -507,4 +514,58 @@ async fn an_older_client_keeps_working(pool: PgPool) {
             break;
         }
     }
+}
+
+/// How many queries of this test's database wait for a lock.
+async fn waiting(pool: &PgPool) -> i64 {
+    count(
+        pool,
+        "SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .await
+}
+
+/// With the friendship tables locked, connections go on answering, and only a
+/// few of the server's connections to the database wait with them.
+#[sqlx::test]
+async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
+    let url = spawn_server(settings(), Some(pool.clone())).await;
+    let ana = person(&pool, "Ana").await;
+    let (mut first, ..) = settled(url, &ana).await;
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE friendships, friend_requests IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let msg = ClientMsg::RemoveFriend {
+        handle: NOTHING.to_string(),
+    };
+    send(&mut first, msg).await;
+    let mut others = Vec::new();
+    for name in ["Bia", "Caio", "Duda", "Edu"] {
+        others.push(enter(url, &person(&pool, name).await).await);
+    }
+    let until_two = async {
+        while waiting(&pool).await < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), until_two)
+        .await
+        .expect("two friendship queries wait");
+    // Time for any query over the limit to arrive too.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(waiting(&pool).await, 2);
+    // The connection that asked answers before its action does.
+    send(&mut first, ClientMsg::Ping { nonce: 5 }).await;
+    loop {
+        match next_frame(&mut first.client).await {
+            ServerMsg::Pong { nonce: 5 } => break,
+            msg @ ServerMsg::FriendRefused { .. } => panic!("{msg:?} before the pong"),
+            _ => {}
+        }
+    }
+    held.rollback().await.unwrap();
 }

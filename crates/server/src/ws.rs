@@ -1205,6 +1205,7 @@ async fn handle(
                 writer.account,
                 hides.watchers.clone(),
                 requests,
+                rooms.friend_turns(),
             );
             (member, Some(writer), Some(progress), notices, Some(friends))
         }
@@ -3096,7 +3097,6 @@ mod tests {
             .unwrap()
     }
 
-    /// The next text frame from the server, as a message.
     /// The next message, leaving out the friend lists: they come at a time
     /// of their own (ADR 055), and no test here is about them.
     async fn next_msg(
@@ -3112,7 +3112,7 @@ mod tests {
         }
     }
 
-    /// The next message of any kind.
+    /// The next text frame from the server, as a message.
     async fn next_frame(
         client: &mut tokio_tungstenite::WebSocketStream<
             tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,

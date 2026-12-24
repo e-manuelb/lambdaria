@@ -16,7 +16,7 @@ use std::time::Duration;
 use lambdaria_shared::friends::{FriendLists, FriendRefusal};
 use lambdaria_shared::protocol::ServerMsg;
 use sqlx::PgPool;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -48,17 +48,24 @@ struct Worker {
     account: i64,
     watchers: Arc<Watchers>,
     limit: Arc<RequestLimit>,
+    turns: Arc<Semaphore>,
 }
 
 impl Worker {
     /// Does one action and tells whoever's lists it may have changed.
     /// `Some` is the refusal to send back.
     async fn run(&self, action: Action) -> Option<FriendRefusal> {
+        // Book ch. 16 (shared state): the permit is given back when `_turn`
+        // is dropped. The semaphore is never closed, so this cannot fail.
+        let _turn = self.turns.acquire().await;
         match self.act(action).await {
             Ok(refusal) => refusal,
             Err(error) => {
                 // A fixed text, with no account data (ADR 010).
                 tracing::error!("{error}");
+                // It may be stored all the same (a time limit at the commit),
+                // so the lists are read again.
+                self.tell(&[self.account]);
                 Some(FriendRefusal::NotAvailable)
             }
         }
@@ -141,6 +148,7 @@ pub(crate) enum Event {
 }
 
 pub(crate) struct FriendLink {
+    turns: Arc<Semaphore>,
     pool: PgPool,
     account: i64,
     /// To the worker task, which does the actions in order.
@@ -169,6 +177,7 @@ impl FriendLink {
         account: i64,
         watchers: Arc<Watchers>,
         limit: Arc<RequestLimit>,
+        turns: Arc<Semaphore>,
     ) -> FriendLink {
         let news = watchers.watch_friends(account);
         let (actions, mut waiting) = mpsc::channel(MAX_WAITING);
@@ -178,6 +187,7 @@ impl FriendLink {
             account,
             watchers,
             limit,
+            turns: turns.clone(),
         };
         // Book ch. 16 (message passing): the task ends once the connection
         // drops `actions` and the queue is empty, so what was asked just
@@ -192,6 +202,7 @@ impl FriendLink {
         });
         let now = Instant::now();
         FriendLink {
+            turns,
             pool,
             account,
             actions,
@@ -251,7 +262,8 @@ impl FriendLink {
                     if self.list_due && self.reading.is_none() =>
                 {
                     self.list_due = false;
-                    self.reading = Some(tokio::spawn(read(self.pool.clone(), self.account)));
+                    let (pool, turns) = (self.pool.clone(), self.turns.clone());
+                    self.reading = Some(tokio::spawn(read(pool, self.account, turns)));
                 }
                 () = tokio::time::sleep_until(self.next_here),
                     if self.here_due && self.friends.is_some() =>
@@ -283,11 +295,13 @@ impl FriendLink {
             self.friends = Some(friends);
             self.here_due = true;
         }
+        // Also after a read that found nothing new: the pause limits the
+        // reads, not only the frames.
+        self.next_list = Instant::now() + PAUSE;
         if self.told.as_ref() == Some(&lists) {
             return None;
         }
         self.told = Some(lists.clone());
-        self.next_list = Instant::now() + PAUSE;
         Some(ServerMsg::Friends(lists))
     }
 
@@ -297,11 +311,11 @@ impl FriendLink {
         &mut self,
         ids: Vec<lambdaria_shared::protocol::PlayerId>,
     ) -> Option<ServerMsg> {
+        self.next_here = Instant::now() + PAUSE;
         if self.told_here.as_ref() == Some(&ids) {
             return None;
         }
         self.told_here = Some(ids.clone());
-        self.next_here = Instant::now() + PAUSE;
         Some(ServerMsg::FriendsHere { ids })
     }
 }
@@ -317,10 +331,58 @@ async fn finished(reading: &mut Option<JoinHandle<Read>>) -> Read {
     }
 }
 
-async fn read(pool: PgPool, account: i64) -> Read {
+async fn read(pool: PgPool, account: i64, turns: Arc<Semaphore>) -> Read {
+    let _turn = turns.acquire().await;
     // The ids first: if a friendship ends in between, the lists, read later,
     // are the newer of the two, and the news of it brings another read.
     let friends = friends::friend_ids(&pool, account).await?;
     let lists = friends::list(&pool, account).await?;
     Ok((lists, friends.into_iter().map(Who::Account).collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::protocol::{Lang, PlayerId, RoomKind, RoomName};
+    use sqlx::postgres::PgPoolOptions;
+
+    use super::*;
+
+    /// A room change keeps the connection, and the client starts over with
+    /// each `Welcome`: what it was told before must be sent again.
+    #[tokio::test]
+    async fn every_welcome_gets_both_lists_again() {
+        // Never connected: nothing here reads the database.
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://lambdaria@127.0.0.1:1/lambdaria")
+            .unwrap();
+        let mut link = FriendLink::new(
+            pool,
+            1,
+            Arc::default(),
+            Arc::default(),
+            Arc::new(Semaphore::new(1)),
+        );
+        let read = || Ok((FriendLists::default(), HashSet::new()));
+        let ids = vec![PlayerId(7)];
+        let welcome = ServerMsg::Welcome {
+            you: PlayerId(1),
+            room: RoomName {
+                key: RoomKind::Plaza,
+                n: 1,
+                lang: Lang::Pt,
+                place: None,
+            },
+            players: Vec::new(),
+        };
+        assert!(link.learn(read()).is_some());
+        assert!(link.learn_here(ids.clone()).is_some());
+        // Unchanged: nothing to send.
+        assert!(link.learn(read()).is_none());
+        assert!(link.learn_here(ids.clone()).is_none());
+        link.saw(&welcome);
+        link.saw(&ServerMsg::Hidden { ids: Vec::new() });
+        assert!(link.list_due && link.here_due);
+        assert!(link.learn(read()).is_some());
+        assert!(link.learn_here(ids).is_some());
+    }
 }
