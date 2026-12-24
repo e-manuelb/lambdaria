@@ -18,11 +18,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Canais.java"
 role = "example"
 lang = "java"
 command = "java Canais.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "canais.py"
+command = "python3 canais.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -55,6 +64,27 @@ name = "armadilha.java"
 role = "trap"
 lang = "java"
 slot = "c2-trap-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "retomar.py"
+role = "example"
+lang = "python"
+command = "python3 retomar.py"
+deps = ["fastapi"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-3"
 
 [[chapters.variants]]
 track = "go"
@@ -97,6 +127,11 @@ lang = "java"
 command = "java Fanout.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fanout.py"
+command = "python3 fanout.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "fanout.go"
 command = "go run fanout.go"
@@ -108,6 +143,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-60s.log"
@@ -135,3 +174,7 @@ slot = "c5-incident-1"
 name = "seguranca.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "seguranca.md"

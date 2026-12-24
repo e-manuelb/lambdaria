@@ -19,11 +19,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Reentrega.java"
 role = "example"
 lang = "java"
 command = "java Reentrega.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "reentrega.py"
+command = "python3 reentrega.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -51,6 +60,11 @@ lang = "java"
 command = "java ConsumidorIdempotente.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "consumidor_idempotente.py"
+command = "python3 consumidor_idempotente.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "consumidor_idempotente.go"
 command = "go run consumidor_idempotente.go"
@@ -69,11 +83,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "OutboxRelay.java"
 role = "example"
 lang = "java"
 command = "java OutboxRelay.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "relay_outbox.py"
+command = "python3 relay_outbox.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -94,11 +117,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Fronteira.java"
 role = "example"
 lang = "java"
 command = "java Fronteira.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fronteira.py"
+command = "python3 fronteira.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -125,6 +157,10 @@ slot = "c5-incident-1"
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-slot.log"

@@ -26,6 +26,11 @@ lang = "java"
 command = "java FilaELog.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fila_e_log.py"
+command = "python3 fila_e_log.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "fila_e_log.go"
 command = "go run fila_e_log.go"
@@ -44,11 +49,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Topico.java"
 role = "example"
 lang = "java"
 command = "java Topico.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "topico.py"
+command = "python3 topico.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -69,11 +83,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Particoes.java"
 role = "example"
 lang = "java"
 command = "java Particoes.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "particoes.py"
+command = "python3 particoes.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -94,11 +117,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Lote.java"
 role = "example"
 lang = "java"
 command = "java Lote.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "lote.py"
+command = "python3 lote.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -119,6 +151,10 @@ extra = true
 name = "rebalance.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rebalance.md"
 
 [[chapters.files]]
 name = "incidente-retencao.log"

@@ -44,6 +44,21 @@ desc = "O relay da outbox lê WHERE publicado_em IS NULL, não id > último: a o
 5 = "A duplicata não vem só de queda: rebalance do Kafka, timeout de ack, retry do produtor e replay manual também reentregam."
 ```
 
+```python name=ideia.md
+# Confirmar antes ou depois
+- O consumidor faz o **efeito** (grava a cobrança) e **confirma**: ack no RabbitMQ, commit do offset no Kafka.
+- São dois sistemas: não dá para fazer os dois de forma atômica.
+- **Ack antes** é **at-most-once**: caiu no meio, a mensagem se perde.
+- **Ack depois** é **at-least-once**: caiu entre o efeito e o ack, ela volta.
+- Perder é pior que repetir: em evento de negócio, o padrão é at-least-once.
+**Repetir pode, estragar não.**
+```
+
+```notes
+2 = "No aiokafka o auto commit roda em segundo plano, não no `poll()`. Desligue-o e faça `commit()` depois do efeito."
+5 = "Rebalance, timeout de ack, retry ou replay também reentregam."
+```
+
 ```panel
 kind = "flow"
 title = "Onde a queda dói"
@@ -100,6 +115,51 @@ cobranças com id: 1
 ```notes
 18 = "Delta: cada entrega subtrai de novo."
 19 = "Valor final: a 2ª escrita não muda nada."
+```
+
+```python name=reentrega.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Msg:
+    id: str
+    pedido: str
+
+
+# caiu antes do ack: a mesma mensagem
+# chega duas vezes (at-least-once)
+msg = Msg("msg-7f3a", "1001")
+entregas = [msg, msg]
+
+saldo = 500       # efeito como delta
+status = "NOVO"   # valor absoluto
+feitas: set[str] = set()
+cobrancas = 0     # com o id marcado
+
+for e in entregas:
+    saldo -= 120
+    status = "PAGO"
+    if e.id not in feitas:
+        feitas.add(e.id)
+        cobrancas += 1
+
+print(f"entregas: {len(entregas)}")
+print(f"saldo - 120: {saldo} (esperado 380)")
+print(f"status = PAGO: {status}")
+print(f"cobranças com id: {cobrancas}")
+```
+
+```output
+entregas: 2
+saldo - 120: 260 (esperado 380)
+status = PAGO: PAGO
+cobranças com id: 1
+```
+
+```notes
+21 = "Delta: cada entrega desconta de novo."
+22 = "Valor final: a 2ª escrita não muda nada."
 ```
 
 ```go name=reentrega.go
@@ -269,6 +329,64 @@ public class ConsumidorIdempotente {
 24 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
 ```
 
+```python name=consumidor_idempotente.py
+import sqlite3
+from collections import deque
+
+ESQUEMA = """
+CREATE TABLE processada (id TEXT PRIMARY KEY);
+CREATE TABLE cobranca (pedido INTEGER, centavos INTEGER);
+"""
+
+
+def consumir(db, fila, idempotente: bool, cai: bool) -> None:
+    msg_id, pedido = fila[0]  # fica na fila até o ack
+    with db:  # uma transação: COMMIT na saída
+        nova = not idempotente or db.execute(
+            "INSERT INTO processada VALUES (?)"
+            " ON CONFLICT DO NOTHING", (msg_id,)).rowcount == 1
+        if nova:
+            db.execute("INSERT INTO cobranca VALUES (?, 12000)",
+                       (pedido,))
+        else:
+            print(f"  {msg_id} já processada: só dá o ack")
+    if cai:
+        print("  caiu antes do ack")
+        return
+    fila.popleft()  # ack
+
+
+def cenario(titulo: str, idempotente: bool) -> None:
+    print(titulo)
+    db = sqlite3.connect(":memory:")
+    db.executescript(ESQUEMA)
+    fila = deque([("msg-7f3a", 1001)])
+    consumir(db, fila, idempotente, cai=True)
+    consumir(db, fila, idempotente, cai=False)  # volta
+    [(total,)] = db.execute("SELECT count(*) FROM cobranca")
+    print(f"  cobranças: {total}")
+
+
+cenario("1. ack depois, sem idempotência:", False)
+cenario("2. ack depois, idempotente:", True)
+```
+
+```output
+1. ack depois, sem idempotência:
+  caiu antes do ack
+  cobranças: 2
+2. ack depois, idempotente:
+  caiu antes do ack
+  msg-7f3a já processada: só dá o ack
+  cobranças: 1
+```
+
+```notes
+15 = "O sqlite3 aceita a mesma cláusula ON CONFLICT: o rowcount é 0 quando o id já existe."
+12 = "A cobrança e a marca entram juntas, ou nenhuma. Sair do bloco faz commit; uma exceção faz rollback."
+21 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
+```
+
 ```go name=consumidor_idempotente.go
 package main
 
@@ -338,6 +456,18 @@ func main() {
 31 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
 ```
 
+```panel
+kind = "list"
+track = "python"
+title = "Com SQLAlchemy e aiokafka"
+items = [
+  "`with session.begin():` segura a marca e a cobrança: as duas fazem commit juntas.",
+  "`insert(...).on_conflict_do_nothing()`, de `sqlalchemy.dialects.postgresql`.",
+  "Com `.returning(Processed.id)`, `session.scalar(stmt)` é `None` se já estava lá: pule a cobrança.",
+  "Com `enable_auto_commit=False`, chame `await consumer.commit()` só depois do bloco.",
+]
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -366,6 +496,16 @@ func main() {
 2 = "Por que não 2PC (two-phase commit, commit em duas fases)? O Kafka não participa dele, e o 2PC é lento e põe um coordenador como ponto único."
 3 = "O AFTER_COMMIT ainda perde o evento se o processo cair logo depois do COMMIT. O registro de publicações do Modulith é a mesma ideia da outbox."
 4 = "O `aggregate_id` vira a chave Kafka: os eventos do mesmo pedido ficam em ordem na partição."
+```
+
+```python name=ideia.md
+# Gravar e avisar: dual write e outbox
+- Salvar o pedido e publicar o evento são **duas escritas** sem transação comum. `with session.begin():` cobre o banco, não o Kafka.
+- **Dual write** falha nos dois sentidos: pedido sem evento ou evento fantasma de pedido desfeito.
+- **Outbox**: o evento entra numa tabela `outbox` **na mesma transação** do pedido.
+- Um **relay** separado lê as pendentes, publica, espera o ack e marca.
+- O relay lê por polling ou por **CDC** (Change Data Capture, Captura de Mudanças de Dados), que lê o **WAL** (Write-Ahead Log, Log de Escrita Antecipada).
+- O relay também cai entre publicar e marcar: é **at-least-once até o broker**. O consumidor do cap. 2 continua obrigatório.
 ```
 
 ```panel
@@ -461,6 +601,72 @@ public class OutboxRelay {
 19 = "BEGIN; INSERT pedidos; INSERT outbox; COMMIT: tudo ou nada."
 27 = "Pelo estado, não por cursor de id: o COMMIT não sai na ordem dos ids, e o cursor pularia a linha atrasada."
 29 = "Caiu aqui: a linha segue pendente e sai de novo na próxima rodada."
+```
+
+```python name=relay_outbox.py
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.executescript("""
+CREATE TABLE pedidos (id INTEGER PRIMARY KEY);
+CREATE TABLE outbox (ev TEXT, publicado INTEGER DEFAULT 0);
+""")
+topico: list[str] = []
+
+
+def escrita_dupla(pedido: int, broker_no_ar: bool) -> None:
+    with db:  # COMMIT só do pedido
+        db.execute("INSERT INTO pedidos VALUES (?)", (pedido,))
+    if not broker_no_ar:
+        raise ConnectionError("broker fora")
+    topico.append("ev-00")  # send
+
+
+def criar_com_outbox(pedido: int, ev: str) -> None:
+    with db:  # pedido e evento: tudo ou nada
+        db.execute("INSERT INTO pedidos VALUES (?)", (pedido,))
+        db.execute("INSERT INTO outbox (ev) VALUES (?)", (ev,))
+
+
+# lê por estado, publica e só então marca
+def relay(cai_antes_de_marcar: bool) -> None:
+    pendentes = db.execute("SELECT rowid, ev FROM outbox"
+                           " WHERE publicado = 0").fetchall()
+    for linha, ev in pendentes:
+        topico.append(ev)  # send + ack
+        if cai_antes_de_marcar:
+            return
+        with db:
+            db.execute("UPDATE outbox SET publicado = 1"
+                       " WHERE rowid = ?", (linha,))
+
+
+try:
+    escrita_dupla(1001, broker_no_ar=False)
+except ConnectionError:
+    pass
+pedidos = [i for (i,) in db.execute("SELECT id FROM pedidos")]
+print(f"1. dual write: banco {pedidos} | tópico {topico}")
+print("   → pedido existe, evento perdido")
+
+criar_com_outbox(1002, "ev-02")
+relay(cai_antes_de_marcar=True)
+relay(cai_antes_de_marcar=False)  # ainda pendente
+print(f"2. outbox: tópico {topico}")
+print(f"   → consumidor aplicou {len(set(topico))} vez")
+```
+
+```output
+1. dual write: banco [1001] | tópico []
+   → pedido existe, evento perdido
+2. outbox: tópico ['ev-02', 'ev-02']
+   → consumidor aplicou 1 vez
+```
+
+```notes
+20 = "BEGIN; INSERT pedidos; INSERT outbox; COMMIT: tudo ou nada."
+28 = "Por estado, não por cursor de id: o COMMIT não sai na ordem do id, e o cursor pularia a linha atrasada."
+31 = "Caiu aqui: a linha continua pendente e sai de novo na próxima rodada."
 ```
 
 ```go name=relay_outbox.go
@@ -567,6 +773,18 @@ func main() {
 3 = "No `application.yml`: `transaction-id-prefix: faturamento-tx-`, `isolation-level: read_committed` e `enable-auto-commit: false`."
 ```
 
+```python name=ideia.md
+# Exactly-once: até onde o Kafka vai
+- **Produtor idempotente** (`enable_idempotence=True`; desligado por padrão no aiokafka): o broker descarta a repetição dos próprios retries.
+- **Transação** + `read_committed`: escrever nos tópicos e avançar o offset viram um commit só.
+- Isso é exactly-once **de Kafka para Kafka**: `async with producer.transaction():` mais `send_offsets_to_transaction`.
+- Banco, provedor e e-mail ficam fora. Para eles: at-least-once + idempotência (**effectively once**).
+```
+
+```notes
+3 = "No aiokafka: um `transactional_id` no produtor; `isolation_level=\"read_committed\"` e `enable_auto_commit=False` no consumidor. `exactly_once_v2` é o nome no Kafka Streams, uma biblioteca Java."
+```
+
 ```panel
 kind = "table"
 title = "As quatro semânticas"
@@ -623,6 +841,42 @@ banco: [cobrança 1001, cobrança 1001] → repetiu
 
 ```notes
 13 = "O banco não entra na transação do Kafka: quando ela aborta, a cobrança fica."
+```
+
+```python name=fronteira.py
+topico_b: list[str] = []
+banco: list[str] = []
+offset_a = 0
+
+
+# lê de A, cobra no banco, grava em B
+def ciclo(msg: str, cai: bool) -> None:
+    global offset_a
+    # transação do Kafka: B e o offset de A
+    tx = [f"nota-{msg}"]
+    banco.append(f"cobrança {msg}")  # fora dela
+    if cai:
+        print("caiu antes do commit")
+        return  # a transação aborta
+    topico_b.extend(tx)  # commit: os dois
+    offset_a += 1        # juntos ou nenhum
+
+
+topico_a = ["1001"]
+ciclo(topico_a[offset_a], cai=True)
+ciclo(topico_a[offset_a], cai=False)  # volta
+print(f"tópico B: {topico_b} → uma vez")
+print(f"banco: {banco} → repetido")
+```
+
+```output
+caiu antes do commit
+tópico B: ['nota-1001'] → uma vez
+banco: ['cobrança 1001', 'cobrança 1001'] → repetido
+```
+
+```notes
+11 = "`async with produtor.transaction()` não cobre o banco: se abortar, a cobrança fica."
 ```
 
 ```go name=fronteira.go
@@ -695,6 +949,18 @@ banco: [cobranca 1001 cobranca 1001] → repetido
 
 ```notes
 3 = "Zombie fencing: a instância nova sobe o epoch, e a velha leva ProducerFencedException. Um id aleatório a cada subida desliga a cerca."
+```
+
+```python name=ideia.md
+# A transação Kafka por dentro
+- O `transactional.id` aponta para um **coordenador**: o líder de uma partição do `__transaction_state`.
+- `await producer.start()` recebe um producer id e um **epoch**, a geração do produtor.
+- Cada partição escrita é registrada; `send_offsets_to_transaction` junta os offsets.
+- No commit: prepara, grava **marcadores** em cada partição e conclui.
+```
+
+```notes
+3 = "Zombie fencing: a instância nova sobe o epoch, e a velha leva ProducerFenced. Um id aleatório a cada subida desliga a cerca."
 ```
 
 ```panel

@@ -43,6 +43,20 @@ desc = "Conexão longa troca ping (: ping no SSE, ping/pong no WebSocket) em int
 3 = "No Spring é um `DeferredResult`: libera a thread do servlet até alguém chamar `setResult`."
 ```
 
+```python name=ideia.md
+# Quatro jeitos de saber da encomenda
+- **Short polling**: descer na portaria a cada meia hora. Em HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) comum.
+- **Long polling**: sentar na portaria até a encomenda chegar, e descer de novo.
+- **SSE** (Server-Sent Events, Eventos Enviados pelo Servidor): o interfone ligado; só o porteiro fala.
+- **WebSocket**: rádio de duas vias; os dois falam quando quiserem.
+**Regra prática**: o cliente só escuta, SSE. Os dois conversam o tempo todo, WebSocket. Muda pouco e pode atrasar, polling.
+```
+
+```notes
+2 = "Espera média de metade do intervalo: o evento cai em qualquer ponto entre duas perguntas. O intervalo inteiro é o pior caso."
+3 = "No FastAPI: `async def` com `asyncio.wait_for`; não segura thread."
+```
+
 ```panel
 kind = "table"
 title = "As quatro lado a lado"
@@ -112,6 +126,54 @@ SSE/WebSocket   100 ms  só a conexão inicial
 14 = "O evento espera a próxima pergunta, mais a volta: 2,3 s espera até 5,2 s."
 27 = "Uma requisição por evento ou por timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
 37 = "6 perguntas em 30 s é uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase todas vazias."
+```
+
+```python name=canais.py
+EVENTOS = [2300, 7100, 7400, 15800, 24000]  # ms
+VIAGEM = 100  # uma viagem pela rede
+CLIENTES = 100_000
+
+
+def mostrar(nome: str, soma: int, pedidos: int) -> None:
+    por_segundo = pedidos * CLIENTES // 30  # = N / intervalo
+    print(f"{nome:<13} {soma // len(EVENTOS):5} ms"
+          f"  {pedidos} req  {por_segundo}/s")
+
+
+# short polling: pergunta a cada 5 s
+fila, soma, pedidos = list(EVENTOS), 0, 0
+for perguntou in range(0, 30_000, 5_000):
+    pedidos += 1
+    while fila and fila[0] <= perguntou + VIAGEM:
+        soma += perguntou + 2 * VIAGEM - fila.pop(0)
+mostrar("polling 5 s", soma, pedidos)
+
+# long polling: segura até o evento
+fila, soma, pedidos, perguntou = list(EVENTOS), 0, 0, 0
+while perguntou < 30_000:
+    pedidos += 1
+    resposta = perguntou + VIAGEM + 20_000  # timeout
+    if fila:
+        resposta = min(resposta, max(perguntou + VIAGEM, fila[0]))
+    while fila and fila[0] <= resposta:
+        soma += resposta + VIAGEM - fila.pop(0)
+    perguntou = resposta + VIAGEM  # pergunta de novo na hora
+mostrar("long polling", soma, pedidos)
+
+# SSE e WebSocket: conexão já aberta
+print(f"SSE/WebSocket   {VIAGEM} ms  só a conexão inicial")
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  só a conexão inicial
+```
+
+```notes
+17 = "O evento espera a próxima pergunta mais a volta: 2,3 s espera até 5,2 s."
+26 = "Um pedido por evento ou timeout, não por intervalo. Com eventos raros, sobra só o do timeout."
+7 = "6 perguntas em 30 s são uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase tudo vazio."
 ```
 
 ```go name=canais.go
@@ -285,6 +347,104 @@ data: entregue
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
+
+# SSE no FastAPI: retomar de onde parou {track=python}
+
+- SSE é texto: blocos de id, event e data, separados por linha em branco, numa resposta que não termina.
+- Na reconexão, o EventSource manda Last-Event-ID, e o servidor reenvia o que veio depois, se guardou histórico.
+- No FastAPI o endpoint declara `response_class=EventSourceResponse` e dá `yield` de um `ServerSentEvent` a cada novidade.
+- Uma conexão `async def` parada não segura thread, mas segura uma corrotina, um buffer e um descritor de arquivo.
+
+## ideia.md
+
+```md
+# SSE no FastAPI
+- O `EventSourceResponse` (de `fastapi.sse`) transforma um **gerador assíncrono** em `text/event-stream`: um `yield`, um evento.
+- `ServerSentEvent(data=obj)` manda JSON; `raw_data` manda a string exatamente como está.
+- Na reconexão, o EventSource manda **Last-Event-ID**, que chega como parâmetro `Header()`.
+- Eventos ao vivo: uma `asyncio.Queue` por conexão, registrada no começo e retirada quando a conexão termina.
+- Espere com `await`: uma chamada bloqueante para o **event loop**, e todas as conexões juntas.
+```
+
+```notes
+2 = "Dentro de um gerador, `try`/`finally` funciona como em qualquer função."
+3 = "Sem `raw_data`, a string sai entre aspas: `data` é sempre serializado em JSON."
+6 = "Parado por 15 s, o FastAPI manda sozinho um comentário `: ping`."
+```
+
+```panel
+kind = "text"
+title = "O que passa no fio"
+caption = "Linha que começa com `:` é comentário e serve de heartbeat. O FastAPI escreve `data` antes de `id`; a ordem dos campos não importa."
+lines = [
+  "`data: saiu para entrega`",
+  "`id: 1`",
+  "(linha em branco fecha o evento)",
+  "`: ping`",
+]
+```
+
+## retomar.py
+
+```python
+from typing import Annotated
+
+from fastapi import FastAPI, Header
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+historico: list[str] = ["saiu para entrega", "na sua rua"]
+
+
+# o servidor relê do log o que veio depois
+@app.get("/eventos", response_class=EventSourceResponse)
+async def eventos(last_event_id: Annotated[int, Header()] = 0):
+    for n, status in enumerate(historico, start=1):
+        if n > last_event_id:
+            yield ServerSentEvent(raw_data=status, id=str(n))
+
+
+cliente = TestClient(app)
+
+
+def conectar(ultimo: int) -> None:
+    print(f"> GET /eventos Last-Event-ID: {ultimo}")
+    cabecalhos = {"Last-Event-ID": str(ultimo)}
+    print(cliente.get("/eventos", headers=cabecalhos).text, end="")
+
+
+conectar(0)
+# a conexão cai; chegam dois eventos
+historico += ["chegando", "entregue"]
+# o EventSource reconecta com o último id
+conectar(2)
+```
+
+```output
+> GET /eventos Last-Event-ID: 0
+data: saiu para entrega
+id: 1
+
+data: na sua rua
+id: 2
+
+> GET /eventos Last-Event-ID: 2
+data: chegando
+id: 3
+
+data: entregue
+id: 4
+```
+
+```notes
+8 = "Sem histórico guardado não há o que reler: o servidor só manda o novo."
+15 = "O id é o do último que o cliente JÁ tem: estritamente maior."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-3}}
 
 # SSE em Go: retomar de onde parou {track=go}
 
@@ -470,6 +630,40 @@ com canal: 5 de 5 receberam [Ana, Davi, Bruno, Eva, Carla]
 10 = "Num group id por instância, cada uma lê todos os registros. O custo é cada instância processar 100% do tópico."
 ```
 
+```python name=fanout.py
+# conexões na memória de cada instância
+CONEXOES = {"A": ["Ana", "Davi"],
+            "B": ["Bruno", "Eva"],
+            "C": ["Carla"]}
+# instâncias inscritas no canal
+CANAL = ["A", "B", "C"]
+
+
+def entregar_local(instancia: str) -> list[str]:
+    return CONEXOES[instancia]
+
+
+# o registro do Kafka caiu numa instância só
+def receber(instancia: str, canal_ligado: bool) -> None:
+    destinos = CANAL if canal_ligado else [instancia]
+    quem = [nome for i in destinos for nome in entregar_local(i)]
+    como = "com" if canal_ligado else "sem"
+    print(f"{como} canal: {len(quem)} de 5 receberam {quem}")
+
+
+receber("A", canal_ligado=False)
+receber("A", canal_ligado=True)
+```
+
+```output
+sem canal: 2 de 5 receberam ['Ana', 'Davi']
+com canal: 5 de 5 receberam ['Ana', 'Davi', 'Bruno', 'Eva', 'Carla']
+```
+
+```notes
+15 = "Com um group id por instância, cada uma lê todos os registros. O custo é toda instância processar 100% do tópico."
+```
+
 ```go name=fanout.go
 package main
 
@@ -544,6 +738,20 @@ com canal: 5 de 5 receberam [Ana Davi Bruno Eva Carla]
 4 = "Atrás de Nginx: `proxy_buffering off` ou o header `X-Accel-Buffering: no`, senão os eventos ficam presos."
 ```
 
+```python name=ideia.md
+# Cada conexão custa
+- Socket, memória e descritor de arquivo: dimensione por **conexões simultâneas**, não por req/s.
+- Com `async def`, o limite é memória e `ulimit -n`, não threads.
+- Proxy corta o ocioso: heartbeat abaixo dele. `: ping` no SSE, ping/pong no WebSocket.
+- Deploy derruba todos juntos: backoff exponencial com jitter, deploy gradual e limite de conexões novas por segundo.
+- HTTP/1.1: no máximo 6 conexões por domínio, e seis abas com SSE travam o site. O HTTP/2 multiplexa.
+```
+
+```notes
+3 = "Chamada bloqueante para o event loop: use `asyncio.to_thread`."
+4 = "Atrás de Nginx: `proxy_buffering off` ou o header `X-Accel-Buffering: no`, senão os eventos ficam presos."
+```
+
 ```panel
 kind = "bars"
 title = "Quem corta a conexão ociosa"
@@ -590,6 +798,20 @@ items = [
 ```notes
 3 = "O ticket vem de uma chamada autenticada e vale poucos segundos."
 4 = "O Spring aceita só a mesma origem por padrão; `setAllowedOriginPatterns` amplia."
+```
+
+```python name=seguranca.md
+# Autenticar e vigiar a conexão
+- O WebSocket do navegador não deixa mandar `Authorization` no handshake.
+- Caminhos: cookie de sessão, ticket curto de uso único na query, ou token na primeira mensagem (com STOMP, o quadro CONNECT), validado antes de qualquer outra coisa.
+- Com cookie, confira `Origin`: WebSocket não segue CORS (Cross-Origin Resource Sharing, Compartilhamento de Recursos entre Origens). O ataque é o cross-site WebSocket hijacking.
+- Token longo na query string acaba no log de acesso.
+- A conexão vive mais que o token: guarde a expiração por sessão e feche, ou peça token renovado. O mesmo registro fecha tudo no logout.
+```
+
+```notes
+3 = "O ticket vem de uma chamada autenticada e vale poucos segundos."
+4 = "O FastAPI não confere `Origin` no WebSocket, e o `CORSMiddleware` só cobre HTTP: compare `websocket.headers[\"origin\"]` antes do `accept()`."
 ```
 
 ```panel

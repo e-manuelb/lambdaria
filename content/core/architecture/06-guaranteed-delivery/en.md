@@ -44,6 +44,21 @@ desc = "The outbox relay reads WHERE published_at IS NULL, not id > last: commit
 5 = "Duplicates don't come only from a crash: a Kafka rebalance, an ack timeout, a producer retry and a manual replay also redeliver."
 ```
 
+```python name=ideia.md
+# Ack before or after
+- The consumer performs the **effect** (writes the charge) and **acknowledges**: an ack in RabbitMQ, an offset commit in Kafka.
+- Two systems: no way to do both atomically.
+- **Ack before** is **at-most-once**: it crashed halfway, the message is lost.
+- **Ack after** is **at-least-once**: it crashed between the effect and the ack, the message comes back.
+- Losing is worse than repeating: for business events, the default is at-least-once.
+**Repeating is fine, spoiling is not.**
+```
+
+```notes
+2 = "In aiokafka auto commit runs in a background task, not in `poll()`. Turn it off and `commit()` after the effect."
+5 = "A rebalance, an ack timeout, a retry or a replay also redeliver."
+```
+
 ```panel
 kind = "flow"
 title = "Where a crash hurts"
@@ -100,6 +115,51 @@ charges with id: 1
 ```notes
 18 = "Delta: each delivery subtracts again."
 19 = "Final value: the 2nd write changes nothing."
+```
+
+```python name=redelivery.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Msg:
+    id: str
+    order: str
+
+
+# crashed before the ack: the same message
+# arrives twice (at-least-once)
+msg = Msg("msg-7f3a", "1001")
+deliveries = [msg, msg]
+
+balance = 500     # effect as a delta
+status = "NEW"    # absolute value
+done: set[str] = set()
+charges = 0       # with the id marked
+
+for d in deliveries:
+    balance -= 120
+    status = "PAID"
+    if d.id not in done:
+        done.add(d.id)
+        charges += 1
+
+print(f"deliveries: {len(deliveries)}")
+print(f"balance - 120: {balance} (expected 380)")
+print(f"status = PAID: {status}")
+print(f"charges with id: {charges}")
+```
+
+```output
+deliveries: 2
+balance - 120: 260 (expected 380)
+status = PAID: PAID
+charges with id: 1
+```
+
+```notes
+21 = "Delta: each delivery subtracts again."
+22 = "Final value: the 2nd write changes nothing."
 ```
 
 ```go name=redelivery.go
@@ -269,6 +329,64 @@ public class IdempotentConsumer {
 24 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
 ```
 
+```python name=idempotent_consumer.py
+import sqlite3
+from collections import deque
+
+SCHEMA = """
+CREATE TABLE processed (id TEXT PRIMARY KEY);
+CREATE TABLE charge (order_id INTEGER, cents INTEGER);
+"""
+
+
+def consume(db, queue, idempotent: bool, crash: bool) -> None:
+    msg_id, order = queue[0]  # stays queued until the ack
+    with db:  # one transaction: COMMIT on exit
+        new = not idempotent or db.execute(
+            "INSERT INTO processed VALUES (?)"
+            " ON CONFLICT DO NOTHING", (msg_id,)).rowcount == 1
+        if new:
+            db.execute("INSERT INTO charge VALUES (?, 12000)",
+                       (order,))
+        else:
+            print(f"  {msg_id} already processed: just acks")
+    if crash:
+        print("  crashed before the ack")
+        return
+    queue.popleft()  # ack
+
+
+def scenario(title: str, idempotent: bool) -> None:
+    print(title)
+    db = sqlite3.connect(":memory:")
+    db.executescript(SCHEMA)
+    queue = deque([("msg-7f3a", 1001)])
+    consume(db, queue, idempotent, crash=True)
+    consume(db, queue, idempotent, crash=False)  # comes back
+    [(total,)] = db.execute("SELECT count(*) FROM charge")
+    print(f"  charges: {total}")
+
+
+scenario("1. ack after, no idempotency:", False)
+scenario("2. ack after, idempotent:", True)
+```
+
+```output
+1. ack after, no idempotency:
+  crashed before the ack
+  charges: 2
+2. ack after, idempotent:
+  crashed before the ack
+  msg-7f3a already processed: just acks
+  charges: 1
+```
+
+```notes
+15 = "sqlite3 speaks the same ON CONFLICT clause: rowcount is 0 when the id already exists."
+12 = "The charge and the mark go in together, or neither does. Leaving the block commits; an exception rolls back."
+21 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
+```
+
 ```go name=idempotent_consumer.go
 package main
 
@@ -338,6 +456,18 @@ func main() {
 31 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
 ```
 
+```panel
+kind = "list"
+track = "python"
+title = "With SQLAlchemy and aiokafka"
+items = [
+  "`with session.begin():` holds the mark and the charge: both commit together.",
+  "`insert(...).on_conflict_do_nothing()`, from `sqlalchemy.dialects.postgresql`.",
+  "With `.returning(Processed.id)`, `session.scalar(stmt)` is `None` if it was already there: skip the charge.",
+  "With `enable_auto_commit=False`, call `await consumer.commit()` only after the block.",
+]
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -366,6 +496,16 @@ func main() {
 2 = "Why not 2PC (two-phase commit)? Kafka doesn't take part in it, and 2PC is slow and makes a coordinator a single point."
 3 = "AFTER_COMMIT still loses the event if the process crashes right after the COMMIT. Modulith's publication registry is the same idea as the outbox."
 4 = "The `aggregate_id` becomes the Kafka key: the events of the same order stay in order in the partition."
+```
+
+```python name=ideia.md
+# Write and notify: dual write and outbox
+- Saving the order and publishing the event are **two writes** with no shared transaction. `with session.begin():` covers the database, not Kafka.
+- **Dual write** fails both ways: an order with no event, or a phantom event for an undone order.
+- **Outbox**: the event goes into an `outbox` table **in the same transaction** as the order.
+- A separate **relay** reads the pending rows, publishes, waits for the ack and marks them.
+- The relay reads by polling or by **CDC** (Change Data Capture), which reads the **WAL** (Write-Ahead Log).
+- The relay also crashes between publishing and marking: **at-least-once up to the broker**. The consumer from ch. 2 is still required.
 ```
 
 ```panel
@@ -461,6 +601,72 @@ public class OutboxRelay {
 19 = "BEGIN; INSERT orders; INSERT outbox; COMMIT: all or nothing."
 27 = "By state, not by id cursor: COMMIT doesn't come out in id order, and the cursor would skip the late row."
 29 = "Crashed here: the row stays pending and goes out again in the next round."
+```
+
+```python name=outbox_relay.py
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.executescript("""
+CREATE TABLE orders (id INTEGER PRIMARY KEY);
+CREATE TABLE outbox (ev TEXT, published INTEGER DEFAULT 0);
+""")
+topic: list[str] = []
+
+
+def dual_write(order: int, broker_up: bool) -> None:
+    with db:  # COMMIT of the order alone
+        db.execute("INSERT INTO orders VALUES (?)", (order,))
+    if not broker_up:
+        raise ConnectionError("broker down")
+    topic.append("ev-00")  # send
+
+
+def create_with_outbox(order: int, ev: str) -> None:
+    with db:  # order and event: all or nothing
+        db.execute("INSERT INTO orders VALUES (?)", (order,))
+        db.execute("INSERT INTO outbox (ev) VALUES (?)", (ev,))
+
+
+# reads by state, publishes and only then marks
+def relay(crash_before_marking: bool) -> None:
+    pending = db.execute("SELECT rowid, ev FROM outbox"
+                         " WHERE published = 0").fetchall()
+    for row, ev in pending:
+        topic.append(ev)  # send + ack
+        if crash_before_marking:
+            return
+        with db:
+            db.execute("UPDATE outbox SET published = 1"
+                       " WHERE rowid = ?", (row,))
+
+
+try:
+    dual_write(1001, broker_up=False)
+except ConnectionError:
+    pass
+orders = [i for (i,) in db.execute("SELECT id FROM orders")]
+print(f"1. dual write: database {orders} | topic {topic}")
+print("   → order exists, event lost")
+
+create_with_outbox(1002, "ev-02")
+relay(crash_before_marking=True)
+relay(crash_before_marking=False)  # still pending
+print(f"2. outbox: topic {topic}")
+print(f"   → consumer applied {len(set(topic))} time")
+```
+
+```output
+1. dual write: database [1001] | topic []
+   → order exists, event lost
+2. outbox: topic ['ev-02', 'ev-02']
+   → consumer applied 1 time
+```
+
+```notes
+20 = "BEGIN; INSERT orders; INSERT outbox; COMMIT: all or nothing."
+28 = "By state, not by id cursor: COMMIT doesn't come out in id order, and the cursor would skip the late row."
+31 = "Crashed here: the row stays pending and goes out again in the next round."
 ```
 
 ```go name=outbox_relay.go
@@ -567,6 +773,18 @@ func main() {
 3 = "In `application.yml`: `transaction-id-prefix: billing-tx-`, `isolation-level: read_committed` and `enable-auto-commit: false`."
 ```
 
+```python name=ideia.md
+# Exactly-once: how far Kafka goes
+- **Idempotent producer** (`enable_idempotence=True`; off by default in aiokafka): the broker discards the repeat from its own retries.
+- **Transaction** + `read_committed`: writing to topics and advancing the offset become a single commit.
+- That is exactly-once **from Kafka to Kafka**: `async with producer.transaction():` plus `send_offsets_to_transaction`.
+- Database, provider and email stay outside. For them: at-least-once + idempotency (**effectively once**).
+```
+
+```notes
+3 = "In aiokafka: a `transactional_id` on the producer; `isolation_level=\"read_committed\"` and `enable_auto_commit=False` on the consumer. `exactly_once_v2` is the Kafka Streams name, a Java library."
+```
+
 ```panel
 kind = "table"
 title = "The four semantics"
@@ -623,6 +841,42 @@ database: [charge 1001, charge 1001] → repeated
 
 ```notes
 13 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
+```
+
+```python name=boundary.py
+topic_b: list[str] = []
+database: list[str] = []
+offset_a = 0
+
+
+# reads from A, charges in the database, writes to B
+def cycle(msg: str, crash: bool) -> None:
+    global offset_a
+    # Kafka transaction: B and the offset of A
+    tx = [f"invoice-{msg}"]
+    database.append(f"charge {msg}")  # outside it
+    if crash:
+        print("crashed before the commit")
+        return  # the transaction aborts
+    topic_b.extend(tx)  # commit: both
+    offset_a += 1       # together or neither
+
+
+topic_a = ["1001"]
+cycle(topic_a[offset_a], crash=True)
+cycle(topic_a[offset_a], crash=False)  # comes back
+print(f"topic B: {topic_b} → once")
+print(f"database: {database} → repeated")
+```
+
+```output
+crashed before the commit
+topic B: ['invoice-1001'] → once
+database: ['charge 1001', 'charge 1001'] → repeated
+```
+
+```notes
+11 = "`async with producer.transaction()` does not cover the database: if it aborts, the charge stays."
 ```
 
 ```go name=boundary.go
@@ -695,6 +949,18 @@ database: [charge 1001 charge 1001] → repeated
 
 ```notes
 3 = "Zombie fencing: the new instance raises the epoch, and the old one gets ProducerFencedException. A random id on every startup turns the fence off."
+```
+
+```python name=ideia.md
+# The Kafka transaction inside
+- The `transactional.id` points to a **coordinator**: the leader of a partition of `__transaction_state`.
+- `await producer.start()` gets a producer id and an **epoch**, the producer's generation.
+- Each partition written is registered; `send_offsets_to_transaction` adds the offsets.
+- On commit: prepare, write **markers** to each partition and complete.
+```
+
+```notes
+3 = "Zombie fencing: the new instance raises the epoch, and the old one gets ProducerFenced. A random id on every startup turns the fence off."
 ```
 
 ```panel
