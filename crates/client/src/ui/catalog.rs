@@ -1195,6 +1195,7 @@ mod tests {
     use lambdaria_shared::progress::ChapterProgress;
 
     use super::*;
+    use crate::css;
 
     fn m(id: &str) -> MasterId {
         MasterId::new(id).unwrap()
@@ -1599,6 +1600,48 @@ mod tests {
             let trail = &html[html.find("les-trail").expect("the trail")..];
             let trail = trail.split('>').next().expect("the end of its tag");
             assert_eq!(trail.contains(" open"), open, "{trail}");
+        }
+    }
+
+    /// The list closes only where the button that opens it shows: on a phone,
+    /// also on its side. Anywhere else the islands would be out of reach.
+    #[test]
+    fn only_a_phone_closes_the_list_of_islands() {
+        let phone = "@media (max-width:699px),(max-height:479px)";
+        let les = css::rules(&css::read("styles/lessons.css"));
+        let (toggle, list) = (
+            ".les-isl.les-toggle",
+            ".les-trail:not(.open) > .les-islands",
+        );
+        // The rules that show or hide `selector`, in order: where each counts.
+        let shown = |selector| -> Vec<(&str, &str)> {
+            css::rules_for(&les, selector)
+                .into_iter()
+                .filter_map(|rule| Some((rule.at.as_str(), rule.value("display")?)))
+                .collect()
+        };
+        // Of two rules as strong as each other the last one counts, so the
+        // phone's comes after.
+        assert_eq!(shown(toggle), [("", "none"), (phone, "flex")]);
+        assert_eq!(shown(list), [(phone, "none")]);
+        // One column that scrolls as a whole, not two lists inside it.
+        let cols = r#".les [role="tabpanel"] > .les-cols"#;
+        assert_eq!(css::value(&les, "", cols, "display"), Some("grid"));
+        for (selector, property, value) in [
+            (cols, "display", "flex"),
+            (cols, "flex-direction", "column"),
+            (".les-trail", "overflow", "visible"),
+            (".les-right", "overflow", "visible"),
+        ] {
+            let found = css::value(&les, phone, selector, property);
+            assert_eq!(found, Some(value), "{selector} {property}");
+        }
+        // The button looks locked by the rule of the rows: it has no colour of
+        // its own to undo that.
+        let off = css::value(&les, "", ".les-isl.off", "color");
+        assert_eq!(off, Some("var(--muted)"));
+        for at in ["", phone] {
+            assert_eq!(css::value(&les, at, toggle, "color"), None);
         }
     }
 
