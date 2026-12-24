@@ -116,6 +116,13 @@ except where a step says otherwise. Bob has no sanction: lift what P7 gave.
   empty. With rows on the screen, they stay and a line says they may be old.
 - [ ] **P21 A deleted account.** Delete the account of a player who has
   entries in the history: they read "deleted account", without "Lift".
+- [ ] **P22 A decision taken off the screen.** As a moderator, write a ban with
+  a message up to the confirmation, delete the row from `moderators` and press
+  "Confirm": "You are no longer a moderator". Close it, insert the row again
+  and, without a reload, open the account menu: "Moderation" is back, and
+  "Decide" on the same report shows what was written. On another report the form
+  is empty. "Back to the queue" throws it away, and so does a reload: it is
+  only ever in the memory of the page.
 
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at

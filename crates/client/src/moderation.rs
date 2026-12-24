@@ -18,6 +18,8 @@ pub mod history;
 pub mod pages;
 pub mod team;
 
+use std::collections::BTreeMap;
+
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{
     AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HistoryEntry,
@@ -25,6 +27,7 @@ use lambdaria_shared::moderation::{
     ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength, lengths,
 };
 use lambdaria_shared::protocol::{ReportCategory, RoomKind, RoomName};
+use lambdaria_shared::text::clean_line;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -450,15 +453,39 @@ impl Form {
         }
     }
 
+    /// The same form for the report opened again. The role and the reported
+    /// account may be others by now: what they no longer allow is not chosen
+    /// any more.
+    // Book ch. 5 (struct update syntax): the fields named here are new, and
+    // `..self` moves the rest over.
+    fn resumed(self, role: Role, gone: bool) -> Form {
+        let mut form = Form {
+            role,
+            gone,
+            review: None,
+            sending: false,
+            // Without its answer, the decision may have been stored.
+            unsure: self.unsure || self.sending,
+            error: None,
+            ..self
+        };
+        form.action = form.action.filter(|action| form.actions().contains(action));
+        let offered = form.lengths();
+        form.length = form.length.filter(|length| offered.contains(length));
+        form
+    }
+
     /// Whether there is something to lose: more than the action, which one
     /// press brings back.
     fn is_written(&self) -> bool {
         self.length.is_some() || self.rule.is_some() || !self.message.trim().is_empty()
     }
 
-    /// The letters of the message, counted as the server counts them.
+    /// The letters of the message, counted as the server counts them: once
+    /// it is cleaned ([`ModMessage::parse`]), so spaces at the ends do not
+    /// count.
     pub fn count(&self) -> usize {
-        self.message.chars().count()
+        clean_line(&self.message).chars().count()
     }
 
     /// The decision, or the Fluent key of what is still missing.
@@ -709,6 +736,15 @@ pub struct Desk {
     at: Option<i64>,
     report: Option<Opened>,
     form: Option<Form>,
+    /// What was written about a report that then left the screen by no wish of
+    /// the player, by the report's number. "Decide" on that report brings it
+    /// back. It is only ever in memory.
+    // Book ch. 8 (maps): the number is the key, so nothing written about one
+    // report can show on another. A `BTreeMap` is the map that keeps its keys
+    // in order.
+    kept: BTreeMap<i64, Form>,
+    /// The login of the account that wrote them.
+    login: String,
     /// How the last thing went, until the page shows it in a notice.
     notice: Option<Outcome>,
     /// The number of the last request that is not for a list (a report, a
@@ -788,7 +824,31 @@ impl Desk {
         n == self.asked && std::mem::take(&mut self.waiting)
     }
 
-    /// Everything goes, but the numbers of the requests.
+    /// The account that plays is `login`. What another one wrote is not for
+    /// it to read.
+    pub fn signed_in(&mut self, login: &str) {
+        if self.login != login {
+            self.kept.clear();
+            self.login = login.to_string();
+        }
+    }
+
+    /// Whether something written waits for its report.
+    pub fn keeps_a_draft(&self) -> bool {
+        !self.kept.is_empty()
+    }
+
+    /// The form leaves the screen, and what is written in it waits for its
+    /// report.
+    fn keep_draft(&mut self) {
+        let written = self.form.take().filter(Form::is_written);
+        if let (Some(id), Some(form)) = (self.at, written) {
+            self.kept.insert(id, form);
+        }
+    }
+
+    /// Everything goes, but the numbers of the requests, the account and what
+    /// it keeps for later.
     fn clear(&mut self) {
         self.queue.clear();
         self.history.clear();
@@ -816,6 +876,7 @@ impl Desk {
     }
 
     fn end(&mut self, why: ModError) {
+        self.keep_draft();
         self.clear();
         self.step = Step::Ended(why);
     }
@@ -1029,9 +1090,16 @@ impl Desk {
             return;
         }
         let gone = report.reported.is_none();
-        // Book ch. 6 (`Option`): `get_or_insert_with` keeps the form that is
-        // there and makes one only when there is none.
-        self.form.get_or_insert_with(|| Form::new(role, gone));
+        if self.form.is_none() {
+            // Book ch. 4 (ownership): `remove` moves the form out of the map,
+            // so there is one of it, and leaving the report by "Back to the
+            // queue" throws it away.
+            let kept = self.kept.remove(&report.id);
+            self.form = Some(match kept {
+                Some(form) => form.resumed(role, gone),
+                None => Form::new(role, gone),
+            });
+        }
         self.step = Step::Decide;
     }
 
@@ -1083,6 +1151,10 @@ impl Desk {
         form.sending = false;
         match after(answer, form.unsure) {
             After::Queue(notice) => {
+                // The report may come back: held, and then released.
+                if answer.is_err() {
+                    self.keep_draft();
+                }
                 // One that waits for an owner is still open; the refresh
                 // brings it back.
                 if let Some(id) = self.at {
@@ -2033,6 +2105,215 @@ pub mod tests {
         }
     }
 
+    /// Each part alone is something to lose; the action is not.
+    #[test]
+    fn a_length_alone_is_something_written() {
+        let mut form = Form::new(Role::Moderator, false);
+        form.choose(Action::Ban);
+        assert!(!form.is_written());
+        form.choose_length(SanctionLength::Days7);
+        assert!(form.is_written());
+    }
+
+    #[test]
+    fn a_rule_alone_is_something_written() {
+        let mut form = Form::new(Role::Moderator, false);
+        form.rule = Some(ReportCategory::Spam);
+        assert!(form.is_written());
+    }
+
+    #[test]
+    fn a_message_alone_is_something_written() {
+        let mut form = Form::new(Role::Moderator, false);
+        form.message = " \n".to_string();
+        assert!(!form.is_written(), "only spaces");
+        form.message.push('a');
+        assert!(form.is_written());
+    }
+
+    /// The counter and the check agree on what is too long.
+    #[test]
+    fn the_counter_counts_what_the_check_counts() {
+        let mut form = Form::new(Role::Moderator, false);
+        form.choose(Action::Ban);
+        form.choose_length(SanctionLength::Days7);
+        form.rule = Some(ReportCategory::Spam);
+        let full = "a".repeat(MAX_MOD_MESSAGE_CHARS);
+        for (message, count) in [
+            (" \n ".to_string(), 0),
+            ("  a \n\n b\u{200B}  ".to_string(), 3),
+            (format!("  {full}\n"), 300),
+            (format!("{full}a "), 301),
+        ] {
+            form.message = message;
+            assert_eq!(form.count(), count, "{:?}", form.message);
+            let too_long = form.missing() == Some("mod-message-too-long");
+            assert_eq!(too_long, count > MAX_MOD_MESSAGE_CHARS);
+        }
+    }
+
+    /// Opens report `id` as the server sends it, and presses "Decide".
+    fn decide_again(desk: &mut Desk, role: Role, id: i64) {
+        let ask = desk.open_report(id);
+        desk.report_came(ask.n, Ok(report(id)));
+        desk.decide(role);
+        assert_eq!(desk.step(), Step::Decide);
+    }
+
+    /// What was written in [`to_confirm`] waits for report 2, and for no
+    /// other.
+    fn assert_kept(mut desk: Desk) {
+        desk.open();
+        decide_again(&mut desk, Role::Moderator, 1);
+        assert_eq!(desk.form(), Some(&Form::new(Role::Moderator, false)));
+        desk.back();
+        desk.back();
+        decide_again(&mut desk, Role::Moderator, 2);
+        let form = desk.form().unwrap();
+        assert_eq!(form.draft(), Ok(ban_7_days()));
+        assert_eq!((form.error, form.sending), (None, false));
+        desk.review();
+        assert!(desk.confirm().is_some(), "it can be sent");
+    }
+
+    #[test]
+    fn the_draft_survives_a_lost_session_or_role() {
+        for why in [ModError::SignedOut, ModError::NoRole] {
+            // The answer to the decision says so...
+            let mut desk = to_confirm();
+            let sent = desk.confirm().unwrap();
+            desk.decided(sent.n, Err(why));
+            assert_eq!(desk.step(), Step::Ended(why));
+            desk.back();
+            assert_eq!(desk.step(), Step::Closed);
+            assert_kept(desk);
+            // ...or the queue's refresh, behind the form.
+            let mut desk = to_confirm();
+            desk.back();
+            let page = desk.poll(false).unwrap();
+            desk.page_came(page.n, Err(why));
+            assert_eq!(desk.step(), Step::Ended(why));
+            assert_kept(desk);
+        }
+    }
+
+    #[test]
+    fn the_draft_survives_a_conflict() {
+        for why in [
+            ModError::AlreadyDecided,
+            ModError::Held,
+            ModError::TargetIsModerator,
+        ] {
+            let mut desk = to_confirm();
+            let sent = desk.confirm().unwrap();
+            desk.decided(sent.n, Err(why));
+            assert_eq!(desk.step(), Step::Queue);
+            assert_kept(desk);
+        }
+    }
+
+    #[test]
+    fn the_draft_survives_a_report_that_vanished() {
+        let mut desk = to_confirm();
+        let sent = desk.confirm().unwrap();
+        desk.decided(sent.n, Err(ModError::NotFound));
+        // Opened again, it is still not there.
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Err(ModError::NotFound));
+        desk.back();
+        assert_kept(desk);
+    }
+
+    #[test]
+    fn another_account_never_sees_the_draft() {
+        let mut desk = to_confirm();
+        desk.signed_in("ana");
+        desk.end(ModError::SignedOut);
+        assert!(desk.keeps_a_draft());
+        desk.signed_in("ana");
+        assert!(desk.keeps_a_draft(), "the same account again");
+        desk.signed_in("bia");
+        assert!(!desk.keeps_a_draft());
+        decide_again(&mut desk, Role::Moderator, 2);
+        assert_eq!(desk.form(), Some(&Form::new(Role::Moderator, false)));
+    }
+
+    /// Only what was taken away waits: not what was sent, nor what the player
+    /// left.
+    #[test]
+    fn a_draft_that_was_sent_or_left_does_not_come_back() {
+        let mut sent = to_confirm();
+        let decision = sent.confirm().unwrap();
+        sent.decided(decision.n, Ok(()));
+        let mut left = to_confirm();
+        for _ in 0..3 {
+            left.back();
+        }
+        let mut closed = to_confirm();
+        closed.close();
+        // Brought back once, and then left.
+        let mut again = to_confirm();
+        again.end(ModError::NoRole);
+        decide_again(&mut again, Role::Moderator, 2);
+        again.back();
+        again.back();
+        for desk in [sent, left, closed, again] {
+            assert!(!desk.keeps_a_draft());
+            assert!(desk.form().is_none());
+        }
+        // An action alone is one press: nothing to keep.
+        let mut desk = with_queue();
+        decide_again(&mut desk, Role::Moderator, 2);
+        desk.edit(|form| form.choose(Action::Dismiss));
+        desk.end(ModError::NoRole);
+        assert!(!desk.keeps_a_draft());
+    }
+
+    /// Meanwhile the role or the reported account may be another.
+    #[test]
+    fn a_draft_comes_back_with_what_is_still_allowed() {
+        let mut desk = with_queue();
+        decide_again(&mut desk, Role::Owner, 2);
+        desk.edit(|form| {
+            form.choose(Action::Ban);
+            form.choose_length(SanctionLength::Year1);
+            form.message = "Read the rules.".to_string();
+        });
+        desk.end(ModError::NoRole);
+        let mut gone = desk.clone();
+        decide_again(&mut desk, Role::Moderator, 2);
+        let form = desk.form().unwrap();
+        assert_eq!((form.action(), form.length()), (Some(Action::Ban), None));
+        assert_eq!(form.message, "Read the rules.");
+
+        let ask = gone.open_report(2);
+        let deleted = ReportDetail {
+            reported: None,
+            ..report(2)
+        };
+        gone.report_came(ask.n, Ok(deleted));
+        gone.decide(Role::Owner);
+        let form = gone.form().unwrap();
+        assert!(form.gone);
+        assert_eq!((form.action(), form.length()), (None, None));
+    }
+
+    /// The panel ended while the decision was on its way: it may be stored,
+    /// so a later "already decided" does not blame someone else.
+    #[test]
+    fn a_draft_on_its_way_comes_back_unsure() {
+        let mut desk = to_confirm();
+        let page = desk.poll(false).unwrap();
+        desk.confirm().unwrap();
+        desk.page_came(page.n, Err(ModError::SignedOut));
+        decide_again(&mut desk, Role::Moderator, 2);
+        desk.review();
+        let sent = desk.confirm().unwrap();
+        desk.decided(sent.n, Err(ModError::AlreadyDecided));
+        let notice = Some("mod-already-decided-maybe-you".into());
+        assert_eq!(desk.take_notice(), notice);
+    }
+
     #[test]
     fn a_step_back_or_a_stray_tap_keeps_the_draft() {
         let mut desk = to_confirm();
@@ -2106,7 +2387,8 @@ pub mod tests {
         }
     }
 
-    /// Without the role, or the session, nothing of a report stays.
+    /// Without the role, or the session, nothing of a report stays on the
+    /// screen.
     #[test]
     fn a_lost_role_empties_the_panel() {
         for why in [ModError::NoRole, ModError::SignedOut, ModError::Banned] {

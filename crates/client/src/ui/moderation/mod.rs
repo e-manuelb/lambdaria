@@ -30,7 +30,7 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
-use crate::api::{self, api_base};
+use crate::api::{self, Me, MeAnswer, api_base};
 use crate::i18n::{Lang, t};
 use crate::moderation::{Ask, Desk, Form, ModError, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
@@ -76,6 +76,27 @@ impl ModState {
             role: RwSignal::new(None),
             toasts,
         }
+    }
+
+    /// The account that plays, as the server tells it: its role, and what it
+    /// wrote before.
+    pub fn signed_in(self, me: &Me) {
+        self.change(|desk| desk.signed_in(&me.login));
+        self.role.set(me.role);
+    }
+
+    /// Asks who plays, when a written decision waits for the way back to it:
+    /// the session or the role may have come back since it was lost. If not,
+    /// nothing changes.
+    pub fn look_again(self) {
+        if !self.desk.with_untracked(Desk::keeps_a_draft) {
+            return;
+        }
+        spawn_local(async move {
+            if let Ok(MeAnswer::SignedIn(me)) = api::get_me(&api_base(SERVER_URL)).await {
+                self.signed_in(&me);
+            }
+        });
     }
 
     pub fn is_open(self) -> bool {
@@ -466,7 +487,7 @@ fn Ended(lang: RwSignal<Lang>, why: ModError, on_close: Callback<()>) -> impl In
 mod tests {
     use lambdaria_shared::moderation::{
         Appointment, ContextLineView, HistoryEntry, ModAction, ModeratorView, ReportCategory,
-        ReportDetail, SanctionKind, SanctionView,
+        ReportDetail, SanctionKind, SanctionLength, SanctionView,
     };
 
     use super::*;
@@ -775,6 +796,47 @@ mod tests {
         state.toasts.update(Toasts::hide);
         state.change(Desk::refresh);
         assert_eq!(shown(), None);
+    }
+
+    /// The role came back: the entry is there again, with what was written.
+    /// Another account finds nothing.
+    #[test]
+    fn a_role_that_came_back_finds_its_draft() {
+        let owner = Owner::new();
+        owner.set();
+        let me = |login: &str| Me {
+            login: login.to_string(),
+            name: None,
+            lang: None,
+            track: None,
+            needs_profile: false,
+            ban: None,
+            mute: None,
+            role: Some(Role::Moderator),
+        };
+        let state = opened(report(7));
+        state.signed_in(&me("ana"));
+        state.change(|desk| {
+            desk.decide(Role::Moderator);
+            desk.edit(|form| {
+                form.choose(Action::Mute);
+                form.choose_length(SanctionLength::Hour1);
+                form.rule = Some(ReportCategory::Spam);
+                form.message = "Read the rules.".to_string();
+            });
+            desk.review();
+            let sent = desk.confirm().expect("a decision to send");
+            desk.decided(sent.n, Err(ModError::NoRole));
+        });
+        let keeps = move || state.desk.with_untracked(Desk::keeps_a_draft);
+        assert_eq!(state.role.get_untracked(), None);
+        assert!(keeps());
+        state.close();
+        state.signed_in(&me("ana"));
+        assert_eq!(state.role.get_untracked(), Some(Role::Moderator));
+        assert!(keeps());
+        state.signed_in(&me("bia"));
+        assert!(!keeps());
     }
 
     /// The server says that the role is gone: the menu entry goes with it.
