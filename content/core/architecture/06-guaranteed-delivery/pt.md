@@ -208,6 +208,45 @@ cobranças com id: 1
 20 = "Valor final: a 2ª escrita não muda nada."
 ```
 
+```typescript name=reentrega.ts
+type Msg = { id: string; pedido: string };
+
+// caiu antes do ack: a mesma mensagem
+// chega duas vezes (at-least-once)
+const m: Msg = { id: "msg-7f3a", pedido: "1001" };
+const entregas = [m, m];
+
+let saldo = 500;        // efeito em delta
+let status = "NOVO";    // valor absoluto
+const feitas = new Set<string>();
+let cobrancas = 0;      // com id marcado
+
+for (const e of entregas) {
+  saldo = saldo - 120;
+  status = "PAGO";
+  if (!feitas.has(e.id)) {
+    feitas.add(e.id);
+    cobrancas++;
+  }
+}
+console.log(`entregas: ${entregas.length}`);
+console.log(`saldo - 120: ${saldo} (esperado 380)`);
+console.log(`status = PAGO: ${status}`);
+console.log(`cobranças com id: ${cobrancas}`);
+```
+
+```output
+entregas: 2
+saldo - 120: 260 (esperado 380)
+status = PAGO: PAGO
+cobranças com id: 1
+```
+
+```notes
+14 = "Delta: cada entrega subtrai de novo."
+15 = "Valor final: a 2ª escrita não muda nada."
+```
+
 ## incidente-rebalance.log
 
 {{quiz:c1-incident-1}}
@@ -454,6 +493,64 @@ func main() {
 23 = "No banco, essa conferência e a marca são um `INSERT ... ON CONFLICT DO NOTHING`: zero linhas quer dizer que o id já existe."
 30 = "Cobrança e marca entram juntas, ou nenhuma."
 31 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
+```
+
+```typescript name=consumidor-idempotente.ts
+type Msg = { id: string; pedido: string };
+
+// banco: a transação só aparece no COMMIT
+let cobrancas: string[] = [];
+let processadas = new Set<string>();
+// broker: só tira da fila no ack
+let fila: Msg[] = [];
+
+function consumir(idem: boolean, cair: boolean) {
+  const m = fila[0];
+  const cob = [...cobrancas];
+  const proc = new Set(processadas);
+  const repetida = idem && proc.has(m.id);
+  if (idem) proc.add(m.id);
+  if (repetida)
+    console.log(`  ${m.id} já processada:`
+      + " ignora e só confirma");
+  else cob.push(`${m.pedido} R$ 120`);
+  cobrancas = cob;
+  processadas = proc;   // COMMIT
+  if (cair) {
+    console.log("  caiu antes do ack");
+    return;
+  }
+  fila.shift();         // ack
+}
+
+function cenario(titulo: string, idem: boolean) {
+  console.log(titulo);
+  cobrancas = [];
+  processadas = new Set();
+  fila = [{ id: "msg-7f3a", pedido: "pedido 1001" }];
+  consumir(idem, true);   // cobra e cai
+  consumir(idem, false);  // volta e relê
+  console.log(`  cobranças: [${cobrancas.join(", ")}]`);
+}
+
+cenario("1. ack depois, sem idempotência:", false);
+cenario("2. ack depois, idempotente:", true);
+```
+
+```output
+1. ack depois, sem idempotência:
+  caiu antes do ack
+  cobranças: [pedido 1001 R$ 120, pedido 1001 R$ 120]
+2. ack depois, idempotente:
+  caiu antes do ack
+  msg-7f3a já processada: ignora e só confirma
+  cobranças: [pedido 1001 R$ 120]
+```
+
+```notes
+13 = "`has` mais `add` é seguro aqui: nada espera no meio. No banco, `INSERT ... ON CONFLICT DO NOTHING` faz isso num passo só."
+20 = "Cobrança e marca entram juntas, ou nenhuma."
+21 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
 ```
 
 ```panel
@@ -748,6 +845,61 @@ func main() {
 40 = "Caiu aqui: a linha segue pendente e sai de novo na próxima rodada."
 ```
 
+```typescript name=outbox-relay.ts
+type Linha = { ev: string; publicado: boolean };
+
+const pedidos: string[] = [];
+const outbox: Linha[] = [];
+const topico: string[] = [];
+
+function dualWrite(p: string, noAr: boolean) {
+  pedidos.push(p);             // COMMIT
+  if (!noAr) throw new Error("broker fora");
+  topico.push("ev-00");        // send
+}
+
+function criarComOutbox(p: string, ev: string) {
+  pedidos.push(p);
+  outbox.push({ ev, publicado: false });
+}
+
+// lê por estado, publica e só então marca
+function relay(cairAntesDeMarcar: boolean) {
+  for (const l of outbox) {
+    if (l.publicado) continue;
+    topico.push(l.ev);        // send + ack
+    if (cairAntesDeMarcar) return;
+    l.publicado = true;
+  }
+}
+
+try { dualWrite("pedido 1001", false); }
+catch {}
+console.log(`1. dual write: banco [${pedidos.join(", ")}]`
+  + ` | tópico [${topico.join(", ")}]`);
+console.log("   → pedido existe, evento perdido");
+
+criarComOutbox("pedido 1002", "ev-02");
+relay(true);   // publica e cai
+relay(false);  // a linha segue pendente
+console.log(`2. outbox: tópico [${topico.join(", ")}]`);
+const vezes = new Set(topico).size;
+console.log(`   → consumidor aplicou ${vezes} vez`);
+```
+
+```output
+1. dual write: banco [pedido 1001] | tópico []
+   → pedido existe, evento perdido
+2. outbox: tópico [ev-02, ev-02]
+   → consumidor aplicou 1 vez
+```
+
+```notes
+13 = "BEGIN; INSERT pedidos; INSERT outbox; COMMIT: tudo ou nada."
+21 = "Pelo estado, não por cursor de id: o COMMIT não sai na ordem dos ids, e o cursor pularia a linha atrasada."
+23 = "Caiu aqui: a linha segue pendente e sai de novo na próxima rodada."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -920,6 +1072,42 @@ banco: [cobranca 1001 cobranca 1001] → repetido
 
 ```notes
 15 = "O banco não entra na transação do Kafka: quando ela aborta, a cobrança fica."
+```
+
+```typescript name=fronteira.ts
+const topicoB: string[] = [];
+const banco: string[] = [];
+let offsetA = 0;
+
+// lê de A, cobra no banco, escreve em B
+function ciclo(msg: string, cair: boolean) {
+  // transação Kafka: B e o offset de A
+  const tx: string[] = [];
+  tx.push(`nota-${msg}`);
+  banco.push(`cobrança ${msg}`); // fora dela
+  if (cair) {
+    console.log("caiu antes do commit");
+    return;        // a transação aborta
+  }
+  topicoB.push(...tx); // commit: os dois
+  offsetA++;           // juntos ou nenhum
+}
+
+const topicoA = ["1001"];
+ciclo(topicoA[offsetA], true);
+ciclo(topicoA[offsetA], false); // volta
+console.log(`tópico B: [${topicoB.join(", ")}] → uma vez`);
+console.log(`banco: [${banco.join(", ")}] → repetiu`);
+```
+
+```output
+caiu antes do commit
+tópico B: [nota-1001] → uma vez
+banco: [cobrança 1001, cobrança 1001] → repetiu
+```
+
+```notes
+10 = "O banco não entra na transação do Kafka: quando ela aborta, a cobrança fica."
 ```
 
 ## incidente-email.txt

@@ -39,6 +39,11 @@ track = "go"
 name = "reentrega.go"
 command = "go run reentrega.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "reentrega.ts"
+command = "node reentrega.ts"
+
 [[chapters.files]]
 name = "incidente-rebalance.log"
 role = "incident"
@@ -68,6 +73,11 @@ command = "python3 consumidor_idempotente.py"
 track = "go"
 name = "consumidor_idempotente.go"
 command = "go run consumidor_idempotente.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "consumidor-idempotente.ts"
+command = "node consumidor-idempotente.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -103,6 +113,11 @@ track = "go"
 name = "relay_outbox.go"
 command = "go run relay_outbox.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "outbox-relay.ts"
+command = "node outbox-relay.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -136,6 +151,11 @@ command = "python3 fronteira.py"
 track = "go"
 name = "fronteira.go"
 command = "go run fronteira.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fronteira.ts"
+command = "node fronteira.ts"
 
 [[chapters.files]]
 name = "incidente-email.txt"

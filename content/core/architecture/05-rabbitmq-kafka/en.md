@@ -198,6 +198,46 @@ log invoice still reads [p2 p3 p4]
 30 = "A new group at offset 0 is earliest. The default would start at the end."
 ```
 
+```typescript name=queue-and-log.ts
+const msgs = ["p1", "p2", "p3", "p4"];
+
+// queue: consumers compete
+const queue = [...msgs];
+const cons = ["billing", "invoice"];
+let i = 0;
+while (queue.length > 0) {
+  const m = queue.shift(); // ack: deletes
+  console.log(`queue ${m} -> ${cons[i++ % 2]}`);
+}
+console.log(`queue after: [${queue.join(", ")}]`);
+
+// log: reading does not erase; offset per group
+const offset = new Map<string, number>();
+offset.set("billing", 4);
+offset.set("invoice", 1);
+offset.set("antifraud", 0); // new group
+for (const g of [...offset.keys()].sort()) {
+  const missing = msgs.slice(offset.get(g));
+  console.log(`log ${g} still reads [${missing.join(", ")}]`);
+}
+```
+
+```output
+queue p1 -> billing
+queue p2 -> invoice
+queue p3 -> billing
+queue p4 -> invoice
+queue after: []
+log antifraud still reads [p1, p2, p3, p4]
+log billing still reads []
+log invoice still reads [p2, p3, p4]
+```
+
+```notes
+8 = "Here shift delivers and acks in one go. On a broker they are two steps."
+17 = "A new group at offset 0 is earliest. The default would start at the end."
+```
+
 ```panel
 kind = "list"
 title = "Really going back in time"
@@ -415,6 +455,50 @@ stock.low.mg -> discarded
 ```notes
 14 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
 46 = "No binding matched: the exchange discards it, and the producer never finds out."
+```
+
+```typescript name=topic.ts
+// * = exactly one word; # = zero or more
+function matches(p: string[], i: number,
+    k: string[], j: number): boolean {
+  if (i === p.length) return j === k.length;
+  if (p[i] === "#") {
+    for (let t = j; t <= k.length; t++)
+      if (matches(p, i + 1, k, t)) return true;
+    return false;
+  }
+  return j < k.length
+    && (p[i] === "*" || p[i] === k[j])
+    && matches(p, i + 1, k, j + 1);
+}
+
+const binds = new Map<string, string>();
+binds.set("order.created.*", "q.invoicing");
+binds.set("*.*.sp", "q.sp");
+binds.set("payment.#", "q.reconciliation");
+binds.set("order.#", "q.audit");
+const keys = ["order.created.sp",
+  "order.created", "stock.low.mg"];
+for (const rk of keys) {
+  const queues: string[] = [];
+  binds.forEach((q, b) => {
+    if (matches(b.split("."), 0,
+      rk.split("."), 0)) queues.push(q);
+  });
+  console.log(rk + " -> " + (queues.length === 0
+    ? "discarded" : `[${queues.join(", ")}]`));
+}
+```
+
+```output
+order.created.sp -> [q.invoicing, q.sp, q.audit]
+order.created -> [q.audit]
+stock.low.mg -> discarded
+```
+
+```notes
+19 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
+29 = "No binding matched: the exchange discards it, and the producer never finds out."
 ```
 
 ```panel
@@ -659,6 +743,61 @@ from 3 to 6 partitions: 3 of 10 keys changed
 52 = "With 4 consumers and 3 partitions, the fourth gets [] and sits idle in the group."
 ```
 
+```typescript name=partitions.ts
+function partition(key: string, n: number): number {
+  let h = 0; // a simple string hash
+  for (let i = 0; i < key.length; i++)
+    h = (Math.imul(31, h) + key.charCodeAt(i)) | 0;
+  return ((h % n) + n) % n;
+}
+
+// Range: P / C consecutive partitions per
+// consumer; the first ones take one extra
+function range(parts: number, cons: number): string {
+  const out: string[] = [];
+  const base = Math.floor(parts / cons);
+  const extra = parts % cons;
+  let p = 0;
+  for (let i = 0; i < cons; i++) {
+    const ps: number[] = [];
+    const n = base + (i < extra ? 1 : 0);
+    for (let j = 0; j < n; j++) ps.push(p++);
+    out.push(`C${i + 1}=[${ps.join(", ")}]`);
+  }
+  return `{${out.join(", ")}}`;
+}
+
+const k1 = "order-1001";
+for (const ev of ["created", "paid", "shipped"])
+  console.log(`${k1} ${ev} -> P${partition(k1, 3)}`);
+
+let changed = 0;
+for (let i = 1001; i <= 1010; i++) {
+  const k = `order-${i}`;
+  if (partition(k, 3) !== partition(k, 6)) changed++;
+}
+console.log(`from 3 to 6 partitions: ${changed} of 10 keys changed`);
+
+for (let c = 1; c <= 4; c++)
+  console.log(`${c} consumer(s): ${range(3, c)}`);
+```
+
+```output
+order-1001 created -> P2
+order-1001 paid -> P2
+order-1001 shipped -> P2
+from 3 to 6 partitions: 5 of 10 keys changed
+1 consumer(s): {C1=[0, 1, 2]}
+2 consumer(s): {C1=[0, 1], C2=[2]}
+3 consumer(s): {C1=[0], C2=[1], C3=[2]}
+4 consumer(s): {C1=[0], C2=[1], C3=[2], C4=[]}
+```
+
+```notes
+5 = "Kafka's Java producer uses murmur2 on the key bytes, and there order-1001 lands on P0. The idea is the same."
+36 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
+```
+
 ```panel
 kind = "text"
 track = "java"
@@ -849,6 +988,34 @@ timeout only: 500 x 1s = 8m20s -> KICKED OUT
 ```notes
 8 = "5 min is the Java client default. Check your Go library."
 25 = "The timeout alone is not enough. But with no read timeout, one record can hold the loop forever."
+```
+
+```typescript name=batch.ts
+const LIMIT_S = 300; // 5 min
+
+function batch(name: string, records: number,
+    msPerRecord: number) {
+  const s = Math.floor((records * msPerRecord) / 1000);
+  console.log(`${name}: ${records} x ${msPerRecord}`
+    + ` ms = ${s} s -> `
+    + (s > LIMIT_S ? "KICKED OUT" : "ok"));
+}
+
+batch("default", 500, 700);
+batch("smaller batch", 50, 700);
+// read timeout of 1 s: the worst case
+batch("timeout only", 500, 1000);
+```
+
+```output
+default: 500 x 700 ms = 350 s -> KICKED OUT
+smaller batch: 50 x 700 ms = 35 s -> ok
+timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
+```
+
+```notes
+1 = "Default max.poll.interval.ms of the Java client and librdkafka: the longest gap between polls."
+14 = "Not enough alone, but without AbortSignal.timeout a slow call holds the consumer for minutes."
 ```
 
 ## incidente-rebalance.log
