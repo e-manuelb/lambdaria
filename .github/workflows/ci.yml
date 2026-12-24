@@ -113,7 +113,11 @@ jobs:
           rustup toolchain install
           rustup show active-toolchain
 
+      # Saved by runs on main only: the cache is large, and one saved by a
+      # pull request is visible to that pull request alone.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format
         if: steps.scope.outputs.full == 'true'
