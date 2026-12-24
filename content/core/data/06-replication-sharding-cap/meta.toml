@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java LerOQueEscreveu.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ler_o_que_escreveu.py"
+command = "python3 ler_o_que_escreveu.py"
+
 [[chapters.files]]
 name = "incidente-pedido-404.log"
 role = "incident"
@@ -53,6 +58,33 @@ name = "incidente-relatorio.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "roteamento.py"
+role = "example"
+lang = "python"
+command = "python3 roteamento.py"
+deps = ["sqlalchemy"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-total.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
 
 [[chapters]]
 index = 3
@@ -87,6 +119,11 @@ role = "example"
 lang = "java"
 command = "java RedePartida.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "rede_partida.py"
+command = "python3 rede_partida.py"
+
 [[chapters.files]]
 name = "incidente-estoque.log"
 role = "incident"
@@ -112,6 +149,11 @@ name = "HashRing.java"
 role = "example"
 lang = "java"
 command = "java HashRing.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "hash_ring.py"
+command = "python3 hash_ring.py"
 
 [[chapters]]
 index = 6

@@ -167,6 +167,38 @@ func main() {
 26 = "maxUnavailable 0 costs extra pods, but never loses capacity."
 ```
 
+```typescript name=rollout.ts
+// maxSurge rounds up;
+// maxUnavailable rounds down
+function limits(replicas: number,
+                surgePct: number, unavailPct: number): void {
+  const surge = Math.ceil(replicas * surgePct / 100);
+  const unavail = Math.floor(replicas * unavailPct / 100);
+  console.log(`${String(replicas).padStart(2)} replicas ` +
+    `(${surgePct}%/${unavailPct}%): ` +
+    `up to ${String(replicas + surge).padStart(2)} pods, ` +
+    `at least ${String(replicas - unavail).padStart(2)} ` +
+    "ready");
+}
+
+limits(4, 25, 25); // the default
+limits(10, 25, 25); // 2.5 becomes 3 and 2
+limits(3, 25, 25); // 0.75 becomes 1 and 0
+limits(4, 50, 0); // never below 4
+```
+
+```output
+ 4 replicas (25%/25%): up to  5 pods, at least  3 ready
+10 replicas (25%/25%): up to 13 pods, at least  8 ready
+ 3 replicas (25%/25%): up to  4 pods, at least  3 ready
+ 4 replicas (50%/0%): up to  6 pods, at least  4 ready
+```
+
+```notes
+16 = "With 3 replicas, 0.75 rounds to 1 extra pod and to 0 unavailable: the default keeps all 3 ready."
+17 = "maxUnavailable 0 pays with extra pods and never gives up capacity."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -246,6 +278,25 @@ uvicorn.run("orders:app", host="0.0.0.0", port=8000,
 ```notes
 4 = "On SIGTERM, Uvicorn stops accepting and finishes what is in flight."
 5 = "5 + 20 s fit in the 30 s."
+```
+
+```typescript name=server.ts
+// pod: grace 30 s, preStop sleep 5 s
+import Fastify from "fastify";
+
+const app = Fastify();
+await app.listen({ host: "0.0.0.0", port: 8000 });
+
+process.once("SIGTERM", () => {
+  // a 20 s deadline for what is in flight
+  setTimeout(() => process.exit(1), 20_000).unref();
+  void app.close();
+});
+```
+
+```notes
+9 = "5 s of preStop plus this 20 s deadline fit in the 30 s."
+10 = "app.close() stops taking new connections and waits for the requests in flight."
 ```
 
 # Requests, limits and the CPU quota
@@ -413,6 +464,49 @@ report 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```notes
 17 = "Quota ran out: the thread sits idle until the next period. That is what throttling is."
 29 = "4 threads burn 1 CPU's quota in 25 ms and wait 75. Go 1.25+ lowers the default `GOMAXPROCS`, but never below 2."
+```
+
+```typescript name=cpu-quota.ts
+const PERIOD = 100; // ms
+
+// wall time of a job of cpuMs on n threads
+function clock(cpuMs: number, n: number,
+               limit: number): number {
+  const quota = limit * PERIOD;
+  let left = cpuMs;
+  let t = 0;
+  while (left > quota + 1e-9) {
+    left -= quota;
+    t += PERIOD; // quota ran out: wait
+  }
+  return t + left / n;
+}
+
+const jobs: [string, number, number, number][] = [
+  ["request 120 ms", 120, 1, 0.5],
+  ["scrypt 200 ms, 4th", 200, 4, 1.0],
+  ["startup 3 s, 1 th.", 3000, 1, 0.5],
+  ["startup 3 s, 1 th.", 3000, 1, 1.0],
+];
+for (const [name, cpuMs, n, limit] of jobs) {
+  const free = (cpuMs / n).toFixed(0).padStart(4);
+  const real = clock(cpuMs, n, limit).toFixed(0).padStart(4);
+  console.log(`${name.padEnd(18)} ${free} ms -> ` +
+    `${real} ms (limit ${limit.toFixed(1)})`);
+}
+```
+
+```output
+request 120 ms      120 ms ->  220 ms (limit 0.5)
+scrypt 200 ms, 4th   50 ms ->  125 ms (limit 1.0)
+startup 3 s, 1 th. 3000 ms -> 5950 ms (limit 0.5)
+startup 3 s, 1 th. 3000 ms -> 3000 ms (limit 1.0)
+```
+
+```notes
+11 = "With the quota spent, the thread waits for the next period: that wait is throttling."
+18 = "4 libuv pool threads spend the quota in 25 ms and then wait 75."
+19 = "Work on a single thread is only throttled when the limit is under 1 CPU."
 ```
 
 ## incidente-crashloop.log
@@ -587,6 +681,46 @@ func main() {
 ```notes
 16 = "The new pods do not receive traffic yet: counting them as 0% avoids scaling twice."
 20 = "Without the 10%, metric noise would make pods go up and down all the time."
+```
+
+```typescript name=hpa-calc.ts
+const TOLERANCE = 0.1;
+
+// usage and request: millicores per pod
+function calculate(ready: number, starting: number,
+                   usage: number, request: number): void {
+  const target = 70;
+  const max = 10;
+  const current = ready + starting;
+  const util = 100 * usage / request;
+  let ratio = util / target;
+  if (ratio > 1 && starting > 0) {
+    ratio = util * ready / current / target;
+  }
+  const n = Math.abs(ratio - 1) <= TOLERANCE
+    ? current : Math.ceil(current * ratio);
+  console.log(`${ready}+${starting} pods at ` +
+    `${util.toFixed(0).padStart(3)}%: ` +
+    `wants ${String(n).padStart(2)}, ` +
+    `gets ${String(Math.min(n, max)).padStart(2)}`);
+}
+
+calculate(3, 0, 700, 500);
+calculate(4, 0, 370, 250);
+calculate(3, 3, 700, 500);
+calculate(5, 0, 1500, 500);
+```
+
+```output
+3+0 pods at 140%: wants  6, gets  6
+4+0 pods at 148%: wants  9, gets  9
+3+3 pods at 140%: wants  6, gets  6
+5+0 pods at 300%: wants 22, gets 10
+```
+
+```notes
+12 = "Pods still starting get no traffic, so they count as 0% and the HPA does not scale twice."
+14 = "The 10% tolerance keeps metric noise from adding and removing pods all the time."
 ```
 
 # Going deeper: what the interviewer digs into

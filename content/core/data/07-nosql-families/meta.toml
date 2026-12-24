@@ -45,6 +45,11 @@ role = "example"
 lang = "java"
 command = "java Avaliacoes.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "avaliacoes.py"
+command = "python3 avaliacoes.py"
+
 [[chapters]]
 index = 3
 
@@ -64,6 +69,11 @@ name = "ItemPerdido.java"
 role = "example"
 lang = "java"
 command = "java ItemPerdido.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "item_perdido.py"
+command = "python3 item_perdido.py"
 
 [[chapters.files]]
 name = "incidente-indice.log"
@@ -85,6 +95,11 @@ role = "example"
 lang = "java"
 command = "java WriteConcernReplicaSet.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "write_concern_replica_set.py"
+command = "python3 write_concern_replica_set.py"
+
 [[chapters.files]]
 name = "incidente-rollback.log"
 role = "incident"
@@ -105,6 +120,11 @@ name = "Fila.java"
 role = "example"
 lang = "java"
 command = "java Fila.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fila.py"
+command = "python3 fila.py"
 
 [[chapters.files]]
 name = "incidente-zumbi.log"

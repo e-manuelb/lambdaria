@@ -98,6 +98,59 @@ https://shop.example.com:8443/orders
 6 = "With no port in the URL, the scheme's default applies: 443 for https."
 ```
 
+```go name=origin.go
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/url"
+)
+
+func origin(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		log.Fatal(err)
+	}
+	p := u.Port()
+	if p == "" {
+		p = "80"
+		if u.Scheme == "https" {
+			p = "443"
+		}
+	}
+	return u.Scheme + "://" + u.Hostname() + ":" + p
+}
+
+func main() {
+	page := "https://shop.example.com"
+	for _, target := range []string{
+		"https://shop.example.com/api/orders",
+		"https://api.shop.example.com/orders",
+		"http://shop.example.com/orders",
+		"https://shop.example.com:8443/orders",
+	} {
+		fmt.Printf("%s\n  same origin? %t\n",
+			target, origin(page) == origin(target))
+	}
+}
+```
+
+```output
+https://shop.example.com/api/orders
+  same origin? true
+https://api.shop.example.com/orders
+  same origin? false
+http://shop.example.com/orders
+  same origin? false
+https://shop.example.com:8443/orders
+  same origin? false
+```
+
+```notes
+18 = "With no port in the URL, the scheme's default applies: 443 for https."
+```
+
 ## incidente-frete.log
 
 {{quiz:c1-incident-1}}
@@ -199,6 +252,149 @@ https://evil.example content-type
 
 {{quiz:c2-incident-1}}
 
+# The preflight and the CORS middleware {track=go}
+
+- A simple request goes straight out. PUT, DELETE, application/json or Authorization send an OPTIONS first, with no cookie or token.
+- net/http ships no CORS: a middleware answers the preflight before the handler. Not on the list: 403.
+- Since the preflight carries no token, CORS wraps authentication, not the other way round.
+
+## ideia.md
+
+```md
+# The browser asks first
+- **Simple** is what a form could already do: GET, HEAD or POST of a form or text. It goes straight out.
+- PUT, DELETE, `application/json` or `Authorization`: an `OPTIONS` goes first, the **preflight**.
+- It's the intercom: the doorman confirms before the letter goes up.
+- That `OPTIONS` goes **without cookie and without token**.
+- In Go a **middleware** answers it, a function that takes an `http.Handler` and returns another that wraps it.
+- `cors(auth(api))`: CORS runs first. The other way round, the tokenless preflight stops at authentication.
+- `Access-Control-Max-Age` says for how many seconds the browser may reuse the preflight answer.
+```
+
+```panel
+kind = "flow"
+title = "The order of the chain"
+steps = [
+  "request arrives",
+  "cors: preflight? answer and stop",
+  "auth: check the token",
+  "handler",
+]
+```
+
+## preflight.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+)
+
+const shop = "https://shop.example.com"
+
+var methods = []string{"GET", "POST", "PUT"}
+
+func headersOK(asked string) bool {
+	for h := range strings.SplitSeq(asked, ",") {
+		h = strings.TrimSpace(h)
+		if h != "" && !strings.EqualFold(h, "content-type") {
+			return false
+		}
+	}
+	return true
+}
+
+func allow(w http.ResponseWriter, origin string) {
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+}
+
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		method := r.Header.Get("Access-Control-Request-Method")
+		w.Header().Add("Vary", "Origin")
+		if r.Method == http.MethodOptions && method != "" {
+			h := r.Header.Get("Access-Control-Request-Headers")
+			if origin != shop || !headersOK(h) ||
+				!slices.Contains(methods, method) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			allow(w, origin)
+			w.Header().Set("Access-Control-Allow-Methods",
+				strings.Join(methods, ", "))
+			w.Header().Set("Access-Control-Allow-Headers", h)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if origin == shop {
+			allow(w, origin)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func attempt(h http.Handler, origin, hdr string) {
+	r := httptest.NewRequest("OPTIONS", "/api/orders", nil)
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Access-Control-Request-Method", "POST")
+	r.Header.Set("Access-Control-Request-Headers", hdr)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	fmt.Println(origin, hdr)
+	fmt.Printf("  status=%d Allow-Origin=%q\n", w.Code,
+		w.Header().Get("Access-Control-Allow-Origin"))
+}
+
+func main() {
+	api := http.NotFoundHandler()
+	h := cors(auth(api))
+	attempt(h, shop, "content-type")
+	attempt(h, shop, "authorization")
+	attempt(h, "https://evil.example", "content-type")
+	fmt.Println("-- auth outside cors --")
+	attempt(auth(cors(api)), shop, "content-type")
+}
+```
+
+```output
+https://shop.example.com content-type
+  status=204 Allow-Origin="https://shop.example.com"
+https://shop.example.com authorization
+  status=403 Allow-Origin=""
+https://evil.example content-type
+  status=403 Allow-Origin=""
+-- auth outside cors --
+https://shop.example.com content-type
+  status=401 Allow-Origin=""
+```
+
+```notes
+35 = "It's a preflight if it is OPTIONS with Access-Control-Request-Method."
+39 = "Origin, method or header not on the list: 403, with no Allow-Origin."
+85 = "Order matters: auth stops the OPTIONS before CORS can answer."
+```
+
+## incidente-rota.log
+
+{{quiz:c2-incident-2}}
+
 # Credentials require an explicit origin
 
 - With a cookie or Authorization, the browser demands the exact origin and Allow-Credentials: true. The * is refused.
@@ -260,6 +456,66 @@ public class Credentials {
 
 ```notes
 20 = "null means: without Allow-Origin, the browser hides the response."
+```
+
+```go name=credentials.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+type Policy struct {
+	origin      string // exact, "*" or "https://*.domain"
+	credentials bool
+}
+
+// answers the request: the allowed origin, or ""
+func (p Policy) allowed(origin string) (string, error) {
+	if p.origin == "*" && p.credentials {
+		return "", errors.New(`"*" can't go with credentials: list the origins`)
+	}
+	domain, wildcard := strings.CutPrefix(p.origin, "https://*")
+	if wildcard {
+		u, err := url.Parse(origin)
+		if err == nil && u.Scheme == "https" &&
+			strings.HasSuffix(u.Host, domain) {
+			return origin, nil
+		}
+		return "", nil
+	}
+	if origin == p.origin {
+		return origin, nil
+	}
+	return "", nil
+}
+
+func main() {
+	wrong := Policy{"*", true}
+	_, err := wrong.allowed("https://shop.example.com")
+	fmt.Println("1)", err)
+
+	right := Policy{"https://*.shop.example.com", true}
+	a, _ := right.allowed("https://admin.shop.example.com")
+	fmt.Printf("2) %q\n", a)
+	b, _ := right.allowed("https://evil.example")
+	fmt.Printf("3) %q\n", b)
+}
+```
+
+```output
+1) "*" can't go with credentials: list the origins
+2) "https://admin.shop.example.com"
+3) ""
+```
+
+```notes
+17 = "Go's standard library ships no CORS: rejecting \"*\" with credentials is your job."
+24 = "The suffix keeps the dot: without it, evilshop.example.com would pass."
+44 = "Empty means: without Allow-Origin, the browser hides the response."
 ```
 
 # CSP: only a marked script runs
@@ -334,6 +590,69 @@ equal? false
 ```notes
 9 = "SecureRandom, not Random: the nonce can't be predictable."
 14 = "In Spring, policyDirectives writes fixed text and doesn't replace {nonce}: the value comes from a filter or HeaderWriter of your own, exposed to the template."
+```
+
+```go name=nonce.go
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+)
+
+func nonce() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func csp(nonce string) string {
+	return "script-src 'self' 'nonce-" + nonce +
+		"'; form-action 'self'; " +
+		"frame-ancestors 'none'"
+}
+
+func withCSP(next func(http.ResponseWriter, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n := nonce()
+		w.Header().Set("Content-Security-Policy", csp(n))
+		next(w, n)
+	}
+}
+
+func main() {
+	var used []string
+	h := withCSP(func(w http.ResponseWriter, n string) {
+		used = append(used, n)
+	})
+	var headers []string
+	for range 2 {
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest("GET", "/", nil))
+		headers = append(headers,
+			rec.Header().Get("Content-Security-Policy"))
+	}
+	a, b := used[0], used[1]
+	fmt.Println("length:", len(a))
+	fmt.Println("in header?",
+		strings.Contains(headers[0], "'nonce-"+a+"'"))
+	fmt.Println("equal?", a == b)
+}
+```
+
+```output
+length: 24
+in header? true
+equal? false
+```
+
+```notes
+14 = "crypto/rand, not math/rand: the nonce can't be predictable."
+27 = "net/http sends no CSP on its own: the middleware makes a nonce per response and hands it to the template."
 ```
 
 ## incidente-painel.log

@@ -128,6 +128,70 @@ hmac: usr_eb82940084 (mesmo token)
 41 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
 ```
 
+```go name=pseudonimo.go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+)
+
+func sha(email string) string {
+	h := sha256.Sum256([]byte(email))
+	return hex.EncodeToString(h[:5])
+}
+
+// mesmo e-mail, mesmo token; sem o segredo,
+// não se volta ao e-mail. Ainda é pessoal.
+func pseudonimo(email, s string) string {
+	mac := hmac.New(sha256.New, []byte(s))
+	mac.Write([]byte(strings.ToLower(email)))
+	return "usr_" + hex.EncodeToString(mac.Sum(nil)[:5])
+}
+
+func main() {
+	conhecidos := []string{"bia@pix.com",
+		"ana@pix.com", "caio@pix.com"}
+	cofre := "segredo-no-cofre"
+
+	h := sha("ana@pix.com")
+	for _, e := range conhecidos {
+		if sha(e) == h {
+			fmt.Println("sha256: reidentificou", e)
+		}
+	}
+
+	t := pseudonimo("ana@pix.com", cofre)
+	achou := "nenhum"
+	for _, e := range conhecidos {
+		if pseudonimo(e, "palpite") == t {
+			achou = e
+		}
+	}
+	fmt.Println("hmac sem segredo:", achou)
+	igual := ""
+	if pseudonimo("ANA@pix.com", cofre) == t {
+		igual = " (mesmo token)"
+	}
+	fmt.Println("hmac: " + t + igual)
+}
+```
+
+```output
+sha256: reidentificou ana@pix.com
+hmac sem segredo: nenhum
+hmac: usr_eb82940084 (mesmo token)
+```
+
+```notes
+12 = "Sem segredo, qualquer um que tenha uma lista de e-mails recalcula cada hash e acha a pessoa."
+19 = "HMAC reduz o risco, não tira do GDPR: o controlador tem o segredo e liga o token ao titular."
+45 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -231,6 +295,74 @@ pedido 2 segue: 55 reais, anon-42@invalid
 ```notes
 28 = "O prazo vem da política de retenção, não do gosto do dev: 90 dias depois da entrega."
 38 = "Cliente inativo há 2 anos vira anon-42@invalid. O pedido e o valor ficam para a contabilidade."
+```
+
+```go name=retencao.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Pedido struct {
+	id, clienteID, valor int
+	endereco, telefone   string
+	entrega              time.Time
+}
+
+type Cliente struct {
+	id           int
+	email        string
+	ultimoAcesso time.Time
+}
+
+func dia(a int, m time.Month, d int) time.Time {
+	return time.Date(a, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func main() {
+	hoje := dia(2026, 11, 12)
+	pedidos := []Pedido{
+		{1, 41, 80, "Rua A, 10", "1199-0001", dia(2026, 11, 1)},
+		{2, 42, 55, "Rua B, 20", "1199-0002", dia(2024, 3, 9)},
+	}
+	clientes := []Cliente{
+		{41, "ana@pix.com", dia(2026, 10, 1)},
+		{42, "bia@pix.com", dia(2024, 3, 9)},
+	}
+
+	enderecos, contas := 0, 0
+	for i := range pedidos {
+		p := &pedidos[i]
+		if p.endereco != "" &&
+			p.entrega.Before(hoje.AddDate(0, 0, -90)) {
+			p.endereco, p.telefone = "", ""
+			enderecos++
+		}
+	}
+	for i := range clientes {
+		c := &clientes[i]
+		if c.ultimoAcesso.Before(hoje.AddDate(-2, 0, 0)) {
+			c.email = fmt.Sprintf("anon-%d@invalid", c.id)
+			contas++
+		}
+	}
+	fmt.Printf("retenção: %d endereço, %d conta\n",
+		enderecos, contas)
+	fmt.Printf("pedido 2 segue: %d reais, %s\n",
+		pedidos[1].valor, clientes[1].email)
+}
+```
+
+```output
+retenção: 1 endereço, 1 conta
+pedido 2 segue: 55 reais, anon-42@invalid
+```
+
+```notes
+39 = "O prazo vem da política de retenção: 90 dias."
+47 = "Inativo há 2 anos vira anon-42@invalid; o pedido fica."
 ```
 
 ```panel
@@ -386,6 +518,83 @@ bytes no backup: 41
 61 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
 ```
 
+```go name=apagamento_com_chave.go
+package main
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"fmt"
+)
+
+// uma chave por titular; em produção, no KMS,
+// longe do banco e dos backups
+var chaves = map[string][]byte{}
+
+type Cifrado struct{ iv, dados []byte }
+
+func novaCifra(k []byte) cipher.AEAD {
+	bloco, err := aes.NewCipher(k)
+	if err != nil {
+		panic(err)
+	}
+	gcm, err := cipher.NewGCM(bloco)
+	if err != nil {
+		panic(err)
+	}
+	return gcm
+}
+
+func cifrar(id, texto string) Cifrado {
+	k, ok := chaves[id]
+	if !ok {
+		k = make([]byte, 32)
+		rand.Read(k)
+		chaves[id] = k
+	}
+	iv := make([]byte, 12)
+	rand.Read(iv) // IV novo a cada cifra
+	return Cifrado{iv, novaCifra(k).Seal(nil, iv, []byte(texto), nil)}
+}
+
+func decifrar(id string, x Cifrado) string {
+	k, ok := chaves[id]
+	if !ok {
+		return "(ilegível: sem chave)"
+	}
+	claro, err := novaCifra(k).Open(nil, x.iv, x.dados, nil)
+	if err != nil {
+		panic(err)
+	}
+	return string(claro)
+}
+
+func main() {
+	banco := cifrar("cliente-42", "Ana Souza, 123.456.789-09")
+	backup := Cifrado{bytes.Clone(banco.iv), bytes.Clone(banco.dados)}
+	fmt.Println("antes, backup:", decifrar("cliente-42", backup))
+	delete(chaves, "cliente-42")
+	fmt.Println("depois, banco:", decifrar("cliente-42", banco))
+	fmt.Println("depois, backup:", decifrar("cliente-42", backup))
+	fmt.Println("bytes no backup:", len(backup.dados))
+}
+```
+
+```output
+antes, backup: Ana Souza, 123.456.789-09
+depois, banco: (ilegível: sem chave)
+depois, backup: (ilegível: sem chave)
+bytes no backup: 41
+```
+
+```notes
+13 = "A chave do titular fica no KMS, separada do banco e dos backups."
+37 = "IV novo a cada cifra: o AES (Advanced Encryption Standard, Padrão de Criptografia Avançada) com GCM (Galois/Counter Mode, Modo Galois/Contador) exige."
+57 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
+```
+
 # Vazou: o relógio e a fronteira
 
 - Vazou com risco: aviso à autoridade em até 72 h corridas da ciência, fim de semana incluído.
@@ -471,6 +680,70 @@ titulares expostos: 3 [cli-12, cli-7, cli-9]
 ```notes
 20 = "Quando possível: se atrasar, notifica com as razões do atraso."
 35 = "É essa contagem que decide se o risco é alto e se os titulares também são avisados."
+```
+
+```go name=prazo.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	_ "time/tzdata"
+)
+
+func diasUteis(t time.Time, n int) time.Time {
+	for n > 0 {
+		t = t.AddDate(0, 0, 1)
+		d := t.Weekday()
+		if d != time.Saturday && d != time.Sunday {
+			n--
+		}
+	}
+	return t
+}
+
+func main() {
+	lisboa, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		panic(err)
+	}
+	ciencia := time.Date(2026, 11, 13, 22, 0, 0, 0, lisboa)
+	const formato = "2006-01-02T15:04"
+	fmt.Println("GDPR 72 h:",
+		ciencia.Add(72*time.Hour).Format(formato))
+	fmt.Println("ANPD 3 dias úteis:",
+		diasUteis(ciencia, 3).Format(formato))
+
+	// IP externo e titular de cada GET no bucket
+	log := []string{"203.0.113.9 cli-7",
+		"10.0.0.5 cli-7", "203.0.113.9 cli-9",
+		"198.51.100.2 cli-7", "198.51.100.2 cli-12"}
+	titulares := map[string]bool{}
+	for _, l := range log {
+		ip, titular, _ := strings.Cut(l, " ")
+		if !strings.HasPrefix(ip, "10.") {
+			titulares[titular] = true
+		}
+	}
+	lista := slices.Sorted(maps.Keys(titulares))
+	fmt.Printf("titulares expostos: %d [%s]\n",
+		len(lista), strings.Join(lista, ", "))
+}
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 dias úteis: 2026-11-18T22:00
+titulares expostos: 3 [cli-12, cli-7, cli-9]
+```
+
+```notes
+9 = "Fusos embutidos: o LoadLocation sempre funciona."
+30 = "Atrasou? Notifica com os motivos."
+47 = "A contagem decide o risco e o aviso aos titulares."
 ```
 
 # Mais fundo: o que o entrevistador cava

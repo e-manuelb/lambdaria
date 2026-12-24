@@ -105,6 +105,53 @@ após lag -> réplica:  Rua Nova, 10
 34 = "Até aqui, quem lê a réplica vê Rua Velha."
 ```
 
+```python name=ler_o_que_escreveu.py
+from collections import deque
+
+primario = replica = "Rua Velha, 5"
+pos_prim = pos_repl = 0
+wal = deque()
+
+# o COMMIT confirma sem esperar a réplica
+def gravar(endereco):
+    global primario, pos_prim
+    primario = endereco
+    wal.append(endereco)
+    pos_prim += 1
+    return pos_prim
+
+def replicar():
+    global replica, pos_repl
+    replica = wal.popleft()
+    pos_repl += 1
+
+# read-your-writes: a réplica só serve
+# se já aplicou a posição da minha escrita
+def ler(minha_pos):
+    if pos_repl >= minha_pos:
+        return "réplica:  " + replica
+    return "primário: " + primario
+
+pos = gravar("Rua Nova, 10")
+print(f"COMMIT ok, posição {pos}")
+print("só réplica:", replica)
+print("com RYW ->", ler(pos))
+replicar()
+print("após lag ->", ler(pos))
+```
+
+```output
+COMMIT ok, posição 1
+só réplica: Rua Velha, 5
+com RYW -> primário: Rua Nova, 10
+após lag -> réplica:  Rua Nova, 10
+```
+
+```notes
+23 = "No PostgreSQL, é comparar LSNs (Log Sequence Number, Número de Sequência no Log): a posição no WAL."
+31 = "Até aqui, quem lê a réplica vê Rua Velha."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -203,6 +250,87 @@ items = [
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
+
+# Réplica no SQLAlchemy: quem escolhe o engine {track=python}
+
+- Sobrescrever Session.get_bind deixa a sessão escolher o engine de cada comando: primário ou réplica.
+- A escolha vale o que a sessão sabe no instante em que o comando precisa do banco.
+- Com postgresql_readonly no engine da réplica, uma escrita que caia nela é recusada.
+- Consulta longa na réplica pode ser cancelada pelo replay do WAL: relatório pesado vai para réplica própria.
+
+## ideia.md
+
+```md
+# A sessão escolhe o banco
+- Dois **engines**, um para o primário e um para a réplica, cada um com seu pool.
+- A **Session** pergunta a `get_bind()` qual usar quando um comando precisa do banco.
+- A marca de "somente leitura" pode viajar em `session.info`, um dicionário da própria sessão.
+- Quem não marcou vai ao primário: errar para esse lado é só carga a mais.
+- Leitura que precisa do que acabou de ser gravado não vai para a réplica.
+```
+
+## roteamento.py
+
+```python
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+def banco(nome):
+    # um SQLite em memória fazendo papel de cada banco
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(text("create table origem (nome text)"))
+        conn.execute(
+            text("insert into origem values (:n)"), {"n": nome})
+    return engine
+
+primario = banco("primario")
+replica = banco("replica")
+
+class SessaoRoteada(Session):
+    # chamado a cada comando que precisa de um banco
+    def get_bind(self, mapper=None, clause=None, **kw):
+        if self.info.get("somente_leitura"):
+            return replica
+        return primario
+
+def quem_responde(sessao):
+    return sessao.scalar(text("select nome from origem"))
+
+with SessaoRoteada() as s:
+    print("sem marca:      ", quem_responde(s))
+
+with SessaoRoteada(info={"somente_leitura": True}) as s:
+    print("somente leitura:", quem_responde(s))
+```
+
+```output
+sem marca:       primario
+somente leitura: replica
+```
+
+```notes
+18 = "Perguntado de novo a cada comando que precisa do banco."
+19 = "`info` é um dicionário livre de cada Session."
+```
+
+```panel
+kind = "list"
+title = "Nos engines"
+items = [
+  "`create_engine(url, execution_options={\"postgresql_readonly\": True})` na réplica: o banco recusa escrita por engano.",
+  "`pool_size` da réplica maior que o do primário: ela leva as leituras.",
+  "Se o WAL traz a limpeza do VACUUM de linhas que uma consulta longa lê, a réplica espera `max_standby_streaming_delay` (30 s por padrão) e a cancela.",
+]
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-2}}
+
+## incidente-total.log
+
+{{quiz:c2-incident-2}}
 
 # Quem confirma o COMMIT
 
@@ -413,6 +541,98 @@ vendidos: [Ana, Bruno] para 1 unidade
 90 = "As réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
 ```
 
+```python name=rede_partida.py
+class No:
+    def __init__(self, nome, lado):
+        self.nome, self.lado = nome, lado
+        self.estoque, self.versao = 1, 0
+        self.pedidos = []
+
+class Rede:
+    def __init__(self):
+        self.nos = [No("n1", "A"),
+                    No("n2", "A"), No("n3", "B")]
+        self.partida = True
+        self.relogio = 0
+
+    def alcanca(self, lado):
+        return [n for n in self.nos
+                if not self.partida or n.lado == lado]
+
+    # CP: toda escrita passa pelo líder (n1)
+    def comprar_cp(self, cli, lado):
+        lider = self.nos[0]
+        if self.partida and lider.lado != lado:
+            return cli + ": ERRO, sem o líder"
+        votos = self.alcanca(lider.lado)
+        if len(votos) < 2:
+            return cli + ": ERRO, sem maioria"
+        if lider.estoque == 0:
+            return cli + ": recusado, sem estoque"
+        self.relogio += 1
+        for n in votos:
+            n.estoque -= 1
+            n.versao = self.relogio
+            n.pedidos.append(cli)
+        return f"{cli}: OK, {len(votos)} de 3 réplicas"
+
+    # AP: a réplica local aceita sozinha
+    def comprar_ap(self, cli, lado):
+        local = self.alcanca(lado)[0]
+        if local.estoque == 0:
+            return cli + ": recusado, sem estoque"
+        novo = local.estoque - 1
+        self.relogio += 1
+        for n in self.alcanca(lado):
+            n.estoque, n.versao = novo, self.relogio
+            n.pedidos.append(cli)
+        return f"{cli}: OK, só {local.nome}"
+
+    # religa: last-write-wins no valor,
+    # união nos pedidos
+    def religar_ap(self):
+        self.partida = False
+        recente = max(self.nos, key=lambda n: n.versao)
+        todos = list(dict.fromkeys(
+            p for n in self.nos for p in n.pedidos))
+        for n in self.nos:
+            n.estoque, n.versao = recente.estoque, recente.versao
+            n.pedidos = list(todos)
+
+print("== CP, rede partida")
+cp = Rede()
+print(cp.comprar_cp("Ana", "A"))
+print(cp.comprar_cp("Bruno", "B"))
+
+print("== AP, rede partida")
+ap = Rede()
+print(ap.comprar_ap("Ana", "A"))
+print(ap.comprar_ap("Bruno", "B"))
+ap.religar_ap()
+for n in ap.nos:
+    print(f"{n.nome}: estoque={n.estoque} v{n.versao}")
+print("vendidos:", ap.nos[0].pedidos, "para 1 unidade")
+```
+
+```output
+== CP, rede partida
+Ana: OK, 2 de 3 réplicas
+Bruno: ERRO, sem o líder
+== AP, rede partida
+Ana: OK, só n1
+Bruno: OK, só n3
+n1: estoque=0 v2
+n2: estoque=0 v2
+n3: estoque=0 v2
+vendidos: ['Ana', 'Bruno'] para 1 unidade
+```
+
+```notes
+24 = "Maioria: 2 de 3. Sozinho, o n3 nunca a teria."
+51 = "Last-write-wins escolhe um número; não conhece a regra do estoque."
+67 = "Depois de religar, as réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -545,6 +765,67 @@ hash % N (3 -> 4): 74768 mudaram (74.8%)
 16 = "Sentido horário: o 1º ponto ≥ h, o mesmo que `ceilingEntry(h)` (teto). `floorEntry` daria o anterior."
 25 = "MD5 aqui só espalha, não é segurança."
 60 = "Só fica quem tem h % 3 == h % 4: ~1 em 4."
+```
+
+```python name=hash_ring.py
+import hashlib
+from bisect import bisect_left, insort
+
+class Anel:
+    def __init__(self, virtuais):
+        self.virtuais = virtuais
+        self.pontos, self.donos = [], {}
+
+    def adicionar(self, no):
+        for i in range(self.virtuais):
+            h = hash_md5(f"{no}#{i}")
+            insort(self.pontos, h)
+            self.donos[h] = no
+
+    def no_da(self, chave):
+        i = bisect_left(self.pontos, hash_md5(chave))
+        return self.donos[self.pontos[i % len(self.pontos)]]
+
+# hash() muda a cada execução para str; o MD5 não
+def hash_md5(s):
+    return int.from_bytes(hashlib.md5(s.encode()).digest()[:8])
+
+# chaves realistas: base62 de um contador
+A = ("0123456789abcdefghij"
+     "klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+def codigo(n):
+    n += 1_000_000
+    letras = []
+    while n > 0:
+        n, resto = divmod(n, 62)
+        letras.append(A[resto])
+    return "".join(reversed(letras))
+
+total = 100_000
+chaves = [codigo(i) for i in range(total)]
+r = Anel(200)
+for no in ("shard-a", "shard-b", "shard-c"):
+    r.adicionar(no)
+antes = [r.no_da(c) for c in chaves]
+
+r.adicionar("shard-d")
+movidas = sum(r.no_da(c) != a for c, a in zip(chaves, antes))
+print(f"anel (3 -> 4): {movidas} mudaram "
+      f"({movidas / total:.1%})")
+
+mod = sum(h % 3 != h % 4 for h in map(hash_md5, chaves))
+print(f"hash % N (3 -> 4): {mod} mudaram ({mod / total:.1%})")
+```
+
+```output
+anel (3 -> 4): 21982 mudaram (22.0%)
+hash % N (3 -> 4): 75143 mudaram (75.1%)
+```
+
+```notes
+16 = "Sentido horário: o 1º ponto maior ou igual ao hash."
+47 = "Só fica quem tem h % 3 == h % 4: ~1 em 4."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -536,7 +536,8 @@ Client `https://staging.lambdaria.dev`, server
     `docker compose logs --since 30m server | grep -E 'build (link|check)'`.
     A deploy replaces the container, so read it before the next one.
   - Expected: "Você verificou há pouco. Tente de novo às { $time }." (EN "You
-    checked a moment ago. Try again at { $time }."), with the local time; the
+    checked a moment ago. Try again at { $time }."), with the local time (in
+    Portuguese "à 01:05" in the hour after one, "às" in the others); the
     button is off until then. **Owner half:** the `build check` lines have the
     outcomes `checked` and `too_soon`, the `passed` count and a `budget` of at
     least 10, and no account, login or repository name.

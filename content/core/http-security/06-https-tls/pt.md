@@ -126,6 +126,74 @@ impostor:    false
 24 = "Isto é o CertificateVerify: prova a posse da chave privada."
 ```
 
+```go name=aperto.go
+package main
+
+import (
+	"bytes"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/rand"
+	"fmt"
+	"log"
+)
+
+func par() *ecdh.PrivateKey {
+	k, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return k
+}
+
+func acordo(meu *ecdh.PrivateKey,
+	dele *ecdh.PublicKey) []byte {
+	s, err := meu.ECDH(dele)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return s
+}
+
+func main() {
+	// ECDHE: um par novo para cada lado
+	cli, srv := par(), par()
+	sc := acordo(cli, srv.PublicKey())
+	ss := acordo(srv, cli.PublicKey())
+	fmt.Printf("segredos iguais? %t (%d bytes)\n",
+		bytes.Equal(sc, ss), len(sc))
+
+	// o par fixo do certificado só assina
+	certPub, certKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	conversa := []byte("ClientHello|ServerHello|...")
+	ass := ed25519.Sign(certKey, conversa)
+
+	impostorPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("certificado:",
+		ed25519.Verify(certPub, conversa, ass))
+	fmt.Println("impostor:   ",
+		ed25519.Verify(impostorPub, conversa, ass))
+}
+```
+
+```output
+segredos iguais? true (32 bytes)
+certificado: true
+impostor:    false
+```
+
+```notes
+31 = "Par novo por conexão = efêmero."
+32 = "Daqui sai a chave AES-GCM. Um bit trocado e o decifrar devolve erro."
+43 = "Isto é o CertificateVerify: prova a posse da chave privada."
+```
+
 ## incidente-mitm.log
 
 {{quiz:c1-incident-1}}
@@ -218,6 +286,72 @@ dia 201:  vencido: api.loja.com.br
 ```notes
 13 = "É isso que o PKIX faz: monta o caminho, de emissor em emissor, até uma raiz do truststore."
 21 = "O Java só confere o nome se o `endpointIdentificationAlgorithm` for \"HTTPS\". Num `SSLSocket` puro, quem liga é você."
+```
+
+```go name=linhagem.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Cert struct {
+	nome, emissor string
+	san           []string
+	venceDia      int
+}
+
+// o guarda só conhece a raiz (truststore)
+var truststore = map[string]bool{"Raiz R4": true}
+
+func validar(enviada []Cert, host string, hoje int) string {
+	emissor := enviada[0].emissor
+	for _, c := range enviada[1:] {
+		if c.nome == emissor {
+			emissor = c.emissor
+		}
+	}
+	if !truststore[emissor] {
+		return "PKIX: não chega a uma raiz"
+	}
+	for _, c := range enviada {
+		if hoje > c.venceDia {
+			return "vencido: " + c.nome
+		}
+	}
+	if !slices.Contains(enviada[0].san, host) {
+		return "nome fora do SAN: " + host
+	}
+	return "ok, cadeia até " + emissor
+}
+
+func main() {
+	h := "api.loja.com.br"
+	folha := Cert{h, "WE1", []string{h}, 200}
+	inter := Cert{"WE1", "Raiz R4", nil, 900}
+	tudo := []Cert{folha, inter}
+	fmt.Println("completa:",
+		validar(tudo, h, 100))
+	fmt.Println("só folha:",
+		validar([]Cert{folha}, h, 100))
+	fmt.Println("pelo IP: ",
+		validar(tudo, "10.0.3.17", 100))
+	fmt.Println("dia 201: ",
+		validar(tudo, h, 201))
+}
+```
+
+```output
+completa: ok, cadeia até Raiz R4
+só folha: PKIX: não chega a uma raiz
+pelo IP:  nome fora do SAN: 10.0.3.17
+dia 201:  vencido: api.loja.com.br
+```
+
+```notes
+18 = "O Verify do crypto/x509 faz isso: monta o caminho, de emissor em emissor, até uma raiz do truststore."
+32 = "No Go, o crypto/tls confere o nome contra o ServerName, que o cliente tira do endereço que disca."
 ```
 
 ## incidente-parceiro.log
