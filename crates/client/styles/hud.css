@@ -233,8 +233,8 @@ main.landing .place:not(.trouble) {
   }
 }
 /* A phone on its side (`max_notices` in src/ui/notices.rs has the same
-   numbers): one notice at a time, lower and with less padding, so the
-   tallest one fits between the minimap and the gestures. */
+   numbers): one notice at a time, lower and with less padding. It may still
+   cover a map the player opened: there the map starts hidden. */
 @media (min-width: 480px) and (max-height: 479px) {
   .tsts > div {
     padding: var(--s2) var(--s3);

@@ -309,7 +309,8 @@ pub fn Button(
 }
 
 /// A square button with only an icon. `label` is its name for screen
-/// readers and in the tooltip, so it cannot be left out.
+/// readers and in the tooltip, so it cannot be left out. `expanded` is for a
+/// button that shows and hides a part of the page: whether that is shown.
 #[component]
 pub fn IconButton(
     icon: Icon,
@@ -319,13 +320,14 @@ pub fn IconButton(
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional, into)] busy: Signal<bool>,
     #[prop(optional, into)] pressed: MaybeProp<bool>,
+    #[prop(optional, into)] expanded: MaybeProp<bool>,
     #[prop(optional)] shortcut: Option<&'static str>,
     #[prop(optional)] tip: TipSide,
 ) -> impl IntoView {
     view! {
         <Tooltip text=Signal::derive(move || tip_text(&label.get(), shortcut)) side=tip>
             <RawButton class=format!("ui-btn ui-square{}", kind.class()) on_press disabled busy
-                pressed shortcut name=label>
+                pressed expanded shortcut name=label>
                 <Glyph icon=icon />
             </RawButton>
         </Tooltip>
@@ -366,6 +368,7 @@ fn RawButton(
     pressed: MaybeProp<bool>,
     shortcut: Option<&'static str>,
     #[prop(optional, into)] popup: MaybeProp<bool>,
+    #[prop(optional, into)] expanded: MaybeProp<bool>,
     #[prop(optional, into)] name: MaybeProp<String>,
     children: Children,
 ) -> impl IntoView {
@@ -380,7 +383,7 @@ fn RawButton(
             aria-disabled=move || dropped.get().then_some("true")
             aria-pressed=move || pressed.get().map(|on| on.to_string())
             aria-haspopup=move || popup.get().map(|_| "dialog")
-            aria-expanded=move || popup.get().map(|open| open.to_string())
+            aria-expanded=move || popup.get().or(expanded.get()).map(|open| open.to_string())
             aria-keyshortcuts=shortcut
             on:click=move |_| press(dropped, on_press)
         >
