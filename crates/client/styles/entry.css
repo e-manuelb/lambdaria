@@ -115,15 +115,28 @@ main.front .chat-btn {
   gap: var(--s2);
   font-size: var(--fs-small);
 }
-/* Columns of one width: the tick of the chosen one moves nothing. */
+/* Columns of one width, and the tick at the edge in a room every option
+   keeps: choosing one moves no word and no other option. A long name
+   ("JavaScript · TypeScript") takes two lines. */
 .entry-langs,
 .entry-tracks {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--s2);
 }
+.entry-langs button,
+.entry-tracks button {
+  min-width: 0;
+  padding-inline: 28px;
+  white-space: normal;
+}
+.entry-langs button svg,
+.entry-tracks button svg {
+  position: absolute;
+  left: 7px;
+}
 .entry-lang > .entry-langs {
-  flex: 0 1 270px;
+  flex: 1 1 270px;
 }
 .entry-links {
   display: flex;
@@ -167,11 +180,6 @@ main.front .chat-btn {
 .entry-label em {
   color: var(--muted);
   font-style: normal;
-}
-/* A long name ("JavaScript · TypeScript") takes two lines. */
-.entry-tracks button {
-  min-width: 0;
-  white-space: normal;
 }
 .entry-terms {
   margin-top: var(--s3);
