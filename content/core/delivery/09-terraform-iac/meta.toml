@@ -37,6 +37,11 @@ track = "go"
 name = "plan.go"
 command = "go run plan.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "plan.ts"
+command = "node plan.ts"
+
 [[chapters.files]]
 name = "incidente-drift.log"
 role = "incident"
@@ -86,6 +91,11 @@ command = "python3 trava.py"
 track = "go"
 name = "trava.go"
 command = "go run trava.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "trava.ts"
+command = "node trava.ts"
 
 [[chapters.files]]
 name = "incidente-orfao.log"

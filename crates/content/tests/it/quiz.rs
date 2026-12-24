@@ -16,11 +16,13 @@ use lambdaria_content::bundle;
 use lambdaria_content::check::{self, I18nStatus, Report};
 use lambdaria_content::cross::{self, QuizOnly};
 use lambdaria_content::error::{ContentError, ErrorKind};
-use lambdaria_content::lesson::{self, ContentTree};
+use lambdaria_content::lesson::{self, Chapter, ChapterVariant, ContentTree, Master};
 use lambdaria_content::pair;
-use lambdaria_content::quiz::{self, QuestionKind, QuizTree, Tag};
+use lambdaria_content::quiz::{
+    self, IncidentVariant, QuestionKind, QuestionVariant, QuizMaster, QuizTree, Tag, TrapVariant,
+};
 use lambdaria_content::stats::TagStats;
-use lambdaria_shared::content::Track;
+use lambdaria_shared::content::{Lang, Track};
 
 const RTT: &str = "core/networking/01-round-trip-time";
 const LOSS: &str = "core/networking/02-packet-loss";
@@ -761,4 +763,103 @@ fn unknown_root_folder_is_still_an_error() {
         matches!(&errors[0].kind, ErrorKind::Naming(text) if text.contains("`notes`")),
         "{errors:#?}"
     );
+}
+
+/// The master of the variant fixtures that has a quiz, and the tracks its
+/// checks run for. Every original is read by one of them, so `core` is not
+/// in the list.
+// Book ch. 5 (tuples): the three values are used together and need no
+// struct of their own.
+fn master_read_by_its_tracks() -> (Master, QuizMaster, Vec<Track>) {
+    let quiz = load_quiz(&common::fixtures().join("variants-quiz"))
+        .masters
+        .remove(0);
+    // Book ch. 13 (iterators): `into_iter` hands the masters over by value,
+    // so the one found can be returned and changed.
+    let master = load_content(&common::fixtures().join("variants"))
+        .tracks
+        .into_iter()
+        .flat_map(|track| track.islands)
+        .flat_map(|island| island.masters)
+        .find(|master| master.meta.id == quiz.master)
+        .expect("the quiz's master");
+    let tracks = quiz::checked_tracks(&master, &quiz);
+    assert!(!tracks.contains(&Track::Core), "{tracks:?}");
+    (master, quiz, tracks)
+}
+
+/// Asserts that `checked_tracks` now ends with a pass without a track.
+fn assert_core_is_added(master: &Master, quiz: &QuizMaster, mut tracks: Vec<Track>) {
+    tracks.push(Track::Core);
+    assert_eq!(quiz::checked_tracks(master, quiz), tracks);
+}
+
+#[test]
+fn a_question_every_track_replaces_adds_the_core_pass() {
+    let (master, mut quiz, tracks) = master_read_by_its_tracks();
+    quiz.questions[0].variants = tracks
+        .iter()
+        .map(|&track| QuestionVariant {
+            track,
+            kind: QuestionKind::Choice { answer: 0 },
+            tag: Tag::Track(track),
+            lang: None,
+        })
+        .collect();
+    assert_core_is_added(&master, &quiz, tracks);
+}
+
+#[test]
+fn a_trap_every_track_replaces_adds_the_core_pass() {
+    let (master, mut quiz, tracks) = master_read_by_its_tracks();
+    quiz.traps[0].variants = tracks
+        .iter()
+        .map(|&track| TrapVariant {
+            track,
+            line: 1,
+            lang: track.id().to_string(),
+            name: None,
+        })
+        .collect();
+    assert_core_is_added(&master, &quiz, tracks);
+}
+
+#[test]
+fn an_incident_every_track_replaces_adds_the_core_pass() {
+    let (master, mut quiz, tracks) = master_read_by_its_tracks();
+    quiz.incidents[0].variants = tracks
+        .iter()
+        .map(|&track| IncidentVariant {
+            track,
+            answer: 0,
+            name: None,
+        })
+        .collect();
+    assert_core_is_added(&master, &quiz, tracks);
+}
+
+#[test]
+fn a_chapter_every_track_replaces_adds_the_core_pass() {
+    let (mut master, quiz, tracks) = master_read_by_its_tracks();
+    let lesson = master
+        .lessons
+        .get_mut(&Lang::En)
+        .expect("the English lesson");
+    let chapter = &mut lesson.chapters[0];
+    // Without code blocks, only the chapter itself can go unread.
+    chapter.files.clear();
+    chapter.variants = tracks
+        .iter()
+        .map(|&track| ChapterVariant {
+            track,
+            chapter: Chapter {
+                title: "Another version".to_string(),
+                line: chapter.line,
+                summary: Vec::new(),
+                files: Vec::new(),
+                variants: Vec::new(),
+            },
+        })
+        .collect();
+    assert_core_is_added(&master, &quiz, tracks);
 }

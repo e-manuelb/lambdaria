@@ -234,6 +234,59 @@ publisher sent 6 messages, not 18
 35 = "The message waits in the queue. After N failures, it goes to the DLQ."
 ```
 
+```typescript name=fan-out.ts
+const services = ["antifraud", "email", "accounting"];
+
+function show(title: string, counts: number[]): void {
+  console.log(title);
+  services.forEach((service, i) => {
+    console.log(`  ${service}: ${counts[i]}`);
+  });
+}
+
+// one queue: each message goes to only one
+const queue = [0, 0, 0];
+for (let p = 0; p < 6; p++) queue[p % 3]++;
+show("one queue (of 6):", queue);
+
+// topic + one queue per service
+const queues: number[][] = services.map(() => []);
+let sent = 0;
+for (let payment = 0; payment < 6; payment++) {
+  sent++; // the publisher sends once
+  for (const pending of queues) pending.push(payment);
+}
+show("topic + queues (of 6):", queues.map((q) => q.length));
+
+// email goes down; the others consume everything
+queues.forEach((pending, i) => {
+  if (services[i] !== "email") pending.length = 0;
+});
+show("email is down (pending):", queues.map((q) => q.length));
+console.log(`publisher sent ${sent} messages, not 18`);
+```
+
+```output
+one queue (of 6):
+  antifraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  antifraud: 6
+  email: 6
+  accounting: 6
+email is down (pending):
+  antifraud: 0
+  email: 6
+  accounting: 0
+publisher sent 6 messages, not 18
+```
+
+```notes
+19 = "One publish call; SNS hands a copy to every subscribed queue."
+28 = "Pending messages stay in the queue. After N failed attempts they move to the DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -486,6 +539,74 @@ file bytes through the API: 0
 25 = "In production, aws-sdk-go-v2 does this (s3.NewPresignClient): one client per application, safe for concurrent use. Signing is local math: it does not call the network."
 ```
 
+```typescript name=presign.ts
+import { createHash, createHmac } from "node:crypto";
+
+// fake keys, just to run offline
+const ACCESS_KEY = "AKIAFAKE";
+const SECRET_KEY = "fake-secret";
+const REGION = "eu-west-1";
+
+const mac = (key: string | Buffer, text: string): Buffer =>
+  createHmac("sha256", key).update(text).digest();
+
+function presignPut(bucket: string, key: string,
+                    expires: number, now: string): string {
+  const host = `${bucket}.s3.${REGION}.amazonaws.com`;
+  const path = "/" +
+    key.split("/").map(encodeURIComponent).join("/");
+  const scope = `${now.slice(0, 8)}/${REGION}/s3/aws4_request`;
+  const query = new URLSearchParams({
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": `${ACCESS_KEY}/${scope}`,
+    "X-Amz-Date": now,
+    "X-Amz-Expires": String(expires),
+    "X-Amz-SignedHeaders": "host",
+  }).toString();
+  const request = ["PUT", path, query, `host:${host}`,
+    "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const digest = createHash("sha256").update(request)
+    .digest("hex");
+  const toSign = ["AWS4-HMAC-SHA256", now, scope, digest]
+    .join("\n");
+  let signer: string | Buffer = `AWS4${SECRET_KEY}`;
+  for (const part of
+    [now.slice(0, 8), REGION, "s3", "aws4_request"]) {
+    signer = mac(signer, part);
+  }
+  const signature = mac(signer, toSign).toString("hex");
+  return `https://${host}${path}?${query}` +
+    `&X-Amz-Signature=${signature}`;
+}
+
+// fixed date, so the output repeats
+const url = new URL(presignPut(
+  "acme-receipts", "payments/p233.pdf", 600,
+  "20261001T120000Z"));
+console.log("method: PUT");
+console.log(`host: ${url.host}`);
+console.log(`path: ${url.pathname}`);
+console.log("expires (s): " +
+  url.searchParams.get("X-Amz-Expires"));
+console.log("signed: " +
+  url.searchParams.get("X-Amz-SignedHeaders"));
+console.log("file bytes through the API: 0");
+```
+
+```output
+method: PUT
+host: acme-receipts.s3.eu-west-1.amazonaws.com
+path: /payments/p233.pdf
+expires (s): 600
+signed: host
+file bytes through the API: 0
+```
+
+```notes
+5 = "Production code holds no keys: the default credential chain of the SDK picks up the ECS (Elastic Container Service) task role."
+41 = "SDK v3: getSignedUrl takes an S3Client and signs locally."
+```
+
 ```panel
 kind = "table"
 title = "In Spring Boot (Spring Cloud AWS 3.x)"
@@ -700,6 +821,57 @@ Scan would read: 2005
 ```notes
 40 = "This is the Query: one PK and an SK range. It reads only what it returns."
 46 = "The Scan's filter comes after the read: you pay for all 2,005 items."
+```
+
+```typescript name=table.ts
+// PK -> [SK, value] pairs, kept in SK order
+const table = new Map<string, [string, string][]>();
+
+function put(pk: string, sk: string, value: string): void {
+  const items = table.get(pk) ?? [];
+  const at = items.findIndex(([other]) => other > sk);
+  items.splice(at < 0 ? items.length : at, 0, [sk, value]);
+  table.set(pk, items);
+}
+
+function query(pk: string, from: string, to: string) {
+  const items = table.get(pk)!;
+  const start = items.findIndex(([sk]) => sk >= from);
+  if (start < 0) return [];
+  const end = items.findIndex(([sk]) => sk >= to);
+  return items.slice(start, end < 0 ? items.length : end);
+}
+
+const pk = "CUSTOMER#42";
+put(pk, "PROFILE", "Ana");
+put(pk, "ORDER#2026-09-12", "39.90");
+put(pk, "ORDER#2026-10-01", "120.00");
+put(pk, "ORDER#2026-10-15", "15.50");
+put(pk, "ORDER#2026-11-02", "42.00");
+for (let c = 1; c <= 2000; c++) {
+  put(`CUSTOMER#${1000 + c}`, "ORDER#2026-10-05", "10.00");
+}
+
+// Query: one PK and an SK range
+const october = query(pk, "ORDER#2026-10", "ORDER#2026-11");
+console.log("Query:", Object.fromEntries(october));
+console.log(`items read: ${october.length}`);
+
+// Scan: reads the whole table and filters later
+const read = [...table.values()]
+  .reduce((total, items) => total + items.length, 0);
+console.log(`Scan would read: ${read}`);
+```
+
+```output
+Query: { 'ORDER#2026-10-01': '120.00', 'ORDER#2026-10-15': '15.50' }
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+30 = "This is the Query: one PK and an SK range. It reads only what it returns."
+35 = "A Scan filters after reading: all 2,005 items are on your bill."
 ```
 
 ## armadilha.java
@@ -923,6 +1095,71 @@ PK = orderId (UUID)        ▂▆▂▂▆▂▆▂▂▆  rejected    0
 55 = "All the day's writes on the same key: 80% rejected."
 58 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
 59 = "It spreads well, but only answers \"order X\"."
+```
+
+```typescript name=partitions.ts
+const N = 10;
+const LIMIT = 1000;
+
+// FNV-1a hash of the PK picks the partition
+function partition(pk: string): number {
+  let hash = 0x811c9dc5;
+  for (const char of pk) {
+    hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193);
+  }
+  return (hash >>> 0) % N;
+}
+
+function bar(x: number): string {
+  if (x > LIMIT) return "█";
+  if (x > LIMIT / 2) return "▆";
+  return x > 0 ? "▂" : "·";
+}
+
+// seeded generator (mulberry32), so the output repeats
+let seed = 1;
+function random(): number {
+  let t = (seed += 0x6d2b79f5);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const below = (n: number) => Math.floor(random() * n);
+const hex = () => below(2 ** 32).toString(16).padStart(8, "0");
+
+// 5,000 writes/s; each key lands on a partition
+function load(name: string, key: () => string): void {
+  const writes: number[] = Array.from({ length: N }, () => 0);
+  for (let i = 0; i < 5000; i++) writes[partition(key())]++;
+  const rejected = writes.reduce(
+    (total, x) => total + Math.max(0, x - LIMIT), 0);
+  const bars = writes.map(bar).join("");
+  console.log(`${name.padEnd(26)} ${bars}` +
+    `  rejected ${String(rejected).padStart(4)}`);
+}
+
+// 200 stores; store-1 has 40% of the traffic
+const store = () =>
+  random() < 0.4 ? "store-1" : `store-${2 + below(199)}`;
+
+load("PK = date", () => "2026-10-29");
+load("PK = storeId", store);
+load("PK = storeId + suffix 0..9",
+  () => `${store()}#${below(10)}`);
+load("PK = orderId (random)", () => hex() + hex());
+```
+
+```output
+PK = date                  ·······█··  rejected 4000
+PK = storeId               █▂▂▂▂▂▂▂▂▂  rejected 1240
+PK = storeId + suffix 0..9 ▆▆▆▆▂▂▆▂▂▆  rejected    0
+PK = orderId (random)      ▆▆▂▆▆▂▂▂▂▆  rejected    0
+```
+
+```notes
+45 = "Every write of the day lands on one key: 80% rejected."
+48 = "The suffix is random here. Derive it from a field of the item, such as the order id, to know where each one went."
+49 = "Spreads well, but the only question it answers is \"order X\"."
 ```
 
 ```panel

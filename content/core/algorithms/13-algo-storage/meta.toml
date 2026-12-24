@@ -46,6 +46,11 @@ track = "js-ts"
 name = "mini-lsm.ts"
 command = "node mini-lsm.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mini_lsm.kt"
+command = "kotlinc mini_lsm.kt -include-runtime -d mini_lsm.jar && java -jar mini_lsm.jar"
+
 [[chapters]]
 index = 2
 
@@ -100,6 +105,11 @@ track = "js-ts"
 name = "folhas.ts"
 command = "node folhas.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "folhas.kt"
+command = "kotlinc folhas.kt -include-runtime -d folhas.jar && java -jar folhas.jar"
+
 [[chapters.files]]
 name = "incidente-insert.log"
 role = "incident"
@@ -139,6 +149,11 @@ command = "go run placar.go"
 track = "js-ts"
 name = "placar.ts"
 command = "node placar.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "placar.kt"
+command = "kotlinc placar.kt -include-runtime -d placar.jar && java -jar placar.jar"
 
 [[chapters]]
 index = 5
