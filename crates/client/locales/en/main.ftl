@@ -878,11 +878,124 @@ mod-error-own-account = This report is about you. You can only dismiss it.
 mod-error-target-owner = This report is about an owner of the game. You can only dismiss it.
 mod-error-target-moderator = This report is about a moderator. Only an owner of the game can decide it.
 mod-error-not-found = This report no longer exists, or is not for your account.
-mod-error-held = This report is held. Nobody can decide it now.
 mod-error-longer-active = This player already has a sanction that ends later. Dismiss, or pick a longer one if your role has it.
 mod-error-busy = The server is busy. Try again in a moment.
 mod-error-refused = The server did not accept the request. Reload the page.
 mod-error-broken = The server failed.
+
+# The history and the team (M9 Task 12).
+# The tabs.
+mod-tab-queue = Queue
+mod-tab-history = History
+mod-tab-team = Moderators
+# The history: a line is who did it, then one of the `mod-kind-` texts.
+mod-history-intro = You see everything moderation did.
+mod-history-own = You see what you did.
+mod-history-empty = Nothing in the history yet.
+mod-history-failed = Could not load the history.
+mod-history-stale = Could not refresh. The history may be out of date.
+mod-you = You
+mod-kind-viewed = opened a report about { $name }
+mod-kind-dismissed = dismissed a report about { $name }
+mod-kind-name-reset = reset { $name }’s name
+mod-kind-muted = paused { $name }’s chat
+mod-kind-banned = banned { $name }
+# A sanction the server says nothing else about.
+mod-kind-sanctioned = sanctioned { $name }
+mod-kind-lifted = lifted { $name }’s sanction
+mod-kind-added = added { $name } as moderator
+mod-kind-removed = removed { $name } as moderator
+mod-kind-appeal-kept = kept the decision on { $name }’s appeal
+mod-kind-appeal-lifted = lifted the sanction on { $name }’s appeal
+# An appeal whose end the entry does not tell.
+mod-kind-appeal = decided { $name }’s appeal
+mod-kind-held = kept a report about { $name } for the authorities
+mod-kind-released = released the kept report about { $name }
+mod-until = until { $end }
+# Lifting a sanction.
+mod-lift = Lift
+mod-lift-title = Lift the sanction?
+mod-lift-lead-mute = { $name }’s chat pause ends now.
+mod-lift-lead-ban = { $name }’s ban ends now.
+mod-lift-mute = Chat paused until { $end }.
+mod-lift-ban = Banned until { $end }.
+mod-lifted = Sanction lifted.
+mod-lift-gone = This sanction no longer exists. The account may have been deleted.
+mod-lift-own = You can’t lift a sanction of your own.
+mod-error-not-yours = You did not give this sanction. Only an owner of the game can lift it.
+mod-error-not-active = This sanction is already over or was already lifted.
+# Read aloud while the button of a confirmation shows the blocks.
+mod-saving = Saving…
+# A hold, a release, a lift or a change of the team that got no clear answer.
+mod-unsure-offline = No connection. The change may have been saved. Try again to find out.
+mod-unsure-broken = The server failed, and the change may have been saved. Try again to find out.
+# The held reports, for the owner. The first two are on an open report.
+mod-hold = Keep for authorities
+mod-release = Release for erasing
+mod-held-open = Held reports
+mod-held-title = Held reports
+mod-held-intro = Only you see these. Opening one is recorded in the history.
+mod-held-empty = No held reports.
+mod-held-load-failed = Couldn’t load the list.
+mod-held-stale = Could not refresh. The list may be out of date.
+mod-held-dates = Made { $made } · Held { $held }
+mod-held-status = Status
+mod-held-status-open = not decided
+mod-held-status-dismissed = dismissed
+mod-held-status-acted = action taken
+mod-held-back = Back to held reports
+mod-held-name = Name when it was held: { $name }
+# To hold a report, and what it does.
+mod-hold-title = Hold report { $n }?
+mod-hold-lead = It won’t be erased until you release it, even if an account is deleted.
+mod-hold-effect = Its content is encrypted, it leaves the queue and only you see it.
+mod-hold-gone = The reported account is already deleted. There is no name left to keep.
+mod-hold-confirm = Hold
+# To release one. The two "deletes" are for a report that a release erases.
+mod-release-title = Release report { $n }?
+mod-release-lead = It goes back to the usual deletion period and moderators can see it.
+mod-release-deletes = Releasing it erases this report, at once or at the next cleanup.
+mod-release-deletes-open = Releasing it erases this report, at once or at the next cleanup. To decide it, do so before releasing.
+mod-release-now = If the period is over, it goes at the next cleanup (hourly). If the reporter deleted their account, it is erased now.
+mod-release-gone = The reported account is deleted: the name { $name } will be lost.
+mod-release-final = What is erased can’t be recovered.
+mod-release-confirm = Release
+# How it went.
+mod-held-done = Report { $n } is held.
+mod-released-done = Report { $n } was released.
+mod-held-already-decided = Someone else already decided this report. The list was updated.
+mod-hold-no-key = Can’t hold it: the server has no key set up yet. Nothing changed, and the deletion period keeps running.
+mod-hold-cannot-seal = Couldn’t hold it. Nothing changed. Try again.
+mod-held-no-key = The server is missing the key to open or release this report. It stays held.
+mod-held-cannot-open = This report’s content won’t open. Nothing was erased.
+mod-already-held = This report was already held.
+mod-already-released = This report was already released. The list was updated.
+mod-held-not-found = This report no longer exists. The list was updated.
+# The moderators, for the owner.
+mod-team-intro = Only add adults you know.
+mod-team-login = GitHub username
+mod-team-find = Find
+mod-team-empty = No moderators yet.
+mod-team-failed = Could not load the moderators.
+mod-team-stale = Could not refresh. The list may be out of date.
+mod-team-needs-login = Type the GitHub username.
+mod-team-unknown = Nobody with that username has played.
+mod-team-ambiguous = Two accounts in the game have that username. There is no way to tell which one is right.
+mod-team-unfinished = This player has not finished creating their account yet.
+mod-team-banned = This player is banned and can’t moderate.
+mod-team-already = This player is already a moderator.
+mod-team-own = That username is yours. You already have this access.
+mod-team-owner = This player is an owner of the game and already has this access.
+mod-team-add-title = Add { $name }?
+mod-team-add-lead = { $name } will be able to read reports, pause chat and ban for up to 30 days.
+mod-team-add = Add
+mod-team-added = { $name } is now a moderator.
+mod-team-since = since { $date }
+mod-team-remove = Remove
+mod-team-remove-title = Remove { $name }?
+mod-team-remove-lead = Their moderation access ends right away.
+mod-team-removed = { $name } is no longer a moderator.
+mod-team-gone = This player was no longer a moderator.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
