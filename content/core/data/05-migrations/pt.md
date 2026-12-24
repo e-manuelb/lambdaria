@@ -796,7 +796,7 @@ V23 contract    v4 ok
 ```
 
 ```notes
-19 = "NOT NULL sem gravar quebra o INSERT: V22 antes."
+19 = "NOT NULL sem gravar quebra INSERT: V22 antes da v4."
 11 = "v1: pods antigos, alvo do rollback."
 12 = "A v3 ainda grava valor."
 ```
