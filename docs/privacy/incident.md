@@ -119,8 +119,10 @@ moderator. Block C of that procedure starts the server, so:
 1. Before block A, `docker compose stop caddy`. Leave it stopped until step 2.3
    or 6, so that block C does not open the game to anybody.
 2. After `B done` and **before pasting block C**, run in the restored database
-   `DELETE FROM sessions;` and, again, every SQL statement you ran in this step
-   and in step 1.4. Block C then makes any new ban marks with the new key.
+   `DELETE FROM sessions;` and, again, every SQL statement you ran in this
+   step. If you removed a moderator in step 1.4, **in the panel or with SQL**,
+   also run `DELETE FROM moderators WHERE account_id = 123;`: the backup has
+   the role again. Block C then makes any new ban marks with the new key.
 3. Paste C, then D. C prints that the game is open; with `caddy` stopped it is
    not. If you changed `db.env`, run `docker compose up -d server backup` after
    C: its plain `start` keeps the old password.
@@ -316,7 +318,7 @@ Whether a public notice is enough in our case: to confirm.
 
 ## 6. Afterwards
 
-- [ ] If no deploy ran in step 2.3: `gh workflow enable deploy-staging.yml` on your computer, then on the VM `docker compose up -d server db caddy`. After a restore, only once the statements of step 2.1 were run again.
+- [ ] If no deploy ran in step 2.3: `gh workflow enable deploy-staging.yml` on your computer, then on the VM `docker compose up -d server db caddy`. After a restore, only once the statements of its point 2 (step 2.1) were run.
 - [ ] Start the backups again if they are stopped, only once the copy of step 1.3 is saved: `docker compose up -d backup`. This replaces today's dump.
 - [ ] Check [the health and a deploy](../deploy.md#checking-a-deploy).
 - [ ] Complete the record and send the authority what was missing.
