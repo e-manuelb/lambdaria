@@ -28,7 +28,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt;
 
 use crate::support;
-use crate::support::chat::{CLIENT_ORIGIN, Client, account, join, settings};
+use crate::support::chat::{CLIENT_ORIGIN, Client, FRAME_WAIT, account, join, settings};
 use crate::support::locks::{connection, lock_table, pool_of, until_blocked};
 use crate::support::moderation::purge;
 
@@ -868,12 +868,12 @@ async fn serve(app: &Router) -> SocketAddr {
 }
 
 /// Reads frames until the server closes the socket; returns the close
-/// code. Fails if the socket stays open for 2 s.
+/// code. Fails if the socket stays open for `FRAME_WAIT`.
 async fn closed_with(client: &mut Client) -> u16 {
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next())
             .await
-            .expect("the server closes the connection within 2 s");
+            .expect("the server closes the connection within FRAME_WAIT");
         match frame {
             Some(Ok(Message::Close(Some(frame)))) => return frame.code.into(),
             Some(Ok(Message::Close(None))) | None | Some(Err(_)) => return 1005,

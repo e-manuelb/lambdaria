@@ -703,7 +703,7 @@ The work goes island by island, in order. Inside an island task, masters are wri
   4. `const` and `nullptr`: pointers to `const` for read-only parameters, checking at the boundary;
   5. extra: pointers to pointers and arrays of strings (`argv`).
 - **Traps:** a loop with `<=` over an array. **Incidents:** an ASan report from a fixed-size buffer in a parser; a function that used `sizeof(param)` as the array length.
-- **See it in:** no Lambdaria link. Compare: slices with their length in Rust (C1 master `rust-vec-string-hashmap`).
+- **See it in:** no Lambdaria link. Compare: slices with their length in Rust (C1 master `rust-borrowing`).
 - **Reference:** C23, "Pointer declarators", "Array subscripting"; Clang docs, "AddressSanitizer"; SEI CERT C, `ARR30-C`.
 - **Prerequisite:** Task 6.
 
@@ -865,7 +865,7 @@ The work goes island by island, in order. Inside an island task, masters are wri
   4. `std::array`, `std::deque`, `std::string`; `std::erase_if`;
   5. extra: `std::vector<bool>` and why it is not a container of `bool`.
 - **Traps:** a reference to `v[0]` kept across `push_back`. **Incidents:** a crash after a refactor added an insert in a loop; a timeout from quadratic erases.
-- **See it in:** no Lambdaria link. Compare: `Vec` and borrowing rules that forbid this (C1 `rust-vec-string-hashmap`).
+- **See it in:** no Lambdaria link. Compare: pushing to a `Vec` while looping over it does not compile in Rust (C1 `rust-borrowing`, the extra chapter on iterator invalidation).
 - **Reference:** cppreference, "std::vector", "Iterator invalidation"; libc++ docs, "Hardening Modes".
 - **Prerequisite:** Task 21.
 
@@ -931,7 +931,7 @@ The work goes island by island, in order. Inside an island task, masters are wri
   4. a bounded queue with two condition variables;
   5. extra: `std::shared_mutex` for read-mostly data.
 - **Traps:** `wait` without a predicate. **Incidents:** a service that froze under load (lock order); a consumer that missed a notification.
-- **See it in:** no Lambdaria link. Compare: `Mutex` and channels (C1 `rust-channels`); the room locks in `crates/server/src/rooms.rs`.
+- **See it in:** no Lambdaria link. Compare: `Mutex` (C1 `rust-threads-send-sync`) and channels (C1 `rust-channels`); the `Mutex` around the map of plazas in `crates/server/src/rooms.rs`.
 - **Reference:** cppreference, "std::scoped_lock", "std::condition_variable"; C++ Core Guidelines `CP.20`, `CP.42`.
 - **Prerequisite:** Task 28.
 
@@ -943,7 +943,7 @@ The work goes island by island, in order. Inside an island task, masters are wri
   4. relaxed counters for statistics; false sharing as an idea (no timings);
   5. extra: why lock-free code is rarely the first choice.
 - **Traps:** a flag read with `memory_order_relaxed` used to publish data. **Incidents:** a stale config seen by one worker; a "lock-free" queue that lost items.
-- **See it in:** no Lambdaria link. Compare: `AtomicU64` in Rust (C1 `rust-threads-send-sync`).
+- **See it in:** no Lambdaria link. Compare: `AtomicUsize` in Rust (C1 `rust-threads-send-sync`).
 - **Reference:** cppreference, "std::atomic", "std::memory_order"; C++ Core Guidelines `CP.100`.
 - **Prerequisite:** Task 29.
 
@@ -997,7 +997,7 @@ The work goes island by island, in order. Inside an island task, masters are wri
   4. a length-prefixed binary message parsed safely: checking the length against the buffer (ASan report for the unchecked version);
   5. extra: limits on depth and size; never trust a length field.
 - **Traps:** `j["amount"].get<int>()` on a missing field. **Incidents:** a crash from a negative length in a binary header; a 500 for every malformed JSON body.
-- **See it in:** no Lambdaria link. Compare: `serde` structs in `crates/shared/src/protocol.rs`.
+- **See it in:** no Lambdaria link. Compare: `serde` types in `crates/shared/src/protocol.rs`.
 - **Reference:** nlohmann/json docs, "Parsing and exceptions", "Arbitrary types conversions"; SEI CERT C, `INT04-C`.
 - **Prerequisite:** Task 34.
 
@@ -1009,7 +1009,7 @@ The work goes island by island, in order. Inside an island task, masters are wri
   4. transactions: `BEGIN`, `COMMIT`, `ROLLBACK` on error; `SET statement_timeout`;
   5. extra: connection pooling and prepared statements as ideas.
 - **Traps:** a query built with `+` from user input. **Incidents:** a leak of `PGresult`s in a loop; a transaction left open after an error.
-- **See it in:** no Lambdaria link. Compare: `sqlx` queries in `crates/server/src/db.rs`.
+- **See it in:** no Lambdaria link. Compare: `sqlx` queries with bound parameters in `crates/server/src/auth/session.rs`, and a transaction with a `statement_timeout` in `crates/server/src/db.rs` (`limited_to`).
 - **Reference:** PostgreSQL docs, libpq, "Database Connection Control Functions", "Command Execution Functions".
 - **Prerequisites:** Task 35; core data master on transactions (declared by id when writing).
 
@@ -1225,7 +1225,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 14. **Merge order: the quiz PR first, then the public PR.**
 15. **Conteúdo merges its own PR pairs; the Dev merges Tasks 1 and 67.**
 16. **References are cited by page title, clause title or rule id**, without quotes or version-bound links.
-17. **"See it in" never points at a Lambdaria file as C or C++.** Lambdaria has no C or C++ code; Rust files are named as comparisons (every `crates/` path in this plan exists on `main` as of 2026-12-14).
+17. **"See it in" never points at a Lambdaria file as C or C++.** Lambdaria has no C or C++ code; Rust files are named as comparisons (every `crates/` path named as a comparison exists on `main` as of 2026-12-24).
 18. **No island map work.** The islands use the generic island of M4 Task 17 in the C/C++ biome (stone towers).
 19. **One file per example.** Headers and multi-file layouts are shown, not run.
 20. **Normalization is applied to both sides** for paths, process ids, addresses and cut sanitizer reports; the first lesson that shows a sanitizer report says so in a note.
