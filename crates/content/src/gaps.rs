@@ -29,9 +29,10 @@
 //! variants is for, on what a player of that track reads (the chapter
 //! variant, the code blocks and the question, trap and incident variants
 //! of the track, with the original standing in where it has none). A gap
-//! that the Java pass already found is reported once, as Java's. A last
-//! pass without a track (`Track::Core`) runs only when some original text
-//! is read by none of the others.
+//! that the Java pass already found is reported once, as Java's. Marked
+//! lesson panels, of the master or of a prerequisite, add a pass for each
+//! marked track. A pass without a track (`Track::Core`) runs when there is
+//! such a panel, or when some original text is read by none of the others.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -311,7 +312,13 @@ fn push_taught(out: &mut String, chapter: &ChapterView, check: GapCheck) {
                     }
                     block.notes.values().for_each(|note| push(out, note));
                 }
-                for panel in &file.panels {
+                // Book ch. 13 (closures): a panel of another track teaches
+                // nothing to a player of this one.
+                let shown = file
+                    .panels
+                    .iter()
+                    .filter(|panel| panel.track.is_none_or(|own| own == chapter.track));
+                for panel in shown {
                     push_panel(
                         out,
                         panel.title.as_deref(),
@@ -383,7 +390,18 @@ pub fn find(content: &ContentTree, quiz: &QuizTree) -> Vec<Gap> {
     for (master, quiz_master) in pairs {
         // Book ch. 13 (iterators): the same two checks, once per track the
         // master has variants for; each pass reads that track's versions.
-        for track in quiz::checked_tracks(master, quiz_master) {
+        let mut tracks = quiz::checked_tracks(master, quiz_master);
+        // A prerequisite's marked panel teaches only some of the players
+        // of this master, so it needs the same passes.
+        for prerequisite in master.meta.chapters.iter().flat_map(|c| &c.prerequisites) {
+            let id = prerequisite
+                .split_once('#')
+                .map_or(prerequisite.as_str(), |(id, _)| id);
+            if let Some(&(required, _)) = by_id.get(id) {
+                quiz::add_panel_passes(&mut tracks, required);
+            }
+        }
+        for track in tracks {
             for &lang in quiz_master.texts.keys() {
                 for check in [GapCheck::Lessons, GapCheck::Questions] {
                     let pass = Pass { lang, check, track };

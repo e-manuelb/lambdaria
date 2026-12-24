@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Aperto.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "aperto.go"
+command = "go run aperto.go"
+
 [[chapters.files]]
 name = "incidente-mitm.log"
 role = "incident"
@@ -46,6 +51,11 @@ name = "Linhagem.java"
 role = "example"
 lang = "java"
 command = "java Linhagem.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "linhagem.go"
+command = "go run linhagem.go"
 
 [[chapters.files]]
 name = "incidente-parceiro.log"

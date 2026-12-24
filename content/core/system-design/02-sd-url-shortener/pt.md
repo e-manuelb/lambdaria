@@ -191,7 +191,7 @@ items = [
 ```notes
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
-6 = "O send() do Kafka devolve um futuro; .get() esperaria o broker. Antes, ele espera os metadados do tópico até max.block.ms (padrão 60.000 ms)."
+6 = "No cliente Java do Kafka, o send() devolve um futuro; .get() esperaria o broker. Antes, ele espera os metadados do tópico até max.block.ms (padrão 60.000 ms)."
 ```
 
 ```panel
@@ -323,7 +323,7 @@ title = "Desativar: camada por camada"
 header = ["Camada", "Como limpar", "Pior caso"]
 rows = [
   ["Redis", "`DEL`", "nenhum"],
-  ["Caffeine", "evento de invalidação", "TTL de segundos"],
+  ["cache local", "evento de invalidação", "TTL de segundos"],
   ["CDN", "purge", "TTL curto"],
   ["navegador com 301", "impossível", "para sempre"],
 ]

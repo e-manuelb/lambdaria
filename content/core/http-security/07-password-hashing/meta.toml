@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java SaltContraTabela.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "salt_contra_tabela.go"
+command = "go run salt_contra_tabela.go"
+
 [[chapters.files]]
 name = "incidente-code-review.txt"
 role = "incident"
@@ -44,6 +49,11 @@ name = "Pbkdf2NaMao.java"
 role = "example"
 lang = "java"
 command = "java Pbkdf2NaMao.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pbkdf2_na_mao.go"
+command = "go run pbkdf2_na_mao.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -71,12 +81,22 @@ role = "example"
 lang = "java"
 command = "java Cofre.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "cofre.go"
+command = "go run cofre.go"
+
 [[chapters.files]]
 name = "SenhaConfig.java"
 role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" SenhaConfig.java"
 deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.springframework:spring-jcl:6.2.12", "org.bouncycastle:bcprov-jdk18on:1.80"]
+
+[[chapters.files.variants]]
+track = "go"
+name = "senha_config.go"
+command = "go run senha_config.go"
 
 [[chapters.files]]
 name = "incidente-migracao.txt"

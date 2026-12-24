@@ -105,7 +105,7 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 - Liveness pergunta "este processo quebrou sem conserto?": falhou, o kubelet reinicia o contêiner. Readiness pergunta "devo receber tráfego agora?": falhou, o pod sai do Service e continua rodando.
 - A liveness nunca olha o banco nem outro sistema externo: com o banco fora, todos os pods reiniciariam juntos e voltariam abrindo conexões ao mesmo tempo.
-- A startup probe dá tempo para a JVM subir antes de a liveness começar a contar.
+- A startup probe dá tempo para a aplicação subir antes de a liveness começar a contar.
 - Pôr o banco na readiness é escolha de ADR: com ele, o cliente vê recusa na borda; sem ele, o erro sobe e o circuit breaker trata.
 
 ## ideia.md
@@ -204,7 +204,7 @@ lines = [
 - O pod sai dos endpoints ao mesmo tempo em que o desligamento começa; o preStop de 10 s segura o SIGTERM até o tráfego parar de chegar.
 - O SIGTERM inicia o desligamento gracioso do Spring, que termina as requisições em andamento com um timeout por fase: web, listeners Kafka, relay.
 - O terminationGracePeriodSeconds conta desde o início do preStop e precisa cobrir preStop mais todas as fases; senão chega o SIGKILL no meio.
-- O ENTRYPOINT na forma exec faz o java ser o PID 1 e receber o SIGTERM; na forma shell, o sh engole o sinal.
+- O ENTRYPOINT na forma exec faz a aplicação ser o PID 1 e receber o SIGTERM; na forma shell, o sh engole o sinal.
 - Rolling update com maxUnavailable 0, provado com k6 rodando durante um rollout restart: zero erros.
 
 ## ideia.md
@@ -284,7 +284,7 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 # Quem manda no número: HPA, tag e pipeline
 
 - Com HPA, o Deployment não tem replicas: o HPA é o dono, e escala pelo percentual do request de CPU; sem request, ele não age.
-- Memória com limite igual ao request; CPU com request e sem limite, para a JVM não sofrer throttling na subida.
+- Memória com limite igual ao request; CPU com request e sem limite, para a aplicação não sofrer throttling na subida.
 - O CI testa todo PR; só o merge na main publica a imagem com a tag sha-<commit>, nunca latest, então o rollback é a tag anterior.
 - O token começa com permissions: {} e cada job pede só o que usa: só o job da imagem tem packages: write.
 - As actions são fixadas pelo SHA completo, com o Dependabot propondo o novo; uma tag pode ser movida, um SHA não.
@@ -328,16 +328,16 @@ rows = [
 # Mais fundo: o que o entrevistador cava
 
 - CPU é comprimível: faltou, fica lenta (throttling do CFS). Memória não: passou do limite, OOMKilled. Por isso só a memória tem limite.
-- OOMKilled com heap folgado: comparo o working set do contêiner com o heap e uso o NMT para achar a parte que cresceu; corrijo baixando o MaxRAMPercentage ou subindo o limite.
+- OOMKilled com heap folgado: comparo o working set do contêiner com o heap e acho a parte que cresceu (no Java, com o NMT); corrijo baixando o teto do heap (MaxRAMPercentage) ou subindo o limite.
 - Um operador é um controller com CRDs: conhecimento de operação em código. No projeto ficam no cluster para aprender estado no Kubernetes; numa empresa pequena eu usaria o serviço gerenciado, e isso está no ADR.
-- No failover do PostgreSQL as conexões do Hikari quebram e algumas requisições falham, nenhum pod reinicia, e o outbox garante que nenhum evento se perde.
+- No failover do PostgreSQL as conexões do pool quebram e algumas requisições falham, nenhum pod reinicia, e o outbox garante que nenhum evento se perde.
 
 ## recursos.md
 
 ```md
 # Comprimível e não comprimível
 CPU é comprimível; memória não. Por isso a memória tem limite e a CPU não.
-O **CFS** (Completely Fair Scheduler, Escalonador Completamente Justo) corta a CPU em janelas curtas: a JVM sofre na subida (**JIT**, Just-In-Time, compilador na hora, e carga de classes) e no GC (Garbage Collector, Coletor de Lixo).
+O **CFS** (Completely Fair Scheduler, Escalonador Completamente Justo) corta a CPU em janelas curtas: um runtime com JIT, como a JVM, sofre na subida (**JIT**, Just-In-Time, compilador na hora, e carga de classes) e no GC (Garbage Collector, Coletor de Lixo).
 O request de CPU ainda garante fatia, escolhe o nó e é a base do HPA.
 Exceção: cluster multi-time com cota rígida.
 ```
@@ -361,12 +361,12 @@ rows = [
 ```md
 # Memória fora do heap
 Compare o working set do contêiner (`container_memory_working_set_bytes`) com o heap.
-O **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) detalha: Heap, Class, Thread, Code, GC, Other.
+No Java, o **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) detalha: Heap, Class, Thread, Code, GC, Other.
 ```
 
 ```panel
 kind = "list"
-title = "Comandos"
+title = "Comandos (Java)"
 items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",

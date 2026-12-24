@@ -291,7 +291,7 @@ Offer: thanks → number with a reason → a question, not a demand.
 kind = "list"
 title = "The page's model pitch, in 3 parts"
 items = [
-  "Who: 5 years, payments, Java and Spring",
+  "Who: 5 years, payments, main language and framework",
   "Result: a few million transactions a day, led boleto issuance out of the monolith",
   "Next: a senior role with a larger scope across teams",
 ]

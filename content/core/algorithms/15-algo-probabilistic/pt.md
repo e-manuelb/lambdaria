@@ -335,6 +335,52 @@ put    real 1  estimado 1
 29 = "del: real 1, estimado 3."
 ```
 
+```kotlin name=contagem_min.kt
+const val D = 3
+const val W = 8 // 3 x 8
+val SEMENTES = intArrayOf(11, 23, 47)
+val tabela = Array(D) { LongArray(W) }
+
+fun pos(linha: Int, chave: String): Int {
+    val h = (chave.hashCode() xor SEMENTES[linha]) * 0x9E3779B1.toInt()
+    return (h xor (h ushr 15)).mod(W)
+}
+
+fun somar(chave: String) {
+    for (linha in 0 until D) tabela[linha][pos(linha, chave)]++
+}
+
+fun estimar(chave: String): Long =
+    (0 until D).minOf { tabela[it][pos(it, chave)] }
+
+fun main() {
+    val fluxo = "get get post get put get post" +
+        " del get patch get post head opt"
+    val chaves = fluxo.split(" ")
+    chaves.forEach(::somar)
+    val reais = chaves.groupingBy { it }.eachCount()
+    for ((chave, n) in reais.toSortedMap())
+        println("%-6s real %d  estimado %d"
+            .format(chave, n, estimar(chave)))
+}
+```
+
+```output
+del    real 1  estimado 1
+get    real 6  estimado 6
+head   real 1  estimado 4
+opt    real 1  estimado 2
+patch  real 1  estimado 1
+post   real 3  estimado 4
+put    real 1  estimado 1
+```
+
+```notes
+2 = "8 colunas é pouco de propósito: assim as colisões aparecem."
+16 = "Toda célula do item tem o real mais os intrusos. A menor é a que teve menos intrusos."
+25 = "head: real 1, estimado 4. O raro é quem mais sofre."
+```
+
 ```panel
 kind = "bars"
 title = "Erro na página (1 milhão de acessos)"
@@ -642,6 +688,50 @@ torta 4 (erro ≤ 3) · real 1
 18 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
 ```
 
+```kotlin name=espaco_poupado.kt
+const val VAGAS = 3 // vagas no mural
+
+class Marca(var contagem: Long, val erro: Long = 0)
+
+val mural = HashMap<String, Marca>()
+
+fun somar(item: String) {
+    val marca = mural[item]
+    when {
+        marca != null -> marca.contagem++
+        mural.size < VAGAS -> mural[item] = Marca(1)
+        else -> {
+            // sai o menor; a contagem dele vira o erro
+            val (menor, baixo) = mural.entries
+                .minBy { it.value.contagem }
+            mural.remove(menor)
+            mural[item] = Marca(baixo.contagem + 1, baixo.contagem)
+        }
+    }
+}
+
+fun main() {
+    val fluxo = ("café pão café suco café pão" +
+        " café suco café pão café" +
+        " bolo torta chá").split(" ")
+    fluxo.forEach(::somar)
+    val reais = fluxo.groupingBy { it }.eachCount()
+    for ((item, marca) in mural)
+        println("%-6s %d (erro ≤ %d) · real %d".format(
+            item, marca.contagem, marca.erro, reais[item]))
+}
+```
+
+```output
+torta  4 (erro ≤ 3) · real 1
+chá    4 (erro ≤ 3) · real 1
+café   6 (erro ≤ 0) · real 6
+```
+
+```notes
+17 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
+```
+
 ```panel
 kind = "list"
 title = "Quem tem garantia"
@@ -930,6 +1020,44 @@ maior: 20325
 ```notes
 19 = "Sortear entre vistos + 1 é o k/i de 1."
 36 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
+```
+
+```kotlin name=reservatorio.kt
+import java.util.Random
+
+// k itens uniformes de um fluxo de n itens
+fun reservatorio(n: Int, k: Int, r: Random): IntArray {
+    val amostra = IntArray(k) { it } // os k primeiros entram
+    for (i in k until n) {
+        val j = r.nextInt(i + 1)
+        if (j < k) amostra[j] = i
+    }
+    return amostra
+}
+
+fun main() {
+    val r = Random(2026)
+    val vezes = LongArray(100)
+    repeat(200_000) {
+        for (x in reservatorio(100, 10, r)) vezes[x]++
+    }
+    println("esperado: 20000 cada")
+    println("menor: ${vezes.min()}")
+    println("maior: ${vezes.max()}")
+    println("1º item: ${vezes.first()} · último: ${vezes.last()}")
+}
+```
+
+```output
+esperado: 20000 cada
+menor: 19652
+maior: 20297
+1º item: 19893 · último: 20032
+```
+
+```notes
+7 = "i começa em k: sortear entre i + 1 posições é o mesmo k/i contando de 1."
+22 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
 ```
 
 ## armadilha.java
@@ -1390,6 +1518,77 @@ ajuda      1      1      0
 ```notes
 23 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
 44 = "Semente 9, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
+```
+
+```kotlin name=mesclar.kt
+import java.util.Random
+
+const val D = 3
+const val W = 8
+
+class CountMin(semente: Long) {
+    private val tabela = Array(D) { LongArray(W) }
+    private val sementes = Random(semente)
+        .let { r -> IntArray(D) { r.nextInt() or 1 } }
+
+    private fun pos(linha: Int, chave: String): Int {
+        var h = chave.hashCode() * sementes[linha]
+        h = (h xor (h ushr 16)) * 0x45d9f3b
+        return (h xor (h ushr 16)).mod(W)
+    }
+
+    fun somar(chave: String) {
+        for (linha in 0 until D) tabela[linha][pos(linha, chave)]++
+    }
+
+    fun estimar(chave: String): Long =
+        (0 until D).minOf { tabela[it][pos(it, chave)] }
+
+    fun mesclar(outro: CountMin) {
+        for (linha in 0 until D)
+            for (coluna in 0 until W)
+                tabela[linha][coluna] += outro.tabela[linha][coluna]
+    }
+}
+
+fun main() {
+    val fluxo = ("home busca home pagar" +
+        " home login busca home carrinho" +
+        " home busca pagar home ajuda").split(" ")
+    val unico = CountMin(1)
+    val m1 = CountMin(1) // máquina 1
+    val m2 = CountMin(1) // máquina 2
+    val m2x = CountMin(2) // outra semente
+    fluxo.forEachIndexed { i, rota ->
+        unico.somar(rota)
+        if (i % 2 == 0) {
+            m1.somar(rota)
+        } else {
+            m2.somar(rota)
+            m2x.somar(rota)
+        }
+    }
+    val igual = CountMin(1).apply { mesclar(m1); mesclar(m2) }
+    val torto = CountMin(1).apply { mesclar(m1); mesclar(m2x) }
+    println("rota   único mesmas outras")
+    for (rota in listOf("home", "busca", "pagar", "ajuda"))
+        println("%-6s %5d %6d %6d".format(rota,
+            unico.estimar(rota), igual.estimar(rota),
+            torto.estimar(rota)))
+}
+```
+
+```output
+rota   único mesmas outras
+home       6      6      4
+busca      3      3      2
+pagar      2      2      0
+ajuda      1      1      0
+```
+
+```notes
+24 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
+49 = "Semente 2, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
 ```
 
 ```panel

@@ -571,6 +571,7 @@ mod tests {
 
     fn list_panel() -> PanelView {
         PanelView {
+            track: None,
             title: Some("t".to_string()),
             caption: None,
             content: PanelKindView::List {
@@ -594,6 +595,7 @@ mod tests {
                 panels: vec![
                     list_panel(),
                     PanelView {
+                        track: None,
                         title: None,
                         caption: Some("c".to_string()),
                         content: PanelKindView::Text {

@@ -24,7 +24,7 @@ desc = "Jobs partitioned by run_at; retention does a DROP of the finished partit
 
 - I size for the peak, not the average: 1.16k/s over the day, but 8.3k/s at midnight. The best decision is to undo the peak by spreading run_at.
 - The table is both registry and queue; several dispatchers take batches with FOR UPDATE SKIP LOCKED, without waiting on each other.
-- For a few periodic tasks, @Scheduled with ShedLock is enough; millions of jobs with their own time call for a table and a dispatcher.
+- For a few periodic tasks, an in-app scheduler with a shared lock is enough; millions of jobs with their own time call for a table and a dispatcher.
 
 ## ideia.md
 
@@ -39,7 +39,7 @@ desc = "Jobs partitioned by run_at; retention does a DROP of the finished partit
 
 ```notes
 3 = "People and systems schedule on round times: midnight, the top of the hour, the 1st of the month."
-5 = "A table and dispatcher pay off with millions of jobs on their own time. For a few periodic tasks, @Scheduled runs on every pod: a shared lock (ShedLock) picks one."
+5 = "A table and dispatcher pay off with millions of jobs on their own time. For a few, Spring's @Scheduled runs on every pod: a shared lock (ShedLock) picks one."
 6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
 ```
 
@@ -73,7 +73,7 @@ items = [
 - `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
 - The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
 - The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
-- During execution, a **heartbeat** renews the lease. In `scheduleAtFixedRate`, an unhandled exception silently suppresses the following runs: use try/catch.
+- During execution, a **heartbeat** renews the lease. In Java's `scheduleAtFixedRate`, an unhandled exception silently suppresses the following runs: use try/catch.
 ```
 
 ```notes
@@ -148,7 +148,7 @@ lease on the claim: 0 expire
 
 ```md
 # The protection lives where the effect happens
-- The owner may be alive and not know it: **GC** (Garbage Collector) pause of the **JVM** (Java Virtual Machine), frozen **VM** (Virtual Machine), network down.
+- The owner may be alive and not know it: **GC** (Garbage Collector) pause, frozen **VM** (Virtual Machine), network down.
 - Checking the clock before writing doesn't save you: the pause fits between the check and the write.
 - The token on the row protects the database: `where fencing_token = :mine`, and zero rows is a rollback.
 - The key at the PSP protects what the rollback can't undo. Like the dozing night watchman: the lock only accepts the key with the highest number.

@@ -1246,7 +1246,9 @@ pub(crate) fn track_suffix(track: Track) -> String {
 }
 
 /// The lesson's words in one chapter, as a player on `track` reads it,
-/// without notes (counted apart).
+/// without notes (counted apart). A panel of one track counts only for that
+/// track, so the pass without one (`Track::Core`) counts the untagged
+/// panels only, as `check content` does.
 fn lesson_words(chapter: &Chapter, track: Track) -> usize {
     let summary = words_of(chapter.summary.iter().map(String::as_str));
     let files: usize = chapter
@@ -1264,6 +1266,7 @@ fn lesson_words(chapter: &Chapter, track: Track) -> usize {
             let panels: usize = file
                 .panels
                 .iter()
+                .filter(|panel| panel.track.is_none_or(|own| own == track))
                 .map(|panel| {
                     panel_words(
                         panel.title.as_deref(),

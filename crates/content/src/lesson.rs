@@ -428,6 +428,8 @@ impl IdeFile {
 pub struct Panel {
     pub title: Option<String>,
     pub caption: Option<String>,
+    /// The one track whose players see the panel (`track = "java"`).
+    pub track: Option<Track>,
     pub content: PanelContent,
     /// The line of the opening fence.
     pub line: usize,
@@ -1343,12 +1345,28 @@ fn parse_panel(
         Some(toml::Value::String(text)) => Ok(Some(text)),
         Some(_) => Err(format!("panel `{name}` must be a string")),
     };
-    let (title, caption) = match (text_field("title"), text_field("caption")) {
-        (Ok(title), Ok(caption)) => (title, caption),
-        (Err(message), _) | (_, Err(message)) => {
+    let (title, caption, track) = match (
+        text_field("title"),
+        text_field("caption"),
+        text_field("track"),
+    ) {
+        (Ok(title), Ok(caption), Ok(track)) => (title, caption, track),
+        (Err(message), ..) | (_, Err(message), _) | (.., Err(message)) => {
             problem(message);
             return None;
         }
+    };
+    // Book ch. 13 (iterators): `find` returns `None` for a name that no
+    // track has, which is an error here, not "no track".
+    let track = match track {
+        None => None,
+        Some(id) => match Track::ALL.into_iter().find(|track| track.id() == id) {
+            Some(track) => Some(track),
+            None => {
+                problem(format!("panel `track`: `{id}` is not a track id"));
+                return None;
+            }
+        },
     };
     if let Some(key) = table
         .keys()
@@ -1361,6 +1379,7 @@ fn parse_panel(
         Ok(content) => Some(Panel {
             title,
             caption,
+            track,
             content,
             line: fence_line,
         }),

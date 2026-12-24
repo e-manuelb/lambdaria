@@ -898,6 +898,8 @@ fn panels(panels: &[QuizPanel]) -> Vec<PanelView> {
         .map(|panel| PanelView {
             title: panel.title.clone(),
             caption: panel.caption.clone(),
+            // Only lesson panels belong to a track.
+            track: None,
             content: view::panel_content(&panel.content),
         })
         .collect()
