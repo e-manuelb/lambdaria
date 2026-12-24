@@ -281,7 +281,7 @@ copiar_arquivo.cpp:11:5: note: 'Arquivo' has been explicitly marked deleted here
 - `reset()` chama o deleter na hora e deixa o dono vazio.
 - `get()` empresta o ponteiro cru e mantém a posse; `release()` entrega a posse.
 - Uma classe feita só de membros que se limpam sozinhos não precisa de destrutor: a "regra do zero".
-- Um `unique_ptr` não pode ser copiado, então uma classe assim também não.
+- Um `unique_ptr` não pode ser copiado, então uma classe com um membro `unique_ptr` também não pode ser copiada.
 - Veja o cppreference, "std::unique_ptr".
 ```
 
@@ -344,7 +344,7 @@ fechando
 # explicit e listas de inicialização
 - Um construtor com um parâmetro também serve de conversão: um número pode virar seu tipo sem você ver.
 - `explicit` só permite a forma escrita, como `Porta(8080)`.
-- A lista depois de `:` constrói cada membro direto; membros `const` e referência só recebem valor ali.
+- A lista depois de `:` constrói cada membro direto; membros `const` e referência não podem receber atribuição no corpo do construtor: o valor vem dessa lista ou de um inicializador na declaração.
 - Os membros são construídos na ordem em que a classe os declara, seja qual for a ordem da lista.
 - Veja C++ Core Guidelines, `C.46`.
 ```

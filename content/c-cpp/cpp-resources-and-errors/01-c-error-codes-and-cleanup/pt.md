@@ -355,7 +355,7 @@ static void diario_abrir(struct diario* reg) {
     puts("abre");
 }
 
-static void diario_fechar(const struct diario* reg) { printf("fecha, %d\n", reg->linhas); }
+static void diario_fechar(const struct diario* reg) { printf("fecha, linhas: %d\n", reg->linhas); }
 
 static bool registrar_venda(int valor) {
     struct diario registro;
@@ -394,9 +394,9 @@ int main(void) {
 
 ```output
 abre
-fecha, 1
+fecha, linhas: 1
 abre
-fecha, 0
+fecha, linhas: 0
 ```
 
 ```notes

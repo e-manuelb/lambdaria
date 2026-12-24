@@ -355,7 +355,7 @@ static void journal_open(struct journal* log) {
     puts("open");
 }
 
-static void journal_close(const struct journal* log) { printf("close, %d lines\n", log->lines); }
+static void journal_close(const struct journal* log) { printf("close, lines: %d\n", log->lines); }
 
 static bool record_sale(int amount) {
     struct journal log;
@@ -394,9 +394,9 @@ int main(void) {
 
 ```output
 open
-close, 1 lines
+close, lines: 1
 open
-close, 0 lines
+close, lines: 0
 ```
 
 ```notes

@@ -1,4 +1,4 @@
 id = "cpp-resources-and-errors"
 order = 3
 atlas_regions = []
-bosses = []
+bosses = ["cpp-leaked-handle"]
