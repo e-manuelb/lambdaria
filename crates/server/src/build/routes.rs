@@ -36,6 +36,7 @@ use crate::AppState;
 use crate::auth::{Account, AuthError, signed_in, signed_in_even_banned};
 use crate::content::routes::LangQuery;
 use crate::content::store::{Catalog, lang_of};
+use crate::db;
 use crate::object::Object;
 use crate::progress;
 use crate::safety::Who;
@@ -692,13 +693,16 @@ fn not_offered(catalog: &Catalog, lang: Lang, results: &[StoredResult]) -> Vec<I
 /// account without one. A dev-login account has a negative id (ADR 023),
 /// which no real repository owner has.
 async fn github_user_id(pool: &PgPool, account: i64) -> Result<Option<i64>, BuildError> {
-    let row: Option<(String,)> = sqlx::query_as(
-        "SELECT provider_user_id FROM auth_identities
-         WHERE account_id = $1 AND provider = 'github'
-         ORDER BY provider_user_id LIMIT 1",
-    )
-    .bind(account)
-    .fetch_optional(pool)
+    let row: Option<(String,)> = db::limited(pool, async |tx| {
+        sqlx::query_as(
+            "SELECT provider_user_id FROM auth_identities
+             WHERE account_id = $1 AND provider = 'github'
+             ORDER BY provider_user_id LIMIT 1",
+        )
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await
+    })
     .await?;
     Ok(row.and_then(|(id,)| id.parse().ok()))
 }

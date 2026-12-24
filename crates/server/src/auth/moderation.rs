@@ -16,6 +16,7 @@ use lambdaria_shared::moderation::{AppealRequest, MAX_OWN_REPORTS, SeenRequest};
 use super::routes::from_other_origin;
 use super::{AuthError, signed_in, signed_in_even_banned};
 use crate::AppState;
+use crate::db;
 use crate::moderation::appeals;
 use crate::moderation::routes::{ModError, object_from};
 
@@ -34,9 +35,10 @@ pub(super) async fn appeal(
     let body = body.map_err(|_| ModError::BadRequest)?;
     // The text is checked here too: `AppealText` has no other way in.
     let request: AppealRequest = object_from(&body)?;
-    let mut tx = pool.begin().await?;
-    appeals::appeal(&mut tx, account.id, &request).await?;
-    tx.commit().await?;
+    db::limited(pool, async |tx| {
+        appeals::appeal(tx, account.id, &request).await
+    })
+    .await?;
     tracing::info!("an appeal was sent");
     Ok(StatusCode::NO_CONTENT)
 }
