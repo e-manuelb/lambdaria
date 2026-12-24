@@ -19,7 +19,7 @@ desc = "Quando a tela vai usar a associação, busque junto: poucas consultas, e
 
 [techniques.paginate-ids-first]
 name = "Paginar os ids primeiro"
-desc = "Paginar sobre um join de coleção conta errado: pagine só os ids e depois busque esses pedidos com os itens (em JPA, JOIN FETCH com Pageable ainda pagina em memória)."
+desc = "Paginar sobre um join de coleção conta errado: pagine só os ids e depois busque esses pedidos com os itens (em JPA, JOIN FETCH com Pageable também pagina em memória)."
 
 [techniques.open-in-view-off]
 name = "Nada de consulta na resposta"

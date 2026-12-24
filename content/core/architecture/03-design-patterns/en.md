@@ -17,7 +17,7 @@ desc = "Fixed types and growing operations: a closed set of types and a switch o
 
 [techniques.constructor-injection]
 name = "Dependency in the constructor"
-desc = "The dependency comes in through the constructor signature, and a missing one breaks startup; no fetching it in the middle of a method (in Spring, getBean() from the ApplicationContext or BeanFactory; an injected ObjectProvider is still fine)."
+desc = "The dependency comes in through the constructor, visible in its signature; no fetching it in the middle of a method (in Spring, a missing bean then breaks startup, and getBean() is out; an injected ObjectProvider is still fine)."
 +++
 
 # One class per case

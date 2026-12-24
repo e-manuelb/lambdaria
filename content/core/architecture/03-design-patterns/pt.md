@@ -12,12 +12,12 @@ name = "Uma classe por caso"
 desc = "Strategy: cada caso implementa a mesma interface, e caso novo é classe nova, sem editar as que já funcionam."
 
 [techniques.sealed-operations]
-name = "Tipos fechados e operações"
+name = "Tipos fechados para operações"
 desc = "Tipos fixos e operações crescendo: um conjunto fechado de tipos e um switch sobre eles (em Java, sealed interface com switch de padrões, e o compilador acusa o tipo esquecido)."
 
 [techniques.constructor-injection]
 name = "Dependência no construtor"
-desc = "A dependência entra pela assinatura do construtor, e o que falta derruba a subida; nada de buscá-la no meio do método (em Spring, getBean() do ApplicationContext ou da BeanFactory; um ObjectProvider injetado continua valendo)."
+desc = "A dependência entra pelo construtor, à vista na assinatura; nada de buscá-la no meio do método (em Spring, bean faltando derruba a subida, e getBean() fica de fora; um ObjectProvider injetado continua valendo)."
 +++
 
 # Uma classe por caso

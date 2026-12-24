@@ -12,7 +12,7 @@ name = "Texto pelo conteúdo"
 desc = "Texto se compara pelo conteúdo, não por ser o mesmo objeto: saiba o que o operador da linguagem compara (em Java, equals, não ==)."
 
 [techniques.arraydeque-queue]
-name = "Cada um na sua ponta"
+name = "Pontas da fila e da pilha"
 desc = "Na fila, entra por uma ponta e sai pela outra; na pilha, entra e sai pela mesma (em Java, ArrayDeque: addLast e pollFirst na fila, push e pop na pilha)."
 
 [techniques.list-of-integer]

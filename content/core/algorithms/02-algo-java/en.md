@@ -12,7 +12,7 @@ name = "Text by its content"
 desc = "Compare text by content, not by being the same object: know what your language's operator compares (in Java, equals, not ==)."
 
 [techniques.arraydeque-queue]
-name = "The right end for each"
+name = "Queue and stack ends"
 desc = "A queue takes in at one end and gives out at the other; a stack uses the same end for both (in Java, ArrayDeque: addLast and pollFirst for a queue, push and pop for a stack)."
 
 [techniques.list-of-integer]
