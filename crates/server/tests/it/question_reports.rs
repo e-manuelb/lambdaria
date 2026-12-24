@@ -30,7 +30,7 @@ use crate::support::locks::lock_table;
 use crate::support::moderation::report as player_report;
 use crate::support::study::{
     RTT_Q1_RIGHT, RTT_Q1_WRONG, RTT_Q3_FILLED, Recorder, catalog, m, pick_for, play_rtt_chapter_1,
-    qid, shown_at, spawn_study_server, start, studier, study_settings,
+    qid, shown_at, spawn_study_server, start, studier, study_settings, study_trees,
 };
 
 const RTT: &str = "round-trip-time";
@@ -295,6 +295,84 @@ async fn a_chapter_and_a_review_share_one_open_report(pool: PgPool) {
     );
 }
 
+/// The study fixtures with 51 questions in the first chapter of
+/// `round-trip-time`. The added ones, `c1-q4` to `c1-q51`, are as short as
+/// they can be, for the word limit of a chapter.
+async fn long_chapter(pool: &PgPool) -> SocketAddr {
+    let (content, quiz) = study_trees();
+    let master = quiz.join("core/networking/01-round-trip-time");
+    // Book ch. 8 (strings): `+=` appends to the text that was read.
+    let add = |file: &str, one: &dyn Fn(u32) -> String| {
+        let path = master.join(file);
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        for n in 4..=51 {
+            text += &one(n);
+        }
+        std::fs::write(path, text).unwrap();
+    };
+    add("meta.toml", &|n| {
+        format!(
+            "\n[[questions]]\nid = \"c1-q{n}\"\nchapter = 1\ntype = \"choice\"\n\
+             answer = 0\ntag = \"neutral\"\n"
+        )
+    });
+    for file in ["pt.toml", "en.toml"] {
+        add(file, &|n| {
+            format!(
+                "\n[questions.c1-q{n}]\nq = \"{n}?\"\n\
+                 options = [\"yes\", \"no\"]\nwhy = \"Yes.\"\n"
+            )
+        });
+    }
+    import::run(pool, &content, Some(&quiz), None)
+        .await
+        .expect("the long chapter imports");
+    let served = ContentStore::load_active(pool)
+        .await
+        .expect("the catalog loads");
+    spawn_study_server(study_settings(), Some(pool.clone()), Some(served)).await
+}
+
+/// The connection's list holds the last 50 questions: the 51st drops the
+/// oldest, and one answered again takes no second place.
+#[sqlx::test]
+async fn only_the_last_50_can_be_reported(pool: PgPool) {
+    let addr = long_chapter(&pool).await;
+    let (_, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+    answer_first(&mut rec, 3).await;
+    for _ in 4..=51 {
+        let asked = rec.ask(ClientMsg::NextQuestion).await;
+        let ServerMsg::QuestionAsked { id, .. } = &asked else {
+            panic!("expected a question, got {asked:?}");
+        };
+        let yes = ClientMsg::AnswerQuestion {
+            question: id.clone(),
+            pick: Pick::Option(shown_at(&asked, "yes")),
+        };
+        let result = rec.ask(yes).await;
+        assert!(
+            matches!(result, ServerMsg::QuestionResult { right: true, .. }),
+            "{result:?}"
+        );
+    }
+    let not_answered = refused(QuestionReportRefusal::NotAnswered);
+    assert_eq!(rec.ask(in_chapter("c1-q1")).await, not_answered);
+
+    // Answered twice more: it comes back once, in the place of `c1-q2`.
+    for _ in 0..2 {
+        answer_first(&mut rec, 1).await;
+    }
+    assert_eq!(rec.ask(in_chapter("c1-q2")).await, not_answered);
+    for question in ["c1-q1", "c1-q3", "c1-q51"] {
+        assert_eq!(
+            rec.ask(in_chapter(question)).await,
+            ServerMsg::QuestionReported,
+            "{question}"
+        );
+    }
+}
+
 #[sqlx::test]
 async fn a_boss_question_is_reported_by_its_boss(pool: PgPool) {
     const LAG: &str = "lag-wraith";
@@ -340,6 +418,7 @@ async fn a_boss_question_is_reported_by_its_boss(pool: PgPool) {
     let over = rec.next().await;
     assert!(matches!(over, ServerMsg::BossOver { .. }), "{over:?}");
     rec.next().await; // The progress.
+    rec.next().await; // The next island opens.
 
     // The fight is over; its question is still in the list. An attack is
     // not a question.
