@@ -769,9 +769,19 @@ echo 'D done'
 - To give up before B: the block "Give up" below. It refuses once the volume
   block has replaced the volume (`restore.new-volume`): finish the restore.
 - `STOP: the database has a new volume`, but from an earlier restore that was
-  abandoned, and the game has been open on this database since: its list is
-  good, so no `restore.no-list`. Run `rm /opt/lambdaria/restore.new-volume`,
-  then paste the same block again.
+  abandoned: this database knows only who left after the volume was made. Run
+  `date -u -r /opt/lambdaria/restore.new-volume +%F`, which prints that day,
+  and compare it with the day of the dump (the one in the `fetch` line):
+  - **The dump is of a later day:** its list is good, so no `restore.no-list`.
+    Run `rm /opt/lambdaria/restore.new-volume`, then paste the same block
+    again.
+  - **The same day, an earlier one, or not sure:** keep the mark. Who left
+    between the dump and the new volume is not in this list, and would come
+    back without a notice. Go on with point 2 of "If the old database does not
+    open", also when the game has been open on this database since. A
+    `deletions*.csv` written **before** the new volume was made (`ls -l`) is
+    still worth replaying (point 4), but the notice is needed all the same.
+    Never replay one written after it here: its numbers are of other accounts.
 - The game was opened on the empty database of a new volume, between A and B:
   do not give up, even if somebody signed up there. Run
   `cd /opt/lambdaria && docker compose stop server backup`, then paste B.
