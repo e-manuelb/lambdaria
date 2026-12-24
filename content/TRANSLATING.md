@@ -82,6 +82,10 @@ Atlas code verbatim. EN translates it:
   name (`ideia.md`, `incidente-pool.log`), as the Career EN does.
 - **Translate a master's code consistently:** a class renamed in chapter 1 has
   the same EN name in chapter 4 and in that master's questions.
+- **Questions, traps, incidents and bosses follow the same rule**, and
+  `check-quiz` enforces it: same number of lines, same numbers, operators and
+  structure in PT and EN code and logs. In PT, use the names of the PT lesson
+  ([content-format.md](../docs/content-format.md), "PT/EN parity gate").
 
 ### Rust code
 
