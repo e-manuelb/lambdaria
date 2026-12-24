@@ -287,7 +287,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 - [x] The main button "Acenar para Enzo" sends the ordinary wave, which everyone in the room sees, and closes the card. It obeys the same pause as the HUD's button (`GestureGate`) and is disabled when that one is.
 - [x] Mute, Block and Report in three equal columns, icon over text. The accessible name keeps the player's name ("Silenciar Enzo").
 - [x] The blocked player's card and the guest's card keep today's actions (`card_model` does not change).
-- [ ] The report dialog is not part of this task: M9 Task 9 draws it, in `styles/report.css`. The old styles it leaves in `card.css` without a user go away here.
+- [x] The report dialog is not part of this task: M9 Task 9 draws it, in `styles/report.css`. The old styles it leaves in `card.css` without a user go away here.
 
 **Tests (host):** today's `card_model` tests pass unchanged, plus `card_wave_obeys_the_gate`.
 

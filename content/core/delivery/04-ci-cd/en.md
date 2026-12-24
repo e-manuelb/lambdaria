@@ -216,6 +216,53 @@ func main() {
 25 = "Staging and production get the SAME digest: what was tested is what goes live."
 ```
 
+```typescript name=pipeline.ts
+import { createHash } from "node:crypto";
+
+const STAGES = ["build", "tests", "image",
+  "staging", "smoke", "production"];
+
+function digest(commit: string): string {
+  const hex = createHash("sha256").update(commit).digest("hex");
+  return `sha256:${hex.slice(0, 12)}`;
+}
+
+function run(commit: string, broken: Set<string>): void {
+  console.log(`== commit ${commit}`);
+  // build once: the image is born a single time
+  const image = `orders@${digest(commit)}`;
+  for (const stage of STAGES) {
+    if (broken.has(stage)) {
+      console.log(`  X ${stage}: pipeline stops here`);
+      return;
+    }
+    const deploy = stage === "staging" || stage === "production";
+    console.log(`  ok ${stage}` + (deploy ? ` <- ${image}` : ""));
+  }
+}
+
+run("a1b2c3d", new Set());
+run("e4f5a6b", new Set(["tests"]));
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok tests
+  ok image
+  ok staging <- orders@sha256:c660617cef9b
+  ok smoke
+  ok production <- orders@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X tests: pipeline stops here
+```
+
+```notes
+14 = "The image is born once, before any environment. The digest comes from the commit."
+21 = "Staging and production get the SAME digest: what was tested is what goes live."
+```
+
 ## incidente-commit.log
 
 {{quiz:c1-incident-1}}
@@ -486,6 +533,78 @@ PROMOTED
 57 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
 ```
 
+```typescript name=canary_analysis.ts
+type Window = {
+  weight: number;
+  reqS: number; errS: number; // stable
+  reqC: number; errC: number; // canary
+};
+
+const MIN_SAMPLE = 500;
+const MARGIN = 0.01;
+const TOLERATED_FAILURES = 1;
+
+function evaluate(w: Window): "PASSED" | "FAILED" | "INCONCLUSIVE" {
+  if (w.reqC < MIN_SAMPLE) return "INCONCLUSIVE";
+  const ok = w.errC / w.reqC <= w.errS / w.reqS + MARGIN;
+  return ok ? "PASSED" : "FAILED";
+}
+
+const percent = (errors: number, total: number): string =>
+  `${((100 * errors) / total).toFixed(2)}%`;
+
+function run(name: string, windows: Window[]): void {
+  console.log(`== ${name}`);
+  let failures = 0;
+  for (const w of windows) {
+    const v = evaluate(w);
+    console.log(`weight ${String(w.weight).padStart(2)}% | ` +
+      `stable ${percent(w.errS, w.reqS)} | ` +
+      `canary ${percent(w.errC, w.reqC)} (${w.reqC} req) -> ${v}`);
+    if (v === "FAILED" && ++failures > TOLERATED_FAILURES) {
+      console.log("ROLLBACK: weight 0%");
+      return;
+    }
+    if (v === "PASSED") failures = 0;
+  }
+  console.log("PROMOTED");
+}
+
+const at = (weight: number, reqS: number, errS: number,
+  reqC: number, errC: number): Window =>
+  ({ weight, reqS, errS, reqC, errC });
+
+run("bug that only shows up under load", [
+  at(5, 19_000, 95, 1_000, 7),
+  at(25, 15_000, 75, 5_000, 160),
+  at(25, 15_000, 78, 5_000, 410),
+  at(50, 10_000, 50, 10_000, 1_200),
+]);
+run("night with little traffic", [
+  at(5, 2_280, 11, 120, 3),
+  at(5, 11_400, 57, 600, 3),
+]);
+```
+
+```output
+== bug that only shows up under load
+weight  5% | stable 0.50% | canary 0.70% (1000 req) -> PASSED
+weight 25% | stable 0.50% | canary 3.20% (5000 req) -> FAILED
+weight 25% | stable 0.52% | canary 8.20% (5000 req) -> FAILED
+ROLLBACK: weight 0%
+== night with little traffic
+weight  5% | stable 0.48% | canary 2.50% (120 req) -> INCONCLUSIVE
+weight  5% | stable 0.50% | canary 0.50% (600 req) -> PASSED
+PROMOTED
+```
+
+```notes
+12 = "With 120 requests, 1 error is almost 1 point. A small sample misleads."
+13 = "Same-interval comparison: a slow database for everyone isn't the canary's fault."
+29 = "The stable never went offline. Rollback is just routing."
+43 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
+```
+
 ```panel
 kind = "list"
 title = "In the cluster"
@@ -734,6 +853,67 @@ expand/contract
 58 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
 ```
 
+```typescript name=expand_contract.ts
+const USES = {
+  v1: ["cpf"],
+  v2: ["cpf", "document"],
+  v3: ["document"],
+};
+type Version = keyof typeof USES;
+
+type Step = {
+  name: string;
+  schema: Set<string>;
+  running: Version[];
+  rollbackTo: Version;
+};
+
+function serves(p: Step, v: Version): boolean {
+  return USES[v].every((column) => p.schema.has(column));
+}
+
+function run(title: string, steps: Step[]): void {
+  console.log(title);
+  for (const p of steps) {
+    const breaking = p.running.filter((v) => !serves(p, v));
+    const back = serves(p, p.rollbackTo) ? "ok" : "BREAKS";
+    console.log(`  ${p.name}: breaks [${breaking.join(", ")}]` +
+      ` | back to ${p.rollbackTo}: ${back}`);
+  }
+}
+
+const step = (name: string, schema: Set<string>,
+  running: Version[], rollbackTo: Version): Step =>
+  ({ name, schema, running, rollbackTo });
+
+const both = new Set(["cpf", "document"]);
+const only = new Set(["document"]);
+run("all at once", [
+  step("RENAME cpf to document", only, ["v1", "v3"], "v1"),
+]);
+run("expand/contract", [
+  step("ADD document", both, ["v1"], "v1"),
+  step("deploy v2", both, ["v1", "v2"], "v1"),
+  step("deploy v3", both, ["v2", "v3"], "v2"),
+  step("DROP cpf", only, ["v3"], "v2"),
+]);
+```
+
+```output
+all at once
+  RENAME cpf to document: breaks [v1] | back to v1: BREAKS
+expand/contract
+  ADD document: breaks [] | back to v1: ok
+  deploy v2: breaks [] | back to v1: ok
+  deploy v3: breaks [] | back to v2: ok
+  DROP cpf: breaks [] | back to v2: BREAKS
+```
+
+```notes
+16 = "The schema serves the version if it has all the columns that version uses."
+42 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
+```
+
 # Deploying is not releasing
 
 - A feature flag separates deploying (the code is in production) from releasing (the customer sees it). Turning the flag off is faster than any rollback.
@@ -956,6 +1136,58 @@ flag that does not exist: false
 51 = "No build, no deploy: just zero the percentage."
 ```
 
+```typescript name=feature_flags.ts
+import { crc32 } from "node:zlib";
+
+// flag -> % released (comes from a flag service)
+const pct = new Map<string, number>();
+
+// bucket 0 to 99: depends on the flag and the customer
+function bucket(flag: string, cust: string): number {
+  return crc32(`${flag}:${cust}`) % 100;
+}
+
+function enabled(flag: string, cust: string): boolean {
+  return bucket(flag, cust) < (pct.get(flag) ?? 0);
+}
+
+const customers = Array.from({ length: 10_000 },
+  (_, i) => `customer-${i + 1}`);
+
+function reached(flag: string): string[] {
+  return customers.filter((cust) => enabled(flag, cust));
+}
+
+const f = "pix-installments"; // Pix: Brazil's instant payments
+pct.set(f, 10);
+const before = reached(f);
+console.log(`10%: ${before.length} of 10000`);
+pct.set(f, 50);
+const lost = before.filter((cust) => !enabled(f, cust)).length;
+console.log(`50%: ${reached(f).length} of 10000, ` +
+  `lost: ${lost}`);
+const c = "customer-42";
+console.log(`${c} in bucket ${bucket(f, c)}: ${enabled(f, c)}`);
+pct.set(f, 0);
+console.log(`kill switch: ${reached(f).length}`);
+const ghost = enabled("forgotten-flag", c);
+console.log(`flag that doesn't exist: ${ghost}`);
+```
+
+```output
+10%: 1009 of 10000
+50%: 5009 of 10000, lost: 0
+customer-42 in bucket 49: true
+kill switch: 0
+flag that doesn't exist: false
+```
+
+```notes
+8 = "The flag name spreads the risk across customers. Without it, the same 10% get every novelty first."
+12 = "An unknown flag is off: a safe default."
+32 = "No build, no deploy: just zero the percentage."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1111,6 +1343,41 @@ mismatches: 1
 
 ```notes
 24 = "The new result is computed and never returned."
+```
+
+```typescript name=dark_launch.ts
+function oldFee(grams: number): number {
+  return grams <= 1000 ? 1500 : 2500;
+}
+
+function newFee(grams: number): number {
+  return grams < 1000 ? 1500 : 2500;
+}
+
+let mismatches = 0;
+const shown: number[] = [];
+for (const grams of [300, 1000, 1800]) {
+  const fee = oldFee(grams);
+  const dark = newFee(grams); // never shown
+  if (dark !== fee) {
+    mismatches++;
+    console.log(`differs at ${grams} g: ` +
+      `old ${fee}, new ${dark}`);
+  }
+  shown.push(fee);
+}
+console.log(`customer saw: [${shown.join(", ")}]`);
+console.log(`mismatches: ${mismatches}`);
+```
+
+```output
+differs at 1000 g: old 1500, new 2500
+customer saw: [1500, 1500, 2500]
+mismatches: 1
+```
+
+```notes
+13 = "The new result is computed and never returned."
 ```
 
 ## trap-dark.java
