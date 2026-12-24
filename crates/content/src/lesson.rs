@@ -1116,7 +1116,9 @@ impl BodyParser<'_> {
             }
             HeadingLevel::H2 => {
                 // The mark would silently become part of the file name.
-                if title.contains("{track=") {
+                // Spaces and capitals are ignored, so a misspelled mark is caught too.
+                let squashed: String = title.split_whitespace().collect();
+                if squashed.to_ascii_lowercase().contains("{track=") {
                     self.error(
                         range.start,
                         "`{track=<id>}` goes only on a `#` chapter heading; a file's \

@@ -443,21 +443,29 @@ fn track_title_must_not_be_blank() {
 
 #[test]
 fn track_mark_on_a_file_heading_is_refused() {
-    let root = fresh_copy("track_mark_on_a_file_heading");
-    for lang in ["pt.md", "en.md"] {
-        edit(
-            &root.join(CENTS).join(lang),
-            "## Total.java",
-            "## Total.java {track=rust}",
+    let marks = [
+        "{track=rust}",
+        "{ track=rust}",
+        "{Track=rust}",
+        "{track =rust}",
+    ];
+    for (i, mark) in marks.iter().enumerate() {
+        let root = fresh_copy(&format!("track_mark_on_a_file_heading_{i}"));
+        for lang in ["pt.md", "en.md"] {
+            edit(
+                &root.join(CENTS).join(lang),
+                "## Total.java",
+                &format!("## Total.java {mark}"),
+            );
+        }
+        let errors = lesson::load_tree(&root).expect_err("the heading is refused");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.to_string().contains("only on a `#` chapter heading")),
+            "{mark}: {errors:#?}"
         );
     }
-    let errors = lesson::load_tree(&root).expect_err("the heading is refused");
-    assert!(
-        errors
-            .iter()
-            .any(|error| error.to_string().contains("only on a `#` chapter heading")),
-        "{errors:#?}"
-    );
 }
 
 /// `count` invented words on one line.
