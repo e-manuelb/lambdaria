@@ -281,10 +281,20 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    side (a screen reader says "Mute Bob", "Block Bob", "Report Bob"). Esc,
    Close or a tap outside closes it.
    Press "Wave to Bob": the card closes and Bob and Guest see Alice wave.
-   Open the card again (window at least 700 px wide), press the HUD's "Wave"
+   Open the card again (window at least 700 x 480), press the HUD's "Wave"
    and at once the card's: only the first goes out and the card stays open.
    On a phone-sized window the HUD's "Wave" and "Dance" are hidden while the
    card is open, with the chat open or closed, and come back when it closes.
+   On its side (under 480 px high) the minimap and the chat hide with them,
+   also when the window gets that size with the card already open; the chat
+   comes back at the line it was at.
+   There the "Chat" button shows beside the card, also when the chat was
+   already open, and counts the lines that come meanwhile. (From 700 px of
+   width a card at the far left can cover the button, which is a known limit;
+   Enter still works.) Press it, or Enter:
+   the card closes and the chat is there, with what you had written. (The
+   button also puts the cursor in the field from 700 px of width; Enter
+   always does.) On a taller window the card and the chat stay together.
 2. In the chat panel, press the "..." button of a line from Bob.
    **Expected:** a menu with "Mute Bob", "Block Bob" and "Report message".
 3. In Guest's view, open Bob's card.
@@ -299,12 +309,27 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    disabled, and go away when the server's answer comes. On Bob's card they
    turn on instead, in the same place. With the server's answer blocked (or
    none within 4 seconds) they turn on too.
+   A block without that answer, on Bob: reload Alice's page (it must not know
+   yet who Bob is; he is neither muted nor blocked) and block the requests to
+   `/build/profile/` in the browser's tools. Open Bob's card, press "Block"
+   and open the card again.
+   **Expected:** no toast, and the card does not say that Bob is blocked: it
+   has "Unmute", "Unblock" and "Report", and no wave. Let the requests
+   through, close the card and open it again: the toast "You blocked Bob."
+   comes, and the card says "You blocked Bob. You don't see their messages or
+   bubbles." with "Unblock" and "Report". Press "Unblock".
+   The same on Guest: reload, block the requests, open Guest's card, press
+   "Block", let the requests through, open the card again and press "Mute".
+   **Expected:** the only toast is that you muted them, and the card, opened
+   again, has "Wave to ..." and "Unmute" only. Press "Unmute".
 5. In Alice's view, open Bob's card and press "Mute", then open it again.
    Repeat in a phone-sized window, upright (390 x 844) and on its side
    (844 x 390).
    **Expected:** the toast lies beside the card, or above it, and never
    covers it. The card's buttons are whole as soon as it opens; on a low
-   screen only what is between the name and the buttons scrolls.
+   screen only what is between the name and the buttons scrolls, and its
+   last line fades until you reach the end. When all of it fits, nothing
+   fades.
    With the keyboard: Tab to "Mute" and press Enter; the card closes, and
    the focus goes back to the page, as after Esc or Close.
    - [ ] A4.1 - A4.5 (one box)
