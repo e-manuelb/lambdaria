@@ -758,8 +758,8 @@ echo 'D done'
   - `cd /opt/lambdaria && mv -n deletions.csv "deletions-$(date -u +%FT%H%M%S).csv"`
   - `cd /opt/lambdaria && mv -n before-restore.sql.gz "before-restore-$(date -u +%FT%H%M%S).sql.gz"`
 - `unknown command` in step 4: the image is from before these commands. Put a
-  newer one in `IMAGE_TAG` (`.env`), rename the files A made just now (the two
-  commands above) and paste A again.
+  newer one in `IMAGE_TAG` (`.env`) and paste A again, renaming only the files
+  that its STOPs name, until it says `A done` (the list can come up twice).
 - A file listed in `restore.ready` keeps its name, or B refuses.
 - **Once A is done, never go back to A.** Only "Give up" starts over, and
   only while the old database still works.
