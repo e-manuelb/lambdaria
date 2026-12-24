@@ -241,15 +241,6 @@
   min-width: 104px;
   box-shadow: 0 2px 0 #8a6d1c;
 }
-/* The dialogue's review step: the "?" next to the name tag. */
-.ntag + .rev {
-  display: inline-flex;
-  vertical-align: middle;
-  margin-left: 8px;
-  width: 20px;
-  height: 20px;
-  font-size: 12px;
-}
 /* The review in the IDE frame: one column, no files. On a wide
    screen the frame is as tall as its content, at a fixed width and
    a steady height (the reference's defect 4: it no longer jumps

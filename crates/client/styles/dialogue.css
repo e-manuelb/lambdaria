@@ -1,43 +1,253 @@
-/* The master dialogue. */
-.dlgbox {
-  left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  width: min(660px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-areas: "pf top" "pf say" "act act";
-  column-gap: 16px;
-  padding: 14px 16px 16px;
+/* ===== The master's dialogue (M4.6 Task 12): src/ui/dialogue.rs builds it
+   from the parts of styles/parts.css, in the colours and sizes of
+   styles/tokens.css. The head and the buttons stay; the list between them
+   scrolls. ===== */
+.mst-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
 }
-.dlgbox .pfr {
-  grid-area: pf;
-  align-self: start;
-  width: 76px;
-  height: 104px;
-  border-radius: 8px;
-  background: #cfc7b8;
-  border: 2px solid #3a3346;
+.mst {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 640px;
+  max-width: calc(100vw - 24px);
+  height: fit-content;
+  margin: auto;
+}
+/* The panel never scrolls itself: its two layers would scroll with it. */
+.mst > div {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  /* `dvh` is the height you really see: a phone's browser bars take some. */
+  max-height: calc(100vh - 24px);
+  max-height: calc(
+    100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+  padding: var(--s4);
+}
+.mst-in {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mst-in > * {
+  flex: none;
+}
+.mst .mst-head {
+  display: grid;
+  grid-template: "pic who close" auto "pic say say" 1fr / auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s1) var(--s3);
+}
+.mst-pic {
+  grid-area: pic;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  width: 60px;
+  height: 100px;
   overflow: hidden;
+  border: 2px solid var(--line);
+  background: var(--bg-2);
 }
-.dl-top {
-  grid-area: top;
+.mst-who {
+  grid-area: who;
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-height: var(--touch);
+}
+.mst-who > .ui-title {
+  flex: 0 1 auto;
+}
+.mst-head > .ui-tipped {
+  grid-area: close;
+}
+.mst-say {
+  grid-area: say;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The same marks in both languages, whatever the page's `lang` says. */
+.mst-say > q {
+  quotes: "“" "”";
+}
+.mst-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s3) 0 var(--s1);
+  font: 600 var(--fs-h3) / 1.2 var(--font-title);
+}
+.mst-title > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The names win over `.ui-scroll`'s margin and over `.mst-in > *`. */
+.mst-in > .mst-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.mst-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mst .ui-row .ui-ico {
+  width: 16px;
+  height: 16px;
+}
+/* The state stands at the end of the title's line, or under a title that
+   leaves it no room. */
+.mst .ui-row-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+}
+.mst-t {
+  flex: 1 1 auto;
   min-width: 0;
 }
-.dl-top .who {
-  flex: 1;
-  min-width: 0;
-  padding-top: 4px;
+.mst-note {
+  color: var(--muted);
+  font-size: var(--fs-small);
 }
-/* The gold name tag of a master, as on the map. */
+/* Code and bold in what the master says and in the titles. */
+.mst .mc {
+  padding: 0 3px;
+  background: var(--bg-code);
+  font: 400 0.92em / 1 var(--font-mono);
+}
+.mst .ui-chip .mc {
+  padding: 0;
+  background: none;
+  font-size: 1em;
+}
+.mst .mb {
+  font-weight: 700;
+}
+.mst-sub {
+  margin: var(--s3) 0 var(--s1);
+  color: var(--muted);
+  font: 500 var(--fs-small) / var(--lh) var(--font-text);
+}
+.mst-techs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.mst-techs > .ui-chip {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.mst-read {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.mst-read a,
+.mst-link {
+  color: var(--link);
+}
+.mst-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--touch);
+  font-size: var(--fs-small);
+}
+.mst-link .ui-ico {
+  width: 16px;
+  height: 16px;
+}
+.mst a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.mst-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+/* How far the master's first words are: a full square is a line said. */
+.mst-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-right: auto;
+}
+.mst-dots > i {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--edge);
+}
+.mst-dots > .on {
+  background: var(--edge);
+}
+/* A phone: the chapter list fills it, the short steps stay in reach of the
+   thumb, and the buttons take the whole width. */
+@media (max-width: 699px) {
+  .mst {
+    inset: auto calc(6px + env(safe-area-inset-right, 0px))
+      calc(6px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
+    width: auto;
+    max-width: none;
+    margin: 0;
+  }
+  .mst.mst-full {
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    height: auto;
+  }
+  .mst > div {
+    max-height: calc(100vh - 12px);
+    max-height: calc(
+      100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+    padding: var(--s3);
+  }
+  .mst.mst-full > div {
+    height: 100%;
+  }
+  .mst.mst-full .mst-body {
+    flex-grow: 1;
+  }
+  .mst-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+/* A phone on its side: too low for a list between two parts that stay, so
+   all of it scrolls. The padding gives the focus rings their room. */
+@media (max-height: 479px) {
+  .mst-in {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: calc(-1 * var(--s1));
+    padding: var(--s1);
+    scroll-padding: var(--s1);
+  }
+  .mst-in > .mst-body {
+    overflow: visible;
+  }
+}
+
+/* ===== M3 Task 15, in the look of that time: what other screens still take
+   from the dialogue. Each goes with the task of its last screen. ===== */
+/* The gold name tag (the battle). */
 .ntag {
   display: inline-block;
   padding: 3px 8px 4px;
@@ -48,56 +258,14 @@
     0 2px 0 0 #f2c14a;
   margin: 2px;
 }
-.dl-top .mt {
-  display: block;
-  margin-top: 5px;
-  font: 12.5px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.dl-top .icon-btn {
-  margin: -4px -8px 0 0;
-}
+/* What the boss says (the battle). */
 .say {
-  grid-area: say;
   margin: 8px 0 0;
   font: 16px/1.5 system-ui, sans-serif;
   color: #f4efe4;
   min-height: 48px;
 }
-.dl-act {
-  grid-area: act;
-  margin-top: 12px;
-}
-.dots {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.dots i {
-  width: 8px;
-  height: 8px;
-  background: #4a4258;
-}
-.dots i.on {
-  background: #ffd75e;
-}
-.dl-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.dl-row .dots {
-  margin-right: auto;
-}
-.dl-row .btn {
-  width: auto;
-  min-width: 132px;
-  /* Board row 386: a label never breaks; on a narrow phone the
-     row wraps whole buttons instead. */
-  white-space: nowrap;
-}
+/* A list of chapters (a failed review). */
 .chl {
   list-style: none;
   margin: 0;
@@ -126,11 +294,6 @@
   flex: 1;
   min-width: 0;
 }
-.chl button small {
-  display: block;
-  font: 500 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
 .chl button .st {
   flex: none;
   display: flex;
@@ -143,49 +306,7 @@
   width: 18px;
   height: 18px;
 }
-.chl button.cur {
-  border-color: #ffd75e;
-  background: rgba(255, 215, 94, 0.1);
-}
-.chl button.cur .st {
-  color: #ffe7a3;
-}
-.chl button.done .st {
-  color: #7fe08a;
-}
-.chl button:disabled {
-  cursor: not-allowed;
-  color: #a59cb5;
-  background: transparent;
-}
-.chl button .xs {
-  display: flex;
-  flex: none;
-  color: #c9a7ff;
-}
-.chl button .xs svg {
-  width: 18px;
-  height: 18px;
-}
-.dl-foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  flex-wrap: wrap;
-}
-.dl-foot .alink {
-  margin-right: auto;
-}
-.dl-foot .bt {
-  display: flex;
-  gap: 10px;
-  margin-left: auto;
-}
-.dl-foot .btn {
-  width: auto;
-  min-width: 120px;
-}
+/* A link that leaves the game (the world map). */
 .alink {
   display: inline-flex;
   align-items: center;
@@ -205,85 +326,8 @@
   width: 18px;
   height: 18px;
 }
-.techs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0 0;
-}
-.tech {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 4px 12px 4px 8px;
-  background: rgba(255, 215, 94, 0.1);
-  color: #fff3c4;
-  font: 700 13.5px/1.2 system-ui, sans-serif;
-  box-shadow: 0 -2px 0 0 #b8962e, -2px 0 0 0 #b8962e, 2px 0 0 0 #8a6d1c,
-    0 2px 0 0 #8a6d1c;
-  margin: 2px;
-}
-.tech svg {
-  width: 18px;
-  height: 18px;
-  color: #ffd75e;
-}
-.dl-sub {
-  margin: 12px 0 0;
-  font: 700 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-/* A lesson's further reading list, under its `.dl-sub` heading;
-   a linked title takes the gold of "Open in Atlas". */
-.rdl {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  font: 13.5px/1.4 system-ui, sans-serif;
-  color: #f4efe4;
-}
-.rdl li + li {
-  margin-top: 2px;
-}
-.rdl a {
-  color: #ffd75e;
-}
 @media (max-width: 699px) {
-  .dlgbox {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    transform: none;
-    width: auto;
-    max-height: 88vh;
-    border-radius: 16px 16px 0 0;
-    border-width: 2px 0 0;
-    padding: 12px 12px calc(14px + env(safe-area-inset-bottom, 0px));
-    column-gap: 12px;
-  }
-  .dlgbox .pfr {
-    width: 68px;
-    height: 100px;
-  }
   .say {
     font-size: 15.5px;
-  }
-  .dl-row .btn {
-    flex: 1;
-  }
-  .dl-foot {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-  .dl-foot .alink {
-    align-self: flex-start;
-  }
-  .dl-foot .bt {
-    margin-left: 0;
-  }
-  .dl-foot .btn {
-    flex: 1;
-    min-width: 0;
   }
 }

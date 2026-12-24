@@ -1,15 +1,16 @@
-//! The master dialogue (M3 Task 15), as the approved reference
-//! `m3-lessons-ide` draws it (`lessons.html?screen=dialogue`): a box at
-//! the bottom on a wide screen, a bottom sheet on a phone, with the
-//! master's portrait, the gold name tag and the master's title.
+//! The master dialogue (M3 Task 15), in the look of the approved interface
+//! (M4.6 Task 12): a panel over the darkened world with the master's
+//! portrait, name and speech, and the lesson under them. On a phone the
+//! chapter list fills the screen and the short steps stay at the bottom.
 //!
 //! Its steps: the `hello` lines on the first visit, then the chapter list
 //! (done, current, locked, and the extra); after a chapter the server
 //! records, "Chapter k of n done, next is …", or the master's `after` line
 //! with the techniques gained once every required chapter is done. "Open
 //! in Atlas" shows only when the lesson has a link. A lesson's further
-//! reading list shows under the chapter list and the `after` line. The steps are plain
-//! Rust, tested on the host; which chapters are done comes from the server.
+//! reading list shows under the chapter list and the `after` line. The steps
+//! are plain Rust, tested on the host; which chapters are done comes from the
+//! server.
 //! A chapter played in the IDE comes back here when the server says it is
 //! done (M3 Task 17), on its "done" step, which then offers the extra.
 
@@ -23,20 +24,13 @@ use leptos::prelude::*;
 use crate::content::pick_chapter;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::{Finished, Study};
-use crate::ui::catalog::{CHECK_CIRCLE_ICON, Drawer, Extra, LOCK_ICON, Load, Portrait};
+use crate::ui::catalog::{Drawer, Extra, Load, Portrait};
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::ide::html;
 use crate::ui::npc::portrait_look;
-use crate::ui::player_card::{CLOSE_ICON, Icon};
-
-/// An arrow to the right: Next, Continue now.
-const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
-/// A play triangle: the current chapter.
-const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
-/// A star: the extra chapter and the techniques.
-const STAR_ICON: &str =
-    r#"<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>"#;
-/// A box with an arrow out: a link that leaves the game.
-const EXTERNAL_ICON: &str =
-    r#"<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17 14v5.5H4.5V7H10"/>"#;
+use crate::ui::parts::{
+    Button, ButtonKind, Chip, EmptyState, IconButton, Mark, Panel, Row, RowState,
+};
 
 /// Where the dialogue is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,16 +155,14 @@ pub fn extra_row(lesson: &LessonView, chapters: ChapterProgress) -> Option<(&Cha
 }
 
 /// How the extra chapter's row looks (board row 390): it always reads
-/// "Extra: <title>" with the star; its state is the small line under the
-/// title, and the right-hand column only an icon.
+/// "Extra: <title>", with its state in words beside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtraLook {
-    pub class: &'static str,
-    /// The translation key of the line under the title.
+    /// A locked row cannot be pressed.
+    pub state: RowState,
+    /// The translation key of the words.
     pub note: &'static str,
-    pub icon: &'static str,
-    /// Whether the row opens the extra chapter.
-    pub enabled: bool,
+    pub icon: Icon,
 }
 
 /// The look of the extra's row in each state. The notes are the catalog
@@ -180,24 +172,38 @@ pub fn extra_look(extra: Extra) -> ExtraLook {
     // none is missing.
     match extra {
         Extra::AtTheEnd => ExtraLook {
-            class: "ex",
+            state: RowState::Locked,
             note: "dialogue-extra-locked",
-            icon: LOCK_ICON,
-            enabled: false,
+            icon: Icon::Lock,
         },
         Extra::Available => ExtraLook {
-            class: "ex cur",
+            state: RowState::Now,
             note: "master-extra-available",
-            icon: PLAY_ICON,
-            enabled: true,
+            icon: Icon::Star,
         },
         Extra::Done => ExtraLook {
-            class: "ex done",
+            state: RowState::Rest,
             note: "master-extra-done",
-            icon: CHECK_CIRCLE_ICON,
-            enabled: true,
+            icon: Icon::Check,
         },
     }
+}
+
+/// The main button under the chapter list: the chapter it starts, its text
+/// and its icon. It repeats the row the player is on; with everything done
+/// there is nothing to go on with, so no button.
+pub fn list_main(
+    lesson: &LessonView,
+    chapters: ChapterProgress,
+) -> Option<(u8, &'static str, Icon)> {
+    let current = chapter_rows(lesson, chapters.required_done)
+        .into_iter()
+        .find(|(_, state)| *state == ChapterState::Current);
+    if let Some((chapter, _)) = current {
+        return Some((chapter.index, "dialogue-continue", Icon::Next));
+    }
+    let (extra, state) = extra_row(lesson, chapters)?;
+    (state == Extra::Available).then_some((extra.index, "dialogue-take-extra", Icon::Star))
 }
 
 fn required_count(lesson: &LessonView) -> u8 {
@@ -257,6 +263,14 @@ pub fn reading_link(reading: &FurtherReadingView) -> Option<&str> {
         .filter(|url| url.starts_with("https://"))
 }
 
+/// A text of the lesson as HTML: escaped, with its `` `code` `` pieces in
+/// the code font instead of between backticks.
+fn marked(text: &str) -> String {
+    let mut out = String::new();
+    html::rich(&mut out, text);
+    out
+}
+
 /// The lesson's further reading list under a small heading, each book as
 /// "<title> — <author>, <chapter>"; `None` when the lesson has none.
 fn further_reading(l: Lang, lesson: &LessonView) -> Option<impl IntoView + use<>> {
@@ -282,8 +296,8 @@ fn further_reading(l: Lang, lesson: &LessonView) -> Option<impl IntoView + use<>
         })
         .collect_view();
     Some(view! {
-        <p class="dl-sub">{t(l, "dialogue-further-reading")}</p>
-        <ul class="rdl">{items}</ul>
+        <h4 class="mst-sub">{t(l, "dialogue-further-reading")}</h4>
+        <ul class="mst-read">{items}</ul>
     })
 }
 
@@ -299,8 +313,8 @@ pub struct DialogueActions {
     pub draw: Drawer,
 }
 
-/// The dialogue with `master`. The head (portrait, name, title) comes from
-/// the outline, so it shows while the lesson loads.
+/// The dialogue with `master`. The head (portrait, name) and the lesson's
+/// title come from the outline, so they show while the lesson loads.
 // Like the catalog, its texts are written once in the language of the
 // moment it opens (the language does not change while playing).
 #[component]
@@ -321,97 +335,155 @@ pub fn Dialogue(
     let review_due = study.with_untracked(|s| s.reviews_due().contains(&id));
     let chapters = Memo::new(move |_| study.with(|s| s.chapters_of(&id)));
     let close = actions.close;
-    let body = move || match lesson.get() {
-        Load::Loading => crate::ui::catalog::load_message(l, false, actions.retry),
-        Load::Failed => crate::ui::catalog::load_message(l, true, actions.retry),
+    // Book ch. 13 (closures): a stored value is only a small `Copy` handle,
+    // so each closure below can take its own copy of `now`.
+    let finished = StoredValue::new(finished);
+    let now = move |lesson: &LessonView| {
+        step.get().unwrap_or_else(|| {
+            finished.with_value(|f| opening_step(lesson, chapters.get(), f.as_ref(), review_due))
+        })
+    };
+    // What the master says, as HTML; nothing until the lesson is here.
+    let say = Memo::new(move |_| match lesson.get() {
         Load::Ready(lesson) => {
-            let now = step.get().unwrap_or_else(|| {
-                opening_step(&lesson, chapters.get(), finished.as_ref(), review_due)
-            });
+            let text = speech(l, &lesson, now(&lesson), mine);
+            (!text.is_empty()).then(|| marked(&text))
+        }
+        Load::Loading | Load::Failed => None,
+    });
+    // On a phone only the chapter list fills the screen.
+    let full = Memo::new(move |_| match lesson.get() {
+        Load::Ready(lesson) => now(&lesson) == Step::Chapters,
+        Load::Loading | Load::Failed => false,
+    });
+    let body = move || match lesson.get() {
+        Load::Loading => message(l, None),
+        Load::Failed => message(l, Some(actions.retry)),
+        Load::Ready(lesson) => finished.with_value(|finished| {
             step_view(
                 l,
                 &lesson,
-                now,
+                now(&lesson),
                 chapters.get().unwrap_or_default(),
                 finished.as_ref(),
                 mine,
                 step,
                 actions,
             )
-        }
+        }),
     };
     let look = portrait_look(master.npc_look.as_ref());
+    let title = marked(master.title_for(mine));
     view! {
-        <div class="scrim" on:click=move |_| close.run(())></div>
-        <div class="dlgbox" role="dialog" aria-modal="true" aria-labelledby="dl-n">
-            <div class="pfr">
-                <Portrait look=look zoom=2 draw=actions.draw />
-            </div>
-            <div class="dl-top">
-                <div class="who">
-                    <span class="ntag" id="dl-n">{master.npc.clone()}</span>
-                    {review_due.then(|| view! {
-                        <span class="rev" title=t(l, "master-review-due")
-                            aria-label=t(l, "master-review-due")>"?"</span>
-                    })}
-                    <span class="mt">{master.title_for(mine).to_string()}</span>
+        <div class="mst-veil" on:click=move |_| close.run(())></div>
+        <div class="mst" class:mst-full=move || full.get() role="dialog" aria-modal="true"
+            aria-labelledby="dl-n">
+            <Panel>
+                <div class="mst-in">
+                    <div class="ui-head mst-head">
+                        <div class="mst-pic"><Portrait look=look zoom=2 draw=actions.draw /></div>
+                        <div class="mst-who">
+                            <h2 class="ui-title" id="dl-n">{master.npc.clone()}</h2>
+                            {review_due.then(|| view! { <Chip>{t(l, "master-review-due")}</Chip> })}
+                        </div>
+                        <IconButton icon=Icon::Close label=t(l, "dialog-close") on_press=close />
+                        // Always on the page: a live region only speaks of
+                        // what changes after it is there.
+                        <p class="mst-say" aria-live="polite">
+                            {move || say.get().map(|html| view! { <q inner_html=html></q> })}
+                        </p>
+                    </div>
+                    <h3 class="mst-title"><Glyph icon=Icon::Book /><span inner_html=title></span></h3>
+                    {body}
                 </div>
-                <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
-                    on:click=move |_| close.run(())>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            </div>
-            {body}
+            </Panel>
         </div>
     }
 }
 
-/// A button with an optional leading icon and a text: every action of the
-/// dialogue but the chapter rows.
-fn button(
-    class: &'static str,
-    icon: Option<&'static str>,
-    text: String,
-    trailing: bool,
-    run: Callback<()>,
-) -> impl IntoView + use<> {
-    let icon = icon.map(|paths| view! { <Icon paths=paths /> });
-    let (before, after) = if trailing { (None, icon) } else { (icon, None) };
+/// While the lesson is on its way, or with `retry` when it did not come.
+fn message(l: Lang, retry: Option<Callback<()>>) -> AnyView {
+    let (mark, role, key) = match retry {
+        None => (Mark::Loading, "status", "lessons-loading"),
+        Some(_) => (Mark::Icon(Icon::Warn), "alert", "lessons-error"),
+    };
     view! {
-        <button class=class type="button" on:click=move |_| run.run(())>{before}{text}{after}</button>
+        <EmptyState mark=mark>
+            <div role=role>{t(l, key)}</div>
+            {retry.map(|retry| view! {
+                <Button label=t(l, "lessons-retry") icon=Icon::Again kind=ButtonKind::Main
+                    on_press=retry />
+            })}
+        </EmptyState>
+    }
+    .into_any()
+}
+
+/// What the master says at step `now`. `mine` (the player's track) picks
+/// the chapter's title.
+fn speech(l: Lang, lesson: &LessonView, now: Step, mine: Option<Track>) -> String {
+    let n = Arg::Num(i64::from(required_count(lesson)));
+    // Book ch. 6 (match): `Hello(i)` and `Done(k)` also take out the number
+    // the step carries, and a new step would not compile without its line.
+    match now {
+        Step::Hello(i) => lesson.hello.get(i).cloned().unwrap_or_default(),
+        Step::Chapters => t_args(l, "dialogue-chapters", &[("count", n)]),
+        Step::Done(k) => {
+            let next = next_required(lesson, k);
+            let title = next.map_or("", |c| &pick_chapter(c, mine).title);
+            let k = Arg::Num(i64::from(k));
+            let args = [("k", k), ("n", n), ("title", Arg::Text(title))];
+            t_args(l, "dialogue-chapter-done", &args)
+        }
+        Step::After => lesson.after.clone(),
+        Step::Review => {
+            let count = Arg::Num(lambdaria_shared::review::REVIEW_QUESTIONS as i64);
+            t_args(l, "dialogue-review", &[("count", count)])
+        }
     }
 }
 
-/// One row of the chapter list: the extra chapter has the star and a
-/// small line with its state (`extra_look`).
-fn chapter_row(
-    class: &'static str,
-    star: bool,
-    title: String,
-    note: Option<String>,
-    state: Option<(&'static str, String)>,
-    open: Option<Callback<()>>,
+/// The button that goes on.
+fn main_button(text: String, icon: Icon, run: Callback<()>) -> impl IntoView + use<> {
+    view! { <Button label=text icon=icon kind=ButtonKind::Main on_press=run /> }
+}
+
+/// The buttons at the bottom: "Later", and the one that goes on, if any.
+fn foot(
+    l: Lang,
+    close: Callback<()>,
+    main: Option<(String, Icon, Callback<()>)>,
 ) -> impl IntoView + use<> {
-    let icon = state.as_ref().map(|(icon, _)| *icon);
-    let text = state.map(|(_, text)| text);
+    view! {
+        <div class="mst-foot">
+            <Button label=t(l, "dialogue-later") on_press=close />
+            {main.map(|(text, icon, run)| main_button(text, icon, run))}
+        </div>
+    }
+}
+
+/// One row of the chapter list, with its state in words after the title.
+fn chapter_row(
+    icon: Icon,
+    state: RowState,
+    title: &str,
+    note: String,
+    open: Callback<()>,
+) -> impl IntoView + use<> {
+    let title = marked(title);
     view! {
         <li>
-            <button type="button" class=class disabled=open.is_none()
-                on:click=move |_| {
-                    if let Some(open) = open {
-                        open.run(());
-                    }
-                }>
-                {star.then(|| view! { <span class="xs"><Icon paths=STAR_ICON /></span> })}
-                <span class="ct">{title}{note.map(|note| view! { <small>{note}</small> })}</span>
-                <span class="st">{icon.map(|paths| view! { <Icon paths=paths /> })}{text}</span>
-            </button>
+            <Row icon=icon state=state on_press=open>
+                <span class="mst-t" inner_html=title></span>
+                " "
+                <span class="mst-note">{note}</span>
+            </Row>
         </li>
     }
 }
 
-/// What the master says at `now`, and the buttons under it. `mine` (the
-/// player's track) picks the chapter titles.
+/// What stands under the speech at step `now`. `mine` (the player's track)
+/// picks the chapter titles.
 #[allow(clippy::too_many_arguments)]
 fn step_view(
     l: Lang,
@@ -423,70 +495,48 @@ fn step_view(
     step: RwSignal<Option<Step>>,
     actions: DialogueActions,
 ) -> AnyView {
-    let open = actions.open_chapter;
+    let (open, close) = (actions.open_chapter, actions.close);
     // Book ch. 13 (closures): `start` makes a "run chapter `index`"
     // callback; each button keeps its own copy of the index.
     let start = move |index: u8| Callback::new(move |()| open.run(index));
-    let later = || {
-        button(
-            "btn ghost",
-            None,
-            t(l, "dialogue-later"),
-            false,
-            actions.close,
-        )
-    };
     let atlas = atlas_link(lesson).map(|url| {
         view! {
-            <a class="alink" href=url.to_string() target="_blank" rel="noopener noreferrer">
-                <Icon paths=EXTERNAL_ICON />{t(l, "dialogue-open-atlas")}
+            <a class="mst-link" href=url.to_string() target="_blank" rel="noopener noreferrer">
+                {t(l, "dialogue-open-atlas")}<Glyph icon=Icon::External />
             </a>
         }
     });
-    let n = i64::from(required_count(lesson));
-    // Book ch. 6 (match): every step is a line the master says, then its
-    // buttons; only those differ.
-    let (say, actions_view): (String, AnyView) = match now {
+    match now {
         Step::Review => {
-            let count = lambdaria_shared::review::REVIEW_QUESTIONS as i64;
-            (
-                t_args(l, "dialogue-review", &[("count", Arg::Num(count))]),
-                view! {
-                    <div class="dl-row">
-                        {later()}
-                        {button("btn primary", Some(NEXT_ICON), t(l, "dialogue-review-now"), true,
-                            actions.start_review)}
-                    </div>
-                }
-                .into_any(),
-            )
+            let go = (
+                t(l, "dialogue-review-now"),
+                Icon::Next,
+                actions.start_review,
+            );
+            foot(l, close, Some(go)).into_any()
         }
         Step::Hello(i) => {
-            let line = lesson.hello.get(i).cloned().unwrap_or_default();
             let dots = (0..lesson.hello.len())
                 .map(|k| view! { <i class:on=k <= i></i> })
                 .collect_view();
             let after = next_step(now, lesson);
             let next = Callback::new(move |()| step.set(Some(after)));
-            (
-                line,
-                view! {
-                    <div class="dl-row">
-                        <span class="dots" aria-hidden="true">{dots}</span>
-                        {button("btn primary", Some(NEXT_ICON), t(l, "dialogue-next"), true, next)}
-                    </div>
-                }
-                .into_any(),
-            )
+            view! {
+                <div class="mst-foot">
+                    <span class="mst-dots" aria-hidden="true">{dots}</span>
+                    {main_button(t(l, "dialogue-next"), Icon::Next, next)}
+                </div>
+            }
+            .into_any()
         }
         Step::Chapters => {
             let rows = chapter_rows(lesson, chapters.required_done)
                 .into_iter()
                 .map(|(chapter, state)| {
-                    let (class, icon, key) = match state {
-                        ChapterState::Done => ("done", CHECK_CIRCLE_ICON, "chapter-done"),
-                        ChapterState::Current => ("cur", PLAY_ICON, "chapter-current"),
-                        ChapterState::Locked => ("locked", LOCK_ICON, "chapter-locked"),
+                    let (icon, look, key) = match state {
+                        ChapterState::Done => (Icon::Check, RowState::Rest, "chapter-done"),
+                        ChapterState::Current => (Icon::Play, RowState::Now, "chapter-current"),
+                        ChapterState::Locked => (Icon::Lock, RowState::Locked, "chapter-locked"),
                     };
                     let title = t_args(
                         l,
@@ -496,8 +546,7 @@ fn step_view(
                             ("title", Arg::Text(&pick_chapter(chapter, mine).title)),
                         ],
                     );
-                    let open = (state != ChapterState::Locked).then(|| start(chapter.index));
-                    chapter_row(class, false, title, None, Some((icon, t(l, key))), open)
+                    chapter_row(icon, look, &title, t(l, key), start(chapter.index))
                 })
                 .collect_view();
             let extra = extra_row(lesson, chapters).map(|(chapter, extra)| {
@@ -508,45 +557,26 @@ fn step_view(
                     &[("title", Arg::Text(&pick_chapter(chapter, mine).title))],
                 );
                 // Only the locked note uses `$n`; the other two ignore it.
-                let note = t_args(l, look.note, &[("n", Arg::Num(n))]);
-                let state = Some((look.icon, String::new()));
-                let open = look.enabled.then(|| start(chapter.index));
-                chapter_row(look.class, true, title, Some(note), state, open)
+                let n = Arg::Num(i64::from(required_count(lesson)));
+                let note = t_args(l, look.note, &[("n", n)]);
+                chapter_row(look.icon, look.state, &title, note, start(chapter.index))
             });
-            (
-                t_args(l, "dialogue-chapters", &[("count", Arg::Num(n))]),
-                view! {
-                    <ul class="chl">{rows}{extra}</ul>
+            let main = list_main(lesson, chapters)
+                .map(|(index, key, icon)| (t(l, key), icon, start(index)));
+            view! {
+                <div class="mst-body ui-scroll">
+                    <ul class="mst-list">{rows}{extra}</ul>
                     {further_reading(l, lesson)}
-                    <div class="dl-foot">{atlas}<span class="bt">{later()}</span></div>
-                }
-                .into_any(),
-            )
+                    {atlas}
+                </div>
+                {foot(l, close, main)}
+            }
+            .into_any()
         }
         Step::Done(k) => {
-            let next = next_required(lesson, k);
-            let next_index = next.map_or(0, |c| c.index);
-            let next_title = next.map_or("", |c| &pick_chapter(c, mine).title);
-            let say = t_args(
-                l,
-                "dialogue-chapter-done",
-                &[
-                    ("k", Arg::Num(i64::from(k))),
-                    ("n", Arg::Num(n)),
-                    ("title", Arg::Text(next_title)),
-                ],
-            );
-            let go = start(next_index);
-            (
-                say,
-                view! {
-                    <div class="dl-row">
-                        {later()}
-                        {button("btn primary", Some(NEXT_ICON), t(l, "dialogue-continue"), true, go)}
-                    </div>
-                }
-                .into_any(),
-            )
+            let next = next_required(lesson, k).map_or(0, |c| c.index);
+            let go = (t(l, "dialogue-continue"), Icon::Next, start(next));
+            foot(l, close, Some(go)).into_any()
         }
         Step::After => {
             // The techniques this chapter gave, named in the player's
@@ -556,42 +586,37 @@ fn step_view(
                 .unwrap_or_default()
                 .iter()
                 .filter_map(|id| lesson.techniques.iter().find(|t| &t.id == id))
-                .map(|t| view! { <span class="tech"><Icon paths=STAR_ICON />{t.name.clone()}</span> })
+                .map(|t| {
+                    let name = marked(&t.name);
+                    view! { <Chip><span inner_html=name></span></Chip> }
+                })
                 .collect();
             let techs = (!chips.is_empty()).then(|| {
                 view! {
-                    <p class="dl-sub">{t(l, "dialogue-techniques")}</p>
-                    <div class="techs">{chips}</div>
+                    <h4 class="mst-sub">{t(l, "dialogue-techniques")}</h4>
+                    <div class="mst-techs">{chips}</div>
                 }
             });
             let extra = extra_row(lesson, chapters)
                 .filter(|(_, extra)| *extra != Extra::Done)
                 .map(|(chapter, _)| {
-                    let go = start(chapter.index);
-                    button(
-                        "btn primary",
-                        Some(STAR_ICON),
+                    (
                         t(l, "dialogue-take-extra"),
-                        false,
-                        go,
+                        Icon::Star,
+                        start(chapter.index),
                     )
                 });
-            (
-                lesson.after.clone(),
-                view! {
+            view! {
+                <div class="mst-body ui-scroll">
                     {techs}
                     {further_reading(l, lesson)}
-                    <div class="dl-foot">{atlas}<span class="bt">{later()}{extra}</span></div>
-                }
-                .into_any(),
-            )
+                    {atlas}
+                </div>
+                {foot(l, close, extra)}
+            }
+            .into_any()
         }
-    };
-    view! {
-        <p class="say" aria-live="polite">{say}</p>
-        <div class="dl-act">{actions_view}</div>
     }
-    .into_any()
 }
 
 #[cfg(test)]
@@ -599,6 +624,8 @@ mod tests {
     use lambdaria_shared::content::{MasterId, TechniqueId};
 
     use super::*;
+    use crate::css;
+    use crate::ui::player_card::DrawPortrait;
 
     fn chapter(index: u8, extra: bool) -> ChapterView {
         ChapterView {
@@ -744,9 +771,9 @@ mod tests {
     }
 
     #[test]
-    fn extra_row_says_its_state_under_the_title() {
-        // Board row 390: the state is the small line under "Extra: …",
-        // the right-hand column only an icon, in all three states.
+    fn extra_row_says_its_state_in_words() {
+        // Board row 390: "Extra: …" with its own words for the state, which
+        // the icon and the row repeat.
         let lesson = lesson();
         let look = |required_done, extra_done| {
             let (_, extra) = extra_row(&lesson, progress(required_done, extra_done).unwrap())
@@ -756,34 +783,118 @@ mod tests {
         assert_eq!(
             look(1, false),
             ExtraLook {
-                class: "ex",
+                state: RowState::Locked,
                 note: "dialogue-extra-locked",
-                icon: LOCK_ICON,
-                enabled: false,
+                icon: Icon::Lock,
             }
         );
         assert_eq!(
             look(3, false),
             ExtraLook {
-                class: "ex cur",
+                state: RowState::Now,
                 note: "master-extra-available",
-                icon: PLAY_ICON,
-                enabled: true,
+                icon: Icon::Star,
             }
         );
         assert_eq!(
             look(3, true),
             ExtraLook {
-                class: "ex done",
+                state: RowState::Rest,
                 note: "master-extra-done",
-                icon: CHECK_CIRCLE_ICON,
-                enabled: true,
+                icon: Icon::Check,
             }
         );
         // Never the required chapters' status words.
         for (required_done, extra_done) in [(0, false), (1, false), (3, false), (3, true)] {
             let note = look(required_done, extra_done).note;
             assert!(!note.starts_with("chapter-"), "{note}");
+        }
+    }
+
+    #[test]
+    fn main_button_of_the_list_starts_the_current_chapter() {
+        let mut lesson = lesson();
+        let main = |lesson: &LessonView, done, extra_done| {
+            list_main(lesson, progress(done, extra_done).unwrap()).map(|(i, key, _)| (i, key))
+        };
+        assert_eq!(main(&lesson, 0, false), Some((1, "dialogue-continue")));
+        assert_eq!(main(&lesson, 2, false), Some((3, "dialogue-continue")));
+        assert_eq!(main(&lesson, 3, false), Some((4, "dialogue-take-extra")));
+        assert_eq!(main(&lesson, 3, true), None);
+        // Finished, in a lesson without an extra chapter.
+        lesson.chapters.pop();
+        assert_eq!(main(&lesson, 3, false), None);
+    }
+
+    /// Each step says its own line, with the title of the player's track.
+    #[test]
+    fn speech_follows_the_step() {
+        let lesson = lesson();
+        let say = |now| speech(Lang::En, &lesson, now, None);
+        assert_eq!(say(Step::Hello(1)), "Let's go.");
+        assert_eq!(say(Step::After), "Well done.");
+        assert!(say(Step::Chapters).contains('3'));
+        let done = say(Step::Done(1));
+        assert!(done.contains("Chapter 2"), "{done}");
+    }
+
+    /// The list as it is drawn: a state in words on every row, a lesson's
+    /// text escaped, and only the chapters still closed cannot be pressed.
+    #[test]
+    fn list_shows_each_state_in_words() {
+        let mut lesson = lesson();
+        lesson.chapters[0].title = "`a<b>` first".to_string();
+        let html = Owner::new().with(|| {
+            let nothing = Callback::new(|()| ());
+            let draw: DrawPortrait = Rc::new(|_, _, _, _| ());
+            let actions = DialogueActions {
+                open_chapter: Callback::new(|_| ()),
+                start_review: nothing,
+                retry: nothing,
+                close: nothing,
+                draw: StoredValue::new_local(draw),
+            };
+            step_view(
+                Lang::En,
+                &lesson,
+                Step::Chapters,
+                progress(1, false).unwrap(),
+                None,
+                None,
+                RwSignal::new(None),
+                actions,
+            )
+            .to_html()
+        });
+        // A row is a `<li>`: the text after each one starts, up to the next.
+        let rows: Vec<&str> = html.split("<li>").skip(1).collect();
+        assert_eq!(rows.len(), 4, "{html}");
+        let words = ["chapter-done", "chapter-current", "chapter-locked"];
+        for (row, key) in rows.iter().zip(words) {
+            let word = format!(">{}<", t(Lang::En, key));
+            assert!(row.contains(&word), "{word}: {row}");
+        }
+        assert!(rows[3].contains("Opens after chapter 3"), "{}", rows[3]);
+        assert!(rows[0].contains("<span class=\"mc\">a&lt;b&gt;</span>"));
+        let closed: Vec<bool> = rows.iter().map(|r| r.contains(" disabled")).collect();
+        assert_eq!(closed, [false, false, true, true], "{html}");
+        assert!(rows[1].contains("aria-current=\"true\""), "{}", rows[1]);
+    }
+
+    /// A long list never pushes the buttons off the screen: it scrolls
+    /// between them and the head, and on a phone on its side, too low for
+    /// that, the whole inside does. The panel itself never does.
+    #[test]
+    fn what_does_not_fit_scrolls() {
+        let rules = css::rules(&css::read("styles/dialogue.css"));
+        let body = ".mst-in > .mst-body";
+        assert_eq!(css::value(&rules, "", body, "min-height"), Some("0"));
+        assert_eq!(css::value(&rules, "", body, "overflow"), None);
+        let low = "@media (max-height:479px)";
+        assert_eq!(css::value(&rules, low, ".mst-in", "overflow"), Some("auto"));
+        assert_eq!(css::value(&rules, low, body, "overflow"), Some("visible"));
+        for panel in css::rules_for(&rules, ".mst > div") {
+            assert_eq!(panel.value("overflow"), None);
         }
     }
 
