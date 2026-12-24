@@ -4,7 +4,7 @@
 
 > **Status:** Approved by the Tech Lead on 2026-12-07; confirmed by the owner on 2026-12-14.
 
-**Goal:** the Rust track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code. The 95 core masters also get their Rust variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Rust track sees Rust everywhere it exists.
+**Goal:** the Rust track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code. The core masters with Java code also get their Rust variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Rust track sees Rust everywhere it exists.
 
 **Architecture:**
 - **`crates/content` (`lambdaria-content`):**
@@ -1047,7 +1047,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 43 · boss `rust-hot-loop`.** It requires Tasks 39–42.
 
-### Tasks 44–67: Rust variants of the core (Conteúdo)
+### Tasks 44–67 and 70–74: Rust variants of the core (Conteúdo)
 
 These start after Tasks 3 and 4 are on `main`. One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`.
 
@@ -1101,8 +1101,17 @@ These start after Tasks 3 and 4 are on `main`. One task is one batch of 3–5 ma
 | 65 | System Design | 05–08 | 0 | |
 | 66 | Career | 01–05 | 0 | |
 | 67 | Career | 06–09 | 2 (`project-service`, `project-platform`) | |
+| 70 | Networking + AI | networking 04, ai 03–05 | 0 | `BTreeMap` where the order is printed, since `HashMap` iterates in a random order; a `Vec` of pairs where the Java code relies on insertion order |
+| 71 | Architecture | 14–17 | 0 | traits for the ports; Rust has no inheritance, so the substitution example uses two implementations of one trait |
+| 72 | Architecture | 18–20 | 0 | a trait with one struct per type (the example teaches polymorphism, so no `match` on an enum); durable steps as closures |
+| 73 | Data | 09–12 | 0 | `BTreeMap` for state and windows; a struct that derives `Hash` and `Eq` as the tenant key; `chunk_by` for the run lengths |
+| 74 | Delivery + Scale & Observability | delivery 10, scale-observability 07–08 | 0 | hand-written doubles as small structs behind a trait, no mocking crate; `format!` has no thousands separator, so a short helper |
 
-The counts are read from the C0 tagging table. The Conteúdo bot confirms them at the start of each batch.
+**Tasks 70–74** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They have the same masters as the last five batches of C2 to C5. They keep new numbers so that no existing task changes its number; they join the normal content queue after Task 67 and before the close (Task 69), with no extra front. On `main` on 2026-12-24 none of these 18 masters has a language-bound chapter or a Rust variant yet, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant.
+
+The counts are read from the C0 tagging table; those of Tasks 70–74, from `main` on 2026-12-24. The Conteúdo bot confirms them at the start of each batch.
 
 **Rust Book:** none (content only). The study note for these tasks points to Tasks 3 and 4.
 
@@ -1135,6 +1144,8 @@ The counts are read from the C0 tagging table. The Conteúdo bot confirms them a
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 69: Close C1
+
+**Gate:** every core batch (Tasks 44–67 and 70–74) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c1-rust-track.md`, the checklist below, rerun by QA whenever Rust content changes.
@@ -1181,8 +1192,8 @@ At most two fronts run at once: **code** (Dev) and **content** (Conteúdo). QA r
 | 2 | Task 1 in review | Task 5, then Task 6, written and run locally with the Task 1 branch's runner (`cargo run -p lambdaria-content -- run-examples ...` from that branch). Both PR pairs stay **draft**, with `waits_on = Task 1`. |
 | 3 | Task 1 merged. Then Task 3. | Tasks 5 and 6 rebase onto `main`, and CI reruns with the real runner. They go to QA one at a time. Then Tasks 7, 8, the boss (Task 9) and onward. |
 | 4 | Task 3, then Task 4. Then other milestones' Dev work. | Islands 2–8 (Tasks 10–43), in order. |
-| 5 | Task 68, only when the owner has decided its budget. | Tasks 44–67 (core variants). They need Tasks 3 and 4 on `main`, which the order above gives long before island 8 ends. |
-| 6 | Task 69, with QA | — |
+| 5 | Task 68, only when the owner has decided its budget. | Tasks 44–67, then 70–74 (core variants). They need Tasks 3 and 4 on `main`, which the order above gives long before island 8 ends. |
+| 6 | Task 69, after every core batch, with QA | — |
 
 **Rules:**
 - **No Rust master with an `output` merges before Task 1 is on `main`.** Before that, nothing would check those outputs.
