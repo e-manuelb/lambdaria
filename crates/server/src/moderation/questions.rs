@@ -304,7 +304,7 @@ fn grouped(rows: Vec<Row>) -> Vec<QuestionGroup> {
 pub(super) async fn close(tx: &mut PgTransaction<'_>, id: i64) -> Result<u64, ModError> {
     // The rows are locked smaller id first, so two closings of one group,
     // each by another of its ids, wait for each other instead of
-    // deadlocking. The second then finds them closed and gets no row.
+    // deadlocking. The second then finds them closed and does not get them.
     let ids: Vec<i64> = sqlx::query_scalar(
         "SELECT one.id
          FROM question_reports AS one
@@ -316,7 +316,11 @@ pub(super) async fn close(tx: &mut PgTransaction<'_>, id: i64) -> Result<u64, Mo
     .bind(id)
     .fetch_all(&mut **tx)
     .await?;
-    if ids.is_empty() {
+    // Without `id` itself, there is nothing to close, even with other rows
+    // here: after the wait PostgreSQL looks again only at the rows it locks,
+    // so a report sent after the first closing read the group comes back
+    // alone. That one is a new group, which nobody asked to close.
+    if !ids.contains(&id) {
         let there: Option<i64> =
             sqlx::query_scalar("SELECT id FROM question_reports WHERE id = $1")
                 .bind(id)

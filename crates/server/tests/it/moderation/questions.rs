@@ -234,6 +234,51 @@ async fn two_closings_at_once_are_one(pool: PgPool) {
     }
 }
 
+/// A report arrives while a group is being closed, and a second moderator
+/// closes the group by its old id: they are told it was closed, and the new
+/// report, which they did not name, stays open.
+#[sqlx::test]
+async fn a_late_closing_leaves_the_new_report(pool: PgPool) {
+    let c = cast(&pool).await;
+    let mut tries = 0;
+    // Done again only when the request ran out of time before the first
+    // closing ended, as in `two_closings_at_once_are_one`.
+    loop {
+        tries += 1;
+        assert!(tries <= 10, "the request never waits for the closing");
+        let (_listening, log) = capture_errors();
+        let question = format!("c1-q{tries}");
+        let old = sent(&pool, &c.ana, &question).await;
+        // The first closing, by hand, to stop before its commit.
+        let mut first = pool.begin().await.unwrap();
+        sqlx::query("UPDATE question_reports SET closed_at = now() WHERE id = $1")
+            .bind(old)
+            .execute(&mut *first)
+            .await
+            .unwrap();
+        let new = sent(&pool, &c.bia, &question).await;
+        let (app, cookie) = (c.app.clone(), c.other.cookie.clone());
+        let late: Running =
+            tokio::spawn(
+                async move { call(&app, "POST", &close_uri(old), Some(&cookie), "").await },
+            );
+        // It has read both reports as open, and waits for the old one.
+        let met = waits_with(&pool, 1, &[&late]).await;
+        first.commit().await.unwrap();
+
+        let answer = finish(late).await;
+        let failed = usize::from(answer == FAILED);
+        assert_eq!(log.out_of_time(), failed, "{}", log.text());
+        if failed == 0 {
+            assert!(met, "{answer:?}");
+            assert_eq!(answer, refused(409, "already_closed"));
+            let left = listed(&c.app, &c.moderator).await;
+            assert_eq!(left.last(), Some(&vec![new]));
+            break;
+        }
+    }
+}
+
 /// `n` reports by `who`, each of another question.
 async fn fill(pool: &PgPool, who: &Who, n: usize) {
     sqlx::query(
@@ -275,8 +320,17 @@ async fn a_cut_group_has_the_true_count(pool: PgPool) {
     // Of another text, and closed: neither counts.
     sent_as(&pool, &c.owner, "c2-q1", "", "en").await;
     let closed = sent(&pool, &c.moderator, "c2-q1").await;
-    let close_it = "UPDATE question_reports SET closed_at = now() WHERE id = $1";
+    let close_it =
+        "UPDATE question_reports SET closed_at = now() - interval '80 days' WHERE id = $1";
     run(&pool, close_it, closed).await;
+    let closed_at = async || -> String {
+        sqlx::query_scalar("SELECT closed_at::text FROM question_reports WHERE id = $1")
+            .bind(closed)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = closed_at().await;
 
     let list: QuestionReports = read(&c.app, QUESTIONS, &c.moderator).await;
     assert!(list.more);
@@ -289,4 +343,6 @@ async fn a_cut_group_has_the_true_count(pool: PgPool) {
     let list: QuestionReports = read(&c.app, QUESTIONS, &c.moderator).await;
     let last = list.groups.last().unwrap();
     assert_eq!((last.lang, last.open, list.more), (Lang::En, 1, false));
+    // The 90 days of the one closed before do not start again.
+    assert_eq!(closed_at().await, before);
 }
