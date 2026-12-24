@@ -40,7 +40,7 @@ The spec fixes the frame of the quiz duel: invite or Arena queue, 2 picks and 1 
 ### Leaving and dropping out
 
 - **A lost connection does not end the duel:** the player can come back by signing in again.
-- **Three rounds in a row without an answer lose the duel.** But if at that moment the other player's connection is also down, the duel is cancelled. It is also cancelled if both miss their third round at once. A cancelled duel counts for nobody.
+- **Three rounds in a row without an answer lose the duel.** But if at that moment the other player's connection is also down, the duel is cancelled. It is also cancelled if both miss their third round at once. And if both players are gone when the duel would end in any other way (on points, for example, when both drop in round 6 of 7), it is cancelled, not scored. A cancelled duel counts for nobody.
 - **Leaving (`LeaveDuel`) is a forfeit at any time,** bans and picks included. A player who only loses the connection there has the server choose at random after 15 seconds.
 
 ### Left out
