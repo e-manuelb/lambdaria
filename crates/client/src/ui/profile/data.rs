@@ -9,10 +9,11 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use super::{ErrorLine, ProfileState, fail};
-use crate::api::{self, api_base, export_url};
+use crate::api::{self, api_base};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
 use crate::ui::entry::Notice;
+use crate::ui::export::ExportButton;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, CheckBox, IconButton};
 
@@ -105,12 +106,7 @@ pub const DELETE_ITEMS: [&str; 5] = [
 pub fn Data(lang: RwSignal<Lang>, state: ProfileState) -> impl IntoView {
     view! {
         <div class="prof-stack">
-            // A plain link: the answer is a file to save, so the game stays
-            // open (`Content-Disposition: attachment`).
-            <a class="ui-btn prof-wide" href=export_url(&api_base(SERVER_URL)) download="">
-                <Glyph icon=Icon::Download />
-                <span>{move || t(lang.get(), "account-export")}</span>
-            </a>
+            <ExportButton lang=lang />
             <p class="prof-note">{move || t(lang.get(), "account-export-hint")}</p>
             <p class="prof-links">
                 <a href="#privacy">{move || t(lang.get(), "link-privacy")}</a>

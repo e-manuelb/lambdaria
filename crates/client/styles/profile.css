@@ -244,9 +244,6 @@
 .prof-stack hr {
   margin: 0;
 }
-.prof a.prof-wide {
-  text-decoration: none;
-}
 .prof-links {
   display: flex;
   flex-wrap: wrap;

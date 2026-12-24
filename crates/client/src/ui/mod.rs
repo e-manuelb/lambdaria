@@ -21,6 +21,7 @@ pub mod crossing;
 pub mod dialogue;
 pub mod dock;
 pub mod entry;
+pub mod export;
 pub mod first_login;
 pub mod focus;
 pub mod hud;

@@ -26,6 +26,9 @@ web-sys = { version = "0.3", features = [
   "AbortController",
   "AbortSignal",
   "BinaryType",
+  # The player's data, handed over as a file (src/ui/export.rs).
+  "Blob",
+  "BlobPropertyBag",
   "CanvasRenderingContext2d",
   "CloseEvent",
   # The safe areas of a phone, read from the page's style (src/app.rs).
@@ -80,6 +83,8 @@ web-sys = { version = "0.3", features = [
   "Storage",
   "SubmitEvent",
   "TextMetrics",
+  # The address of a file made here, while it is saved (src/ui/export.rs).
+  "Url",
   # The on-screen keyboard's height on iOS, for the chat sheet
   # (src/ui/chat.rs).
   "VisualViewport",

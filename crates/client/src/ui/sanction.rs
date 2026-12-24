@@ -13,13 +13,14 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlElement, KeyboardEvent};
 
-use crate::api::{self, api_base, export_url};
+use crate::api::{self, api_base};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
 use crate::sanction::{Ban, Outcome, Projects, ProjectsAction, end_text, guest_key};
 use crate::start::waiting_key;
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::entry::Notice;
+use crate::ui::export::ExportButton;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Panel, TitleBar};
 use crate::ui::profile::{DeleteQuestion, DeleteStep, ProfileState};
@@ -264,10 +265,7 @@ pub fn BanScreen(
             <div class="sanc-acts">
                 <Button label=label("sanction-guest") icon=Icon::Person kind=ButtonKind::Main
                     busy=waiting on_press=on_guest />
-                <a class="ui-btn" href=export_url(&api_base(SERVER_URL)) download="">
-                    <Glyph icon=Icon::Download />
-                    <span>{move || t(lang.get(), "account-export")}</span>
-                </a>
+                <ExportButton lang=lang />
                 <div class="sanc-project">
                     {project_button(
                         ProjectsAction::Hide,

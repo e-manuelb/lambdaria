@@ -142,8 +142,8 @@
   gap: var(--s2);
   margin-top: var(--s3);
 }
-.sanc-acts a {
-  text-decoration: none;
+.sanc-acts > .exp {
+  display: grid;
 }
 
 /* A project button, with how it went under it. */

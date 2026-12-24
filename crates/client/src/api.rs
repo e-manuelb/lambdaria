@@ -266,10 +266,66 @@ pub fn claim_answer(status: u16, body: &str) -> Result<ClaimResult, ApiError> {
     }
 }
 
-/// Where "Download my data" points: the server answers with the JSON file
-/// as an attachment, so the browser saves it and the game stays open.
+/// Where "Download my data" gets its file. It is fetched, never opened: a
+/// refusal is told on the screen that asked, and the game stays.
 pub fn export_url(base: &str) -> String {
     format!("{base}/me/export")
+}
+
+/// The player's data, ready to be saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportFile {
+    pub name: String,
+    pub json: String,
+}
+
+/// Reads the answer of `GET /me/export`. The file has the name that
+/// `disposition` gives, the server's `Content-Disposition`. The browser
+/// hides that header from a page on another host than the server's; the file
+/// itself says which account it is about, which is what the name is made of.
+pub fn export_answer(
+    status: u16,
+    disposition: Option<&str>,
+    json: String,
+) -> Result<ExportFile, ApiError> {
+    // Book ch. 5 (structs): only the field we need is described;
+    // serde walks past the rest of the file without keeping it.
+    #[derive(Deserialize)]
+    struct Exported {
+        account: ExportedAccount,
+    }
+    #[derive(Deserialize)]
+    struct ExportedAccount {
+        id: i64,
+    }
+    if status != 200 {
+        return Err(ApiError::Status(status));
+    }
+    // Something on the way may answer 200 with a page of its own: that is
+    // not the player's data, and is not saved as if it were.
+    let file: Exported = serde_json::from_str(&json).map_err(|_| ApiError::BadBody)?;
+    let name = disposition
+        .and_then(file_name)
+        .unwrap_or_else(|| format!("lambdaria-export-{}.json", file.account.id));
+    Ok(ExportFile { name, json })
+}
+
+/// The file name in `attachment; filename="..."`.
+fn file_name(disposition: &str) -> Option<String> {
+    let (_, rest) = disposition.split_once("filename=\"")?;
+    let (name, _) = rest.split_once('"')?;
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The Fluent key for an export that did not come.
+pub fn export_error_key(error: ApiError) -> &'static str {
+    match error {
+        ApiError::Network => "account-export-offline",
+        ApiError::Status(401) => "account-export-signed-out",
+        ApiError::Status(403) => "account-export-refused",
+        ApiError::Status(503) => "account-export-busy",
+        ApiError::Status(_) | ApiError::BadBody => "account-export-failed",
+    }
 }
 
 /// Where a player's build-mode profile is, its incidents named in `lang`.
@@ -455,9 +511,9 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 
 pub use browser::{
     appoint_moderator, build_post, build_project, claim_progress, decide_report, delete_account,
-    get_blocks, get_build, get_build_profile, get_held, get_history, get_me, get_moderators,
-    get_public, get_report, get_reports, hold_report, lift_sanction, offer_incident, remove_block,
-    remove_moderator, save_profile, sign_out,
+    get_blocks, get_build, get_build_profile, get_export, get_held, get_history, get_me,
+    get_moderators, get_public, get_report, get_reports, hold_report, lift_sanction,
+    offer_incident, remove_block, remove_moderator, save_profile, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -474,10 +530,11 @@ mod browser {
 
     use super::{
         ApiError, AppointRequest, Appointment, BuildProfile, BuildRefusal, BuildScreen,
-        ClaimResult, DELETE_BODY, Decision, HeldSummary, HiddenRow, HistoryEntry, IncidentOffer,
-        Lang, Me, MeAnswer, ModeratorView, OfferFailure, ProfileRefusal, ProjectView, ReportDetail,
-        ReportSummary, blocks_answer, build_answer, build_profile_answer, claim_answer, done,
-        me_answer, offer_answer, profile_refusal, project_answer,
+        ClaimResult, DELETE_BODY, Decision, ExportFile, HeldSummary, HiddenRow, HistoryEntry,
+        IncidentOffer, Lang, Me, MeAnswer, ModeratorView, OfferFailure, ProfileRefusal,
+        ProjectView, ReportDetail, ReportSummary, blocks_answer, build_answer,
+        build_profile_answer, claim_answer, done, export_answer, export_url, me_answer,
+        offer_answer, profile_refusal, project_answer,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -711,8 +768,22 @@ mod browser {
         send(method, url, json, RequestCredentials::Include, None).await
     }
 
+    /// How long the export may take: the server gathers a whole account.
+    const EXPORT_LIMIT: Duration = Duration::from_secs(60);
+
+    /// `GET {base}/me/export`: the player's data as a file.
+    pub async fn get_export(base: &str) -> Result<ExportFile, ApiError> {
+        let url = export_url(base);
+        let credentials = RequestCredentials::Include;
+        // Kept until the end of the function: reading the body counts too.
+        let (response, _limit) = open("GET", &url, None, credentials, Some(EXPORT_LIMIT)).await?;
+        let name = response.headers().get("Content-Disposition").ok().flatten();
+        let body = text_of(&response).await?;
+        export_answer(response.status(), name.as_deref(), body)
+    }
+
     /// Aborts a request when its time is up, unless dropped before.
-    // Book ch. 15 (`Drop`): whichever way `send` returns, also through a
+    // Book ch. 15 (`Drop`): whichever way its owner returns, also through a
     // `?`, the timer goes with it.
     struct Limit(Option<TimeoutHandle>);
 
@@ -739,14 +810,34 @@ mod browser {
         credentials: RequestCredentials,
         limit: Option<Duration>,
     ) -> Result<(u16, String), ApiError> {
+        // Kept until the end of the function: reading the body counts too.
+        let (response, _limit) = open(method, url, json, credentials, limit).await?;
+        Ok((response.status(), text_of(&response).await?))
+    }
+
+    /// The whole body of an answer.
+    async fn text_of(response: &Response) -> Result<String, ApiError> {
+        let text = response.text().map_err(|_| ApiError::Network)?;
+        let text = JsFuture::from(text).await.map_err(|_| ApiError::Network)?;
+        Ok(text.as_string().unwrap_or_default())
+    }
+
+    /// Sends one request and waits for the start of its answer. The time
+    /// goes on running for as long as the caller keeps the [`Limit`].
+    async fn open(
+        method: &str,
+        url: &str,
+        json: Option<&str>,
+        credentials: RequestCredentials,
+        limit: Option<Duration>,
+    ) -> Result<(Response, Option<Limit>), ApiError> {
         let init = RequestInit::new();
         init.set_method(method);
         init.set_credentials(credentials);
         if let Some(json) = json {
             init.set_body(&JsValue::from_str(json));
         }
-        // Kept until the end of the function: reading the body counts too.
-        let _limit = match limit {
+        let limit = match limit {
             Some(after) => {
                 let controller = AbortController::new().map_err(|_| ApiError::Network)?;
                 init.set_signal(Some(&controller.signal()));
@@ -770,9 +861,7 @@ mod browser {
             .await
             .map_err(|_| ApiError::Network)?;
         let response: Response = response.dyn_into().map_err(|_| ApiError::Network)?;
-        let text = response.text().map_err(|_| ApiError::Network)?;
-        let text = JsFuture::from(text).await.map_err(|_| ApiError::Network)?;
-        Ok((response.status(), text.as_string().unwrap_or_default()))
+        Ok((response, limit))
     }
 }
 
@@ -944,6 +1033,40 @@ mod tests {
             assert_eq!(profile_refusal(status, &body).key(), key, "{status} {body}");
         }
         assert_eq!(ProfileRefusal::Network.key(), "profile-error-network");
+    }
+
+    #[test]
+    fn the_export_keeps_the_name_the_server_gives() {
+        let json = r#"{"exported_at":"x","account":{"id":7,"lang":"pt"},"messages":[]}"#;
+        let name = |disposition: Option<&str>| {
+            let file = export_answer(200, disposition, json.to_string()).unwrap();
+            assert_eq!(file.json, json, "the file is saved as it came");
+            file.name
+        };
+        let given = r#"attachment; filename="other-9.json""#;
+        assert_eq!(name(Some(given)), "other-9.json");
+        // The browser hides the header, or it is of another shape.
+        for hidden in [None, Some("attachment"), Some(r#"a; filename="" "#)] {
+            assert_eq!(name(hidden), "lambdaria-export-7.json", "{hidden:?}");
+        }
+    }
+
+    #[test]
+    fn each_refused_export_has_its_text() {
+        let refused = |status, body: &str| {
+            export_error_key(export_answer(status, None, body.to_string()).unwrap_err())
+        };
+        assert_eq!(refused(401, ""), "account-export-signed-out");
+        assert_eq!(refused(403, ""), "account-export-refused");
+        assert_eq!(refused(500, ""), "account-export-failed");
+        assert_eq!(refused(503, ""), "account-export-busy");
+        assert_eq!(
+            export_error_key(ApiError::Network),
+            "account-export-offline"
+        );
+        // A page that is not the file is never saved.
+        assert_eq!(refused(200, "<html>"), "account-export-failed");
+        assert_eq!(refused(200, "{}"), "account-export-failed");
     }
 
     #[test]
