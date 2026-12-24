@@ -37,6 +37,11 @@ track = "go"
 name = "sessao_replicas.go"
 command = "go run sessao_replicas.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "sessao-replicas.ts"
+command = "node sessao-replicas.ts"
+
 [[chapters.files]]
 name = "incidente-refresh.log"
 role = "incident"
@@ -67,6 +72,11 @@ track = "go"
 name = "quorum_replicas.go"
 command = "go run quorum_replicas.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "quorum-replicas.ts"
+command = "node quorum-replicas.ts"
+
 [[chapters.files]]
 name = "RelogioVetorial.java"
 role = "example"
@@ -82,6 +92,11 @@ command = "python3 relogio_vetorial.py"
 track = "go"
 name = "relogio_vetorial.go"
 command = "go run relogio_vetorial.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "relogio-vetorial.ts"
+command = "node relogio-vetorial.ts"
 
 [[chapters]]
 index = 3
@@ -106,6 +121,11 @@ command = "python3 votacao.py"
 track = "go"
 name = "votacao.go"
 command = "go run votacao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "votacao.ts"
+command = "node votacao.ts"
 
 [[chapters.files]]
 name = "incidente-zona.log"
@@ -148,6 +168,11 @@ command = "python3 token_de_cerca.py"
 track = "go"
 name = "token_de_cerca.go"
 command = "go run token_de_cerca.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "token-de-cerca.ts"
+command = "node token-de-cerca.ts"
 
 [[chapters]]
 index = 5
