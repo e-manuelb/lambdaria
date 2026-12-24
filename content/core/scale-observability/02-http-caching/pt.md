@@ -884,7 +884,7 @@ await buscar(primeira);
 # ETag no Ktor sem enganar ninguém {track=kotlin}
 
 - A ETag barata vem da coluna de versão da linha: compare o If-None-Match antes da carga cara e responda 304.
-- A ETag precisa mudar sempre que a resposta muda, e sair igual em todo processo: um hashCode de identidade não serve.
+- A ETag precisa mudar sempre que a resposta muda, e sair igual em todo processo: um hashCode de identidade não serve. Uma data class só põe no hash as propriedades do construtor.
 - Aqui a comparação é escrita à mão no handler. Um hash do corpo já pronto pouparia só banda.
 - O 304 leva a ETag e o Cache-Control da rota, sem corpo.
 

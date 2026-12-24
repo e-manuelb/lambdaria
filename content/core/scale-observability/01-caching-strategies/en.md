@@ -611,7 +611,7 @@ single-flight: database trips = 1
 ```
 
 ```notes
-17 = "Across threads, getOrPut (a Kotlin extension) may repeat the block; computeIfAbsent belongs to ConcurrentHashMap; getOrElse only reads."
+17 = "One thread here (runBlocking). With several, this map is not enough."
 28 = "1,000 req/s × 100 ms = 100 trips with no protection."
 ```
 
@@ -1001,7 +1001,7 @@ title = "Zero hits: what to check"
 items = [
   "Who calls: from outside, through the wrapper, or from inside, via `this`.",
   "Whether the wrapper overrides the called member or only forwards it.",
-  "The key: are two with the same content equal to the map?",
+  "The key: what the map compares.",
   "A `null` result: what the cache does with it.",
   "TTL and eviction: `mutableMapOf` does neither on its own.",
 ]

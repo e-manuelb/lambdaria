@@ -611,7 +611,7 @@ single-flight: idas ao banco = 1
 ```
 
 ```notes
-17 = "Entre threads, getOrPut (extensão do Kotlin) pode repetir o bloco; computeIfAbsent é do ConcurrentHashMap; getOrElse só lê."
+17 = "Aqui há uma thread só (runBlocking). Com várias, este mapa não basta."
 28 = "1.000 req/s × 100 ms = 100 idas sem proteção."
 ```
 
@@ -1001,7 +1001,7 @@ title = "Zero acertos: o que conferir"
 items = [
   "Quem chama: de fora, pelo wrapper, ou de dentro, via `this`.",
   "O membro chamado está sobrescrito no wrapper, ou só repassado.",
-  "A chave: duas com o mesmo conteúdo são iguais para o mapa?",
+  "A chave: o que o mapa compara.",
   "Resultado `null`: o que o cache faz com ele.",
   "TTL e remoção: o `mutableMapOf` não faz nenhum dos dois sozinho.",
 ]

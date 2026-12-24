@@ -884,7 +884,7 @@ await get(first);
 # ETag in Ktor without fooling anyone {track=kotlin}
 
 - The cheap ETag comes from the row's version column: compare If-None-Match before the expensive load and answer 304.
-- The ETag has to change whenever the response changes, and come out the same in every process: an identity hashCode will not do.
+- The ETag has to change whenever the response changes, and come out the same in every process: an identity hashCode will not do. A data class hashes only its constructor properties.
 - Here the comparison is handwritten in the handler. A hash of the finished body would save bandwidth only.
 - The 304 carries the route's ETag and Cache-Control, with no body.
 
