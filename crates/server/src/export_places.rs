@@ -14,7 +14,7 @@ use crate::privacy::PrivacyError;
 pub(crate) const EXPORTS_AT_ONCE: usize = 2;
 
 /// The places for the exports that run now: [`EXPORTS_AT_ONCE`] in all, and
-/// one for each account, so that nobody can take all of them alone.
+/// one for each account, so that no account can take all of them alone.
 // Book ch. 16 (shared state): a `Semaphore` is a counter that many requests
 // may take from at the same time, and the `Mutex` lets one at a time change
 // the set. A clone copies the two `Arc`s, so every clone has the same places.

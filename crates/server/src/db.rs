@@ -223,7 +223,8 @@ pub async fn status(pool: Option<&PgPool>) -> DbStatus {
 /// a slow machine one may give up before that, and only then they try again.
 pub(crate) fn out_of_time(error: &sqlx::Error) -> bool {
     match error {
-        // PostgreSQL's code for a statement it ended. A deadlock, which it
+        // PostgreSQL's code for a statement it ended, also when an operator
+        // cancels one by hand, which nothing here does. A deadlock, which it
         // finds after 1 second, has another one.
         sqlx::Error::Database(error) => error.code().as_deref() == Some("57014"),
         sqlx::Error::Io(error) => error.kind() == std::io::ErrorKind::TimedOut,
