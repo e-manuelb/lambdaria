@@ -1,19 +1,24 @@
-//! The moderation panel (M9 Task 11), as in the approved reference
+//! The moderation panel (M9 Tasks 11 and 12), as in the approved reference
 //! `briefs/m9-moderation` (`d-queue`, `d-mod-report`, `d-decide-ban`,
 //! `d-confirm-ban`): the queue of open reports, one report, the decision and
-//! its confirmation. The rules are in `moderation.rs`, `styles/moderation.css`
+//! its confirmation; the history; and, for an owner, the moderators. The
+//! rules are in `moderation.rs`, `styles/moderation.css`
 //! places it.
 //!
-//! Only the queue exists yet, so there is no row of tabs: one tab alone says
-//! nothing. Task 12 brings the others: the row (`parts::Tabs`) goes under the
-//! title of [`queue`] and [`report`], and each tab gets a module here.
-// Book ch. 7 (modules): one file for each window, and this one for what they
-// share. `queue`, `report` and `decide` are private: the page only needs
-// `Moderation` and `ModState`.
+//! The queue, the history and the moderators are the tabs of one window
+//! ([`Lists`]). A report has no tabs: "Back to the queue" leaves it, so no
+//! tab can take a written decision away.
+// Book ch. 7 (modules): one file for each tab and window, `list` and `sure`
+// for what several of them draw, and this one for what all share. They are
+// private: the page only needs `Moderation` and `ModState`.
 
 mod decide;
+mod history;
+mod list;
 mod queue;
 mod report;
+mod sure;
+mod team;
 
 use std::time::Duration;
 
@@ -27,24 +32,31 @@ use web_sys::HtmlElement;
 
 use crate::api::{self, api_base};
 use crate::i18n::{Lang, t};
-use crate::moderation::{Desk, Form, ModError, POLL_MS, Page, Step};
+use crate::moderation::{Ask, Desk, Form, ModError, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
 use crate::ui::icon::{Glyph, Icon};
-use crate::ui::parts::{Button, Panel, TitleBar};
+use crate::ui::parts::{Button, Panel, Tabs, TitleBar};
 use crate::ui::report::keep_in_view;
 use crate::ui::sanction::keep_keys;
 use crate::ui::toast::{Toast, Toasts};
 
-use decide::{Confirm, Decide, MESSAGE_ID};
+use decide::{Confirm, Decide};
+use history::{HistoryView, Lift};
 use queue::QueueView;
 use report::ReportView;
+use team::{Appoint, Remove, TeamView};
 
 /// The id of each window's title.
 const TITLE_ID: &str = "mod-title";
 
-/// The id of the line that says how the last thing went. The window is
-/// described by it, so it is read as the window takes the focus.
+/// The id of what a window has to say first: how the last thing went, or
+/// what is about to be confirmed. The window is described by it, so it is read
+/// as the window takes the focus.
 const NEWS_ID: &str = "mod-news";
+
+/// The fields that must stay in sight over the on-screen keyboard: the
+/// message (`decide::MESSAGE_ID`) and the login (`team::LOGIN_FIELD`).
+const FIELDS: &str = "#mod-message-field, .mod-login input";
 
 /// The panel's state. It belongs to the page: an answer may come after the
 /// panel is closed.
@@ -79,9 +91,9 @@ impl ModState {
         let (made, notice) = self
             .desk
             .try_update(|desk| (change(desk), desk.take_notice()))?;
-        if let Some(key) = notice {
+        if let Some(outcome) = notice {
             self.toasts
-                .update(|toasts| toasts.show(Toast::Moderation(key)));
+                .update(|toasts| toasts.show(Toast::Moderation(outcome)));
         }
         if self.desk.with_untracked(Desk::is_over) {
             self.role.set(None);
@@ -89,21 +101,39 @@ impl ModState {
         Some(made)
     }
 
-    /// Changes the desk and asks for the page of the queue it wants, if any.
-    fn ask(self, change: impl FnOnce(&mut Desk) -> Option<Page>) {
+    /// Changes the desk and asks for the page of a list it wants, if any.
+    // Book ch. 10 (trait bounds): each list has pages of its own type, and
+    // each of them turns into an `Ask`.
+    fn ask<P: Into<Ask>>(self, change: impl FnOnce(&mut Desk) -> Option<P>) {
         if let Some(page) = self.change(change).flatten() {
-            self.fetch(page);
+            self.fetch(page.into());
         }
     }
 
-    /// Asks the server for `page`, and then for each page the answer calls
+    /// Asks the server for a page, and then for each page the answer calls
     /// for.
-    fn fetch(self, page: Page) {
+    fn fetch(self, ask: Ask) {
         spawn_local(async move {
-            let mut next = Some(page);
-            while let Some(page) = next {
-                let answer = api::get_reports(&api_base(SERVER_URL), page).await;
-                next = self.change(|desk| desk.page_came(page.n, answer)).flatten();
+            let base = api_base(SERVER_URL);
+            let mut next = Some(ask);
+            while let Some(ask) = next {
+                next = match ask {
+                    Ask::Queue(page) => {
+                        let answer = api::get_reports(&base, page).await;
+                        let more = self.change(|desk| desk.page_came(page.n, answer));
+                        more.flatten().map(Ask::Queue)
+                    }
+                    Ask::History(page) => {
+                        let answer = api::get_history(&base, page).await;
+                        let more = self.change(|desk| desk.history_came(page.n, answer));
+                        more.flatten().map(Ask::History)
+                    }
+                    Ask::Team(page) => {
+                        let answer = api::get_moderators(&base, page).await;
+                        let more = self.change(|desk| desk.team_came(page.n, answer));
+                        more.flatten().map(Ask::Team)
+                    }
+                };
             }
         });
     }
@@ -146,6 +176,42 @@ impl ModState {
         });
     }
 
+    /// Lifts the sanction on the screen, unless that is already on its way.
+    fn lift(self) {
+        let Some(send) = self.change(Desk::lift).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = api::lift_sanction(&api_base(SERVER_URL), send.id).await;
+            self.ask(|desk| desk.lifted(send.n, answer));
+        });
+    }
+
+    /// Looks a login up or appoints its player: `make` is [`Desk::find`] or
+    /// [`Desk::add`].
+    fn appoint(self, make: fn(&mut Desk) -> Option<SendAppoint>) {
+        let Some(send) = self.change(make).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let base = api_base(SERVER_URL);
+            let answer = api::appoint_moderator(&base, &send.request).await;
+            self.ask(|desk| desk.appointed(send.n, answer));
+        });
+    }
+
+    /// Removes the moderator on the screen, unless that is already on its
+    /// way.
+    fn remove(self) {
+        let Some(send) = self.change(Desk::remove).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = api::remove_moderator(&api_base(SERVER_URL), &send.handle).await;
+            self.ask(|desk| desk.removed(send.n, answer));
+        });
+    }
+
     /// One step back: "Cancel" and "Back to the queue".
     fn back(self) {
         self.change(Desk::back);
@@ -181,7 +247,8 @@ pub fn Moderation(
     };
     let dismiss = Callback::new(move |()| leave(Desk::dismiss));
     // Another moderator may decide meanwhile. A tab in the background does
-    // not ask: `poll` looks at `hidden`.
+    // not ask, and neither does a tab of the panel that is not the queue:
+    // `poll` looks at both.
     let every = Duration::from_millis(u64::from(POLL_MS));
     let timer = set_interval_with_handle(
         move || state.ask(|desk| desk.poll(document().hidden())),
@@ -195,13 +262,39 @@ pub fn Moderation(
             timer.clear();
         }
     });
-    // A memo, so only a new step draws a new window, not each key.
-    let step = Memo::new(move |_| desk.with(Desk::step));
+    // A memo, so only a new step draws a new window, not each key. The tabs
+    // share one window: a new one would take the focus from the row of tabs.
+    let step = Memo::new(move |_| {
+        let step = desk.with(Desk::step);
+        if step.tab().is_some() {
+            Step::Queue
+        } else {
+            step
+        }
+    });
     let window = move || match step.get() {
         Step::Closed => ().into_any(),
-        Step::Queue => view! {
+        Step::Queue | Step::History | Step::Team => view! {
             <Window state=state class="report-box mod-wide" labelled=TITLE_ID>
-                <QueueView lang=lang state=state island_name=island_name on_close=dismiss />
+                <Lists lang=lang state=state island_name=island_name on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Lift => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <Lift lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Appoint => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <Appoint lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Remove => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <Remove lang=lang state=state on_close=dismiss />
             </Window>
         }
         .into_any(),
@@ -230,10 +323,68 @@ pub fn Moderation(
         }
         .into_any(),
     };
-    let area = keep_in_view(MESSAGE_ID);
+    let area = keep_in_view(FIELDS);
     view! {
         <div class="report-veil" on:click=move |_| leave(Desk::tap_outside)></div>
         <div class="report" style=move || area.get()>{window}</div>
+    }
+}
+
+/// The queue, the history and, for an owner, the moderators: one tab each.
+#[component]
+fn Lists(
+    lang: RwSignal<Lang>,
+    state: ModState,
+    island_name: Callback<IslandRef, Option<String>>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let desk = state.desk;
+    let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
+    let role = state.role.get_untracked();
+    let offered: Vec<_> = tabs(role)
+        .iter()
+        .map(|&tab| (tab, label(tab.key())))
+        .collect();
+    // The last tab stays while the window goes: the step that follows has
+    // none.
+    let open = Memo::new(move |before: Option<&Tab>| {
+        let now = desk.with(|desk| desk.step().tab());
+        now.or(before.copied()).unwrap_or(Tab::Queue)
+    });
+    let list = move || match open.get() {
+        Tab::Queue => {
+            view! { <QueueView lang=lang state=state island_name=island_name /> }.into_any()
+        }
+        Tab::History => view! { <HistoryView lang=lang state=state /> }.into_any(),
+        Tab::Team => view! { <TeamView lang=lang state=state /> }.into_any(),
+    };
+    view! {
+        <TitleBar title=label("mod-title") icon=Icon::Shield id=TITLE_ID
+            close_label=label("dialog-close") on_close=on_close />
+        <Tabs label=label("mod-title") tabs=offered open=open
+            on_open=Callback::new(move |tab| state.ask(|desk| desk.open_tab(tab, role)))>
+            {list}
+        </Tabs>
+    }
+}
+
+/// What takes the focus as the window of `desk` opens, to go on from where
+/// the player was: the row that was opened, or the login that was refused. A
+/// selector, or `None` for the window itself.
+fn focus_at(desk: &Desk) -> Option<String> {
+    match desk.step() {
+        Step::Queue => desk.at().map(|id| format!("#{}", queue::open_id(id))),
+        Step::History => desk
+            .lifting()
+            .map(|entry| format!("#{}", history::lift_id(entry.id))),
+        Step::Team => match desk.team.leaving() {
+            Some(row) => Some(format!("#{}", team::remove_id(&row.handle))),
+            // The login is still to be appointed, or was refused: its error
+            // is read with the field.
+            None if !desk.team.login().is_empty() => Some(team::LOGIN_FIELD.to_string()),
+            None => None,
+        },
+        _ => None,
     }
 }
 
@@ -251,17 +402,14 @@ fn Window(
     let dialog = NodeRef::<html::Div>::new();
     let desk = state.desk;
     dialog.on_load(move |el| {
-        // Back from a report, the focus goes to where it left the queue. A
-        // report just decided has no row there, and the dialog takes it.
-        let row = desk.with_untracked(|desk| {
-            let at = desk.at().filter(|_| desk.step() == Step::Queue)?;
-            Some(queue::open_id(at))
-        });
-        let button = row
-            .and_then(|id| document().get_element_by_id(&id))
+        // A row that is gone (its report was decided) leaves the focus to the
+        // dialog.
+        let back_at = desk
+            .with_untracked(focus_at)
+            .and_then(|selector| document().query_selector(&selector).ok().flatten())
             .and_then(|found| found.dyn_into::<HtmlElement>().ok());
-        let _ = match button {
-            Some(button) => button.focus(),
+        let _ = match back_at {
+            Some(found) => found.focus(),
             None => el.focus(),
         };
     });
@@ -316,7 +464,10 @@ fn Ended(lang: RwSignal<Lang>, why: ModError, on_close: Callback<()>) -> impl In
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::moderation::{ContextLineView, ReportDetail};
+    use lambdaria_shared::moderation::{
+        Appointment, ContextLineView, HistoryEntry, ModAction, ModeratorView, ReportCategory,
+        ReportDetail, SanctionKind, SanctionView,
+    };
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
@@ -431,6 +582,177 @@ mod tests {
         assert!(!html().contains("<textarea"));
     }
 
+    /// The panel of an account with `role`, on `tab`, with its list as
+    /// `came` answers it.
+    fn on_tab(role: Role, tab: Tab, came: impl FnOnce(&mut Desk, Ask)) -> ModState {
+        let state = ModState::new(RwSignal::new(Toasts::default()));
+        state.role.set(Some(role));
+        state.change(|desk| {
+            desk.open();
+            let ask = desk.open_tab(tab, Some(role)).expect("the tab opens");
+            came(desk, ask);
+        });
+        state
+    }
+
+    /// Lia banned Ana until second 1000.
+    fn banned() -> HistoryEntry {
+        HistoryEntry {
+            id: 5,
+            at: 0,
+            action: ModAction::Sanctioned,
+            actor: Some("Lia".to_string()),
+            target: Some("Ana".to_string()),
+            report_id: None,
+            sanction: Some(SanctionView {
+                id: 50,
+                kind: SanctionKind::Ban,
+                rule: ReportCategory::Harassment,
+                starts_at: 0,
+                ends_at: 1000,
+                lifted_at: None,
+            }),
+        }
+    }
+
+    /// A history with only that ban.
+    fn on_history(role: Role) -> ModState {
+        on_tab(role, Tab::History, |desk, ask| {
+            let Ask::History(page) = ask else {
+                panic!("the history is asked for");
+            };
+            desk.history_came(page.n, Ok(vec![banned()]));
+        })
+    }
+
+    /// An owner's team, with Lia in it.
+    fn on_team() -> ModState {
+        on_tab(Role::Owner, Tab::Team, |desk, ask| {
+            let Ask::Team(page) = ask else {
+                panic!("the team is asked for");
+            };
+            let lia = ModeratorView {
+                handle: "a1".to_string(),
+                name: "Lia".to_string(),
+                appointed_at: 0,
+            };
+            desk.team_came(page.n, Ok(vec![lia]));
+        })
+    }
+
+    fn close() -> Callback<()> {
+        Callback::new(|()| ())
+    }
+
+    fn lists_html(lang: Lang, state: ModState) -> String {
+        let (lang, island_name) = (RwSignal::new(lang), Callback::new(|_: IslandRef| None));
+        view! { <Lists lang=lang state=state island_name=island_name on_close=close() /> }.to_html()
+    }
+
+    /// The owner has a tab more, and a list that is not here yet does not
+    /// pass for an empty one.
+    #[test]
+    fn the_tabs_follow_the_role() {
+        let owner = Owner::new();
+        owner.set();
+        for (role, count) in [(Role::Owner, 3), (Role::Moderator, 2)] {
+            for (lang, team) in [(Lang::Pt, "Moderadores"), (Lang::En, "Moderators")] {
+                let html = lists_html(lang, on_tab(role, Tab::History, |_, _| ()));
+                assert_eq!(html.matches("role=\"tab\"").count(), count, "{html}");
+                assert_eq!(html.contains(team), role == Role::Owner, "{html}");
+                let empty = t(lang, "mod-history-empty");
+                assert!(!html.contains(&empty), "{html}");
+            }
+        }
+    }
+
+    #[test]
+    fn lift_is_drawn_only_on_an_active_sanction() {
+        let owner = Owner::new();
+        owner.set();
+        for role in [Role::Owner, Role::Moderator] {
+            let state = on_history(role);
+            let html = |now| {
+                let lang = RwSignal::new(Lang::En);
+                let clock = clock_from((2026, 12, 20));
+                history::row(lang, state, banned(), role, now, clock).to_html()
+            };
+            let active = html(999);
+            // Its name also says whose sanction.
+            assert!(active.contains("Lift · Ana"), "{active}");
+            let who = if role == Role::Owner { "Lia" } else { "You" };
+            assert!(active.contains(who), "{active}");
+            let over = html(1000);
+            assert!(over.contains("banned Ana"), "{over}");
+            assert!(!over.contains("Lift"), "{over}");
+        }
+    }
+
+    /// Each confirmation says whom it is about, and none shows the login.
+    #[test]
+    fn confirmations_name_the_player() {
+        let owner = Owner::new();
+        owner.set();
+        let lang = RwSignal::new(Lang::En);
+        let state = on_team();
+        state.change(|desk| {
+            desk.type_login("bia-on-github".to_string());
+            let sent = desk.find().expect("a login to look up");
+            let found = Appointment {
+                name: "Bia".to_string(),
+                stored: false,
+            };
+            desk.appointed(sent.n, Ok(found));
+        });
+        let html = view! { <Appoint lang=lang state=state on_close=close() /> }.to_html();
+        assert!(html.contains("Add Bia?"), "{html}");
+        assert!(!html.contains("bia-on-github"), "{html}");
+
+        let state = on_team();
+        state.change(|desk| desk.ask_removal("a1"));
+        let html = view! { <Remove lang=lang state=state on_close=close() /> }.to_html();
+        assert!(html.contains("Remove Lia?"), "{html}");
+    }
+
+    /// After a window of the panel, the focus goes back to where it came
+    /// from.
+    #[test]
+    fn the_focus_goes_back_to_its_row() {
+        let owner = Owner::new();
+        owner.set();
+        let at = |state: ModState| state.desk.with_untracked(focus_at);
+        let state = on_history(Role::Owner);
+        assert_eq!(at(state), None);
+        state.change(|desk| desk.ask_lift(5, 0));
+        state.back();
+        assert_eq!(at(state).as_deref(), Some("#mod-lift-5"));
+        let state = on_team();
+        assert_eq!(at(state), None);
+        state.change(|desk| desk.ask_removal("a1"));
+        state.back();
+        assert_eq!(at(state).as_deref(), Some("#mod-remove-a1"));
+        // A login that was refused is the last thing done.
+        state.change(|desk| {
+            desk.type_login("nobody".to_string());
+            let sent = desk.find().expect("a login to look up");
+            desk.appointed(sent.n, Err(ModError::UnknownLogin));
+        });
+        assert_eq!(at(state).as_deref(), Some(team::LOGIN_FIELD));
+    }
+
+    /// Why a login was refused is under its field.
+    #[test]
+    fn a_refused_login_says_why() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_tab(Role::Owner, Tab::Team, |desk, _| {
+            desk.find();
+        });
+        let html = lists_html(Lang::En, state);
+        assert!(html.contains("Type the GitHub username."), "{html}");
+        assert!(html.contains("aria-invalid=\"true\""), "{html}");
+    }
+
     /// How a decision went is a notice of the page, shown once.
     #[test]
     fn a_decided_report_shows_a_notice() {
@@ -446,7 +768,10 @@ mod tests {
             let sent = desk.confirm().expect("a decision to send");
             desk.decided(sent.n, Err(ModError::AlreadyDecided));
         });
-        assert_eq!(shown(), Some(Toast::Moderation("mod-already-decided")));
+        assert_eq!(
+            shown(),
+            Some(Toast::Moderation("mod-already-decided".into()))
+        );
         state.toasts.update(Toasts::hide);
         state.change(Desk::refresh);
         assert_eq!(shown(), None);

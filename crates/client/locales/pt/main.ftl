@@ -872,6 +872,77 @@ mod-error-busy = O servidor está ocupado. Tente daqui a pouco.
 mod-error-refused = O servidor não aceitou o pedido. Recarregue a página.
 mod-error-broken = O servidor falhou.
 
+# The history and the team (M9 Task 12).
+# The tabs.
+mod-tab-queue = Fila
+mod-tab-history = Histórico
+mod-tab-team = Moderadores
+# The history: a line is who did it, then one of the `mod-kind-` texts.
+mod-history-intro = Você vê tudo o que a moderação fez.
+mod-history-own = Você vê o que você fez.
+mod-history-empty = Nada no histórico ainda.
+mod-history-failed = Não deu para carregar o histórico.
+mod-history-stale = Não deu para atualizar. O histórico pode estar desatualizado.
+mod-you = Você
+mod-kind-viewed = abriu uma denúncia sobre { $name }
+mod-kind-dismissed = arquivou uma denúncia sobre { $name }
+mod-kind-name-reset = trocou o nome de { $name }
+mod-kind-muted = pausou a conversa de { $name }
+mod-kind-banned = baniu { $name }
+# A sanction the server says nothing else about.
+mod-kind-sanctioned = puniu { $name }
+mod-kind-lifted = retirou a punição de { $name }
+mod-kind-added = adicionou { $name } à moderação
+mod-kind-removed = tirou { $name } da moderação
+mod-kind-appeal-kept = manteve a decisão no recurso de { $name }
+mod-kind-appeal-lifted = retirou a punição no recurso de { $name }
+# An appeal whose end the entry does not tell.
+mod-kind-appeal = decidiu o recurso de { $name }
+mod-kind-held = guardou para as autoridades uma denúncia sobre { $name }
+mod-kind-released = liberou a denúncia guardada sobre { $name }
+mod-until = até { $end }
+# Lifting a sanction.
+mod-lift = Retirar
+mod-lift-title = Retirar a punição?
+mod-lift-lead = { $name } volta a ter acesso agora.
+mod-lift-mute = Conversa pausada até { $end }.
+mod-lift-ban = Banimento até { $end }.
+mod-lifted = Punição retirada.
+mod-lift-gone = Esta punição não existe mais. A conta pode ter sido excluída.
+mod-lift-own = Você não pode retirar uma punição sua.
+mod-error-not-yours = Esta punição não é sua. Só quem administra o jogo pode retirar.
+mod-error-not-active = Esta punição já terminou ou já foi retirada.
+# Read aloud while the button of a confirmation shows the blocks.
+mod-saving = Salvando…
+# A lift or a change of the team that got no clear answer.
+mod-unsure-offline = Sem conexão. A mudança pode ter sido registrada. Tente de novo para saber.
+mod-unsure-broken = O servidor falhou, e a mudança pode ter sido registrada. Tente de novo para saber.
+# The moderators, for the owner.
+mod-team-intro = Só adicione adultos que você conhece.
+mod-team-login = Usuário do GitHub
+mod-team-find = Procurar
+mod-team-empty = Ninguém na moderação ainda.
+mod-team-failed = Não deu para carregar a lista.
+mod-team-stale = Não deu para atualizar. A lista pode estar desatualizada.
+mod-team-needs-login = Escreva o usuário do GitHub.
+mod-team-unknown = Ninguém com esse usuário entrou no jogo.
+mod-team-ambiguous = Duas contas do jogo têm esse usuário. Não dá para saber qual é a certa.
+mod-team-unfinished = Essa pessoa ainda não terminou de criar a conta.
+mod-team-banned = Essa pessoa está banida e não pode moderar.
+mod-team-already = Essa pessoa já faz parte da moderação.
+mod-team-own = Esse usuário é o seu. Você já tem esse acesso.
+mod-team-owner = Essa pessoa administra o jogo e já tem esse acesso.
+mod-team-add-title = Adicionar { $name }?
+mod-team-add-lead = { $name } poderá ver denúncias, pausar conversas e banir por até 30 dias.
+mod-team-add = Adicionar
+mod-team-added = { $name } agora faz parte da moderação.
+mod-team-since = desde { $date }
+mod-team-remove = Remover
+mod-team-remove-title = Remover { $name }?
+mod-team-remove-lead = O acesso à moderação acaba na hora.
+mod-team-removed = { $name } não faz mais parte da moderação.
+mod-team-gone = Essa pessoa já não fazia parte da moderação.
+
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
 toast-reported-not-muted = Denúncia enviada, mas não deu para silenciar { $name }.

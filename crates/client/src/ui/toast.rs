@@ -7,6 +7,7 @@
 use leptos::prelude::*;
 
 use crate::i18n::{Lang, t, t_text};
+use crate::moderation::Outcome;
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Mark, Notice};
 
@@ -28,8 +29,8 @@ pub enum Toast {
     ReportFailed,
     /// The report was stored, but the mute that came with it was not.
     ReportedNotMuted(String),
-    /// How a moderator's decision went: the Fluent key of the text.
-    Moderation(&'static str),
+    /// How something went in the moderation panel.
+    Moderation(Outcome),
 }
 
 /// How long a notice stays, as in the reference.
@@ -50,7 +51,7 @@ impl Toast {
             Toast::Reported => "toast-reported",
             Toast::ReportFailed => "toast-report-failed",
             Toast::ReportedNotMuted(_) => "toast-reported-not-muted",
-            Toast::Moderation(key) => key,
+            Toast::Moderation(outcome) => outcome.key,
         }
     }
 
@@ -61,8 +62,10 @@ impl Toast {
             Toast::Blocked(_) => Icon::Block,
             Toast::Unblocked(_) | Toast::Reported => Icon::Check,
             Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
-            Toast::Moderation("mod-decided") => Icon::Check,
-            Toast::Moderation(_) => Icon::Info,
+            Toast::Moderation(outcome) => match outcome.key {
+                "mod-decided" | "mod-lifted" | "mod-team-added" | "mod-team-removed" => Icon::Check,
+                _ => Icon::Info,
+            },
         }
     }
 
@@ -84,7 +87,10 @@ impl Toast {
             | Toast::Unmuted(name)
             | Toast::Blocked(name)
             | Toast::Unblocked(name)
-            | Toast::ReportedNotMuted(name) => t_text(lang, self.key(), &[("name", name)]),
+            | Toast::ReportedNotMuted(name)
+            | Toast::Moderation(Outcome {
+                name: Some(name), ..
+            }) => t_text(lang, self.key(), &[("name", name)]),
             Toast::Reported | Toast::ReportFailed | Toast::Moderation(_) => t(lang, self.key()),
         }
     }
@@ -213,7 +219,7 @@ mod tests {
 
     #[test]
     fn a_moderation_notice_stays_long_enough_to_read() {
-        let decided = Toast::Moderation("mod-already-decided");
+        let decided = Toast::Moderation("mod-already-decided".into());
         assert_eq!(decided.stay_ms(TOAST_MS), 6_000);
         assert_eq!(decided.stay_ms(60_000), 60_000, "a debug view");
         assert_eq!(Toast::Reported.stay_ms(TOAST_MS), TOAST_MS);
@@ -221,6 +227,14 @@ mod tests {
             decided.text(Lang::En),
             "Someone else already decided this report. The queue was updated."
         );
+        assert_eq!(decided.icon(), Icon::Info);
+        // One about the team says the name.
+        let added = Toast::Moderation(Outcome {
+            key: "mod-team-added",
+            name: Some("Ana".to_string()),
+        });
+        assert_eq!(added.text(Lang::En), "Ana is now a moderator.");
+        assert_eq!(added.icon(), Icon::Check);
     }
 
     #[test]

@@ -66,6 +66,13 @@
 //!   or with `&role=moderator` as a moderator. In the plaza, also without a
 //!   server (`?map=plaza`). What is pressed goes to the real server, and so
 //!   does the refresh of each minute: take the picture before the first one.
+//!   The history (M9 Task 12): `history` (a full page), `history-loading`,
+//!   `history-empty`, `history-failed`, `history-stale` (a refresh that
+//!   failed), `lift` (its confirmation), `lift-failed` and `lifted`. The
+//!   moderators, only as an owner: `team`, `team-loading`, `team-empty`,
+//!   `team-failed`, `team-stale`, `team-unknown` (a login that names nobody),
+//!   `team-add` (the confirmation), `team-added`, `team-add-failed`,
+//!   `team-remove` and `team-remove-failed`.
 //! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
@@ -175,8 +182,9 @@ use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::moderation::{
-    ContextLineView, OwnSanction, ReportDetail, ReportPlace, ReportStatus, ReportSummary,
-    ReportedPlayer, Role, SanctionKind, SanctionLength, SanctionView,
+    Appointment, ContextLineView, HistoryEntry, ModAction, ModeratorView, OwnSanction,
+    ReportDetail, ReportPlace, ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind,
+    SanctionLength, SanctionView,
 };
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{
@@ -190,7 +198,7 @@ use lambdaria_shared::Lang;
 
 use crate::api::{HiddenKind, HiddenRow};
 use crate::masters::{IslandMaster, Marker};
-use crate::moderation::{Action, Desk, ModError};
+use crate::moderation::{Action, Ask, Desk, ModError, Tab};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -397,6 +405,14 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
     if matches!(word, "queue" | "empty" | "failed" | "ended") {
         return done(Some(desk));
     }
+    if word.starts_with("history") || word.starts_with("lift") {
+        history_demo(&mut desk, word, role, now)?;
+        return done(Some(desk));
+    }
+    if word.starts_with("team") {
+        team_demo(&mut desk, word, role, now)?;
+        return done(Some(desk));
+    }
 
     let mut report = made_up_report(now);
     if matches!(word, "gone" | "gone-form") {
@@ -443,6 +459,219 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         desk.page_came(page.n, Ok(rows));
     }
     done(Some(desk))
+}
+
+/// Takes `desk` to the state `word` of the history.
+// Book ch. 6 and 9 (`Option` and `?`): `None` for a word that is no state,
+// and each `?` stops at a step that was refused.
+fn history_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
+    let Ask::History(page) = desk.open_tab(Tab::History, Some(role))? else {
+        return None;
+    };
+    let rows = made_up_history(now, role);
+    let answer = match word {
+        "history-loading" => return Some(()),
+        "history-empty" => Ok(Vec::new()),
+        "history-failed" => Err(ModError::Offline),
+        _ => Ok(rows.clone()),
+    };
+    desk.history_came(page.n, answer);
+    match word {
+        "history" | "history-empty" | "history-failed" => return Some(()),
+        "history-stale" => {
+            let page = desk.refresh_history()?;
+            desk.history_came(page.n, Err(ModError::Offline));
+            return Some(());
+        }
+        "lift" | "lift-failed" | "lifted" => desk.ask_lift(DEMO_LIFT, now),
+        _ => return None,
+    }
+    if word == "lift" {
+        return Some(());
+    }
+    let sent = desk.lift()?;
+    if word == "lift-failed" {
+        let page = desk.lifted(sent.n, Err(ModError::Offline))?;
+        desk.history_came(page.n, Err(ModError::Offline));
+        return Some(());
+    }
+    let page = desk.lifted(sent.n, Ok(()))?;
+    let mut rows = rows;
+    for row in &mut rows {
+        if row.id == DEMO_LIFT
+            && let Some(sanction) = &mut row.sanction
+        {
+            sanction.lifted_at = Some(now);
+        }
+    }
+    desk.history_came(page.n, Ok(rows));
+    Some(())
+}
+
+/// The same for the moderators, which only an owner sees.
+fn team_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
+    let Ask::Team(page) = desk.open_tab(Tab::Team, Some(role))? else {
+        return None;
+    };
+    let mut rows = made_up_team(now);
+    let answer = match word {
+        "team-loading" => return Some(()),
+        "team-empty" => Ok(Vec::new()),
+        "team-failed" => Err(ModError::Offline),
+        _ => Ok(rows.clone()),
+    };
+    desk.team_came(page.n, answer);
+    match word {
+        "team" | "team-empty" | "team-failed" => return Some(()),
+        "team-stale" => {
+            let page = desk.refresh_team()?;
+            desk.team_came(page.n, Err(ModError::Offline));
+            return Some(());
+        }
+        "team-remove" | "team-remove-failed" => {
+            desk.ask_removal(&rows[0].handle);
+            if word == "team-remove-failed" {
+                let sent = desk.remove()?;
+                let page = desk.removed(sent.n, Err(ModError::Offline))?;
+                desk.team_came(page.n, Err(ModError::Offline));
+            }
+            return Some(());
+        }
+        "team-unknown" | "team-add" | "team-added" | "team-add-failed" => {}
+        _ => return None,
+    }
+    let name = "Maria".to_string();
+    desk.type_login("maria-dev".to_string());
+    let sent = desk.find()?;
+    if word == "team-unknown" {
+        desk.appointed(sent.n, Err(ModError::UnknownLogin));
+        return Some(());
+    }
+    let preview = Appointment {
+        name: name.clone(),
+        stored: false,
+    };
+    desk.appointed(sent.n, Ok(preview));
+    if word == "team-add" {
+        return Some(());
+    }
+    let sent = desk.add()?;
+    if word == "team-add-failed" {
+        let page = desk.appointed(sent.n, Err(ModError::Offline))?;
+        desk.team_came(page.n, Err(ModError::Offline));
+        return Some(());
+    }
+    rows.push(ModeratorView {
+        handle: "c3".to_string(),
+        name: name.clone(),
+        appointed_at: now,
+    });
+    let page = desk.appointed(sent.n, Ok(Appointment { name, stored: true }))?;
+    desk.team_came(page.n, Ok(rows));
+    Some(())
+}
+
+/// The entry `?moderation=lift` lifts.
+const DEMO_LIFT: i64 = 99;
+
+/// The history of `?moderation=history`: a full page for an owner, with every
+/// kind of entry; for a moderator, only what one can do.
+fn made_up_history(now: u64, role: Role) -> Vec<HistoryEntry> {
+    const HOUR: u64 = 60 * 60;
+    const DAY: u64 = 24 * HOUR;
+    let entry = |id: i64, ago: u64, action, target: Option<&str>| HistoryEntry {
+        id,
+        at: now - ago,
+        action,
+        // One moderator whose account is gone.
+        actor: (id % 7 != 0).then(|| if id % 2 == 0 { "Caio" } else { "Lia" }.to_string()),
+        target: target.map(str::to_string),
+        report_id: None,
+        sanction: None,
+    };
+    let given = |entry: HistoryEntry, kind, days: u64, lifted_at| HistoryEntry {
+        sanction: Some(SanctionView {
+            id: entry.id,
+            kind,
+            rule: ReportCategory::Harassment,
+            starts_at: entry.at,
+            ends_at: entry.at + days * DAY,
+            lifted_at,
+        }),
+        ..entry
+    };
+    let (ana, long) = (Some("Ana"), Some("WWWWWWWWWWWWWWWW"));
+    let mute = SanctionKind::ChatMute;
+    let mut rows = vec![
+        entry(100, HOUR, ModAction::Viewed, ana),
+        given(
+            entry(DEMO_LIFT, 2 * HOUR, ModAction::Sanctioned, ana),
+            SanctionKind::Ban,
+            7,
+            None,
+        ),
+        given(
+            entry(98, 3 * HOUR, ModAction::Sanctioned, long),
+            mute,
+            1,
+            None,
+        ),
+        entry(97, DAY, ModAction::Dismissed, None),
+        given(
+            entry(96, 2 * DAY, ModAction::Lifted, Some("Bia")),
+            mute,
+            7,
+            Some(now - 2 * DAY),
+        ),
+        given(
+            entry(95, 3 * DAY, ModAction::Sanctioned, Some("Bia")),
+            mute,
+            7,
+            Some(now - 2 * DAY),
+        ),
+        entry(94, 4 * DAY, ModAction::ModeratorAdded, Some("Caio")),
+        entry(93, 5 * DAY, ModAction::ModeratorRemoved, Some("Duda")),
+        given(
+            entry(92, 6 * DAY, ModAction::AppealDecided, Some("Gabi")),
+            SanctionKind::Ban,
+            30,
+            None,
+        ),
+        given(
+            entry(91, 7 * DAY, ModAction::AppealDecided, Some("Nina")),
+            SanctionKind::Ban,
+            30,
+            Some(now - 7 * DAY),
+        ),
+        entry(90, 8 * DAY, ModAction::NameReset, ana),
+        entry(89, 9 * DAY, ModAction::Held, ana),
+        entry(88, 9 * DAY, ModAction::Released, ana),
+    ];
+    if role == Role::Moderator {
+        rows.retain(|row| {
+            matches!(
+                row.action,
+                ModAction::Viewed
+                    | ModAction::Dismissed
+                    | ModAction::Sanctioned
+                    | ModAction::Lifted
+            )
+        });
+    }
+    let missing = 30 - rows.len() as i64;
+    rows.extend((0..missing).map(|n| entry(80 - n, 10 * DAY, ModAction::Viewed, Some("Rui"))));
+    rows
+}
+
+/// The moderators of `?moderation=team`.
+fn made_up_team(now: u64) -> Vec<ModeratorView> {
+    const DAY: u64 = 24 * 60 * 60;
+    let member = |handle: &str, name: &str, days: u64| ModeratorView {
+        handle: handle.to_string(),
+        name: name.to_string(),
+        appointed_at: now - days * DAY,
+    };
+    vec![member("a1", "Lia", 40), member("b2", "WWWWWWWWWWWWWWWW", 3)]
 }
 
 /// The queue of `?moderation=`: a full page, the child-safety report first.
@@ -2646,14 +2875,47 @@ mod tests {
             ("confirm", Step::Confirm),
             ("decided", Step::Queue),
             ("ended", Step::Ended(ModError::NoRole)),
+            ("history", Step::History),
+            ("history-loading", Step::History),
+            ("history-empty", Step::History),
+            ("history-failed", Step::History),
+            ("history-stale", Step::History),
+            ("lift", Step::Lift),
+            ("lift-failed", Step::Lift),
+            ("lifted", Step::History),
+            ("team", Step::Team),
+            ("team-loading", Step::Team),
+            ("team-empty", Step::Team),
+            ("team-failed", Step::Team),
+            ("team-stale", Step::Team),
+            ("team-unknown", Step::Team),
+            ("team-add", Step::Appoint),
+            ("team-added", Step::Team),
+            ("team-add-failed", Step::Team),
+            ("team-remove", Step::Remove),
+            ("team-remove-failed", Step::Remove),
         ] {
             assert_eq!(step(word), Some(window), "{word}");
         }
-        assert!(moderation_demo("?moderation=other", now).is_none());
+        for word in ["other", "history-other", "lift-other", "team-other"] {
+            assert_eq!(step(word), None, "{word}");
+        }
+        assert!(
+            moderation_demo("?moderation=team&role=moderator", now).is_none(),
+            "a moderator has no such tab"
+        );
+        for role in [Role::Owner, Role::Moderator] {
+            let history = made_up_history(now, role);
+            assert_eq!(history.len(), 30, "a full page");
+            assert!(history.is_sorted_by_key(|row| std::cmp::Reverse(row.id)));
+        }
         let entry = moderation_demo("?moderation=entry&role=moderator", now).unwrap();
         assert!(entry.desk.is_none() && entry.role == Role::Moderator);
         let decided = moderation_demo("?moderation=decided", now).unwrap().desk;
-        assert_eq!(decided.unwrap().take_notice(), Some("mod-already-decided"));
+        assert_eq!(
+            decided.unwrap().take_notice(),
+            Some("mod-already-decided".into())
+        );
         let ids: Vec<i64> = made_up_queue(now).iter().map(|row| row.id).collect();
         assert!(
             ids.len() == 30 && ids[0] == 41 && ids[1] == DEMO_REPORT,

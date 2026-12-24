@@ -1,7 +1,8 @@
-//! The rules of the moderation panel (M9 Task 11): the queue and its pages,
-//! the report on the screen, the decision being written, and what the player
-//! who moderates is told for each answer of the server. Plain Rust, tested on
-//! the host; `ui/moderation/` draws it and sends the requests.
+//! The rules of the moderation panel (M9 Tasks 11 and 12): the queue, the
+//! report on the screen, the decision being written, the history and the
+//! team, and what the player who moderates is told for each answer of the
+//! server. Plain Rust, tested on the host; `ui/moderation/` draws it and
+//! sends the requests.
 //!
 //! [`Desk`] is all of it in one value. Whatever may happen (a press, an
 //! answer, a minute gone by) is a method that changes the desk and returns
@@ -9,12 +10,19 @@
 //!
 //! Nothing here decides who may do what. The server checks every request
 //! again; this only keeps the panel from offering what it would refuse.
+// Book ch. 7 (modules): `pages` is the list all three tabs are made of;
+// `history` and `team` have what only those tabs need. The desk, which holds
+// them all together, stays here.
+
+pub mod history;
+pub mod pages;
+pub mod team;
 
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{
-    DISMISSED_REPORT_DAYS, Decision, MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError,
-    REPORTS_PAGE, ReportDetail, ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind,
-    SanctionLength, lengths,
+    AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HistoryEntry,
+    MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError, ModeratorView, REPORTS_PAGE, ReportDetail,
+    ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength, lengths,
 };
 use lambdaria_shared::protocol::{ReportCategory, RoomKind, RoomName};
 use serde::Deserialize;
@@ -25,6 +33,9 @@ use crate::chat_wait::LocalTime;
 use crate::i18n::{Arg, Lang, t, t_args, t_text, t_with};
 use crate::sanction::date_line;
 use crate::ui::dock::island_place;
+
+pub use pages::{Page, Pages, Row, Shown};
+use team::Team;
 
 /// How often an open panel asks for the queue again.
 pub const POLL_MS: u32 = 60_000;
@@ -74,6 +85,19 @@ pub enum ModError {
     AccountGone,
     /// Someone else gave a sanction that ends later.
     LongerActive,
+    /// The sanction was given by someone else, and only an owner lifts it.
+    NotYours,
+    /// The sanction is over, or was lifted.
+    NotActive,
+    /// Nobody with this GitHub login has played.
+    UnknownLogin,
+    /// Two accounts have this GitHub login.
+    AmbiguousLogin,
+    /// The account has not finished its first login.
+    ProfileUnfinished,
+    /// The account to appoint is banned.
+    TargetBanned,
+    AlreadyModerator,
     /// The server is up but cannot do this now.
     Busy,
     /// The server did not take the request: this page is older than it, or
@@ -92,7 +116,7 @@ struct RefusalBody {
 impl ModError {
     /// Every error, for the tests.
     #[cfg(test)]
-    pub const ALL: [ModError; 17] = [
+    pub const ALL: [ModError; 24] = [
         ModError::Offline,
         ModError::SignedOut,
         ModError::NoRole,
@@ -107,6 +131,13 @@ impl ModError {
         ModError::Held,
         ModError::AccountGone,
         ModError::LongerActive,
+        ModError::NotYours,
+        ModError::NotActive,
+        ModError::UnknownLogin,
+        ModError::AmbiguousLogin,
+        ModError::ProfileUnfinished,
+        ModError::TargetBanned,
+        ModError::AlreadyModerator,
         ModError::Busy,
         ModError::Refused,
         ModError::Broken,
@@ -132,6 +163,13 @@ impl ModError {
             "held" => ModError::Held,
             "account_gone" => ModError::AccountGone,
             "longer_active" => ModError::LongerActive,
+            "not_yours" => ModError::NotYours,
+            "not_active" => ModError::NotActive,
+            "unknown_login" => ModError::UnknownLogin,
+            "ambiguous_login" => ModError::AmbiguousLogin,
+            "profile_unfinished" => ModError::ProfileUnfinished,
+            "target_banned" => ModError::TargetBanned,
+            "already_moderator" => ModError::AlreadyModerator,
             _ => match status {
                 401 => ModError::SignedOut,
                 429 | 503 => ModError::Busy,
@@ -159,9 +197,27 @@ impl ModError {
             ModError::Held => "mod-error-held",
             ModError::AccountGone => "mod-account-gone",
             ModError::LongerActive => "mod-error-longer-active",
+            ModError::NotYours => "mod-error-not-yours",
+            ModError::NotActive => "mod-error-not-active",
+            ModError::UnknownLogin => "mod-team-unknown",
+            ModError::AmbiguousLogin => "mod-team-ambiguous",
+            ModError::ProfileUnfinished => "mod-team-unfinished",
+            ModError::TargetBanned => "mod-team-banned",
+            ModError::AlreadyModerator => "mod-team-already",
             ModError::Busy => "mod-error-busy",
             ModError::Refused => "mod-error-refused",
             ModError::Broken => "mod-error-broken",
+        }
+    }
+
+    /// The same for a request that changes something: without an answer, or
+    /// with a failure in the middle, the change may have been stored, and the
+    /// text says so.
+    fn change_key(self) -> &'static str {
+        match self {
+            ModError::Offline => "mod-unsure-offline",
+            ModError::Broken => "mod-unsure-broken",
+            error => error.key(),
         }
     }
 
@@ -192,7 +248,7 @@ impl From<ApiError> for ModError {
 }
 
 /// Reads the answer of a `GET` as a `T`, or why there is none.
-// Book ch. 10 (generics): one function reads a page of the queue and a
+// Book ch. 10 (generics): one function reads a page of any list and a
 // report; the caller's return type says which.
 pub fn read<T: DeserializeOwned>(status: u16, body: &str) -> Result<T, ModError> {
     match status {
@@ -201,7 +257,8 @@ pub fn read<T: DeserializeOwned>(status: u16, body: &str) -> Result<T, ModError>
     }
 }
 
-/// Reads the answer of a decision: any success is one, without a body.
+/// Reads the answer of a decision, a lift or a removal: any success is one,
+/// without a body.
 pub fn read_done(status: u16, body: &str) -> Result<(), ModError> {
     match status {
         200..=299 => Ok(()),
@@ -234,16 +291,24 @@ pub fn is_urgent(category: Option<ReportCategory>) -> bool {
     category == Some(ReportCategory::ChildSafety)
 }
 
-/// A page of the queue to ask the server for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Page {
-    /// Which request this is. The answer comes back with it.
-    pub n: u32,
-    /// `None` for the first page.
-    pub after: Option<Cursor>,
+/// The open reports, in the server's order.
+pub type Queue = Pages<ReportSummary>;
+
+impl Row for ReportSummary {
+    const PAGE: usize = REPORTS_PAGE;
+    type Id = i64;
+    type After = Cursor;
+
+    fn id(&self) -> i64 {
+        self.id
+    }
+
+    fn after(&self) -> Cursor {
+        Cursor::of(self)
+    }
 }
 
-impl Page {
+impl Page<Cursor> {
     pub fn url(self, base: &str) -> String {
         match self.after {
             None => format!("{base}/mod/reports?state=open"),
@@ -252,208 +317,6 @@ impl Page {
             }
         }
     }
-}
-
-/// What the page on its way is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Asking {
-    /// The page after the ones shown.
-    More,
-    /// The queue again, page by page, until there are `goal` reports: as
-    /// many as are shown. They wait in `fresh`, so the ones on the screen
-    /// only change at the end, all at once.
-    Refresh {
-        fresh: Vec<ReportSummary>,
-        goal: usize,
-    },
-}
-
-/// The open reports, in the server's order.
-///
-/// At most one request is on its way. Each has a number, and only the answer
-/// to the last one counts, so one that comes late changes nothing.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Queue {
-    rows: Vec<ReportSummary>,
-    /// The last page was full, so there may be another.
-    more: bool,
-    /// The rows come from the server: with none, the queue is empty.
-    loaded: bool,
-    /// The last request failed.
-    failed: bool,
-    asked: u32,
-    waiting: Option<(u32, Asking)>,
-    /// Somebody pressed "Refresh", and waits for it.
-    wants_refresh: bool,
-    /// The same for "Show 30 more".
-    wants_more: bool,
-}
-
-/// What the queue's part of the panel shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shown {
-    Loading,
-    Failed,
-    Empty,
-    Rows,
-}
-
-impl Queue {
-    pub fn rows(&self) -> &[ReportSummary] {
-        &self.rows
-    }
-
-    pub fn shown(&self) -> Shown {
-        match (self.loaded, self.failed) {
-            (true, _) if self.rows.is_empty() => Shown::Empty,
-            (true, _) => Shown::Rows,
-            (false, true) => Shown::Failed,
-            (false, false) => Shown::Loading,
-        }
-    }
-
-    /// Whether what is shown may be old: the last request failed.
-    pub fn stale(&self) -> bool {
-        self.loaded && self.failed
-    }
-
-    /// Whether to offer "Show 30 more".
-    pub fn has_more(&self) -> bool {
-        self.more
-    }
-
-    /// Whether "Refresh" is still doing the last press. The refresh of each
-    /// minute does not count: nobody asked for it.
-    pub fn refreshing(&self) -> bool {
-        self.wants_refresh
-    }
-
-    pub fn loading_more(&self) -> bool {
-        self.wants_more
-    }
-
-    fn send(&mut self, asking: Asking, after: Option<Cursor>) -> Page {
-        self.asked = self.asked.wrapping_add(1);
-        self.waiting = Some((self.asked, asking));
-        Page {
-            n: self.asked,
-            after,
-        }
-    }
-
-    /// Asks for the queue again, whatever is on its way: an answer from
-    /// before a decision still has the report just decided.
-    fn restart(&mut self) -> Page {
-        // Nothing to look at yet: "failed" gives way to "loading".
-        self.failed &= self.loaded;
-        let goal = self.rows.len();
-        self.send(
-            Asking::Refresh {
-                fresh: Vec::new(),
-                goal,
-            },
-            None,
-        )
-    }
-
-    /// The minute is over: asks for the queue again, unless something is
-    /// already on its way.
-    fn poll(&mut self) -> Option<Page> {
-        self.waiting.is_none().then(|| self.restart())
-    }
-
-    /// "Refresh". With a request on its way, that one goes first.
-    fn refresh(&mut self) -> Option<Page> {
-        self.wants_refresh = true;
-        self.poll()
-    }
-
-    /// "Show 30 more". With a request on its way, that one goes first.
-    fn more(&mut self) -> Option<Page> {
-        self.wants_more = self.more;
-        if self.waiting.is_some() || !self.more {
-            return None;
-        }
-        let after = self.rows.last().map(Cursor::of);
-        Some(self.send(Asking::More, after))
-    }
-
-    /// Takes a decided report out at once. The refresh that follows brings
-    /// the true queue, if it works.
-    fn remove(&mut self, id: i64) {
-        self.rows.retain(|row| row.id != id);
-        // The last one is out. Whether the queue is empty is for the server
-        // to say.
-        self.loaded &= !self.rows.is_empty();
-    }
-
-    /// The answer to request `n`. Returns the next page to ask for, if the
-    /// refresh is not over or a button was pressed meanwhile.
-    fn came(&mut self, n: u32, answer: Result<Vec<ReportSummary>, ModError>) -> Option<Page> {
-        // Book ch. 6 (`Option`): `take_if` takes the value out only when it
-        // is the one asked about; the answer to an older request stops here.
-        let (_, asking) = self.waiting.take_if(|(waiting, _)| *waiting == n)?;
-        let Ok(page) = answer else {
-            self.failed = true;
-            // The press ends with the failure, or its button would never
-            // rest.
-            self.wants_refresh = false;
-            self.wants_more = false;
-            return None;
-        };
-        let full = page.len() >= REPORTS_PAGE;
-        match asking {
-            Asking::More => {
-                add(&mut self.rows, page);
-                self.wants_more = false;
-            }
-            Asking::Refresh { mut fresh, goal } => {
-                let last = page.last().map(Cursor::of);
-                // A page with nothing new would be asked for again for ever.
-                let grew = add(&mut fresh, page);
-                if full && grew && fresh.len() < goal {
-                    return Some(self.send(Asking::Refresh { fresh, goal }, last));
-                }
-                self.rows = fresh;
-                self.wants_refresh = false;
-            }
-        }
-        self.more = full;
-        self.loaded = true;
-        self.failed = false;
-        // At most one of the two presses is still waiting here.
-        if self.wants_refresh {
-            Some(self.restart())
-        } else if self.wants_more {
-            self.wants_more = false;
-            self.more()
-        } else {
-            None
-        }
-    }
-
-    /// Forgets the reports, but not the number of the last request: an
-    /// answer still on its way must not pass for a new one.
-    fn clear(&mut self) {
-        // Book ch. 5 (struct update syntax): this field, and the rest as in
-        // an empty queue.
-        *self = Queue {
-            asked: self.asked,
-            ..Queue::default()
-        };
-    }
-}
-
-/// Adds `page` to `rows`, without the reports that are already there: a
-/// decision between two requests moves the pages. Whether any was new.
-fn add(rows: &mut Vec<ReportSummary>, page: Vec<ReportSummary>) -> bool {
-    let before = rows.len();
-    for report in page {
-        if rows.iter().all(|row| row.id != report.id) {
-            rows.push(report);
-        }
-    }
-    rows.len() > before
 }
 
 // ---- The decision ----
@@ -676,8 +539,108 @@ pub enum Step {
     Report,
     Decide,
     Confirm,
+    History,
+    /// Whether to lift the sanction of an entry.
+    Lift,
+    Team,
+    /// Whether to appoint whom the login names.
+    Appoint,
+    /// Whether to remove a moderator.
+    Remove,
     /// Only why the account can no longer moderate.
     Ended(ModError),
+}
+
+impl Step {
+    /// The tab that is open, on the windows that have tabs.
+    pub fn tab(self) -> Option<Tab> {
+        match self {
+            Step::Queue => Some(Tab::Queue),
+            Step::History => Some(Tab::History),
+            Step::Team => Some(Tab::Team),
+            _ => None,
+        }
+    }
+}
+
+/// A tab of the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Queue,
+    History,
+    Team,
+}
+
+impl Tab {
+    /// The Fluent key of its name.
+    pub fn key(self) -> &'static str {
+        match self {
+            Tab::Queue => "mod-tab-queue",
+            Tab::History => "mod-tab-history",
+            Tab::Team => "mod-tab-team",
+        }
+    }
+
+    fn step(self) -> Step {
+        match self {
+            Tab::Queue => Step::Queue,
+            Tab::History => Step::History,
+            Tab::Team => Step::Team,
+        }
+    }
+}
+
+/// The tabs of an account with `role`: the team is only for an owner.
+pub fn tabs(role: Option<Role>) -> &'static [Tab] {
+    match role {
+        Some(Role::Owner) => &[Tab::Queue, Tab::History, Tab::Team],
+        _ => &[Tab::Queue, Tab::History],
+    }
+}
+
+/// How something went, for a notice of the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    /// The Fluent key of the text.
+    pub key: &'static str,
+    /// The player it is about, where the text says the name.
+    pub name: Option<String>,
+}
+
+// Book ch. 10 (traits): most outcomes are only a text, and with `From` a key
+// alone turns into one.
+impl From<&'static str> for Outcome {
+    fn from(key: &'static str) -> Outcome {
+        Outcome { key, name: None }
+    }
+}
+
+/// A page to ask the server for, as a tab opens: each has its own list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Queue(Page<Cursor>),
+    History(Page<i64>),
+    Team(Page<()>),
+}
+
+// Book ch. 10 (traits): with these the caller hands over the page of any
+// list as it is.
+impl From<Page<Cursor>> for Ask {
+    fn from(page: Page<Cursor>) -> Ask {
+        Ask::Queue(page)
+    }
+}
+
+impl From<Page<i64>> for Ask {
+    fn from(page: Page<i64>) -> Ask {
+        Ask::History(page)
+    }
+}
+
+impl From<Page<()>> for Ask {
+    fn from(page: Page<()>) -> Ask {
+        Ask::Team(page)
+    }
 }
 
 /// The report that was opened.
@@ -705,20 +668,52 @@ pub struct SendDecision {
     pub decision: Decision,
 }
 
+/// A sanction to lift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendLift {
+    pub n: u32,
+    /// The sanction's id.
+    pub id: i64,
+}
+
+/// A login to look up or, with `confirm`, to appoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendAppoint {
+    pub n: u32,
+    pub request: AppointRequest,
+}
+
+/// A moderator to remove.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendRemoval {
+    pub n: u32,
+    pub handle: String,
+}
+
 /// The panel.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Desk {
     step: Step,
     pub queue: Queue,
+    pub history: Pages<HistoryEntry>,
+    pub team: Team,
+    /// The entry whose sanction may be lifted. It stays after going back to
+    /// the history, so the focus finds its row.
+    lifting: Option<HistoryEntry>,
+    /// The Fluent key of what went wrong with the last request of the history
+    /// or the team, on the window it belongs to. A decision has its own, in
+    /// its form.
+    problem: Option<&'static str>,
     /// The report opened last. It stays after going back to the queue, so
     /// the focus finds its row.
     at: Option<i64>,
     report: Option<Opened>,
     form: Option<Form>,
     /// How the last thing went, until the page shows it in a notice.
-    notice: Option<&'static str>,
-    /// The number of the last report asked for or decision sent, and whether
-    /// its answer is still to come.
+    notice: Option<Outcome>,
+    /// The number of the last request that is not for a list (a report, a
+    /// decision, a lift, a change of the team), and whether its answer is
+    /// still to come.
     asked: u32,
     waiting: bool,
 }
@@ -745,16 +740,34 @@ impl Desk {
         self.form.as_ref()
     }
 
-    /// The Fluent key of what to tell the player now, once.
-    // Book ch. 6 (`Option::take`): the key goes to the caller and `None`
+    /// The entry whose sanction may be lifted.
+    pub fn lifting(&self) -> Option<&HistoryEntry> {
+        self.lifting.as_ref()
+    }
+
+    /// The Fluent key of what went wrong on this window, in the history or
+    /// the team.
+    pub fn problem(&self) -> Option<&'static str> {
+        self.problem
+    }
+
+    /// What to tell the player now, once.
+    // Book ch. 6 (`Option::take`): the outcome goes to the caller and `None`
     // stays, so no notice is shown twice.
-    pub fn take_notice(&mut self) -> Option<&'static str> {
+    pub fn take_notice(&mut self) -> Option<Outcome> {
         self.notice.take()
     }
 
-    /// A decision is on its way.
+    /// What a confirmation confirmed is on its way: a decision, a lift, or a
+    /// change of the team.
     pub fn sending(&self) -> bool {
-        self.form.as_ref().is_some_and(|form| form.sending)
+        let confirming = matches!(self.step, Step::Lift | Step::Appoint | Step::Remove);
+        self.form.as_ref().is_some_and(|form| form.sending) || (confirming && self.waiting)
+    }
+
+    /// The login is being looked up.
+    pub fn finding(&self) -> bool {
+        self.step == Step::Team && self.waiting
     }
 
     /// The decision to confirm.
@@ -778,6 +791,10 @@ impl Desk {
     /// Everything goes, but the numbers of the requests.
     fn clear(&mut self) {
         self.queue.clear();
+        self.history.clear();
+        self.team.clear();
+        self.lifting = None;
+        self.problem = None;
         self.at = None;
         self.report = None;
         self.form = None;
@@ -786,7 +803,7 @@ impl Desk {
     }
 
     /// Opens the panel on the queue.
-    pub fn open(&mut self) -> Page {
+    pub fn open(&mut self) -> Page<Cursor> {
         self.clear();
         self.step = Step::Queue;
         self.queue.restart()
@@ -808,17 +825,52 @@ impl Desk {
         matches!(self.step, Step::Ended(_))
     }
 
-    /// "Cancel" and "Back": one step back. A decision on its way is waited
-    /// for. From the report to the queue, what was written about it goes.
+    /// Opens `tab`, if `role` has it, and asks for its list again: it may
+    /// have changed while another one was open. There are tabs only on the
+    /// lists, so no written decision is ever lost here; a login that was typed
+    /// stays.
+    pub fn open_tab(&mut self, tab: Tab, role: Option<Role>) -> Option<Ask> {
+        let now = self.step.tab()?;
+        if now == tab || !tabs(role).contains(&tab) {
+            return None;
+        }
+        self.show(tab.step());
+        // Book ch. 13 (`Option::map`): each list has a page of its own type,
+        // and the variant's name is the function that wraps it.
+        match tab {
+            Tab::Queue => self.queue.poll().map(Ask::Queue),
+            Tab::History => self.history.poll().map(Ask::History),
+            Tab::Team => self.team.list.poll().map(Ask::Team),
+        }
+    }
+
+    /// Goes to `step`, without what went wrong on the last one. An answer
+    /// still on its way no longer counts.
+    fn show(&mut self, step: Step) {
+        self.step = step;
+        self.problem = None;
+        self.waiting = false;
+    }
+
+    /// "Cancel" and "Back": one step back. What was confirmed is waited for.
+    /// From the report to the queue, what was written about it goes.
     pub fn back(&mut self) {
         if self.sending() {
             return;
         }
         match self.step {
-            Step::Closed | Step::Queue | Step::Ended(_) => self.close(),
+            Step::Closed | Step::Queue | Step::History | Step::Team | Step::Ended(_) => {
+                self.close();
+            }
             Step::Report => self.show_queue(None),
             Step::Decide => self.step = Step::Report,
             Step::Confirm => self.step = Step::Decide,
+            Step::Lift => self.show(Step::History),
+            Step::Appoint => {
+                self.team.found = None;
+                self.show(Step::Team);
+            }
+            Step::Remove => self.show(Step::Team),
         }
     }
 
@@ -832,10 +884,10 @@ impl Desk {
     }
 
     /// The close button. While a decision is written it is a step back, which
-    /// keeps it.
+    /// keeps it, and so it is on every confirmation.
     pub fn dismiss(&mut self) {
         match self.step {
-            Step::Decide | Step::Confirm => self.back(),
+            Step::Decide | Step::Confirm | Step::Lift | Step::Appoint | Step::Remove => self.back(),
             _ => self.close(),
         }
     }
@@ -843,7 +895,11 @@ impl Desk {
     /// A tap beside the panel. It closes as the button does, but not over
     /// something written: a stray tap must not throw that away.
     pub fn tap_outside(&mut self) {
-        if !self.has_draft() {
+        let written = match self.step {
+            Step::Team => !self.team.login().trim().is_empty(),
+            _ => self.has_draft(),
+        };
+        if !written {
             self.dismiss();
         }
     }
@@ -857,22 +913,26 @@ impl Desk {
         self.step = Step::Queue;
         self.report = None;
         self.form = None;
-        self.notice = notice;
+        self.notice = notice.map(Outcome::from);
         self.waiting = false;
     }
 
     /// "Refresh", or "Try again" where the queue should be.
-    pub fn refresh(&mut self) -> Option<Page> {
+    pub fn refresh(&mut self) -> Option<Page<Cursor>> {
         self.queue.refresh()
     }
 
-    pub fn more(&mut self) -> Option<Page> {
+    pub fn more(&mut self) -> Option<Page<Cursor>> {
         self.queue.more()
     }
 
-    /// The minute is over.
-    pub fn poll(&mut self, page_hidden: bool) -> Option<Page> {
-        let open = self.is_open() && !self.is_over();
+    /// The minute is over. Only the queue is asked for again, and only while
+    /// it or one of its reports is open.
+    pub fn poll(&mut self, page_hidden: bool) -> Option<Page<Cursor>> {
+        let open = matches!(
+            self.step,
+            Step::Queue | Step::Report | Step::Decide | Step::Confirm
+        );
         if should_poll(open, page_hidden) {
             self.queue.poll()
         } else {
@@ -880,23 +940,50 @@ impl Desk {
         }
     }
 
-    /// The answer to a request for a page.
+    /// The answer to a request for a page of the queue.
     pub fn page_came(
         &mut self,
         n: u32,
         answer: Result<Vec<ReportSummary>, ModError>,
-    ) -> Option<Page> {
-        let current = self
-            .queue
-            .waiting
-            .as_ref()
-            .is_some_and(|(waiting, _)| *waiting == n);
+    ) -> Option<Page<Cursor>> {
+        self.list_came(|desk| &mut desk.queue, n, answer)
+    }
+
+    /// The answer to a request for a page of the history.
+    pub fn history_came(
+        &mut self,
+        n: u32,
+        answer: Result<Vec<HistoryEntry>, ModError>,
+    ) -> Option<Page<i64>> {
+        self.list_came(|desk| &mut desk.history, n, answer)
+    }
+
+    /// The answer to a request for the moderators.
+    pub fn team_came(
+        &mut self,
+        n: u32,
+        answer: Result<Vec<ModeratorView>, ModError>,
+    ) -> Option<Page<()>> {
+        self.list_came(|desk| &mut desk.team.list, n, answer)
+    }
+
+    /// Gives a page to its list, which `list` finds in the desk. When it says
+    /// that the account can no longer moderate, the whole panel ends.
+    // Book ch. 13 (closures): the list cannot be borrowed for the whole
+    // function, since `end` needs all of the desk; a closure that finds it
+    // borrows it only where it is used.
+    fn list_came<T: Row>(
+        &mut self,
+        list: impl Fn(&mut Desk) -> &mut Pages<T>,
+        n: u32,
+        answer: Result<Vec<T>, ModError>,
+    ) -> Option<Page<T::After>> {
         match answer {
-            Err(why) if current && why.ends_it() => {
+            Err(why) if why.ends_it() && list(self).is_waiting_for(n) => {
                 self.end(why);
                 None
             }
-            answer => self.queue.came(n, answer),
+            answer => list(self).came(n, answer),
         }
     }
 
@@ -911,7 +998,11 @@ impl Desk {
 
     /// The answer to a request for a report. Returns the queue to ask for
     /// again, when the report is no longer in it.
-    pub fn report_came(&mut self, n: u32, answer: Result<ReportDetail, ModError>) -> Option<Page> {
+    pub fn report_came(
+        &mut self,
+        n: u32,
+        answer: Result<ReportDetail, ModError>,
+    ) -> Option<Page<Cursor>> {
         if !self.is_awaited(n) {
             return None;
         }
@@ -984,7 +1075,7 @@ impl Desk {
 
     /// The answer to a decision. Returns the queue to ask for again, when the
     /// report is no longer in it.
-    pub fn decided(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Page> {
+    pub fn decided(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Page<Cursor>> {
         if !self.is_awaited(n) {
             return None;
         }
@@ -1020,6 +1111,214 @@ impl Desk {
             }
         }
     }
+
+    // ---- The history ----
+
+    /// "Refresh" where the history is, or should be.
+    pub fn refresh_history(&mut self) -> Option<Page<i64>> {
+        self.history.refresh()
+    }
+
+    pub fn more_history(&mut self) -> Option<Page<i64>> {
+        self.history.more()
+    }
+
+    /// "Lift" on the entry `id`, if it is offered there.
+    pub fn ask_lift(&mut self, id: i64, now: u64) {
+        let entry = self.history.rows().iter().find(|entry| entry.id == id);
+        // Book ch. 4 (ownership): the desk keeps a copy, so a refresh behind
+        // the confirmation does not change what it is about.
+        if let Some(entry) = entry.filter(|entry| history::may_lift(entry, now)).cloned() {
+            self.lifting = Some(entry);
+            self.show(Step::Lift);
+        }
+    }
+
+    /// "Lift" on the confirmation: the sanction to lift, once.
+    pub fn lift(&mut self) -> Option<SendLift> {
+        if self.step != Step::Lift || self.waiting {
+            return None;
+        }
+        let id = self.lifting.as_ref()?.sanction.as_ref()?.id;
+        self.problem = None;
+        Some(SendLift { n: self.next(), id })
+    }
+
+    /// The answer to a lift. The history is asked for again whatever it was:
+    /// also a failure may have changed it.
+    pub fn lifted(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Page<i64>> {
+        if !self.is_awaited(n) {
+            return None;
+        }
+        let notice = match answer {
+            Ok(()) => "mod-lifted",
+            Err(why) if why.ends_it() => {
+                self.end(why);
+                return None;
+            }
+            // There is nothing left to try here.
+            Err(
+                why @ (ModError::NotActive
+                | ModError::NotFound
+                | ModError::NotYours
+                | ModError::OwnAccount),
+            ) => history::lift_error(why),
+            // The confirmation stays, to try again.
+            Err(why) => {
+                self.problem = Some(history::lift_error(why));
+                return Some(self.history.restart());
+            }
+        };
+        self.lifting = None;
+        self.show(Step::History);
+        self.notice = Some(notice.into());
+        Some(self.history.restart())
+    }
+
+    // ---- The team ----
+
+    /// "Refresh" where the moderators are, or should be.
+    pub fn refresh_team(&mut self) -> Option<Page<()>> {
+        self.team.list.refresh()
+    }
+
+    /// Changes the login. Whom an earlier one named, and why it was refused,
+    /// says nothing about this one: both go, also when that answer is still
+    /// on its way.
+    pub fn type_login(&mut self, login: String) {
+        if self.sending() || login == self.team.login() {
+            return;
+        }
+        self.team.request.login = login;
+        self.team.found = None;
+        self.show(Step::Team);
+    }
+
+    /// "Find": the login to look up, once. Nothing is stored by it.
+    pub fn find(&mut self) -> Option<SendAppoint> {
+        if self.step != Step::Team || self.waiting {
+            return None;
+        }
+        if self.team.login().trim().is_empty() {
+            self.problem = Some("mod-team-needs-login");
+            return None;
+        }
+        self.problem = None;
+        self.team.leaving = None;
+        Some(SendAppoint {
+            n: self.next(),
+            request: self.team.request.clone(),
+        })
+    }
+
+    /// "Add": the same login again, now to appoint, once.
+    pub fn add(&mut self) -> Option<SendAppoint> {
+        if self.step != Step::Appoint || self.waiting {
+            return None;
+        }
+        Some(SendAppoint {
+            n: self.next(),
+            request: AppointRequest {
+                confirm: true,
+                ..self.team.request.clone()
+            },
+        })
+    }
+
+    /// The answer to "Find" or "Add". Returns the list to ask for again, when
+    /// it changed or may have.
+    pub fn appointed(&mut self, n: u32, answer: Result<Appointment, ModError>) -> Option<Page<()>> {
+        if !self.is_awaited(n) {
+            return None;
+        }
+        let adding = self.step == Step::Appoint;
+        let why = match answer {
+            // The server looks the login up again for "Add", so the name is
+            // the one of this answer: the preview's may be another account's.
+            Ok(Appointment { name, stored: true }) => {
+                self.team.request.login.clear();
+                self.team.found = None;
+                self.show(Step::Team);
+                self.notice = Some(Outcome {
+                    key: "mod-team-added",
+                    name: Some(name),
+                });
+                return Some(self.team.list.restart());
+            }
+            Ok(Appointment { name, .. }) if !adding => {
+                self.team.found = Some(name);
+                self.show(Step::Appoint);
+                return None;
+            }
+            // "Add" was answered as a preview: not what was asked.
+            Ok(_) => ModError::Broken,
+            Err(why) if why.ends_it() => {
+                self.end(why);
+                return None;
+            }
+            Err(why) => why,
+        };
+        self.team.found = None;
+        self.show(Step::Team);
+        // The login stays, so "Find" can tell whether it was stored.
+        self.problem = Some(if adding {
+            team::add_error(why)
+        } else {
+            team::find_error(why)
+        });
+        adding.then(|| self.team.list.restart())
+    }
+
+    /// "Remove" beside a moderator.
+    pub fn ask_removal(&mut self, handle: &str) {
+        let mut rows = self.team.list.rows().iter();
+        if let Some(leaving) = rows.find(|row| row.handle == handle).cloned() {
+            self.team.leaving = Some(leaving);
+            self.show(Step::Remove);
+        }
+    }
+
+    /// "Remove" on the confirmation: whom to remove, once.
+    pub fn remove(&mut self) -> Option<SendRemoval> {
+        if self.step != Step::Remove || self.waiting {
+            return None;
+        }
+        let handle = self.team.leaving.as_ref()?.handle.clone();
+        self.problem = None;
+        Some(SendRemoval {
+            n: self.next(),
+            handle,
+        })
+    }
+
+    /// The answer to a removal. The list is asked for again whatever it was.
+    pub fn removed(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Page<()>> {
+        if !self.is_awaited(n) {
+            return None;
+        }
+        let notice = match answer {
+            Ok(()) => Outcome {
+                key: "mod-team-removed",
+                name: self.team.leaving.as_ref().map(|row| row.name.clone()),
+            },
+            Err(why) if why.ends_it() => {
+                self.end(why);
+                return None;
+            }
+            // Removed before, maybe by an earlier try without an answer.
+            Err(ModError::NotFound) => team::remove_error(ModError::NotFound).into(),
+            Err(why) => {
+                self.problem = Some(team::remove_error(why));
+                return Some(self.team.list.restart());
+            }
+        };
+        if let Some(gone) = self.team.leaving.take() {
+            self.team.list.remove(gone.handle);
+        }
+        self.show(Step::Team);
+        self.notice = Some(notice);
+        Some(self.team.list.restart())
+    }
 }
 
 /// The Fluent key of why there is nothing to decide about `report`, or `None`
@@ -1036,7 +1335,7 @@ pub fn closed_reason(report: &ReportDetail) -> Option<&'static str> {
 
 // ---- The texts ----
 
-/// The reported player.
+/// A player the panel speaks of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Person {
     Named(String),
@@ -1048,10 +1347,15 @@ pub enum Person {
 
 impl Person {
     pub fn of(report: &ReportDetail) -> Person {
-        match &report.reported {
+        Person::named(report.reported.as_ref().map(|player| player.name.as_str()))
+    }
+
+    /// `None` is a deleted account, and an empty name one without a name.
+    pub fn named(name: Option<&str>) -> Person {
+        match name {
             None => Person::Gone,
-            Some(player) if player.name.trim().is_empty() => Person::Unnamed,
-            Some(player) => Person::Named(player.name.clone()),
+            Some(name) if name.trim().is_empty() => Person::Unnamed,
+            Some(name) => Person::Named(name.to_string()),
         }
     }
 
@@ -1167,7 +1471,7 @@ pub fn age_text(lang: Lang, days: u32) -> String {
 
 #[cfg(test)]
 pub mod tests {
-    use lambdaria_shared::moderation::ReportedPlayer;
+    use lambdaria_shared::moderation::{ModAction, ReportedPlayer, SanctionView};
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
@@ -1650,7 +1954,7 @@ pub mod tests {
         let page = desk.decided(sent.n, Ok(()));
         assert!(page.is_some_and(|page| page.after.is_none()));
         assert_eq!(desk.step(), Step::Queue);
-        assert_eq!(desk.take_notice(), Some("mod-decided"));
+        assert_eq!(desk.take_notice(), Some("mod-decided".into()));
         assert_eq!(ids(&desk.queue), [1, 3]);
     }
 
@@ -1681,7 +1985,7 @@ pub mod tests {
             let page = desk.decided(sent.n, Err(error));
             assert!(page.is_some_and(|page| page.after.is_none()), "{error:?}");
             assert_eq!(desk.step(), Step::Queue);
-            assert_eq!(desk.take_notice(), Some(notice));
+            assert_eq!(desk.take_notice(), Some(notice.into()));
         }
     }
 
@@ -1699,7 +2003,10 @@ pub mod tests {
                 desk.decided(sent.n, Err(ModError::AlreadyDecided))
                     .is_some()
             );
-            assert_eq!(desk.take_notice(), Some("mod-already-decided-maybe-you"));
+            assert_eq!(
+                desk.take_notice(),
+                Some("mod-already-decided-maybe-you".into())
+            );
         }
     }
 
@@ -1820,6 +2127,444 @@ pub mod tests {
         }
     }
 
+    // ---- The tabs ----
+
+    #[test]
+    fn team_page_only_for_the_owner() {
+        use Tab::*;
+        for (role, offered) in [
+            (Some(Role::Owner), &[Queue, History, Team][..]),
+            (Some(Role::Moderator), &[Queue, History][..]),
+            (None, &[Queue, History][..]),
+        ] {
+            assert_eq!(tabs(role), offered);
+            let mut desk = with_queue();
+            let is_owner = role == Some(Role::Owner);
+            assert_eq!(desk.open_tab(Team, role).is_some(), is_owner);
+            assert_eq!(desk.step() == Step::Team, is_owner);
+        }
+    }
+
+    #[test]
+    fn a_tab_opens_its_list_and_asks_for_it_again() {
+        let owner = Some(Role::Owner);
+        let mut desk = with_queue();
+        assert_eq!(desk.open_tab(Tab::Queue, owner), None, "open already");
+        let Some(Ask::History(page)) = desk.open_tab(Tab::History, owner) else {
+            panic!("the history is asked for");
+        };
+        assert_eq!(desk.step(), Step::History);
+        assert_eq!(desk.history.shown(), Shown::Loading);
+        desk.history_came(page.n, Ok(vec![banned(5)]));
+        assert!(matches!(
+            desk.open_tab(Tab::Team, owner),
+            Some(Ask::Team(_))
+        ));
+        // Back again: the rows are still there while the new ones come.
+        assert!(matches!(
+            desk.open_tab(Tab::History, owner),
+            Some(Ask::History(_))
+        ));
+        assert_eq!(desk.history.shown(), Shown::Rows);
+        desk.back();
+        assert_eq!(desk.step(), Step::Closed);
+        assert_eq!(desk.history.shown(), Shown::Loading, "nothing is kept");
+    }
+
+    /// No tab leaves a report or a confirmation: what is written there stays.
+    #[test]
+    fn no_tab_takes_a_draft_away() {
+        let owner = Some(Role::Owner);
+        let mut desk = to_confirm();
+        assert_eq!(desk.open_tab(Tab::History, owner), None);
+        desk.back();
+        assert_eq!(desk.step(), Step::Decide);
+        assert_eq!(desk.open_tab(Tab::Team, owner), None);
+        assert_eq!(desk.form().unwrap().message, "Read the rules.");
+        // A login that was typed waits for its tab too.
+        let mut desk = on_team();
+        desk.type_login("ana".to_string());
+        desk.open_tab(Tab::Queue, owner);
+        desk.open_tab(Tab::Team, owner);
+        assert_eq!(desk.team.login(), "ana");
+    }
+
+    #[test]
+    fn the_queue_is_asked_for_only_where_it_is_shown() {
+        let owner = Some(Role::Owner);
+        let mut desk = with_queue();
+        for tab in [Tab::History, Tab::Team] {
+            desk.open_tab(tab, owner);
+            assert_eq!(desk.poll(false), None, "{tab:?}");
+        }
+        assert!(matches!(
+            desk.open_tab(Tab::Queue, owner),
+            Some(Ask::Queue(_))
+        ));
+        // Behind a decision it still is.
+        assert!(to_confirm().poll(false).is_some());
+    }
+
+    // ---- The history ----
+
+    /// A ban of Ana, by Lia, until second 1000.
+    fn banned(id: i64) -> HistoryEntry {
+        HistoryEntry {
+            id,
+            at: 100,
+            action: ModAction::Sanctioned,
+            actor: Some("Lia".to_string()),
+            target: Some("Ana".to_string()),
+            report_id: None,
+            sanction: Some(SanctionView {
+                id: id * 10,
+                kind: SanctionKind::Ban,
+                rule: ReportCategory::Harassment,
+                starts_at: 100,
+                ends_at: 1000,
+                lifted_at: None,
+            }),
+        }
+    }
+
+    /// The panel on a history of these entries.
+    fn on_history(entries: Vec<HistoryEntry>) -> Desk {
+        let mut desk = with_queue();
+        let Some(Ask::History(page)) = desk.open_tab(Tab::History, Some(Role::Moderator)) else {
+            panic!("the history is asked for");
+        };
+        desk.history_came(page.n, Ok(entries));
+        desk
+    }
+
+    #[test]
+    fn history_pages_go_on_below_the_last_id() {
+        for (count, more) in [(0, false), (29, false), (30, true)] {
+            // The newest first: 100, 99, ...
+            let mut desk = on_history((0..count).map(|n| banned(100 - n)).collect());
+            assert_eq!(desk.history.has_more(), more, "{count}");
+            assert_eq!(desk.more_history().is_some(), more, "{count}");
+        }
+        let mut desk = on_history((0..30).map(|n| banned(100 - n)).collect());
+        let page = desk.more_history().unwrap();
+        assert_eq!(page.url("http://h"), "http://h/mod/history?before=71");
+        // Something new was done meanwhile: no entry comes twice.
+        desk.history_came(page.n, Ok(vec![banned(71), banned(70)]));
+        let ids: Vec<i64> = desk.history.rows().iter().map(|entry| entry.id).collect();
+        assert_eq!(ids, (70..=100).rev().collect::<Vec<_>>());
+        // A late answer changes nothing.
+        desk.history_came(page.n, Ok(vec![banned(1)]));
+        assert_eq!(desk.history.rows().len(), 31);
+        let page = desk.refresh_history().unwrap();
+        assert_eq!(page.url("http://h"), "http://h/mod/history");
+        desk.history_came(page.n, Err(ModError::Offline));
+        assert!(desk.history.stale());
+        assert_eq!(desk.history.rows().len(), 31, "what was there stays");
+    }
+
+    #[test]
+    fn lift_is_confirmed_and_sent_once() {
+        let mut desk = on_history(vec![banned(5), banned(4)]);
+        desk.ask_lift(5, 1000);
+        assert_eq!(desk.step(), Step::History, "over: nothing to lift");
+        desk.ask_lift(6, 999);
+        assert_eq!(desk.step(), Step::History, "no such entry");
+        desk.ask_lift(5, 999);
+        assert_eq!(desk.step(), Step::Lift);
+        assert_eq!(desk.lifting().unwrap().id, 5);
+        let sent = desk.lift().unwrap();
+        assert_eq!(sent.id, 50, "the sanction's id, not the entry's");
+        assert!(desk.sending());
+        assert_eq!(desk.lift(), None);
+        desk.back();
+        assert_eq!(desk.step(), Step::Lift, "what is on its way is waited for");
+        let page = desk.lifted(sent.n, Ok(())).unwrap();
+        assert_eq!(desk.step(), Step::History);
+        assert_eq!(desk.take_notice(), Some("mod-lifted".into()));
+        let mut lifted = banned(5);
+        lifted.sanction.as_mut().unwrap().lifted_at = Some(500);
+        desk.history_came(page.n, Ok(vec![lifted, banned(4)]));
+        assert!(!history::may_lift(&desk.history.rows()[0], 600));
+        assert_eq!(desk.lifted(sent.n, Err(ModError::Offline)), None, "late");
+    }
+
+    #[test]
+    fn a_lift_that_failed_never_says_it_worked() {
+        // Another try can work: the confirmation stays, and says why.
+        for (why, key) in [
+            (ModError::Offline, "mod-unsure-offline"),
+            (ModError::Broken, "mod-unsure-broken"),
+            (ModError::Busy, "mod-error-busy"),
+        ] {
+            let mut desk = on_history(vec![banned(5)]);
+            desk.ask_lift(5, 0);
+            let sent = desk.lift().unwrap();
+            assert!(desk.lifted(sent.n, Err(why)).is_some(), "asks again");
+            assert_eq!(desk.step(), Step::Lift);
+            assert_eq!(desk.problem(), Some(key));
+            assert_eq!(desk.take_notice(), None);
+            assert!(desk.lift().is_some(), "to try again");
+            assert_eq!(desk.problem(), None);
+        }
+        // No other try can: back to the history, with the reason.
+        for (why, key) in [
+            (ModError::NotActive, "mod-error-not-active"),
+            (ModError::NotYours, "mod-error-not-yours"),
+            (ModError::NotFound, "mod-lift-gone"),
+            (ModError::OwnAccount, "mod-lift-own"),
+        ] {
+            let mut desk = on_history(vec![banned(5)]);
+            desk.ask_lift(5, 0);
+            let sent = desk.lift().unwrap();
+            assert!(desk.lifted(sent.n, Err(why)).is_some(), "asks again");
+            assert_eq!(desk.step(), Step::History);
+            assert_eq!(desk.take_notice(), Some(key.into()));
+        }
+    }
+
+    // ---- The team ----
+
+    fn member(handle: &str, name: &str) -> ModeratorView {
+        ModeratorView {
+            handle: handle.to_string(),
+            name: name.to_string(),
+            appointed_at: 0,
+        }
+    }
+
+    /// An owner's panel on a team of Lia and Caio.
+    fn on_team() -> Desk {
+        let mut desk = with_queue();
+        let Some(Ask::Team(page)) = desk.open_tab(Tab::Team, Some(Role::Owner)) else {
+            panic!("the team is asked for");
+        };
+        assert_eq!(page.url("http://h"), "http://h/mod/moderators");
+        desk.team_came(page.n, Ok(vec![member("a1", "Lia"), member("b2", "Caio")]));
+        desk
+    }
+
+    fn answer(name: &str, stored: bool) -> Result<Appointment, ModError> {
+        Ok(Appointment {
+            name: name.to_string(),
+            stored,
+        })
+    }
+
+    /// The team, about to add Ana, whom the login "ana-dev" names.
+    fn to_appoint() -> Desk {
+        let mut desk = on_team();
+        desk.type_login("ana-dev".to_string());
+        let sent = desk.find().unwrap();
+        assert!(!sent.request.confirm, "a preview stores nothing");
+        assert_eq!(desk.appointed(sent.n, answer("Ana", false)), None);
+        assert_eq!(desk.step(), Step::Appoint);
+        assert_eq!(desk.team.found(), Some("Ana"));
+        desk
+    }
+
+    #[test]
+    fn changing_the_login_drops_the_preview() {
+        // While it is on its way...
+        let mut desk = on_team();
+        desk.type_login("ana-dev".to_string());
+        let sent = desk.find().unwrap();
+        assert!(desk.finding());
+        assert_eq!(desk.find(), None, "once");
+        desk.type_login("bia-dev".to_string());
+        assert!(!desk.finding());
+        assert_eq!(desk.appointed(sent.n, answer("Ana", false)), None);
+        assert_eq!((desk.step(), desk.team.found()), (Step::Team, None));
+        // ...and after it came: "Cancel", another login, and "Add" waits for
+        // a new preview.
+        let mut desk = to_appoint();
+        desk.back();
+        assert_eq!((desk.step(), desk.team.found()), (Step::Team, None));
+        assert_eq!(desk.team.login(), "ana-dev", "to correct it");
+        desk.type_login("bia-dev".to_string());
+        assert_eq!(desk.add(), None);
+        assert_eq!(desk.find().unwrap().request.login, "bia-dev");
+        // Why the last one was refused says nothing of the new one.
+        let mut desk = on_team();
+        assert_eq!(desk.find(), None);
+        assert_eq!(desk.problem(), Some("mod-team-needs-login"));
+        desk.type_login("a".to_string());
+        assert_eq!(desk.problem(), None);
+    }
+
+    /// The account behind a login can change between the two requests, so the
+    /// notice says whom the server appointed, not whom the preview showed.
+    #[test]
+    fn the_added_name_is_the_confirmed_one() {
+        let mut desk = to_appoint();
+        let sent = desk.add().unwrap();
+        assert!(sent.request.confirm);
+        assert_eq!(sent.request.login, "ana-dev");
+        assert_eq!(desk.add(), None, "once");
+        assert!(desk.sending());
+        let page = desk.appointed(sent.n, answer("Bia", true)).unwrap();
+        assert_eq!(page.after, None, "the list again");
+        assert_eq!(desk.step(), Step::Team);
+        assert_eq!(desk.team.login(), "");
+        let said = desk.take_notice().unwrap();
+        assert_eq!(said.key, "mod-team-added");
+        assert_eq!(said.name.as_deref(), Some("Bia"));
+    }
+
+    #[test]
+    fn each_refusal_of_a_login_has_its_text() {
+        let refusals = [
+            (ModError::UnknownLogin, "mod-team-unknown"),
+            (ModError::AmbiguousLogin, "mod-team-ambiguous"),
+            (ModError::ProfileUnfinished, "mod-team-unfinished"),
+            (ModError::TargetBanned, "mod-team-banned"),
+            (ModError::AlreadyModerator, "mod-team-already"),
+            (ModError::OwnAccount, "mod-team-own"),
+            (ModError::TargetIsOwner, "mod-team-owner"),
+            (ModError::OwnerOnly, "mod-error-owner-only"),
+            (ModError::Refused, "mod-error-refused"),
+        ];
+        for (why, key) in refusals {
+            // To the preview, and to the confirmation of one that was fine.
+            let mut finding = on_team();
+            finding.type_login("ana-dev".to_string());
+            let sent = finding.find().unwrap();
+            assert_eq!(finding.appointed(sent.n, Err(why)), None);
+            let mut adding = to_appoint();
+            let sent = adding.add().unwrap();
+            assert!(adding.appointed(sent.n, Err(why)).is_some());
+            for mut desk in [finding, adding] {
+                assert_eq!((desk.step(), desk.problem()), (Step::Team, Some(key)));
+                assert_eq!(desk.team.login(), "ana-dev", "to correct it");
+                assert_eq!(desk.take_notice(), None);
+            }
+        }
+        for lang in BOTH {
+            let mut texts: Vec<String> = refusals.iter().map(|(_, key)| t(lang, key)).collect();
+            texts.sort();
+            texts.dedup();
+            assert_eq!(texts.len(), refusals.len(), "two say the same");
+        }
+    }
+
+    /// A preview stores nothing, so a lost one leaves no doubt. A lost
+    /// confirmation does.
+    #[test]
+    fn a_lost_confirmation_says_it_may_have_worked() {
+        let mut desk = on_team();
+        desk.type_login("ana-dev".to_string());
+        let sent = desk.find().unwrap();
+        desk.appointed(sent.n, Err(ModError::Offline));
+        assert_eq!(desk.problem(), Some("mod-error-offline"));
+        for (lost, key) in [
+            (Err(ModError::Offline), "mod-unsure-offline"),
+            (Err(ModError::Broken), "mod-unsure-broken"),
+            (answer("Ana", false), "mod-unsure-broken"),
+        ] {
+            let mut desk = to_appoint();
+            let sent = desk.add().unwrap();
+            assert!(desk.appointed(sent.n, lost).is_some(), "the list may tell");
+            assert_eq!((desk.step(), desk.problem()), (Step::Team, Some(key)));
+            assert_eq!(desk.take_notice(), None);
+        }
+    }
+
+    #[test]
+    fn removal_is_confirmed_and_sent_once() {
+        let mut desk = on_team();
+        desk.ask_removal("other");
+        assert_eq!(desk.step(), Step::Team);
+        desk.ask_removal("a1");
+        assert_eq!(desk.step(), Step::Remove);
+        assert_eq!(desk.team.leaving().unwrap().name, "Lia");
+        let sent = desk.remove().unwrap();
+        assert_eq!(sent.handle, "a1");
+        assert_eq!(desk.remove(), None, "once");
+        // No answer: it stays, to try again, and the first try had worked.
+        assert!(desk.removed(sent.n, Err(ModError::Offline)).is_some());
+        assert_eq!(desk.step(), Step::Remove);
+        assert_eq!(desk.problem(), Some("mod-unsure-offline"));
+        let sent = desk.remove().unwrap();
+        assert!(desk.removed(sent.n, Err(ModError::NotFound)).is_some());
+        assert_eq!(desk.step(), Step::Team);
+        assert_eq!(desk.take_notice(), Some("mod-team-gone".into()));
+        assert_eq!(desk.team.list.rows(), [member("b2", "Caio")]);
+        // One that works says the name.
+        desk.ask_removal("b2");
+        let sent = desk.remove().unwrap();
+        desk.removed(sent.n, Ok(()));
+        let said = desk.take_notice().unwrap();
+        assert_eq!(said.key, "mod-team-removed");
+        assert_eq!(said.name.as_deref(), Some("Caio"));
+        assert_eq!(
+            desk.team.list.shown(),
+            Shown::Loading,
+            "empty only when the server says so"
+        );
+    }
+
+    #[test]
+    fn a_step_back_leaves_a_confirmation_without_a_change() {
+        let history = || {
+            let mut desk = on_history(vec![banned(5)]);
+            desk.ask_lift(5, 0);
+            desk
+        };
+        let removal = || {
+            let mut desk = on_team();
+            desk.ask_removal("a1");
+            desk
+        };
+        for leave in [Desk::back, Desk::dismiss] {
+            for (mut desk, to) in [
+                (history(), Step::History),
+                (to_appoint(), Step::Team),
+                (removal(), Step::Team),
+            ] {
+                leave(&mut desk);
+                assert_eq!(desk.step(), to);
+                assert!(!desk.sending());
+            }
+        }
+        // A stray tap does not lose a login that is written.
+        let mut desk = on_team();
+        desk.type_login("ana-dev".to_string());
+        desk.tap_outside();
+        assert_eq!(desk.step(), Step::Team);
+        desk.type_login(String::new());
+        desk.tap_outside();
+        assert_eq!(desk.step(), Step::Closed);
+    }
+
+    /// The same end wherever the server says that the role is gone.
+    #[test]
+    fn a_lost_role_empties_the_history_and_the_team() {
+        for why in [ModError::NoRole, ModError::SignedOut, ModError::Banned] {
+            let mut reading = on_history(vec![banned(5)]);
+            let page = reading.refresh_history().unwrap();
+            reading.history_came(page.n, Err(why));
+            let mut lifting = on_history(vec![banned(5)]);
+            lifting.ask_lift(5, 0);
+            let sent = lifting.lift().unwrap();
+            assert_eq!(lifting.lifted(sent.n, Err(why)), None);
+            let mut listing = on_team();
+            let page = listing.refresh_team().unwrap();
+            listing.team_came(page.n, Err(why));
+            let mut adding = to_appoint();
+            let sent = adding.add().unwrap();
+            assert_eq!(adding.appointed(sent.n, Err(why)), None);
+            let mut removing = on_team();
+            removing.ask_removal("a1");
+            let sent = removing.remove().unwrap();
+            assert_eq!(removing.removed(sent.n, Err(why)), None);
+            for desk in [reading, lifting, listing, adding, removing] {
+                assert_eq!(desk.step(), Step::Ended(why));
+                assert!(desk.history.rows().is_empty() && desk.lifting().is_none());
+                assert!(desk.team.list.rows().is_empty() && desk.team.leaving().is_none());
+                assert_eq!((desk.team.login(), desk.team.found()), ("", None));
+            }
+        }
+    }
+
     // ---- The answers ----
 
     #[test]
@@ -1840,6 +2585,13 @@ pub mod tests {
             (409, "held", ModError::Held),
             (409, "account_gone", ModError::AccountGone),
             (409, "longer_active", ModError::LongerActive),
+            (403, "not_yours", ModError::NotYours),
+            (409, "not_active", ModError::NotActive),
+            (404, "unknown_login", ModError::UnknownLogin),
+            (409, "ambiguous_login", ModError::AmbiguousLogin),
+            (409, "profile_unfinished", ModError::ProfileUnfinished),
+            (409, "target_banned", ModError::TargetBanned),
+            (409, "already_moderator", ModError::AlreadyModerator),
             // No text of their own, and never "already decided".
             (400, "bad_request", ModError::Refused),
             (400, "not_available", ModError::Refused),

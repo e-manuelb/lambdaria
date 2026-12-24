@@ -1,4 +1,4 @@
-/* The moderation panel (src/ui/moderation/, M9 Task 11), as in the approved
+/* The moderation panel (src/ui/moderation/, M9 Tasks 11 and 12), as in the approved
    reference docs/superpowers/specs/assets/m9-moderation/. The veil, the
    place of the windows and their body and foot are the report dialog's
    (styles/report.css); here is what only the panel has. */
@@ -58,7 +58,21 @@
   margin-top: var(--s2);
 }
 
-/* ---- The queue ---- */
+/* ---- The tabs ----
+   The list scrolls under the row of tabs, and the line about old rows stays
+   in sight. */
+.mod-wide .ui-tabs {
+  flex: none;
+}
+.mod-wide .ui-tabpanel {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: var(--s2);
+}
+
+/* ---- The lists: the queue, the history and the team ---- */
 .mod-rows {
   display: grid;
   gap: var(--s2);
@@ -98,6 +112,25 @@
   margin-top: var(--s2);
 }
 
+/* "Find" stands beside the field, under the line of its label; the error
+   under the field does not move it. */
+.mod-login {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin: var(--s2) 0 var(--s3);
+}
+.mod-login > .ui-field {
+  flex: 1;
+}
+.mod-login > .ui-btn {
+  flex: none;
+  margin-top: calc(var(--fs-small) * var(--lh) + var(--s1));
+}
+.mod-login input {
+  scroll-margin: 15px;
+}
+
 /* How the last thing went. */
 .mod-news > div {
   display: flex;
@@ -115,6 +148,14 @@
 }
 .mod-small .mod-line {
   margin: var(--s2) 0 0;
+}
+/* What a confirmation says: it scrolls before its buttons leave the screen. */
+.mod-small .mod-line.ui-scroll {
+  min-height: 0;
+  margin: var(--s1) calc(-1 * var(--s1)) 0;
+}
+.mod-line > p + p {
+  margin-top: var(--s2);
 }
 
 /* ---- One report ---- */
@@ -272,6 +313,9 @@
   /* The mark and the button share the line under the text. */
   .mod-urgent .mod-about {
     flex-basis: 100%;
+  }
+  .mod-wide .ui-tabpanel {
+    flex: 1;
   }
   /* The small windows stand at the bottom, by the thumb. */
   .mod-small {
