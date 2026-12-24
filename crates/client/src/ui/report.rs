@@ -157,8 +157,9 @@ fn seen_area(top: f64, height: f64, scale: f64) -> String {
     format!("top:{}px;height:{}px", top.round(), height.round())
 }
 
-/// [`seen_area`], kept up to date while the dialog is open.
-fn keep_in_view() -> RwSignal<String> {
+/// [`seen_area`], kept up to date while the dialog is open. `field` is the id
+/// of the text field in it, which must stay in sight over the keyboard.
+pub fn keep_in_view(field: &'static str) -> RwSignal<String> {
     let area = RwSignal::new(String::new());
     let measure = move || {
         let Some(view) = window().visual_viewport() else {
@@ -171,10 +172,10 @@ fn keep_in_view() -> RwSignal<String> {
         area.set(now);
         // Once the dialog has its new height, the field being typed in is
         // brought back into sight.
-        request_animation_frame(|| {
-            let field = document().active_element();
-            if let Some(field) = field.filter(|el| el.id() == DETAILS_ID) {
-                field.scroll_into_view_with_bool(false);
+        request_animation_frame(move || {
+            let active = document().active_element();
+            if let Some(active) = active.filter(|el| el.id() == field) {
+                active.scroll_into_view_with_bool(false);
             }
         });
     };
@@ -222,7 +223,7 @@ pub fn ReportDialog(
     dialog.on_load(|el| {
         let _ = el.focus();
     });
-    let area = keep_in_view();
+    let area = keep_in_view(DETAILS_ID);
     view! {
         <div class="report-veil" on:click=move |_| form.set(None)></div>
         <div class="report" style=move || area.get()>

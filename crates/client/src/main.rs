@@ -22,6 +22,7 @@ mod i18n;
 mod incidents;
 mod input;
 mod masters;
+mod moderation;
 mod net;
 mod receipts;
 mod render;

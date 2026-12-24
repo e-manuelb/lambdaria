@@ -345,6 +345,9 @@ pub fn Profile(
     /// The account's own build profile, read from its project screen;
     /// `None` until that answered.
     project: Signal<Option<BuildProfile>>,
+    /// Whether the account has a role in the moderation.
+    moderates: Signal<bool>,
+    on_moderation: Callback<()>,
     on_close: Callback<()>,
     on_leave: Callback<Notice>,
     on_toast: Callback<Toast>,
@@ -408,10 +411,11 @@ pub fn Profile(
             .to_vec()
     };
     let content = move || match state.tab.get() {
-        ProfileTab::You => {
-            view! { <You lang=lang state=state path=path project=project on_undo=undo /> }
-                .into_any()
+        ProfileTab::You => view! {
+            <You lang=lang state=state path=path project=project on_undo=undo
+                moderates=moderates on_moderation=on_moderation />
         }
+        .into_any(),
         ProfileTab::Look => view! { <Appearance lang=lang state=state choice=choice /> }.into_any(),
         ProfileTab::Safety => view! {
             <Security lang=lang state=state on_undo=undo on_leave=on_leave />

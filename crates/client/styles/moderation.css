@@ -1,0 +1,232 @@
+/* The moderation panel (src/ui/moderation/, M9 Task 11), as in the approved
+   reference docs/superpowers/specs/assets/m9-moderation/. The veil, the
+   place of the windows and their body and foot are the report dialog's
+   (styles/report.css); here is what only the panel has. */
+@media (min-width: 700px) {
+  .mod-wide {
+    width: 760px;
+  }
+  .mod-form {
+    width: 640px;
+  }
+  .mod-small {
+    width: 440px;
+  }
+}
+.mod-wide p,
+.mod-form p,
+.mod-small p {
+  margin: 0;
+}
+/* What the form still needs. */
+.mod-form .report-small {
+  margin-top: var(--s2);
+}
+.mod-wide h3 {
+  margin: 0;
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.2 var(--font-title);
+}
+/* What players wrote: their line breaks, and a long word never widens the
+   page. */
+.mod-wide,
+.mod-small {
+  overflow-wrap: anywhere;
+}
+.mod-words {
+  white-space: pre-wrap;
+}
+
+/* The entry in the account menu. */
+.mod-entry {
+  display: grid;
+  margin-bottom: var(--s3);
+}
+
+/* A line with a button at its end. */
+.mod-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+.mod-again {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--s2);
+}
+
+/* ---- The queue ---- */
+.mod-rows {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A panel inside the panel: a thin outline, and no shadow of its own. */
+.mod-item > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3);
+  filter: none;
+}
+.mod-item > div::before,
+.mod-news > div::before {
+  background: var(--line);
+}
+.mod-about {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.mod-more {
+  display: grid;
+  margin-top: var(--s2);
+}
+.mod-stale {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.mod-stale:not(:empty) {
+  margin-top: var(--s2);
+}
+
+/* How the last thing went. */
+.mod-news > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  padding: var(--s3);
+  filter: none;
+}
+.mod-news.bad > div::before {
+  background: var(--danger-edge);
+}
+.mod-news.bad > div::after {
+  background: var(--danger-bg);
+}
+.mod-small .mod-line {
+  margin: var(--s2) 0 0;
+}
+
+/* ---- One report ---- */
+.mod-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s1) var(--s3);
+  margin: 0 0 var(--s3);
+}
+.mod-facts dt {
+  color: var(--muted);
+}
+.mod-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+.mod-said {
+  margin: var(--s2) 0 0;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.mod-said > p {
+  padding: 6px var(--s2);
+  border-left: 3px solid transparent;
+  white-space: pre-wrap;
+}
+.mod-said b {
+  color: var(--name-4);
+}
+.mod-said .mod-nobody {
+  color: var(--muted);
+}
+/* The name's colour is only checked on the panel's own background. */
+.mod-said .mod-bad {
+  border-left-color: var(--danger-edge);
+  background: var(--danger-bg);
+}
+.mod-bad b {
+  color: var(--text);
+}
+.mod-word {
+  color: var(--danger);
+  font-size: var(--fs-small);
+}
+.mod-people {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+  margin-top: var(--s4);
+}
+.mod-people > section {
+  min-width: 0;
+}
+.mod-people .mod-past {
+  margin-top: var(--s2);
+}
+.mod-people ul {
+  margin: var(--s1) 0 0;
+  padding-left: var(--s4);
+}
+
+/* ---- The decision ---- */
+.mod-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.mod-opt > span {
+  gap: 6px;
+}
+/* Heavier than the answer option's own rule for the chosen one. */
+.mod-chips > .mod-opt > :checked + span {
+  --ico-line: var(--on-pri);
+  border-color: var(--edge-pri);
+  background: var(--pri);
+  color: var(--on-pri);
+  box-shadow: none;
+}
+.mod-field {
+  margin-top: var(--s3);
+}
+.mod-under {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-top: 6px;
+  font-size: var(--fs-small);
+}
+.mod-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.mod-count {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mod-count.bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (max-width: 699px) {
+  .mod-people {
+    grid-template-columns: 1fr;
+  }
+  /* The small windows stand at the bottom, by the thumb. */
+  .mod-small {
+    height: auto;
+    margin: auto 0 0;
+  }
+}

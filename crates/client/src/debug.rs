@@ -57,6 +57,15 @@
 //!   server needed. `?sanction=mute|why|back|back-open`: in the plaza, the
 //!   closed chat field, its "See why" window, and a banned guest's account
 //!   button and window.
+//! - `?moderation=queue|empty|failed|report|gone|gone-form|ban|mute|offline|
+//!   confirm|decided|ended|entry` (M9 Task 11): the moderation panel with
+//!   made-up reports (30 in the queue, a report, one of a deleted account and
+//!   its form, a ban or a mute being written, a decision that found no
+//!   connection, the confirmation, a report someone else decided, a role that
+//!   is gone), or with `entry` the account menu that opens it. As an owner,
+//!   or with `&role=moderator` as a moderator. In the plaza, also without a
+//!   server (`?map=plaza`). What is pressed goes to the real server, and so
+//!   does the refresh of each minute: take the picture before the first one.
 //! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
@@ -165,7 +174,10 @@ pub mod ui_sheet;
 use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
-use lambdaria_shared::moderation::{OwnSanction, SanctionKind};
+use lambdaria_shared::moderation::{
+    ContextLineView, OwnSanction, ReportDetail, ReportPlace, ReportStatus, ReportSummary,
+    ReportedPlayer, Role, SanctionKind, SanctionLength, SanctionView,
+};
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, ReportCategory, RoomKind, RoomName,
@@ -178,6 +190,7 @@ use lambdaria_shared::Lang;
 
 use crate::api::{HiddenKind, HiddenRow};
 use crate::masters::{IslandMaster, Marker};
+use crate::moderation::{Action, Desk, ModError};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -349,6 +362,191 @@ pub fn sanction_demo(query: &str, now: u64) -> Option<SanctionDemo> {
             open: word == "back-open",
         }),
         _ => None,
+    }
+}
+
+/// What `?moderation=` shows: the panel as `desk`, or without one the
+/// account menu.
+pub struct ModerationDemo {
+    pub role: Role,
+    pub desk: Option<Desk>,
+}
+
+/// The number of the report `?moderation=` opens.
+const DEMO_REPORT: i64 = 37;
+
+/// `?moderation=`: the panel, taken to the state asked for by the same steps
+/// as in the game, with made-up answers.
+pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
+    let word = param(query, "moderation")?;
+    let role = match param(query, "role") {
+        Some("moderator") => Role::Moderator,
+        _ => Role::Owner,
+    };
+    let done = |desk| Some(ModerationDemo { role, desk });
+    let mut desk = Desk::default();
+    let page = desk.open();
+    let answer = match word {
+        "entry" => return done(None),
+        "empty" => Ok(Vec::new()),
+        "failed" => Err(ModError::Offline),
+        "ended" => Err(ModError::NoRole),
+        _ => Ok(made_up_queue(now)),
+    };
+    desk.page_came(page.n, answer);
+    if matches!(word, "queue" | "empty" | "failed" | "ended") {
+        return done(Some(desk));
+    }
+
+    let mut report = made_up_report(now);
+    if matches!(word, "gone" | "gone-form") {
+        report.reported = None;
+    }
+    let ask = desk.open_report(DEMO_REPORT);
+    desk.report_came(ask.n, Ok(report));
+    if matches!(word, "report" | "gone") {
+        return done(Some(desk));
+    }
+
+    desk.decide(role);
+    if word == "gone-form" {
+        return done(Some(desk));
+    }
+    desk.edit(|form| {
+        form.choose(if word == "mute" {
+            Action::Mute
+        } else {
+            Action::Ban
+        });
+        form.choose_length(SanctionLength::Days7);
+        form.rule = Some(ReportCategory::Harassment);
+        form.message = SANCTION_TEXT.to_string();
+    });
+    if matches!(word, "ban" | "mute") {
+        return done(Some(desk));
+    }
+
+    desk.review();
+    if word == "confirm" {
+        return done(Some(desk));
+    }
+    let answer = match word {
+        "offline" => Err(ModError::Offline),
+        "decided" => Err(ModError::AlreadyDecided),
+        _ => return None,
+    };
+    let sent = desk.confirm()?;
+    // A decided report asks for the queue again.
+    if let Some(page) = desk.decided(sent.n, answer) {
+        let mut rows = made_up_queue(now);
+        rows.retain(|row| row.id != DEMO_REPORT);
+        desk.page_came(page.n, Ok(rows));
+    }
+    done(Some(desk))
+}
+
+/// The queue of `?moderation=`: a full page, the child-safety report first.
+fn made_up_queue(now: u64) -> Vec<ReportSummary> {
+    let categories = [
+        Some(ReportCategory::Harassment),
+        Some(ReportCategory::Spam),
+        Some(ReportCategory::PersonalInfo),
+        None,
+    ];
+    let row = |id: i64, category, place| ReportSummary {
+        id,
+        category,
+        reported_at: now - (80 - id as u64) * 60 * 60,
+        place,
+    };
+    let room = |key, n| ReportPlace::Room {
+        name: RoomName {
+            key,
+            n,
+            lang: Lang::Pt,
+            place: None,
+        },
+    };
+    let mut rows = vec![row(
+        41,
+        Some(ReportCategory::ChildSafety),
+        room(RoomKind::Plaza, 1),
+    )];
+    // Book ch. 13 (`cycle`): the categories again and again, one for each
+    // report.
+    let ids = (DEMO_REPORT..).filter(|id| *id != 41).take(29);
+    rows.extend(
+        ids.zip(categories.into_iter().cycle())
+            .map(|(id, category)| {
+                let place = match id % 3 {
+                    0 => ReportPlace::Other,
+                    1 => room(RoomKind::StudyRoom, 2),
+                    _ => room(RoomKind::Plaza, 1),
+                };
+                row(id, category, place)
+            }),
+    );
+    rows
+}
+
+/// The report of `?moderation=`: every part filled in, with a long word, a
+/// link and a tag, which must stay text.
+fn made_up_report(now: u64) -> ReportDetail {
+    const DAY: u64 = 24 * 60 * 60;
+    let line = |sender: &str, text: &str, ago: u64, reported| ContextLineView {
+        sender: sender.to_string(),
+        text: text.to_string(),
+        at: now - ago,
+        reported,
+    };
+    let past = |id, kind, rule, ago: u64, days: u64, lifted_at| SanctionView {
+        id,
+        kind,
+        rule,
+        starts_at: now - ago * DAY,
+        ends_at: now - (ago - days) * DAY,
+        lifted_at,
+    };
+    ReportDetail {
+        id: DEMO_REPORT,
+        category: Some(ReportCategory::Harassment),
+        reported_at: now - 2 * 60 * 60,
+        place: ReportPlace::Room {
+            name: RoomName {
+                key: RoomKind::StudyRoom,
+                n: 2,
+                lang: Lang::Pt,
+                place: None,
+            },
+        },
+        details: Some("Já é a terceira vez hoje. <b>Olhem</b> https://exemplo.test".to_string()),
+        status: ReportStatus::Open,
+        held: false,
+        context: vec![
+            line("Lia", "alguém me ajuda com o borrow checker?", 7_290, false),
+            line("Caio", "claro, manda o código", 7_270, false),
+            line("Ana", "você é burra demais pra isso kkkk", 7_250, true),
+            line("", "para com isso", 7_230, false),
+            line("Lia", &"poxa".repeat(24), 7_210, false),
+        ],
+        reported: Some(ReportedPlayer {
+            name: "Ana".to_string(),
+            account_days: 12,
+            sanctions: vec![
+                past(1, SanctionKind::ChatMute, ReportCategory::Spam, 9, 1, None),
+                past(
+                    2,
+                    SanctionKind::Ban,
+                    ReportCategory::Harassment,
+                    8,
+                    7,
+                    Some(now - 5 * DAY),
+                ),
+            ],
+        }),
+        held_name: None,
+        reporter_name: "Lia".to_string(),
+        reporter_dismissed: 3,
     }
 }
 
@@ -2412,6 +2610,7 @@ pub fn InsigniaSheet() -> impl leptos::IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::moderation::Step;
 
     #[test]
     fn map_welcome_puts_you_at_the_spawn_or_the_door() {
@@ -2424,6 +2623,42 @@ mod tests {
         assert_eq!(at(map::ARENA_JVM, ""), t(5, 7), "in front of the door");
         assert_eq!(at(map::ISLAND_JVM, "?map=island_jvm&at=24,19"), t(24, 19));
         assert_eq!(at(map::ARENA_JVM, "?at=99,1"), t(5, 7), "off the map");
+    }
+
+    /// Each word of `?moderation=` reaches the window it is for.
+    #[test]
+    fn moderation_demos_reach_their_window() {
+        let now = 1_797_000_000;
+        let step = |word: &str| {
+            let demo = moderation_demo(&format!("?moderation={word}"), now)?;
+            demo.desk.map(|desk| desk.step())
+        };
+        for (word, window) in [
+            ("queue", Step::Queue),
+            ("empty", Step::Queue),
+            ("failed", Step::Queue),
+            ("report", Step::Report),
+            ("gone", Step::Report),
+            ("gone-form", Step::Decide),
+            ("ban", Step::Decide),
+            ("mute", Step::Decide),
+            ("offline", Step::Decide),
+            ("confirm", Step::Confirm),
+            ("decided", Step::Queue),
+            ("ended", Step::Ended(ModError::NoRole)),
+        ] {
+            assert_eq!(step(word), Some(window), "{word}");
+        }
+        assert!(moderation_demo("?moderation=other", now).is_none());
+        let entry = moderation_demo("?moderation=entry&role=moderator", now).unwrap();
+        assert!(entry.desk.is_none() && entry.role == Role::Moderator);
+        let decided = moderation_demo("?moderation=decided", now).unwrap().desk;
+        assert_eq!(decided.unwrap().notice(), Some("mod-already-decided"));
+        let ids: Vec<i64> = made_up_queue(now).iter().map(|row| row.id).collect();
+        assert!(
+            ids.len() == 30 && ids[0] == 41 && ids[1] == DEMO_REPORT,
+            "{ids:?}"
+        );
     }
 
     #[test]
