@@ -1,0 +1,134 @@
+id = "csharp-collections"
+order = 1
+techniques = ["csharp-size-the-list-up-front", "csharp-one-lookup-with-try-get-value", "csharp-comparer-in-the-constructor", "csharp-order-before-you-show", "csharp-frozen-for-read-mostly-data"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#c68642"
+hair = "#2b2b2b"
+shirt = "#7a4f9a"
+pants = "#2f2f38"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-records-and-equality"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Crescimento.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Reserva.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Estoque.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Cores.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-chaves.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Filas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Urgencia.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-recepcao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Carrinho.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Tabela.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-precos.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "armadilha-lista.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Baldes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
