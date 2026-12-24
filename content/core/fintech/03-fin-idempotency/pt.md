@@ -305,7 +305,7 @@ cobranças no adquirente: 1
 
 ```notes
 13 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
-22 = "A cópia caiu e a trava já venceu. Antes do prazo, seria 409."
+22 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
 ```
 
 ```kotlin name=queda_no_meio.kt
@@ -349,7 +349,7 @@ cobranças no adquirente: 1
 
 ```notes
 9 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
-16 = "A cópia caiu e a trava já venceu. Antes do prazo, seria 409."
+16 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
 ```
 
 ```python name=queda_no_meio.py
@@ -400,7 +400,7 @@ track = "java"
 title = "No Spring"
 items = [
   "Um filtro (`OncePerRequestFilter`) ou aspecto lê o cabeçalho. Sem chave num POST, 400.",
-  "Grave-a como única, junto do lançamento.",
+  "A chave vai numa tabela com chave única, na mesma transação do lançamento interno.",
   "Redis `SET NX` com prazo só se aceitar perder a atomicidade com o banco.",
 ]
 ```
@@ -517,7 +517,7 @@ AUTORIZADO → ESTORNADO ilegal
 
 ```notes
 8 = "Sem default: um estado novo no enum vira erro de compilação aqui."
-23 = "Em produção, o banco garante: UPDATE condicional."
+23 = "Em produção, quem garante isso é o banco, com o UPDATE condicional."
 24 = "É isto que torna o webhook duplicado inofensivo."
 ```
 
@@ -572,7 +572,7 @@ AUTORIZADO → ESTORNADO ilegal
 
 ```notes
 4 = "Sem `else`: um estado novo no enum vira erro de compilação aqui."
-18 = "Em produção, o banco garante: UPDATE condicional."
+18 = "Em produção, quem garante isso é o banco, com o UPDATE condicional."
 20 = "É isto que torna o webhook duplicado inofensivo."
 ```
 

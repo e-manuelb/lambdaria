@@ -681,7 +681,7 @@ classified 29/10 23:10 -> notify by 30/10 02:10
 ```
 
 ```notes
-18 = "Adding hours to a `ZoneInfo` datetime moves the wall clock: across a clock change, the deadline is off by 1 h. I count in UTC."
+18 = "Adding hours to a `ZoneInfo` datetime moves the wall clock: across a clock change, the deadline is off by 1 h. I count in UTC and convert only to display."
 ```
 
 ## incidente-nuvem.log

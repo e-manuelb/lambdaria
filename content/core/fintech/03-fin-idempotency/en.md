@@ -207,9 +207,9 @@ charges: 1
 ```
 
 ```notes
-18 = "SHA-256 (Secure Hash Algorithm) of the body; really, the canonical one."
+18 = "SHA-256 (Secure Hash Algorithm) of the body; in real life, of the canonical one."
 20 = "Only one thread stores. The other receives the record that already exists."
-27 = "No response yet: the client retries with the same key."
+27 = "No response yet: another copy is processing. The client waits and retries with the same key."
 ```
 
 ## armadilha.java
@@ -400,7 +400,7 @@ track = "java"
 title = "In Spring"
 items = [
   "A filter (`OncePerRequestFilter`) or aspect reads the header. No key on a POST: 400.",
-  "Store it uniquely, with the entry.",
+  "The key goes into a table with a unique key, in the same transaction as the internal entry.",
   "Redis `SET NX` with a deadline only if losing atomicity with the database is acceptable.",
 ]
 ```
@@ -517,7 +517,7 @@ AUTHORIZED → REVERSED illegal
 
 ```notes
 8 = "No default: a new state in the enum becomes a compile error here."
-23 = "In production, the database does it: conditional UPDATE."
+23 = "In production, the database guarantees this, with the conditional UPDATE."
 24 = "This is what makes a duplicated webhook harmless."
 ```
 
@@ -572,7 +572,7 @@ AUTHORIZED → REVERSED illegal
 
 ```notes
 4 = "No `else`: a new state in the enum becomes a compile error here."
-18 = "In production, the database does it: conditional UPDATE."
+18 = "In production, the database guarantees this, with the conditional UPDATE."
 20 = "This is what makes a duplicated webhook harmless."
 ```
 
