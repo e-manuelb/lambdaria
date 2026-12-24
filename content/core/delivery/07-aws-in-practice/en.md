@@ -114,6 +114,65 @@ publisher sent 6 messages, not 18
 29 = "The message waits in the queue. After N failures, it goes to the DLQ."
 ```
 
+```python name=fan_out.py
+from collections import deque
+from itertools import cycle
+
+SERVICES = ("antifraud", "email", "accounting")
+
+
+def show(title: str, totals: dict) -> None:
+    print(title)
+    for name, total in totals.items():
+        print(f"  {name}: {total}")
+
+
+# one queue: each message goes to only one
+got = dict.fromkeys(SERVICES, 0)
+for _, name in zip(range(6), cycle(SERVICES)):
+    got[name] += 1
+show("one queue (of 6):", got)
+
+# topic + one queue per service
+queues = {name: deque() for name in SERVICES}
+sent = 0
+for payment in range(6):
+    sent += 1  # the publisher sends once
+    for queue in queues.values():
+        queue.append(payment)
+show("topic + queues (of 6):",
+     {name: len(q) for name, q in queues.items()})
+
+# email goes down; the others consume everything
+for name, queue in queues.items():
+    if name != "email":
+        queue.clear()
+show("email is down (pending):",
+     {name: len(q) for name, q in queues.items()})
+print(f"publisher sent {sent} messages, not 18")
+```
+
+```output
+one queue (of 6):
+  antifraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  antifraud: 6
+  email: 6
+  accounting: 6
+email is down (pending):
+  antifraud: 0
+  email: 6
+  accounting: 0
+publisher sent 6 messages, not 18
+```
+
+```notes
+23 = "Publishes once; SNS copies it to each subscribing queue."
+30 = "The message waits in the queue. After N failures, it goes to the DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -220,6 +279,73 @@ file bytes through the API: 0
 12 = "One per application, as a @Bean. This holds for S3Client: thread-safe, it keeps the connection pool. Signing is local math: it does not call the network."
 ```
 
+```python name=presign.py
+import hashlib
+import hmac
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+# fake keys, just to run offline
+ACCESS_KEY = "AKIAFAKE"
+SECRET_KEY = "fake-secret"
+REGION = "eu-west-1"
+
+
+def mac(key: bytes, text: str) -> bytes:
+    return hmac.new(key, text.encode(), hashlib.sha256).digest()
+
+
+def presign_put(bucket: str, key: str, expires: int,
+                now: str) -> str:
+    host = f"{bucket}.s3.{REGION}.amazonaws.com"
+    path = "/" + quote(key)
+    scope = f"{now[:8]}/{REGION}/s3/aws4_request"
+    query = urlencode({
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+        "X-Amz-Credential": f"{ACCESS_KEY}/{scope}",
+        "X-Amz-Date": now,
+        "X-Amz-Expires": expires,
+        "X-Amz-SignedHeaders": "host",
+    }, quote_via=quote, safe="")
+    request = "\n".join(["PUT", path, query, f"host:{host}",
+                         "", "host", "UNSIGNED-PAYLOAD"])
+    digest = hashlib.sha256(request.encode()).hexdigest()
+    to_sign = "\n".join(
+        ["AWS4-HMAC-SHA256", now, scope, digest])
+    signer = f"AWS4{SECRET_KEY}".encode()
+    for part in (now[:8], REGION, "s3", "aws4_request"):
+        signer = mac(signer, part)
+    signature = mac(signer, to_sign).hex()
+    return (f"https://{host}{path}?{query}"
+            f"&X-Amz-Signature={signature}")
+
+
+# fixed date, so the output repeats
+url = urlsplit(presign_put(
+    "acme-receipts", "payments/p233.pdf", 600,
+    "20261001T120000Z"))
+params = parse_qs(url.query)
+print("method: PUT")
+print(f"host: {url.netloc}")
+print(f"path: {url.path}")
+print(f"expires (s): {params['X-Amz-Expires'][0]}")
+print(f"signed: {params['X-Amz-SignedHeaders'][0]}")
+print("file bytes through the API: 0")
+```
+
+```output
+method: PUT
+host: acme-receipts.s3.eu-west-1.amazonaws.com
+path: /payments/p233.pdf
+expires (s): 600
+signed: host
+file bytes through the API: 0
+```
+
+```notes
+6 = "In production, no keys here: boto3 picks up the ECS (Elastic Container Service) task role through the default chain."
+15 = "Signed by hand to see inside; with boto3, use `generate_presigned_url`. It is local math: no network call."
+```
+
 ```panel
 kind = "table"
 title = "In Spring Boot (Spring Cloud AWS 3.x)"
@@ -323,6 +449,54 @@ Scan would read: 2005
 32 = "The Scan's filter comes after the read: you pay for all 2,005 items."
 ```
 
+```python name=table.py
+from bisect import bisect_left, insort
+
+# PK -> list of (SK, value), kept in SK order
+table: dict = {}
+
+
+def put(pk: str, sk: str, value: str) -> None:
+    insort(table.setdefault(pk, []), (sk, value))
+
+
+def query(pk: str, low: str, high: str) -> list:
+    items = table[pk]
+    start = bisect_left(items, (low,))
+    end = bisect_left(items, (high,))
+    return items[start:end]
+
+
+pk = "CUSTOMER#42"
+put(pk, "PROFILE", "Ana")
+put(pk, "ORDER#2026-09-12", "39.90")
+put(pk, "ORDER#2026-10-01", "120.00")
+put(pk, "ORDER#2026-10-15", "15.50")
+put(pk, "ORDER#2026-11-02", "42.00")
+for c in range(1, 2001):
+    put(f"CUSTOMER#{1000 + c}", "ORDER#2026-10-05", "10.00")
+
+# Query: one PK and an SK range
+october = query(pk, "ORDER#2026-10", "ORDER#2026-11")
+print(f"Query: {dict(october)}")
+print(f"items read: {len(october)}")
+
+# Scan: reads the whole table and filters later
+read = sum(len(items) for items in table.values())
+print(f"Scan would read: {read}")
+```
+
+```output
+Query: {'ORDER#2026-10-01': '120.00', 'ORDER#2026-10-15': '15.50'}
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+28 = "This is the Query: one PK and an SK range. It reads only what it returns."
+33 = "The Scan's filter comes after the read: you pay for all 2,005 items."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -400,6 +574,68 @@ PK = orderId (UUID)        ▂▂▆▆▂▆▂▂▆▂  rejected    0
 ```notes
 40 = "All the day's writes on the same key: 80% rejected."
 43 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
+45 = "It spreads well, but only answers \"order X\"."
+```
+
+```python name=partitions.py
+import hashlib
+import random
+import uuid
+
+N, LIMIT = 10, 1000
+
+
+def partition(pk: str) -> int:
+    digest = hashlib.md5(pk.encode()).digest()
+    return int.from_bytes(digest) % N
+
+
+def bar(x: int) -> str:
+    if x > LIMIT:
+        return "█"
+    if x > LIMIT / 2:
+        return "▆"
+    return "▂" if x > 0 else "·"
+
+
+# 5,000 writes/s; each key lands on a partition
+def load(name: str, key) -> None:
+    writes = [0] * N
+    for _ in range(5000):
+        writes[partition(key())] += 1
+    rejected = sum(max(0, x - LIMIT) for x in writes)
+    bars = "".join(map(bar, writes))
+    print(f"{name:<26} {bars}  rejected {rejected:4}")
+
+
+rng = random.Random(1)
+
+
+# 200 stores; store-1 has 40% of the traffic
+def store() -> str:
+    if rng.random() < 0.4:
+        return "store-1"
+    return f"store-{rng.randint(2, 200)}"
+
+
+load("PK = date", lambda: "2026-10-29")
+load("PK = storeId", store)
+load("PK = storeId + suffix 0..9",
+     lambda: f"{store()}#{rng.randrange(10)}")
+load("PK = orderId (UUID)",
+     lambda: str(uuid.UUID(int=rng.getrandbits(128))))
+```
+
+```output
+PK = date                  ·········█  rejected 4000
+PK = storeId               ▂▂█▂▂▂▂▂▂▂  rejected 1279
+PK = storeId + suffix 0..9 ▆▂▂▂▂▆▆▂▆▆  rejected    0
+PK = orderId (UUID)        ▂▆▂▆▆▂▂▆▆▂  rejected    0
+```
+
+```notes
+41 = "All the day's writes on the same key: 80% rejected."
+44 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
 45 = "It spreads well, but only answers \"order X\"."
 ```
 

@@ -88,6 +88,7 @@ const KEYS: &[&str] = &[
     "chat-guest-sign-in",
     "chat-slow-down",
     "chat-invalid",
+    "chat-not-sent",
     "chat-new-account-study",
     "chat-new-account-today",
     "chat-new-account-tomorrow",
@@ -737,6 +738,7 @@ mod tests {
                 ChatRefusal::Invalid,
                 ChatRefusal::NeedsLesson,
                 ChatRefusal::Muted { until: 0 },
+                ChatRefusal::NotSent,
             ]
             .into_iter()
             .filter_map(crate::chat_log::refusal_key),

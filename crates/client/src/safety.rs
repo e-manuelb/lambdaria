@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lambdaria_shared::protocol::{ClientMsg, PlayerId};
+use lambdaria_shared::protocol::{ChatRefusal, ClientMsg, PlayerId};
 
 use crate::ui::report::ReportForm;
 use crate::ui::toast::Toast;
@@ -193,10 +193,20 @@ impl Safety {
     }
 
     /// The server refused something with `ChatRefused`. While a report
-    /// waits, the refusal is its answer (ADR 027) and the player is told
-    /// it was not sent: `Some(toast)`. Otherwise it is the chat's.
-    pub fn on_refused(&mut self) -> Option<Toast> {
-        self.report_until.take().map(|_| Toast::ReportFailed)
+    /// waits, a `reason` a report can get is its answer (ADR 027) and the
+    /// player is told it was not sent: `Some(toast)`. Otherwise it is the
+    /// chat's, and the report goes on waiting.
+    pub fn on_refused(&mut self, reason: ChatRefusal) -> Option<Toast> {
+        // Book ch. 6 (match): no `_` arm, so a new reason must choose.
+        match reason {
+            ChatRefusal::Guest | ChatRefusal::Invalid | ChatRefusal::SlowDown { .. } => {
+                self.report_until.take().map(|_| Toast::ReportFailed)
+            }
+            ChatRefusal::NewAccount { .. }
+            | ChatRefusal::NeedsLesson
+            | ChatRefusal::Muted { .. }
+            | ChatRefusal::NotSent => None,
+        }
     }
 
     /// At `now_ms`: a report still unanswered after [`REPORT_TIMEOUT_MS`]
@@ -313,12 +323,37 @@ mod tests {
         // A second `Reported` with no report waiting says nothing.
         assert_eq!(s.on_reported(), None);
         // A chat refusal with no report waiting is the chat's.
-        assert_eq!(s.on_refused(), None);
+        assert_eq!(s.on_refused(ChatRefusal::Invalid), None);
         // A refused report: "could not send", once.
-        s.report(&form(false), 0.0);
-        assert_eq!(s.on_refused(), Some(Toast::ReportFailed));
-        assert_eq!(s.on_refused(), None);
-        assert_eq!(s.check_report(REPORT_TIMEOUT_MS * 2.0), None);
+        for reason in [
+            ChatRefusal::Guest,
+            ChatRefusal::Invalid,
+            ChatRefusal::SlowDown {
+                retry_after_secs: 9,
+            },
+        ] {
+            s.report(&form(false), 0.0);
+            assert_eq!(s.on_refused(reason), Some(Toast::ReportFailed));
+            assert_eq!(s.on_refused(reason), None);
+            assert_eq!(s.check_report(REPORT_TIMEOUT_MS * 2.0), None);
+        }
+    }
+
+    /// The reasons only a chat message gets are left to the chat, and the
+    /// report goes on waiting for its own answer.
+    #[test]
+    fn a_chat_refusal_does_not_answer_the_report() {
+        for reason in [
+            ChatRefusal::NotSent,
+            ChatRefusal::Muted { until: 9 },
+            ChatRefusal::NeedsLesson,
+            ChatRefusal::NewAccount { opens_at: 9 },
+        ] {
+            let mut s = Safety::default();
+            s.report(&form(false), 0.0);
+            assert_eq!(s.on_refused(reason), None, "{reason:?}");
+            assert_eq!(s.on_reported(), Some(Toast::Reported), "{reason:?}");
+        }
     }
 
     /// With no category there is no report: nothing to send, no answer to

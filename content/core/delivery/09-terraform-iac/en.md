@@ -121,6 +121,63 @@ new name:      +   create
 45 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
 ```
 
+```python name=plan.py
+# attributes that don't change in place (ForceNew)
+FORCE_NEW = {"availability_zone", "bucket"}
+
+
+# compares the state (has) with the code (wants)
+def action(has: dict | None, wants: dict | None) -> str:
+    if has is None:
+        return "+   create"
+    if wants is None:
+        return "-   destroy"
+    result = "    nothing to do"
+    for key, value in wants.items():
+        if has.get(key) == value:
+            continue
+        if key in FORCE_NEW:
+            return f"-/+ recreate ({key})"
+        result = f"~   change {key}"
+    return result
+
+
+def db(cls: str, az: str) -> dict:
+    return {"availability_zone": az,
+            "instance_class": cls}
+
+
+def scenario(name: str, has: dict | None,
+             wants: dict | None) -> None:
+    print(f"{name:<14} {action(has, wants)}")
+
+
+st = db("db.t3.medium", "eu-west-1a")
+scenario("same:", st,
+         db("db.t3.medium", "eu-west-1a"))
+scenario("bigger class:", st,
+         db("db.r6g.large", "eu-west-1a"))
+scenario("other zone:", st,
+         db("db.t3.medium", "eu-west-1b"))
+# renamed in the code, with no moved block:
+scenario("old name:", st, None)
+scenario("new name:", None, st)
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ recreate (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+2 = "An attribute that doesn't change on an existing resource, like a database's zone. The provider marks \"forces replacement\"."
+37 = "Same code change, opposite effect to the class: a new database is born empty."
+40 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
+```
+
 ```panel
 kind = "table"
 title = "The symbols on a database"
@@ -279,6 +336,63 @@ with lock: [db, api, queue, bucket] orphans: []
 26 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
 36 = "Last write wins: a lost update, like two transactions without @Version in JPA (Java Persistence API)."
 42 = "Terraform doesn't queue either: it fails, and the loser reruns with the new state."
+```
+
+```python name=lock.py
+import threading
+
+state = {}
+cloud = []
+lock = threading.Lock()
+
+
+def reset() -> None:
+    state.update(v=1, items=["db", "api"])
+    cloud[:] = state["items"]
+
+
+# apply: creates in the cloud and saves a new state
+def apply(read: dict, added: str) -> None:
+    cloud.append(added)
+    state.update(v=read["v"] + 1,
+                 items=read["items"] + [added])
+
+
+def show(title: str) -> None:
+    orphaned = [x for x in cloud
+                if x not in state["items"]]
+    print(f"{title}{state['items']} orphans: {orphaned}")
+
+
+reset()  # no lock: both read v1
+ana = dict(state)
+bruno = dict(state)
+apply(ana, "queue")
+apply(bruno, "bucket")  # overwrites
+show("no lock: ")
+
+reset()  # with lock: Ana gets it first
+lock.acquire()
+ana = dict(state)
+if not lock.acquire(blocking=False):
+    print("Bruno: Error acquiring the state lock")
+apply(ana, "queue")
+lock.release()  # Ana released it
+lock.acquire()
+apply(dict(state), "bucket")  # rereads v2
+show("with lock: ")
+```
+
+```output
+no lock: ['db', 'api', 'bucket'] orphans: ['queue']
+Bruno: Error acquiring the state lock
+with lock: ['db', 'api', 'queue', 'bucket'] orphans: []
+```
+
+```notes
+21 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
+30 = "Last write wins: a lost update, like two SQLAlchemy sessions saving the same row without `version_id_col`."
+36 = "Terraform doesn't queue either: it fails, and the loser reruns with the new state."
 ```
 
 ## incidente-orfao.log

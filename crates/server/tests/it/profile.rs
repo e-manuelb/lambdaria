@@ -5,6 +5,7 @@
 //! `tests/it/db.rs`; each gets a fresh database with the migrations applied.
 
 use crate::support;
+use crate::support::chat::try_connect;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -17,16 +18,12 @@ use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::protocol::{Lang, Look, ServerMsg, decode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio::net::{TcpListener, TcpStream};
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tokio::net::TcpListener;
+use tokio_tungstenite::tungstenite::{self, Message};
 use tower::ServiceExt;
 
 const CLIENT_ORIGIN: &str = "https://staging.lambdaria.dev";
 const OTHER_ORIGIN: &str = "https://evil.example";
-
-type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 fn settings() -> Settings {
     Settings {
@@ -373,13 +370,7 @@ async fn spawn_server(pool: PgPool) -> SocketAddr {
 /// Opens `/ws?lang=pt` with the cookie and returns the Welcome's player
 /// name, look and room language.
 async fn join(addr: SocketAddr, cookie: &str) -> (String, Look, Lang) {
-    let mut request = format!("ws://{addr}/ws?lang=pt")
-        .into_client_request()
-        .unwrap();
-    let headers = request.headers_mut();
-    headers.insert(header::ORIGIN, CLIENT_ORIGIN.parse().unwrap());
-    headers.insert(header::COOKIE, cookie.parse().unwrap());
-    let (mut client, _): (Client, _) = connect_async(request).await.unwrap();
+    let mut client = try_connect(addr, Some(cookie), Lang::Pt).await.unwrap();
     // The Hello, then the Welcome.
     let mut last = None;
     for _ in 0..2 {
@@ -409,10 +400,12 @@ async fn ws_before_profile_joins_as_guest(pool: PgPool) {
     assert_eq!(lang, Lang::Pt);
 }
 
-/// The reads before the socket opens, each with its table locked: a database
-/// that does not answer lets the player in as a guest, and holds nobody up.
+/// The reads before the socket opens, each with its table locked: the
+/// connection is refused in time, so the client tries again. It never becomes
+/// a guest's, whose own mutes and blocks would not hold. Someone with no
+/// session is a guest as ever, since nothing is read for them.
 #[sqlx::test]
-async fn ws_under_a_lock_joins_as_guest(pool: PgPool) {
+async fn ws_under_a_lock_is_refused(pool: PgPool) {
     let cookie = signed_in_account(&pool, true).await;
     let (status, _) = post_profile(&pool, &cookie, &profile()).await;
     assert_eq!(status, StatusCode::OK);
@@ -424,9 +417,24 @@ async fn ws_under_a_lock_joins_as_guest(pool: PgPool) {
     ] {
         let mut held = pool.begin().await.unwrap();
         sqlx::query(lock).execute(&mut *held).await.unwrap();
-        let joined = tokio::time::timeout(Duration::from_secs(20), join(addr, &cookie)).await;
-        let (name, _, _) = joined.expect("the join is not held up");
-        assert_ne!(name, "Ana Clara", "{lock}");
+        let asked = tokio::time::timeout(
+            Duration::from_secs(20),
+            try_connect(addr, Some(&cookie), Lang::Pt),
+        )
+        .await;
+        // Book ch. 19 (nested patterns): the refusal is an HTTP answer inside
+        // the error of a socket that never opened.
+        match asked.expect("the join is not held up") {
+            Err(tungstenite::Error::Http(answer)) => {
+                assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE, "{lock}");
+            }
+            Err(error) => panic!("{lock}: {error}"),
+            Ok(_) => panic!("{lock}: joined"),
+        }
+        assert!(
+            try_connect(addr, None, Lang::Pt).await.is_ok(),
+            "a guest, {lock}"
+        );
         held.rollback().await.unwrap();
     }
     assert_eq!(join(addr, &cookie).await.0, "Ana Clara");

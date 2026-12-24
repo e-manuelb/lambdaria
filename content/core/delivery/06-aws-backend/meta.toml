@@ -59,6 +59,11 @@ role = "example"
 lang = "java"
 command = "java Fila.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "fila.py"
+command = "python3 fila.py"
+
 [[chapters.files]]
 name = "incidente-nota.log"
 role = "incident"

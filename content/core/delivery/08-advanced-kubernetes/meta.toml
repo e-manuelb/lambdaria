@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Rollout.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "rollout.py"
+command = "python3 rollout.py"
+
 [[chapters.files]]
 name = "incidente-liveness.log"
 role = "incident"
@@ -51,6 +56,11 @@ role = "example"
 lang = "yaml"
 command = "kubectl apply -f pedidos.yaml"
 
+[[chapters.files.variants]]
+track = "python"
+name = "servidor.py"
+command = "python3 servidor.py"
+
 [[chapters]]
 index = 3
 
@@ -64,6 +74,11 @@ name = "CotaDeCpu.java"
 role = "example"
 lang = "java"
 command = "java CotaDeCpu.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "cota_de_cpu.py"
+command = "python3 cota_de_cpu.py"
 
 [[chapters.files]]
 name = "incidente-crashloop.log"
@@ -90,6 +105,11 @@ name = "HpaCalculo.java"
 role = "example"
 lang = "java"
 command = "java HpaCalculo.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "hpa_calculo.py"
+command = "python3 hpa_calculo.py"
 
 [[chapters]]
 index = 5

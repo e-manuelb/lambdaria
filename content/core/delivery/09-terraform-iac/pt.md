@@ -121,6 +121,63 @@ nome novo:     +   criar
 45 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
+```python name=plan.py
+# atributos que não mudam no lugar (ForceNew)
+FORCE_NEW = {"availability_zone", "bucket"}
+
+
+# compara o state (tem) com o código (quer)
+def acao(tem: dict | None, quer: dict | None) -> str:
+    if tem is None:
+        return "+   criar"
+    if quer is None:
+        return "-   destruir"
+    resultado = "    nada a fazer"
+    for chave, valor in quer.items():
+        if tem.get(chave) == valor:
+            continue
+        if chave in FORCE_NEW:
+            return f"-/+ recriar ({chave})"
+        resultado = f"~   alterar {chave}"
+    return resultado
+
+
+def db(classe: str, az: str) -> dict:
+    return {"availability_zone": az,
+            "instance_class": classe}
+
+
+def caso(nome: str, tem: dict | None,
+         quer: dict | None) -> None:
+    print(f"{nome:<14} {acao(tem, quer)}")
+
+
+st = db("db.t3.medium", "eu-west-1a")
+caso("igual:", st,
+     db("db.t3.medium", "eu-west-1a"))
+caso("classe maior:", st,
+     db("db.r6g.large", "eu-west-1a"))
+caso("outra zona:", st,
+     db("db.t3.medium", "eu-west-1b"))
+# renomeado no código, sem bloco moved:
+caso("nome antigo:", st, None)
+caso("nome novo:", None, st)
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+2 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+37 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+40 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
 ```panel
 kind = "table"
 title = "Os símbolos num banco"
@@ -279,6 +336,63 @@ com trava: [db, api, fila, bucket] órfãos: []
 26 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
 36 = "A última escrita vence: lost update, como duas transações sem @Version no JPA (Java Persistence API, API de Persistência Java)."
 42 = "O Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
+```
+
+```python name=trava.py
+import threading
+
+state = {}
+nuvem = []
+trava = threading.Lock()
+
+
+def zera() -> None:
+    state.update(v=1, itens=["db", "api"])
+    nuvem[:] = state["itens"]
+
+
+# apply: cria na nuvem e grava um state novo
+def apply(lido: dict, novo: str) -> None:
+    nuvem.append(novo)
+    state.update(v=lido["v"] + 1,
+                 itens=lido["itens"] + [novo])
+
+
+def mostra(titulo: str) -> None:
+    orfaos = [x for x in nuvem
+              if x not in state["itens"]]
+    print(f"{titulo}{state['itens']} órfãos: {orfaos}")
+
+
+zera()  # sem trava: os dois leem a v1
+ana = dict(state)
+bruno = dict(state)
+apply(ana, "fila")
+apply(bruno, "bucket")  # grava por cima
+mostra("sem trava: ")
+
+zera()  # com trava: Ana pega primeiro
+trava.acquire()
+ana = dict(state)
+if not trava.acquire(blocking=False):
+    print("Bruno: Error acquiring the state lock")
+apply(ana, "fila")
+trava.release()  # Ana soltou
+trava.acquire()
+apply(dict(state), "bucket")  # relê a v2
+mostra("com trava: ")
+```
+
+```output
+sem trava: ['db', 'api', 'bucket'] órfãos: ['fila']
+Bruno: Error acquiring the state lock
+com trava: ['db', 'api', 'fila', 'bucket'] órfãos: []
+```
+
+```notes
+21 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+30 = "A última escrita vence: lost update, como duas sessões do SQLAlchemy gravando a mesma linha sem `version_id_col`."
+36 = "O Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
 ```
 
 ## incidente-orfao.log

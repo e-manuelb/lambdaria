@@ -108,7 +108,7 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 - **Test layout.** Integration tests are modules of two binaries: `crates/server/tests/it/` and, for tests that read the logs, `crates/server/tests/logs/`. A new test file goes in one of these folders and gets a `mod` line in its `main.rs`; a `.rs` file placed directly in `tests/` would become a separate binary.
 - **Logs carry counts and fixed texts only.** Never an account id, a name, a login, a report's text, a moderator's message or an appeal. Each server task that adds a path extends a log test, as `tests/logs/report_logs.rs` does.
 - **The database clock decides** every start, end and expiry (`now()` in SQL), as the chat already does.
-- **Fail closed.** A database error while reading a ban or a role never gives an account more than it had: the WebSocket falls back to a guest, as today; an HTTP route answers 500; the panel stays shut.
+- **Fail closed.** A database error while reading a ban or a role never gives an account more than it had: the WebSocket upgrade is refused with a 503 and the client tries again; an HTTP route answers 500; the panel stays shut.
 - **No real person in tests or screenshots.** Invented accounts only; staging test reports are made between test accounts.
 - **Budget: US$ 0 added.** No new service, and no spending on legal review (question 9).
 - **No new crate expected.** `hmac`, `sha2` and `getrandom` are already dependencies. A task that wants another asks the Tech Lead first.

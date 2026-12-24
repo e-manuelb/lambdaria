@@ -73,6 +73,9 @@ Alternatives that lost:
 - A limit per connection: a second tab would double it.
 - Refusing the message on a database error with a new reason: the plan's
   four reasons are kept; the failure is logged and the message dropped.
+  *Amended 2026-12-23:* the sender could not know that nobody heard them,
+  so the message is now refused with `not_sent`. It does not count towards
+  the flood close, as the fault is not the player's.
 
 ## Consequences
 
