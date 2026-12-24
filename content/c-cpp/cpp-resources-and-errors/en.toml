@@ -1,0 +1,2 @@
+name = "Errors, Cleanup & RAII"
+intro = "From error codes in C to C++: destructors, RAII, exceptions and std::expected."

@@ -1,0 +1,2 @@
+name = "Ciclo da Requisição, Processos e Fibers"
+intro = "Requisições sem estado compartilhado no PHP-FPM, processos, sinais, Fibers e corridas entre requisições."

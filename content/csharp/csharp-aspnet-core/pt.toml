@@ -1,0 +1,2 @@
+name = "Backend: ASP.NET Core, EF Core e PostgreSQL"
+intro = "APIs com ASP.NET Core, injeção de dependência, middleware e acesso ao PostgreSQL com EF Core e Dapper."
