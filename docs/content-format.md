@@ -955,7 +955,8 @@ A command may start with one of `RUBY_YJIT_ENABLE=`,
 pins. With the `pg` or `rails` pin it gets an empty database in
 `DATABASE_URL`. Every file passes `ruby -c`, and run and test examples
 outside `ruby/ruby-fundamentals` pass RuboCop with the committed
-`.rubocop.yml`. Before comparing, paths into installed gems and Ruby's
+`.rubocop.yml`. No file may turn off every cop with `# rubocop:disable all`
+(or `todo`, or their `-next` forms); name the cops instead. Before comparing, paths into installed gems and Ruby's
 library on stack and warning lines become `$GEMS/...` and `$RUBY_LIB/...`,
 addresses in `inspect` output become zeros and, in Minitest and RSpec
 reports, times become zeros, so a lesson may paste what the terminal shows. The example's own file is written by its name alone (as
@@ -1498,6 +1499,22 @@ Words are compared without case or punctuation:
 - so does a run of 6 to 9 words that is at least 90% of the field. Not in a
   `log` line, which needs the 10 words: a standard runtime error line is the
   same everywhere.
+
+**Compiler lines.** rustc words some lines the same way in every report, so
+sharing them with a lesson proves no copy. A finding that is not in the
+baseline must also hold when the logs, and the lesson code blocks and outputs
+they are compared with as a whole, are read without these lines:
+
+- a line that is only a `|` gutter, an underline and one of the borrow labels
+  `borrow later used here`, `first borrow later used here`, `immutable borrow
+  later used here` or `mutable borrow later used here`;
+- the footer `Some errors have detailed explanations: E0382, E0502.`;
+- the footer ``For more information about this error, try `rustc --explain
+  E0502`.``, or the same with `an error`.
+
+Only a whole line counts: the same words in a sentence, or after code, are
+still compared. A finding that is in the baseline is measured on the whole
+text. Boss items have no logs, so nothing changes for them.
 
 The output names the quiz file, the item id, the measure, the percentage (how
 alike the code is, or the share of the field that is copied) and the lesson

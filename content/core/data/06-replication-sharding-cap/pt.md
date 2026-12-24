@@ -199,6 +199,62 @@ após lag -> réplica:  Rua Nova, 10
 29 = "Até aqui, quem lê a réplica vê Rua Velha."
 ```
 
+```go name=ler_o_que_escreveu.go
+package main
+
+import "fmt"
+
+var (
+	primario         = "Rua Velha, 5"
+	replica          = "Rua Velha, 5"
+	posPrim, posRepl uint64
+	wal              []string
+)
+
+// o COMMIT confirma sem esperar a réplica
+func gravar(endereco string) uint64 {
+	primario = endereco
+	wal = append(wal, endereco)
+	posPrim++
+	return posPrim
+}
+
+func replicar() {
+	replica, wal = wal[0], wal[1:]
+	posRepl++
+}
+
+// read-your-writes: a réplica só serve
+// se já aplicou a posição da minha escrita
+func ler(minhaPos uint64) string {
+	if posRepl >= minhaPos {
+		return "réplica:  " + replica
+	}
+	return "primário: " + primario
+}
+
+func main() {
+	pos := gravar("Rua Nova, 10")
+	fmt.Println("COMMIT ok, posição", pos)
+	fmt.Println("só réplica:", replica)
+	fmt.Println("com RYW ->", ler(pos))
+	replicar()
+	fmt.Println("após lag ->", ler(pos))
+}
+```
+
+```output
+COMMIT ok, posição 1
+só réplica: Rua Velha, 5
+com RYW -> primário: Rua Nova, 10
+após lag -> réplica:  Rua Nova, 10
+```
+
+```notes
+28 = "No PostgreSQL, é comparar LSNs (Log Sequence Number, Número de Sequência no Log): a posição no WAL."
+39 = "Até aqui, quem lê a réplica vê Rua Velha."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -455,6 +511,126 @@ items = [
 ## incidente-ranking.log
 
 {{quiz:c2-incident-4}}
+
+# Réplica em Go: a escolha vai no contexto {track=go}
+
+- O pgx não escolhe servidor entre primário e réplica por comando: guardo um pool para cada um e escolho num lugar só.
+- A marca de leitura viaja no context.Context, e quem escolhe a conexão a consulta.
+- Com default_transaction_read_only na conexão da réplica, o servidor recusa uma escrita que caia nela.
+- Consulta longa na réplica pode ser cancelada pelo replay do WAL: relatório pesado vai para réplica própria.
+
+## ideia.md
+
+```md
+# Quem escolhe o banco é o meu código
+- Sem proxy no meio, o **pgx** manda o SQL pela conexão que eu usar. Em produção, um `pgxpool.Pool` para cada banco.
+- A marca "só leitura" vai no **context.Context**, com `context.WithValue` e uma chave de tipo próprio.
+- `WithValue` devolve um contexto **novo**, derivado do primeiro.
+- Quem não marcou vai ao primário: errar para esse lado só custa carga.
+```
+
+## roteamento.go
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type chaveLeitura struct{}
+
+// SoLeitura deriva um contexto marcado
+func SoLeitura(ctx context.Context) context.Context {
+	return context.WithValue(ctx, chaveLeitura{}, true)
+}
+
+type Banco struct {
+	nome string
+	*pgx.Conn
+}
+
+type Bancos struct{ primario, replica Banco }
+
+func (b Bancos) escolher(ctx context.Context) Banco {
+	if so, _ := ctx.Value(chaveLeitura{}).(bool); so {
+		return b.replica
+	}
+	return b.primario
+}
+
+// duas conexões ao mesmo banco fazem os dois papéis
+func conectar(ctx context.Context, nome, ro string) Banco {
+	cfg, err := pgx.ParseConfig(os.Getenv("DATABASE_URL"))
+	check(err)
+	cfg.RuntimeParams["default_transaction_read_only"] = ro
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	check(err)
+	return Banco{nome, conn}
+}
+
+func main() {
+	ctx := context.Background()
+	b := Bancos{
+		primario: conectar(ctx, "primário", "off"),
+		replica:  conectar(ctx, "réplica", "on"),
+	}
+	_, err := b.primario.Exec(ctx, "CREATE TABLE pago (id int)")
+	check(err)
+
+	leitura := SoLeitura(ctx)
+	fmt.Println("sem marca:", b.escolher(ctx).nome)
+	fmt.Println("com marca:", b.escolher(leitura).nome)
+
+	_, err = b.escolher(leitura).Exec(leitura,
+		"UPDATE pago SET id = 1")
+	var recusa *pgconn.PgError
+	if errors.As(err, &recusa) {
+		fmt.Println("UPDATE na réplica:", recusa.Message)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+sem marca: primário
+com marca: réplica
+UPDATE na réplica: cannot execute UPDATE in a read-only transaction
+```
+
+```notes
+28 = "A chave tem tipo próprio, não exportado: outro pacote não consegue usar a mesma."
+38 = "Cada transação desta conexão já começa só leitura: o servidor recusa escritas."
+```
+
+```panel
+kind = "list"
+title = "Nos pools"
+items = [
+  "`default_transaction_read_only=on` nos parâmetros do pool da réplica: o banco recusa escrita por engano.",
+  "`MaxConns` maior na réplica que no primário (20 contra 10): ela atende as leituras.",
+  "Se o WAL traz a limpeza do VACUUM de linhas que uma consulta longa lê, a réplica espera `max_standby_streaming_delay` (30 s por padrão) e a cancela.",
+]
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-3}}
+
+## incidente-cadastro.log
+
+{{quiz:c2-incident-3}}
 
 # Quem confirma o COMMIT
 
@@ -870,6 +1046,148 @@ vendidos: [Ana, Bruno] para 1 unidade
 91 = "As réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
 ```
 
+```go name=rede_partida.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type No struct {
+	nome    string
+	lado    byte
+	estoque int
+	versao  int
+	pedidos []string
+}
+
+type Rede struct {
+	nos     []*No
+	partida bool
+	relogio int
+}
+
+func nova() *Rede {
+	r := &Rede{partida: true}
+	for i, lado := range []byte("AAB") {
+		r.nos = append(r.nos, &No{
+			nome: fmt.Sprintf("n%d", i+1),
+			lado: lado, estoque: 1,
+		})
+	}
+	return r
+}
+
+func (r *Rede) alcanca(lado byte) []*No {
+	var vistos []*No
+	for _, n := range r.nos {
+		if !r.partida || n.lado == lado {
+			vistos = append(vistos, n)
+		}
+	}
+	return vistos
+}
+
+// CP: toda escrita passa pelo líder (n1)
+func (r *Rede) comprarCP(cli string, lado byte) string {
+	lider := r.nos[0]
+	if r.partida && lider.lado != lado {
+		return cli + ": ERRO, sem o líder"
+	}
+	votos := r.alcanca(lider.lado)
+	if len(votos) < 2 {
+		return cli + ": ERRO, sem maioria"
+	}
+	if lider.estoque == 0 {
+		return cli + ": recusado, sem estoque"
+	}
+	r.relogio++
+	for _, n := range votos {
+		n.estoque--
+		n.versao = r.relogio
+		n.pedidos = append(n.pedidos, cli)
+	}
+	return fmt.Sprintf("%s: OK, %d de 3 réplicas",
+		cli, len(votos))
+}
+
+// AP: a réplica local aceita sozinha
+func (r *Rede) comprarAP(cli string, lado byte) string {
+	local := r.alcanca(lado)[0]
+	if local.estoque == 0 {
+		return cli + ": recusado, sem estoque"
+	}
+	novo := local.estoque - 1
+	r.relogio++
+	for _, n := range r.alcanca(lado) {
+		n.estoque, n.versao = novo, r.relogio
+		n.pedidos = append(n.pedidos, cli)
+	}
+	return cli + ": OK, só " + local.nome
+}
+
+// religa: last-write-wins no valor,
+// união nos pedidos
+func (r *Rede) religarAP() {
+	r.partida = false
+	maisNovo := *slices.MaxFunc(r.nos, func(a, b *No) int {
+		return cmp.Compare(a.versao, b.versao)
+	})
+	var todos []string
+	for _, n := range r.nos {
+		for _, p := range n.pedidos {
+			if !slices.Contains(todos, p) {
+				todos = append(todos, p)
+			}
+		}
+	}
+	for _, n := range r.nos {
+		n.estoque, n.versao = maisNovo.estoque, maisNovo.versao
+		n.pedidos = slices.Clone(todos)
+	}
+}
+
+func main() {
+	fmt.Println("== CP, rede partida")
+	cp := nova()
+	fmt.Println(cp.comprarCP("Ana", 'A'))
+	fmt.Println(cp.comprarCP("Bruno", 'B'))
+
+	fmt.Println("== AP, rede partida")
+	ap := nova()
+	fmt.Println(ap.comprarAP("Ana", 'A'))
+	fmt.Println(ap.comprarAP("Bruno", 'B'))
+	ap.religarAP()
+	for _, n := range ap.nos {
+		fmt.Printf("%s: estoque=%d v%d\n",
+			n.nome, n.estoque, n.versao)
+	}
+	fmt.Println("vendidos:", ap.nos[0].pedidos,
+		"para 1 unidade")
+}
+```
+
+```output
+== CP, rede partida
+Ana: OK, 2 de 3 réplicas
+Bruno: ERRO, sem o líder
+== AP, rede partida
+Ana: OK, só n1
+Bruno: OK, só n3
+n1: estoque=0 v2
+n2: estoque=0 v2
+n3: estoque=0 v2
+vendidos: [Ana Bruno] para 1 unidade
+```
+
+```notes
+51 = "Maioria: 2 de 3. Sozinho, o n3 nunca a teria."
+86 = "Last-write-wins escolhe um número; não conhece a regra do estoque."
+118 = "As réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -1141,6 +1459,105 @@ hash % N (3 -> 4): 75143 mudaram (75.1%)
 28 = "Busca binária do 1º ponto com hash igual ou depois de h, no sentido horário."
 5 = "MD5 aqui só espalha, não é segurança."
 61 = "Só fica quem tem h % 3 == h % 4: ~1 em 4."
+```
+
+```go name=anel_hash.go
+package main
+
+import (
+	"crypto/md5"
+	"encoding/binary"
+	"fmt"
+	"math"
+	"slices"
+)
+
+type Anel struct {
+	virtuais int
+	pontos   []uint64
+	donos    map[uint64]string
+}
+
+func (a *Anel) adicionar(no string) {
+	for i := range a.virtuais {
+		h := hash(fmt.Sprintf("%s#%d", no, i))
+		a.pontos = append(a.pontos, h)
+		a.donos[h] = no
+	}
+	slices.Sort(a.pontos)
+}
+
+func (a *Anel) noDe(chave string) string {
+	i, _ := slices.BinarySearch(a.pontos, hash(chave))
+	return a.donos[a.pontos[i%len(a.pontos)]]
+}
+
+func hash(s string) uint64 {
+	d := md5.Sum([]byte(s))
+	return binary.BigEndian.Uint64(d[:8])
+}
+
+func main() {
+	const total = 100_000
+	chaves := make([]string, total)
+	for i := range chaves {
+		chaves[i] = codigo(i)
+	}
+	a := &Anel{virtuais: 200, donos: map[uint64]string{}}
+	for _, no := range []string{"shard-a",
+		"shard-b", "shard-c"} {
+		a.adicionar(no)
+	}
+	antes := make([]string, total)
+	for i, c := range chaves {
+		antes[i] = a.noDe(c)
+	}
+
+	a.adicionar("shard-d")
+	mudou := 0
+	for i, c := range chaves {
+		if a.noDe(c) != antes[i] {
+			mudou++
+		}
+	}
+	fmt.Printf("anel (3 -> 4): %d mudaram (%.1f%%)\n",
+		mudou, 100*float64(mudou)/total)
+
+	mod := 0
+	for _, c := range chaves {
+		h := hash(c) & math.MaxInt64
+		if h%3 != h%4 {
+			mod++
+		}
+	}
+	fmt.Printf("hash %% N (3 -> 4): %d mudaram (%.1f%%)\n",
+		mod, 100*float64(mod)/total)
+}
+
+// chaves realistas: base62 de um contador
+const alfabeto = "0123456789abcdefghij" +
+	"klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+func codigo(n int) string {
+	var b []byte
+	for n += 1_000_000; n > 0; n /= 62 {
+		b = append(b, alfabeto[n%62])
+	}
+	slices.Reverse(b)
+	return string(b)
+}
+```
+
+```output
+anel (3 -> 4): 21982 mudaram (22.0%)
+hash % N (3 -> 4): 74768 mudaram (74.8%)
+```
+
+```notes
+18 = "Cada nó ocupa vários pontos: a carga se equilibra."
+27 = "Sentido horário: o 1º ponto ≥ h. Depois do último, o `%` volta ao primeiro."
+32 = "MD5 aqui só espalha, não é segurança."
+65 = "Só fica h % 3 == h % 4: ~1 em 4."
 ```
 
 # Mais fundo: o que o entrevistador cava
