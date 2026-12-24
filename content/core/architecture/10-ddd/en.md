@@ -485,18 +485,6 @@ items = [
 ]
 ```
 
-```panel
-kind = "list"
-track = "js-ts"
-title = "In TypeScript with SQL"
-items = [
-  "A `version` column in the root's table.",
-  "Save with `UPDATE ... WHERE id = ? AND version = ?`: 0 rows is a conflict; retry.",
-  "The root's repository writes the children too.",
-  "A child change also bumps the version.",
-]
-```
-
 # Boundaries: id, event and translator
 
 - Another aggregate I reference by id (Long customerId), not by @ManyToOne: it makes clear that changing it is another transaction and does not drag in half the database through lazy loading.

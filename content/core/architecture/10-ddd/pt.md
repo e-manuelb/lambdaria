@@ -485,18 +485,6 @@ items = [
 ]
 ```
 
-```panel
-kind = "list"
-track = "js-ts"
-title = "Em TypeScript com SQL"
-items = [
-  "Uma coluna `versao` na tabela da raiz.",
-  "Salve com `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas é conflito; repita.",
-  "O repositório da raiz grava os filhos.",
-  "Mudar um filho também sobe a versão.",
-]
-```
-
 # Fronteiras: id, evento e tradutor
 
 - Outro agregado eu referencio por id (Long clienteId), não por @ManyToOne: deixa claro que mudá-lo é outra transação e não puxa meio banco por lazy loading.
