@@ -5,7 +5,7 @@
 //! The workflows are parsed as YAML, so a rule sees the value GitHub sees,
 //! however it is written: folded over several lines, in a block, or quoted.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -29,8 +29,14 @@ impl Step {
     }
 
     fn uses(&self, action: &str) -> bool {
-        self.field("uses")
-            .is_some_and(|value| value.starts_with(&format!("{action}@")))
+        // GitHub finds an action whatever the case of its name.
+        // Book ch. 6 (`if let` and `Option`): `split_once` gives `None` for a
+        // `uses:` without `@`, and `is_some_and` turns that into `false`.
+        self.field("uses").is_some_and(|value| {
+            value
+                .split_once('@')
+                .is_some_and(|(name, _)| name.eq_ignore_ascii_case(action))
+        })
     }
 }
 
@@ -45,9 +51,12 @@ fn text(value: &Value) -> Option<String> {
     }
 }
 
+fn workflows() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows")
+}
+
 fn read(name: &str) -> Value {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
-    let yaml = std::fs::read_to_string(root.join(name)).expect("the workflow is there");
+    let yaml = std::fs::read_to_string(workflows().join(name)).expect("the workflow is there");
     serde_saphyr::from_str(&yaml).expect("the workflow is YAML")
 }
 
@@ -184,6 +193,26 @@ fn only_the_listed_caches_fall_back_to_older_entries() {
     assert_eq!(found, expected);
 }
 
+/// `actions/setup-go` caches unless told not to, and saves from pull requests
+/// too. Every workflow is read, so a new one is covered.
+#[test]
+fn setup_go_keeps_its_own_cache_off() {
+    let mut found = 0;
+    for entry in std::fs::read_dir(workflows()).expect("the workflows are there") {
+        let name = entry.expect("a directory entry").file_name();
+        let name = name.to_str().expect("a UTF-8 file name");
+        for step in steps(&read(name)) {
+            if step.uses("actions/setup-go") {
+                // A missing `cache:` means on, so only `false` passes.
+                let cache = step.input("cache");
+                assert_eq!(cache.as_deref(), Some("false"), "{name}: {}", step.job);
+                found += 1;
+            }
+        }
+    }
+    assert!(found > 0, "no setup-go step found");
+}
+
 /// The Go cache holds nothing that depends on the content: it is filled with
 /// the standard library and the pins, and saved before any example is built.
 #[test]
@@ -201,7 +230,7 @@ fn go_cache_is_warmed_up_and_keyed_on_pins_and_image() {
     assert_eq!(
         restore.input("key").as_deref(),
         Some(
-            "go-examples-v2-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles(\
+            "go-examples-v3-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles(\
              'crates/content/data/go-examples/go.mod', \
              'crates/content/data/go-examples/go.sum') }}"
         )
@@ -244,7 +273,25 @@ fn go_cache_is_warmed_up_and_keyed_on_pins_and_image() {
     let warm = at(&|step| step.field("run") == warm_up.field("run"));
     let save = at(&|step| step.uses("actions/cache/save"));
     let tests = at(&|step| step.field("name").as_deref() == Some("Run tests (with Go)"));
-    assert!(warm < save && save < tests);
+    // `go mod tidy` downloads into the folder that main saves.
+    let check = named("Check the toolchain and the pins");
+    let script = check.field("run").expect("a script");
+    // Book ch. 13 (iterators): `position` gives the index of a line, and the
+    // export only counts when it comes before both commands that download.
+    let line_at = |wanted: &str| {
+        script
+            .lines()
+            .position(|line| line == wanted)
+            .unwrap_or_else(|| panic!("`{wanted}` is missing in {script}"))
+    };
+    let export = line_at(r#"export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod""#);
+    assert!(
+        export < line_at("go mod verify") && export < line_at("go mod tidy -diff"),
+        "{script}"
+    );
+    let restored = at(&|step| step.uses("actions/cache/restore"));
+    let checked = at(&|step| step.field("run") == check.field("run"));
+    assert!(restored < checked && checked < warm && warm < save && save < tests);
 }
 
 /// check-ids only runs on pull requests, so its `shared-key` must name a cache

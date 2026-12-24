@@ -521,7 +521,7 @@ rows = [
 ```
 
 ```notes
-2 = "Cada valor de PK aguenta cerca de 1.000 escritas/s, por maior que seja a tabela. Se o tráfego todo cai numa PK, o excedente é rejeitado."
+2 = "Cada partição aguenta cerca de 1.000 escritas/s (itens de até 1 KB), por maior que seja a tabela. Tráfego concentrado numa PK pode bater nesse limite e ser rejeitado."
 6 = "Outra PK e SK sobre os mesmos itens, atualizada de forma assíncrona: a leitura nele pode vir atrasada."
 ```
 
@@ -708,7 +708,7 @@ Scan leria: 2005
 
 # Chave quente: tabela ociosa que rejeita
 
-- Cada valor de PK aguenta cerca de 1.000 escritas e 3.000 leituras por segundo, por mais capacidade que a tabela tenha.
+- Cada partição aguenta cerca de 1.000 escritas e 3.000 leituras por segundo, seja qual for a capacidade da tabela. Uma PK quente pode bater nesse teto.
 - Acho a chave com o CloudWatch Contributor Insights, que mostra as PKs mais acessadas e as mais rejeitadas.
 - Corrijo com sufixo na PK, pagando N Queries na leitura, ou com PK de alta cardinalidade e GSI. On-demand não resolve chave quente.
 
@@ -928,7 +928,7 @@ PK = pedidoId (UUID)       ▂▆▂▂▆▂▆▂▂▆  rejeitadas    0
 ```panel
 kind = "table"
 title = "Dois caminhos"
-caption = "O modo on-demand ajusta a capacidade da tabela inteira, não o limite de cada chave."
+caption = "O modo on-demand ajusta a capacidade da tabela inteira, não o limite de cada partição."
 header = ["Correção", "Escrita", "Leitura"]
 rows = [
   ["sufixo na PK quente", "espalha por N chaves", "N Queries em paralelo, e juntar"],

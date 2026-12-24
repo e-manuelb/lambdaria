@@ -22,6 +22,7 @@ desc = "A deadline on a thread's result does not stop the work: give the blockin
 [track_titles]
 python = "Practical coding in Python"
 go = "Practical coding in Go"
+js-ts = "Practical coding in JavaScript/TypeScript"
 +++
 
 # LRU: the index and the usage order
