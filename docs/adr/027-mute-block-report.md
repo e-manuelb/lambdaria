@@ -55,9 +55,13 @@ Account ids are personal data and never reach clients or logs.
   unblock also every connection of the other account; each one reads its
   list again and sends `SetHides`. After an error only the acting account is
   told, since most likely nothing changed for the other one. If the commit
-  may have been stored all the same, a task looks for the change 5 times, 3
-  seconds apart, and tells everyone once it is there. A full channel already
-  has a reload waiting, so changes are never lost. A connection registers
+  may have been stored all the same, a task looks for the change, with pauses
+  that double from 3 seconds, and tells everyone once it is there. It gives up
+  after 5 looks that found nothing (a minute and a half) or 8 in all, when the
+  database does not answer (13 minutes). At most 32 such tasks run at once.
+  Giving up is logged, without ids: the other account then learns of the change
+  only at the next one or the next visit. A full channel already has a reload
+  waiting, so a change that is told is never lost. A connection registers
   before its first read, so a change made while it joins still reaches it.
 - **Doors:** `who` and `hides` travel in the `Exit`, like the outbox
   (ADR 020), and come with the `Join` into the next room.

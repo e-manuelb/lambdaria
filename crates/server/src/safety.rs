@@ -16,7 +16,7 @@ use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::protocol::{MessageId, PlayerId};
 use lambdaria_shared::report::ReportDetails;
 use sqlx::{PgExecutor, PgPool};
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 
 use crate::db;
 
@@ -136,7 +136,7 @@ pub(crate) async fn apply(
 /// After an error only `by` is told, to be shown what the list says. `of` is
 /// not: most likely nothing changed for them, and a list that cannot be read
 /// ends the connection. When the change may be stored all the same, a task
-/// looks for it a little longer ([`tell_when_stored`]), and nobody waits for
+/// looks for it some time longer ([`look_later`]), and nobody waits for
 /// that.
 pub(crate) async fn apply_and_tell(
     pool: &PgPool,
@@ -152,29 +152,70 @@ pub(crate) async fn apply_and_tell(
     tracing::error!("{error}");
     watchers.changed(by);
     if db::maybe_stored(&error.0) {
-        // Book ch. 16 (Arc): the task may outlive this connection, so it gets
-        // a handle of its own on the shared watchers.
-        let (pool, watchers) = (pool.clone(), Arc::clone(watchers));
-        tokio::spawn(async move { tell_when_stored(&pool, &watchers, change, by, of).await });
+        look_later(pool, watchers, change, by, of);
     }
 }
 
-/// How often [`tell_when_stored`] looks, and the pause before each look.
-const LOOKS: u32 = 5;
-const BETWEEN_LOOKS: Duration = Duration::from_secs(3);
+/// How many changes may be looked for at once ([`look_later`]), on the whole
+/// server.
+const MOST_LOOKING: usize = 32;
+/// The pause before the first look. Each one after it is twice as long.
+const FIRST_PAUSE: Duration = Duration::from_secs(3);
+/// After so many looks that found nothing, over a minute and a half, the
+/// change is taken as not stored.
+const FRUITLESS_LOOKS: u32 = 5;
+/// The most looks, with those the database did not answer: about 13 minutes.
+const LOOKS: u32 = 8;
 
-/// Looks a few times whether a change that ended in an error is stored after
-/// all, and tells everyone once it is. Then, or after the last look, it ends:
-/// a change stored even later shows at the next change or the next visit.
-async fn tell_when_stored(pool: &PgPool, watchers: &Watchers, change: Change, by: i64, of: i64) {
-    for _ in 0..LOOKS {
-        tokio::time::sleep(BETWEEN_LOOKS).await;
-        // A look that fails says nothing either way.
-        if let Ok(true) = holds(pool, change, by, of).await {
+/// Looks beside the connection for a change that ended in an error, and tells
+/// everyone once it is stored. A change stored even later than that shows at
+/// the next change or the next visit.
+fn look_later(pool: &PgPool, watchers: &Arc<Watchers>, change: Change, by: i64, of: i64) {
+    let Ok(turn) = Arc::clone(&watchers.looking).try_acquire_owned() else {
+        return gave_up();
+    };
+    // Book ch. 16 (Arc): the task may outlive this connection, so it gets a
+    // handle of its own on the shared watchers.
+    let (pool, watchers) = (pool.clone(), Arc::clone(watchers));
+    tokio::spawn(async move {
+        // Book ch. 15 (Drop): given back when the task ends.
+        let _turn = turn;
+        if turns_up(|| holds(&pool, change, by, of)).await {
             watchers.tell(change, by, of);
-            return;
+        } else {
+            gave_up();
+        }
+    });
+}
+
+fn gave_up() {
+    tracing::warn!("gave up on a mute or block that may be stored, not everyone was told");
+}
+
+/// Whether one of the looks finds the change. A look that fails says nothing
+/// either way, so it does not count as one that found nothing.
+// Book ch. 13 (closures): `look` starts a new read each time it is called, and
+// gives its future back. An `async` closure would be shorter, but the compiler
+// cannot see yet that `tokio::spawn` may move such a one between threads.
+async fn turns_up<F>(look: impl Fn() -> F) -> bool
+where
+    F: Future<Output = Result<bool, SafetyError>>,
+{
+    let mut fruitless = 0;
+    let mut pause = FIRST_PAUSE;
+    for _ in 0..LOOKS {
+        tokio::time::sleep(pause).await;
+        pause *= 2;
+        match look().await {
+            Ok(true) => return true,
+            Ok(false) => fruitless += 1,
+            Err(_) => {}
+        }
+        if fruitless == FRUITLESS_LOOKS {
+            break;
         }
     }
+    false
 }
 
 /// Whether the database says what `change` asked for.
@@ -506,12 +547,23 @@ pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), Rep
 /// The live connections of each account, so a change made on one device
 /// (or a block by someone else) reaches every tab of the accounts
 /// involved.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Watchers {
     /// Book ch. 16 (Mutex): connections come and go on many threads; the
     /// lock is never held across an `.await`, so a plain `std` mutex is
     /// enough.
     by_account: Mutex<HashMap<i64, Vec<mpsc::Sender<()>>>>,
+    /// The turns of [`look_later`], one permit each.
+    looking: Arc<Semaphore>,
+}
+
+impl Default for Watchers {
+    fn default() -> Self {
+        Watchers {
+            by_account: Mutex::default(),
+            looking: Arc::new(Semaphore::new(MOST_LOOKING)),
+        }
+    }
 }
 
 impl Watchers {
@@ -613,6 +665,74 @@ mod tests {
         drop(watchers.watch(1));
         watchers.changed(1);
         assert!(watchers.by_account.lock().unwrap().is_empty());
+    }
+
+    /// The looks for a late change: what each finds, and after how many
+    /// seconds the last one came.
+    async fn looks(found: impl Fn(u32) -> Result<bool, SafetyError>) -> (bool, u32, u64) {
+        let start = tokio::time::Instant::now();
+        let count = Cell::new(0);
+        let there = turns_up(|| {
+            count.set(count.get() + 1);
+            std::future::ready(found(count.get()))
+        })
+        .await;
+        (there, count.get(), start.elapsed().as_secs())
+    }
+
+    /// Looks that the database does not answer do not use up the ones that
+    /// may find nothing. Both end.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_change_is_looked_for_through_an_outage() {
+        let down = || Err(SafetyError(sqlx::Error::PoolTimedOut));
+        assert_eq!(looks(|_| Ok(true)).await, (true, 1, 3));
+        assert_eq!(looks(|n| Ok(n == 5)).await, (true, 5, 93));
+        assert_eq!(looks(|_| Ok(false)).await, (false, 5, 93));
+        let back_at_last = |n| if n < 8 { down() } else { Ok(true) };
+        assert_eq!(looks(back_at_last).await, (true, 8, 765));
+        assert_eq!(looks(|_| down()).await, (false, 8, 765));
+    }
+
+    /// A change that is certainly not stored is not looked for: the database
+    /// refused it, or there was no connection to ask on.
+    #[sqlx::test]
+    async fn a_change_that_was_refused_is_not_looked_for(pool: PgPool) {
+        let watchers = Arc::new(Watchers::default());
+        // No such accounts.
+        apply_and_tell(&pool, &watchers, Change::Block, 1, 2).await;
+        let small = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy_with(pool.connect_options().as_ref().clone());
+        // The test's own time to connect is not what is limited here.
+        let held = loop {
+            if let Ok(held) = small.acquire().await {
+                break held;
+            }
+        };
+        apply_and_tell(&small, &watchers, Change::Block, 1, 2).await;
+        assert_eq!(watchers.looking.available_permits(), MOST_LOOKING);
+        drop(held);
+        small.close().await;
+    }
+
+    /// Only so many tasks look at once.
+    #[sqlx::test]
+    async fn late_changes_are_looked_for_a_few_at_a_time(pool: PgPool) {
+        let watchers = Arc::new(Watchers::default());
+        let tasks = || {
+            tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks()
+        };
+        let before = tasks();
+        for of in 0..100 {
+            look_later(&pool, &watchers, Change::Block, 1, of);
+            // The task gets to run, up to the pause before its first look.
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(tasks() - before, MOST_LOOKING);
+        assert_eq!(watchers.looking.available_permits(), 0);
     }
 
     async fn new_account(pool: &PgPool) -> i64 {

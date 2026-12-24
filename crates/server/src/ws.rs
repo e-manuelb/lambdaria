@@ -371,10 +371,6 @@ impl Lines {
     }
 }
 
-/// How long the messages of a player who left may still take to be stored and
-/// heard ([`Session::finish_lines`]): as long as one waits for a lock.
-const LAST_LINES: Duration = Duration::from_secs(2);
-
 /// Waits for one of the server's turns to check, then reads the sanctions
 /// and sends them to `answer`. A check whose player left before its turn came
 /// ends there, without a read.
@@ -1923,8 +1919,8 @@ impl Session {
     /// (ADR 010). Filtered words are masked before the text is stored or sent
     /// (see `judge` and [`filter`]). The text is never logged.
     ///
-    /// Every message gets one answer: it is heard ([`Self::on_stored`]) or
-    /// refused. The refusals given here do not wait for the row, so they may
+    /// While the connection lasts, every message gets one answer: it is heard
+    /// ([`Self::on_stored`]) or refused. The refusals given here do not wait for the row, so they may
     /// come before the answers to earlier messages.
     async fn on_say(&mut self, raw: &str) -> Next {
         let now = tokio::time::Instant::now();
@@ -1982,9 +1978,9 @@ impl Session {
                 });
                 Next::Continue
             }
-            // The player went through a door or sailed meanwhile. The room
-            // where it was said no longer knows them, and to the new one they
-            // said nothing. It is stored although nobody heard it, as may
+            // The player went through a door or sailed meanwhile, and is not
+            // back. The room where it was said no longer knows them, and to
+            // the new one they said nothing. It is stored although nobody heard it, as may
             // happen after an error too.
             Ok(Some(_)) => self.refuse_line(ChatRefusal::NotSent).await,
             // A mute or a ban this connection had not heard of.
@@ -2015,22 +2011,44 @@ impl Session {
     }
 
     /// The player left with messages on their way: gives them
-    /// [`LAST_LINES`] to be heard, all together, in the room the player is
-    /// still in. A newer connection of the account does not wait for that.
+    /// `Settings::last_lines` to be heard, all together, in the room the
+    /// player is still in. A newer connection of the account does not wait for
+    /// that.
+    ///
+    /// Nobody reads the refusals any more, so one that cannot be sent ends
+    /// nothing here: the next message still goes.
     async fn finish_lines(&mut self) {
+        let limit = self.rooms.settings().last_lines;
         let heard = async {
-            while self.lines.storing.is_some() {
-                let next = tokio::select! {
-                    _ = seat_ended(&mut self.member.seat) => Next::Close,
-                    answer = self.lines.next() => self.on_stored(answer).await,
+            while self.lines.len() > 0 {
+                if self.lines.storing.is_none() {
+                    // It takes at least one message out of the row.
+                    let _ = self.store_next().await;
+                    continue;
+                }
+                let answer = tokio::select! {
+                    _ = seat_ended(&mut self.member.seat) => return,
+                    // Read and thrown away: a full outbox would make the room
+                    // drop this player as too slow, and then nobody hears
+                    // them. `None`: it has done so.
+                    msg = self.member.outbox.recv() => match msg {
+                        Some(_) => continue,
+                        None => return,
+                    },
+                    answer = self.lines.next() => answer,
                 };
-                if let Next::Close = next {
+                // A sanction keeps out the ones behind it too, and there is
+                // nobody to tell which. So it is not read: the time limit
+                // below must never cut a transaction short (`db::limited`).
+                if let Ok(None) = answer.stored {
+                    self.chat.counts.refused(ChatRefusal::NotSent);
                     return;
                 }
+                let _ = self.on_stored(answer).await;
             }
         };
         // Out of time: `handle` counts what is left.
-        let _ = tokio::time::timeout(LAST_LINES, heard).await;
+        let _ = tokio::time::timeout(limit, heard).await;
     }
 
     /// Refuses a chat message: counts it, tells the sender why, and closes a
@@ -4428,23 +4446,22 @@ mod tests {
         said
     }
 
-    /// How many queries wait for a lock now.
-    async fn waiting_now(pool: &PgPool) -> i64 {
-        sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap()
-    }
-
     /// Rooms where no check of the sanctions comes by itself during a test,
     /// and where one refusal counted as flooding closes the connection.
     fn strict_rooms() -> Arc<Rooms> {
         Arc::new(Rooms::new(Settings {
             sanctions_check: Duration::from_secs(3_600),
             over_limit_close_after: Duration::ZERO,
+            ..Settings::default()
+        }))
+    }
+
+    /// Rooms where the last messages of a player who left have all the time a
+    /// slow machine needs.
+    fn patient_rooms() -> Arc<Rooms> {
+        Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            last_lines: 2 * LIMIT,
             ..Settings::default()
         }))
     }
@@ -4460,8 +4477,13 @@ mod tests {
     /// a slow machine changes nothing. A message waits as soon as a ping sent
     /// after it is answered.
     fn pool_to_hold(pool: &PgPool) -> PgPool {
+        pool_to_hold_of(pool, 1)
+    }
+
+    /// The same with `size` connections.
+    fn pool_to_hold_of(pool: &PgPool, size: u32) -> PgPool {
         sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(size)
             .acquire_timeout(3 * LIMIT)
             .connect_lazy_with(pool.connect_options().as_ref().clone())
     }
@@ -4473,7 +4495,8 @@ mod tests {
     async fn steps_are_answered_while_a_message_is_stored(pool: PgPool) {
         let rooms = strict_rooms();
         let account = new_account(&pool).await;
-        let (mut client, task) = start_account(&pool, &rooms, &many(), account, None).await;
+        let small = pool_to_hold(&pool);
+        let (mut client, task) = start_account(&small, &rooms, &many(), account, None).await;
         let home = loop {
             if let ServerMsg::Welcome { you, players, .. } = next_msg(&mut client).await {
                 break players.iter().find(|p| p.id == you).unwrap().pos;
@@ -4485,48 +4508,54 @@ mod tests {
             y: home.y,
         };
 
-        let held = hold_table(&pool, "messages").await;
+        let held = small.acquire().await.unwrap();
         send_msg(&mut client, &say("wait for me")).await;
-        until_waiting(&pool, 1).await;
-        let mut refused = false;
         for (seq, to) in (1..).zip([beside, home, beside]) {
             send_msg(&mut client, &ClientMsg::Step { to, seq }).await;
-            loop {
-                match next_msg(&mut client).await {
-                    ServerMsg::Walk { path, .. } => break assert_eq!(path, [to]),
-                    // A slow machine may take the 2 seconds for the rest.
-                    ServerMsg::ChatRefused { .. } if seq > 1 => refused = true,
-                    other => panic!("step {seq} waited for the message: {other:?}"),
-                }
+            match next_msg(&mut client).await {
+                ServerMsg::Walk { path, .. } => assert_eq!(path, [to]),
+                other => panic!("step {seq} waited for the message: {other:?}"),
             }
             // The step takes this long; the next one may not come before.
             let step = lambdaria_shared::protocol::STRAIGHT_STEP_MS;
             tokio::time::sleep(Duration::from_millis(step)).await;
         }
-        held.rollback().await.unwrap();
-        if !refused {
-            next_answer(&mut client).await;
-        }
+        drop(held);
+        assert_said(&next_answer(&mut client).await, "wait for me");
         drop(client);
         task.await.unwrap();
+        small.close().await;
     }
 
     /// Messages are stored one at a time, and heard in the order they were
     /// sent. A refusal does not wait behind them.
     #[sqlx::test]
     async fn messages_that_wait_keep_their_order(pool: PgPool) {
+        // The first message takes longer than the others, so if they were
+        // stored at the same time, they would be heard before it.
+        for sql in [
+            "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$",
+            "CREATE TRIGGER slow BEFORE INSERT ON messages FOR EACH ROW
+             WHEN (NEW.text = 'one') EXECUTE FUNCTION slow()",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let small = pool_to_hold_of(&pool, 2);
         let rooms = Arc::new(Rooms::new(Settings::default()));
         // The whole burst of the chat limit, and no more for a long time.
         let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(3_600)));
-        let (_, mut client, task) = connect_player(&pool, &rooms, &buckets).await;
+        let (_, mut client, task) = connect_player(&small, &rooms, &buckets).await;
         heard_after(&mut client, None).await;
         let texts = ["one", "two", "three", "four", "five"];
 
-        let held = hold_table(&pool, "messages").await;
+        let held = (
+            small.acquire().await.unwrap(),
+            small.acquire().await.unwrap(),
+        );
         for text in texts {
             send_msg(&mut client, &say(text)).await;
         }
-        until_waiting(&pool, 1).await;
         let heard = heard_after(&mut client, Some(say("six"))).await;
         assert!(
             matches!(
@@ -4537,14 +4566,14 @@ mod tests {
             ),
             "{heard:?}"
         );
-        assert_eq!(waiting_now(&pool).await, 1, "one at a time");
-        held.rollback().await.unwrap();
+        drop(held);
         for text in texts {
             assert_said(&next_answer(&mut client).await, text);
         }
         assert_eq!(stored_texts(&pool).await, texts);
         drop(client);
         task.await.unwrap();
+        small.close().await;
     }
 
     /// The row of messages has an end. One over it is refused at once, never
@@ -4734,7 +4763,7 @@ mod tests {
     #[sqlx::test]
     async fn the_last_words_are_heard_after_the_player_left(pool: PgPool) {
         let small = pool_to_hold(&pool);
-        let rooms = strict_rooms();
+        let rooms = patient_rooms();
         let (_, mut client, task) = connect_player(&small, &rooms, &many()).await;
         let mut other = rooms.join(Lang::Pt);
         heard_after(&mut client, None).await;
@@ -4760,6 +4789,195 @@ mod tests {
         assert_eq!(said_so_far(&mut other), ["good night", "bye"]);
         assert_eq!(stored_texts(&pool).await, ["good night", "bye"]);
         small.close().await;
+    }
+
+    /// Lets `session` store a message by hand: the database's answer comes when
+    /// the test sends it, `None` for one that a sanction keeps out.
+    type ByHand = oneshot::Sender<Result<Option<(Stored, ChatText)>, sqlx::Error>>;
+
+    fn store_by_hand(session: &mut Session) -> ByHand {
+        let (answer, answered) = oneshot::channel();
+        session.lines.storing = Some(Storing {
+            room: session.member.room().clone(),
+            task: tokio::spawn(async { answered.await.unwrap() }),
+        });
+        answer
+    }
+
+    /// The answer about a message that is stored.
+    fn stored(text: &str) -> Result<Option<(Stored, ChatText)>, sqlx::Error> {
+        let stored = Stored {
+            id: MessageId(1),
+            at: 0,
+        };
+        Ok(Some((stored, ChatText::parse(text).unwrap())))
+    }
+
+    /// A session of `account` whose player has left: nothing can be sent.
+    async fn left_behind(rooms: &Arc<Rooms>, pool: &PgPool, account: i64) -> Session {
+        let (name, look) = ("Ana".to_string(), crate::guest::look());
+        let seat = rooms.take_seat(account);
+        let member = rooms.join_as(Lang::Pt, name, look, Some(seat), HashSet::new());
+        let (socket, _client) = socket_pair().await;
+        let mut session = session(socket, Arc::clone(rooms), member);
+        session.chat = chat_of(tokio::time::Instant::now(), None, None);
+        let writer = session.chat.writer.as_mut().unwrap();
+        (writer.account, writer.pool, writer.needs_lesson) = (account, pool.clone(), false);
+        // Nothing can be sent after the Close frame.
+        session.close(close_code::NORMAL, "bye").await;
+        session
+    }
+
+    /// Puts a message behind the one being stored.
+    fn say_behind(session: &mut Session, text: &str) {
+        session.lines.waiting.push_back(Line {
+            room: session.member.room().clone(),
+            text: ChatText::parse(text).unwrap(),
+        });
+    }
+
+    /// The first of two messages fails after the player left, and they cannot
+    /// be told. The second is stored and heard all the same, whether the
+    /// failure is what the connection ended on or came later.
+    #[sqlx::test]
+    async fn a_failed_last_message_does_not_stop_the_next(pool: PgPool) {
+        let rooms = patient_rooms();
+        let mut other = rooms.join(Lang::Pt);
+        for (ends_the_loop, text) in [(true, "one"), (false, "two")] {
+            let account = new_account(&pool).await;
+            let mut session = left_behind(&rooms, &pool, account).await;
+            let answer = store_by_hand(&mut session);
+            say_behind(&mut session, text);
+            answer.send(Err(sqlx::Error::WorkerCrashed)).unwrap();
+            if ends_the_loop {
+                let answer = session.lines.next().await;
+                let next = session.on_stored(answer).await;
+                assert!(matches!(next, Next::Close), "the refusal was not sent");
+            }
+            session.finish_lines().await;
+            other.identify(other.id).await;
+            assert_eq!(said_so_far(&mut other), [text]);
+        }
+        assert_eq!(stored_texts(&pool).await, ["one", "two"]);
+    }
+
+    /// A sanction keeps out the first message of a player who left. Nobody is
+    /// there to be told which, so the connection does not read it: it ends
+    /// although the database has no connection to give, and the ones behind it
+    /// are not stored.
+    #[sqlx::test]
+    async fn a_sanction_found_after_the_player_left_ends_the_row(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        let account = new_account(&small).await;
+        let mut session = left_behind(&patient_rooms(), &small, account).await;
+        let answer = store_by_hand(&mut session);
+        say_behind(&mut session, "two");
+        let held = small.acquire().await.unwrap();
+        answer.send(Ok(None)).unwrap();
+        tokio::time::timeout(LIMIT, session.finish_lines())
+            .await
+            .expect("it reads nothing");
+        assert_eq!(session.lines.len(), 1);
+        assert_eq!(session.chat.counts.not_sent, 1);
+        drop(held);
+        drop(session);
+        assert_eq!(count_of(&pool, "messages").await, 0);
+        small.close().await;
+    }
+
+    /// While the last message of a player who left is being stored, the room
+    /// goes on talking to them. It must not take them for too slow, or nobody
+    /// would hear that message.
+    #[tokio::test]
+    async fn a_busy_room_hears_the_last_message_of_a_player_who_left() {
+        let rooms = Arc::new(Rooms::new(Settings {
+            outbox: 8,
+            last_lines: 2 * LIMIT,
+            ..Settings::default()
+        }));
+        let mut other = rooms.join(Lang::Pt);
+        let (socket, _client) = socket_pair().await;
+        let mut session = session(socket, Arc::clone(&rooms), rooms.join(Lang::Pt));
+        let answer = store_by_hand(&mut session);
+        let busy = async {
+            for id in 0..20 {
+                other.send(Command::Say {
+                    id: other.id,
+                    msg: MessageId(id),
+                    text: "blah".to_string(),
+                    at: 0,
+                });
+                // The room answers in order, so it has sent it by then.
+                other.identify(other.id).await;
+                assert_eq!(said_so_far(&mut other), ["blah"]);
+            }
+            answer.send(stored("bye")).unwrap();
+        };
+        // Book ch. 17 (`join!`): both run in this one task, in turns.
+        tokio::join!(session.finish_lines(), busy);
+        other.identify(other.id).await;
+        assert_eq!(said_so_far(&mut other), ["bye"]);
+    }
+
+    /// Walks `member` to `to` and waits until they stand there.
+    async fn walk(member: &mut Membership, to: TilePos) {
+        member.send(Command::MoveTo { id: member.id, to });
+        let path = loop {
+            match member.outbox.recv().await.expect("still in the room") {
+                ServerMsg::Walk { id, path } if id == member.id => break path,
+                _ => {}
+            }
+        };
+        assert_eq!(path.last(), Some(&to));
+        // As if every step were a diagonal one: long enough for any path.
+        let step = Duration::from_millis(lambdaria_shared::protocol::DIAGONAL_STEP_MS);
+        tokio::time::sleep(step * path.len() as u32).await;
+    }
+
+    /// A message is for the room it was said in (ADR 025). A sail while it is
+    /// being stored leaves it behind; a player who is back in that room by
+    /// then is heard there, as if they had never left.
+    #[tokio::test]
+    async fn a_sail_leaves_a_message_behind_unless_the_player_is_back() {
+        const PLAZA_DOCK: TilePos = TilePos { x: 20, y: 36 };
+        const ISLAND_DOCK: TilePos = TilePos { x: 24, y: 33 };
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let mut plaza = rooms.join(Lang::Pt);
+        let (socket, mut client) = socket_pair().await;
+        let mut session = session(socket, Arc::clone(&rooms), rooms.join(Lang::Pt));
+        walk(&mut session.member, PLAZA_DOCK).await;
+
+        let said_in_the_plaza = store_by_hand(&mut session);
+        let island = || Place::Island(IslandRef::try_from("java/jvm".to_string()).unwrap());
+        // Without a catalog `on_sail` lets nobody go to an island, only back.
+        assert!(session.member.sail(island()).await);
+        walk(&mut session.member, ISLAND_DOCK).await;
+        assert!(matches!(
+            session.on_sail(Place::Plaza).await,
+            Next::Continue
+        ));
+        said_in_the_plaza.send(stored("back")).unwrap();
+        let answer = session.lines.next().await;
+        session.on_stored(answer).await;
+        plaza.identify(plaza.id).await;
+        assert_eq!(said_so_far(&mut plaza), ["back"]);
+
+        assert!(session.member.sail(island()).await);
+        walk(&mut session.member, ISLAND_DOCK).await;
+        let said_on_the_island = store_by_hand(&mut session);
+        assert!(matches!(
+            session.on_sail(Place::Plaza).await,
+            Next::Continue
+        ));
+        said_on_the_island.send(stored("behind")).unwrap();
+        let answer = session.lines.next().await;
+        session.on_stored(answer).await;
+        assert_eq!(
+            next_answer(&mut client).await,
+            refused(ChatRefusal::NotSent)
+        );
+        plaza.identify(plaza.id).await;
+        assert_eq!(said_so_far(&mut plaza), [""; 0]);
     }
 
     /// With the database stuck, a player who left does not stay in the room
