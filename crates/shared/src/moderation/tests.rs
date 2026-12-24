@@ -827,3 +827,119 @@ fn a_category_is_only_ever_a_string() {
         assert!(decision(other.clone()).is_err(), "{other}");
     }
 }
+
+/// Only the ids are read, and only as strings.
+#[test]
+fn question_ids_are_a_closed_list() {
+    let categories = QuestionCategory::ALL.map(QuestionCategory::id);
+    assert_eq!(categories, ["wrong_answer", "unclear", "typo", "other"]);
+    for category in QuestionCategory::ALL {
+        assert_json(category, json!(category.id()));
+    }
+    let places = QuestionPlace::ALL.map(QuestionPlace::id);
+    assert_eq!(places, ["chapter", "review", "boss"]);
+    for place in QuestionPlace::ALL {
+        assert_json(place, json!(place.id()));
+    }
+    for other in [
+        json!("rude"),
+        json!("Typo"),
+        json!("Boss"),
+        json!({ "typo": null }),
+        json!({ "boss": null }),
+        json!(null),
+        json!(0),
+    ] {
+        assert!(
+            serde_json::from_value::<QuestionCategory>(other.clone()).is_err(),
+            "{other}"
+        );
+        assert!(
+            serde_json::from_value::<QuestionPlace>(other.clone()).is_err(),
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn question_reports_json() {
+    let report = QuestionReportView {
+        id: 7,
+        place: QuestionPlace::Chapter,
+        category: QuestionCategory::Typo,
+        reported_at: 1_790_000_000,
+        text: Some("A letter is missing.".to_string()),
+        same_version: true,
+    };
+    let bare = QuestionReportView {
+        id: 9,
+        place: QuestionPlace::Review,
+        text: None,
+        same_version: false,
+        ..report.clone()
+    };
+    assert_json(
+        QuestionReports {
+            groups: vec![
+                QuestionGroup {
+                    source: "round-trip-time".to_string(),
+                    question: "c1-q1".to_string(),
+                    variant: Some("rust".to_string()),
+                    lang: Lang::En,
+                    reports: vec![report, bare.clone()],
+                },
+                QuestionGroup {
+                    source: "lag-wraith".to_string(),
+                    question: "p2-1".to_string(),
+                    variant: None,
+                    lang: Lang::Pt,
+                    reports: vec![QuestionReportView {
+                        place: QuestionPlace::Boss,
+                        ..bare
+                    }],
+                },
+            ],
+            more: false,
+        },
+        json!({
+            "groups": [
+                {
+                    "source": "round-trip-time",
+                    "question": "c1-q1",
+                    "variant": "rust",
+                    "lang": "en",
+                    "reports": [
+                        {
+                            "id": 7,
+                            "place": "chapter",
+                            "category": "typo",
+                            "reported_at": 1_790_000_000,
+                            "text": "A letter is missing.",
+                            "same_version": true,
+                        },
+                        {
+                            "id": 9,
+                            "place": "review",
+                            "category": "typo",
+                            "reported_at": 1_790_000_000,
+                            "same_version": false,
+                        },
+                    ],
+                },
+                {
+                    "source": "lag-wraith",
+                    "question": "p2-1",
+                    "lang": "pt",
+                    "reports": [{
+                        "id": 9,
+                        "place": "boss",
+                        "category": "typo",
+                        "reported_at": 1_790_000_000,
+                        "same_version": false,
+                    }],
+                },
+            ],
+            "more": false,
+        }),
+    );
+}

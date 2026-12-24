@@ -14,7 +14,7 @@ pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
 pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
-pub use crate::moderation::ReportCategory;
+pub use crate::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 pub use crate::progress::{Missing, ProgressView};
 pub use crate::study::{
     BossLines, BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
@@ -50,7 +50,9 @@ pub use crate::world::{Barred, Place};
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
 /// [`ClientMsg::Sail`], [`ServerMsg::SailRefused`] and
 /// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`],
-/// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`].
+/// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`], and reports of a
+/// question ([`ClientMsg::ReportQuestion`], [`ServerMsg::QuestionReported`]
+/// and [`ServerMsg::QuestionReportRefused`], ADR 050).
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -408,7 +410,26 @@ pub enum ClientMsg {
     /// answers by moving the player (a new `Welcome`) or with
     /// [`ServerMsg::SailRefused`].
     Sail { to: Place },
+    /// Accounts only: say that something is wrong with a question (ADR
+    /// 050). The question must be one of the last
+    /// [`MAX_JUDGED_QUESTIONS`] whose answer the server judged on this
+    /// connection; the server knows by itself which version, language and
+    /// variant it showed. `text` is optional, cleaned as in
+    /// [`ClientMsg::Report`]. Answered by [`ServerMsg::QuestionReported`]
+    /// or [`ServerMsg::QuestionReportRefused`].
+    ReportQuestion {
+        place: QuestionPlace,
+        /// The master's id, or the boss's for [`QuestionPlace::Boss`].
+        source: String,
+        question: QuestionId,
+        category: QuestionCategory,
+        #[serde(default)]
+        text: Option<String>,
+    },
 }
+
+/// How many answered questions a connection can still report.
+pub const MAX_JUDGED_QUESTIONS: usize = 50;
 
 /// Messages the server sends to the client.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -633,6 +654,34 @@ pub enum ServerMsg {
     /// The door the player tried (the arena's) stays shut; `reason` says
     /// what is missing, which the door shows (ADR 040).
     DoorRefused { reason: Barred },
+    /// The last [`ClientMsg::ReportQuestion`] was stored.
+    QuestionReported,
+    /// The last [`ClientMsg::ReportQuestion`] was refused.
+    QuestionReportRefused { reason: QuestionReportRefusal },
+}
+
+/// Why a [`ClientMsg::ReportQuestion`] was refused. Written as `"guest"`,
+/// `"too_long"`, `"not_answered"`, `"already_open"`,
+/// `{"slow_down": {"retry_after_secs": 60}}` or `"failed"`. None of them
+/// says anything about the question's right answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionReportRefusal {
+    /// Only an account can report.
+    Guest,
+    /// The text is over [`crate::report::MAX_REPORT_DETAILS_CHARS`].
+    TooLong,
+    /// The question is not in the connection's list: it was never answered
+    /// here, or [`MAX_JUDGED_QUESTIONS`] others were answered since.
+    NotAnswered,
+    /// The account's report of this question is still open.
+    AlreadyOpen,
+    /// Over the reports of questions an account may send in an hour.
+    SlowDown { retry_after_secs: u32 },
+    /// The database gave an error or did not answer in time. The report is
+    /// most likely not stored, but the server cannot promise that: a retry
+    /// then answers [`QuestionReportRefusal::AlreadyOpen`].
+    Failed,
 }
 
 /// Why a [`ClientMsg::Sail`] was refused: a [`Barred`] reason, with the
@@ -1504,6 +1553,106 @@ mod tests {
         for unknown in [r#""rude""#, r#""Spam""#, r#"" ""#, "3", r#"{"spam":null}"#] {
             assert!(report(unknown).is_err(), "{unknown}");
         }
+    }
+
+    #[test]
+    fn question_report_wire_format() {
+        let question = QuestionId::new("c1-q1").unwrap();
+        pinned(
+            ClientMsg::ReportQuestion {
+                place: QuestionPlace::Chapter,
+                source: "round-trip-time".to_string(),
+                question: question.clone(),
+                category: QuestionCategory::WrongAnswer,
+                text: Some("Two are right.".to_string()),
+            },
+            r#"{"v":2,"msg":{"type":"report_question","place":"chapter","source":"round-trip-time","question":"c1-q1","category":"wrong_answer","text":"Two are right."}}"#,
+        );
+        // The text may be left out, but not the category.
+        assert_eq!(
+            decode::<ClientMsg>(
+                r#"{"v":2,"msg":{"type":"report_question","place":"boss","source":"lag-wraith","question":"c1-q1","category":"typo"}}"#
+            ),
+            Ok(ClientMsg::ReportQuestion {
+                place: QuestionPlace::Boss,
+                source: "lag-wraith".to_string(),
+                question,
+                category: QuestionCategory::Typo,
+                text: None,
+            })
+        );
+        for bad in [
+            r#""place":"chapter","source":"a","question":"c1-q1""#,
+            r#""place":"chapter","source":"a","question":"c1-q1","category":"rude""#,
+            r#""place":"plaza","source":"a","question":"c1-q1","category":"typo""#,
+        ] {
+            let text = format!(r#"{{"v":2,"msg":{{"type":"report_question",{bad}}}}}"#);
+            assert!(decode::<ClientMsg>(&text).is_err(), "{text}");
+        }
+        pinned(
+            ServerMsg::QuestionReported,
+            r#"{"v":2,"msg":{"type":"question_reported"}}"#,
+        );
+        for (reason, wire) in [
+            (QuestionReportRefusal::Guest, r#""guest""#),
+            (QuestionReportRefusal::TooLong, r#""too_long""#),
+            (QuestionReportRefusal::NotAnswered, r#""not_answered""#),
+            (QuestionReportRefusal::AlreadyOpen, r#""already_open""#),
+            (
+                QuestionReportRefusal::SlowDown {
+                    retry_after_secs: 60,
+                },
+                r#"{"slow_down":{"retry_after_secs":60}}"#,
+            ),
+            (QuestionReportRefusal::Failed, r#""failed""#),
+        ] {
+            pinned(
+                ServerMsg::QuestionReportRefused { reason },
+                &format!(r#"{{"v":2,"msg":{{"type":"question_report_refused","reason":{wire}}}}}"#),
+            );
+        }
+    }
+
+    /// A tab opened before the deploy skips the answers, and a server from
+    /// before it answers the report with `BadMessage`, as for the typing
+    /// indicator below.
+    #[test]
+    fn question_reports_are_malformed_for_older_peers() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum OldServerMsg {
+            Reported,
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum OldClientMsg {
+            LeaveStudy,
+        }
+        for new in [
+            ServerMsg::QuestionReported,
+            ServerMsg::QuestionReportRefused {
+                reason: QuestionReportRefusal::Guest,
+            },
+        ] {
+            assert!(matches!(
+                decode::<OldServerMsg>(&encode(&new)),
+                Err(DecodeError::Malformed)
+            ));
+        }
+        let report = encode(&ClientMsg::ReportQuestion {
+            place: QuestionPlace::Review,
+            source: "round-trip-time".to_string(),
+            question: QuestionId::new("c1-q1").unwrap(),
+            category: QuestionCategory::Other,
+            text: None,
+        });
+        assert!(matches!(
+            decode::<OldClientMsg>(&report),
+            Err(DecodeError::Malformed)
+        ));
+        // What those peers do know still reads.
+        assert!(decode::<OldServerMsg>(&encode(&ServerMsg::Reported)).is_ok());
+        assert!(decode::<OldClientMsg>(&encode(&ClientMsg::LeaveStudy)).is_ok());
     }
 
     #[test]

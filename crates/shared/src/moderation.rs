@@ -861,5 +861,159 @@ pub struct SeenRequest {
     pub ids: Vec<i64>,
 }
 
+/// The most question reports one page of the panel reads
+/// (`GET /mod/questions`). Closing some brings the next ones.
+pub const QUESTION_REPORTS_PAGE: usize = 200;
+
+/// What a player says is wrong with a question (ADR 050). On the wire and
+/// in the database it is its stable id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+// `try_from` as for `ReportCategory`: only a string is read.
+#[serde(rename_all = "snake_case", try_from = "String")]
+pub enum QuestionCategory {
+    /// The option marked as right is not, or another one is right too.
+    WrongAnswer,
+    Unclear,
+    Typo,
+    Other,
+}
+
+impl QuestionCategory {
+    /// Every category.
+    pub const ALL: [QuestionCategory; 4] = [
+        QuestionCategory::WrongAnswer,
+        QuestionCategory::Unclear,
+        QuestionCategory::Typo,
+        QuestionCategory::Other,
+    ];
+
+    /// The stable id, as on the wire and in the database.
+    pub fn id(self) -> &'static str {
+        match self {
+            QuestionCategory::WrongAnswer => "wrong_answer",
+            QuestionCategory::Unclear => "unclear",
+            QuestionCategory::Typo => "typo",
+            QuestionCategory::Other => "other",
+        }
+    }
+
+    /// The category with exactly this id, or `None` for any other text.
+    pub fn from_id(id: &str) -> Option<QuestionCategory> {
+        QuestionCategory::ALL
+            .into_iter()
+            .find(|category| category.id() == id)
+    }
+}
+
+impl TryFrom<String> for QuestionCategory {
+    type Error = UnknownCategory;
+
+    fn try_from(id: String) -> Result<QuestionCategory, UnknownCategory> {
+        QuestionCategory::from_id(&id).ok_or(UnknownCategory)
+    }
+}
+
+/// Where a reported question was answered (ADR 050). On the wire and in the
+/// database it is its stable id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", try_from = "String")]
+pub enum QuestionPlace {
+    Chapter,
+    /// The spaced review of a master.
+    Review,
+    /// The second phase of a boss.
+    Boss,
+}
+
+impl QuestionPlace {
+    /// Every place.
+    pub const ALL: [QuestionPlace; 3] = [
+        QuestionPlace::Chapter,
+        QuestionPlace::Review,
+        QuestionPlace::Boss,
+    ];
+
+    /// The stable id, as on the wire and in the database.
+    pub fn id(self) -> &'static str {
+        match self {
+            QuestionPlace::Chapter => "chapter",
+            QuestionPlace::Review => "review",
+            QuestionPlace::Boss => "boss",
+        }
+    }
+
+    /// The place with exactly this id, or `None` for any other text.
+    pub fn from_id(id: &str) -> Option<QuestionPlace> {
+        QuestionPlace::ALL
+            .into_iter()
+            .find(|place| place.id() == id)
+    }
+}
+
+/// The text is not the id of any [`QuestionPlace`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownQuestionPlace;
+
+impl fmt::Display for UnknownQuestionPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown question place")
+    }
+}
+
+impl std::error::Error for UnknownQuestionPlace {}
+
+impl TryFrom<String> for QuestionPlace {
+    type Error = UnknownQuestionPlace;
+
+    fn try_from(id: String) -> Result<QuestionPlace, UnknownQuestionPlace> {
+        QuestionPlace::from_id(&id).ok_or(UnknownQuestionPlace)
+    }
+}
+
+/// What a moderator reads about the reported questions
+/// (`GET /mod/questions`): the open reports, grouped by question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionReports {
+    /// The group with the oldest report first.
+    pub groups: Vec<QuestionGroup>,
+    /// Whether there are more open reports than the page reads
+    /// ([`QUESTION_REPORTS_PAGE`]). Then a group may have more of them too,
+    /// and closing it closes those as well.
+    pub more: bool,
+}
+
+/// The open reports of one question, in one language and one variant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionGroup {
+    /// The master, or the boss, that asked it.
+    pub source: String,
+    pub question: String,
+    /// The track of the variant shown; `None` for the original question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    /// The language of the text shown.
+    pub lang: Lang,
+    /// Oldest first, never empty.
+    pub reports: Vec<QuestionReportView>,
+}
+
+/// One report of a question. It never says who sent it, nor what they
+/// answered: the server did not store the answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionReportView {
+    /// What `POST /mod/questions/{id}/close` takes. Any id of a group closes
+    /// the whole group.
+    pub id: i64,
+    pub place: QuestionPlace,
+    pub category: QuestionCategory,
+    pub reported_at: u64,
+    /// What the player wrote, if anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Whether the questions served now are the ones it was sent about. When
+    /// `false`, the question may have been corrected since.
+    pub same_version: bool,
+}
+
 #[cfg(test)]
 mod tests;

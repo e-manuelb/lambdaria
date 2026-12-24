@@ -880,6 +880,9 @@ impl World {
             ServerMsg::IslandOpened { .. }
             | ServerMsg::SailRefused { .. }
             | ServerMsg::DoorRefused { .. } => {}
+            // The answers to a report of a question; the window that sends
+            // one is M9 Task 24's.
+            ServerMsg::QuestionReported | ServerMsg::QuestionReportRefused { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).
