@@ -617,7 +617,7 @@ FORWARD + remover cupom sem padrão: recusado
 
 ```notes
 6 = "Simplificado: o registry real também confere tipos."
-17 = "Rode no CI (Continuous Integration), com `auto.register.schemas: false` na aplicação: incompatível quebra o build."
+17 = "Rode no CI (Continuous Integration), com o registro automático de esquema desligado na aplicação: incompatível quebra o build."
 ```
 
 ## incidente-cupom.log
