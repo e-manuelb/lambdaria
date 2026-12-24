@@ -3,7 +3,7 @@
 use super::*;
 use lambdaria_content::bundle::{AnswerKey, QuestionItemText, QuestionVariantItem};
 use lambdaria_shared::content::{IslandRef, QuestionId};
-use lambdaria_shared::duel::MAX_WORDS;
+use lambdaria_shared::duel::{MAX_WORDS, ROUNDS};
 use lambdaria_shared::lesson::{IslandOutline, MasterOutline, TrackOutline};
 use lambdaria_shared::progress::ChapterProgress;
 

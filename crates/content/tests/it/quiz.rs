@@ -366,6 +366,16 @@ fn stats_count_duel_ready_questions_per_master() {
             ("duel_ready_packet-loss".to_string(), 2),
         ]
     );
+    // A master the quiz does not have yet is listed, with nothing.
+    let mut quiz = load_quiz(&trees.quiz);
+    quiz.masters.clear();
+    assert_eq!(
+        stats::duel_ready_rows(&content, &quiz),
+        [
+            ("duel_ready_round-trip-time".to_string(), 0),
+            ("duel_ready_packet-loss".to_string(), 0),
+        ]
+    );
 }
 
 #[test]

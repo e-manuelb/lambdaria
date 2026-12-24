@@ -16,7 +16,7 @@ use std::sync::Arc;
 use lambdaria_content::bundle::{Assessment, MasterAssessment, QuestionItem};
 use lambdaria_content::duel::{fits, required_chapter};
 use lambdaria_shared::content::{Lang, MasterId, Track};
-use lambdaria_shared::duel::{MIN_TOPICS, ROUNDS, Side};
+use lambdaria_shared::duel::{Side, round_topics};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::{self, Progress};
 use lambdaria_shared::study::{Pick, QuestionView};
@@ -174,9 +174,9 @@ pub(crate) fn topics(outline: &Outline, bank: &Bank, a: Duelist, b: Duelist) -> 
 /// Why no rounds could be dealt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DrawError {
-    /// Fewer than [`MIN_TOPICS`] topics.
+    /// Fewer than [`MIN_TOPICS`](lambdaria_shared::duel::MIN_TOPICS) topics.
     TooFewTopics,
-    /// The topics do not have [`ROUNDS`] questions between them.
+    /// A topic ran out of questions before the last round.
     TooFewQuestions,
     /// A question has no text in a player's language nor in Portuguese.
     MissingText,
@@ -250,47 +250,38 @@ impl fmt::Debug for Round {
     }
 }
 
-/// Deals [`ROUNDS`] questions with no repeats, going round `topics` in a
-/// random order. `langs` are side A's and side B's.
+/// Deals [`ROUNDS`](lambdaria_shared::duel::ROUNDS) questions with no
+/// repeats, going round `topics` in a random order. `langs` are side A's and side B's.
 pub(crate) fn draw(
     topics: &[Topic],
     langs: [Lang; 2],
     rng: &mut Rng,
 ) -> Result<Vec<Round>, DrawError> {
-    if topics.len() < MIN_TOPICS {
-        return Err(DrawError::TooFewTopics);
-    }
-    // Book ch. 8 (vectors): one queue of questions per topic, each shuffled,
-    // and the queues shuffled too.
-    let queues: Vec<(&MasterId, Vec<&QuestionItem>)> = rng
+    let order: Vec<usize> = rng
         .order(topics.len())
         .into_iter()
-        .map(|i| {
-            let topic = &topics[usize::from(i)];
-            let questions = rng
-                .order(topic.questions.len())
+        .map(usize::from)
+        .collect();
+    // The shared rule says which topic each round asks, and refuses fewer
+    // than `MIN_TOPICS`.
+    let sequence = round_topics(&order).ok_or(DrawError::TooFewTopics)?;
+    // Book ch. 13 (iterators): each topic's questions, shuffled, as an
+    // iterator that remembers how far it got, so none is dealt twice.
+    let mut queues: Vec<_> = topics
+        .iter()
+        .map(|topic| {
+            rng.order(topic.questions.len())
                 .into_iter()
                 .map(|j| topic.questions[usize::from(j)].as_ref())
-                .collect();
-            (&topic.master, questions)
         })
         .collect();
-    let rounds = usize::from(ROUNDS);
-    let longest = queues.iter().map(|(_, queue)| queue.len()).max();
-    // Book ch. 13 (iterators): pass `n` takes the `n`th question of every
-    // queue that still has one; `take` stops at the last round. Iterators
-    // are lazy, so nothing past it is visited.
-    let drawn: Vec<(&MasterId, &QuestionItem)> = (0..longest.unwrap_or(0))
-        .flat_map(|n| {
-            queues
-                .iter()
-                .filter_map(move |(master, queue)| Some((*master, *queue.get(n)?)))
+    let drawn = sequence
+        .into_iter()
+        .map(|i| {
+            let item = queues[i].next().ok_or(DrawError::TooFewQuestions)?;
+            Ok((&topics[i].master, item))
         })
-        .take(rounds)
-        .collect();
-    if drawn.len() < rounds {
-        return Err(DrawError::TooFewQuestions);
-    }
+        .collect::<Result<Vec<(&MasterId, &QuestionItem)>, DrawError>>()?;
 
     let mut deal = |item: &QuestionItem, lang: Lang| {
         let question = study::question(item, lang).map_err(|_| DrawError::MissingText)?;
