@@ -430,7 +430,7 @@ Coordenador volta, lê o log e termina a fase 2: COMMIT
 
 ```notes
 11 = "É o lock de linha do banco, preso até a fase 2."
-34 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
+34 = "Outra transação na mesma linha desiste. Na vida real é timeout para o cliente."
 57 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
 ```
 

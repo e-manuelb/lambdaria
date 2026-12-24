@@ -430,7 +430,7 @@ Coordinator comes back, reads the log and finishes phase 2: COMMIT
 
 ```notes
 11 = "It's the database's row lock, held until phase 2."
-34 = "Another order for the same T-shirt gives up. In real life it's a timeout for the customer."
+34 = "Another transaction on the same row gives up. In real life it's a timeout for the customer."
 57 = "Written before sending: on coming back, the coordinator rereads it and finishes."
 ```
 
