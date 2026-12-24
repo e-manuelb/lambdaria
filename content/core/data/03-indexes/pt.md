@@ -338,6 +338,66 @@ Index Scan: 3 + 1 = 4 páginas
 40 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível."
 ```
 
+```kotlin name=busca_com_indice.kt
+import java.util.Locale
+
+const val LINHAS = 81 // por página
+const val CHAVES = 366 // por página
+
+class Pagina(val chaves: IntArray, val filhos: List<Pagina>?)
+
+// de baixo para cima: folhas, depois internos
+fun construir(ord: IntArray): Pagina {
+    var nivel = ord.asList().chunked(CHAVES)
+        .map { Pagina(it.toIntArray(), null) }
+    while (nivel.size > 1) {
+        nivel = nivel.chunked(CHAVES).map { grupo ->
+            val primeiras =
+                IntArray(grupo.size) { grupo[it].chaves[0] }
+            Pagina(primeiras, grupo)
+        }
+    }
+    return nivel.single()
+}
+
+fun paginasParaAchar(raiz: Pagina, k: Int): Int {
+    var pagina = raiz
+    var lidas = 0
+    while (true) {
+        lidas++
+        // não achou: binarySearch devolve -(inserção) - 1
+        val i = pagina.chaves.binarySearch(k)
+        val filhos = pagina.filhos
+            ?: return if (i >= 0) lidas else -1
+        pagina = filhos[maxOf(if (i >= 0) i else -i - 2, 0)]
+    }
+}
+
+fun f(v: Int) =
+    "%,d".format(Locale.forLanguageTag("pt-BR"), v)
+
+fun main() {
+    val n = 1_000_000
+    val ids = IntArray(n) { it + 1 }
+    val pags = (n + LINHAS - 1) / LINHAS
+    println("Tabela: ${f(n)} linhas em ${f(pags)} páginas")
+    val h = paginasParaAchar(construir(ids), 500_000)
+    println("B-tree: $h níveis")
+    println("Index Scan: $h + 1 = ${h + 1} páginas")
+}
+```
+
+```output
+Tabela: 1.000.000 linhas em 12.346 páginas
+B-tree: 3 níveis
+Index Scan: 3 + 1 = 4 páginas
+```
+
+```notes
+4 = "Medido no `pedido_pkey`: 1 milhão de chaves em ~2.745 páginas."
+31 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível."
+```
+
 ```panel
 kind = "table"
 title = "A altura cresce em log de base ~366"
@@ -602,6 +662,62 @@ Seq Scan: 1235 páginas, 100000 linhas lidas
 ```notes
 32 = "Descer e ler um trecho contíguo: é o que um Index Scan faz."
 39 = "Sem a 1ª coluna, não há trecho: lê tudo."
+```
+
+```kotlin name=indice_composto.kt
+const val M = 1_000_000L // espaço p/ o id
+
+// primeira posição com chave >= k, sem varrer
+// (chaves únicas: binarySearch é exato)
+fun LongArray.primeira(k: Long): Int {
+    val i = binarySearch(k)
+    return if (i >= 0) i else -i - 1
+}
+
+fun LongArray.trecho(de: Long, ate: Long): LongArray =
+    copyOfRange(primeira(de), primeira(ate))
+
+fun main() {
+    val n = 100_000
+    // B-tree: as chaves mantidas em ordem
+    val cliHora = LongArray(n) {
+        ((it % 1000) * 100L + it % 24) * M + it
+    }.apply { sort() }
+    val horaCli = LongArray(n) {
+        ((it % 24) * 10_000L + it % 1000) * M + it
+    }.apply { sort() }
+
+    println("Seq Scan: ${(n + 80) / 81} páginas, "
+        + "$n linhas lidas")
+    // (cliente_id, hora) WHERE cliente_id = 42
+    val a = cliHora.trecho(4200 * M, 4300 * M)
+    println("(cliente, hora) cliente=42: "
+        + "${a.size} entradas lidas")
+    // (cliente_id, hora) WHERE hora = 10:
+    // as horas 10 estão espalhadas, lê tudo
+    var lidas = 0
+    val achou = cliHora.count {
+        lidas++
+        it / M % 100 == 10L
+    }
+    println("(cliente, hora) hora=10: "
+        + "$lidas lidas, $achou achadas")
+    // (hora, cliente_id) WHERE hora = 10
+    val c = horaCli.trecho(100_000 * M, 110_000 * M)
+    println("(hora, cliente) hora=10: ${c.size} lidas")
+}
+```
+
+```output
+Seq Scan: 1235 páginas, 100000 linhas lidas
+(cliente, hora) cliente=42: 100 entradas lidas
+(cliente, hora) hora=10: 100000 lidas, 4167 achadas
+(hora, cliente) hora=10: 4167 lidas
+```
+
+```notes
+26 = "Descer e ler um trecho contíguo: é o que um Index Scan faz."
+32 = "Sem a 1ª coluna, não há trecho: lê tudo."
 ```
 
 ## incidente-relatorio.log

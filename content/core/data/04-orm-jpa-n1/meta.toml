@@ -95,6 +95,27 @@ role = "trap"
 lang = "typescript"
 slot = "c1-trap-4"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contar_consultas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" contar_consultas.kt -d out && java -cp "out:libs/*" Contar_consultasKt'
+deps = ["exposed", "postgresql"]
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c1-trap-5"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -178,6 +199,27 @@ name = "incidente-pagina.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-4"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "duas_consultas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" duas_consultas.kt -d out && java -cp "out:libs/*" Duas_consultasKt'
+deps = ["exposed", "postgresql"]
+
+[[chapters.variants.files]]
+name = "incidente-pagina.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-5"
 
 [[chapters]]
 index = 3
@@ -263,6 +305,27 @@ role = "trap"
 lang = "typescript"
 slot = "c3-trap-4"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "copias.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" copias.kt -d out && java -cp "out:libs/*" CopiasKt'
+deps = ["exposed", "postgresql"]
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-5"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -343,6 +406,26 @@ name = "incidente-fila.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-8"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-lazy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-9"
+
+[[chapters.variants.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-10"
 
 [[chapters]]
 index = 5
@@ -428,3 +511,23 @@ name = "incidente-envio.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-4"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "id_no_hash.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc id_no_hash.kt -include-runtime -d id_no_hash.jar && java -jar id_no_hash.jar'
+
+[[chapters.variants.files]]
+name = "incidente-bulk.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-5"

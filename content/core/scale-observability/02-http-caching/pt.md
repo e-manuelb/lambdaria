@@ -214,6 +214,51 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 39 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
 ```
 
+```typescript name=revalida.ts
+let versao = 7; // coluna de versão da linha
+let etagGuardada: string | undefined; // no navegador
+let frescaAte = -1; // max-age=60
+
+function origem(ifNoneMatch?: string): { status: number; etag: string } {
+  const etag = `"42-v${versao}"`;
+  if (etag === ifNoneMatch) return { status: 304, etag }; // sem corpo
+  return { status: 200, etag }; // corpo inteiro
+}
+
+function buscar(t: number): void {
+  const hora = `t=${String(t).padStart(3)}s  `;
+  if (t < frescaAte) {
+    console.log(`${hora}fresca, usa ${etagGuardada}`);
+    return;
+  }
+  const pedido = etagGuardada ? `If-None-Match: ${etagGuardada}` : "GET";
+  const { status, etag } = origem(etagGuardada);
+  etagGuardada = etag;
+  frescaAte = t + 60; // 200 e 304 renovam
+  console.log(`${hora}${pedido} -> ${status} ${etag}`);
+}
+
+buscar(0);
+buscar(30);
+buscar(90);
+versao = 8; // preço muda na origem
+buscar(120); // ainda fresca: preço velho
+buscar(160);
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresca, usa "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresca, usa "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+20 = "O 304 também renova o prazo: a cópia ganha mais 60 s sem baixar nada."
+28 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -392,6 +437,42 @@ func main() {
 ```notes
 19 = "stale-while-revalidate: pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
 23 = "Só com hash no nome do arquivo: o navegador nem revalida."
+```
+
+```typescript name=politicas.ts
+import Fastify from "fastify";
+
+const app = Fastify();
+
+// cada rota declara a própria política
+function rota(caminho: string, politica: string): void {
+  app.get(caminho, async (_request, reply) => {
+    reply.header("cache-control", politica);
+    return "ok";
+  });
+}
+
+rota("/catalogo", "public, max-age=60, s-maxage=300, stale-while-revalidate=30");
+rota("/pedidos", "private, no-cache");
+rota("/extrato", "no-store");
+rota("/app.3f9a1c.js", "public, max-age=31536000, immutable");
+
+for (const caminho of ["/catalogo", "/pedidos", "/extrato", "/app.3f9a1c.js"]) {
+  const resposta = await app.inject({ url: caminho });
+  console.log(caminho.padEnd(16) + resposta.headers["cache-control"]);
+}
+```
+
+```output
+/catalogo       public, max-age=60, s-maxage=300, stale-while-revalidate=30
+/pedidos        private, no-cache
+/extrato        no-store
+/app.3f9a1c.js  public, max-age=31536000, immutable
+```
+
+```notes
+13 = "stale-while-revalidate: pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
+16 = "Só com hash no nome do arquivo: o navegador nem revalida."
 ```
 
 ## incidente-cdn.log
@@ -627,6 +708,79 @@ func main() {
 ## incidente-estoque-csv.log
 
 {{quiz:c3-incident-3}}
+
+# ETag no Fastify sem enganar ninguém {track=js-ts}
+
+- A ETag barata vem da coluna de versão da linha: compare o If-None-Match e responda 304 antes de carregar e serializar o corpo.
+- Um hook que faz o hash do corpo pronto poupa banda, não banco nem CPU.
+- A ETag precisa sair igual em todo processo e instância: ela vem de dado gravado.
+- O Fastify não põe Cache-Control sozinho: cada rota declara a sua política.
+
+## ideia.md
+
+```md
+# Dois jeitos de gerar a ETag
+- **Coluna de versão**: leia só a versão, compare com o If-None-Match e responda **304**.
+- **Hash do corpo** num hook onSend: o handler roda inteiro, depois o hash decide. Poupa só banda.
+- A ETag vai entre aspas, e o cliente a devolve exatamente como recebeu.
+```
+
+```notes
+2 = "O 304 deve repetir o Cache-Control do 200 (RFC 9110, 15.4.5)."
+```
+
+## rota-etag.ts
+
+```typescript
+import Fastify from "fastify";
+
+const app = Fastify();
+const produto = { nome: "cafeteira", preco: "89.90", versao: 7 };
+
+app.get("/produtos/42", async (request, reply) => {
+  const etag = `"42-v${produto.versao}"`;
+  reply.header("cache-control", "no-cache").header("etag", etag);
+  if (request.headers["if-none-match"] === etag) {
+    return reply.code(304).send(); // nem monta o corpo
+  }
+  return { nome: produto.nome, preco: produto.preco };
+});
+
+async function buscar(etag?: string): Promise<string> {
+  const resposta = await app.inject({
+    url: "/produtos/42",
+    headers: etag ? { "if-none-match": etag } : {},
+  });
+  const recebida = String(resposta.headers.etag);
+  console.log(`${resposta.statusCode} ${recebida} corpo=${resposta.body.length}`);
+  return recebida;
+}
+
+const primeira = await buscar();
+await buscar(primeira);
+produto.preco = "94.90";
+produto.versao++; // o preço mudou: a versão muda junto
+await buscar(primeira);
+```
+
+```output
+200 "42-v7" corpo=36
+304 "42-v7" corpo=0
+200 "42-v8" corpo=36
+```
+
+```notes
+9 = "A comparação vem antes de montar o corpo: é aí que se poupa trabalho."
+10 = "O 304 leva a ETag e o Cache-Control definidos acima, sem corpo."
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-4}}
+
+## incidente-preco-antigo.log
+
+{{quiz:c3-incident-4}}
 
 # Mais fundo: o que o entrevistador cava
 

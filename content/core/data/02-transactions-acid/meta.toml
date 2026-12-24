@@ -42,6 +42,11 @@ track = "js-ts"
 name = "wal-atomicidade.ts"
 command = "node wal-atomicidade.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "wal_atomicidade.kt"
+command = "kotlinc wal_atomicidade.kt -include-runtime -d wal_atomicidade.jar && java -jar wal_atomicidade.jar"
+
 [[chapters.files]]
 name = "incidente-autocommit.log"
 role = "incident"
@@ -76,6 +81,11 @@ command = "go run dois_depositos.go"
 track = "js-ts"
 name = "dois-depositos.ts"
 command = "node dois-depositos.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "dois_depositos.kt"
+command = "kotlinc dois_depositos.kt -include-runtime -d dois_depositos.jar && java -jar dois_depositos.jar"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -117,6 +127,11 @@ command = "go run saques.go"
 track = "js-ts"
 name = "saques.ts"
 command = "node saques.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "saques.kt"
+command = "kotlinc saques.kt -include-runtime -d saques.jar && java -jar saques.jar"
 
 [[chapters]]
 index = 4
@@ -199,6 +214,26 @@ role = "trap"
 lang = "typescript"
 slot = "c4-trap-4"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-fatura.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-5"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-5"
+
 [[chapters]]
 index = 5
 extra = true
@@ -229,6 +264,11 @@ command = "go run retentativa.go"
 track = "js-ts"
 name = "retentativa.ts"
 command = "node retentativa.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "retentativa.kt"
+command = "kotlinc retentativa.kt -include-runtime -d retentativa.jar && java -jar retentativa.jar"
 
 [[chapters.files]]
 name = "banco-segurado.md"
