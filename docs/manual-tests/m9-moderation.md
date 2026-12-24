@@ -139,7 +139,8 @@ except where a step says otherwise. Bob has no sanction: lift what P7 gave.
   and, without a reload, open the account menu: "Moderation" is back, and
   "Decide" on the same report shows what was written. On another report the form
   is empty. "Back to the queue" throws it away, and so does a reload: it is
-  only ever in the memory of the page.
+  only ever in the memory of the page. Write one again and open the game in
+  another tab: "Play here" in the first tab, and "Decide" shows it.
 - [ ] **P23 Only an owner.** As the owner alice, "Held reports" is beside
   "Refresh" in the queue, also when the queue is empty. As a moderator, carla
   has neither that button nor "Keep for authorities" on a report.

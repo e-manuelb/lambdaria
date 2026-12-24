@@ -3137,7 +3137,7 @@ pub fn App() -> impl IntoView {
             profile_open.set(false);
             lessons.set(None);
             sanction_window.set(None);
-            mod_state.close();
+            mod_state.taken_over();
         }
     });
     let on_play_here = Callback::new(move |()| {

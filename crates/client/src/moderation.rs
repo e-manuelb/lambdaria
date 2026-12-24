@@ -909,10 +909,11 @@ impl Desk {
         n == self.asked && std::mem::take(&mut self.waiting)
     }
 
-    /// The account that plays is `login`. What another one wrote is not for
-    /// it to read.
+    /// The account that plays is `login`. What another one wrote or opened is
+    /// not for it to read, nor to send: the panel closes on it.
     pub fn signed_in(&mut self, login: &str) {
         if self.login != login {
+            self.close();
             self.kept.clear();
             self.login = login.to_string();
         }
@@ -961,6 +962,13 @@ impl Desk {
     pub fn close(&mut self) {
         self.clear();
         self.step = Step::Closed;
+    }
+
+    /// Another tab of the account plays now, and this one shows nothing of the
+    /// panel. What was written waits for its report, as after a lost session.
+    pub fn taken_over(&mut self) {
+        self.keep_draft();
+        self.close();
     }
 
     fn end(&mut self, why: ModError) {
@@ -2520,8 +2528,10 @@ pub mod tests {
 
     #[test]
     fn another_account_never_sees_the_draft() {
-        let mut desk = to_confirm();
+        let mut desk = Desk::default();
         desk.signed_in("ana");
+        decide_again(&mut desk, Role::Moderator, 2);
+        write_ban(&mut desk);
         desk.end(ModError::SignedOut);
         assert!(desk.keeps_a_draft());
         desk.signed_in("ana");
@@ -2530,6 +2540,64 @@ pub mod tests {
         assert!(!desk.keeps_a_draft());
         decide_again(&mut desk, Role::Moderator, 2);
         assert_eq!(desk.form(), Some(&Form::new(Role::Moderator, false)));
+    }
+
+    /// The account changes with the form on the screen: another one neither
+    /// reads it nor sends it, whatever step it is at.
+    #[test]
+    fn another_account_finds_the_panel_closed() {
+        for steps_back in 0..3 {
+            let mut desk = Desk::default();
+            desk.signed_in("ana");
+            decide_again(&mut desk, Role::Moderator, 2);
+            write_ban(&mut desk);
+            desk.review();
+            for _ in 0..steps_back {
+                desk.back();
+            }
+            let same = desk.clone();
+            desk.signed_in("ana");
+            assert_eq!(desk, same, "the same account goes on");
+            desk.signed_in("bia");
+            assert_eq!(desk.step(), Step::Closed);
+            assert_eq!((desk.report(), desk.form()), (None, None));
+            assert_eq!(desk.confirm(), None);
+            assert!(!desk.keeps_a_draft());
+        }
+    }
+
+    /// Another tab of the account took over, at any step of the decision.
+    #[test]
+    fn the_draft_survives_another_tab() {
+        for steps_back in 0..3 {
+            let mut desk = Desk::default();
+            desk.signed_in("ana");
+            decide_again(&mut desk, Role::Moderator, 2);
+            write_ban(&mut desk);
+            desk.review();
+            for _ in 0..steps_back {
+                desk.back();
+            }
+            desk.taken_over();
+            assert_eq!(desk.step(), Step::Closed);
+            desk.signed_in("ana");
+            let mut other = desk.clone();
+            assert_kept(desk);
+            other.signed_in("bia");
+            assert!(!other.keeps_a_draft());
+        }
+        // Sent, and the answer never seen: it may have been stored.
+        let mut desk = to_confirm();
+        let sent = desk.confirm().unwrap();
+        desk.taken_over();
+        assert_eq!(desk.decided(sent.n, Ok(())), None, "late");
+        decide_again(&mut desk, Role::Moderator, 2);
+        assert!(desk.form().unwrap().unsure);
+        // Nothing was written, or the panel was closed.
+        for mut desk in [Desk::default(), with_queue()] {
+            desk.taken_over();
+            assert!(!desk.is_open() && !desk.keeps_a_draft());
+        }
     }
 
     /// Only what was taken away waits: not what was sent, nor what the player

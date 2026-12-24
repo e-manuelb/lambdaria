@@ -272,9 +272,9 @@ impl ModState {
         self.ask(Desk::escape);
     }
 
-    /// Closes the panel, whatever it shows.
-    pub fn close(self) {
-        self.change(Desk::close);
+    /// Another tab of the account plays now.
+    pub fn taken_over(self) {
+        self.change(Desk::taken_over);
     }
 }
 
@@ -1229,8 +1229,13 @@ mod tests {
             mute: None,
             role: Some(Role::Moderator),
         };
-        let state = opened(report(7));
+        let state = ModState::new(RwSignal::new(Toasts::default()));
         state.signed_in(&me("ana"));
+        state.change(|desk| {
+            desk.open();
+            let ask = desk.open_report(7);
+            desk.report_came(ask.n, Ok(report(7)));
+        });
         state.change(|desk| {
             desk.decide(Role::Moderator);
             desk.edit(|form| {
@@ -1246,7 +1251,7 @@ mod tests {
         let keeps = move || state.desk.with_untracked(Desk::keeps_a_draft);
         assert_eq!(state.role.get_untracked(), None);
         assert!(keeps());
-        state.close();
+        state.back();
         state.signed_in(&me("ana"));
         assert_eq!(state.role.get_untracked(), Some(Role::Moderator));
         assert!(keeps());
