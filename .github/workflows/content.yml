@@ -660,7 +660,7 @@ jobs:
       # The Go release of the `toolchain` line of go.mod, first on PATH.
       # `go-version-file` would read the `go` line (the minimum language
       # version), not `toolchain`, so the version is read here and passed
-      # explicitly. Its own module cache is keyed on go.sum.
+      # explicitly.
       - name: Read the pinned Go toolchain
         id: go-toolchain
         working-directory: crates/content/data/go-examples
@@ -678,17 +678,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.go-toolchain.outputs.version }}
-          cache-dependency-path: crates/content/data/go-examples/go.sum
-
-      # The installed release is the pinned one, every module matches the
-      # committed go.sum, and go.mod and go.sum are what `go mod tidy`
-      # writes (the build constraint of pins.go keeps every pin).
-      - name: Check the toolchain and the pins
-        working-directory: crates/content/data/go-examples
-        run: |
-          test "$(go env GOVERSION)" = "$(sed -n 's/^toolchain //p' go.mod)"
-          go mod verify
-          go mod tidy -diff
+          # Its built-in cache would also save from pull requests; the
+          # `go-cache` steps below restore and save on main only.
+          cache: false
 
       - name: Install Rust toolchain
         run: |
@@ -707,12 +699,25 @@ jobs:
       - name: Name the build cache
         run: echo "LAMBDARIA_GO_EXAMPLES_CACHE=$HOME/go-examples-cache" >> "$GITHUB_ENV"
 
-      # `v2`: change it when the build commands below change.
+      # `v3`: change it when the commands that fill the folder change.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: go-cache
         with:
           path: ~/go-examples-cache
-          key: go-examples-v2-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+          key: go-examples-v3-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+
+      # The installed release is the pinned one, every module matches the
+      # committed go.sum, and go.mod and go.sum are what `go mod tidy`
+      # writes (the build constraint of pins.go keeps every pin). It fills
+      # the cached module folder, because `tidy` also reads modules that
+      # `go mod download` leaves out (tests of the pins' packages).
+      - name: Check the toolchain and the pins
+        working-directory: crates/content/data/go-examples
+        run: |
+          export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod"
+          test "$(go env GOVERSION)" = "$(sed -n 's/^toolchain //p' go.mod)"
+          go mod verify
+          go mod tidy -diff
 
       # The same settings as the runner (cgo only for `-race`). `-tags pins`
       # selects pins.go, which imports every pinned module.

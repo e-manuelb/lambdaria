@@ -1863,7 +1863,7 @@ fn workflow_runs_the_go_job() {
         "sed -n 's/^toolchain go//p' go.mod",
         "go-version: ${{ steps.go-toolchain.outputs.version }}",
         "test \"$(go env GOVERSION)\" = \"$(sed -n 's/^toolchain //p' go.mod)\"",
-        "cache-dependency-path: crates/content/data/go-examples/go.sum",
+        "cache: false",
         "working-directory: crates/content/data/go-examples",
         "go mod verify",
         "go mod tidy -diff",
