@@ -924,6 +924,27 @@ impl Desk {
         !self.kept.is_empty()
     }
 
+    /// The messages that wait for their reports, each with the report's
+    /// number. A lost session shows them, to be copied: the page has to be
+    /// loaded again, and only its memory has them.
+    // Book ch. 13 (iterators): the caller goes over the messages without a
+    // copy of them; `'_` says that they are borrowed from the desk.
+    pub fn kept_messages(&self) -> impl Iterator<Item = (i64, &str)> + '_ {
+        let messages = self.kept.iter();
+        let messages = messages.map(|(id, form)| (*id, form.message.trim()));
+        messages.filter(|(_, message)| !message.is_empty())
+    }
+
+    /// The Fluent key of why the account can no longer moderate, which is
+    /// `why`. A lost session with a message to save says so first.
+    pub fn ended_key(&self, why: ModError) -> &'static str {
+        if why == ModError::SignedOut && self.kept_messages().next().is_some() {
+            "mod-error-signed-out-draft"
+        } else {
+            why.key()
+        }
+    }
+
     /// The form leaves the screen, and what is written in it waits for its
     /// report.
     fn keep_draft(&mut self) {
@@ -1780,6 +1801,7 @@ pub fn day_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime)
 }
 
 /// The days a sanction lasted: "Dec 20–Dec 27", or one day for a short one.
+/// It never breaks at the end of a line.
 pub fn period_text(
     lang: Lang,
     starts_at: u64,
@@ -1794,7 +1816,10 @@ pub fn period_text(
     if first == last {
         first
     } else {
-        format!("{first}–{last}")
+        // U+2060 (word joiner) on both sides of the dash and U+00A0 (no-break
+        // space) inside the days: the text goes into a longer line, which may
+        // only break around the whole period.
+        format!("{first}\u{2060}–\u{2060}{last}").replace(' ', "\u{a0}")
     }
 }
 
@@ -3846,10 +3871,11 @@ pub mod tests {
     fn a_past_sanction_says_its_days() {
         let clock = || clock_from((2026, 12, 20));
         let week = period_text(Lang::En, 0, 7 * 86_400, 0, clock());
-        assert_eq!(week, "Dec 20–Dec 27");
+        // No plain space, and no dash a line could break after.
+        assert_eq!(week, "Dec\u{a0}20\u{2060}–\u{2060}Dec\u{a0}27");
         assert_eq!(
             period_text(Lang::Pt, 0, 7 * 86_400, 0, clock()),
-            "20/12–27/12"
+            "20/12\u{2060}–\u{2060}27/12"
         );
         assert_eq!(period_text(Lang::En, 0, 3_600, 0, clock()), "Dec 20");
     }

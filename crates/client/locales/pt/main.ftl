@@ -875,6 +875,8 @@ mod-account-gone = A conta foi excluída. Só dá para arquivar.
 # Why the server refused a request of the panel (`ModError`).
 mod-error-offline = Sem conexão com o servidor.
 mod-error-signed-out = Sua sessão terminou. Recarregue a página para entrar de novo.
+# The same, over what was written: it is only in the memory of the page.
+mod-error-signed-out-draft = Sua sessão terminou. Copie o que escreveu antes de recarregar a página.
 mod-error-no-role = Você não faz mais parte da moderação.
 mod-error-banned = Sua conta está banida, então você não pode moderar.
 mod-error-owner-only = Só quem administra o jogo pode fazer isso.
@@ -960,7 +962,7 @@ mod-hold-confirm = Guardar
 mod-release-title = Liberar denúncia { $n }?
 mod-release-lead = Ela volta ao prazo normal de apagamento e os moderadores podem vê-la.
 mod-release-deletes = Liberar apaga esta denúncia, na hora ou na próxima limpeza.
-mod-release-deletes-open = Liberar apaga esta denúncia, na hora ou na próxima limpeza. Para decidir, decida antes de liberar.
+mod-release-deletes-open = Liberar apaga esta denúncia, na hora ou na próxima limpeza. Se for decidir, decida antes de liberar.
 mod-release-now = Se o prazo já passou, some na próxima limpeza (a cada hora). Se quem denunciou excluiu a conta, é apagada agora.
 mod-release-gone = A conta denunciada foi excluída: o nome { $name } se perde.
 mod-release-final = O que for apagado não volta.

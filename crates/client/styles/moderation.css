@@ -206,6 +206,12 @@
   margin-top: var(--s2);
 }
 
+/* What was written when the session was lost, to be copied. */
+.mod-kept {
+  padding: var(--s2);
+  border: 1px solid var(--line);
+}
+
 /* ---- One report ---- */
 .mod-facts {
   display: grid;

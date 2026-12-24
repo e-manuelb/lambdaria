@@ -32,7 +32,7 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
 use crate::api::{self, Me, MeAnswer, api_base};
-use crate::i18n::{Lang, t};
+use crate::i18n::{Lang, t, t_with};
 use crate::moderation::{Ask, Desk, Form, ModError, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
 use crate::ui::icon::{Glyph, Icon};
@@ -380,7 +380,7 @@ pub fn Moderation(
         .into_any(),
         Step::Ended(why) => view! {
             <Window state=state class="report-box mod-small" labelled=TITLE_ID>
-                <Ended lang=lang why=why on_close=dismiss />
+                <Ended lang=lang state=state why=why on_close=dismiss />
             </Window>
         }
         .into_any(),
@@ -542,14 +542,43 @@ fn Problem(lang: RwSignal<Lang>, state: ModState) -> impl IntoView {
     }
 }
 
-/// The account can no longer moderate, and why.
+/// The account can no longer moderate, and why. When the page has to be loaded
+/// again, what was written is here to be copied.
 #[component]
-fn Ended(lang: RwSignal<Lang>, why: ModError, on_close: Callback<()>) -> impl IntoView {
+fn Ended(
+    lang: RwSignal<Lang>,
+    state: ModState,
+    why: ModError,
+    on_close: Callback<()>,
+) -> impl IntoView {
     let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
+    let written = move || {
+        let kept = state.desk.with(|desk| {
+            let messages = desk.kept_messages().filter(|_| why == ModError::SignedOut);
+            // Book ch. 13 (iterators): the list is owned, so nothing stays
+            // borrowed from the desk once it is on the page.
+            messages
+                .map(|(id, message)| (id, message.to_string()))
+                .collect::<Vec<_>>()
+        });
+        let lang = lang.get();
+        let one = |(id, message): (i64, String)| {
+            view! {
+                <p class="report-small">{t_with(lang, "mod-report-title", &[("n", id)])}</p>
+                <p class="mod-words mod-kept">{message}</p>
+            }
+        };
+        kept.into_iter().map(one).collect::<Vec<_>>()
+    };
     view! {
         <TitleBar title=label("mod-title") icon=Icon::Shield id=TITLE_ID
             close_label=label("dialog-close") on_close=on_close />
-        <p class="mod-line" id=NEWS_ID>{label(why.key())}</p>
+        <div class="ui-scroll mod-line">
+            <p id=NEWS_ID>
+                {move || t(lang.get(), state.desk.with(|desk| desk.ended_key(why)))}
+            </p>
+            {written}
+        </div>
         <div class="report-foot">
             <Button label=label("dialog-close") on_press=on_close />
         </div>
@@ -989,7 +1018,7 @@ mod tests {
         });
         let html = html();
         assert!(html.contains("the rows"), "{html}");
-        assert!(html.contains("Couldn’t load the list."), "{html}");
+        assert!(html.contains("Could not load the list."), "{html}");
         assert_eq!(html.matches("Try again").count(), 1, "{html}");
         assert!(!html.contains("Show 30 more"), "{html}");
         assert!(!html.contains("may be out of date"), "{html}");
@@ -1115,7 +1144,7 @@ mod tests {
                 Lang::Pt,
                 "Guardar denúncia 7?",
                 "Liberar denúncia 7?",
-                "Para decidir, decida antes de liberar.",
+                "Se for decidir, decida antes de liberar.",
             ),
             (
                 Lang::En,
@@ -1213,6 +1242,54 @@ mod tests {
         state.toasts.update(Toasts::hide);
         state.change(Desk::refresh);
         assert_eq!(shown(), None);
+    }
+
+    /// A lost session with a message says to copy it, and shows it. Without
+    /// one, or for another reason, there is nothing to copy.
+    #[test]
+    fn a_lost_session_shows_what_to_copy() {
+        let owner = Owner::new();
+        owner.set();
+        let html = |lang, message: &str, why| {
+            let state = opened(report(7));
+            state.change(|desk| {
+                desk.decide(Role::Moderator);
+                desk.edit(|form| {
+                    form.choose(Action::Mute);
+                    form.choose_length(SanctionLength::Hour1);
+                    form.rule = Some(ReportCategory::Spam);
+                    form.message = message.to_string();
+                });
+                let page = desk.poll(false).expect("the queue behind the form");
+                desk.page_came(page.n, Err(why));
+            });
+            let lang = RwSignal::new(lang);
+            view! { <Ended lang=lang state=state why=why on_close=close() /> }.to_html()
+        };
+        let lost = ModError::SignedOut;
+        for (lang, copy, report) in [
+            (
+                Lang::Pt,
+                "Sua sessão terminou. Copie o que escreveu antes de recarregar a página.",
+                "Denúncia 7",
+            ),
+            (
+                Lang::En,
+                "Your session is over. Copy what you wrote before you reload the page.",
+                "Report 7",
+            ),
+        ] {
+            let html = |message, why| html(lang, message, why);
+            let with = html("Read the rules.", lost);
+            assert!(with.contains(copy) && with.contains(report), "{with}");
+            assert!(with.contains("Read the rules."), "{with}");
+            for (message, why) in [("  ", lost), ("Read the rules.", ModError::NoRole)] {
+                let without = html(message, why);
+                assert!(without.contains(&t(lang, why.key())), "{without}");
+                assert!(!without.contains("Read the rules."), "{without}");
+                assert!(!without.contains(copy), "{without}");
+            }
+        }
     }
 
     /// The role came back: the entry is there again, with what was written.

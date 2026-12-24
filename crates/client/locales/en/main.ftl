@@ -870,6 +870,8 @@ mod-account-gone = The account was deleted. You can only dismiss.
 # Why the server refused a request of the panel (`ModError`).
 mod-error-offline = No connection to the server.
 mod-error-signed-out = Your session is over. Reload the page to start a new one.
+# The same, over what was written: it is only in the memory of the page.
+mod-error-signed-out-draft = Your session is over. Copy what you wrote before you reload the page.
 mod-error-no-role = You are no longer a moderator.
 mod-error-banned = Your account is banned, so you can’t moderate.
 mod-error-owner-only = Only an owner of the game can do this.
@@ -936,7 +938,7 @@ mod-held-open = Held reports
 mod-held-title = Held reports
 mod-held-intro = Only you see these. Opening one is recorded in the history.
 mod-held-empty = No held reports.
-mod-held-load-failed = Couldn’t load the list.
+mod-held-load-failed = Could not load the list.
 mod-held-stale = Could not refresh. The list may be out of date.
 mod-held-dates = Made { $made } · Held { $held }
 mod-held-status = Status

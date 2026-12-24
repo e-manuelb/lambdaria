@@ -230,6 +230,7 @@ const KEYS: &[&str] = &[
     "mod-account-gone",
     "mod-error-offline",
     "mod-error-signed-out",
+    "mod-error-signed-out-draft",
     "mod-error-no-role",
     "mod-error-banned",
     "mod-error-owner-only",
