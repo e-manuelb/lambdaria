@@ -146,7 +146,7 @@ import (
 
 var banco, outbox, broker []string
 
-// a transacao: no fim, COMMIT ou ROLLBACK
+// a transação: no fim, COMMIT ou ROLLBACK
 func tx(commitOK bool, fn func()) {
 	b := slices.Clone(banco)
 	o := slices.Clone(outbox)
@@ -166,7 +166,7 @@ func main() {
 	fmt.Println("A broker:", broker, "| banco:", banco)
 
 	broker = nil
-	// B: evento na outbox, mesma transacao
+	// B: evento na outbox, mesma transação
 	tx(false, func() {
 		banco = append(banco, "Pedido 42")
 		outbox = append(outbox, "PedidoFechado 42")
@@ -344,7 +344,7 @@ import (
 
 type participante struct {
 	nome        string
-	lockDaLinha chan struct{} // cabe um dono so
+	lockDaLinha chan struct{} // cabe um dono só
 	estado      string
 }
 
@@ -370,7 +370,7 @@ func (p *participante) decidir(commit bool) { // fase 2
 
 func diz(s string) { fmt.Println("  " + s) }
 
-// outra transacao quer a mesma linha
+// outra transação quer a mesma linha
 func outraTenta(p *participante) {
 	select {
 	case p.lockDaLinha <- struct{}{}:
@@ -563,7 +563,7 @@ func main() {
 	if !falhou {
 		return
 	}
-	// da ultima feita para a primeira
+	// da última feita para a primeira
 	for _, e := range slices.Backward(feitas) {
 		fmt.Println("desfaz:", e.desfaz)
 	}
@@ -930,16 +930,16 @@ func porcento(p float64) string {
 }
 
 func main() {
-	noAr := 0.999 // cada servico
+	noAr := 0.999 // cada serviço
 	passos := 4.0
 
-	// sincrono: todos respondem na mesma chamada
+	// síncrono: todos respondem na mesma chamada
 	fmt.Println("cadeia síncrona:   ", porcento(math.Pow(noAr, passos)))
 
-	// assincrono: so a entrada e a fila
+	// assíncrono: só a entrada e a fila
 	fmt.Println("entrada assíncrona:", porcento(noAr*0.9999))
 
-	// tres escolhas de dois lados
+	// três escolhas de dois lados
 	fmt.Println("formas:", 2*2*2)
 }
 ```
@@ -1063,7 +1063,7 @@ func saldo(evs []evento) (total int) {
 	return total
 }
 
-// o comando lembra a versao que leu
+// o comando lembra a versão que leu
 func pix(id string, versao, sal, valor int) string {
 	if sal < valor {
 		return fmt.Sprint("recusado, saldo ", sal)

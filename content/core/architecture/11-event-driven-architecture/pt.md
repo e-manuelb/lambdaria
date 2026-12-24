@@ -134,7 +134,7 @@ import (
 	"fmt"
 )
 
-// o servico de cadastro, dono do dado
+// o serviço de cadastro, dono do dado
 type cadastro struct {
 	cidades  map[string]string
 	noAr     bool
@@ -348,12 +348,12 @@ type evento struct{ id, pedido, tipo string }
 
 const particoes = 3
 
-// o status exigido antes de cada transicao
+// o status exigido antes de cada transição
 var antes = map[string]string{
 	"CRIADO": "-", "PAGO": "CRIADO", "ENVIADO": "PAGO",
 }
 
-// um hash simples e estavel da chave
+// um hash simples e estável da chave
 func hash(s string) (h uint32) {
 	for _, b := range []byte(s) {
 		h = 31*h + uint32(b)
@@ -361,7 +361,7 @@ func hash(s string) (h uint32) {
 	return h
 }
 
-// a particao de numero maior e lida primeiro:
+// a partição de número maior é lida primeiro:
 // consumidores andam em ritmos diferentes
 func ler(evs []evento, chaveDoPedido bool) []evento {
 	var partes [particoes][]evento
@@ -389,7 +389,7 @@ func aplicar(consumidos []evento, deduplica bool) string {
 			continue
 		}
 		vistos[e.id] = true
-		// repetir o status atual e aceito
+		// repetir o status atual é aceito
 		if antes[e.tipo] != status && e.tipo != status {
 			recusados++
 			continue
@@ -557,7 +557,7 @@ package main
 
 import "fmt"
 
-// esquema: campo -> tem valor padrao?
+// esquema: campo -> tem valor padrão?
 type esquema map[string]bool
 
 func le(leitor, dado esquema) bool {
@@ -760,7 +760,7 @@ import (
 
 var foraDoAr = map[string]bool{"antifraude": true}
 
-// coreografia: servico -> evento que assina
+// coreografia: serviço -> evento que assina
 var assina = map[string]string{
 	"antifraude":  "ClienteCadastrado",
 	"contas":      "ClienteAprovado",
@@ -770,7 +770,7 @@ var filas = map[string][]string{}
 var errosVistos = 0
 
 func publicar(evento, corr string) {
-	// o broker aceita: quem publica nao ve erro
+	// o broker aceita: quem publica não vê erro
 	for servico, esperado := range assina {
 		if esperado == evento && foraDoAr[servico] {
 			filas[servico] = append(filas[servico], evento+" "+corr)
@@ -778,7 +778,7 @@ func publicar(evento, corr string) {
 	}
 }
 
-// orquestracao: o fluxo escrito num lugar so
+// orquestração: o fluxo escrito num lugar só
 var passos = []string{"antifraude", "contas", "boas-vindas"}
 
 func orquestrar(cliente string) string {

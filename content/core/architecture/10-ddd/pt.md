@@ -227,7 +227,7 @@ type Cep struct{ valor string }
 
 func cadastrar(cpf Cpf, cep Cep) {}
 
-// cadastrar(cep, cpf) -> nao compila
+// cadastrar(cep, cpf) -> não compila
 
 func main() {
 	a, _ := NovoEmail("Ana@Loja.com")
@@ -435,7 +435,7 @@ type Assinatura struct { // a raiz
 	id       string
 	limite   int
 	usuarios []Usuario
-	versao   int // o repositorio controla
+	versao   int // o repositório controla
 }
 
 func (a *Assinatura) AdicionarUsuario(email, nome string) error {
@@ -652,7 +652,7 @@ package main
 
 import "fmt"
 
-// modelo do gateway: nao controlamos
+// modelo do gateway: não controlamos
 type cobrancaDoGateway struct {
 	chargeID    string
 	amountCents int64
@@ -675,7 +675,7 @@ type Pagamento struct {
 	Status    Status
 }
 
-// o unico lugar que conhece o gateway
+// o único lugar que conhece o gateway
 func traduzir(c cobrancaDoGateway) (Pagamento, error) {
 	var s Status
 	switch c.status {
@@ -809,7 +809,7 @@ type Carteira struct {
 	saldo int
 }
 
-// servico de dominio: regra de negocio, sem estado
+// serviço de domínio: regra de negócio, sem estado
 type PoliticaDeTransferencia struct{}
 
 func (PoliticaDeTransferencia) Avaliar(de, para Carteira, centavos int) string {
@@ -949,7 +949,7 @@ type Playlist struct {
 	faixas []string
 }
 
-// um repositorio para a raiz; nenhum para faixas
+// um repositório para a raiz; nenhum para faixas
 type Playlists map[string][]string
 
 func (r Playlists) Salvar(p Playlist) {
@@ -1084,7 +1084,7 @@ type Emprestimo struct {
 	eventos []string
 }
 
-// criacao: confere as regras de hoje
+// criação: confere as regras de hoje
 func AbrirEmprestimo(livro string, dias int) (*Emprestimo, error) {
 	if dias > 14 {
 		return nil, errors.New("no máximo 14 dias")
@@ -1094,7 +1094,7 @@ func AbrirEmprestimo(livro string, dias int) (*Emprestimo, error) {
 	return e, nil
 }
 
-// reconstituicao: ja aconteceu
+// reconstituição: já aconteceu
 func RestaurarEmprestimo(livro string, dias int) *Emprestimo {
 	return &Emprestimo{livro: livro, dias: dias}
 }
@@ -1229,7 +1229,7 @@ func main() {
 	}
 	fmt.Println("consultar antes:", usuarios)
 
-	// chave unica: o email e a identidade
+	// chave única: o email é a identidade
 	reservas := map[string]string{}
 	for _, req := range []string{"req A", "req B"} {
 		if dono, ocupado := reservas[email]; ocupado {
