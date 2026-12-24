@@ -1,2 +1,2 @@
 name = "Arrays, Iteradores e Genéricos"
-intro = "O array como mapa ordenado, suas funções, generators, SPL e genéricos em docblocks."
+intro = "Um só tipo de array, muitas formas de usar: chaves, funções de array, geradores e genéricos conferidos por um analisador."
