@@ -1,0 +1,2 @@
+name = "Pointers, Memory & Undefined Behavior"
+intro = "Pointers, arrays, strings, the heap and undefined behavior."

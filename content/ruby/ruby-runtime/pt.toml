@@ -1,0 +1,2 @@
+name = "Runtime, GC, YJIT e Puma"
+intro = "O bytecode, o YJIT e o ZJIT, o coletor de lixo, alocações e o Puma em produção."
