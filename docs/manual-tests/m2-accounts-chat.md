@@ -288,6 +288,11 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    On its side (under 480 px high) the minimap and the chat hide with them,
    also when the window gets that size with the card already open; the chat
    comes back at the line it was at.
+   There the "Chat" button shows beside the card, also when the chat was
+   already open, and counts the lines that come meanwhile. Press it, or Enter:
+   the card closes and the chat is there, with what you had written. (The
+   button also puts the cursor in the field from 700 px of width; Enter
+   always does.) On a taller window the card and the chat stay together.
 2. In the chat panel, press the "..." button of a line from Bob.
    **Expected:** a menu with "Mute Bob", "Block Bob" and "Report message".
 3. In Guest's view, open Bob's card.
