@@ -318,6 +318,22 @@ dialogue to its end.
   480; it is open at 1000 × 800), the map starts hidden. On a phone the corner
   button opens and hides it.
   - PARTIAL: minimap on the plaza, island and arena (the arena name wraps to two lines). NOT RUN: minimap size on a phone.
+- [ ] **A3.9 The whole map.** "expand" ("ampliar") under the minimap opens
+  the place you are in, whole, over a veil: the title is "Map: " with the
+  whole name of the place, however long, and the legend names the marks that
+  are on this map ("You" and "Other people" always). Every tile is a square of
+  whole pixels. The dots move while it is open, and a door or a crossing by
+  another tab changes the map, its title and its legend.
+  Esc, the X and a tap beside the dialog close it, and "expand" has the focus
+  again. Tab and Shift+Tab stay on the X. The arrows, WASD, L and a tap on the
+  map do nothing in the world, and a key held while it opens stops the walk.
+  Run it on the plaza, in the study room, on the JVM island, its arena and the
+  islands of two other tracks, with the keyboard and by touch, at 1000 × 800,
+  390 × 844, 360 × 800, 320 × 568 and 844 × 390 (there the dialog may scroll),
+  in both languages, by day and at night.
+  On a phone, sail to an island with the minimap open: while the band with the
+  island's name is shown, the map and its corner button are both hidden, and
+  come back together.
 
 ### A4. The arena (Review Focus 4)
 
