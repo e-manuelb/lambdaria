@@ -18,6 +18,23 @@ minimap-plaza = Lambda Plaza
 minimap-study-room = Rust Academy
 minimap-show = Show map
 minimap-hide = Hide map
+minimap-expand = expand
+minimap-expand-name = expand the map
+
+# The whole map, opened from the minimap: its title with the place's name
+# (or without, until it is known), what it shows for screen readers, and
+# its legend.
+place-map-title = Map: { $place }
+place-map-unnamed = Map
+place-map-about = The whole place, seen from above. Its marks are named below.
+map-you = You
+map-others = Other people
+map-doors = Entrances
+map-lesson = Lesson or review
+map-lesson-done = Lesson done
+map-boss = Boss
+map-fight = Step here to fight
+map-boat = Boat
 
 # The gesture buttons at the bottom right: the group's label (for screen
 # readers) and each button's label.
