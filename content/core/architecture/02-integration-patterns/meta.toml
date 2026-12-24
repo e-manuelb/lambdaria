@@ -35,6 +35,11 @@ track = "js-ts"
 name = "separar.ts"
 command = "node separar.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "separar.go"
+command = "go run separar.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -64,6 +69,11 @@ command = "python3 agregador.py"
 track = "js-ts"
 name = "agregador.ts"
 command = "node agregador.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "agregador.go"
+command = "go run agregador.go"
 
 [[chapters.files]]
 name = "incidente-replicas.log"
@@ -95,6 +105,11 @@ track = "js-ts"
 name = "fronteira.ts"
 command = "node fronteira.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fronteira.go"
+command = "go run fronteira.go"
+
 [[chapters]]
 index = 4
 extra = true
@@ -119,6 +134,11 @@ command = "python3 pedido_resposta.py"
 track = "js-ts"
 name = "pedido-resposta.ts"
 command = "node pedido-resposta.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pedido_resposta.go"
+command = "go run pedido_resposta.go"
 
 [[chapters.files]]
 name = "incidente-reply.log"

@@ -198,6 +198,53 @@ the screen shows 5 and reads 3906 KB
 23 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
 ```
 
+```typescript name=reviews.ts
+const kb = 1024, mb = kb * kb;
+const perReview = 200; // bytes (assumption)
+let doc = 500;         // product with no reviews
+let embedded = 0, separate = 0;
+const whole = (bytes: number, unit: number) =>
+  Math.floor(bytes / unit);
+
+for (let n = 1; n <= 20_000; n++) {
+  doc += perReview;
+  embedded += doc;       // rewrites everything
+  separate += perReview; // 1 new doc
+  if (n === 1_000 || n === 20_000) {
+    console.log(`${n} reviews:`);
+    console.log(`  document: ${whole(doc, kb)} KB`);
+    console.log(
+      `  embedded wrote ${whole(embedded, mb)} MB`);
+    console.log(
+      `  separate wrote ${whole(separate, kb)} KB`);
+  }
+}
+const limit = 16 * mb; // 16 MiB per document
+console.log(
+  `ceiling: ${whole(limit - 500, perReview)} reviews`);
+console.log(
+  `the screen shows 5 and reads ${whole(doc, kb)} KB`);
+```
+
+```output
+1000 reviews:
+  document: 195 KB
+  embedded wrote 95 MB
+  separate wrote 195 KB
+20000 reviews:
+  document: 3906 KB
+  embedded wrote 38158 MB
+  separate wrote 3906 KB
+ceiling: 83883 reviews
+the screen shows 5 and reads 3906 KB
+```
+
+```notes
+10 = "Each `$push` rewrites the whole document: the cost of a new review grows with the size of the product."
+21 = "16 MiB is the limit of BSON (Binary JSON), the document format. Slowness arrives long before."
+25 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
+```
+
 # One document, one operation
 
 - An operation on a single document is atomic: $push and $inc in the same updateOne go together, no transaction.
@@ -353,6 +400,55 @@ push+inc in the db: 5 items, R$ 207.30
 20 = "Guaranteed per document, no lock."
 ```
 
+```typescript name=lost-item.ts
+type Order = { items: string[]; total: number };
+
+const add = (o: Order, item: string, v: number): Order =>
+  ({ items: [...o.items, item], total: o.total + v });
+
+const start = (): Order => ({
+  items: ["CAF-500 x2", "FIL-103", "MUG-01"],
+  total: 11730,
+});
+
+let db = start(); // document 981
+
+// updateOne with $push and $inc: the server
+// applies the change to the current version
+function pushInc(item: string, v: number) {
+  db = add(db, item, v);
+}
+
+function show(label: string, o: Order) {
+  const cents = String(o.total % 100).padStart(2, "0");
+  console.log(`${label}: ${o.items.length} items, R$ `
+    + `${Math.floor(o.total / 100)}.${cents}`);
+}
+
+const mug = 4500; // cents
+// two clicks on "Add mug"
+const r1 = db; // findById of the 1st click
+const r2 = db; // findById of the 2nd click
+db = add(r1, "MUG-01", mug); // save
+db = add(r2, "MUG-01", mug); // save
+show("whole save", db);
+
+db = start();
+pushInc("MUG-01", mug);
+pushInc("MUG-01", mug);
+show("push+inc in the db", db);
+```
+
+```output
+whole save: 4 items, R$ 162.30
+push+inc in the db: 5 items, R$ 207.30
+```
+
+```notes
+30 = "The trap again: the 2nd save writes a stale copy."
+16 = "Per document, no lock of yours."
+```
+
 ## incidente-indice.log
 
 {{quiz:c3-incident-1}}
@@ -502,6 +598,62 @@ scenario(majority=True)
 25 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
 ```
 
+```typescript name=write-concern-replica-set.ts
+type Member = { name: string; oplog: string[] };
+
+const node = (name: string): Member =>
+  ({ name, oplog: ["980"] });
+const show = (...ns: Member[]) =>
+  "[" + ns.map(n => `${n.name}[${n.oplog.join(", ")}]`)
+    .join(", ") + "]";
+
+function scenario(majority: boolean) {
+  console.log(majority ? "== w: majority" : "== w: 1");
+  const a = node("A"), b = node("B"), c = node("C");
+  a.oplog.push("990"); // write on the primary
+  if (majority) b.oplog.push("990");
+  console.log(`1. OK to the client: ${show(a, b, c)}`);
+  // 2. A goes down before replicating more
+  // 3. election between B and C
+  const elected =
+    b.oplog.length >= c.oplog.length ? b : c;
+  console.log(`3. elected: ${elected.name}`
+    + `[${elected.oplog.join(", ")}]`);
+  // 4. order 991 enters the new primary
+  elected.oplog.push("991");
+  // 5. A returns and compares with the primary
+  const undone = a.oplog.filter(
+    id => !elected.oplog.includes(id));
+  console.log("5. rollback on A: "
+    + (undone.length === 0
+      ? "nothing" : `[${undone.join(", ")}]`));
+  console.log("6. order 990 exists? "
+    + elected.oplog.includes("990"));
+}
+
+scenario(false);
+scenario(true);
+```
+
+```output
+== w: 1
+1. OK to the client: [A[980, 990], B[980], C[980]]
+3. elected: B[980]
+5. rollback on A: [990]
+6. order 990 exists? false
+== w: majority
+1. OK to the client: [A[980, 990], B[980, 990], C[980]]
+3. elected: B[980, 990]
+5. rollback on A: nothing
+6. order 990 exists? true
+```
+
+```notes
+13 = "Majority: the OK waits for B."
+18 = "Nodes refuse to vote for a lagging one."
+26 = "The undone goes to a .bson file."
+```
+
 ```panel
 kind = "flow"
 title = "With w: 1"
@@ -638,6 +790,44 @@ for n in (500, 50_000, 150_000):
 ```notes
 9 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
 16 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
+```
+
+```typescript name=job-queue.ts
+const DEAD = "tombstone";
+
+// n jobs inserted, processed and deleted;
+// 1 new job waits at the head of the queue
+function read(n: number) {
+  const partition = new Map<number, string>();
+  for (let id = 0; id < n; id++) {
+    partition.set(id, "job"); // INSERT
+    partition.set(id, DEAD);  // DELETE
+  }
+  partition.set(n, "job");
+  let dead = 0;
+  for (const v of partition.values()) {
+    if (v !== DEAD) break;
+    if (++dead > 100_000) {
+      console.log(`${n}: ERROR query aborted`);
+      return;
+    }
+  }
+  console.log(`${n}: ${dead > 1_000 ? "WARN " : "ok "}`
+    + `1 live, ${dead} tombstones`);
+}
+
+for (const n of [500, 50_000, 150_000]) read(n);
+```
+
+```output
+500: ok 1 live, 500 tombstones
+50000: WARN 1 live, 50000 tombstones
+150000: ERROR query aborted
+```
+
+```notes
+9 = "DELETE does not remove the row: it writes a marker. Only compaction discards it."
+15 = "Cassandra defaults: tombstone_warn_threshold 1,000 (warns only) and tombstone_failure_threshold 100,000 (aborts)."
 ```
 
 ## incidente-zumbi.log

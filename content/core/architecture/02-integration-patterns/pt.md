@@ -263,6 +263,81 @@ P3 2/2 Cartão R$ 50 -> invalidas
 30 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
 ```
 
+```go name=separar.go
+package main
+
+import "fmt"
+
+type item struct{ tipo, nome string }
+
+type mensagem struct {
+	correlacao string
+	seq, total int
+	corpo      item
+}
+
+// splitter: uma mensagem por item
+func separar(id string, itens []item) []mensagem {
+	saida := []mensagem{}
+	for i, it := range itens {
+		saida = append(saida, mensagem{id, i + 1, len(itens), it})
+	}
+	return saida
+}
+
+func mostrar(m mensagem, canal string) {
+	fmt.Printf("%s %d/%d %s -> %s\n", m.correlacao,
+		m.seq, m.total, m.corpo.nome, canal)
+}
+
+func canal(nome string) func(mensagem) {
+	return func(m mensagem) { mostrar(m, nome) }
+}
+
+func main() {
+	rotas := map[string]func(mensagem){
+		"fisico":  canal("cd"),
+		"digital": canal("licencas"),
+		"servico": canal("agenda"),
+	}
+	invalidas := []mensagem{}
+
+	p1 := separar("P1", []item{
+		{"fisico", "Notebook"},
+		{"digital", "Antivírus"},
+		{"servico", "Instalação"}})
+	p3 := separar("P3", []item{
+		{"digital", "E-book"},
+		{"vale-presente", "Cartão R$ 50"}})
+
+	// roteador por conteúdo: lê o tipo do item
+	for _, m := range append(p1, p3...) {
+		enviar, ok := rotas[m.corpo.tipo]
+		if !ok {
+			invalidas = append(invalidas, m)
+			continue
+		}
+		enviar(m)
+	}
+	for _, m := range invalidas {
+		mostrar(m, "invalidas")
+	}
+}
+```
+
+```output
+P1 1/3 Notebook -> cd
+P1 2/3 Antivírus -> licencas
+P1 3/3 Instalação -> agenda
+P3 1/2 E-book -> licencas
+P3 2/2 Cartão R$ 50 -> invalidas
+```
+
+```notes
+17 = "O agregador só consegue juntar porque o splitter disse de onde veio e quantas partes esperar."
+51 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -517,6 +592,95 @@ conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
 26 = "Aqui é à mão: vencido o prazo, solta o parcial."
 ```
 
+```go name=agregador.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type resposta struct {
+	pedido, itemID string
+	total          int
+	corpo          string
+}
+
+type grupo struct {
+	vistos map[string]bool
+	corpos []string
+	total  int
+}
+
+type agregador struct {
+	porConjunto bool
+	grupos      map[string]*grupo
+}
+
+func (a *agregador) log(s string) {
+	prefixo := "contador: "
+	if a.porConjunto {
+		prefixo = "conjunto: "
+	}
+	fmt.Println(prefixo + s)
+}
+
+func (a *agregador) receber(r resposta) {
+	g := a.grupos[r.pedido]
+	if g == nil {
+		g = &grupo{vistos: map[string]bool{}, total: r.total}
+		a.grupos[r.pedido] = g
+	}
+	if a.porConjunto && g.vistos[r.itemID] {
+		a.log("duplicada " + r.itemID + " ignorada")
+		return
+	}
+	g.vistos[r.itemID] = true
+	g.corpos = append(g.corpos, r.corpo)
+	n := len(g.corpos)
+	if n == g.total {
+		a.log(fmt.Sprintf("%s COMPLETO -> %v", r.pedido, g.corpos))
+		delete(a.grupos, r.pedido)
+	}
+}
+
+// venceu o timeout do grupo: solta o parcial
+func (a *agregador) expirar() {
+	for _, id := range slices.Sorted(maps.Keys(a.grupos)) {
+		g := a.grupos[id]
+		a.log(fmt.Sprintf("%s PARCIAL por timeout (%d de %d) -> %v",
+			id, len(g.corpos), g.total, g.corpos))
+		delete(a.grupos, id)
+	}
+}
+
+func main() {
+	// P2 = Cadeira + Mesa. A Mesa segue no cd;
+	// o broker entrega a Cadeira duas vezes.
+	cadeira := resposta{"P2", "P2-1", 2, "cd:Cadeira"}
+	for _, porConjunto := range []bool{false, true} {
+		a := &agregador{porConjunto, map[string]*grupo{}}
+		a.receber(cadeira)
+		a.receber(cadeira)
+		a.expirar()
+	}
+}
+```
+
+```output
+contador: P2 COMPLETO -> [cd:Cadeira cd:Cadeira]
+conjunto: duplicada P2-1 ignorada
+conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
+```
+
+```notes
+35 = "Este mapa só agrupa o que este processo recebe. No Kafka, a mesma chave vai sempre à mesma partição, lida por um só consumidor do grupo."
+40 = "`vistos` lembra os ids: a reentrega não conta duas vezes."
+45 = "Sem a checagem acima, a mesma resposta duas vezes conta como duas: duas cadeiras, nenhuma mesa."
+54 = "Aqui é à mão: vencido o prazo, solta o parcial."
+```
+
 ## incidente-replicas.log
 
 {{quiz:c2-incident-1}}
@@ -734,6 +898,74 @@ auditoria: 3 mensagens
 13 = "Dinheiro nunca em ponto flutuante: centavos inteiros guardam 89,90 exato."
 19 = "O ERP só manda o id; a cidade vem do cadastro."
 29 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
+```
+
+```go name=fronteira.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// o evento canônico, que os serviços conhecem
+type notaEmitida struct {
+	numero, clienteID string
+	centavos          int64
+	cidade            string
+}
+
+var cadastro = map[string]string{"C-42": "Recife", "C-7": "Natal"}
+
+// tradutor: formato do ERP -> canônico
+func traduzir(linha string) (notaEmitida, error) {
+	c := strings.Split(linha, ";")
+	centavos, err := strconv.ParseInt(
+		strings.Replace(c[2], ",", "", 1), 10, 64)
+	return notaEmitida{numero: c[0], clienteID: c[1], centavos: centavos}, err
+}
+
+// enriquecedor: completa com outra fonte
+func enriquecer(n notaEmitida) (notaEmitida, bool) {
+	cidade, ok := cadastro[n.clienteID]
+	n.cidade = cidade
+	return n, ok
+}
+
+func main() {
+	// adaptador: o arquivo que o ERP deixou (sempre 2 casas)
+	arquivo := `NF-881;C-42;150,00
+NF-882;C-7;89,90
+NF-883;C-99;42,00`
+	var auditoria []string
+	// splitter: uma mensagem por linha
+	for _, linha := range strings.Split(arquivo, "\n") {
+		auditoria = append(auditoria, linha) // wire tap
+		n, err := traduzir(linha)
+		n, ok := enriquecer(n)
+		if err != nil || !ok {
+			fmt.Println("inválida:", linha)
+			continue
+		}
+		fmt.Printf("%s %d.%02d %s\n",
+			n.numero, n.centavos/100, n.centavos%100, n.cidade)
+	}
+	fmt.Println("auditoria:", len(auditoria), "mensagens")
+}
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+inválida: NF-883;C-99;42,00
+auditoria: 3 mensagens
+```
+
+```notes
+12 = "Dinheiro nunca em ponto flutuante: centavos inteiros guardam 89,90 exato."
+28 = "A linha do ERP só traz o id do cliente; o enriquecedor busca a cidade no cadastro."
+41 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
 ```
 
 ```panel
@@ -961,6 +1193,93 @@ log("mas o crédito de C-2 foi aprovado");
 15 = "`undefined` = ninguém mais espera esta correlação."
 39 = "O erro para o cliente não cancela nada no crédito."
 41 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
+```
+
+```go name=pedido_resposta.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+var (
+	mu        sync.Mutex
+	pendentes = map[string]chan string{}
+	agora     int // relógio lógico, em s
+)
+
+// o pedido sai com replyTo e correlationId
+func pedir(corr string) <-chan string {
+	ch := make(chan string, 1)
+	mu.Lock()
+	defer mu.Unlock()
+	pendentes[corr] = ch
+	return ch
+}
+
+// tira a entrada: só um lado fica com ela
+func retirar(corr string) (chan string, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	ch, ok := pendentes[corr]
+	delete(pendentes, corr)
+	return ch, ok
+}
+
+// chega na fila de resposta, com a correlação
+func responder(corr, resposta string) {
+	ch, ok := retirar(corr)
+	if !ok {
+		log(corr + " " + resposta + " chegou tarde: descartada")
+		return
+	}
+	ch <- resposta
+}
+
+func expirar(corr string) {
+	if ch, ok := retirar(corr); ok {
+		close(ch)
+	}
+}
+
+// o que vê o cliente que espera no canal
+func cliente(corr string, ch <-chan string) {
+	if resposta, ok := <-ch; ok {
+		log(corr + " " + resposta + ": cliente ok")
+	} else {
+		log(corr + ": cliente recebe erro")
+	}
+}
+
+func log(s string) { fmt.Printf("[%d s] %s\n", agora, s) }
+
+func main() {
+	c1 := pedir("C-1")
+	c2 := pedir("C-2")
+	agora = 2
+	responder("C-1", "APROVADO")
+	cliente("C-1", c1)
+	agora = 5
+	expirar("C-2") // prazo de 5 s
+	cliente("C-2", c2)
+	agora = 7
+	responder("C-2", "APROVADO")
+	log("mas o crédito de C-2 foi aprovado")
+}
+```
+
+```output
+[2 s] C-1 APROVADO: cliente ok
+[5 s] C-2: cliente recebe erro
+[7 s] C-2 APROVADO chegou tarde: descartada
+[7 s] mas o crédito de C-2 foi aprovado
+```
+
+```notes
+35 = "`ok` falso = ninguém mais espera esta correlação."
+44 = "O erro para o cliente não cancela nada no crédito."
+69 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
 ```
 
 ```panel
