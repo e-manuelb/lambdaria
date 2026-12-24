@@ -2323,17 +2323,25 @@ mod tests {
         assert_eq!(PROTOCOL_VERSION, 2);
     }
 
-    /// The list is every field name a duel message may have before the end.
-    /// A new one, such as a `why` or the right option, fails here and has
-    /// to be judged.
+    /// The lists are every field name a duel message may have before the
+    /// end. A new one, such as a `why` or the right option, fails here and
+    /// has to be judged. The client's names are apart: it sends an `option`
+    /// it picked, which the server must never send back.
     #[test]
     fn no_duel_message_has_a_field_that_gives_an_answer_away() {
         let mut names = std::collections::BTreeSet::new();
         for msg in duel_messages_before_the_end() {
             field_names(&json(&msg), &mut names);
         }
+        let mut sent = std::collections::BTreeSet::new();
         for msg in duel_client_messages() {
-            field_names(&json(&msg), &mut names);
+            field_names(&json(&msg), &mut sent);
+        }
+        let from_client = [
+            "duel", "gesture", "option", "pick", "round", "step", "topic", "type",
+        ];
+        for name in &sent {
+            assert!(from_client.contains(&name.as_str()), "new field: {name}");
         }
         let allowed = [
             "action",
@@ -2355,9 +2363,7 @@ mod tests {
             "opponent",
             "opponent_answered",
             "opponent_here",
-            "option",
             "options",
-            "pick",
             "picked",
             "points",
             "q",
