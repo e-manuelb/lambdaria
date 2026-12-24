@@ -3,41 +3,11 @@
 
 use super::*;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
-use sqlx::postgres::PgPoolOptions;
-use tokio::sync::Mutex;
+use crate::support::locks::{connection, lock_table, pool_locking, pool_of};
 
 const FAILED: (StatusCode, Value) = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
-
-/// A pool of `size` connections. Unlike the ones of the other tests it keeps
-/// a connection that comes back, as the server does.
-fn pool_of(pool: &PgPool, size: u32) -> PgPool {
-    PgPoolOptions::new()
-        .max_connections(size)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect_lazy_with(pool.connect_options().as_ref().clone())
-}
-
-/// Nobody else reads or writes `table` until this is rolled back.
-async fn lock_table(pool: &PgPool, table: &str) -> PgTransaction<'static> {
-    let mut held = pool.begin().await.unwrap();
-    let sql = format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE");
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .execute(&mut *held)
-        .await
-        .unwrap();
-    held
-}
-
-/// Which connection a pool of one has, and the time limit it carries.
-async fn connection(small: &PgPool) -> (i32, String) {
-    sqlx::query_as("SELECT pg_backend_pid(), current_setting('statement_timeout')")
-        .fetch_one(small)
-        .await
-        .expect("the connection is free")
-}
 
 /// Every row the panel can write.
 async fn everything(pool: &PgPool) -> Value {
@@ -102,53 +72,27 @@ async fn locked_table_fails_a_request_and_frees_its_connection(pool: PgPool) {
 #[sqlx::test]
 async fn locked_table_fails_the_moderators_list(pool: PgPool) {
     let c = cast(&pool).await;
-    // Book ch. 16 (shared state): the pool keeps the hook, which must own
-    // what it uses, so the test and the hook share these through `Arc`.
-    let taken = Arc::new(AtomicUsize::new(0));
-    let lock_at = Arc::new(AtomicUsize::new(usize::MAX));
-    let held = Arc::new(Mutex::new(None));
-    let hook = (
-        pool.clone(),
-        Arc::clone(&taken),
-        Arc::clone(&lock_at),
-        Arc::clone(&held),
-    );
-    let small = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(Duration::from_secs(5))
-        // Runs each time a connection the pool already has is taken.
-        .before_acquire(move |_conn, _meta| {
-            let (pool, taken, lock_at, held) = hook.clone();
-            Box::pin(async move {
-                let turn = taken.fetch_add(1, Ordering::SeqCst) + 1;
-                if turn == lock_at.load(Ordering::SeqCst) {
-                    *held.lock().await = Some(lock_table(&pool, "moderators").await);
-                }
-                Ok(true)
-            })
-        })
-        .connect_lazy_with(pool.connect_options().as_ref().clone());
+    let (small, late) = pool_locking(&pool, "moderators");
     let app = app_with(c.settings.clone(), Some(small.clone()));
     let first = connection(&small).await;
 
-    taken.store(0, Ordering::SeqCst);
+    late.taken.store(0, Ordering::SeqCst);
     let (status, _) = call(&app, "GET", "/mod/moderators", Some(&c.owner.cookie), "").await;
     assert_eq!(status, StatusCode::OK);
-    let last = taken.swap(0, Ordering::SeqCst);
+    let last = late.taken.swap(0, Ordering::SeqCst);
     assert!(last > 1, "the guard takes it too");
 
-    lock_at.store(last, Ordering::SeqCst);
+    late.at.store(last, Ordering::SeqCst);
     let asked = call(&app, "GET", "/mod/moderators", Some(&c.owner.cookie), "");
     let answer = tokio::time::timeout(LIMIT, asked).await;
     assert_eq!(answer, Ok(FAILED));
     assert_eq!(
-        taken.load(Ordering::SeqCst),
+        late.taken.load(Ordering::SeqCst),
         last,
         "the guard let it through"
     );
     assert_eq!(connection(&small).await, first);
-    let lock = held.lock().await.take().expect("the lock was taken");
-    lock.rollback().await.unwrap();
+    late.release().await;
 
     let (status, _) = call(&app, "GET", "/mod/moderators", Some(&c.owner.cookie), "").await;
     assert_eq!(status, StatusCode::OK);

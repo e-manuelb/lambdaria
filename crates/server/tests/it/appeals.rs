@@ -19,12 +19,13 @@ use lambdaria_shared::moderation::{AppealEntry, OwnReport, SanctionKind, Sanctio
 use lambdaria_shared::protocol::{ChatAccess, Lang, ServerMsg};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use sqlx::postgres::{PgPoolOptions, PgTransaction};
+use sqlx::postgres::PgTransaction;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
 use crate::support::chat::{CLIENT_ORIGIN, account, join, next_msg, settings, spawn_server};
+use crate::support::locks::{connection, lock_table, pool_of};
 use crate::support::moderation::{
     DETAILS, TOLD, active_mute, appoint, ban, github_id, lift_now, mark_of, marks, mute,
     new_sanction, purge, report,
@@ -152,6 +153,7 @@ fn refused(status: u16, reason: &str) -> Answer {
 }
 
 const DONE: Answer = (StatusCode::NO_CONTENT, Value::Null);
+const FAILED: Answer = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
 const SIGNED_OUT: Answer = (StatusCode::UNAUTHORIZED, Value::Null);
 
 async fn appeal(app: &Router, who: &Who, sanction: i64, text: &str) -> Answer {
@@ -1540,31 +1542,47 @@ async fn news_are_counted_and_cleared(pool: PgPool) {
 #[sqlx::test]
 async fn me_does_not_wait_for_locked_reports(pool: PgPool) {
     let c = cast(&pool).await;
-    // One connection, kept when it comes back, as the server does.
-    let small = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect_lazy_with(pool.connect_options().as_ref().clone());
+    let small = pool_of(&pool, 1);
     let app = app_with(c.settings.clone(), Some(small.clone()));
-    let connection = async || -> (i32, String) {
-        sqlx::query_as("SELECT pg_backend_pid(), current_setting('statement_timeout')")
-            .fetch_one(&small)
-            .await
-            .expect("the connection is free")
-    };
-    let before = connection().await;
-    let mut held = pool.begin().await.unwrap();
-    sqlx::query("LOCK TABLE reports IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *held)
-        .await
-        .unwrap();
+    let before = connection(&small).await;
+    let held = lock_table(&pool, "reports").await;
     let asked = call(&app, "GET", "/me", &c.bia, "");
     let answer = tokio::time::timeout(LIMIT, asked).await;
-    let failed = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
-    assert_eq!(answer.expect("an answer"), failed);
+    assert_eq!(answer.expect("an answer"), FAILED);
     // The same connection, and nothing of the limit left on it.
-    assert_eq!(connection().await, before);
+    assert_eq!(connection(&small).await, before);
     held.rollback().await.unwrap();
+    assert_eq!(news(&app, &c.bia).await, 0);
+    small.close().await;
+}
+
+/// The list of a player's own reports, and the mark on it, with the table of
+/// the reports locked: an error in time, and nothing is marked.
+#[sqlx::test]
+async fn own_reports_do_not_wait_for_a_lock(pool: PgPool) {
+    let c = cast(&pool).await;
+    let id = report(&pool, c.bia.id, c.ana.id).await;
+    run(&pool, DISMISS, id).await;
+    let small = pool_of(&pool, 1);
+    let app = app_with(c.settings.clone(), Some(small.clone()));
+    let before = connection(&small).await;
+    let ids = json!({"ids": [id]}).to_string();
+    for (method, uri, body) in [
+        ("GET", "/me/reports", ""),
+        ("POST", "/me/reports/seen", ids.as_str()),
+    ] {
+        let held = lock_table(&pool, "reports").await;
+        let asked = call(&app, method, uri, &c.bia, body);
+        let answer = tokio::time::timeout(LIMIT, asked).await;
+        assert_eq!(answer, Ok(FAILED), "{method} {uri}");
+        assert_eq!(connection(&small).await, before, "{method} {uri}");
+        held.rollback().await.unwrap();
+        assert_eq!(news(&app, &c.bia).await, 1, "not marked: {method} {uri}");
+    }
+
+    // The same requests work once the lock is gone.
+    assert_eq!(own_reports(&app, &c.bia).await.len(), 1);
+    assert_eq!(seen(&app, &c.bia, &[id]).await, DONE);
     assert_eq!(news(&app, &c.bia).await, 0);
     small.close().await;
 }
