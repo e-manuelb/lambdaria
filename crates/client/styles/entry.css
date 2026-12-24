@@ -154,7 +154,7 @@ main.front .chat-btn {
   min-height: 0;
   overscroll-behavior: contain;
 }
-.entry-fields > .ui-title {
+.entry-fields > h1 {
   margin-top: var(--s3);
 }
 .entry-lead {
@@ -169,7 +169,7 @@ main.front .chat-btn {
   font-style: normal;
 }
 /* A long name ("JavaScript · TypeScript") takes two lines. */
-.entry-tracks .ui-btn {
+.entry-tracks button {
   min-width: 0;
   white-space: normal;
 }
@@ -195,7 +195,7 @@ main.front .chat-btn {
   padding-top: var(--s3);
   border-top: 1px solid var(--line);
 }
-.entry-start > .ui-btn {
+.entry-start > button {
   width: 100%;
 }
 
