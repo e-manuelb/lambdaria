@@ -190,7 +190,7 @@ pub fn marks(map: &Map, masters: impl IntoIterator<Item = Marker>) -> Vec<Mark> 
     for mark in objects.chain(masters) {
         // Book ch. 8 (vectors): `Err` holds where a missing mark belongs, so
         // the list stays sorted with each mark once. A `BTreeSet` does the
-        // same, with about 3 KB more of code to download.
+        // same, with about 1.5 KB more to download.
         if let Err(at) = found.binary_search(&mark) {
             found.insert(at, mark);
         }
