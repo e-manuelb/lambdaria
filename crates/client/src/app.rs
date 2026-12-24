@@ -36,7 +36,7 @@ use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
-use crate::safety::{Ask, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
+use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
 use crate::scene::{self, Scene, SceneHud};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
@@ -767,6 +767,12 @@ pub fn App() -> impl IntoView {
             toast.update(|t| t.show(last));
         }
     };
+    // The mute of a report that did not work, once that is known.
+    let check_report_mute = move || {
+        let mut failed = None;
+        safety.update(|s| failed = s.check_report_mute(page_now_ms()));
+        notify(failed.into_iter().collect());
+    };
     // Book ch. 17 (async): the outline is fetched in the background, once
     // per language and version (`ContentCache`); the catalog shows
     // "Loading…" until it comes.
@@ -1030,7 +1036,7 @@ pub fn App() -> impl IntoView {
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
-            ServerMsg::Welcome { room, .. } => {
+            ServerMsg::Welcome { room, players, .. } => {
                 // An account that sailed to a language track's island:
                 // the server switched its track, so the catalog's "Your
                 // track" and the chapter titles follow (M4 Task 8).
@@ -1060,7 +1066,7 @@ pub fn App() -> impl IntoView {
                 on_welcome();
                 chat_log.update(|log| log.apply(&msg));
                 // A new room: nobody of the last one is here to act on.
-                safety.update(Safety::on_welcome);
+                safety.update(|s| s.on_welcome(players));
                 card_build.update(CardProfiles::on_welcome);
                 pop.set(None);
                 report.set(None);
@@ -1075,9 +1081,11 @@ pub fn App() -> impl IntoView {
                 let mut toasts = Vec::new();
                 safety.update(|s| toasts = s.on_hidden(ids));
                 notify(toasts);
+                check_report_mute();
             }
             // The card of a player who left closes.
             ServerMsg::Left { id } => {
+                safety.update(|s| s.on_left(*id));
                 let theirs = pop.with_untracked(|p| match p {
                     Some(Pop::Card(picked)) => picked.id == *id,
                     Some(Pop::Menu(line)) => line.id == *id,
@@ -1200,11 +1208,20 @@ pub fn App() -> impl IntoView {
             }
             ServerMsg::Reported => {
                 let mut done = None;
-                safety.update(|s| done = s.on_reported());
+                safety.update(|s| done = s.on_reported(page_now_ms()));
                 notify(done.into_iter().collect());
+                // The list that shows its mute may be here before then.
+                set_timeout(
+                    check_report_mute,
+                    std::time::Duration::from_millis(REPORT_MUTE_MS as u64 + 50),
+                );
             }
             // The one behind a report (`safety.rs`).
-            ServerMsg::Pong { nonce } => safety.update(|s| s.on_pong(*nonce)),
+            ServerMsg::Pong { nonce } => {
+                let mut failed = None;
+                safety.update(|s| failed = s.on_pong(*nonce));
+                notify(failed.into_iter().collect());
+            }
             // A refusal while a report's answer may come is that answer
             // (ADR 027); otherwise it is about your last chat line.
             ServerMsg::ChatRefused { reason } => {
@@ -1392,6 +1409,7 @@ pub fn App() -> impl IntoView {
                     Some("unblocked") => Some(Toast::Unblocked(gabi())),
                     Some("reported") => Some(Toast::Reported),
                     Some("failed") => Some(Toast::ReportFailed),
+                    Some("not-muted") => Some(Toast::ReportedNotMuted(gabi())),
                     _ => None,
                 };
                 if let Some(shown) = shown {

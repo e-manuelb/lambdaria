@@ -46,8 +46,8 @@
 //!   or `report=player` (Gabi) the report dialog, `muted=<name>` and
 //!   `blocked=<name>` act as if the server had confirmed a mute or block,
 //!   `hidden=<name>` as if it hid them for a reason this tab never saw,
-//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed` shows
-//!   that notice (for a minute), `longname` names a 16-character player
+//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed|not-muted`
+//!   shows that notice (for a minute), `longname` names a 16-character player
 //!   in it and on the card, and `chat=closed` collapses the chat first
 //!   (`chat=open` and `menu=` open it, on a phone too). Client-side only:
 //!   the server never hears of these guests, so acting on them goes

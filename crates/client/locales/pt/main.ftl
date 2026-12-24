@@ -747,3 +747,7 @@ mod-cat-other = Outro motivo
 mod-child-emergency = Se alguém está em perigo agora, ligue para a emergência da sua cidade.
 mod-note-player = Quem modera vê as últimas mensagens da sala.
 mod-report-needs-category = Escolha o problema para enviar.
+
+# Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
+# player sees, and the mute of a report that failed (board row 997).
+toast-reported-not-muted = Denúncia enviada, mas não deu para silenciar { $name }.

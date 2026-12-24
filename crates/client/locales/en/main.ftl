@@ -746,3 +746,7 @@ mod-cat-other = Something else
 mod-child-emergency = If someone is in danger right now, call your local emergency number.
 mod-note-player = Moderators see the latest messages of the room.
 mod-report-needs-category = Pick the problem to send.
+
+# Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
+# player sees, and the mute of a report that failed (board row 997).
+toast-reported-not-muted = Report sent, but { $name } could not be muted.
