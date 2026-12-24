@@ -101,7 +101,7 @@ int main() {
 
 ```md
 # View de um temporário
-- Um temporário é destruído no fim da expressão completa em que nasceu.
+- Um temporário é destruído no fim da expressão completa em que nasceu, a não ser que seja ligado direto a uma `const T&` ou `T&&`, o que estende seu tempo de vida.
 - Uma view dele, guardada numa variável, fica apontando para memória liberada.
 - O compilador avisa em alguns casos, não em todos: quando a view atravessa uma função, pode passar calado.
 - O AddressSanitizer acusa a leitura em execução como `heap-use-after-free` quando o texto estava no heap.

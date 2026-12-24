@@ -101,7 +101,7 @@ int main() {
 
 ```md
 # A view of a temporary
-- A temporary is destroyed at the end of the full expression that created it.
+- A temporary is destroyed at the end of the full expression that created it, unless it is bound directly to a `const T&` or `T&&`, which extends its lifetime.
 - A view of it, kept in a variable, is left pointing at freed memory.
 - The compiler warns in some cases, not all: when the view passes through a function, it may stay silent.
 - AddressSanitizer reports the read at run time as `heap-use-after-free` when the text was on the heap.
