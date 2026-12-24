@@ -38,7 +38,7 @@ shout(nil)
 
 ```output
 start
-nil_error.rb:2:in 'Object#shout': undefined method 'upcase' for nil (NoMethodError)
+nil_error.rb:2:in 'Object#shout': undefined method 'upcase' for nul (NoMethodError)
 
   name.upcase
       ^^^^^^^

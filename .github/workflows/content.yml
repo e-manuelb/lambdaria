@@ -1173,7 +1173,7 @@ jobs:
       # The Ruby runner's tests, against the synthetic fixtures. They also
       # install the gems.
       - name: Run tests (with Ruby)
-        run: cargo test -p lambdaria-content --locked --test it -- --ignored run::ruby_
+        run: cargo run -p lambdaria-content --locked -- run-examples crates/content/tests/fixtures/ruby-content --track ruby --lang en
 
       # `bundle check` in frozen mode fails when the Gemfile and the lock
       # disagree; every gem in the lock must have its checksum.
