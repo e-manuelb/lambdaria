@@ -979,7 +979,10 @@ These rules hold for every runner.
   example run, and every preparation step with a time limit, starts inside a
   Landlock domain (`run/child.rs`, `walled`, with the `landlock` crate, MIT OR
   Apache-2.0, so no `unsafe`). A process in a domain cannot read the
-  environment or the memory of a process outside it, even as root. The
+  environment or the memory of a process outside it. **Limit:** a process
+  running as root with `CAP_PERFMON` or `CAP_SYS_ADMIN` can still read the
+  environment of a process outside its domain; the runner does not drop
+  capabilities, so do not give either to the job that runs the examples. The
   ruleset takes no file access away. It also sets `no_new_privs`, so `sudo`
   does not work in an example. The tool is also marked non-dumpable: the
   walled thread is part of the tool and shares its environment, so this
@@ -1268,6 +1271,9 @@ the file's imports (`use Illuminate as I;`, `use Illuminate;`) and the
 of its pins pass; anything else stops the run. In an example with `deps`,
 declaring a namespace that holds installed classes needs the pin of that
 namespace, so `namespace Illuminate\Container;` is no way around the check.
+Functions, constants and classes that a package's autoload `files` entries
+declare count as installed names too: `scan.php` loads the autoloader to list
+them.
 A `new` with a name built at run time needs the comment `# dynamic-class` in
 `files.command`. The check reads names, not strings, so it keeps authors
 honest but is no sandbox.

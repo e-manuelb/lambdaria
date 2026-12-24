@@ -2661,6 +2661,34 @@ fn php_other_spellings_of_a_package_name_are_rejected() {
             "group-import-closed-by-a-tag",
             "use Illuminate\\{Container as I} ?><?php\n\nnew I\\Container();",
         ),
+        // A `{` that is only text does not open a block: the `use` after it is
+        // still an import.
+        (
+            "brace-after-a-variable-in-a-string",
+            "namespace App;\n\n$x = 'a';\n$s = \"$x{\";\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "brace-after-a-variable-in-a-heredoc",
+            "namespace App;\n\n$x = 'a';\n$s = <<<END\n$x{\nEND;\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "brace-as-inline-html",
+            "namespace App;\n\n$x = 'a';\n?>{<?php\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "braced-interpolations",
+            "namespace App;\n\n$x = 'a';\n$s = \"{$x} ${x} { $x->y{\";\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "braces-in-comments-and-strings",
+            "namespace App;\n\n$x = 'a';\n// {\n/* { */\n$s = '{';\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        // A function of a package's `files` entry is the package's, even when
+        // the file's namespace has its name.
+        (
+            "namespace-named-like-a-function",
+            "namespace Illuminate\\Support\\enum_value;\n\necho \\Illuminate\\Support\\enum_value('loaded');",
+        ),
     ] {
         // The `require` comes last: a `namespace` must be the first statement.
         // In the braced form it must be inside the braces, which are closed here.

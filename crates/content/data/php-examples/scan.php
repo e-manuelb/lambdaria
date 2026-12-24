@@ -12,8 +12,8 @@ declare(strict_types=1);
 // "claimed" lists the file's own namespaces that installed packages already
 // use: inside one, a short name loads that package's class.
 //
-// It only reads tokens: no example code is run. The one file it loads is the
-// class list Composer generated, when it is there.
+// It reads the examples as tokens: no example code is run. It does load
+// Composer's autoloader, when it is there, to learn what packages declare.
 
 /** The names PHP itself declares, and their namespaces, in lowercase. */
 function internalNames(): array
@@ -36,6 +36,32 @@ function internalNames(): array
     return $known;
 }
 
+/**
+ * What installed packages declare: the classes of Composer's class list, and
+ * the functions, constants and classes their `files` entries declare, which no
+ * class list holds. It runs those package files, as every example that
+ * requires the autoloader does.
+ */
+function installedNames(string $vendor): array
+{
+    if (!is_file("$vendor/autoload.php")) {
+        return [];
+    }
+    $declared = fn (): array => array_merge(
+        get_declared_classes(),
+        get_declared_interfaces(),
+        get_declared_traits(),
+        get_defined_functions()['user'],
+        array_keys(get_defined_constants()),
+    );
+    $before = $declared();
+    require "$vendor/autoload.php";
+    return array_merge(
+        array_keys(require "$vendor/composer/autoload_classmap.php"),
+        array_values(array_diff($declared(), $before)),
+    );
+}
+
 function scan(string $code, array $internal, array $installed): array
 {
     $tokens = array_values(array_filter(
@@ -44,6 +70,9 @@ function scan(string $code, array $internal, array $installed): array
     ));
     $count = count($tokens);
     $text = fn (int $i): string => $i < $count ? $tokens[$i]->text : '';
+    // Punctuation, not a piece of a string or of inline HTML with the same
+    // text: a one-character token's id is its character code.
+    $is = fn (int $i, string $char): bool => $i < $count && $tokens[$i]->id === ord($char);
 
     $namespaces = [];
     $aliases = [];
@@ -68,9 +97,9 @@ function scan(string $code, array $internal, array $installed): array
                 $braces[] = true;
                 $i++;
             }
-        } elseif ($token->text === '{' || $token->is([T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
+        } elseif ($is($i, '{') || $token->is([T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
             $braces[] = false;
-        } elseif ($token->text === '}') {
+        } elseif ($is($i, '}')) {
             array_pop($braces);
         } elseif ($token->is(T_USE) && !in_array(false, $braces, true) && $text($i + 1) !== '(') {
             // An import: `use A\B;`, `use A\B as C, D;` or `use A\{B, C as D};`.
@@ -128,18 +157,17 @@ function scan(string $code, array $internal, array $installed): array
             $target = '';
             $depth = 0;
             for ($j = $i + 1; $j < $count; $j++) {
-                $part = $text($j);
-                if ($part === '(') {
+                if ($is($j, '(')) {
                     $depth++;
-                } elseif ($part === ')') {
+                } elseif ($is($j, ')')) {
                     if ($depth === 0) {
                         break;
                     }
                     $depth--;
-                } elseif (($part === ';' && $depth === 0) || $tokens[$j]->is(T_CLOSE_TAG)) {
+                } elseif (($is($j, ';') && $depth === 0) || $tokens[$j]->is(T_CLOSE_TAG)) {
                     break;
                 }
-                $target .= $part;
+                $target .= $text($j);
             }
             $requires[] = $target;
         } elseif ($token->is(T_NEW) && $i + 1 < $count
@@ -156,7 +184,7 @@ function scan(string $code, array $internal, array $installed): array
             if (!str_contains($name, '\\') || isset($internal[strtolower($name)])) {
                 return false;
             }
-            // An installed class stays a package's, even when the file has a
+            // An installed name stays a package's, even when the file has a
             // namespace of the same name: PHP still loads it.
             if (isset($packaged[strtolower($name)])) {
                 return true;
@@ -191,9 +219,8 @@ function scan(string $code, array $internal, array $installed): array
 }
 
 $internal = internalNames();
-// Every class an example can load: the install uses an authoritative classmap.
-$classmap = 'shared/vendor/composer/autoload_classmap.php';
-$installed = is_file($classmap) ? array_keys(require $classmap) : [];
+// Every name an example can load: the install uses an authoritative classmap.
+$installed = installedNames('shared/vendor');
 $report = [];
 foreach (array_slice($argv, 1) as $file) {
     $report[$file] = scan((string) file_get_contents($file), $internal, $installed);
