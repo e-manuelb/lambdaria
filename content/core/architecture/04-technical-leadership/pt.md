@@ -413,7 +413,7 @@ caption = "Mesmo pagando 2 dias de spike, o P85 cai e o intervalo estreita."
 unit = "dias"
 items = [
   { label = "P85 antes", value = 31.5, color = "erro", text = "31,5" },
-  { label = "P85 depois", value = 29.6, color = "ok", text = "29,6" },
+  { label = "P85 depois", value = 29.9, color = "ok", text = "29,9" },
   { label = "largura P10 a P95 antes", value = 10.6, color = "erro", text = "10,6" },
   { label = "largura P10 a P95 depois", value = 7.3, color = "ok", text = "7,3" },
 ]
