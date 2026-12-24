@@ -997,7 +997,7 @@ rows = [
   ["consulta no laço", "1001", "4000", "nunca para uma lista"],
   ["join", "1", "3000", "uma lista, sem paginação"],
   ["duas consultas", "2", "4000", "paginação, várias listas"],
-  ["select de colunas", "1", "o pedido", "leitura para tela ou relatório"],
+  ["select de colunas", "1", "o que pedir", "leitura para tela ou relatório"],
 ]
 ```
 
@@ -1772,7 +1772,7 @@ rows = [
 
 # Quando o bloco da transação fecha {track=kotlin}
 
-- Uma `Query` só roda dentro de uma transação: devolvida do bloco e percorrida depois, ela falha.
+- Uma `Query` só roda dentro de uma transação: percorrida fora de uma, ela falha.
 - Linhas já lidas, e objetos montados a partir delas, podem sair do bloco.
 - O bloco segura a conexão do primeiro comando até o fim, chamadas lentas incluídas.
 - Com o pool Hikari cheio, uma nova requisição espera até `connectionTimeout` e então falha.
@@ -1786,10 +1786,6 @@ Transformo as linhas nos meus objetos **dentro** do bloco, com `map` ou `toList(
 HTTP, e-mail e filas ficam **fora**: antes do bloco, ou depois que ele volta.
 Um `transaction { }` aninhado entra no de fora e usa a mesma conexão.
 `inTopLevelTransaction { }` pega uma **segunda** conexão com a primeira ainda presa.
-```
-
-```notes
-5 = "Quem espera por ela segurando a primeira pode encher o pool sozinho."
 ```
 
 ```panel

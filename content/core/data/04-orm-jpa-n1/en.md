@@ -1772,7 +1772,7 @@ rows = [
 
 # When the transaction block closes {track=kotlin}
 
-- A `Query` runs only inside a transaction: returned from the block and iterated later, it fails.
+- A `Query` runs only inside a transaction: iterated outside a transaction, it fails.
 - Rows already read, and objects built from them, can leave the block.
 - The block holds its connection from the first statement to the end, slow calls included.
 - With a full Hikari pool, a new request waits up to `connectionTimeout` and then fails.
@@ -1786,10 +1786,6 @@ I turn rows into my own objects **inside** the block, with `map` or `toList()`.
 HTTP, e-mail and queues go **outside**: before the block, or after it returns.
 A nested `transaction { }` joins the outer one and uses the same connection.
 `inTopLevelTransaction { }` takes a **second** connection while the first is still held.
-```
-
-```notes
-5 = "Whoever waits for it while holding the first one can fill the pool on its own."
 ```
 
 ```panel
