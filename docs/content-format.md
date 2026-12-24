@@ -1496,8 +1496,9 @@ swapped for another pass. What may not differ:
 
 Words of the language are compared as written (`if`, `true`, `None`, `null`,
 `volatile`, `synchronized`, the SQL join words and so on). `and`, `or`, `not`,
-`is` and `in` count only in Python, `match` only in Python and Rust, and `go`
-only in Go, where they are reserved. The language of an item is its track
+`is` and `in` count only in Python, `match` only in Python and Rust, `unsafe`
+only in Rust, `suspend` only in Kotlin, and `go` only in Go. `do` and `for`
+glued to a word by a hyphen (`notas-do-dia`) are part of that name. The language of an item is its track
 variant's, else its `lang` in `meta.toml`, else the folder's track. A core
 item that declares neither is read as **unknown**.
 
@@ -1534,7 +1535,8 @@ configuration, when it closes on the same line with a space, bracket, `,` or
 `;` (or the line's edge) on each outer side. In an unknown language it must
 also stand at the start of the line or after `; { }`.
 
-`operators` and `structure` skip lines that read as prose in either language:
+`operators` and `structure` skip lines that read as prose in either language
+(never a line with something after a `*/`, in the languages with `/* */`):
 three words in a row and no mark of a statement. The marks are `{ } = ;`, a
 call such as `zorb(` outside a sentence, a capitalized SQL clause, a Python
 header ending in `:`, and one of these operators with a space (or the line's
@@ -1563,6 +1565,11 @@ Known limits, to be read in review:
 - `.` and `,` between digits read as the same number (`1,5` and `1.5`,
   `1.000` and `1,000`). In code, `f(1,5)` and `f(1.5)` still differ by their
   operators, but not on a line read as prose.
+- A sentence with a spaced `-`, `->`, `|` or `?` (or another listed operator)
+  is compared as code, so a translation that changes its punctuation is
+  reported.
+- `unsafe` and `suspend` are not read in an item of unknown language. Other
+  modifiers (`private`, `override`, `inline`) are names.
 
 `identifier` is only a warning, never recorded: the PT code keeps a name of 3
 characters or more that the same master's PT lessons spell differently. A
