@@ -199,7 +199,7 @@ avisa caixa.db
 
 {{quiz:c2-incident-1}}
 
-## armadilha-sensores.cs
+## armadilha-bilhetes.cs
 
 {{quiz:c2-trap-1}}
 

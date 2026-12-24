@@ -54,7 +54,7 @@ lang = "log"
 slot = "c2-incident-1"
 
 [[chapters.files]]
-name = "armadilha-sensores.cs"
+name = "armadilha-bilhetes.cs"
 role = "trap"
 lang = "csharp"
 slot = "c2-trap-1"

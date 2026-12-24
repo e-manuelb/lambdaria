@@ -199,7 +199,7 @@ report ledger.db
 
 {{quiz:c2-incident-1}}
 
-## trap-sensors.cs
+## trap-notes.cs
 
 {{quiz:c2-trap-1}}
 

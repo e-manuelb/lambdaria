@@ -254,7 +254,7 @@ session saved
 8 = "A cleanup that can `await`."
 ```
 
-## trap-receipts.cs
+## trap-menu.cs
 
 {{quiz:c3-trap-1}}
 

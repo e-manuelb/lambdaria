@@ -100,7 +100,7 @@ fora
 
 # finally e Dispose
 
-- `using` é um `try`/`finally` escrito por você.
+- `using` é um `try`/`finally` escrito para você.
 - Roda mesmo se o corpo lançar.
 - Um `Dispose` que lança esconde o primeiro erro.
 
@@ -254,7 +254,7 @@ sessão salva
 8 = "Uma limpeza que pode usar `await`."
 ```
 
-## armadilha-recibos.cs
+## armadilha-cardapio.cs
 
 {{quiz:c3-trap-1}}
 
@@ -349,7 +349,7 @@ sealed class Relatorio(Stream destino)
 ```
 
 ```notes
-5 = "Recebeu o fluxo, então não o fecha."
+5 = "Recebeu o stream, então não o fecha."
 ```
 
 # Extra: laços e o coletor
