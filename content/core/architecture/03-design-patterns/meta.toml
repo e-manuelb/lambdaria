@@ -31,6 +31,11 @@ role = "example"
 lang = "java"
 command = "java Estrategia.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "estrategia.ts"
+command = "node estrategia.ts"
+
 [[chapters]]
 index = 2
 
@@ -45,6 +50,11 @@ role = "example"
 lang = "java"
 command = "java Impostos.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "impostos.ts"
+command = "node impostos.ts"
+
 [[chapters]]
 index = 3
 
@@ -58,6 +68,11 @@ name = "Cobranca.java"
 role = "example"
 lang = "java"
 command = "java Cobranca.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cobranca.ts"
+command = "node cobranca.ts"
 
 [[chapters.files]]
 name = "incidente-builder.log"
@@ -79,6 +94,11 @@ role = "example"
 lang = "java"
 command = "java Embrulho.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "embrulho.ts"
+command = "node embrulho.ts"
+
 [[chapters.files]]
 name = "incidente-email.log"
 role = "incident"
@@ -98,6 +118,11 @@ name = "Criacao.java"
 role = "example"
 lang = "java"
 command = "java Criacao.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "criacao.ts"
+command = "node criacao.ts"
 
 [[chapters.files]]
 name = "armadilha-familia.java"
@@ -119,11 +144,21 @@ role = "example"
 lang = "java"
 command = "java Cadeia.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cadeia.ts"
+command = "node cadeia.ts"
+
 [[chapters.files]]
 name = "FluxoPedido.java"
 role = "example"
 lang = "java"
 command = "java FluxoPedido.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fluxo-pedido.ts"
+command = "node fluxo-pedido.ts"
 
 [[chapters.files]]
 name = "incidente-cota.log"
@@ -145,11 +180,21 @@ role = "example"
 lang = "java"
 command = "java Regras.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "regras.ts"
+command = "node regras.ts"
+
 [[chapters.files]]
 name = "TelaInicial.java"
 role = "example"
 lang = "java"
 command = "java TelaInicial.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "tela-inicial.ts"
+command = "node tela-inicial.ts"
 
 [[chapters.files]]
 name = "armadilha-fachada.java"

@@ -105,6 +105,46 @@ parallel: 37 ms
 24 = "Two replicas only go down together if both fail. Assumes independent failures: replicas in one zone or with the same bug go down together."
 ```
 
+```typescript name=availability.ts
+const MONTH_MIN = 30 * 24 * 60;
+
+// in series: only works if ALL of them work
+function series(...parts: number[]): number {
+  return parts.reduce((up, p) => up * p, 1);
+}
+
+function show(name: string, a: number) {
+  const up = (a * 100).toFixed(4).padStart(8);
+  const down = ((1 - a) * MONTH_MIN).toFixed(1).padStart(6);
+  console.log(`${name.padEnd(13)} ${up}% ${down} min/month down`);
+}
+
+const s = 0.999;
+show("monolith", s);
+show("3 in series", series(s, s, s));
+show("6 in series", series(s, s, s, s, s, s));
+const par = 1 - (1 - s) ** 2;
+show("3 w/ replica", series(par, par, par));
+
+// latency: series adds up, parallel is the worst one
+const ord = 12, inv = 18, pay = 25;
+console.log(`series:   ${ord + inv + pay} ms`);
+console.log(`parallel: ${ord + Math.max(inv, pay)} ms`);
+```
+
+```output
+monolith       99.9000%   43.2 min/month down
+3 in series    99.7003%  129.5 min/month down
+6 in series    99.4015%  258.6 min/month down
+3 w/ replica   99.9997%    0.1 min/month down
+series:   55 ms
+parallel: 37 ms
+```
+
+```notes
+18 = "Two replicas only go down together if both fail. Assumes independent failures: replicas in one zone or with the same bug go down together."
+```
+
 ```panel
 kind = "bars"
 title = "Minutes down per month"
@@ -240,6 +280,67 @@ wrong          6      3       3
 57 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
 ```
 
+```typescript name=boundaries.ts
+const MODULES = ["orders", "payment", "inventory", "shipping",
+  "catalog", "customers", "invoice"];
+const TEAM = ["Checkout", "Checkout", "Logistics", "Logistics",
+  "Catalog", "Registration", "Registration"];
+// synchronous calls from checkout
+const CHECKOUT = [
+  "orders customers", "orders catalog", "orders inventory",
+  "orders shipping", "orders payment", "shipping inventory",
+  "payment customers"];
+// modules that each feature changes
+const FEATURES = [
+  "orders payment catalog", // coupon
+  "shipping",         // new carrier
+  "payment",          // Pix in installments (Brazil's instant payment)
+  "inventory orders", // 15 min reservation
+  "invoice customers", // new invoice
+  "shipping orders"]; // free shipping
+
+// how many services these modules land in
+function services(layout: string, mods: string): number {
+  const hit = mods.split(" ").map((m) => layout[MODULES.indexOf(m)]);
+  return new Set(hit).size;
+}
+
+function cut(name: string, layout: string) {
+  const split = (list: string[]) =>
+    list.filter((mods) => services(layout, mods) > 1).length;
+  const teams = new Map<string, Set<string | undefined>>();
+  [...layout].forEach((service, i) => {
+    const owners = teams.get(service) ?? new Set();
+    teams.set(service, owners.add(TEAM[i]));
+  });
+  const shared = [...teams.values()].filter((t) => t.size > 1).length;
+  const row = [split(CHECKOUT), split(FEATURES), shared];
+  console.log(name.padEnd(11), String(row[0]).padStart(4),
+    String(row[1]).padStart(6), String(row[2]).padStart(7));
+}
+
+console.log("cut          net  coord  2 teams");
+// digit i = service of module i
+cut("monolith", "1111111");
+cut("entity", "1234567");
+cut("capability", "1122344");
+cut("wrong", "1221334");
+```
+
+```output
+cut          net  coord  2 teams
+monolith       0      0       1
+entity         7      4       0
+capability     5      3       0
+wrong          6      3       3
+```
+
+```notes
+27 = "A call between modules in different services is network: latency and one more point of failure."
+33 = "A service with two teams: every deploy is a negotiation. In the monolith, the four teams share one deploy."
+42 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
+```
+
 ## incidente-ordem-de-deploy.log
 
 {{quiz:c2-incident-1}}
@@ -324,6 +425,45 @@ public class Facade {
 ```notes
 13 = "Longest prefix wins: `/api/payments/42` matches `/` and `/api/payments/`, and the more specific one wins."
 31 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
+```
+
+```typescript name=facade.ts
+const ROUTES = new Map([
+  ["/", "monolith"],
+  ["/api/payments/", "payments"],
+]);
+let paymentsInNew = true;
+
+function destination(path: string): string {
+  let best = "/";
+  for (const p of ROUTES.keys())
+    if (path.startsWith(p) && p.length > best.length) best = p;
+  const target = ROUTES.get(best)!;
+  if (target === "payments" && !paymentsInNew) return "monolith";
+  return target;
+}
+
+function route(path: string) {
+  console.log(`${path.padEnd(20)} -> ${destination(path)}`);
+}
+
+route("/api/payments/42");
+route("/api/orders/7");
+route("/home");
+paymentsInNew = false; // it went wrong
+route("/api/payments/42");
+```
+
+```output
+/api/payments/42     -> payments
+/api/orders/7        -> monolith
+/home                -> monolith
+/api/payments/42     -> monolith
+```
+
+```notes
+10 = "Longest prefix wins: `/api/payments/42` matches `/` and `/api/payments/`, and the more specific one wins."
+23 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
 ```
 
 ## incidente-duas-verdades.log
@@ -414,6 +554,46 @@ divergences: 1 of 5
 3 = "GitHub published this pattern as the Scientist library."
 20 = "In a real facade, the comparison runs in the background."
 24 = "Whoever answers the user is always the monolith. The new one is only compared."
+```
+
+```typescript name=parallel-run.ts
+// 1st installment in cents: the remainder goes in it
+function monolith(total: number, n: number): number {
+  return Math.floor(total / n) + (total % n);
+}
+
+// new service: the remainder stayed in the last one
+function newService(total: number, n: number): number {
+  return Math.floor(total / n);
+}
+
+const divergences: string[] = [];
+
+function facade(total: number, n: number): number {
+  const response = monolith(total, n);
+  const shadow = newService(total, n);
+  if (response !== shadow)
+    divergences.push(`${total} in ${n}x: monolith ${response}, `
+      + `new ${shadow}`);
+  return response;
+}
+
+const orders: [number, number][] = [[9000, 3], [12000, 4],
+  [10000, 3], [5990, 1], [25000, 5]];
+for (const [total, n] of orders) facade(total, n);
+console.log(`divergences: ${divergences.length} of ${orders.length}`);
+for (const d of divergences) console.log(d);
+```
+
+```output
+divergences: 1 of 5
+10000 in 3x: monolith 3334, new 3333
+```
+
+```notes
+13 = "GitHub published this pattern as the Scientist library."
+16 = "In a real facade, the comparison runs in the background."
+19 = "Whoever answers the user is always the monolith. The new one is only compared."
 ```
 
 ```panel
