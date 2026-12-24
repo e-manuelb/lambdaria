@@ -1030,7 +1030,7 @@ D. No notice is needed then.
    rm -f restore.loaded
    docker volume rm lambdaria_db_data || {
      docker volume inspect lambdaria_db_data >/dev/null 2>&1 ||
-       { echo 'STOP: could not remove the volume or see it: restore.new-volume stays'; exit 1; }
+       { echo 'STOP: could not remove the volume or see it. Do not paste B: when Docker answers again (docker volume ls), paste this block again (rename the copy if it asks)'; exit 1; }
      offer=
      [ -z "$made" ] || [ -e restore.started ] || offer=', or "Give up" if the old database works'
      # The mark of this run goes; an older one gets its date back.
