@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use crate::api::{api_base, github_start_url};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
-use crate::start::{CONNECTING_MS, waiting_key};
+use crate::start::{CONNECTING_MS, connecting_key, waiting_key};
 use crate::ui::{Banner, CheckIcon, LangChoice, Logo};
 
 /// Why a GitHub login did not go through: the server's `?login=` codes
@@ -57,19 +57,20 @@ impl LoginError {
 /// second without an answer, it says that it is connecting.
 #[component]
 pub fn Connecting(lang: RwSignal<Lang>) -> impl IntoView {
-    let slow = RwSignal::new(false);
+    // Only the one moment that changes what is said is told.
+    let waited = RwSignal::new(0);
     set_timeout(
         // `try_`: the answer may have come, and this screen gone.
-        move || drop(slow.try_set(true)),
+        move || drop(waited.try_set(CONNECTING_MS)),
         std::time::Duration::from_millis(u64::from(CONNECTING_MS)),
     );
-    connecting(lang, slow.into())
+    connecting(lang, waited.into())
 }
 
 /// `Connecting` with its wait from outside, for the tests. The region is
 /// there from the start, so a screen reader notices its text.
-fn connecting(lang: RwSignal<Lang>, slow: Signal<bool>) -> impl IntoView {
-    let text = move || slow.get().then(|| t(lang.get(), "status-connecting"));
+fn connecting(lang: RwSignal<Lang>, waited: Signal<u32>) -> impl IntoView {
+    let text = move || connecting_key(waited.get()).map(|key| t(lang.get(), key));
     view! {
         <div class="entry">
             <p class="ewait" role="status">{text}</p>
@@ -383,12 +384,22 @@ mod tests {
     fn a_slow_start_says_that_it_connects() {
         for (lang, text) in [(Lang::Pt, "Conectando…"), (Lang::En, "Connecting…")] {
             Owner::new().with(|| {
-                let slow = RwSignal::new(false);
-                let html = || connecting(RwSignal::new(lang), slow.into()).to_html();
-                assert!(!html().contains(text));
-                assert!(html().contains("role=\"status\""));
-                slow.set(true);
-                assert!(html().contains(text), "{lang:?}");
+                let html = |waited: u32| {
+                    let waited = Signal::derive(move || waited);
+                    connecting(RwSignal::new(lang), waited).to_html()
+                };
+                // A quick answer: no text to flash by.
+                for waited in [0, 300] {
+                    let page = html(waited);
+                    assert!(!page.contains(text), "{lang:?} {waited}: {page}");
+                    assert!(page.contains("role=\"status\""), "{page}");
+                }
+                // A slow one, and nearly as late as the entry screen, which
+                // comes after eight seconds.
+                for waited in [2_000, 7_900] {
+                    let page = html(waited);
+                    assert!(page.contains(text), "{lang:?} {waited}: {page}");
+                }
             });
         }
     }

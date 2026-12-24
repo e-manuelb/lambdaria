@@ -51,6 +51,12 @@ pub fn next_step(answer: &Result<MeAnswer, ApiError>, now: &Screen, wants_guest:
     }
 }
 
+/// What the page says after `waited` milliseconds without the first answer:
+/// nothing at first, and then that it is connecting.
+pub fn connecting_key(waited: u32) -> Option<&'static str> {
+    (waited >= CONNECTING_MS).then_some("status-connecting")
+}
+
 /// What a player who waits is told, if anything: `waiting` for the answer
 /// to "Play as a guest", and `silent` when the last request failed.
 pub fn waiting_key(waiting: bool, silent: bool) -> Option<&'static str> {
@@ -169,14 +175,6 @@ mod tests {
         for silent in [false, true] {
             assert_eq!(waiting_key(false, silent), None);
         }
-    }
-
-    /// "Connecting…" comes well before the page gives up on the answer.
-    #[test]
-    fn the_wait_is_told_before_the_entry_screen_shows() {
-        let (told, shown) = (CONNECTING_MS, FIRST_ANSWER_MS);
-        assert!(told >= 500, "a quick answer flashes no text");
-        assert!(told * 2 <= shown);
     }
 
     #[test]
