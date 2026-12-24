@@ -1,0 +1,113 @@
+id = "cpp-classes-and-raii"
+order = 2
+techniques = ["cpp-release-in-the-destructor", "cpp-delete-copies-of-owners", "cpp-unique-ptr-with-deleter"]
+topic = "errors"
+
+[npc_look]
+skin = "#c68642"
+hair = "#3b2a1a"
+shirt = "#3f5f8a"
+pants = "#2f2f36"
+hat = "#8a3f3f"
+
+[[chapters]]
+index = 1
+prerequisites = ["c-error-codes-and-cleanup"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cracha.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-error-codes-and-cleanup"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "etapas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_desligamento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-error-codes-and-cleanup"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "arquivo.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "copiar_arquivo.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app copiar_arquivo.cpp"
+
+[[chapters.files]]
+name = "incidente_pool.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha_registro.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-error-codes-and-cleanup"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "diario_de_bordo.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_envio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-error-codes-and-cleanup"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "explicito.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app explicito.cpp"
