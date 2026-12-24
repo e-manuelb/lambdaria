@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java CacheAside.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cache_aside.py"
+command = "python3 cache_aside.py"
+
 [[chapters.files]]
 name = "incidente-promocao.log"
 role = "incident"
@@ -44,6 +49,11 @@ name = "Estampida.java"
 role = "example"
 lang = "java"
 command = "java Estampida.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "estampida.py"
+command = "python3 estampida.py"
 
 [[chapters.files]]
 name = "incidente-jitter.log"
@@ -87,6 +97,21 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "frete.py"
+role = "example"
+lang = "python"
+command = "python3 frete.py"
+
+[[chapters.variants.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
 [[chapters]]
 index = 5
 
@@ -95,6 +120,11 @@ name = "RemocaoLruLfu.java"
 role = "example"
 lang = "java"
 command = "java RemocaoLruLfu.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "remocao_lru_lfu.py"
+command = "python3 remocao_lru_lfu.py"
 
 [[chapters.files]]
 name = "incidente-oom.log"

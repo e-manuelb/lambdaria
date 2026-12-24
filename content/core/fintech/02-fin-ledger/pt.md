@@ -117,6 +117,55 @@ tarifas: -100
 41 = "Negativo é crédito: a empresa deve à Ana, e a conta fecha em zero."
 ```
 
+```kotlin name=ledger.kt
+// débito +, crédito -, em centavos
+data class Perna(val conta: String, val centavos: Long)
+
+val diario = mutableListOf<List<Perna>>()
+
+fun lancar(vararg pernas: Perna) {
+    val soma = pernas.sumOf { it.centavos }
+    require(soma == 0L) { "desbalanceado, soma $soma" }
+    diario.add(pernas.toList()) // só acrescenta
+}
+
+fun saldo(conta: String): Long =
+    diario.flatten()
+        .filter { it.conta == conta }
+        .sumOf { it.centavos }
+
+fun p(conta: String, c: Long) = Perna(conta, c)
+
+fun main() {
+    // Ana deposita; pix-7: 30,00 e tarifa 1,00
+    lancar(p("banco", 10_000), p("ana", -10_000))
+    lancar(p("ana", 3_100), p("bruno", -3_000),
+           p("tarifas", -100))
+    try {
+        lancar(p("banco", 500), p("tarifas", -400))
+    } catch (e: IllegalArgumentException) {
+        println("recusado: ${e.message}")
+    }
+    println("diário: ${diario.size}")
+    for (c in listOf("banco", "ana", "bruno", "tarifas"))
+        println("$c: ${saldo(c)}")
+}
+```
+
+```output
+recusado: desbalanceado, soma 100
+diário: 2
+banco: 10000
+ana: -6900
+bruno: -3000
+tarifas: -100
+```
+
+```notes
+22 = "Três pernas, soma zero: 3.100 - 3.000 - 100."
+30 = "Negativo é crédito: a empresa deve à Ana, e a conta fecha em zero."
+```
+
 # Nada se apaga
 
 - O diário só cresce: o erro se corrige com estorno, um lançamento novo de pernas invertidas.
@@ -225,6 +274,72 @@ conferir: projeção divergiu em bruno
 ```notes
 15 = "Mesmo id com outro conteúdo é bug de quem chama, não retry."
 30 = "A semente do job noturno de invariantes: recalcula do diário e compara."
+```
+
+```kotlin name=livro_imutavel.kt
+data class Perna(val conta: String, val v: Long)
+
+val diario = mutableMapOf<String, List<Perna>>()
+val saldos = mutableMapOf<String, Long>()
+
+fun lancar(id: String, vararg pernas: Perna) {
+    val novas = pernas.toList()
+    val antigas = diario[id]
+    if (antigas != null) {
+        check(antigas == novas) { "id $id com outro conteúdo" }
+        return
+    }
+    diario[id] = novas
+    for (p in novas)
+        saldos.merge(p.conta, p.v, Long::plus)
+}
+
+fun estornar(id: String) {
+    val inversas = diario.getValue(id)
+        .map { it.copy(v = -it.v) }
+        .toTypedArray()
+    lancar("$id-estorno", *inversas)
+}
+
+fun conferir(): String {
+    val calc = diario.values.flatten()
+        .groupBy { it.conta }
+        .mapValues { (_, ps) -> ps.sumOf { it.v } }
+    val errada = calc.keys
+        .firstOrNull { calc[it] != saldos[it] }
+    return if (errada == null) "ok"
+    else "projeção divergiu em $errada"
+}
+
+fun main() {
+    val pix = arrayOf(
+        Perna("ana", 3_100),
+        Perna("bruno", -3_000),
+        Perna("tarifas", -100))
+    lancar("pix-7", *pix)
+    lancar("pix-7", *pix)
+    println("diário: ${diario.size}")
+
+    lancar("tar-erro", Perna("bruno", 200), Perna("tarifas", -200))
+    estornar("tar-erro")
+    println("diário: ${diario.size}")
+    println("conferir: ${conferir()}")
+
+    saldos["bruno"] = -3_200 // suporte ajusta
+    println("conferir: ${conferir()}")
+}
+```
+
+```output
+diário: 1
+diário: 3
+conferir: ok
+conferir: projeção divergiu em bruno
+```
+
+```notes
+10 = "Mesmo id com outro conteúdo é bug de quem chama, não retry. O `check` lança IllegalStateException."
+25 = "A semente do job noturno de invariantes: recalcula do diário e compara."
 ```
 
 ## incidente-ajuste.log
@@ -366,6 +481,97 @@ pix-7 de novo: já existia, 1 lançamento
 49 = "A chave primária recusa o id repetido. Isso vale entre pods."
 ```
 
+```kotlin name=ledger_jdbc.kt
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.SQLException
+
+data class P(val conta: String, val v: Long)
+
+const val MOVE =
+    "UPDATE saldos SET centavos = centavos + ? " +
+    "WHERE conta = ? " +
+    "AND (tipo <> 'PASSIVO' OR centavos + ? <= 0)"
+const val LANC = "INSERT INTO lancamentos VALUES (?)"
+const val PERNA = "INSERT INTO pernas VALUES (?, ?, ?)"
+
+fun Connection.run(sql: String, vararg args: Any): Int =
+    prepareStatement(sql).use { st ->
+        args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
+        st.executeUpdate()
+    }
+
+fun Connection.contar(tab: String, col: String, id: String) =
+    prepareStatement(
+        "SELECT count(*) FROM $tab WHERE $col = ?"
+    ).use { st ->
+        st.setString(1, id)
+        st.executeQuery().run { next(); getLong(1) }
+    }
+
+fun Connection.lancar(id: String, vararg pernas: P): String =
+    try {
+        run(LANC, id)
+        for (p in pernas) {
+            run(PERNA, id, p.conta, p.v)
+            val n = run(MOVE, p.v, p.conta, p.v)
+            check(n == 1)
+        }
+        commit()
+        "$id: lançado"
+    } catch (e: IllegalStateException) {
+        rollback()
+        val n = contar("pernas", "lancamento", id)
+        "$id: recusado, $n pernas gravadas"
+    } catch (e: SQLException) {
+        rollback()
+        if (e.sqlState != "23505") throw e // chave duplicada
+        val n = contar("lancamentos", "id", id)
+        "$id de novo: já existia, $n lançamento"
+    }
+
+fun main() {
+    val url = System.getenv("JDBC_DATABASE_URL")
+    DriverManager.getConnection(url).use { db ->
+        for (s in listOf(
+            "CREATE TEMP TABLE lancamentos(id text PRIMARY KEY)",
+            "CREATE TEMP TABLE pernas(lancamento text, " +
+                "conta text, centavos bigint)",
+            "CREATE TEMP TABLE saldos(" +
+                "conta text PRIMARY KEY, " +
+                "tipo text, centavos bigint)",
+            "INSERT INTO saldos VALUES " +
+                "('banco', 'ATIVO', 10000), " +
+                "('ana', 'PASSIVO', -10000), " +
+                "('bruno', 'PASSIVO', 0), " +
+                "('tarifas', 'RECEITA', 0)"
+        )) db.run(s)
+        db.autoCommit = false
+
+        val pix = arrayOf(
+            P("ana", 3_100), P("bruno", -3_000),
+            P("tarifas", -100))
+        println(db.lancar("pix-7", *pix))
+        println(db.lancar("saque-9",
+            P("ana", 8_000), P("banco", -8_000)))
+        println(db.lancar("pix-7", *pix))
+    }
+}
+```
+
+```output
+pix-7: lançado
+saque-9: recusado, 0 pernas gravadas
+pix-7 de novo: já existia, 1 lançamento
+```
+
+```notes
+10 = "Passivo: debitar a carteira sobe o saldo bruto rumo a zero. Passar de zero é saldo negativo do cliente."
+34 = "Zero linhas atualizadas: a exceção leva ao `rollback`, e nenhuma perna fica gravada."
+44 = "A chave primária recusa o id repetido (erro 23505 do PostgreSQL). Isso vale entre pods."
+65 = "Daqui em diante, nada é gravado antes do `commit`."
+```
+
 # Reconciliação: o livro contra o banco
 
 - Reconciliar é casar o livro com o extrato do banco e o relatório do adquirente, por referência e valor, todo dia.
@@ -454,6 +660,50 @@ valor diferente: [taxa-1 (livro -50, banco -55)]
 ```notes
 18 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que aparece a duplicidade."
 34 = "O banco movimentou e o livro não sabe."
+```
+
+```kotlin name=reconciliacao.kt
+data class Linha(val ref: String, val centavos: Long)
+
+fun main() {
+    val livro = mapOf(
+        "dep-1" to 10_000L,
+        "taxa-1" to -50L,
+        "dep-2" to 5_000L)
+    val extrato = listOf(
+        Linha("dep-1", 10_000),
+        Linha("taxa-1", -55),
+        Linha("chargeback-9", -2_500))
+
+    val banco = extrato.groupBy { it.ref }
+        .mapValues { (_, ls) -> ls.sumOf { it.centavos } }
+
+    val (achados, soLivro) =
+        livro.keys.partition { it in banco }
+    val (ok, outros) =
+        achados.partition { banco[it] == livro[it] }
+    val soBanco = banco.keys - livro.keys
+    val dif = outros.map {
+        "$it (livro ${livro[it]}, banco ${banco[it]})"
+    }
+
+    println("conferidos:      $ok")
+    println("só no livro:     $soLivro")
+    println("só no banco:     $soBanco")
+    println("valor diferente: $dif")
+}
+```
+
+```output
+conferidos:      [dep-1]
+só no livro:     [dep-2]
+só no banco:     [chargeback-9]
+valor diferente: [taxa-1 (livro -50, banco -55)]
+```
+
+```notes
+13 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que aparece a duplicidade."
+20 = "O banco movimentou e o livro não sabe."
 ```
 
 ## incidente-liquidacao.log

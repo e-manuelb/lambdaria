@@ -132,7 +132,7 @@ pub(crate) async fn save(
     // `COALESCE` writes it only while `look` is still NULL. The 16+ check
     // is part of the same statement, so no row means it is not recorded.
     let look = serde_json::to_string(&guest::look()).expect("a Look always serializes");
-    let saved = sqlx::query(
+    let save = sqlx::query(
         "UPDATE accounts SET
              display_name = $2, lang = $3, track = $4,
              look = COALESCE(look, $5::jsonb),
@@ -145,17 +145,20 @@ pub(crate) async fn save(
     .bind(lang.tag())
     .bind(track.id())
     .bind(look)
-    .bind(TERMS_VERSION)
-    .execute(pool)
+    .bind(TERMS_VERSION);
+    // The write and the read after it share one transaction and its time
+    // limit: when the read fails, the profile is not stored either. Book
+    // ch. 9 (`?`): each `?` ends the closure, and `limited` rolls back.
+    let account = db::limited(pool, async |tx| {
+        if save.execute(&mut **tx).await?.rows_affected() == 0 {
+            return Err(ProfileError::AgeNotConfirmed);
+        }
+        // Answer with the account as it is now, as `GET /me` would.
+        let account = super::Account::load(&mut **tx, account.id).await?;
+        Ok(account.ok_or(AuthError::NotSignedIn)?)
+    })
     .await?;
-    if saved.rows_affected() == 0 {
-        return Err(ProfileError::AgeNotConfirmed);
-    }
     tracing::info!("profile saved");
-    // Answer with the account as it is now, as `GET /me` would.
-    let account = super::Account::load(pool, account.id)
-        .await?
-        .ok_or(AuthError::NotSignedIn)?;
     let view = super::routes::MeView::load(pool, account, state.login_available()).await?;
     Ok(Json(view).into_response())
 }

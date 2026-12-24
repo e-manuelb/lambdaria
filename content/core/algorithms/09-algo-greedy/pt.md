@@ -282,6 +282,50 @@ troco 6: guloso 4+1+1, minimo 2
 28 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
 ```
 
+```kotlin name=troco.kt
+fun guloso(valor: Int, moedas: List<Int>): List<Int> {
+    var resta = valor
+    return buildList {
+        for (moeda in moedas) // da maior p/ a menor
+            while (moeda <= resta) {
+                add(moeda)
+                resta -= moeda
+            }
+    }
+}
+
+// gabarito: menor[v] = menos moedas para v
+fun minimo(valor: Int, moedas: List<Int>): Int {
+    val menor = IntArray(valor + 1)
+    for (v in 1..valor) {
+        val cabem = moedas.filter { it <= v }
+        menor[v] = 1 + cabem.minOf { menor[v - it] }
+    }
+    return menor[valor]
+}
+
+fun testar(valor: Int, moedas: List<Int>) {
+    println("troco $valor: guloso ${guloso(valor, moedas)}, " +
+        "mínimo ${minimo(valor, moedas)}")
+}
+
+fun main() {
+    testar(90, listOf(100, 50, 25, 10, 5, 1))
+    testar(6, listOf(4, 3, 1))
+}
+```
+
+```output
+troco 90: guloso [50, 25, 10, 5], mínimo 4
+troco 6: guloso [4, 1, 1], mínimo 2
+```
+
+```notes
+4 = "As moedas precisam vir da maior para a menor."
+14 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+29 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
 # A regra certa e a prova
 
 - Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
@@ -592,6 +636,53 @@ Armadilha 2: fim 3, inicio 3, curta 2
 ```notes
 5 = "A ordenação domina: O(n log n). O filtro depois é O(n)."
 8 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
+```
+
+```kotlin name=agenda.kt
+data class Aula(val nome: String, val inicio: Int, val fim: Int)
+
+fun agenda(aulas: List<Aula>, regra: (Aula) -> Int): Int {
+    var livreDesde = 0
+    var marcadas = 0
+    for (aula in aulas.sortedBy(regra))
+        if (aula.inicio >= livreDesde) {
+            marcadas++
+            livreDesde = aula.fim
+        }
+    return marcadas
+}
+
+fun testar(nome: String, aulas: List<Aula>) {
+    val fim = agenda(aulas, Aula::fim)
+    val ini = agenda(aulas, Aula::inicio)
+    val curta = agenda(aulas) { it.fim - it.inicio }
+    println("$nome: fim $fim, início $ini, curta $curta")
+}
+
+// minutos desde 0h: 8h = 480, 8h30 = 510
+fun main() {
+    testar("Armadilha 1", listOf(
+        Aula("Palestra", 480, 780),
+        Aula("Química", 510, 570),
+        Aula("Física", 570, 630),
+        Aula("História", 630, 690),
+        Aula("Geografia", 690, 750)))
+    testar("Armadilha 2", listOf(
+        Aula("Biologia", 480, 660),
+        Aula("Reunião", 630, 690),
+        Aula("Filosofia", 660, 840),
+        Aula("Redação", 840, 900)))
+}
+```
+
+```output
+Armadilha 1: fim 4, início 1, curta 4
+Armadilha 2: fim 3, início 3, curta 2
+```
+
+```notes
+6 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+7 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 
 ```panel
