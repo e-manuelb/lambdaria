@@ -945,7 +945,7 @@ D. No notice is needed then.
    esac
    docker compose stop server backup db
    if [ -z "$kept" ]; then
-     docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine tar cz -C /v . </dev/null > db-volume-copy.tmp
+     docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 tar cz -C /v . </dev/null > db-volume-copy.tmp
      gunzip -t < db-volume-copy.tmp
      mv db-volume-copy.tmp db-volume-copy.tgz
    fi
@@ -985,7 +985,7 @@ D. No notice is needed then.
    trap 'exit 1' HUP INT TERM
    [ ! -e db-volume-copy.tgz ] || { echo 'STOP: db-volume-copy.tgz already exists'; exit 1; }
    docker compose stop server backup db
-   docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine tar cz -C /v . </dev/null > db-volume-copy.tmp
+   docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 tar cz -C /v . </dev/null > db-volume-copy.tmp
    gunzip -t < db-volume-copy.tmp
    mv db-volume-copy.tmp db-volume-copy.tgz
    docker compose up -d --wait db

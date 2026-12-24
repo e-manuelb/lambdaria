@@ -19,6 +19,7 @@ use super::{
     Account, AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in_even_banned,
 };
 use crate::AppState;
+use crate::db;
 use crate::moderation::appeals;
 use crate::moderation::routes::object_from;
 use crate::moderation::sanctions::{self, ActiveSanctions};
@@ -82,20 +83,30 @@ pub(crate) struct MeView {
 
 impl MeView {
     /// The view of `account`, with its sanctions and appeals as they are now;
-    /// `login_available` as in [`AppState`].
+    /// `login_available` as in [`AppState`]. The reads share the time limit
+    /// of one [`db::limited`], so a locked table is an error, not a wait
+    /// without end.
     pub(crate) async fn load(
         pool: &PgPool,
         account: Account,
         login_available: bool,
     ) -> Result<MeView, AuthError> {
-        let ActiveSanctions { mute, ban } = sanctions::active(pool, account.id).await?;
-        let appeals = appeals::own(pool, account.id).await?;
-        // A banned player cannot open the list, so there is no news to show.
-        let reports_news = if account.banned {
-            0
-        } else {
-            appeals::reports_news(pool, account.id).await?
-        };
+        let (active, appeals, reports_news) = db::limited(pool, async |tx| {
+            // Book ch. 4 (references): `&mut **tx` lends out the connection
+            // inside the transaction, for one read at a time.
+            let active = sanctions::active(&mut **tx, account.id).await?;
+            let appeals = appeals::own(&mut **tx, account.id).await?;
+            // A banned player cannot open the list, so there is no news to
+            // show.
+            let reports_news = if account.banned {
+                0
+            } else {
+                appeals::reports_news(&mut **tx, account.id).await?
+            };
+            Ok::<_, AuthError>((active, appeals, reports_news))
+        })
+        .await?;
+        let ActiveSanctions { mute, ban } = active;
         // Book ch. 4 (ownership): asked before the fields below move out
         // of `account`.
         let needs_profile = account.needs_profile();
@@ -489,7 +500,42 @@ pub(crate) async fn cors(State(state): State<AppState>, request: Request, next: 
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+
+    /// The sanctions and the appeals are both in `sanctions`. `/me` itself
+    /// never gets here with that table locked: its session check reads it
+    /// first. So the view is loaded directly, for an account it only needs
+    /// the id of.
+    #[sqlx::test]
+    async fn view_does_not_wait_for_locked_sanctions(pool: PgPool) {
+        let load = async || {
+            let account = Account {
+                id: 1,
+                login: "ana".to_string(),
+                display_name: None,
+                lang: None,
+                track: None,
+                look: None,
+                profile_done: false,
+                banned: false,
+            };
+            // Far above the limit.
+            tokio::time::timeout(Duration::from_secs(20), MeView::load(&pool, account, true))
+                .await
+                .expect("an answer")
+        };
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE sanctions IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        let error = load().await.unwrap_err();
+        assert!(matches!(error, AuthError::Database(_)), "{error}");
+        held.rollback().await.unwrap();
+        assert_eq!(load().await.unwrap().id, 1);
+    }
 
     #[test]
     fn origin_rules() {
