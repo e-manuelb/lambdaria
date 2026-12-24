@@ -26,7 +26,7 @@ use crate::study::Study;
 use crate::ui::battle::{BossArtSlot, BossPortrait};
 use crate::ui::npc::portrait_look;
 use crate::ui::player_card::{CLOSE_ICON, DrawPortrait, Icon};
-use crate::ui::sanction::guest_text;
+use crate::ui::sanction::{guest_text, is_banned_guest};
 
 /// An open book: the Lessons button and the catalog's title.
 pub const BOOK_ICON: &str = concat!(
@@ -407,7 +407,8 @@ fn Tracks(
     view! {
         <div class="tabs" role="tablist" aria-label=t(lang, "catalog-tracks")>{tab_buttons}</div>
         <div class="cat-b" role="tabpanel" node_ref=scroller>
-            {guest.then(|| view! {
+            // "Moves to your account when you sign in" is not for a banned one.
+            {(guest && !is_banned_guest()).then(|| view! {
                 <div class="banner info">
                     <Icon paths=INFO_ICON /><span>{t(lang, "catalog-guest-note")}</span>
                 </div>
