@@ -97,15 +97,15 @@ a instância entrega: 100 req/s (limite: CPU)
 ```
 
 ```python name=little.py
-arrival = 800  # req/s
-hold = 0.050  # s segurando a conexão
-print(f"conexões em uso: {arrival * hold:.0f}")
+chegada = 800  # req/s
+posse = 0.050  # s segurando a conexão
+print(f"conexões em uso: {chegada * posse:.0f}")
 
 nucleos = 2  # um processo worker por núcleo
-cpu_per_req = 0.020  # 20 ms de CPU
+cpu_por_req = 0.020  # 20 ms de CPU
 pool = 10  # conexões da instância inteira
-cpu = nucleos / cpu_per_req
-conexoes = pool / hold
+cpu = nucleos / cpu_por_req
+conexoes = pool / posse
 limite = "CPU" if cpu < conexoes else "pool"
 print(f"CPU da instância: {cpu:.0f} req/s")
 print(f"pool da instância: {conexoes:.0f} req/s")

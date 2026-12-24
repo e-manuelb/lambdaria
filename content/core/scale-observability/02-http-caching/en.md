@@ -356,7 +356,7 @@ items = [
 
 ```md
 # Two ways to generate the ETag
-- **Version column** (SQLAlchemy `version_id_col`): every UPDATE through the ORM raises it. Read it, compare, answer **304**.
+- **Version column** (SQLAlchemy `version_id_col`): each UPDATE the ORM flushes for a changed object raises it. Read it, compare, answer **304**.
 - **Hash of the body** in a middleware: the route runs whole, then the hash decides. It saves bandwidth only.
 - The ETag goes between quotes, and the client sends it back exactly as it got it.
 ```

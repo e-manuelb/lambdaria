@@ -109,13 +109,13 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 ```
 
 ```python name=revalida.py
-version = 7  # a coluna de versão da linha
+versao = 7  # a coluna de versão da linha
 etag_guardado = None  # no navegador
 fresco_ate = -1  # max-age=60
 
 
 def origem(if_none_match: str | None) -> tuple[int, str]:
-    etag = f'"42-v{version}"'
+    etag = f'"42-v{versao}"'
     if etag == if_none_match:
         return 304, etag  # sem corpo
     return 200, etag  # corpo inteiro
@@ -138,7 +138,7 @@ def get(t: int) -> None:
 get(0)
 get(30)
 get(90)
-version = 8  # preço muda na origem
+versao = 8  # preço muda na origem
 get(120)  # ainda fresco: preço velho
 get(160)
 ```
@@ -248,11 +248,11 @@ def cache_control(valor: str):
     return [Depends(por_cabecalho)]
 
 
-CATALOG = "public, max-age=60, s-maxage=300, stale-while-revalidate=30"
-ASSET = "public, max-age=31536000, immutable"
+CATALOGO = "public, max-age=60, s-maxage=300, stale-while-revalidate=30"
+ARQUIVO = "public, max-age=31536000, immutable"
 
 
-@app.get("/catalogo", dependencies=cache_control(CATALOG))
+@app.get("/catalogo", dependencies=cache_control(CATALOGO))
 def catalogo() -> list:
     return []
 
@@ -267,7 +267,7 @@ def extrato() -> list:
     return []
 
 
-@app.get("/app.3f9a1c.js", dependencies=cache_control(ASSET))
+@app.get("/app.3f9a1c.js", dependencies=cache_control(ARQUIVO))
 def arquivo() -> str:
     return ""
 
@@ -356,7 +356,7 @@ items = [
 
 ```md
 # Dois jeitos de gerar o ETag
-- **Coluna de versão** (`version_id_col` do SQLAlchemy): todo UPDATE pelo ORM a incrementa. Leia, compare, responda **304**.
+- **Coluna de versão** (`version_id_col` do SQLAlchemy): cada UPDATE que o ORM grava no flush de um objeto alterado a incrementa. Leia, compare, responda **304**.
 - **Hash do corpo** num middleware: a rota roda inteira, depois o hash decide. Poupa só banda.
 - O ETag vai entre aspas, e o cliente o devolve exatamente como recebeu.
 ```
