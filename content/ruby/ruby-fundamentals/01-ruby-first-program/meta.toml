@@ -1,0 +1,138 @@
+id = "ruby-first-program"
+order = 1
+techniques = ["read-ruby-backtrace-from-top", "p-to-debug-puts-to-report", "warn-and-exit-nonzero"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#b97a55"
+hair = "#2f1f1a"
+shirt = "#9b1c31"
+pants = "#31323e"
+hat = "#e9b44c"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ola.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "caixas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mostrar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "conferir.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-cupom.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "atracar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "dividir.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conferir_arquivos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "parar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "armadilha-envio.rb"
+role = "trap"
+lang = "ruby"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-cron.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saudacao.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "aviso.rb"
+role = "example"
+lang = "ruby"
+command = "ruby -w aviso.rb"

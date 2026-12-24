@@ -1,0 +1,127 @@
+id = "ruby-control-flow-and-pattern-matching"
+order = 4
+techniques = ["case-in-to-match-a-hash-shape", "pin-existing-value-in-a-pattern", "fetch-when-a-key-must-exist"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#6b4230"
+hair = "#1d1b1b"
+shirt = "#c98a2b"
+pants = "#2f3a33"
+hat = "#4f6d8f"
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "condicoes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "escolher.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-cancela.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lacos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "faixas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "padroes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "fixar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "sem_padrao.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-caixa.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "uma_linha.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "chaves_obrigatorias.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-vaga.rb"
+role = "trap"
+lang = "ruby"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-tentativas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desmontar.rb"
+role = "example"
+lang = "ruby"

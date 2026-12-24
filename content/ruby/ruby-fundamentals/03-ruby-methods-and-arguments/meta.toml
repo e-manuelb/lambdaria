@@ -1,0 +1,121 @@
+id = "ruby-methods-and-arguments"
+order = 3
+techniques = ["keyword-arguments-for-options", "required-keywords-over-positional-flags", "guard-clauses-for-the-happy-path"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#d9a57c"
+hair = "#4a2c1d"
+shirt = "#3f5c8a"
+pants = "#2b2b33"
+hat = "#8fbf7f"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "metodos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "saida_antecipada.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "argumentos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "chave_errada.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "muitos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "repassar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-conexao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "convencoes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "guardas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-cracha.rb"
+role = "trap"
+lang = "ruby"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-bilheteria.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "curtos.rb"
+role = "example"
+lang = "ruby"
