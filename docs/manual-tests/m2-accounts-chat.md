@@ -281,8 +281,10 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    side (a screen reader says "Mute Bob", "Block Bob", "Report Bob"). Esc,
    Close or a tap outside closes it.
    Press "Wave to Bob": the card closes and Bob and Guest see Alice wave.
-   Open the card again, press the HUD's "Wave" and at once the card's:
-   only the first goes out and the card stays open.
+   Open the card again (window at least 700 px wide), press the HUD's "Wave"
+   and at once the card's: only the first goes out and the card stays open.
+   On a phone-sized window the HUD's "Wave" and "Dance" are hidden while the
+   card is open, with the chat open or closed, and come back when it closes.
 2. In the chat panel, press the "..." button of a line from Bob.
    **Expected:** a menu with "Mute Bob", "Block Bob" and "Report message".
 3. In Guest's view, open Bob's card.
