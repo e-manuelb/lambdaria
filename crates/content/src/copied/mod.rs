@@ -536,19 +536,12 @@ fn master_findings(
 }
 
 /// A boss is compared with the lessons it requires, in the originals' view:
-/// its items have no track variants of their own.
-fn boss_findings(
-    content: &ContentTree,
-    boss: &Boss,
-    skip_compiler_lines: bool,
-    findings: &mut Findings,
-) {
+/// its items have no track variants of their own, and no logs, so there are
+/// no compiler lines to skip.
+fn boss_findings(content: &ContentTree, boss: &Boss, findings: &mut Findings) {
     let folder = format!("bosses/{}", boss.id);
     for (&lang, text) in &boss.texts {
-        let mut corpus = Corpus {
-            skip_compiler_lines,
-            ..Corpus::default()
-        };
+        let mut corpus = Corpus::default();
         for master in masters(content) {
             if boss.requires.contains(&master.meta.id)
                 && let Some(lesson) = master.lessons.get(&lang)
@@ -611,7 +604,7 @@ fn findings(content: &ContentTree, quiz: &QuizTree, skip_compiler_lines: bool) -
         }
     }
     for boss in &quiz.bosses {
-        boss_findings(content, boss, skip_compiler_lines, &mut found);
+        boss_findings(content, boss, &mut found);
     }
     found
 }

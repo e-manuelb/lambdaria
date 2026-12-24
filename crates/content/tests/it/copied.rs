@@ -533,6 +533,17 @@ fn standard_compiler_lines_in_a_log_pass() {
 }
 
 #[test]
+fn a_new_baseline_leaves_out_standard_compiler_lines() {
+    let (content, root) = boilerplate_only("copied_log_new_baseline");
+    let written = copied::write_baseline(
+        &lesson::load_tree(&content).unwrap(),
+        &quiz::load_tree(&root).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(written, 0);
+}
+
+#[test]
 fn a_copied_output_with_compiler_lines_still_fails() {
     let output = format!("rtt = 60 ms\nrtt = 61 ms\nrtt = 62 ms\nrtt = 63 ms\n{FOOTER}");
     let trees = log_against_output("copied_log_with_footer", &output, &output);

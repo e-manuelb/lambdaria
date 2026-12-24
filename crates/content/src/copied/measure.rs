@@ -546,6 +546,9 @@ mod tests {
             "For more information about an error, try `rustc --explain E0000`.",
             "Some errors have detailed explanations: E0000, E0001.",
             "   |     ---- borrow later used here",
+            "   |     ---- first borrow later used here",
+            "   |     ---- immutable borrow later used here",
+            "   | |_____^ borrow later used here",
             "   |  _____^ mutable borrow later used here",
         ] {
             assert_eq!(without_compiler_lines(line), "", "{line}");
@@ -561,8 +564,27 @@ mod tests {
             "For more information about this error, ask the baker.",
             "For more information about this error, try `rustc --explain jars`.",
             "Some errors have detailed explanations: ask the baker.",
+            // No gutter.
+            "borrow later used here",
+            "---- borrow later used here",
+            // Words around the label, inside the gutter.
+            "   |     ---- the jar: borrow later used here",
+            "   |     ---- borrow later used here by the baker",
+            // An ending that is missing.
+            "Some errors have detailed explanations: E0000, E0001",
+            "For more information about this error, try `rustc --explain E0000",
+            "For more information about this error, try `rustc --explain E0000`",
+            "For more information about this error, try `rustc --explain E0000.",
         ] {
             assert_eq!(without_compiler_lines(line), line);
+        }
+    }
+
+    #[test]
+    fn an_error_code_is_an_e_and_four_digits() {
+        assert!(is_error_code("E0000"));
+        for code in ["0000", "X0000", "E000", "E00000", "E00x0"] {
+            assert!(!is_error_code(code), "{code}");
         }
     }
 

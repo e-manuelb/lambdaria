@@ -466,6 +466,16 @@ fn a_setup_action_with_its_cache_on_is_caught() {
 }
 
 #[test]
+fn a_setup_action_with_its_cache_off_passes() {
+    for cache in ["false", "''"] {
+        let workflow = parse(&format!(
+            "jobs:\n  build:\n    steps:\n      - uses: actions/setup-java@v1\n        with:\n          cache: {cache}\n"
+        ));
+        assert_eq!(setup_caches_on(&workflow), Vec::<String>::new(), "{cache}");
+    }
+}
+
+#[test]
 fn input_names_are_read_in_any_case() {
     let workflow = parse(
         "jobs:\n  build:\n    steps:\n      - uses: actions/setup-java@v1\n        with:\n          Cache: maven\n      - uses: actions/cache/save@v1\n        with:\n          PATH: ~/.npm\n",
@@ -496,6 +506,7 @@ fn other_spellings_of_the_npm_cache_path_are_caught() {
     for path in [
         "~/.npm/",
         "~/.npm/_cacache",
+        "'  ~/.npm  '",
         "|\n            target\n            ~/.npm/",
         "|\n            ~/.npm/_cacache\n            target",
     ] {
@@ -504,4 +515,20 @@ fn other_spellings_of_the_npm_cache_path_are_caught() {
         ));
         assert_eq!(early_npm_saves(&workflow), ["build"], "{path}");
     }
+}
+
+#[test]
+fn a_commented_out_npm_ci_does_not_count() {
+    let workflow = parse(
+        "jobs:\n  build:\n    steps:\n      - run: '# npm ci'\n      - uses: actions/cache/save@v1\n        with:\n          path: ~/.npm\n",
+    );
+    assert_eq!(early_npm_saves(&workflow), ["build"]);
+}
+
+#[test]
+fn npm_ci_in_another_job_does_not_count() {
+    let workflow = parse(
+        "jobs:\n  build:\n    steps:\n      - run: npm ci\n  save:\n    steps:\n      - uses: actions/cache/save@v1\n        with:\n          path: ~/.npm\n",
+    );
+    assert_eq!(early_npm_saves(&workflow), ["save"]);
 }
