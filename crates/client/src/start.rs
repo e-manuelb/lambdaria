@@ -38,9 +38,22 @@ pub fn next_step(answer: &Result<MeAnswer, ApiError>, now: &Screen, wants_guest:
             other => other.clone(),
         }),
         (Ok(MeAnswer::SignedIn(me)), Screen::Plaza) => Step::Join(me.clone()),
-        // A guest for sure: nobody signed in, or a banned account.
-        (Ok(_), Screen::Entry | Screen::Ban) if wants_guest => Step::Guest,
+        // A guest for sure: nobody is signed in.
+        (Ok(_), Screen::Entry) if wants_guest => Step::Guest,
+        // A banned account visits as a guest, asked on the ban screen: from
+        // anywhere else, the player reads of the ban first.
+        (Ok(_), Screen::Ban) if wants_guest && *now == Screen::Ban => Step::Guest,
         (Ok(_), screen) => Step::Show(screen),
+    }
+}
+
+/// What a player who waits is told, if anything: `waiting` for the answer
+/// to "Play as a guest", and `silent` when the last request failed.
+pub fn waiting_key(waiting: bool, silent: bool) -> Option<&'static str> {
+    match (waiting, silent) {
+        (true, true) => Some("entry-no-answer"),
+        (true, false) => Some("status-connecting"),
+        (false, _) => None,
     }
 }
 
@@ -143,6 +156,15 @@ mod tests {
     }
 
     #[test]
+    fn a_player_who_waits_is_told_so() {
+        assert_eq!(waiting_key(true, false), Some("status-connecting"));
+        assert_eq!(waiting_key(true, true), Some("entry-no-answer"));
+        for silent in [false, true] {
+            assert_eq!(waiting_key(false, silent), None);
+        }
+    }
+
+    #[test]
     fn a_ban_goes_before_the_first_login() {
         for needs_profile in [false, true] {
             let banned = Ok(MeAnswer::SignedIn(me(needs_profile, true)));
@@ -151,6 +173,12 @@ mod tests {
                 Step::Show(Screen::Ban)
             );
             assert_eq!(next_step(&banned, &Screen::Ban, true), Step::Guest);
+            // Pressed on the entry screen, before anybody knew of the ban:
+            // the player reads of it first.
+            assert_eq!(
+                next_step(&banned, &Screen::Entry, true),
+                Step::Show(Screen::Ban)
+            );
         }
         // The ban over, the game starts where it would have.
         let over = Ok(MeAnswer::SignedIn(me(true, false)));

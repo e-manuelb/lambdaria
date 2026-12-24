@@ -9,6 +9,7 @@ use leptos::prelude::*;
 use crate::api::{api_base, github_start_url};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
+use crate::start::waiting_key;
 use crate::ui::{Banner, CheckIcon, LangChoice, Logo};
 
 /// Why a GitHub login did not go through: the server's `?login=` codes
@@ -243,12 +244,8 @@ pub fn Entry(
                 // when it comes.
                 <p class="fine center" role="status">
                     {move || {
-                        let key = if waiting.get() && silent.get() {
-                            "entry-no-answer"
-                        } else {
-                            "entry-guest-note"
-                        };
-                        t(lang.get(), key)
+                        let news = waiting_key(waiting.get(), silent.get());
+                        t(lang.get(), news.unwrap_or("entry-guest-note"))
                     }}
                 </p>
                 {dev::sign_in(lang, age, base)}

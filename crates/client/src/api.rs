@@ -443,9 +443,12 @@ pub use browser::{
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
 /// the browser and the pure functions above.
 mod browser {
+    use std::time::Duration;
+
+    use leptos::prelude::{TimeoutHandle, set_timeout_with_handle};
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestCredentials, RequestInit, Response};
+    use web_sys::{AbortController, Request, RequestCredentials, RequestInit, Response};
 
     use super::{
         ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow,
@@ -454,9 +457,16 @@ mod browser {
         offer_answer, profile_refusal, project_answer,
     };
 
-    /// `GET {base}/me`.
+    /// How long `GET /me` may take. The page starts with it, and a server
+    /// that takes the call and never answers must not hold the player.
+    const ME_LIMIT: Duration = Duration::from_secs(15);
+
+    /// `GET {base}/me`. No answer within [`ME_LIMIT`] is `Network`, as if
+    /// the server were down, so the callers ask again.
     pub async fn get_me(base: &str) -> Result<MeAnswer, ApiError> {
-        let (status, body) = request("GET", &format!("{base}/me"), None).await?;
+        let url = format!("{base}/me");
+        let credentials = RequestCredentials::Include;
+        let (status, body) = send("GET", &url, None, credentials, Some(ME_LIMIT)).await?;
         me_answer(status, &body)
     }
 
@@ -559,7 +569,7 @@ mod browser {
     /// (M3 Task 15): their CORS answer allows no credentials, so a request
     /// that sent the cookie would be refused by the browser.
     pub async fn get_public(url: &str) -> Result<(u16, String), ApiError> {
-        send("GET", url, None, RequestCredentials::Omit).await
+        send("GET", url, None, RequestCredentials::Omit, None).await
     }
 
     /// Sends one request with the session cookie and reads the whole answer
@@ -574,16 +584,36 @@ mod browser {
     ) -> Result<(u16, String), ApiError> {
         // Send and accept cookies on this cross-origin call: the API lives
         // on the server's host, the page on the client's.
-        send(method, url, json, RequestCredentials::Include).await
+        send(method, url, json, RequestCredentials::Include, None).await
+    }
+
+    /// Aborts a request when its time is up, unless dropped before.
+    // Book ch. 15 (`Drop`): whichever way `send` returns, also through a
+    // `?`, the timer goes with it.
+    struct Limit(Option<TimeoutHandle>);
+
+    impl Limit {
+        fn start(controller: AbortController, after: Duration) -> Limit {
+            Limit(set_timeout_with_handle(move || controller.abort(), after).ok())
+        }
+    }
+
+    impl Drop for Limit {
+        fn drop(&mut self) {
+            if let Some(timer) = &self.0 {
+                timer.clear();
+            }
+        }
     }
 
     /// Sends one request with `credentials` and reads the whole answer as
-    /// text.
+    /// text. Past `limit`, if any, the browser drops it.
     async fn send(
         method: &str,
         url: &str,
         json: Option<&str>,
         credentials: RequestCredentials,
+        limit: Option<Duration>,
     ) -> Result<(u16, String), ApiError> {
         let init = RequestInit::new();
         init.set_method(method);
@@ -591,6 +621,15 @@ mod browser {
         if let Some(json) = json {
             init.set_body(&JsValue::from_str(json));
         }
+        // Kept until the end of the function: reading the body counts too.
+        let _limit = match limit {
+            Some(after) => {
+                let controller = AbortController::new().map_err(|_| ApiError::Network)?;
+                init.set_signal(Some(&controller.signal()));
+                Some(Limit::start(controller, after))
+            }
+            None => None,
+        };
         // Book ch. 9 (`?` with `map_err`): each browser call fails with a
         // JavaScript value; `map_err` turns it into our `ApiError`, and `?`
         // returns it to the caller at once.
@@ -602,7 +641,7 @@ mod browser {
                 .map_err(|_| ApiError::Network)?;
         }
         let window = web_sys::window().ok_or(ApiError::Network)?;
-        // A rejected promise means no answer at all (offline, CORS).
+        // A rejected promise means no answer at all (offline, CORS, aborted).
         let response = JsFuture::from(window.fetch_with_request(&request))
             .await
             .map_err(|_| ApiError::Network)?;
