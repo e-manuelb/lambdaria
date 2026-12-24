@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::check::Report;
 use crate::error::{ContentError, ErrorKind};
-use crate::lesson::{ContentTree, folder_name, kebab_id, read_file, read_toml, subdirs};
+use crate::lesson::{ContentTree, folder_name, kebab_id, only_subdirs, read_file, read_toml};
 
 /// The folder of `content/` that belongs to every track's project.
 pub(crate) const PROJECT_DIR: &str = "project";
@@ -90,7 +90,7 @@ pub struct IncidentStory {
 /// with no `incidents/` folder has none.
 pub(crate) fn load(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<Incident> {
     let mut incidents = Vec::new();
-    for folder in subdirs(dir, errors) {
+    for folder in only_subdirs(dir, errors) {
         let name = folder_name(&folder);
         if name != INCIDENTS_DIR {
             errors.push(ContentError::new(
@@ -100,7 +100,7 @@ pub(crate) fn load(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<Incident> 
             ));
             continue;
         }
-        for incident_dir in subdirs(&folder, errors) {
+        for incident_dir in only_subdirs(&folder, errors) {
             incidents.extend(load_incident(incident_dir, errors));
         }
     }

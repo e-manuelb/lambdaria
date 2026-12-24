@@ -499,6 +499,49 @@ fn a_broken_symlink_in_place_of_an_incident_is_an_error() {
     assert!(matches!(kind, ErrorKind::Io(_)), "{kind:?}");
 }
 
+/// Replaces the folder `dir` with a regular file and checks that this is the
+/// one error.
+fn assert_file_is_refused(root: &Path, dir: &Path) {
+    fs::remove_dir_all(dir).unwrap();
+    fs::write(dir, "not a folder\n").unwrap();
+    let (path, kind) = only_error(root);
+    assert_eq!(path, dir);
+    assert!(matches!(kind, ErrorKind::Naming(_)), "{kind:?}");
+}
+
+#[test]
+fn a_file_in_place_of_project_is_an_error() {
+    let (root, _) = copy("file-project");
+    assert_file_is_refused(&root, &root.join("project"));
+}
+
+#[test]
+fn a_file_in_place_of_incidents_is_an_error() {
+    let (root, _) = copy("file-incidents");
+    assert_file_is_refused(&root, &root.join("project/incidents"));
+}
+
+#[test]
+fn a_file_in_place_of_an_incident_is_an_error() {
+    let (root, incident) = copy("file-incident");
+    assert_file_is_refused(&root, &incident);
+}
+
+#[test]
+fn hidden_and_stray_files_outside_project_are_accepted() {
+    let (root, _) = copy("stray-files");
+    for file in [
+        ".DS_Store",
+        "notes.txt",
+        "project/.DS_Store",
+        "project/incidents/.DS_Store",
+    ] {
+        fs::write(root.join(file), "stray\n").unwrap();
+    }
+    let report = check::run(&root);
+    assert!(report.is_ok(), "{:?}", report.errors);
+}
+
 /// A load error outside `project/` does not hide the incidents' problems.
 #[test]
 fn a_broken_tree_still_reports_the_incidents() {
