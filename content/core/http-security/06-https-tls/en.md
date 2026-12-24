@@ -126,6 +126,73 @@ impostor:    false
 24 = "This is the CertificateVerify: it proves possession of the private key."
 ```
 
+```python name=handshake.py
+import secrets
+from hashlib import sha256
+
+# toy math by hand: real TLS code is in the ssl module
+P, G = 2**521 - 1, 3
+
+
+def pair() -> tuple[int, int]:
+    private = secrets.randbelow(P - 2) + 1
+    return private, pow(G, private, P)
+
+
+def agree(mine: int, theirs: int) -> bytes:
+    return pow(theirs, mine, P).to_bytes(66)
+
+
+# textbook RSA, no padding: never like this for real
+def keys(p: int, q: int):
+    n, e = p * q, 65537
+    d = pow(e, -1, (p - 1) * (q - 1))
+    return (n, e), (n, d)
+
+
+def digest(data: bytes) -> int:
+    return int.from_bytes(sha256(data).digest())
+
+
+def sign(private, data: bytes) -> int:
+    n, d = private
+    return pow(digest(data), d, n)
+
+
+def valid(public, data: bytes, sig: int) -> bool:
+    n, e = public
+    return pow(sig, e, n) == digest(data)
+
+
+# the ECDHE idea with plain DH: a fresh pair per side
+cli, cli_public = pair()
+srv, srv_public = pair()
+sc = agree(cli, srv_public)
+ss = agree(srv, cli_public)
+print(f"same secrets? {sc == ss} ({len(sc)} bytes)")
+
+# the certificate's fixed pair only signs
+cert_public, cert_private = keys(2**521 - 1, 2**607 - 1)
+transcript = b"ClientHello|ServerHello|..."
+sig = sign(cert_private, transcript)
+
+impostor_public, _ = keys(2**607 - 1, 2**1279 - 1)
+print("certificate:", valid(cert_public, transcript, sig))
+print("impostor:   ", valid(impostor_public, transcript, sig))
+```
+
+```output
+same secrets? True (66 bytes)
+certificate: True
+impostor:    False
+```
+
+```notes
+8 = "Fresh pair per connection = ephemeral. This is DH over numbers; TLS usually uses X25519, which the standard library only offers inside `ssl`."
+41 = "The AES-GCM key is derived from this secret. `ssl` does all of it: in real code you don't write this."
+48 = "This is the CertificateVerify: it proves possession of the private key."
+```
+
 ```go name=handshake.go
 package main
 
@@ -192,6 +259,49 @@ impostor:    false
 31 = "Fresh pair per connection = ephemeral."
 32 = "The AES-GCM key comes from here. One flipped bit and decrypting returns an error."
 43 = "This is the CertificateVerify: it proves possession of the private key."
+```
+
+```typescript name=handshake.ts
+import {
+  diffieHellman, generateKeyPairSync, sign, verify,
+} from "node:crypto";
+import type { KeyObject } from "node:crypto";
+
+const pair = () => generateKeyPairSync("x25519");
+
+const agree = (mine: KeyObject, theirs: KeyObject): Buffer =>
+  diffieHellman({ privateKey: mine, publicKey: theirs });
+
+// ECDHE: a fresh pair for each side
+const cli = pair();
+const srv = pair();
+const sc = agree(cli.privateKey, srv.publicKey);
+const ss = agree(srv.privateKey, cli.publicKey);
+console.log(`same secrets? ${sc.equals(ss)}`
+  + ` (${sc.length} bytes)`);
+
+// the certificate's fixed pair only signs
+const cert = generateKeyPairSync("ed25519");
+const transcript = Buffer.from("ClientHello|ServerHello|...");
+const sig = sign(null, transcript, cert.privateKey);
+
+const impostor = generateKeyPairSync("ed25519");
+console.log("certificate:",
+  verify(null, transcript, cert.publicKey, sig));
+console.log("impostor:   ",
+  verify(null, transcript, impostor.publicKey, sig));
+```
+
+```output
+same secrets? true (32 bytes)
+certificate: true
+impostor:    false
+```
+
+```notes
+12 = "A new pair per connection = ephemeral."
+14 = "The AES-GCM key comes from here. Flip one bit and decryption throws."
+22 = "This is the CertificateVerify: it proves possession of the private key."
 ```
 
 ## incidente-mitm.log
@@ -288,6 +398,59 @@ day 201:   expired: api.shop.example.com
 21 = "Java checks the name only if `endpointIdentificationAlgorithm` is \"HTTPS\". On a bare `SSLSocket`, you turn it on."
 ```
 
+```python name=lineage.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Cert:
+    name: str
+    issuer: str
+    san: tuple[str, ...]
+    expires_day: int
+
+
+# the guard only knows the root (truststore)
+TRUSTSTORE = {"Root R4"}
+
+
+def validate(sent: list[Cert], host: str, today: int) -> str:
+    issuer = sent[0].issuer
+    for c in sent[1:]:
+        if c.name == issuer:
+            issuer = c.issuer
+    if issuer not in TRUSTSTORE:
+        return "PKIX: doesn't reach a root"
+    for c in sent:
+        if today > c.expires_day:
+            return f"expired: {c.name}"
+    if host not in sent[0].san:
+        return f"name not in SAN: {host}"
+    return f"ok, chain up to {issuer}"
+
+
+h = "api.shop.example.com"
+leaf = Cert(h, "WE1", (h,), 200)
+inter = Cert("WE1", "Root R4", (), 900)
+both = [leaf, inter]
+print("complete: ", validate(both, h, 100))
+print("leaf only:", validate([leaf], h, 100))
+print("by IP:    ", validate(both, "10.0.3.17", 100))
+print("day 201:  ", validate(both, h, 201))
+```
+
+```output
+complete:  ok, chain up to Root R4
+leaf only: PKIX: doesn't reach a root
+by IP:     name not in SAN: 10.0.3.17
+day 201:   expired: api.shop.example.com
+```
+
+```notes
+18 = "That's what PKIX does: it builds the path, issuer by issuer, up to a root in the truststore."
+26 = "`ssl.create_default_context()` checks the name against `server_hostname`."
+```
+
 ```go name=lineage.go
 package main
 
@@ -352,6 +515,57 @@ day 201:   expired: api.shop.example.com
 ```notes
 18 = "Verify in crypto/x509 does this: it builds the path, issuer by issuer, up to a root in the truststore."
 32 = "In Go, crypto/tls checks the name against ServerName, which the client takes from the address it dials."
+```
+
+```typescript name=lineage.ts
+type Cert = {
+  name: string;
+  issuer: string;
+  san: string[];
+  expiresDay: number;
+};
+
+// the guard only knows the root (truststore)
+const truststore = new Set(["Root R4"]);
+
+function validate(sent: Cert[],
+    host: string, today: number): string {
+  let { issuer } = sent[0];
+  for (const c of sent.slice(1))
+    if (c.name === issuer) issuer = c.issuer;
+  if (!truststore.has(issuer))
+    return "PKIX: doesn't reach a root";
+  for (const c of sent)
+    if (today > c.expiresDay) return `expired: ${c.name}`;
+  if (!sent[0].san.includes(host))
+    return `name not in SAN: ${host}`;
+  return `ok, chain up to ${issuer}`;
+}
+
+const h = "api.shop.example.com";
+const leaf: Cert = {
+  name: h, issuer: "WE1", san: [h], expiresDay: 200,
+};
+const inter: Cert = {
+  name: "WE1", issuer: "Root R4", san: [], expiresDay: 900,
+};
+const all = [leaf, inter];
+console.log("complete: ", validate(all, h, 100));
+console.log("leaf only:", validate([leaf], h, 100));
+console.log("by IP:    ", validate(all, "10.0.3.17", 100));
+console.log("day 201:  ", validate(all, h, 201));
+```
+
+```output
+complete:  ok, chain up to Root R4
+leaf only: PKIX: doesn't reach a root
+by IP:     name not in SAN: 10.0.3.17
+day 201:   expired: api.shop.example.com
+```
+
+```notes
+14 = "This is what PKIX does: it builds the path, issuer by issuer, up to a truststore root."
+20 = "Node's TLS client checks the name by default: there is nothing to turn on."
 ```
 
 ## incidente-parceiro.log
@@ -531,6 +745,7 @@ rows = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "Hardened Java client"
 items = [
   "TLS 1.0 and 1.1 have been in `jdk.tls.disabledAlgorithms` since JDK 16 and the 2021 updates: check that nobody removed them.",

@@ -32,6 +32,11 @@ lang = "java"
 command = "java Estrategia.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "estrategia.py"
+command = "python3 estrategia.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "estrategia.ts"
 command = "node estrategia.ts"
@@ -51,6 +56,11 @@ lang = "java"
 command = "java Impostos.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "impostos.py"
+command = "python3 impostos.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "impostos.ts"
 command = "node impostos.ts"
@@ -68,6 +78,11 @@ name = "Cobranca.java"
 role = "example"
 lang = "java"
 command = "java Cobranca.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "cobranca.py"
+command = "python3 cobranca.py"
 
 [[chapters.files.variants]]
 track = "js-ts"
@@ -95,6 +110,11 @@ lang = "java"
 command = "java Embrulho.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "embrulho.py"
+command = "python3 embrulho.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "embrulho.ts"
 command = "node embrulho.ts"
@@ -118,6 +138,11 @@ name = "Criacao.java"
 role = "example"
 lang = "java"
 command = "java Criacao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "criacao.py"
+command = "python3 criacao.py"
 
 [[chapters.files.variants]]
 track = "js-ts"
@@ -145,6 +170,11 @@ lang = "java"
 command = "java Cadeia.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "cadeia.py"
+command = "python3 cadeia.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "cadeia.ts"
 command = "node cadeia.ts"
@@ -154,6 +184,11 @@ name = "FluxoPedido.java"
 role = "example"
 lang = "java"
 command = "java FluxoPedido.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fluxo_pedido.py"
+command = "python3 fluxo_pedido.py"
 
 [[chapters.files.variants]]
 track = "js-ts"
@@ -181,6 +216,11 @@ lang = "java"
 command = "java Regras.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "regras.py"
+command = "python3 regras.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "regras.ts"
 command = "node regras.ts"
@@ -190,6 +230,11 @@ name = "TelaInicial.java"
 role = "example"
 lang = "java"
 command = "java TelaInicial.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "tela_inicial.py"
+command = "python3 tela_inicial.py"
 
 [[chapters.files.variants]]
 track = "js-ts"

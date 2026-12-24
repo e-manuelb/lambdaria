@@ -136,6 +136,63 @@ diego 13c6f0a4 f59b09b53c… ok
 52 = "O salt não deixa o SHA-256 lento: a tabela morre, o chute por usuário continua bilionário."
 ```
 
+```python name=salt_contra_tabela.py
+from hashlib import sha256
+
+
+def sha(s: str) -> str:
+    return sha256(s.encode("utf-8")).hexdigest()
+
+
+def mostra(usuario: str, extra: str, h: str, tabela: dict):
+    achou = tabela.get(h)
+    resultado = f"QUEBRADA: {achou}" if achou else "ok"
+    print(f"{usuario} {extra}{h[:10]}… {resultado}")
+
+
+# o atacante calcula antes, uma vez só
+comuns = ["123456", "123456789", "senha", "qwerty",
+          "password", "111111", "brasil", "abc123"]
+tabela = {sha(s): s for s in comuns}
+print(f"tabela: {len(tabela)} hashes pré-calculados")
+
+usuarios = {"ana": "123456", "bruno": "brasil",
+         "carla": "123456", "diego": "T3rra-Vermelha!42"}
+
+print("\n-- sem salt --")
+for usuario, senha in usuarios.items():
+    mostra(usuario, "", sha(senha), tabela)
+
+print("\n-- com salt --")
+# fixos p/ repetir; em produção: secrets
+salts = {"ana": "9f2c71e0", "bruno": "4ab8d311",
+         "carla": "e07d5c92", "diego": "13c6f0a4"}
+for usuario, senha in usuarios.items():
+    salt = salts[usuario]
+    mostra(usuario, f"{salt} ", sha(salt + senha), tabela)
+```
+
+```output
+tabela: 8 hashes pré-calculados
+
+-- sem salt --
+ana 8d969eef6e… QUEBRADA: 123456
+bruno b08b0a5c88… QUEBRADA: brasil
+carla 8d969eef6e… QUEBRADA: 123456
+diego 83eaeb0a78… ok
+
+-- com salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 dbf0db7000… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+25 = "Ana e Carla têm o mesmo hash: quem lê a tabela sabe que usam a mesma senha."
+33 = "O salt não deixa o SHA-256 lento: a tabela morre, mas chutar por usuário continua na casa dos bilhões."
+```
+
 ```go name=salt_contra_tabela.go
 package main
 
@@ -213,6 +270,69 @@ diego 13c6f0a4 f59b09b53c… ok
 ```notes
 42 = "Ana e carla saem com o mesmo hash: quem olha a base já sabe que as duas usam a mesma senha."
 53 = "O salt não deixa o SHA-256 lento: a tabela morre, o chute por usuário continua bilionário."
+```
+
+```typescript name=salt-contra-tabela.ts
+import { createHash } from "node:crypto";
+
+const sha = (s: string): string =>
+  createHash("sha256").update(s).digest("hex");
+
+function mostra(u: string, extra: string, h: string,
+    tabela: Map<string, string>): void {
+  const achou = tabela.get(h);
+  const res = achou ? `QUEBRADA: ${achou}` : "ok";
+  console.log(`${u} ${extra}${h.slice(0, 10)}… ${res}`);
+}
+
+// o atacante calcula antes, uma vez só
+const comuns = ["123456", "123456789", "senha", "qwerty",
+  "password", "111111", "brasil", "abc123"];
+const tabela = new Map(comuns.map((s) => [sha(s), s]));
+console.log("tabela:", tabela.size, "hashes pré-calculados");
+
+const usuarios = [
+  { nome: "ana", senha: "123456" },
+  { nome: "bruno", senha: "brasil" },
+  { nome: "carla", senha: "123456" },
+  { nome: "diego", senha: "T3rra-Vermelha!42" },
+];
+
+console.log("\n-- sem salt --");
+for (const u of usuarios)
+  mostra(u.nome, "", sha(u.senha), tabela);
+
+console.log("\n-- com salt --");
+// fixos p/ repetir; em produção: randomBytes
+const salts: Record<string, string> = {
+  ana: "9f2c71e0", bruno: "4ab8d311",
+  carla: "e07d5c92", diego: "13c6f0a4",
+};
+for (const u of usuarios) {
+  const salt = salts[u.nome];
+  mostra(u.nome, `${salt} `, sha(salt + u.senha), tabela);
+}
+```
+
+```output
+tabela: 8 hashes pré-calculados
+
+-- sem salt --
+ana 8d969eef6e… QUEBRADA: 123456
+bruno b08b0a5c88… QUEBRADA: brasil
+carla 8d969eef6e… QUEBRADA: 123456
+diego 83eaeb0a78… ok
+
+-- com salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 dbf0db7000… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+28 = "Ana e carla saem com o mesmo hash: quem olha a base já sabe que as duas usam a mesma senha."
+38 = "O salt não deixa o SHA-256 lento: a tabela morre, o chute por usuário continua bilionário."
 ```
 
 ## incidente-code-review.txt
@@ -322,6 +442,61 @@ confere pix#2026? false
 31 = "Percorre todos os bytes sempre: o tempo não revela onde parou."
 ```
 
+```python name=pbkdf2_na_mao.py
+import hashlib
+import hmac
+import secrets
+from base64 import b64decode, b64encode
+
+ITER = 600_000  # OWASP
+
+
+def derivar(senha: str, salt: bytes, n: int) -> bytes:
+    return hashlib.pbkdf2_hmac(
+        "sha256", senha.encode(), salt, n)
+
+
+def b64(dados: bytes) -> str:
+    return b64encode(dados).decode().rstrip("=")
+
+
+def unb64(texto: str) -> bytes:
+    return b64decode(texto + "=" * (-len(texto) % 4))
+
+
+# algoritmo, iterações, salt e hash juntos
+def gerar(senha: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = derivar(senha, salt, ITER)
+    return f"pbkdf2-sha256${ITER}${b64(salt)}${b64(h)}"
+
+
+def conferir(senha: str, guardado: str) -> bool:
+    _, n, salt, esperado = guardado.split("$")
+    calculado = derivar(senha, unb64(salt), int(n))
+    return hmac.compare_digest(unb64(esperado), calculado)
+
+
+senha = "Pix#2026"
+g1, g2 = gerar(senha), gerar(senha)
+print(g1[:21])
+print("mesma senha, valores iguais?", g1 == g2)
+print("confere a certa?", conferir(senha, g1))
+print("confere pix#2026?", conferir("pix#2026", g1))
+```
+
+```output
+pbkdf2-sha256$600000$
+mesma senha, valores iguais? False
+confere a certa? True
+confere pix#2026? False
+```
+
+```notes
+30 = "Iterações vêm do valor guardado: o `ITER` pode subir."
+32 = "O `compare_digest` não para no primeiro byte diferente."
+```
+
 ```go name=pbkdf2_na_mao.go
 package main
 
@@ -386,6 +561,53 @@ confere pix#2026? false
 ```notes
 22 = "Dá para subir as iterações sem quebrar os hashes antigos."
 33 = "O tempo depende do tamanho, não de onde os bytes diferem."
+```
+
+```typescript name=pbkdf2-na-mao.ts
+import {
+  pbkdf2Sync, randomBytes, timingSafeEqual,
+} from "node:crypto";
+
+const iter = 600_000; // OWASP
+
+const derivar = (s: string, salt: Buffer, n: number): Buffer =>
+  pbkdf2Sync(s, salt, n, 32, "sha256");
+
+// algoritmo, iterações, salt e hash juntos
+function gerar(senha: string): string {
+  const salt = randomBytes(16);
+  const hash = derivar(senha, salt, iter);
+  return ["pbkdf2-sha256", iter, salt.toString("base64"),
+    hash.toString("base64")].join("$");
+}
+
+function conferir(senha: string, g: string): boolean {
+  const [, n, salt, hash] = g.split("$");
+  const esperado = Buffer.from(hash, "base64");
+  const calc = derivar(senha,
+    Buffer.from(salt, "base64"), Number(n));
+  return timingSafeEqual(esperado, calc);
+}
+
+const senha = "Pix#2026";
+const g1 = gerar(senha);
+const g2 = gerar(senha);
+console.log(g1.slice(0, 21));
+console.log("mesma senha, valores iguais?", g1 === g2);
+console.log("confere a certa?", conferir(senha, g1));
+console.log("confere pix#2026?", conferir("pix#2026", g1));
+```
+
+```output
+pbkdf2-sha256$600000$
+mesma senha, valores iguais? false
+confere a certa? true
+confere pix#2026? false
+```
+
+```notes
+14 = "Dá para subir as iterações sem quebrar os hashes antigos."
+23 = "O tempo não revela onde os bytes diferem; tamanhos diferentes lançam erro."
 ```
 
 ## armadilha.java
@@ -499,6 +721,60 @@ depois: 600000$fbf557c1c368…
 32 = "Só aqui a senha existe em claro."
 ```
 
+```python name=cofre.py
+import hashlib
+import hmac
+
+ATUAL = 600_000
+# sal fixo só para a saída repetir; em produção
+# são 16 bytes aleatórios (secrets) por usuário
+SAL = b"sal-da-ana-2026!"
+
+
+def derivar(senha: str, n: int) -> bytes:
+    return hashlib.pbkdf2_hmac(
+        "sha256", senha.encode(), SAL, n)
+
+
+ana = {"iter": 310_000, "hash": derivar("Pix#2026", 310_000)}
+
+
+def entrar(senha: str) -> str:
+    h = derivar(senha, ana["iter"])
+    # tempo constante: não vaza onde parou
+    if not hmac.compare_digest(h, ana["hash"]):
+        return "recusada"
+    if ana["iter"] < ATUAL:
+        # só aqui a senha existe em claro
+        ana["hash"] = derivar(senha, ATUAL)
+        ana["iter"] = ATUAL
+        return f"aceita, rehash para {ATUAL}"
+    return "aceita, hash já atual"
+
+
+def guardado() -> str:
+    return f"{ana['iter']}${ana['hash'][:6].hex()}…"
+
+
+print("antes: ", guardado())
+for tentativa in ["pix#2026", "Pix#2026", "Pix#2026"]:
+    print(tentativa, "→", entrar(tentativa))
+print("depois:", guardado())
+```
+
+```output
+antes:  310000$7119b5cc74f3…
+pix#2026 → recusada
+Pix#2026 → aceita, rehash para 600000
+Pix#2026 → aceita, hash já atual
+depois: 600000$fbf557c1c368…
+```
+
+```notes
+23 = "É o trabalho do upgradeEncoding do Spring, escrito à mão."
+25 = "Só aqui a senha existe em claro."
+```
+
 ```go name=cofre.go
 package main
 
@@ -572,6 +848,57 @@ depois: 600000$fbf557c1c368…
 38 = "Só aqui a senha existe em claro."
 ```
 
+```typescript name=cofre.ts
+import { pbkdf2Sync, timingSafeEqual } from "node:crypto";
+
+const atual = 600_000;
+
+// sal fixo só para a saída repetir; em produção
+// são 16 bytes de randomBytes por usuário
+const sal = Buffer.from("sal-da-ana-2026!");
+
+const derivar = (s: string, n: number): Buffer =>
+  pbkdf2Sync(s, sal, n, 32, "sha256");
+
+let iterGuardada = 310_000;
+let hashGuardado = derivar("Pix#2026", iterGuardada);
+
+function login(senha: string): string {
+  const h = derivar(senha, iterGuardada);
+  // percorre tudo: não vaza onde parou
+  if (!timingSafeEqual(h, hashGuardado))
+    return "recusada";
+  if (iterGuardada < atual) {
+    // só aqui a senha existe em claro
+    hashGuardado = derivar(senha, atual);
+    iterGuardada = atual;
+    return `aceita, rehash para ${atual}`;
+  }
+  return "aceita, hash já atual";
+}
+
+const guardado = (): string =>
+  `${iterGuardada}$${hashGuardado.toString("hex", 0, 6)}…`;
+
+console.log("antes: ", guardado());
+for (const s of ["pix#2026", "Pix#2026", "Pix#2026"])
+  console.log(s, "→", login(s));
+console.log("depois:", guardado());
+```
+
+```output
+antes:  310000$7119b5cc74f3…
+pix#2026 → recusada
+Pix#2026 → aceita, rehash para 600000
+Pix#2026 → aceita, hash já atual
+depois: 600000$fbf557c1c368…
+```
+
+```notes
+20 = "É o papel do upgradeEncoding do Spring, escrito à mão."
+21 = "Só aqui a senha existe em claro."
+```
+
 ## SenhaConfig.java
 
 ```java
@@ -611,6 +938,77 @@ upgradeEncoding: true
 ```notes
 11 = "Explícito: o defaultsForSpringSecurity_v5_8 dá 16 MiB."
 13 = "É por ele que o hash velho segue conferindo."
+```
+
+```python name=senha_config.py
+import hashlib
+import hmac
+import secrets
+
+
+def pbkdf2(senha: str, salt: bytes, custo: int) -> bytes:
+    return hashlib.pbkdf2_hmac(
+        "sha256", senha.encode(), salt, custo)
+
+
+def scrypt(senha: str, salt: bytes, custo: int) -> bytes:
+    return hashlib.scrypt(
+        senha.encode(), salt=salt, n=custo, r=8, p=1,
+        maxmem=2**28, dklen=32)
+
+
+# id: (função, custo em vigor hoje)
+CODIFICADORES = {
+    "pbkdf2-sha256": (pbkdf2, 310_000),
+    "scrypt": (scrypt, 2**17),
+}
+ATUAL = "scrypt"
+
+
+# {id}custo$salt$hash
+def codificar(tipo: str, senha: str) -> str:
+    derivar, custo = CODIFICADORES[tipo]
+    salt = secrets.token_bytes(16)
+    h = derivar(senha, salt, custo)
+    return f"{{{tipo}}}{custo}${salt.hex()}${h.hex()}"
+
+
+def separar(guardado: str) -> tuple[str, int, bytes, bytes]:
+    tipo, resto = guardado.removeprefix("{").split("}", 1)
+    custo, salt, h = resto.split("$")
+    return tipo, int(custo), bytes.fromhex(salt), bytes.fromhex(h)
+
+
+def confere(senha: str, guardado: str) -> bool:
+    tipo, custo, salt, esperado = separar(guardado)
+    derivar, _ = CODIFICADORES[tipo]
+    return hmac.compare_digest(
+        derivar(senha, salt, custo), esperado)
+
+
+def desatualizado(guardado: str) -> bool:
+    tipo, custo, _, _ = separar(guardado)
+    return tipo != ATUAL or custo < CODIFICADORES[tipo][1]
+
+
+novo = codificar(ATUAL, "Pix#2026")
+print(novo[:len("{scrypt}131072$")])
+
+velho = codificar("pbkdf2-sha256", "Pix#2026")
+print("confere {pbkdf2-sha256}:", confere("Pix#2026", velho))
+print("desatualizado:", desatualizado(velho))
+```
+
+```output
+{scrypt}131072$
+confere {pbkdf2-sha256}: True
+desatualizado: True
+```
+
+```notes
+11 = "O `hashlib` não tem Argon2id nem bcrypt (vêm do `PasswordHasher`, do `argon2-cffi`, e do pacote `bcrypt`). Tem o scrypt, que também cobra memória."
+14 = "N=2^17 com r=8 pede 128 MiB; o limite padrão é 32 MiB e, sem este argumento, a chamada falha."
+48 = "Algoritmo antigo ou custo menor: o hash velho ainda confere e é refeito no próximo login."
 ```
 
 ```go name=senha_config.go
@@ -699,8 +1097,71 @@ upgradeEncoding: true
 61 = "Algoritmo antigo ou menos iterações: o hash velho ainda confere e é refeito no próximo login."
 ```
 
+```typescript name=senha-config.ts
+import {
+  argon2Sync, randomBytes, scryptSync, timingSafeEqual,
+} from "node:crypto";
+
+type Kdf = (senha: string, salt: Buffer) => Buffer;
+
+const encoders: Record<string, { kdf: Kdf; params: string }> = {
+  scrypt: {
+    kdf: (s, salt) => scryptSync(s, salt, 32),
+    params: "n=16384,r=8,p=1",
+  },
+  argon2: {
+    kdf: (s, salt) => argon2Sync("argon2id", {
+      message: s, nonce: salt, tagLength: 32,
+      memory: 19456, passes: 2, parallelism: 1,
+    }),
+    params: "$argon2id$v=19$m=19456,t=2,p=1",
+  },
+};
+
+const atual = "argon2";
+
+// {id}parâmetros$salt$hash
+function codificar(id: string, senha: string): string {
+  const { kdf, params } = encoders[id];
+  const salt = randomBytes(16);
+  const hash = kdf(senha, salt);
+  return `{${id}}${params}$${salt.toString("base64")}`
+    + `$${hash.toString("base64")}`;
+}
+
+function confere(senha: string, guardado: string): boolean {
+  const id = guardado.slice(1, guardado.indexOf("}"));
+  const [salt, hash] = guardado.split("$").slice(-2);
+  const calc = encoders[id].kdf(senha,
+    Buffer.from(salt, "base64"));
+  return timingSafeEqual(Buffer.from(hash, "base64"), calc);
+}
+
+const precisaRefazer = (guardado: string): boolean =>
+  !guardado.startsWith(`{${atual}}${encoders[atual].params}$`);
+
+const novo = codificar(atual, "Pix#2026");
+console.log(novo.split("$").slice(0, 4).join("$") + "$");
+
+const velho = codificar("scrypt", "Pix#2026");
+console.log("confere {scrypt}:", confere("Pix#2026", velho));
+console.log("precisa refazer:", precisaRefazer(velho));
+```
+
+```output
+{argon2}$argon2id$v=19$m=19456,t=2,p=1$
+confere {scrypt}: true
+precisa refazer: true
+```
+
+```notes
+12 = "O `node:crypto` do Node 26 traz Argon2id e scrypt, mas não bcrypt."
+40 = "Algoritmo ou parâmetros antigos: o hash velho ainda confere e é refeito no próximo login."
+```
+
 ```panel
 kind = "list"
+track = "java"
 title = "O bean que grava o hash novo"
 caption = "O DaoAuthenticationProvider chama este serviço depois do upgradeEncoding."
 items = [
@@ -751,6 +1212,36 @@ password cannot be more than 72 bytes
 ```notes
 8 = "O limite é em bytes, em UTF (Unicode Transformation Format, Formato de Transformação Unicode) 8: \"ç\" ocupa 2."
 14 = "Antes do CVE (Common Vulnerabilities and Exposures, Vulnerabilidades e Exposições Comuns) 2025-22228, o resto era ignorado em silêncio."
+```
+
+```python name=bcrypt72.py
+LIMITE = 72  # bytes que o bcrypt lê
+
+
+def conferir_tamanho(senha: str) -> None:
+    if len(senha.encode("utf-8")) > LIMITE:
+        raise ValueError(
+            f"senha passa de {LIMITE} bytes: recusada")
+
+
+frase = ("ação, paixão, coração, "
+          "emoção, açúcar, não, são, já, até é só")
+tamanho = len(frase.encode("utf-8"))
+print(f"{len(frase)} caracteres, {tamanho} bytes")
+try:
+    conferir_tamanho(frase)
+except ValueError as e:
+    print(e)
+```
+
+```output
+61 caracteres, 76 bytes
+senha passa de 72 bytes: recusada
+```
+
+```notes
+12 = "O limite é em bytes, em UTF-8 (Unicode Transformation Format): \"ç\" ocupa 2."
+15 = "O pacote `bcrypt` lança `ValueError` sozinho desde o 5.0; antes, ignorava o resto em silêncio."
 ```
 
 ```panel

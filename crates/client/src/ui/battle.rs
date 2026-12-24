@@ -30,6 +30,7 @@ use web_sys::HtmlCanvasElement;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::input::is_typing_target;
 use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Frame, PORTRAIT, Pose, SIZE};
+use crate::sanction::guest_key;
 use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
@@ -38,6 +39,7 @@ use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
 use crate::ui::player_card::CLOSE_ICON;
+use crate::ui::sanction::{guest_text, is_banned_guest};
 
 const SWORD_ICON: &str =
     r#"<path d="M14.5 4.5H19.5V9.5L10 19l-5-5z"/><path d="M4 20l3-3M8.5 12.5l3 3"/>"#;
@@ -441,7 +443,10 @@ pub struct Ctx<'a> {
     pub wide: bool,
     pub info: &'a BattleInfo,
     pub guest: bool,
+    /// The boss's track.
     pub track: Track,
+    /// The player's track (`None` for a guest): picks the masters' titles.
+    pub mine: Option<Track>,
     /// The technique's name and token.
     pub technique: &'a dyn Fn(&TechniqueId) -> TechniqueButton,
     /// The masters a locked boss still needs, as the outline has them.
@@ -1256,10 +1261,8 @@ fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
                 out.push_str("<div class=\"banner info isl-in\">");
                 icon(out, FLAG_ICON);
                 out.push_str("<span><b>");
-                html::text(
-                    out,
-                    &t_args(l, line.key(), &[("island", Arg::Text(island))]),
-                );
+                let key = guest_key(is_banned_guest(), line.key());
+                html::text(out, &t_args(l, key, &[("island", Arg::Text(island))]));
                 out.push_str("</b></span>");
                 // The sign-in the catalog and the guest notice offer.
                 button(
@@ -1267,13 +1270,14 @@ fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
                     "btn primary small",
                     "sign-in",
                     None,
-                    &t(l, "chat-guest-sign-in"),
+                    &guest_text(l, "chat-guest-sign-in"),
                 );
                 out.push_str("</div>");
             }
             None => {}
         }
-        if c.guest {
+        // "Sign in to take it to your account" is not for a banned one.
+        if c.guest && !is_banned_guest() {
             out.push_str("<div class=\"banner info\">");
             icon(out, INFO_ICON);
             html::span(out, "", &t(l, "battle-guest-kept"));
@@ -1325,7 +1329,7 @@ fn lock_list_html(out: &mut String, c: &Ctx, missing: &Missing) {
         out.push_str("<li><span class=\"pf1\"><canvas class=\"npc\" data-npc=\"");
         out.push_str(&i.to_string());
         out.push_str("\" aria-hidden=\"true\"></canvas></span><span class=\"lkt\"><b>");
-        html::text(out, &master.title);
+        html::text(out, master.title_for(c.mine));
         out.push_str("</b><i>");
         html::text(
             out,
@@ -1365,7 +1369,7 @@ fn stopped_html(out: &mut String, c: &Ctx, stop: Stop) {
     };
     out.push_str("<div class=\"endc lose\" role=\"status\"><div class=\"banner err\">");
     icon(out, WARN_ICON);
-    html::span(out, "", &t(c.l, key));
+    html::span(out, "", &guest_text(c.l, key));
     out.push_str("</div>");
     if c.wide {
         out.push_str("<div class=\"end-acts\">");
@@ -1733,25 +1737,6 @@ fn empty_canvas() -> HtmlCanvasElement {
         .expect("a document can always make a canvas")
 }
 
-/// A boss's head crop at 1× (the catalog's boss rows).
-#[component]
-pub fn BossPortrait(boss: BossId, look: BossLook, art: BossArtSlot) -> impl IntoView {
-    let node = NodeRef::<leptos::html::Canvas>::new();
-    let side = PORTRAIT as u32;
-    Effect::new(move |_| {
-        if let Some(canvas) = node.get() {
-            art.with_value(|art| {
-                let key = ArtKey::new(&boss, Frame::still(Pose::Idle, 0), false, true);
-                art.paint(&canvas, &look, key, 1);
-            });
-        }
-    });
-    view! {
-        <canvas class="boss-pt" node_ref=node aria-hidden="true"
-            style=format!("width:{side}px;height:{side}px")></canvas>
-    }
-}
-
 /// What the screen asks of the game around it.
 #[derive(Clone, Copy)]
 pub struct BattleActions {
@@ -1838,6 +1823,8 @@ pub fn Battle(
     play: RwSignal<Option<BattlePlay>>,
     send: Callback<ClientMsg, bool>,
     guest: bool,
+    /// The player's track (`None` for a guest).
+    mine: Option<Track>,
     night: bool,
     actions: BattleActions,
 ) -> impl IntoView {
@@ -2002,6 +1989,7 @@ pub fn Battle(
                         info,
                         guest,
                         track,
+                        mine,
                         technique: &technique,
                         missing,
                         opened: p.opened(),
@@ -2444,6 +2432,8 @@ fn stage_figure(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     /// A card without a ticket or a counter.
@@ -2595,6 +2585,7 @@ mod tests {
             info: &info,
             guest: false,
             track: Track::Java,
+            mine: None,
             technique: &|id| TechniqueButton {
                 name: id.to_string(),
                 token: String::new(),
@@ -2643,6 +2634,7 @@ mod tests {
                 info: &info,
                 guest: false,
                 track: Track::Java,
+                mine: None,
                 technique: &|id| TechniqueButton {
                     name: id.to_string(),
                     token: String::new(),
@@ -2799,6 +2791,51 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_boss_names_its_masters_in_the_players_track() {
+        let master = MasterOutline {
+            id: MasterId::new("money").unwrap(),
+            title: "Money in Java".to_string(),
+            // Book ch. 8 (collections): `from` builds the map of one entry.
+            track_titles: BTreeMap::from([(Track::Rust, "Money in Rust".to_string())]),
+            npc: "Leo".to_string(),
+            npc_look: None,
+            required_chapters: 1,
+            has_extra: false,
+            techniques: Vec::new(),
+        };
+        let info = BattleInfo {
+            boss: BossId::new("lag-wraith").unwrap(),
+            name: "Lag Wraith".to_string(),
+            island: IslandRef::try_from("core/networking".to_string()).unwrap(),
+            island_name: "Networking".to_string(),
+            island_n: 1,
+        };
+        for (mine, title) in [
+            (Some(Track::Rust), "<b>Money in Rust</b>"),
+            (Some(Track::Java), "<b>Money in Java</b>"),
+            (None, "<b>Money in Java</b>"),
+        ] {
+            let c = Ctx {
+                l: Lang::En,
+                wide: true,
+                info: &info,
+                guest: mine.is_none(),
+                track: Track::Core,
+                mine,
+                technique: &|id| TechniqueButton {
+                    name: id.to_string(),
+                    token: String::new(),
+                },
+                missing: vec![&master],
+                opened: None,
+            };
+            let mut out = String::new();
+            lock_list_html(&mut out, &c, &Missing::Masters(vec![master.id.clone()]));
+            assert!(out.contains(title), "{mine:?}: {out}");
+        }
+    }
+
+    #[test]
     fn the_phone_rules_screen_shows_the_coffee_off() {
         let boss = BossId::new("lag-wraith").unwrap();
         let (mut play, _) = BattlePlay::start(boss.clone());
@@ -2827,6 +2864,7 @@ mod tests {
             info: &info,
             guest: false,
             track: Track::Core,
+            mine: None,
             technique: &|id| TechniqueButton {
                 name: id.to_string(),
                 token: String::new(),

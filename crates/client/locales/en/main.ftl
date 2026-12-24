@@ -293,22 +293,19 @@ dev-login = Sign in with test login
 # catalog of tracks, islands, masters and bosses, and the master dialogue.
 # Boss, island, master, NPC and chapter names come from the content.
 hud-lessons = Lessons
-catalog-title = Lessons
+catalog-title = { $track } track
 catalog-tracks = Tracks
 catalog-your-track = Your track
 catalog-guest-note = As a guest, you play the first island of each track. Your progress stays in this browser and moves to your account when you sign in.
-island-number = Island { $n }
 island-open = Open
 island-locked = Locked
-island-cleared = Cleared
+island-cleared = done
 island-locked-by-boss = Beat the boss { $boss } to open.
 island-locked-by-bosses = Beat the { $count } bosses of { $island } to open.
 island-guest-sign-in = Sign in to play this island.
-catalog-masters = Masters
-catalog-bosses = Bosses
 master-with = with { $npc }
 master-progress = { $done } of { $total } chapters
-master-done = Done
+master-done = beaten
 master-review-due = Review due
 master-extra-available = Extra available
 master-extra-done = Extra done
@@ -322,6 +319,25 @@ boss-missing-masters =
        *[other] { $count } masters to go
     }
 boss-missing-boss = Beat the boss { $boss } first
+# The catalog as islands and cards (M4.6 Task 11). `catalog-title` is not used
+# for the core, which has a name of its own.
+catalog-tab-core = Core
+catalog-count = { $a } of { $b } islands
+catalog-now =
+    { $n ->
+        [one] Current island: { $name }. Beat the master left to face the boss.
+       *[other] Current island: { $name }. Beat the { $n } masters left to face the boss.
+    }
+catalog-now-boss = Current island: { $name }. You can face the boss now.
+catalog-now-island = Current island: { $name }.
+catalog-now-done = You finished every island of this track.
+catalog-islands = Islands
+catalog-change-island = Change island
+catalog-empty = There are no lessons here yet.
+catalog-boss = Boss: { $name }
+island-current = current
+master-continue = Continue lesson
+master-open = Open lesson
 dialogue-next = Next
 dialogue-chapters =
     { $count ->
@@ -763,3 +779,59 @@ mod-cat-other = Something else
 mod-child-emergency = If someone is in danger right now, call your local emergency number.
 mod-note-player = Moderators see the latest messages of the room.
 mod-report-needs-category = Pick the problem to send.
+
+# Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
+# player sees, and the mute of a report that failed (board row 997).
+toast-reported-not-muted = Report sent, but { $name } could not be muted.
+# The new account's wait is over by this clock, and the server opens the chat.
+chat-new-account-soon = You can write here in a moment.
+# When a mute or a ban ends, by the player's own clock: "Dec 29 at 14:30", with
+# the year when it is not the current one (`$year` is `this` then). `$month` is
+# a number.
+sanction-end = { sanction-date } { at-time }
+sanction-date = { $month ->
+    [1] Jan
+    [2] Feb
+    [3] Mar
+    [4] Apr
+    [5] May
+    [6] Jun
+    [7] Jul
+    [8] Aug
+    [9] Sep
+    [10] Oct
+    [11] Nov
+   *[12] Dec
+} { $year ->
+    [this] { $day }
+   *[other] { $day }, { $year }
+}
+sanction-muted = Your chat is paused until { sanction-end }.
+# The mute is over by this clock, and the server opens the chat.
+sanction-muted-ending = Your chat is back in a moment.
+sanction-why = See why
+sanction-mute-title = Chat paused
+sanction-ban-title = Your account is banned
+sanction-ban-lead = For now you can’t play with this account.
+sanction-rule = Reason
+sanction-message = Message from moderation
+sanction-ends = Ends
+sanction-local-time = In your device’s time.
+sanction-person = A person made this decision.
+sanction-terms = Read the terms
+sanction-guest = Play as a guest
+sanction-back-to-ban = See my ban
+# What a banned account may do with its projects, on every track at once.
+sanction-hide-projects = Hide project links
+sanction-unlink-projects = Unlink my projects
+sanction-unlink-title = Unlink your projects?
+sanction-unlink-body = This removes the links and the stage results from Lambdaria. The repositories on GitHub are not changed.
+sanction-unlink-loss = Your insignias and project XP from all tracks go away.
+sanction-projects-hidden = Your project links are hidden.
+sanction-projects-unlinked = Your projects were unlinked.
+sanction-projects-none = You have no linked project.
+sanction-projects-failed = That did not work. Try again.
+# The ban is known, but not yet why (`GET /me` failed).
+sanction-no-reason = Could not load the reason. Trying again…
+# After "Play as guest", while the server has not said who this browser is.
+entry-no-answer = The server did not answer. Trying again…

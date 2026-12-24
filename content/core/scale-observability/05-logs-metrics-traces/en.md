@@ -44,6 +44,7 @@ desc = "A metric tag has only a few values (method, status, route); the order id
 
 ```panel
 kind = "table"
+track = "java"
 title = "The signals in Spring Boot 3"
 header = ["Signal", "Answers", "Cost", "Tool"]
 rows = [
@@ -152,7 +153,7 @@ orders without header:
 
 ```notes
 6 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
-19 = "The role of the MDC. An executor thread is born without it: see the JVM logs master."
+19 = "The role of the MDC (Mapped Diagnostic Context). An executor thread is born without it: see the JVM logs master."
 38 = "The classic bug: orders calls without the header, e.g. with a client created with new."
 ```
 
@@ -217,6 +218,87 @@ orders without header:
 12 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
 24 = "The job of the ThreadLocal, in Python: a value per thread and per asyncio task."
 35 = "The classic bug: orders calls without the header."
+```
+
+```go name=traceparent.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"strings"
+)
+
+type Span struct{ TraceID, SpanID string }
+
+func (s Span) Header() string {
+	return "00-" + s.TraceID + "-" + s.SpanID + "-01"
+}
+
+func read(h http.Header) (Span, bool) {
+	p := strings.Split(h.Get("traceparent"), "-")
+	if len(p) != 4 {
+		return Span{}, false
+	}
+	return Span{p[1], p[2]}, true
+}
+
+type spanKey struct{}
+
+var (
+	chain = []string{"gateway", "orders", "payments"}
+	rnd   = rand.New(rand.NewPCG(7, 7))
+)
+
+func hop(i int, h http.Header, propagate bool) {
+	parent, ok := read(h)
+	id := parent.TraceID
+	if !ok {
+		id = fmt.Sprintf("%016x%016x", rnd.Uint64(), rnd.Uint64())
+	}
+	span := Span{id, fmt.Sprintf("%016x", rnd.Uint64())}
+	ctx := context.WithValue(context.Background(), spanKey{}, span)
+	fmt.Printf("[%s] trace=%s received\n", chain[i], id[:8])
+	if i == len(chain)-1 {
+		return
+	}
+	out := http.Header{}
+	if propagate || chain[i] != "orders" {
+		inject(ctx, out)
+	}
+	hop(i+1, out, propagate)
+}
+
+func inject(ctx context.Context, h http.Header) {
+	span := ctx.Value(spanKey{}).(Span)
+	h.Set("traceparent", span.Header())
+}
+
+func main() {
+	fmt.Println("with header:")
+	hop(0, http.Header{}, true)
+	fmt.Println("orders without header:")
+	hop(0, http.Header{}, false)
+}
+```
+
+```output
+with header:
+[gateway] trace=f5c5ce19 received
+[orders] trace=f5c5ce19 received
+[payments] trace=f5c5ce19 received
+orders without header:
+[gateway] trace=4d444a0d received
+[orders] trace=4d444a0d received
+[payments] trace=90460516 received
+```
+
+```notes
+14 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
+39 = "Go has no storage per goroutine: what belongs to the request travels in a `context.Context`, passed as a parameter; an `*http.Request` carries one (`Context`, `WithContext`)."
+45 = "The classic bug: orders calls without the header."
 ```
 
 ## armadilha.java
@@ -326,6 +408,53 @@ p99   1500 ms
 13 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
 ```
 
+```go name=latency_meter.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func percentile(sorted []int, p int) int {
+	rank := (p*len(sorted) + 99) / 100 // rounds up
+	return sorted[rank-1]
+}
+
+func main() {
+	// 100 readings: 97 fast, 3 slow
+	ms := make([]int, 100)
+	total := 0
+	for i := range ms {
+		ms[i] = 1500
+		if i < 97 {
+			ms[i] = 180 + i%10
+		}
+		total += ms[i]
+	}
+	sorted := slices.Clone(ms)
+	slices.Sort(sorted)
+
+	average := float64(total) / float64(len(ms))
+	fmt.Printf("average %.0f ms\n", average)
+	for _, p := range []int{50, 95, 99} {
+		fmt.Printf("p%d   %d ms\n", p, percentile(sorted, p))
+	}
+}
+```
+
+```output
+average 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+9 = "It is the exact percentile because we have every reading. From a Prometheus histogram, it is only an estimate."
+27 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
+```
+
 ## incidente-prometheus.log
 
 {{quiz:c3-incident-1}}
@@ -342,7 +471,7 @@ p99   1500 ms
 # Observation: a timer and a span at once
 - In Spring Boot 3, an **Observation** becomes a timer and a span. `lowCardinality` becomes a tag on the metric and on the span. `highCardinality` goes only to the span.
 - Micrometer Tracing bridges to **OpenTelemetry**, which exports over OTLP to a **Collector**. Switching to Jaeger, Tempo or Datadog doesn't touch the code.
-- traceId and spanId enter the MDC by themselves. With `logging.structured.format.console=ecs` (Boot 3.4+), the log comes out as JSON (JavaScript Object Notation) in the ECS (Elastic Common Schema) format, and the trace id becomes a field.
+- traceId and spanId enter the MDC (Mapped Diagnostic Context) by themselves. With `logging.structured.format.console=ecs` (Boot 3.4+), the log comes out as JSON (JavaScript Object Notation) in the ECS (Elastic Common Schema) format, and the trace id becomes a field.
 - Boot keeps **10%** of traces, decided at the start, without knowing whether it will error.
 ```
 
@@ -473,6 +602,122 @@ spans: 4, last: {'method': 'pix', 'order.id': 'A4'}
 ## incident-no-span.log
 
 {{quiz:c4-incident-2}}
+
+# Instrumenting a Go service without losing the trace {track=go}
+
+- What has few values goes on the metric and on the span; what has many, only on the span.
+- In Go, the trace travels in the `context.Context`: whoever doesn't pass it on starts another trace.
+- To keep every error, I send 100% to the Collector and do tail sampling.
+
+## idea.md
+
+```md
+# The context carries the trace
+- **OpenTelemetry** is the common layer: the service records, the **Collector** receives over OTLP (OpenTelemetry Protocol) and forwards to Jaeger, Tempo or Datadog.
+- At startup, once: a `TracerProvider` that exports in batches, a `MeterProvider`, the propagator (`otel.SetTextMapPropagator`) and, on the way out, `Shutdown`.
+- `tracer.Start(ctx, name)` returns a new `ctx`, holding the span: that is the one to pass down to the next calls. A span is only exported after `End`.
+- `slog` knows nothing about traces: a handler takes the id from the `ctx`, and only gets it in the methods that ask for a `ctx`.
+- **Head sampling** decides before the outcome is known; the Go SDK keeps everything by default. **Tail sampling** in the Collector decides after seeing the whole trace.
+```
+
+```notes
+3 = "Packages: go.opentelemetry.io/otel, the SDK in otel/sdk and an OTLP exporter."
+```
+
+```panel
+kind = "table"
+title = "Ready pieces of the ecosystem"
+header = ["Piece", "What it does"]
+rows = [
+  ["`otelhttp.NewHandler`", "one span per request received"],
+  ["`otelhttp.NewTransport`", "one span per HTTP call made"],
+  ["`sdktrace.TraceIDRatioBased`", "keeps a fraction, decided at the start"],
+  ["`otelslog.NewHandler`", "sends `slog` logs through OpenTelemetry"],
+]
+```
+
+## observation.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+)
+
+type traceKey struct{}
+
+type traceHandler struct{ slog.Handler }
+
+func (h traceHandler) Handle(ctx context.Context, r slog.Record) error {
+	if id, ok := ctx.Value(traceKey{}).(string); ok {
+		r.AddAttrs(slog.String("trace_id", id))
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func dropTime(_ []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
+}
+
+var (
+	series = map[string]int{}
+	spans  []string
+	logger *slog.Logger
+)
+
+func issueLabel(ctx context.Context, carrier, parcel string) {
+	logger.InfoContext(ctx, "label issued", "parcel", parcel)
+	series["label.issue carrier="+carrier]++
+	spans = append(spans, "carrier="+carrier+" parcel.id="+parcel)
+}
+
+func main() {
+	options := &slog.HandlerOptions{ReplaceAttr: dropTime}
+	base := slog.NewTextHandler(os.Stdout, options)
+	logger = slog.New(traceHandler{base})
+
+	for i, carrier := range []string{"road", "air", "road"} {
+		id := fmt.Sprintf("t-%d", i+1)
+		ctx := context.WithValue(context.Background(), traceKey{}, id)
+		issueLabel(ctx, carrier, fmt.Sprintf("P%d", 10+i))
+	}
+
+	fmt.Println("metric series:", len(series))
+	fmt.Println("spans:", len(spans))
+	fmt.Println("last span:", spans[len(spans)-1])
+}
+```
+
+```output
+level=INFO msg="label issued" parcel=P10 trace_id=t-1
+level=INFO msg="label issued" parcel=P11 trace_id=t-2
+level=INFO msg="label issued" parcel=P12 trace_id=t-3
+metric series: 2
+spans: 3
+last span: carrier=road parcel.id=P12
+```
+
+```notes
+14 = "The handler gets the logger's `ctx` and adds the trace id to the record."
+35 = "`InfoContext` hands the `ctx` to the handler."
+36 = "Only the few-valued label (carrier) makes up the metric series."
+37 = "The span takes everything, the parcel id included."
+```
+
+## trap.go
+
+{{quiz:c4-trap-3}}
+
+## incident-split-trace.log
+
+{{quiz:c4-incident-3}}
 
 # Going deeper: what the interviewer digs into
 

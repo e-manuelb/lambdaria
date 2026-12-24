@@ -128,6 +128,52 @@ hmac: usr_aa94d3de92 (same token)
 41 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
 ```
 
+```python name=pseudonym.py
+import hmac
+from hashlib import sha256
+
+
+def digest(email: str) -> str:
+    return sha256(email.encode()).hexdigest()[:10]
+
+
+# same email, same token; without the secret,
+# you can't get back to the email. Still personal.
+def pseudonym(email: str, secret: str) -> str:
+    mac = hmac.new(secret.encode(),
+                   email.lower().encode(), sha256)
+    return "usr_" + mac.hexdigest()[:10]
+
+
+known = ["bia@example.com", "ana@example.com",
+         "caio@example.com"]
+vault = "secret-in-vault"
+
+h = digest("ana@example.com")
+for e in known:
+    if digest(e) == h:
+        print("sha256: re-identified", e)
+
+t = pseudonym("ana@example.com", vault)
+found = next((e for e in known
+              if pseudonym(e, "guess") == t), "none")
+print("hmac without secret:", found)
+same = t == pseudonym("ANA@example.com", vault)
+print("hmac:", t + (" (same token)" if same else ""))
+```
+
+```output
+sha256: re-identified ana@example.com
+hmac without secret: none
+hmac: usr_aa94d3de92 (same token)
+```
+
+```notes
+6 = "Without a secret, anyone with a list of emails recomputes each hash and finds the person."
+12 = "HMAC reduces the risk, it doesn't take you out of the GDPR: the data controller has the secret and links the token to the data subject."
+30 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
+```
+
 ```go name=pseudonym.go
 package main
 
@@ -190,6 +236,48 @@ hmac: usr_aa94d3de92 (same token)
 12 = "Without a secret, anyone with a list of emails recomputes each hash and finds the person."
 19 = "HMAC reduces the risk, it doesn't take you out of the GDPR: the data controller has the secret and links the token to the data subject."
 45 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
+```
+
+```typescript name=pseudonym.ts
+import { createHash, createHmac } from "node:crypto";
+
+const sha = (email: string): string =>
+  createHash("sha256").update(email).digest("hex").slice(0, 10);
+
+// same email, same token; without the secret,
+// you can't get back to the email. Still personal.
+const pseudonym = (email: string, s: string): string =>
+  "usr_" + createHmac("sha256", s)
+    .update(email.toLowerCase())
+    .digest("hex").slice(0, 10);
+
+const known = ["bia@example.com",
+  "ana@example.com", "caio@example.com"];
+const vault = "secret-in-vault";
+
+const h = sha("ana@example.com");
+for (const e of known)
+  if (sha(e) === h) console.log("sha256: re-identified", e);
+
+const t = pseudonym("ana@example.com", vault);
+const found = known.find(
+  (e) => pseudonym(e, "guess") === t) ?? "none";
+console.log("hmac without secret:", found);
+const same = pseudonym("ANA@example.com", vault) === t
+  ? " (same token)" : "";
+console.log("hmac: " + t + same);
+```
+
+```output
+sha256: re-identified ana@example.com
+hmac without secret: none
+hmac: usr_aa94d3de92 (same token)
+```
+
+```notes
+17 = "Without a secret, anyone with a list of emails recomputes each hash and finds the person."
+21 = "HMAC lowers the risk but doesn't take it out of GDPR: the controller has the secret and links the token to the subject."
+22 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
 ```
 
 ## armadilha.java
@@ -297,6 +385,67 @@ order 2 stays: R$ 55, anon-42@invalid
 38 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
 ```
 
+```python name=retention.py
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+
+
+@dataclass(frozen=True)
+class Order:
+    id: int
+    customer_id: int
+    amount: int
+    address: str | None
+    phone: str | None
+    delivery: date
+
+
+@dataclass(frozen=True)
+class Customer:
+    id: int
+    email: str
+    last_access: date
+
+
+today = date(2026, 11, 12)
+orders = [
+    Order(1, 41, 80, "A Street, 10", "1199-0001",
+          date(2026, 11, 1)),
+    Order(2, 42, 55, "B Street, 20", "1199-0002",
+          date(2024, 3, 9)),
+]
+customers = [
+    Customer(41, "ana@example.com", date(2026, 10, 1)),
+    Customer(42, "bia@example.com", date(2024, 3, 9)),
+]
+
+addresses = accounts = 0
+for i, o in enumerate(orders):
+    if o.address and o.delivery < today - timedelta(days=90):
+        orders[i] = replace(o, address=None, phone=None)
+        addresses += 1
+# a Feb 29 "today" would need its own rule here
+limit = today.replace(year=today.year - 2)
+for i, c in enumerate(customers):
+    if c.last_access < limit:
+        customers[i] = replace(c, email=f"anon-{c.id}@invalid")
+        accounts += 1
+
+print(f"retention: {addresses} address, {accounts} account")
+print(f"order 2 stays: R$ {orders[1].amount}, "
+      f"{customers[1].email}")
+```
+
+```output
+retention: 1 address, 1 account
+order 2 stays: R$ 55, anon-42@invalid
+```
+
+```notes
+36 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
+43 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
+```
+
 ```go name=retention.go
 package main
 
@@ -363,6 +512,63 @@ order 2 stays: R$ 55, anon-42@invalid
 ```notes
 39 = "The retention policy sets the deadline: 90 days."
 47 = "After 2 idle years: anon-42@invalid. The order stays."
+```
+
+```typescript name=retention.ts
+type Order = {
+  id: number; customerId: number; amount: number;
+  address: string | null; phone: string | null;
+  delivery: Date;
+};
+type Customer = { id: number; email: string; lastAccess: Date };
+
+const today = new Date("2026-11-12");
+const orders: Order[] = [
+  { id: 1, customerId: 41, amount: 80, address: "A Street, 10",
+    phone: "1199-0001", delivery: new Date("2026-11-01") },
+  { id: 2, customerId: 42, amount: 55, address: "B Street, 20",
+    phone: "1199-0002", delivery: new Date("2024-03-09") },
+];
+const customers: Customer[] = [
+  { id: 41, email: "ana@example.com",
+    lastAccess: new Date("2026-10-01") },
+  { id: 42, email: "bia@example.com",
+    lastAccess: new Date("2024-03-09") },
+];
+
+const ninetyDays = new Date(today);
+ninetyDays.setUTCDate(ninetyDays.getUTCDate() - 90);
+const twoYears = new Date(today);
+twoYears.setUTCFullYear(twoYears.getUTCFullYear() - 2);
+
+let addresses = 0;
+let accounts = 0;
+for (const p of orders) {
+  if (p.address !== null && p.delivery < ninetyDays) {
+    p.address = null;
+    p.phone = null;
+    addresses++;
+  }
+}
+for (const c of customers) {
+  if (c.lastAccess < twoYears) {
+    c.email = `anon-${c.id}@invalid`;
+    accounts++;
+  }
+}
+console.log(`retention: ${addresses} address, ${accounts} account`);
+console.log(`order 2 stays: R$ ${orders[1].amount}, `
+  + customers[1].email);
+```
+
+```output
+retention: 1 address, 1 account
+order 2 stays: R$ 55, anon-42@invalid
+```
+
+```notes
+23 = "The deadline comes from the retention policy: 90 days."
+38 = "Inactive for 2 years becomes anon-42@invalid; the order stays."
 ```
 
 ```panel
@@ -518,6 +724,64 @@ bytes in backup: 41
 61 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
 ```
 
+```python name=key_erasure.py
+import hmac
+import secrets
+from hashlib import sha256, shake_256
+
+# one key per data subject; in production, in the KMS,
+# away from the database and the backups
+keys: dict[str, bytes] = {}
+
+
+# toy cipher, since the standard library has no AES
+def xor(key: bytes, nonce: bytes, data: bytes) -> bytes:
+    stream = shake_256(key + nonce).digest(len(data))
+    return bytes(a ^ b for a, b in zip(data, stream))
+
+
+def encrypt(who: str, text: str) -> tuple[bytes, bytes]:
+    key = keys.setdefault(who, secrets.token_bytes(32))
+    nonce = secrets.token_bytes(12)  # fresh each time
+    body = xor(key, nonce, text.encode())
+    tag = hmac.digest(key, nonce + body, sha256)[:16]
+    return nonce, body + tag
+
+
+def decrypt(who: str, box: tuple[bytes, bytes]) -> str:
+    key = keys.get(who)
+    if key is None:
+        return "(unreadable: no key)"
+    nonce, data = box
+    body, tag = data[:-16], data[-16:]
+    expected = hmac.digest(key, nonce + body, sha256)[:16]
+    if not hmac.compare_digest(tag, expected):
+        raise ValueError("data was changed")
+    return xor(key, nonce, body).decode()
+
+
+db = encrypt("customer-42", "Ana Souza, 123.456.789-09")
+backup = tuple(db)
+print("before, backup:", decrypt("customer-42", backup))
+del keys["customer-42"]
+print("after, database:", decrypt("customer-42", db))
+print("after, backup:", decrypt("customer-42", backup))
+print("bytes in backup:", len(backup[1]))
+```
+
+```output
+before, backup: Ana Souza, 123.456.789-09
+after, database: (unreadable: no key)
+after, backup: (unreadable: no key)
+bytes in backup: 41
+```
+
+```notes
+7 = "The key stays in the KMS, apart from database and backups."
+11 = "A toy cipher because the standard library has no AES. In real code, use `AESGCM` from the `cryptography` package and never invent a cipher."
+39 = "Only the key goes: the copies become noise."
+```
+
 ```go name=key_erasure.go
 package main
 
@@ -593,6 +857,62 @@ bytes in backup: 41
 13 = "The data subject's key stays in the KMS, apart from the database and backups."
 37 = "Fresh IV for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
 57 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
+```
+
+```typescript name=key-erasure.ts
+import {
+  createCipheriv, createDecipheriv, randomBytes,
+} from "node:crypto";
+
+// one key per data subject; in production, in the KMS,
+// away from the database and the backups
+const keys = new Map<string, Buffer>();
+
+type Encrypted = { iv: Buffer; data: Buffer };
+
+function encrypt(id: string, text: string): Encrypted {
+  let k = keys.get(id);
+  if (!k) keys.set(id, k = randomBytes(32));
+  const iv = randomBytes(12); // fresh IV for each encryption
+  const c = createCipheriv("aes-256-gcm", k, iv);
+  // the 16-byte tag goes at the end of the data
+  const data = Buffer.concat(
+    [c.update(text), c.final(), c.getAuthTag()]);
+  return { iv, data };
+}
+
+function decrypt(id: string, x: Encrypted): string {
+  const k = keys.get(id);
+  if (!k) return "(unreadable: no key)";
+  const d = createDecipheriv("aes-256-gcm", k, x.iv,
+    { authTagLength: 16 });
+  d.setAuthTag(x.data.subarray(-16));
+  return d.update(x.data.subarray(0, -16), undefined, "utf8")
+    + d.final("utf8");
+}
+
+const db = encrypt("customer-42", "Ana Souza, 123.456.789-09");
+const backup = {
+  iv: Buffer.from(db.iv), data: Buffer.from(db.data),
+};
+console.log("before, backup:", decrypt("customer-42", backup));
+keys.delete("customer-42");
+console.log("after, database:", decrypt("customer-42", db));
+console.log("after, backup:", decrypt("customer-42", backup));
+console.log("bytes in backup:", backup.data.length);
+```
+
+```output
+before, backup: Ana Souza, 123.456.789-09
+after, database: (unreadable: no key)
+after, backup: (unreadable: no key)
+bytes in backup: 41
+```
+
+```notes
+7 = "The data subject's key stays in the KMS, apart from the database and the backups."
+14 = "A fresh IV for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
+37 = "It removes the key and leaves the backup alone. The copies become meaningless bytes."
 ```
 
 # It leaked: the clock and the border
@@ -682,6 +1002,51 @@ exposed data subjects: 3 [cust-12, cust-7, cust-9]
 35 = "This count decides whether the risk is high and whether the data subjects are notified too."
 ```
 
+```python name=deadline.py
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+SATURDAY = 5
+
+
+def business_days(t: datetime, n: int) -> datetime:
+    while n > 0:
+        t += timedelta(days=1)
+        if t.weekday() < SATURDAY:
+            n -= 1
+    return t
+
+
+zone = ZoneInfo("Europe/Lisbon")
+awareness = datetime(2026, 11, 13, 22, 0, tzinfo=zone)
+# 72 real hours: add in UTC, then show in local time
+due = awareness.astimezone(UTC) + timedelta(hours=72)
+local = due.astimezone(zone)
+print("GDPR 72 h:", f"{local:%Y-%m-%dT%H:%M}")
+anpd = business_days(awareness, 3)
+print("ANPD 3 business days:", f"{anpd:%Y-%m-%dT%H:%M}")
+
+# external IP and data subject of each GET in the bucket
+log = ["203.0.113.9 cust-7", "10.0.0.5 cust-7",
+       "203.0.113.9 cust-9", "198.51.100.2 cust-7",
+       "198.51.100.2 cust-12"]
+subjects = sorted({who for ip, who in map(str.split, log)
+                   if not ip.startswith("10.")})
+print("exposed data subjects:", len(subjects),
+      f"[{', '.join(subjects)}]")
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 business days: 2026-11-18T22:00
+exposed data subjects: 3 [cust-12, cust-7, cust-9]
+```
+
+```notes
+18 = "Adding in local time is off by 1 h across daylight saving; UTC isn't."
+29 = "This count decides whether the risk is high and whether the data subjects are notified too."
+```
+
 ```go name=deadline.go
 package main
 
@@ -744,6 +1109,51 @@ exposed data subjects: 3 [cust-12, cust-7, cust-9]
 9 = "Embeds the time zones, so LoadLocation always works."
 30 = "Late? Notify with the reasons."
 47 = "The count sets the risk and who is told."
+```
+
+```typescript name=deadline.ts
+function businessDays(t: Temporal.ZonedDateTime,
+    n: number): Temporal.ZonedDateTime {
+  while (n > 0) {
+    t = t.add({ days: 1 });
+    if (t.dayOfWeek < 6) n--; // 6 is Saturday, 7 is Sunday
+  }
+  return t;
+}
+
+const format = (t: Temporal.ZonedDateTime): string =>
+  t.toPlainDateTime().toString({ smallestUnit: "minute" });
+
+const awareness = Temporal.ZonedDateTime.from(
+  "2026-11-13T22:00[Europe/Lisbon]");
+console.log("GDPR 72 h:", format(awareness.add({ hours: 72 })));
+console.log("ANPD 3 business days:",
+  format(businessDays(awareness, 3)));
+
+// external IP and data subject of each GET in the bucket
+const log = ["203.0.113.9 cust-7",
+  "10.0.0.5 cust-7", "203.0.113.9 cust-9",
+  "198.51.100.2 cust-7", "198.51.100.2 cust-12"];
+const subjects = new Set<string>();
+for (const l of log) {
+  const [ip, subject] = l.split(" ");
+  if (!ip.startsWith("10.")) subjects.add(subject);
+}
+const list = [...subjects].sort();
+console.log(`exposed data subjects: ${list.length}`
+  + ` [${list.join(", ")}]`);
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 business days: 2026-11-18T22:00
+exposed data subjects: 3 [cust-12, cust-7, cust-9]
+```
+
+```notes
+14 = "`Temporal` ships in Node 26, no library needed; the time zone goes inside the text."
+15 = "Late? Notify with the reasons."
+28 = "The count decides the risk and the notice to data subjects."
 ```
 
 # Going deeper: what the interviewer digs into

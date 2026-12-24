@@ -113,6 +113,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "hash_polinomial.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc hash_polinomial.kt -include-runtime -d hash_polinomial.jar && java -jar hash_polinomial.jar"
+
+[[chapters.variants.files]]
+name = "incidente-dedup.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-6"
+
 [[chapters]]
 index = 2
 
@@ -146,6 +166,11 @@ command = "go run rabin_karp.go"
 track = "js-ts"
 name = "rabin_karp.ts"
 command = "node rabin_karp.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rabin_karp.kt"
+command = "kotlinc rabin_karp.kt -include-runtime -d rabin_karp.jar && java -jar rabin_karp.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -187,6 +212,11 @@ track = "js-ts"
 name = "blocos.ts"
 command = "node blocos.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "blocos.kt"
+command = "kotlinc blocos.kt -include-runtime -d blocos.jar && java -jar blocos.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -227,6 +257,11 @@ command = "go run repetidos10.go"
 track = "js-ts"
 name = "repetidos10.ts"
 command = "node repetidos10.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "repetidos10.kt"
+command = "kotlinc repetidos10.kt -include-runtime -d repetidos10.jar && java -jar repetidos10.jar"
 
 [[chapters.files]]
 name = "incidente-backup.log"

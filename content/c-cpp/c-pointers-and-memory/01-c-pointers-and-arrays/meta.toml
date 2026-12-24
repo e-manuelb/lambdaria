@@ -1,0 +1,117 @@
+id = "c-pointers-and-arrays"
+order = 1
+techniques = ["c-pass-a-length-with-every-pointer", "c-const-for-read-only-data", "c-check-nullptr-at-the-boundary"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c68642"
+hair = "#1f1a17"
+shirt = "#345c8c"
+pants = "#3b3b3b"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["c-structs-enums-and-macros"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "troca.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-structs-enums-and-macros"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "medir.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "decaiu.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app decaiu.c"
+
+[[chapters.files]]
+name = "incidente_estoque.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-structs-enums-and-macros"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "andar.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "fora.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_voltas.c"
+role = "trap"
+lang = "c"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_leitor.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-structs-enums-and-macros"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "entrada.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_busca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-structs-enums-and-macros"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "argumentos.c"
+role = "example"
+lang = "c"

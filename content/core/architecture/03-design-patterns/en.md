@@ -141,6 +141,83 @@ duplicate code: PIX
 39 = "Without the merge function, toMap already throws IllegalStateException on a duplicate key; the merge only makes the message clear. Failure at startup, not at 3 a.m."
 ```
 
+```python name=strategy.py
+from typing import Protocol
+
+
+class Method(Protocol):
+    code: str
+
+    def fee(self, cents: int) -> int: ...
+
+
+class Pix:
+    code = "PIX"
+
+    def fee(self, cents: int) -> int:
+        return 0
+
+
+class Boleto:
+    code = "BOLETO"
+
+    def fee(self, cents: int) -> int:
+        return 350
+
+
+class Card:
+    code = "CARD"
+
+    def fee(self, cents: int) -> int:
+        return cents * 299 // 10_000  # 2.99%
+
+
+# new method: one new class, nothing else changes
+class InstallmentPix:
+    code = "PIX_3X"
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+    def fee(self, cents: int) -> int:
+        return cents * 149 // 10_000 * self.n
+
+
+# picks the method by its code
+class Payments:
+    # the list comes from whoever assembles the app
+    def __init__(self, methods: list[Method]) -> None:
+        self.by_code: dict[str, Method] = {}
+        for m in methods:
+            if m.code in self.by_code:
+                raise ValueError(f"duplicate code: {m.code}")
+            self.by_code[m.code] = m
+
+
+p = Payments([Pix(), Boleto(), Card(), InstallmentPix(3)])
+order = 25_000  # R$ 250.00
+for m in p.by_code.values():
+    reais, cents = divmod(m.fee(order), 100)
+    print(f"{m.code:<7} fee R$ {reais}.{cents:02}")
+try:
+    Payments([Pix(), Pix()])
+except ValueError as e:
+    print(e)
+```
+
+```output
+PIX     fee R$ 0.00
+BOLETO  fee R$ 3.50
+CARD    fee R$ 7.47
+PIX_3X  fee R$ 11.16
+duplicate code: PIX
+```
+
+```notes
+48 = "Assigning to a `dict` key that already exists replaces the value without any error: without this check, the second one would silently win."
+53 = "No container here: whoever assembles the app passes the list; a new method is one more item in it."
+```
+
 ```typescript name=strategy.ts
 interface Method {
   readonly code: string;
@@ -292,6 +369,67 @@ Card   tax 500 days 30
 19 = "With Strategy, this operation would be a new method on the interface and on each of the classes."
 ```
 
+```python name=taxes.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Pix:
+    v: int
+
+
+@dataclass
+class Boleto:
+    v: int
+
+
+@dataclass
+class Card:
+    v: int
+
+
+Payment = Pix | Boleto | Card
+
+
+# illustrative rates, in cents
+def tax(p: Payment) -> int:
+    match p:
+        case Pix():
+            return 0
+        case Boleto(v):
+            return v * 2 // 100
+        case Card(v):
+            return v * 5 // 100
+
+
+# new operation: one function, no type changes
+def days_to_clear(p: Payment) -> int:
+    match p:
+        case Pix():
+            return 0
+        case Boleto():
+            return 2
+        case Card():
+            return 30
+
+
+ps: list[Payment] = [Pix(10_000), Boleto(10_000), Card(10_000)]
+for p in ps:
+    name = type(p).__name__
+    print(f"{name:<6} tax {tax(p):>3} days {days_to_clear(p)}")
+```
+
+```output
+Pix    tax   0 days 0
+Boleto tax 200 days 2
+Card   tax 500 days 30
+```
+
+```notes
+24 = "No `case _`. Add `Debit` to `Payment` and `mypy --strict` flags it: `Missing return statement`."
+34 = "With Strategy, this operation would be a new method on the protocol and on each of the classes."
+```
+
 ```typescript name=taxes.ts
 type Payment =
   | { kind: "Pix"; v: number }
@@ -341,6 +479,7 @@ Card   tax 500 days 30
 
 ```panel
 kind = "list"
+track = "java"
 title = "Try it"
 items = [
   "Delete `case Card c -> 30;` and run: `Taxes.java:21: error: the switch expression does not cover all possible input values`.",
@@ -436,6 +575,44 @@ build() refused: amount must be positive
 21 = "Default in the builder: only whoever needs to changes it."
 ```
 
+```python name=charge.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Charge:
+    order: str
+    amount: int
+    method: str
+    due_date: str | None
+
+
+# defaults and validation in one place
+def create_charge(*, order: str, amount: int, method: str = "PIX",
+                  due_date: str | None = None) -> Charge:
+    if amount <= 0:
+        raise ValueError("amount must be positive")
+    return Charge(order, amount, method, due_date)
+
+
+print(create_charge(order="P-1", amount=1990))
+try:
+    create_charge(order="P-2", amount=0)
+except ValueError as e:
+    print(f"create_charge() refused: {e}")
+```
+
+```output
+Charge(order='P-1', amount=1990, method='PIX', due_date=None)
+create_charge() refused: amount must be positive
+```
+
+```notes
+13 = "No default: leaving `amount` out raises `TypeError` on the call. The value is checked at run time, because the type hint does not see it."
+14 = "Default in the signature: only whoever needs to changes it."
+15 = "Runs on every `create_charge()` call. Building `Charge(...)` directly skips it: the type hint does not check the value."
+```
+
 ```typescript name=charge.ts
 type Charge = Readonly<{
   order: string;
@@ -508,6 +685,7 @@ The gift gets a box, paper and ribbon: each layer adds, and the order matters. T
 
 ```panel
 kind = "table"
+track = "java"
 title = "Where Spring and Java already use them"
 header = ["Pattern", "Where"]
 rows = [
@@ -613,6 +791,91 @@ effective charges: [CB-1 (P-8)]
 ```notes
 27 = "The gateway charged; the caller does not know. Repeating charges again."
 59 = "Every layer has the same interface: stack them in any order; the order changes what each sees."
+```
+
+```python name=wrapping.py
+from typing import Protocol
+
+
+class Gateway(Protocol):
+    def charge(self, order: str, cents: int) -> str: ...
+
+
+# charges and loses the 1st response on the way
+class FlakyGateway:
+    def __init__(self, honors_key: bool) -> None:
+        self.honors_key = honors_key
+        self.effective: list[str] = []
+        self.by_key: dict[str, str] = {}
+        self.calls = 0
+
+    def charge(self, order: str, cents: int) -> str:
+        self.calls += 1
+        seen = self.by_key.get(order)
+        if self.honors_key and seen is not None:
+            return seen
+        charge_id = f"CB-{len(self.effective) + 1}"
+        self.effective.append(f"{charge_id} ({order})")
+        self.by_key[order] = charge_id
+        if self.calls == 1:
+            raise TimeoutError("timeout reading the response")
+        return charge_id
+
+
+class WithLog:
+    def __init__(self, target: Gateway) -> None:
+        self.target = target
+
+    def charge(self, order: str, cents: int) -> str:
+        print(f"  log: {order}")
+        r = self.target.charge(order, cents)
+        print(f"  log: ok {r}")
+        return r
+
+
+class WithRetry:
+    def __init__(self, target: Gateway, attempts: int) -> None:
+        self.target = target
+        self.attempts = attempts
+
+    def charge(self, order: str, cents: int) -> str:
+        for i in range(1, self.attempts):
+            try:
+                return self.target.charge(order, cents)
+            except TimeoutError:
+                print(f"  retry: {i} failed")
+        return self.target.charge(order, cents)  # last attempt
+
+
+def run(order: str, key: bool) -> None:
+    gw = FlakyGateway(key)
+    g = WithLog(WithRetry(gw, 3))
+    g.charge(order, 19_990)
+    print(f"effective charges: [{', '.join(gw.effective)}]")
+
+
+print("== without key")
+run("P-7", False)
+print("== with key")
+run("P-8", True)
+```
+
+```output
+== without key
+  log: P-7
+  retry: 1 failed
+  log: ok CB-2
+effective charges: [CB-1 (P-7), CB-2 (P-7)]
+== with key
+  log: P-8
+  retry: 1 failed
+  log: ok CB-1
+effective charges: [CB-1 (P-8)]
+```
+
+```notes
+25 = "The gateway charged; the caller does not know. Repeating charges again."
+29 = "Every layer takes a `Gateway` and offers the same `charge`: stack them in any order; the order changes what each sees."
 ```
 
 ```typescript name=wrapping.ts
@@ -800,6 +1063,52 @@ shallow: [date, cost]
 19 = "Same list in both objects: the trap of prototype."
 ```
 
+```python name=creational.py
+import copy
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Money:
+    cents: int
+
+    # named factory: the name says the unit
+    @classmethod
+    def of_reais(cls, reais: int) -> "Money":
+        return cls(reais * 100)
+
+
+class Report:
+    def __init__(self, columns: list[str]) -> None:
+        self.columns = columns
+
+    def shallow_copy(self) -> "Report":  # prototype
+        return copy.copy(self)
+
+    def deep_copy(self) -> "Report":
+        return copy.deepcopy(self)
+
+
+print(Money.of_reais(3))
+base = Report(["date"])
+safe = base.deep_copy()
+safe.columns.append("tax")
+print(f"deep:    [{', '.join(base.columns)}]")
+risky = base.shallow_copy()
+risky.columns.append("cost")
+print(f"shallow: [{', '.join(base.columns)}]")
+```
+
+```output
+Money(cents=300)
+deep:    [date]
+shallow: [date, cost]
+```
+
+```notes
+20 = "The same list in both objects: the trap of prototype. `copy.copy` duplicates the object, not the list inside it."
+```
+
 ```typescript name=creational.ts
 class Money {
   readonly cents: number;
@@ -932,6 +1241,70 @@ log after auth
 39 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
 ```
 
+```python name=chain.py
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+
+@dataclass
+class Request:
+    user: str | None
+    path: str
+    calls: int
+
+
+Next = Callable[[Request], str]
+Link = Callable[[Request, Next], str]
+
+
+def auth(r: Request, proceed: Next) -> str:
+    return "401" if r.user is None else proceed(r)
+
+
+def rate_limit(r: Request, proceed: Next) -> str:
+    return "429" if r.calls > 100 else proceed(r)
+
+
+def log(r: Request, proceed: Next) -> str:
+    status = proceed(r)
+    print(f"  log {r.path} {status}")
+    return status
+
+
+def run(links: Sequence[Link], r: Request) -> str:
+    if not links:
+        return "200"
+    return links[0](r, lambda forwarded: run(links[1:], forwarded))
+
+
+anonymous = Request(None, "/balance", 1)
+greedy = Request("bea", "/balance", 101)
+print("log first")
+a = [log, auth, rate_limit]
+print(run(a, anonymous))
+print(run(a, greedy))
+print("log after auth")
+b = [auth, log, rate_limit]
+print(run(b, anonymous))
+print(run(b, greedy))
+```
+
+```output
+log first
+  log /balance 401
+401
+  log /balance 429
+429
+log after auth
+401
+  log /balance 429
+429
+```
+
+```notes
+39 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
+```
+
 ```typescript name=chain.ts
 type Req = {
   user: string | null;
@@ -1043,6 +1416,74 @@ rejected: SHIPPED -> CANCELLED
 ```notes
 18 = "The command carries the id and the target, never the live object: the handler reads the current state."
 25 = "Redelivery: it is already in the target, so there is nothing to do."
+```
+
+```python name=order_flow.py
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class State(StrEnum):
+    CREATED = "CREATED"
+    PAID = "PAID"
+    SHIPPED = "SHIPPED"
+    CANCELLED = "CANCELLED"
+
+
+NEXT = {
+    State.CREATED: {State.PAID, State.CANCELLED},
+    State.PAID: {State.SHIPPED, State.CANCELLED},
+    State.SHIPPED: set(),
+    State.CANCELLED: set(),
+}
+
+
+# a command is plain data: it fits a queue
+@dataclass(frozen=True)
+class Command:
+    order: str
+    target: State
+
+
+orders: dict[str, State] = {}
+
+
+def execute(c: Command) -> str:
+    current = orders.get(c.order)
+    if current is None:
+        return "unknown order"
+    if current == c.target:
+        return "duplicate, ignored"
+    if c.target not in NEXT[current]:
+        return f"rejected: {current} -> {c.target}"
+    orders[c.order] = c.target
+    return f"ok: {current} -> {c.target}"
+
+
+orders["P1"] = State.CREATED
+queue = [
+    Command("P1", State.SHIPPED),
+    Command("P1", State.PAID),
+    Command("P1", State.PAID),
+    Command("P1", State.SHIPPED),
+    Command("P1", State.CANCELLED),
+]
+for c in queue:
+    print(execute(c))
+```
+
+```output
+rejected: CREATED -> SHIPPED
+ok: CREATED -> PAID
+duplicate, ignored
+ok: PAID -> SHIPPED
+rejected: SHIPPED -> CANCELLED
+```
+
+```notes
+12 = "Every state needs an entry: without one, `NEXT[current]` only raises `KeyError` at run time."
+22 = "The command carries the id and the target, never the live object: the handler reads the current state."
+34 = "Redelivery: it is already in the target, so there is nothing to do."
 ```
 
 ```typescript name=order-flow.ts
@@ -1180,6 +1621,68 @@ empty all(): true
 42 = "Vacuous truth: with no rule at all, the cart gets free shipping."
 ```
 
+```python name=rules.py
+from collections.abc import Callable
+from dataclasses import dataclass
+
+
+@dataclass
+class Cart:
+    cents: int
+    first_purchase: bool
+    state: str
+
+
+Rule = Callable[[Cart], bool]
+
+
+# leaves
+def at_least(v: int) -> Rule:
+    return lambda c: c.cents >= v
+
+
+def in_state(state: str) -> Rule:
+    return lambda c: c.state == state
+
+
+def newcomer(c: Cart) -> bool:
+    return c.first_purchase
+
+
+# composites: each is also a Rule
+def all_of(*parts: Rule) -> Rule:
+    return lambda c: all(r(c) for r in parts)
+
+
+def any_of(*parts: Rule) -> Rule:
+    return lambda c: any(r(c) for r in parts)
+
+
+free_shipping = any_of(
+    at_least(20_000),
+    all_of(newcomer, in_state("SP")))
+carts = [
+    Cart(25_000, False, "BA"),
+    Cart(5_000, True, "SP"),
+    Cart(5_000, True, "BA"),
+]
+for c in carts:
+    print(c.state, c.cents, free_shipping(c))
+print("empty all_of():", all_of()(carts[2]))
+```
+
+```output
+BA 25000 True
+SP 5000 True
+BA 5000 False
+empty all_of(): True
+```
+
+```notes
+29 = "A group returns the same type as a leaf: you can put a group inside a group."
+47 = "Vacuous truth: with no rule at all, the cart gets free shipping."
+```
+
 ```typescript name=rules.ts
 type Cart = {
   cents: number;
@@ -1279,6 +1782,46 @@ Response[greeting=Hi, Lia, openOrders=2, suggestions=[]]
 
 ```notes
 26 = "Only the showcase is optional; profile and orders still propagate the failure."
+```
+
+```python name=home_screen.py
+from collections.abc import Callable
+
+
+class Facade:
+    def __init__(self, profile: Callable[[], str],
+                 orders: Callable[[], list[str]],
+                 showcase: Callable[[], list[str]]) -> None:
+        self.profile = profile
+        self.orders = orders
+        self.showcase = showcase
+
+    def home(self) -> dict[str, object]:
+        try:
+            suggestions = self.showcase()
+        except ConnectionError:
+            suggestions = []  # optional
+        return {
+            "greeting": "Hi, " + self.profile(),
+            "open_orders": len(self.orders()),
+            "suggestions": suggestions,
+        }
+
+
+def showcase_down() -> list[str]:
+    raise ConnectionError("down")
+
+
+facade = Facade(lambda: "Lia", lambda: ["P7", "P9"], showcase_down)
+print(facade.home())
+```
+
+```output
+{'greeting': 'Hi, Lia', 'open_orders': 2, 'suggestions': []}
+```
+
+```notes
+15 = "Only the showcase is optional; profile and orders still propagate the failure."
 ```
 
 ```typescript name=home-screen.ts

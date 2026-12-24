@@ -133,6 +133,68 @@ ADR 0013: missing negative consequence
 31 = "An ADR with only advantages is advertising, not a decision."
 ```
 
+```python name=adrs.py
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True)
+class Adr:
+    num: int
+    title: str
+    status: str
+    alts: list[str]
+    cons: list[str]
+
+
+# docs/adr: one file per decision
+docs: dict[int, Adr] = {}
+
+
+def accept(a):
+    docs[a.num] = a
+
+
+# the decision changed: add, don't edit
+def supersede(old, fresh):
+    status = f"superseded by {fresh.num:04}"
+    docs[old] = replace(docs[old], status=status)
+    accept(fresh)
+
+
+def check(a):
+    prefix = f"ADR {a.num:04}: missing "
+    if len(a.alts) < 2:
+        print(prefix + "alternative")
+    if not any(c.startswith("−") for c in a.cons):
+        print(prefix + "negative consequence")
+
+
+alts = ["RabbitMQ", "Kafka"]
+accept(Adr(7, "RabbitMQ for events", "accepted", alts,
+           ["+ the team already runs it", "− does not keep events already read"]))
+supersede(7, Adr(12, "Kafka for events", "accepted", alts,
+                 ["+ reprocesses events",
+                  "− one more cluster to operate"]))
+print("docs/adr")
+for a in docs.values():
+    print(f"{a.num:04} {a.title:<22} {a.status}")
+
+check(Adr(13, "Cache on the catalog", "proposed", ["Redis", "lru_cache"],
+          ["+ fewer database reads"]))
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+24 = "The 0007 stays, only the status changes: the history stays readable."
+32 = "An ADR with only advantages is advertising, not a decision."
+```
+
 ```typescript name=adrs.ts
 type Adr = {
   num: number;
@@ -344,6 +406,60 @@ P95: 33.8 days
 43 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
 ```
 
+```python name=estimate.py
+import random
+from dataclasses import dataclass
+
+
+@dataclass
+class Task:
+    opt: float
+    likely: float
+    pess: float
+
+    # a draw from a triangular distribution
+    def draw(self, rnd):
+        return rnd.triangular(self.opt, self.pess, self.likely)
+
+
+project = [
+    Task(2, 3, 6), Task(3, 4, 8),
+    Task(3, 5, 15),  # acquirer
+    Task(2, 4, 9), Task(1, 2, 4),
+    Task(2, 3, 7),
+]
+likely = sum(t.likely for t in project)
+
+n = 100_000
+rnd = random.Random(7)  # fixed seed
+tot = sorted(sum(t.draw(rnd) for t in project) for _ in range(n))
+hits = sum(x <= likely for x in tot)
+
+
+def us(v, places):
+    return f"{v:.{places}f}"
+
+
+print(f"sum of likely:      {likely} days")
+print(f"chance of meeting:  {us(100 * hits / n, 0)}%")
+for p in (50, 85, 95):
+    print(f"P{p}: {us(tot[n * p // 100], 1)} days")
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.5 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+13 = "A triangular draw: simple and enough for an estimate. `triangular` ships with the standard library."
+25 = "Fixed seed: the same output on every run."
+37 = "A percentile is a position in the sorted list: P85 is the total 85% of simulations did not exceed."
+```
+
 ```typescript name=estimate.ts
 type Task = { opt: number; likely: number; pess: number };
 
@@ -492,6 +608,45 @@ search   2 to 9: discuss
 
 ```notes
 14 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
+```python name=risks.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Vote:
+    who: str
+    impact: int
+    likelihood: int
+
+    @property
+    def score(self):
+        return self.impact * self.likelihood
+
+
+def report(part, votes):
+    scores = [v.score for v in votes]
+    low, high = min(scores), max(scores)
+    step = "discuss" if high - low >= 3 else "agreed"
+    print(f"{part:<8} {low} to {high}: {step}")
+
+
+report("gateway", [
+    Vote("Ana", 3, 1), Vote("Bia", 3, 1),
+    Vote("Caio", 2, 2)])
+report("search", [
+    Vote("Ana", 1, 2), Vote("Bia", 2, 1),
+    Vote("Caio", 3, 3)])
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+17 = "A wide gap between people is where the conversation starts, not a number to smooth out."
 ```
 
 ```typescript name=risks.ts

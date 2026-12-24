@@ -7,8 +7,8 @@
 //! real `WebSocket`, and its [`Link`] sends your moves.
 
 use lambdaria_shared::protocol::{
-    CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED, ClientMsg, DecodeError, ErrorCode, Lang,
-    PROTOCOL_VERSION, ServerMsg, decode, encode,
+    CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED, ClientMsg, DecodeError,
+    ErrorCode, Lang, PROTOCOL_VERSION, ServerMsg, decode, encode,
 };
 
 use crate::safety::FIRST_REPORT_PING;
@@ -43,6 +43,9 @@ pub enum ConnStatus {
     /// itself, or two tabs would knock each other out forever; the player
     /// may choose to play here again ([`Session::play_here`]).
     Replaced,
+    /// The account was banned (M9). `app.rs` shows the ban on a fresh page;
+    /// this one stays offline for good.
+    Banned,
 }
 
 /// What the browser side must do after an event.
@@ -55,7 +58,7 @@ pub enum Action {
     Reconnect {
         after_ms: u32,
     },
-    /// Never reconnect by itself (protocol mismatch, or replaced).
+    /// Never reconnect by itself (protocol mismatch, replaced or banned).
     Stop,
 }
 
@@ -182,8 +185,8 @@ impl Session {
     /// close frame's `code` and `reason`.
     pub fn on_close(&mut self, code: u16, reason: &str) -> Action {
         // Book ch. 6 (match guards): the code alone says "do not
-        // reconnect"; the reason tells a takeover from the rest, a version
-        // mismatch or a ban (M9), which ask for a reload.
+        // reconnect"; the reason tells a takeover and a ban from the rest,
+        // a version mismatch, which asks for a reload.
         match code {
             CLOSE_NO_RECONNECT if reason == CLOSE_REASON_REPLACED => {
                 self.status = ConnStatus::Replaced;
@@ -195,6 +198,12 @@ impl Session {
             // must not bring it back, or it would knock the new tab out
             // (board row 430).
             _ if self.status == ConnStatus::Replaced => Action::Stop,
+            // A ban is for good as well: its page is on the way out.
+            _ if self.status == ConnStatus::Banned => Action::Stop,
+            CLOSE_NO_RECONNECT if reason == CLOSE_REASON_BANNED => {
+                self.status = ConnStatus::Banned;
+                Action::Stop
+            }
             _ if code == CLOSE_NO_RECONNECT || self.status == ConnStatus::MustReload => {
                 self.status = ConnStatus::MustReload;
                 Action::Stop
@@ -618,6 +627,24 @@ mod tests {
         );
         assert_eq!(session.status(), &ConnStatus::Replaced);
         assert_eq!(session.frame(&ClientMsg::UseDoor), None, "offline");
+    }
+
+    /// A ban closes for good (M9): no loop of reconnects, and not the
+    /// "game was updated" text either, whatever close comes after it.
+    #[test]
+    fn ban_close_stops_reconnecting() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        assert_eq!(
+            session.on_close(CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED),
+            Action::Stop
+        );
+        assert_eq!(session.status(), &ConnStatus::Banned);
+        for (code, reason) in [(1006, ""), (1011, "try again"), (CLOSE_NO_RECONNECT, "")] {
+            assert_eq!(session.on_close(code, reason), Action::Stop, "{code}");
+            assert_eq!(session.status(), &ConnStatus::Banned, "{code}");
+        }
+        assert_eq!(session.play_here(), Action::None, "nor by the button");
     }
 
     /// A close that comes after the takeover, whatever its code (here an

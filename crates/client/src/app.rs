@@ -17,27 +17,33 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{HtmlElement, KeyboardEvent};
 
 use lambdaria_shared::build::BuildScreen;
+use lambdaria_shared::chat::ChatAccess;
 use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTrack};
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
+use lambdaria_shared::moderation::OwnSanction;
 use lambdaria_shared::progress::{self as rules, Progress};
 use lambdaria_shared::protocol::{ClientMsg, Gesture, PlayerId, RoomKind, SailRefusal, ServerMsg};
 use lambdaria_shared::world::{Place, Visitor};
 
-use crate::api::{self, Me, MeAnswer};
+use crate::api::{self, ApiError, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
 use crate::build::{REFRESH_LIMIT, Refresh, entry_visible};
 use crate::build_profile::{CARD_ANSWER_MS, CardProfiles, own_profile, reported_repo};
-use crate::chat_log::{ChatLog, Gate, WIDE_PX};
+use crate::chat_log::{ChatLog, Field, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
+#[cfg(debug_assertions)]
+use crate::debug::SanctionDemo;
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
-use crate::safety::{Ask, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
+use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
+use crate::sanction::{Ban, ask_again_ms, is_someone_else};
 use crate::scene::{self, Scene, SceneHud};
+use crate::start::{FIRST_ANSWER_MS, Step, ask_me, next_step, sleep_ms};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
@@ -67,11 +73,14 @@ use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_stat
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
+use crate::ui::sanction::{
+    BanScreen, BannedAccount, BannedGuest, MuteDialog, Window as SanctionWindow,
+};
 use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
 use crate::ui::workshop::Workshop;
 use crate::ui::{
     Anchor, Insets, NoticeRoom, Pop, Screen, card_alone, notice_plan, px_length, query_param,
-    query_without, screen_for,
+    query_without,
 };
 use crate::visited;
 
@@ -432,6 +441,38 @@ fn shows_focus(el: &web_sys::Element) -> bool {
     el.matches(":focus-visible").unwrap_or(false)
 }
 
+/// Whether the focus is somewhere inside the element `selector` finds.
+fn focus_in(selector: &str) -> bool {
+    let active = document().active_element();
+    active.is_some_and(|el| el.closest(selector).ok().flatten().is_some())
+}
+
+/// Hands the focus on after the window that had it closed by itself: to the
+/// chat's field, to its row's button without one, or to the button that opens
+/// the chat. The next frame has the page without the window; a focus that is
+/// somewhere else by then stays.
+fn focus_the_chat() {
+    const PLACES: [&str; 3] = ["#chat-in", ".chat .lock button", ".chat-btn button"];
+    request_animation_frame(|| {
+        let nowhere = document()
+            .active_element()
+            .is_none_or(|el| el.tag_name() == "BODY");
+        if !nowhere {
+            return;
+        }
+        // Book ch. 13 (iterators): `find_map` stops at the first place that
+        // is on the page and shows.
+        let place = PLACES.iter().find_map(|place| {
+            let el = document().query_selector(place).ok().flatten()?;
+            let el = el.dyn_into::<HtmlElement>().ok()?;
+            (el.offset_width() > 0).then_some(el)
+        });
+        if let Some(place) = place {
+            let _ = place.focus();
+        }
+    });
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     // Book ch. 15 (shared state): `RwSignal` is a handle to one value that
@@ -441,6 +482,33 @@ pub fn App() -> impl IntoView {
     let screen = RwSignal::new(Screen::Loading);
     let notice = RwSignal::new(take_login_notice());
     let login_available = RwSignal::new(true);
+
+    // Who this browser is (`start.rs`): the player pressed "Play as a guest"
+    // and waits for the server's word, the server did not answer the last
+    // time, it has answered at least once, and the number of the last round
+    // of asking (an older round stops).
+    let wants_guest = RwSignal::new(false);
+    let silent = RwSignal::new(false);
+    let answered = StoredValue::new(false);
+    let asking = StoredValue::new(0_u32);
+    // The sanctions in force (M9 Task 10): the ban of this browser's
+    // account, whose player is a guest everywhere while it lasts (`account`
+    // stays `None`); your mute, once `/me` told its reason; the window about
+    // one of them; and how the server last let you chat.
+    let ban = RwSignal::new(Ban::None);
+    let mute = RwSignal::new(None::<OwnSanction>);
+    let sanction_window = RwSignal::new(None::<SanctionWindow>);
+    provide_context(BannedGuest(Signal::derive(move || {
+        ban.with(Ban::is_banned)
+    })));
+    let access_told = RwSignal::new(None::<ChatAccess>);
+    let delete_banned = ProfileState::new();
+    // A page that closed with a ban opens on it, before `/me` says why.
+    if notice.get_untracked() == Some(Notice::Banned) {
+        notice.set(None);
+        ban.set(Ban::Untold);
+        screen.set(Screen::Ban);
+    }
 
     // A signal is a value the UI reacts to: writing it re-renders only the
     // parts that read it, here the status line.
@@ -796,6 +864,12 @@ pub fn App() -> impl IntoView {
             });
         }
     });
+    // The mute of a report that did not work, once that is known.
+    let check_report_mute = move || {
+        let mut failed = None;
+        safety.update(|s| failed = s.check_report_mute(page_now_ms()));
+        notify(failed.into_iter().collect());
+    };
     // Book ch. 17 (async): the outline is fetched in the background, once
     // per language and version (`ContentCache`); the catalog shows
     // "Loading…" until it comes.
@@ -976,7 +1050,7 @@ pub fn App() -> impl IntoView {
             .map(|t| t.name.clone())
             .collect();
         tell(Progressed::MasterDone {
-            master: lesson_now.title.clone(),
+            master: lesson_now.title_for(track.get_untracked()).to_string(),
             techniques: names,
         });
         let extra_open = lesson_now.chapters.iter().find(|c| c.extra).filter(|c| {
@@ -1060,7 +1134,7 @@ pub fn App() -> impl IntoView {
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
-            ServerMsg::Welcome { room, .. } => {
+            ServerMsg::Welcome { room, players, .. } => {
                 // An account that sailed to a language track's island:
                 // the server switched its track, so the catalog's "Your
                 // track" and the chapter titles follow (M4 Task 8).
@@ -1090,7 +1164,7 @@ pub fn App() -> impl IntoView {
                 on_welcome();
                 chat_log.update(|log| log.apply(&msg));
                 // A new room: nobody of the last one is here to act on.
-                safety.update(Safety::on_welcome);
+                safety.update(|s| s.on_welcome(players));
                 card_build.update(CardProfiles::on_welcome);
                 pop.set(None);
                 report.set(None);
@@ -1105,6 +1179,7 @@ pub fn App() -> impl IntoView {
                 let mut toasts = Vec::new();
                 safety.update(|s| toasts = s.on_hidden(ids));
                 notify(toasts);
+                check_report_mute();
                 // A block of a player whose profile did not come, so of a
                 // guest maybe: the server is asked again who they are.
                 for id in safety.try_update(Safety::take_doubts).unwrap_or_default() {
@@ -1122,6 +1197,7 @@ pub fn App() -> impl IntoView {
             }
             // The card of a player who left closes.
             ServerMsg::Left { id } => {
+                safety.update(|s| s.on_left(*id));
                 let theirs = pop.with_untracked(|p| match p {
                     Some(Pop::Card(picked)) => picked.id == *id,
                     Some(Pop::Menu(line)) => line.id == *id,
@@ -1131,7 +1207,10 @@ pub fn App() -> impl IntoView {
                     pop.set(None);
                 }
             }
-            ServerMsg::ChatAccess { access } => gate.update(|g| g.on_access(*access)),
+            ServerMsg::ChatAccess { access } => {
+                gate.update(|g| g.on_access(*access));
+                access_told.set(Some(*access));
+            }
             // The lessons' progress and a chapter done: the catalog and
             // the dialogue draw from them (the server is the judge).
             ServerMsg::Progress { progress } => {
@@ -1244,11 +1323,20 @@ pub fn App() -> impl IntoView {
             }
             ServerMsg::Reported => {
                 let mut done = None;
-                safety.update(|s| done = s.on_reported());
+                safety.update(|s| done = s.on_reported(page_now_ms()));
                 notify(done.into_iter().collect());
+                // The list that shows its mute may be here before then.
+                set_timeout(
+                    check_report_mute,
+                    std::time::Duration::from_millis(REPORT_MUTE_MS as u64 + 50),
+                );
             }
             // The one behind a report (`safety.rs`).
-            ServerMsg::Pong { nonce } => safety.update(|s| s.on_pong(*nonce)),
+            ServerMsg::Pong { nonce } => {
+                let mut failed = None;
+                safety.update(|s| failed = s.on_pong(*nonce));
+                notify(failed.into_iter().collect());
+            }
             // A refusal while a report's answer may come is that answer
             // (ADR 027); otherwise it is about your last chat line.
             ServerMsg::ChatRefused { reason } => {
@@ -1436,6 +1524,7 @@ pub fn App() -> impl IntoView {
                     Some("unblocked") => Some(Toast::Unblocked(gabi())),
                     Some("reported") => Some(Toast::Reported),
                     Some("failed") => Some(Toast::ReportFailed),
+                    Some("not-muted") => Some(Toast::ReportedNotMuted(gabi())),
                     _ => None,
                 };
                 if let Some(shown) = shown {
@@ -1489,6 +1578,32 @@ pub fn App() -> impl IntoView {
         #[cfg(debug_assertions)]
         if let Some((at, RoomKind::Plaza, you)) = welcome {
             social_demo(at, you);
+            // `?sanction=` (debug.rs): a made-up mute, or the account button
+            // of a banned guest, after the server's own `ChatAccess`.
+            let query = window().location().search().unwrap_or_default();
+            if let Some(shown) = crate::debug::sanction_demo(&query, unix_now()) {
+                let open = move || match shown {
+                    SanctionDemo::Mute { sanction, why } => {
+                        gate.update(|g| {
+                            g.on_access(ChatAccess::Muted {
+                                until: sanction.ends_at,
+                            });
+                        });
+                        mute.set(Some(sanction));
+                        chat_log.update(|log| log.set_open(true));
+                        if why {
+                            sanction_window.set(Some(SanctionWindow::Mute));
+                        }
+                    }
+                    SanctionDemo::Account { sanction, open } => {
+                        ban.set(Ban::Told(sanction));
+                        if open {
+                            sanction_window.set(Some(SanctionWindow::Account));
+                        }
+                    }
+                };
+                set_timeout(open, std::time::Duration::from_millis(400));
+            }
             // `?chapterDone=` and `?masterDone=` (debug.rs): as if the
             // server had just recorded that chapter.
             let query = window().location().search().unwrap_or_default();
@@ -1576,6 +1691,8 @@ pub fn App() -> impl IntoView {
     };
     // Into the game as the account `me`, in its language.
     let play_as = move |me: &Me| {
+        ban.set(Ban::None);
+        mute.set(me.mute.clone());
         // Book ch. 6 (`Option::unwrap_or_else`): the display name, or the
         // GitHub login if the profile somehow has none.
         account.set(Some(Account {
@@ -1605,6 +1722,91 @@ pub fn App() -> impl IntoView {
             ws.fetch(mine, chosen);
         }
         load_build();
+    };
+
+    // Asks `GET /me` until it answers, and follows the answer (`start.rs`).
+    // On the ban screen it goes on asking, for the ban's end.
+    let ask_who = move || {
+        asking.update_value(|round| *round += 1);
+        let round = asking.get_value();
+        let still = move || asking.get_value() == round;
+        let show = move |next: Screen| {
+            // The same screen is not built again: the player may have
+            // ticked a box or opened a question on it.
+            if screen.with_untracked(|now| *now != next) {
+                screen.set(next);
+            }
+        };
+        // Book ch. 17 (async): the request runs in the background; the
+        // plaza keeps drawing while it waits.
+        spawn_local(async move {
+            loop {
+                let failed = |error: ApiError| {
+                    silent.set(true);
+                    let failed = Err(error);
+                    let now = screen.get_untracked();
+                    if let Step::Show(next) = next_step(&failed, &now, false) {
+                        show(next);
+                    }
+                };
+                let base = api::api_base(SERVER_URL);
+                let Some(answer) = ask_me(&base, still, failed).await else {
+                    return;
+                };
+                // The account is being deleted, or the player reads the
+                // question: nothing changes under it.
+                if delete_banned.step.get_untracked().asking() {
+                    sleep_ms(ask_again_ms(0, 0)).await;
+                    if still() {
+                        continue;
+                    }
+                    return;
+                }
+                silent.set(false);
+                answered.set_value(true);
+                let was_banned = ban.with_untracked(Ban::is_banned);
+                let mut again = None;
+                match &answer {
+                    MeAnswer::SignedOut {
+                        login_available: available,
+                    } => {
+                        login_available.set(*available);
+                        ban.set(Ban::None);
+                        if was_banned {
+                            notice.set(Some(Notice::Expired));
+                        }
+                    }
+                    MeAnswer::SignedIn(me) => {
+                        // The language picked on the entry screen came
+                        // through the login.
+                        if let (Some(chosen), false) = (me.lang(), was_banned) {
+                            lang.set(chosen);
+                        }
+                        let news = me.ban.clone().map_or(Ban::None, Ban::Told);
+                        again = news.told().map(|b| ask_again_ms(b.ends_at, unix_now()));
+                        if ban.with_untracked(|old| *old != news) {
+                            ban.set(news);
+                        }
+                    }
+                }
+                let now = screen.get_untracked();
+                let wanted = wants_guest.get_untracked();
+                wants_guest.set(false);
+                match next_step(&Ok(answer), &now, wanted) {
+                    Step::Join(me) => return play_as(&me),
+                    Step::Guest => return play(lang.get_untracked()),
+                    Step::Show(next) => show(next),
+                }
+                // Only the ban screen has something to wait for.
+                let Some(ms) = again else {
+                    return;
+                };
+                sleep_ms(ms).await;
+                if !still() {
+                    return;
+                }
+            }
+        });
     };
 
     // A master's lesson, fetched when its dialogue opens (spec 12.4) and
@@ -1752,33 +1954,27 @@ pub fn App() -> impl IntoView {
                 }
                 return;
             }
-            // Book ch. 17 (async): the request runs in the background; the
-            // plaza keeps drawing while it waits.
-            spawn_local(async move {
-                let answer = api::get_me(&api::api_base(SERVER_URL)).await;
-                if let Ok(MeAnswer::SignedOut {
-                    login_available: false,
-                }) = answer
-                {
-                    login_available.set(false);
-                }
-                match screen_for(&answer) {
-                    Screen::Plaza => {
-                        if let Ok(MeAnswer::SignedIn(me)) = &answer {
-                            play_as(me);
-                        }
+            // `?sanction=ban` in a debug build: a made-up ban, no server.
+            #[cfg(debug_assertions)]
+            if let Some(made_up) = crate::debug::ban_demo(
+                &window().location().search().unwrap_or_default(),
+                unix_now(),
+            ) {
+                silent.set(made_up == Ban::Untold);
+                ban.set(made_up);
+                screen.set(Screen::Ban);
+                return;
+            }
+            ask_who();
+            set_timeout(
+                move || {
+                    if screen.get_untracked() == Screen::Loading {
+                        silent.set(true);
+                        screen.set(Screen::Entry);
                     }
-                    Screen::FirstLogin(me) => {
-                        // The language picked on the entry screen came
-                        // through the login.
-                        if let Some(chosen) = me.lang() {
-                            lang.set(chosen);
-                        }
-                        screen.set(Screen::FirstLogin(me));
-                    }
-                    other => screen.set(other),
-                }
-            });
+                },
+                std::time::Duration::from_millis(u64::from(FIRST_ANSWER_MS)),
+            );
         }
     });
 
@@ -1904,7 +2100,97 @@ pub fn App() -> impl IntoView {
         })));
     };
     let on_action = Callback::new(act);
-    let on_sign_in = Callback::new(move |()| go_sign_in(lang.get_untracked()));
+    // Leaving the account (sign out, delete, or a session found ended):
+    // a fresh page on the entry screen, with the notice, in this language.
+    // A ban too, on the ban screen: nothing of the account stays behind it.
+    let on_leave = Callback::new(move |notice: Notice| {
+        let location = window().location();
+        let query = leave_query(
+            &location.search().unwrap_or_default(),
+            notice,
+            lang.get_untracked(),
+        );
+        let path = location.pathname().unwrap_or_default();
+        let _ = location.set_href(&format!("{path}{query}"));
+    });
+    let on_sign_in = Callback::new(move |()| {
+        // A banned player has an account already: a sign-in would only come
+        // back to its ban.
+        if ban.with_untracked(Ban::is_banned) {
+            on_leave.run(Notice::Banned);
+        } else {
+            go_sign_in(lang.get_untracked());
+        }
+    });
+    // The ban landed on this open page.
+    Effect::new(move |_| {
+        if status.with(|s| *s == ConnStatus::Banned) {
+            on_leave.run(Notice::Banned);
+        }
+    });
+    // The room takes this player for somebody else than the page does: ask
+    // who is right, and start over on a fresh page.
+    Effect::new(move |_| {
+        let Some(access) = access_told.get() else {
+            return;
+        };
+        let signed_in = account.with_untracked(Option::is_some);
+        if !is_someone_else(signed_in, access) {
+            return;
+        }
+        let still = move || access_told.get_untracked() == Some(access);
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            let Some(MeAnswer::SignedIn(me)) = ask_me(&base, still, |_| {}).await else {
+                return;
+            };
+            match (signed_in, me.ban) {
+                (true, Some(_)) => on_leave.run(Notice::Banned),
+                (false, None) => {
+                    let _ = window().location().reload();
+                }
+                _ => {}
+            }
+        });
+    });
+    // Your mute, by its end: the server says only when it is over, so the
+    // rule and the message come from `/me`.
+    let muted_until = Memo::new(move |_| {
+        gate.with(|g| match g.field(0) {
+            Field::Muted { until } => Some(until),
+            _ => None,
+        })
+    });
+    let close_why = move || {
+        // The focus was in the window: it goes on in the chat.
+        if focus_in(".sanc") && sanction_window.get_untracked() == Some(SanctionWindow::Mute) {
+            focus_the_chat();
+        }
+        mute.set(None);
+        if sanction_window.get_untracked() == Some(SanctionWindow::Mute) {
+            sanction_window.set(None);
+        }
+    };
+    Effect::new(move |_| {
+        let Some(end) = muted_until.get() else {
+            // Over: nothing is left to explain.
+            close_why();
+            return;
+        };
+        // Known since the page opened, or from the last time.
+        if mute.with_untracked(|m| m.as_ref().is_some_and(|m| m.ends_at == end)) {
+            return;
+        }
+        // Another one: the old reason is not shown for it.
+        close_why();
+        let still = move || muted_until.get_untracked() == Some(end);
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            if let Some(MeAnswer::SignedIn(me)) = ask_me(&base, still, |_| {}).await {
+                mute.set(me.mute);
+            }
+        });
+    });
     // The dock panel's buttons. "Set sail" only asks: the server moves you
     // with a `Welcome`, or answers `SailRefused`.
     let dock_state = DockState {
@@ -1965,18 +2251,6 @@ pub fn App() -> impl IntoView {
             },
             std::time::Duration::from_millis(REPORT_TIMEOUT_MS as u64 + 50),
         );
-    });
-    // Leaving the account (sign out, delete, or a session found ended):
-    // a fresh page on the entry screen, with the notice, in this language.
-    let on_leave = Callback::new(move |notice: Notice| {
-        let location = window().location();
-        let query = leave_query(
-            &location.search().unwrap_or_default(),
-            notice,
-            lang.get_untracked(),
-        );
-        let path = location.pathname().unwrap_or_default();
-        let _ = location.set_href(&format!("{path}{query}"));
     });
     let open_profile = Callback::new(move |()| {
         pop.set(None);
@@ -2119,6 +2393,16 @@ pub fn App() -> impl IntoView {
             start_battle(boss, BattleFrom::Mark, None);
         }
     });
+    // "Review" in the catalog and in the backpack.
+    let review_master = Callback::new(move |id: MasterId| {
+        let head = outline.with_untracked(|o| match o {
+            Load::Ready(o) => find_master(o, &id).cloned(),
+            _ => None,
+        });
+        if let Some(head) = head {
+            start_review(head);
+        }
+    });
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
@@ -2127,8 +2411,7 @@ pub fn App() -> impl IntoView {
         retry: Callback::new(move |()| load_outline()),
         sign_in: on_sign_in,
         close: close_lessons,
-        draw: drawer,
-        art: boss_art,
+        review: review_master,
     };
     let to_catalog = Callback::new(move |()| {
         leave_fight();
@@ -2176,15 +2459,7 @@ pub fn App() -> impl IntoView {
         close: close_lessons,
         open_lessons: Callback::new(move |()| open_catalog()),
         sign_in: on_sign_in,
-        review: Callback::new(move |id: MasterId| {
-            let head = outline.with_untracked(|o| match o {
-                Load::Ready(o) => find_master(o, &id).cloned(),
-                _ => None,
-            });
-            if let Some(head) = head {
-                start_review(head);
-            }
-        }),
+        review: review_master,
         retry: Callback::new(move |()| {
             load_outline();
             techniques.set(Load::Loading);
@@ -2196,7 +2471,7 @@ pub fn App() -> impl IntoView {
     let on_notice = Callback::new(move |action: NoticeAction| match action {
         NoticeAction::OpenBackpack => open_backpack(Tab::Techniques),
         NoticeAction::OpenLessons => open_catalog(),
-        NoticeAction::SignIn => go_sign_in(lang.get_untracked()),
+        NoticeAction::SignIn => on_sign_in.run(()),
         // The extra chapter of the lesson just played (still loaded).
         NoticeAction::TakeExtra(master, chapter) => {
             let here = lesson.with_untracked(|l| matches!(l, Load::Ready(l) if l.master == master));
@@ -2228,6 +2503,35 @@ pub fn App() -> impl IntoView {
             legal.set(None);
         }
     };
+    // Closed by the player: the focus goes back to the button it came from.
+    let close_sanction = Callback::new(move |()| {
+        let Some(open) = sanction_window.get_untracked() else {
+            return;
+        };
+        sanction_window.set(None);
+        let from = match open {
+            SanctionWindow::Mute => ".chat .lock button",
+            SanctionWindow::Account => ".acct",
+        };
+        let button = document().query_selector(from).ok().flatten();
+        if let Some(button) = button.and_then(|el| el.dyn_into::<HtmlElement>().ok()) {
+            let _ = button.focus();
+        }
+    });
+    let sanction_view = move || {
+        Some(match sanction_window.get()? {
+            SanctionWindow::Mute => {
+                // Book ch. 6 (`?`): without its reason there is no window.
+                let mute = mute.get()?;
+                view! { <MuteDialog lang=lang mute=mute on_close=close_sanction /> }.into_any()
+            }
+            SanctionWindow::Account => view! {
+                <BannedAccount lang=lang on_close=close_sanction
+                    on_ban=Callback::new(move |()| on_leave.run(Notice::Banned)) />
+            }
+            .into_any(),
+        })
+    };
     // The whole map: the button in the minimap opens it, and closing it
     // gives that button the focus back.
     let open_map = Callback::new(move |()| {
@@ -2238,8 +2542,9 @@ pub fn App() -> impl IntoView {
         map_open.set(false);
         request_animation_frame(focus_expand);
     });
-    // Esc closes the legal page first, then the whole map; otherwise the
-    // card, the menu, the dialog and the profile (or its delete question).
+    // Esc closes the legal page first, then a sanction's window, then the
+    // whole map; otherwise the card, the menu, the dialog and the profile
+    // (or its delete question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
             // L opens the catalog while playing with nothing else open.
@@ -2248,6 +2553,7 @@ pub fn App() -> impl IntoView {
                 && lessons.with_untracked(Option::is_none)
                 && report.with_untracked(Option::is_none)
                 && !profile_open.get_untracked()
+                && sanction_window.with_untracked(Option::is_none)
                 && !map_open.get_untracked();
             if free {
                 match window_key(&e) {
@@ -2263,6 +2569,10 @@ pub fn App() -> impl IntoView {
         }
         if legal.with_untracked(Option::is_some) {
             close_legal();
+            return;
+        }
+        if sanction_window.with_untracked(Option::is_some) {
+            close_sanction.run(());
             return;
         }
         if map_open.get_untracked() {
@@ -2419,8 +2729,19 @@ pub fn App() -> impl IntoView {
             }
         })
     };
-    // The HUD button of an account.
+    // The HUD button of an account. A banned player who plays as a guest has
+    // one as well, for the way back to the ban.
     let account_view = move || {
+        if ban.with(Ban::is_banned) {
+            let open =
+                Signal::derive(move || sanction_window.get() == Some(SanctionWindow::Account));
+            let on_open =
+                Callback::new(move |()| sanction_window.set(Some(SanctionWindow::Account)));
+            return Some(view! {
+                <AccountButton lang=lang name=String::new() open=open on_open=on_open
+                    button=account_button />
+            });
+        }
         let name = account.with(|a| a.as_ref().map(|a| a.name.clone()))?;
         let open = Signal::derive(move || profile_open.get());
         Some(view! {
@@ -2532,7 +2853,7 @@ pub fn App() -> impl IntoView {
             }
             Lessons::Backpack(tab) => view! {
                 <Backpack lang=lang outline=outline techniques=techniques study=study guest=guest
-                    tab=tab actions=backpack_actions />
+                    mine=mine tab=tab actions=backpack_actions />
             }
             .into_any(),
             Lessons::Review(head) => {
@@ -2543,7 +2864,8 @@ pub fn App() -> impl IntoView {
                     open_chapter.run(index);
                 });
                 view! {
-                    <Review lang=lang.get_untracked() title=head.title.clone() npc=head.npc.clone()
+                    <Review lang=lang.get_untracked() title=head.title_for(mine).to_string()
+                        npc=head.npc.clone()
                         lesson=lesson mine=mine play=chapter_play send=send_study
                         on_close=close_lessons on_chapter=on_chapter />
                 }
@@ -2566,7 +2888,7 @@ pub fn App() -> impl IntoView {
                 view! {
                     <Battle lang=lang.get_untracked() info=*info outline=outline
                         techniques=techniques play=battle_play send=send_study guest=guest
-                        night=night actions=battle_actions />
+                        mine=mine night=night actions=battle_actions />
                 }
                 .into_any()
             }
@@ -2737,6 +3059,7 @@ pub fn App() -> impl IntoView {
             || pop.with(Option::is_some)
             || report.with(Option::is_some)
             || legal.with(Option::is_some)
+            || sanction_window.with(Option::is_some)
     });
     Effect::new(move |_| {
         if elsewhere.get() {
@@ -2774,6 +3097,7 @@ pub fn App() -> impl IntoView {
             report.set(None);
             profile_open.set(false);
             lessons.set(None);
+            sanction_window.set(None);
         }
     });
     let on_play_here = Callback::new(move |()| {
@@ -2796,7 +3120,17 @@ pub fn App() -> impl IntoView {
             .get()
             .map(|doc| view! { <LegalPage lang=lang doc=doc on_close=on_legal_back /> })
     };
-    let on_guest = Callback::new(move |()| play(lang.get_untracked()));
+    let on_guest = Callback::new(move |()| {
+        // Known already, a guest or a ban with its reason: into the game.
+        // Else the server says first who this browser is.
+        if answered.get_value() {
+            asking.update_value(|round| *round += 1);
+            play(lang.get_untracked());
+        } else {
+            wants_guest.set(true);
+            ask_who();
+        }
+    });
     let on_saved = Callback::new(move |me: Me| play_as(&me));
     let on_signed_out = Callback::new(move |()| {
         notice.set(Some(Notice::Expired));
@@ -2809,8 +3143,13 @@ pub fn App() -> impl IntoView {
     let front = move || match screen.get() {
         Screen::Loading => view! { <div class="entry"></div> }.into_any(),
         Screen::Entry => view! {
-            <Entry lang=lang login_available=login_available.get_untracked() notice=notice
-                on_guest=on_guest />
+            <Entry lang=lang login_available=login_available.into() notice=notice
+                waiting=wants_guest silent=silent on_guest=on_guest />
+        }
+        .into_any(),
+        Screen::Ban => view! {
+            <BanScreen lang=lang ban=ban waiting=wants_guest silent=silent on_guest=on_guest
+                delete=delete_banned on_leave=on_leave />
         }
         .into_any(),
         Screen::FirstLogin(me) => view! {
@@ -2821,7 +3160,9 @@ pub fn App() -> impl IntoView {
             <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
                 on_ask=on_ask_chat layout=layout on_menu=on_menu selected=selected
                 on_lessons=Callback::new(move |()| open_catalog()) keys_taken=keys_taken
-                master_near=master_near />
+                master_near=master_near on_sign_in=on_sign_in
+                why=Signal::derive(move || mute.with(Option::is_some))
+                on_why=Callback::new(move |()| sanction_window.set(Some(SanctionWindow::Mute))) />
         }
         .into_any(),
     };
@@ -2919,6 +3260,7 @@ pub fn App() -> impl IntoView {
             {report_view}
             {profile_view}
             {place_map_view}
+            {sanction_view}
             <ToastLine lang=lang toasts=toast stay_ms=toast_ms />
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
                 max=max_shown.into()

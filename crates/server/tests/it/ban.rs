@@ -1204,7 +1204,7 @@ async fn a_slow_lookup_refuses_the_sign_in(pool: PgPool) {
                 until_waiting(&pool)
             )
         };
-        // Its own limit is 3 seconds; the rest is for a slow machine.
+        // A statement may take 2 seconds; the rest is for a slow machine.
         tokio::time::timeout(Duration::from_secs(10), refused)
             .await
             .expect("the sign-in is still waiting");

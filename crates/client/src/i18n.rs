@@ -209,15 +209,12 @@ const KEYS: &[&str] = &[
     "catalog-tracks",
     "catalog-your-track",
     "catalog-guest-note",
-    "island-number",
     "island-open",
     "island-locked",
     "island-cleared",
     "island-locked-by-boss",
     "island-locked-by-bosses",
     "island-guest-sign-in",
-    "catalog-masters",
-    "catalog-bosses",
     "master-with",
     "master-progress",
     "master-done",
@@ -230,6 +227,19 @@ const KEYS: &[&str] = &[
     "boss-beaten",
     "boss-missing-masters",
     "boss-missing-boss",
+    "catalog-tab-core",
+    "catalog-count",
+    "catalog-now",
+    "catalog-now-boss",
+    "catalog-now-island",
+    "catalog-now-done",
+    "catalog-islands",
+    "catalog-change-island",
+    "catalog-empty",
+    "catalog-boss",
+    "island-current",
+    "master-continue",
+    "master-open",
     "arena-door-open",
     "arena-mark-hint",
     "arena-mark-again",
@@ -484,6 +494,36 @@ const KEYS: &[&str] = &[
     "theme-night",
     "theme-hint",
     "theme-not-kept",
+    // Sanctions (M9 Task 10).
+    "toast-reported-not-muted",
+    "chat-new-account-soon",
+    "sanction-end",
+    "sanction-date",
+    "sanction-muted",
+    "sanction-muted-ending",
+    "sanction-why",
+    "sanction-mute-title",
+    "sanction-ban-title",
+    "sanction-ban-lead",
+    "sanction-rule",
+    "sanction-message",
+    "sanction-ends",
+    "sanction-local-time",
+    "sanction-person",
+    "sanction-terms",
+    "sanction-guest",
+    "sanction-back-to-ban",
+    "sanction-no-reason",
+    "sanction-hide-projects",
+    "sanction-unlink-projects",
+    "sanction-unlink-title",
+    "sanction-unlink-body",
+    "sanction-unlink-loss",
+    "sanction-projects-hidden",
+    "sanction-projects-unlinked",
+    "sanction-projects-none",
+    "sanction-projects-failed",
+    "entry-no-answer",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -603,6 +643,7 @@ mod tests {
     use fluent_syntax::ast::Entry;
 
     use super::*;
+    use crate::sanction::guest_key;
 
     #[test]
     fn lang_from_tag() {
@@ -811,6 +852,36 @@ mod tests {
     #[test]
     fn locales_have_same_keys() {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));
+    }
+
+    /// A text that says "sign in" either has another one for a banned guest
+    /// (`guest_key`) or is listed here, with why they never read it.
+    #[test]
+    fn every_sign_in_text_is_settled_for_a_banned_guest() {
+        // The start screen, before anyone plays.
+        const START: [&str; 6] = [
+            "entry-github",
+            "entry-guest-note",
+            "login-error-allowlist",
+            "signed-out-expired",
+            "profile-error-age",
+            "dev-login",
+        ];
+        // Their view leaves them out for a banned guest.
+        const LEFT_OUT: [&str; 2] = ["catalog-guest-note", "battle-guest-kept"];
+        for line in EN_SOURCE.lines().filter(|line| !line.starts_with('#')) {
+            // Book ch. 6 (`let ... else`): only the lines `key = text`.
+            let Some((key, text)) = line.split_once(" = ") else {
+                continue;
+            };
+            if !text.to_lowercase().contains("sign in") {
+                continue;
+            }
+            assert!(
+                guest_key(true, key) != key || START.contains(&key) || LEFT_OUT.contains(&key),
+                "{key} asks a banned guest to sign in"
+            );
+        }
     }
 
     #[test]

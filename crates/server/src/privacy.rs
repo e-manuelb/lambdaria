@@ -12,7 +12,7 @@ use std::fmt;
 use std::time::Duration;
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use sqlx::postgres::{PgRow, PgTransaction};
@@ -45,6 +45,11 @@ pub(crate) enum PrivacyError {
     NotConfirmed,
     /// The request comes from another site's page: 403.
     OtherOrigin,
+    /// [`EXPORTS_AT_ONCE`] exports are running: 503, try again later.
+    Busy,
+    /// The export's task panicked, or the server is stopping: 500. Without
+    /// the panic's text, as for `Db`.
+    Stopped,
 }
 
 impl From<AuthError> for PrivacyError {
@@ -79,6 +84,8 @@ impl fmt::Display for PrivacyError {
             PrivacyError::Key(error) => write!(f, "{error}"),
             PrivacyError::NotConfirmed => write!(f, "deletion not confirmed"),
             PrivacyError::OtherOrigin => write!(f, "request from another origin"),
+            PrivacyError::Busy => write!(f, "too many exports at once"),
+            PrivacyError::Stopped => write!(f, "an export's task ended early"),
         }
     }
 }
@@ -104,7 +111,7 @@ impl IntoResponse for PrivacyError {
     fn into_response(self) -> Response {
         match self {
             PrivacyError::Auth(error) => error.into_response(),
-            PrivacyError::Db | PrivacyError::Key(_) => {
+            PrivacyError::Db | PrivacyError::Key(_) | PrivacyError::Stopped => {
                 tracing::error!("{self}");
                 StatusCode::INTERNAL_SERVER_ERROR.into_response()
             }
@@ -115,6 +122,11 @@ impl IntoResponse for PrivacyError {
             PrivacyError::OtherOrigin => {
                 tracing::info!("refused a request from another origin");
                 StatusCode::FORBIDDEN.into_response()
+            }
+            PrivacyError::Busy => {
+                tracing::warn!("refused an export: {self}");
+                let retry = [(header::RETRY_AFTER, RETRY_EXPORT_SECS)];
+                (StatusCode::SERVICE_UNAVAILABLE, retry).into_response()
             }
         }
     }
@@ -359,13 +371,25 @@ where
         .await
 }
 
-/// The export reads some 16 tables, and all the messages of an account, so it
-/// may honestly need longer than the other routes. It still ends, 25 seconds
-/// at most with the wait for a connection.
-const EXPORT_LIMITS: Limits = Limits {
+/// The limits of the export and of the deletion. The first reads some 16
+/// tables and all the messages of an account, and the second removes them in
+/// one statement, so on a big account they may honestly need longer than the
+/// other routes. They still end, 25 seconds at most with the wait for a
+/// connection.
+const WHOLE_ACCOUNT: Limits = Limits {
     statement: Duration::from_secs(10),
     transaction: Duration::from_secs(20),
 };
+
+/// How many exports may run at once. Each may keep one of the pool's 10
+/// connections for 20 seconds, so without a cap a few players, or one who
+/// keeps clicking, could leave none for the game. One whose client left
+/// counts until it ends.
+pub(crate) const EXPORTS_AT_ONCE: usize = 2;
+
+/// What a refused export is told to wait, in seconds: by then the ones that
+/// run now have ended ([`WHOLE_ACCOUNT`]).
+const RETRY_EXPORT_SECS: &str = "25";
 
 /// Everything stored about `account`, or `None` if it does not exist.
 ///
@@ -375,7 +399,7 @@ const EXPORT_LIMITS: Limits = Limits {
 // Book ch. 17 (async): each query awaits the database in turn; the
 // request's task waits, not a thread.
 pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>, sqlx::Error> {
-    db::limited_to(pool, EXPORT_LIMITS, async |tx| {
+    db::limited_to(pool, WHOLE_ACCOUNT, async |tx| {
         read_export(tx, account).await
     })
     .await
@@ -592,31 +616,43 @@ async fn read_export(
 ///
 /// In the same transaction the account's number and the date go to
 /// `account_deletions`, for a restored backup (`restore.rs`).
+///
+/// It has the time limit of [`WHOLE_ACCOUNT`]; out of time, the account stays
+/// whole.
 pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyError> {
-    delete_account(pool, account, None).await
+    db::limited_to(pool, WHOLE_ACCOUNT, async |tx| {
+        delete_account(tx, account, None).await
+    })
+    .await
 }
 
 /// Deletes `account` again, after a restored backup brought it back: as
 /// [`delete`], but the list keeps `deleted_at`, the date of the player's own
 /// deletion. An account made after that date is someone else's, under a
 /// number the restored database gave out again, and stays: `false`.
+///
+/// Without a time limit: no player waits for it, and an account left behind
+/// here would be back in the game.
 pub(crate) async fn delete_listed(
     pool: &PgPool,
     account: i64,
     deleted_at: &str,
 ) -> Result<bool, PrivacyError> {
-    delete_account(pool, account, Some(deleted_at)).await
+    // Book ch. 9 (`?` in a transaction): on an error `tx` is dropped without
+    // `commit`, so sqlx rolls everything back.
+    let mut tx = pool.begin().await?;
+    let deleted = delete_account(&mut tx, account, Some(deleted_at)).await?;
+    tx.commit().await?;
+    Ok(deleted)
 }
 
-/// The one deletion behind both. `listed_at` is `None` for a new one.
+/// The one deletion behind both, in the caller's transaction. `listed_at` is
+/// `None` for a new one.
 async fn delete_account(
-    pool: &PgPool,
+    tx: &mut PgTransaction<'_>,
     account: i64,
     listed_at: Option<&str>,
 ) -> Result<bool, PrivacyError> {
-    // Book ch. 9 (? in a transaction): if any step fails, `?` returns and
-    // `tx` is dropped without `commit`, so sqlx rolls everything back.
-    let mut tx = pool.begin().await?;
     // The account's lock first, as for an appeal and for a decision: with a
     // sanction locked before it, this could wait for one of those while it
     // waits for this. After the lock no new appeal and no new report can
@@ -628,7 +664,7 @@ async fn delete_account(
     )
     .bind(account)
     .bind(listed_at)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     if found.is_none() {
         return Ok(false);
@@ -642,18 +678,18 @@ async fn delete_account(
          ORDER BY id FOR UPDATE",
     )
     .bind(account)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query(
         "UPDATE sanctions SET appeal_text = NULL
          WHERE account_id = $1 AND appeal_text IS NOT NULL",
     )
     .bind(account)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     // While the identity is still there to read. Without its mark a banned
     // account is not deleted: the ban would be gone with it.
-    ban_mark::leave(&mut tx, account).await?;
+    ban_mark::leave(tx, account).await?;
     // Last, the history the `DELETE` will unlink, by id: the purge of a report
     // locks the entries that name it in the same order.
     sqlx::query(
@@ -663,11 +699,11 @@ async fn delete_account(
          ORDER BY id FOR NO KEY UPDATE",
     )
     .bind(account)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     // A number can be here already: given out again by a restored database,
     // or listed by a replay. The latest date covers both accounts.
@@ -679,8 +715,7 @@ async fn delete_account(
     )
     .bind(account)
     .bind(listed_at)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(true)
 }

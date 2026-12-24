@@ -1,4 +1,4 @@
 id = "c-pointers-and-memory"
 order = 2
 atlas_regions = []
-bosses = []
+bosses = ["c-dangling-pointer"]

@@ -133,6 +133,66 @@ status = PAID' OR '1'='1
 28 = "The statement is fixed, the value travels separately."
 ```
 
+```python name=injection.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Order:
+    id: int
+    owner: str
+    status: str
+
+
+table = [Order(1, "ana", "PAID"), Order(2, "bia", "PAID")]
+
+
+def concatenated(status: str) -> str:
+    return f"owner = 'ana' AND status = '{status}'"
+
+
+# OR outside the quotes is code, not data
+def ors_in_code(sql: str) -> int:
+    text, n = False, 0
+    for i, char in enumerate(sql):
+        if char == "'":
+            text = not text
+        elif not text and sql.startswith(" OR ", i):
+            n += 1
+    return n
+
+
+# bind: the statement is fixed, the value comes separately
+def bind(owner: str, status: str) -> list[int]:
+    return [o.id for o in table
+            if o.owner == owner and o.status == status]
+
+
+for status in ["PAID", "PAID' OR '1'='1"]:
+    sql = concatenated(status)
+    print("status =", status)
+    print("  concat:", sql)
+    print("    OR became code:", ors_in_code(sql))
+    print("  bind:   owner = ? AND status = ? → rows",
+          bind("ana", status))
+```
+
+```output
+status = PAID
+  concat: owner = 'ana' AND status = 'PAID'
+    OR became code: 0
+  bind:   owner = ? AND status = ? → rows [1]
+status = PAID' OR '1'='1
+  concat: owner = 'ana' AND status = 'PAID' OR '1'='1'
+    OR became code: 1
+  bind:   owner = ? AND status = ? → rows []
+```
+
+```notes
+15 = "The user's text goes into the middle of the statement."
+31 = "The statement is fixed, the value travels separately."
+```
+
 ```go name=injection.go
 package main
 
@@ -202,6 +262,59 @@ status = PAID' OR '1'='1
 ```notes
 16 = "The user's text goes into the middle of the statement."
 36 = "The statement is fixed, the value travels separately."
+```
+
+```typescript name=injection.ts
+type Order = { id: number; owner: string; status: string };
+const table: Order[] = [
+  { id: 1, owner: "ana", status: "PAID" },
+  { id: 2, owner: "bia", status: "PAID" },
+];
+
+const concatenated = (status: string): string =>
+  "owner = 'ana' AND status = '" + status + "'";
+
+// OR outside the quotes is code, not data
+function orsInCode(sql: string): number {
+  let text = false;
+  let n = 0;
+  for (let i = 0; i < sql.length; i++) {
+    if (sql[i] === "'") text = !text;
+    else if (!text && sql.startsWith(" OR ", i)) n++;
+  }
+  return n;
+}
+
+// bind: the statement is fixed, the value comes separately
+const bind = (owner: string, status: string): number[] =>
+  table
+    .filter((p) => p.owner === owner && p.status === status)
+    .map((p) => p.id);
+
+for (const status of ["PAID", "PAID' OR '1'='1"]) {
+  const sql = concatenated(status);
+  console.log("status =", status);
+  console.log("  concat:", sql);
+  console.log("    OR became code:", orsInCode(sql));
+  console.log("  bind:   owner = ? AND status = ? → rows",
+    JSON.stringify(bind("ana", status)));
+}
+```
+
+```output
+status = PAID
+  concat: owner = 'ana' AND status = 'PAID'
+    OR became code: 0
+  bind:   owner = ? AND status = ? → rows [1]
+status = PAID' OR '1'='1
+  concat: owner = 'ana' AND status = 'PAID' OR '1'='1'
+    OR became code: 1
+  bind:   owner = ? AND status = ? → rows []
+```
+
+```notes
+8 = "The user's text goes into the middle of the statement."
+22 = "The statement is fixed, the value travels separately."
 ```
 
 ```panel
@@ -299,6 +412,53 @@ id 9999 | without: 404 | owner: 404
 20 = "In Spring, this is findByIdAndCustomerId: the database doesn't even return the row."
 ```
 
+```python name=owner_in_where.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Order:
+    id: int
+    owner: str
+    amount: str
+
+
+DATABASE = {
+    1001: Order(1001, "ana", "120.00"),
+    1002: Order(1002, "bia", "980.00"),
+}
+
+
+# authenticated, so reads any id: IDOR
+def unchecked(user: str, order_id: int) -> Order | None:
+    return DATABASE.get(order_id)
+
+
+# the owner is part of the query
+def of_owner(user: str, order_id: int) -> Order | None:
+    order = DATABASE.get(order_id)
+    return order if order and order.owner == user else None
+
+
+def answer(order: Order | None) -> str:
+    return f"200 {order.owner}" if order else "404"
+
+
+for i in [1001, 1002, 9999]:
+    print(f"id {i} | without: {answer(unchecked('ana', i))}"
+          f" | owner: {answer(of_owner('ana', i))}")
+```
+
+```output
+id 1001 | without: 200 ana | owner: 200 ana
+id 1002 | without: 200 bia | owner: 404
+id 9999 | without: 404 | owner: 404
+```
+
+```notes
+24 = "With SQLAlchemy, this is `where(Order.id == order_id, Order.customer_id == user_id)`: the database doesn't even return the row."
+```
+
 ```go name=owner_in_where.go
 package main
 
@@ -356,8 +516,47 @@ id 9999 | without: 404 | owner: 404
 24 = "With database/sql, this is WHERE id = $1 AND customer_id = $2: the database doesn't even return the row."
 ```
 
+```typescript name=owner-in-where.ts
+type Order = { id: number; owner: string; amount: string };
+
+const database = new Map<number, Order>([
+  [1001, { id: 1001, owner: "ana", amount: "120.00" }],
+  [1002, { id: 1002, owner: "bia", amount: "980.00" }],
+]);
+
+// authenticated, so reads any id: IDOR
+const unchecked = (user: string, id: number) =>
+  database.get(id);
+
+// the owner is part of the query
+function ofOwner(user: string, id: number) {
+  const p = database.get(id);
+  return p?.owner === user ? p : undefined;
+}
+
+const answer = (p: Order | undefined): string =>
+  p ? `200 ${p.owner}` : "404";
+
+for (const id of [1001, 1002, 9999]) {
+  const without = answer(unchecked("ana", id));
+  const withOwner = answer(ofOwner("ana", id));
+  console.log("id", id, "| without:", without, "| owner:", withOwner);
+}
+```
+
+```output
+id 1001 | without: 200 ana | owner: 200 ana
+id 1002 | without: 200 bia | owner: 404
+id 9999 | without: 404 | owner: 404
+```
+
+```notes
+15 = "With `pg`, this is `WHERE id = $1 AND customer_id = $2`: the database doesn't even return the row."
+```
+
 ```panel
 kind = "list"
+track = "java"
 title = "In Spring, in three steps"
 items = [
   "`Long.valueOf(jwt.getSubject())`: the customer comes from the token",
@@ -462,6 +661,79 @@ https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private n
 42 = "A 32-bit number is an IP."
 ```
 
+```python name=webhook.py
+import ipaddress
+import socket
+from urllib.parse import urlsplit
+
+
+def internal(ip) -> str | None:
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped  # ::ffff:127.0.0.1
+    if ip.is_loopback:
+        return "loopback"
+    if ip.is_unspecified:
+        return "0.0.0.0"
+    if ip.is_link_local:
+        return "link-local, cloud metadata"
+    if ip.is_private:
+        return "private network"
+    if not ip.is_global or ip.is_multicast:
+        return "not a public address"
+    return None
+
+
+def resolve(host: str) -> list:
+    found = socket.getaddrinfo(
+        host, None, type=socket.SOCK_STREAM)
+    ips = {ipaddress.ip_address(info[4][0]) for info in found}
+    return sorted(ips, key=lambda ip: (ip.version, ip.packed))
+
+
+def validate(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        return "REJECTED: https only"
+    host = parts.hostname
+    if host is None:
+        return "REJECTED: no host"
+    try:
+        ips = resolve(host)
+    except OSError:
+        return "REJECTED: host does not resolve"
+    for ip in ips:
+        if reason := internal(ip):
+            return (f"REJECTED: {host} resolves to {ip} "
+                    f"({reason})")
+    return "accepted"
+
+
+for url in [
+    "https://1.1.1.1/webhook/pix",  # Pix: Brazil's instant payment system
+    "http://169.254.169.254/latest/meta-data",
+    "https://169.254.169.254/latest/meta-data",
+    "https://localhost:8080/actuator/env",
+    "https://2130706433/admin",
+    "https://10.0.0.5/internal",
+]:
+    print(url, "→", validate(url))
+```
+
+```output
+https://1.1.1.1/webhook/pix → accepted
+http://169.254.169.254/latest/meta-data → REJECTED: https only
+https://169.254.169.254/latest/meta-data → REJECTED: 169.254.169.254 resolves to 169.254.169.254 (link-local, cloud metadata)
+https://localhost:8080/actuator/env → REJECTED: localhost resolves to 127.0.0.1 (loopback)
+https://2130706433/admin → REJECTED: 2130706433 resolves to 127.0.0.1 (loopback)
+https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private network)
+```
+
+```notes
+23 = "It resolves before deciding: the rule applies to the IP, not the text."
+15 = "`is_private` covers 10/8, 172.16/12, 192.168/16 and other reserved ranges."
+52 = "A 32-bit number is an IP. This code only validates: a client that resolves again may get another IP."
+```
+
 ```go name=webhook.go
 package main
 
@@ -546,6 +818,72 @@ https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private n
 62 = "Go's resolver rejects a digits-only name; the system's getaddrinfo reads 127.0.0.1. This code only validates: a client that resolves again may get another IP."
 ```
 
+```typescript name=webhook.ts
+import { lookup } from "node:dns/promises";
+import { BlockList } from "node:net";
+
+const rules: [string, BlockList][] = [];
+
+function rule(name: string, ...networks: string[]): void {
+  const list = new BlockList();
+  for (const network of networks) {
+    const [ip, prefix] = network.split("/");
+    list.addSubnet(ip, Number(prefix),
+      ip.includes(":") ? "ipv6" : "ipv4");
+  }
+  rules.push([name, list]);
+}
+
+rule("loopback", "127.0.0.0/8", "::1/128");
+rule("0.0.0.0", "0.0.0.0/8", "::/128");
+rule("link-local, cloud metadata",
+  "169.254.0.0/16", "fe80::/10");
+rule("private network", "10.0.0.0/8", "172.16.0.0/12",
+  "192.168.0.0/16", "fc00::/7");
+
+async function validate(input: string): Promise<string> {
+  const u = URL.parse(input);
+  if (u?.protocol !== "https:") return "REJECTED: https only";
+  // IPv6 comes inside brackets
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const ips = await lookup(host,
+    { all: true, order: "ipv4first" }).catch(() => []);
+  if (ips.length === 0) return "REJECTED: host does not resolve";
+  for (const { address, family } of ips) {
+    const type = family === 6 ? "ipv6" : "ipv4";
+    for (const [name, list] of rules)
+      if (list.check(address, type))
+        return `REJECTED: ${host} resolves to `
+          + `${address} (${name})`;
+  }
+  return "accepted";
+}
+
+for (const u of [
+  "https://203.0.113.10/webhook/pix", // Pix: Brazil's instant payment system
+  "http://169.254.169.254/latest/meta-data",
+  "https://169.254.169.254/latest/meta-data",
+  "https://localhost:8080/actuator/env",
+  "https://2130706433/admin",
+  "https://10.0.0.5/internal",
+])
+  console.log(u, "→", await validate(u));
+```
+
+```output
+https://203.0.113.10/webhook/pix → accepted
+http://169.254.169.254/latest/meta-data → REJECTED: https only
+https://169.254.169.254/latest/meta-data → REJECTED: 169.254.169.254 resolves to 169.254.169.254 (link-local, cloud metadata)
+https://localhost:8080/actuator/env → REJECTED: localhost resolves to 127.0.0.1 (loopback)
+https://2130706433/admin → REJECTED: 127.0.0.1 resolves to 127.0.0.1 (loopback)
+https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private network)
+```
+
+```notes
+28 = "Resolve before deciding. This code only validates: a client that resolves again may get another IP."
+46 = "`new URL` already turns the 32-bit number into 127.0.0.1, before any lookup."
+```
+
 ```panel
 kind = "list"
 title = "What validation alone doesn't catch"
@@ -583,6 +921,7 @@ items = [
 
 ```panel
 kind = "table"
+track = "java"
 title = "Boot 3 default and the risk when changing it"
 header = ["Property", "Default", "When changed"]
 rows = [

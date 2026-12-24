@@ -213,6 +213,7 @@ pub fn master_head(lesson: &LessonView) -> MasterOutline {
     MasterOutline {
         id: lesson.master.clone(),
         title: lesson.title.clone(),
+        track_titles: lesson.track_titles.clone(),
         npc: lesson.npc.clone(),
         npc_look: lesson.npc_look.clone(),
         required_chapters: required_count(lesson),
@@ -353,7 +354,7 @@ pub fn Dialogue(
                         <span class="rev" title=t(l, "master-review-due")
                             aria-label=t(l, "master-review-due")>"?"</span>
                     })}
-                    <span class="mt">{master.title.clone()}</span>
+                    <span class="mt">{master.title_for(mine).to_string()}</span>
                 </div>
                 <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
                     on:click=move |_| close.run(())>
@@ -615,6 +616,7 @@ mod tests {
         LessonView {
             master: MasterId::new("rtt").unwrap(),
             title: "RTT".to_string(),
+            track_titles: Default::default(),
             npc: "Ada".to_string(),
             npc_look: None,
             hello: vec!["Hi.".to_string(), "Let's go.".to_string()],

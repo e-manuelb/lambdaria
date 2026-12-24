@@ -1,0 +1,123 @@
+id = "c-types-and-integers"
+order = 2
+techniques = ["c-fixed-width-types-on-the-wire", "c-checked-arithmetic-ckd", "c-never-compare-signed-with-unsigned"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#2b1d14"
+shirt = "#2e7d6b"
+pants = "#4a3b52"
+hat = "#cfd8dc"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["c-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanhos.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estouro.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "volta.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_saldo.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mistura.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "aviso_sinal.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app aviso_sinal.c"
+
+[[chapters.files]]
+name = "incidente_contagem.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "novidades.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "checado.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_tamanho.c"
+role = "trap"
+lang = "c"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reais.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_fatura.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

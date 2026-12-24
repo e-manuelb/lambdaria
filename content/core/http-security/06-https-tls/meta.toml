@@ -28,9 +28,19 @@ lang = "java"
 command = "java Aperto.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "aperto.py"
+command = "python3 aperto.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "aperto.go"
 command = "go run aperto.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "aperto.ts"
+command = "node aperto.ts"
 
 [[chapters.files]]
 name = "incidente-mitm.log"
@@ -53,9 +63,19 @@ lang = "java"
 command = "java Linhagem.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "linhagem.py"
+command = "python3 linhagem.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "linhagem.go"
 command = "go run linhagem.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "linhagem.ts"
+command = "node linhagem.ts"
 
 [[chapters.files]]
 name = "incidente-parceiro.log"

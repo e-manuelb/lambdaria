@@ -33,6 +33,11 @@ track = "python"
 name = "orcamento.py"
 command = "python3 orcamento.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "orcamento.go"
+command = "go run orcamento.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -57,6 +62,11 @@ command = "java Queima.java"
 track = "python"
 name = "queima.py"
 command = "python3 queima.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "queima.go"
+command = "go run queima.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -109,6 +119,11 @@ track = "python"
 name = "experimento.py"
 command = "python3 experimento.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "experimento.go"
+command = "go run experimento.go"
+
 [[chapters.files]]
 name = "incidente-experimento.log"
 role = "incident"
@@ -133,6 +148,11 @@ command = "java Capacidade.java"
 track = "python"
 name = "capacidade.py"
 command = "python3 capacidade.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "capacidade.go"
+command = "go run capacidade.go"
 
 [[chapters.files]]
 name = "armadilha-previsao.java"

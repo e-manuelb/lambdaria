@@ -124,6 +124,46 @@ orçamento a 99,9%: 86.400 erros
 11 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
 ```
 
+```go name=orcamento.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+const minutosNoMes = 30 * 24 * 60 // mês de 30 dias: 43.200 min
+
+func exibir(s string) { fmt.Println(strings.ReplaceAll(s, ".", ",")) }
+
+func main() {
+	for _, slo := range []float64{99, 99.9, 99.99} {
+		fora := (100 - slo) / 100 * minutosNoMes
+		exibir(fmt.Sprintf("SLO %.2f%%: %.1f min/mês", slo, fora))
+	}
+
+	pedidos := 2_000 * minutosNoMes // 2.000 req/min
+	erros := int(math.Round(float64(pedidos) * 0.001))
+	fmt.Println("orçamento a 99,9%:", erros, "erros")
+
+	serie := math.Pow(0.999, 3)
+	exibir(fmt.Sprintf("3 dependências: %.2f%%", serie*100))
+}
+```
+
+```output
+SLO 99,00%: 432,0 min/mês
+SLO 99,90%: 43,2 min/mês
+SLO 99,99%: 4,3 min/mês
+orçamento a 99,9%: 86400 erros
+3 dependências: 99,70%
+```
+
+```notes
+23 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -254,6 +294,60 @@ orçamento: 43,2 min/mês
 ```notes
 9 = "As duas janelas precisam concordar."
 18 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
+```
+
+```go name=queima.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+const orcamento = 1 - 0.999 // 0,1%
+
+func queima(erro float64) float64 { return erro / orcamento }
+
+// exibir mostra uma linha, com vírgula decimal
+func exibir(s string) { fmt.Println(strings.ReplaceAll(s, ".", ",")) }
+
+func decidir(hora, cincoMin float64) string {
+	agora := queima(hora) >= 14.4 &&
+		queima(cincoMin) >= 14.4
+	if agora {
+		return "acorda o plantão"
+	}
+	return "não acorda ninguém"
+}
+
+func main() {
+	exibir(fmt.Sprintf("orçamento: %.1f min/mês", orcamento*30*24*60))
+	// erro na última 1 h e nos últimos 5 min
+	casos := [][2]float64{
+		{0.020, 0.030},  // queda acontecendo
+		{0.020, 0.0005}, // queda já passou
+		{0.004, 0.004},  // lenta: vira ticket
+	}
+	for _, c := range casos {
+		exibir(fmt.Sprintf("1h %4.1fx, 5min %4.1fx: %s",
+			queima(c[0]), queima(c[1]), decidir(c[0], c[1])))
+	}
+	// fração do orçamento do mês gasta em 1 h
+	exibir(fmt.Sprintf("1 h a 14,4x gasta %.0f%%", 14.4/(30*24)*100))
+}
+```
+
+```output
+orçamento: 43,2 min/mês
+1h 20,0x, 5min 30,0x: acorda o plantão
+1h 20,0x, 5min  0,5x: não acorda ninguém
+1h  4,0x, 5min  4,0x: não acorda ninguém
+1 h a 14,4x gasta 2%
+```
+
+```notes
+17 = "As duas janelas precisam concordar."
+29 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
 ```
 
 ## armadilha.java
@@ -455,6 +549,82 @@ plano_b=True
 24 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
 ```
 
+```go name=experimento.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+const (
+	prazo        = 200 * time.Millisecond
+	tempoEstoque = (40 + 300) * time.Millisecond // 300 injetados
+)
+
+// simulado: diz na hora se a resposta cabe no prazo
+func estoque(ctx context.Context) error {
+	limite, _ := ctx.Deadline()
+	if time.Until(limite) < tempoEstoque {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// um checkout enquanto o estoque está lento
+func comprar(planoB bool) bool {
+	ctx, cancelar := context.WithTimeout(context.Background(), prazo)
+	defer cancelar()
+	if err := estoque(ctx); err != nil {
+		return planoB // o estoque em cache responde no lugar
+	}
+	return true
+}
+
+func rodar(planoB bool) {
+	fmt.Printf("planoB=%t\n", planoB)
+	for _, percentual := range []int{1, 5, 25} {
+		usuarios := 1000 * percentual / 100
+		ok := 0
+		for range usuarios {
+			if comprar(planoB) {
+				ok++
+			}
+		}
+		taxa := 100 * ok / usuarios
+		fmt.Printf("  %d usuários: %d%% ok\n", usuarios, taxa)
+		if taxa < 99 {
+			fmt.Println("  pare: tire o atraso")
+			return
+		}
+	}
+	fmt.Println("  hipótese se manteve")
+}
+
+func main() {
+	rodar(false)
+	rodar(true)
+}
+```
+
+```output
+planoB=false
+  10 usuários: 0% ok
+  pare: tire o atraso
+planoB=true
+  10 usuários: 100% ok
+  50 usuários: 100% ok
+  250 usuários: 100% ok
+  hipótese se manteve
+```
+
+```notes
+17 = "Simulado: o estoque diz na hora se cabe no prazo."
+36 = "1%, depois 5%, depois 25% de 1.000 usuários: cada passo só roda depois que o anterior passou."
+45 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -567,6 +737,53 @@ for n in (4, 6, 12):
 ```notes
 10 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
 17 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
+```
+
+```go name=capacidade.go
+package main
+
+import "fmt"
+
+// um degrau do teste de carga, com uma instância só
+type Degrau struct{ rps, p99Ms int }
+
+func util(teste []Degrau, sloMs int) int {
+	melhor := 0
+	for _, d := range teste {
+		if d.p99Ms <= sloMs {
+			melhor = max(melhor, d.rps)
+		}
+	}
+	return melhor
+}
+
+func main() {
+	app := []Degrau{{100, 80}, {200, 95}, {300, 140}, {400, 900}}
+	porApp := util(app, 300)
+	banco := 1400 // req/s que ele sustenta, mesmo teste
+	fmt.Println("útil por app:", porApp)
+	for _, n := range []int{4, 6, 12} {
+		apps := n * porApp
+		limite := "banco"
+		if apps < banco {
+			limite = "apps"
+		}
+		fmt.Printf("%2d apps: sistema %d (%s)\n",
+			n, min(apps, banco), limite)
+	}
+}
+```
+
+```output
+útil por app: 300
+ 4 apps: sistema 1200 (apps)
+ 6 apps: sistema 1400 (banco)
+12 apps: sistema 1400 (banco)
+```
+
+```notes
+11 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
+21 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
 ```
 
 ## armadilha-previsao.java

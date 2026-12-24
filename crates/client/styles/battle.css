@@ -975,32 +975,6 @@
 .battle.ph .qcode .l .cx {
   padding-right: 8px;
 }
-.boss .bi canvas.boss-pt {
-  display: block;
-  image-rendering: pixelated;
-}
-.boss .bi:has(canvas) {
-  box-shadow: 0 -2px 0 0 #5a5168, -2px 0 0 0 #5a5168, 2px 0 0 0 #120f18,
-    0 2px 0 0 #120f18;
-  background: #1d1a24;
-}
-.boss .boss-go {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-.boss .boss-go:hover b {
-  text-decoration: underline;
-}
 .bsheet {
   position: fixed;
   inset: 0;

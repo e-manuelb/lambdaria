@@ -25,10 +25,10 @@ use lambdaria_shared::crate_version;
 use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
-    BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED, ChatAccess,
-    ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId,
-    MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, Receipt, ReceiptKind,
-    RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
+    BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
+    ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
+    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, Receipt,
+    ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -49,11 +49,6 @@ use crate::{AppState, boss, chat, db, filter, progress, study};
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
 pub const CLOSE_PROTOCOL_MISMATCH: u16 = CLOSE_NO_RECONNECT;
-
-/// The close reason, with [`CLOSE_NO_RECONNECT`], of a connection whose
-/// account is banned (M9 Task 6). A client that does not know it stops and
-/// asks for a reload, as for a version mismatch.
-const CLOSE_REASON_BANNED: &str = "banned";
 
 /// How long the server waits, after sending its Close frame, for the
 /// client's Close to come back (RFC 6455 section 5.5.1). See

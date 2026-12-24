@@ -26,9 +26,19 @@ lang = "java"
 command = "java SaltContraTabela.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "salt_contra_tabela.py"
+command = "python3 salt_contra_tabela.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "salt_contra_tabela.go"
 command = "go run salt_contra_tabela.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "salt-contra-tabela.ts"
+command = "node salt-contra-tabela.ts"
 
 [[chapters.files]]
 name = "incidente-code-review.txt"
@@ -51,9 +61,19 @@ lang = "java"
 command = "java Pbkdf2NaMao.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "pbkdf2_na_mao.py"
+command = "python3 pbkdf2_na_mao.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "pbkdf2_na_mao.go"
 command = "go run pbkdf2_na_mao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pbkdf2-na-mao.ts"
+command = "node pbkdf2-na-mao.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -82,9 +102,19 @@ lang = "java"
 command = "java Cofre.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "cofre.py"
+command = "python3 cofre.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "cofre.go"
 command = "go run cofre.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cofre.ts"
+command = "node cofre.ts"
 
 [[chapters.files]]
 name = "SenhaConfig.java"
@@ -94,9 +124,19 @@ command = "java -cp \"libs/*\" SenhaConfig.java"
 deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.springframework:spring-jcl:6.2.12", "org.bouncycastle:bcprov-jdk18on:1.80"]
 
 [[chapters.files.variants]]
+track = "python"
+name = "senha_config.py"
+command = "python3 senha_config.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "senha_config.go"
 command = "go run senha_config.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "senha-config.ts"
+command = "node senha-config.ts"
 
 [[chapters.files]]
 name = "incidente-migracao.txt"
@@ -114,6 +154,11 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" Bcrypt72.java"
 deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.springframework:spring-jcl:6.2.12"]
+
+[[chapters.files.variants]]
+track = "python"
+name = "bcrypt72.py"
+command = "python3 bcrypt72.py"
 
 [[chapters.files]]
 name = "pepper.md"

@@ -29,9 +29,19 @@ lang = "java"
 command = "java Pseudonimo.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "pseudonimo.py"
+command = "python3 pseudonimo.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "pseudonimo.go"
 command = "go run pseudonimo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pseudonimo.ts"
+command = "node pseudonimo.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -54,9 +64,19 @@ lang = "java"
 command = "java Retencao.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "retencao.py"
+command = "python3 retencao.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "retencao.go"
 command = "go run retencao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "retencao.ts"
+command = "node retencao.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -85,9 +105,19 @@ lang = "java"
 command = "java ApagamentoComChave.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "apagamento_com_chave.py"
+command = "python3 apagamento_com_chave.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "apagamento_com_chave.go"
 command = "go run apagamento_com_chave.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "apagamento-com-chave.ts"
+command = "node apagamento-com-chave.ts"
 
 [[chapters]]
 index = 4
@@ -110,9 +140,19 @@ lang = "java"
 command = "java Prazo.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "prazo.py"
+command = "python3 prazo.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "prazo.go"
 command = "go run prazo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "prazo.ts"
+command = "node prazo.ts"
 
 [[chapters]]
 index = 5

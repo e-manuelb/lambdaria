@@ -136,6 +136,63 @@ diego 13c6f0a4 f59b09b53c… ok
 52 = "Salt doesn't slow SHA-256: the table dies, but guessing per user is still in the billions."
 ```
 
+```python name=salt_vs_table.py
+from hashlib import sha256
+
+
+def sha(s: str) -> str:
+    return sha256(s.encode("utf-8")).hexdigest()
+
+
+def show(user: str, extra: str, h: str, table: dict):
+    found = table.get(h)
+    result = f"CRACKED: {found}" if found else "ok"
+    print(f"{user} {extra}{h[:10]}… {result}")
+
+
+# the attacker computes ahead, only once
+common = ["123456", "123456789", "secret", "qwerty",
+          "password", "111111", "brazil", "abc123"]
+table = {sha(s): s for s in common}
+print(f"table: {len(table)} precomputed hashes")
+
+users = {"ana": "123456", "bruno": "brazil",
+         "carla": "123456", "diego": "T3rra-Vermelha!42"}
+
+print("\n-- without salt --")
+for user, password in users.items():
+    show(user, "", sha(password), table)
+
+print("\n-- with salt --")
+# fixed so it repeats; in production: secrets
+salts = {"ana": "9f2c71e0", "bruno": "4ab8d311",
+         "carla": "e07d5c92", "diego": "13c6f0a4"}
+for user, password in users.items():
+    salt = salts[user]
+    show(user, f"{salt} ", sha(salt + password), table)
+```
+
+```output
+table: 8 precomputed hashes
+
+-- without salt --
+ana 8d969eef6e… CRACKED: 123456
+bruno 5c8f52ca28… CRACKED: brazil
+carla 8d969eef6e… CRACKED: 123456
+diego 83eaeb0a78… ok
+
+-- with salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 7d00ccfab4… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+25 = "Ana and Carla get the same hash: anyone reading the table knows they share a password."
+33 = "Salt doesn't slow SHA-256: the table dies, but guessing per user is still in the billions."
+```
+
 ```go name=salt_vs_table.go
 package main
 
@@ -213,6 +270,69 @@ diego 13c6f0a4 f59b09b53c… ok
 ```notes
 42 = "Ana and Carla get the same hash: anyone reading the table knows they share a password."
 53 = "Salt doesn't slow SHA-256: the table dies, but guessing per user is still in the billions."
+```
+
+```typescript name=salt-vs-table.ts
+import { createHash } from "node:crypto";
+
+const sha = (s: string): string =>
+  createHash("sha256").update(s).digest("hex");
+
+function show(u: string, extra: string, h: string,
+    table: Map<string, string>): void {
+  const found = table.get(h);
+  const res = found ? `CRACKED: ${found}` : "ok";
+  console.log(`${u} ${extra}${h.slice(0, 10)}… ${res}`);
+}
+
+// the attacker computes ahead, only once
+const common = ["123456", "123456789", "secret", "qwerty",
+  "password", "111111", "brazil", "abc123"];
+const table = new Map(common.map((s) => [sha(s), s]));
+console.log("table:", table.size, "precomputed hashes");
+
+const users = [
+  { name: "ana", password: "123456" },
+  { name: "bruno", password: "brazil" },
+  { name: "carla", password: "123456" },
+  { name: "diego", password: "T3rra-Vermelha!42" },
+];
+
+console.log("\n-- without salt --");
+for (const u of users)
+  show(u.name, "", sha(u.password), table);
+
+console.log("\n-- with salt --");
+// fixed so it repeats; in production: randomBytes
+const salts: Record<string, string> = {
+  ana: "9f2c71e0", bruno: "4ab8d311",
+  carla: "e07d5c92", diego: "13c6f0a4",
+};
+for (const u of users) {
+  const salt = salts[u.name];
+  show(u.name, `${salt} `, sha(salt + u.password), table);
+}
+```
+
+```output
+table: 8 precomputed hashes
+
+-- without salt --
+ana 8d969eef6e… CRACKED: 123456
+bruno 5c8f52ca28… CRACKED: brazil
+carla 8d969eef6e… CRACKED: 123456
+diego 83eaeb0a78… ok
+
+-- with salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 7d00ccfab4… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+28 = "Ana and carla get the same hash: whoever reads the database already knows both use the same password."
+38 = "Salt doesn't make SHA-256 slow: the table dies, the per-user guess stays in the billions."
 ```
 
 ## incidente-code-review.txt
@@ -322,6 +442,61 @@ matches pix#2026? false
 31 = "It always walks every byte: the time doesn't reveal where it stopped."
 ```
 
+```python name=pbkdf2_by_hand.py
+import hashlib
+import hmac
+import secrets
+from base64 import b64decode, b64encode
+
+ITER = 600_000  # OWASP
+
+
+def derive(password: str, salt: bytes, n: int) -> bytes:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode(), salt, n)
+
+
+def b64(data: bytes) -> str:
+    return b64encode(data).decode().rstrip("=")
+
+
+def unb64(text: str) -> bytes:
+    return b64decode(text + "=" * (-len(text) % 4))
+
+
+# algorithm, iterations, salt and hash together
+def generate(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = derive(password, salt, ITER)
+    return f"pbkdf2-sha256${ITER}${b64(salt)}${b64(h)}"
+
+
+def check(password: str, stored: str) -> bool:
+    _, n, salt, expected = stored.split("$")
+    computed = derive(password, unb64(salt), int(n))
+    return hmac.compare_digest(unb64(expected), computed)
+
+
+password = "Pix#2026"  # Pix: Brazil's instant payment system
+g1, g2 = generate(password), generate(password)
+print(g1[:21])
+print("same password, equal values?", g1 == g2)
+print("matches the right one?", check(password, g1))
+print("matches pix#2026?", check("pix#2026", g1))
+```
+
+```output
+pbkdf2-sha256$600000$
+same password, equal values? False
+matches the right one? True
+matches pix#2026? False
+```
+
+```notes
+30 = "The iterations come from the stored value: you can raise `ITER` without breaking the old hashes."
+32 = "`compare_digest` doesn't stop at the first different byte."
+```
+
 ```go name=pbkdf2_by_hand.go
 package main
 
@@ -386,6 +561,53 @@ matches pix#2026? false
 ```notes
 22 = "You can raise the iterations without breaking the old hashes."
 33 = "The time depends on the length, not on where the bytes differ."
+```
+
+```typescript name=pbkdf2-by-hand.ts
+import {
+  pbkdf2Sync, randomBytes, timingSafeEqual,
+} from "node:crypto";
+
+const iter = 600_000; // OWASP
+
+const derive = (s: string, salt: Buffer, n: number): Buffer =>
+  pbkdf2Sync(s, salt, n, 32, "sha256");
+
+// algorithm, iterations, salt and hash together
+function generate(password: string): string {
+  const salt = randomBytes(16);
+  const hash = derive(password, salt, iter);
+  return ["pbkdf2-sha256", iter, salt.toString("base64"),
+    hash.toString("base64")].join("$");
+}
+
+function verify(password: string, g: string): boolean {
+  const [, n, salt, hash] = g.split("$");
+  const expected = Buffer.from(hash, "base64");
+  const calc = derive(password,
+    Buffer.from(salt, "base64"), Number(n));
+  return timingSafeEqual(expected, calc);
+}
+
+const password = "Pix#2026"; // Pix: Brazil's instant payment system
+const g1 = generate(password);
+const g2 = generate(password);
+console.log(g1.slice(0, 21));
+console.log("same password, equal values?", g1 === g2);
+console.log("matches the right one?", verify(password, g1));
+console.log("matches pix#2026?", verify("pix#2026", g1));
+```
+
+```output
+pbkdf2-sha256$600000$
+same password, equal values? false
+matches the right one? true
+matches pix#2026? false
+```
+
+```notes
+14 = "You can raise the iterations without breaking the old hashes."
+23 = "The time doesn't reveal where the bytes differ; different lengths throw."
 ```
 
 ## armadilha.java
@@ -499,6 +721,60 @@ after:  600000$94998fc73e91…
 32 = "Only here does the password exist in the clear."
 ```
 
+```python name=vault.py
+import hashlib
+import hmac
+
+CURRENT = 600_000
+# fixed salt only so the output repeats; in production
+# it is 16 random bytes (secrets) per user
+SALT = b"salt-of-ana-2026"
+
+
+def derive(password: str, n: int) -> bytes:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode(), SALT, n)
+
+
+ana = {"iter": 310_000, "hash": derive("Pix#2026", 310_000)}
+
+
+def login(password: str) -> str:
+    h = derive(password, ana["iter"])
+    # constant time: doesn't leak where it stopped
+    if not hmac.compare_digest(h, ana["hash"]):
+        return "rejected"
+    if ana["iter"] < CURRENT:
+        # only here does the password exist in the clear
+        ana["hash"] = derive(password, CURRENT)
+        ana["iter"] = CURRENT
+        return f"accepted, rehash to {CURRENT}"
+    return "accepted, hash already current"
+
+
+def stored() -> str:
+    return f"{ana['iter']}${ana['hash'][:6].hex()}…"
+
+
+print("before:", stored())
+for attempt in ["pix#2026", "Pix#2026", "Pix#2026"]:
+    print(attempt, "→", login(attempt))
+print("after: ", stored())
+```
+
+```output
+before: 310000$91bcef1b3a8d…
+pix#2026 → rejected
+Pix#2026 → accepted, rehash to 600000
+Pix#2026 → accepted, hash already current
+after:  600000$94998fc73e91…
+```
+
+```notes
+23 = "This is the job of Spring's upgradeEncoding, written by hand."
+25 = "Only here does the password exist in the clear."
+```
+
 ```go name=vault.go
 package main
 
@@ -572,6 +848,57 @@ after:  600000$94998fc73e91…
 38 = "Only here does the password exist in the clear."
 ```
 
+```typescript name=vault.ts
+import { pbkdf2Sync, timingSafeEqual } from "node:crypto";
+
+const current = 600_000;
+
+// fixed salt only so the output repeats; in production
+// it is 16 bytes of randomBytes per user
+const salt = Buffer.from("salt-of-ana-2026");
+
+const derive = (s: string, n: number): Buffer =>
+  pbkdf2Sync(s, salt, n, 32, "sha256");
+
+let storedIter = 310_000;
+let storedHash = derive("Pix#2026", storedIter);
+
+function login(password: string): string {
+  const h = derive(password, storedIter);
+  // walks everything: doesn't leak where it stopped
+  if (!timingSafeEqual(h, storedHash))
+    return "rejected";
+  if (storedIter < current) {
+    // only here does the password exist in the clear
+    storedHash = derive(password, current);
+    storedIter = current;
+    return `accepted, rehash to ${current}`;
+  }
+  return "accepted, hash already current";
+}
+
+const stored = (): string =>
+  `${storedIter}$${storedHash.toString("hex", 0, 6)}…`;
+
+console.log("before:", stored());
+for (const s of ["pix#2026", "Pix#2026", "Pix#2026"])
+  console.log(s, "→", login(s));
+console.log("after: ", stored());
+```
+
+```output
+before: 310000$91bcef1b3a8d…
+pix#2026 → rejected
+Pix#2026 → accepted, rehash to 600000
+Pix#2026 → accepted, hash already current
+after:  600000$94998fc73e91…
+```
+
+```notes
+20 = "This is the role of Spring's upgradeEncoding, written by hand."
+21 = "Only here does the password exist in the clear."
+```
+
 ## PasswordConfig.java
 
 ```java
@@ -611,6 +938,77 @@ upgradeEncoding: true
 ```notes
 11 = "Explicit: defaultsForSpringSecurity_v5_8 gives 16 MiB."
 13 = "That is why the old hash keeps checking."
+```
+
+```python name=password_config.py
+import hashlib
+import hmac
+import secrets
+
+
+def pbkdf2(password: str, salt: bytes, cost: int) -> bytes:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode(), salt, cost)
+
+
+def scrypt(password: str, salt: bytes, cost: int) -> bytes:
+    return hashlib.scrypt(
+        password.encode(), salt=salt, n=cost, r=8, p=1,
+        maxmem=2**28, dklen=32)
+
+
+# id: (function, cost in force today)
+ENCODERS = {
+    "pbkdf2-sha256": (pbkdf2, 310_000),
+    "scrypt": (scrypt, 2**17),
+}
+CURRENT = "scrypt"
+
+
+# {id}cost$salt$hash
+def encode(kind: str, password: str) -> str:
+    derive, cost = ENCODERS[kind]
+    salt = secrets.token_bytes(16)
+    h = derive(password, salt, cost)
+    return f"{{{kind}}}{cost}${salt.hex()}${h.hex()}"
+
+
+def split(stored: str) -> tuple[str, int, bytes, bytes]:
+    kind, rest = stored.removeprefix("{").split("}", 1)
+    cost, salt, h = rest.split("$")
+    return kind, int(cost), bytes.fromhex(salt), bytes.fromhex(h)
+
+
+def matches(password: str, stored: str) -> bool:
+    kind, cost, salt, expected = split(stored)
+    derive, _ = ENCODERS[kind]
+    return hmac.compare_digest(
+        derive(password, salt, cost), expected)
+
+
+def outdated(stored: str) -> bool:
+    kind, cost, _, _ = split(stored)
+    return kind != CURRENT or cost < ENCODERS[kind][1]
+
+
+fresh = encode(CURRENT, "Pix#2026")
+print(fresh[:len("{scrypt}131072$")])
+
+old = encode("pbkdf2-sha256", "Pix#2026")
+print("matches {pbkdf2-sha256}:", matches("Pix#2026", old))
+print("outdated:", outdated(old))
+```
+
+```output
+{scrypt}131072$
+matches {pbkdf2-sha256}: True
+outdated: True
+```
+
+```notes
+11 = "`hashlib` has no Argon2id or bcrypt (those come from `argon2-cffi`'s `PasswordHasher` and the `bcrypt` package). It does have scrypt, which also costs memory."
+14 = "N=2^17 with r=8 takes 128 MiB; the default limit is 32 MiB, and without this argument the call fails."
+48 = "Old algorithm or lower cost: the old hash still checks and is redone at the next login."
 ```
 
 ```go name=password_config.go
@@ -699,8 +1097,71 @@ upgradeEncoding: true
 61 = "Old algorithm or fewer iterations: the old hash still checks and is redone at the next login."
 ```
 
+```typescript name=password-config.ts
+import {
+  argon2Sync, randomBytes, scryptSync, timingSafeEqual,
+} from "node:crypto";
+
+type Kdf = (password: string, salt: Buffer) => Buffer;
+
+const encoders: Record<string, { kdf: Kdf; params: string }> = {
+  scrypt: {
+    kdf: (s, salt) => scryptSync(s, salt, 32),
+    params: "n=16384,r=8,p=1",
+  },
+  argon2: {
+    kdf: (s, salt) => argon2Sync("argon2id", {
+      message: s, nonce: salt, tagLength: 32,
+      memory: 19456, passes: 2, parallelism: 1,
+    }),
+    params: "$argon2id$v=19$m=19456,t=2,p=1",
+  },
+};
+
+const current = "argon2";
+
+// {id}params$salt$hash
+function encode(id: string, password: string): string {
+  const { kdf, params } = encoders[id];
+  const salt = randomBytes(16);
+  const hash = kdf(password, salt);
+  return `{${id}}${params}$${salt.toString("base64")}`
+    + `$${hash.toString("base64")}`;
+}
+
+function matches(password: string, stored: string): boolean {
+  const id = stored.slice(1, stored.indexOf("}"));
+  const [salt, hash] = stored.split("$").slice(-2);
+  const computed = encoders[id].kdf(password,
+    Buffer.from(salt, "base64"));
+  return timingSafeEqual(Buffer.from(hash, "base64"), computed);
+}
+
+const needsRehash = (stored: string): boolean =>
+  !stored.startsWith(`{${current}}${encoders[current].params}$`);
+
+const fresh = encode(current, "Pix#2026");
+console.log(fresh.split("$").slice(0, 4).join("$") + "$");
+
+const old = encode("scrypt", "Pix#2026");
+console.log("matches {scrypt}:", matches("Pix#2026", old));
+console.log("needs rehash:", needsRehash(old));
+```
+
+```output
+{argon2}$argon2id$v=19$m=19456,t=2,p=1$
+matches {scrypt}: true
+needs rehash: true
+```
+
+```notes
+12 = "Node 26's `node:crypto` ships Argon2id and scrypt, but no bcrypt."
+40 = "Old algorithm or parameters: the old hash still matches and is redone at the next login."
+```
+
 ```panel
 kind = "list"
+track = "java"
 title = "The bean that writes the new hash"
 caption = "DaoAuthenticationProvider calls this service after upgradeEncoding."
 items = [
@@ -751,6 +1212,36 @@ password cannot be more than 72 bytes
 ```notes
 8 = "The limit is in bytes, in UTF-8 (Unicode Transformation Format): \"ç\" takes 2."
 14 = "Before CVE (Common Vulnerabilities and Exposures) 2025-22228, the rest was silently ignored."
+```
+
+```python name=bcrypt72.py
+LIMIT = 72  # bytes bcrypt reads
+
+
+def check_size(password: str) -> None:
+    if len(password.encode("utf-8")) > LIMIT:
+        raise ValueError(
+            f"password is over {LIMIT} bytes: rejected")
+
+
+phrase = ("ação, paixão, coração, "
+          "emoção, açúcar, não, são, já, até é só")
+size = len(phrase.encode("utf-8"))
+print(f"{len(phrase)} characters, {size} bytes")
+try:
+    check_size(phrase)
+except ValueError as e:
+    print(e)
+```
+
+```output
+61 characters, 76 bytes
+password is over 72 bytes: rejected
+```
+
+```notes
+12 = "The limit is in bytes, in UTF-8 (Unicode Transformation Format): \"ç\" takes 2."
+15 = "The `bcrypt` package raises `ValueError` by itself since 5.0; before that it silently ignored the rest."
 ```
 
 ```panel
