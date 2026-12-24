@@ -1,0 +1,135 @@
+id = "csharp-first-program"
+order = 1
+techniques = ["read-compiler-message-place", "report-failure-stderr-exit-code", "format-specifiers-in-interpolation"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c98a5e"
+hair = "#d8d8e0"
+shirt = "#512bd4"
+pants = "#2b2b3d"
+hat = "#f2c14e"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ola.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Ordem.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Recibo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Saidas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-nome.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SemNome.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build SemNome.cs"
+
+[[chapters.files]]
+name = "Tipos.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Tipos.cs"
+
+[[chapters.files]]
+name = "PontoEVirgula.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build PontoEVirgula.cs"
+
+[[chapters.files]]
+name = "incidente-build.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Arrumado.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Conferir.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "ArmadilhaExportar.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-ci.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Versao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"

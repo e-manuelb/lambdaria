@@ -1181,8 +1181,8 @@ mod tests {
 
     #[test]
     fn never_placed_under_hud_rects() {
-        // A 375 × 667 phone: the title panel at the top left, the minimap
-        // at the top right, the chat button and the gestures at the
+        // A 375 × 667 phone: the title panel at the top left, the map's
+        // button at the top right, the chat button and the gestures at the
         // bottom, as `hud_panels` measures them (grown by `HUD_MARGIN`).
         let hud = [
             Rect {
@@ -1192,10 +1192,10 @@ mod tests {
                 h: 52,
             },
             Rect {
-                x: 223,
-                y: 4,
-                w: 144,
-                h: 104,
+                x: 321,
+                y: 2,
+                w: 52,
+                h: 52,
             },
             Rect {
                 x: 8,
@@ -1248,7 +1248,7 @@ mod tests {
     fn never_under_the_account_button_on_a_360_phone() {
         // A 360 × 800 phone with the chat sheet open (M2 Task 18b): the
         // place panel, the account button and the three buttons under it, the
-        // minimap, the gestures and the sheet, grown by `HUD_MARGIN`. The
+        // map's button, the gestures and the sheet, grown by `HUD_MARGIN`. The
         // plaza crowd of the Designer's shot: Caio stands right under the
         // account button and says the longest line.
         let grow = |x: i32, y: i32, w: i32, h: i32| Rect {
@@ -1260,7 +1260,7 @@ mod tests {
         let hud = [
             grow(6, 4, 130, 48),
             grow(6, 58, 201, 45),
-            grow(236, 12, 112, 103),
+            grow(310, 6, 44, 44),
             grow(138, 408, 214, 44),
             grow(0, 460, 360, 340),
         ];
@@ -1389,7 +1389,7 @@ mod phone_crowd {
     ];
 
     /// The HUD on a phone `w` wide whose chat sheet starts at `sheet`: the
-    /// place, the row of buttons, the minimap, the gestures and the sheet, as `hud_panels` measures them in the game.
+    /// place, the row of buttons, the map's button, the gestures and the sheet, as `hud_panels` measures them in the game.
     fn hud(w: i32, sheet: i32) -> [Rect; 5] {
         let grow = |x: i32, y: i32, rw: i32, rh: i32| Rect {
             x: x - HUD_MARGIN,
@@ -1400,7 +1400,7 @@ mod phone_crowd {
         [
             grow(6, 4, 130, 48),
             grow(6, 58, 201, 45),
-            grow(w - 124, 12, 112, 103),
+            grow(w - 50, 6, 44, 44),
             grow(w - 222, sheet - 52, 214, 44),
             grow(0, sheet, w, 300),
         ]
