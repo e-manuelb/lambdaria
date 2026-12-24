@@ -1,0 +1,126 @@
+id = "c-first-program"
+order = 1
+techniques = ["c-fix-first-diagnostic-first", "c-errors-to-stderr-nonzero-exit", "c-warnings-on-and-fixed"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c68a5b"
+hair = "#8a8a8a"
+shirt = "#5c6bc0"
+pants = "#3e3a36"
+hat = "#d8a200"
+beard = true
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "fim_do_main.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "divisao.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "falta_ponto_e_virgula.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app falta_ponto_e_virgula.c"
+
+[[chapters.files]]
+name = "sobra.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app sobra.c"
+
+[[chapters.files]]
+name = "armadilha_condicao.c"
+role = "trap"
+lang = "c"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_include.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "falha.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "sair.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_saida.c"
+role = "trap"
+lang = "c"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_cron.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "etapas.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente_link.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
