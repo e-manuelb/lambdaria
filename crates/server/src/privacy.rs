@@ -22,7 +22,7 @@ use crate::auth::AuthError;
 use crate::db::{self, Limits};
 use crate::moderation::ban_mark;
 use crate::receipt::KeyError;
-use crate::retention::report_past_sql;
+use crate::retention::hidden_by_hold_sql;
 
 /// How times are written in the export: ISO 8601 in UTC, to the second,
 /// such as `2026-12-04T15:30:00Z` (a PostgreSQL `to_char` pattern).
@@ -485,16 +485,17 @@ async fn read_export(
         )
         .await?,
         // Past its usual period, a held report leaves here as if it had been
-        // deleted: the player is not told of the hold (ADR 054).
+        // deleted, and a late decision does not bring it back: the player is
+        // not told of the hold (ADR 054).
         reports_filed: sqlx::query_as(AssertSqlSafe(format!(
             "SELECT id, reported_id, room, message_id, category, details, status,
                     to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                     to_char(decided_at AT TIME ZONE 'UTC', $2) AS decided_at,
                     to_char(outcome_seen_at AT TIME ZONE 'UTC', $2) AS outcome_seen_at
              FROM reports WHERE reporter_id = $1
-               AND (held_at IS NULL OR NOT {})
+               AND NOT {}
              ORDER BY id",
-            report_past_sql()
+            hidden_by_hold_sql()
         )))
         .bind(account)
         .bind(TIME_FORMAT)

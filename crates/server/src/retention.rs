@@ -76,7 +76,8 @@ const ENDED_SQL: &str = "LEAST(sanctions.ends_at, sanctions.lifted_at)";
 
 /// The SQL condition for "this row of `reports` is past its period", held or
 /// not. A hold and its release change none of these dates, so a released
-/// report has the period it always had.
+/// report has the period it always had. A decision made meanwhile counts as
+/// any other: the period starts at it.
 ///
 /// The link from a sanction is the sanction's own, so it still counts when
 /// the sanctioned account is gone. With several, the last to end counts.
@@ -89,6 +90,28 @@ pub(crate) fn report_past_sql() -> String {
         dismissed = past(DECIDED_SQL, DISMISSED_REPORT),
         closed = past(DECIDED_SQL, NAME_RESET_REPORT),
         sanctioned = past(ENDED_SQL, SANCTIONED_REPORT),
+    )
+}
+
+/// The SQL condition for "the reporter's data copy leaves this row of
+/// `reports` out": it is held, and without the hold it would be deleted by
+/// now (ADR 054).
+///
+/// That is a row past its period, and also one that was decided when held and
+/// already past the period of an open report. Its new date gives it a period
+/// again, but the copy had lost it, and must not show it come back.
+///
+/// A decision older than the hold is not such a case: the row never left.
+// Book ch. 3 (constants): the period is the constant the purge uses, so the
+// two cannot differ.
+pub(crate) fn hidden_by_hold_sql() -> String {
+    // `IS TRUE`: with no decision the comparison is neither true nor false.
+    format!(
+        "(reports.held_at IS NOT NULL AND ({past} OR
+          (reports.decided_at > GREATEST(reports.held_at, reports.created_at
+               + make_interval(secs => {open}))) IS TRUE))",
+        past = report_past_sql(),
+        open = OPEN_REPORT.as_secs(),
     )
 }
 

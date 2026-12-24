@@ -806,6 +806,107 @@ async fn deciding_needs_no_key(pool: PgPool) {
 // What a player sees
 // ---------------------------------------------------------------------------
 
+/// The whole answer of a player's route, without the time of an export.
+async fn seen_by(c: &Cast, who: &Who, uri: &str) -> Value {
+    let (status, mut body) = ask(&c.app, "GET", uri, &who.cookie, "").await;
+    assert_eq!(status, StatusCode::OK, "{uri}");
+    if uri == "/me/export" {
+        body["exported_at"] = Value::Null;
+    }
+    body
+}
+
+/// An open report that had left the reporter's copy does not come back with
+/// the decision: that would tell of the hold.
+#[sqlx::test]
+async fn late_decision_does_not_show_the_hold(pool: PgPool) {
+    let c = cast(&pool).await;
+    let all = async |who: &Who| {
+        let mut answers = Vec::new();
+        for uri in ["/me", "/me/reports", "/me/export"] {
+            answers.push(seen_by(&c, who, uri).await);
+        }
+        answers
+    };
+    let nothing_filed = all(&c.bia).await;
+    let nothing_about = all(&c.ana).await;
+    let id = held(&pool, &c).await;
+    make_old(&pool, id).await;
+    assert_eq!(all(&c.bia).await, nothing_filed);
+    assert_eq!(decide(&c.app, &c.owner, id, &dismiss()).await, DONE);
+    assert_eq!(all(&c.bia).await, nothing_filed);
+    assert_eq!(all(&c.ana).await, nothing_about);
+
+    // A sanction is Ana's to see, as always, and nothing of its report is.
+    let sanctioned = held(&pool, &c).await;
+    make_old(&pool, sanctioned).await;
+    let mute = sanction("chat_mute", "hours24");
+    assert_eq!(decide(&c.app, &c.owner, sanctioned, &mute).await, DONE);
+    assert_eq!(all(&c.bia).await, nothing_filed);
+    let mut export = seen_by(&c, &c.ana, "/me/export").await;
+    assert_eq!(export["sanctions"].as_array().unwrap().len(), 1);
+    export["sanctions"] = json!([]);
+    assert_eq!(export, nothing_about[2]);
+
+    // Released, it is a report like any other that is kept. Held again it
+    // stays there: the decision is older than this hold.
+    let filed = async || seen_by(&c, &c.bia, "/me/export").await["reports_filed"].clone();
+    assert_eq!(release(&c.app, &c.owner, id).await, DONE);
+    let released = filed().await;
+    assert_eq!(released.as_array().unwrap().len(), 1);
+    assert_eq!(released[0]["id"], id);
+    assert_eq!(hold(&c.app, &c.owner, id).await, DONE);
+    let again = filed().await;
+    assert_eq!(again.as_array().unwrap().len(), 1);
+    assert_eq!(again[0]["decided_at"], released[0]["decided_at"]);
+}
+
+/// Decided within the period of an open report, the reporter sees what she
+/// would without the hold: the same answer, on the same day.
+#[sqlx::test]
+async fn decision_in_time_reaches_the_reporter(pool: PgPool) {
+    let c = cast(&pool).await;
+    let (id, free) = (held(&pool, &c).await, serious(&pool, &c).await);
+    for id in [id, free] {
+        assert_eq!(decide(&c.app, &c.owner, id, &dismiss()).await, DONE);
+    }
+    assert_eq!(seen_by(&c, &c.bia, "/me").await["reports_news"], 2);
+    let mine = seen_by(&c, &c.bia, "/me/reports").await;
+    assert_eq!(mine[0]["outcome"], "not_acted");
+    assert_eq!(mine[1]["outcome"], "not_acted");
+    assert!(!mine.to_string().contains("held"), "{mine}");
+
+    let filed = async || -> Vec<i64> {
+        let export = seen_by(&c, &c.bia, "/me/export").await;
+        assert!(!export.to_string().contains("held"), "{export}");
+        let filed = export["reports_filed"].as_array().unwrap();
+        filed
+            .iter()
+            .map(|one| one["id"].as_i64().unwrap())
+            .collect()
+    };
+    assert_eq!(filed().await, [id, free]);
+    // 91 days old now, and decided on the 80th; then a month later.
+    for (sql, left) in [
+        (
+            "UPDATE reports SET created_at = now() - interval '91 days',
+                 decided_at = now() - interval '11 days',
+                 held_at = held_at - interval '80 days' WHERE id = $1",
+            vec![id, free],
+        ),
+        (
+            "UPDATE reports SET decided_at = now() - interval '31 days' WHERE id = $1",
+            vec![],
+        ),
+    ] {
+        for id in [id, free] {
+            run(&pool, sql, id).await;
+        }
+        purge(&pool).await;
+        assert_eq!(filed().await, left);
+    }
+}
+
 #[sqlx::test]
 async fn player_is_not_told_of_a_hold(pool: PgPool) {
     let c = cast(&pool).await;
