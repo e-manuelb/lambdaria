@@ -298,6 +298,106 @@ GET    A  200 ana
 65 = "Nothing to delete: ch. 3 solves that."
 ```
 
+```typescript name=session-on-three-instances.ts
+import { createHmac, timingSafeEqual }
+  from "node:crypto";
+
+type Inst = { name: string; mem: Map<string, string> };
+type Strategy = {
+  login(i: Inst, user: string): string;
+  whoIs(i: Inst, cred: string): string | undefined;
+  logout(i: Inst, cred: string): void;
+};
+
+// in memory: only the login replica knows it
+const inMemory: Strategy = {
+  login(i, user) {
+    i.mem.set("sid=s1", user);
+    return "sid=s1";
+  },
+  whoIs: (i, cred) => i.mem.get(cred),
+  logout: (i, cred) => void i.mem.delete(cred),
+};
+
+// what a session store in Redis does
+const redis = new Map<string, string>();
+const shared: Strategy = {
+  login(_i, user) {
+    redis.set("sid=r1", user);
+    return "sid=r1";
+  },
+  whoIs: (_i, cred) => redis.get(cred),
+  logout: (_i, cred) => void redis.delete(cred),
+};
+
+// token: nobody stores it, everyone has the key
+const sign = (user: string) =>
+  createHmac("sha256", "key")
+    .update(user).digest("base64url");
+const signedToken: Strategy = {
+  login: (_i, user) => `${user}.${sign(user)}`,
+  whoIs(_i, cred) {
+    const [user = "", mac = ""] = cred.split(".");
+    const got = Buffer.from(mac);
+    const want = Buffer.from(sign(user));
+    return got.length === want.length
+      && timingSafeEqual(got, want) ? user : undefined;
+  },
+  logout() {},
+};
+
+function run(title: string, s: Strategy): void {
+  const pool = ["A", "B", "C"].map((name): Inst =>
+    ({ name, mem: new Map() }));
+  const order = [0, 1, 2, 1, 0]; // the balancer
+  console.log(`== ${title}`);
+  const cred = s.login(pool[0]!, "ana");
+  console.log(`login  A  ${cred.slice(0, 12)}`); // cut
+  for (let k = 1; k < 5; k++) {
+    const i = pool[order[k]!]!;
+    if (k === 3) {
+      s.logout(i, cred);
+      console.log(`logout ${i.name}`);
+      continue;
+    }
+    const user = s.whoIs(i, cred);
+    console.log(`GET    ${i.name}  `
+      + (user ? `200 ${user}` : "401"));
+  }
+}
+
+run("memory", inMemory);
+run("Redis", shared);
+run("token", signedToken);
+```
+
+```output
+== memory
+login  A  sid=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  sid=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.-NQdfDp0
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+11 = "A session kept in process memory lives on that replica only. Restart it and the session is gone."
+34 = "An HMAC with a toy key, only to fit; ch. 2 builds the real JWT."
+45 = "Nothing to delete: ch. 3 solves this."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -472,6 +572,55 @@ became admin: false
 26 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
 29 = "Compares in constant time: it doesn't leak how many bytes matched."
 44 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
+```
+
+```typescript name=jwt.ts
+import { createHmac, timingSafeEqual }
+  from "node:crypto";
+
+// 256 bits
+const KEY = "example-secret-with-32-bytes-ok!";
+
+const b64 = (json: object): string =>
+  Buffer.from(JSON.stringify(json))
+    .toString("base64url");
+
+const hmac = (data: string): string =>
+  createHmac("sha256", KEY).update(data)
+    .digest("base64url");
+
+function verify(jwt: string): boolean {
+  const i = jwt.lastIndexOf(".");
+  const want = Buffer.from(hmac(jwt.slice(0, i)));
+  const got = Buffer.from(jwt.slice(i + 1));
+  return want.length === got.length
+    && timingSafeEqual(want, got);
+}
+
+const h = b64({ alg: "HS256" });
+const p = b64({ sub: "ana", role: "customer" });
+const jwt = `${h}.${p}.${hmac(`${h}.${p}`)}`;
+for (const part of jwt.split("."))
+  console.log(part);
+console.log(`original: ${verify(jwt)}`);
+
+const admin = b64({ sub: "ana", role: "admin" });
+console.log(`became admin: `
+  + `${verify(jwt.replace(p, admin))}`);
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJyb2xlIjoiY3VzdG9tZXIifQ
+WcJA6ukJkpf1UfLujSktCVdP-KLzIXw4l3k4VLUw4xA
+original: true
+became admin: false
+```
+
+```notes
+17 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public key verifies."
+20 = "Compares in constant time: it does not leak how many bytes matched."
+30 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
 ```
 
 ## armadilha.java
@@ -658,6 +807,59 @@ denied: session revoked
 ```notes
 26 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
 42 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
+```
+
+```typescript name=refresh-rotation.ts
+import { createHash, randomBytes } from "node:crypto";
+
+type Rec = { family: string; used: boolean };
+const db = new Map<string, Rec>();
+const revoked = new Set<string>();
+
+const sha256 = (s: string): string =>
+  createHash("sha256").update(s).digest("hex");
+
+function issue(family: string): string {
+  // 256 random bits
+  const refresh = randomBytes(32).toString("hex");
+  db.set(sha256(refresh), { family, used: false });
+  return refresh;
+}
+
+function renew(refresh: string): string {
+  const hash = sha256(refresh);
+  const r = db.get(hash)!;
+  if (revoked.has(r.family)) {
+    console.log("denied: session revoked");
+    return "";
+  }
+  if (r.used) {
+    revoked.add(r.family);
+    console.log("reuse: family revoked");
+    return "";
+  }
+  db.set(hash, { ...r, used: true });
+  console.log("renewed: new refresh");
+  return issue(r.family);
+}
+
+const r1 = issue("family-1");
+console.log("login: issues r1");
+const r2 = renew(r1); // the user
+renew(r1); // the attacker, with the copy
+renew(r2); // the user, again
+```
+
+```output
+login: issues r1
+renewed: new refresh
+reuse: family revoked
+denied: session revoked
+```
+
+```notes
+13 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
+29 = "In a database it is UPDATE ... SET used = true WHERE hash = ? AND used = false: with two requests at once, only one gets it."
 ```
 
 # Cookie, header and the browser

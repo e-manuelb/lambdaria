@@ -156,6 +156,64 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 30 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
 ```
 
+```go name=revalida.go
+package main
+
+import "fmt"
+
+var (
+	versao       = 7    // coluna de versao da linha
+	etagGuardada string // no navegador
+	frescaAte    = -1   // max-age=60
+)
+
+func origem(ifNoneMatch string) (int, string) {
+	etag := fmt.Sprintf(`"42-v%d"`, versao)
+	if etag == ifNoneMatch {
+		return 304, etag // sem corpo
+	}
+	return 200, etag // corpo inteiro
+}
+
+func buscar(t int) {
+	fmt.Printf("t=%3ds  ", t)
+	if t < frescaAte {
+		fmt.Println("fresca, usa", etagGuardada)
+		return
+	}
+	pedido := "GET"
+	if etagGuardada != "" {
+		pedido = "If-None-Match: " + etagGuardada
+	}
+	status, etag := origem(etagGuardada)
+	etagGuardada = etag
+	frescaAte = t + 60 // 200 e 304 renovam
+	fmt.Println(pedido, "->", status, etag)
+}
+
+func main() {
+	buscar(0)
+	buscar(30)
+	buscar(90)
+	versao = 8  // preco muda na origem
+	buscar(120) // ainda fresca: preco velho
+	buscar(160)
+}
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresca, usa "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresca, usa "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+31 = "O 304 também renova o prazo: a cópia ganha mais 60 s sem baixar nada."
+39 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -287,6 +345,53 @@ for path in ("/catalogo", "/pedidos", "/extrato", "/app.3f9a1c.js"):
 ```notes
 14 = "stale-while-revalidate: pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
 15 = "Só com hash no nome do arquivo: o navegador nem revalida."
+```
+
+```go name=politicas.go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+// cada rota declara a propria politica
+func comCache(politica string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", politica)
+	}
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.Handle("GET /catalogo", comCache(
+		"public, max-age=60, s-maxage=300, stale-while-revalidate=30"))
+	mux.Handle("GET /pedidos", comCache("private, no-cache"))
+	mux.Handle("GET /extrato", comCache("no-store"))
+	mux.Handle("GET /app.3f9a1c.js", comCache(
+		"public, max-age=31536000, immutable"))
+
+	for _, caminho := range []string{
+		"/catalogo", "/pedidos", "/extrato", "/app.3f9a1c.js",
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", caminho, nil))
+		fmt.Printf("%-16s%s\n", caminho, rec.Header().Get("Cache-Control"))
+	}
+}
+```
+
+```output
+/catalogo       public, max-age=60, s-maxage=300, stale-while-revalidate=30
+/pedidos        private, no-cache
+/extrato        no-store
+/app.3f9a1c.js  public, max-age=31536000, immutable
+```
+
+```notes
+19 = "stale-while-revalidate: pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
+23 = "Só com hash no nome do arquivo: o navegador nem revalida."
 ```
 
 ## incidente-cdn.log
@@ -423,6 +528,105 @@ print(de_novo.status_code, f"corpo={len(de_novo.content)} bytes", f"cargas={carg
 ## incidente-cdn-zero.log
 
 {{quiz:c3-incident-2}}
+
+# ETag no net/http sem enganar ninguém {track=go}
+
+- A ETag barata vem da coluna de versão da linha: compare o If-None-Match e responda 304 antes de carregar e serializar o corpo.
+- Um wrapper que tira o hash do corpo pronto poupa banda, não banco nem CPU.
+- A ETag tem que sair igual em todo processo e instância: ela vem do dado guardado.
+- O net/http não põe Cache-Control sozinho: cada rota declara a sua política.
+
+## ideia.md
+
+```md
+# Dois lugares de onde tirar a ETag
+- **Coluna de versão**: cada UPDATE soma 1 nela. Leia, compare, responda **304**.
+- **Hash do corpo**: o handler escreve num buffer e o `sha256` decide depois. O trabalho todo já foi feito.
+- A ETag é um texto entre aspas: monte com as aspas e compare como ela chega.
+- O **http.ServeContent** lê o If-None-Match sozinho depois que o handler define a ETag.
+```
+
+```notes
+2 = "O 304 deve repetir o Cache-Control do 200 (RFC 9110, 15.4.5)."
+```
+
+```panel
+kind = "table"
+title = "O que o 304 poupa com cada ETag"
+header = ["Tirada de", "Poupa"]
+rows = [
+  ["coluna de versão", "carga, serialização, banda"],
+  ["hash do corpo", "só a banda"],
+]
+```
+
+## rota_etag.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+type produto struct {
+	versao int
+	nome   string
+}
+
+var (
+	linha  = produto{7, "Cafeteira"}
+	cargas int
+)
+
+func mostrar(w http.ResponseWriter, r *http.Request) {
+	etag := fmt.Sprintf(`"42-v%d"`, linha.versao)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	cargas++ // a carga cara
+	fmt.Fprintf(w, `{"nome":%q}`, linha.nome)
+}
+
+func buscar(etag string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", "/catalogo/42", nil)
+	r.Header.Set("If-None-Match", etag)
+	rec := httptest.NewRecorder()
+	mostrar(rec, r)
+	return rec
+}
+
+func main() {
+	primeira := buscar("")
+	etag := primeira.Header().Get("ETag")
+	fmt.Println(primeira.Code, etag, "cargas =", cargas)
+	outra := buscar(etag)
+	fmt.Println(outra.Code, "corpo =", outra.Body.Len(), "bytes, cargas =", cargas)
+}
+```
+
+```output
+200 "42-v7" cargas = 1
+304 corpo = 0 bytes, cargas = 1
+```
+
+```notes
+23 = "A comparação vem antes da carga cara: é aí que o trabalho é poupado."
+24 = "O 304 sai com a ETag e o Cache-Control definidos acima, e sem corpo."
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-3}}
+
+## incidente-estoque-csv.log
+
+{{quiz:c3-incident-3}}
 
 # Mais fundo: o que o entrevistador cava
 

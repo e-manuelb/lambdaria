@@ -270,6 +270,74 @@ Index Scan: 3 + 1 = 4 páginas
 42 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível."
 ```
 
+```typescript name=busca-com-indice.ts
+const LINHAS = 81; // por página
+const CHAVES = 366; // por página
+
+type Pagina = { chaves: number[]; filhos: Pagina[] | null };
+
+// de baixo para cima: folhas, depois internos
+function construir(ord: number[]): Pagina {
+  let nivel: Pagina[] = [];
+  for (let i = 0; i < ord.length; i += CHAVES)
+    nivel.push(
+      { chaves: ord.slice(i, i + CHAVES), filhos: null });
+  while (nivel.length > 1) {
+    const acima: Pagina[] = [];
+    for (let i = 0; i < nivel.length; i += CHAVES) {
+      const g = nivel.slice(i, i + CHAVES);
+      acima.push(
+        { chaves: g.map((p) => p.chaves[0]), filhos: g });
+    }
+    nivel = acima;
+  }
+  return nivel[0];
+}
+
+// posição da maior chave <= k
+function posicao(chaves: number[], k: number): number {
+  let ini = 0;
+  let fim = chaves.length;
+  while (ini < fim) {
+    const meio = (ini + fim) >> 1;
+    if (chaves[meio] <= k) ini = meio + 1;
+    else fim = meio;
+  }
+  return ini - 1;
+}
+
+function paginasParaAchar(p: Pagina, k: number): number {
+  let lidas = 0;
+  while (true) {
+    lidas++;
+    const pos = posicao(p.chaves, k);
+    if (p.filhos === null)
+      return p.chaves[pos] === k ? lidas : -1;
+    p = p.filhos[Math.max(pos, 0)];
+  }
+}
+
+const n = 1_000_000;
+const ids = Array.from({ length: n }, (_, i) => i + 1);
+const pags = Math.ceil(n / LINHAS);
+const f = (v: number) => v.toLocaleString("pt-BR");
+console.log(`Tabela: ${f(n)} linhas em ${f(pags)} páginas`);
+const h = paginasParaAchar(construir(ids), 500_000);
+console.log(`B-tree: ${h} níveis`);
+console.log(`Index Scan: ${h} + 1 = ${h + 1} páginas`);
+```
+
+```output
+Tabela: 1.000.000 linhas em 12.346 páginas
+B-tree: 3 níveis
+Index Scan: 3 + 1 = 4 páginas
+```
+
+```notes
+2 = "Medido no `pedido_pkey`: 1 milhão de chaves em ~2.745 páginas."
+40 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível."
+```
+
 ```panel
 kind = "table"
 title = "A altura cresce em log de base ~366"
@@ -472,6 +540,68 @@ Seq Scan: 1235 páginas, 100000 linhas lidas
 ```notes
 29 = "Descer e ler um trecho contíguo: é o que um Index Scan faz."
 34 = "Sem a 1ª coluna, não há trecho: lê tudo."
+```
+
+```typescript name=indice-composto.ts
+const M = 1_000_000; // espaço p/ o id
+const n = 100_000;
+
+const cliHora: number[] = []; // B-tree
+const horaCli: number[] = [];
+for (let id = 0; id < n; id++) {
+  const cli = id % 1000;
+  const hora = id % 24;
+  cliHora.push((cli * 100 + hora) * M + id);
+  horaCli.push((hora * 10_000 + cli) * M + id);
+}
+cliHora.sort((x, y) => x - y);
+horaCli.sort((x, y) => x - y);
+
+// primeira posição com chave >= k, sem varrer
+function primeira(chaves: number[], k: number): number {
+  let ini = 0;
+  let fim = chaves.length;
+  while (ini < fim) {
+    const meio = (ini + fim) >> 1;
+    if (chaves[meio] < k) ini = meio + 1;
+    else fim = meio;
+  }
+  return ini;
+}
+const trecho = (chaves: number[], de: number, ate: number) =>
+  chaves.slice(primeira(chaves, de), primeira(chaves, ate));
+
+console.log(`Seq Scan: ${Math.ceil(n / 81)} páginas, `
+  + `${n} linhas lidas`);
+// (cliente_id, hora) WHERE cliente_id = 42
+const a = trecho(cliHora, 4200 * M, 4300 * M);
+console.log(`(cliente, hora) cliente=42: `
+  + `${a.length} entradas lidas`);
+// (cliente_id, hora) WHERE hora = 10:
+// as horas 10 estão espalhadas, lê tudo
+let lidas = 0;
+let achou = 0;
+for (const k of cliHora) {
+  lidas++;
+  if (Math.floor(k / M) % 100 === 10) achou++;
+}
+console.log(`(cliente, hora) hora=10: `
+  + `${lidas} lidas, ${achou} achadas`);
+// (hora, cliente_id) WHERE hora = 10
+const c = trecho(horaCli, 100_000 * M, 110_000 * M);
+console.log(`(hora, cliente) hora=10: ${c.length} lidas`);
+```
+
+```output
+Seq Scan: 1235 páginas, 100000 linhas lidas
+(cliente, hora) cliente=42: 100 entradas lidas
+(cliente, hora) hora=10: 100000 lidas, 4167 achadas
+(hora, cliente) hora=10: 4167 lidas
+```
+
+```notes
+32 = "Descer e ler um trecho contíguo: é o que um Index Scan faz."
+39 = "Sem a 1ª coluna, não há trecho: lê tudo."
 ```
 
 ## incidente-relatorio.log

@@ -280,6 +280,74 @@ FULL: 5 linhas
 36 = "A sobra entra uma vez, com NULL do outro lado."
 ```
 
+```typescript name=join-na-mao.ts
+type Cliente = { id: number; nome: string };
+type Pedido = { id: number; clienteId: number | null };
+
+const CLIENTES: Cliente[] = [
+  { id: 1, nome: "Ana" },
+  { id: 2, nome: "Bruno" },
+  { id: 3, nome: "Carla" },
+];
+const PEDIDOS: Pedido[] = [
+  { id: 10, clienteId: 1 },
+  { id: 11, clienteId: 1 },
+  { id: 12, clienteId: 2 },
+  { id: 13, clienteId: null },
+];
+
+function nestedLoop(tipo: string): string[] {
+  const saida: string[] = [];
+  const casados = new Set<number>();
+  for (const c of CLIENTES) {
+    let casou = false;
+    for (const p of PEDIDOS) {
+      if (p.clienteId === c.id) {
+        saida.push(`${c.nome} | ${p.id}`);
+        casou = true;
+        casados.add(p.id);
+      }
+    }
+    if (!casou && tipo !== "INNER")
+      saida.push(`${c.nome} | NULL`);
+  }
+  if (tipo === "FULL")
+    for (const p of PEDIDOS)
+      if (!casados.has(p.id))
+        saida.push(`NULL | ${p.id}`);
+  return saida;
+}
+
+for (const t of ["INNER", "LEFT", "FULL"]) {
+  const r = nestedLoop(t);
+  console.log(`${t}: ${r.length} linhas`);
+  for (const l of r) console.log(`  ${l}`);
+}
+```
+
+```output
+INNER: 3 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+22 = "`null` não casa com id nenhum: o pedido 13 nunca faz par. Atenção: em JS `null === null` é `true`; no SQL, não."
+28 = "A sobra entra uma vez, com NULL do outro lado."
+```
+
 ```panel
 kind = "table"
 title = "Quem aparece"
@@ -504,6 +572,56 @@ WHERE valor > 50:
 
 ```notes
 65 = "O WHERE roda depois do join: para a Carla, `NULL > 50` é desconhecido e a linha cai."
+```
+
+```typescript name=join-fichas.ts
+type Pedido = { id: number; cli: number | null; valor: number };
+type Linha = { nome: string; p: Pedido | null };
+
+const CLI = new Map([[1, "Ana"], [2, "Bruno"], [3, "Carla"]]);
+const PEDS: Pedido[] = [
+  { id: 10, cli: 1, valor: 120 },
+  { id: 11, cli: 1, valor: 35 },
+  { id: 12, cli: 2, valor: 80 },
+  { id: 13, cli: null, valor: 42 },
+];
+
+function leftJoin(on: (p: Pedido) => boolean): Linha[] {
+  const r: Linha[] = [];
+  for (const [id, nome] of CLI) {
+    const antes = r.length;
+    for (const p of PEDS) // NULL não casa
+      if (p.cli === id && on(p)) r.push({ nome, p });
+    if (r.length === antes) // sobra com NULL
+      r.push({ nome, p: null });
+  }
+  return r;
+}
+
+const mostrar = (linhas: Linha[]): string =>
+  "[" + linhas
+    .map((l) => `${l.nome} | ${l.p?.id ?? "NULL"}`)
+    .join(", ") + "]";
+
+console.log("ON valor > 50:");
+console.log(`  ${mostrar(leftJoin((p) => p.valor > 50))}`);
+// WHERE roda depois: NULL > 50 é desconhecido
+const depois = leftJoin(() => true).filter(
+  (l) => l.p !== null && l.p.valor > 50,
+);
+console.log("WHERE valor > 50:");
+console.log(`  ${mostrar(depois)}`);
+```
+
+```output
+ON valor > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE valor > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+33 = "O WHERE roda depois do join: a Carla não tem pedido, `NULL > 50` é desconhecido e a linha cai."
 ```
 
 ## armadilha.sql
@@ -740,6 +858,54 @@ Hash join: 21.000 operações, 20.000 pares
 21 = "Com índice no lado de dentro, o nested loop não varre: desce direto. Por isso ganha para 1 cliente."
 ```
 
+```typescript name=custo-do-join.ts
+const nCli = 1_000;
+const nPed = 20_000;
+const cliDoPedido = Array.from(
+  { length: nPed },
+  (_, i) => 1 + (i % nCli),
+);
+
+// nested loop sem índice: cada cliente
+// percorre todos os pedidos
+let comparacoes = 0;
+let pares = 0;
+for (let c = 1; c <= nCli; c++)
+  for (const dono of cliDoPedido) {
+    comparacoes++;
+    if (dono === c) pares++;
+  }
+
+// hash join: constrói com o menor,
+// sonda com o maior
+const hash = new Set<number>();
+let ops = 0;
+let paresHash = 0;
+for (let c = 1; c <= nCli; c++) {
+  hash.add(c);
+  ops++;
+}
+for (const dono of cliDoPedido) {
+  ops++;
+  if (hash.has(dono)) paresHash++;
+}
+
+const n = (v: number) => v.toLocaleString("pt-BR");
+console.log(`Nested loop: ${n(comparacoes)}`
+  + ` comparações, ${n(pares)} pares`);
+console.log(`Hash join: ${n(ops)}`
+  + ` operações, ${n(paresHash)} pares`);
+```
+
+```output
+Nested loop: 20.000.000 comparações, 20.000 pares
+Hash join: 21.000 operações, 20.000 pares
+```
+
+```notes
+12 = "Com índice no lado interno, o nested loop não varre: desce direto. Por isso ele ganha para 1 cliente."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -866,6 +1032,45 @@ Caio  7000   3    3     2
 
 ```notes
 12 = "Sem o id de desempate no ORDER BY, qual dos 9000 leva o 1 é arbitrário e pode mudar entre execuções."
+```
+
+```typescript name=top-n.ts
+type Emp = { id: number; nome: string; sal: number };
+
+// já em order by sal desc, id
+const dept: Emp[] = [
+  { id: 1, nome: "Ana", sal: 9000 },
+  { id: 2, nome: "Bia", sal: 9000 },
+  { id: 3, nome: "Caio", sal: 7000 },
+];
+
+let rank = 0;
+let dense = 0;
+let anterior = -1;
+console.log("nome  sal  row rank dense");
+dept.forEach((e, i) => {
+  const row = i + 1;
+  if (e.sal !== anterior) {
+    rank = row; // pula os empatados
+    dense++; // não pula
+    anterior = e.sal;
+  }
+  const col = (v: number, largura: number) =>
+    String(v).padStart(largura);
+  console.log(`${e.nome.padEnd(4)} ${col(e.sal, 5)}`
+    + ` ${col(row, 3)} ${col(rank, 4)} ${col(dense, 5)}`);
+});
+```
+
+```output
+nome  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+3 = "Sem o id de desempate no ORDER BY, qual dos 9000 ganha o 1 é arbitrário e pode mudar entre execuções."
 ```
 
 ```panel

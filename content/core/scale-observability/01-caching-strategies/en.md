@@ -170,6 +170,60 @@ t=70s  18.90 (database)  <- invalidated
 35 = "Invalidation: the next reader misses and fetches the new value."
 ```
 
+```go name=cache_aside.go
+package main
+
+import "fmt"
+
+type entry struct {
+	value     string
+	expiresAt int
+}
+
+var (
+	cache    = map[string]entry{}
+	database = "19.90"
+	now      int // "pretend" seconds
+)
+
+func read(id string, ttl int) string {
+	if e, ok := cache[id]; ok && now < e.expiresAt {
+		return e.value + " (cache)"
+	}
+	cache[id] = entry{database, now + ttl}
+	return database + " (database)"
+}
+
+func step(t int, note string) {
+	now = t
+	fmt.Printf("t=%ds  %s%s\n", t, read("42", 60), note)
+}
+
+func main() {
+	step(0, "")
+	step(10, "")
+	database = "21.90" // nobody deleted the key
+	step(30, "  <- stale data")
+	step(61, "")
+	database = "18.90"
+	delete(cache, "42") // the write deletes the key
+	step(70, "  <- invalidated")
+}
+```
+
+```output
+t=0s  19.90 (database)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- stale data
+t=61s  21.90 (database)
+t=70s  18.90 (database)  <- invalidated
+```
+
+```notes
+32 = "The database changed and nobody deleted the key: the TTL is the only limit on stale data."
+36 = "Invalidation: the next reader misses and fetches the new value."
+```
+
 ```panel
 kind = "table"
 title = "Where the cache lives"
@@ -324,6 +378,64 @@ single-flight: database trips = 1
 17 = "No await between get and storing the task, so one event loop needs no lock."
 19 = "This covers one process. Across workers and instances, SET NX PX in Redis."
 22 = "Later callers await the same task."
+```
+
+```go name=stampede.go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+
+	"golang.org/x/sync/singleflight"
+)
+
+var queries atomic.Int64
+
+// the database answers only when release is closed
+func query(release <-chan struct{}) string {
+	queries.Add(1)
+	<-release
+	return "9.90"
+}
+
+func main() {
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 100 { // the hot key expired: 100 requests
+		wg.Go(func() { query(release) })
+	}
+	close(release)
+	wg.Wait()
+	fmt.Println("no protection: database trips =", queries.Load())
+
+	queries.Store(0)
+	release = make(chan struct{})
+	var group singleflight.Group
+	var replies []<-chan singleflight.Result
+	for range 100 {
+		ch := group.DoChan("storefront", func() (any, error) {
+			return query(release), nil
+		})
+		replies = append(replies, ch)
+	}
+	close(release) // the database answers
+	for _, ch := range replies {
+		<-ch
+	}
+	fmt.Println("single-flight: database trips =", queries.Load())
+}
+```
+
+```output
+no protection: database trips = 100
+single-flight: database trips = 1
+```
+
+```notes
+24 = "Each request queries on its own."
+35 = "DoChan registers before returning; later calls share. One process only."
 ```
 
 ## incidente-jitter.log
@@ -514,6 +626,89 @@ items = [
 
 {{quiz:c4-incident-2}}
 
+# Cache wrappers under the hood {track=go}
+
+- Go has no cache annotation: a cache is a type that I write around the call.
+- Embedding promotes methods, with no virtual dispatch: Cart still calls the Price of Catalog, never the one in Cached.
+- To fix it, the cart receives a small interface, and I hand it the wrapper.
+- A wrapper can also be a function that takes a function and returns one of the same type, and wrappers stack.
+
+## cache_wrapper.go
+
+```go
+package main
+
+import "fmt"
+
+type Catalog struct {
+	trips int
+}
+
+func (c *Catalog) Price(id int) string {
+	c.trips++ // the expensive part: SELECT on the database
+	return fmt.Sprintf("R$ %d.90", 10+id)
+}
+
+func (c *Catalog) Cart(ids ...int) []string {
+	var lines []string
+	for _, id := range ids {
+		lines = append(lines, c.Price(id))
+	}
+	return lines
+}
+
+// Cached embeds the catalog and overrides Price
+type Cached struct {
+	*Catalog
+	prices map[int]string
+}
+
+func (c Cached) Price(id int) string {
+	if p, ok := c.prices[id]; ok {
+		return p
+	}
+	p := c.Catalog.Price(id)
+	c.prices[id] = p
+	return p
+}
+
+func main() {
+	inner := &Catalog{}
+	cached := Cached{inner, map[int]string{}}
+	cached.Price(1)
+	cached.Price(1)
+	cached.Price(1)
+	fmt.Println("3 outside calls: trips =", inner.trips)
+	inner.trips = 0
+	cached.Cart(1, 1, 1)
+	fmt.Println("Cart(1, 1, 1): trips =", inner.trips, " <- inner Price")
+}
+```
+
+```output
+3 outside calls: trips = 1
+Cart(1, 1, 1): trips = 3  <- inner Price
+```
+
+```notes
+24 = "Cached gets Cart from the embedded pointer, so it looks like it inherits."
+17 = "Here c is a *Catalog: it knows nothing about Cached, so this call skips the cache."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: what to check"
+items = [
+  "Which type the caller holds: the wrapper or the inner one.",
+  "Which receiver each internal call uses.",
+  "Whether the wrapper is built once and shared.",
+]
+```
+
+## incident-translated-page.log
+
+{{quiz:c4-incident-3}}
+
 # Full memory and the single thread
 
 - Redis comes with no limit and noeviction: for a cache, I set maxmemory and allkeys-lru or allkeys-lfu, and put a TTL on every key.
@@ -651,6 +846,95 @@ LFU: 6 hits; evicted ['C', 'D']
 ```notes
 16 = "last=False takes from the front: the key used longest ago."
 32 = "min walks every key, O(n). Fine for a lesson, not for a big cache."
+```
+
+```go name=lru_lfu_eviction.go
+package main
+
+import (
+	"container/list"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// LRU: the front of the list holds the key just used
+type lru struct {
+	capacity int
+	order    *list.List
+	items    map[string]*list.Element
+	evicted  []string
+}
+
+func (c *lru) access(key string) bool {
+	if e, ok := c.items[key]; ok {
+		c.order.MoveToFront(e)
+		return true
+	}
+	c.items[key] = c.order.PushFront(key)
+	if c.order.Len() > c.capacity {
+		old := c.order.Remove(c.order.Back()).(string)
+		delete(c.items, old)
+		c.evicted = append(c.evicted, old)
+	}
+	return false
+}
+
+// naive LFU: removes the least used
+type lfu struct {
+	capacity int
+	keys     []string // arrival order, for ties
+	uses     map[string]int
+	evicted  []string
+}
+
+func (c *lfu) access(key string) bool {
+	if _, ok := c.uses[key]; ok {
+		c.uses[key]++
+		return true
+	}
+	if len(c.uses) == c.capacity {
+		victim := slices.MinFunc(c.keys, func(a, b string) int {
+			return c.uses[a] - c.uses[b]
+		})
+		i := slices.Index(c.keys, victim)
+		c.keys = slices.Delete(c.keys, i, i+1)
+		delete(c.uses, victim)
+		c.evicted = append(c.evicted, victim)
+	}
+	c.keys = append(c.keys, key)
+	c.uses[key] = 1
+	return false
+}
+
+func main() {
+	// A and B sell the most; a report reads C, D, E, F
+	seq := strings.Fields("A B A B A B C D E F A B")
+	recent := &lru{capacity: 4, order: list.New(),
+		items: map[string]*list.Element{}}
+	frequent := &lfu{capacity: 4, uses: map[string]int{}}
+	hitsRecent, hitsFrequent := 0, 0
+	for _, k := range seq {
+		if recent.access(k) {
+			hitsRecent++
+		}
+		if frequent.access(k) {
+			hitsFrequent++
+		}
+	}
+	fmt.Println("LRU:", hitsRecent, "hits; evicted", recent.evicted)
+	fmt.Println("LFU:", hitsFrequent, "hits; evicted", frequent.evicted)
+}
+```
+
+```output
+LRU: 4 hits; evicted [A B C D]
+LFU: 6 hits; evicted [C D]
+```
+
+```notes
+20 = "The key just used goes to the front; the back of the list is what LRU removes."
+46 = "MinFunc walks every key, O(n). Fine for a lesson, not for a big cache."
 ```
 
 ```panel

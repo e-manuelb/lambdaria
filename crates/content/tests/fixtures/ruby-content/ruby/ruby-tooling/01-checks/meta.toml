@@ -1,0 +1,25 @@
+id = "checks"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "unused.rb"
+role = "example"
+lang = "ruby"
+command = "rubocop unused.rb"
+
+[[chapters.files]]
+name = "price_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+
+[[chapters.files]]
+name = "price_spec.rb"
+role = "example"
+lang = "ruby"
+command = "rspec --format documentation price_spec.rb"
+deps = ["rspec"]

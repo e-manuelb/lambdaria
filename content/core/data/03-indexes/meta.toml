@@ -37,6 +37,11 @@ track = "go"
 name = "busca_com_indice.go"
 command = "go run busca_com_indice.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "busca-com-indice.ts"
+command = "node busca-com-indice.ts"
+
 [[chapters.files]]
 name = "incidente-carga.log"
 role = "incident"
@@ -66,6 +71,11 @@ command = "python3 indice_composto.py"
 track = "go"
 name = "indice_composto.go"
 command = "go run indice_composto.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "indice-composto.ts"
+command = "node indice-composto.ts"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
