@@ -215,19 +215,58 @@ fn push_text(spans: &mut Vec<Span>, text: &str) {
     }
 }
 
+/// A word of the texts that stays on one line: a browser may break a line
+/// after its hyphen, and "e-" alone at the end of one reads badly.
+const WHOLE_WORD: &str = "e-mail";
+
+/// Cuts `text` before and after each [`WHOLE_WORD`], in small or capital
+/// letters; `true` marks the word. The pieces together are `text`, unchanged.
+// Book ch. 4 (slices): each piece is a view into `text`, not a copy.
+fn cut_words(text: &str) -> Vec<(&str, bool)> {
+    // Only ASCII letters change, one byte for one byte, so a place in `lower`
+    // is the same place in `text`.
+    let lower = text.to_ascii_lowercase();
+    let mut pieces = Vec::new();
+    let mut done = 0;
+    for (start, word) in lower.match_indices(WHOLE_WORD) {
+        let end = start + word.len();
+        pieces.push((&text[done..start], false));
+        pieces.push((&text[start..end], true));
+        done = end;
+    }
+    pieces.push((&text[done..], false));
+    pieces.retain(|(piece, _)| !piece.is_empty());
+    pieces
+}
+
+/// Draws a text with its whole words kept together (`styles/legal.css`).
+fn words_view(text: &str) -> impl IntoView + use<> {
+    cut_words(text)
+        .into_iter()
+        .map(|(piece, whole)| {
+            let piece = piece.to_string();
+            if whole {
+                view! { <span class="legal-word">{piece}</span> }.into_any()
+            } else {
+                piece.into_any()
+            }
+        })
+        .collect_view()
+}
+
 /// Draws spans as text, `<strong>` and links. Only web links are links;
 /// anything else shows as its text.
 fn spans_view(spans: Vec<Span>) -> impl IntoView {
     spans
         .into_iter()
         .map(|span| match span {
-            Span::Text(text) => text.into_any(),
-            Span::Bold(text) => view! { <strong>{text}</strong> }.into_any(),
+            Span::Text(text) => words_view(&text).into_any(),
+            Span::Bold(text) => view! { <strong>{words_view(&text)}</strong> }.into_any(),
             Span::Link { text, href } if href.starts_with("https://") => view! {
-                <a href=href target="_blank" rel="noopener noreferrer">{text}</a>
+                <a href=href target="_blank" rel="noopener noreferrer">{words_view(&text)}</a>
             }
             .into_any(),
-            Span::Link { text, .. } => text.into_any(),
+            Span::Link { text, .. } => words_view(&text).into_any(),
         })
         .collect_view()
 }
@@ -354,6 +393,7 @@ pub fn LegalPage(lang: RwSignal<Lang>, doc: Doc, on_close: Callback<()>) -> impl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css;
     use lambdaria_shared::account::TERMS_VERSION;
 
     const CONTACT: &str = "privacy@lambdaria.dev";
@@ -566,6 +606,61 @@ mod tests {
         );
         // `#x` with no space is not a heading.
         assert_eq!(parse("#x"), vec![Block::Paragraph(vec![text("#x")])]);
+    }
+
+    #[test]
+    fn a_whole_word_is_cut_out_and_nothing_is_lost() {
+        assert_eq!(
+            cut_words("Your e-mail, not e-mails."),
+            vec![
+                ("Your ", false),
+                ("e-mail", true),
+                (", not ", false),
+                ("e-mail", true),
+                ("s.", false),
+            ]
+        );
+        // The case stays, and letters of more than one byte do not move it.
+        assert_eq!(
+            cut_words("ção E-mail"),
+            vec![("ção ", false), ("E-mail", true)]
+        );
+        assert_eq!(cut_words("none"), vec![("none", false)]);
+        assert!(cut_words("").is_empty());
+    }
+
+    /// Every "e-mail" the pages say is kept together, and the pieces still
+    /// give the text of the file, letter by letter.
+    #[test]
+    fn legal_pages_keep_their_words_and_the_whole_ones() {
+        let mut kept = 0;
+        for doc in Doc::ALL {
+            for lang in [Lang::Pt, Lang::En] {
+                let source = doc.source(lang);
+                let pieces = cut_words(source);
+                let joined: String = pieces.iter().map(|(piece, _)| *piece).collect();
+                assert_eq!(joined, source, "{doc:?} {lang:?}");
+                let whole = pieces.iter().filter(|(_, whole)| *whole).count();
+                let said = source.to_lowercase().matches(WHOLE_WORD).count();
+                assert_eq!(whole, said, "{doc:?} {lang:?}");
+                kept += whole;
+            }
+        }
+        assert!(kept > 0, "no page says {WHOLE_WORD:?} any more");
+    }
+
+    /// In a text, in bold and in a link; and the class does what it says.
+    #[test]
+    fn whole_words_are_drawn_on_one_line() {
+        let source = "an e-mail, **the e-mail**, [this e-mail](https://example.test/x)";
+        let html = spans_view(inline(source)).to_html();
+        let whole = "<span class=\"legal-word\">e-mail";
+        assert_eq!(html.matches(whole).count(), 3, "{html}");
+        let css = css::rules(&css::read("styles/legal.css"));
+        assert_eq!(
+            css::value(&css, "", ".legal-word", "white-space"),
+            Some("nowrap")
+        );
     }
 
     #[test]

@@ -70,6 +70,10 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* A word that is never cut at its hyphen (`WHOLE_WORD` in legal.rs). */
+.legal-word {
+  white-space: nowrap;
+}
 @media (max-width: 699px) {
   .legal {
     padding-top: calc(var(--s2) + env(safe-area-inset-top, 0px));
