@@ -805,7 +805,7 @@
   height: 12px;
   background: var(--bg-hover);
 }
-/* A simple bar is one colour, the gold (reference choice 21). */
+/* A simple bar is one colour (reference choice 21). */
 .ide .bar .bt i {
   position: absolute;
   left: 0;
@@ -1742,6 +1742,10 @@
   }
   .ide-les::before,
   .ide-les::after {
+    display: none;
+  }
+  /* No room for the book beside the title. */
+  .ide-les .ide-h > svg {
     display: none;
   }
   .ide-les .ide-h h2 {
