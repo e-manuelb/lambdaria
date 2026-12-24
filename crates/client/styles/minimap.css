@@ -29,18 +29,19 @@
   gap: var(--s1);
   margin-top: 6px;
 }
-/* Two lines for a long name ("Arena · Ilha Fundamentos"), then an ellipsis,
-   so the panel never grows. */
+/* Three lines for a long name ("Arena · Ilha Fundamentos"), about as tall as
+   the buttons beside it, then an ellipsis: the whole map has all of it. */
 .mini-foot > span:first-child {
   display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   color: var(--title);
   font: 600 var(--fs-small) / 1.2 var(--font-title);
+  hyphens: auto;
   overflow-wrap: anywhere;
 }
 /* Small letters, as large as any button for a finger. */

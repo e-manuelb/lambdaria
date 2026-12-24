@@ -94,7 +94,7 @@ fn MapAndButtons(
                 <Panel>
                     <canvas node_ref=canvas aria-hidden="true"></canvas>
                     <div class="mini-foot">
-                        // A name longer than two lines is cut; `title` keeps
+                        // A name longer than three lines is cut; `title` keeps
                         // it whole.
                         <span title=move || title.get()>{move || title.get()}</span>
                         <div class="mini-grow">
