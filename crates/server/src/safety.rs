@@ -9,7 +9,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::protocol::{MessageId, PlayerId};
@@ -126,6 +127,79 @@ pub(crate) async fn apply(
         Ok(())
     })
     .await
+}
+
+/// [`apply`], then tells every live connection it concerns to read its list
+/// again: those of `by`, and for a block, which hides both ways, those of
+/// `of`.
+///
+/// After an error only `by` is told, to be shown what the list says. `of` is
+/// not: most likely nothing changed for them, and a list that cannot be read
+/// ends the connection. When the change may be stored all the same, a task
+/// looks for it a little longer ([`tell_when_stored`]), and nobody waits for
+/// that.
+pub(crate) async fn apply_and_tell(
+    pool: &PgPool,
+    watchers: &Arc<Watchers>,
+    change: Change,
+    by: i64,
+    of: i64,
+) {
+    let Err(error) = apply(pool, change, by, of).await else {
+        watchers.tell(change, by, of);
+        return;
+    };
+    tracing::error!("{error}");
+    watchers.changed(by);
+    if db::maybe_stored(&error.0) {
+        // Book ch. 16 (Arc): the task may outlive this connection, so it gets
+        // a handle of its own on the shared watchers.
+        let (pool, watchers) = (pool.clone(), Arc::clone(watchers));
+        tokio::spawn(async move { tell_when_stored(&pool, &watchers, change, by, of).await });
+    }
+}
+
+/// How often [`tell_when_stored`] looks, and the pause before each look.
+const LOOKS: u32 = 5;
+const BETWEEN_LOOKS: Duration = Duration::from_secs(3);
+
+/// Looks a few times whether a change that ended in an error is stored after
+/// all, and tells everyone once it is. Then, or after the last look, it ends:
+/// a change stored even later shows at the next change or the next visit.
+async fn tell_when_stored(pool: &PgPool, watchers: &Watchers, change: Change, by: i64, of: i64) {
+    for _ in 0..LOOKS {
+        tokio::time::sleep(BETWEEN_LOOKS).await;
+        // A look that fails says nothing either way.
+        if let Ok(true) = holds(pool, change, by, of).await {
+            watchers.tell(change, by, of);
+            return;
+        }
+    }
+}
+
+/// Whether the database says what `change` asked for.
+async fn holds(pool: &PgPool, change: Change, by: i64, of: i64) -> Result<bool, SafetyError> {
+    // Book ch. 19 (or-patterns): each table with the row it should have, or
+    // should not have any more.
+    let (sql, wanted) = match change {
+        Change::Mute | Change::Unmute => (
+            "SELECT EXISTS (SELECT 1 FROM mutes WHERE muter_id = $1 AND muted_id = $2)",
+            change == Change::Mute,
+        ),
+        Change::Block | Change::Unblock => (
+            "SELECT EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = $2)",
+            change == Change::Block,
+        ),
+    };
+    let there: bool = db::limited(pool, async |tx| {
+        sqlx::query_scalar(sql)
+            .bind(by)
+            .bind(of)
+            .fetch_one(&mut **tx)
+            .await
+    })
+    .await?;
+    Ok(there == wanted)
 }
 
 /// Whether a row of the account's own list is a mute or a block.
@@ -472,12 +546,20 @@ impl Watchers {
             map.remove(&account);
         }
     }
+
+    /// `change` holds now: tells the connections of `by`, and those of `of`
+    /// when it hides both ways.
+    fn tell(&self, change: Change, by: i64, of: i64) {
+        self.changed(by);
+        if matches!(change, Change::Block | Change::Unblock) {
+            self.changed(of);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::time::Duration;
 
     use super::*;
 

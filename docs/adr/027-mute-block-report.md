@@ -50,13 +50,15 @@ Account ids are personal data and never reach clients or logs.
   `Hidden`. A connection's set is the account's stored list (muted,
   blocked, and blocked by) plus its local mutes.
 - **Every tab updates (`safety::Watchers`).** Each live connection of an
-  account registers a channel of capacity 1. After a stored change, or one
-  that ended in an error (its commit may have been stored all the same), the
+  account registers a channel of capacity 1. After a stored change the
   server tells every connection of the acting account, and for a block or
   unblock also every connection of the other account; each one reads its
-  list again and sends `SetHides`. A full channel already has a reload
-  waiting, so changes are never lost. A connection registers before its
-  first read, so a change made while it joins still reaches it.
+  list again and sends `SetHides`. After an error only the acting account is
+  told, since most likely nothing changed for the other one. If the commit
+  may have been stored all the same, a task looks for the change 5 times, 3
+  seconds apart, and tells everyone once it is there. A full channel already
+  has a reload waiting, so changes are never lost. A connection registers
+  before its first read, so a change made while it joins still reaches it.
 - **Doors:** `who` and `hides` travel in the `Exit`, like the outbox
   (ADR 020), and come with the `Join` into the next room.
 - **Storage:** migration `0005_mutes_blocks.sql`, expand-only (ADR 022):

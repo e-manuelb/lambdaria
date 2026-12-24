@@ -1631,11 +1631,12 @@ impl Session {
     /// room (ADR 027). Between two accounts it is stored, and every live
     /// connection of the accounts involved reads its list again (this one
     /// too, through `next_change`). A mute with a guest on either side is
-    /// kept in this connection only. After an error they read it too: the
-    /// change may be stored all the same (`db::limited`), and the player is
-    /// shown only what the list says. Anything else is ignored with no
-    /// answer: a block with a guest on either side, an id not in the room,
-    /// or the player's own account.
+    /// kept in this connection only. After an error this account reads it too,
+    /// and the player is shown only what the list says; the other account
+    /// hears of the change only once it is known to be stored
+    /// (`safety::apply_and_tell`). Anything else is ignored with no answer: a
+    /// block with a guest on either side, an id not in the room, or the
+    /// player's own account.
     async fn on_hide(&mut self, change: Change, target: PlayerId) {
         let Some(them) = self.member.identify(target).await else {
             return;
@@ -1649,13 +1650,7 @@ impl Session {
         // the stored cases between two accounts come before the local ones.
         match (change, me.account(), them.account(), pool) {
             (_, Some(by), Some(of), Some(pool)) => {
-                if let Err(error) = safety::apply(&pool, change, by, of).await {
-                    tracing::error!("{error}");
-                }
-                self.hides.watchers.changed(by);
-                if matches!(change, Change::Block | Change::Unblock) {
-                    self.hides.watchers.changed(of);
-                }
+                safety::apply_and_tell(&pool, &self.hides.watchers, change, by, of).await;
             }
             (Change::Mute, ..) => {
                 self.hides.local.insert(them);
@@ -1749,10 +1744,8 @@ impl Session {
             // After `Reported`, so the client gets the toast before the new
             // hidden list; every tab of the reporter reads its list again,
             // also after an error (see `on_hide`).
-            if let Err(error) = safety::apply(&pool, Change::Mute, reporter, reported).await {
-                tracing::error!("{error}");
-            }
-            self.hides.watchers.changed(reporter);
+            let watchers = &self.hides.watchers;
+            safety::apply_and_tell(&pool, watchers, Change::Mute, reporter, reported).await;
         }
         next
     }
@@ -4680,6 +4673,83 @@ mod tests {
         other.identify(other.id).await;
         assert_eq!(said_so_far(&mut other), [""; 0]);
         small.close().await;
+    }
+
+    /// The next list of hidden players.
+    async fn next_hidden(client: &mut Client) -> Vec<PlayerId> {
+        loop {
+            if let ServerMsg::Hidden { ids } = next_msg(client).await {
+                return ids;
+            }
+        }
+    }
+
+    /// Two players who hear about each other's blocks, as on a server: first
+    /// the one with the id 1, then the one with the id 2.
+    async fn connect_two(
+        pool: &PgPool,
+        rooms: &Arc<Rooms>,
+    ) -> [(Client, tokio::task::JoinHandle<()>); 2] {
+        let watchers = Arc::default();
+        let mut players = Vec::new();
+        for _ in 0..2 {
+            let account = new_account(pool).await;
+            let (mut client, task) =
+                start_watched(pool, rooms, &many(), &watchers, account, None).await;
+            assert_eq!(next_hidden(&mut client).await, []);
+            players.push((client, task));
+        }
+        // Book ch. 9 (`unwrap`): an array of two, or a panic.
+        players.try_into().ok().unwrap()
+    }
+
+    /// Board row 965: a block that the database refused is no news to the
+    /// player it was about, who keeps playing although `blocks` cannot be
+    /// read.
+    #[sqlx::test]
+    async fn a_block_that_failed_does_not_drop_its_target(pool: PgPool) {
+        let rooms = strict_rooms();
+        let [(mut them, their_task), (mut client, task)] = connect_two(&pool, &rooms).await;
+        let held = hold_table(&pool, "blocks").await;
+        send_msg(&mut client, &ClientMsg::Block { id: PlayerId(1) }).await;
+        // The one who asked cannot know what holds, so their connection ends.
+        assert_eq!(next_close(&mut client).await, close_code::ERROR);
+        // This panics if the server closes.
+        let heard = heard_after(&mut them, None).await;
+        let error = heard.iter().any(|m| matches!(m, ServerMsg::Error { .. }));
+        assert!(!error, "{heard:?}");
+        held.rollback().await.unwrap();
+        assert_eq!(count_of(&pool, "blocks").await, 0);
+        drop((them, client));
+        task.await.unwrap();
+        their_task.await.unwrap();
+    }
+
+    /// Board row 965: a block whose commit ends after the server gave up on
+    /// it. Both players are told once it holds.
+    #[sqlx::test]
+    async fn a_block_stored_late_reaches_both_players(pool: PgPool) {
+        // A deferred trigger runs during the commit.
+        for sql in [
+            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN PERFORM pg_sleep(8); RETURN NULL; END $$",
+            "CREATE CONSTRAINT TRIGGER wait AFTER INSERT ON blocks
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait()",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let rooms = strict_rooms();
+        let [(mut them, their_task), (mut client, task)] = connect_two(&pool, &rooms).await;
+        send_msg(&mut client, &ClientMsg::Block { id: PlayerId(1) }).await;
+        for (reader, hidden) in [(&mut client, PlayerId(1)), (&mut them, PlayerId(2))] {
+            let listed = async { while next_hidden(reader).await != [hidden] {} };
+            tokio::time::timeout(LIMIT, listed)
+                .await
+                .expect("told about the block");
+        }
+        drop((them, client));
+        task.await.unwrap();
+        their_task.await.unwrap();
     }
 
     /// Runs `work` while `table` is locked, on a pool of one connection. It
