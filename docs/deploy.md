@@ -1026,9 +1026,11 @@ D. No notice is needed then.
    docker volume rm lambdaria_db_data || {
      docker volume inspect lambdaria_db_data >/dev/null 2>&1 ||
        { echo 'STOP: could not remove the volume or see it: restore.new-volume stays'; exit 1; }
+     offer=
+     [ -z "$made" ] || [ -e restore.started ] || offer=', or "Give up" if the old database works'
      # The mark of this run goes; an older one gets its date back.
      if [ -n "$made" ]; then rm restore.new-volume; else touch -r mark-date.tmp restore.new-volume; fi
-     echo 'STOP: the old volume is still there. See what uses it (docker ps -a --filter volume=lambdaria_db_data), then paste this again (rename the copy if it asks), or "Give up" if the old database works'
+     echo "STOP: the old volume is still there. See what uses it (docker ps -a --filter volume=lambdaria_db_data), then paste this again (rename the copy if it asks)$offer"
      exit 1
    }
    docker compose up -d --wait db
