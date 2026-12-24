@@ -43,7 +43,7 @@ desc = "Put `#![forbid(unsafe_code)]` in a crate that needs no `unsafe`, so that
 - Outside the block, the same operations are errors, as the second example shows with `E0133`. Getting a raw pointer (`&n as *const u32`) is safe. Only using it is not.
 - Keep the block as small as one operation. The third example checks the slice outside, then wraps a single read, so a reviewer has little to read.
 - A safe function that contains `unsafe` promises its callers that no input from safe code can cause undefined behavior. If one can, the function is wrong.
-- See it in Lambdaria: no crate of the game has one `unsafe` block.
+- See it in Lambdaria: `git grep unsafe crates` also finds comments and strings, so read each hit to tell whether it is an `unsafe` block.
 - See Rust Book ch. 20.1.
 ```
 
@@ -463,7 +463,7 @@ align = 4
 - For your own crates, say it in code: `#![forbid(unsafe_code)]` at the top of `main.rs` or `lib.rs`. The first example puts an `unsafe` block under it, and the build fails. In a workspace, `[lints.rust]` applies only to the package of its own manifest: set `unsafe_code = "forbid"` once in `[workspace.lints.rust]` in the root `Cargo.toml`, and check how each member picks it up.
 - Levels differ. `#![deny(unsafe_code)]` is also an error, but an inner `#[allow(unsafe_code)]` can lift it. That suits a crate with one reviewed spot: deny everywhere, allow on one small item, with a `reason`, as in the second example. `forbid` cannot be lifted, so use it when there is no such spot.
 - The lint covers `unsafe` blocks, `unsafe fn` and `unsafe impl` written in your crate. It does not look at dependencies or at what a macro expands from another crate.
-- See it in Lambdaria: no crate of the game has an `unsafe` block, so every one of them could carry `forbid`. The dependencies and the standard library still hold `unsafe`.
+- See it in Lambdaria: a crate of the game with no `unsafe` of its own could carry `forbid`. The dependencies and the standard library still hold `unsafe`.
 - See Rust Book ch. 20.1.
 ```
 

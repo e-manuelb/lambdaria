@@ -43,7 +43,7 @@ desc = "Ponha `#![forbid(unsafe_code)]` num crate que não precisa de `unsafe`, 
 - Fora do bloco, as mesmas operações são erros, como o segundo exemplo mostra com o `E0133`. Obter um ponteiro cru (`&n as *const u32`) é seguro. Só usá-lo não é.
 - Mantenha o bloco do tamanho de uma operação. O terceiro exemplo confere o slice fora, e depois envolve uma única leitura, e quem revisa tem pouco a ler.
 - Uma função segura que contém `unsafe` promete a quem a chama que nenhuma entrada vinda de código seguro causa comportamento indefinido. Se alguma causar, a função está errada.
-- Veja em Lambdaria: nenhum crate do jogo tem um bloco `unsafe`.
+- Veja em Lambdaria: `git grep unsafe crates` também acha comentários e strings, então leia cada ocorrência para saber se é um bloco `unsafe`.
 - Veja o Rust Book, cap. 20.1.
 ```
 
@@ -463,7 +463,7 @@ alinhamento = 4
 - Nos seus próprios crates, diga isso no código: `#![forbid(unsafe_code)]` no topo do `main.rs` ou do `lib.rs`. O primeiro exemplo põe um bloco `unsafe` sob ele, e a build falha. Num workspace, `[lints.rust]` vale só para o pacote do próprio manifesto: defina `unsafe_code = "forbid"` uma vez em `[workspace.lints.rust]` no `Cargo.toml` da raiz e confira como cada membro o recebe.
 - Os níveis diferem. `#![deny(unsafe_code)]` também é um erro, mas um `#[allow(unsafe_code)]` interno pode levantá-lo. Isso serve a um crate com um ponto revisado: deny em tudo, allow num item pequeno, com um `reason`, como no segundo exemplo. O `forbid` não pode ser levantado, então use-o quando não houver tal ponto.
 - O lint cobre blocos `unsafe`, `unsafe fn` e `unsafe impl` escritos no seu crate. Ele não olha as dependências nem o que uma macro de outro crate expande.
-- Veja em Lambdaria: nenhum crate do jogo tem bloco `unsafe`, então todos poderiam carregar `forbid`. As dependências e a biblioteca padrão ainda têm `unsafe`.
+- Veja em Lambdaria: um crate do jogo sem `unsafe` próprio poderia carregar `forbid`. As dependências e a biblioteca padrão ainda têm `unsafe`.
 - Veja o Rust Book, cap. 20.1.
 ```
 
