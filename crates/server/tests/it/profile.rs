@@ -5,7 +5,7 @@
 //! `tests/it/db.rs`; each gets a fresh database with the migrations applied.
 
 use crate::support;
-use crate::support::chat::try_connect;
+use crate::support::chat::{FRAME_WAIT, try_connect};
 use crate::support::locks::{connection, pool_locking, pool_of};
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
@@ -376,9 +376,9 @@ async fn join(addr: SocketAddr, cookie: &str) -> (String, Look, Lang) {
     // The Hello, then the Welcome.
     let mut last = None;
     for _ in 0..2 {
-        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next())
             .await
-            .expect("a frame within 2 s");
+            .expect("a frame within FRAME_WAIT");
         match frame {
             Some(Ok(Message::Text(text))) => last = Some(decode::<ServerMsg>(&text).unwrap()),
             other => panic!("expected a text frame, got {other:?}"),

@@ -15,8 +15,8 @@ use lambdaria_shared::protocol::{
 use sqlx::PgPool;
 
 use crate::support::chat::{
-    Player, account, assert_nothing_from, connect, hold_the_clock, join, next_hidden, next_msg,
-    pause_clock, progress_and_hidden, say, say_and_read, send, settings, spawn_server,
+    FRAME_WAIT, Player, account, assert_nothing_from, connect, hold_the_clock, join, next_hidden,
+    next_msg, pause_clock, progress_and_hidden, say, say_and_read, send, settings, spawn_server,
 };
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -517,9 +517,9 @@ async fn join_fails_closed_when_mutes_cannot_be_read(pool: PgPool) {
             code: ErrorCode::ServerError
         }
     );
-    let frame = tokio::time::timeout(Duration::from_secs(2), a.next())
+    let frame = tokio::time::timeout(FRAME_WAIT, a.next())
         .await
-        .expect("a frame within 2 s");
+        .expect("a frame within FRAME_WAIT");
     match frame {
         Some(Ok(Message::Close(Some(close)))) => assert_eq!(close.code, CloseCode::Error),
         other => panic!("expected a close with 1011, got {other:?}"),
