@@ -256,6 +256,9 @@ async fn delete(
         return Err(PrivacyError::NotConfirmed);
     }
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
+    // Rare, and accepted: out of time during the commit itself, the account
+    // may be gone all the same ([`db::limited_to`]). The answer is then an
+    // error, and its connections are not closed.
     privacy::delete(pool, account.id).await?;
     // After the commit: the account is gone, so its connections go too.
     let closed = state.rooms.close_account(account.id);
