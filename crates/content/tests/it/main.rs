@@ -16,6 +16,7 @@ mod gaps;
 mod ids;
 mod incidents;
 mod lessons;
+mod parity;
 mod project;
 mod quiz;
 mod quiz_variants;

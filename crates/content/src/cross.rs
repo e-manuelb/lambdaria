@@ -22,6 +22,7 @@ use crate::lesson::{
     self, Bar, Chapter, ChapterMeta, ContentTree, FileMeta, FileRole, FlowStep, Island, Master,
     MetaRole, PanelContent, track_for_lang,
 };
+use crate::parity;
 use crate::quiz::{
     self, Boss, MasterText, Question, QuestionKind, QuestionText, QuizMaster, QuizPanel, QuizTree,
     Source, Tag, TrackText,
@@ -80,6 +81,9 @@ pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
             let copies = copied::check(&content, &quiz);
             report.errors.extend(copies.errors);
             report.warnings.extend(copies.warnings);
+            let unequal = parity::check(&content, &quiz);
+            report.errors.extend(unequal.errors);
+            report.warnings.extend(unequal.warnings);
         }
         Err(errors) => report.errors.extend(errors),
     }
@@ -153,6 +157,15 @@ pub fn write_copy_baseline(
 ) -> Result<usize, Vec<ContentError>> {
     let (content, quiz) = load_trees(content_dir, quiz_dir)?;
     copied::write_baseline(&content, &quiz).map_err(|error| vec![error])
+}
+
+/// `check-quiz --write-parity-baseline`: the same for the PT/EN parity gate.
+pub fn write_parity_baseline(
+    content_dir: &Path,
+    quiz_dir: &Path,
+) -> Result<usize, Vec<ContentError>> {
+    let (content, quiz) = load_trees(content_dir, quiz_dir)?;
+    parity::write_baseline(&content, &quiz).map_err(|error| vec![error])
 }
 
 /// What to do with a quiz master or boss that `content/` does not have yet.

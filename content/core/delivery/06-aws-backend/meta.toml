@@ -60,6 +60,11 @@ lang = "java"
 command = "java Fila.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fila.py"
+command = "python3 fila.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "fila.go"
 command = "go run fila.go"

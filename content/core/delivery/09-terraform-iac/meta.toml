@@ -28,6 +28,11 @@ lang = "java"
 command = "java Plan.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "plan.py"
+command = "python3 plan.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "plan.go"
 command = "go run plan.go"
@@ -71,6 +76,11 @@ name = "Trava.java"
 role = "example"
 lang = "java"
 command = "java Trava.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "trava.py"
+command = "python3 trava.py"
 
 [[chapters.files.variants]]
 track = "go"

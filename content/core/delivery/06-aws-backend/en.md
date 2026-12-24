@@ -188,6 +188,55 @@ processing takes 45 s, visibility 90 s:
 28 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
+```python name=message_queue.py
+# SQS: whoever receives leaves the message invisible
+# for "vis" seconds; if it isn't deleted, it comes back.
+def deliveries(duration: int, vis: int) -> int:
+    count = 0
+    visible_at = 0
+    delete_at = float("inf")
+    for t in range(121):
+        if t == delete_at:
+            break  # deleted
+        if t < visible_at:
+            continue
+        count += 1  # a consumer receives
+        visible_at = t + vis
+        delete_at = min(delete_at, t + duration)
+        print(f"  t={t}s delivery {count}")
+    return count
+
+
+def scenario(duration: int, vis: int) -> None:
+    print(f"processing takes {duration} s, visibility {vis} s:")
+    count = deliveries(duration, vis)
+    print(f"  invoices issued: {count}")
+
+
+scenario(12, 30)
+scenario(45, 30)  # went past the timeout
+scenario(45, 90)  # timeout > worst case
+```
+
+```output
+processing takes 12 s, visibility 30 s:
+  t=0s delivery 1
+  invoices issued: 1
+processing takes 45 s, visibility 30 s:
+  t=0s delivery 1
+  t=30s delivery 2
+  invoices issued: 2
+processing takes 45 s, visibility 90 s:
+  t=0s delivery 1
+  invoices issued: 1
+```
+
+```notes
+13 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
+14 = "In boto3, you delete it yourself: `delete_message`."
+15 = "A 2nd delivery in ApproximateReceiveCount is a sign of slow or failed processing."
+```
+
 ```go name=message_queue.go
 package main
 
