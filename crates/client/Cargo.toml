@@ -11,11 +11,6 @@ lambdaria-shared = { path = "../shared" }
 # UI framework: reactive signals and the `view!` macro, rendered in the
 # browser (`csr` = client-side rendering).
 leptos = { version = "0.8", features = ["csr"] }
-# Fluent, Mozilla's localization system: parses `.ftl` files and fills in
-# arguments such as `{ $protocol }`.
-fluent-bundle = "0.16"
-# Language identifiers (`pt`, `en`) that Fluent bundles are built for.
-unic-langid = "0.9"
 # JSON for the account API (`src/api.rs`). Both are already compiled in
 # through `lambdaria-shared`, which uses them for the WebSocket protocol.
 serde.workspace = true
@@ -96,9 +91,18 @@ web-sys = { version = "0.3", features = [
   "WorkerType",
 ] }
 
+[build-dependencies]
+# Fluent, Mozilla's localization system: its parser reads the `.ftl` files
+# while the client compiles (build.rs), so it is not in the `.wasm`.
+fluent-syntax = "0.12"
+
 [dev-dependencies]
 # Tests only: "ssr" lets host tests render views to HTML (`to_html`) and
 # check the real markup. The release build stays "csr" only.
 leptos = { version = "0.8", features = ["csr", "ssr"] }
 # Fluent's parser and syntax tree, to list message ids in the key parity test.
 fluent-syntax = "0.12"
+# Fluent itself, with the language identifiers its bundles are built for: a
+# test compares every text of src/i18n.rs with the one Fluent gives.
+fluent-bundle = "0.16"
+unic-langid = "0.9"
