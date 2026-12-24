@@ -48,32 +48,22 @@ opt-level = 2
 #   across crate borders (M1.6 Task 9: about 32 KB less gzip).
 # - `codegen-units = 1`: the crate is compiled as one unit, which builds
 #   slower but lets the optimizer see all of it.
+# - `opt-level = "z"`: optimize for size, in every crate. Workspace crates,
+#   dependencies and `lambdaria-shared` all take the profile's own level, so
+#   none of them can be left behind at `release`'s 3 by an override that does
+#   not name it. The shared crate was, once: "z" there took about 16 KB
+#   off after gzip. A click's walk (`walk::walk_path`)
+#   takes 0.07 ms with it instead of 0.03 ms, once per click. The per-frame
+#   drawing lives in `lambdaria-client`, "z" since the M1 polish, with the
+#   same frame rate as "s" on a slowed phone.
 # - No `panic = "abort"`: the wasm32 target already aborts on a panic.
 # Also measured (M3 Task 15) and left out: `strip = true` (wasm-opt already
 # drops the names), `lto = "fat"` (the same as `true`) and `opt-level = "s"`
 # (about 78 KB more after gzip than "z"). What did shrink the client is
 # Leptos's `erase_components` switch, in `.cargo/config.toml`.
+# The server is not affected: it builds with plain `release`.
 [profile.wasm-release]
 inherits = "release"
 lto = true
 codegen-units = 1
-
-# The client's own code is optimized for size: "z" (smallest) since the M1
-# polish, which went past the M1 size budget with "s"; measured with 20
-# walking guests at 360 x 800 @3 and 4x CPU, the frame rate and the script
-# time per frame did not change.
-[profile.wasm-release.package.lambdaria-client]
-opt-level = "z"
-
-# Book ch. 14 (profile overrides): `"*"` matches every dependency that is
-# not a workspace member (serde, Leptos, Fluent, ...), which get "z" too.
-# Workspace members such as `lambdaria-shared` are not matched by `"*"`:
-# they build with the profile's own opt-level (3, from `release`).
-# The M3 study messages grew the client by about 40 KB of serde code
-# (gzip) before any M3 screen; with "z" for the dependencies the client's
-# .wasm is about 39 KB smaller after gzip -9, back near its size before
-# those messages.
-# The per-frame drawing lives in `lambdaria-client`, already "z" above.
-# The server is not affected: it builds with plain `release`.
-[profile.wasm-release.package."*"]
 opt-level = "z"

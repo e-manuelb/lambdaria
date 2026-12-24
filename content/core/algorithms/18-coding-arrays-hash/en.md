@@ -236,6 +236,32 @@ undefined
 16 = "Array key: compared by reference."
 ```
 
+```kotlin name=anagrams.kt
+fun group(words: List<String>): List<List<String>> =
+    words.groupBy { w ->
+        val counts = IntArray(26)
+        for (c in w) counts[c - 'a']++
+        counts.contentToString()
+    }.values.toList()
+
+fun main() {
+    println(group(listOf(
+        "eat", "tea", "tan", "ate", "nat", "bat")))
+    val m = hashMapOf(intArrayOf(1, 0) to "a")
+    println(m[intArrayOf(1, 0)])
+}
+```
+
+```output
+[[eat, tea, ate], [tan, nat], [bat]]
+null
+```
+
+```notes
+4 = "The index is the count: no boxing."
+12 = "An array as key fails: IntArray compares identity."
+```
+
 ```panel
 kind = "table"
 title = "Counting letters"
@@ -519,6 +545,51 @@ window:       2 subarrays
 19 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
 
+```kotlin name=subarray_sum.kt
+fun prefix(a: IntArray, k: Int): Int {
+    val seen = hashMapOf(0 to 1) // empty prefix
+    var p = 0
+    var total = 0
+    for (x in a) {
+        p += x
+        total += seen.getOrDefault(p - k, 0)
+        seen[p] = seen.getOrDefault(p, 0) + 1
+    }
+    return total
+}
+
+fun window(a: IntArray, k: Int): Int {
+    var start = 0
+    var sum = 0
+    var total = 0
+    for (end in a.indices) {
+        sum += a[end]
+        while (sum > k && start <= end)
+            sum -= a[start++]
+        if (sum == k && start <= end) total++
+    }
+    return total
+}
+
+fun main() {
+    val hits = intArrayOf(3, 4, -7, 1, 3, 3, 1, -4)
+    println("prefix + map: ${prefix(hits, 7)} subarrays")
+    println("window:       ${window(hits, 7)} subarrays")
+}
+```
+
+```output
+prefix + map: 4 subarrays
+window:       2 subarrays
+```
+
+```notes
+2 = "The empty prefix."
+3 = "With 10⁵ values of up to 10⁹, use Long: Int wraps around without warning."
+7 = "Look up BEFORE recording."
+19 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -755,6 +826,46 @@ for (const s of ["abcabcbb", "abba", ""]) {
 ```notes
 8 = "A repeat outside the window does not move the start."
 13 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
+```kotlin name=no_repeats.kt
+var steps = 0
+
+fun longest(s: String): Int {
+    val last = HashMap<Char, Int>()
+    var start = 0
+    var best = 0
+    steps = 0
+    s.forEachIndexed { end, c ->
+        val v = last[c]
+        if (v != null && v >= start) {
+            steps += v + 1 - start
+            start = v + 1
+        }
+        last[c] = end
+        best = maxOf(best, end - start + 1)
+    }
+    return best
+}
+
+fun main() {
+    for (s in listOf("abcabcbb", "abba", "")) {
+        val r = longest(s)
+        println("\"$s\" -> $r" +
+            " (n=${s.length}, start moved $steps)")
+    }
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+10 = "The trap's fix: a repeat outside the window does not move the start."
+15 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
 ```panel
@@ -1121,6 +1232,65 @@ console.log(threeSum([0, 0, 0, 0]));
 26 = "After a hit, the two whiles skip over the repeats."
 ```
 
+```kotlin name=three_sum.kt
+fun twoSorted(a: IntArray, target: Int): IntArray {
+    var left = 0
+    var right = a.lastIndex
+    while (left < right) {
+        val sum = a[left] + a[right]
+        if (sum == target)
+            return intArrayOf(left + 1, right + 1)
+        if (sum < target) left++ else right--
+    }
+    return intArrayOf()
+}
+
+fun threeSum(nums: IntArray): List<List<Int>> {
+    val a = nums.sortedArray() // a sorted copy
+    val out = mutableListOf<List<Int>>()
+    for (i in 0..a.size - 3) {
+        if (i > 0 && a[i] == a[i - 1]) continue
+        var left = i + 1
+        var right = a.lastIndex
+        while (left < right) {
+            val s = a[i] + a[left] + a[right]
+            if (s < 0) left++
+            else if (s > 0) right--
+            else {
+                out.add(listOf(a[i], a[left], a[right]))
+                while (left < right &&
+                    a[left] == a[left + 1]) left++
+                while (left < right &&
+                    a[right] == a[right - 1]) right--
+                left++
+                right--
+            }
+        }
+    }
+    return out
+}
+
+fun main() {
+    val pair = intArrayOf(2, 7, 11, 15)
+    println(twoSorted(pair, 9).contentToString())
+    println(threeSum(intArrayOf(-1, 0, 1, 2, -1, -4)))
+    println(threeSum(IntArray(4)))
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+8 = "Each step discards an index for good."
+14 = "sortedArray() returns a sorted copy: sort() would reorder the caller's array."
+17 = "Same first number, same triples."
+26 = "After a hit, the two whiles skip over the repeats."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Longest subarray with sum k: the map keeps the first position (in Java, putIfAbsent) and starts at {0: -1}.
@@ -1400,4 +1570,50 @@ adjusted: 7
 2 = "The empty prefix sits \"before\" index 0."
 9 = "Writes only if the key is new: the first position wins."
 19 = "`%` follows the dividend's sign: -3 % 5 gives -3. Unadjusted, it is another key: 4 instead of 7."
+```
+
+```kotlin name=variations.kt
+fun longestSubarray(nums: IntArray, k: Long): Int {
+    val first = hashMapOf(0L to -1)
+    var p = 0L
+    var best = 0
+    for ((i, x) in nums.withIndex()) {
+        p += x
+        first[p - k]?.let { best = maxOf(best, i - it) }
+        first.putIfAbsent(p, i)
+    }
+    return best
+}
+
+fun divisible(nums: IntArray, k: Int, mod: Boolean): Int {
+    val remainders = hashMapOf(0 to 1)
+    var p = 0
+    var total = 0
+    for (x in nums) {
+        p = if (mod) (p + x).mod(k) else (p + x) % k
+        val before = remainders.getOrDefault(p, 0)
+        total += before
+        remainders[p] = before + 1
+    }
+    return total
+}
+
+fun main() {
+    val nums = intArrayOf(1, -1, 5, -2, 3)
+    println("longest: ${longestSubarray(nums, 3)}")
+    val a = intArrayOf(4, 5, 0, -2, -3, 1)
+    println("mod: ${divisible(a, 5, true)}")
+    println("%:   ${divisible(a, 5, false)}")
+}
+```
+
+```output
+longest: 4
+mod: 7
+%:   4
+```
+
+```notes
+2 = "The empty prefix sits \"before\" index 0."
+18 = "% follows the sign of the dividend: -3 % 5 gives -3; mod() gives 2. With %, the negative remainder becomes another key: 4 instead of 7."
 ```

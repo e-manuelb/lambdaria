@@ -45,7 +45,8 @@ pub(crate) enum PrivacyError {
     NotConfirmed,
     /// The request comes from another site's page: 403.
     OtherOrigin,
-    /// [`EXPORTS_AT_ONCE`] exports are running: 503, try again later.
+    /// The account has an export running, or all the places are taken
+    /// (`export_places.rs`): 503, try again later.
     Busy,
     /// The export's task panicked, or the server is stopping: 500. Without
     /// the panic's text, as for `Db`.
@@ -84,7 +85,7 @@ impl fmt::Display for PrivacyError {
             PrivacyError::Key(error) => write!(f, "{error}"),
             PrivacyError::NotConfirmed => write!(f, "deletion not confirmed"),
             PrivacyError::OtherOrigin => write!(f, "request from another origin"),
-            PrivacyError::Busy => write!(f, "too many exports at once"),
+            PrivacyError::Busy => write!(f, "no place for one more export"),
             PrivacyError::Stopped => write!(f, "an export's task ended early"),
         }
     }
@@ -380,12 +381,6 @@ const WHOLE_ACCOUNT: Limits = Limits {
     statement: Duration::from_secs(10),
     transaction: Duration::from_secs(20),
 };
-
-/// How many exports may run at once. Each may keep one of the pool's 10
-/// connections for 20 seconds, so without a cap a few players, or one who
-/// keeps clicking, could leave none for the game. One whose client left
-/// counts until it ends.
-pub(crate) const EXPORTS_AT_ONCE: usize = 2;
 
 /// What a refused export is told to wait, in seconds: by then the ones that
 /// run now have ended ([`WHOLE_ACCOUNT`]).

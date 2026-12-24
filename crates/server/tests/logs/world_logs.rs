@@ -6,7 +6,7 @@ use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg};
 use lambdaria_shared::world::Place;
 use sqlx::PgPool;
 
-use crate::capture::capture;
+use crate::support::capture::capture;
 use crate::support::chat::{account, join, send};
 use crate::support::study::spawn_study_server;
 use crate::support::world::{

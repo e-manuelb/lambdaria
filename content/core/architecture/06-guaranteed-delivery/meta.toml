@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Reentrega.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "reentrega.go"
+command = "go run reentrega.go"
+
 [[chapters.files]]
 name = "incidente-rebalance.log"
 role = "incident"
@@ -44,6 +49,11 @@ name = "ConsumidorIdempotente.java"
 role = "example"
 lang = "java"
 command = "java ConsumidorIdempotente.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "consumidor_idempotente.go"
+command = "go run consumidor_idempotente.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -65,6 +75,11 @@ role = "example"
 lang = "java"
 command = "java OutboxRelay.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "relay_outbox.go"
+command = "go run relay_outbox.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -84,6 +99,11 @@ name = "Fronteira.java"
 role = "example"
 lang = "java"
 command = "java Fronteira.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fronteira.go"
+command = "go run fronteira.go"
 
 [[chapters.files]]
 name = "incidente-email.txt"

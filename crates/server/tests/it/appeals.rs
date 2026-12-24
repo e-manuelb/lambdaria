@@ -7,7 +7,7 @@
 //! depend on the machine.
 
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -24,8 +24,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
+use crate::support::capture::capture_errors;
 use crate::support::chat::{CLIENT_ORIGIN, account, join, next_msg, settings, spawn_server};
-use crate::support::locks::{connection, lock_table, pool_of};
+use crate::support::locks::{connection, lock_table, lock_waits, pool_of, waits_with};
 use crate::support::moderation::{
     DETAILS, TOLD, active_mute, appoint, ban, github_id, lift_now, mark_of, marks, mute,
     new_sanction, purge, report,
@@ -218,16 +219,6 @@ async fn finish(running: JoinHandle<Answer>) -> Answer {
         .await
         .expect("an answer")
         .unwrap()
-}
-
-/// How many queries of this test's database wait for a lock.
-async fn lock_waits(pool: &PgPool) -> i64 {
-    scalar(
-        pool,
-        "SELECT count(*) FROM pg_stat_activity
-         WHERE datname = current_database() AND wait_event_type = 'Lock'",
-    )
-    .await
 }
 
 /// Waits until `n` queries of this test's database wait for a lock.
@@ -1100,22 +1091,6 @@ async fn deletion_racing_a_ban(pool: PgPool) {
     assert_eq!(marks(&pool).await, expected);
 }
 
-/// Waits until `n` queries wait for a lock, or `running` is over: `false`.
-async fn waits_with(pool: &PgPool, n: i64, running: &JoinHandle<Answer>) -> bool {
-    let waiting = async {
-        while !running.is_finished() {
-            if lock_waits(pool).await >= n {
-                return true;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        false
-    };
-    tokio::time::timeout(LIMIT, waiting)
-        .await
-        .expect("the requests reach the lock")
-}
-
 /// The owner lifts the ban while the account is being deleted: whoever is
 /// first, no mark is left.
 #[sqlx::test]
@@ -1123,35 +1098,37 @@ async fn deletion_racing_a_lift(pool: PgPool) {
     let c = cast(&pool).await;
     // The lift gives up after 2 seconds of waiting, so on a slow machine it
     // may be over before the two meet. Then they do it again, with a new
-    // player.
+    // player. Nothing else is a reason to: the log of the try must say it.
     for lift_first in [true, false] {
         let mut tries = 0;
         loop {
             tries += 1;
+            assert!(tries <= 10, "the two never meet");
+            let (_listening, log) = capture_errors();
             let who = player(&pool, &format!("Lia{lift_first}{tries}")).await;
             let id = ban(&pool, who.id, SanctionLength::Days7).await;
             let held = hold(&pool, ACCOUNT_ROW, who.id).await;
             let lift = || start_lift(&c.app, &c.owner, id);
             let deletion = || start_delete(&c.app, &who);
-            let began = Instant::now();
             let one = if lift_first { lift() } else { deletion() };
-            let mut met = waits_with(&pool, 1, &one).await;
+            let mut met = waits_with(&pool, 1, &[&one]).await;
             let two = if lift_first { deletion() } else { lift() };
-            // The lift is the one that can be over.
-            let lift = if lift_first { &one } else { &two };
-            met = met && waits_with(&pool, 2, lift).await;
+            met = met && waits_with(&pool, 2, &[&one, &two]).await;
             held.rollback().await.unwrap();
-            let answers = [finish(one).await, finish(two).await];
-            if met && answers == [DONE, DONE] {
-                // A try before may have left one, of its own ban.
-                let marked = marks(&pool).await.iter().any(|(ban, _)| *ban == id);
-                assert!(!marked, "lift first: {lift_first}");
-                break;
+            let (one, two) = (finish(one).await, finish(two).await);
+            let (lifted, deleted) = if lift_first { (one, two) } else { (two, one) };
+            // The deletion has 10 seconds.
+            assert_eq!(deleted, DONE, "lift first: {lift_first}");
+            if lifted == FAILED {
+                assert_eq!(log.out_of_time(), 1, "{}", log.text());
+                continue;
             }
-            // Only the time limit explains it, and not every time.
-            assert!(answers.contains(&FAILED), "{answers:?}");
-            assert!(began.elapsed() >= Duration::from_secs(2), "{answers:?}");
-            assert!(tries < 10, "the two never meet");
+            assert_eq!(lifted, DONE, "lift first: {lift_first}");
+            assert!(met, "lift first: {lift_first}");
+            // A try before may have left one, of its own ban.
+            let marked = marks(&pool).await.iter().any(|(ban, _)| *ban == id);
+            assert!(!marked, "lift first: {lift_first}");
+            break;
         }
     }
 }

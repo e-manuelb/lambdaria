@@ -236,6 +236,32 @@ undefined
 16 = "Chave array: vale a referência."
 ```
 
+```kotlin name=anagramas.kt
+fun agrupar(ws: List<String>): List<List<String>> =
+    ws.groupBy { w ->
+        val cont = IntArray(26)
+        for (c in w) cont[c - 'a']++
+        cont.contentToString()
+    }.values.toList()
+
+fun main() {
+    println(agrupar(listOf(
+        "eat", "tea", "tan", "ate", "nat", "bat")))
+    val m = hashMapOf(intArrayOf(1, 0) to "a")
+    println(m[intArrayOf(1, 0)])
+}
+```
+
+```output
+[[eat, tea, ate], [tan, nat], [bat]]
+null
+```
+
+```notes
+4 = "O índice é a conta: sem boxing."
+12 = "Array como chave falha: IntArray compara identidade."
+```
+
 ```panel
 kind = "table"
 title = "Contar letras"
@@ -519,6 +545,51 @@ janela:         2 trechos
 19 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
 ```
 
+```kotlin name=soma_k.kt
+fun prefixo(a: IntArray, k: Int): Int {
+    val vistos = hashMapOf(0 to 1) // prefixo vazio
+    var p = 0
+    var total = 0
+    for (x in a) {
+        p += x
+        total += vistos.getOrDefault(p - k, 0)
+        vistos[p] = vistos.getOrDefault(p, 0) + 1
+    }
+    return total
+}
+
+fun janela(a: IntArray, k: Int): Int {
+    var ini = 0
+    var soma = 0
+    var total = 0
+    for (fim in a.indices) {
+        soma += a[fim]
+        while (soma > k && ini <= fim)
+            soma -= a[ini++]
+        if (soma == k && ini <= fim) total++
+    }
+    return total
+}
+
+fun main() {
+    val golpes = intArrayOf(3, 4, -7, 1, 3, 3, 1, -4)
+    println("prefixo + mapa: ${prefixo(golpes, 7)} trechos")
+    println("janela:         ${janela(golpes, 7)} trechos")
+}
+```
+
+```output
+prefixo + mapa: 4 trechos
+janela:         2 trechos
+```
+
+```notes
+2 = "O prefixo vazio."
+3 = "Com 10⁵ valores de até 10⁹, use Long: o Int dá a volta sem aviso."
+7 = "Consulta ANTES de registrar."
+19 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -755,6 +826,46 @@ for (const s of ["abcabcbb", "abba", ""]) {
 ```notes
 8 = "Repetição fora da janela não move o início."
 13 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
+```
+
+```kotlin name=sem_repetir.kt
+var passos = 0
+
+fun maior(s: String): Int {
+    val ultima = HashMap<Char, Int>()
+    var ini = 0
+    var melhor = 0
+    passos = 0
+    s.forEachIndexed { fim, c ->
+        val v = ultima[c]
+        if (v != null && v >= ini) {
+            passos += v + 1 - ini
+            ini = v + 1
+        }
+        ultima[c] = fim
+        melhor = maxOf(melhor, fim - ini + 1)
+    }
+    return melhor
+}
+
+fun main() {
+    for (s in listOf("abcabcbb", "abba", "")) {
+        val r = maior(s)
+        println("\"$s\" -> $r" +
+            " (n=${s.length}, início andou $passos)")
+    }
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, início andou 7)
+"abba" -> 2 (n=4, início andou 2)
+"" -> 0 (n=0, início andou 0)
+```
+
+```notes
+10 = "A correção da armadilha: repetição fora da janela não move o início."
+15 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
 ```
 
 ```panel
@@ -1121,6 +1232,65 @@ console.log(tresSoma([0, 0, 0, 0]));
 26 = "Depois do acerto, os dois while passam por cima dos repetidos."
 ```
 
+```kotlin name=tres_soma.kt
+fun doisOrdenado(a: IntArray, alvo: Int): IntArray {
+    var esq = 0
+    var dir = a.lastIndex
+    while (esq < dir) {
+        val soma = a[esq] + a[dir]
+        if (soma == alvo)
+            return intArrayOf(esq + 1, dir + 1)
+        if (soma < alvo) esq++ else dir--
+    }
+    return intArrayOf()
+}
+
+fun tresSoma(nums: IntArray): List<List<Int>> {
+    val a = nums.sortedArray() // cópia ordenada
+    val out = mutableListOf<List<Int>>()
+    for (i in 0..a.size - 3) {
+        if (i > 0 && a[i] == a[i - 1]) continue
+        var esq = i + 1
+        var dir = a.lastIndex
+        while (esq < dir) {
+            val s = a[i] + a[esq] + a[dir]
+            if (s < 0) esq++
+            else if (s > 0) dir--
+            else {
+                out.add(listOf(a[i], a[esq], a[dir]))
+                while (esq < dir &&
+                    a[esq] == a[esq + 1]) esq++
+                while (esq < dir &&
+                    a[dir] == a[dir - 1]) dir--
+                esq++
+                dir--
+            }
+        }
+    }
+    return out
+}
+
+fun main() {
+    val par = intArrayOf(2, 7, 11, 15)
+    println(doisOrdenado(par, 9).contentToString())
+    println(tresSoma(intArrayOf(-1, 0, 1, 2, -1, -4)))
+    println(tresSoma(IntArray(4)))
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+8 = "Cada passo descarta um índice para sempre."
+14 = "sortedArray() devolve uma cópia ordenada: sort() reordenaria o array de quem chamou."
+17 = "Mesmo primeiro número, mesmos trios."
+26 = "Depois do acerto, os dois while passam por cima dos repetidos."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Maior trecho com soma k: o mapa guarda a primeira posição (no Java, putIfAbsent) e começa em {0: -1}.
@@ -1400,4 +1570,50 @@ ajustado: 7
 2 = "O prefixo vazio fica \"antes\" do índice 0."
 9 = "Só grava se a chave é nova: a primeira posição vale."
 19 = "`%` segue o sinal do dividendo: -3 % 5 dá -3. Sem ajuste vira outra chave: 4 em vez de 7."
+```
+
+```kotlin name=variacoes.kt
+fun maiorTrecho(nums: IntArray, k: Long): Int {
+    val primeira = hashMapOf(0L to -1)
+    var p = 0L
+    var melhor = 0
+    for ((i, x) in nums.withIndex()) {
+        p += x
+        primeira[p - k]?.let { melhor = maxOf(melhor, i - it) }
+        primeira.putIfAbsent(p, i)
+    }
+    return melhor
+}
+
+fun divisiveis(nums: IntArray, k: Int, mod: Boolean): Int {
+    val restos = hashMapOf(0 to 1)
+    var p = 0
+    var total = 0
+    for (x in nums) {
+        p = if (mod) (p + x).mod(k) else (p + x) % k
+        val antes = restos.getOrDefault(p, 0)
+        total += antes
+        restos[p] = antes + 1
+    }
+    return total
+}
+
+fun main() {
+    val nums = intArrayOf(1, -1, 5, -2, 3)
+    println("maior trecho: ${maiorTrecho(nums, 3)}")
+    val a = intArrayOf(4, 5, 0, -2, -3, 1)
+    println("mod: ${divisiveis(a, 5, true)}")
+    println("%:   ${divisiveis(a, 5, false)}")
+}
+```
+
+```output
+maior trecho: 4
+mod: 7
+%:   4
+```
+
+```notes
+2 = "O prefixo vazio fica \"antes\" do índice 0."
+18 = "% segue o sinal do dividendo: -3 % 5 dá -3; mod() dá 2. Com %, o resto negativo vira outra chave: 4 em vez de 7."
 ```

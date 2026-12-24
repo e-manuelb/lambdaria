@@ -371,6 +371,8 @@ pub struct Scan {
     pub requires: Vec<String>,
     /// The lines with a `new $class`.
     pub dynamic: Vec<usize>,
+    /// The file's namespaces that installed packages already use.
+    pub claimed: Vec<String>,
 }
 
 /// Checks what an example refers to against its own pins.
@@ -392,12 +394,24 @@ pub fn check_names(
         .filter_map(|dep| table.get(dep))
         .flatten()
         .collect();
-    for name in &scan.names {
+    // Book ch. 13 (closures): `allowed` captures `prefixes` and is used
+    // for both lists of names.
+    let allowed = |name: &str| {
         let with_separator = format!("{name}\\");
-        if !prefixes
+        prefixes
             .iter()
             .any(|prefix| with_separator.starts_with(prefix.as_str()))
-        {
+    };
+    // Without `deps` there is no `vendor` folder, so nothing can be loaded.
+    for name in scan.claimed.iter().filter(|_| !deps.is_empty()) {
+        if !allowed(name) {
+            return Err(fail(format!(
+                "`namespace {name}` belongs to a package its `deps` pins do not allow"
+            )));
+        }
+    }
+    for name in &scan.names {
+        if !allowed(name) {
             return Err(fail(format!(
                 "`{name}` is not PHP's, the example's or allowed by its `deps` pins"
             )));
@@ -869,14 +883,8 @@ impl PhpRunner {
 
     /// One `composer install` from the committed lock, after checking the
     /// hash of `composer.phar`.
-    fn install(&self, pins: &Pins, deadline: Instant) -> Result<(), RunError> {
-        let composer = find_composer().ok_or_else(|| {
-            RunError::Php(format!(
-                "Composer {} is not on PATH (or set {COMPOSER_VAR})",
-                pins.composer
-            ))
-        })?;
-        let bytes = fs::read(&composer).map_err(|err| RunError::io(&composer, &err))?;
+    fn install(&self, pins: &Pins, composer: &Path, deadline: Instant) -> Result<(), RunError> {
+        let bytes = fs::read(composer).map_err(|err| RunError::io(composer, &err))?;
         let hash: String = Sha256::digest(&bytes)
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -894,7 +902,7 @@ impl PhpRunner {
         Self::write(&shared.join("composer.lock"), COMPOSER_LOCK)?;
         let mut install = self.php_command();
         install
-            .arg(&composer)
+            .arg(composer)
             .args([
                 "install",
                 "--no-interaction",
@@ -1148,7 +1156,13 @@ impl Runner for PhpRunner {
             Self::write(&self.root.join(name), text)?;
         }
         let deadline = Instant::now() + PREPARE_LIMIT;
-        self.install(&pins, deadline)?;
+        let composer = find_composer().ok_or_else(|| {
+            RunError::Php(format!(
+                "Composer {} is not on PATH (or set {COMPOSER_VAR})",
+                pins.composer
+            ))
+        })?;
+        self.install(&pins, &composer, deadline)?;
         let vendor = self.shared().join("vendor");
         for (index, example, plan) in &plans {
             let folder = self.root.join(member_name(*index));
@@ -1451,6 +1465,7 @@ mod tests {
             names: names.iter().map(|name| name.to_string()).collect(),
             requires: requires.iter().map(|target| target.to_string()).collect(),
             dynamic: Vec::new(),
+            claimed: Vec::new(),
         }
     }
 
@@ -1472,6 +1487,17 @@ mod tests {
         };
         assert!(check(&built, &[], false).is_err());
         assert!(check(&built, &[], true).is_ok());
+    }
+
+    #[test]
+    fn claiming_a_package_namespace_needs_its_pin() {
+        let scan = Scan {
+            claimed: vec!["Illuminate\\Support".to_string()],
+            ..Scan::default()
+        };
+        assert!(check(&scan, &["laravel"], false).is_ok());
+        assert!(check(&scan, &["log"], false).is_err());
+        assert!(check(&scan, &[], false).is_ok());
     }
 
     #[test]
@@ -1606,6 +1632,67 @@ mod tests {
         assert_eq!(
             names,
             BTreeSet::from(["HOME", "LANG", "NO_COLOR", "PATH", "TZ"])
+        );
+    }
+
+    // A shell script stands for `php`: it records what `composer install`
+    // would receive.
+    #[cfg(unix)]
+    #[test]
+    fn composer_install_gets_a_clean_environment() {
+        // Cargo sets this one for every test: it stands for a secret.
+        assert!(env::var_os("CARGO_MANIFEST_DIR").is_some());
+        let dir = env::temp_dir().join(format!("lambdaria-php-install-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("php");
+        // Another process writes the script, so no test thread that is
+        // starting a program can hold it open for writing ("text file busy").
+        let script = r#"printf '#!/bin/sh\nenv > "$HOME/seen"\n' > "$0" && chmod +x "$0""#;
+        let written = Command::new("sh")
+            .args(["-c", script])
+            .arg(&program)
+            .status();
+        assert!(written.unwrap().success());
+        let composer = dir.join("composer.phar");
+        fs::write(&composer, "").unwrap();
+        let mut pins = pins().unwrap();
+        // The SHA-256 of an empty file.
+        pins.composer_sha256 =
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string();
+        let mut runner = PhpRunner::new(program, dir.join("cache"));
+        runner.root = dir.join("work");
+        PhpRunner::create(&runner.home()).unwrap();
+        PhpRunner::create(&runner.root).unwrap();
+        runner
+            .install(&pins, &composer, Instant::now() + Duration::from_secs(30))
+            .unwrap();
+        let seen = fs::read_to_string(runner.home().join("seen")).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        // The shell adds `PWD`, `SHLVL`, `OLDPWD` and `_` itself.
+        let names: BTreeSet<&str> = seen
+            .lines()
+            .filter_map(|line| Some(line.split_once('=')?.0))
+            .filter(|name| !["PWD", "OLDPWD", "SHLVL", "_"].contains(name))
+            .collect();
+        // `child::command` also copies these, when the machine has them.
+        let optional = ["TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"];
+        let extra: Vec<&&str> = names
+            .iter()
+            .filter(|name| !optional.contains(*name))
+            .collect();
+        assert_eq!(
+            extra,
+            [
+                &"COMPOSER_ALLOW_SUPERUSER",
+                &"COMPOSER_CACHE_DIR",
+                &"COMPOSER_HOME",
+                &"COMPOSER_ROOT_VERSION",
+                &"HOME",
+                &"LANG",
+                &"NO_COLOR",
+                &"PATH",
+                &"TZ",
+            ]
         );
     }
 

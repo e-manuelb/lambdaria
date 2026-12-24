@@ -7,7 +7,7 @@ use lambdaria_content::quiz;
 use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg, StudyRefusal};
 use sqlx::PgPool;
 
-use crate::capture::capture;
+use crate::support::capture::capture;
 use crate::support::chat::{account, join};
 use crate::support::content::{BossNames, distinctive_lines, quiz_strings};
 use crate::support::study::{

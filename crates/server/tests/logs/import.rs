@@ -23,8 +23,8 @@ use lambdaria_shared::lesson::{LessonView, Outline};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::capture::capture;
 use crate::support;
+use crate::support::capture::capture;
 use crate::support::content::{BossNames, content_dir, distinctive_lines, quiz_dir, quiz_strings};
 
 // ---------------------------------------------------------------------------

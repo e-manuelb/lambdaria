@@ -5,9 +5,8 @@ use super::*;
 
 use std::sync::atomic::Ordering;
 
+use crate::support::capture::capture_errors;
 use crate::support::locks::{connection, lock_table, pool_locking, pool_of};
-
-const FAILED: (StatusCode, Value) = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
 
 /// Every row the panel can write.
 async fn everything(pool: &PgPool) -> Value {
@@ -49,10 +48,12 @@ async fn locked_table_fails_a_request_and_frees_its_connection(pool: PgPool) {
         ("mod_actions", "POST", &hold_uri, ""),
         ("sessions", "GET", "/mod/history", ""),
     ] {
+        let (_listening, log) = capture_errors();
         let held = lock_table(&pool, table).await;
         let asked = call(&app, method, uri, Some(&c.owner.cookie), body);
         let answer = tokio::time::timeout(LIMIT, asked).await;
         assert_eq!(answer, Ok(FAILED), "{method} {uri} with {table} locked");
+        assert_eq!(log.out_of_time(), 1, "{method} {uri}: {}", log.text());
         // The same connection, and nothing of the limit left on it.
         assert_eq!(connection(&small).await, first, "{method} {uri}");
         held.rollback().await.unwrap();

@@ -45,6 +45,11 @@ track = "go"
 name = "anagramas.go"
 command = "go run anagramas.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "anagramas.kt"
+command = "kotlinc anagramas.kt -include-runtime -d anagramas.jar && java -jar anagramas.jar"
+
 [[chapters.files]]
 name = "incidente-contagem.log"
 role = "incident"
@@ -84,6 +89,11 @@ command = "node soma-k.ts"
 track = "go"
 name = "soma_k.go"
 command = "go run soma_k.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "soma_k.kt"
+command = "kotlinc soma_k.kt -include-runtime -d soma_k.jar && java -jar soma_k.jar"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -131,6 +141,11 @@ track = "go"
 name = "sem_repetir.go"
 command = "go run sem_repetir.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "sem_repetir.kt"
+command = "kotlinc sem_repetir.kt -include-runtime -d sem_repetir.jar && java -jar sem_repetir.jar"
+
 [[chapters]]
 index = 4
 
@@ -164,6 +179,11 @@ command = "node tres-soma.ts"
 track = "go"
 name = "tres_soma.go"
 command = "go run tres_soma.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "tres_soma.kt"
+command = "kotlinc tres_soma.kt -include-runtime -d tres_soma.jar && java -jar tres_soma.jar"
 
 [[chapters]]
 index = 5
@@ -199,3 +219,8 @@ command = "node variacoes.ts"
 track = "go"
 name = "variacoes.go"
 command = "go run variacoes.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "variacoes.kt"
+command = "kotlinc variacoes.kt -include-runtime -d variacoes.jar && java -jar variacoes.jar"

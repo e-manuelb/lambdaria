@@ -319,6 +319,45 @@ func main() {
 51 = "Only `heap.Pop` comes out in order. Printing `*top` would show the internal slice order."
 ```
 
+```kotlin name=top_slowest.kt
+import java.util.PriorityQueue
+
+data class Call(val route: String, val ms: Int)
+
+fun main() {
+    val stream = listOf(
+        Call("/statement", 120),
+        Call("/login", 45),
+        Call("/pix", 310),
+        Call("/balance", 30),
+        Call("/boleto", 210),
+        Call("/profile", 60),
+        Call("/pix", 95),
+        Call("/statement", 180),
+    )
+    val k = 3
+    val top = PriorityQueue<Call>(compareBy { it.ms })
+    for (c in stream) {
+        top.offer(c)
+        if (top.size > k) top.poll()
+    }
+    val slowest = List(top.size) { top.poll() }.asReversed()
+    for (c in slowest) println("${c.route} ${c.ms}")
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+17 = "PriorityQueue is a min-heap: compareBy orders by time. compareByDescending would make it a max-heap."
+20 = "The fastest of the slow ones leaves: the top of the min-heap. (/pix is Brazil's instant payment; /boleto, a payment slip.)"
+22 = "Only poll() comes out in order. println(top) would show the internal array order."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -327,6 +366,17 @@ items = [
   "In Java, `ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
   "Top 10 slowest endpoints per time window: this same code, with k = 10.",
   "Java's `PriorityQueue` isn't thread-safe: use `PriorityBlockingQueue`.",
+]
+```
+
+```panel
+kind = "list"
+track = "kotlin"
+title = "In real life"
+items = [
+  "On the JVM, `ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
+  "Top 10 slowest endpoints per time window: this same code, with k = 10.",
+  "`java.util.PriorityQueue`, used from Kotlin, isn't thread-safe: use `PriorityBlockingQueue`.",
 ]
 ```
 
@@ -607,6 +657,44 @@ medians: 5.0 10.0 5.0 4.0
 44 = "Converted before adding: in `int`, two `math.MaxInt` wrap around to -2."
 ```
 
+```kotlin name=median_finder.kt
+import java.util.PriorityQueue
+
+class MedianFinder {
+    private val low = PriorityQueue<Int>(reverseOrder())
+    private val high = PriorityQueue<Int>()
+
+    fun addNum(x: Int) {
+        low.offer(x)
+        high.offer(low.poll())
+        if (high.size > low.size) low.offer(high.poll())
+    }
+
+    fun findMedian(): Double {
+        if (low.size > high.size) return low.peek().toDouble()
+        return (low.peek().toLong() + high.peek()) / 2.0
+    }
+}
+
+fun main() {
+    val mf = MedianFinder()
+    val medians = intArrayOf(5, 15, 1, 3).map {
+        mf.addNum(it)
+        mf.findMedian()
+    }
+    println("medians: ${medians.joinToString(" ")}")
+}
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+9 = "Ensures everything in low is less than or equal to everything in high."
+15 = "Two Int.MAX_VALUE added as Int wrap around and become negative: convert to Long first."
+```
+
 ```panel
 kind = "flow"
 title = "5, 15, 1, 3 come in"
@@ -869,6 +957,42 @@ min v = 4
 ```notes
 11 = "Ceiling without floats. A 64-bit `int` holds 1e5 piles of 1e9; a 32-bit one wraps."
 23 = "mid works and may be the answer: don't discard it."
+```
+
+```kotlin name=bananas.kt
+fun hours(piles: IntArray, v: Int): Long =
+    piles.sumOf { (it - 1L) / v + 1 }
+
+fun minV(piles: IntArray, h: Int): Int {
+    var lo = 1
+    var hi = piles.max()
+    while (lo < hi) {
+        val mid = lo + (hi - lo) / 2
+        val t = hours(piles, mid)
+        println("[$lo, $hi] v=$mid: $t h")
+        if (t <= h) hi = mid // works: try smaller
+        else lo = mid + 1    // doesn't work: go up
+    }
+    return lo
+}
+
+fun main() {
+    val piles = intArrayOf(3, 6, 7, 11)
+    println("min v = ${minV(piles, 8)}")
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+```
+
+```notes
+2 = "Ceiling without Double. It's Long because 1e5 piles of 1e9 with v = 1 overflow Int."
+11 = "mid works and may be the answer: don't discard it."
 ```
 
 ## armadilha.java
@@ -1197,6 +1321,56 @@ optimal: 2 (3 + 3)
 38 = "Each coin is tested as the last one: that's what greedy doesn't do."
 ```
 
+```kotlin name=change.kt
+fun join(used: List<Int>) =
+    used.joinToString(" + ", "(", ")")
+
+fun greedy(coins: IntArray, amount: Int): String {
+    var left = amount
+    val used = mutableListOf<Int>()
+    for (c in coins.reversed())
+        while (c <= left) {
+            left -= c
+            used.add(c)
+        }
+    return "${used.size} ${join(used)}"
+}
+
+fun main() {
+    val coins = intArrayOf(1, 3, 4)
+    val amount = 6
+    val inf = amount + 1
+    val dp = IntArray(amount + 1) { inf }
+    dp[0] = 0
+    for (v in 1..amount)
+        for (c in coins)
+            if (c <= v) dp[v] = minOf(dp[v], dp[v - c] + 1)
+
+    println("greedy: ${greedy(coins, amount)}")
+    println("dp: ${dp.joinToString(" ")}")
+    val used = mutableListOf<Int>()
+    var v = amount
+    while (v > 0) {
+        val last = coins.first { it <= v && dp[v - it] + 1 == dp[v] }
+        used.add(last)
+        v -= last
+    }
+    println("optimal: ${dp[amount]} ${join(used)}")
+}
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+18 = "amount + 1 is never a real answer and adds safely."
+23 = "Each coin is tried as the last one."
+30 = "first finds a coin that explains dp[v]."
+```
+
 ```panel
 kind = "text"
 title = "And greedy?"
@@ -1426,4 +1600,43 @@ B: 4
 ```notes
 8 = "The swap erases the past: the variables hold totals, not choices. To say which houses went in, keep the whole dp slice and walk backwards: O(n) memory."
 17 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
+
+```kotlin name=circle.kt
+fun rob(houses: IntArray): Int {
+    var without = 0
+    var with = 0
+    for (c in houses) {
+        val next = maxOf(with, without + c)
+        without = with
+        with = next
+    }
+    return with
+}
+
+fun robCircle(c: IntArray): Int {
+    if (c.size == 1) return c[0]
+    return maxOf(
+        rob(c.copyOfRange(0, c.size - 1)),
+        rob(c.copyOfRange(1, c.size)))
+}
+
+fun main() {
+    val a = intArrayOf(2, 3, 2)    // A
+    val b = intArrayOf(1, 2, 3, 1) // B
+    println("linear: ${rob(a)}")
+    println("A: ${robCircle(a)}")
+    println("B: ${robCircle(b)}")
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+5 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp[] and walk backwards: O(n) memory."
+14 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```

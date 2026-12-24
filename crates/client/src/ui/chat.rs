@@ -275,9 +275,10 @@ pub fn ChatPanel(
     });
     let draft = RwSignal::new(String::new());
     let focus_field = move || {
-        // After the panel is shown, so the field can take the focus.
+        // After the panel is shown, so the field can take the focus. `try_`:
+        // the chat may be gone before that frame, and its nodes with it.
         request_animation_frame(move || {
-            if let Some(field) = input.get_untracked() {
+            if let Some(field) = input.try_get_untracked().flatten() {
                 let _ = field.focus();
             }
         });
@@ -430,8 +431,8 @@ pub fn ChatPanel(
         wait_text.with(|_| ());
         let _ = layout.get();
         request_animation_frame(move || {
-            if let Some(list) = list.get_untracked()
-                && follow.get_untracked().sticks()
+            if let Some(list) = list.try_get_untracked().flatten()
+                && follow.try_get_untracked().is_some_and(|f| f.sticks())
             {
                 list.set_scroll_top(list.scroll_height());
                 // The browser stops at the end: where it really is.
