@@ -32,7 +32,7 @@ cd /opt/lambdaria
 
 ```sh
 gh workflow disable deploy-staging.yml
-gh run list --workflow deploy-staging
+gh run list --workflow deploy-staging.yml    # the bare name does not find a disabled workflow
 gh run cancel <run id>    # only if one is queued or running
 ```
 
@@ -109,7 +109,28 @@ COMMIT;
 
 Never delete that key alone. While a marked ban is active and the key is
 missing, the server cannot check anybody, so **every first-time sign-in is
-refused**. A later restore of an older backup brings back the old key and marks.
+refused**.
+
+**If you restore a backup** ([Replacing the live data](../deploy.md#replacing-the-live-data-with-a-backup)),
+it brings back what this step and step 1.4 removed: sessions (a stolen one
+works again), both keys of `server_keys`, the ban marks and a removed
+moderator. Block C of that procedure starts the server, so:
+
+1. Before block A, `docker compose stop caddy`. Leave it stopped until step 2.3
+   or 6, so that block C does not open the game to anybody.
+2. After `B done` and **before pasting block C**, run in the restored database
+   `DELETE FROM sessions;` and, again, every SQL statement you ran in this step
+   and in step 1.4. Block C then makes any new ban marks with the new key.
+3. Paste C, then D. C prints that the game is open; with `caddy` stopped it is
+   not. If you changed `db.env`, run `docker compose up -d server backup` after
+   C: its plain `start` keeps the old password.
+4. Read [what a backup still brings back](../deploy.md#replacing-the-live-data-with-a-backup)
+   (at the end of that section): sanctions, decisions and held reports are also
+   as they were that day. If you removed a moderator, look at what they did.
+
+If C already ran without point 2: `docker compose stop caddy server`, run the
+statements, then `docker compose up -d server`. Clearing the ban marks at that
+point also loses those that C had just made.
 
 ### 2.2 At the provider and in GitHub secrets
 
@@ -151,8 +172,19 @@ today's dump and removes dumps past 30 days. Do it only when:
 Then, on your computer, `gh workflow enable deploy-staging.yml`, and only then:
 
 - **with a code fix:** merge it; its deploy also carries the new secrets;
-- **without one:** re-run the latest deploy-staging run (Actions ›
-  deploy-staging › Re-run all jobs).
+- **without one:** re-run the last run that **published**. The newest run in
+  the list is often a `skipped` one: re-running it is skipped again, and the
+  new secrets never reach the VM.
+
+  ```sh
+  gh run list --workflow deploy-staging.yml --status success --limit 1
+  gh run rerun <run id>
+  gh run watch <run id>
+  gh run view <run id>    # all three jobs must show as done, none skipped
+  ```
+
+  If it fails with "Not published", the VM runs a newer commit than that run:
+  re-run the run of that commit, all jobs.
 
 If nothing needs a deploy, do not run one: step 6 opens the game again.
 
@@ -284,7 +316,7 @@ Whether a public notice is enough in our case: to confirm.
 
 ## 6. Afterwards
 
-- [ ] If no deploy ran in step 2.3: `gh workflow enable deploy-staging.yml` on your computer, then on the VM `docker compose up -d server db caddy`.
+- [ ] If no deploy ran in step 2.3: `gh workflow enable deploy-staging.yml` on your computer, then on the VM `docker compose up -d server db caddy`. After a restore, only once the statements of step 2.1 were run again.
 - [ ] Start the backups again if they are stopped, only once the copy of step 1.3 is saved: `docker compose up -d backup`. This replaces today's dump.
 - [ ] Check [the health and a deploy](../deploy.md#checking-a-deploy).
 - [ ] Complete the record and send the authority what was missing.
