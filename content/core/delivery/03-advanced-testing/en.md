@@ -119,12 +119,14 @@ shrunk: 2 in 4 = [1, 1, 1, -1]
 ```python name=property.py
 import random
 
+
 # buggy: rounds and dumps the remainder on the last one
 def split(total: int, n: int) -> list[int]:
     part = round(total / n)
     parts = [part] * n
     parts[-1] = total - part * (n - 1)
     return parts
+
 
 # holds for ANY valid input
 def holds(total: int, n: int) -> bool:

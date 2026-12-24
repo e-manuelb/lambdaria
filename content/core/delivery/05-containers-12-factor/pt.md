@@ -511,6 +511,7 @@ def veredito(total: int) -> str:
         return f"cabe, mas {dif} MiB pagos sem uso"
     return f"cabe, sobram {dif} MiB"
 
+
 # 29 = 2 x 14 núcleos + 1, contado pelo nó
 for workers in (2, 5, 29):
     total = workers * WORKER
@@ -630,7 +631,7 @@ vivo 1100, GOMEMLIMIT 920: pico 1100
 
 # O Node dentro do limite {track=js-ts}
 
-- O teto padrão do heap no V8 é cerca de metade do limite do cgroup de 1 a 4 GiB, e no máximo uns 2 GiB. Com 256 MiB ele é de 262 MiB: acima do próprio limite.
+- O teto padrão do heap no V8 é cerca de metade do limite do cgroup de 1 a 4 GiB. Com 256 MiB ele é de 262 MiB: acima do próprio limite.
 - Buffers e memória nativa ficam fora do heap e contam no limite: deixo folga.
 - os.cpus() lista os núcleos do nó; os.availableParallelism() segue a cota de CPU.
 - "JavaScript heap out of memory" é o V8 desistindo; OOMKilled, exit 137, é o kernel com SIGKILL, sem stack trace.

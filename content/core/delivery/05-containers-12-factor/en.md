@@ -511,6 +511,7 @@ def verdict(total: int) -> str:
         return f"fits, but {diff} MiB paid for and unused"
     return f"fits, {diff} MiB to spare"
 
+
 # 29 = 2 x 14 cores + 1, sized by the node
 for workers in (2, 5, 29):
     total = workers * WORKER
@@ -630,7 +631,7 @@ live 1100, GOMEMLIMIT 920: peak 1100
 
 # Node inside the limit {track=js-ts}
 
-- V8's default heap ceiling is about half the cgroup limit from 1 to 4 GiB, and at most about 2 GiB. With 256 MiB it is 262 MiB: above the limit itself.
+- V8's default heap ceiling is about half the cgroup limit from 1 to 4 GiB. With 256 MiB it is 262 MiB: above the limit itself.
 - Buffers and native memory live outside the heap and count against the same limit: I leave headroom.
 - os.cpus() lists the node's cores; os.availableParallelism() follows the CPU quota.
 - "JavaScript heap out of memory" is V8 giving up; OOMKilled, exit 137, is the kernel with SIGKILL, with no stack trace.

@@ -119,12 +119,14 @@ encolhido: 2 em 4 = [1, 1, 1, -1]
 ```python name=propriedade.py
 import random
 
+
 # com bug: arredonda e joga a sobra na última
 def dividir(total: int, n: int) -> list[int]:
     parte = round(total / n)
     partes = [parte] * n
     partes[-1] = total - parte * (n - 1)
     return partes
+
 
 # vale para QUALQUER entrada válida
 def vale(total: int, n: int) -> bool:

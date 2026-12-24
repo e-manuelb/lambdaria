@@ -1021,6 +1021,7 @@ from zlib import crc32
 # flag -> % released (comes from a flag service)
 pct: dict[str, int] = {}
 
+
 # bucket 0 to 99: depends on the flag and the customer
 def bucket(flag: str, customer: str) -> int:
     return crc32(f"{flag}:{customer}".encode()) % 100

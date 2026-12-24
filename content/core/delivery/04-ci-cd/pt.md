@@ -1021,6 +1021,7 @@ from zlib import crc32
 # flag -> % liberado (vem de um serviço de flags)
 pct: dict[str, int] = {}
 
+
 # balde 0 a 99: depende da flag e do cliente
 def balde(flag: str, cliente: str) -> int:
     return crc32(f"{flag}:{cliente}".encode()) % 100
