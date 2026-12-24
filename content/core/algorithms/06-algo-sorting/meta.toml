@@ -47,6 +47,11 @@ track = "js-ts"
 name = "selecao.ts"
 command = "node selecao.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "selecao.kt"
+command = "kotlinc selecao.kt -include-runtime -d selecao.jar && java -jar selecao.jar"
+
 [[chapters]]
 index = 2
 
@@ -87,6 +92,11 @@ track = "js-ts"
 name = "pivo-sorteado.ts"
 command = "node pivo-sorteado.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pivo_sorteado.kt"
+command = "kotlinc pivo_sorteado.kt -include-runtime -d pivo_sorteado.jar && java -jar pivo_sorteado.jar"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -126,6 +136,11 @@ command = "go run merge_sort.go"
 track = "js-ts"
 name = "merge-sort.ts"
 command = "node merge-sort.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "merge_sort.kt"
+command = "kotlinc merge_sort.kt -include-runtime -d merge_sort.jar && java -jar merge_sort.jar"
 
 [[chapters]]
 index = 4
@@ -228,6 +243,26 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "pedidos.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc pedidos.kt -include-runtime -d pedidos.jar && java -jar pedidos.jar"
+
+[[chapters.variants.files]]
+name = "incidente-placar.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-6"
+
 [[chapters]]
 index = 5
 extra = true
@@ -262,3 +297,8 @@ command = "go run merge_k.go"
 track = "js-ts"
 name = "merge-k.ts"
 command = "node merge-k.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "merge_k.kt"
+command = "kotlinc merge_k.kt -include-runtime -d merge_k.jar && java -jar merge_k.jar"

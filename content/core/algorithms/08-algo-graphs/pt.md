@@ -290,6 +290,47 @@ pilha (DFS): thom
 15 = "Marca ao tirar: peggy entra duas vezes."
 ```
 
+```kotlin name=vendedor.kt
+val grafo = mapOf(
+    "voce" to listOf("alice", "bob", "claire"),
+    "alice" to listOf("peggy"),
+    "bob" to listOf("anuj", "peggy"),
+    "claire" to listOf("thom", "jonny"),
+    "anuj" to listOf(), "peggy" to listOf(),
+    "thom" to listOf(), "jonny" to listOf(),
+)
+// alice é amiga direta; thom, de 2º grau
+val vende = setOf("alice", "thom")
+
+fun procura(fila: Boolean): String {
+    val espera = ArrayDeque(grafo.getValue("voce"))
+    val vistos = mutableSetOf<String>()
+    while (espera.isNotEmpty()) {
+        val p = if (fila) espera.removeFirst()
+                else espera.removeLast()
+        if (!vistos.add(p)) continue // já vi
+        if (p in vende) return p
+        espera.addAll(grafo.getValue(p))
+    }
+    return "ninguém"
+}
+
+fun main() {
+    println("fila (BFS):  ${procura(true)}")
+    println("pilha (DFS): ${procura(false)}")
+}
+```
+
+```output
+fila (BFS):  alice
+pilha (DFS): thom
+```
+
+```notes
+16 = "A única diferença entre BFS e DFS: tirar da frente (fila) ou do fim (pilha)."
+18 = "Marca ao tirar: peggy, amiga de alice e de bob, entra duas vezes na fila. Marcar ao enfileirar evita."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -638,6 +679,53 @@ piano: 35 via livro → lp → bateria → piano
 ```notes
 48 = "Entrada velha: este heap não atualiza preços, então insiro o nó de novo e ignoro a repetida."
 49 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
+```
+
+```kotlin name=dijkstra.kt
+import java.util.PriorityQueue
+
+data class No(val id: String, val custo: Int)
+
+val g = mapOf(
+    "livro" to mapOf("poster" to 0, "lp" to 5),
+    "poster" to mapOf("baixo" to 30, "bateria" to 35),
+    "lp" to mapOf("baixo" to 15, "bateria" to 20),
+    "baixo" to mapOf("piano" to 20),
+    "bateria" to mapOf("piano" to 10),
+    "piano" to mapOf(),
+)
+
+fun main() {
+    val custos = mutableMapOf("livro" to 0)
+    val pais = mutableMapOf<String, String>()
+    val fechados = mutableSetOf<String>()
+    val fila = PriorityQueue<No>(compareBy { it.custo })
+    fila.add(No("livro", 0))
+    while (fila.isNotEmpty()) {
+        val u = fila.remove()
+        if (!fechados.add(u.id)) continue
+        for ((v, peso) in g.getValue(u.id)) {
+            val novo = u.custo + peso
+            if (novo < (custos[v] ?: Int.MAX_VALUE)) {
+                custos[v] = novo
+                pais[v] = u.id
+                fila.add(No(v, novo))
+            }
+        }
+    }
+    val rota = generateSequence("piano") { pais[it] }
+        .toList().asReversed()
+    println("piano: ${custos["piano"]} via ${rota.joinToString(" → ")}")
+}
+```
+
+```output
+piano: 35 via livro → lp → bateria → piano
+```
+
+```notes
+22 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
+28 = "Entrada velha: a fila não atualiza preço, então ponho de novo e ignoro o repetido."
 ```
 
 ## armadilha.java
@@ -1005,6 +1093,51 @@ ciclo: sobraram [app, api, infra, dominio]
 39 = "Uma seta a mais fecha a volta domínio, app, api, domínio. Ninguém fica com zero."
 ```
 
+```kotlin name=kahn.kt
+fun ordem(dep: Map<String, List<String>>): List<String> {
+    val pend = dep.mapValues { it.value.size }.toMutableMap()
+    val libera = dep.keys.associateWith { mutableListOf<String>() }
+    for ((m, precisa) in dep)
+        for (d in precisa) libera.getValue(d).add(m)
+    val prontos = ArrayDeque(dep.keys.filter { pend[it] == 0 })
+    val ordem = mutableListOf<String>()
+    while (prontos.isNotEmpty()) {
+        val m = prontos.removeFirst()
+        ordem.add(m)
+        for (x in libera.getValue(m)) {
+            val resta = pend.getValue(x) - 1
+            pend[x] = resta
+            if (resta == 0) prontos.addLast(x)
+        }
+    }
+    return ordem
+}
+
+fun build(dep: Map<String, List<String>>) {
+    val o = ordem(dep)
+    if (o.size == dep.size) println("build: $o")
+    else println("ciclo: sobraram ${dep.keys - o.toSet()}")
+}
+
+fun main() {
+    // módulo -> de quem ele depende
+    val dep = mutableMapOf(
+        "app" to listOf("api", "infra"),
+        "api" to listOf("dominio"),
+        "infra" to listOf("dominio"),
+        "dominio" to listOf(),
+    )
+    build(dep)
+    dep["dominio"] = listOf("app")
+    build(dep)
+}
+```
+
+```output
+build: [dominio, api, infra, app]
+ciclo: sobraram [app, api, infra, dominio]
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1315,6 +1448,63 @@ pedido → pagamento → pedido
 ```notes
 13 = "Cinza = ainda no caminho atual: é uma aresta de volta, ou seja, um ciclo."
 20 = "Preto: chegar nele por outro ramo não é laço. No 1º teste, o pagamento já está preto."
+```
+
+```kotlin name=ciclo.kt
+enum class Cor { BRANCO, CINZA, PRETO }
+
+fun acharCiclo(
+    nomes: List<String>,
+    setas: List<Pair<Int, Int>>,
+): List<String>? {
+    val prox = List(nomes.size) { mutableListOf<Int>() }
+    for ((de, para) in setas) prox[de].add(para)
+    val cor = MutableList(nomes.size) { Cor.BRANCO }
+    val trilha = mutableListOf<Int>()
+
+    fun visitar(u: Int): Boolean {
+        cor[u] = Cor.CINZA
+        trilha.add(u)
+        for (v in prox[u]) {
+            if (cor[v] == Cor.CINZA) {
+                trilha.add(v)
+                return true
+            }
+            if (cor[v] == Cor.BRANCO && visitar(v)) return true
+        }
+        trilha.removeLast()
+        cor[u] = Cor.PRETO
+        return false
+    }
+
+    for (u in nomes.indices)
+        if (cor[u] == Cor.BRANCO && visitar(u))
+            return trilha.dropWhile { it != trilha.last() }
+                .map { nomes[it] }
+    return null
+}
+
+fun main() {
+    val beans = listOf("controller", "pedido", "pagamento")
+    // controller usa os dois; pedido usa pagamento
+    val antes = listOf(0 to 1, 0 to 2, 1 to 2)
+    // e agora pagamento usa pedido de volta
+    val depois = listOf(0 to 1, 1 to 2, 2 to 1)
+    for (setas in listOf(antes, depois)) {
+        val ciclo = acharCiclo(beans, setas)
+        println(ciclo?.joinToString(" → ") ?: "sem ciclo")
+    }
+}
+```
+
+```output
+sem ciclo
+pedido → pagamento → pedido
+```
+
+```notes
+16 = "Cinza = ainda no caminho atual: back edge, e isso é ciclo. É o bean \"currently in creation\" do Spring."
+23 = "Preto: chegar aqui de outro ramo não é volta. No 1º teste, pagamento já está preto."
 ```
 
 ```panel
