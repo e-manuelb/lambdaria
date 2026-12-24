@@ -270,6 +270,42 @@ djb2      : longest list = 1
 7 = "`>>> 0` cuts to 32 bits, always the same way: the machine stays consistent."
 ```
 
+```kotlin name=hash_table.kt
+fun firstLetter(s: String, n: Int) = s[0].code % n
+
+fun djb2(s: String, n: Int): Int {
+    var h = 5381L
+    for (c in s) h = (h * 33 + c.code) and 0xFFFFFFFFL
+    return (h % n).toInt()
+}
+
+fun fill(name: String, hash: (String, Int) -> Int) {
+    val items = listOf("avocado", "apple", "almond",
+        "anise", "acorn", "arugula",
+        "asparagus", "artichoke")
+    val slots = IntArray(16)
+    for (item in items) slots[hash(item, slots.size)]++
+    println("$name: longest list = ${slots.max()}")
+}
+
+fun main() {
+    println("8 items in 16 slots: factor ${8 / 16.0}")
+    fill("1st letter", ::firstLetter)
+    fill("djb2      ", ::djb2)
+}
+```
+
+```output
+8 items in 16 slots: factor 0.5
+1st letter: longest list = 8
+djb2      : longest list = 1
+```
+
+```notes
+1 = "They all start with \"a\": 97 % 16 = 1. Everything in slot 1."
+5 = "Cuts to 32 bits, always the same way: the machine stays consistent."
+```
+
 ```panel
 kind = "list"
 title = "Machines that don't work"
@@ -608,6 +644,58 @@ TypeError
 ## armadilha.ts
 
 {{quiz:c2-trap-5}}
+
+# Too full: the map resizes on its own {track=kotlin}
+
+- `hashMapOf` and `HashMap()` start with 16 slots and double when they go past 12 entries (16 × 0.75).
+- When it doubles, every entry is placed again, so the order a HashMap iterates in may change. `mutableMapOf` builds a LinkedHashMap, which keeps insertion order.
+- A resize is O(n), but doubling makes it rare: each put is amortized O(1).
+- O(1) is the average case. Everything in one slot gives O(n), or O(log n) with the JVM's tree slot.
+
+## ideia.md
+
+```md
+# The map resizes itself
+- **Load factor** = entries ÷ slots. The JVM's `HashMap` doubles when it passes **0.75**: from 16 slots, at the 13th entry.
+- On doubling, each entry gets its slot in the new table: the `HashMap`'s iteration order may change.
+- `mutableMapOf` gives a `LinkedHashMap`: it remembers insertion order through any resize.
+- Resizing costs O(n), but it's rare: n + n/2 + n/4... < 2n, so each put is **amortized O(1)**.
+- `HashMap<K, V>(n)` asks for a table of n slots, rounded up to a power of two. The 0.75 limit still applies to it.
+- O(1) is the **average case**: a hash that spreads and a bounded load.
+```
+
+```notes
+2 = "Why not fill it up first? Almost full, each new entry nearly always lands in an occupied slot."
+4 = "Two tables of the same data: one remembers who arrived first, the other doesn't."
+```
+
+## capacity.kt
+
+```kotlin
+fun main() {
+    val orders = HashMap<Int, String>()
+    orders[17] = "pizza"
+    orders[2] = "sushi"
+    for (id in 3..12) orders[id] = "soup"
+    println("${orders.size} items: ${orders.keys}")
+    orders[13] = "cake"
+    println("${orders.size} items: ${orders.keys}")
+}
+```
+
+```output
+12 items: [17, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+13 items: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17]
+```
+
+```notes
+5 = "12 entries: still 16 slots, and 17 sits in slot 1 (17 % 16)."
+7 = "The 13th entry goes past 12: the table gets 32 slots, and 17 moves to slot 17."
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-6}}
 
 # hashCode picks the slot, equals decides
 
@@ -1042,6 +1130,71 @@ NaN: true
 
 {{quiz:c3-incident-5}}
 
+# hashCode picks the slot, equals decides {track=kotlin}
+
+- hashCode() picks the slot; equals(), which `==` calls, decides which entry in the slot is the key.
+- Equal objects must have the same hashCode. The reverse doesn't hold: an equal hash is just a collision.
+- A `data class` generates both from the properties in its constructor.
+- A key that changes its hash after the put gets lost in the map.
+
+## ideia.md
+
+```md
+# Two methods, one contract
+- `map[k]` calls `k.hashCode()` to pick the slot, then `equals` on what is in it.
+- **Contract**: `a == b` implies `a.hashCode() == b.hashCode()`. Override one, override the other.
+- A `data class` writes both from its **constructor** properties; what is declared in the body stays out.
+- It is only as good as each property's `equals`: a `List` compares contents, an array compares identity.
+- A plain `class` that overrides neither uses identity: two objects with the same fields are two keys.
+- A key should not change while it is in the map: prefer `val` and read-only types.
+```
+
+```notes
+3 = "Why both together? equals alone never runs if the two objects land in different slots."
+5 = "`data class` compares what you listed between the parentheses, one by one."
+```
+
+## contract.kt
+
+```kotlin
+class CpfNoHash(val n: String) {
+    override fun equals(other: Any?) =
+        other is CpfNoHash && other.n == n
+}
+
+data class Cpf(val n: String)
+
+fun main() {
+    val plain = hashSetOf(CpfNoHash("123"))
+    println("no hashCode: ${CpfNoHash("123") in plain}")
+
+    val data = hashSetOf(Cpf("123"))
+    println("data class: ${Cpf("123") in data}")
+
+    val key = mutableListOf("a")
+    val map = HashMap<List<String>, Int>()
+    map[key] = 1
+    key.add("b")
+    println("key changed: ${map[key]} (size ${map.size})")
+}
+```
+
+```output
+no hashCode: false
+data class: true
+key changed: null (size 1)
+```
+
+```notes
+6 = "A CPF is a Brazilian taxpayer ID. The data class generates equals and hashCode from its constructor properties: same n, same slot."
+10 = "Without hashCode, the identity one applies: the two instances land in different slots, and equals doesn't even run."
+18 = "The list's hash changed, but the item stayed in the old hash's slot."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-6}}
+
 # Seen it, count and cache
 
 - Three uses solve almost everything: "seen it?" with HashSet, "how many?" with merge, and cache.
@@ -1258,6 +1411,34 @@ duplicate: m2
 ```notes
 3 = "Adds 1 to the letter, or starts it at 1. A `Map` iterates in insertion order."
 4 = "The string gives the index you have to return."
+```
+
+```kotlin name=uses.kt
+fun firstUnique(s: String): Int {
+    val count = s.groupingBy { it }.eachCount()
+    return s.indexOfFirst { count[it] == 1 }
+}
+
+fun main() {
+    val seen = mutableSetOf<String>()
+    for (id in listOf("m1", "m2", "m3", "m2"))
+        if (!seen.add(id)) println("duplicate: $id")
+
+    val s = "aabbcdc"
+    val i = firstUnique(s)
+    println("1st unique: '${s[i]}' at index $i")
+}
+```
+
+```output
+duplicate: m2
+1st unique: 'd' at index 5
+```
+
+```notes
+1 = "Lowercase only? An IntArray(26) indexed by c - 'a' is a hash table whose function is the letter itself."
+2 = "Adds 1 in the key's slot, or creates it with 1."
+3 = "Walks the String, not the map: the text is what gives the order."
 ```
 
 ## armadilha.java
@@ -1600,6 +1781,54 @@ ring: 2196 change node
 ```notes
 4 = "`Math.imul` multiplies as 32-bit integers, and `| 0` keeps the result in 32 bits."
 23 = "A binary search for the \"next one clockwise\". Past the end, `%` wraps to the start."
+```
+
+```kotlin name=mod_vs_ring.kt
+import java.util.TreeMap
+
+// spreads the bits (MurmurHash3)
+fun mix(s: String): Int {
+    var h = s.hashCode()
+    h = h xor (h ushr 16)
+    h *= 0x85ebca6b.toInt()
+    h = h xor (h ushr 13)
+    h *= 0xc2b2ae35.toInt()
+    return h xor (h ushr 16)
+}
+
+fun mod(key: String, n: Int) = mix(key).mod(n)
+
+// 100 points per server on the ring
+fun ring(n: Int) = TreeMap<Int, Int>().apply {
+    for (node in 0..<n)
+        for (v in 0..<100) put(mix("$node#$v"), node)
+}
+
+fun onRing(ring: TreeMap<Int, Int>, key: String): Int {
+    val e = ring.ceilingEntry(mix(key)) ?: ring.firstEntry()
+    return e.value
+}
+
+fun main() {
+    val r4 = ring(4)
+    val r5 = ring(5)
+    val keys = List(10_000) { "order:$it" }
+    val byMod = keys.count { mod(it, 4) != mod(it, 5) }
+    val byRing = keys.count { onRing(r4, it) != onRing(r5, it) }
+    println("4 -> 5 nodes, ${keys.size} keys")
+    println("% n : $byMod change node")
+    println("ring: $byRing change node")
+}
+```
+
+```output
+4 -> 5 nodes, 10000 keys
+% n : 7912 change node
+ring: 2196 change node
+```
+
+```notes
+22 = "ceilingEntry is the \"next one clockwise\": the same TreeMap from ch. 1. Past the end, it wraps to the start."
 ```
 
 ```panel
