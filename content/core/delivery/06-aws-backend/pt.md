@@ -188,6 +188,55 @@ processa em 45 s, visibilidade 90 s:
 28 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
+```python name=fila.py
+# SQS: quem recebe deixa a mensagem invisível
+# por "vis" segundos; se não apagar, ela volta.
+def entregas(duracao: int, vis: int) -> int:
+    n = 0
+    visivel_em = 0
+    apaga_em = float("inf")
+    for t in range(121):
+        if t == apaga_em:
+            break  # apagada
+        if t < visivel_em:
+            continue
+        n += 1  # um consumidor recebe
+        visivel_em = t + vis
+        apaga_em = min(apaga_em, t + duracao)
+        print(f"  t={t}s entrega {n}")
+    return n
+
+
+def cenario(duracao: int, vis: int) -> None:
+    print(f"processa em {duracao} s, visibilidade {vis} s:")
+    n = entregas(duracao, vis)
+    print(f"  notas emitidas: {n}")
+
+
+cenario(12, 30)
+cenario(45, 30)  # passou do timeout
+cenario(45, 90)  # timeout > pior caso
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+13 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+14 = "No boto3, quem apaga é você: `delete_message`."
+15 = "2ª entrega no ApproximateReceiveCount: sinal de processamento lento ou que falhou."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}
