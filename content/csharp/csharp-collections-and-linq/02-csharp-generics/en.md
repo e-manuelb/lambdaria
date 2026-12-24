@@ -43,7 +43,7 @@ desc = "One method with `INumber<T>` replaces identical overloads for each numer
 ```
 
 ```notes
-3 = "At the call, the argument's type fills `T`."
+4 = "At the call, the argument's type fills `T`."
 ```
 
 ## Pile.cs
@@ -113,10 +113,11 @@ static void Show<T>() => Console.WriteLine($"[{default(T)}]");
 ```md
 # Constraints
 - `where T : IComparable<T>` requires an interface; a base class works too.
-- `where T : class` accepts only references; `struct`, only value types; `notnull`, nothing nullable.
+- `where T : class` accepts reference types; `struct`, only non-nullable value types; `notnull`, types that are not nullable.
 - `where T : new()` requires a public parameterless constructor and allows `new T()`. It goes last.
-- The error for a type that does not fit shows up at compile time.
+- A wrong type is reported at compile time. With nullability, `string?` under `class` or `notnull`, and `int?` under `notnull`, only warn (CS8634, CS8714): the program still compiles and runs.
 - See the .NET docs, "Constraints on type parameters".
+- Compare in the Rust track: the master "Generics and traits" states what `T` must do with trait bounds.
 ```
 
 ```notes
@@ -228,7 +229,7 @@ Mia
 ```
 
 ```notes
-2 = "`T.Name` calls the member of the type itself."
+3 = "`T.Name` calls the member of the type itself."
 ```
 
 ## Sum.cs

@@ -77,6 +77,12 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-1"
 
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
 [[chapters]]
 index = 4
 
@@ -100,6 +106,12 @@ name = "armadilha-precos.cs"
 role = "trap"
 lang = "csharp"
 slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "armadilha-lista.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-2"
 
 [[chapters]]
 index = 5

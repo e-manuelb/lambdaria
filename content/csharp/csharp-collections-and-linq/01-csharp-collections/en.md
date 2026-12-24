@@ -178,6 +178,7 @@ True
 - `SortedDictionary` walks in key order.
 - `OrderedDictionary<TKey, TValue>` walks in insertion order.
 - See the .NET docs, "Collections".
+- The same idea in Lambdaria's Rust: `crates/shared/src/progress.rs` uses `BTreeMap` and `BTreeSet` to walk in a fixed order.
 ```
 
 ```notes
@@ -220,6 +221,10 @@ burst pipe
 ## incident-desk.log
 
 {{quiz:c3-incident-1}}
+
+## incident-report.log
+
+{{quiz:c3-incident-2}}
 
 # Changing and freezing
 
@@ -294,6 +299,10 @@ Recife 1 2
 ## trap-prices.cs
 
 {{quiz:c4-trap-1}}
+
+## trap-list.cs
+
+{{quiz:c4-trap-2}}
 
 # Extra: inside the dictionary
 

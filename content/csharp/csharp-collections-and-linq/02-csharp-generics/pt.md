@@ -43,7 +43,7 @@ desc = "Um método com `INumber<T>` substitui as sobrecargas iguais para cada ti
 ```
 
 ```notes
-3 = "Na chamada, o tipo do argumento preenche `T`."
+4 = "Na chamada, o tipo do argumento preenche `T`."
 ```
 
 ## Pilha.cs
@@ -113,10 +113,11 @@ static void Mostrar<T>() => Console.WriteLine($"[{default(T)}]");
 ```md
 # Restrições
 - `where T : IComparable<T>` exige uma interface; uma classe base também vale.
-- `where T : class` aceita só referências; `struct`, só tipos de valor; `notnull`, nada anulável.
+- `where T : class` aceita tipos de referência; `struct`, só tipos de valor não anuláveis; `notnull`, tipos que não são anuláveis.
 - `where T : new()` exige um construtor público sem parâmetros e permite `new T()`. Vem por último.
-- O erro de um tipo que não atende aparece na compilação.
+- Um tipo errado é apontado na compilação. Na nulidade, `string?` em `class` ou `notnull`, e `int?` em `notnull`, só geram aviso (CS8634, CS8714): o programa ainda compila e roda.
 - Veja a documentação do .NET, "Constraints on type parameters".
+- Compare na trilha Rust: o mestre "Genéricos e traits" diz o que `T` precisa saber fazer com trait bounds.
 ```
 
 ```notes
@@ -228,7 +229,7 @@ Mia
 ```
 
 ```notes
-2 = "`T.Nome` chama o membro do próprio tipo."
+3 = "`T.Nome` chama o membro do próprio tipo."
 ```
 
 ## Soma.cs

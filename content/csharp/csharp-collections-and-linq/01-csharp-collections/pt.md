@@ -178,6 +178,7 @@ True
 - `SortedDictionary` percorre pela ordem das chaves.
 - `OrderedDictionary<TKey, TValue>` percorre pela ordem de inserção.
 - Veja a documentação do .NET, "Collections".
+- A mesma ideia no Rust do Lambdaria: `crates/shared/src/progress.rs` usa `BTreeMap` e `BTreeSet` para percorrer em ordem fixa.
 ```
 
 ```notes
@@ -220,6 +221,10 @@ cano estourado
 ## incidente-recepcao.log
 
 {{quiz:c3-incident-1}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-2}}
 
 # Mudar e congelar
 
@@ -294,6 +299,10 @@ Recife 1 2
 ## armadilha-precos.cs
 
 {{quiz:c4-trap-1}}
+
+## armadilha-lista.cs
+
+{{quiz:c4-trap-2}}
 
 # Extra: por dentro do dicionário
 
