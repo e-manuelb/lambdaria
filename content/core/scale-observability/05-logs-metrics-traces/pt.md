@@ -420,7 +420,7 @@ pedidos sem cabeçalho:
 ```
 
 ```notes
-2 = "Painel padrão por serviço: RED, ou seja, taxa, erros e duração das requisições."
+5 = "Painel padrão por serviço: RED, ou seja, taxa, erros e duração das requisições."
 ```
 
 ```panel

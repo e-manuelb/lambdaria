@@ -420,7 +420,7 @@ orders without header:
 ```
 
 ```notes
-2 = "Standard per-service panel: RED, that is, rate, errors and duration of the requests."
+5 = "Standard per-service panel: RED, that is, rate, errors and duration of the requests."
 ```
 
 ```panel
