@@ -264,6 +264,75 @@ FAIL
 31 = "charge passed the \"\" on: the error shows only at the assert, far from the empty map."
 ```
 
+```typescript name=bench.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+type Authorize = (cents: number) => string | undefined;
+
+function charge(authorize: Authorize, cents: number) {
+  if (cents <= 0) throw new RangeError("amount <= 0");
+  return authorize(cents);
+}
+
+// double: answers only what was agreed; otherwise, undefined
+const stubbed = (agreed: Map<number, string>): Authorize =>
+  (cents) => agreed.get(cents);
+
+test("authorizes 1990", () => {
+  const stub = stubbed(new Map([[1990, "AUT-7"]]));
+  assert.equal(charge(stub, 1990), "AUT-7");
+});
+
+test("forgotten script", () => {
+  const receipt = charge(stubbed(new Map()), 500);
+  assert.equal(receipt, "AUT-1");
+});
+```
+
+```output
+✔ authorizes 1990 (0ms)
+✖ forgotten script (0ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 0
+
+✖ failing tests:
+
+test at bench.test.ts:20:1
+✖ forgotten script (0ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - 'AUT-1'
+
+      at TestContext.<anonymous> (bench.test.ts:22:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+      at Test.run (node:internal/test_runner/test:1447:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+      at Test.postRun (node:internal/test_runner/test:1587:19)
+      at Test.run (node:internal/test_runner/test:1512:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'AUT-1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+```notes
+13 = "A missing key gives `undefined`. A `t.mock.fn()` with no implementation returns `undefined` too."
+22 = "The charge passed `undefined` on: the error shows only in the assert."
+```
+
 ## incidente-refatoracao.log
 
 {{quiz:c2-incident-1}}
@@ -544,6 +613,101 @@ red: duplicate key value violates unique constraint
 
 {{quiz:c3-incident-3}}
 
+# Integration: a real database, a real transaction {track=js-ts}
+
+- A slice tests one layer: `app.inject()` proves route and JSON; the repository test, query and migration.
+- SQLite is not PostgreSQL: types, locks and constraint errors are proven only on the real one.
+- A write still held in memory is not in the database; I call flush before the assert.
+- The repository test runs the real query against a real table, not a double.
+
+## ideia.md
+
+```md
+# Dress rehearsal on the real stage
+- `app.inject()` (Fastify): the route, in the same process, no port opened.
+- `buildApp(deps)` receives its dependencies, so a test can pass doubles.
+- Repository: one client, `BEGIN` before the test, `ROLLBACK` at the end.
+- **Testcontainers** starts production's PostgreSQL.
+- A `client.query` sends at once; an ORM (object-relational mapper) such as MikroORM holds writes until `flush()`.
+SQLite is rehearsing in a classroom.
+```
+
+```notes
+4 = "Take one client with `pool.connect()` for the whole test: `pool.query` may run on another connection, outside your `BEGIN`."
+```
+
+```panel
+kind = "table"
+title = "What SQLite doesn't prove"
+header = ["Feature", "In SQLite", "In PostgreSQL"]
+rows = [
+  ["Non-numeric text in an integer column", "accepted (table without `STRICT`)", "refused"],
+  ["`FOR UPDATE SKIP LOCKED`", "syntax error", "locks the rows"],
+]
+```
+
+## delayed-write.ts
+
+```typescript
+import pg from "pg";
+
+class UnitOfWork {
+  #pending: string[] = [];
+
+  add(value: string) {
+    this.#pending.push(value); // memory only
+  }
+
+  async flush(client: pg.PoolClient) {
+    for (const value of this.#pending.splice(0)) {
+      const sql = "INSERT INTO pix_key (value) VALUES ($1)";
+      await client.query(sql, [value]);
+    }
+  }
+}
+
+function addTwice(work: UnitOfWork) {
+  work.add("ana@example.com");
+  work.add("ana@example.com");
+}
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+await pool.query("CREATE TABLE pix_key (value text UNIQUE)");
+const client = await pool.connect();
+
+await client.query("BEGIN");
+addTwice(new UnitOfWork());
+await client.query("ROLLBACK"); // how a rolled-back test ends
+console.log("green: passed (false positive)");
+
+await client.query("BEGIN");
+const work = new UnitOfWork();
+addTwice(work);
+try {
+  await work.flush(client);
+} catch (error) {
+  console.log("red:", (error as Error).message);
+}
+await client.query("ROLLBACK");
+client.release();
+await pool.end();
+```
+
+```output
+green: passed (false positive)
+red: duplicate key value violates unique constraint "pix_key_value_key"
+```
+
+```notes
+7 = "Nothing reaches the database here: the write waits in an array."
+29 = "Rollback with the writes still queued: the constraint never runs."
+36 = "Flush sends the `INSERT`; the rollback still cleans up."
+```
+
+## incidente-total.log
+
+{{quiz:c3-incident-4}}
+
 # End to end without a flaky test
 
 - End to end is @SpringBootTest with RANDOM_PORT and REST Assured: real HTTP, one test per critical flow.
@@ -672,6 +836,48 @@ steps = [
 ## incidente-fretes.log
 
 {{quiz:c4-incident-3}}
+
+# End to end without a flaky test {track=js-ts}
+
+- End to end is the app listening on a real port, called with `fetch`: real HTTP, one test per critical flow.
+- `app.inject()` calls the app in the same process: the request never crosses the network.
+- For anything asynchronous, I wait for the condition with a deadline, never a fixed sleep.
+- A flaky test is a bug: quarantine, a ticket with an owner, and a hunt for the usual causes.
+
+## ideia.md
+
+```md
+# The mystery shopper
+- `await app.listen({ port: 0 })` starts the app on a free port and resolves to its address.
+- `fetch`: send the request and check `status`, the `location` header and the body.
+- `app.inject()` opens no port: it feeds the request to the app directly. `app.close()` stops a listening server.
+- Few, only critical flows. The cousin is the smoke test, in the real environment, after the deploy.
+- An asynchronous effect (queue, Kafka) has no exact time: a fixed wait is sometimes too short, sometimes too long. Wait for the condition, with a ceiling.
+- A flaky test is a bug, not bad luck: rerun teaches the team to ignore red. Take it out of the blocking pipeline (`{ skip: "ticket 42" }`), give it an owner and find the cause: shared state, real clock, sleep.
+```
+
+```notes
+4 = "In a test that only uses `app.inject()`, a `fetch` to localhost finds no server: nobody is listening."
+```
+
+```panel
+kind = "flow"
+title = "The flow in orders.test.ts"
+steps = [
+  "POST /orders",
+  "201",
+  "GET /orders/{id}",
+  "200",
+]
+```
+
+## armadilha.ts
+
+{{quiz:c4-trap-4}}
+
+## incidente-seed.log
+
+{{quiz:c4-incident-4}}
 
 # The consumer writes the contract
 
@@ -831,6 +1037,45 @@ byType=true
 ```notes
 15 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
 17 = "Exact comparison turns a normal price change into a red build."
+```
+
+```typescript name=matchers.ts
+type Fields = Record<string, unknown>;
+
+function broken(want: Fields, got: Fields, byType: boolean) {
+  const out: string[] = [];
+  for (const [field, example] of Object.entries(want)) {
+    const value = got[field];
+    const ok = byType
+      ? typeof value === typeof example
+      : value === example;
+    if (!ok) out.push(field);
+  }
+  return out;
+}
+
+const want = { price: 12.5, days: 3 };
+const dearer = { price: 19.9, days: 3, carrier: "Sul" };
+const renamed = { price: 12.5, eta: 3 };
+for (const byType of [false, true]) {
+  console.log(`byType=${byType}`);
+  console.log("  dearer:", broken(want, dearer, byType));
+  console.log("  renamed:", broken(want, renamed, byType));
+}
+```
+
+```output
+byType=false
+  dearer: [ 'price' ]
+  renamed: [ 'days' ]
+byType=true
+  dearer: []
+  renamed: [ 'days' ]
+```
+
+```notes
+5 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
+9 = "Exact comparison turns a normal price change into a red build."
 ```
 
 ## incidente-contrato.log

@@ -253,6 +253,87 @@ shrunk: 2 in 4 = [1 1 1 -1]
 33 = "Tries smaller inputs and keeps the first one that still fails."
 ```
 
+```typescript name=property.ts
+// buggy: rounds and dumps the remainder on the last one
+function split(total: number, n: number): number[] {
+  const part = Math.round(total / n);
+  const parts = Array<number>(n).fill(part);
+  parts[n - 1] = total - part * (n - 1);
+  return parts;
+}
+
+// holds for ANY valid input
+function holds(total: number, n: number): boolean {
+  const p = split(total, n);
+  const sum = p.reduce((a, b) => a + b, 0);
+  const low = Math.min(...p);
+  return sum === total && low >= 0 && Math.max(...p) - low <= 1;
+}
+
+// Math.random takes no seed: a tiny generator that does
+function seeded(seed: number): (limit: number) => number {
+  let state = seed;
+  return (limit) => {
+    state = (state * 48271) % 2147483647;
+    return state % limit;
+  };
+}
+
+// shrink while the smaller one still fails
+function shrink(total: number, n: number): [number, number] {
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let m = 0; m < total; m++)
+      if (!holds(m, n)) {
+        total = m;
+        changed = true;
+        break;
+      }
+    if (n > 1 && !holds(total, n - 1)) {
+      n--;
+      changed = true;
+    }
+  }
+  return [total, n];
+}
+
+function show(parts: number[]): string {
+  return `[${parts.join(", ")}]`;
+}
+
+function main(): void {
+  console.log(`example 1000 in 4: ${show(split(1000, 4))}`);
+  const draw = seeded(7);
+  for (let i = 1; i <= 1000; i++) {
+    const total = draw(1_000_000);
+    const n = 1 + draw(12);
+    if (holds(total, n)) continue;
+    console.log(`try ${i}: failed with ${total} in ${n}`);
+    const [t, k] = shrink(total, n);
+    const parts = show(split(t, k));
+    console.log(`shrunk: ${t} in ${k} = ${parts}`);
+    return;
+  }
+  console.log("1000 inputs, everything holds");
+}
+
+main();
+```
+
+```output
+example 1000 in 4: [250, 250, 250, 250]
+try 3: failed with 781405 in 11
+shrunk: 2 in 4 = [1, 1, 1, -1]
+```
+
+```notes
+3 = "Rounds each part, dumps the remainder on the last. With 2 in 4, the part is 1 and the last is 2 − 3 = −1."
+10 = "Three properties, no fixed expected value: sum equal to the total, none negative, difference of at most 1."
+28 = "Tries smaller inputs and keeps the first one that still fails."
+50 = "`Math.random` has no seed. A fixed seed repeats the failure."
+51 = "fast-check runs this loop for you: `await fc.assert(fc.property(...))` draws 100 inputs by default and reports the seed and the shrunk counterexample."
+```
+
 ## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
@@ -599,6 +680,81 @@ strong suite
 57 = "Precondition of any mutation run: the tests pass on the original code. If one fails, there is nothing to compare."
 ```
 
+```typescript name=mutation.ts
+type Fee = (v: number) => number;
+type Tests = Record<string, (f: Fee) => boolean>;
+
+// k = 0 is the original; 1 to 4 change a single spot
+function fee(k: number): Fee {
+  return (v) => {
+    if (k === 1 ? v < 0 : v <= 0) throw new RangeError("invalid");
+    if (k === 2 ? v < 10_000 : v <= 10_000) return 0;
+    const x = Math.trunc((v * (k === 3 ? 3 : 2)) / 100);
+    return k === 4 ? x : Math.min(500, x);
+  };
+}
+
+function rejectsZero(f: Fee): boolean {
+  try {
+    f(0);
+    return false;
+  } catch (e) {
+    return e instanceof RangeError;
+  }
+}
+
+function run(title: string, tests: Tests): void {
+  const all = Object.entries(tests);
+  for (const [name, ok] of all)
+    if (!ok(fee(0))) throw new Error(name);
+  console.log(title);
+  const mutants = ["v < 0", "v < 10_000", "v * 3", "no Math.min"];
+  let killed = 0;
+  mutants.forEach((mutant, i) => {
+    const killer = all.find(([, ok]) => !ok(fee(i + 1)));
+    if (killer) killed++;
+    const result = killer ? `KILLED by ${killer[0]}` : "SURVIVED";
+    console.log(`  ${mutant}: ${result}`);
+  });
+  console.log(`  killed: ${killed}/4`);
+}
+
+const weak: Tests = {
+  "R$ 50": (f) => f(5_000) === 0,
+  "R$ 200": (f) => f(20_000) === 400,
+};
+const strong: Tests = {
+  ...weak,
+  "R$ 100.00": (f) => f(10_000) === 0,
+  cap: (f) => f(100_000) === 500,
+  zero: rejectsZero,
+};
+run("weak suite", weak);
+run("strong suite", strong);
+```
+
+```output
+weak suite
+  v < 0: SURVIVED
+  v < 10_000: SURVIVED
+  v * 3: KILLED by R$ 200
+  no Math.min: SURVIVED
+  killed: 1/4
+strong suite
+  v < 0: KILLED by zero
+  v < 10_000: KILLED by R$ 100.00
+  v * 3: KILLED by R$ 200
+  no Math.min: KILLED by cap
+  killed: 4/4
+```
+
+```notes
+7 = "Boundary mutant: `v < 0` lets zero through. Only a test with the exact zero kills it."
+9 = "`v` is the price in cents: the fee is 2% of it."
+26 = "Precondition of any mutation run: the tests pass on the original code. StrykerJS also starts with a test run on the unmutated code."
+28 = "These four are written by hand. StrykerJS creates them itself: `mutate` picks the files, and `thresholds.break` fails the run below that score."
+```
+
 ```panel
 kind = "text"
 title = "The code under test"
@@ -896,6 +1052,82 @@ shrunk: A1 R1
 ```notes
 26 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
 43 = "Candidates: the sequence without one command, or with one amount halved."
+```
+
+```typescript name=sequences.ts
+type Cmd = { op: "A" | "C" | "R"; v: number };
+
+function fails(seq: Cmd[]): boolean {
+  let auth = 0;
+  let capt = 0;
+  let rev = 0;
+  for (const { op, v } of seq) {
+    if (op === "A") auth += v;
+    else if (op === "C") {
+      if (capt + v <= auth) capt += v;
+    } else {
+      // bug: should compare with capt
+      if (rev + v <= auth) rev += v;
+    }
+    if (rev > capt) return true; // invariant
+  }
+  return false;
+}
+
+function* smaller(seq: Cmd[]): Generator<Cmd[]> {
+  for (const [i, { op, v }] of seq.entries()) {
+    yield seq.toSpliced(i, 1);
+    if (v > 1) yield seq.with(i, { op, v: Math.floor(v / 2) });
+  }
+}
+
+function shrink(seq: Cmd[]): Cmd[] {
+  for (;;) {
+    const next = smaller(seq).find(fails);
+    if (!next) return seq;
+    seq = next;
+  }
+}
+
+function show(seq: Cmd[]): string {
+  return seq.map(({ op, v }) => `${op}${v}`).join(" ");
+}
+
+// Math.random takes no seed: a tiny generator that does
+function seeded(seed: number): (limit: number) => number {
+  let state = seed;
+  return (limit) => {
+    state = (state * 48271) % 2147483647;
+    return state % limit;
+  };
+}
+
+function main(): void {
+  const draw = seeded(11);
+  const ops = ["A", "C", "R"] as const;
+  for (let n = 1; n <= 1000; n++) {
+    const seq: Cmd[] = Array.from({ length: 2 + draw(7) }, () => ({
+      op: ops[draw(3)]!,
+      v: 1 + draw(200),
+    }));
+    if (!fails(seq)) continue;
+    console.log(`failed on ${n}: ${show(seq)}`);
+    console.log(`shrunk: ${show(shrink(seq))}`);
+    return;
+  }
+}
+
+main();
+```
+
+```output
+failed on 1: A65 R182 R137 A108 R82
+shrunk: A1 R1
+```
+
+```notes
+13 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
+29 = "Candidates: the sequence without one command, or with one amount halved. The first that still fails is kept."
 ```
 
 ```panel

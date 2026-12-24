@@ -30,6 +30,11 @@ track = "python"
 name = "rollout.py"
 command = "python3 rollout.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "rollout.go"
+command = "go run rollout.go"
+
 [[chapters.files]]
 name = "incidente-liveness.log"
 role = "incident"
@@ -80,6 +85,11 @@ track = "python"
 name = "cota_de_cpu.py"
 command = "python3 cota_de_cpu.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "cota_de_cpu.go"
+command = "go run cota_de_cpu.go"
+
 [[chapters.files]]
 name = "incidente-crashloop.log"
 role = "incident"
@@ -110,6 +120,11 @@ command = "java HpaCalculo.java"
 track = "python"
 name = "hpa_calculo.py"
 command = "python3 hpa_calculo.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "hpa_calculo.go"
+command = "go run hpa_calculo.go"
 
 [[chapters]]
 index = 5

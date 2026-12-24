@@ -507,3 +507,172 @@ fn bound_chapter_variant_has_own_questions() {
         "{report}"
     );
 }
+
+#[test]
+fn length_does_not_add_the_original_block_to_the_track_block() {
+    // An idea file with 300 words of its own and 300 in its Python block:
+    // a player reads one of the two, so no view goes over 550.
+    let trees = fresh_trees("length_does_not_add_the_original_block");
+    edit(
+        &trees.content.join(CENTS).join("meta.toml"),
+        "[[chapters.files]]\n",
+        "[[chapters.files]]\nname = \"idea.md\"\nrole = \"idea\"\nlang = \"md\"\n\n\
+         [[chapters.files.variants]]\ntrack = \"python\"\nname = \"idea.md\"\n\n\
+         [[chapters.files]]\n",
+    );
+    let text = vec!["lorem"; 300].join(" ");
+    let file = format!(
+        "## idea.md\n\n```md\n{text}\n```\n\n```python name=idea.md\n{text}\n```\n\n## Total.java"
+    );
+    for lang in ["pt.md", "en.md"] {
+        edit(
+            &trees.content.join(CENTS).join(lang),
+            "## Total.java",
+            &file,
+        );
+    }
+    let report = trees.check();
+    assert!(report.is_ok(), "{report}");
+}
+
+/// Gives chapter 1 of the cents master a neutral `idea.md` whose text is
+/// `original`, with a block of its own for each of `tracks`, in PT and EN.
+fn add_idea(trees: &Trees, original: &str, tracks: &[(&str, &str)]) {
+    let mut meta =
+        "[[chapters.files]]\nname = \"idea.md\"\nrole = \"idea\"\nlang = \"md\"\n\n".to_string();
+    let mut file = format!("## idea.md\n\n```md\n{original}\n```\n\n");
+    // Book ch. 8 (strings): `push_str` appends to the same `String`.
+    for (track, text) in tracks {
+        meta.push_str(&format!(
+            "[[chapters.files.variants]]\ntrack = \"{track}\"\nname = \"idea.md\"\n\n"
+        ));
+        file.push_str(&format!("```{track} name=idea.md\n{text}\n```\n\n"));
+    }
+    edit(
+        &trees.content.join(CENTS).join("meta.toml"),
+        "[[chapters.files]]\n",
+        &format!("{meta}[[chapters.files]]\n"),
+    );
+    for lang in ["pt.md", "en.md"] {
+        edit(
+            &trees.content.join(CENTS).join(lang),
+            "## Total.java",
+            &format!("{file}## Total.java"),
+        );
+    }
+}
+
+/// An invented sentence, long enough for the copy check.
+const COINS: &str = "Every purple jar on the baker shelf holds nine shiny coins until Friday.";
+
+/// Both checked tracks of the fixtures with a block that says nothing.
+const SHORT_BLOCKS: [(&str, &str); 2] = [("java", "short"), ("rust", "short")];
+
+#[test]
+fn length_checks_the_original_that_only_visitors_read() {
+    let trees = fresh_trees("length_checks_the_unread_original");
+    add_idea(&trees, &vec!["lorem"; 600].join(" "), &SHORT_BLOCKS);
+    let report = trees.check();
+    let found = messages(&report);
+    assert_eq!(found.len(), 2, "{report}");
+    assert!(
+        found
+            .iter()
+            .all(|message| message.contains("chapter 1 with its questions (no track)")),
+        "{report}"
+    );
+}
+
+#[test]
+fn gaps_check_the_original_that_only_visitors_read() {
+    // Both tracks' blocks teach the term; the visitor's text does not.
+    let trees = fresh_trees("gaps_check_the_unread_original");
+    add_idea(
+        &trees,
+        "Keep whole cents.",
+        &[
+            ("java", "See `FooBarWidget`."),
+            ("rust", "See `FooBarWidget`."),
+        ],
+    );
+    edit(
+        &trees.quiz_file("en.toml"),
+        "without losing any cent.",
+        "without losing any cent, like `FooBarWidget`.",
+    );
+    let report = trees.check();
+    assert!(
+        !report.errors.is_empty()
+            && messages(&report)
+                .iter()
+                .all(|message| message.contains("`FooBarWidget`") && message.contains("no track")),
+        "{report}"
+    );
+}
+
+#[test]
+fn copy_checks_the_original_that_only_visitors_read() {
+    let trees = fresh_trees("copy_checks_the_unread_original");
+    add_idea(&trees, COINS, &SHORT_BLOCKS);
+    edit(
+        &trees.quiz_file("en.toml"),
+        "Whole numbers add without losing any cent.",
+        COINS,
+    );
+    let report = trees.check();
+    assert!(has_error(&report, "copied from the lesson"), "{report}");
+    assert!(has_error(&report, "(no track)"), "{report}");
+}
+
+#[test]
+fn gaps_do_not_add_the_original_block_to_the_track_block() {
+    // Only the original teaches the term, and a Rust player never reads it.
+    let trees = fresh_trees("gaps_do_not_add_the_original_block");
+    add_idea(&trees, "See `FooBarWidget`.", &[("rust", "short")]);
+    edit(
+        &trees.quiz_file("en.toml"),
+        "The program adds nothing to the output.",
+        "The program adds nothing, unlike `FooBarWidget`.",
+    );
+    let report = trees.check();
+    assert!(
+        has_error(&report, "`FooBarWidget`") && has_error(&report, "rust track"),
+        "{report}"
+    );
+}
+
+#[test]
+fn copy_does_not_add_the_original_block_to_the_track_block() {
+    // The Rust question repeats a sentence a Rust player never reads.
+    let trees = fresh_trees("copy_does_not_add_the_original_block");
+    add_idea(&trees, COINS, &[("rust", "short")]);
+    edit(
+        &trees.quiz_file("en.toml"),
+        "The program adds nothing to the output.",
+        COINS,
+    );
+    let report = trees.check();
+    assert!(report.is_ok(), "{report}");
+}
+
+#[test]
+fn length_does_not_add_the_original_notes_to_the_track_notes() {
+    // About 370 words, plus 120 in the notes of the original idea or in
+    // those of its Rust block: each view is under 550, both sets are not.
+    // Only a block without a track (`md` here) was ever added to another.
+    let trees = fresh_trees("length_does_not_add_the_original_notes");
+    let note = vec!["lorem"; 30].join(" ");
+    let notes: String = (1..=4)
+        .map(|line| format!("{line} = \"{note}\"\n"))
+        .collect();
+    let block = format!("a\nb\nc\nd\n```\n\n```notes\n{notes}");
+    add_idea(&trees, &block, &[("rust", &block)]);
+    let filler = vec!["lorem"; 300].join(" ");
+    edit(
+        &trees.content.join(CENTS).join("en.md"),
+        "- Whole-number",
+        &format!("- {filler} Whole-number"),
+    );
+    let report = trees.check();
+    assert!(report.is_ok(), "{report}");
+}

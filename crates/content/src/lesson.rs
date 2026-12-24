@@ -408,20 +408,18 @@ impl Chapter {
 }
 
 impl IdeFile {
-    /// The blocks a player on `track` reads: the ones every track sees and
-    /// the track's own, or the first block (the original, shown with a
-    /// notice) when there are none of either.
-    pub fn blocks_for(&self, track: Track) -> Vec<&CodeBlock> {
-        let seen: Vec<&CodeBlock> = self
-            .body
-            .iter()
-            .filter(|block| block.track.is_none_or(|own| own == track))
-            .collect();
-        if seen.is_empty() {
-            self.body.first().into_iter().collect()
-        } else {
-            seen
-        }
+    /// The block of this file that a player on `track` reads (`None` for
+    /// the original view): the track's own, else one every track sees, else
+    /// the first (the original, shown with a notice). A player reads one
+    /// block, never the original and another together. The same rule as the
+    /// client's `pick_variant`.
+    // Book ch. 6 (`Option`): `and_then` searches only when there is a track,
+    // and each `or_else` runs only when the search before it found nothing.
+    pub fn block_for(&self, track: Option<Track>) -> Option<&CodeBlock> {
+        track
+            .and_then(|track| self.body.iter().find(|block| block.track == Some(track)))
+            .or_else(|| self.body.iter().find(|block| block.track.is_none()))
+            .or_else(|| self.body.first())
     }
 }
 
@@ -1116,16 +1114,30 @@ impl BodyParser<'_> {
                     self.error(range.start, &message);
                 }
             }
-            HeadingLevel::H2 => match current(&mut self.chapters) {
-                Some(chapter) => chapter.files.push(IdeFile {
-                    name: title.to_string(),
-                    line,
-                    role: FileRole::Idea,
-                    body: Vec::new(),
-                    panels: Vec::new(),
-                }),
-                None => self.error(range.start, "a `##` file heading needs a `#` chapter first"),
-            },
+            HeadingLevel::H2 => {
+                // The mark would silently become part of the file name.
+                // Spaces and capitals are ignored, so a misspelled mark is caught too.
+                let squashed: String = title.split_whitespace().collect();
+                if squashed.to_ascii_lowercase().contains("{track=") {
+                    self.error(
+                        range.start,
+                        "`{track=<id>}` goes only on a `#` chapter heading; a file's \
+                         variant is a code block with `name=<file>`",
+                    );
+                }
+                match current(&mut self.chapters) {
+                    Some(chapter) => chapter.files.push(IdeFile {
+                        name: title.to_string(),
+                        line,
+                        role: FileRole::Idea,
+                        body: Vec::new(),
+                        panels: Vec::new(),
+                    }),
+                    None => {
+                        self.error(range.start, "a `##` file heading needs a `#` chapter first")
+                    }
+                }
+            }
             _ => self.error(
                 range.start,
                 "only `#` (chapter) and `##` (file) headings are allowed",

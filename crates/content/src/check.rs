@@ -699,7 +699,8 @@ fn variant_blocks_problem(file: &IdeFile, file_meta: &FileMeta) -> Option<String
 /// `[track_titles]` in the front matter (ADR 035): only a core master whose
 /// required chapters are all language-bound has them (chapter 1 may be
 /// neutral, if the others are bound to one language), each for a language
-/// track.
+/// track. Every title has some text, and its track has a variant in this
+/// lesson (a chapter variant or a file's variant block).
 fn check_track_titles(master: &Master, lesson: &Lesson, report: &mut Report) {
     let titles = &lesson.front.track_titles;
     if titles.is_empty() {
@@ -735,7 +736,35 @@ fn check_track_titles(master: &Master, lesson: &Lesson, report: &mut Report) {
             Some(2),
             ErrorKind::Structure(message.to_string()),
         );
+        return;
     }
+    for (&track, title) in titles {
+        let problem = if title.trim().is_empty() {
+            format!("the `track_titles` entry for {track} is empty")
+        } else if !has_variant(lesson, track) {
+            format!("`track_titles` names {track}, but the lesson has no {track} variant")
+        } else {
+            continue;
+        };
+        report.error(&lesson.path, Some(2), ErrorKind::Structure(problem));
+    }
+}
+
+/// Whether the lesson has something written for `track` besides the
+/// original: a whole chapter, or one file's block with its `name=`.
+fn has_variant(lesson: &Lesson, track: Track) -> bool {
+    // Book ch. 13 (iterators): `any` stops at the first item that matches.
+    lesson.chapters.iter().any(|chapter| {
+        chapter
+            .variants
+            .iter()
+            .any(|variant| variant.track == track)
+            || chapter
+                .files
+                .iter()
+                .flat_map(|file| &file.body)
+                .any(|block| block.track == Some(track) && block.name.is_some())
+    })
 }
 
 /// Every note points at a line of its code, and lesson text stays within
@@ -822,18 +851,6 @@ fn chapter_notes_and_length(
     }
 }
 
-/// The block of a file that a player on `track` reads (`None` for the
-/// original view): the track's own, else one every track sees, else the
-/// first. The same rule as the client's `pick_variant`.
-// Book ch. 6 (`Option`): `and_then` searches only when there is a track, and
-// each `or_else` runs only when the search before it found nothing.
-fn seen_block(file: &IdeFile, track: Option<Track>) -> Option<&CodeBlock> {
-    track
-        .and_then(|track| file.body.iter().find(|block| block.track == Some(track)))
-        .or_else(|| file.body.iter().find(|block| block.track.is_none()))
-        .or_else(|| file.body.first())
-}
-
 /// The prose words of a chapter as a player on `track` reads it: summary,
 /// idea files, notes and panels. Example code and outputs are not prose and
 /// do not count.
@@ -844,7 +861,7 @@ fn chapter_words(chapter: &Chapter, track: Option<Track>) -> usize {
         .files
         .iter()
         .map(|file| {
-            let block = seen_block(file, track);
+            let block = file.block_for(track);
             let idea: usize = match file.role {
                 FileRole::Idea => block.map_or(0, |block| count(&block.code)),
                 _ => 0,

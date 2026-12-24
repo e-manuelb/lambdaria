@@ -148,6 +148,10 @@ impl Question {
 /// whose pass sees the original of every item (the baselines' entries
 /// without a track), then every other track that one of the master's
 /// lesson or assessment variants is for.
+///
+/// `Track::Core` comes last when some original text is read by none of
+/// those passes. No variant is ever for `core`, so reading as `core` is
+/// reading as a visitor, or as a player of a track without a variant here.
 // Book ch. 8 (collections): a `BTreeSet` drops the repeats and keeps the
 // tracks in a stable order, so the findings come out the same every run.
 pub fn checked_tracks(master: &Master, quiz: &QuizMaster) -> Vec<Track> {
@@ -168,7 +172,52 @@ pub fn checked_tracks(master: &Master, quiz: &QuizMaster) -> Vec<Track> {
         found.extend(incident.variants.iter().map(|variant| variant.track));
     }
     found.remove(&Track::Java);
-    std::iter::once(Track::Java).chain(found).collect()
+    let mut tracks: Vec<Track> = std::iter::once(Track::Java).chain(found).collect();
+    if has_unread_original(master, quiz, &tracks) {
+        tracks.push(Track::Core);
+    }
+    tracks
+}
+
+/// Whether some original chapter, code block or assessment item has its
+/// own version for every one of `tracks`, so no pass over them reads it.
+fn has_unread_original(master: &Master, quiz: &QuizMaster, tracks: &[Track]) -> bool {
+    // Book ch. 13 (iterators and closures): `any` and `all` stop as soon as
+    // the answer is known.
+    let lesson = master.lessons.values().any(|lesson| {
+        lesson.chapters.iter().any(|chapter| {
+            // Book ch. 4 (references): `ptr::eq` asks whether two references
+            // point at the same value, not whether two values look alike.
+            let readers: Vec<Track> = tracks
+                .iter()
+                .copied()
+                .filter(|&track| std::ptr::eq(chapter.for_track(track), chapter))
+                .collect();
+            readers.is_empty()
+                || chapter.files.iter().any(|file| {
+                    file.block_for(None).is_some_and(|original| {
+                        !readers.iter().any(|&track| {
+                            file.block_for(Some(track))
+                                .is_some_and(|block| std::ptr::eq(block, original))
+                        })
+                    })
+                })
+        })
+    });
+    let all_have = |has: &dyn Fn(Track) -> bool| tracks.iter().all(|&track| has(track));
+    lesson
+        || quiz
+            .questions
+            .iter()
+            .any(|question| all_have(&|track| question.variant(track).is_some()))
+        || quiz
+            .traps
+            .iter()
+            .any(|trap| all_have(&|track| trap.variant(track).is_some()))
+        || quiz
+            .incidents
+            .iter()
+            .any(|incident| all_have(&|track| incident.variant(track).is_some()))
 }
 
 /// The type of a question, with its answer key.

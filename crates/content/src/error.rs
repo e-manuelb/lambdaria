@@ -402,10 +402,10 @@ impl fmt::Display for ErrorKind {
                 id,
                 term,
             } => {
-                let pass = if *track == Track::Java {
-                    String::new()
-                } else {
-                    format!(", {track} track")
+                let pass = match track {
+                    Track::Java => String::new(),
+                    Track::Core => ", no track".to_string(),
+                    _ => format!(", {track} track"),
                 };
                 write!(
                     f,
