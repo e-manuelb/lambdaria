@@ -1826,6 +1826,109 @@ fn workflows_save_large_caches_on_main_only() {
         .expect("the Go cache has a key");
     assert!(!go_key.contains("content/**"), "{go_key}");
     assert!(!content.contains("restore-keys: go-examples-"));
+
+    // Each large cache is a restore step plus a save step: one
+    // `actions/cache` step would also save from pull requests.
+    for id in ["m2", "rust-examples-cache", "kotlin-m2", "go-cache", "llvm"] {
+        let restore = content.split("\n      - ").any(|step| {
+            step.contains("uses: actions/cache/restore@") && step.contains(&format!(" id: {id}\n"))
+        });
+        assert!(restore, "no restore step for {id}");
+        let hit = format!("steps.{id}.outputs.cache-hit != 'true'");
+        let key = format!("key: ${{{{ steps.{id}.outputs.cache-primary-key }}}}");
+        let save = content.split("\n      - ").any(|step| {
+            step.contains("uses: actions/cache/save@") && step.contains(&hit) && step.contains(&key)
+        });
+        assert!(save, "no save step for {id}");
+    }
+    // The only caches allowed to save from pull requests are these small
+    // ones, so a new `actions/cache` step has to be a decision.
+    let small = [
+        "php-extensions-",
+        "python-envs-",
+        "csharp-examples-",
+        "php-examples-",
+        "c-cpp-examples-",
+        "kotlin-compile-",
+    ];
+    for step in content.split("\n      - ").chain(ci.split("\n      - ")) {
+        if step.contains("uses: actions/cache@") {
+            let allowed = small
+                .iter()
+                .any(|name| step.contains(&format!(" key: {name}")));
+            assert!(allowed, "{step}");
+        }
+    }
+
+    // On main, a `restore-keys` prefix would pile the old Rust entry into
+    // the new one that gets saved.
+    let rust_restore =
+        "restore-keys: ${{ github.ref != 'refs/heads/main' && 'rust-examples-' || '' }}";
+    assert!(content.contains(rust_restore));
+    assert!(!content.contains("restore-keys: rust-examples-"));
+
+    // The Go cache is saved before anything builds the examples, which
+    // would put their content-dependent builds into it.
+    let at = |needle: &str| content.find(needle).expect(needle);
+    let go_save = at("key: ${{ steps.go-cache.outputs.cache-primary-key }}");
+    assert!(at("- name: Compile the standard library and the pins") < go_save);
+    assert!(go_save < at("- name: Run tests (with Go)"));
+}
+
+/// The Maven key follows the coordinates the examples ask for, not the text
+/// of the `deps` lines, so this runs the workflow's own script.
+#[test]
+fn maven_cache_key_follows_the_coordinates_only() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let workflow = std::fs::read_to_string(path).expect("the workflow is there");
+    // Book ch. 13 (iterators): the script is the indented block after
+    // `run: |` in the step with `id: m2-key`.
+    let script: String = workflow
+        .lines()
+        .skip_while(|line| line.trim() != "id: m2-key")
+        .skip(2)
+        .take_while(|line| line.starts_with("          "))
+        .map(|line| format!("{}\n", line.trim_start()))
+        .collect();
+
+    let root = fresh_dir("m2-key");
+    let key = |metas: &[&str]| {
+        let content = root.join("content");
+        let _ = std::fs::remove_dir_all(&content);
+        for (n, meta) in metas.iter().enumerate() {
+            let dir = content.join(n.to_string());
+            std::fs::create_dir_all(&dir).expect("temp folder");
+            std::fs::write(dir.join("meta.toml"), meta).expect("temp file");
+        }
+        let output = root.join("output");
+        let _ = std::fs::remove_file(&output);
+        let status = Command::new("bash")
+            .args(["-e", "-o", "pipefail", "-c", &script])
+            .current_dir(&root)
+            .env("GITHUB_OUTPUT", &output)
+            .status()
+            .expect("bash runs");
+        assert!(status.success());
+        std::fs::read_to_string(output).expect("the script writes the key")
+    };
+
+    let one = key(&["deps = [\"org.example:one:1.0\"]\n"]);
+    assert!(one.starts_with("key=m2-deps-"), "{one}");
+    // The same coordinate again, written differently and next to other
+    // languages' pins: no new copy.
+    assert_eq!(
+        one,
+        key(&[
+            "deps = [\"org.example:one:1.0\"]\n",
+            "deps = [\n  \"org.example:one:1.0\",\n]\n",
+            "deps = [\"serde\", \"tokio\"]\n",
+        ])
+    );
+    // A new coordinate, in a list written over several lines.
+    assert_ne!(
+        one,
+        key(&["deps = [\n  \"org.example:one:1.0\",\n  \"org.example:two:2.0\",\n]\n"])
+    );
 }
 
 /// The `content` workflow's Go job runs the Go tests and both languages with

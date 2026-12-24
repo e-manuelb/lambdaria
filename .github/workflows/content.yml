@@ -168,13 +168,15 @@ jobs:
           distribution: temurin
           java-version: "25"
 
-      # The examples' Maven dependencies. The key is the distinct `deps`
-      # lines of content/, so an edit that adds no dependency does not save
-      # another copy.
+      # The examples' Maven dependencies. The key is the distinct
+      # "group:artifact:version" strings of the meta.toml files (other
+      # languages' pins have no colons), so it changes only when that set
+      # does, not when an edit repeats or reorders dependencies.
       - name: Key the Maven cache
         id: m2-key
         run: |
-          sum=$(grep -rhE --include=meta.toml '^deps *=' content | LC_ALL=C sort -u | sha256sum)
+          part='[A-Za-z0-9_.-]+'
+          sum=$(grep -rhoE --include=meta.toml "\"$part:$part:$part\"" content | LC_ALL=C sort -u | sha256sum)
           echo "key=m2-deps-${sum%% *}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
