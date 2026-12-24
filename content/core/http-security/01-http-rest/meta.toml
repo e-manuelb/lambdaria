@@ -30,6 +30,11 @@ track = "go"
 name = "repetir.go"
 command = "go run repetir.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "repetir.py"
+command = "python3 repetir.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -60,6 +65,11 @@ command = "java RepetirComChave.java"
 track = "go"
 name = "repetir_com_chave.go"
 command = "go run repetir_com_chave.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "repetir_com_chave.py"
+command = "python3 repetir_com_chave.py"
 
 [[chapters]]
 index = 3
@@ -120,6 +130,11 @@ command = "java Reserva.java"
 track = "go"
 name = "reserva.go"
 command = "go run reserva.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "reserva.py"
+command = "python3 reserva.py"
 
 [[chapters.files]]
 name = "incidente-presa.log"

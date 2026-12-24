@@ -30,6 +30,11 @@ track = "go"
 name = "rodadas.go"
 command = "go run rodadas.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "rodadas.py"
+command = "python3 rodadas.py"
+
 [[chapters.files]]
 name = "incidente-wsdl.txt"
 role = "incident"
@@ -54,6 +59,11 @@ command = "java Protobuf.java"
 track = "go"
 name = "protobuf.go"
 command = "go run protobuf.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "protobuf.py"
+command = "python3 protobuf.py"
 
 [[chapters.files]]
 name = "armadilha.proto"
@@ -105,6 +115,11 @@ command = "java Resolvers.java"
 track = "go"
 name = "resolvers.go"
 command = "go run resolvers.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "resolvers.py"
+command = "python3 resolvers.py"
 
 [[chapters]]
 index = 5

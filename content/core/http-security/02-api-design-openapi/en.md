@@ -150,6 +150,40 @@ cursor id < 9 [8 7 6 5]
 32 = "The new ones push everything two positions."
 ```
 
+```python name=pages.py
+# ids grow over time: newest first
+table: list[int] = list(range(12, 0, -1))
+
+
+def by_offset(skip: int) -> list[int]:
+    return table[skip:skip + 4]
+
+
+def by_cursor(last: int) -> list[int]:
+    smaller = (i for i in table if i < last)
+    return list(smaller)[:4]
+
+
+p1 = by_offset(0)
+print("page 1:        ", p1)
+table[:0] = [14, 13]  # 2 new
+print("offset 4:      ",
+      by_offset(4), " repeats 10 and 9")
+last = p1[-1]
+print("cursor id <", last, by_cursor(last))
+```
+
+```output
+page 1:         [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repeats 10 and 9
+cursor id < 9 [8, 7, 6, 5]
+```
+
+```notes
+6 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
+16 = "The new ones push everything two positions."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -312,6 +346,67 @@ func main() {
 33 = "Headers go before WriteHeader, which sends them; later changes are ignored."
 ```
 
+```python name=charge_not_found.py
+import json
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+
+BASE = "https://api.example.com/problems/"
+
+
+class ChargeNotFound(Exception):
+    def __init__(self, ident: int) -> None:
+        self.ident = ident
+
+
+app = FastAPI()
+
+
+@app.exception_handler(ChargeNotFound)
+def problem(req: Request,
+            e: ChargeNotFound) -> JSONResponse:
+    body = {
+        "type": BASE + "charge-not-found",
+        "title": "Charge not found",
+        "status": 404,
+        "detail": f"Charge {e.ident} does not exist.",
+        "chargeId": e.ident,
+    }
+    return JSONResponse(
+        body, status_code=404,
+        media_type="application/problem+json")
+
+
+@app.get("/v1/charges/{ident}")
+def find(ident: int):
+    raise ChargeNotFound(ident)
+
+
+r = TestClient(app).get("/v1/charges/999")
+print(r.status_code, r.headers["content-type"])
+print(json.dumps(r.json(), indent=2,
+                 ensure_ascii=False))
+```
+
+```output
+404 application/problem+json
+{
+  "type": "https://api.example.com/problems/charge-not-found",
+  "title": "Charge not found",
+  "status": 404,
+  "detail": "Charge 999 does not exist.",
+  "chargeId": 999
+}
+```
+
+```notes
+22 = "Stable and documented: the client switches on it, never on the detail."
+26 = "An extension allowed by the RFC: one more field at the top level of the JSON."
+30 = "FastAPI's HTTPException answers {\"detail\": ...} as application/json: Problem Details takes your own handler."
+```
+
 ```panel
 kind = "table"
 title = "Real responses from the application"
@@ -446,6 +541,43 @@ unknown status "REVERSED"
 10 = "A plain string type would take REVERSED in silence: this method makes the reader strict."
 26 = "An unknown field is ignored unless the decoder calls DisallowUnknownFields."
 30 = "For the backend it was just one more value."
+```
+
+```python name=new_enum.py
+from enum import StrEnum
+
+from pydantic import BaseModel, ValidationError
+
+
+class Status(StrEnum):
+    PENDING = "PENDING"
+    PAID = "PAID"
+
+
+class Charge(BaseModel):
+    id: int
+    status: Status
+
+
+body = '{"id":1,"status":"PAID","newField":"x"}'
+c = Charge.model_validate_json(body)
+print(c.id, c.status)
+try:
+    body = '{"id":1,"status":"REVERSED"}'
+    Charge.model_validate_json(body)
+except ValidationError as e:
+    print(e.errors()[0]["msg"])
+```
+
+```output
+1 PAID
+Input should be 'PENDING' or 'PAID'
+```
+
+```notes
+13 = "A str would accept REVERSED silently; the enum does not."
+17 = "Pydantic ignores unknown fields by default; extra=\"forbid\" in model_config would reject newField."
+20 = "For the backend it was just one more value."
 ```
 
 ## incidente-estornada.log
@@ -697,6 +829,59 @@ charge 5
 26 = "The limit of 4 is the page size: in SQL it would be LIMIT 4."
 43 = "The cursor is the last id seen. A null sort column would break the comparison."
 23 = "With another sort column, id still goes at the end: the tiebreaker from ch. 1."
+```
+
+```python name=window_scroll.py
+import math
+from collections.abc import Iterator
+from dataclasses import dataclass
+from itertools import islice
+
+
+@dataclass(frozen=True)
+class Charge:
+    id: int
+    status: str
+
+
+TABLE = [Charge(i, "PAID") for i in range(10, 4, -1)]
+
+
+# fake repository: keyset by id
+def page_after(status: str, before: float
+               ) -> tuple[list[Charge], bool]:
+    found = (c for c in TABLE
+             if c.status == status and c.id < before)
+    rows = list(islice(found, 5))
+    return rows[:4], len(rows) > 4
+
+
+def scroll(status: str) -> Iterator[Charge]:
+    before, more = math.inf, True
+    while more:
+        page, more = page_after(status, before)
+        for c in page:
+            yield c
+            before = c.id
+
+
+for c in scroll("PAID"):
+    print("charge", c.id)
+```
+
+```output
+charge 10
+charge 9
+charge 8
+charge 7
+charge 6
+charge 5
+```
+
+```notes
+20 = "With another sort column, id still goes at the end: the tiebreaker from ch. 1."
+21 = "Reading one row past the page tells whether there is more: in SQL, LIMIT 5."
+31 = "The cursor is the last id seen. A null sort column would break the comparison."
 ```
 
 ```panel

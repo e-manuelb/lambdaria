@@ -298,6 +298,112 @@ GET    A  200 ana
 65 = "Nada para apagar: o cap. 3 resolve isso."
 ```
 
+```python name=sessao_instancias.py
+from dataclasses import dataclass, field
+from hashlib import sha256
+
+
+@dataclass
+class Inst:
+    nome: str
+    mem: dict[str, str] = field(default_factory=dict)
+
+
+# em memória: só a réplica do login conhece
+class EmMemoria:
+    def login(self, i: Inst, u: str) -> str:
+        i.mem["session=s1"] = u
+        return "session=s1"
+
+    def quem_e(self, i: Inst, c: str) -> str | None:
+        return i.mem.get(c)
+
+    def logout(self, i: Inst, c: str) -> None:
+        i.mem.pop(c, None)
+
+
+# um só armazém para as réplicas, como o Redis
+class Compartilhada:
+    def __init__(self) -> None:
+        self.redis: dict[str, str] = {}
+
+    def login(self, i: Inst, u: str) -> str:
+        self.redis["session=r1"] = u
+        return "session=r1"
+
+    def quem_e(self, i: Inst, c: str) -> str | None:
+        return self.redis.get(c)
+
+    def logout(self, i: Inst, c: str) -> None:
+        self.redis.pop(c, None)
+
+
+# token: ninguém guarda nada, todos têm a chave
+class TokenAssinado:
+    def selo(self, u: str) -> str:
+        dados = (u + "chave").encode()
+        return sha256(dados).hexdigest()[:8]
+
+    def login(self, i: Inst, u: str) -> str:
+        return f"{u}.{self.selo(u)}"
+
+    def quem_e(self, i: Inst, c: str) -> str | None:
+        u, _, s = c.partition(".")
+        return u if s == self.selo(u) else None
+
+    def logout(self, i: Inst, c: str) -> None:
+        pass
+
+
+def rodar(titulo: str, e) -> None:
+    pool = {n: Inst(n) for n in "ABC"}
+    ordem = "ABCBA"  # o balanceador
+    print("==", titulo)
+    c = e.login(pool["A"], "ana")
+    print("login  A ", c)
+    for k in range(1, 5):
+        i = pool[ordem[k]]
+        if k == 3:
+            e.logout(i, c)
+            print("logout", i.nome)
+            continue
+        u = e.quem_e(i, c)
+        r = f"200 {u}" if u else "401"
+        print("GET   ", i.nome, "", r)
+
+
+rodar("memória", EmMemoria())
+rodar("Redis", Compartilhada())
+rodar("token", TokenAssinado())
+```
+
+```output
+== memória
+login  A  session=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  session=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.67abaac0
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+14 = "Um dict neste processo é o começo comum: mora na memória da réplica. Reiniciou a réplica, a sessão some junto."
+44 = "SHA-256 cortado no lugar da assinatura só para caber; o cap. 2 assina de verdade. O hash() de str mudaria a cada processo."
+54 = "Nada para apagar: o cap. 3 resolve isso."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -472,6 +578,55 @@ virou admin: false
 26 = "Conferir é refazer a assinatura com a mesma chave: quem confere sabe assinar. No **RS256** (RSA with SHA-256, RSA com SHA-256), a privada assina e a pública confere."
 29 = "Compara em tempo constante: não vaza quantos bytes bateram."
 44 = "O atacante troca o payload e mantém a assinatura antiga: não tem a chave."
+```
+
+```python name=jwt_hs256.py
+import hashlib
+import hmac
+from base64 import urlsafe_b64encode
+
+CHAVE = b"segredo-de-exemplo-com-32-bytes!"  # 256 bits
+
+
+def b64(dados: bytes) -> str:
+    return urlsafe_b64encode(dados).decode().rstrip("=")
+
+
+def assinar(dados: str) -> str:
+    mac = hmac.new(CHAVE, dados.encode(),
+                   hashlib.sha256)
+    return b64(mac.digest())
+
+
+def confere(jwt: str) -> bool:
+    dados, _, assinatura = jwt.rpartition(".")
+    esperada = assinar(dados)
+    return hmac.compare_digest(esperada, assinatura)
+
+
+h = b64(b'{"alg":"HS256"}')
+p = b64(b'{"sub":"ana","papel":"cliente"}')
+jwt = f"{h}.{p}.{assinar(f'{h}.{p}')}"
+for parte in jwt.split("."):
+    print(parte)
+print("original:", confere(jwt))
+
+admin = b64(b'{"sub":"ana","papel":"admin"}')
+print("virou admin:", confere(jwt.replace(p, admin)))
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJwYXBlbCI6ImNsaWVudGUifQ
+3gmuNgtaypk4nSqEaQZj8QQ_0jIoeFOfLS0TMaI7TBA
+original: True
+virou admin: False
+```
+
+```notes
+20 = "Conferir é refazer a assinatura com a mesma chave: quem confere sabe assinar. No **RS256** (RSA with SHA-256, RSA com SHA-256), a privada assina e a pública confere."
+21 = "Compara em tempo constante: não vaza quantos bytes bateram."
+31 = "O atacante troca o payload e mantém a assinatura antiga: não tem a chave."
 ```
 
 ## armadilha.java
@@ -658,6 +813,65 @@ negado: sessão revogada
 ```notes
 26 = "Vazou o banco, não vazam refresh tokens: só o hash fica guardado, como senha."
 42 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com dois pedidos juntos, só um leva."
+```
+
+```python name=refresh_rotacao.py
+import secrets
+from dataclasses import dataclass
+from hashlib import sha256
+
+
+@dataclass
+class Reg:
+    familia: str
+    usado: bool = False
+
+
+banco: dict[str, Reg] = {}
+revogadas: set[str] = set()
+
+
+def resumo_de(s: str) -> str:
+    return sha256(s.encode()).hexdigest()
+
+
+def emitir(fam: str) -> str:
+    refresh = secrets.token_hex(32)  # 256 bits
+    banco[resumo_de(refresh)] = Reg(fam)
+    return refresh
+
+
+def renovar(refresh: str) -> str | None:
+    r = banco[resumo_de(refresh)]
+    if r.familia in revogadas:
+        print("negado: sessão revogada")
+        return None
+    if r.usado:
+        revogadas.add(r.familia)
+        print("reuso: família revogada")
+        return None
+    r.usado = True
+    print("renovado: refresh novo")
+    return emitir(r.familia)
+
+
+r1 = emitir("familia-1")
+print("login: emite r1")
+r2 = renovar(r1)  # o usuário
+renovar(r1)  # atacante, com a cópia
+renovar(r2)  # o usuário, de novo
+```
+
+```output
+login: emite r1
+renovado: refresh novo
+reuso: família revogada
+negado: sessão revogada
+```
+
+```notes
+22 = "Vazou o banco, não vazam refresh tokens: só o hash fica guardado, como senha."
+35 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com dois pedidos juntos, só um leva."
 ```
 
 # Cookie, header e o navegador
