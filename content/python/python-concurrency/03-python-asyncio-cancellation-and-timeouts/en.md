@@ -486,7 +486,7 @@ third done: True size: 2
 - Cancelling does not wait. Run `await asyncio.gather(*tasks, return_exceptions=True)` so every `finally` has run before the program ends.
 - Wrap the drain in `asyncio.timeout`: a worker that does not finish in time is cancelled.
 - Without `return_exceptions=True`, the first `CancelledError` is raised in your shutdown code.
-- Compare: Lambdaria's server keeps its timeouts and limits in `crates/server/src/limit.rs`; the same ideas, in Rust.
+- Compare: Lambdaria's server keeps its rate limits in `crates/server/src/limit.rs` and uses `tokio::time::timeout` in `crates/server/src/ws.rs`; the same ideas, in Rust.
 - See the Python docs, "Coroutines and Tasks" (timeouts and cancellation) and "Queues".
 ```
 

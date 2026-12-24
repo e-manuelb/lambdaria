@@ -1,0 +1,122 @@
+id = "csharp-value-and-reference-types"
+order = 1
+techniques = ["small-immutable-struct", "ref-only-to-change-the-caller", "avoid-boxing-in-hot-paths"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c68642"
+hair = "#4a2c17"
+shirt = "#7a3e9d"
+pants = "#2f3640"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-methods-and-classes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Copias.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Chamadas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Referencias.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Apelido.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-tentativas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Caixa.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "ContadorEmInterface.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-medidor.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Textos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Preco.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-lista.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Janela.cs"
+role = "example"
+lang = "csharp"

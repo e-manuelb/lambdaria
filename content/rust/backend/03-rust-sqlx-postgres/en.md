@@ -152,7 +152,7 @@ fetch_one: no rows returned by a query that expected to return at least one row
 - The holes are numbered, and the order of the `.bind` calls follows the numbering. A bind works for values, not for a table or column name.
 - sqlx 0.9 only takes a `&'static str` in `query`. To pass a `String` built on the spot you must wrap it in `AssertSqlSafe`, which says "I checked this text". In code you read, that name is the cue to look closely.
 - For filters that change shape, `QueryBuilder` joins text and binds without pasting values.
-- See it in Lambdaria: the queries in `crates/server/src/db.rs` are literals, and ADR 022 covers how the server uses sqlx.
+- See it in Lambdaria: the queries in `crates/server/src/db.rs` are literals, except the `SET LOCAL statement_timeout` one, built from a number and passed with `AssertSqlSafe`, and ADR 022 covers how the server uses sqlx.
 - See Rust Book ch. 9.
 ```
 

@@ -1,0 +1,124 @@
+id = "csharp-interfaces-inheritance-and-unions"
+order = 4
+techniques = ["sealed-by-default", "union-with-exhaustive-switch", "override-rather-than-hide"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#b5651d"
+shirt = "#4f7a28"
+pants = "#2b2b3a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-nullable-reference-types", "csharp-records-and-equality"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Alarmes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-desconto.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bichos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Silencio.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Silencio.cs"
+
+[[chapters.files]]
+name = "armadilha-tarifa.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Entradas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Entregas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Faltando.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Faltando.cs"
+
+[[chapters.files]]
+name = "Fechado.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-cobranca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Extensao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Composicao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
