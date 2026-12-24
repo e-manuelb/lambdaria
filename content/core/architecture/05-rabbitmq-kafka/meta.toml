@@ -35,6 +35,11 @@ track = "go"
 name = "fila_e_log.go"
 command = "go run fila_e_log.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fila-e-log.ts"
+command = "node fila-e-log.ts"
+
 [[chapters.files]]
 name = "incidente-antifraude.log"
 role = "incident"
@@ -68,6 +73,11 @@ command = "python3 topico.py"
 track = "go"
 name = "topico.go"
 command = "go run topico.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "topico.ts"
+command = "node topico.ts"
 
 [[chapters.files]]
 name = "incidente-pdf.log"
@@ -103,6 +113,11 @@ track = "go"
 name = "particoes.go"
 command = "go run particoes.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "particoes.ts"
+command = "node particoes.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -136,6 +151,11 @@ command = "python3 lote.py"
 track = "go"
 name = "lote.go"
 command = "go run lote.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "lote.ts"
+command = "node lote.ts"
 
 [[chapters.files]]
 name = "incidente-rebalance.log"

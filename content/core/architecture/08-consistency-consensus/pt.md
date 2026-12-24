@@ -236,6 +236,58 @@ sessão u-42: A v2
 39 = "Outra saída: lembrar a última versão vista e ler só de réplica em dia. A Biblioteca fez isso com o **WAL** (Write-Ahead Log, Log de Escrita Antecipada)."
 ```
 
+```typescript name=sessao-replicas.ts
+type Replica = { nome: string; versao: number };
+
+// o primário já tem a v2 do endereço
+const reps: Replica[] = [
+  { nome: "A", versao: 2 }, // em dia
+  { nome: "B", versao: 1 }, // atrasada
+];
+let vez = 0;
+
+// balanceador: cada leitura numa réplica
+function roundRobin(): Replica {
+  return reps[vez++ % reps.length];
+}
+
+// sessão presa: mesmo usuário, mesma réplica
+function daSessao(userId: string): Replica {
+  let h = 0; // um hash simples de texto
+  for (let i = 0; i < userId.length; i++)
+    h = (Math.imul(31, h) + userId.charCodeAt(i)) | 0;
+  const n = reps.length;
+  return reps[((h % n) + n) % n];
+}
+
+let visto = 0;
+function ler(como: string, r: Replica) {
+  const aviso = r.versao < visto
+    ? "  <- voltou no tempo" : "";
+  visto = r.versao;
+  console.log(`${como}: ${r.nome} v${r.versao}${aviso}`);
+}
+
+ler("round-robin", roundRobin());
+ler("round-robin", roundRobin());
+visto = 0;
+for (let i = 0; i < 2; i++)
+  ler("sessão u-42", daSessao("u-42"));
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- voltou no tempo
+sessão u-42: A v2
+sessão u-42: A v2
+```
+
+```notes
+12 = "O balanceador ignora o usuário: o 2º refresh cai na réplica atrasada."
+17 = "Presa em B, leria v1 duas vezes: velho, mas sem voltar."
+24 = "Outra saída: lembrar a última versão vista e ler só de réplica em dia. A Biblioteca fez isso com o **WAL** (Write-Ahead Log, Log de Escrita Antecipada)."
+```
+
 ## incidente-refresh.log
 
 {{quiz:c1-incident-1}}
@@ -509,6 +561,80 @@ W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
 63 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura acha. Quórum não é transação."
 ```
 
+```typescript name=quorum-replicas.ts
+type V = { versao: number; valor: string };
+type Replica = { noAr: boolean; dado: V };
+let rs: Replica[] = [];
+
+// grava em ordem até W réplicas confirmarem
+function escrever(w: number): boolean {
+  let acks = 0;
+  for (const r of rs) {
+    if (acks === w) break;
+    if (!r.noAr) continue;
+    r.dado = { versao: 2, valor: "frete=R$ 25" };
+    acks++;
+  }
+  return acks === w;
+}
+
+// pior caso: começa pelas atrasadas, no fim
+function ler(r: number): V | null {
+  let maior: V | null = null;
+  let resp = 0;
+  for (let i = rs.length - 1;
+      i >= 0 && resp < r; i--) {
+    const rep = rs[i];
+    if (!rep.noAr) continue;
+    const d = rep.dado;
+    if (maior === null || d.versao > maior.versao)
+      maior = d;
+    resp++;
+  }
+  return resp === r ? maior : null;
+}
+
+function caso(w: number, r: number, r3: boolean) {
+  rs = [];
+  for (let i = 0; i < 3; i++)
+    rs.push({ noAr: true,
+      dado: { versao: 1, valor: "frete=R$ 20" } });
+  rs[2].noAr = r3; // r3 no ar?
+  const ok = escrever(w);
+  const lido = ler(r)!;
+  const sinal = r + w > 3 ? " > " : " <= ";
+  console.log(`W=${w} R=${r} (R+W${sinal}N): `
+    + (ok ? "" : "escrita RECUSADA, ")
+    + lido.valor
+    + (lido.versao === 2 ? " novo" : " VELHO"));
+}
+
+console.log("N=3, grava v2, lê:");
+caso(1, 1, true);
+caso(2, 1, true);
+caso(2, 2, true);
+caso(1, 3, true);
+console.log("r3 fora do ar:");
+caso(2, 2, false);
+caso(3, 1, false);
+```
+
+```output
+N=3, grava v2, lê:
+W=1 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=1 R=3 (R+W > N): frete=R$ 25 novo
+r3 fora do ar:
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
+```
+
+```notes
+21 = "A leitura começa pelas réplicas atrasadas: é o pior caso. Com R + W > N, ainda assim alcança uma que tem a v2."
+55 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura acha. Quórum não é transação."
+```
+
 ## RelogioVetorial.java
 
 ```java
@@ -718,6 +844,68 @@ b e c: b antes de c
 ```notes
 9 = "O relógio de Lamport é um contador só: se a causou b, L(a) < L(b). A recíproca não vale, então ele não acha concorrência."
 60 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria em silêncio."
+```
+
+```typescript name=relogio-vetorial.ts
+// um contador por réplica
+type VC = number[];
+
+function tick(v: VC, i: number): VC {
+  const x = [...v];
+  x[i]++;
+  return x;
+}
+
+function junta(a: VC, b: VC, i: number): VC {
+  return tick(a.map((n, k) => Math.max(n, b[k])), i);
+}
+
+// nenhuma posição maior e uma menor
+function antesDe(a: VC, b: VC): boolean {
+  let menor = false;
+  for (let k = 0; k < a.length; k++) {
+    if (a[k] > b[k]) return false;
+    if (a[k] < b[k]) menor = true;
+  }
+  return menor;
+}
+
+const texto = (v: VC) => `[${v.join(", ")}]`;
+
+function ver(na: string, a: VC, nb: string, b: VC) {
+  let r = "CONCORRENTES: conflito";
+  if (antesDe(a, b)) r = `${na} antes de ${nb}`;
+  if (antesDe(b, a)) r = `${nb} antes de ${na}`;
+  console.log(`${na} e ${nb}: ${r}`);
+}
+
+// réplica 0 grava "1 camiseta"
+const base = tick([0, 0], 0);
+// réplica 1 recebe essa escrita
+const r1 = junta(base, [0, 0], 1);
+const a = tick(base, 0); // 0: adiciona boné
+const b = tick(r1, 1);   // 1: remove camiseta
+console.log("a (boné)     = " + texto(a));
+console.log("b (camiseta) = " + texto(b));
+ver("a", a, "b", b);
+const c = junta(a, b, 0); // junta os dois
+console.log("c (junta)    = " + texto(c));
+ver("a", a, "c", c);
+ver("b", b, "c", c);
+```
+
+```output
+a (boné)     = [2, 0]
+b (camiseta) = [1, 2]
+a e b: CONCORRENTES: conflito
+c (junta)    = [3, 2]
+a e c: a antes de c
+b e c: b antes de c
+```
+
+```notes
+1 = "O relógio de Lamport é um contador só: se a causou b, L(a) < L(b). A recíproca não vale, então ele não acha concorrência."
+41 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria em silêncio."
 ```
 
 ```panel
@@ -994,6 +1182,73 @@ n1 vê o termo 3: vira seguidor
 61 = "Não discute: atualiza o mandato e vira seguidor."
 ```
 
+```typescript name=votacao.ts
+function maioria(n: number): number {
+  return Math.floor(n / 2) + 1;
+}
+
+// fim do log: mandato e índice da última
+type No = { id: string; mandato: number; indice: number };
+
+// n1, o líder, caiu. A entrada 3 está em
+// n0, n1 e n2: maioria, então confirmada.
+const vivos: No[] = [
+  { id: "n0", mandato: 1, indice: 3 },
+  { id: "n2", mandato: 1, indice: 3 },
+  { id: "n3", mandato: 1, indice: 2 },
+  { id: "n4", mandato: 1, indice: 2 },
+];
+
+// regra de eleição: o log do candidato está
+// pelo menos tão atualizado quanto o meu?
+function emDia(cand: No, eu: No): boolean {
+  return cand.mandato > eu.mandato
+    || (cand.mandato === eu.mandato
+      && cand.indice >= eu.indice);
+}
+
+function eleicao(cand: No, mandato: number) {
+  let votos = 1; // vota em si mesmo
+  for (const eu of vivos) {
+    if (eu === cand) continue;
+    if (emDia(cand, eu)) votos++;
+    else console.log(`  ${eu.id} nega: `
+      + `log de ${cand.id} atrasado`);
+  }
+  const fim = votos >= maioria(5) ? "LÍDER" : "perde";
+  console.log(`mandato ${mandato}: ${cand.id} tem ${votos}`
+    + ` de 5 -> ${fim}`);
+}
+
+for (let n = 3; n <= 5; n++)
+  console.log(`N=${n}: maioria ${maioria(n)}, `
+    + `aguenta ${n - maioria(n)} queda(s)`);
+eleicao(vivos[3], 2); // n4, sem a 3
+eleicao(vivos[0], 3); // n0, em dia
+
+// n1 volta achando que lidera o mandato 1
+const meu = 1, daMensagem = 3;
+if (daMensagem > meu)
+  console.log(`n1 vê o mandato ${daMensagem}: vira seguidor`);
+```
+
+```output
+N=3: maioria 2, aguenta 1 queda(s)
+N=4: maioria 3, aguenta 1 queda(s)
+N=5: maioria 3, aguenta 2 queda(s)
+  n0 nega: log de n4 atrasado
+  n2 nega: log de n4 atrasado
+mandato 2: n4 tem 2 de 5 -> perde
+mandato 3: n0 tem 4 de 5 -> LÍDER
+n1 vê o mandato 3: vira seguidor
+```
+
+```notes
+28 = "No Raft, o voto também é um só por mandato; aqui ficou de fora. A simulação completa está na página."
+39 = "N=4 aguenta 1 queda, igual a N=3: o quarto nó só soma latência."
+46 = "Não discute: atualiza o mandato e vira seguidor."
+```
+
 ## incidente-zona.log
 
 {{quiz:c3-incident-1}}
@@ -1188,6 +1443,52 @@ RECUSADO: A veio com 33, já vi o 34
 ```notes
 8 = "Na vida real, o etcd concede."
 18 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
+```
+
+```typescript name=token-de-cerca.ts
+class LockService {
+  proximo = 33;
+  conceder(quem: string): number {
+    const token = this.proximo++; // cresce
+    console.log(`lock para ${quem}, token ${token}`);
+    return token;
+  }
+}
+
+// a cerca mora no recurso, não no lock
+class Armazem {
+  maiorVisto = 0;
+  gravar(quem: string, token: number) {
+    if (token < this.maiorVisto) {
+      console.log(`RECUSADO: ${quem} veio com ${token}, `
+        + `já vi ${this.maiorVisto}`);
+      return;
+    }
+    this.maiorVisto = token;
+    console.log(`${quem} gravou o lote com ${token}`);
+  }
+}
+
+const lock = new LockService();
+const banco = new Armazem();
+const a = lock.conceder("A");
+console.log("A pausa 41 s: o lock expira");
+const b = lock.conceder("B");
+banco.gravar("B", b);
+banco.gravar("A", a); // A acorda e tenta
+```
+
+```output
+lock para A, token 33
+A pausa 41 s: o lock expira
+lock para B, token 34
+B gravou o lote com 34
+RECUSADO: A veio com 33, já vi 34
+```
+
+```notes
+4 = "Na vida real, o etcd concede, e o revision da chave serve de token."
+14 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
 ```
 
 # Mais fundo: o que o entrevistador cava
