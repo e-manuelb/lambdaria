@@ -1093,7 +1093,7 @@ D. No notice is needed then.
    name back first, with its own date and time:
    `cd /opt/lambdaria && [ ! -e deletions.csv ] && mv -n deletions-YYYY-MM-DDTHHMMSS.csv deletions.csv || echo 'STOP: not renamed'`.
    After `STOP`, look at the `deletions.csv` that is there first. Then:
-   `cd /opt/lambdaria && docker compose stop server && docker compose run --rm --no-TTY import replay-deletions < deletions.csv && docker compose start server && rm deletions.csv`.
+   `cd /opt/lambdaria && if [ ! -e deletions.csv ]; then echo 'STOP: no deletions.csv, nothing changed'; else docker compose stop server && docker compose run --rm --no-TTY import replay-deletions < deletions.csv && docker compose start server && rm deletions.csv; fi`.
    Whoever made an account since the restore keeps it; one that came back is
    deleted, also if somebody has played with it since.
 
