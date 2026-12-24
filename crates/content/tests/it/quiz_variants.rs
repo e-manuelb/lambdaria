@@ -693,14 +693,21 @@ fn add_long_panel(trees: &Trees, track: &str, words: usize) {
 }
 
 #[test]
-fn length_ignores_the_panel_of_another_track() {
-    // Neither Java, Rust nor a reader without a track (the unread original)
-    // reads a Go panel.
-    let trees = fresh_trees("length_ignores_the_panel_of_another_track");
+fn length_counts_a_panel_in_the_pass_of_its_track() {
+    // No variant of this master is for Go: only the panel names it, and it
+    // is counted for Go's players (PT and EN) and for no other pass.
+    let trees = fresh_trees("length_counts_the_panel_of_another_track");
     add_idea(&trees, "short", &SHORT_BLOCKS);
     add_long_panel(&trees, "go", 600);
     let report = trees.check();
-    assert!(report.is_ok(), "{report}");
+    let found = messages(&report);
+    assert_eq!(found.len(), 2, "{report}");
+    assert!(
+        found
+            .iter()
+            .all(|message| message.contains("chapter 1 with its questions (go track) has")),
+        "{report}"
+    );
 
     // A Java panel counts for Java (PT and EN), and for no other pass.
     let trees = fresh_trees("length_counts_the_panel_of_its_track");

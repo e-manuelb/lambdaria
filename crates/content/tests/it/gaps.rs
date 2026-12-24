@@ -348,35 +348,68 @@ fn parity_with_atlas_counts_on_fixture() {
     );
 }
 
+/// Adds a `FooBarWidget` panel of `track` to the first lesson, in both
+/// languages.
+fn add_rtt_panel(trees: &Trees, track: &str) {
+    for file in ["pt.md", "en.md"] {
+        edit(
+            &trees.content.join(RTT).join(file),
+            "## Rtt.java",
+            &format!(
+                "```panel\nkind = \"text\"\ntrack = \"{track}\"\nlines = [\"`FooBarWidget`\"]\n```\n\n## Rtt.java"
+            ),
+        );
+    }
+}
+
+/// Every gap as `(track, check, id, term)`.
+fn gap_tracks(trees: &Trees) -> Vec<(Track, GapCheck, String, String)> {
+    let content = lesson::load_tree(&trees.content).unwrap();
+    let quiz = quiz::load_tree(&trees.quiz).unwrap();
+    gaps::find(&content, &quiz)
+        .into_iter()
+        .map(|gap| (gap.track, gap.check, gap.id, gap.term))
+        .collect()
+}
+
+/// The gap both checks report for `FooBarWidget` in `c1-q1`.
+fn widget_gaps(track: Track) -> Vec<(Track, GapCheck, String, String)> {
+    [GapCheck::Lessons, GapCheck::Questions]
+        .map(|check| {
+            (
+                track,
+                check,
+                "c1-q1".to_string(),
+                "FooBarWidget".to_string(),
+            )
+        })
+        .to_vec()
+}
+
 #[test]
 fn term_in_a_panel_of_another_track_is_not_taught() {
-    // `Track::Java` is the only pass of this master, so a Go panel teaches
-    // nothing to it, and a Java panel does.
-    let add_panel = |trees: &Trees, track: &str| {
-        for (file, next) in [("pt.md", "## Rtt.java"), ("en.md", "## Rtt.java")] {
-            edit(
-                &trees.content.join(RTT).join(file),
-                next,
-                &format!(
-                    "```panel\nkind = \"text\"\ntrack = \"{track}\"\nlines = [\"`FooBarWidget`\"]\n```\n\n{next}"
-                ),
-            );
-        }
-    };
-
+    // A Go panel teaches nothing to Java's pass.
     let trees = fresh_trees("gaps_term_in_a_panel_of_another_track");
-    add_panel(&trees, "go");
+    add_rtt_panel(&trees, "go");
     rtt_why_with(&trees, "FooBarWidget");
-    assert_eq!(
-        gaps_of(&trees),
-        vec![
-            gap(RTT, GapCheck::Lessons, "c1-q1", "FooBarWidget"),
-            gap(RTT, GapCheck::Questions, "c1-q1", "FooBarWidget"),
-        ]
-    );
+    assert_eq!(gap_tracks(&trees), widget_gaps(Track::Java));
 
+    // A Java panel teaches Java's players, but not those of other tracks.
     let trees = fresh_trees("gaps_term_in_a_panel_of_its_track");
-    add_panel(&trees, "java");
+    add_rtt_panel(&trees, "java");
     rtt_why_with(&trees, "FooBarWidget");
-    assert_eq!(gaps_of(&trees), vec![]);
+    assert_eq!(gap_tracks(&trees), widget_gaps(Track::Core));
+}
+
+#[test]
+fn term_in_a_marked_panel_of_a_prerequisite_is_not_taught_to_all() {
+    // The second master requires the first one and has no panel itself.
+    let trees = fresh_trees("gaps_term_in_a_panel_of_a_prerequisite");
+    add_rtt_panel(&trees, "java");
+    edit(
+        &trees.quiz.join(LOSS).join("pt.toml"),
+        "why = \"Uma espera crescente",
+        "why = \"Veja `FooBarWidget`. Uma espera crescente",
+    );
+    assert_eq!(gap_tracks(&trees), widget_gaps(Track::Core));
 }
