@@ -129,6 +129,9 @@
 //!   (an island opened and a boss beaten need the battle screen of Task
 //!   19 to happen for real). Nothing is sent to the server.
 //!
+//! - `?start=connecting`: the page before the server's first answer, for
+//!   good: the dark, then "Connecting…" after a second.
+//!
 //! - `?map=<id>` (M4 Task 9): draws any built-in map (`plaza`,
 //!   `study_room`, `island_jvm`, `arena_jvm`, `island_generic`,
 //!   `arena_generic`) around a player of the
@@ -333,6 +336,11 @@ impl Debug {
 /// `?artSheet`): the app then skips the entry screen and never connects.
 pub fn needs_no_server(query: &str) -> bool {
     crate::scene::parse_map(query).is_some() || Debug::from_query(query).art_sheet
+}
+
+/// `?start=connecting`: the page stays as it is before the first answer.
+pub fn stays_connecting(query: &str) -> bool {
+    param(query, "start") == Some("connecting")
 }
 
 /// A made-up sanction for `?sanction=`, five days long.

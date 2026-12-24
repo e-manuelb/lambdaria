@@ -59,7 +59,7 @@ use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
-use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
+use crate::ui::entry::{Connecting, Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::focus::shows_focus;
 use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
@@ -2012,6 +2012,11 @@ pub fn App() -> impl IntoView {
                 screen.set(Screen::Ban);
                 return;
             }
+            // `?start=connecting`: the server that never answers.
+            #[cfg(debug_assertions)]
+            if crate::debug::stays_connecting(&window().location().search().unwrap_or_default()) {
+                return;
+            }
             ask_who();
             set_timeout(
                 move || {
@@ -3225,7 +3230,7 @@ pub fn App() -> impl IntoView {
     // `screen` changes, not when the language does (each text follows
     // `lang` by itself).
     let front = move || match screen.get() {
-        Screen::Loading => view! { <div class="entry"></div> }.into_any(),
+        Screen::Loading => view! { <Connecting lang=lang /> }.into_any(),
         Screen::Entry => view! {
             <Entry lang=lang login_available=login_available.into() notice=notice
                 waiting=wants_guest silent=silent on_guest=on_guest />

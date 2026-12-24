@@ -14,6 +14,10 @@ use crate::ui::{Screen, screen_for};
 /// shows anyway: a server that hangs is no reason for an empty page.
 pub const FIRST_ANSWER_MS: u32 = 8_000;
 
+/// How long the start stays silent before it says "Connecting…": a quick
+/// answer needs no word, and one that flashes by only distracts.
+pub const CONNECTING_MS: u32 = 1_000;
+
 /// What an answer of `GET /me` leads to.
 // Book ch. 6 (enums): the decision is a value, so a test can read it and
 // only `app.rs` carries it out.
@@ -163,6 +167,14 @@ mod tests {
         for silent in [false, true] {
             assert_eq!(waiting_key(false, silent), None);
         }
+    }
+
+    /// "Connecting…" comes well before the page gives up on the answer.
+    #[test]
+    fn the_wait_is_told_before_the_entry_screen_shows() {
+        let (told, shown) = (CONNECTING_MS, FIRST_ANSWER_MS);
+        assert!(told >= 500, "a quick answer flashes no text");
+        assert!(told * 2 <= shown);
     }
 
     #[test]

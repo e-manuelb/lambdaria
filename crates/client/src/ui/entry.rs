@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use crate::api::{api_base, github_start_url};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
-use crate::start::waiting_key;
+use crate::start::{CONNECTING_MS, waiting_key};
 use crate::ui::{Banner, CheckIcon, LangChoice, Logo};
 
 /// Why a GitHub login did not go through: the server's `?login=` codes
@@ -50,6 +50,30 @@ impl LoginError {
             LoginError::Unavailable => "login-error-unavailable",
             LoginError::Failed => "login-error-generic",
         }
+    }
+}
+
+/// The darkened plaza while the server says who this browser is. After a
+/// second without an answer, it says that it is connecting.
+#[component]
+pub fn Connecting(lang: RwSignal<Lang>) -> impl IntoView {
+    let slow = RwSignal::new(false);
+    set_timeout(
+        // `try_`: the answer may have come, and this screen gone.
+        move || drop(slow.try_set(true)),
+        std::time::Duration::from_millis(u64::from(CONNECTING_MS)),
+    );
+    connecting(lang, slow.into())
+}
+
+/// `Connecting` with its wait from outside, for the tests. The region is
+/// there from the start, so a screen reader notices its text.
+fn connecting(lang: RwSignal<Lang>, slow: Signal<bool>) -> impl IntoView {
+    let text = move || slow.get().then(|| t(lang.get(), "status-connecting"));
+    view! {
+        <div class="entry">
+            <p class="ewait" role="status">{text}</p>
+        </div>
     }
 }
 
@@ -353,6 +377,20 @@ mod tests {
         }
         assert_eq!(Notice::from_query("?dev"), None);
         assert_eq!(Notice::Expired.key(), "signed-out-expired");
+    }
+
+    #[test]
+    fn a_slow_start_says_that_it_connects() {
+        for (lang, text) in [(Lang::Pt, "Conectando…"), (Lang::En, "Connecting…")] {
+            Owner::new().with(|| {
+                let slow = RwSignal::new(false);
+                let html = || connecting(RwSignal::new(lang), slow.into()).to_html();
+                assert!(!html().contains(text));
+                assert!(html().contains("role=\"status\""));
+                slow.set(true);
+                assert!(html().contains(text), "{lang:?}");
+            });
+        }
     }
 
     #[test]
