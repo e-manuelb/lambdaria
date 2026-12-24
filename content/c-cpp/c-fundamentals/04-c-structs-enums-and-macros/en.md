@@ -154,14 +154,6 @@ int main(void) { return weight(TOOL_PICK) - 5; }
 missing_case.c:4:13: warning: enumeration value 'TOOL_LAMP' not handled in switch [-Wswitch]
     4 |     switch (tool) {
       |             ^~~~
-missing_case.c:4:13: note: add missing switch cases
-    4 |     switch (tool) {
-      |             ^
-    5 |     case TOOL_PICK:
-    6 |         return 5;
-    7 |     case TOOL_ROPE:
-    8 |         return 2;
-    9 |     }
 1 warning generated.
 ```
 

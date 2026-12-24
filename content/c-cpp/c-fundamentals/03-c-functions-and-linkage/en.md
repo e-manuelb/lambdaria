@@ -208,7 +208,7 @@ int main(void) { return tax_of(100); }
 
 ```output
 /usr/bin/ld: no_definition.o: in function `main':
-no_definition.c:(.text+0x10): undefined reference to `tax_of'
+no_definition.c:(.text+0x15): undefined reference to `tax_of'
 clang: error: linker command failed with exit code 1 (use -v to see invocation)
 ```
 

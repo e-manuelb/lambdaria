@@ -208,7 +208,7 @@ int main(void) { return imposto_de(100); }
 
 ```output
 /usr/bin/ld: sem_definicao.o: in function `main':
-sem_definicao.c:(.text+0x10): undefined reference to `imposto_de'
+sem_definicao.c:(.text+0x15): undefined reference to `imposto_de'
 clang: error: linker command failed with exit code 1 (use -v to see invocation)
 ```
 

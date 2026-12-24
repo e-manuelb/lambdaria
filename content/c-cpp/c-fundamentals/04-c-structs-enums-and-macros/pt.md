@@ -154,14 +154,6 @@ int main(void) { return peso(FERRAMENTA_PICARETA) - 5; }
 caso_faltando.c:4:13: warning: enumeration value 'FERRAMENTA_LAMPIAO' not handled in switch [-Wswitch]
     4 |     switch (ferramenta) {
       |             ^~~~~~~~~~
-caso_faltando.c:4:13: note: add missing switch cases
-    4 |     switch (ferramenta) {
-      |             ^
-    5 |     case FERRAMENTA_PICARETA:
-    6 |         return 5;
-    7 |     case FERRAMENTA_CORDA:
-    8 |         return 2;
-    9 |     }
 1 warning generated.
 ```
 
