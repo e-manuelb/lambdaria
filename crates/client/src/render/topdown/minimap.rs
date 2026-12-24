@@ -17,8 +17,6 @@
 
 pub mod still;
 
-use std::collections::BTreeSet;
-
 use lambdaria_shared::map::{Map, Object, ObjectKind, TilePos};
 
 use super::palette::Tint;
@@ -49,8 +47,8 @@ pub struct Piece {
 }
 
 /// What the map marks and a legend must name.
-// Book ch. 8 (collections): the order here is the legend's order, because
-// `Ord` lets a `BTreeSet` keep the marks sorted.
+// Book ch. 10 (derive): `Ord` compares by the order written here, which is
+// the legend's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mark {
     You,
@@ -186,10 +184,18 @@ impl Mark {
 /// You and the others are always there, also in an empty place: people come
 /// and go, and the legend must not jump each time.
 pub fn marks(map: &Map, masters: impl IntoIterator<Item = Marker>) -> Vec<Mark> {
-    let mut found = BTreeSet::from([Mark::You, Mark::Others]);
-    found.extend(map.objects().iter().filter_map(Mark::of_object));
-    found.extend(masters.into_iter().filter_map(Mark::of_master));
-    found.into_iter().collect()
+    let mut found = vec![Mark::You, Mark::Others];
+    let objects = map.objects().iter().filter_map(Mark::of_object);
+    let masters = masters.into_iter().filter_map(Mark::of_master);
+    for mark in objects.chain(masters) {
+        // Book ch. 8 (vectors): `Err` holds where a missing mark belongs, so
+        // the list stays sorted with each mark once. A `BTreeSet` does the
+        // same, with about 3 KB more of code to download.
+        if let Err(at) = found.binary_search(&mark) {
+            found.insert(at, mark);
+        }
+    }
+    found
 }
 
 /// A surface that moves a mark to its spot, each of its pixels `zoom` wide.
