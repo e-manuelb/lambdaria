@@ -50,7 +50,8 @@ Account ids are personal data and never reach clients or logs.
   `Hidden`. A connection's set is the account's stored list (muted,
   blocked, and blocked by) plus its local mutes.
 - **Every tab updates (`safety::Watchers`).** Each live connection of an
-  account registers a channel of capacity 1. After a stored change, the
+  account registers a channel of capacity 1. After a stored change, or one
+  that ended in an error (its commit may have been stored all the same), the
   server tells every connection of the acting account, and for a block or
   unblock also every connection of the other account; each one reads its
   list again and sends `SetHides`. A full channel already has a reload
@@ -135,8 +136,8 @@ Added by M2 Task 12.
   released ([ADR 054](054-held-reports-encrypted.md)).
 - **Logs:** never the details, the copied text, names or ids. A database
   error logs a fixed text (`ReportError`'s `Display`), as a constraint
-  error could quote the details; the client then gets no answer, as with
-  an unstored chat message.
+  error could quote the details; the client then gets no answer, and its
+  report window says by itself that it could not send.
 
 ## Reading the lists at join fails closed
 

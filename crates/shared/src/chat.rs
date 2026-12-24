@@ -148,6 +148,9 @@ pub enum ChatRefusal {
     NeedsLesson,
     /// A moderator's sanction runs until `until` (unix seconds; M9 Task 5).
     Muted { until: u64 },
+    /// The server could not store it (a database fault, not the player's):
+    /// nobody got it, and it may be sent again (M9).
+    NotSent,
 }
 
 #[cfg(test)]

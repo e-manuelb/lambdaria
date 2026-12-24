@@ -27,12 +27,12 @@ use lambdaria_shared::protocol::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{self, Message};
 use tower::ServiceExt;
 
 use crate::support::chat::{
     CLIENT_ORIGIN, Client, Player, account, assert_nothing_from, connect, join, next_msg, say,
-    send, settings, spawn_server, spawn_server_and_notifier, stored,
+    send, settings, spawn_server, spawn_server_and_notifier, stored, try_connect,
 };
 use crate::support::moderation::{
     TOLD, active_mute, ban, github_id, lift_now, mark_of, marks, mute,
@@ -472,8 +472,8 @@ async fn progress_survives_a_ban(pool: PgPool) {
     assert_eq!(join_as_account(addr, &ana).await.progress, Some(saved));
 }
 
-/// When it cannot be known whether the account is banned, the player is a
-/// guest, the routes fail, and an open connection ends.
+/// When it cannot be known whether the account is banned, a new connection is
+/// refused, the routes fail, and an open connection ends.
 #[sqlx::test]
 async fn database_error_never_opens_an_account(pool: PgPool) {
     let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
@@ -495,7 +495,13 @@ async fn database_error_never_opens_an_account(pool: PgPool) {
             code: ErrorCode::ServerError
         })
     );
-    assert_joins_as_guest(addr, &ana).await;
+    match try_connect(addr, Some(&ana), Lang::Pt).await {
+        Err(tungstenite::Error::Http(answer)) => {
+            assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        Err(error) => panic!("{error}"),
+        Ok(_) => panic!("joined"),
+    }
     for uri in ["/me", "/me/blocks", "/me/export"] {
         let (status, body) = get(&app, uri, &ana).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{uri}");
