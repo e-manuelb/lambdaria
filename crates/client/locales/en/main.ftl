@@ -750,3 +750,29 @@ mod-report-needs-category = Pick the problem to send.
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
 toast-reported-not-muted = Report sent, but { $name } could not be muted.
+# The new account's wait is over by this clock, and the server opens the chat.
+chat-new-account-soon = You can write here in a moment.
+# When a mute or a ban ends, by the player's own clock: "Dec 29 at 14:30", with
+# the year when it is not the current one (`$year` is `this` then). `$month` is
+# a number.
+sanction-end = { sanction-date } { chat-new-account-at }
+sanction-date = { $month ->
+    [1] Jan
+    [2] Feb
+    [3] Mar
+    [4] Apr
+    [5] May
+    [6] Jun
+    [7] Jul
+    [8] Aug
+    [9] Sep
+    [10] Oct
+    [11] Nov
+   *[12] Dec
+} { $year ->
+    [this] { $day }
+   *[other] { $day }, { $year }
+}
+sanction-muted = Your chat is paused until { sanction-end }.
+# The mute is over by this clock, and the server opens the chat.
+sanction-muted-ending = Your chat is back in a moment.

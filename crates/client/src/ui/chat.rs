@@ -31,6 +31,7 @@ use crate::chat_wait::{LocalTime, wait_text};
 use crate::i18n::{t, t_text, t_with};
 use crate::input::{KeyIntent, is_typing_target, world_key_intent};
 use crate::net::SERVER_URL;
+use crate::sanction::muted_text;
 use crate::scene::leave_focus;
 use crate::typing::TypingSender;
 use crate::ui::icon::{Glyph, Icon};
@@ -79,21 +80,23 @@ pub fn title_text(lang: Lang, room: RoomKind) -> String {
 
 /// The note or lock text for `field` in `lang`, or `None` with nothing
 /// to say. Only translated texts: never a server's or an error's own.
-/// A wait is put in words from `now` and the player's `clock`.
+/// A wait or a mute is put in words from `now` and the player's `clock`.
 pub fn field_text(
     lang: Lang,
     field: Field,
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
 ) -> Option<String> {
-    if let Field::Wait(missing) = field {
-        return Some(wait_text(lang, missing, now, clock));
+    match field {
+        Field::Wait(missing) => return Some(wait_text(lang, missing, now, clock)),
+        Field::Muted { until } => return Some(muted_text(lang, until, now, clock)),
+        _ => {}
     }
     // Book ch. 6 (`Option` and `?`): no key, no text.
     let key = field.key()?;
     let number = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     Some(match field {
-        Field::Write | Field::NotSent | Field::Guest | Field::Muted | Field::Wait(_) => {
+        Field::Write | Field::NotSent | Field::Guest | Field::Muted { .. } | Field::Wait(_) => {
             t(lang, key)
         }
         Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
@@ -107,7 +110,8 @@ fn foot_icon(field: Field) -> Option<Icon> {
         Field::Write => None,
         Field::Invalid | Field::NotSent => Some(Icon::Warn),
         Field::SlowDown { .. } | Field::Wait(_) => Some(Icon::Hourglass),
-        Field::Guest | Field::Muted => Some(Icon::Lock),
+        Field::Guest => Some(Icon::Lock),
+        Field::Muted { .. } => Some(Icon::Mute),
     }
 }
 
@@ -142,7 +146,7 @@ pub fn unix_now() -> u64 {
 }
 
 /// What the player's own clock and calendar show at `at` (unix seconds).
-fn local_time(at: u64) -> LocalTime {
+pub fn local_time(at: u64) -> LocalTime {
     let date = js_sys::Date::new(&JsValue::from_f64(at as f64 * 1000.0));
     // The casts are safe: the browser counts months from 0 to 11, and none of
     // these passes the size of its type.
@@ -563,7 +567,6 @@ pub fn ChatPanel(
                     </form>
                     <div class="lock" hidden=move || field.get().has_input()>
                         {move || foot_icon(field.get()).map(|icon| view! { <Glyph icon=icon /> })}
-                        // Empty while muted: M9 Task 10 gives it its text.
                         <p>{move || foot_text.get().filter(|_| !field.get().has_input())}</p>
                         {move || {
                             (field.get() == Field::Guest).then(|| view! {
@@ -810,7 +813,7 @@ mod tests {
             Field::NotSent,
             Field::SlowDown { seconds: 5 },
             Field::Guest,
-            Field::Muted,
+            Field::Muted { until: 60 },
         ] {
             assert!(!offers_study(field), "{field:?}");
         }
@@ -820,9 +823,12 @@ mod tests {
     fn field_texts_fill_their_numbers() {
         let text = |lang, field| field_text(lang, field, 0, clock);
         assert_eq!(text(Lang::Pt, Field::Write), None);
-        // Muted has only its padlock until M9 Task 10.
-        assert_eq!(text(Lang::Pt, Field::Muted), None);
-        assert_eq!(foot_icon(Field::Muted), Some(Icon::Lock));
+        let muted = Field::Muted { until: 60 };
+        assert_eq!(
+            text(Lang::Pt, muted).as_deref(),
+            Some("Sua conversa está pausada até 01/12 às 9:15.")
+        );
+        assert_eq!(foot_icon(muted), Some(Icon::Mute));
         assert_eq!(
             text(Lang::En, Field::SlowDown { seconds: 5 }).as_deref(),
             Some("Slow down! Wait 5 s to send another.")

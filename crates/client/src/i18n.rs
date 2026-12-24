@@ -473,6 +473,11 @@ const KEYS: &[&str] = &[
     "theme-not-kept",
     // Sanctions (M9 Task 10).
     "toast-reported-not-muted",
+    "chat-new-account-soon",
+    "sanction-end",
+    "sanction-date",
+    "sanction-muted",
+    "sanction-muted-ending",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
