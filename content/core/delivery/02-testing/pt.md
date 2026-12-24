@@ -264,6 +264,75 @@ FAIL
 31 = "A cobrança repassou o \"\": o erro só aparece no assert, longe do mapa vazio."
 ```
 
+```typescript name=bancada.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+type Autorizar = (centavos: number) => string | undefined;
+
+function cobrar(autorizar: Autorizar, centavos: number) {
+  if (centavos <= 0) throw new RangeError("valor <= 0");
+  return autorizar(centavos);
+}
+
+// dublê: responde só o combinado; senão, undefined
+const dublado = (combinado: Map<number, string>): Autorizar =>
+  (centavos) => combinado.get(centavos);
+
+test("autoriza 1990", () => {
+  const duble = dublado(new Map([[1990, "AUT-7"]]));
+  assert.equal(cobrar(duble, 1990), "AUT-7");
+});
+
+test("roteiro esquecido", () => {
+  const recibo = cobrar(dublado(new Map()), 500);
+  assert.equal(recibo, "AUT-1");
+});
+```
+
+```output
+✔ autoriza 1990 (0ms)
+✖ roteiro esquecido (0ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 0
+
+✖ failing tests:
+
+test at bancada.test.ts:20:1
+✖ roteiro esquecido (0ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - 'AUT-1'
+
+      at TestContext.<anonymous> (bancada.test.ts:22:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+      at Test.run (node:internal/test_runner/test:1447:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+      at Test.postRun (node:internal/test_runner/test:1587:19)
+      at Test.run (node:internal/test_runner/test:1512:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'AUT-1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+```notes
+13 = "Chave que falta dá `undefined`. Um `t.mock.fn()` sem implementação também devolve `undefined`."
+22 = "A cobrança repassou o `undefined`: o erro só aparece no assert."
+```
+
 ## incidente-refatoracao.log
 
 {{quiz:c2-incident-1}}
@@ -544,6 +613,101 @@ vermelho: duplicate key value violates unique constraint
 
 {{quiz:c3-incident-3}}
 
+# Integração: banco de verdade, transação de verdade {track=js-ts}
+
+- Fatia testa uma camada: `app.inject()` prova rota e JSON; o repositório, query e migration.
+- SQLite não é PostgreSQL: tipos, locks e erros de constraint só se provam no real.
+- Escrita ainda presa na memória não está no banco; chamo flush antes do assert.
+- O teste de repositório roda a query de verdade numa tabela de verdade, não num dublê.
+
+## ideia.md
+
+```md
+# Ensaio geral no palco de verdade
+- `app.inject()` (Fastify): a rota, no mesmo processo, sem abrir porta.
+- `buildApp(deps)` recebe as dependências, então o teste pode passar dublês.
+- Repositório: um cliente, `BEGIN` antes do teste, `ROLLBACK` no fim.
+- **Testcontainers** sobe o PostgreSQL de produção.
+- Um `client.query` envia na hora; um ORM (mapeador objeto-relacional) como o MikroORM segura as escritas até o `flush()`.
+SQLite é ensaiar na sala.
+```
+
+```notes
+4 = "Pegue um cliente com `pool.connect()` para o teste inteiro: `pool.query` pode rodar em outra conexão, fora do seu `BEGIN`."
+```
+
+```panel
+kind = "table"
+title = "O que o SQLite não prova"
+header = ["Recurso", "No SQLite", "No PostgreSQL"]
+rows = [
+  ["Texto não numérico numa coluna inteira", "aceita (tabela sem `STRICT`)", "recusa"],
+  ["`FOR UPDATE SKIP LOCKED`", "erro de sintaxe", "trava as linhas"],
+]
+```
+
+## escrita-atrasada.ts
+
+```typescript
+import pg from "pg";
+
+class UnidadeDeTrabalho {
+  #pendentes: string[] = [];
+
+  incluir(valor: string) {
+    this.#pendentes.push(valor); // só na memória
+  }
+
+  async flush(client: pg.PoolClient) {
+    for (const valor of this.#pendentes.splice(0)) {
+      const sql = "INSERT INTO chave_pix (valor) VALUES ($1)";
+      await client.query(sql, [valor]);
+    }
+  }
+}
+
+function incluirDuas(unidade: UnidadeDeTrabalho) {
+  unidade.incluir("ana@exemplo.com.br");
+  unidade.incluir("ana@exemplo.com.br");
+}
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+await pool.query("CREATE TABLE chave_pix (valor text UNIQUE)");
+const client = await pool.connect();
+
+await client.query("BEGIN");
+incluirDuas(new UnidadeDeTrabalho());
+await client.query("ROLLBACK"); // como acaba um teste com rollback
+console.log("verde: passou (falso positivo)");
+
+await client.query("BEGIN");
+const unidade = new UnidadeDeTrabalho();
+incluirDuas(unidade);
+try {
+  await unidade.flush(client);
+} catch (error) {
+  console.log("vermelho:", (error as Error).message);
+}
+await client.query("ROLLBACK");
+client.release();
+await pool.end();
+```
+
+```output
+verde: passou (falso positivo)
+vermelho: duplicate key value violates unique constraint "chave_pix_valor_key"
+```
+
+```notes
+7 = "Nada chega ao banco aqui: a escrita espera num array."
+29 = "Rollback com as escritas ainda na fila: a constraint nunca roda."
+36 = "O flush envia o `INSERT`; o rollback ainda limpa."
+```
+
+## incidente-total.log
+
+{{quiz:c3-incident-4}}
+
 # Ponta a ponta sem teste instável
 
 - Ponta a ponta é @SpringBootTest com RANDOM_PORT e REST Assured: HTTP de verdade, um teste por fluxo crítico.
@@ -672,6 +836,48 @@ steps = [
 ## incidente-fretes.log
 
 {{quiz:c4-incident-3}}
+
+# Ponta a ponta sem teste instável {track=js-ts}
+
+- Ponta a ponta é a app escutando numa porta de verdade, chamada com `fetch`: HTTP real, um teste por fluxo crítico.
+- O `app.inject()` chama a app no mesmo processo: o pedido nunca passa pela rede.
+- Para algo assíncrono, espero a condição com prazo, nunca um sleep fixo.
+- Teste instável é bug: quarentena, ticket com dono e caça às causas de sempre.
+
+## ideia.md
+
+```md
+# O cliente oculto
+- `await app.listen({ port: 0 })` sobe a app numa porta livre e resolve com o endereço dela.
+- `fetch`: faça o pedido e confira `status`, o cabeçalho `location` e o corpo.
+- O `app.inject()` não abre porta: entrega o pedido direto à app. `app.close()` para um servidor que está escutando.
+- Poucos, só fluxos críticos. O primo é o smoke test, no ambiente real, depois do deploy.
+- Efeito assíncrono (fila, Kafka) não tem hora certa: tempo fixo às vezes falta, às vezes sobra. Espere a condição, com teto.
+- Teste instável é bug, não azar: rerun ensina o time a ignorar vermelho. Tire-o do pipeline que bloqueia (`{ skip: "ticket 42" }`), dê um dono e ache a causa: estado compartilhado, relógio real, sleep.
+```
+
+```notes
+4 = "Num teste que só usa `app.inject()`, um `fetch` para localhost não acha servidor: ninguém escuta."
+```
+
+```panel
+kind = "flow"
+title = "O fluxo do pedidos.test.ts"
+steps = [
+  "POST /pedidos",
+  "201",
+  "GET /pedidos/{id}",
+  "200",
+]
+```
+
+## armadilha.ts
+
+{{quiz:c4-trap-4}}
+
+## incidente-seed.log
+
+{{quiz:c4-incident-4}}
 
 # O consumidor escreve o contrato
 
@@ -831,6 +1037,45 @@ porTipo=true
 ```notes
 15 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
 17 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
+```
+
+```typescript name=comparadores.ts
+type Campos = Record<string, unknown>;
+
+function quebrou(quer: Campos, veio: Campos, porTipo: boolean) {
+  const fora: string[] = [];
+  for (const [campo, exemplo] of Object.entries(quer)) {
+    const valor = veio[campo];
+    const ok = porTipo
+      ? typeof valor === typeof exemplo
+      : valor === exemplo;
+    if (!ok) fora.push(campo);
+  }
+  return fora;
+}
+
+const quer = { preco: 12.5, dias: 3 };
+const maisCaro = { preco: 19.9, dias: 3, transportadora: "Sul" };
+const renomeado = { preco: 12.5, prazo: 3 };
+for (const porTipo of [false, true]) {
+  console.log(`porTipo=${porTipo}`);
+  console.log("  mais caro:", quebrou(quer, maisCaro, porTipo));
+  console.log("  renomeado:", quebrou(quer, renomeado, porTipo));
+}
+```
+
+```output
+porTipo=false
+  mais caro: [ 'preco' ]
+  renomeado: [ 'dias' ]
+porTipo=true
+  mais caro: []
+  renomeado: [ 'dias' ]
+```
+
+```notes
+5 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhada."
+9 = "Comparação exata transforma uma mudança normal de preço em build vermelho."
 ```
 
 ## incidente-contrato.log

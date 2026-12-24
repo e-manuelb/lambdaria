@@ -28,6 +28,11 @@
   /* A panel's outline; a button's is 1px. */
   --bw: 2px;
   --icon-btn: 20px;
+  /* What a phone keeps of the window's edges, for `safe_insets` in
+     src/app.rs: a script cannot read `env()` by itself. */
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   --icon-title: 24px;
   /* Stepped corners for `clip-path`, two steps each: 8px on the four corners
      of a panel, 6px on the top left and bottom right of a button. Used only

@@ -242,6 +242,57 @@ C equals C'? false
 37 = "Same tree, same message, different parents: different commits. This is what rebase does."
 ```
 
+```typescript name=git-objects.ts
+import { createHash } from "node:crypto";
+
+// name = SHA-1 of "type size\0content"
+function nameOf(kind: string, body: Buffer): Buffer {
+  const header = Buffer.from(`${kind} ${body.length}\0`);
+  return createHash("sha1").update(header).update(body).digest();
+}
+
+function commit(tree: string, parent: string | null, msg: string) {
+  const who = "Ana Souza <ana@example.com> 1700000000 -0300";
+  const up = parent ? `parent ${parent}\n` : "";
+  const text = `tree ${tree}\n${up}`
+    + `author ${who}\ncommitter ${who}\n`
+    + `\n${msg}\n`;
+  return nameOf("commit", Buffer.from(text)).toString("hex");
+}
+
+const blob = nameOf("blob", Buffer.from("Charge via Pix\n"));
+// in the tree: the blob's 20 raw bytes, not hex text
+const entry = Buffer.concat([Buffer.from("100644 README.md\0"), blob]);
+const tree = nameOf("tree", entry).toString("hex");
+const root = commit(tree, null, "First commit");
+console.log("blob  ", blob.toString("hex"));
+console.log("tree  ", tree);
+console.log("commit", root);
+
+const other = commit(tree, null, "First!");
+const c = commit(tree, root, "C");
+const c2 = commit(tree, other, "C");
+console.log("C ", c);
+console.log("C'", c2);
+console.log("C equals C'?", c === c2);
+```
+
+```output
+blob   a107215fcda4d3a4bd693f365a1f0c661db1a0da
+tree   476eeeb2bf1020953c053110c94b57634cd19d2d
+commit 365395d6ba84a24e0208a13287954c7f4661533a
+C  a56abad63236e7a97acc95ebcab4a27d7652493a
+C' 7a624c3866b2770e764a91e4a37c7c2f8341ef18
+C equals C'? false
+```
+
+```notes
+3 = "This is what `git hash-object` computes: the type, the size, a zero byte and the content."
+11 = "Here the cascade is born: the parent's hash is text inside the commit. New parent, new hash."
+19 = "In the tree the hash goes in as binary, 20 bytes, not hexadecimal."
+29 = "Same tree, same message, different parents: different commits. This is what rebase does."
+```
+
 ```panel
 kind = "list"
 title = "Check in the terminal"
@@ -556,6 +607,42 @@ timeout=CONFLICT
 
 ```notes
 18 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
+```
+
+```typescript name=three-way.ts
+type Config = Record<string, string>;
+
+const base: Config = {
+  port: "8080", pool: "10", log: "INFO", retry: "3", timeout: "3s",
+};
+const ours: Config = { ...base, pool: "20", retry: "5", timeout: "5s" };
+const theirs: Config = { ...base, log: "DEBUG", retry: "5", timeout: "8s" };
+
+function merge(old: string, mine: string, other: string): string {
+  if (mine === other) {
+    const same = mine === old ? "nobody touched it" : "both, same";
+    return `${mine} (${same})`;
+  }
+  if (mine === old) return `${other} (only them)`;
+  if (other === old) return `${mine} (only us)`;
+  return "CONFLICT";
+}
+
+for (const [key, old] of Object.entries(base)) {
+  console.log(`${key}=${merge(old, ours[key]!, theirs[key]!)}`);
+}
+```
+
+```output
+port=8080 (nobody touched it)
+pool=20 (only us)
+log=DEBUG (only them)
+retry=5 (both, same)
+timeout=CONFLICT
+```
+
+```notes
+14 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
 ```
 
 ```panel
