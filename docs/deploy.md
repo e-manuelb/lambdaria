@@ -760,7 +760,8 @@ echo 'D done'
 - `STOP: block A already finished`, but in an earlier restore that was
   abandoned: its list is old, do not paste B. Run
   `cd /opt/lambdaria && mv -n restore.ready "restore-ready-$(date -u +%FT%H%M%S)"`,
-  then paste A again, and rename the files that its STOPs name.
+  then paste A again, and rename the files that its STOPs name, until it says
+  `A done` (the list can come up twice).
 - To give up before B: the block "Give up" below. It refuses once the volume
   block has replaced the volume (`restore.new-volume`): finish the restore.
 - The game was opened on the empty database of a new volume, between A and B:
