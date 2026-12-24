@@ -1,0 +1,140 @@
+//! The keyboard and an open window: Tab goes round in it, and no key reaches
+//! the page behind.
+
+use leptos::ev;
+use leptos::html::Div;
+use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{Element, HtmlElement, Node};
+
+/// Whether `el` has the focus and the browser shows it, as it does for
+/// someone on the keyboard.
+pub fn shows_focus(el: &Element) -> bool {
+    el.matches(":focus-visible").unwrap_or(false)
+}
+
+/// While `dialog` is on the page, brings the keyboard back into it. The focus
+/// can leave an open window, with a click on a notice above its veil or when
+/// the focused button goes away. Then the next Tab returns to a stop of the
+/// window, and Enter and Space return to the window instead of pressing what
+/// is behind it. Call it in the component of the window: it ends with it.
+pub(super) fn hold_focus(dialog: NodeRef<Div>) {
+    let on_key = window_event_listener(ev::keydown, move |e| {
+        // `try_`: the dialog may be going away.
+        let Some(dialog) = dialog.try_get_untracked().flatten() else {
+            return;
+        };
+        let from = e.target().and_then(|t| t.dyn_into::<Node>().ok());
+        if dialog.contains(from.as_ref()) || !moves_or_presses(&e.key()) {
+            return;
+        }
+        if e.key() != "Tab" || !wrap_focus(&dialog, e.shift_key()) {
+            let _ = dialog.focus();
+        }
+        e.prevent_default();
+    });
+    on_cleanup(move || on_key.remove());
+}
+
+/// Whether `key` moves the focus or presses the focused button. The other
+/// keys belong to the game, which has its own rule (`keys_taken` in app.rs).
+fn moves_or_presses(key: &str) -> bool {
+    matches!(key, "Tab" | "Enter" | " ")
+}
+
+/// Tab at an end of the window, or outside it: moves the focus to the stop
+/// where it goes on and says so. Anywhere else the browser moves it, in the
+/// order of the page.
+pub(super) fn wrap_focus(window: &HtmlElement, back: bool) -> bool {
+    let Ok(found) = window.query_selector_all("button, [tabindex='0']") else {
+        return false;
+    };
+    // What Tab stops at: not the closed tabs (`tabindex="-1"`), nor what is
+    // hidden, such as the closed list of islands on a phone.
+    let stops: Vec<HtmlElement> = (0..found.length())
+        .filter_map(|n| found.item(n)?.dyn_into().ok())
+        .filter(|stop: &HtmlElement| stop.tab_index() >= 0 && stop.offset_parent().is_some())
+        .collect();
+    let focused = document().active_element();
+    let is_focused = |place: &HtmlElement| focused.as_ref() == Some(place.as_ref());
+    let at = if is_focused(window) {
+        Place::Window
+    } else {
+        match stops.iter().position(is_focused) {
+            Some(n) => Place::Stop(n),
+            // In the window, on something Tab does not stop at.
+            None if window.contains(focused.as_deref()) => return false,
+            None => Place::Outside,
+        }
+    };
+    let Some(stop) = wrap_tab(at, stops.len(), back).and_then(|n| stops.get(n)) else {
+        return false;
+    };
+    stop.focus().is_ok()
+}
+
+/// Where the focus is as Tab is pressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    /// The window itself, which has the focus as it opens: before the first
+    /// stop.
+    Window,
+    Stop(usize),
+    /// On the page around the window.
+    Outside,
+}
+
+/// The stop Tab must go to by hand, of `count`, or `None` while the
+/// browser's own next one is still in the window. `back` is Shift+Tab.
+fn wrap_tab(at: Place, count: usize, back: bool) -> Option<usize> {
+    // Book ch. 9 (`?` on an `Option`): with no stops, `count - 1` would
+    // overflow; `checked_sub` gives `None`, which `?` returns at once.
+    let last = count.checked_sub(1)?;
+    match (at, back) {
+        (Place::Window | Place::Outside | Place::Stop(0), true) => Some(last),
+        (Place::Outside, false) => Some(0),
+        (Place::Stop(n), false) if n == last => Some(0),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_goes_round_inside_the_window() {
+        let forward = |at| wrap_tab(at, 3, false);
+        assert_eq!(forward(Place::Stop(2)), Some(0));
+        assert_eq!(forward(Place::Window), None);
+        assert_eq!(forward(Place::Stop(0)), None);
+        assert_eq!(forward(Place::Stop(1)), None);
+        let back = |at| wrap_tab(at, 3, true);
+        assert_eq!(back(Place::Window), Some(2));
+        assert_eq!(back(Place::Stop(0)), Some(2));
+        assert_eq!(back(Place::Stop(1)), None);
+        assert_eq!(back(Place::Stop(2)), None);
+        // The loading message has only the button that closes the window.
+        assert_eq!(wrap_tab(Place::Stop(0), 1, false), Some(0));
+        assert_eq!(wrap_tab(Place::Stop(0), 1, true), Some(0));
+        assert_eq!(wrap_tab(Place::Window, 0, true), None);
+    }
+
+    #[test]
+    fn tab_from_outside_comes_into_the_window() {
+        assert_eq!(wrap_tab(Place::Outside, 3, false), Some(0));
+        assert_eq!(wrap_tab(Place::Outside, 3, true), Some(2));
+        // Nothing to stop at: `hold_focus` focuses the window itself.
+        assert_eq!(wrap_tab(Place::Outside, 0, false), None);
+    }
+
+    #[test]
+    fn an_open_window_keeps_tab_enter_and_space() {
+        for key in ["Tab", "Enter", " "] {
+            assert!(moves_or_presses(key), "{key:?}");
+        }
+        for key in ["Escape", "ArrowUp", "w", "l", "1"] {
+            assert!(!moves_or_presses(key), "{key:?}");
+        }
+    }
+}

@@ -106,6 +106,59 @@ virada do minuto: fixa=20 balde=10 de 20
 19 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
+```python name=limitadores.py
+LIMITE = 10  # por minuto
+
+
+# janela fixa: o contador zera na virada
+class JanelaFixa:
+    def __init__(self) -> None:
+        self.janela = -1
+        self.cont = 0
+
+    def permitir(self, t: int) -> bool:
+        if t // 60_000 != self.janela:
+            self.janela = t // 60_000
+            self.cont = 0
+        if self.cont >= LIMITE:
+            return False
+        self.cont += 1
+        return True
+
+
+# balde de 10 fichas, +1 ficha a cada 6 s
+class Balde:
+    def __init__(self) -> None:
+        self.fichas = float(LIMITE)
+        self.ult = 0
+
+    def permitir(self, t: int) -> bool:
+        self.fichas = min(
+            LIMITE, self.fichas + (t - self.ult) / 6_000)
+        self.ult = t
+        if self.fichas < 1:
+            return False
+        self.fichas -= 1
+        return True
+
+
+# 10 pedidos em t=59s e 10 em t=61s
+chegadas = [59_000] * 10 + [61_000] * 10
+janela, pote = JanelaFixa(), Balde()
+fixa = sum(janela.permitir(t) for t in chegadas)
+balde = sum(pote.permitir(t) for t in chegadas)
+print(f"virada do minuto: fixa={fixa} balde={balde} de 20")
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+28 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+29 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
 ```kotlin name=limitadores.kt
 const val LIMITE = 10 // por minuto
 
@@ -244,6 +297,49 @@ placar único: 100 aceitas
 28 = "Aqui o compartilhado é um objeto na mesma JVM (Java Virtual Machine, Máquina Virtual Java). Entre pods, esse papel é do Redis."
 ```
 
+```python name=pods_contando.py
+from time import monotonic
+
+
+# limitador em memória: vive dentro de um processo
+class Limitador:
+    def __init__(self, limite: int, periodo: float) -> None:
+        self.limite, self.periodo = limite, periodo
+        self.inicio, self.usados = monotonic(), 0
+
+    def aceita(self) -> bool:
+        agora = monotonic()
+        if agora - self.inicio >= self.periodo:
+            self.inicio, self.usados = agora, 0
+        if self.usados >= self.limite:
+            return False
+        self.usados += 1
+        return True
+
+
+# 12 pods, cada um com o seu limitador
+pods = [Limitador(100, 60) for _ in range(12)]
+por_pod = sum(
+    pods[i % 12].aceita()  # rodízio
+    for i in range(1_500))
+print(f"um por pod: {por_pod} aceitas")
+
+# um placar só, que toda chamada consulta
+unico = Limitador(100, 60)
+placar = sum(unico.aceita() for _ in range(1_500))
+print(f"placar único: {placar} aceitas")
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+21 = "Cada pod só conhece as suas chamadas: 12 contadores independentes."
+28 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
+```
+
 ```kotlin name=pods_contando.kt
 import io.ktor.server.plugins.ratelimit.RateLimiter
 import kotlin.time.Duration.Companion.minutes
@@ -312,6 +408,19 @@ O limite mora no gateway ou num filtro do serviço. No cliente não adianta: ele
 ```notes
 3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
 4 = "No X-Forwarded-For, `maxTrustedIndex(1)` confia só no nosso salto. `trustAll` pega o primeiro IP, que o cliente forja."
+```
+
+```python name=ideia.md
+# A borda em FastAPI
+O limite mora no gateway ou num middleware do serviço. No cliente não adianta: ele é quem abusa.
+- Passou da cota: **429** com `Retry-After`, mais `X-RateLimit-Limit`, `Remaining` e `Reset`.
+- A chave é o **principal autenticado**. Sem login, o IP real.
+- O plano do cliente define C e r.
+```
+
+```notes
+3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
+4 = "`--forwarded-allow-ips` do uvicorn lista os proxies confiáveis: lê o X-Forwarded-For da direita até o primeiro IP fora da lista. Com `*`, pega o primeiro, forjável."
 ```
 
 ```panel

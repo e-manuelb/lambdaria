@@ -25,7 +25,9 @@ use serde::Deserialize;
 use crate::check::{self, Report};
 use crate::error::{ContentError, ErrorKind, Unreadable, WorkshopProblem};
 use crate::incident;
-use crate::lesson::{ContentTree, folder_name, kebab_id, only_subdirs, read_file, read_toml};
+use crate::lesson::{
+    ContentTree, folder_name, is_present, kebab_id, only_subdirs, read_file, read_toml,
+};
 use crate::project;
 
 /// The folder of a track that holds its exercises. It is not an island.
@@ -139,7 +141,7 @@ fn track_of(runtime: Runtime) -> Track {
 
 fn load_file(dir: &Path, name: &'static str, errors: &mut Vec<ContentError>) -> Option<String> {
     let path = dir.join(name);
-    if !path.exists() {
+    if !is_present(&path) {
         errors.push(ContentError::new(dir, None, ErrorKind::MissingFile(name)));
         return None;
     }

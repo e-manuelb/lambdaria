@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::check::Report;
 use crate::error::{ContentError, ErrorKind};
-use crate::lesson::{ContentTree, folder_name, kebab_id, only_subdirs, read_file, read_toml};
+use crate::lesson::{
+    ContentTree, folder_name, is_present, kebab_id, only_subdirs, read_file, read_toml,
+};
 
 /// The folder of `content/` that belongs to every track's project.
 pub(crate) const PROJECT_DIR: &str = "project";
@@ -151,7 +153,7 @@ fn load_text(
     errors: &mut Vec<ContentError>,
 ) -> Option<IncidentText> {
     let path = dir.join(name);
-    if !path.exists() {
+    if !is_present(&path) {
         errors.push(ContentError::new(dir, None, ErrorKind::MissingFile(name)));
         return None;
     }
