@@ -383,16 +383,20 @@ mod tests {
         for n in 1..=50 {
             list.record(judged(QuestionPlace::Chapter, &format!("c1-q{n}"), "old"));
         }
-        list.record(judged(QuestionPlace::Chapter, "c1-q1", "new"));
+        list.record(judged(QuestionPlace::Chapter, "c1-q2", "new"));
         assert_eq!(list.0.len(), 50);
-        let q1 = QuestionId::new("c1-q1").unwrap();
-        let entry = list.find(QuestionPlace::Chapter, "round-trip-time", &q1);
+        let q2 = QuestionId::new("c1-q2").unwrap();
+        let entry = list.find(QuestionPlace::Chapter, "round-trip-time", &q2);
         assert_eq!(entry.unwrap().quiz_digest, "new");
-
-        // So `c1-q2` is now the oldest.
-        list.record(judged(QuestionPlace::Chapter, "c1-q51", "new"));
+        // It took its own place, not that of the oldest.
         assert!(has(&list, QuestionPlace::Chapter, "c1-q1"));
-        assert!(!has(&list, QuestionPlace::Chapter, "c1-q2"));
+
+        // After `c1-q1`, the oldest is `c1-q3`.
+        for question in ["c1-q51", "c1-q52"] {
+            list.record(judged(QuestionPlace::Chapter, question, "new"));
+        }
+        assert!(has(&list, QuestionPlace::Chapter, "c1-q2"));
+        assert!(!has(&list, QuestionPlace::Chapter, "c1-q3"));
     }
 
     #[test]
