@@ -1,0 +1,107 @@
+id = "cpp-exceptions-and-safety"
+order = 3
+techniques = ["cpp-catch-by-const-reference", "cpp-destructors-never-throw", "cpp-build-then-swap"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#2c2c54"
+shirt = "#7a4b8b"
+pants = "#2d3436"
+hat = "#3f8a6b"
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-classes-and-raii"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desenrolar.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-classes-and-raii"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estoque.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_bilhete.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_pagamentos.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-classes-and-raii"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "promessa.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-classes-and-raii"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lista_nomes.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_troca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-classes-and-raii"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sem_lancar.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -fno-exceptions -o app sem_lancar.cpp"
