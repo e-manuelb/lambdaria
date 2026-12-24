@@ -105,6 +105,50 @@ catalogo: atendido
 15 = "O release vai no finally, ou uma exceção vaza a vaga para sempre."
 ```
 
+```python name=bulkhead.py
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+vagas = threading.BoundedSemaphore(2)
+os_dois_dentro = threading.Barrier(3)
+antifraude_responde = threading.Event()
+
+
+def antifraude(pedido: int) -> str:
+    if not vagas.acquire(blocking=False):
+        return f"{pedido}: recusado, fallback"
+    try:
+        os_dois_dentro.wait()
+        antifraude_responde.wait()  # antifraude lento
+        return f"{pedido}: ok"
+    finally:
+        vagas.release()
+
+
+with ThreadPoolExecutor() as operarios:
+    presas = [operarios.submit(antifraude, n) for n in (1, 2)]
+    os_dois_dentro.wait()  # 1 e 2 ocupam as vagas
+    print(antifraude(3))
+    print(antifraude(4))
+    print("catálogo: atendido")
+    antifraude_responde.set()
+    for chamada in presas:
+        print(chamada.result())
+```
+
+```output
+3: recusado, fallback
+4: recusado, fallback
+catálogo: atendido
+1: ok
+2: ok
+```
+
+```notes
+10 = "blocking=False não espera: sem vaga livre, devolve False na hora e a chamada já é recusada."
+17 = "O release vai no finally, ou uma exceção vaza a vaga para sempre."
+```
+
 ```panel
 kind = "list"
 title = "O mesmo no Resilience4j (application.yml)"
@@ -243,6 +287,76 @@ t=16s ok                   FECHADO
 27 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
 ```
 
+```python name=disjuntor.py
+from collections import deque
+from enum import StrEnum
+
+
+class Estado(StrEnum):
+    FECHADO = "FECHADO"
+    ABERTO = "ABERTO"
+    MEIO_ABERTO = "MEIO_ABERTO"
+
+
+class Disjuntor:
+    JANELA, TESTES = 4, 2
+    TAXA = 0.5
+    ESPERA = 5  # segundos aberto
+
+    def __init__(self) -> None:
+        self.estado = Estado.FECHADO
+        self.janela: deque[bool] = deque()
+        self.abriu_em = 0
+
+    def chamar(self, t: int, turbina_ok: bool) -> str:
+        if self.estado is Estado.ABERTO:
+            if t - self.abriu_em < self.ESPERA:
+                return "fallback, nem chamou"
+            self.estado = Estado.MEIO_ABERTO  # testes
+        self.janela.append(turbina_ok)
+        testando = self.estado is Estado.MEIO_ABERTO
+        tamanho = self.TESTES if testando else self.JANELA
+        if len(self.janela) == tamanho:
+            if self.janela.count(False) >= self.TAXA * tamanho:
+                self.estado, self.abriu_em = Estado.ABERTO, t
+            else:
+                self.estado = Estado.FECHADO
+            self.janela.clear()
+        return "ok" if turbina_ok else "falhou (timeout)"
+
+
+disjuntor = Disjuntor()
+# ok nos 2 primeiros segundos, cai, volta no 11
+for t in range(17):
+    resultado = disjuntor.chamar(t, t < 2 or t >= 11)
+    print(f"t={t:2}s {resultado:<20} {disjuntor.estado}")
+```
+
+```output
+t= 0s ok                   FECHADO
+t= 1s ok                   FECHADO
+t= 2s falhou (timeout)     FECHADO
+t= 3s falhou (timeout)     ABERTO
+t= 4s fallback, nem chamou ABERTO
+t= 5s fallback, nem chamou ABERTO
+t= 6s fallback, nem chamou ABERTO
+t= 7s fallback, nem chamou ABERTO
+t= 8s falhou (timeout)     MEIO_ABERTO
+t= 9s falhou (timeout)     ABERTO
+t=10s fallback, nem chamou ABERTO
+t=11s fallback, nem chamou ABERTO
+t=12s fallback, nem chamou ABERTO
+t=13s fallback, nem chamou ABERTO
+t=14s ok                   MEIO_ABERTO
+t=15s ok                   FECHADO
+t=16s ok                   FECHADO
+```
+
+```notes
+24 = "Com o circuito aberto, a resposta sai sem tocar na turbina. No Java, o Resilience4j levanta CallNotPermittedException aqui."
+30 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
+```
+
 ## incidente-breaker.log
 
 {{quiz:c2-incident-1}}
@@ -377,6 +491,62 @@ tarefa 2 rodou em pool-1-thread-1
 24 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
 ```
 
+```python name=senhas.py
+import queue
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+fila: queue.Queue[int] = queue.Queue(maxsize=3)
+for pedido in range(1, 6):
+    try:
+        fila.put_nowait(pedido)
+        print(f"pedido {pedido}: aceito")
+    except queue.Full:
+        print(f"pedido {pedido}: recusado, 503")
+
+solta = threading.Event()
+lugares = threading.BoundedSemaphore(2)  # 1 rodando + 1 esperando
+
+
+def tarefa(n: int, espera: bool = False) -> None:
+    if espera:
+        solta.wait()
+    nome = threading.current_thread().name
+    print(f"tarefa {n} rodou em {nome}")
+
+
+with ThreadPoolExecutor(1, thread_name_prefix="pool") as pool:
+
+    def enviar(n: int, espera: bool = False) -> None:
+        if not lugares.acquire(blocking=False):
+            tarefa(n, espera)  # sem lugar: quem enviou executa
+            return
+        futuro = pool.submit(tarefa, n, espera)
+        futuro.add_done_callback(lambda _: lugares.release())
+
+    enviar(1, espera=True)
+    enviar(2)
+    enviar(3)
+    solta.set()
+```
+
+```output
+pedido 1: aceito
+pedido 2: aceito
+pedido 3: aceito
+pedido 4: recusado, 503
+pedido 5: recusado, 503
+tarefa 3 rodou em MainThread
+tarefa 1 rodou em pool_0
+tarefa 2 rodou em pool_0
+```
+
+```notes
+8 = "put_nowait() não espera: com a fila cheia, levanta queue.Full na hora (a asyncio.Queue levanta asyncio.QueueFull). É o descarte."
+14 = "O construtor do ThreadPoolExecutor não aceita limite de fila nem política de rejeição: aqui o semáforo é o limite."
+28 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
+```
+
 ## incidente-fila.log
 
 {{quiz:c4-incident-1}}
@@ -453,6 +623,41 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```notes
 9 = "Um soluço: no segundo 3 nada é atendido."
 16 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
+```
+
+```python name=metaestavel.py
+from collections import deque
+
+
+def rodar(max_tentativas: int) -> None:
+    # (segundo do envio, tentativa) de cada pedido na fila
+    fila: deque[tuple[int, int]] = deque()
+    uteis = []
+    for segundo in range(1, 13):
+        fila.extend((segundo, 0) for _ in range(80))
+        capacidade = 0 if segundo == 3 else 100  # soluço
+        atendidos = [fila.popleft()
+                     for _ in range(min(capacidade, len(fila)))]
+        uteis.append(sum(envio == segundo for envio, _ in atendidos))
+        fila.extend(
+            (segundo, tentativa + 1)  # desistiu e tenta de novo
+            for envio, tentativa in atendidos
+            if envio < segundo and tentativa < max_tentativas)
+    print(f"repetições {max_tentativas}:", *uteis)
+
+
+rodar(5)
+rodar(0)
+```
+
+```output
+repetições 5: 80 80 0 20 0 0 0 0 0 0 0 0
+repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+10 = "Um soluço: no segundo 3 nada é atendido."
+13 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
 ```
 
 # Mais fundo: o que o entrevistador cava

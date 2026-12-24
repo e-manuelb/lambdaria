@@ -105,6 +105,50 @@ catalog: served
 15 = "The release goes in the finally, or an exception leaks the slot forever."
 ```
 
+```python name=bulkhead.py
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+slots = threading.BoundedSemaphore(2)
+both_inside = threading.Barrier(3)
+anti_fraud_answers = threading.Event()
+
+
+def anti_fraud(order: int) -> str:
+    if not slots.acquire(blocking=False):
+        return f"{order}: refused, fallback"
+    try:
+        both_inside.wait()
+        anti_fraud_answers.wait()  # slow anti-fraud
+        return f"{order}: ok"
+    finally:
+        slots.release()
+
+
+with ThreadPoolExecutor() as workers:
+    held = [workers.submit(anti_fraud, n) for n in (1, 2)]
+    both_inside.wait()  # 1 and 2 hold the slots
+    print(anti_fraud(3))
+    print(anti_fraud(4))
+    print("catalog: served")
+    anti_fraud_answers.set()
+    for call in held:
+        print(call.result())
+```
+
+```output
+3: refused, fallback
+4: refused, fallback
+catalog: served
+1: ok
+2: ok
+```
+
+```notes
+10 = "blocking=False doesn't wait: with no free slot it returns False right away, and the call is already refused."
+17 = "The release goes in the finally, or an exception leaks the slot forever."
+```
+
 ```panel
 kind = "list"
 title = "The same in Resilience4j (application.yml)"
@@ -243,6 +287,76 @@ t=16s ok                   CLOSED
 27 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
 ```
 
+```python name=circuit_breaker.py
+from collections import deque
+from enum import StrEnum
+
+
+class State(StrEnum):
+    CLOSED = "CLOSED"
+    OPEN = "OPEN"
+    HALF_OPEN = "HALF_OPEN"
+
+
+class Breaker:
+    WINDOW, TESTS = 4, 2
+    RATE = 0.5
+    WAIT = 5  # seconds open
+
+    def __init__(self) -> None:
+        self.state = State.CLOSED
+        self.window: deque[bool] = deque()
+        self.opened_at = 0
+
+    def call(self, t: int, turbine_ok: bool) -> str:
+        if self.state is State.OPEN:
+            if t - self.opened_at < self.WAIT:
+                return "fallback, not called"
+            self.state = State.HALF_OPEN  # tests
+        self.window.append(turbine_ok)
+        testing = self.state is State.HALF_OPEN
+        size = self.TESTS if testing else self.WINDOW
+        if len(self.window) == size:
+            if self.window.count(False) >= self.RATE * size:
+                self.state, self.opened_at = State.OPEN, t
+            else:
+                self.state = State.CLOSED
+            self.window.clear()
+        return "ok" if turbine_ok else "failed (timeout)"
+
+
+breaker = Breaker()
+# ok for the first 2 seconds, drops, back at 11
+for t in range(17):
+    result = breaker.call(t, t < 2 or t >= 11)
+    print(f"t={t:2}s {result:<20} {breaker.state}")
+```
+
+```output
+t= 0s ok                   CLOSED
+t= 1s ok                   CLOSED
+t= 2s failed (timeout)     CLOSED
+t= 3s failed (timeout)     OPEN
+t= 4s fallback, not called OPEN
+t= 5s fallback, not called OPEN
+t= 6s fallback, not called OPEN
+t= 7s fallback, not called OPEN
+t= 8s failed (timeout)     HALF_OPEN
+t= 9s failed (timeout)     OPEN
+t=10s fallback, not called OPEN
+t=11s fallback, not called OPEN
+t=12s fallback, not called OPEN
+t=13s fallback, not called OPEN
+t=14s ok                   HALF_OPEN
+t=15s ok                   CLOSED
+t=16s ok                   CLOSED
+```
+
+```notes
+24 = "With the circuit open, the answer comes out without touching the turbine. In Java, Resilience4j raises CallNotPermittedException here."
+30 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
+```
+
 ## incidente-breaker.log
 
 {{quiz:c2-incident-1}}
@@ -377,6 +491,62 @@ task 2 ran on pool-1-thread-1
 24 = "The sender runs the task: backpressure without losing a task."
 ```
 
+```python name=tickets.py
+import queue
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+backlog: queue.Queue[int] = queue.Queue(maxsize=3)
+for request in range(1, 6):
+    try:
+        backlog.put_nowait(request)
+        print(f"request {request}: accepted")
+    except queue.Full:
+        print(f"request {request}: refused, 503")
+
+release = threading.Event()
+places = threading.BoundedSemaphore(2)  # 1 running + 1 waiting
+
+
+def task(n: int, waits: bool = False) -> None:
+    if waits:
+        release.wait()
+    name = threading.current_thread().name
+    print(f"task {n} ran on {name}")
+
+
+with ThreadPoolExecutor(1, thread_name_prefix="pool") as pool:
+
+    def submit(n: int, waits: bool = False) -> None:
+        if not places.acquire(blocking=False):
+            task(n, waits)  # no place left: the caller runs it
+            return
+        future = pool.submit(task, n, waits)
+        future.add_done_callback(lambda _: places.release())
+
+    submit(1, waits=True)
+    submit(2)
+    submit(3)
+    release.set()
+```
+
+```output
+request 1: accepted
+request 2: accepted
+request 3: accepted
+request 4: refused, 503
+request 5: refused, 503
+task 3 ran on MainThread
+task 1 ran on pool_0
+task 2 ran on pool_0
+```
+
+```notes
+8 = "put_nowait() doesn't wait: with the queue full it raises queue.Full right away (asyncio.Queue raises asyncio.QueueFull). That's the shedding."
+14 = "The ThreadPoolExecutor constructor takes no queue limit and no rejection policy: here the semaphore is the bound."
+28 = "The sender runs the task: backpressure without losing a task."
+```
+
 ## incidente-fila.log
 
 {{quiz:c4-incident-1}}
@@ -453,6 +623,41 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```notes
 9 = "A blip: during second 3 nothing is served."
 16 = "An answer for a request older than this second is wasted: the caller left."
+```
+
+```python name=metastable.py
+from collections import deque
+
+
+def run(max_retries: int) -> None:
+    # (second it was sent, attempt) for each request waiting
+    waiting: deque[tuple[int, int]] = deque()
+    useful = []
+    for second in range(1, 13):
+        waiting.extend((second, 0) for _ in range(80))
+        capacity = 0 if second == 3 else 100  # a blip
+        served = [waiting.popleft()
+                  for _ in range(min(capacity, len(waiting)))]
+        useful.append(sum(sent == second for sent, _ in served))
+        waiting.extend(
+            (second, attempt + 1)  # gave up and tries again
+            for sent, attempt in served
+            if sent < second and attempt < max_retries)
+    print(f"retries {max_retries}:", *useful)
+
+
+run(5)
+run(0)
+```
+
+```output
+retries 5: 80 80 0 20 0 0 0 0 0 0 0 0
+retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+10 = "A blip: during second 3 nothing is served."
+13 = "An answer for a request older than this second is wasted: the caller left."
 ```
 
 # Going deeper: what the interviewer digs into
