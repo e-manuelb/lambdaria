@@ -136,7 +136,7 @@ after the pause: other
 - `runBlocking` has one thread, so a second coroutine cannot start until the first lets go.
 - When a call must block, move it: `withContext(Dispatchers.IO) { ... }`. The caller's thread stays free.
 - The examples print only the order of lines.
-- Compare Lambdaria's Rust: `tokio::task::spawn_blocking` does the same job, and `hold_the_clock` in `crates/server/tests/it/ws.rs` uses it for a blocking wait.
+- Compare Lambdaria's Rust: `tokio::task::spawn_blocking` does the same job, and `hold_the_clock` in `crates/server/tests/support/chat.rs` uses it for a blocking wait.
 - See the Kotlin docs, "Coroutine context and dispatchers".
 ```
 

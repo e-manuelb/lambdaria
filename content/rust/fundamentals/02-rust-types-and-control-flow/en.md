@@ -36,7 +36,7 @@ desc = "`if`, a block and `loop` all give a value. Bind the result with `let` in
 - `usize` is the size of an address. Lengths, indexes and counts use it.
 - `x as u8` converts without asking. A cast to a smaller integer keeps only the low bits.
 - A float cast to an integer drops the decimals, and a `char` cast to a number gives its code.
-- See it in Lambdaria: `gap` and `twice_to_diagonal` in `crates/shared/src/path.rs` convert tile coordinates before doing math on them. See Rust Book ch. 3.
+- See it in Lambdaria: `octile` in `crates/shared/src/path.rs` converts tile coordinate differences to `usize` before doing math on them. See Rust Book ch. 3.
 ```
 
 ```notes

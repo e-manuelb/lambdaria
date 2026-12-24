@@ -257,7 +257,7 @@ error: could not compile `dois_escritores` (bin "dois_escritores") due to 1 prev
 - A guarda funciona como um `&mut T`, e a trava é liberada quando ela sai do escopo. Segure-a pouco, e faça o trabalho lento, como dormir, antes de tomá-la ou depois de soltá-la.
 - `lock()` é um `Err` quando outra thread entrou em pânico com a guarda na mão: a trava está envenenada, um aviso de que os dados podem estar pela metade.
 - `into_inner()` nesse erro ainda entrega a guarda. Use-o só se você puder conferir os dados.
-- Veja no Lambdaria: `run_with_timeout`, em `crates/content/src/run/mod.rs`, consulta um processo filho com `thread::sleep`, e um comentário ali diz por que ele evita um `Arc<Mutex<Child>>`.
+- Veja no Lambdaria: `wait_contained`, em `crates/content/src/run/mod.rs`, consulta um processo filho com `thread::sleep`, e um comentário ali diz por que ele evita um `Arc<Mutex<Child>>`.
 - Veja o Rust Book, cap. 16.3.
 ```
 
