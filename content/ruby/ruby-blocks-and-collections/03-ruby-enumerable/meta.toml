@@ -54,7 +54,7 @@ role = "example"
 lang = "ruby"
 
 [[chapters.files]]
-name = "incidente-segunda.log"
+name = "incidente-vendas.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"

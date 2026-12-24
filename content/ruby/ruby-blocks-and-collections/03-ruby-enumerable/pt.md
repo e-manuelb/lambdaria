@@ -132,19 +132,19 @@ p(cargas.max_by { 10 - it })
 ## separando.rb
 
 ```ruby
-pesca = %w[atum agulha atum sela agulha atum]
-p pesca.tally
-p pesca.group_by(&:length)
-longos, curtos = pesca.partition { it.length > 4 }
+carga = %w[atum sal atum mel sal atum]
+p carga.tally
+p carga.group_by(&:length)
+longos, curtos = carga.partition { it.length > 3 }
 p longos
 p curtos
 ```
 
 ```output
-{"atum" => 3, "agulha" => 2, "sela" => 1}
-{4 => ["atum", "atum", "sela", "atum"], 6 => ["agulha", "agulha"]}
-["agulha", "agulha"]
-["atum", "atum", "sela", "atum"]
+{"atum" => 3, "sal" => 2, "mel" => 1}
+{4 => ["atum", "atum", "atum"], 3 => ["sal", "mel", "sal"]}
+["atum", "atum", "atum"]
+["sal", "mel", "sal"]
 ```
 
 ```notes
@@ -152,7 +152,7 @@ p curtos
 4 = "Duas listas numa passada."
 ```
 
-## incidente-segunda.log
+## incidente-vendas.log
 
 {{quiz:c2-incident-1}}
 
@@ -181,7 +181,7 @@ nomes = %w[caio bo ana]
 ordem = nomes.each_with_object({}) { |nome, achado| achado[nome] = achado.size + 1 }
 p ordem
 p nomes.sort_by(&:size)
-p(%w[remo lona vela corda].uniq(&:size))
+p(%w[remo lona corda].uniq(&:size))
 ```
 
 ```output

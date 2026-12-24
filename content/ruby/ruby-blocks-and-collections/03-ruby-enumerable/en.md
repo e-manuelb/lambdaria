@@ -152,7 +152,7 @@ p short
 4 = "Two lists from one walk."
 ```
 
-## incident-monday.log
+## incident-sales.log
 
 {{quiz:c2-incident-1}}
 

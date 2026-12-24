@@ -91,7 +91,7 @@ caixote: piche
 5 = "Devolve o que o `each` devolveria."
 ```
 
-## incidente-vagas.log
+## incidente-chamada.log
 
 {{quiz:c1-incident-1}}
 

@@ -70,7 +70,7 @@ StopIteration
 8 = "Nothing left."
 ```
 
-## tags.rb
+## crates.rb
 
 ```ruby
 crate = %w[salt tar].each
@@ -91,7 +91,7 @@ crate: tar
 5 = "It returns what `each` would have."
 ```
 
-## incident-berths.log
+## incident-calls.log
 
 {{quiz:c1-incident-1}}
 
