@@ -365,6 +365,7 @@ static bool TentarAchar(string chave, [NotNullWhen(true)] out string? valor)
 - Colunas de banco que aceitam `NULL` pedem `string?` no código.
 - Bibliotecas sem anotações não geram aviso, e ainda podem devolver `null`.
 - Por isso confira na borda, uma vez, e passe para dentro só valores garantidos.
+- Rode o `Borda.cs` num projeto de console: como arquivo único, `dotnet run Borda.cs`, essa leitura de JSON lança.
 - No projeto, `<WarningsAsErrors>nullable</WarningsAsErrors>` faz cada aviso de nulidade falhar o build.
 - Veja a documentação do .NET, "Nullable reference types", sobre o contexto.
 ```

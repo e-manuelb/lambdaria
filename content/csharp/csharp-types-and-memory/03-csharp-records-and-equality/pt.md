@@ -36,7 +36,7 @@ desc = "O dicionário acha a chave pelo hash. Se o conteúdo muda depois de inse
 - `ToString` lista as propriedades, ótimo para logs.
 - A desconstrução separa o record em variáveis: `var (nome, nivel) = ficha;`.
 - `ficha with { Nivel = 2 }` copia e troca só o que foi escrito.
-- Compare com o `#[derive(PartialEq, Eq, Hash)]` do Rust, em `crates/shared/src/progress.rs`.
+- Compare com o Rust: `Lang`, em `crates/shared/src/lang.rs`, deriva `PartialEq`, `Eq` e `Hash`.
 - Veja a documentação do .NET, "Records".
 ```
 

@@ -365,6 +365,7 @@ static bool TryFind(string key, [NotNullWhen(true)] out string? value)
 - Database columns that accept `NULL` ask for `string?` in the code.
 - Libraries without annotations raise no warning and can still return `null`.
 - So check at the edge, once, and pass inside only guaranteed values.
+- Run `Edge.cs` in a console project: as a single file, `dotnet run Edge.cs`, this JSON reading throws.
 - In a project, `<WarningsAsErrors>nullable</WarningsAsErrors>` makes every nullable warning fail the build.
 - See the .NET docs, "Nullable reference types", about the context.
 ```

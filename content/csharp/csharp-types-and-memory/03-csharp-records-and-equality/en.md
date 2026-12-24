@@ -36,7 +36,7 @@ desc = "A dictionary finds a key by its hash. If the content changes after inser
 - `ToString` lists the properties, good for logs.
 - Deconstruction splits the record into variables: `var (name, level) = card;`.
 - `card with { Level = 2 }` copies and changes only what is written.
-- Compare with Rust's `#[derive(PartialEq, Eq, Hash)]`, in `crates/shared/src/progress.rs`.
+- Compare with Rust: `Lang`, in `crates/shared/src/lang.rs`, derives `PartialEq`, `Eq` and `Hash`.
 - See the .NET docs, "Records".
 ```
 
