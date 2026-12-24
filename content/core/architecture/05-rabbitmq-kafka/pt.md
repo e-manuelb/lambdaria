@@ -294,7 +294,7 @@ estoque.baixo.mg -> descartada
 
 ```notes
 7 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
-25 = "Nenhum binding casou: a exchange descarta, e o produtor não fica sabendo."
+25 = "Nenhum binding casou: o exchange descarta, e o produtor não fica sabendo."
 ```
 
 ```panel
