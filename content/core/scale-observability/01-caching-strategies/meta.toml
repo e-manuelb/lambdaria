@@ -30,6 +30,11 @@ track = "python"
 name = "cache_aside.py"
 command = "python3 cache_aside.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "cache_aside.go"
+command = "go run cache_aside.go"
+
 [[chapters.files]]
 name = "incidente-promocao.log"
 role = "incident"
@@ -54,6 +59,12 @@ command = "java Estampida.java"
 track = "python"
 name = "estampida.py"
 command = "python3 estampida.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "estampida.go"
+command = "go run estampida.go"
+deps = ["x-sync"]
 
 [[chapters.files]]
 name = "incidente-jitter.log"
@@ -112,6 +123,21 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-2"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "cache_embutido.go"
+role = "example"
+lang = "go"
+command = "go run cache_embutido.go"
+
+[[chapters.variants.files]]
+name = "incidente-pagina-traduzida.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
 [[chapters]]
 index = 5
 
@@ -125,6 +151,11 @@ command = "java RemocaoLruLfu.java"
 track = "python"
 name = "remocao_lru_lfu.py"
 command = "python3 remocao_lru_lfu.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "remocao_lru_lfu.go"
+command = "go run remocao_lru_lfu.go"
 
 [[chapters.files]]
 name = "incidente-oom.log"

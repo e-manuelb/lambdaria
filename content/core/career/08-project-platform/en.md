@@ -105,7 +105,7 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 - Liveness asks "is this process broken beyond repair?": if it fails, the kubelet restarts the container. Readiness asks "should I get traffic now?": if it fails, the pod leaves the Service and keeps running.
 - Liveness never looks at the database or any external system: with the DB down, every pod would restart together and come back opening connections at once.
-- The startup probe gives the JVM time to boot before liveness starts counting.
+- The startup probe gives the app time to boot before liveness starts counting.
 - Putting the DB in readiness is an ADR choice: with it the client sees a refusal at the edge; without it the error goes up and the circuit breaker handles it.
 
 ## ideia.md
@@ -204,7 +204,7 @@ lines = [
 - The pod leaves the endpoints at the same time shutdown starts; a 10 s preStop holds SIGTERM until traffic stops arriving.
 - SIGTERM starts Spring graceful shutdown, which finishes in-flight requests with a timeout per phase: web, Kafka listeners, relay.
 - terminationGracePeriodSeconds counts from the start of the preStop and must cover the preStop plus every phase, or SIGKILL lands mid-shutdown.
-- An exec-form ENTRYPOINT makes java PID 1, so it receives SIGTERM; in shell form, sh swallows the signal.
+- An exec-form ENTRYPOINT makes the app PID 1, so it receives SIGTERM; in shell form, sh swallows the signal.
 - Rolling update with maxUnavailable 0, proved with k6 running during a rollout restart: zero errors.
 
 ## ideia.md
@@ -284,7 +284,7 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 # Who owns the number: HPA, tag and pipeline
 
 - With an HPA, the Deployment has no replicas: the HPA owns it, scaling by the percentage of the CPU request. With no request, it does nothing.
-- Memory limit equals request; CPU has a request and no limit, so the JVM is not throttled at boot.
+- Memory limit equals request; CPU has a request and no limit, so the app is not throttled at boot.
 - CI tests every PR; only the merge to main publishes the image, tagged sha-<commit>, never latest, so rollback is the previous tag.
 - The token starts with permissions: {} and each job asks only for what it uses: only the image job has packages: write.
 - Actions are pinned by full SHA, with Dependabot proposing the new one: a tag can be moved, a SHA cannot.
@@ -328,16 +328,16 @@ rows = [
 # Deeper: what the interviewer digs
 
 - CPU is compressible: short on it, the pod slows down (CFS throttling). Memory is not: past the limit, OOMKilled. So only memory gets a limit.
-- OOMKilled with heap to spare: compare the container working set with the heap, use NMT to find what grew, then lower MaxRAMPercentage or raise the limit.
+- OOMKilled with heap to spare: compare the container working set with the heap, find what grew (in Java, with NMT), then lower the heap ceiling (MaxRAMPercentage) or raise the limit.
 - An operator is a controller with CRDs: operations knowledge as code. Here they run in the cluster to learn state on Kubernetes; a small company would use the managed service, and the ADR says so.
-- On a PostgreSQL failover the Hikari connections break and some requests fail, no pod restarts, and the outbox guarantees no event is lost.
+- On a PostgreSQL failover the pooled connections break and some requests fail, no pod restarts, and the outbox guarantees no event is lost.
 
 ## recursos.md
 
 ```md
 # Compressible and not
 CPU is compressible; memory is not. That is why memory has a limit and CPU does not.
-The **CFS** (Completely Fair Scheduler) cuts CPU in short windows: the JVM suffers at boot (**JIT**, Just-In-Time compiler, and class loading) and in the GC (Garbage Collector).
+The **CFS** (Completely Fair Scheduler) cuts CPU in short windows: a JIT runtime like the JVM suffers at boot (**JIT**, Just-In-Time compiler, and class loading) and in the GC (Garbage Collector).
 The CPU request still guarantees a slice, picks the node and is the HPA base.
 Exception: a multi-team cluster with a hard quota.
 ```
@@ -361,12 +361,12 @@ rows = [
 ```md
 # Memory outside the heap
 Compare the container working set (`container_memory_working_set_bytes`) with the heap.
-The **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, Code, GC, Other.
+In Java, **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, Code, GC, Other.
 ```
 
 ```panel
 kind = "list"
-title = "Commands"
+title = "Commands (Java)"
 items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",

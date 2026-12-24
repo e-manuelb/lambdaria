@@ -234,7 +234,7 @@ rows = [
 # Little diz quantas. Agora: segurando o quê?
 Uma requisição que segura a conexão durante uma chamada HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) externa dimensiona o pool pela latência do parceiro, não pela da query.
 Com 10x, as em voo x10 (14 para 140 na média, 70 para 700 no pior caso). Réplicas de leitura não ajudam: essas conexões não rodam query, esperam.
-Correção 1: transação curta só em volta do banco, e `spring.jpa.open-in-view=false`.
+Correção 1: transação curta só em volta do banco, e, no Spring, `spring.jpa.open-in-view=false`.
 Correção 2: timeout e bulkhead na chamada ao parceiro.
 Correção 3, só depois: um pooler (PgBouncer) ou réplicas, se a leitura crescer.
 ```

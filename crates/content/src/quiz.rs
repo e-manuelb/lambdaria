@@ -149,9 +149,11 @@ impl Question {
 /// without a track), then every other track that one of the master's
 /// lesson or assessment variants is for.
 ///
-/// `Track::Core` comes last when some original text is read by none of
-/// those passes. No variant is ever for `core`, so reading as `core` is
-/// reading as a visitor, or as a player of a track without a variant here.
+/// Every track with a marked lesson panel gets a pass too. A `Track::Core`
+/// pass is added when some panel is marked, or when some original text is
+/// read by none of the track passes. No variant or panel is ever for `core`,
+/// so reading as `core` is reading as a visitor, or as a player of a track
+/// without a variant or a panel here.
 // Book ch. 8 (collections): a `BTreeSet` drops the repeats and keeps the
 // tracks in a stable order, so the findings come out the same every run.
 pub fn checked_tracks(master: &Master, quiz: &QuizMaster) -> Vec<Track> {
@@ -176,7 +178,34 @@ pub fn checked_tracks(master: &Master, quiz: &QuizMaster) -> Vec<Track> {
     if has_unread_original(master, quiz, &tracks) {
         tracks.push(Track::Core);
     }
+    add_panel_passes(&mut tracks, master);
     tracks
+}
+
+/// Adds the passes that `master`'s marked panels need: one for each track
+/// that has a panel, and `Track::Core` for a player who sees none of them.
+/// A master without marked panels adds nothing.
+// Book ch. 4 (mutable references): `&mut Vec<Track>` lets the function grow
+// the caller's list instead of building a new one.
+pub(crate) fn add_panel_passes(tracks: &mut Vec<Track>, master: &Master) {
+    // Book ch. 13 (iterators): `flat_map` walks the nested lists as one, and
+    // `filter_map` keeps only the panels that name a track.
+    let marked: BTreeSet<Track> = master
+        .lessons
+        .values()
+        .flat_map(|lesson| &lesson.chapters)
+        .flat_map(|chapter| &chapter.files)
+        .flat_map(|file| &file.panels)
+        .filter_map(|panel| panel.track)
+        .collect();
+    if marked.is_empty() {
+        return;
+    }
+    for track in marked.into_iter().chain([Track::Core]) {
+        if !tracks.contains(&track) {
+            tracks.push(track);
+        }
+    }
 }
 
 /// Whether some original chapter, code block or assessment item has its
