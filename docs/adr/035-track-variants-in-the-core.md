@@ -230,7 +230,10 @@ the originals, as on the lesson side (plan choice 15).
 **The checks run once per track.** `check-quiz` runs the length limits and
 both gap checks once for Java, which reads the originals, and once more
 for every other track that one of the master's variants (lesson or
-assessment) is for (`quiz::checked_tracks`). A track's pass reads what its
+assessment) is for (`quiz::checked_tracks`). When some original text has
+its own version for every one of those tracks, one more pass reads it as a
+visitor, or a player of a track without a variant, does (`Track::Core`,
+"no track" in messages). A track's pass reads what its
 players read: the chapter variant, one code block per file (the track's
 own, else one shown to every track, else the first), and the track's question, trap and incident variants. A finding the Java
 pass also makes is reported once, as Java's, so a master without variants

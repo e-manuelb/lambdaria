@@ -29,7 +29,9 @@
 //! variants is for, on what a player of that track reads (the chapter
 //! variant, the code blocks and the question, trap and incident variants
 //! of the track, with the original standing in where it has none). A gap
-//! that the Java pass already found is reported once, as Java's.
+//! that the Java pass already found is reported once, as Java's. A last
+//! pass without a track (`Track::Core`) runs only when some original text
+//! is read by none of the others.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;

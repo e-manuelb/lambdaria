@@ -353,7 +353,8 @@ impl Pass<'_> {
 /// the item's folder: `python/...` is written in Python, `core` in Java.
 // Book ch. 4 (slices): `split` hands back pieces borrowed from `folder`.
 fn default_lang(folder: &str, view: Track) -> &str {
-    if view != Track::Java {
+    // `Core` is the view without a track (`checked_tracks`): the originals too.
+    if !matches!(view, Track::Java | Track::Core) {
         return view.id();
     }
     match folder.split('/').next() {

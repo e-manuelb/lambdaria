@@ -1236,10 +1236,12 @@ fn check_lengths(master: &Master, quiz: &QuizMaster, lengths: &mut Lengths, repo
 /// `" (rust track)"` for a track's own pass of a check; nothing for Java's,
 /// which sees the originals.
 pub(crate) fn track_suffix(track: Track) -> String {
-    if track == Track::Java {
-        String::new()
-    } else {
-        format!(" ({track} track)")
+    // Book ch. 6 (`match`): `Core` stands for a reader without a variant
+    // (`quiz::checked_tracks`).
+    match track {
+        Track::Java => String::new(),
+        Track::Core => " (no track)".to_string(),
+        _ => format!(" ({track} track)"),
     }
 }
 
