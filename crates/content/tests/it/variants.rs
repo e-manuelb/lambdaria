@@ -658,7 +658,8 @@ fn next_heading(lang: &str) -> &'static str {
 }
 
 /// Appends a `panel` block at the end of `## Total.java` (before the next
-/// file) in one language of the cents lesson.
+/// file) in one language of the cents lesson. `extra` is any more of its
+/// TOML, ahead of `lines`.
 fn add_panel(root: &Path, lang: &str, extra: &str) {
     let path = root.join(CENTS).join(format!("{lang}.md"));
     let heading = next_heading(lang);
@@ -785,12 +786,21 @@ fn pt_and_en_tag_the_same_panels() {
 
 #[test]
 fn a_tagged_panel_counts_only_for_its_track() {
-    // 560 words are over the chapter limit (550) on their own.
-    let extra = format!(
-        "track = \"go\"\ncaption = \"{}\"",
-        "zorb ".repeat(560).trim_end()
-    );
-    let report = check_tree(&with_panel("panel-words", &extra, &extra));
+    // 560 words are over the chapter limit (550) on their own. A list
+    // panel, because only a panel's body counts, not its title or caption.
+    let root = fresh_copy("panel-words");
+    let items = "zorb ".repeat(560);
+    for lang in ["pt", "en"] {
+        let heading = next_heading(lang);
+        edit(
+            &root.join(CENTS).join(format!("{lang}.md")),
+            heading,
+            &format!(
+                "```panel\nkind = \"list\"\ntrack = \"go\"\nitems = [\"{items}\"]\n```\n\n{heading}"
+            ),
+        );
+    }
+    let report = check_tree(&root);
     let warnings: Vec<String> = report.warnings.iter().map(ToString::to_string).collect();
     // One per language: no warning for the chapter as written or for Rust.
     assert_eq!(warnings.len(), 2, "{warnings:#?}");
