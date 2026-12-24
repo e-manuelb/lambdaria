@@ -650,7 +650,7 @@ só timeout: 500 x 1000 ms = 500 s -> EXPULSO
 - O aiokafka não tem o **CooperativeStickyAssignor**: o `StickyPartitionAssignor` dele mantém a divisão parecida, mas antes todos ainda largam tudo.
 - **Static membership**: `group_instance_id` fixo, como o nome do pod num StatefulSet. Voltou antes do session_timeout_ms, recebe as mesmas partições, sem rebalance.
 - **KIP-848** (KIP: Kafka Improvement Proposal, Proposta de Melhoria do Kafka), pronto no Kafka 4.0: o broker calcula a divisão, e cada membro só larga ou ganha o que mudou.
-- O aiokafka só fala o protocolo clássico: não tem `group.protocol=consumer` (o confluent-kafka tem) nem share groups.
+- `group.protocol=consumer` é uma configuração do confluent-kafka.
 ```
 
 ```panel

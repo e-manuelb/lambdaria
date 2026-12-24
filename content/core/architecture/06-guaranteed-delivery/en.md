@@ -55,7 +55,7 @@ desc = "The outbox relay reads WHERE published_at IS NULL, not id > last: commit
 ```
 
 ```notes
-2 = "In aiokafka auto commit runs in a background task, not in `poll()`: it can commit unprocessed records. Turn it off and `commit()` after the effect."
+2 = "In aiokafka auto commit runs in a background task, not in `poll()`. Turn it off and `commit()` after the effect."
 5 = "A rebalance, an ack timeout, a retry or a replay also redeliver."
 ```
 

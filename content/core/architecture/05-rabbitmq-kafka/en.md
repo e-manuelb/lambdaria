@@ -650,7 +650,7 @@ timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
 - aiokafka has no **CooperativeStickyAssignor**: its `StickyPartitionAssignor` keeps the split similar, but everyone still drops everything first.
 - **Static membership**: a fixed `group_instance_id`, like the pod name in a StatefulSet. Back before session_timeout_ms, it gets the same partitions, with no rebalance.
 - **KIP-848** (KIP: Kafka Improvement Proposal), ready in Kafka 4.0: the broker computes the split, and each member only drops or gains what changed.
-- aiokafka speaks only the classic protocol: it has no `group.protocol=consumer` (confluent-kafka does) and no share groups.
+- `group.protocol=consumer` is a confluent-kafka setting.
 ```
 
 ```panel

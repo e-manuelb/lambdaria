@@ -55,7 +55,7 @@ desc = "O relay da outbox lê WHERE publicado_em IS NULL, não id > último: a o
 ```
 
 ```notes
-2 = "No aiokafka o auto commit roda em segundo plano, não no `poll()`: pode confirmar registros não processados. Desligue-o e faça `commit()` depois do efeito."
+2 = "No aiokafka o auto commit roda em segundo plano, não no `poll()`. Desligue-o e faça `commit()` depois do efeito."
 5 = "Rebalance, timeout de ack, retry ou replay também reentregam."
 ```
 
