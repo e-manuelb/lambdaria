@@ -616,6 +616,10 @@ trap 'exit 1' HUP INT TERM
 whole() { gunzip -t "$1" && gunzip -c "$1" | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$'; }
 # Before the game is touched: no dump, no restore.
 whole restore.sql.gz || { echo 'STOP: restore.sql.gz is missing or not whole. This block changed nothing'; exit 1; }
+# The database of a new volume has an empty list: accounts would come back
+# without a notice.
+[ ! -e restore.new-volume ] || [ restore.no-list -nt restore.sql.gz ] ||
+  { echo 'STOP: the database has a new volume and no list of deletions, go on with point 2 of "If the old database does not open". This block changed nothing'; exit 1; }
 # What an earlier try allowed does not count any more.
 rm -f restore.loaded restore.replayed
 # 1. Close the game, and make no backup until the end.
@@ -764,6 +768,8 @@ echo 'D done'
   `A done` (the list can come up twice).
 - To give up before B: the block "Give up" below. It refuses once the volume
   block has replaced the volume (`restore.new-volume`): finish the restore.
+  Only when that mark is of an earlier restore, abandoned, and the game has
+  been open on this database since: `rm /opt/lambdaria/restore.new-volume`.
 - The game was opened on the empty database of a new volume, between A and B:
   do not give up, even if somebody signed up there. Run
   `cd /opt/lambdaria && docker compose stop server backup`, then paste B.
@@ -810,7 +816,7 @@ echo 'D done'
 set -eu
 cd /opt/lambdaria
 [ ! -e restore.started ] || { echo 'STOP: block B already started, finish B, C and D'; exit 1; }
-[ ! -e restore.new-volume ] || { echo 'STOP: the database has a new volume, do not give up: finish the restore (B, C, D; A first if it has not finished)'; exit 1; }
+[ ! -e restore.new-volume ] || { echo 'STOP: the database has a new volume, do not give up: finish the restore: B, C, D, or point 2 of "If the old database does not open" if A has not finished'; exit 1; }
 # Never start `backup` on the empty database of a new volume: its dump would
 # take the place of today's good one.
 docker compose up -d --wait db </dev/null
@@ -1041,8 +1047,8 @@ D. No notice is needed then.
 4. If the list turns up later, save it as `deletions.csv`, stop the server,
    run step 6 with it and start the server again. One that was renamed gets its
    name back first, with its own date and time:
-   `cd /opt/lambdaria && mv -n deletions-YYYY-MM-DDTHHMMSS.csv deletions.csv`.
-   Then:
+   `cd /opt/lambdaria && [ ! -e deletions.csv ] && mv -n deletions-YYYY-MM-DDTHHMMSS.csv deletions.csv || echo 'STOP: not renamed'`.
+   After `STOP`, look at the `deletions.csv` that is there first. Then:
    `cd /opt/lambdaria && docker compose stop server && docker compose run --rm --no-TTY import replay-deletions < deletions.csv && docker compose start server && rm deletions.csv`.
    Whoever made an account since the restore keeps it; one that came back is
    deleted, also if somebody has played with it since.
