@@ -210,6 +210,101 @@ autocommit: {'ana': 70, 'bia': 100} total 170
 32 = "Atomicity: only transactions with a COMMIT in the log are replayed. The rest vanishes entirely."
 ```
 
+```go name=wal_atomicity.go
+package main
+
+import (
+	"fmt"
+	"maps"
+)
+
+// Kind: UPDATE (account = value) or COMMIT
+type Entry struct {
+	Tx      int
+	Kind    string
+	Account string
+	Value   int
+}
+
+type Bank struct {
+	disk, memory   map[string]int
+	logMem, logOnD []Entry
+}
+
+func newBank() *Bank {
+	disk := map[string]int{"ana": 100, "bia": 100}
+	return &Bank{disk: disk, memory: maps.Clone(disk)}
+}
+
+func (b *Bank) update(tx int, account string, v int) {
+	b.logMem = append(b.logMem, Entry{tx, "UPDATE", account, v})
+	b.memory[account] = v // the page comes later
+}
+
+func (b *Bank) commit(tx int) {
+	b.logMem = append(b.logMem, Entry{Tx: tx, Kind: "COMMIT"})
+	b.logOnD = append(b.logOnD, b.logMem...) // log fsync
+	b.logMem = nil
+}
+
+func (b *Bank) crash() {
+	clear(b.memory)
+	b.logMem = nil
+}
+
+func (b *Bank) recover() {
+	ok := map[int]bool{}
+	for _, e := range b.logOnD {
+		if e.Kind == "COMMIT" {
+			ok[e.Tx] = true
+		}
+	}
+	maps.Copy(b.memory, b.disk)
+	for _, e := range b.logOnD {
+		if e.Kind == "UPDATE" && ok[e.Tx] {
+			b.memory[e.Account] = e.Value
+		}
+	}
+}
+
+func main() {
+	b1 := newBank()
+	b1.update(1, "ana", 70)
+	b1.crash()
+	b1.recover()
+	fmt.Println("before COMMIT:", b1.memory)
+
+	b2 := newBank()
+	b2.update(2, "ana", 70)
+	b2.update(2, "bia", 130)
+	b2.commit(2)
+	fmt.Println("disk at crash:", b2.disk)
+	b2.crash()
+	b2.recover()
+	fmt.Println("after COMMIT:", b2.memory)
+
+	b3 := newBank() // autocommit
+	b3.update(3, "ana", 70)
+	b3.commit(3)
+	b3.crash()
+	b3.recover() // bia never ran
+	total := b3.memory["ana"] + b3.memory["bia"]
+	fmt.Println("autocommit:", b3.memory, "total", total)
+}
+```
+
+```output
+before COMMIT: map[ana:100 bia:100]
+disk at crash: map[ana:100 bia:100]
+after COMMIT: map[ana:70 bia:130]
+autocommit: map[ana:70 bia:100] total 170
+```
+
+```notes
+33 = "Durability: COMMIT's OK only goes out after this."
+42 = "Atomicity: only transactions with a COMMIT in the log are replayed. The rest vanishes entirely."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -353,6 +448,62 @@ RR balance: 130 (B repeats the whole transaction)
 ```notes
 22 = "B computed from the stale 100: the row lock only makes B wait. A's deposit of 30 vanishes without an error."
 27 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
+```
+
+```go name=two_deposits.go
+package main
+
+import "fmt"
+
+var balance, version int
+
+func reset() { balance, version = 100, 1 }
+
+// REPEATABLE READ: did the row change after
+// my snapshot? The database aborts with 40001.
+func writeRR(snapshot, newValue int) string {
+	if version != snapshot {
+		return "ERROR 40001"
+	}
+	balance = newValue
+	version++
+	return "UPDATE 1"
+}
+
+func main() {
+	reset()                  // READ COMMITTED, read and write
+	a, b := balance, balance // both read 100
+	balance = a + 30         // A's deposit
+	balance = b + 50         // B writes over the 100
+	fmt.Println("RC read and write:", balance)
+
+	reset() // UPDATE ... SET balance = balance + x
+	balance = balance + 30
+	balance = balance + 50 // reevaluates the new version
+	fmt.Println("RC balance + x:   ", balance)
+
+	reset() // REPEATABLE READ, read and write
+	snapshotA, snapshotB := version, version
+	a = balance
+	b = balance
+	ra := writeRR(snapshotA, a+30)
+	rb := writeRR(snapshotB, b+50)
+	fmt.Println("RR A: " + ra + ", B: " + rb)
+	fmt.Println("RR balance:", balance,
+		"(B repeats the whole transaction)")
+}
+```
+
+```output
+RC read and write: 150
+RC balance + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR balance: 130 (B repeats the whole transaction)
+```
+
+```notes
+24 = "B computed from the stale 100: the row lock only made B wait. A's deposit of 30 vanishes without an error."
+29 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
 ```
 
 ## armadilha.sql
@@ -574,6 +725,108 @@ optimistic: B rereads 0, withdrawal denied
 64 = "0 rows: with `version_id_col`, SQLAlchemy raises `StaleDataError`, and the application rereads and decides. Nobody waited."
 ```
 
+```go name=withdrawals.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Account struct {
+	balance, version int
+	// the row lock, which FOR UPDATE takes
+	row sync.Mutex
+}
+
+// UPDATE account SET balance = ?, version = version + 1
+//
+//	WHERE id = 1 AND version = ?
+func (a *Account) write(newValue, read int) int {
+	if a.version != read {
+		return 0
+	}
+	a.balance = newValue
+	a.version++
+	return 1
+}
+
+func newAccount() *Account { return &Account{balance: 100, version: 1} }
+
+func result(balance int) string {
+	if balance >= 100 {
+		return "ok"
+	}
+	return "denied"
+}
+
+func main() {
+	// 1) unprotected: both read, then both write
+	c := newAccount()
+	readA, readB := c.balance, c.balance
+	if readA >= 100 {
+		c.balance = readA - 100
+	}
+	if readB >= 100 {
+		c.balance = readB - 100
+	}
+	fmt.Printf("unprotected: balance %d, R$ 200 left\n", c.balance)
+
+	// 2) pessimistic: SELECT ... FOR UPDATE
+	p := newAccount()
+	aLocked, bWaiting := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		p.row.Lock()
+		defer p.row.Unlock()
+		close(aLocked)
+		<-bWaiting // B is on its way to the lock
+		if p.balance >= 100 {
+			p.balance -= 100
+		}
+		fmt.Println("pessimistic: A withdrew, COMMIT releases the lock")
+	})
+	wg.Go(func() {
+		<-aLocked
+		fmt.Println("pessimistic: B waits")
+		close(bWaiting)
+		p.row.Lock()
+		defer p.row.Unlock()
+		fmt.Printf("pessimistic: B reads %d, withdrawal %s\n",
+			p.balance, result(p.balance))
+	})
+	wg.Wait()
+
+	// 3) optimistic: both read version 1
+	o := newAccount()
+	bA, vA := o.balance, o.version
+	bB, vB := o.balance, o.version
+	fmt.Printf("optimistic: A writes version=%d → %d row\n",
+		vA, o.write(bA-100, vA))
+	n := o.write(bB-100, vB)
+	fmt.Printf("optimistic: B writes version=%d → %d rows\n", vB, n)
+	if n == 0 {
+		fmt.Printf("optimistic: B rereads %d, withdrawal %s\n",
+			o.balance, result(o.balance))
+	}
+}
+```
+
+```output
+unprotected: balance 0, R$ 200 left
+pessimistic: B waits
+pessimistic: A withdrew, COMMIT releases the lock
+pessimistic: B reads 0, withdrawal denied
+optimistic: A writes version=1 → 1 row
+optimistic: B writes version=1 → 0 rows
+optimistic: B rereads 0, withdrawal denied
+```
+
+```notes
+65 = "B sits here until A's COMMIT, and then reads the row's new version."
+78 = "0 rows is no error: check the count and reread."
+```
+
 # @Transactional without surprises
 
 - @Transactional is a proxy: it takes a connection, turns autocommit off, calls the method and does COMMIT or ROLLBACK.
@@ -659,6 +912,38 @@ rows = [
 ## armadilha.py
 
 {{quiz:c4-trap-2}}
+
+# Transactions in pgx without surprises {track=go}
+
+- The pool opens a transaction with Begin, or with BeginTx and pgx.TxOptions to choose the level.
+- Only what goes through the returned tx belongs to it.
+- BeginFunc commits on nil and rolls back on error or panic.
+- By hand: defer tx.Rollback, and check what Commit returns.
+
+## ideia.md
+
+```md
+# One move, one handle
+pool.Begin, pool.BeginTx -> a pgx.Tx
+pgx.BeginFunc: nil commits, an error undoes
+tx.Exec: inside the transaction
+pool.Exec: possibly another connection
+A failed command aborts the whole tx (25P02).
+tx.Begin inside a tx creates a savepoint.
+Whoever holds the tx signs the whole move.
+```
+
+```notes
+7 = "Rolling it back undoes only what came after it."
+```
+
+## incidente-reserva.log
+
+{{quiz:c4-incident-3}}
+
+## armadilha.go
+
+{{quiz:c4-trap-3}}
 
 # Going deeper: what the interviewer digs into
 
@@ -795,6 +1080,91 @@ email after the commit:
 ```notes
 24 = "With SQLAlchemy, the session's `after_commit` event runs only after a real COMMIT. Outbox is the robust version."
 31 = "The retry unit is the whole transaction. After the error, PostgreSQL only accepts ROLLBACK. To raise the level of one transaction only: `session.connection(execution_options={\"isolation_level\": \"SERIALIZABLE\"})`."
+```
+
+```go name=retry.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var err40001 = errors.New("40001")
+
+var commits, emails int
+
+// the "database": the first 2 COMMITs give 40001
+func commit() error {
+	commits++
+	if commits <= 2 {
+		return err40001
+	}
+	return nil
+}
+
+// the whole transaction: write, notify, commit
+func reserve(afterCommit bool) (string, error) {
+	// ... insert into reservation ...
+	if !afterCommit {
+		emails++ // already sent
+	}
+	if err := commit(); err != nil {
+		return "", err
+	}
+	if afterCommit {
+		emails++ // only if committed
+	}
+	return fmt.Sprintf("  attempt %d: COMMIT", commits), nil
+}
+
+func execute(tx func() (string, error)) (result string, err error) {
+	for i := 1; i <= 3; i++ {
+		result, err = tx()
+		if !errors.Is(err, err40001) {
+			break
+		}
+		fmt.Printf("  attempt %d: 40001, ROLLBACK\n", i)
+	}
+	return result, err
+}
+
+func main() {
+	for _, afterCommit := range []bool{false, true} {
+		commits, emails = 0, 0
+		if afterCommit {
+			fmt.Println("email after the commit:")
+		} else {
+			fmt.Println("email inside the transaction:")
+		}
+		result, err := execute(func() (string, error) {
+			return reserve(afterCommit)
+		})
+		if err != nil {
+			fmt.Println(err)
+		}
+		fmt.Println(result)
+		fmt.Println("  emails:", emails)
+	}
+}
+```
+
+```output
+email inside the transaction:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 3
+email after the commit:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 1
+```
+
+```notes
+37 = "The retry unit is the whole transaction, starting again from BEGIN. After the error, the old one can only be rolled back."
+30 = "Sent only after COMMIT worked, so a retry doesn't send it again. Outbox is the robust version: see guaranteed delivery."
 ```
 
 ```panel

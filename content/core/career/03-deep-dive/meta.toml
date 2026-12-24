@@ -47,6 +47,11 @@ role = "example"
 lang = "java"
 command = "java SanityCheck.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "conta_sanidade.py"
+command = "python3 conta_sanidade.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -86,6 +91,11 @@ name = "HeldPool.java"
 role = "example"
 lang = "java"
 command = "java HeldPool.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "pool_preso.py"
+command = "python3 pool_preso.py"
 
 [[chapters]]
 index = 5

@@ -65,6 +65,11 @@ role = "example"
 lang = "java"
 command = "java TwoSum.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "soma_dois.py"
+command = "python3 soma_dois.py"
+
 [[chapters.files]]
 name = "incidente-tela.txt"
 role = "incident"

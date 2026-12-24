@@ -110,6 +110,45 @@ n=100000 hash map: 100000 lookups
 14 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
 ```
 
+```python name=soma_dois.py
+# força bruta: todos os pares, O(n^2)
+def total_pares(n):
+    return n * (n - 1) // 2
+
+
+# uma passada, O(n): procure o complemento
+# ANTES de guardar o valor atual
+def soma_dois(nums, alvo):
+    vistos = {}
+    for i, x in enumerate(nums):
+        j = vistos.get(alvo - x)
+        if j is not None:
+            return [j, i]
+        vistos[x] = i
+    return []  # nenhum par
+
+
+nums = [5, 9, 3, 7]
+print("exemplo:", soma_dois(nums, 10))
+# caso de borda: o 5 não pode fazer par consigo mesmo
+print("borda:", soma_dois([5, 1], 10))
+n = 100_000
+print(f"n={n} força bruta: {total_pares(n)} pares")
+print(f"n={n} dicionário: {n} buscas")
+```
+
+```output
+exemplo: [2, 3]
+borda: []
+n=100000 força bruta: 4999950000 pares
+n=100000 dicionário: 100000 buscas
+```
+
+```notes
+3 = "Sua baseline."
+11 = "Busque antes de guardar."
+```
+
 ```panel
 kind = "list"
 title = "Perguntas que mudam o algoritmo"
@@ -173,6 +212,42 @@ public class TopK {
 9 = "Comparador pronto, não a - b: a subtração estoura perto dos limites do int e inverte a ordem."
 10 = "Heap de mínimo por padrão; empate resolvido pelo nome, para a saída ser estável."
 17 = "O heap nunca passa de k: O(m log k)."
+```
+
+```python name=top_k.py
+import heapq
+from collections import Counter
+
+
+def mais_vendidos(vendas, k):
+    contagens = Counter(vendas)
+    # mais vendido primeiro, empate pelo nome: saída estável
+    melhores = heapq.nsmallest(
+        k,
+        contagens.items(),
+        key=lambda item: (-item[1], item[0]))
+    return [nome for nome, _ in melhores]
+
+
+vendas = ["pao", "cafe", "pao", "leite",
+          "cafe", "pao", "cafe", "suco"]
+print(mais_vendidos(vendas, 2))
+
+# o heapq é um min-heap: menor[0] é sempre o menor
+menor = [30, 10, 20]
+heapq.heapify(menor)
+print("topo:", menor[0])
+```
+
+```output
+['cafe', 'pao']
+topo: 10
+```
+
+```notes
+6 = "Conta em uma linha, sem testar se a chave existe."
+8 = "`nsmallest` guarda só k itens num heap: O(m log k)."
+11 = "`key` diz pelo que ordenar. Não há subtração de comparador, e `int` não estoura."
 ```
 
 ```panel
@@ -251,6 +326,33 @@ start advanced 2 positions in total (<= n = 7)
 11 = "O início só anda para frente: no máximo n na execução toda, então O(n), não O(n²)."
 ```
 
+```python name=janela.py
+ids = [7, 3, 7, 2, 5, 3, 8]
+ultima = {}
+inicio = melhor = andou = 0
+for fim, item in enumerate(ids):
+    vista = ultima.get(item)
+    if vista is not None and vista >= inicio:
+        andou += vista + 1 - inicio
+        inicio = vista + 1
+    ultima[item] = fim
+    melhor = max(melhor, fim - inicio + 1)
+print("mais longa:", melhor)
+print(f"inicio avançou {andou} posições no total"
+      f" (<= n = {len(ids)})")
+```
+
+```output
+mais longa: 5
+inicio avançou 2 posições no total (<= n = 7)
+```
+
+```notes
+6 = "`get` devolve `None` para um id novo. Teste `is not None`: a posição 0 é válida e também é falsa."
+8 = "O invariante: [inicio, fim] nunca tem repetido. A segunda condição impede o inicio de voltar."
+7 = "O inicio só avança: no máximo n na execução inteira, por isso O(n), não O(n²)."
+```
+
 ```panel
 kind = "list"
 title = "Diga em voz alta"
@@ -308,6 +410,26 @@ steps = [
 HashMap é O(1) esperado, não pior caso. Desde o Java 8, um bucket com 8 entradas vira árvore se a tabela tem 64+ posições: O(log n) por operação com chaves comparáveis.
 ArrayDeque no lugar de Stack (legada, sincronizada) e LinkedList (um nó por item): array circular, boa localidade. Não aceita null.
 Formatos mudam: pergunte ao recrutador. Em rodadas com assistente de IA (relatos não oficiais da Meta): leia o código pelos testes, decomponha antes de pedir, revise em voz alta o que a IA gera, prove com teste.
+```
+
+```python name=detalhes_python.py
+# Detalhes de Python que reparam
+from collections import deque
+
+# dict e set: O(1) em média, não é promessa.
+# O hash só escolhe onde começar a procurar;
+# é o __eq__ que decide qual chave guardada é a certa.
+vistos = {}
+
+# list: append() e pop() no FIM são O(1).
+# Mexer no começo desloca todos os outros itens.
+# deque: O(1) nas duas pontas.
+fila = deque()
+
+# Formatos mudam: pergunte ao recrutador. Em rodadas com
+# assistente de IA (relatos não oficiais da Meta):
+# leia o código pelos testes, decomponha antes de pedir,
+# revise em voz alta o que a IA gera, prove com teste.
 ```
 
 ```panel

@@ -152,6 +152,39 @@ in flight at p99: 69.4
 17 = "The peak factor comes from the dashboard, not from a guess."
 ```
 
+```python name=sanity_check.py
+DAY = 86_400  # seconds
+
+# "it handled 10k requests per second"
+customers = 2_000_000
+per_day = 10_000 * DAY
+print("calls/day:", per_day)
+print("per customer/day:", per_day // customers)
+
+# numbers you can defend: from the dashboard
+events_per_day = 3_000_000
+avg = events_per_day / DAY
+peak = avg * 5               # peak factor
+# Little: in flight = rate x time (80 ms)
+in_flight = peak * 0.080
+print(f"avg {avg:.1f} rps, peak {peak:.1f}, "
+      f"in flight {in_flight:.1f}")
+at_p99 = peak * 0.400        # p99: 400 ms
+print(f"in flight at p99: {at_p99:.1f}")
+```
+
+```output
+calls/day: 864000000
+per customer/day: 432
+avg 34.7 rps, peak 173.6, in flight 13.9
+in flight at p99: 69.4
+```
+
+```notes
+7 = "It is the sum the interviewer does in his head while you talk."
+12 = "The peak factor comes from the dashboard, not from a guess."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -268,6 +301,39 @@ pool total: 30
 
 ```notes
 16 = "W is how long the resource stays held, not how long the request takes."
+```
+
+```python name=held_pool.py
+DB = 0.008       # s of query
+PARTNER = 0.072  # s waiting
+POOL = 30
+
+
+# Little: in use = rate x time HELD
+def in_use(rps, w):
+    return rps * w
+
+
+for x in (1, 10):
+    rps = 170 * x
+    wide = in_use(rps, DB + PARTNER)
+    narrow = in_use(rps, DB)
+    print(f"{x}x, partner: ~{wide:.1f}")
+    print(f"{x}x, DB only: ~{narrow:.1f}")
+print("pool total:", POOL)
+```
+
+```output
+1x, partner: ~13.6
+1x, DB only: ~1.4
+10x, partner: ~136.0
+10x, DB only: ~13.6
+pool total: 30
+```
+
+```notes
+7 = "W: time held, not the request."
+17 = "A `Session` holds its connection until `commit`, `rollback` or `close`."
 ```
 
 # Deeper: live data and proving it was you
