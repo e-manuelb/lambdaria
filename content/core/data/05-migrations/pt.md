@@ -376,7 +376,7 @@ esperando: 0 de 5
 ```notes
 48 = "O SELECT não conflita com o relatório, mas conflita com o ACCESS EXCLUSIVE que pediu antes."
 53 = "A migration falhou, a API não."
-49 = "Por padrão, um `upgrade head` no PostgreSQL é uma transação só."
+47 = "Por padrão, um `upgrade head` no PostgreSQL é uma transação só."
 ```
 
 ## incidente-pg-locks.log

@@ -376,7 +376,7 @@ waiting: 0 of 5
 ```notes
 48 = "The SELECT does not conflict with the report, but it does with the ACCESS EXCLUSIVE that asked first."
 53 = "The migration failed, the API did not."
-49 = "By default, one PostgreSQL `upgrade head` is one transaction."
+47 = "By default, one PostgreSQL `upgrade head` is one transaction."
 ```
 
 ## incidente-pg-locks.log
