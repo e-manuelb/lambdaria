@@ -44,7 +44,7 @@ chose one fixed limit instead.
   - The `.ftl` files are read while the client compiles
     (`crates/client/build.rs`); the Fluent library is only in the tests. A
     Fluent feature the game does not use yet stops the build with the
-    message's key, and then goes into `build.rs` and `src/i18n.rs`.
+    message's key, and then goes into `build_texts.rs` and `src/i18n.rs`.
   - Nothing in the release client calls `parse::<f64>()`: its tables alone
     are about 14 KB.
   - The world map's outlines are stored as steps from corner to corner

@@ -18,6 +18,11 @@ const PT_SOURCE: &str = include_str!("../locales/pt/main.ftl");
 #[cfg(test)]
 const EN_SOURCE: &str = include_str!("../locales/en/main.ftl");
 
+/// The part of `build.rs` that reads them, with its own tests.
+#[cfg(test)]
+#[path = "../build_texts.rs"]
+mod build_texts;
+
 /// Every key the client uses. A test checks each one exists in both files.
 #[cfg(test)]
 const KEYS: &[&str] = &[
@@ -646,7 +651,11 @@ fn choose<'a>(lang: Lang, cases: &'a str, value: Option<Arg>) -> &'a str {
     let fits = |case: &str| match value {
         _ if case == "*" => true,
         Some(Arg::Num(n)) => case == n.to_string() || (case == "one" && is_one(lang, n)),
-        Some(Arg::Text(word)) => case == word,
+        // The text "1" is not the number 1, so it never takes the case `[1]`.
+        // A word of a choice starts with a letter.
+        Some(Arg::Text(word)) => {
+            case == word && word.starts_with(|c: char| c.is_ascii_alphabetic())
+        }
         None => false,
     };
     cases
@@ -933,6 +942,8 @@ mod tests {
         let mut values: Vec<Arg> = (-2..=32).map(Arg::Num).collect();
         values.extend([100, 111, 1_000_000].map(Arg::Num));
         values.extend(["today", "tomorrow", "this", "Zé", "{$n}|*=", ""].map(Arg::Text));
+        // A number written as a text is a word to Fluent, not a number.
+        values.extend(["0", "1", "12", "one", "other"].map(Arg::Text));
         for (lang, source) in [(Lang::Pt, PT_SOURCE), (Lang::En, EN_SOURCE)] {
             let mut bundle = FluentBundle::new(vec![lang.tag().parse().expect("a tag")]);
             // Fluent marks where an argument starts and ends with invisible
