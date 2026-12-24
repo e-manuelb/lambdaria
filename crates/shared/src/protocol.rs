@@ -675,7 +675,8 @@ pub enum QuestionReportRefusal {
     NotAnswered,
     /// The account's report of this question is still open.
     AlreadyOpen,
-    /// Over the reports of questions an account may send in an hour.
+    /// Over the reports of questions an account may send in an hour, or over
+    /// the messages a connection may send in a second.
     SlowDown { retry_after_secs: u32 },
     /// The database gave an error or did not answer in time. The report is
     /// most likely not stored, but the server cannot promise that: a retry

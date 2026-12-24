@@ -1523,6 +1523,16 @@ impl Session {
         };
         match limit.check(Instant::now()) {
             Verdict::Allow => {}
+            // A report of a question always has an answer: the player waits
+            // for it. The bucket has a token again within a second.
+            Verdict::Drop if matches!(request, Request::ReportQuestion { .. }) => {
+                let reason = QuestionReportRefusal::SlowDown {
+                    retry_after_secs: 1,
+                };
+                return self
+                    .send(&ServerMsg::QuestionReportRefused { reason })
+                    .await;
+            }
             Verdict::Drop => return Next::Continue,
             Verdict::Close => {
                 tracing::info!(
@@ -1814,7 +1824,8 @@ impl Session {
 
     /// A report of a question the player answered on this connection (ADR
     /// 050). Always answers: `QuestionReported` once stored, or
-    /// `QuestionReportRefused` with the reason. The text, the category and
+    /// `QuestionReportRefused` with the reason. One over the rate limit is
+    /// answered `slow_down` before it gets here. The text, the category and
     /// the question are never logged.
     async fn on_question_report(
         &mut self,
@@ -5140,7 +5151,7 @@ mod tests {
                 source: "round-trip-time".to_string(),
                 question: QuestionId::new("c1-q1").unwrap(),
                 variant: None,
-                lang: Lang::Pt,
+                lang: ContentLang::Pt,
             },
             quiz_digest: "d".to_string(),
         };

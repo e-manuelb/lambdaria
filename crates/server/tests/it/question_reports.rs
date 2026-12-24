@@ -176,6 +176,29 @@ async fn question_not_answered_refused(pool: PgPool) {
     assert_eq!(rec.ask(in_chapter("c1-q1")).await, not_answered);
 }
 
+/// Over the limit on messages a report is refused, not dropped in silence as
+/// a step is.
+#[sqlx::test]
+async fn a_report_sent_too_fast_is_answered(pool: PgPool) {
+    let settings = Settings {
+        // The bucket never has a token.
+        moves_per_second: 0,
+        ..study_settings()
+    };
+    let quiz = catalog(&pool, true).await;
+    let addr = spawn_study_server(settings, Some(pool.clone()), Some(quiz)).await;
+    let (_, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+    answer_first(&mut rec, 1).await;
+    let slow_down = refused(QuestionReportRefusal::SlowDown {
+        retry_after_secs: 1,
+    });
+    for _ in 0..3 {
+        assert_eq!(rec.ask(in_chapter("c1-q1")).await, slow_down);
+    }
+    assert!(stored(&pool).await.is_empty());
+}
+
 #[sqlx::test]
 async fn one_open_report_per_question(pool: PgPool) {
     let addr = server(&pool).await;
