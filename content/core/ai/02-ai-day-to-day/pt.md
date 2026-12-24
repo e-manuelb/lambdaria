@@ -17,7 +17,7 @@ desc = "O pedido diz objetivo, contexto do projeto, restrição e qual teste tem
 
 [techniques.verify-dependency]
 name = "Conferir quem publica"
-desc = "Dependência sugerida só entra depois de ver no Maven Central se o groupId é o oficial, desde quando e quem usa."
+desc = "Dependência sugerida só entra depois de ver no registro de pacotes se o nome é o oficial, desde quando e quem usa (em Java, o groupId no Maven Central)."
 +++
 
 # Pedir como quem passa um briefing

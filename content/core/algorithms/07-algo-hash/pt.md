@@ -17,7 +17,7 @@ desc = "Passou do fator de carga, dobre as gavetas e recalcule a gaveta de cada 
 
 [techniques.lru-cache]
 name = "Cache LRU"
-desc = "HashMap mais lista duplamente encadeada: get e put em O(1), e sai quem foi usado há mais tempo."
+desc = "Tabela hash mais lista duplamente encadeada: get e put em O(1), e sai quem foi usado há mais tempo."
 +++
 
 # A gaveta pela conta

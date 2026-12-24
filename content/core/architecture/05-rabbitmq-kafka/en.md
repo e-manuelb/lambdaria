@@ -106,6 +106,43 @@ log invoice still reads [p2, p3, p4]
 22 = "A new group at offset 0 is earliest. The default would start at the end."
 ```
 
+```python name=queue_and_log.py
+from collections import deque
+from itertools import cycle
+
+msgs = ["p1", "p2", "p3", "p4"]
+
+# queue: consumers compete
+queue = deque(msgs)
+consumers = cycle(["billing", "invoice"])
+while queue:
+    msg = queue.popleft()  # ack: deletes
+    print(f"queue {msg} -> {next(consumers)}")
+print(f"queue after: {list(queue)}")
+
+# log: reading does not erase; offset per group
+offsets = {"billing": 4, "invoice": 1}
+offsets["antifraud"] = 0  # new group
+for group, offset in sorted(offsets.items()):
+    print(f"log {group} still reads {msgs[offset:]}")
+```
+
+```output
+queue p1 -> billing
+queue p2 -> invoice
+queue p3 -> billing
+queue p4 -> invoice
+queue after: []
+log antifraud still reads ['p1', 'p2', 'p3', 'p4']
+log billing still reads []
+log invoice still reads ['p2', 'p3', 'p4']
+```
+
+```notes
+10 = "Here popleft delivers and acks in one go. On a broker they are two steps."
+16 = "A new group at offset 0 is earliest. The default would start at the end."
+```
+
 ```go name=queue_and_log.go
 package main
 
@@ -197,6 +234,20 @@ RabbitMQ speaks **AMQP** (Advanced Message Queuing Protocol). Like the post offi
 4 = "mandatory=true returns it to the producer; an alternate exchange collects it. Spring's returns is on the Spring island."
 ```
 
+```python name=ideia.md
+# The exchange routes, the prefetch spreads
+RabbitMQ speaks **AMQP** (Advanced Message Queuing Protocol). Like the post office: counter, sorting, mailbag.
+- The producer publishes to an **exchange** with a **routing key**. The exchange stores nothing.
+- The **bindings** ("queue X wants such a key") copy the message to each matching queue. None matched: **discarded silently**.
+- **direct**: same key. **topic**: a pattern with `*` (one word) and `#` (zero or more). **fanout**: every bound queue.
+- **Prefetch**: how many unacked messages a consumer may hold. pika and aio-pika have no limit until you call `basic_qos` or `set_qos`.
+- No loss: a **quorum queue**, replicated with Raft (mirrored queues left in 4.0), and **publisher confirms** on the producer.
+```
+
+```notes
+4 = "mandatory=True returns it to the producer; an alternate exchange collects it."
+```
+
 ```panel
 kind = "table"
 title = "Topic exchange of lab 2"
@@ -260,6 +311,45 @@ stock.low.mg -> discarded
 ```notes
 24 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
 34 = "No binding matched: the exchange discards it, and the producer never finds out."
+```
+
+```python name=topic.py
+# * = exactly one word; # = zero or more
+def matches(pattern: list[str], key: list[str]) -> bool:
+    match pattern:
+        case []:
+            return not key
+        case ["#", *rest]:
+            return any(matches(rest, key[i:])
+                       for i in range(len(key) + 1))
+        case [word, *rest]:
+            return (bool(key) and word in ("*", key[0])
+                    and matches(rest, key[1:]))
+
+
+BINDINGS = {
+    "order.created.*": "q.invoicing",
+    "*.*.sp": "q.sp",
+    "payment.#": "q.reconciliation",
+    "order.#": "q.audit",
+}
+
+for rk in ["order.created.sp", "order.created",
+           "stock.low.mg"]:
+    queues = [queue for binding, queue in BINDINGS.items()
+              if matches(binding.split("."), rk.split("."))]
+    print(f"{rk} -> {queues or 'discarded'}")
+```
+
+```output
+order.created.sp -> ['q.invoicing', 'q.sp', 'q.audit']
+order.created -> ['q.audit']
+stock.low.mg -> discarded
+```
+
+```notes
+7 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
+25 = "No binding matched: the exchange discards it, and the producer never finds out."
 ```
 
 ```go name=topic.go
@@ -361,6 +451,16 @@ In a restaurant, table 12 always goes through the same register, and each ticket
 - More partitions later **change the divisor**: some keys switch partitions.
 ```
 
+```python name=ideia.md
+# The key gives the order, the partition gives the ceiling
+In a restaurant, table 12 always goes through the same register, and each ticket reel has just one cook.
+- A topic has **partitions**, each one a separate log. Order holds only **inside** the partition.
+- With a key: partition = murmur2(key) % N. Same key, same partition, same order.
+- With no key: aiokafka draws a random partition for each record, with no order among them.
+- In the group, each partition has **only one consumer**. Someone joined or left, the **rebalance** redistributes.
+- More partitions later **change the divisor**: some keys switch partitions.
+```
+
 ```panel
 kind = "flow"
 title = "The path of an event"
@@ -437,6 +537,53 @@ from 3 to 6 partitions: 5 of 10 keys changed
 ```notes
 5 = "The real producer uses murmur2 on the key bytes, and there order-1001 lands on P0. The idea is the same."
 42 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
+```
+
+```python name=partitions.py
+from zlib import crc32
+
+
+def partition(key: str, n: int) -> int:
+    return crc32(key.encode()) % n
+
+
+# Range: P / C consecutive partitions per
+# consumer; the first ones take one extra
+def assign(parts: int, consumers: int):
+    base, extra = divmod(parts, consumers)
+    out, start = {}, 0
+    for i in range(consumers):
+        size = base + (i < extra)
+        out[f"C{i + 1}"] = list(range(start, start + size))
+        start += size
+    return out
+
+
+for event in ("created", "paid", "shipped"):
+    print(f"order-1001 {event} -> P{partition('order-1001', 3)}")
+
+keys = [f"order-{i}" for i in range(1001, 1011)]
+changed = sum(partition(k, 3) != partition(k, 6) for k in keys)
+print(f"from 3 to 6 partitions: {changed} of 10 keys changed")
+
+for c in range(1, 5):
+    print(f"{c} consumer(s): {assign(3, c)}")
+```
+
+```output
+order-1001 created -> P0
+order-1001 paid -> P0
+order-1001 shipped -> P0
+from 3 to 6 partitions: 2 of 10 keys changed
+1 consumer(s): {'C1': [0, 1, 2]}
+2 consumer(s): {'C1': [0, 1], 'C2': [2]}
+3 consumer(s): {'C1': [0], 'C2': [1], 'C3': [2]}
+4 consumer(s): {'C1': [0], 'C2': [1], 'C3': [2], 'C4': []}
+```
+
+```notes
+5 = "Not the built-in hash: for str it changes on every run. aiokafka uses murmur2, as Java does; confluent-kafka uses CRC32 by default."
+27 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
 ```
 
 ```go name=partitions.go
@@ -523,6 +670,18 @@ lines = [
 ]
 ```
 
+```panel
+kind = "text"
+track = "python"
+title = "In Python"
+caption = "`num_partitions` is the group's parallelism ceiling."
+lines = [
+  "`NewTopic(\"orders\", num_partitions=6,`",
+  "`    replication_factor=3)`",
+  "aiokafka takes the key and the value as `bytes`, unless you set a serializer.",
+]
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -550,6 +709,20 @@ lines = [
 6 = "Lag in records is not delay in time: it depends on throughput. The alarm is lag that only grows."
 ```
 
+```python name=ideia.md
+# Don't lose, don't get stuck
+- Each partition has a **leader** and followers. Those that are up to date form the **ISR** (In-Sync Replicas).
+- **acks=all**: the leader confirms only when the ISR has written. **min.insync.replicas** is the minimum to accept the write.
+- In aiokafka the producer starts with acks=1 and idempotence off (the Java client turns both on): set `enable_idempotence=True`.
+- A dead process stops the **heartbeat** and leaves at session_timeout_ms (10 s in aiokafka). A live, slow one leaves at **max.poll.interval.ms** (5 min between two poll() calls).
+- **Lag** = log end offset minus the offset the group committed, per partition.
+```
+
+```notes
+4 = "It only deduplicates retries from the same producer session. Exactly-once is Ms. Hildegarda's."
+6 = "Lag in records is not delay in time: it depends on throughput. The alarm is lag that only grows."
+```
+
 ```panel
 kind = "table"
 title = "What I configure"
@@ -560,6 +733,18 @@ rows = [
   ["`max.poll.records`", "500", "lower, if the handler calls the network"],
   ["`max.poll.interval.ms`", "5 min", "keep"],
   ["`auto.offset.reset`", "latest", "earliest on a new group that needs the past"],
+]
+```
+
+```panel
+kind = "table"
+track = "python"
+title = "In aiokafka"
+header = ["config", "default"]
+rows = [
+  ["`acks`", "1"],
+  ["`max_poll_records`", "None"],
+  ["`enable_auto_commit`", "True"],
 ]
 ```
 
@@ -596,6 +781,34 @@ timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
 ```notes
 2 = "It is the default max.poll.interval.ms: the maximum time between two poll() calls."
 17 = "The timeout alone is not enough. But with no read timeout, one record can hold the loop forever."
+```
+
+```python name=batch.py
+LIMIT_S = 300  # 5 min
+
+
+def batch(name: str, records: int, ms_per_record: int) -> None:
+    seconds = records * ms_per_record // 1000
+    verdict = "KICKED OUT" if seconds > LIMIT_S else "ok"
+    print(f"{name}: {records} x {ms_per_record} ms"
+          f" = {seconds} s -> {verdict}")
+
+
+batch("default", 500, 700)
+batch("smaller batch", 50, 700)
+# read timeout of 1 s: the worst case
+batch("timeout only", 500, 1000)
+```
+
+```output
+default: 500 x 700 ms = 350 s -> KICKED OUT
+smaller batch: 50 x 700 ms = 35 s -> ok
+timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
+```
+
+```notes
+1 = "In aiokafka, max_poll_interval_ms: the limit between two getmany() calls."
+14 = "The timeout alone is not enough."
 ```
 
 ```go name=batch.go
@@ -662,6 +875,15 @@ timeout only: 500 x 1s = 8m20s -> KICKED OUT
 
 ```notes
 6 = "It migrates without stopping the group, in a rolling restart with the new config. max.poll.interval.ms stays on the client."
+```
+
+```python name=rebalance.md
+# What stops on deploy
+- Classic protocol, eager: everyone drops their partitions and waits for the new split. aiokafka's default assignor is **RoundRobin** (Java's starts with Range).
+- aiokafka has no **CooperativeStickyAssignor**: its `StickyPartitionAssignor` keeps the split similar, but everyone still drops everything first.
+- **Static membership**: a fixed `group_instance_id`, like the pod name in a StatefulSet. Back before session_timeout_ms, it gets the same partitions, with no rebalance.
+- **KIP-848** (KIP: Kafka Improvement Proposal), ready in Kafka 4.0: the broker computes the split, and each member only drops or gains what changed.
+- `group.protocol=consumer` is a confluent-kafka setting.
 ```
 
 ```panel

@@ -9,7 +9,7 @@ after = "Agora o ponteiro do banco não dispara quando a chave quente vence."
 
 [techniques.single-flight]
 name = "Single-flight na recarga"
-desc = "Quando a chave quente vence, só uma requisição vai ao banco; as outras esperam o mesmo CompletableFuture."
+desc = "Quando a chave quente vence, só uma requisição vai ao banco; as outras esperam o mesmo resultado (em Java, o mesmo CompletableFuture)."
 
 [techniques.delete-on-write]
 name = "Apagar a chave na escrita"

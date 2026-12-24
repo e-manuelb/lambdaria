@@ -222,6 +222,39 @@ cursor id < 9: 8, 7, 6, 5
 19 = "As novas empurram tudo duas posições."
 ```
 
+```kotlin name=paginas.kt
+// ids crescem com o tempo: mais novas primeiro
+val tabela = sortedSetOf<Int>(reverseOrder())
+
+fun porOffset(pular: Int) =
+    tabela.asSequence().drop(pular).take(4).toList()
+
+fun porCursor(ultimo: Int) = tabela.asSequence()
+    .filter { it < ultimo }.take(4).toList()
+
+fun main() {
+    tabela.addAll(1..12)
+    val p1 = porOffset(0)
+    println("página 1:       $p1")
+    tabela += listOf(13, 14) // 2 novas
+    println("offset 4:       ${porOffset(4)}"
+        + "  repete 10 e 9")
+    val ultimo = p1.last()
+    println("cursor id < $ultimo: ${porCursor(ultimo)}")
+}
+```
+
+```output
+página 1:       [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repete 10 e 9
+cursor id < 9: [8, 7, 6, 5]
+```
+
+```notes
+4 = "Exclusão também desloca: sem o 12 e o 11 depois da página 1, o offset 4 pularia o 8 e o 7."
+14 = "As novas empurram tudo duas posições."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -496,6 +529,68 @@ A cobrança 999 não existe.
 19 = "Membro de extensão, permitido pela RFC: sai no nível de cima do JSON."
 ```
 
+```kotlin name=cobranca_nao_encontrada.kt
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.*
+import io.ktor.server.application.install
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.*
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.*
+
+const val BASE = "https://api.loja.com.br/problemas/"
+
+class CobrancaNaoEncontrada(val id: Long) :
+    RuntimeException()
+
+fun problema(id: Long) = buildJsonObject {
+    put("type", BASE + "cobranca-nao-encontrada")
+    put("title", "Cobrança não encontrada")
+    put("status", 404)
+    put("detail", "A cobrança $id não existe.")
+    put("cobrancaId", id)
+}
+
+fun main() = testApplication {
+    install(StatusPages) {
+        exception<CobrancaNaoEncontrada> { call, e ->
+            call.respondText(
+                problema(e.id).toString(),
+                ContentType.Application.ProblemJson,
+                HttpStatusCode.NotFound,
+            )
+        }
+    }
+    routing {
+        get("/v1/cobrancas/{id}") {
+            val id = call.parameters["id"]!!.toLong()
+            throw CobrancaNaoEncontrada(id)
+        }
+    }
+    val r = client.get("/v1/cobrancas/999")
+    val tipo = r.contentType()?.withoutParameters()
+    println("${r.status.value} $tipo")
+    Json.parseToJsonElement(r.bodyAsText()).jsonObject
+        .forEach { (campo, v) -> println("$campo: $v") }
+}
+```
+
+```output
+404 application/problem+json
+type: "https://api.loja.com.br/problemas/cobranca-nao-encontrada"
+title: "Cobrança não encontrada"
+status: 404
+detail: "A cobrança 999 não existe."
+cobrancaId: 999
+```
+
+```notes
+17 = "Estável e documentado: o cliente decide por ele, nunca pelo detail."
+21 = "Uma extensão permitida pela RFC, no nível de cima do JSON."
+```
+
 ```panel
 kind = "table"
 title = "Respostas reais da aplicação"
@@ -694,6 +789,38 @@ Invalid option: expected one of "PENDENTE"|"PAGA"
 ```notes
 3 = "O `z.object` descarta campo desconhecido; um `z.strictObject` falharia já no campo novo."
 13 = "Para o backend era só um valor a mais."
+```
+
+```kotlin name=enum_novo.kt
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+enum class Status { PENDENTE, PAGA }
+
+@Serializable
+data class Cobranca(val id: Long, val status: Status)
+
+fun main() {
+    val json = Json { ignoreUnknownKeys = true }
+    println(json.decodeFromString<Cobranca>(
+        """{"id":1,"status":"PAGA","campoNovo":"x"}"""))
+    try {
+        println(json.decodeFromString<Cobranca>(
+            """{"id":1,"status":"ESTORNADA"}"""))
+    } catch (e: SerializationException) {
+        println(e.message!!.lineSequence().first())
+    }
+}
+```
+
+```output
+Cobranca(id=1, status=PAGA)
+Status does not contain element with name 'ESTORNADA' at path $.status
+```
+
+```notes
+11 = "O `Json` padrão já falha no campo novo. Ele tem outras chaves também, como `coerceInputValues` e `isLenient`."
 ```
 
 ## incidente-estornada.log
@@ -1048,6 +1175,51 @@ cobrança 5
 6 = "O tamanho de cada janela é um limite fixo, decidido pelo servidor."
 13 = "Coluna de ordenação nula quebra a comparação de linha."
 27 = "O id é único, então basta sozinho. Ordenando por outra coluna, ponha a chave primária no fim: o desempate do cap. 1."
+```
+
+```kotlin name=janela.kt
+data class Cobranca(val id: Long, val status: String)
+
+val TABELA = (10L downTo 5L).map { Cobranca(it, "PAID") }
+
+// repositório de mentira: keyset pelo id
+fun paginaDepois(
+    status: String,
+    antes: Long,
+): Pair<List<Cobranca>, Boolean> {
+    val linhas = TABELA.asSequence()
+        .filter { it.status == status && it.id < antes }
+        .take(5).toList()
+    return linhas.take(4) to (linhas.size > 4)
+}
+
+fun percorrer(status: String) = sequence {
+    var antes = Long.MAX_VALUE
+    do {
+        val (pagina, tem) = paginaDepois(status, antes)
+        yieldAll(pagina)
+        if (tem) antes = pagina.last().id
+    } while (tem)
+}
+
+fun main() {
+    for (c in percorrer("PAID"))
+        println("cobrança ${c.id}")
+}
+```
+
+```output
+cobrança 10
+cobrança 9
+cobrança 8
+cobrança 7
+cobrança 6
+cobrança 5
+```
+
+```notes
+12 = "Pede um a mais que a página, só para saber se há outra."
+21 = "O cursor é o id da última linha entregue."
 ```
 
 ```panel

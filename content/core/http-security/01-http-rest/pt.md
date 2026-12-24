@@ -344,6 +344,73 @@ POST /cobrancas
 17 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
 ```
 
+```kotlin name=repetir.kt
+data class Resp(val status: Int, val corpo: String)
+
+val cobrancas = sortedMapOf<Int, String>()
+var proximoId = 43
+
+fun servidor(metodo: String, id: Int, corpo: String) =
+    when (metodo) {
+        "PUT" -> {
+            cobrancas[id] = corpo
+            Resp(200, corpo)
+        }
+        "DELETE" ->
+            if (cobrancas.remove(id) != null)
+                Resp(204, "sem corpo")
+            else Resp(404, "não existe")
+        else -> { // POST
+            val novo = proximoId++
+            cobrancas[novo] = corpo
+            Resp(201, "/cobrancas/$novo")
+        }
+    }
+
+// as 2 primeiras respostas se perdem na rede
+fun comRetry(metodo: String, id: Int, corpo: String) {
+    val caminho =
+        if (id > 0) "/cobrancas/$id" else "/cobrancas"
+    println("$metodo $caminho")
+    for (t in 1..3) {
+        val r = servidor(metodo, id, corpo)
+        val fim = if (t < 3) "(perdida)" else "(recebida)"
+        println("  $t: ${r.status} ${r.corpo} $fim")
+    }
+    println("  estado: $cobrancas")
+}
+
+fun main() {
+    cobrancas[42] = "R$ 100,00 PENDENTE"
+    comRetry("PUT", 42, "R$ 100,00 PAGA")
+    comRetry("DELETE", 42, "")
+    comRetry("POST", 0, "R$ 250,00")
+}
+```
+
+```output
+PUT /cobrancas/42
+  1: 200 R$ 100,00 PAGA (perdida)
+  2: 200 R$ 100,00 PAGA (perdida)
+  3: 200 R$ 100,00 PAGA (recebida)
+  estado: {42=R$ 100,00 PAGA}
+DELETE /cobrancas/42
+  1: 204 sem corpo (perdida)
+  2: 404 não existe (perdida)
+  3: 404 não existe (recebida)
+  estado: {}
+POST /cobrancas
+  1: 201 /cobrancas/43 (perdida)
+  2: 201 /cobrancas/44 (perdida)
+  3: 201 /cobrancas/45 (recebida)
+  estado: {43=R$ 250,00, 44=R$ 250,00, 45=R$ 250,00}
+```
+
+```notes
+15 = "A resposta mudou, o efeito não: trate esse 404 como sucesso."
+17 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -565,6 +632,41 @@ POST /cobrancas
 
 ```notes
 2 = "Aqui é um Map. Em produção é uma tabela com chave única; o Map só protege um processo, como o Extra mostra."
+```
+
+```kotlin name=repetir_com_chave.kt
+val cobrancas = sortedMapOf<Int, String>()
+val respostasPorChave = mutableMapOf<String, String>()
+var proximoId = 43
+
+fun post(chave: String, corpo: String): String =
+    respostasPorChave.getOrPut(chave) {
+        val id = proximoId++
+        cobrancas[id] = corpo
+        "201 Location: /cobrancas/$id"
+    }
+
+fun main() {
+    val chave = "7f3c9a10-pedido-981"
+    println("POST /cobrancas")
+    println("  Idempotency-Key: $chave")
+    for (t in 1..3)
+        println("  $t: ${post(chave, "R$ 250,00")}")
+    println("  estado: $cobrancas")
+}
+```
+
+```output
+POST /cobrancas
+  Idempotency-Key: 7f3c9a10-pedido-981
+  1: 201 Location: /cobrancas/43
+  2: 201 Location: /cobrancas/43
+  3: 201 Location: /cobrancas/43
+  estado: {43=R$ 250,00}
+```
+
+```notes
+6 = "Aqui é um mapa, sem proteção para chamadas simultâneas. Em produção é uma tabela com chave única, como o Extra mostra."
 ```
 
 # O número do selo
@@ -979,6 +1081,89 @@ reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
 ```notes
 18 = "A barreira faz as duas checarem antes de qualquer uma inserir: a corrida acontece em toda execução."
 28 = "Sem `await` entre este get e o set: nenhum outro pedido deste processo entra no meio. É a UNIQUE de um processo só; no banco, é o INSERT que falha."
+```
+
+```kotlin name=reserva.kt
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
+
+val chaves = ConcurrentHashMap<String, String>()
+val cobrancas = CopyOnWriteArrayList<String>()
+
+// segura cada corrotina até todas chegarem
+class Barreira(partes: Int) {
+    private val faltam = AtomicInteger(partes)
+    private val aberta = CompletableDeferred<Unit>()
+
+    suspend fun aguardar() {
+        if (faltam.decrementAndGet() == 0)
+            aberta.complete(Unit)
+        aberta.await()
+    }
+}
+
+lateinit var checaram: Barreira
+lateinit var viu: CompletableDeferred<Unit>
+
+// checar e depois inserir: dois passos
+suspend fun ingenua(chave: String): String {
+    val existe = chaves.containsKey(chave)
+    checaram.aguardar() // as 2 já checaram
+    if (existe) return "guardada"
+    cobrancas += "R$ 250,00"
+    chaves[chave] = "CONCLUIDA"
+    return "201"
+}
+
+// reservar antes de cobrar: um passo só
+suspend fun comReserva(chave: String): String {
+    checaram.aguardar() // chegam juntas
+    val antes =
+        chaves.putIfAbsent(chave, "EM_ANDAMENTO")
+    if (antes != null) {
+        viu.complete(Unit)
+        return "409 $antes"
+    }
+    viu.await() // a outra chega no meio
+    cobrancas += "R$ 250,00"
+    chaves[chave] = "CONCLUIDA"
+    return "201"
+}
+
+suspend fun rodar(
+    nome: String,
+    rota: suspend (String) -> String,
+) {
+    chaves.clear()
+    cobrancas.clear()
+    checaram = Barreira(2)
+    viu = CompletableDeferred()
+    val r = coroutineScope {
+        List(2) {
+            async(Dispatchers.Default) {
+                rota("pedido-981")
+            }
+        }.awaitAll()
+    }.sorted()
+    println("$nome: ${cobrancas.size} cobrança(s) $r")
+}
+
+fun main() = runBlocking {
+    rodar("ingênua", ::ingenua)
+    rodar("reserva", ::comReserva)
+}
+```
+
+```output
+ingênua: 2 cobrança(s) [201, 201]
+reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
+```
+
+```notes
+27 = "A barreira obriga as duas a checar antes de qualquer uma inserir: a corrida acontece em toda execução."
+38 = "O putIfAbsent é o UNIQUE de um processo só. No banco, é o INSERT que falha."
 ```
 
 ## incidente-presa.log

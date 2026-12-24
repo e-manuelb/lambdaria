@@ -2732,7 +2732,7 @@ fn php_other_spellings_of_a_package_name_are_rejected() {
     ] {
         // The `require` comes last: a `namespace` must be the first statement.
         // In the braced form it must be inside the braces, which are closed here.
-        let end = if name.starts_with("braced-") {
+        let end = if name.starts_with("braced-namespace-") {
             "}\n"
         } else {
             ""
@@ -2749,6 +2749,52 @@ fn php_other_spellings_of_a_package_name_are_rejected() {
             matches!(result, Err(RunError::BadPhpExample { .. })),
             "{name}: {result:?}"
         );
+    }
+}
+
+/// What the name check reads in one example file: runs `scan.php` alone.
+fn scan_php(code: &str, name: &str) -> php::Scan {
+    let dir = fresh_dir(name);
+    std::fs::write(dir.join("scan.php"), php::SCAN_PHP).expect("the scanner");
+    std::fs::write(dir.join("example.php"), code).expect("the example");
+    let output = std::process::Command::new("php")
+        .args(["scan.php", "example.php"])
+        .current_dir(&dir)
+        .output()
+        .expect("php runs");
+    assert!(output.status.success(), "{output:?}");
+    // Book ch. 8 (hash maps): the report has one entry for each file given,
+    // and `remove` moves the value out of the map, so nothing is cloned.
+    let mut report: std::collections::BTreeMap<String, php::Scan> =
+        serde_json::from_slice(&output.stdout).expect("the report is JSON");
+    report.remove("example.php").expect("the file was scanned")
+}
+
+/// A `}` that is only text closes no block. If it did, the two methods below
+/// would end the class early and its trait `use` would be read as an import.
+#[test]
+#[ignore = "needs the pinned PHP; the content workflow runs it"]
+fn php_scan_keeps_a_class_open_after_a_brace_that_is_text() {
+    for (name, text) in [("string", "$s = \"$x}\";"), ("inline-html", "?>}<?php ")] {
+        let code = format!(
+            "<?php\n\nnamespace App;\n\nclass Q {{\n    public function f($x) {{ {text} }}\n    use Local\\Greets;\n}}\n"
+        );
+        let scan = scan_php(&code, &format!("php-scan-brace-{name}"));
+        assert!(scan.names.is_empty(), "{name}: {:?}", scan.names);
+    }
+}
+
+/// A `(`, `)` or `;` that is a piece of a string neither nests nor ends a
+/// `require`: the whole target is read, and nothing after it.
+#[test]
+#[ignore = "needs the pinned PHP; the content workflow runs it"]
+fn php_scan_reads_a_require_target_past_punctuation_in_a_string() {
+    for (name, character) in [("open", '('), ("close", ')'), ("semicolon", ';')] {
+        // Between two variables the character is a token of its own.
+        let target = format!("\"$a{character}$b/../x.php\"");
+        let code = format!("<?php\n\nrequire {target};\necho 'after';\n");
+        let scan = scan_php(&code, &format!("php-scan-require-{name}"));
+        assert_eq!(scan.requires, [target], "{name}");
     }
 }
 

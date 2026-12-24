@@ -9,15 +9,15 @@ after = "Compare antes de gravar. E, quando a fila apertar, dê uma folha a cada
 
 [techniques.cas-loop]
 name = "Laço de CAS"
-desc = "Lê, tenta compareAndSet e, se outra thread gravou antes, relê e tenta de novo, sem bloquear ninguém."
+desc = "Lê, tenta gravar só se o valor não mudou e, se outra thread gravou antes, relê e tenta de novo, sem bloquear ninguém (em Java, compareAndSet)."
 
 [techniques.long-adder]
-name = "Células do LongAdder"
-desc = "Contador muito disputado soma em células por thread e junta tudo só na leitura; para ID exato, AtomicLong."
+name = "Células por thread"
+desc = "Contador muito disputado soma em células separadas e junta tudo só na leitura (em Java, LongAdder); para ID exato, um contador único (AtomicLong)."
 
 [techniques.atomic-merge]
 name = "Uma chamada só no mapa"
-desc = "Verificar e gravar no ConcurrentHashMap vai numa chamada atômica (merge, computeIfAbsent), nunca containsKey e depois put."
+desc = "Verificar e gravar num mapa compartilhado vai num passo só, nunca conferir e depois gravar em separado (em Java, ConcurrentHashMap com merge ou computeIfAbsent)."
 
 [track_titles]
 rust = "Estruturas concorrentes em Rust"

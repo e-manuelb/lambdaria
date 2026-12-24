@@ -980,7 +980,7 @@ These rules hold for every runner.
   Landlock domain (`run/child.rs`, `walled`, with the `landlock` crate, MIT OR
   Apache-2.0, so no `unsafe`). A process in a domain cannot read the
   environment or the memory of a process outside it. **Limit:** a process
-  running as root with `CAP_PERFMON` or `CAP_SYS_ADMIN` can still read the
+  with `CAP_PERFMON` or `CAP_SYS_ADMIN`, root or not, can still read the
   environment of a process outside its domain; the runner does not drop
   capabilities, so do not give either to the job that runs the examples. The
   ruleset takes no file access away. It also sets `no_new_privs`, so `sudo`

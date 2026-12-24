@@ -526,12 +526,14 @@ fn shapes_round_trip_json() {
             reported_at: 1_700_000_000,
             held_at: 1_700_000_500,
             status: ReportStatus::Acted,
+            release_deletes: false,
         },
         json!({
             "id": 3,
             "reported_at": 1_700_000_000,
             "held_at": 1_700_000_500,
             "status": "acted",
+            "release_deletes": false,
         }),
     );
     assert_json(

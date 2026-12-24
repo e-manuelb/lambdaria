@@ -504,6 +504,111 @@ GET    A  200 ana
 45 = "Nada para apagar: o cap. 3 resolve isso."
 ```
 
+```kotlin name=sessao_instancias.kt
+class Inst(val nome: String) {
+    val mem = mutableMapOf<String, String>()
+}
+
+interface Estrategia {
+    fun login(i: Inst, usuario: String): String
+    fun quemE(i: Inst, cred: String): String?
+    fun logout(i: Inst, cred: String) {}
+}
+
+// em memória: só a réplica do login conhece
+class EmMemoria : Estrategia {
+    override fun login(i: Inst, usuario: String) =
+        "SESSION=s1".also { i.mem[it] = usuario }
+
+    override fun quemE(i: Inst, cred: String) =
+        i.mem[cred]
+
+    override fun logout(i: Inst, cred: String) {
+        i.mem -= cred
+    }
+}
+
+// um armazenamento fora das réplicas, como o Redis
+class Compartilhada : Estrategia {
+    private val redis = mutableMapOf<String, String>()
+
+    override fun login(i: Inst, usuario: String) =
+        "SESSION=r1".also { redis[it] = usuario }
+
+    override fun quemE(i: Inst, cred: String) =
+        redis[cred]
+
+    override fun logout(i: Inst, cred: String) {
+        redis -= cred
+    }
+}
+
+// token: ninguém guarda nada, todos têm a chave
+class TokenAssinado : Estrategia {
+    private fun selo(u: String) =
+        (u + "chave").hashCode().toUInt().toString(16)
+
+    override fun login(i: Inst, usuario: String) =
+        "$usuario.${selo(usuario)}"
+
+    override fun quemE(i: Inst, cred: String): String? {
+        val (u, s) = cred.split('.')
+        return u.takeIf { s == selo(u) }
+    }
+}
+
+fun rodar(titulo: String, e: Estrategia) {
+    val pool = listOf("A", "B", "C").map(::Inst)
+    val ordem = "ABCBA" // o balanceador
+    println("== $titulo")
+    val c = e.login(pool[0], "ana")
+    println("login  A  $c")
+    for (k in 1..4) {
+        val i = pool[ordem[k] - 'A']
+        if (k == 3) {
+            e.logout(i, c)
+            println("logout ${i.nome}")
+            continue
+        }
+        val r = e.quemE(i, c)?.let { "200 $it" } ?: "401"
+        println("GET    ${i.nome}  $r")
+    }
+}
+
+fun main() {
+    rodar("memória", EmMemoria())
+    rodar("Redis", Compartilhada())
+    rodar("token", TokenAssinado())
+}
+```
+
+```output
+== memória
+login  A  SESSION=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  SESSION=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.c26962f7
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+2 = "Como o `SessionStorageMemory` do Ktor: vive no heap da réplica. Reiniciou a réplica, a sessão some junto."
+40 = "Não há o que apagar no logout: o cap. 3 resolve isso."
+42 = "hashCode no lugar de uma assinatura só para encurtar; o cap. 2 assina de verdade."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -776,6 +881,63 @@ virou admin: false
 17 = "Conferir é refazer a assinatura com a mesma chave: quem confere sabe assinar. No **RS256** (RSA with SHA-256, RSA com SHA-256), a privada assina e a pública confere."
 20 = "Compara em tempo constante: não vaza quantos bytes bateram."
 30 = "O atacante troca o payload e mantém a assinatura antiga: não tem a chave."
+```
+
+```kotlin name=jwt.kt
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
+
+val CHAVE = // 256 bits
+    "segredo-de-exemplo-com-32-bytes!"
+        .encodeToByteArray()
+val B64 = Base64.UrlSafe
+    .withPadding(Base64.PaddingOption.ABSENT)
+
+fun b64(json: String) =
+    B64.encode(json.encodeToByteArray())
+
+fun hmac(dados: String): String {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(CHAVE, "HmacSHA256"))
+    return B64.encode(
+        mac.doFinal(dados.encodeToByteArray()))
+}
+
+fun confere(jwt: String): Boolean {
+    val esperada = hmac(jwt.substringBeforeLast('.'))
+    return MessageDigest.isEqual(
+        esperada.encodeToByteArray(),
+        jwt.substringAfterLast('.').encodeToByteArray(),
+    )
+}
+
+fun main() {
+    val h = b64("""{"alg":"HS256"}""")
+    val p = b64("""{"sub":"ana","papel":"cliente"}""")
+    val jwt = "$h.$p.${hmac("$h.$p")}"
+    jwt.split('.').forEach(::println)
+    println("original: ${confere(jwt)}")
+
+    val admin = b64("""{"sub":"ana","papel":"admin"}""")
+    println("virou admin: " +
+        confere(jwt.replace(p, admin)))
+}
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJwYXBlbCI6ImNsaWVudGUifQ
+3gmuNgtaypk4nSqEaQZj8QQ_0jIoeFOfLS0TMaI7TBA
+original: true
+virou admin: false
+```
+
+```notes
+22 = "Conferir é refazer a assinatura com a mesma chave: quem confere pode assinar. No **RS256** (RSA com SHA-256), a privada assina e a pública confere."
+24 = "Compara em tempo constante: não vaza quantos bytes bateram."
+39 = "O atacante troca o payload e mantém a assinatura antiga: ele não tem a chave."
 ```
 
 ## armadilha.java
@@ -1074,6 +1236,65 @@ negado: sessão revogada
 ```notes
 13 = "Vazou o banco, não vazam refresh tokens: só o hash fica guardado, como senha."
 29 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com dois pedidos juntos, só um leva."
+```
+
+```kotlin name=refresh_rotacao.kt
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+data class Reg(val familia: String, val usado: Boolean)
+
+val banco = mutableMapOf<String, Reg>()
+val revogadas = mutableSetOf<String>()
+
+fun sha256(s: String) =
+    MessageDigest.getInstance("SHA-256")
+        .digest(s.encodeToByteArray()).toHexString()
+
+fun emitir(familia: String): String {
+    val bytes = ByteArray(32) // 256 bits aleatórios
+    SecureRandom().nextBytes(bytes)
+    val refresh = bytes.toHexString()
+    banco[sha256(refresh)] = Reg(familia, false)
+    return refresh
+}
+
+fun renovar(refresh: String): String? {
+    val hash = sha256(refresh)
+    val r = banco.getValue(hash)
+    if (r.familia in revogadas) {
+        println("negado: sessão revogada")
+        return null
+    }
+    if (r.usado) {
+        revogadas += r.familia
+        println("reuso: família revogada")
+        return null
+    }
+    banco[hash] = r.copy(usado = true)
+    println("renovado: refresh novo")
+    return emitir(r.familia)
+}
+
+fun main() {
+    val r1 = emitir("familia-1")
+    println("login: emite r1")
+    val r2 = checkNotNull(renovar(r1)) // o usuário
+    renovar(r1) // atacante, com a cópia
+    renovar(r2) // o usuário, de novo
+}
+```
+
+```output
+login: emite r1
+renovado: refresh novo
+reuso: família revogada
+negado: sessão revogada
+```
+
+```notes
+17 = "Se o banco vazar, os refresh não vazam: só o hash é guardado, como senha."
+33 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com duas requisições simultâneas, só uma ganha."
 ```
 
 # Cookie, header e o navegador

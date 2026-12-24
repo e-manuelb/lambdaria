@@ -9,7 +9,7 @@ after = "Novo firme primeiro, velho sai devagar. E ninguém apaga a luz com gent
 
 [techniques.readiness-rollout]
 name = "Readiness no rollout"
-desc = "Com readiness probe, o pod só entra no Service e conta como disponível quando o Spring subiu, e o antigo só sai depois."
+desc = "Com readiness probe, o pod só entra no Service e conta como disponível quando a aplicação subiu, e o antigo só sai depois."
 
 [techniques.cpu-request]
 name = "HPA mede pelo request"
@@ -17,7 +17,7 @@ desc = "A utilização de CPU do HPA é o uso dividido pelo request; sem request
 
 [techniques.prestop-sleep]
 name = "preStop antes do SIGTERM"
-desc = "Um preStop sleep de alguns segundos deixa o pod sair dos endpoints antes de o Spring parar de aceitar conexões."
+desc = "Um preStop sleep de alguns segundos deixa o pod sair dos endpoints antes de a aplicação parar de aceitar conexões."
 +++
 
 # Trocar a versão sem derrubar ninguém

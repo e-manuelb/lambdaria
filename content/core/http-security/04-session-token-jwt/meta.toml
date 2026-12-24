@@ -41,6 +41,11 @@ track = "js-ts"
 name = "sessao-em-tres-instancias.ts"
 command = "node sessao-em-tres-instancias.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "sessao_instancias.kt"
+command = "kotlinc sessao_instancias.kt -include-runtime -d sessao_instancias.jar && java -jar sessao_instancias.jar"
+
 [[chapters.files]]
 name = "incidente-escalar.log"
 role = "incident"
@@ -75,6 +80,11 @@ command = "go run jwt.go"
 track = "js-ts"
 name = "jwt.ts"
 command = "node jwt.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "jwt.kt"
+command = "kotlinc jwt.kt -include-runtime -d jwt.jar && java -jar jwt.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -122,6 +132,11 @@ command = "go run refresh_rotacao.go"
 track = "js-ts"
 name = "refresh-rotacao.ts"
 command = "node refresh-rotacao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "refresh_rotacao.kt"
+command = "kotlinc refresh_rotacao.kt -include-runtime -d refresh_rotacao.jar && java -jar refresh_rotacao.jar"
 
 [[chapters]]
 index = 4

@@ -115,6 +115,60 @@ sessão u-42: A v2
 24 = "Outra saída: lembrar a última versão vista e ler só de réplica em dia. A Biblioteca fez isso com o **WAL** (Write-Ahead Log, Log de Escrita Antecipada)."
 ```
 
+```python name=sessao_replicas.py
+from itertools import cycle
+from typing import NamedTuple
+from zlib import crc32
+
+
+class Replica(NamedTuple):
+    nome: str
+    versao: int
+
+
+# o primário já tem a v2 do endereço
+REPLICAS = [Replica("A", 2),  # em dia
+            Replica("B", 1)]  # atrasada
+
+# balanceador: cada leitura vai a uma réplica
+rodizio = cycle(REPLICAS)
+
+
+# sessão presa: mesmo usuário, mesma réplica
+def da_sessao(usuario: str) -> Replica:
+    return REPLICAS[crc32(usuario.encode()) % len(REPLICAS)]
+
+
+visto = 0
+
+
+def ler(como: str, r: Replica) -> None:
+    global visto
+    aviso = "  <- voltou no tempo" if r.versao < visto else ""
+    visto = r.versao
+    print(f"{como}: {r.nome} v{r.versao}{aviso}")
+
+
+ler("round-robin", next(rodizio))
+ler("round-robin", next(rodizio))
+visto = 0
+for _ in range(2):
+    ler("sessão u-42", da_sessao("u-42"))
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- voltou no tempo
+sessão u-42: A v2
+sessão u-42: A v2
+```
+
+```notes
+16 = "O balanceador ignora o usuário: o 2º refresh cai na réplica atrasada."
+21 = "Preso à B: velho, mas sem voltar. O crc32 é igual entre processos."
+30 = "Ou guarde a última versão vista e só leia réplica em dia, como a Biblioteca fazia com o **WAL** (Write-Ahead Log)."
+```
+
 ```go name=sessao_replicas.go
 package main
 
@@ -294,6 +348,67 @@ W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
 65 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura acha. Quórum não é transação."
 ```
 
+```python name=replicas_quorum.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Replica:
+    no_ar: bool = True
+    versao: int = 1
+    valor: str = "frete=R$ 20"
+
+
+# grava em ordem até W réplicas confirmarem
+def gravar(replicas: list[Replica], w: int) -> bool:
+    acks = 0
+    for r in (r for r in replicas if r.no_ar):
+        if acks == w:
+            break
+        r.versao, r.valor = 2, "frete=R$ 25"
+        acks += 1
+    return acks == w
+
+
+# pior caso: começa pelas atrasadas, no fim
+def ler(replicas: list[Replica], r: int) -> Replica:
+    respostas = [x for x in reversed(replicas) if x.no_ar][:r]
+    return max(respostas, key=lambda x: x.versao)
+
+
+def cenario(w: int, r: int, r3_no_ar: bool = True) -> None:
+    replicas = [Replica(), Replica(), Replica(no_ar=r3_no_ar)]
+    recusa = "" if gravar(replicas, w) else "escrita RECUSADA, "
+    lida = ler(replicas, r)
+    sinal = " > " if r + w > 3 else " <= "
+    idade = " novo" if lida.versao == 2 else " VELHO"
+    print(f"W={w} R={r} (R+W{sinal}N): {recusa}{lida.valor}{idade}")
+
+
+print("N=3, grava v2, lê:")
+for w, r in [(1, 1), (2, 1), (2, 2), (1, 3)]:
+    cenario(w, r)
+print("r3 fora:")
+cenario(2, 2, r3_no_ar=False)
+cenario(3, 1, r3_no_ar=False)
+```
+
+```output
+N=3, grava v2, lê:
+W=1 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=1 R=3 (R+W > N): frete=R$ 25 novo
+r3 fora:
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
+```
+
+```notes
+24 = "A leitura começa pelas atrasadas: é o pior caso. Com R + W > N, ainda assim ela alcança uma que tem a v2."
+30 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura a acha. Quórum não é transação."
+```
+
 ```go name=quorum_replicas.go
 package main
 
@@ -467,6 +582,60 @@ b e c: b antes de c
 ```notes
 4 = "O relógio de Lamport é um contador só: se a causou b, L(a) < L(b). A recíproca não vale, então ele não acha concorrência."
 50 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria em silêncio."
+```
+
+```python name=relogio_vetorial.py
+# um contador por réplica, numa tupla
+Relogio = tuple[int, ...]
+
+
+def avancar(relogio: Relogio, i: int) -> Relogio:
+    return tuple(c + (k == i) for k, c in enumerate(relogio))
+
+
+def juntar(a: Relogio, b: Relogio, i: int) -> Relogio:
+    return avancar(tuple(map(max, a, b)), i)
+
+
+# nenhuma posição maior e alguma menor
+def veio_antes(a: Relogio, b: Relogio) -> bool:
+    return a != b and all(x <= y for x, y in zip(a, b))
+
+
+def mostrar(na: str, a: Relogio, nb: str, b: Relogio) -> None:
+    resultado = "CONCORRENTES: conflito"
+    if veio_antes(a, b):
+        resultado = f"{na} antes de {nb}"
+    elif veio_antes(b, a):
+        resultado = f"{nb} antes de {na}"
+    print(f"{na} e {nb}: {resultado}")
+
+
+base = avancar((0, 0), 0)  # réplica 0 grava "1 camiseta"
+r1 = juntar(base, (0, 0), 1)  # réplica 1 recebe essa escrita
+a = avancar(base, 0)  # 0: põe um boné
+b = avancar(r1, 1)    # 1: tira a camiseta
+print(f"a (boné)      = {a}")
+print(f"b (camiseta)  = {b}")
+mostrar("a", a, "b", b)
+c = juntar(a, b, 0)  # junta as duas
+print(f"c (junção)    = {c}")
+mostrar("a", a, "c", c)
+mostrar("b", b, "c", c)
+```
+
+```output
+a (boné)      = (2, 0)
+b (camiseta)  = (1, 2)
+a e b: CONCORRENTES: conflito
+c (junção)    = (3, 2)
+a e c: a antes de c
+b e c: b antes de c
+```
+
+```notes
+6 = "Uma tupla não muda: cada passo cria um relógio novo. O relógio de Lamport é um contador só e não acha concorrência."
+33 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria calado."
 ```
 
 ```go name=relogio_vetorial.go
@@ -671,6 +840,75 @@ n1 vê o mandato 3: vira seguidor
 50 = "Não discute: atualiza o mandato e vira seguidor."
 ```
 
+```python name=votacao.py
+from typing import NamedTuple
+
+
+def maioria(n: int) -> int:
+    return n // 2 + 1
+
+
+# fim do log: termo e índice da última
+class No(NamedTuple):
+    id: str
+    termo: int
+    indice: int
+
+
+# n1, o líder, caiu. A entrada 3 está em
+# n0, n1 e n2: maioria, então commitada.
+VIVOS = [No("n0", 1, 3), No("n2", 1, 3),
+         No("n3", 1, 2), No("n4", 1, 2)]
+
+
+# regra da eleição: o log do candidato está
+# pelo menos tão em dia quanto o meu?
+def em_dia(cand: No, eu: No) -> bool:
+    return (cand.termo, cand.indice) >= (eu.termo, eu.indice)
+
+
+def eleicao(cand: No, termo: int) -> None:
+    votos = 1  # vota em si mesmo
+    for eu in VIVOS:
+        if eu == cand:
+            continue
+        if em_dia(cand, eu):
+            votos += 1
+        else:
+            print(f"  {eu.id} nega: log de {cand.id} atrasado")
+    resultado = "LÍDER" if votos >= maioria(5) else "perde"
+    print(f"termo {termo}: {cand.id} tem {votos} de 5 -> {resultado}")
+
+
+for n in range(3, 6):
+    print(f"N={n}: maioria {maioria(n)},"
+          f" aguenta {n - maioria(n)} falha(s)")
+eleicao(VIVOS[3], 2)  # n4, sem a entrada 3
+eleicao(VIVOS[0], 3)  # n0, em dia
+
+# n1 volta achando que lidera o termo 1
+meu, da_mensagem = 1, 3
+if da_mensagem > meu:
+    print(f"n1 vê o termo {da_mensagem}: vira seguidor")
+```
+
+```output
+N=3: maioria 2, aguenta 1 falha(s)
+N=4: maioria 3, aguenta 1 falha(s)
+N=5: maioria 3, aguenta 2 falha(s)
+  n0 nega: log de n4 atrasado
+  n2 nega: log de n4 atrasado
+termo 2: n4 tem 2 de 5 -> perde
+termo 3: n0 tem 4 de 5 -> LÍDER
+n1 vê o termo 3: vira seguidor
+```
+
+```notes
+24 = "Tuplas comparam item a item: o termo decide, o índice desempata. No Raft, o voto também é um por termo; aqui omitido."
+40 = "N=4 aguenta 1 falha, como N=3."
+48 = "Atualiza o termo e segue."
+```
+
 ```go name=votacao.go
 package main
 
@@ -849,6 +1087,54 @@ RECUSADO: A veio com 33, já vi 34
 ```notes
 5 = "Na vida real, o etcd concede, e o revision da chave serve de token."
 16 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
+```
+
+```python name=token_de_cerca.py
+from itertools import count
+
+
+class ServicoDeLock:
+    def __init__(self) -> None:
+        self._tokens = count(33)  # só cresce
+
+    def conceder(self, quem: str) -> int:
+        token = next(self._tokens)
+        print(f"lock para {quem}, token {token}")
+        return token
+
+
+# a cerca fica no recurso, não no lock
+class Armazenamento:
+    maior_visto = 0
+
+    def gravar(self, quem: str, token: int) -> None:
+        if token < self.maior_visto:
+            print(f"RECUSADO: {quem} veio com {token},"
+                  f" já vi {self.maior_visto}")
+            return
+        self.maior_visto = token
+        print(f"{quem} gravou o lote com {token}")
+
+
+lock, banco = ServicoDeLock(), Armazenamento()
+a = lock.conceder("A")
+print("A pausa 41 s: o lock expira")
+b = lock.conceder("B")
+banco.gravar("B", b)
+banco.gravar("A", a)  # A acorda e tenta
+```
+
+```output
+lock para A, token 33
+A pausa 41 s: o lock expira
+lock para B, token 34
+B gravou o lote com 34
+RECUSADO: A veio com 33, já vi 34
+```
+
+```notes
+6 = "Na vida real, quem concede é o etcd, e a revisão da chave serve de token."
+19 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
 ```
 
 ```go name=token_de_cerca.go

@@ -3,21 +3,21 @@ title = "Java: tipos e estruturas"
 npc = "Tomás, o Bibliotecário dos Tipos"
 hello = [
   "Toda ideia tem prateleira aqui, com etiqueta e tudo.",
-  "Me diga o problema que eu digo a classe: fila mora no ArrayDeque, tabela hash no HashMap.",
+  "Me diga o problema que eu digo a prateleira: fila, pilha, tabela hash. Cada uma tem a sua.",
 ]
-after = "Esqueceu um tipo? Volte à minha prateleira. Eu não empresto ==, só equals."
+after = "Esqueceu um tipo? Volte à minha prateleira. Eu não confundo o mesmo objeto com o mesmo conteúdo."
 
 [techniques.string-equals]
-name = "Texto com equals"
-desc = "O == pergunta se é o mesmo objeto; equals compara o conteúdo da String."
+name = "Texto pelo conteúdo"
+desc = "Texto se compara pelo conteúdo, não por ser o mesmo objeto: saiba o que o operador da linguagem compara (em Java, equals, não ==)."
 
 [techniques.arraydeque-queue]
-name = "Fila com ArrayDeque"
-desc = "addLast põe no fim e pollFirst tira da frente; push e pop mexem só no topo, como pilha."
+name = "Pontas da fila e da pilha"
+desc = "Na fila, entra por uma ponta e sai pela outra; na pilha, entra e sai pela mesma (em Java, ArrayDeque: addLast e pollFirst na fila, push e pop na pilha)."
 
 [techniques.list-of-integer]
-name = "Integer na coleção"
-desc = "Coleções só guardam objetos: List<Integer>, nunca List<int>; o Java embrulha o int sozinho."
+name = "O que a coleção guarda"
+desc = "Saiba se a coleção guarda o próprio número ou um objeto (em Java, só objetos: List<Integer>, nunca List<int>, e o int é embrulhado sozinho)."
 
 [track_titles]
 rust = "Rust para algoritmos"

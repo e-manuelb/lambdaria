@@ -28,6 +28,11 @@ lang = "java"
 command = "java SessaoReplicas.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "sessao_replicas.py"
+command = "python3 sessao_replicas.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "sessao_replicas.go"
 command = "go run sessao_replicas.go"
@@ -53,6 +58,11 @@ lang = "java"
 command = "java QuorumReplicas.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "replicas_quorum.py"
+command = "python3 replicas_quorum.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "quorum_replicas.go"
 command = "go run quorum_replicas.go"
@@ -62,6 +72,11 @@ name = "RelogioVetorial.java"
 role = "example"
 lang = "java"
 command = "java RelogioVetorial.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "relogio_vetorial.py"
+command = "python3 relogio_vetorial.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -81,6 +96,11 @@ name = "Votacao.java"
 role = "example"
 lang = "java"
 command = "java Votacao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "votacao.py"
+command = "python3 votacao.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -118,6 +138,11 @@ name = "TokenDeCerca.java"
 role = "example"
 lang = "java"
 command = "java TokenDeCerca.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "token_de_cerca.py"
+command = "python3 token_de_cerca.py"
 
 [[chapters.files.variants]]
 track = "go"

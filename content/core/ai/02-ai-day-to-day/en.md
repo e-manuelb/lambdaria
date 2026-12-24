@@ -17,7 +17,7 @@ desc = "The request states the goal, the project context, the constraint and whi
 
 [techniques.verify-dependency]
 name = "Check who publishes"
-desc = "A suggested dependency only goes in after checking on Maven Central whether the groupId is the official one, since when, and who uses it."
+desc = "A suggested dependency only goes in after checking on the package registry whether the name is the official one, since when, and who uses it (in Java, the groupId on Maven Central)."
 +++
 
 # Ask like you're giving a briefing

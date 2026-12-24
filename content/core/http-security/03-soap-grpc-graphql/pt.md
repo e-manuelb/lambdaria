@@ -13,7 +13,7 @@ desc = "No .proto, nunca mude nem reaproveite o número de um campo; ao remover,
 
 [techniques.always-deadline]
 name = "Deadline em toda chamada"
-desc = "Chamada gRPC sem withDeadlineAfter espera para sempre e prende as threads de quem chamou."
+desc = "Chamada gRPC sem deadline espera para sempre e prende os recursos de quem chamou (em Java, withDeadlineAfter)."
 
 [techniques.query-cost-limit]
 name = "Limite de profundidade e custo"
@@ -202,6 +202,38 @@ GraphQL/BFF: 103 ms
 1 = "Valor ilustrativo, o mesmo da página. É a conta do porto: latência = RTT × esperas."
 11 = "A 2ª rodada espera a 1ª: os ids do cliente e dos produtos vêm nela."
 15 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
+```
+
+```kotlin name=rodadas.kt
+const val CELULAR = 100 // ms
+const val INTERNO = 1 // datacenter
+
+// cada rodada espera um RTT inteiro
+fun esperas(rodadas: Int, rtt: Int) = rodadas * rtt
+
+fun main() {
+    // GET /pedidos/1001, depois cliente
+    // e produtos em paralelo
+    val rest = esperas(2, CELULAR)
+
+    // 1 POST /graphql; lá dentro, pedido,
+    // itens e produtos, um depois do outro
+    val bff = esperas(1, CELULAR) + esperas(3, INTERNO)
+
+    println("REST pelo celular: $rest ms")
+    println("GraphQL/BFF: $bff ms")
+}
+```
+
+```output
+REST pelo celular: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+1 = "Valor ilustrativo, o mesmo da página. É a conta do Porto: latência = RTT × esperas."
+10 = "A 2ª rodada espera a 1ª: os ids de cliente e produtos vêm nela."
+14 = "O **BFF** (Backend for Frontend) não elimina as buscas: ele as leva para perto dos dados."
 ```
 
 ## incidente-wsdl.txt
@@ -406,6 +438,50 @@ protobuf: 3 bytes, JSON: 10 bytes
 ```notes
 4 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
 15 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
+```
+
+```kotlin name=protobuf.kt
+import java.io.ByteArrayOutputStream
+
+// 7 bits por byte; o bit 8 diz "tem mais"
+fun ByteArrayOutputStream.varint(valor: Long) {
+    var v = valor
+    while (v and 0x7FL.inv() != 0L) {
+        write((v and 0x7F or 0x80).toInt())
+        v = v ushr 7
+    }
+    write(v.toInt())
+}
+
+fun main() {
+    val pb = ByteArrayOutputStream()
+    pb.varint((1L shl 3) or 0) // campo 1, varint
+    pb.varint(150)
+    val formato = HexFormat { bytes.byteSeparator = " " }
+    println("campo 1 = 150: "
+        + pb.toByteArray().toHexString(formato))
+
+    val id = ByteArrayOutputStream()
+    id.varint(1001)
+    println("varint de 1001: "
+        + id.toByteArray().toHexString(formato))
+
+    val texto = """{"id":150}"""
+    println("protobuf: ${pb.size()} bytes, " +
+        "JSON: ${texto.length} bytes")
+    // o nome "id" não viaja, só o número 1
+}
+```
+
+```output
+campo 1 = 150: 08 96 01
+varint de 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+7 = "Guarda os 7 bits baixos e liga o bit 8: \"vem outro byte\". O último sai sem ele."
+15 = "O número do campo deslocado 3 bits, mais o wire type: 0 é varint, 2 é tamanho + bytes."
 ```
 
 ## armadilha.proto
@@ -778,6 +854,59 @@ por lote: 4 SELECTs (7 clientes, 2 produtos)
 ```notes
 25 = "É o resolver de campo comum: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
 34 = "O resolver em lote recebe todos os pedidos e busca uma vez. No ecossistema JS, a biblioteca DataLoader faz essa junção."
+```
+
+```kotlin name=resolvers.kt
+data class Pedido(val id: Int, val clienteId: Int)
+data class Item(val pedidoId: Int, val produtoId: Int)
+
+// repositório falso: cada chamada, 1 SELECT
+var selects = 0
+
+fun <T> select(linhas: T): T = linhas.also { selects++ }
+
+fun recentes() =
+    select(List(50) { Pedido(it + 1, (it + 1) % 7) })
+
+fun itens(pedidos: List<Int>) = select(pedidos.flatMap {
+    listOf(Item(it, 1), Item(it, 2))
+})
+
+fun porId(ids: Collection<Int>, tabela: String) =
+    select(ids.associateWith { "$tabela$it" })
+
+fun main() {
+    // um resolver por objeto: busca sozinho
+    for (p in recentes()) {
+        porId(listOf(p.clienteId), "cliente")
+        for (i in itens(listOf(p.id)))
+            porId(listOf(i.produtoId), "prod")
+    }
+    println("campo a campo: $selects SELECTs")
+
+    // um resolver por campo: a lista inteira
+    selects = 0
+    val ps = recentes()
+    val clientes = porId(
+        ps.map { it.clienteId }.toSet(), "cliente")
+    val linhas = itens(ps.map { it.id })
+    val prods = porId(
+        linhas.map { it.produtoId }.toSet(), "prod")
+    println("por lote: $selects SELECTs " +
+        "(${clientes.size} clientes, " +
+        "${prods.size} produtos)")
+}
+```
+
+```output
+campo a campo: 201 SELECTs
+por lote: 4 SELECTs (7 clientes, 2 produtos)
+```
+
+```notes
+22 = "Um resolver por objeto: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
+31 = "É a ideia do DataLoader: junta as chaves e busca de uma vez."
+32 = "O `toSet` tira os repetidos: 50 pedidos, 7 clientes."
 ```
 
 # Mais fundo: o que o entrevistador cava

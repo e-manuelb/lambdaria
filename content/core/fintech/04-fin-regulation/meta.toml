@@ -36,6 +36,11 @@ track = "kotlin"
 name = "cobranca.kt"
 command = "kotlinc cobranca.kt -include-runtime -d cobranca.jar && java -jar cobranca.jar"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cobranca.py"
+command = "python3 cobranca.py"
+
 [[chapters]]
 index = 2
 
@@ -54,6 +59,11 @@ command = "java Checkout.java"
 track = "kotlin"
 name = "checkout.kt"
 command = "kotlinc checkout.kt -include-runtime -d checkout.jar && java -jar checkout.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "checkout.py"
+command = "python3 checkout.py"
 
 [[chapters.files]]
 name = "incidente-conversao.log"
@@ -81,6 +91,11 @@ name = "vop.kt"
 command = "kotlinc -cp \"libs/*\" vop.kt -d out && java -cp \"out:libs/*\" VopKt"
 deps = ["coroutines"]
 
+[[chapters.files.variants]]
+track = "python"
+name = "vop.py"
+command = "python3 vop.py"
+
 [[chapters.files]]
 name = "incidente-madrugada.log"
 role = "incident"
@@ -105,6 +120,11 @@ command = "java Regulacao.java"
 track = "kotlin"
 name = "regulacao.kt"
 command = "kotlinc regulacao.kt -include-runtime -d regulacao.jar && java -jar regulacao.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "regulacao.py"
+command = "python3 regulacao.py"
 
 [[chapters.files]]
 name = "incidente-nuvem.log"
@@ -132,6 +152,11 @@ command = "java Iso20022.java"
 track = "kotlin"
 name = "iso20022.kt"
 command = "kotlinc iso20022.kt -include-runtime -d iso20022.jar && java -jar iso20022.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "iso20022.py"
+command = "python3 iso20022.py"
 
 [[chapters.files]]
 name = "pci-v4.md"

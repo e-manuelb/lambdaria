@@ -106,6 +106,43 @@ log nota ainda lê [p2, p3, p4]
 22 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
 ```
 
+```python name=fila_e_log.py
+from collections import deque
+from itertools import cycle
+
+mensagens = ["p1", "p2", "p3", "p4"]
+
+# fila: consumidores competem
+fila = deque(mensagens)
+consumidores = cycle(["cobranca", "nota"])
+while fila:
+    msg = fila.popleft()  # ack: apaga
+    print(f"fila {msg} -> {next(consumidores)}")
+print(f"fila depois: {list(fila)}")
+
+# log: ler não apaga; offset por grupo
+offsets = {"cobranca": 4, "nota": 1}
+offsets["antifraude"] = 0  # grupo novo
+for grupo, offset in sorted(offsets.items()):
+    print(f"log {grupo} ainda lê {mensagens[offset:]}")
+```
+
+```output
+fila p1 -> cobranca
+fila p2 -> nota
+fila p3 -> cobranca
+fila p4 -> nota
+fila depois: []
+log antifraude ainda lê ['p1', 'p2', 'p3', 'p4']
+log cobranca ainda lê []
+log nota ainda lê ['p2', 'p3', 'p4']
+```
+
+```notes
+10 = "Aqui o popleft entrega e dá ack de uma vez. No broker são dois passos."
+16 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
+```
+
 ```go name=fila_e_log.go
 package main
 
@@ -197,6 +234,20 @@ O RabbitMQ fala **AMQP** (Advanced Message Queuing Protocol, Protocolo Avançado
 4 = "mandatory=true devolve ao produtor; um alternate exchange recolhe. O returns do Spring está no Vale."
 ```
 
+```python name=ideia.md
+# O exchange roteia, o prefetch reparte
+O RabbitMQ fala **AMQP** (Advanced Message Queuing Protocol, Protocolo Avançado de Enfileiramento de Mensagens). É como nos Correios: balcão, triagem, malote.
+- O produtor publica num **exchange** com uma **routing key**. O exchange não guarda nada.
+- Os **bindings** ("a fila X quer tal chave") copiam a mensagem para cada fila que casar. Nenhuma casou: **descartada sem aviso**.
+- **direct**: chave igual. **topic**: padrão com `*` (uma palavra) e `#` (zero ou mais). **fanout**: todas as filas ligadas.
+- **Prefetch**: quantas mensagens sem ack um consumidor pode segurar. pika e aio-pika não têm limite até você chamar `basic_qos` ou `set_qos`.
+- Não perder: **quorum queue**, replicada com Raft (as filas espelhadas saíram no 4.0), e **publisher confirms** no produtor.
+```
+
+```notes
+4 = "mandatory=True devolve ao produtor; um alternate exchange recolhe."
+```
+
 ```panel
 kind = "table"
 title = "Topic exchange do laboratório 2"
@@ -260,6 +311,45 @@ estoque.baixo.mg -> descartada
 ```notes
 24 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
 34 = "Nenhum binding casou: o exchange descarta, e o produtor nem fica sabendo."
+```
+
+```python name=topico.py
+# * = exatamente uma palavra; # = zero ou mais
+def casa(padrao: list[str], chave: list[str]) -> bool:
+    match padrao:
+        case []:
+            return not chave
+        case ["#", *resto]:
+            return any(casa(resto, chave[i:])
+                       for i in range(len(chave) + 1))
+        case [palavra, *resto]:
+            return (bool(chave) and palavra in ("*", chave[0])
+                    and casa(resto, chave[1:]))
+
+
+BINDINGS = {
+    "pedido.criado.*": "q.faturamento",
+    "*.*.sp": "q.sp",
+    "pagamento.#": "q.conciliacao",
+    "pedido.#": "q.auditoria",
+}
+
+for rk in ["pedido.criado.sp", "pedido.criado",
+           "estoque.baixo.mg"]:
+    filas = [fila for binding, fila in BINDINGS.items()
+             if casa(binding.split("."), rk.split("."))]
+    print(f"{rk} -> {filas or 'descartada'}")
+```
+
+```output
+pedido.criado.sp -> ['q.faturamento', 'q.sp', 'q.auditoria']
+pedido.criado -> ['q.auditoria']
+estoque.baixo.mg -> descartada
+```
+
+```notes
+7 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
+25 = "Nenhum binding casou: o exchange descarta, e o produtor não fica sabendo."
 ```
 
 ```go name=topico.go
@@ -361,6 +451,16 @@ Num restaurante, a mesa 12 passa sempre no mesmo caixa, e cada bobina tem um coz
 - Mais partições depois **mudam o divisor**: parte das chaves troca de partição.
 ```
 
+```python name=ideia.md
+# A chave dá a ordem, a partição dá o teto
+Num restaurante, a mesa 12 passa sempre no mesmo caixa, e cada bobina tem um cozinheiro só.
+- Um tópico tem **partições**, cada uma um log separado. A ordem só vale **dentro** da partição.
+- Com chave: partição = murmur2(chave) % N. Mesma chave, mesma partição, mesma ordem.
+- Sem chave: o aiokafka sorteia uma partição para cada registro, sem ordem entre eles.
+- No grupo, cada partição tem **um consumidor só**. Entrou ou saiu alguém, o **rebalance** redistribui.
+- Mais partições depois **mudam o divisor**: parte das chaves troca de partição.
+```
+
 ```panel
 kind = "flow"
 title = "O caminho de um evento"
@@ -437,6 +537,53 @@ de 3 para 6 partições: 6 de 10 chaves mudaram
 ```notes
 5 = "O produtor real usa murmur2 nos bytes da chave, e ali o pedido-1001 cai na P0. A ideia é a mesma."
 42 = "Com 4 consumidores e 3 partições, o C4 recebe [] e fica ocioso no grupo."
+```
+
+```python name=particoes.py
+from zlib import crc32
+
+
+def particao(chave: str, n: int) -> int:
+    return crc32(chave.encode()) % n
+
+
+# Range: P / C partições seguidas por
+# consumidor; os primeiros levam uma a mais
+def atribuir(particoes: int, consumidores: int):
+    base, sobra = divmod(particoes, consumidores)
+    saida, inicio = {}, 0
+    for i in range(consumidores):
+        tamanho = base + (i < sobra)
+        saida[f"C{i + 1}"] = list(range(inicio, inicio + tamanho))
+        inicio += tamanho
+    return saida
+
+
+for evento in ("criado", "pago", "enviado"):
+    print(f"pedido-1001 {evento} -> P{particao('pedido-1001', 3)}")
+
+chaves = [f"pedido-{i}" for i in range(1001, 1011)]
+mudaram = sum(particao(k, 3) != particao(k, 6) for k in chaves)
+print(f"de 3 para 6 partições: {mudaram} de 10 chaves mudaram")
+
+for c in range(1, 5):
+    print(f"{c} consumidor(es): {atribuir(3, c)}")
+```
+
+```output
+pedido-1001 criado -> P1
+pedido-1001 pago -> P1
+pedido-1001 enviado -> P1
+de 3 para 6 partições: 4 de 10 chaves mudaram
+1 consumidor(es): {'C1': [0, 1, 2]}
+2 consumidor(es): {'C1': [0, 1], 'C2': [2]}
+3 consumidor(es): {'C1': [0], 'C2': [1], 'C3': [2]}
+4 consumidor(es): {'C1': [0], 'C2': [1], 'C3': [2], 'C4': []}
+```
+
+```notes
+5 = "Não use o hash embutido: para str ele muda a cada execução. O aiokafka usa murmur2, como o Java; o confluent-kafka usa CRC32 por padrão."
+27 = "Com 4 consumidores e 3 partições, C4 recebe [] e fica ocioso no grupo."
 ```
 
 ```go name=particoes.go
@@ -523,6 +670,18 @@ lines = [
 ]
 ```
 
+```panel
+kind = "text"
+track = "python"
+title = "No Python"
+caption = "`num_partitions` é o teto de paralelismo do grupo."
+lines = [
+  "`NewTopic(\"pedidos\", num_partitions=6,`",
+  "`    replication_factor=3)`",
+  "O aiokafka recebe a chave e o valor como `bytes`, a menos que você configure um serializer.",
+]
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -550,6 +709,20 @@ lines = [
 6 = "Lag em registros não diz o atraso em tempo: depende da vazão. O alarme é o lag que só cresce."
 ```
 
+```python name=ideia.md
+# Não perder, não travar
+- Cada partição tem um **líder** e seguidoras. As que estão em dia formam a **ISR** (In-Sync Replicas, Réplicas em Sincronia).
+- **acks=all**: o líder só confirma quando a ISR gravou. **min.insync.replicas** é o mínimo para aceitar a escrita.
+- No aiokafka o produtor começa com acks=1 e sem idempotência (o cliente Java liga os dois): passe `enable_idempotence=True`.
+- Processo morto para o **heartbeat** e sai em session_timeout_ms (10 s no aiokafka). Processo vivo e lento sai em **max.poll.interval.ms** (5 min entre dois poll()).
+- **Lag** = log end offset menos o offset que o grupo confirmou, por partição.
+```
+
+```notes
+4 = "Ela só deduplica os retries da mesma sessão do produtor. Exactly-once fica com a Dona Hildegarda."
+6 = "Lag em registros não diz o atraso em tempo: depende da vazão. O alarme é o lag que só cresce."
+```
+
 ```panel
 kind = "table"
 title = "O que eu configuro"
@@ -560,6 +733,18 @@ rows = [
   ["`max.poll.records`", "500", "menor, se o handler chama rede"],
   ["`max.poll.interval.ms`", "5 min", "manter"],
   ["`auto.offset.reset`", "latest", "earliest em grupo novo que precisa do passado"],
+]
+```
+
+```panel
+kind = "table"
+track = "python"
+title = "No aiokafka"
+header = ["config", "padrão"]
+rows = [
+  ["`acks`", "1"],
+  ["`max_poll_records`", "None"],
+  ["`enable_auto_commit`", "True"],
 ]
 ```
 
@@ -596,6 +781,34 @@ só timeout: 500 x 1000 ms = 500 s -> EXPULSO
 ```notes
 2 = "É o max.poll.interval.ms padrão: o tempo máximo entre dois poll()."
 17 = "O timeout sozinho não basta. Mas sem read timeout, um registro pode prender o loop para sempre."
+```
+
+```python name=lote.py
+LIMITE_S = 300  # 5 min
+
+
+def lote(nome: str, registros: int, ms_por_registro: int) -> None:
+    segundos = registros * ms_por_registro // 1000
+    veredito = "EXPULSO" if segundos > LIMITE_S else "ok"
+    print(f"{nome}: {registros} x {ms_por_registro} ms"
+          f" = {segundos} s -> {veredito}")
+
+
+lote("padrão", 500, 700)
+lote("lote menor", 50, 700)
+# timeout de leitura de 1 s: o pior caso
+lote("só timeout", 500, 1000)
+```
+
+```output
+padrão: 500 x 700 ms = 350 s -> EXPULSO
+lote menor: 50 x 700 ms = 35 s -> ok
+só timeout: 500 x 1000 ms = 500 s -> EXPULSO
+```
+
+```notes
+1 = "No aiokafka, max_poll_interval_ms: o limite entre dois getmany()."
+14 = "O timeout sozinho não basta."
 ```
 
 ```go name=lote.go
@@ -662,6 +875,15 @@ só o timeout: 500 x 1s = 8m20s -> EXPULSO
 
 ```notes
 6 = "Migra sem parar o grupo, num rolling restart com a config nova. O max.poll.interval.ms segue no cliente."
+```
+
+```python name=rebalance.md
+# O que para no deploy
+- Protocolo clássico, eager: todos largam as partições e esperam a nova divisão. O assignor padrão do aiokafka é o **RoundRobin** (o do Java começa no Range).
+- O aiokafka não tem o **CooperativeStickyAssignor**: o `StickyPartitionAssignor` dele mantém a divisão parecida, mas antes todos ainda largam tudo.
+- **Static membership**: `group_instance_id` fixo, como o nome do pod num StatefulSet. Voltou antes do session_timeout_ms, recebe as mesmas partições, sem rebalance.
+- **KIP-848** (KIP: Kafka Improvement Proposal, Proposta de Melhoria do Kafka), pronto no Kafka 4.0: o broker calcula a divisão, e cada membro só larga ou ganha o que mudou.
+- `group.protocol=consumer` é uma configuração do confluent-kafka.
 ```
 
 ```panel

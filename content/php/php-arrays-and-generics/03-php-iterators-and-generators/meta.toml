@@ -1,0 +1,123 @@
+id = "php-iterators-and-generators"
+order = 3
+techniques = ["php-generator-for-large-input", "php-yield-from-delegation", "php-priority-queue-scheduling"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#f1c7a3"
+hair = "#b5651d"
+shirt = "#355a8c"
+pants = "#24262e"
+hair_style = "long"
+dress = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-array-functions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "countdown.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "shelf.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lazy.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "stream.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-export.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "incident-report.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "delegate.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "collect.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "shifts.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "queue.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "priority.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-jobs.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "talk.php"
+role = "example"
+lang = "php"

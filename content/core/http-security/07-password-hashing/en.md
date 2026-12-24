@@ -9,7 +9,7 @@ after = "Checked down to the last tooth, new mold in place of the old one, peppe
 
 [techniques.constant-time-compare]
 name = "Constant-time compare"
-desc = "MessageDigest.isEqual walks every byte and does not leak where the comparison stopped."
+desc = "A constant-time comparison walks every byte and does not leak where it stopped (in Java, MessageDigest.isEqual)."
 
 [techniques.rehash-on-login]
 name = "Rehash on login"

@@ -12,8 +12,8 @@ name = "Rule inside the UPDATE"
 desc = "In SQL's UPDATE, balance = balance + x or WHERE balance >= :amount makes the database decide on the newest version, in READ COMMITTED; check the affected rows."
 
 [techniques.optimistic-lock]
-name = "Version in WHERE (@Version)"
-desc = "The UPDATE only goes through if the version is still the one read; 0 rows becomes an exception, and the application rereads and decides again."
+name = "Version in WHERE"
+desc = "The UPDATE only goes through if the version is still the one read; 0 rows is a conflict, and the application rereads and decides again (in JPA, @Version)."
 
 [techniques.serializable-retry]
 name = "SERIALIZABLE with retry"

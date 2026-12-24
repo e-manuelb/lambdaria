@@ -42,6 +42,11 @@ track = "js-ts"
 name = "paginas.ts"
 command = "node paginas.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "paginas.kt"
+command = "kotlinc paginas.kt -include-runtime -d paginas.jar && java -jar paginas.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -85,6 +90,12 @@ track = "js-ts"
 name = "cobranca-nao-encontrada.ts"
 command = "node cobranca-nao-encontrada.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cobranca_nao_encontrada.kt"
+command = "kotlinc -cp \"libs/*\" cobranca_nao_encontrada.kt -d out && java -cp \"out:libs/*\" Cobranca_nao_encontradaKt"
+deps = ["ktor-server", "ktor-test", "serialization-json"]
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -122,6 +133,12 @@ track = "js-ts"
 name = "enum-novo.ts"
 command = "node enum-novo.ts"
 deps = ["zod"]
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "enum_novo.kt"
+command = "kotlinc -cp \"libs/*\" enum_novo.kt -d out && java -cp \"out:libs/*\" Enum_novoKt"
+deps = ["serialization-json"]
 
 [[chapters.files]]
 name = "incidente-estornada.log"
@@ -190,3 +207,8 @@ command = "go run janela.go"
 track = "js-ts"
 name = "janela.ts"
 command = "node janela.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "janela.kt"
+command = "kotlinc janela.kt -include-runtime -d janela.jar && java -jar janela.jar"

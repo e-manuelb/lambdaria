@@ -13,7 +13,7 @@ desc = "In the .proto, never change or reuse a field's number; when you remove i
 
 [techniques.always-deadline]
 name = "A deadline on every call"
-desc = "A gRPC call without withDeadlineAfter waits forever and ties up the caller's threads."
+desc = "A gRPC call without a deadline waits forever and ties up the caller's resources (in Java, withDeadlineAfter)."
 
 [techniques.query-cost-limit]
 name = "Depth and cost limits"
@@ -202,6 +202,38 @@ GraphQL/BFF: 103 ms
 1 = "Illustrative value, the same as on the page. It is the harbor's sum: latency = RTT × waits."
 11 = "The 2nd round waits for the 1st: the customer and product ids come in it."
 15 = "The **BFF** (Backend for Frontend) does not remove the lookups: it moves them close to the data."
+```
+
+```kotlin name=rounds.kt
+const val MOBILE = 100 // ms
+const val INTERNAL = 1 // datacenter
+
+// each round waits one whole RTT
+fun waits(rounds: Int, rtt: Int) = rounds * rtt
+
+fun main() {
+    // GET /orders/1001, then customer
+    // and products in parallel
+    val rest = waits(2, MOBILE)
+
+    // 1 POST /graphql; inside, order,
+    // items and products, one after another
+    val bff = waits(1, MOBILE) + waits(3, INTERNAL)
+
+    println("REST over mobile: $rest ms")
+    println("GraphQL/BFF: $bff ms")
+}
+```
+
+```output
+REST over mobile: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+1 = "Illustrative value, the same as on the page. It's the Harbor's math: latency = RTT × waits."
+10 = "The 2nd round waits for the 1st: the customer and product ids come in it."
+14 = "The **BFF** (Backend for Frontend) doesn't eliminate the lookups: it moves them close to the data."
 ```
 
 ## incidente-wsdl.txt
@@ -406,6 +438,50 @@ protobuf: 3 bytes, JSON: 10 bytes
 ```notes
 4 = "Keeps the 7 low bits and sets bit 8: \"there is another byte\". The last byte goes without it."
 15 = "Field number shifted by 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
+```
+
+```kotlin name=protobuf.kt
+import java.io.ByteArrayOutputStream
+
+// 7 bits per byte; bit 8 says "more follows"
+fun ByteArrayOutputStream.varint(value: Long) {
+    var v = value
+    while (v and 0x7FL.inv() != 0L) {
+        write((v and 0x7F or 0x80).toInt())
+        v = v ushr 7
+    }
+    write(v.toInt())
+}
+
+fun main() {
+    val pb = ByteArrayOutputStream()
+    pb.varint((1L shl 3) or 0) // field 1, varint
+    pb.varint(150)
+    val format = HexFormat { bytes.byteSeparator = " " }
+    println("field 1 = 150: "
+        + pb.toByteArray().toHexString(format))
+
+    val id = ByteArrayOutputStream()
+    id.varint(1001)
+    println("varint of 1001: "
+        + id.toByteArray().toHexString(format))
+
+    val json = """{"id":150}"""
+    println("protobuf: ${pb.size()} bytes, " +
+        "JSON: ${json.length} bytes")
+    // the name "id" doesn't travel, only the number 1
+}
+```
+
+```output
+field 1 = 150: 08 96 01
+varint of 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+7 = "Keeps the low 7 bits and sets bit 8: \"another byte follows\". The last byte goes out without it."
+15 = "The field number shifted 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
 ```
 
 ## armadilha.proto
@@ -778,6 +854,59 @@ by batch: 4 SELECTs (7 customers, 2 products)
 ```notes
 25 = "The usual field resolver: it runs once per order. 50 orders, 50 customer lookups."
 34 = "The batch resolver receives all the orders and fetches once. In the JS ecosystem, the DataLoader library does this grouping."
+```
+
+```kotlin name=resolvers.kt
+data class Order(val id: Int, val customerId: Int)
+data class Item(val orderId: Int, val productId: Int)
+
+// fake repository: each call, 1 SELECT
+var selects = 0
+
+fun <T> select(rows: T): T = rows.also { selects++ }
+
+fun recent() =
+    select(List(50) { Order(it + 1, (it + 1) % 7) })
+
+fun items(orders: List<Int>) = select(orders.flatMap {
+    listOf(Item(it, 1), Item(it, 2))
+})
+
+fun byId(ids: Collection<Int>, table: String) =
+    select(ids.associateWith { "$table$it" })
+
+fun main() {
+    // one resolver per object: fetches on its own
+    for (o in recent()) {
+        byId(listOf(o.customerId), "customer")
+        for (i in items(listOf(o.id)))
+            byId(listOf(i.productId), "prod")
+    }
+    println("field by field: $selects SELECTs")
+
+    // one resolver per field: the whole list
+    selects = 0
+    val os = recent()
+    val customers = byId(
+        os.map { it.customerId }.toSet(), "customer")
+    val its = items(os.map { it.id })
+    val prods = byId(
+        its.map { it.productId }.toSet(), "prod")
+    println("by batch: $selects SELECTs " +
+        "(${customers.size} customers, " +
+        "${prods.size} products)")
+}
+```
+
+```output
+field by field: 201 SELECTs
+by batch: 4 SELECTs (7 customers, 2 products)
+```
+
+```notes
+22 = "One resolver per object: runs once per order. 50 orders, 50 customer lookups."
+31 = "It's the DataLoader idea: gather the keys and fetch once."
+32 = "`toSet` drops the repeats: 50 orders, 7 customers."
 ```
 
 # Going deeper: what the interviewer digs into
