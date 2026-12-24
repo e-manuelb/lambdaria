@@ -136,15 +136,16 @@ declare(strict_types=1);
 /** @return list<mixed> */
 function ler(): array
 {
-    return ["8", "08", 1.7, true];
+    return ["8", "08", true, 1.7];
 }
 
 $sala = ler();
 $mapa = [];
-foreach ($sala as $chave) {
+foreach (array_slice($sala, 0, 3) as $chave) {
     $mapa[$chave] = "x";
 }
 var_dump(array_keys($mapa));
+$mapa[$sala[3]] = "y";
 ```
 
 ```output
@@ -156,12 +157,12 @@ array(3) {
   [2]=>
   int(1)
 }
-Deprecated: Implicit conversion from float 1.7 to int loses precision in conversao.php on line 14
+Deprecated: Implicit conversion from float 1.7 to int loses precision in conversao.php on line 17
 ```
 
 ```notes
 8 = "Valores de tipos variados."
-16 = "Três chaves: `true` e `1.7` caem em `1`."
+17 = "`1.7` cai em `1`, que já veio de `true`: nenhuma chave nova."
 ```
 
 ## volta.php

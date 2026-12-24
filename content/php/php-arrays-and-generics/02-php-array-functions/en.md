@@ -178,7 +178,7 @@ bool(false)
 14 = "As a number, `1e2` is 100."
 ```
 
-## incident-coupon.log
+## incident-blocklist.log
 
 {{quiz:c2-incident-1}}
 
@@ -251,7 +251,7 @@ C A B
 6 = "Points go down; names go up."
 ```
 
-## incident-ranking.log
+## incident-queue.log
 
 {{quiz:c3-incident-1}}
 
@@ -323,7 +323,7 @@ echo json_encode(array_flip(["a", "b"])), "\n";
 8 = "The old colour stays."
 ```
 
-## incident-settings.log
+## incident-scores.log
 
 {{quiz:c4-incident-1}}
 

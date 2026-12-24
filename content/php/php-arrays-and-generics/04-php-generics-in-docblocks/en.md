@@ -22,7 +22,7 @@ desc = "Describe the shape of data that comes from outside, and turn it into a c
 
 # No generics at run time
 
-- `array` is the only type PHP enforces: the content is free.
+- For an array, PHP enforces only that it is an `array`; its content is free.
 - A tool enforces the content, before the code runs.
 
 ## ideia.md

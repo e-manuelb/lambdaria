@@ -22,7 +22,7 @@ desc = "Descreva o formato de dados que chegam de fora e converta logo para uma 
 
 # Não há genéricos em execução
 
-- `array` é o único tipo que o PHP cobra: o conteúdo fica livre.
+- De um array, o PHP só cobra que seja `array`; o conteúdo fica livre.
 - Quem cobra o conteúdo é uma ferramenta, antes de rodar.
 
 ## ideia.md

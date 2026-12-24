@@ -136,15 +136,16 @@ declare(strict_types=1);
 /** @return list<mixed> */
 function load(): array
 {
-    return ["8", "08", 1.7, true];
+    return ["8", "08", true, 1.7];
 }
 
 $room = load();
 $map = [];
-foreach ($room as $key) {
+foreach (array_slice($room, 0, 3) as $key) {
     $map[$key] = "x";
 }
 var_dump(array_keys($map));
+$map[$room[3]] = "y";
 ```
 
 ```output
@@ -156,12 +157,12 @@ array(3) {
   [2]=>
   int(1)
 }
-Deprecated: Implicit conversion from float 1.7 to int loses precision in coercion.php on line 14
+Deprecated: Implicit conversion from float 1.7 to int loses precision in coercion.php on line 17
 ```
 
 ```notes
 8 = "Values of several types."
-16 = "Three keys: `true` and `1.7` both fall on `1`."
+17 = "`1.7` falls on `1`, already there from `true`: no new key."
 ```
 
 ## round_trip.php
