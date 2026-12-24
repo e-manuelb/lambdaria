@@ -93,6 +93,38 @@ public class Rollout {
 21 = "maxUnavailable 0 costs extra pods, but never loses capacity."
 ```
 
+```python name=rollout.py
+import math
+
+
+def limits(replicas: int,
+           surge_pct: int, unavail_pct: int) -> None:
+    surge = math.ceil(replicas * surge_pct / 100)
+    unavail = math.floor(replicas * unavail_pct / 100)
+    print(f"{replicas:2d} replicas "
+          f"({surge_pct}%/{unavail_pct}%): "
+          f"up to {replicas + surge:2d} pods, "
+          f"at least {replicas - unavail:2d} ready")
+
+
+limits(4, 25, 25)  # the default
+limits(10, 25, 25)  # 2.5 becomes 3 and 2
+limits(3, 25, 25)  # 0.75 becomes 1 and 0
+limits(4, 50, 0)  # never below 4
+```
+
+```output
+ 4 replicas (25%/25%): up to  5 pods, at least  3 ready
+10 replicas (25%/25%): up to 13 pods, at least  8 ready
+ 3 replicas (25%/25%): up to  4 pods, at least  3 ready
+ 4 replicas (50%/0%): up to  6 pods, at least  4 ready
+```
+
+```notes
+16 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
+17 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -159,6 +191,19 @@ spring:
 ```notes
 1 = "YAML (YAML Ain't Markup Language) is the format of Kubernetes manifests."
 16 = "5 s of preStop + 20 s of shutdown fit in the pod's 30 s."
+```
+
+```python name=server.py
+# pod: grace 30 s, preStop sleep 5 s
+import uvicorn
+
+uvicorn.run("orders:app", host="0.0.0.0", port=8000,
+            timeout_graceful_shutdown=20)
+```
+
+```notes
+4 = "On SIGTERM, Uvicorn stops accepting and finishes what is in flight."
+5 = "5 + 20 s fit in the 30 s."
 ```
 
 # Requests, limits and the CPU quota
@@ -244,6 +289,43 @@ startup 8 s, 4 CPU 2000 ms -> 2000 ms (limit 4.0)
 29 = "4 threads burn the quota of 1 CPU in 25 ms of clock time and wait for 75."
 ```
 
+```python name=cpu_quota.py
+PERIOD = 100  # ms
+
+
+def clock(cpu_ms: float, n: int,
+          limit: float) -> float:
+    quota = limit * PERIOD
+    left, t = cpu_ms, 0.0
+    while left > quota + 1e-9:
+        left -= quota
+        t += PERIOD  # quota ran out: wait
+    return t + left / n
+
+
+for name, cpu_ms, n, limit in [
+    ("request 120 ms", 120, 1, 0.5),
+    ("NumPy 200 ms, 4thr", 200, 4, 1.0),
+    ("import 4 s, 1 thr.", 4000, 1, 0.5),
+    ("import 4 s, 1 thr.", 4000, 1, 1.0),
+]:
+    print(f"{name:<18} {cpu_ms / n:4.0f} ms -> "
+          f"{clock(cpu_ms, n, limit):4.0f} ms (limit {limit})")
+```
+
+```output
+request 120 ms      120 ms ->  220 ms (limit 0.5)
+NumPy 200 ms, 4thr   50 ms ->  125 ms (limit 1.0)
+import 4 s, 1 thr. 4000 ms -> 7950 ms (limit 0.5)
+import 4 s, 1 thr. 4000 ms -> 4000 ms (limit 1.0)
+```
+
+```notes
+10 = "The thread sits idle until the next period: throttling."
+16 = "4 native threads burn the quota in 25 ms and wait 75."
+17 = "One thread only throttles with a limit below 1 CPU."
+```
+
 ## incidente-crashloop.log
 
 {{quiz:c3-incident-1}}
@@ -316,6 +398,47 @@ public class HpaCalc {
         calculate(5, 0, 1500, 500);
     }
 }
+```
+
+```output
+3+0 pods at 140%: wants  6, gets  6
+4+0 pods at 148%: wants  9, gets  9
+3+3 pods at 140%: wants  6, gets  6
+5+0 pods at 300%: wants 22, gets 10
+```
+
+```notes
+13 = "The new pods do not receive traffic yet: counting them as 0% avoids scaling twice."
+15 = "Without the 10%, metric noise would make pods go up and down all the time."
+```
+
+```python name=hpa_calc.py
+import math
+
+TOLERANCE = 0.1
+
+
+# usage and request: millicores per pod
+def calculate(ready: int, starting: int,
+              usage: int, request: int) -> None:
+    target, maximum = 70, 10
+    current = ready + starting
+    util = 100 * usage / request
+    ratio = util / target
+    if ratio > 1 and starting > 0:
+        ratio = util * ready / current / target
+    if abs(ratio - 1) <= TOLERANCE:
+        n = current
+    else:
+        n = math.ceil(current * ratio)
+    print(f"{ready}+{starting} pods at {util:3.0f}%: "
+          f"wants {n:2d}, gets {min(n, maximum):2d}")
+
+
+calculate(3, 0, 700, 500)
+calculate(4, 0, 370, 250)
+calculate(3, 3, 700, 500)
+calculate(5, 0, 1500, 500)
 ```
 
 ```output

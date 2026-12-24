@@ -93,6 +93,38 @@ public class Rollout {
 21 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
 ```
 
+```python name=rollout.py
+import math
+
+
+def limites(replicas: int,
+            surge_pct: int, indisp_pct: int) -> None:
+    surge = math.ceil(replicas * surge_pct / 100)
+    indisp = math.floor(replicas * indisp_pct / 100)
+    print(f"{replicas:2d} réplicas "
+          f"({surge_pct}%/{indisp_pct}%): "
+          f"até {replicas + surge:2d} pods, "
+          f"no mínimo {replicas - indisp:2d} prontos")
+
+
+limites(4, 25, 25)  # o padrão
+limites(10, 25, 25)  # 2,5 vira 3 e 2
+limites(3, 25, 25)  # 0,75 vira 1 e 0
+limites(4, 50, 0)  # nunca abaixo de 4
+```
+
+```output
+ 4 réplicas (25%/25%): até  5 pods, no mínimo  3 prontos
+10 réplicas (25%/25%): até 13 pods, no mínimo  8 prontos
+ 3 réplicas (25%/25%): até  4 pods, no mínimo  3 prontos
+ 4 réplicas (50%/0%): até  6 pods, no mínimo  4 prontos
+```
+
+```notes
+16 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
+17 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -159,6 +191,19 @@ spring:
 ```notes
 1 = "YAML (YAML Ain't Markup Language, YAML não é uma Linguagem de Marcação) é o formato dos manifestos do Kubernetes."
 16 = "5 s de preStop + 20 s de shutdown cabem nos 30 s do pod."
+```
+
+```python name=servidor.py
+# pod: grace 30 s, preStop sleep 5 s
+import uvicorn
+
+uvicorn.run("pedidos:app", host="0.0.0.0", port=8000,
+            timeout_graceful_shutdown=20)
+```
+
+```notes
+4 = "No SIGTERM, o Uvicorn para de aceitar e termina o que está em curso."
+5 = "5 + 20 s cabem nos 30 s."
 ```
 
 # Requests, limits e a cota da CPU
@@ -244,6 +289,43 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 29 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
 ```
 
+```python name=cota_de_cpu.py
+PERIODO = 100  # ms
+
+
+def relogio(cpu_ms: float, n: int,
+            limit: float) -> float:
+    cota = limit * PERIODO
+    resta, t = cpu_ms, 0.0
+    while resta > cota + 1e-9:
+        resta -= cota
+        t += PERIODO  # cota acabou: espera
+    return t + resta / n
+
+
+for nome, cpu_ms, n, limit in [
+    ("requisição 120 ms", 120, 1, 0.5),
+    ("NumPy 200 ms, 4thr", 200, 4, 1.0),
+    ("import 4 s, 1 thr.", 4000, 1, 0.5),
+    ("import 4 s, 1 thr.", 4000, 1, 1.0),
+]:
+    print(f"{nome:<18} {cpu_ms / n:4.0f} ms -> "
+          f"{relogio(cpu_ms, n, limit):4.0f} ms (limit {limit})")
+```
+
+```output
+requisição 120 ms   120 ms ->  220 ms (limit 0.5)
+NumPy 200 ms, 4thr   50 ms ->  125 ms (limit 1.0)
+import 4 s, 1 thr. 4000 ms -> 7950 ms (limit 0.5)
+import 4 s, 1 thr. 4000 ms -> 4000 ms (limit 1.0)
+```
+
+```notes
+10 = "A thread fica parada até o próximo período: throttling."
+16 = "4 threads nativas gastam a cota em 25 ms e esperam 75."
+17 = "Uma thread só sofre throttling com limit abaixo de 1 CPU."
+```
+
 ## incidente-crashloop.log
 
 {{quiz:c3-incident-1}}
@@ -316,6 +398,47 @@ public class HpaCalculo {
         calcular(5, 0, 1500, 500);
     }
 }
+```
+
+```output
+3+0 pods a 140%: pede  6, fica  6
+4+0 pods a 148%: pede  9, fica  9
+3+3 pods a 140%: pede  6, fica  6
+5+0 pods a 300%: pede 22, fica 10
+```
+
+```notes
+13 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
+15 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
+```
+
+```python name=hpa_calculo.py
+import math
+
+TOLERANCIA = 0.1
+
+
+# uso e request: milicores por pod
+def calcular(prontos: int, subindo: int,
+             uso: int, request: int) -> None:
+    alvo, maximo = 70, 10
+    atuais = prontos + subindo
+    util = 100 * uso / request
+    razao = util / alvo
+    if razao > 1 and subindo > 0:
+        razao = util * prontos / atuais / alvo
+    if abs(razao - 1) <= TOLERANCIA:
+        n = atuais
+    else:
+        n = math.ceil(atuais * razao)
+    print(f"{prontos}+{subindo} pods a {util:3.0f}%: "
+          f"pede {n:2d}, fica {min(n, maximo):2d}")
+
+
+calcular(3, 0, 700, 500)
+calcular(4, 0, 370, 250)
+calcular(3, 3, 700, 500)
+calcular(5, 0, 1500, 500)
 ```
 
 ```output
