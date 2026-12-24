@@ -1560,9 +1560,10 @@ The runner is `crates/content/src/run/ruby.rs`; what it pins is in
   `RUBYOPT=-rbundler/setup` and `BUNDLE_WITHOUT` naming every group it did
   not declare, so `require` raises `LoadError`. This was checked on the
   pinned release, so the plan's static fallback was not needed. Two limits:
-  gems that come with Ruby and are not pinned stay loadable, and a pin brings
-  its own dependencies (`rails` also makes `minitest`, `rack`, `rack-test`
-  and `concurrent-ruby` loadable).
+  Ruby's default gems that are not pinned stay loadable (a bundled gem such
+  as `csv` is not one: `require` raises `LoadError`), and a pin brings its own
+  dependencies (`rails` also makes `minitest`, `rack`, `rack-test` and
+  `concurrent-ruby` loadable).
 - `prism` 1.8.2 is pinned outside the groups. Without it `bundler/setup`
   resolves another Prism, and `error_highlight` stops underlining the failing
   call.
@@ -1588,12 +1589,14 @@ Each command may start with one `NAME=value` from `RUBY_YJIT_ENABLE`,
 - Minitest runs with `SEED=0` unless the command sets `SEED=`. RSpec reads
   the committed `.rspec` (`--order defined`).
 - Before comparing, both texts lose carriage returns, trailing spaces and
-  blank lines at both ends. Then, on both: the folders of the run are
-  removed; paths into installed gems become `$GEMS/<gem>-<version>/...` and
-  into Ruby's library `$RUBY_LIB/...`; any absolute path to the example's
-  file becomes its name; a 16-digit address inside `#<Name:0x...>` becomes
-  zeros (a hexadecimal number printed by the program itself is compared); and
-  the durations and rates of Minitest and RSpec are replaced by zeros.
+  blank lines at both ends. The folders of the run (the example's, the
+  installed gems' and Ruby's library) are replaced in the actual output. Then,
+  on both: paths into installed gems become `$GEMS/<gem>-<version>/...` and
+  into Ruby's library `$RUBY_LIB/...`; a 16-digit address inside
+  `#<Name:0x...>` becomes zeros (a hexadecimal number printed by the program
+  itself is compared); and the durations and rates of Minitest and RSpec are
+  replaced by zeros. No other path is rewritten, so a lesson records the
+  example's file by its name alone, as `ruby <file>` shows it.
 
 ### Checks
 

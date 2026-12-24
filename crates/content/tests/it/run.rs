@@ -2831,6 +2831,7 @@ fn ruby_undeclared_gem_fails() {
 #[test]
 #[ignore = "needs the pinned Ruby, its gems, psql and DATABASE_URL; the content workflow runs it"]
 fn ruby_pin_features_load_with_their_pin_alone() {
+    let _database = ruby_database();
     let examples: Vec<Example> = ruby::pins()
         .expect("the pins")
         .table

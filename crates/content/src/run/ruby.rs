@@ -405,12 +405,19 @@ pub fn plan(example: &Example, table: &PinTable, has_database: bool) -> Result<P
 }
 
 /// The first line of an exception nobody rescued:
-/// `file.rb:2:in 'name': message (ErrorClass)`, or Ruby's own line for a file
-/// that does not parse.
+/// `file.rb:2:in 'name': message (ErrorClass)`, where the place may also be
+/// `(eval at file.rb:2):1`, or Ruby's own line for a file that does not parse.
+/// With an empty message the line ends in `unhandled exception` or in the
+/// class alone.
+// Book ch. 8 (strings): `concat!` joins the pieces at compile time, so a long
+// pattern can be written one alternative per line.
 pub fn shows_exception(text: &str) -> bool {
     Regex::new(concat!(
-        r"(?m)^(?:(?:\S+\.rb|<internal:\w+>):\d+:in '.*|(?:ruby: )?\S+\.rb:\d+: .*)",
-        r"\((?:[A-Z]\w*(?:::\w+)*)\)$"
+        r"(?m)^(?:",
+        r"(?:\(eval at .*\)|\S+):\d+:in '.*': (?:unhandled exception|[A-Z]\w*(?:::\w+)*)",
+        r"|(?:(?:\(eval at .*\)|\S+):\d+:in '.*|(?:ruby: )?\S+\.rb:\d+: .*)",
+        r"\((?:[A-Z]\w*(?:::\w+)*)\)",
+        r")$"
     ))
     .expect("a valid pattern")
     .is_match(text)
@@ -529,42 +536,36 @@ fn strip_run_paths(text: &str, roots: &[Root]) -> String {
 }
 
 /// The normalization both the actual and the recorded output go through, so
-/// a lesson may paste what a reader's terminal shows.
+/// a lesson may paste what a reader's terminal shows. Of the paths, only those
+/// into Ruby's library and installed gems are rewritten here: any other one
+/// may be text the program printed (the example's own folder is removed by
+/// `strip_run_paths`).
 // Book ch. 13 (iterators) and ch. 8 (strings): each `replace_all` returns a
 // `Cow<str>`, borrowed when nothing matched, and feeds the next one.
-pub fn normalize_output(text: &str, file_name: &str) -> String {
-    let rules: [(String, &str); 6] = [
+pub fn normalize_output(text: &str) -> String {
+    let rules: [(&str, &str); 5] = [
         (
             // Any machine's path into an installed gem.
-            r#"(^|[\s('"\[])/[^\s:'"()]*?/gems/([A-Za-z0-9_.-]+-\d+(?:\.\w+)*(?:-[a-z0-9_-]+)?)/"#
-                .to_string(),
+            r#"(^|[\s('"\[])/[^\s:'"()]*?/gems/([A-Za-z0-9_.-]+-\d+(?:\.\w+)*(?:-[a-z0-9_-]+)?)/"#,
             "${1}$$GEMS/${2}/",
         ),
         (
             // Any machine's path into Ruby's library.
-            r#"(^|[\s('"\[])/[^\s:'"()]*?/lib/ruby/\d+\.\d+\.\d+/"#.to_string(),
+            r#"(^|[\s('"\[])/[^\s:'"()]*?/lib/ruby/\d+\.\d+\.\d+/"#,
             "${1}$$RUBY_LIB/",
-        ),
-        (
-            // Any machine's absolute path to the heading's file.
-            format!(
-                r#"(^|[\s('"\[])(?:/[^/\s:()'"]+)+/({})\b"#,
-                regex::escape(file_name)
-            ),
-            "${1}${2}",
         ),
         // The address in `#<Name:0x...>` and `#<Class:...>:0x...>`; a
         // hexadecimal number the program prints by itself is compared.
         (
-            r"((?:#<[A-Za-z_][\w:]*|>):)0x[0-9a-f]{16}\b".to_string(),
+            r"((?:#<[A-Za-z_][\w:]*|>):)0x[0-9a-f]{16}\b",
             "${1}0x0000000000000000",
         ),
         (
-            r"(?m)^Finished in \d+\.\d+s, \d+\.\d+ runs/s, \d+\.\d+ assertions/s\.".to_string(),
+            r"(?m)^Finished in \d+\.\d+s, \d+\.\d+ runs/s, \d+\.\d+ assertions/s\.",
             "Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.",
         ),
         (
-            r"(?m)^Finished in [^(\n]*\(files took [^)\n]*\)".to_string(),
+            r"(?m)^Finished in [^(\n]*\(files took [^)\n]*\)",
             "Finished in 0 seconds (files took 0 seconds to load)",
         ),
     ];
@@ -703,13 +704,17 @@ impl RubyRunner {
         self.root.join("project")
     }
 
-    /// The folder of an installed gem.
-    fn gem(&self, name: &str) -> PathBuf {
+    /// The folder of the installed gems.
+    fn gem_folder(&self) -> PathBuf {
         self.bundle()
             .join("ruby")
             .join(&self.installation.abi)
             .join("gems")
-            .join(name)
+    }
+
+    /// The folder of an installed gem.
+    fn gem(&self, name: &str) -> PathBuf {
+        self.gem_folder().join(name)
     }
 
     /// `ruby` with a cleaned environment: the allow-list of `child::command`
@@ -977,7 +982,7 @@ impl RubyRunner {
     fn roots(&self, folder: &Path) -> Vec<Root> {
         vec![
             (folder.to_path_buf(), ""),
-            (self.gem(""), "$GEMS/"),
+            (self.gem_folder(), "$GEMS/"),
             (self.installation.own_gems.clone(), "$GEMS/"),
             (self.installation.library.clone(), "$RUBY_LIB/"),
         ]
@@ -1077,7 +1082,7 @@ impl Runner for RubyRunner {
         let (Some(prepared), Some(pins)) = (self.prepared.get(&index), &self.pins) else {
             return Err(RunError::NoRunner(RunnerKind::Track(Track::Ruby)));
         };
-        let recorded = compared(&normalize_output(&example.expected, &example.file_name));
+        let recorded = compared(&normalize_output(&example.expected));
         // A file a check rejected fails without running.
         if let Some(finding) = self.findings.get(&index) {
             return Ok(Verdict::Mismatch {
@@ -1128,9 +1133,7 @@ impl Runner for RubyRunner {
             &recorded,
             example.varies.as_deref(),
             |code, stdout, stderr| {
-                let normalized = |text: &str| {
-                    normalize_output(&strip_run_paths(text, &roots), &example.file_name)
-                };
+                let normalized = |text: &str| normalize_output(&strip_run_paths(text, &roots));
                 read(
                     &prepared.plan.command.mode,
                     code,
@@ -1462,9 +1465,6 @@ mod tests {
         let roots: Vec<Root> = vec![(PathBuf::from("/tmp/w/ex-0001"), "")];
         let expected = "a.rb:2:in 'f': x (RuntimeError)\n\tfrom a.rb:4:in '<main>'";
         assert_eq!(strip_run_paths(text, &roots), expected);
-        // Pasted from another machine.
-        let pasted = text.replace("/tmp/w/ex-0001", "/home/ana/aula");
-        assert_eq!(normalize_output(&pasted, "a.rb"), expected);
     }
 
     #[test]
@@ -1479,7 +1479,7 @@ mod tests {
         assert_eq!(strip_run_paths(text, &roots), expected);
         let pasted = "\tfrom /usr/lib/ruby/gems/4.0.0/gems/rack-3.2.9/lib/rack.rb:1\n\
                       \tfrom /usr/local/lib/ruby/4.0.0/json.rb:2";
-        assert_eq!(normalize_output(pasted, "a.rb"), expected);
+        assert_eq!(normalize_output(pasted), expected);
     }
 
     #[test]
@@ -1490,7 +1490,7 @@ mod tests {
                     mask = 0x00000000ffffffff";
         let zero = "0x0000000000000000";
         assert_eq!(
-            normalize_output(text, "a.rb"),
+            normalize_output(text),
             format!(
                 "#<Pedido:{zero}> #<Class:{zero}>\n#<#<Class:{zero}>:{zero}>\n\
                  #<Thread:{zero} a.rb:4 run>\nmask = 0x00000000ffffffff"
@@ -1501,22 +1501,16 @@ mod tests {
     #[test]
     fn minitest_and_rspec_timings_are_normalized() {
         assert_eq!(
-            normalize_output(
-                "Finished in 0.000501s, 3992.0160 runs/s, 3992.0160 assertions/s.",
-                "a.rb"
-            ),
+            normalize_output("Finished in 0.000501s, 3992.0160 runs/s, 3992.0160 assertions/s."),
             "Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s."
         );
         assert_eq!(
-            normalize_output(
-                "Finished in 0.00123 seconds (files took 0.1 seconds to load)",
-                "a.rb"
-            ),
+            normalize_output("Finished in 0.00123 seconds (files took 0.1 seconds to load)"),
             "Finished in 0 seconds (files took 0 seconds to load)"
         );
         // A line the program prints by itself is left alone.
         let own = "Finished in 3 steps";
-        assert_eq!(normalize_output(own, "a.rb"), own);
+        assert_eq!(normalize_output(own), own);
     }
 
     fn prepared(command: &str, file: &str) -> Prepared {
@@ -1607,6 +1601,113 @@ mod tests {
             assert!(waited, "install ran while another holder had the lock");
         });
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn test_reports_show_recorded_warnings() {
+        let warning = "a.rb:1: warning: something\n";
+        for (mode, report) in [
+            (
+                mode("ruby a_test.rb"),
+                "1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n",
+            ),
+            (mode("rspec a_spec.rb"), "1 example, 0 failures\n"),
+        ] {
+            let recorded = format!("{report}{warning}");
+            assert!(matches(&mode, 0, report, warning, &recorded), "{mode:?}");
+        }
+    }
+
+    fn arguments(command: &Command) -> Vec<String> {
+        command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn run_mode_passes_the_ruby_flags() {
+        let runner = RubyRunner::new(PathBuf::from("ruby"), cache_dir());
+        let prepared = prepared("ruby -w --yjit a.rb", "a.rb");
+        let process = runner.process(&prepared, &[], &pins().unwrap());
+        assert_eq!(arguments(&process), ["-w", "--yjit", "a.rb"]);
+    }
+
+    #[test]
+    fn lint_mode_passes_only() {
+        let runner = RubyRunner::new(PathBuf::from("ruby"), cache_dir());
+        let prepared = prepared("rubocop --only Lint/UselessAssignment a.rb", "a.rb");
+        let process = runner.process(&prepared, &[], &pins().unwrap());
+        let args = arguments(&process);
+        assert_eq!(
+            args[args.len() - 3..],
+            ["--only", "Lint/UselessAssignment", "a.rb"]
+        );
+    }
+
+    // `sh` stands for `ruby`: its first argument is the RuboCop program, here
+    // a script that reports that it inspected nothing.
+    #[cfg(unix)]
+    #[test]
+    fn rubocop_must_inspect_every_file() {
+        let dir = env::temp_dir().join(format!("lambdaria-ruby-lint-{}", std::process::id()));
+        let pins = pins().unwrap();
+        let mut runner = RubyRunner::new(PathBuf::from("sh"), dir.join("cache"));
+        runner.root = dir.clone();
+        runner.prepared.insert(0, prepared("ruby a.rb", "a.rb"));
+        let program = runner.gem(&format!("rubocop-{}", pins.rubocop)).join("exe");
+        RubyRunner::create(&program).unwrap();
+        RubyRunner::write(&program.join("rubocop"), "echo '{\"files\":[]}'\n").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let error = runner.check_style(&pins, deadline).unwrap_err();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(error.to_string().contains("0 of 1 files"), "{error}");
+    }
+
+    #[test]
+    fn a_folder_inside_another_is_replaced_first() {
+        let roots: Vec<Root> = vec![
+            (PathBuf::from("/w/ruby"), "$RUBY_LIB/"),
+            (PathBuf::from("/w/ruby/gems"), "$GEMS/"),
+        ];
+        assert_eq!(
+            strip_run_paths("/w/ruby/gems/rack/lib.rb", &roots),
+            "$GEMS/rack/lib.rb"
+        );
+    }
+
+    #[test]
+    fn gem_folder_is_replaced_as_it_is_spelled() {
+        // No such folder, so only the spelling as given can match.
+        let mut runner = RubyRunner::new(PathBuf::from("ruby"), PathBuf::from("/no such/c"));
+        runner.installation.abi = "4.0.0".to_string();
+        runner.installation.library = PathBuf::from("/no such/lib");
+        runner.installation.own_gems = PathBuf::from("/no such/own");
+        let text = format!("{}/rack-3.2.9/a.rb", runner.gem_folder().display());
+        assert_eq!(
+            strip_run_paths(&text, &runner.roots(Path::new("/w/ex-0000"))),
+            "$GEMS/rack-3.2.9/a.rb"
+        );
+    }
+
+    #[test]
+    fn uncaught_exceptions_of_every_shape_can_be_recorded() {
+        for error in [
+            "(eval at ev.rb:2):1:in '<class:Foo>': boom (RuntimeError)\n",
+            "(eval at (eval at ev.rb:2):1):1:in '<main>': boom (RuntimeError)\n",
+            "ev.rb:1:in '<main>': unhandled exception\n",
+            "ev.rb:2:in '<main>': MyError\n",
+            "ev.rb:2:in '<main>': A::E\n",
+            "tpl:3:in '<main>': x (TypeError)\n",
+        ] {
+            assert!(matches(&run_mode(), 1, "", error, error), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_printed_path_outside_the_run_is_compared() {
+        let printed = normalize_output("/etc/app/pa.rb");
+        assert_ne!(printed, normalize_output("/var/other/pa.rb"));
     }
 
     #[test]
