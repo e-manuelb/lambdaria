@@ -619,7 +619,7 @@ whole restore.sql.gz || { echo 'STOP: restore.sql.gz is missing or not whole. Th
 # The database of a new volume has an empty list: accounts would come back
 # without a notice.
 [ ! -e restore.new-volume ] || [ restore.no-list -nt restore.sql.gz ] ||
-  { echo 'STOP: the database has a new volume and no list of deletions, go on with point 2 of "If the old database does not open". This block changed nothing'; exit 1; }
+  { echo 'STOP: the database has a new volume and no list of deletions, go on with point 2 of "If the old database does not open" (if the new volume is of an earlier restore, see the notes under D instead). This block changed nothing'; exit 1; }
 # What an earlier try allowed does not count any more.
 rm -f restore.loaded restore.replayed
 # 1. Close the game, and make no backup until the end.
@@ -768,8 +768,10 @@ echo 'D done'
   `A done` (the list can come up twice).
 - To give up before B: the block "Give up" below. It refuses once the volume
   block has replaced the volume (`restore.new-volume`): finish the restore.
-  Only when that mark is of an earlier restore, abandoned, and the game has
-  been open on this database since: `rm /opt/lambdaria/restore.new-volume`.
+- `STOP: the database has a new volume`, but from an earlier restore that was
+  abandoned, and the game has been open on this database since: its list is
+  good, so no `restore.no-list`. Run `rm /opt/lambdaria/restore.new-volume`,
+  then paste the same block again.
 - The game was opened on the empty database of a new volume, between A and B:
   do not give up, even if somebody signed up there. Run
   `cd /opt/lambdaria && docker compose stop server backup`, then paste B.
