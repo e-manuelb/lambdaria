@@ -189,7 +189,10 @@ the owner and bob the player; ban and mute him from the panel as before.
   the button is gone. Reload: the same.
 - [ ] **P34 Appeal a mute.** As bob, muted, open "See why" and press "Appeal".
   Escape goes back to the reason and a second Escape closes the window. Send
-  it: the same window shows that it was sent.
+  it: the same window shows that it was sent. Mute him again, and lift it from
+  the history while he writes: the window stays with his text and says that
+  the sanction is over, and "Cancel" closes it. With the form empty, or on the
+  reason, the window closes by itself.
 - [ ] **P35 The text is kept.** Write half an appeal of a mute, close the
   window, walk through a door and open it again: the text is there. Stop the
   server and send: the form says that it is not known if it arrived, and keeps
@@ -204,22 +207,30 @@ the owner and bob the player; ban and mute him from the panel as before.
 - [ ] **P38 Decide them.** "Keep" and "Lift sanction" ask once more. Keep the
   mute: bob opens "See why" again and reads that the decision stands. Lift the ban: within five
   minutes bob's page enters the game by itself, with "Your sanction was
-  lifted." The history of alice has both.
+  lifted." The history of alice has both. An appeal of a sanction that ended
+  with the list open can still be pressed: the server's answer says that it is
+  over, whatever the clock of alice's computer says.
 - [ ] **P39 A mute lifted.** Mute bob again, let him appeal and lift it: his
   chat opens and the same notice shows, without a reload. A mute that ends by
-  its time shows no notice.
+  its time shows no notice. Once more, with "See why" or the profile opened as
+  the mute ends: the notice still shows, once.
 - [ ] **P40 My reports.** As dora, report bob, and as alice decide the report.
   Reload dora's page: the account button has a mark, and the entry "My
-  reports" says how many are new. Open it: the place and the day, what dora
-  wrote and "we took action", with no word on the sanction or on who decided.
-  The mark is gone, also after a reload. A dismissed report says "no broken
-  rule" and one not decided "being reviewed".
+  reports" says how many are new. Open it: the category and the day (the place,
+  when a report has no category any more), what dora wrote, "new" on that row
+  and "we took action", with no word on the sanction or on who decided. The
+  mark on the button is gone, also after a reload; "new" stays on the row until
+  the window closes. A dismissed report says "no broken rule" and one not
+  decided "being reviewed".
 - [ ] **P41 My reports, the rest.** A player with no reports reads that there
   are none. Stop the server and open it: it says that it could not load, with
   "Try again", and the mark stays. Escape goes back to the profile, and a
   second one closes it.
 - [ ] **P42 Download my data.** On the ban screen, "Download my data" saves the
   file. Stop the server and press it: the page stays and says why.
+  With the network throttled, press it and open the appeal form, or another
+  tab of the profile, and come back: the button still waits, and then says how
+  it went.
 - [ ] **P43 A slow start.** With the network throttled, the first screen says
   that it connects, and does not stay empty.
 - [ ] **P44 Small screens.** Do P33, P34 and P40 at 390x844, 360x800, 320 wide

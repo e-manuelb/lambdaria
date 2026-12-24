@@ -276,6 +276,20 @@ mod tests {
     }
 
     #[test]
+    fn a_form_whose_sanction_ended_says_so() {
+        let owner = Owner::new();
+        owner.set();
+        let state = state_of(written());
+        assert!(!form(state).contains("already over"));
+        state.appeals.update(|a| {
+            a.ended(3);
+        });
+        let html = form(state);
+        assert!(html.contains("This sanction is already over."), "{html}");
+        assert!(html.contains("11/500"), "the text is still there: {html}");
+    }
+
+    #[test]
     fn the_button_goes_once_there_is_an_appeal() {
         let owner = Owner::new();
         owner.set();

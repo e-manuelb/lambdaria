@@ -25,14 +25,6 @@ pub enum Export {
 }
 
 impl Export {
-    /// A press: whether to ask for the file now. One at a time, whatever the
-    /// button looks like: the server refuses a second one.
-    pub fn press(&mut self) -> bool {
-        let start = *self != Export::Running;
-        *self = Export::Running;
-        start
-    }
-
     /// The Fluent key of what is told, and whether it is a failure.
     fn news(self) -> Option<(&'static str, bool)> {
         match self {
@@ -44,26 +36,77 @@ impl Export {
     }
 }
 
-/// The button, with how it went in small under it.
-#[component]
-pub fn ExportButton(lang: RwSignal<Lang>) -> impl IntoView {
-    let export = RwSignal::new(Export::default());
-    let press = Callback::new(move |()| {
-        // Book ch. 17 (async): the button may be gone when the file comes,
-        // so the signal is only touched with `try_`.
-        if export.try_update(Export::press) != Some(true) {
-            return;
+/// The download of one account. The app keeps it: a tab or a form in the
+/// place of the button neither stops the file nor hides how it went. How it
+/// went stays until the next press.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Download {
+    login: Option<String>,
+    export: Export,
+    /// How many times the file was asked for.
+    asked: u32,
+}
+
+impl Download {
+    /// `/me` answered for the account `login`: another one hears nothing of
+    /// the last one's file, and the answer still on its way is known as old.
+    pub fn signed_in(&mut self, login: &str) {
+        if self.login.as_deref() != Some(login) {
+            *self = Download {
+                login: Some(login.to_string()),
+                export: Export::Idle,
+                asked: self.asked + 1,
+            };
         }
-        spawn_local(async move {
-            let saved = get_export(&api_base(SERVER_URL))
-                .await
-                .and_then(|file| save(&file));
-            let _ = export.try_set(match saved {
+    }
+
+    /// A press: the number of the request to send now, if any. One at a time,
+    /// whatever the button looks like: the server refuses a second one.
+    pub fn press(&mut self) -> Option<u32> {
+        if self.export == Export::Running {
+            return None;
+        }
+        self.export = Export::Running;
+        self.asked += 1;
+        Some(self.asked)
+    }
+
+    /// Whether request `n` is still the one waited for.
+    fn waits_for(&self, n: u32) -> bool {
+        n == self.asked && self.export == Export::Running
+    }
+
+    /// How request `n` went.
+    fn came(&mut self, n: u32, saved: Result<(), ApiError>) {
+        if self.waits_for(n) {
+            self.export = match saved {
                 Ok(()) => Export::Done,
                 Err(error) => Export::Failed(error),
-            });
+            };
+        }
+    }
+}
+
+/// The button, with how it went in small under it. `download` is the app's,
+/// since this view may be built again while the file is on its way.
+#[component]
+pub fn ExportButton(lang: RwSignal<Lang>, download: RwSignal<Download>) -> impl IntoView {
+    let press = Callback::new(move |()| {
+        let Some(n) = download.try_update(Download::press).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = get_export(&api_base(SERVER_URL)).await;
+            // Book ch. 17 (async): much can happen during an `await`. The
+            // file of an account that is gone from the page is not saved.
+            if download.try_with_untracked(|d| d.waits_for(n)) != Some(true) {
+                return;
+            }
+            let saved = answer.and_then(|file| save(&file));
+            let _ = download.try_update(|d| d.came(n, saved));
         });
     });
+    let export = Signal::derive(move || download.with(|d| d.export));
     view! { <ExportView lang=lang export=export on_press=press /> }
 }
 
@@ -137,15 +180,70 @@ mod tests {
 
     #[test]
     fn a_second_press_waits_for_the_first() {
-        let mut export = Export::default();
-        assert!(export.press());
-        assert_eq!(export, Export::Running);
-        assert!(!export.press(), "already on its way");
+        let mut download = Download::default();
+        let mut n = download.press().expect("the first press asks");
+        assert!(download.press().is_none(), "already on its way");
         // Both ends let the player ask again.
-        for end in [Export::Done, Export::Failed(ApiError::Status(503))] {
-            export = end;
-            assert!(export.press(), "{end:?}");
+        for (saved, end) in [
+            (Ok(()), Export::Done),
+            (
+                Err(ApiError::Status(503)),
+                Export::Failed(ApiError::Status(503)),
+            ),
+        ] {
+            download.came(n, saved);
+            assert_eq!(download.export, end);
+            n = download.press().expect("it can be asked for again");
+            assert_eq!(download.export, Export::Running);
         }
+    }
+
+    /// A tab or the appeal form took the button's place, and it came back.
+    #[test]
+    fn a_button_built_again_still_shows_its_download() {
+        let owner = Owner::new();
+        owner.set();
+        let download = RwSignal::new(Download::default());
+        // Each call is a new button, whose own state goes with it.
+        let page = || {
+            Owner::new().with(|| {
+                view! { <ExportButton lang=RwSignal::new(Lang::En) download=download /> }.to_html()
+            })
+        };
+        assert!(!page().contains("aria-busy"), "{}", page());
+        let n = download.try_update(Download::press).flatten().unwrap();
+        for _ in 0..2 {
+            assert!(page().contains("aria-busy=\"true\""), "{}", page());
+        }
+        download.update(|d| d.came(n, Ok(())));
+        for _ in 0..2 {
+            assert!(page().contains("Look in your downloads."), "{}", page());
+            assert!(!page().contains("aria-busy"), "{}", page());
+        }
+    }
+
+    #[test]
+    fn a_download_says_nothing_to_another_account() {
+        let mut download = Download::default();
+        download.signed_in("lia");
+        let n = download.press().unwrap();
+        // `/me` was read again: the same account goes on waiting.
+        download.signed_in("lia");
+        assert!(download.waits_for(n));
+        download.signed_in("ana");
+        assert_eq!(download.export, Export::Idle);
+        // Lia's file comes late: it is neither saved nor told, also while
+        // Ana waits for her own.
+        assert!(!download.waits_for(n));
+        let own = download.press().unwrap();
+        assert!(!download.waits_for(n) && download.waits_for(own));
+        download.came(n, Err(ApiError::Network));
+        assert_eq!(download.export, Export::Running);
+        download.came(own, Ok(()));
+        assert_eq!(download.export, Export::Done);
+        // Nor does it stay for the next account.
+        download.signed_in("lia");
+        assert_eq!(download.export, Export::Idle);
     }
 
     #[test]

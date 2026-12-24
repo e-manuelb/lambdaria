@@ -53,6 +53,17 @@ impl Status {
     }
 }
 
+/// What the page does when a sanction ends while the player is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The player's appeal ended it, and `/me` said so before: tell them.
+    Lifted,
+    /// Only `/me` knows why: ask it, and [`Appeals::take_lifted`] tells.
+    Ask,
+    /// It ended by itself, or by something else than the appeal.
+    Plain,
+}
+
 /// The player's appeals, and the one being written.
 // No `Debug`: it would print what the player wrote.
 #[derive(Default)]
@@ -70,6 +81,10 @@ pub struct Appeals {
     /// The number of the request on its way, and its sanction.
     sending: Option<(u32, i64)>,
     error: Option<&'static str>,
+    /// A sanction that ended, until `/me` says whether the appeal ended it.
+    why_ended: Option<i64>,
+    /// A sanction that ended with its form open: the form says so.
+    ended_open: Option<i64>,
     /// How many requests left.
     count: u32,
 }
@@ -112,6 +127,50 @@ impl Appeals {
         )
     }
 
+    /// `sanction` is over. A form with a text in it, or with its request on
+    /// the way, stays open: the text can be copied and the answer read. An
+    /// empty one closes.
+    pub fn ended(&mut self, sanction: i64) -> Ended {
+        if self.is_open(sanction) {
+            if self.is_sending() || !self.text().trim().is_empty() {
+                self.ended_open = Some(sanction);
+            } else {
+                self.close();
+            }
+        }
+        match self.status(sanction) {
+            Some(Status::Lifted) => Ended::Lifted,
+            Some(Status::Kept) => Ended::Plain,
+            // Also without an appeal known here: another tab may have sent it.
+            None | Some(Status::Sent(_) | Status::SentNow | Status::Already) => {
+                self.why_ended = Some(sanction);
+                Ended::Ask
+            }
+        }
+    }
+
+    /// After any [`Appeals::signed_in`]: whether to say now that a sanction
+    /// was lifted. It does not matter which read of `/me` brought it, and it
+    /// is said once.
+    pub fn take_lifted(&mut self) -> bool {
+        // Book ch. 6 (`Option`): `take` leaves `None` behind, so the next
+        // read finds nothing to say.
+        let Some(sanction) = self.why_ended.take() else {
+            return false;
+        };
+        if self.is_waiting(sanction) {
+            // Read before the decision: the answer is still to come.
+            self.why_ended = Some(sanction);
+        }
+        self.status(sanction) == Some(Status::Lifted)
+    }
+
+    /// Whether the window of `sanction`, which is over, has nothing left to
+    /// show: neither its form nor how its appeal went.
+    pub fn is_done(&self, sanction: i64) -> bool {
+        !self.is_open(sanction) && self.status(sanction).is_none()
+    }
+
     /// Whether the form of `sanction` is on the screen.
     pub fn is_open(&self, sanction: i64) -> bool {
         self.open == Some(sanction) && self.status(sanction).is_none()
@@ -140,8 +199,11 @@ impl Appeals {
         self.sending.is_some()
     }
 
+    /// What the form says is wrong. That the sanction ended waits for the
+    /// answer to a request on its way, which is the true outcome.
     pub fn error(&self) -> Option<&'static str> {
-        self.error
+        let ended = self.open.is_some() && self.open == self.ended_open && !self.is_sending();
+        self.error.or(ended.then_some("appeal-error-ended"))
     }
 
     /// The text of the open form.
@@ -441,6 +503,107 @@ pub mod tests {
         appeals.came(n, Err(ModError::Offline));
         assert_eq!(appeals.error(), None);
         assert_eq!(appeals.status(3), Some(Status::Sent(90)));
+    }
+
+    #[test]
+    fn a_lifted_sanction_is_told_once_by_whichever_read_brings_it() {
+        let lifted = || vec![told(3, Some(AppealOutcome::Lifted))];
+        let mut appeals = Appeals::default();
+        appeals.signed_in("lia", vec![told(3, None)]);
+        assert!(!appeals.take_lifted(), "nothing ended yet");
+        assert_eq!(appeals.ended(3), Ended::Ask);
+        // A read from before the decision does not use the question up.
+        appeals.signed_in("lia", vec![told(3, None)]);
+        assert!(!appeals.take_lifted());
+        // The read asked for the end may have been cancelled: any other does.
+        appeals.signed_in("lia", lifted());
+        assert!(appeals.take_lifted());
+        appeals.signed_in("lia", lifted());
+        assert!(!appeals.take_lifted(), "said already");
+    }
+
+    #[test]
+    fn a_lift_known_before_the_end_is_told_at_the_end() {
+        let mut appeals = Appeals::default();
+        appeals.signed_in("lia", vec![told(3, Some(AppealOutcome::Lifted))]);
+        assert!(
+            !appeals.take_lifted(),
+            "the sanction is still in force here"
+        );
+        assert_eq!(appeals.ended(3), Ended::Lifted);
+        appeals.signed_in("lia", vec![told(3, Some(AppealOutcome::Lifted))]);
+        assert!(!appeals.take_lifted(), "said already");
+    }
+
+    #[test]
+    fn a_sanction_that_ended_by_itself_is_not_called_lifted() {
+        // Without an appeal, and with one that was refused before or after.
+        let mut appeals = Appeals::default();
+        appeals.signed_in("lia", Vec::new());
+        assert_eq!(appeals.ended(3), Ended::Ask);
+        appeals.signed_in("lia", Vec::new());
+        assert!(!appeals.take_lifted());
+        let kept = || vec![told(4, Some(AppealOutcome::Kept))];
+        assert_eq!(appeals.ended(4), Ended::Ask);
+        appeals.signed_in("lia", kept());
+        assert!(!appeals.take_lifted());
+        assert_eq!(appeals.ended(4), Ended::Plain);
+        // The question is used up: a later lift is about something else.
+        appeals.signed_in("lia", vec![told(4, Some(AppealOutcome::Lifted))]);
+        assert!(!appeals.take_lifted());
+    }
+
+    #[test]
+    fn another_account_does_not_hear_of_the_lift() {
+        let mut appeals = Appeals::default();
+        appeals.signed_in("lia", vec![told(3, None)]);
+        assert_eq!(appeals.ended(3), Ended::Ask);
+        appeals.signed_in("ana", vec![told(3, Some(AppealOutcome::Lifted))]);
+        assert!(!appeals.take_lifted());
+    }
+
+    #[test]
+    fn a_sanction_that_ends_leaves_the_written_text_on_the_screen() {
+        let mut appeals = written();
+        appeals.ended(3);
+        assert!(appeals.is_open(3) && !appeals.is_done(3));
+        assert_eq!(appeals.text(), "Foi engano.");
+        assert_eq!(appeals.error(), Some("appeal-error-ended"));
+        // Another letter does not hide it, and neither does a read of `/me`.
+        appeals.write("Foi engano meu.".to_string());
+        appeals.signed_in("lia", Vec::new());
+        assert_eq!(appeals.error(), Some("appeal-error-ended"));
+        assert_eq!(appeals.text(), "Foi engano meu.");
+        // Closed by the player: nothing is left of it.
+        assert!(appeals.close());
+        assert!(appeals.is_done(3));
+        assert_eq!(appeals.error(), None);
+        // The form of another sanction says nothing of this one.
+        appeals.open(4);
+        assert_eq!(appeals.error(), None);
+        // With nothing written there is nothing to keep.
+        appeals.ended(4);
+        assert!(!appeals.is_open(4) && appeals.is_done(4));
+    }
+
+    #[test]
+    fn a_sanction_that_ends_while_its_appeal_is_sent_shows_the_true_outcome() {
+        for (answer, error, status) in [
+            (Ok(()), None, Some(Status::SentNow)),
+            (Err(ModError::NotActive), Some("appeal-error-ended"), None),
+            (Err(ModError::Offline), Some("appeal-error-offline"), None),
+        ] {
+            let mut appeals = written();
+            let (n, _) = appeals.send().unwrap();
+            appeals.ended(3);
+            assert!(appeals.is_open(3) && appeals.is_sending());
+            assert_eq!(appeals.error(), None, "the answer is not known yet");
+            appeals.came(n, answer);
+            assert_eq!(appeals.error(), error);
+            assert_eq!(appeals.status(3), status);
+            assert_eq!(appeals.is_open(3), status.is_none());
+            assert!(!appeals.is_done(3), "the window has something to show");
+        }
     }
 
     #[test]

@@ -106,7 +106,7 @@ pub const DELETE_ITEMS: [&str; 5] = [
 pub fn Data(lang: RwSignal<Lang>, state: ProfileState) -> impl IntoView {
     view! {
         <div class="prof-stack">
-            <ExportButton lang=lang />
+            <ExportButton lang=lang download=state.download />
             <p class="prof-note">{move || t(lang.get(), "account-export-hint")}</p>
             <p class="prof-links">
                 <a href="#privacy">{move || t(lang.get(), "link-privacy")}</a>

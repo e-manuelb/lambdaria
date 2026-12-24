@@ -21,7 +21,7 @@ use crate::start::waiting_key;
 use crate::ui::appeal::{AppealButton, AppealCard, AppealForm, AppealState, FIELD, follow_form};
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::entry::Notice;
-use crate::ui::export::ExportButton;
+use crate::ui::export::{Download, ExportButton};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Panel, TitleBar};
 use crate::ui::profile::{DeleteQuestion, DeleteStep, ProfileState};
@@ -119,6 +119,8 @@ pub fn BanScreen(
     /// The question before the account goes, as in the profile.
     delete: ProfileState,
     on_leave: Callback<Notice>,
+    /// "Download my data": the profile's, so it goes on when the ban ends.
+    download: RwSignal<Download>,
     appeals: AppealState,
     /// The server knows something new about the appeal.
     on_appeal: Callback<()>,
@@ -306,7 +308,7 @@ pub fn BanScreen(
             <div class="sanc-acts">
                 <AppealButton lang=lang state=appeals sanction=ban_id />
                 {guest}
-                <ExportButton lang=lang />
+                <ExportButton lang=lang download=download />
                 <div class="sanc-project">
                     {project_button(
                         ProjectsAction::Hide,
@@ -446,12 +448,16 @@ fn SmallWindow(
     }
 }
 
-/// "See why": the reason of the mute in force. `mute` is known, or the chat
-/// has no button for this. The appeal is written in the same window.
+/// "See why": the reason of the mute, while it is in force. `mute` is known,
+/// or the chat has no button for this. The appeal is written in the same
+/// window.
 #[component]
 pub fn MuteDialog(
     lang: RwSignal<Lang>,
     mute: OwnSanction,
+    /// The mute ended, and the window stayed for its appeal.
+    #[prop(into)]
+    over: Signal<bool>,
     appeals: AppealState,
     /// The server knows something new about the appeal.
     on_appeal: Callback<()>,
@@ -474,16 +480,20 @@ pub fn MuteDialog(
         // closure draws them again after the form, so each time gets a clone.
         let mute = mute.clone();
         let ends = ends_in(lang, mute.ends_at);
+        // Once it is over, its end and "Appeal" would not be true.
+        let in_force = !over.get();
         view! {
             <TitleBar title=label("sanction-mute-title") icon=Icon::Mute id="mute-title"
                 close_label=label("dialog-close") on_close=on_close />
             <div class="ui-scroll sanc-body">
-                <Facts lang=lang sanction=mute ends=ends />
+                {in_force.then(|| view! { <Facts lang=lang sanction=mute ends=ends /> })}
                 <AppealCard lang=lang state=appeals sanction=sanction />
             </div>
             <div class="sanc-foot">
                 <Button label=label("dialog-close") on_press=on_close />
-                <AppealButton lang=lang state=appeals sanction=sanction />
+                {in_force.then(|| view! {
+                    <AppealButton lang=lang state=appeals sanction=sanction />
+                })}
             </div>
         }
         .into_any()

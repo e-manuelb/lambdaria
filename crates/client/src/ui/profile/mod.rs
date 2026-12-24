@@ -33,6 +33,7 @@ use crate::theme::Choice;
 use crate::ui::account_menu::{Account, Avatar};
 use crate::ui::catalog::Load;
 use crate::ui::entry::Notice;
+use crate::ui::export::Download;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, IconButton, Panel, Tabs};
 use crate::ui::toast::Toast;
@@ -142,6 +143,8 @@ pub struct ProfileState {
     /// The browser did not save the last choice of colours: which failure in
     /// a row this is, so the warning is drawn anew for each one.
     pub lost: RwSignal<Option<u32>>,
+    /// "Download my data": here, and not in its tab, which comes and goes.
+    pub download: RwSignal<Download>,
     /// How many times the list was asked for.
     asked: StoredValue<u32>,
 }
@@ -156,6 +159,7 @@ impl ProfileState {
             error: RwSignal::new(None),
             busy: RwSignal::new(None),
             lost: RwSignal::new(None),
+            download: RwSignal::new(Download::default()),
             asked: StoredValue::new(0),
         }
     }
@@ -169,7 +173,8 @@ impl ProfileState {
     /// As the profile opens: the first tab, nothing loaded, nothing asked.
     /// A request may still be on its way from before the window closed.
     /// Only its answer ends it, so `busy` and `Deleting` stay and a second
-    /// one cannot start. `lost` stays too: the choice is still not saved.
+    /// one cannot start. `lost` stays too: the choice is still not saved. And
+    /// `download`: its file may have come, or failed, with the window closed.
     pub fn reset(self) {
         self.tab.set(ProfileTab::default());
         self.rows.set(Rows::Loading);
@@ -632,6 +637,24 @@ mod tests {
         state.reset();
         assert_eq!(state.busy.get_untracked(), undo);
         assert_eq!(state.step.get_untracked(), DeleteStep::Deleting);
+    }
+
+    /// Another tab, or the window closed: the download is the state's.
+    #[test]
+    fn the_data_tab_built_again_still_shows_its_download() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        let page = || {
+            let lang = RwSignal::new(Lang::En);
+            Owner::new().with(|| view! { <Data lang=lang state=state /> }.to_html())
+        };
+        assert!(!page().contains("aria-busy"), "{}", page());
+        let asked = state.download.try_update(Download::press).flatten();
+        assert!(asked.is_some());
+        assert!(page().contains("aria-busy"), "{}", page());
+        state.reset();
+        assert!(page().contains("aria-busy"), "{}", page());
     }
 
     #[test]
