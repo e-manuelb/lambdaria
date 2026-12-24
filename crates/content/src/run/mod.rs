@@ -659,7 +659,8 @@ fn wait_contained(
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err);
-    let mut child = groups::spawn(&mut command).map_err(spawn_error)?;
+    // The program starts walled off from other processes' environments.
+    let mut child = child::walled(|| groups::spawn(&mut command)).map_err(spawn_error)?;
     let too_big = || {
         files
             .iter()

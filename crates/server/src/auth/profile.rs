@@ -159,7 +159,8 @@ pub(crate) async fn save(
     })
     .await?;
     tracing::info!("profile saved");
-    let view = super::routes::MeView::load(pool, account, state.login_available()).await?;
+    let owners = &state.settings.owners;
+    let view = super::routes::MeView::load(pool, owners, account, state.login_available()).await?;
     Ok(Json(view).into_response())
 }
 

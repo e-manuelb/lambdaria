@@ -14,7 +14,7 @@ use lambdaria_shared::protocol::Lang;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::capture::capture;
+use crate::support::capture::capture;
 use crate::support::chat::{CLIENT_ORIGIN, account, settings};
 use crate::support::moderation::{DETAILS, HOLD_KEY, SAID, github_id, report};
 
@@ -159,6 +159,8 @@ async fn no_text_name_login_or_id_in_logs(pool: PgPool) {
     ] {
         assert!(logs.contains(expected), "{expected:?} is not in the logs");
     }
+    // It failed for another reason, so the log must not blame the time.
+    assert!(!logs.contains("out of time"), "{logs}");
     let mut secrets: Vec<String> = [
         DETAILS,
         SAID,
@@ -255,6 +257,8 @@ async fn no_content_id_or_key_of_a_held_report_in_logs(pool: PgPool) {
     ] {
         assert!(logs.contains(expected), "{expected:?} is not in the logs");
     }
+    // It failed for another reason, so the log must not blame the time.
+    assert!(!logs.contains("out of time"), "{logs}");
     let mut secrets: Vec<String> = [DETAILS, SAID, "Olga", "Anastacia", "Bianca", &key_id]
         .map(String::from)
         .to_vec();

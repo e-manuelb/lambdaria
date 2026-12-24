@@ -9,7 +9,7 @@ use lambdaria_shared::protocol::Lang;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::capture::capture;
+use crate::support::capture::capture;
 use crate::support::chat::{CLIENT_ORIGIN, account, settings};
 use crate::support::moderation::{DETAILS, ban, github_id, mute, report};
 
@@ -163,6 +163,8 @@ async fn no_appeal_text_in_logs(pool: PgPool) {
     ] {
         assert!(logs.contains(expected), "{expected:?} is not in the logs");
     }
+    // It failed for another reason, so the log must not blame the time.
+    assert!(!logs.contains("out of time"), "{logs}");
     let mut secrets: Vec<String> = [TEXT, DETAILS, "Olga", "Anastacia", "Bianca"]
         .map(String::from)
         .to_vec();

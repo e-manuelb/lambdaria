@@ -1134,6 +1134,18 @@ mod tests {
         assert_eq!(s.standing(DUDA), Standing::Hidden, "not by the report");
     }
 
+    /// Row 1034: only a mute asked for by hand takes the place of the
+    /// report's. A block does not, so a failed mute is still told.
+    #[test]
+    fn a_block_does_not_hide_the_failed_mute_of_a_report() {
+        let mut s = Safety::default();
+        s.report(&form(true), 0.0);
+        s.on_reported(0.0);
+        s.ask(DUDA, "Duda", Ask::Block, false);
+        s.on_hidden(&[]);
+        assert_eq!(s.check_report_mute(60_000.0), not_muted());
+    }
+
     #[test]
     fn a_mute_that_worked_or_cannot_be_seen_is_not_told_as_failed() {
         let later = 60_000.0;

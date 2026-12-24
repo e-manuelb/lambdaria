@@ -8,6 +8,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 use sqlx::postgres::{PgPoolOptions, PgTransaction};
 use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
 
 /// A pool of `size` connections. Unlike the ones of the other tests it keeps
 /// a connection that comes back, as the server does. Close it at the end of
@@ -64,6 +65,56 @@ pub async fn until_blocked(pool: &PgPool, sql: &str) {
     tokio::time::timeout(Duration::from_secs(20), blocked)
         .await
         .unwrap_or_else(|_| panic!("no {sql:?} waits for a lock"));
+}
+
+/// How many queries of this test's database wait for a lock.
+pub async fn lock_waits(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Waits until `n` queries wait for a lock, or one of `running` is over:
+/// `false`. A request gives up after 2 seconds, so on a slow machine that may
+/// be before the next one gets to the lock.
+pub async fn waits_with<T>(pool: &PgPool, n: i64, running: &[&JoinHandle<T>]) -> bool {
+    let waiting = async {
+        while !running.iter().any(|one| one.is_finished()) {
+            if lock_waits(pool).await >= n {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    };
+    tokio::time::timeout(Duration::from_secs(20), waiting)
+        .await
+        .expect("the requests reach the lock")
+}
+
+/// Waits until somebody waits for `table` itself, whatever the query.
+pub async fn until_wanted(pool: &PgPool, table: &str) {
+    let wanted = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks
+             WHERE NOT granted AND relation = to_regclass($1)
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+        )
+        .bind(table)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), wanted)
+        .await
+        .unwrap_or_else(|_| panic!("nobody waits for {table}"));
 }
 
 /// The lock of [`pool_locking`], which comes in the middle of a request.

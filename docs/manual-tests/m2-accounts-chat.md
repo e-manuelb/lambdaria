@@ -71,10 +71,10 @@ cd crates/client && trunk serve   # then open http://127.0.0.1:8081
 
 Signing in as a dev user: open `http://127.0.0.1:8081/?dev`. The entry screen
 then also shows a "Test login (local only)" field (Portuguese: "Login de teste
-(só local)"); type `alice` and press "Sign in with test login". Bob is
-`bob`, in the other profile. Dev users skip GitHub and the 16+ box and go
-straight to the first-login card (name, language, track, terms). A release
-build has no such field.
+(só local)"). Tick the 16+ box, type `alice` and press "Sign in with test
+login": the button waits for both. Bob is `bob`, in the other profile. Dev
+users skip only GitHub, and go straight to the first-login card (name,
+language, track, terms). A release build has no such field.
 
 Table names used below: `accounts`, `auth_identities`, `sessions`,
 `messages`, `mutes`, `blocks`, `reports`, `report_messages`.

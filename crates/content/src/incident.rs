@@ -9,6 +9,8 @@
 //! live in the track's template repository, never here.
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use lambdaria_shared::build::{
@@ -87,7 +89,6 @@ pub struct IncidentStory {
 /// Loads every incident under `dir` (`content/project/`), by id. A tree
 /// with no `incidents/` folder has none.
 pub(crate) fn load(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<Incident> {
-    let before = errors.len();
     let mut incidents = Vec::new();
     for folder in subdirs(dir, errors) {
         let name = folder_name(&folder);
@@ -103,19 +104,29 @@ pub(crate) fn load(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<Incident> 
             incidents.extend(load_incident(incident_dir, errors));
         }
     }
-    if errors.len() > before {
-        // A tree with a load error never reaches `check`, so everything
-        // that was read, from every folder, is checked here.
-        let mut report = Report::default();
-        for incident in &incidents {
-            check_incident(incident, &mut report);
-        }
-        errors.append(&mut report.errors);
-    }
     incidents
 }
 
+/// Fails if the files of `dir` cannot be reached.
+// Book ch. 9 (recoverable errors): listing a folder needs read permission and
+// looking a name up in it needs search permission, so both are tried.
+// `try_exists` returns the error that `exists` would report as "not there".
+fn readable(dir: &Path) -> io::Result<()> {
+    fs::read_dir(dir)?;
+    dir.join("meta.toml").try_exists()?;
+    Ok(())
+}
+
 fn load_incident(dir: PathBuf, errors: &mut Vec<ContentError>) -> Option<Incident> {
+    // One error for the folder, not one "missing" error for each file.
+    if let Err(err) = readable(&dir) {
+        errors.push(ContentError::new(
+            &dir,
+            None,
+            ErrorKind::Io(err.to_string()),
+        ));
+        return None;
+    }
     // Read all three files before giving up, so one run reports every
     // problem of the folder.
     let meta = read_toml(&dir, "meta.toml", errors);
@@ -161,9 +172,17 @@ pub(crate) fn parse_text(source: &str) -> Option<IncidentText> {
     // Book ch. 6 (`?` on `Option`): each step that finds nothing ends the
     // function with `None`.
     let (first, rest) = source.split_once('\n')?;
-    let title = first.strip_prefix("# ")?.trim();
+    // The CR of a CRLF file ends the line: it is not part of the title.
+    let first = first.strip_suffix('\r').unwrap_or(first);
+    // Line breaks stay in the title, at its ends too, for the check to
+    // refuse them; `trim` would drop them without a word.
+    // Book ch. 13 (closures): the closure says which characters to cut.
+    let title = first
+        .strip_prefix("# ")?
+        .trim_matches(|c: char| c.is_whitespace() && !is_line_break(c));
     let story = rest.trim();
-    (!title.is_empty() && !story.is_empty()).then(|| IncidentText {
+    // A title of nothing but line breaks is still no title.
+    (!title.trim().is_empty() && !story.is_empty()).then(|| IncidentText {
         title: title.to_string(),
         story: story.to_string(),
     })
@@ -171,13 +190,22 @@ pub(crate) fn parse_text(source: &str) -> Option<IncidentText> {
 
 /// Checks every incident of a tree that loaded.
 pub(crate) fn check(tree: &ContentTree, report: &mut Report) {
-    for incident in &tree.incidents {
-        check_incident(incident, report);
-    }
+    report.errors.extend(problems(&tree.incidents));
 }
 
-/// Checks one incident: its folder's name, its stage, its summaries, the
-/// length of its stories and the size of its issue links.
+/// What is wrong with `incidents`. The loader calls it too: a tree with a
+/// load error never reaches `check`.
+// Book ch. 4 (slices): `&[Incident]` borrows the list, wherever it is kept.
+pub(crate) fn problems(incidents: &[Incident]) -> Vec<ContentError> {
+    let mut report = Report::default();
+    for incident in incidents {
+        check_incident(incident, &mut report);
+    }
+    report.errors
+}
+
+/// Checks one incident: its folder's name, its stage, its summaries, its
+/// titles, the length of its stories and the size of its issue links.
 fn check_incident(incident: &Incident, report: &mut Report) {
     let IncidentMeta {
         id,
@@ -210,6 +238,9 @@ fn check_incident(incident: &Incident, report: &mut Report) {
     }
     for (lang, text) in &incident.texts {
         let path = incident.dir.join(format!("{}.md", lang.code()));
+        if has_line_break(&text.title) {
+            report.error(&path, Some(1), ErrorKind::TitleLineBreak { lang: *lang });
+        }
         let words = text.story.split_whitespace().count();
         if words > STORY_WORDS {
             report.error(
@@ -242,13 +273,7 @@ fn summary_problems(lang: Lang, text: &str) -> Vec<ErrorKind> {
         return vec![ErrorKind::SummaryMissing { lang }];
     }
     let mut problems = Vec::new();
-    // Unicode has more line breaks than `\n` and `\r`: vertical tab, form
-    // feed, next line, line separator and paragraph separator.
-    // Book ch. 8 (strings): a `char` is any Unicode scalar value, written
-    // `\u{...}` by its number.
-    if text.contains([
-        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
-    ]) {
+    if has_line_break(text) {
         problems.push(ErrorKind::SummaryLineBreak { lang });
     }
     // Book ch. 8 (strings): `len` would count bytes, and an accented letter
@@ -262,6 +287,22 @@ fn summary_problems(lang: Lang, text: &str) -> Vec<ErrorKind> {
         });
     }
     problems
+}
+
+/// Whether `text` would show on more than one line.
+fn has_line_break(text: &str) -> bool {
+    text.contains(is_line_break)
+}
+
+fn is_line_break(c: char) -> bool {
+    // Unicode has more line breaks than `\n` and `\r`: vertical tab, form
+    // feed, next line, line separator and paragraph separator.
+    // Book ch. 8 (strings): a `char` is any Unicode scalar value, written
+    // `\u{...}` by its number.
+    matches!(
+        c,
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
 }
 
 /// The size of the link the game would open for this incident, in the

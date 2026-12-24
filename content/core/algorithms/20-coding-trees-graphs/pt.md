@@ -402,6 +402,61 @@ BST valida: false
 56 = "A esquerda herda o nó como teto."
 ```
 
+```kotlin name=arvore.kt
+data class No(
+    val v: Int, val esq: No? = null, val dir: No? = null,
+)
+
+fun altura(r: No?): Int =
+    if (r == null) 0
+    else 1 + maxOf(altura(r.esq), altura(r.dir))
+
+fun porNivel(raiz: No?): List<List<Int>> {
+    val out = mutableListOf<List<Int>>()
+    val fila = ArrayDeque<No>()
+    raiz?.let { fila.add(it) }
+    while (fila.isNotEmpty()) {
+        out.add(List(fila.size) {
+            val x = fila.removeFirst()
+            x.esq?.let { fila.add(it) }
+            x.dir?.let { fila.add(it) }
+            x.v
+        })
+    }
+    return out
+}
+
+fun valida(r: No?, min: Long, max: Long): Boolean {
+    if (r == null) return true
+    if (r.v <= min || r.v >= max) return false
+    return valida(r.esq, min, r.v.toLong()) &&
+        valida(r.dir, r.v.toLong(), max)
+}
+
+fun main() {
+    val t = No(3,
+        No(5, No(6), No(2, No(7), No(4))),
+        No(1, No(0), No(8)))
+    println(porNivel(t))
+    println("altura: ${altura(t)}")
+    val bst = No(5, No(3, dir = No(6)))
+    val ok = valida(bst, Long.MIN_VALUE, Long.MAX_VALUE)
+    println("BST válida: $ok")
+}
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+altura: 4
+BST válida: false
+```
+
+```notes
+7 = "Árvore em cadeia estoura a pilha da thread; o -Xss só adia."
+14 = "Lido uma vez: o tamanho do nível."
+27 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor que ele."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -776,6 +831,63 @@ ao tirar: dist 58, add 1741
 44 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase pela metade."
 ```
 
+```kotlin name=grade.kt
+var adds = 0
+
+data class Celula(val r: Int, val c: Int, val d: Int)
+
+fun passos(g: List<String>, cedo: Boolean): Int {
+    val linhas = g.size
+    val colunas = g[0].length
+    val dist = Array(linhas) { IntArray(colunas) { -1 } }
+    val fila = ArrayDeque<Celula>()
+    fila.add(Celula(0, 0, 0))
+    adds = 1
+    if (cedo) dist[0][0] = 0
+    val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+    while (fila.isNotEmpty()) {
+        val (r, c, d) = fila.removeFirst()
+        if (!cedo) {
+            if (dist[r][c] >= 0) continue
+            dist[r][c] = d
+        }
+        if (r == linhas - 1 && c == colunas - 1) return d
+        for ((dr, dc) in dirs) {
+            val y = r + dr
+            val x = c + dc
+            if (y !in 0 until linhas || x !in 0 until colunas ||
+                g[y][x] == '#' || dist[y][x] >= 0) continue
+            if (cedo) dist[y][x] = d + 1
+            fila.add(Celula(y, x, d + 1))
+            adds++
+        }
+    }
+    return -1
+}
+
+fun aberta(n: Int) = List(n) { ".".repeat(n) }
+
+fun main() {
+    val pequena = listOf("..#.", ".##.", "....", "#.#.")
+    println("4x4: ${passos(pequena, true)}")
+    for (cedo in listOf(true, false)) {
+        val d = passos(aberta(30), cedo)
+        val nome = if (cedo) "ao enfileirar" else "ao desenfileirar"
+        println("$nome: dist $d, add $adds")
+    }
+}
+```
+
+```output
+4x4: 6
+ao enfileirar: dist 58, add 900
+ao desenfileirar: dist 58, add 1741
+```
+
+```notes
+26 = "Marca aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase metade."
+```
+
 ## Rede.java
 
 ```java
@@ -1070,6 +1182,53 @@ tempo ate todos: 3
 36 = "Achar a entrada velha para removê-la é O(n); pular é O(1). `heap.Fix` reordena uma entrada alterada, mas só se você guardar o índice dela."
 ```
 
+```kotlin name=rede.kt
+import java.util.PriorityQueue
+
+// t: origem, destino, peso
+fun tempo(t: List<Triple<Int, Int, Int>>, n: Int, k: Int): Int {
+    val adj = List(n + 1) { mutableListOf<Pair<Int, Int>>() }
+    for ((de, para, w) in t) adj[de].add(para to w)
+    val dist = IntArray(n + 1) { Int.MAX_VALUE }
+    dist[k] = 0
+    // pares de nó e distância, a menor distância primeiro
+    val pq = PriorityQueue<Pair<Int, Int>>(compareBy { it.second })
+    pq.add(k to 0)
+    while (pq.isNotEmpty()) {
+        val (u, d) = pq.poll()
+        if (d > dist[u]) {
+            println("ignorado ($u, $d): " +
+                "dist[$u] já é ${dist[u]}")
+            continue
+        }
+        for ((v, w) in adj[u]) {
+            val nd = dist[u] + w
+            if (nd < dist[v]) {
+                dist[v] = nd
+                pq.add(v to nd)
+            }
+        }
+    }
+    val max = dist.drop(1).max()
+    return if (max == Int.MAX_VALUE) -1 else max
+}
+
+fun main() {
+    val rede = listOf(
+        Triple(1, 2, 7), Triple(1, 3, 2), Triple(3, 2, 1))
+    println("tempo para chegar a todos: ${tempo(rede, 3, 1)}")
+}
+```
+
+```output
+ignorado (2, 7): dist[2] já é 3
+tempo para chegar a todos: 3
+```
+
+```notes
+14 = "Tirar a velha da fila com remove(elemento) é O(n): não use. Pular é O(1)."
+```
+
 # Dependências: grau zero e ciclo
 
 - Kahn põe na fila quem tem grau de entrada 0; cada saída baixa o grau dos vizinhos, e quem chega a 0 entra. O(V + E).
@@ -1311,6 +1470,44 @@ com ciclo: [0 3], 2 de 4
 ```notes
 10 = "Aresta b → a: b vem antes. Trocar `p[0]` e `p[1]` inverte a ordem toda."
 30 = "Menos que n elementos: sobrou ciclo."
+```
+
+```kotlin name=katas.kt
+// pre: (a, b) quer dizer que, para treinar a, precisa de b
+fun ordem(n: Int, pre: List<Pair<Int, Int>>): List<Int> {
+    val adj = List(n) { mutableListOf<Int>() }
+    val grau = IntArray(n)
+    for ((a, b) in pre) {
+        adj[b].add(a)
+        grau[a]++
+    }
+    val fila = ArrayDeque((0 until n).filter { grau[it] == 0 })
+    val out = mutableListOf<Int>()
+    while (fila.isNotEmpty()) {
+        val u = fila.removeFirst()
+        out.add(u)
+        for (v in adj[u])
+            if (--grau[v] == 0) fila.add(v)
+    }
+    return out // menos que n: há um ciclo
+}
+
+fun main() {
+    val katas = listOf(1 to 0, 2 to 0, 3 to 1, 3 to 2)
+    println("ordem: ${ordem(4, katas)}")
+    val ciclo = listOf(1 to 0, 2 to 1, 1 to 2, 3 to 0)
+    val o = ordem(4, ciclo)
+    println("com ciclo: $o, ${o.size} de 4")
+}
+```
+
+```output
+ordem: [0, 1, 2, 3]
+com ciclo: [0, 3], 2 de 4
+```
+
+```notes
+6 = "Aresta b → a: b vem antes."
 ```
 
 ## incidente-ciclo.log
@@ -1708,6 +1905,67 @@ par (5, 3): ja eram iguais
 35 = "O menor pendura no maior: a árvore cresce devagar e o `find` fica curto."
 ```
 
+```kotlin name=cadastros.kt
+class UnionFind(n: Int) {
+    private val pai = IntArray(n) { it }
+    private val tam = IntArray(n) { 1 }
+    var grupos = n
+        private set
+
+    fun find(start: Int): Int {
+        var x = start
+        while (pai[x] != x) {
+            pai[x] = pai[pai[x]]
+            x = pai[x]
+        }
+        return x
+    }
+
+    fun union(a: Int, b: Int): Boolean {
+        var ra = find(a)
+        var rb = find(b)
+        if (ra == rb) return false
+        if (tam[ra] < tam[rb]) ra = rb.also { rb = ra }
+        pai[rb] = ra
+        tam[ra] += tam[rb]
+        grupos--
+        return true
+    }
+}
+
+fun main() {
+    val uf = UnionFind(6)
+    val pares = listOf(
+        Triple(0, 1, "CPF"),
+        Triple(1, 2, "e-mail"),
+        Triple(3, 4, "telefone"),
+        Triple(4, 5, "CPF"),
+        Triple(5, 3, "e-mail"),
+    )
+    for ((a, b, por) in pares) {
+        if (uf.union(a, b))
+            println("$a e $b ($por): ${uf.grupos} grupos")
+        else
+            println("par ($a, $b): já era o mesmo")
+    }
+    println((0 until 6).groupBy { uf.find(it) }.values)
+}
+```
+
+```output
+0 e 1 (CPF): 5 grupos
+1 e 2 (e-mail): 4 grupos
+3 e 4 (telefone): 3 grupos
+4 e 5 (CPF): 2 grupos
+par (5, 3): já era o mesmo
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+10 = "Compressão: cada passo pula um nível, e o caminho fica mais curto para a próxima vez."
+20 = "A menor pendura na maior: a árvore cresce devagar e o find segue curto. also troca as duas sem variável temporária."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1904,6 +2162,47 @@ sem limite (Dijkstra): 3
 
 ```notes
 15 = "`slices.Clone` faz uma cópia. Sem ela, `ant` e `dist` dividem o mesmo array, e uma rodada usa duas arestas: a busca com 1 parada faz 3 voos."
+```
+
+```kotlin name=voos.kt
+data class Voo(val de: Int, val para: Int, val valor: Int)
+
+fun preco(
+    n: Int, voos: List<Voo>, origem: Int, destino: Int,
+    k: Int, copiar: Boolean,
+): Int {
+    val dist = IntArray(n) { Int.MAX_VALUE }
+    dist[origem] = 0
+    repeat(k + 1) {
+        val ant = if (copiar) dist.copyOf() else dist
+        for ((de, para, valor) in voos)
+            if (ant[de] != Int.MAX_VALUE &&
+                ant[de] + valor < dist[para])
+                dist[para] = ant[de] + valor
+    }
+    return if (dist[destino] == Int.MAX_VALUE) -1 else dist[destino]
+}
+
+fun main() {
+    val v = listOf(Voo(0, 1, 1), Voo(1, 2, 1),
+        Voo(2, 3, 1), Voo(0, 3, 10))
+    println("com cópia, 1 parada: " +
+        preco(4, v, 0, 3, 1, true))
+    println("sem cópia, 1 parada: " +
+        preco(4, v, 0, 3, 1, false))
+    println("sem limite (Dijkstra): " +
+        preco(4, v, 0, 3, 4, true))
+}
+```
+
+```output
+com cópia, 1 parada: 10
+sem cópia, 1 parada: 3
+sem limite (Dijkstra): 3
+```
+
+```notes
+10 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho com 3 voos."
 ```
 
 ```panel

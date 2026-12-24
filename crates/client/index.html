@@ -10,8 +10,21 @@
     <!-- Trunk builds the Rust crate here; `wasm-opt -Oz` shrinks the .wasm.
          `trunk build --release` uses the `wasm-release` profile of the
          workspace Cargo.toml (link-time optimization); `trunk serve` keeps
-         the debug build. -->
-    <link data-trunk rel="rust" data-wasm-opt="z" data-cargo-profile-release="wasm-release" />
+         the debug build.
+         The two extra wasm-opt flags leave the raw file as it was and take
+         about 44 KB off after gzip, which is what the size ceiling counts
+         (ADR 037). Brotli looks back further and gains less, about 9 KB:
+         - `reorder-functions-by-name` puts functions with similar names, such
+           as one generic function built for many types, next to each other.
+           Their code is alike, and gzip only finds repeats at most 32 KB
+           back. It needs the names, which `data-keep-debug` keeps up to
+           here; wasm-opt then drops them from the final file.
+         - `one-caller-inline-max-function-size` keeps a function of more than
+           50 bytes that has one caller on its own, so it can go next to the
+           ones like it instead of inside its caller. -->
+    <link data-trunk rel="rust" data-wasm-opt="z" data-keep-debug
+      data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
+      data-cargo-profile-release="wasm-release" />
     <!-- Copied into dist/ as they are: the favicon (a grass tile, kept
          from the M1.5 art), the Worker's response headers and the list of
          files Wrangler must not upload. -->
@@ -51,6 +64,7 @@
     <link data-trunk rel="css" href="styles/report.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/profile.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/sanction.css" data-target-path="styles" />
+    <link data-trunk rel="css" href="styles/moderation.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/legal.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/lessons.css" data-target-path="styles" />
     <link data-trunk rel="css" href="styles/dock.css" data-target-path="styles" />

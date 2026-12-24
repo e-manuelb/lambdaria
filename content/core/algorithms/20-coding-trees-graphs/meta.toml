@@ -46,6 +46,11 @@ track = "go"
 name = "arvore.go"
 command = "go run arvore.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "arvore.kt"
+command = "kotlinc arvore.kt -include-runtime -d arvore.jar && java -jar arvore.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -92,6 +97,11 @@ track = "go"
 name = "grade.go"
 command = "go run grade.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "grade.kt"
+command = "kotlinc grade.kt -include-runtime -d grade.jar && java -jar grade.jar"
+
 [[chapters.files]]
 name = "Rede.java"
 role = "example"
@@ -117,6 +127,11 @@ command = "node rede.ts"
 track = "go"
 name = "rede.go"
 command = "go run rede.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rede.kt"
+command = "kotlinc rede.kt -include-runtime -d rede.jar && java -jar rede.jar"
 
 [[chapters]]
 index = 3
@@ -151,6 +166,11 @@ command = "node katas.ts"
 track = "go"
 name = "katas.go"
 command = "go run katas.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "katas.kt"
+command = "kotlinc katas.kt -include-runtime -d katas.jar && java -jar katas.jar"
 
 [[chapters.files]]
 name = "incidente-ciclo.log"
@@ -192,6 +212,11 @@ track = "go"
 name = "cadastros.go"
 command = "go run cadastros.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cadastros.kt"
+command = "kotlinc cadastros.kt -include-runtime -d cadastros.jar && java -jar cadastros.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -227,6 +252,11 @@ command = "node voos.ts"
 track = "go"
 name = "voos.go"
 command = "go run voos.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "voos.kt"
+command = "kotlinc voos.kt -include-runtime -d voos.jar && java -jar voos.jar"
 
 [[chapters.files]]
 name = "incidente-ilhas.txt"

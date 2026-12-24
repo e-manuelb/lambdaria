@@ -972,9 +972,28 @@ These rules hold for every runner.
   password or a `DATABASE_URL` of the job is not inherited; an example with a
   database gets only its own. A test fails when a runner builds a command
   outside that module (`psql`, the runner's own tool, is the exception).
-  Proxy variables are not inherited either. **This is not a sandbox:** the
-  example still runs as the same user, can read that user's files and, on
-  Linux, the environment of its parent in `/proc`.
+  Proxy variables are not inherited either.
+- **Other processes' `/proc` (Linux).** An empty environment is not enough:
+  `/proc/<pid>/environ` of the tool, of cargo, of the shell of the job and of
+  any other process of the same user would still be readable. So every
+  example run, and every preparation step with a time limit, starts inside a
+  Landlock domain (`run/child.rs`, `walled`, with the `landlock` crate, MIT OR
+  Apache-2.0, so no `unsafe`). A process in a domain cannot read the
+  environment or the memory of a process outside it. **Limit:** a process
+  running as root with `CAP_PERFMON` or `CAP_SYS_ADMIN` can still read the
+  environment of a process outside its domain; the runner does not drop
+  capabilities, so do not give either to the job that runs the examples. The
+  ruleset takes no file access away. It also sets `no_new_privs`, so `sudo`
+  does not work in an example. The tool is also marked non-dumpable: the
+  walled thread is part of the tool and shares its environment, so this
+  covers the moment between the program's start and the end of that thread.
+  It needs Linux 5.19 or newer with Landlock; without it the run fails
+  instead of running open. **This is not a sandbox:** the example still runs
+  as the same user, can read that user's files (a token a CI step wrote to
+  disk included), the command lines in `/proc/<pid>/cmdline` and use the
+  network. It can also ask a local process outside the domain (the Docker
+  daemon, `systemd-run`, the database server) to act or read for it. Other
+  systems have no such wall.
 - **Output limit.** A program may write up to 16 MiB to each of stdout and
   stderr. They go to files whose size is watched while it runs; past the
   limit its process group is killed and the verdict says so. The runner never
@@ -1246,8 +1265,16 @@ only Composer's download cache survives between runs. An example's folder
 
 The autoloader can load every installed class, so isolation is a check:
 `scan.php` reads each file with PHP's `PhpToken` and reports the qualified
-names, `require` targets and `new $class` sites. PHP's own names, the file's
-namespaces and the prefixes of its pins pass; anything else stops the run.
+names, `require` targets and `new $class` sites. A name is followed through
+the file's imports (`use Illuminate as I;`, `use Illuminate;`) and the
+`namespace\` prefix. PHP's own names, the file's namespaces and the prefixes
+of its pins pass; anything else stops the run. In an example with `deps`,
+declaring a namespace that holds installed classes needs the pin of that
+namespace, so `namespace Illuminate\Container;` is no way around the check.
+Namespaced functions, constants and classes that a package's autoload `files`
+entries declare are checked like installed classes: `scan.php` loads the
+autoloader to list them. Global ones (no `\`, such as `collect()`) are not
+checked and pass without the pin.
 A `new` with a name built at run time needs the comment `# dynamic-class` in
 `files.command`. The check reads names, not strings, so it keeps authors
 honest but is no sandbox.
@@ -1281,8 +1308,9 @@ The kill is a system call (`rustix`): the PHP image has no `kill` program.
 
 The environment of PHP and Composer is built from a list (`env_clear`, then
 `PATH`, `HOME`, `LANG=C.UTF-8`, `TZ=UTC`, `NO_COLOR=1`; Composer adds its
-own `COMPOSER_*`), so nothing else of the machine or the job is visible to an
-example. An example with the `pdo-pgsql` pin gets a fresh database
+own `COMPOSER_*`), so no other variable reaches them; on Linux the
+environment of other processes is closed too (see Hardening above, which also
+says what an example can still see). An example with the `pdo-pgsql` pin gets a fresh database
 `ex_<index>`, dropped afterwards, as `DATABASE_URL`
 (`pgsql:host=...;port=...;dbname=ex_<index>`), `DB_USER` and `DB_PASSWORD`.
 
@@ -1605,8 +1633,10 @@ Every file passes `ruby -c`, except a run example whose point is the
 `SyntaxError`: it records Ruby's report, `ruby -c` rejects the file and the
 run ends with 1.
 Run, Minitest and RSpec examples outside `ruby/ruby-fundamentals` also pass
-RuboCop with `.rubocop.yml`, run once over all of them. An example that fails
-a check fails without running.
+RuboCop with `.rubocop.yml`, run once over all of them. No file may switch
+off every cop or a whole department (`disable`, `todo`, their `-next` forms,
+`push -` and `next -`): a comment names the cops it turns off. An example that
+fails a check fails without running.
 
 ### Environment
 

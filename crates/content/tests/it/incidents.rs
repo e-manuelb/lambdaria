@@ -408,6 +408,148 @@ fn a_broken_folder_does_not_hide_the_other_folders() {
     }
 }
 
+#[test]
+fn a_title_is_one_line() {
+    for (name, lang) in [("pt.md", Lang::Pt), ("en.md", Lang::En)] {
+        // CR, VT, FF, NEL, U+2028 and U+2029, inside the title.
+        for mark in ['\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'] {
+            let (root, incident) = copy("title-lines");
+            let file = incident.join(name);
+            fs::write(&file, format!("# Slow{mark}list\n\nA story.\n")).unwrap();
+            assert_eq!(
+                kinds_in(&root, &file),
+                [ErrorKind::TitleLineBreak { lang }],
+                "{mark:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_line_break_at_an_end_of_a_title_is_refused() {
+    let (root, incident) = copy("title-ends");
+    let file = incident.join("en.md");
+    for mark in ['\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'] {
+        // The space keeps a CR at the end apart from a CRLF line ending.
+        for title in [format!("{mark}Slow list"), format!("Slow list{mark} ")] {
+            fs::write(&file, format!("# {title}\n\nA story.\n")).unwrap();
+            assert_eq!(
+                kinds_in(&root, &file),
+                [ErrorKind::TitleLineBreak { lang: Lang::En }],
+                "{title:?}"
+            );
+        }
+    }
+    // Nothing but a line break is no title at all.
+    fs::write(&file, "# \u{b}\n\nA story.\n").unwrap();
+    let kinds = kinds_in(&root, &file);
+    assert!(matches!(kinds[..], [ErrorKind::Format(_)]), "{kinds:?}");
+}
+
+#[test]
+fn a_crlf_file_is_accepted() {
+    let (root, incident) = copy("crlf");
+    fs::write(incident.join("en.md"), "# Slow list\r\n\r\nA story.\r\n").unwrap();
+    let report = check::run(&root);
+    assert!(report.is_ok(), "{:?}", report.errors);
+    let tree = lesson::load_tree(&root).unwrap();
+    assert_eq!(tree.incidents[1].texts[&Lang::En].title, "Slow list");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unsearchable_project_folder_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for folder in ["project", "project/incidents"] {
+        // Without search permission, then without any.
+        for mode in [0o600, 0o000] {
+            let (root, _) = copy("unsearchable");
+            let dir = root.join(folder);
+            let set_mode = |mode| {
+                fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).unwrap();
+            };
+            set_mode(mode);
+            // Root searches everything: there is nothing to test then.
+            let as_root = dir.join(".").try_exists().is_ok();
+            let errors = check::run(&root).errors;
+            set_mode(0o755);
+            if as_root {
+                return;
+            }
+            assert_eq!(errors.len(), 1, "{folder} {mode:o}: {errors:?}");
+            assert_eq!(errors[0].path, dir);
+            assert!(matches!(errors[0].kind, ErrorKind::Io(_)), "{errors:?}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_symlink_in_place_of_an_incident_is_an_error() {
+    use std::os::unix::fs::symlink;
+
+    let (root, _) = copy("broken-link");
+    let dir = root.join("project/incidents");
+    symlink("nowhere", dir.join("gone")).unwrap();
+    // A hidden one, such as an editor's lock file, is skipped as before.
+    symlink("nowhere", dir.join(".lock")).unwrap();
+    let (path, kind) = only_error(&root);
+    assert_eq!(path, dir.join("gone"));
+    assert!(matches!(kind, ErrorKind::Io(_)), "{kind:?}");
+}
+
+/// A load error outside `project/` does not hide the incidents' problems.
+#[test]
+fn a_broken_tree_still_reports_the_incidents() {
+    let (root, incident) = copy("broken-elsewhere");
+    fs::create_dir(root.join("cobol")).unwrap();
+    write_summary(&incident, "[summary]\npt = \"Lento.\"\n");
+    let found: Vec<(PathBuf, ErrorKind)> = check::run(&root)
+        .errors
+        .into_iter()
+        .map(|e| (e.path, e.kind))
+        .collect();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0].0, root.join("cobol"));
+    assert!(matches!(found[0].1, ErrorKind::Naming(_)), "{found:?}");
+    assert_eq!(
+        found[1],
+        (
+            incident.join("meta.toml"),
+            ErrorKind::SummaryMissing { lang: Lang::En }
+        )
+    );
+}
+
+// Book ch. 11 (conditional compilation): permission bits are a Unix thing.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_folder_is_one_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // No permission, listing without looking names up, and the reverse.
+    for mode in [0o000, 0o600, 0o300] {
+        let (root, incident) = copy("unreadable");
+        let set_mode = |mode| {
+            fs::set_permissions(&incident, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set_mode(mode);
+        // Root reads everything: there is nothing to test then.
+        let as_root =
+            fs::read_dir(&incident).is_ok() && fs::read(incident.join("meta.toml")).is_ok();
+        let errors = check::run(&root).errors;
+        // Restored before the asserts, so a failure leaves a removable folder.
+        set_mode(0o755);
+        if as_root {
+            return;
+        }
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].path, incident);
+        assert!(matches!(errors[0].kind, ErrorKind::Io(_)), "{errors:?}");
+    }
+}
+
 /// The game's own incidents, not the invented ones.
 #[test]
 fn the_real_incidents_have_their_summaries() {

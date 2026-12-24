@@ -114,6 +114,7 @@ mod tests {
             needs_profile,
             ban: banned.then(|| ban(90)),
             mute: None,
+            role: None,
         }
     }
 
