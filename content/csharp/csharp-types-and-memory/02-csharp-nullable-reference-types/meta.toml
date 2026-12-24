@@ -1,0 +1,141 @@
+id = "csharp-nullable-reference-types"
+order = 2
+techniques = ["zero-nullable-warnings", "question-mark-on-absent-references", "check-at-the-edge-trust-inside", "null-forgiving-only-with-proof"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#8c8c8c"
+shirt = "#2e6f9e"
+pants = "#3b3228"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-value-and-reference-types"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Aviso.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Aviso.cs"
+
+[[chapters.files]]
+name = "Guardar.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Guardar.cs"
+
+[[chapters.files]]
+name = "Teste.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-envio.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Operadores.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Calado.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-agenda.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Incompleto.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Incompleto.cs"
+
+[[chapters.files]]
+name = "Esquecido.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Esquecido.cs"
+
+[[chapters.files]]
+name = "Completo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Numeros.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Ajudante.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-pedido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Borda.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "projeto.xml"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "incidente-perfil.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
