@@ -4,7 +4,8 @@
    sizes of styles/tokens.css. */
 
 /* ---- Top left: the place, and the buttons under it ----
-   The width leaves the minimap its corner. */
+   The width leaves the minimap its corner: the open map on a computer
+   (styles/minimap.css), only its button on a phone. */
 .hud-top {
   position: fixed;
   top: calc(var(--s1) + env(safe-area-inset-top, 0px));
@@ -15,7 +16,7 @@
   align-items: flex-start;
   gap: var(--s2);
   max-width: calc(
-    100vw - 186px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    100vw - 230px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
   );
   pointer-events: none;
 }
@@ -80,7 +81,7 @@ main.landing .place:not(.trouble) {
   .hud-top {
     gap: 6px;
     max-width: calc(
-      100vw - 134px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+      100vw - 64px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
     );
   }
   .hud-row {

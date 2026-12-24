@@ -58,6 +58,7 @@ use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
+use crate::ui::minimap::Minimap;
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
@@ -272,42 +273,6 @@ struct ArenaView {
     island: IslandRef,
     door: DoorState,
     dais: Option<Dais>,
-}
-
-/// The minimap in the top-right corner (HUD sheet, M1.5 Task 3): the whole
-/// panel is a button; a tap collapses it to a 44 px button with a map icon,
-/// and back. The scene paints the canvas (`scene.rs`).
-///
-/// `title` is the place's name under the map (`place_label`); a long one
-/// wraps to two lines at the panel's width and stops there with an
-/// ellipsis (`styles/minimap.css`).
-#[component]
-fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
-    let (collapsed, set_collapsed) = signal(false);
-    view! {
-        <button
-            class="mini"
-            type="button"
-            class:collapsed=move || collapsed.get()
-            aria-expanded=move || (!collapsed.get()).to_string()
-            aria-label=move || t(lang.get(), minimap_label(collapsed.get()))
-            // Book ch. 13 (closures): `update` takes a closure that changes
-            // the value in place.
-            on:click=move |_| set_collapsed.update(|c| *c = !*c)
-        >
-            <canvas node_ref=canvas></canvas>
-            // A long name is cut to two lines (`styles/minimap.css`);
-            // `title` keeps it whole for a hover and for assistive technology.
-            <span class="mt" title=move || title.get()>{move || title.get()}</span>
-            // Two stacked diamonds and a coral dot: the collapsed icon.
-            <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 4.5 21 9.5 12 14.5 3 9.5Z"></path>
-                <path d="M3 14l9 5 9-5"></path>
-                <circle cx="12" cy="9.5" r="1.7" fill="#ff5a4f" stroke="none"></circle>
-            </svg>
-        </button>
-    }
 }
 
 /// The scene, once it has started, for the gesture buttons to reach.

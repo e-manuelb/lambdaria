@@ -2888,12 +2888,13 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
 fn hud_panels() -> (Vec<Rect>, bool) {
     // `.place` is the panel with the place's name, `.hud-row` the account,
     // Lessons, Backpack and Project buttons under it, `.tsts` the progress
-    // notices.
-    const PANELS: [&str; 10] = [
+    // notices, `.mini-btn` and `.mini-map` the minimap's button and panel.
+    const PANELS: [&str; 11] = [
         ".place",
         ".hud-row",
         ".tsts",
-        ".mini",
+        ".mini-btn",
+        ".mini-map",
         ".gest",
         ".chat",
         ".chat-btn",
