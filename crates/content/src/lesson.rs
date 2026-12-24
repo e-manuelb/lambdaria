@@ -533,6 +533,12 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
     let mut errors = Vec::new();
     let mut tracks = Vec::new();
     let mut incidents = Vec::new();
+    // A file named `project` is not among the folders below, and without
+    // this check its incidents would be dropped in silence.
+    let project = root.join(incident::PROJECT_DIR);
+    if fs::metadata(&project).is_ok_and(|metadata| !metadata.is_dir()) {
+        errors.push(not_a_folder(&project));
+    }
     for dir in subdirs(root, &mut errors) {
         let name = folder_name(&dir);
         // The one folder here that is not a track: it serves all of them.
@@ -584,6 +590,30 @@ pub(crate) fn folder_name(path: &Path) -> String {
 /// entry that cannot be looked up, such as a broken symlink: nothing is
 /// left out without a word.
 pub(crate) fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
+    let (dirs, _files) = entries(dir, errors);
+    dirs
+}
+
+/// [`subdirs`] for a folder that holds folders only: each file in it is an
+/// error too. Hidden entries (`.DS_Store`) are still left alone.
+pub(crate) fn only_subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
+    let (dirs, files) = entries(dir, errors);
+    errors.extend(files.iter().map(|file| not_a_folder(file)));
+    dirs
+}
+
+fn not_a_folder(path: &Path) -> ContentError {
+    let name = folder_name(path);
+    ContentError::new(
+        path,
+        None,
+        ErrorKind::Naming(format!("`{name}` is a file where a folder is expected")),
+    )
+}
+
+/// The subfolders and the other entries of `dir`, without hidden ones.
+// Book ch. 3 (tuples): one walk of the folder returns both lists.
+fn entries(dir: &Path, errors: &mut Vec<ContentError>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let io_error = |path: &Path, err: std::io::Error| {
         ContentError::new(path, None, ErrorKind::Io(err.to_string()))
     };
@@ -598,7 +628,7 @@ pub(crate) fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf
         Ok(entries) => entries,
         Err(err) => {
             errors.push(io_error(dir, err));
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
     };
     let mut paths = Vec::new();
@@ -610,6 +640,7 @@ pub(crate) fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf
     }
     paths.sort();
     let mut dirs = Vec::new();
+    let mut files = Vec::new();
     for path in paths {
         if folder_name(&path).starts_with('.') {
             continue;
@@ -618,11 +649,11 @@ pub(crate) fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf
         // which also follows symlinks, returns the error instead.
         match fs::metadata(&path) {
             Ok(metadata) if metadata.is_dir() => dirs.push(path),
-            Ok(_) => {}
+            Ok(_) => files.push(path),
             Err(err) => errors.push(io_error(&path, err)),
         }
     }
-    dirs
+    (dirs, files)
 }
 
 pub(crate) fn read_file(path: &Path, errors: &mut Vec<ContentError>) -> Option<String> {

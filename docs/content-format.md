@@ -1109,8 +1109,10 @@ or CRLF line endings.
 
 An incident folder that cannot be read is reported once, with the system's
 error, and so are `project/` and `incidents/` when they cannot be listed or
-searched. A broken symlink where a folder should be is an error too. The other incidents are checked even when some part of the tree does
-not load.
+searched. A broken symlink where a folder should be is an error too, and so
+is a file there: `project/` and `incidents/` hold folders only, apart from
+hidden entries such as `.DS_Store`. The other incidents are checked even when
+some part of the tree does not load.
 
 The title and the story travel inside a link to GitHub's new-issue page, so
 the whole link has a limit too: 8,000 bytes, checked in each language on its
