@@ -1,0 +1,125 @@
+id = "c-undefined-behavior"
+order = 4
+techniques = ["c-overflow-checked-size-computations", "c-run-tests-under-asan-and-ubsan", "c-nullptr-after-free"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#c9c9c9"
+shirt = "#56607a"
+pants = "#2c2c34"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+prerequisites = ["c-heap-allocation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escolhas.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-heap-allocation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "otimizado.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -O2 -o app otimizado.c && ./app"
+
+[[chapters.files]]
+name = "vigiado.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_copia.c"
+role = "trap"
+lang = "c"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_versao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-heap-allocation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "aviso_valor.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app aviso_valor.c"
+
+[[chapters.files]]
+name = "padrao_bits.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-heap-allocation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "aviso_ordem.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app aviso_ordem.c"
+
+[[chapters.files]]
+name = "sessao.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_sessao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-heap-allocation"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "deslocamento.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_aviso.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
