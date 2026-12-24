@@ -1,0 +1,22 @@
+id = "concurrency"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "threads.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "ractor.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "loopback.rb"
+role = "example"
+lang = "ruby"
+deps = ["async"]

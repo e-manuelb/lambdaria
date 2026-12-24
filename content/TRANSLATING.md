@@ -307,6 +307,22 @@ apply, plus these:
   reports and PHPStan findings quote identifiers, so re-run the EN code;
   never translate the output.
 
+### Ruby code
+
+The Ruby track (C9) also writes its code for the lesson. The same rules
+apply, in Ruby's style:
+
+- **Names.** ASCII identifiers in both languages (`preco`, not `preço`):
+  methods and variables in `snake_case`, classes and modules in
+  `PascalCase`, constants in `UPPER_SNAKE_CASE`. Translate the names; keep
+  Ruby's and the gems' own.
+- **Rails.** Table, column and model names follow the framework's rules
+  (`Book` uses the table `books`), so translate them together.
+- **Files.** A Minitest file ends in `_test.rb` and an RSpec file in
+  `_spec.rb`; `files.command` uses the translated name.
+- **Messages are real.** Exceptions, warnings, test reports and RuboCop
+  findings quote identifiers, so re-run the EN code.
+
 ### C and C++ code
 
 The C/C++ track (C8) writes its code for the lesson. The same rules apply,
@@ -351,6 +367,9 @@ by **running the EN code**, never by translating the PT output.
   `files.command` says (run, `node --test`, `tsc`, ESLint or Prettier, or
   V8 bytecode), with the pinned npm packages; TypeScript examples are
   type-checked by the pinned `tsc` first.
+- Ruby examples run on the pinned Ruby release with the gems of their
+  `deps`, as their `files.command` says (run, `ruby -c`, Minitest, RSpec
+  or RuboCop).
 - PHP examples run on the pinned PHP release with the committed `php.ini`,
   as their `files.command` says (run, `php -l`, PHPUnit or PHPStan), with
   the pinned Composer packages of their `deps`.
@@ -373,8 +392,9 @@ by **running the EN code**, never by translating the PT output.
   examples with the `postgresql` pin; Python needs the pinned uv, and
   `DATABASE_URL` plus `psql` for the examples with the `sqlalchemy` pin
   JavaScript/TypeScript needs the pinned Node.js and its npm, and
-  `DATABASE_URL` plus `psql` for the examples with the `pg` pin
-  (see CONTRIBUTING.md):
+  `DATABASE_URL` plus `psql` for the examples with the `pg` pin; Ruby
+  needs the pinned Ruby, and `DATABASE_URL` plus `psql` for the examples
+  with the `pg` or `rails` pin (see CONTRIBUTING.md):
 
 ```sh
 cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/<island>
