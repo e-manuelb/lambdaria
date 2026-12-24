@@ -1,5 +1,5 @@
 //! Holding a report past its usual deletion, encrypted (M9 Task 7B,
-//! ADR 054). Only an owner holds, lists, opens and releases.
+//! ADR 054). Only an owner holds, lists, opens, decides and releases.
 //!
 //! A held report is in two places. Its row in `reports` stays, emptied, for
 //! whatever counts reports or points at them. Its content is in
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::postgres::{PgExecutor, PgTransaction};
 
 use super::history::{self, Action, secs};
-use super::reports::{dismissed_reports, lock_accounts, player};
+use super::reports::{ToDecide, dismissed_reports, lock_accounts, player};
 use super::routes::{Actor, ModError};
 use super::seal::{self, HoldKeys, SealError, Sealed};
 use crate::config::Owners;
@@ -249,6 +249,56 @@ async fn lock_held(
     }
 }
 
+/// Locks report `id` for an owner to decide it, held or not, until the
+/// transaction ends: the accounts, its row in `reports` and the sealed one.
+///
+/// A hold, a release and a deletion of either account take the same locks, so
+/// what this finds stays as it is, and one path serves both kinds of report.
+/// It reads nothing sealed, so it needs no key.
+pub(super) async fn lock_to_decide(
+    tx: &mut PgTransaction<'_>,
+    owners: &Owners,
+    actor: Actor,
+    id: i64,
+) -> Result<ToDecide, ModError> {
+    let accounts = match parties(tx, id).await? {
+        Some((reporter, reported)) => [Some(reporter), reported],
+        // Its reporter was deleted, or an older server purged it.
+        None => {
+            sqlx::query_as("SELECT reporter_id, reported_id FROM held_reports WHERE report_id = $1")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await?
+                .map(|(reporter, reported)| [reporter, reported])
+                .ok_or(ModError::NotFound)?
+        }
+    };
+    lock_accounts(tx, owners, actor, accounts).await?;
+    let row: Option<(Option<i64>,)> =
+        sqlx::query_as("SELECT reported_id FROM reports WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let sealed: Option<(Option<i64>,)> =
+        sqlx::query_as("SELECT reported_id FROM held_reports WHERE report_id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    // Book ch. 19 (patterns): the arms are tried in order, so the second is
+    // for a held report without its row.
+    match (row, sealed) {
+        (Some((target,)), _) => Ok(ToDecide {
+            target,
+            report: Some(id),
+        }),
+        (None, Some((target,))) => Ok(ToDecide {
+            target,
+            report: None,
+        }),
+        (None, None) => Err(ModError::NotFound),
+    }
+}
+
 /// The refusal for a report that is not held: whether it exists at all.
 async fn not_held(tx: &mut PgTransaction<'_>, id: i64) -> Result<ModError, sqlx::Error> {
     Ok(match parties(tx, id).await? {
@@ -314,7 +364,8 @@ pub(super) async fn open(
 
 /// Ends the hold of report `id`, all in `tx`: its content goes back to its
 /// row and the usual periods apply again (`retention.rs`). The hold changed
-/// none of their dates, so an old report goes with the next purge. If the
+/// none of their dates, so an old report goes with the next purge, unless it
+/// was decided while held and that decision is recent. If the
 /// row is gone, so is the report: its reporter was deleted, or an older
 /// server purged it. That reads nothing, so it needs no key.
 pub(super) async fn release(

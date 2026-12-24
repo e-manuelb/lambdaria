@@ -182,7 +182,7 @@ async fn no_text_name_login_or_id_in_logs(pool: PgPool) {
     }
 }
 
-/// Holding, opening and releasing a report, and every way they fail, log
+/// Holding, opening, deciding and releasing a report, and every way they fail, log
 /// neither the content nor who is in it, nor anything of the key.
 #[sqlx::test]
 async fn no_content_id_or_key_of_a_held_report_in_logs(pool: PgPool) {
@@ -223,6 +223,12 @@ async fn no_content_id_or_key_of_a_held_report_in_logs(pool: PgPool) {
     assert_eq!(post(&app, &hold).await, StatusCode::CONFLICT);
     assert_eq!(open(&app).await, StatusCode::OK);
     assert_eq!(open(&without_key).await, unavailable);
+    let decide = format!("{uri}/decide");
+    let dismiss = r#"{"type": "dismiss"}"#;
+    let decided = call(&app, "POST", &decide, &cookie, dismiss).await;
+    assert_eq!(decided, StatusCode::NO_CONTENT);
+    let again = call(&app, "POST", &decide, &cookie, dismiss).await;
+    assert_eq!(again, StatusCode::CONFLICT);
     let key_id: String = sqlx::query_scalar("SELECT key_id FROM held_reports")
         .fetch_one(&pool)
         .await
@@ -247,6 +253,7 @@ async fn no_content_id_or_key_of_a_held_report_in_logs(pool: PgPool) {
     for expected in [
         "a report was held",
         "a held report was opened",
+        "a report was decided",
         "a report was released",
         "a held report failed: no_hold_key",
         "a held report failed: cannot_open",

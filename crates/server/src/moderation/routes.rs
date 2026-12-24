@@ -157,8 +157,6 @@ pub(crate) enum ModError {
     NotYours,
     /// Someone decided the report or the appeal first.
     AlreadyDecided,
-    /// A held report cannot be decided: the owner releases it first.
-    Held,
     /// The report is held already.
     AlreadyHeld,
     /// The report is there, and nobody holds it.
@@ -254,7 +252,6 @@ impl IntoResponse for ModError {
             ModError::NotYours => (StatusCode::FORBIDDEN, "not_yours"),
             ModError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             ModError::AlreadyDecided => (StatusCode::CONFLICT, "already_decided"),
-            ModError::Held => (StatusCode::CONFLICT, "held"),
             ModError::AlreadyHeld => (StatusCode::CONFLICT, "already_held"),
             ModError::NotHeld => (StatusCode::CONFLICT, "not_held"),
             ModError::Seal(error) => {
@@ -417,7 +414,7 @@ async fn release(
 }
 
 /// `POST /mod/reports/{id}/decide`: a [`Decision`], stored whole or not at
-/// all. 204 when it is.
+/// all. 204 when it is. An owner also decides a held report, which stays held.
 async fn decide(
     actor: Actor,
     State(state): State<AppState>,
