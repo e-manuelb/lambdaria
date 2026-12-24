@@ -2721,7 +2721,8 @@ pub fn App() -> impl IntoView {
     // chat sheet open; `kb` while typing on a phone; `chat` with the chat
     // open (on a desktop, the notices move right of the panel); `crossing`
     // at sea and `landing` just after, when a band names the place; `aside`
-    // while the notices step aside for the open card.
+    // while the notices step aside for the open card; `carded` with a
+    // player's card open (on a phone, the gesture buttons hide under it).
     let plan = Memo::new(move |_| {
         let l = layout.get();
         let room = NoticeRoom {
@@ -2745,6 +2746,7 @@ pub fn App() -> impl IntoView {
             (chat_open, "chat-on"),
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
+            (pop.with(|p| matches!(p, Some(Pop::Card(_)))), "carded"),
         ];
         // Book ch. 13 (iterators): keep the classes that apply, then join
         // their names.

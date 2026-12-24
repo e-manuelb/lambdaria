@@ -225,6 +225,11 @@ main.landing .place:not(.trouble) {
   main.kb .gest {
     display: none;
   }
+  /* A player's card lies over them: over the chat's sheet they would stick
+     out above it, cut in half. The card has its own Wave. */
+  main.carded .gest {
+    display: none;
+  }
 }
 /* A phone on its side (`max_notices` in src/ui/notices.rs has the same
    numbers): one notice at a time, lower and with less padding, so the
