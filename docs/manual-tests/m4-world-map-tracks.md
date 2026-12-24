@@ -313,8 +313,10 @@ dialogue to its end.
   Plaza", "Rust Academy", "JVM Island", "Arena · JVM Island"). At night
   (`?hour=22`, debug build) it is darker and the windows and lamps are lit.
   The X, "Hide map", leaves only a map button in the corner; that one, "Show
-  map", brings it back, and Tab, Enter and Space do both. On a phone the map
-  starts hidden, and the corner button opens and hides it.
+  map", brings it back, and Tab, Enter and Space do both. On a phone, and in
+  a computer window too small to show notices beside or under the map (700 ×
+  480; it is open at 1000 × 800), the map starts hidden. On a phone the corner
+  button opens and hides it.
   - PARTIAL: minimap on the plaza, island and arena (the arena name wraps to two lines). NOT RUN: minimap size on a phone.
 
 ### A4. The arena (Review Focus 4)
