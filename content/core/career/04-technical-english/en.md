@@ -180,6 +180,29 @@ public class TwoSum {
 10 = "Say: \"otherwise, map dot put, nums of i, i\"."
 ```
 
+```python name=two_sum.py
+def two_sum(nums, target):
+    seen = {}
+    for i, x in enumerate(nums):
+        if target - x in seen:
+            return [seen[target - x], i]
+        seen[x] = i
+    return []
+
+
+print(two_sum([2, 7, 11, 15], 9))
+```
+
+```output
+[0, 1]
+```
+
+```notes
+3 = "Say: \"for i and x in enumerate nums\"."
+4 = "Say: \"if target minus x is in seen\"."
+6 = "Say: \"otherwise, seen of x equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Symbol → said"
