@@ -28,6 +28,16 @@ impl Step {
         text(&self.yaml["with"][name])
     }
 
+    /// Like `input`, but finds the name whatever its case, as GitHub does.
+    fn input_any_case(&self, name: &str) -> Option<String> {
+        // Book ch. 13 (iterators): `find` stops at the first key that fits.
+        let (_, value) = self.yaml["with"]
+            .as_object()?
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))?;
+        text(value)
+    }
+
     fn uses(&self, action: &str) -> bool {
         // GitHub finds an action whatever the case of its name.
         // Book ch. 6 (`if let` and `Option`): `split_once` gives `None` for a
@@ -57,7 +67,24 @@ fn workflows() -> PathBuf {
 
 fn read(name: &str) -> Value {
     let yaml = std::fs::read_to_string(workflows().join(name)).expect("the workflow is there");
-    serde_saphyr::from_str(&yaml).expect("the workflow is YAML")
+    parse(&yaml)
+}
+
+fn parse(yaml: &str) -> Value {
+    serde_saphyr::from_str(yaml).expect("the workflow is YAML")
+}
+
+/// Every workflow with its file name, so that a new one is covered.
+fn all_workflows() -> Vec<(String, Value)> {
+    std::fs::read_dir(workflows())
+        .expect("the workflows are there")
+        .map(|entry| {
+            let name = entry.expect("a directory entry").file_name();
+            let name = name.to_str().expect("a UTF-8 file name").to_string();
+            let workflow = read(&name);
+            (name, workflow)
+        })
+        .collect()
 }
 
 /// Every step of every job under `jobs:`.
@@ -354,4 +381,154 @@ fn check_ids_borrows_the_shell_examples_cache() {
     );
     // Without a `shared-key` of its own, the cache is named after the job.
     assert_eq!(cache("shell-examples").input("shared-key"), None);
+}
+
+/// These actions cache only when `cache:` asks them to, and then they save
+/// from pull requests too, with no input to stop it.
+const OPT_IN_CACHES: [&str; 3] = [
+    "actions/setup-java",
+    "actions/setup-python",
+    "actions/setup-dotnet",
+];
+
+/// The jobs where one of `OPT_IN_CACHES` has its cache on.
+fn setup_caches_on(workflow: &Value) -> Vec<String> {
+    steps(workflow)
+        .into_iter()
+        .filter(|step| OPT_IN_CACHES.iter().any(|action| step.uses(action)))
+        // Book ch. 6 (`Option`): no `cache:` at all means off.
+        .filter(|step| {
+            step.input_any_case("cache")
+                .is_some_and(|cache| !cache.is_empty() && cache != "false")
+        })
+        .map(|step| step.job)
+        .collect()
+}
+
+/// Whether one line of a cache `path:` is npm's cache.
+fn is_npm_cache(path: &str) -> bool {
+    matches!(
+        path.trim().trim_end_matches('/'),
+        "~/.npm" | "~/.npm/_cacache"
+    )
+}
+
+/// The jobs that save npm's cache before `npm ci` has filled it.
+fn early_npm_saves(workflow: &Value) -> Vec<String> {
+    let steps = steps(workflow);
+    let runs_npm_ci = |step: &Step| {
+        step.field("run").is_some_and(|script| {
+            // Whole commands, so that a commented-out one does not count.
+            script
+                .lines()
+                .any(|line| line.split_whitespace().take(2).eq(["npm", "ci"]))
+        })
+    };
+    steps
+        .iter()
+        .enumerate()
+        .filter(|(_, save)| {
+            // A `|` block lists one path per line.
+            save.uses("actions/cache/save")
+                && save
+                    .input_any_case("path")
+                    .is_some_and(|paths| paths.lines().any(is_npm_cache))
+        })
+        // Book ch. 4 (slices): `..at` borrows only the steps before the save.
+        .filter(|(at, save)| {
+            !steps[..*at]
+                .iter()
+                .any(|step| step.job == save.job && runs_npm_ci(step))
+        })
+        .map(|(_, save)| save.job.clone())
+        .collect()
+}
+
+#[test]
+fn setup_actions_keep_their_own_caches_off() {
+    for (name, workflow) in all_workflows() {
+        assert_eq!(setup_caches_on(&workflow), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn a_setup_action_with_its_cache_on_is_caught() {
+    for (action, cache) in [
+        ("actions/setup-java", "maven"),
+        ("actions/setup-python", "pip"),
+        ("actions/setup-dotnet", "true"),
+    ] {
+        let workflow = parse(&format!(
+            "jobs:\n  build:\n    steps:\n      - uses: {action}@v1\n        with:\n          cache: {cache}\n"
+        ));
+        assert_eq!(setup_caches_on(&workflow), ["build"], "{action}");
+    }
+}
+
+#[test]
+fn a_setup_action_with_its_cache_off_passes() {
+    for cache in ["false", "''"] {
+        let workflow = parse(&format!(
+            "jobs:\n  build:\n    steps:\n      - uses: actions/setup-java@v1\n        with:\n          cache: {cache}\n"
+        ));
+        assert_eq!(setup_caches_on(&workflow), Vec::<String>::new(), "{cache}");
+    }
+}
+
+#[test]
+fn input_names_are_read_in_any_case() {
+    let workflow = parse(
+        "jobs:\n  build:\n    steps:\n      - uses: actions/setup-java@v1\n        with:\n          Cache: maven\n      - uses: actions/cache/save@v1\n        with:\n          PATH: ~/.npm\n",
+    );
+    assert_eq!(setup_caches_on(&workflow), ["build"]);
+    assert_eq!(early_npm_saves(&workflow), ["build"]);
+}
+
+#[test]
+fn the_npm_cache_is_saved_after_npm_ci() {
+    for (name, workflow) in all_workflows() {
+        assert_eq!(early_npm_saves(&workflow), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn an_npm_cache_saved_before_npm_ci_is_caught() {
+    let install = "      - run: npm ci --ignore-scripts\n";
+    let save = "      - uses: actions/cache/save@v1\n        with:\n          path: ~/.npm\n";
+    let job =
+        |first: &str, second: &str| parse(&format!("jobs:\n  build:\n    steps:\n{first}{second}"));
+    assert_eq!(early_npm_saves(&job(install, save)), Vec::<String>::new());
+    assert_eq!(early_npm_saves(&job(save, install)), ["build"]);
+}
+
+#[test]
+fn other_spellings_of_the_npm_cache_path_are_caught() {
+    for path in [
+        "~/.npm/",
+        "~/.npm/_cacache",
+        "'  ~/.npm  '",
+        "|\n            target\n            ~/.npm/",
+        "|\n            ~/.npm/_cacache\n            target",
+    ] {
+        let workflow = parse(&format!(
+            "jobs:\n  build:\n    steps:\n      - uses: actions/cache/save@v1\n        with:\n          path: {path}\n"
+        ));
+        assert_eq!(early_npm_saves(&workflow), ["build"], "{path}");
+    }
+}
+
+#[test]
+fn a_commented_out_npm_ci_does_not_count() {
+    let workflow = parse(
+        "jobs:\n  build:\n    steps:\n      - run: '# npm ci'\n      - uses: actions/cache/save@v1\n        with:\n          path: ~/.npm\n",
+    );
+    assert_eq!(early_npm_saves(&workflow), ["build"]);
+}
+
+#[test]
+fn npm_ci_in_another_job_does_not_count() {
+    let workflow = parse(
+        "jobs:\n  build:\n    steps:\n      - run: npm ci\n  save:\n    steps:\n      - uses: actions/cache/save@v1\n        with:\n          path: ~/.npm\n",
+    );
+    assert_eq!(early_npm_saves(&workflow), ["save"]);
 }

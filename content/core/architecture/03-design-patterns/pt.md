@@ -289,6 +289,81 @@ código repetido: PIX
 36 = "`Map.set` numa chave que já existe troca o valor sem erro nenhum: sem esta checagem, o segundo venceria em silêncio."
 ```
 
+```go name=estrategia.go
+package main
+
+import "fmt"
+
+type Meio interface {
+	Codigo() string
+	Taxa(centavos int64) int64
+}
+
+type Pix struct{}
+
+func (Pix) Codigo() string   { return "PIX" }
+func (Pix) Taxa(int64) int64 { return 0 }
+
+type Boleto struct{}
+
+func (Boleto) Codigo() string   { return "BOLETO" }
+func (Boleto) Taxa(int64) int64 { return 350 }
+
+type Cartao struct{}
+
+func (Cartao) Codigo() string     { return "CARTAO" }
+func (Cartao) Taxa(v int64) int64 { return v * 299 / 10_000 } // 2,99%
+
+// meio novo: um tipo novo, nada mais muda
+type PixParcelado struct{ N int64 }
+
+func (PixParcelado) Codigo() string { return "PIX_3X" }
+func (p PixParcelado) Taxa(v int64) int64 {
+	return v * 149 / 10_000 * p.N // 1,49%
+}
+
+// escolhe o meio pelo código
+func NovosPagamentos(meios ...Meio) (map[string]Meio, error) {
+	porCodigo := map[string]Meio{}
+	for _, m := range meios {
+		if _, usado := porCodigo[m.Codigo()]; usado {
+			return nil, fmt.Errorf("código repetido: %s", m.Codigo())
+		}
+		porCodigo[m.Codigo()] = m
+	}
+	return porCodigo, nil
+}
+
+func main() {
+	meios := []Meio{Pix{}, Boleto{}, Cartao{}, PixParcelado{3}}
+	porCodigo, err := NovosPagamentos(meios...)
+	if err != nil {
+		panic(err)
+	}
+	const pedido = 25_000 // R$ 250,00
+	for _, m := range meios {
+		t := porCodigo[m.Codigo()].Taxa(pedido)
+		fmt.Printf("%-7s taxa R$ %d,%02d\n", m.Codigo(), t/100, t%100)
+	}
+	if _, err := NovosPagamentos(Pix{}, Pix{}); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+código repetido: PIX
+```
+
+```notes
+46 = "O Go não junta implementações sozinho: o tipo novo também precisa entrar nesta lista."
+37 = "Escrever num map com chave repetida sobrescreve calado; sem esta checagem, o erro não aparece na subida."
+```
+
 # Escolher pelo eixo que muda
 
 - Strategy facilita acrescentar tipos; switch sobre tipos selados facilita acrescentar operações.
@@ -477,6 +552,66 @@ Cartao imposto 500 dias 30
 16 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
 ```
 
+```go name=impostos.go
+package main
+
+import "fmt"
+
+type Pagamento interface{ Aceitar(Operacao) }
+
+// um método por tipo: a operação precisa tratar todos
+type Operacao interface {
+	Pix(Pix)
+	Boleto(Boleto)
+	Cartao(Cartao)
+}
+
+type Pix struct{ V int64 }
+type Boleto struct{ V int64 }
+type Cartao struct{ V int64 }
+
+func (p Pix) Aceitar(o Operacao)    { o.Pix(p) }
+func (b Boleto) Aceitar(o Operacao) { o.Boleto(b) }
+func (c Cartao) Aceitar(o Operacao) { o.Cartao(c) }
+
+// alíquotas ilustrativas, em centavos
+type Imposto struct{ Centavos int64 }
+
+func (i *Imposto) Pix(Pix)         { i.Centavos = 0 }
+func (i *Imposto) Boleto(b Boleto) { i.Centavos = b.V * 2 / 100 }
+func (i *Imposto) Cartao(c Cartao) { i.Centavos = c.V * 5 / 100 }
+
+// operação nova: um tipo novo, nenhum pagamento muda
+type DiasParaCompensar struct{ Dias int }
+
+func (d *DiasParaCompensar) Pix(Pix)       { d.Dias = 0 }
+func (d *DiasParaCompensar) Boleto(Boleto) { d.Dias = 2 }
+func (d *DiasParaCompensar) Cartao(Cartao) { d.Dias = 30 }
+
+func main() {
+	ps := []Pagamento{Pix{10_000}, Boleto{10_000}, Cartao{10_000}}
+	for _, p := range ps {
+		var i Imposto
+		var d DiasParaCompensar
+		p.Aceitar(&i)
+		p.Aceitar(&d)
+		fmt.Printf("%-11s imposto %3d dias %d\n",
+			fmt.Sprintf("%T", p), i.Centavos, d.Dias)
+	}
+}
+```
+
+```output
+main.Pix    imposto   0 dias 0
+main.Boleto imposto 200 dias 2
+main.Cartao imposto 500 dias 30
+```
+
+```notes
+8 = "Acrescente Debito: o Aceitar dele exige um método novo aqui, e toda operação para de compilar até ter o seu. Um type switch comum compilaria."
+30 = "Com Strategy, esta operação seria um método novo na interface e em cada um dos tipos."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -654,6 +789,66 @@ criarCobranca() recusou: valor deve ser positivo
 9 = "Sem `?`: omitir `valor` não compila. O valor em si é conferido na execução, porque o tipo não o enxerga."
 16 = "Padrão na desestruturação: só muda quem precisa."
 17 = "Roda em toda chamada de `criarCobranca()`. Um literal anotado como `Cobranca` passa por fora: o tipo confere a forma, não o valor."
+```
+
+```go name=cobranca.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+type Cobranca struct {
+	Pedido     string
+	Valor      int64
+	Meio       string
+	Vencimento *time.Time
+}
+
+type Opcao func(*Cobranca)
+
+func ComMeio(m string) Opcao { return func(c *Cobranca) { c.Meio = m } }
+
+func ComVencimento(d time.Time) Opcao {
+	return func(c *Cobranca) { c.Vencimento = &d }
+}
+
+func NovaCobranca(pedido string, valor int64, ops ...Opcao) (Cobranca, error) {
+	c := Cobranca{Pedido: pedido, Valor: valor, Meio: "PIX"}
+	for _, op := range ops {
+		op(&c)
+	}
+	if c.Pedido == "" || c.Meio == "" {
+		return Cobranca{}, errors.New("pedido e meio são obrigatórios")
+	}
+	if c.Valor <= 0 {
+		return Cobranca{}, errors.New("valor deve ser positivo")
+	}
+	return c, nil
+}
+
+func main() {
+	c, err := NovaCobranca("P-1", 1990)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%+v\n", c)
+	if _, err := NovaCobranca("P-2", 0); err != nil {
+		fmt.Println("NovaCobranca recusou:", err)
+	}
+}
+```
+
+```output
+{Pedido:P-1 Valor:1990 Meio:PIX Vencimento:<nil>}
+NovaCobranca recusou: valor deve ser positivo
+```
+
+```notes
+25 = "Padrão definido antes das opções: só muda quem precisa. Essas funções de opção fazem o papel do builder."
+32 = "Roda depois das opções: NovaCobranca nunca devolve uma cobrança inválida. Um literal Cobranca{} passa por fora."
 ```
 
 ## incidente-builder.log
@@ -966,6 +1161,104 @@ cobranças efetivas: [CB-1 (P-8)]
 45 = "Sem este `await`, a promise rejeitada sai do `try` e o `catch` nunca roda."
 ```
 
+```go name=embrulho.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Gateway interface {
+	Cobrar(pedido string, centavos int64) (string, error)
+}
+
+// cobra e perde a 1ª resposta no caminho
+type GatewayInstavel struct {
+	efetivas      []string
+	porChave      map[string]string
+	respeitaChave bool
+	chamadas      int
+}
+
+func (g *GatewayInstavel) Cobrar(pedido string, c int64) (string, error) {
+	g.chamadas++
+	if id, visto := g.porChave[pedido]; visto && g.respeitaChave {
+		return id, nil
+	}
+	id := fmt.Sprintf("CB-%d", len(g.efetivas)+1)
+	g.efetivas = append(g.efetivas, id+" ("+pedido+")")
+	g.porChave[pedido] = id
+	if g.chamadas == 1 {
+		return "", errors.New("timeout lendo a resposta")
+	}
+	return id, nil
+}
+
+type ComLog struct{ alvo Gateway }
+
+func (w ComLog) Cobrar(pedido string, c int64) (string, error) {
+	fmt.Println("  log:", pedido)
+	r, err := w.alvo.Cobrar(pedido, c)
+	if err == nil {
+		fmt.Println("  log: ok", r)
+	}
+	return r, err
+}
+
+type ComRetry struct {
+	alvo       Gateway
+	tentativas int
+}
+
+func (w ComRetry) Cobrar(pedido string, c int64) (string, error) {
+	for i := 1; ; i++ {
+		r, err := w.alvo.Cobrar(pedido, c)
+		if err == nil {
+			return r, nil
+		}
+		fmt.Println("  retry:", i, "falhou")
+		if i == w.tentativas {
+			return "", err
+		}
+	}
+}
+
+func rodar(pedido string, chave bool) {
+	gw := &GatewayInstavel{porChave: map[string]string{}, respeitaChave: chave}
+	g := ComLog{ComRetry{gw, 3}}
+	if _, err := g.Cobrar(pedido, 19_990); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println("cobranças efetivas:", gw.efetivas)
+}
+
+func main() {
+	fmt.Println("== sem chave")
+	rodar("P-7", false)
+	fmt.Println("== com chave")
+	rodar("P-8", true)
+}
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobranças efetivas: [CB-1 (P-7) CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobranças efetivas: [CB-1 (P-8)]
+```
+
+```notes
+29 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+34 = "Cada camada satisfaz a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
+```
+
 ```panel
 kind = "text"
 title = "Retry só em operação idempotente"
@@ -1152,6 +1445,50 @@ rasa:  [data, custo]
 
 ```notes
 18 = "O mesmo array nos dois objetos: a armadilha do protótipo. O `readonly` só impede trocar o campo, não o `push`."
+```
+
+```go name=criacao.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Dinheiro struct{ Centavos int64 }
+
+// função construtora
+func DeReais(reais int64) Dinheiro { return Dinheiro{reais * 100} }
+
+type Relatorio struct{ Colunas []string }
+
+// protótipo: copiar a struct copia o cabeçalho do slice
+func (r Relatorio) CopiaRasa() Relatorio { return r }
+
+func (r Relatorio) CopiaFunda() Relatorio {
+	return Relatorio{slices.Clone(r.Colunas)}
+}
+
+func main() {
+	fmt.Printf("%+v\n", DeReais(3))
+	base := Relatorio{[]string{"data"}}
+	segura := base.CopiaFunda()
+	segura.Colunas[0] = "taxa"
+	fmt.Println("funda:", base.Colunas)
+	arriscada := base.CopiaRasa()
+	arriscada.Colunas[0] = "custo"
+	fmt.Println("rasa: ", base.Colunas)
+}
+```
+
+```output
+{Centavos:300}
+funda: [data]
+rasa:  [custo]
+```
+
+```notes
+16 = "Os dois slices apontam para o mesmo array: trocar um elemento aparece na base. É a armadilha do protótipo."
 ```
 
 ## armadilha-familia.java
@@ -1357,6 +1694,79 @@ log depois da autenticação
 31 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
 ```
 
+```go name=cadeia.go
+package main
+
+import "fmt"
+
+type Requisicao struct {
+	Usuario, Rota string
+	Chamadas      int
+}
+
+type Tratador func(Requisicao) string
+
+type Elo func(r Requisicao, proximo Tratador) string
+
+func autenticacao(r Requisicao, proximo Tratador) string {
+	if r.Usuario == "" {
+		return "401"
+	}
+	return proximo(r)
+}
+
+func limite(r Requisicao, proximo Tratador) string {
+	if r.Chamadas > 100 {
+		return "429"
+	}
+	return proximo(r)
+}
+
+func eloLog(r Requisicao, proximo Tratador) string {
+	status := proximo(r)
+	fmt.Println("  log", r.Rota, status)
+	return status
+}
+
+func rodar(elos []Elo, r Requisicao) string {
+	if len(elos) == 0 {
+		return "200"
+	}
+	return elos[0](r, func(seguinte Requisicao) string {
+		return rodar(elos[1:], seguinte)
+	})
+}
+
+func main() {
+	anonimo := Requisicao{"", "/saldo", 1}
+	guloso := Requisicao{"bia", "/saldo", 101}
+	fmt.Println("log na frente")
+	a := []Elo{eloLog, autenticacao, limite}
+	fmt.Println(rodar(a, anonimo))
+	fmt.Println(rodar(a, guloso))
+	fmt.Println("log depois da autenticação")
+	b := []Elo{autenticacao, eloLog, limite}
+	fmt.Println(rodar(b, anonimo))
+	fmt.Println(rodar(b, guloso))
+}
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+47 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
+```
+
 ## FluxoPedido.java
 
 ```java
@@ -1534,6 +1944,76 @@ recusado: ENVIADO -> CANCELADO
 3 = "`Record<Estado, Estado[]>` exige uma entrada por estado: um estado novo sem a sua não compila."
 11 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
 18 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
+```go name=fluxo_pedido.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Estado string
+
+const (
+	Criado    Estado = "CRIADO"
+	Pago      Estado = "PAGO"
+	Enviado   Estado = "ENVIADO"
+	Cancelado Estado = "CANCELADO"
+)
+
+var seguintes = map[Estado][]Estado{
+	Criado: {Pago, Cancelado},
+	Pago:   {Enviado, Cancelado},
+}
+
+// o comando é só dado: cabe numa fila
+type Comando struct {
+	Pedido string
+	Alvo   Estado
+}
+
+var pedidos = map[string]Estado{}
+
+func executar(c Comando) string {
+	atual := pedidos[c.Pedido]
+	if atual == c.Alvo {
+		return "repetido, ignorado"
+	}
+	if !slices.Contains(seguintes[atual], c.Alvo) {
+		return fmt.Sprintf("recusado: %s -> %s", atual, c.Alvo)
+	}
+	pedidos[c.Pedido] = c.Alvo
+	return fmt.Sprintf("ok: %s -> %s", atual, c.Alvo)
+}
+
+func main() {
+	pedidos["P1"] = Criado
+	fila := []Comando{
+		{"P1", Enviado},
+		{"P1", Pago},
+		{"P1", Pago},
+		{"P1", Enviado},
+		{"P1", Cancelado},
+	}
+	for _, c := range fila {
+		fmt.Println(executar(c))
+	}
+}
+```
+
+```output
+recusado: CRIADO -> ENVIADO
+ok: CRIADO -> PAGO
+repetido, ignorado
+ok: PAGO -> ENVIADO
+recusado: ENVIADO -> CANCELADO
+```
+
+```notes
+23 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+32 = "Entrega repetida: já está no alvo, então não há nada a fazer."
 ```
 
 ## incidente-cota.log
@@ -1729,6 +2209,81 @@ todas() vazia: true
 31 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
 ```
 
+```go name=regras.go
+package main
+
+import "fmt"
+
+type Carrinho struct {
+	Centavos       int
+	PrimeiraCompra bool
+	UF             string
+}
+
+type Regra func(Carrinho) bool
+
+// folhas
+func minimo(v int) Regra {
+	return func(c Carrinho) bool { return c.Centavos >= v }
+}
+
+func naUF(uf string) Regra {
+	return func(c Carrinho) bool { return c.UF == uf }
+}
+
+func novato(c Carrinho) bool { return c.PrimeiraCompra }
+
+// compostos: também são Regra
+func todas(partes ...Regra) Regra {
+	return func(c Carrinho) bool {
+		for _, r := range partes {
+			if !r(c) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func alguma(partes ...Regra) Regra {
+	return func(c Carrinho) bool {
+		for _, r := range partes {
+			if r(c) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func main() {
+	freteGratis := alguma(
+		minimo(20_000),
+		todas(novato, naUF("SP")))
+	carrinhos := []Carrinho{
+		{25_000, false, "BA"},
+		{5_000, true, "SP"},
+		{5_000, true, "BA"},
+	}
+	for _, c := range carrinhos {
+		fmt.Println(c.UF, c.Centavos, freteGratis(c))
+	}
+	fmt.Println("todas() vazia:", todas()(carrinhos[2]))
+}
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+todas() vazia: true
+```
+
+```notes
+25 = "Um grupo devolve o mesmo tipo da folha: dá para pôr grupo dentro de grupo."
+59 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
+```
+
 ## TelaInicial.java
 
 ```java
@@ -1870,6 +2425,68 @@ console.log(await fachada.inicial());
 
 ```notes
 21 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
+```go name=tela_inicial.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Resposta struct {
+	Saudacao  string
+	Abertos   int
+	Sugestoes []string
+}
+
+type Fachada struct {
+	Perfil  func() (string, error)
+	Pedidos func() ([]string, error)
+	Vitrine func() ([]string, error)
+}
+
+func (f Fachada) Inicial() (Resposta, error) {
+	sugestoes, err := f.Vitrine()
+	if err != nil {
+		sugestoes = nil // opcional
+	}
+	nome, err := f.Perfil()
+	if err != nil {
+		return Resposta{}, err
+	}
+	pedidos, err := f.Pedidos()
+	if err != nil {
+		return Resposta{}, err
+	}
+	return Resposta{"Oi, " + nome, len(pedidos), sugestoes}, nil
+}
+
+func main() {
+	fachada := Fachada{
+		Perfil: func() (string, error) { return "Lia", nil },
+		Pedidos: func() ([]string, error) {
+			return []string{"P7", "P9"}, nil
+		},
+		Vitrine: func() ([]string, error) {
+			return nil, errors.New("fora")
+		},
+	}
+	r, err := fachada.Inicial()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%+v\n", r)
+}
+```
+
+```output
+{Saudacao:Oi, Lia Abertos:2 Sugestoes:[]}
+```
+
+```notes
+23 = "Só a vitrine é opcional; o erro do perfil e o dos pedidos continuam subindo."
 ```
 
 ```panel

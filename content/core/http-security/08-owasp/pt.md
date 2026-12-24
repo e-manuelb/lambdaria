@@ -133,6 +133,66 @@ st = PAGO' OR '1'='1
 28 = "O comando é fixo, o valor viaja à parte."
 ```
 
+```python name=injecao.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Pedido:
+    id: int
+    dono: str
+    st: str
+
+
+tabela = [Pedido(1, "ana", "PAGO"), Pedido(2, "bia", "PAGO")]
+
+
+def concatenado(st: str) -> str:
+    return f"dono = 'ana' AND st = '{st}'"
+
+
+# OR fora das aspas é código, não dado
+def ors_no_codigo(sql: str) -> int:
+    texto, n = False, 0
+    for i, letra in enumerate(sql):
+        if letra == "'":
+            texto = not texto
+        elif not texto and sql.startswith(" OR ", i):
+            n += 1
+    return n
+
+
+# bind: o comando é fixo, o valor vem à parte
+def bind(dono: str, st: str) -> list[int]:
+    return [o.id for o in tabela
+            if o.dono == dono and o.st == st]
+
+
+for st in ["PAGO", "PAGO' OR '1'='1"]:
+    sql = concatenado(st)
+    print("st =", st)
+    print("  concat:", sql)
+    print("    OR virou código:", ors_no_codigo(sql))
+    print("  bind:   dono = ? AND st = ? → linhas",
+          bind("ana", st))
+```
+
+```output
+st = PAGO
+  concat: dono = 'ana' AND st = 'PAGO'
+    OR virou código: 0
+  bind:   dono = ? AND st = ? → linhas [1]
+st = PAGO' OR '1'='1
+  concat: dono = 'ana' AND st = 'PAGO' OR '1'='1'
+    OR virou código: 1
+  bind:   dono = ? AND st = ? → linhas []
+```
+
+```notes
+15 = "O texto entra no comando."
+31 = "O comando é fixo, o valor viaja à parte."
+```
+
 ```go name=injecao.go
 package main
 
@@ -352,6 +412,53 @@ id 9999 | sem: 404 | dono: 404
 20 = "No Spring, isso é o findByIdAndClienteId: o banco nem devolve a linha."
 ```
 
+```python name=dono_no_where.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Pedido:
+    id: int
+    dono: str
+    valor: str
+
+
+BANCO = {
+    1001: Pedido(1001, "ana", "120.00"),
+    1002: Pedido(1002, "bia", "980.00"),
+}
+
+
+# autenticou, então lê qualquer id: IDOR
+def sem_checagem(usuario: str, pedido_id: int) -> Pedido | None:
+    return BANCO.get(pedido_id)
+
+
+# o dono faz parte da consulta
+def do_dono(usuario: str, pedido_id: int) -> Pedido | None:
+    pedido = BANCO.get(pedido_id)
+    return pedido if pedido and pedido.dono == usuario else None
+
+
+def resposta(pedido: Pedido | None) -> str:
+    return f"200 {pedido.dono}" if pedido else "404"
+
+
+for i in [1001, 1002, 9999]:
+    print(f"id {i} | sem: {resposta(sem_checagem('ana', i))}"
+          f" | dono: {resposta(do_dono('ana', i))}")
+```
+
+```output
+id 1001 | sem: 200 ana | dono: 200 ana
+id 1002 | sem: 200 bia | dono: 404
+id 9999 | sem: 404 | dono: 404
+```
+
+```notes
+24 = "Com SQLAlchemy, é `where(Pedido.id == pedido_id, Pedido.cliente_id == usuario_id)`: o banco nem devolve a linha."
+```
+
 ```go name=dono_no_where.go
 package main
 
@@ -552,6 +659,79 @@ https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede priv
 ```notes
 13 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
 42 = "Um número de 32 bits é um IP."
+```
+
+```python name=webhook.py
+import ipaddress
+import socket
+from urllib.parse import urlsplit
+
+
+def interno(ip) -> str | None:
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped  # ::ffff:127.0.0.1
+    if ip.is_loopback:
+        return "loopback"
+    if ip.is_unspecified:
+        return "0.0.0.0"
+    if ip.is_link_local:
+        return "link-local, metadata da nuvem"
+    if ip.is_private:
+        return "rede privada"
+    if not ip.is_global or ip.is_multicast:
+        return "não é endereço público"
+    return None
+
+
+def resolver(host: str) -> list:
+    achados = socket.getaddrinfo(
+        host, None, type=socket.SOCK_STREAM)
+    ips = {ipaddress.ip_address(info[4][0]) for info in achados}
+    return sorted(ips, key=lambda ip: (ip.version, ip.packed))
+
+
+def validar(url: str) -> str:
+    partes = urlsplit(url)
+    if partes.scheme != "https":
+        return "RECUSADA: só https"
+    host = partes.hostname
+    if host is None:
+        return "RECUSADA: sem host"
+    try:
+        ips = resolver(host)
+    except OSError:
+        return "RECUSADA: host não resolve"
+    for ip in ips:
+        if motivo := interno(ip):
+            return (f"RECUSADA: {host} resolve para {ip} "
+                    f"({motivo})")
+    return "aceita"
+
+
+for url in [
+    "https://1.1.1.1/webhook/pix",
+    "http://169.254.169.254/latest/meta-data",
+    "https://169.254.169.254/latest/meta-data",
+    "https://localhost:8080/actuator/env",
+    "https://2130706433/admin",
+    "https://10.0.0.5/interno",
+]:
+    print(url, "→", validar(url))
+```
+
+```output
+https://1.1.1.1/webhook/pix → aceita
+http://169.254.169.254/latest/meta-data → RECUSADA: só https
+https://169.254.169.254/latest/meta-data → RECUSADA: 169.254.169.254 resolve para 169.254.169.254 (link-local, metadata da nuvem)
+https://localhost:8080/actuator/env → RECUSADA: localhost resolve para 127.0.0.1 (loopback)
+https://2130706433/admin → RECUSADA: 2130706433 resolve para 127.0.0.1 (loopback)
+https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede privada)
+```
+
+```notes
+23 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
+15 = "O `is_private` cobre 10/8, 172.16/12, 192.168/16 e outras faixas reservadas."
+52 = "Um número de 32 bits é um IP. Este código só valida: o cliente que resolver de novo pode receber outro IP."
 ```
 
 ```go name=webhook.go

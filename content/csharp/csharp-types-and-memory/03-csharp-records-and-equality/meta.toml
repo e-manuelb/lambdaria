@@ -1,0 +1,108 @@
+id = "csharp-records-and-equality"
+order = 3
+techniques = ["records-for-value-data", "required-instead-of-half-built-object", "never-mutate-a-dictionary-key"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#6b4226"
+hair = "#111111"
+shirt = "#b3541e"
+pants = "#26303f"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-value-and-reference-types"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fichas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ponto.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Placa.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Placa.cs"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Selos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-cupom.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-pedidos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Chave.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-reserva.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Turmas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

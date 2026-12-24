@@ -258,6 +258,79 @@ ADR 0013: falta consequência negativa
 29 = "ADR só com vantagens é propaganda, não decisão."
 ```
 
+```go name=adrs.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+type ADR struct {
+	Num            int
+	Titulo, Status string
+	Alts, Cons     []string
+}
+
+// docs/adr: um arquivo por decisão
+var docs = map[int]ADR{}
+
+func aceitar(a ADR) { docs[a.Num] = a }
+
+// a decisão mudou: acrescenta, não edita
+func substituir(velho int, novo ADR) {
+	v := docs[velho]
+	v.Status = fmt.Sprintf("substituído por %04d", novo.Num)
+	docs[velho] = v
+	aceitar(novo)
+}
+
+func checar(a ADR) {
+	id := fmt.Sprintf("ADR %04d: falta ", a.Num)
+	if len(a.Alts) < 2 {
+		fmt.Println(id + "alternativa")
+	}
+	if !slices.ContainsFunc(a.Cons, func(c string) bool {
+		return strings.HasPrefix(c, "−")
+	}) {
+		fmt.Println(id + "consequência negativa")
+	}
+}
+
+func main() {
+	opcoes := []string{"RabbitMQ", "Kafka"}
+	aceitar(ADR{7, "RabbitMQ para eventos", "aceito", opcoes,
+		[]string{"+ o time já opera",
+			"− não guarda eventos já lidos"}})
+	substituir(7, ADR{12, "Kafka para eventos", "aceito", opcoes,
+		[]string{"+ reprocessa eventos",
+			"− mais um cluster para operar"}})
+	fmt.Println("docs/adr")
+	for _, n := range slices.Sorted(maps.Keys(docs)) {
+		a := docs[n]
+		fmt.Printf("%04d %-22s %s\n", a.Num, a.Titulo, a.Status)
+	}
+
+	checar(ADR{13, "Cache no catálogo", "proposto",
+		[]string{"Redis", "Caffeine"},
+		[]string{"+ menos leituras no banco"}})
+}
+```
+
+```output
+docs/adr
+0007 RabbitMQ para eventos  substituído por 0012
+0012 Kafka para eventos     aceito
+ADR 0013: falta consequência negativa
+```
+
+```notes
+25 = "O 0007 fica, só muda o status: a história continua legível."
+35 = "ADR só com vantagens é propaganda, não decisão."
+```
+
 ## incidente-pr.txt
 
 {{quiz:c1-incident-1}}
@@ -522,6 +595,77 @@ P95: 33,8 dias
 45 = "Percentil é uma posição no vetor ordenado: o P85 é o total que 85% das simulações não passaram."
 ```
 
+```go name=estimativa.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+)
+
+type Tarefa struct{ Oti, Prov, Pess float64 }
+
+// sorteio numa distribuição triangular
+func (t Tarefa) Sortear(rnd *rand.Rand) float64 {
+	a, c, b := t.Oti, t.Prov, t.Pess
+	u := rnd.Float64()
+	if u < (c-a)/(b-a) {
+		return a + math.Sqrt(u*(b-a)*(c-a))
+	}
+	return b - math.Sqrt((1-u)*(b-a)*(b-c))
+}
+
+func main() {
+	projeto := []Tarefa{
+		{2, 3, 6}, {3, 4, 8},
+		{3, 5, 15}, // adquirente
+		{2, 4, 9}, {1, 2, 4},
+		{2, 3, 7},
+	}
+	prov := 0.0
+	for _, t := range projeto {
+		prov += t.Prov
+	}
+
+	const n = 100_000
+	cumpre := 0
+	tot := make([]float64, n)
+	rnd := rand.New(rand.NewPCG(7, 0)) // semente fixa
+	for i := range tot {
+		for _, t := range projeto {
+			tot[i] += t.Sortear(rnd)
+		}
+		if tot[i] <= prov {
+			cumpre++
+		}
+	}
+	slices.Sort(tot)
+	fmt.Printf("soma dos prováveis: %.0f dias\n", prov)
+	fmt.Printf("chance de cumprir:  %.0f%%\n",
+		100*float64(cumpre)/n)
+	for _, p := range []int{50, 85, 95} {
+		d := int(math.Round(tot[n*p/100] * 10))
+		fmt.Printf("P%d: %d,%d dias\n", p, d/10, d%10)
+	}
+}
+```
+
+```output
+soma dos prováveis: 21 dias
+chance de cumprir:  2%
+P50: 27,5 dias
+P85: 31,5 dias
+P95: 33,8 dias
+```
+
+```notes
+13 = "Sorteio numa triangular: simples e suficiente para estimativa. Não é preciso decorar a fórmula."
+37 = "Semente fixa: a mesma saída a cada execução."
+51 = "Percentil é uma posição no slice ordenado: o P85 é o total que 85% das simulações não passaram."
+```
+
 ```panel
 kind = "bars"
 title = "Spike no adquirente: 3/5/15 vira 4/5/7, mais 2 dias de spike"
@@ -683,6 +827,48 @@ busca    2 a 9: discutir
 
 ```notes
 12 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
+```
+
+```go name=riscos.go
+package main
+
+import "fmt"
+
+type Voto struct {
+	Quem            string
+	Impacto, Chance int
+}
+
+func (v Voto) Nota() int { return v.Impacto * v.Chance }
+
+func relatar(parte string, votos []Voto) {
+	menor, maior := 9, 1
+	for _, v := range votos {
+		menor = min(menor, v.Nota())
+		maior = max(maior, v.Nota())
+	}
+	passo := "de acordo"
+	if maior-menor >= 3 {
+		passo = "discutir"
+	}
+	fmt.Printf("%-8s %d a %d: %s\n", parte, menor, maior, passo)
+}
+
+func main() {
+	relatar("gateway", []Voto{
+		{"Ana", 3, 1}, {"Bia", 3, 1}, {"Caio", 2, 2}})
+	relatar("busca", []Voto{
+		{"Ana", 1, 2}, {"Bia", 2, 1}, {"Caio", 3, 3}})
+}
+```
+
+```output
+gateway  3 a 4: de acordo
+busca    2 a 9: discutir
+```
+
+```notes
+19 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
 ```
 
 ## incidente-sessao-risco.log

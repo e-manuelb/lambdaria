@@ -152,6 +152,53 @@ após lag -> réplica:  Rua Nova, 10
 31 = "Até aqui, quem lê a réplica vê Rua Velha."
 ```
 
+```typescript name=ler-o-que-escreveu.ts
+let primario = "Rua Velha, 5";
+let replica = "Rua Velha, 5";
+let posPrim = 0;
+let posRepl = 0;
+const wal: string[] = [];
+
+// o COMMIT confirma sem esperar a réplica
+function gravar(endereco: string): number {
+  primario = endereco;
+  wal.push(endereco);
+  return ++posPrim;
+}
+
+function replicar() {
+  replica = wal.shift()!;
+  posRepl++;
+}
+
+// read-your-writes: a réplica só serve
+// se já aplicou a posição da minha escrita
+function ler(minhaPos: number): string {
+  if (posRepl >= minhaPos)
+    return `réplica:  ${replica}`;
+  return `primário: ${primario}`;
+}
+
+const pos = gravar("Rua Nova, 10");
+console.log(`COMMIT ok, posição ${pos}`);
+console.log(`só réplica: ${replica}`);
+console.log(`com RYW -> ${ler(pos)}`);
+replicar();
+console.log(`após lag -> ${ler(pos)}`);
+```
+
+```output
+COMMIT ok, posição 1
+só réplica: Rua Velha, 5
+com RYW -> primário: Rua Nova, 10
+após lag -> réplica:  Rua Nova, 10
+```
+
+```notes
+22 = "No PostgreSQL, é comparar LSNs (Log Sequence Number, Número de Sequência no Log): a posição no WAL."
+29 = "Até aqui, quem lê a réplica vê Rua Velha."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -331,6 +378,83 @@ items = [
 ## incidente-total.log
 
 {{quiz:c2-incident-2}}
+
+# Réplica no Node: quem escolhe o pool {track=js-ts}
+
+- Com o pg, cada servidor tem seu Pool: o código escolhe, a cada consulta, o primário ou a réplica.
+- AsyncLocalStorage leva uma marca de "somente leitura" pelas chamadas assíncronas de uma requisição, sem argumento a mais.
+- Com default_transaction_read_only no pool da réplica, uma escrita que caia nela é recusada.
+- Consulta longa na réplica pode ser cancelada pelo replay do WAL: relatório pesado vai para réplica própria.
+
+## ideia.md
+
+```md
+# Dois pools, uma escolha
+- Dois **pools**, um por servidor, cada um com suas conexões abertas.
+- O **AsyncLocalStorage** guarda um valor para uma cadeia de chamadas assíncronas: `run(valor, fn)` define, `getStore()` lê.
+- A marca de "somente leitura" é esse valor: quem escolhe o pool a lê.
+- Leitura que precisa do que acabou de ser gravado não vai para a réplica.
+```
+
+## roteamento.ts
+
+```typescript
+import { AsyncLocalStorage } from "node:async_hooks";
+import { DatabaseSync } from "node:sqlite";
+
+// um SQLite em memória no papel de cada banco
+function banco(nome: string) {
+  const db = new DatabaseSync(":memory:");
+  db.exec("create table origem (nome text)");
+  db.prepare("insert into origem values (?)").run(nome);
+  return db;
+}
+
+const primario = banco("primario");
+const replica = banco("replica");
+const somenteLeitura = new AsyncLocalStorage<boolean>();
+
+// a marca decide qual banco
+const escolhe = () =>
+  somenteLeitura.getStore() ? replica : primario;
+
+function quemResponde() {
+  const sql = "select nome from origem";
+  return escolhe().prepare(sql).get()!.nome;
+}
+
+console.log("sem marca:      ", quemResponde());
+somenteLeitura.run(true, () =>
+  console.log("somente leitura:", quemResponde()));
+```
+
+```output
+sem marca:       primario
+somente leitura: replica
+```
+
+```notes
+14 = "Cada cadeia de chamadas assíncronas vê o seu valor: duas requisições não se misturam."
+18 = "Sem marca, `getStore()` é undefined."
+```
+
+```panel
+kind = "list"
+title = "Nos pools"
+items = [
+  "`new Pool({ options: \"-c default_transaction_read_only=on\" })` na réplica: o banco recusa uma escrita por engano.",
+  "Um `max` maior no pool da réplica que no do primário: ela leva as leituras.",
+  "Se o WAL traz a limpeza do VACUUM de linhas que uma consulta longa lê, a réplica espera `max_standby_streaming_delay` (30 s por padrão) e a cancela.",
+]
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-4}}
+
+## incidente-ranking.log
+
+{{quiz:c2-incident-4}}
 
 # Quem confirma o COMMIT
 
@@ -633,6 +757,119 @@ vendidos: ['Ana', 'Bruno'] para 1 unidade
 67 = "Depois de religar, as réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
 ```
 
+```typescript name=rede-partida.ts
+type Lado = "A" | "B";
+
+class No {
+  estoque = 1;
+  versao = 0;
+  pedidos: string[] = [];
+  nome: string;
+  lado: Lado;
+  constructor(nome: string, lado: Lado) {
+    this.nome = nome;
+    this.lado = lado;
+  }
+}
+
+class Cluster {
+  n1 = new No("n1", "A");
+  n2 = new No("n2", "A");
+  n3 = new No("n3", "B");
+  nos = [this.n1, this.n2, this.n3];
+  partida = true;
+  relogio = 0;
+
+  alcanca(lado: Lado) {
+    return this.nos.filter(
+      n => !this.partida || n.lado === lado);
+  }
+
+  // CP: toda escrita passa pelo líder (n1)
+  comprarCP(cli: string, lado: Lado): string {
+    if (this.partida && this.n1.lado !== lado)
+      return `${cli}: ERRO, sem o líder`;
+    const votos = this.alcanca(this.n1.lado);
+    if (votos.length < 2)
+      return `${cli}: ERRO, sem maioria`;
+    if (this.n1.estoque === 0)
+      return `${cli}: recusado, sem estoque`;
+    this.relogio++;
+    for (const n of votos) {
+      n.estoque--;
+      n.versao = this.relogio;
+      n.pedidos.push(cli);
+    }
+    return `${cli}: OK, ${votos.length} de 3 réplicas`;
+  }
+
+  // AP: a réplica local aceita sozinha
+  comprarAP(cli: string, lado: Lado): string {
+    const local = this.alcanca(lado)[0];
+    if (local.estoque === 0)
+      return `${cli}: recusado, sem estoque`;
+    const novo = local.estoque - 1;
+    this.relogio++;
+    for (const n of this.alcanca(lado)) {
+      n.estoque = novo;
+      n.versao = this.relogio;
+      n.pedidos.push(cli);
+    }
+    return `${cli}: OK, só ${local.nome}`;
+  }
+
+  // religa: last-write-wins no valor,
+  // união nos pedidos
+  religarAP() {
+    this.partida = false;
+    const maisNovo = this.nos.reduce(
+      (a, b) => (b.versao > a.versao ? b : a));
+    const todos = new Set(
+      this.nos.flatMap(n => n.pedidos));
+    for (const n of this.nos) {
+      n.estoque = maisNovo.estoque;
+      n.versao = maisNovo.versao;
+      n.pedidos = [...todos];
+    }
+  }
+}
+
+console.log("== CP, rede partida");
+const cp = new Cluster();
+console.log(cp.comprarCP("Ana", "A"));
+console.log(cp.comprarCP("Bruno", "B"));
+
+console.log("== AP, rede partida");
+const ap = new Cluster();
+console.log(ap.comprarAP("Ana", "A"));
+console.log(ap.comprarAP("Bruno", "B"));
+ap.religarAP();
+for (const n of ap.nos)
+  console.log(
+    `${n.nome}: estoque=${n.estoque} v${n.versao}`);
+console.log(
+  `vendidos: [${ap.n1.pedidos.join(", ")}] para 1 unidade`);
+```
+
+```output
+== CP, rede partida
+Ana: OK, 2 de 3 réplicas
+Bruno: ERRO, sem o líder
+== AP, rede partida
+Ana: OK, só n1
+Bruno: OK, só n3
+n1: estoque=0 v2
+n2: estoque=0 v2
+n3: estoque=0 v2
+vendidos: [Ana, Bruno] para 1 unidade
+```
+
+```notes
+33 = "Maioria: 2 de 3. Sozinho, o n3 nunca a teria."
+65 = "Last-write-wins escolhe um número; não conhece a regra do estoque."
+91 = "As réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -826,6 +1063,84 @@ hash % N (3 -> 4): 75143 mudaram (75.1%)
 ```notes
 16 = "Sentido horário: o 1º ponto maior ou igual ao hash."
 47 = "Só fica quem tem h % 3 == h % 4: ~1 em 4."
+```
+
+```typescript name=hash-ring.ts
+import { createHash } from "node:crypto";
+
+// 8 primeiros bytes do MD5, como inteiro sem sinal
+function hash(s: string): bigint {
+  return createHash("md5").update(s).digest()
+    .readBigUInt64BE(0);
+}
+
+class HashRing {
+  // pontos ordenados pelo hash
+  anel: [bigint, string][] = [];
+  virtuais: number;
+  constructor(virtuais: number) {
+    this.virtuais = virtuais;
+  }
+
+  adicionar(no: string) {
+    for (let i = 0; i < this.virtuais; i++)
+      this.anel.push([hash(`${no}#${i}`), no]);
+    this.anel.sort(([a], [b]) => (a < b ? -1 : 1));
+  }
+
+  noDa(chave: string): string {
+    const h = hash(chave);
+    let lo = 0, hi = this.anel.length;
+    while (lo < hi) {
+      const meio = (lo + hi) >> 1;
+      if (this.anel[meio][0] < h) lo = meio + 1;
+      else hi = meio;
+    }
+    return this.anel[lo % this.anel.length][1];
+  }
+}
+
+// chaves realistas: base62 de um contador
+const A = "0123456789abcdefghij"
+  + "klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+function codigo(n: number): string {
+  let out = "";
+  for (n += 1_000_000; n > 0; n = Math.floor(n / 62))
+    out = A[n % 62] + out;
+  return out;
+}
+
+const chaves = Array.from(
+  { length: 100_000 }, (_, i) => codigo(i));
+const r = new HashRing(200);
+for (const n of ["shard-a", "shard-b", "shard-c"])
+  r.adicionar(n);
+const antes = chaves.map(c => r.noDa(c));
+
+r.adicionar("shard-d");
+const movidas = chaves.filter(
+  (c, i) => r.noDa(c) !== antes[i]).length;
+const pct = (n: number) =>
+  (100 * n / chaves.length).toFixed(1);
+console.log(
+  `anel (3 -> 4): ${movidas} mudaram (${pct(movidas)}%)`);
+
+const mod = chaves.filter(
+  c => hash(c) % 3n !== hash(c) % 4n).length;
+console.log(
+  `hash % N (3 -> 4): ${mod} mudaram (${pct(mod)}%)`);
+```
+
+```output
+anel (3 -> 4): 21982 mudaram (22.0%)
+hash % N (3 -> 4): 75143 mudaram (75.1%)
+```
+
+```notes
+19 = "Cada nó ocupa vários pontos: a carga se equilibra."
+28 = "Busca binária do 1º ponto com hash igual ou depois de h, no sentido horário."
+5 = "MD5 aqui só espalha, não é segurança."
+61 = "Só fica quem tem h % 3 == h % 4: ~1 em 4."
 ```
 
 # Mais fundo: o que o entrevistador cava
