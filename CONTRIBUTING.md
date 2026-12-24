@@ -232,6 +232,9 @@ and why it is worth its weight.
 - Every text a player sees comes from a Fluent key in
   `crates/client/locales/<lang>/main.ftl`, never from a string in the code.
   Portuguese and English must have the same keys; a test checks it.
+  `crates/client/build.rs` lists the parts of Fluent the game fills in
+  (arguments, other messages, and choices on a number or a word, with the
+  default last); the build stops at any other.
 - The server is the judge: never trust the client for anything that decides
   a result.
 
