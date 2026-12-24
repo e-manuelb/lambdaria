@@ -763,6 +763,110 @@ mod-child-emergency = If someone is in danger right now, call your local emergen
 mod-note-player = Moderators see the latest messages of the room.
 mod-report-needs-category = Pick the problem to send.
 
+# The moderation panel (M9 Task 11).
+mod-open = Moderation
+mod-title = Moderation
+# The queue of open reports.
+mod-refresh = Refresh
+mod-queue-intro = Child safety first, then the oldest.
+mod-queue-empty = No reports in the queue.
+mod-queue-failed = Could not load the queue.
+mod-queue-stale = Could not refresh. The queue may be out of date.
+mod-queue-more = Show 30 more
+mod-urgent = urgent
+mod-open-report = Open
+# One report.
+mod-report-title = Report { $n }
+mod-back = Back to the queue
+mod-category = Problem
+mod-cat-none = not given
+mod-when = When
+mod-date-time = { sanction-date } · { $time }
+mod-room = Room
+mod-room-other = somewhere else
+# An island whose name is not known yet.
+mod-room-island = Island
+mod-details = Details
+mod-no-details = The reporter wrote nothing.
+mod-context = Saved conversation
+mod-no-context = No messages saved.
+mod-unknown-author = unnamed or deleted
+mod-line-reported = reported
+mod-reported = Reported player
+mod-deleted-account = deleted account
+# `0` is an account made today: "0 days ago" reads badly.
+mod-account-age = { $days ->
+    [0] Account created today
+    [one] Account created { $days } day ago
+   *[other] Account created { $days } days ago
+}
+mod-past = Past sanctions
+mod-past-none = No past sanctions.
+mod-past-lifted = lifted on { sanction-date }
+mod-reporter = Reporter
+# How often a moderator found nothing wrong in what this player reported.
+mod-reporter-dismissed = { $count ->
+    [0] None of their reports dismissed in { $days } days
+   *[other] { $count } of their reports dismissed in { $days } days
+}
+mod-decide = Decide
+mod-held = held
+mod-report-closed = This report was already decided.
+# The decision.
+mod-decision-title = Decision on report { $n }
+mod-action = What to do
+mod-action-dismiss = Dismiss
+mod-action-mute = Pause chat
+mod-action-ban = Ban
+mod-length = For how long
+mod-length-1h = 1 hour
+mod-length-24h = 24 hours
+mod-length-1d = 1 day
+mod-length-7d = 7 days
+mod-length-30d = 30 days
+mod-length-1y = 1 year
+mod-rule = Broken rule
+mod-message = Message to the player
+mod-message-warning = The player will read it. Don’t say who reported.
+mod-needs-action = Pick what to do.
+mod-needs-length = Pick for how long.
+mod-needs-rule = Pick the broken rule.
+mod-needs-message = Write the message to the player.
+mod-message-too-long = The message is over the limit.
+mod-review = Review decision
+mod-confirm-title = Confirm decision
+mod-confirm-ban = Ban { $name } for { $length }.
+mod-confirm-mute = Pause { $name }’s chat for { $length }.
+mod-confirm-dismiss = Dismiss the report about { $name }.
+mod-confirm-dismiss-gone = Dismiss the report about a deleted account.
+mod-confirm = Confirm
+# Read aloud while the button shows the blocks.
+mod-sending = Sending the decision…
+# What the server answered to a decision.
+mod-decided = Decision saved.
+mod-already-decided = Someone else already decided this report. The queue was updated.
+# An earlier try got no answer, so the decision may be this player's own.
+mod-already-decided-maybe-you = This report is already decided. Your first try may have worked.
+mod-send-failed = No connection. What you wrote is still here.
+mod-send-unsure = The server failed, and the decision may have been saved. Send it again to find out.
+mod-account-gone = The account was deleted. You can only dismiss.
+# Why the server refused a request of the panel (`ModError`).
+mod-error-offline = No connection to the server.
+mod-error-signed-out = Your session is over. Reload the page to start a new one.
+mod-error-no-role = You are no longer a moderator.
+mod-error-banned = Your account is banned, so you can’t moderate.
+mod-error-owner-only = Only an owner of the game can do this.
+mod-error-length = You can’t give a sanction this long. Pick another length.
+mod-error-own-account = This report is about you. You can only dismiss it.
+mod-error-target-owner = This report is about an owner of the game. You can only dismiss it.
+mod-error-target-moderator = This report is about a moderator. Only an owner of the game can decide it.
+mod-error-not-found = This report no longer exists, or is not for your account.
+mod-error-held = This report is held. Nobody can decide it now.
+mod-error-longer-active = This player already has a sanction that ends later. Dismiss, or pick a longer one if your role has it.
+mod-error-busy = The server is busy. Try again in a moment.
+mod-error-refused = The server did not accept the request. Reload the page.
+mod-error-broken = The server failed.
+
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
 toast-reported-not-muted = Report sent, but { $name } could not be muted.

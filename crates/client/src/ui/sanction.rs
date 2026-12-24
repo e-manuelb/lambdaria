@@ -54,7 +54,7 @@ pub fn guest_text(lang: Lang, key: &'static str) -> String {
 
 /// The game listens to the keys on the window: they stay in the dialog.
 /// Escape goes on, since the page closes with it what is open.
-fn keep_keys(e: &KeyboardEvent) {
+pub fn keep_keys(e: &KeyboardEvent) {
     if e.key() != "Escape" {
         e.stop_propagation();
     }

@@ -15,6 +15,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use lambdaria_server::config::HoldKeys;
 use lambdaria_server::moderation::sanctions::{NewSanction, apply};
 use lambdaria_server::{Settings, app, app_with};
+use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::moderation::{
     ContextLineView, HistoryEntry, ModAction, ModMessage, ReportCategory, ReportDetail,
     ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength,
@@ -1560,4 +1561,59 @@ async fn connection_is_told_after_decide_and_lift(pool: PgPool) {
     assert_eq!(status_of(&pool, id).await.0, "open");
     let until = active_mute(&pool, c.ana.id).await.ends_at;
     assert_eq!(next_access(&mut ana).await, ChatAccess::Muted { until });
+}
+
+/// `/me` as the client reads it: the panel's entry shows only with a role.
+async fn me(app: &Router, method: &str, uri: &str, who: &Who, body: &str) -> Value {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::ORIGIN, CLIENT_ORIGIN)
+        .header(header::COOKIE, &who.cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{method} {uri}");
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[sqlx::test]
+async fn me_tells_the_role(pool: PgPool) {
+    let c = cast(&pool).await;
+    // A ban made by hand can leave the row in `moderators`: the ban alone
+    // must hide the role.
+    ban(&pool, c.other.id, SanctionLength::Day1).await;
+    sqlx::query("INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(c.other.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (who, role) in [
+        (&c.owner, json!("owner")),
+        (&c.moderator, json!("moderator")),
+        (&c.ana, Value::Null),
+        (&c.other, Value::Null),
+    ] {
+        let view = me(&c.app, "GET", "/me", who, "").await;
+        // `get`, not `[]`: a missing field would read as `null` too.
+        assert_eq!(view.get("role"), Some(&role), "account {}", who.id);
+        assert_eq!(view["ban"].is_null(), who.id != c.other.id);
+    }
+    // The answer to a saved profile starts the game too.
+    let profile = json!({
+        "name": "Mauro", "lang": "pt", "track": "rust", "accept_terms": TERMS_VERSION,
+    });
+    let view = me(
+        &c.app,
+        "POST",
+        "/me/profile",
+        &c.moderator,
+        &profile.to_string(),
+    )
+    .await;
+    assert_eq!(view.get("role"), Some(&json!("moderator")));
 }

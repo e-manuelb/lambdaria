@@ -187,7 +187,13 @@ pub fn muted_text(lang: Lang, until: u64, now: u64, clock: impl Fn(u64) -> Local
 }
 
 /// The text `key`, which holds the date and hour of `at`.
-fn date_line(lang: Lang, key: &str, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime) -> String {
+pub fn date_line(
+    lang: Lang,
+    key: &str,
+    at: u64,
+    now: u64,
+    clock: impl Fn(u64) -> LocalTime,
+) -> String {
     // Rounded up to the minute, so it is over when the clock shows it.
     let end = clock(at.div_ceil(60).saturating_mul(60));
     let (year, month, day) = end.date;

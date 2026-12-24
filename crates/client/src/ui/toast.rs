@@ -28,10 +28,15 @@ pub enum Toast {
     ReportFailed,
     /// The report was stored, but the mute that came with it was not.
     ReportedNotMuted(String),
+    /// How a moderator's decision went: the Fluent key of the text.
+    Moderation(&'static str),
 }
 
 /// How long a notice stays, as in the reference.
 pub const TOAST_MS: u64 = 2_500;
+
+/// The least time a moderation notice stays: its texts are two sentences.
+const MODERATION_MS: u64 = 6_000;
 
 impl Toast {
     /// The Fluent key of the text.
@@ -45,6 +50,7 @@ impl Toast {
             Toast::Reported => "toast-reported",
             Toast::ReportFailed => "toast-report-failed",
             Toast::ReportedNotMuted(_) => "toast-reported-not-muted",
+            Toast::Moderation(key) => key,
         }
     }
 
@@ -55,6 +61,16 @@ impl Toast {
             Toast::Blocked(_) => Icon::Block,
             Toast::Unblocked(_) | Toast::Reported => Icon::Check,
             Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
+            Toast::Moderation("mod-decided") => Icon::Check,
+            Toast::Moderation(_) => Icon::Info,
+        }
+    }
+
+    /// How long it stays, where most stay `usual`.
+    fn stay_ms(&self, usual: u64) -> u64 {
+        match self {
+            Toast::Moderation(_) => usual.max(MODERATION_MS),
+            _ => usual,
         }
     }
 
@@ -69,7 +85,7 @@ impl Toast {
             | Toast::Blocked(name)
             | Toast::Unblocked(name)
             | Toast::ReportedNotMuted(name) => t_text(lang, self.key(), &[("name", name)]),
-            Toast::Reported | Toast::ReportFailed => t(lang, self.key()),
+            Toast::Reported | Toast::ReportFailed | Toast::Moderation(_) => t(lang, self.key()),
         }
     }
 }
@@ -104,6 +120,12 @@ impl Toasts {
         self.now = None;
     }
 
+    /// The notice on screen.
+    #[cfg(test)]
+    pub fn now(&self) -> Option<&Toast> {
+        self.now.as_ref().map(|s| &s.toast)
+    }
+
     /// The number of the notice on screen.
     fn number(&self) -> Option<u64> {
         self.now.as_ref().map(|s| s.n)
@@ -121,13 +143,15 @@ pub fn kept<T: Clone>(before: Option<&Option<T>>, now: Option<T>) -> Option<T> {
 }
 
 /// The notice line. It hides itself [`TOAST_MS`] after each new notice
-/// (or `stay_ms`, for the debug views that photograph it).
+/// (or `stay_ms`, for the debug views that photograph it); a moderation
+/// notice stays longer.
 #[component]
 pub fn ToastLine(lang: RwSignal<Lang>, toasts: RwSignal<Toasts>, stay_ms: u64) -> impl IntoView {
     // Book ch. 13 (closures): the timer's closure captures `n` by value,
     // so a timer of an older notice does not hide a newer one.
     Effect::new(move |_| {
-        if let Some(n) = toasts.with(Toasts::number) {
+        let shown = toasts.with(|t| t.now.as_ref().map(|s| (s.n, s.toast.stay_ms(stay_ms))));
+        if let Some((n, stay_ms)) = shown {
             set_timeout(
                 move || {
                     if toasts.with_untracked(Toasts::number) == Some(n) {
@@ -185,6 +209,18 @@ mod tests {
         let third = kept(Some(&second), toasts.now.clone());
         assert_ne!(third, second);
         assert_ne!(third, first);
+    }
+
+    #[test]
+    fn a_moderation_notice_stays_long_enough_to_read() {
+        let decided = Toast::Moderation("mod-already-decided");
+        assert_eq!(decided.stay_ms(TOAST_MS), 6_000);
+        assert_eq!(decided.stay_ms(60_000), 60_000, "a debug view");
+        assert_eq!(Toast::Reported.stay_ms(TOAST_MS), TOAST_MS);
+        assert_eq!(
+            decided.text(Lang::En),
+            "Someone else already decided this report. The queue was updated."
+        );
     }
 
     #[test]

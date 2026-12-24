@@ -15,6 +15,7 @@
 
 use std::time::Duration;
 
+use lambdaria_shared::moderation::DISMISSED_REPORT_DAYS;
 use sqlx::postgres::PgTransaction;
 use sqlx::{AssertSqlSafe, PgPool};
 
@@ -35,7 +36,7 @@ pub const OPEN_REPORT: Duration = days(90);
 
 /// A dismissed report, after the decision. The dismissed reports a moderator
 /// sees counted, and a player's list of their own reports, go back as far.
-pub const DISMISSED_REPORT: Duration = days(30);
+pub const DISMISSED_REPORT: Duration = days(DISMISSED_REPORT_DAYS as u64);
 
 /// A report that led to a sanction, after the sanction ended.
 pub const SANCTIONED_REPORT: Duration = days(90);

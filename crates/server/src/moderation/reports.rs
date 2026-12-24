@@ -13,8 +13,8 @@
 //! old reports (`retention.rs`) takes no account, but follows the rest.
 
 use lambdaria_shared::moderation::{
-    ContextLineView, Decision, ModAction, ReportCategory, ReportDetail, ReportPlace, ReportStatus,
-    ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
+    ContextLineView, Decision, ModAction, REPORTS_PAGE, ReportCategory, ReportDetail, ReportPlace,
+    ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
 };
 use sqlx::postgres::{PgExecutor, PgTransaction};
 use sqlx::{AssertSqlSafe, Connection};
@@ -27,9 +27,6 @@ use super::{holding, role_of};
 use crate::auth::AuthError;
 use crate::config::Owners;
 use crate::retention::DISMISSED_REPORT;
-
-/// How many reports one page of the queue has.
-const PAGE: i64 = 30;
 
 /// The SQL condition for "the actor may see this row of `reports`". Its
 /// query binds `$1` whether the actor is an owner, `$2` the actor's id and
@@ -95,7 +92,7 @@ pub(super) async fn queue(
         .bind(after.map(|after| after.id))
         .bind(after.is_some_and(|after| after.child_safety))
         .bind(ReportCategory::ChildSafety.id())
-        .bind(PAGE)
+        .bind(REPORTS_PAGE as i64)
         .fetch_all(db)
         .await?;
     // Book ch. 13 (iterators): each row becomes a summary, lazily, and

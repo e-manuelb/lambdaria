@@ -1,0 +1,297 @@
+/* The moderation panel (src/ui/moderation/, M9 Task 11), as in the approved
+   reference docs/superpowers/specs/assets/m9-moderation/. The veil, the
+   place of the windows and their body and foot are the report dialog's
+   (styles/report.css); here is what only the panel has. */
+@media (min-width: 700px) {
+  .mod-wide {
+    width: 760px;
+  }
+  .mod-form {
+    width: 640px;
+  }
+  .mod-small {
+    width: 440px;
+  }
+}
+.mod-wide p,
+.mod-form p,
+.mod-small p {
+  margin: 0;
+}
+/* What the form still needs. */
+.mod-form .report-small {
+  margin-top: var(--s2);
+}
+.mod-wide h3 {
+  margin: 0;
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.2 var(--font-title);
+}
+/* What players wrote: their line breaks, and a long word never widens the
+   page. */
+.mod-wide,
+.mod-small {
+  overflow-wrap: anywhere;
+}
+.mod-words {
+  white-space: pre-wrap;
+}
+
+/* The entry in the account menu. */
+.mod-entry {
+  display: grid;
+  margin-bottom: var(--s3);
+}
+
+/* A line with a button at its end. */
+.mod-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+.mod-again {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--s2);
+}
+
+/* ---- The queue ---- */
+.mod-rows {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A panel inside the panel: a thin outline, and no shadow of its own. */
+.mod-item > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3);
+  filter: none;
+}
+.mod-item > div::before,
+.mod-news > div::before {
+  background: var(--line);
+}
+.mod-about {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.mod-more {
+  display: grid;
+  margin-top: var(--s2);
+}
+.mod-stale {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.mod-stale:not(:empty) {
+  margin-top: var(--s2);
+}
+
+/* How the last thing went. */
+.mod-news > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  padding: var(--s3);
+  filter: none;
+}
+.mod-news.bad > div::before {
+  background: var(--danger-edge);
+}
+.mod-news.bad > div::after {
+  background: var(--danger-bg);
+}
+.mod-small .mod-line {
+  margin: var(--s2) 0 0;
+}
+
+/* ---- One report ---- */
+.mod-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s1) var(--s3);
+  margin: 0 0 var(--s3);
+}
+.mod-facts dt {
+  color: var(--muted);
+}
+.mod-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+.mod-said {
+  margin: var(--s2) 0 0;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.mod-said > p {
+  padding: 6px var(--s2);
+  border-left: 3px solid transparent;
+  white-space: pre-wrap;
+}
+.mod-said b {
+  color: var(--name-4);
+}
+.mod-said .mod-nobody {
+  color: var(--muted);
+}
+/* The name's colour is only checked on the panel's own background. */
+.mod-said .mod-bad {
+  border-left-color: var(--danger-edge);
+  background: var(--danger-bg);
+}
+.mod-bad b {
+  color: var(--text);
+}
+/* The flag stands in the line, before the name. */
+.mod-said svg {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: var(--s1);
+  vertical-align: -2px;
+}
+.mod-people {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+  margin-top: var(--s4);
+}
+.mod-people > section {
+  min-width: 0;
+}
+.mod-people .mod-past {
+  margin-top: var(--s2);
+}
+.mod-people ul {
+  margin: var(--s1) 0 0;
+  padding-left: var(--s4);
+}
+
+/* ---- The decision ---- */
+.mod-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+/* A choice has the face of a button (styles/parts.css), and the chosen one
+   that of the main button. Heavier than the answer option's own rules. */
+.mod-chips > .mod-opt > input + .mod-face {
+  --ui-edge: var(--edge-btn);
+  --ui-face: var(--bg-2);
+  position: relative;
+  isolation: isolate;
+  gap: 6px;
+  min-width: var(--touch);
+  justify-content: center;
+  padding: var(--s2) 14px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.mod-opt > .mod-face::before,
+.mod-opt > .mod-face::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: var(--step-btn);
+}
+.mod-opt > .mod-face::before {
+  inset: 0;
+  background: var(--ui-edge);
+}
+.mod-opt > .mod-face::after {
+  inset: 1px;
+  background: var(--ui-face);
+}
+@media (hover: hover) {
+  .mod-chips > .mod-opt:hover > input + .mod-face {
+    --ui-edge: var(--edge);
+    --ui-face: var(--bg-hover);
+  }
+}
+.mod-chips > .mod-opt > input:checked + .mod-face {
+  --ui-edge: var(--edge-pri);
+  --ui-face: var(--pri);
+  --ico-line: var(--on-pri);
+  color: var(--on-pri);
+  font-weight: 700;
+}
+/* The names of the groups, as the message's own. */
+.mod-form .report-options > legend {
+  color: var(--text);
+  font: 400 var(--fs-small) / var(--lh) var(--font-text);
+}
+.mod-field {
+  margin-top: var(--s3);
+}
+.mod-under {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-top: 6px;
+  font-size: var(--fs-small);
+}
+.mod-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.mod-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.mod-count.bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (max-width: 699px) {
+  .mod-people {
+    grid-template-columns: 1fr;
+  }
+  /* The mark and the button share the line under the text. */
+  .mod-urgent .mod-about {
+    flex-basis: 100%;
+  }
+  /* The small windows stand at the bottom, by the thumb. */
+  .mod-small {
+    height: auto;
+    margin: auto 0 0;
+  }
+}
+
+/* How a decision went, in the page's notice: over the panel and in its
+   middle, also with the chat or a card open behind the veil, which move the
+   notice in styles/hud.css. */
+main.moderating .toast.safety {
+  z-index: 11;
+  left: 50%;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  max-width: min(560px, calc(100vw - var(--s6)));
+  transform: translateX(-50%);
+}
+@media (max-width: 699px), (max-height: 479px) {
+  main.moderating .toast.safety {
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+}
