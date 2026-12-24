@@ -162,7 +162,7 @@ pub fn BanScreen(
                     {move || t(lang.get(), "sanction-ban-title")}
                 </h1>
             </div>
-            <p>{move || t(lang.get(), "sanction-ban-lead")}</p>
+            <p class="ban-lead">{move || t(lang.get(), "sanction-ban-lead")}</p>
             {facts}
             // The region stays on the page, so its text is read aloud when
             // it comes.

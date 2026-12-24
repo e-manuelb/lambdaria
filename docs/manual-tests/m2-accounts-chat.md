@@ -543,6 +543,41 @@ this build. Guests still connect with `DATABASE_URL` unset
 (`/health` says `"db":"off"`).
 - [ ] A10.1
 
+### A11. A mute and a ban land on an open browser (M9 Task 10)
+
+The server reads the sanctions again every 30 s, so a row added by hand
+lands on an open browser within that time. Alice is in the plaza with the
+chat open and half a sentence typed. The SQL uses her GitHub login:
+
+```sql
+INSERT INTO sanctions (account_id, kind, rule, message, starts_at, ends_at)
+SELECT account_id, 'chat_mute', 'harassment', 'Be kind.', now(), now() + interval '2 minutes'
+FROM auth_identities WHERE login = 'alice';
+```
+
+- [ ] A11.1 **A mute.** Expected: the field closes with the end in this
+  computer's time and "See why". The dialog shows the reason, the end, the
+  message and "A person made this decision". Esc closes it and the focus is
+  back on "See why".
+- [ ] A11.2 **Its end.** Wait, with the dialog open. Expected: the dialog
+  closes and the field opens by itself, with the half sentence still in it.
+- [ ] A11.3 **Lifted.** Add the mute again with `interval '1 day'`, wait for
+  it, then `UPDATE sanctions SET lifted_at = now() WHERE lifted_at IS NULL;`.
+  Expected: the field opens and "Your sanction was lifted." shows.
+- [ ] A11.4 **A ban.** Run the `INSERT` with `'ban'` and `interval '5
+  minutes'`. Expected: the ban screen replaces the game, with the reason, the
+  end and the message; never "the game was updated". Esc does nothing. In the
+  devtools' Network tab no new WebSocket is tried.
+- [ ] A11.5 **Reload.** Expected: the ban screen again, with no plaza first.
+- [ ] A11.6 **As a guest.** Press "Play as a guest". Expected: the plaza,
+  with a guest's name and no chat. The account button offers "See my ban",
+  which goes back to the ban screen.
+- [ ] A11.7 **Its end.** Stay on the ban screen until the end. Expected: the
+  plaza opens by itself, as Alice.
+- [ ] A11.8 **No server.** Stop the server and reload. Expected: the entry
+  screen; "Play as guest" waits and says the server did not answer. Start the
+  server: Alice joins as Alice, not as a guest.
+
 ---
 
 ## B. Staging (`https://staging.lambdaria.dev`)

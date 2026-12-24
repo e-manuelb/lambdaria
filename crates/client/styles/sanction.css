@@ -24,6 +24,9 @@
   margin: 0;
   font-size: var(--fs-h1);
 }
+.ban-lead {
+  margin: var(--s2) 0 0;
+}
 /* They take the focus only to hand it on to the first Tab, or to be read
    aloud. */
 .ban-box:focus,
@@ -73,11 +76,14 @@
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--s1) var(--s3);
-  margin: var(--s3) 0;
+  margin: var(--s3) 0 var(--s2);
 }
 .sanc-facts dt,
 .sanc-label {
   color: var(--muted);
+}
+.sanc-label {
+  margin: 0;
   font-size: var(--fs-small);
 }
 .sanc-facts dd {
