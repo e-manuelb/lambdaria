@@ -267,6 +267,56 @@ replay:   400 code já usado
 30 = "O code chegou pelo redirect; o verifier nunca passou por lá."
 ```
 
+```kotlin name=pkce.kt
+import java.security.MessageDigest
+import kotlin.io.encoding.Base64
+
+val B64URL = Base64.UrlSafe
+    .withPadding(Base64.PaddingOption.ABSENT)
+
+fun s256(verifier: String): String {
+    val h = MessageDigest.getInstance("SHA-256")
+        .digest(verifier.toByteArray(Charsets.US_ASCII))
+    return B64URL.encode(h)
+}
+
+// o servidor guarda o challenge de cada code
+val codes = mutableMapOf<String, String>()
+
+fun trocar(code: String, ver: String?): String {
+    val ch = codes.remove(code) // uso único
+        ?: return "400 code já usado"
+    if (ver == null || s256(ver) != ch)
+        return "400 invalid_grant"
+    return "200 tokens"
+}
+
+fun main() {
+    // verifier do apêndice B da RFC 7636
+    val v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r" +
+        "_wW1gFWFOEjXk"
+    val ch = s256(v)
+    println("challenge: $ch")
+    codes["c1"] = ch
+    println("atacante: ${trocar("c1", null)}")
+    codes["c2"] = ch
+    println("legítimo: ${trocar("c2", v)}")
+    println("replay:   ${trocar("c2", v)}")
+}
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+atacante: 400 invalid_grant
+legítimo: 200 tokens
+replay:   400 code já usado
+```
+
+```notes
+17 = "Uso único: o code some na 1ª troca, certa ou errada."
+31 = "O code chegou pelo redirect; o verifier nunca passou por lá."
+```
+
 ```panel
 kind = "table"
 title = "O que viaja por onde"

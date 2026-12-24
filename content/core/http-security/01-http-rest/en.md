@@ -344,6 +344,73 @@ POST /charges
 17 = "Each POST is born with a new id: 3 attempts, 3 charges."
 ```
 
+```kotlin name=repeat.kt
+data class Resp(val status: Int, val body: String)
+
+val charges = sortedMapOf<Int, String>()
+var nextId = 43
+
+fun server(method: String, id: Int, body: String) =
+    when (method) {
+        "PUT" -> {
+            charges[id] = body
+            Resp(200, body)
+        }
+        "DELETE" ->
+            if (charges.remove(id) != null)
+                Resp(204, "no body")
+            else Resp(404, "does not exist")
+        else -> { // POST
+            val created = nextId++
+            charges[created] = body
+            Resp(201, "/charges/$created")
+        }
+    }
+
+// the first 2 responses get lost on the network
+fun withRetry(method: String, id: Int, body: String) {
+    val path =
+        if (id > 0) "/charges/$id" else "/charges"
+    println("$method $path")
+    for (t in 1..3) {
+        val r = server(method, id, body)
+        val end = if (t < 3) "(lost)" else "(received)"
+        println("  $t: ${r.status} ${r.body} $end")
+    }
+    println("  state: $charges")
+}
+
+fun main() {
+    charges[42] = "R$ 100.00 PENDING"
+    withRetry("PUT", 42, "R$ 100.00 PAID")
+    withRetry("DELETE", 42, "")
+    withRetry("POST", 0, "R$ 250.00")
+}
+```
+
+```output
+PUT /charges/42
+  1: 200 R$ 100.00 PAID (lost)
+  2: 200 R$ 100.00 PAID (lost)
+  3: 200 R$ 100.00 PAID (received)
+  state: {42=R$ 100.00 PAID}
+DELETE /charges/42
+  1: 204 no body (lost)
+  2: 404 does not exist (lost)
+  3: 404 does not exist (received)
+  state: {}
+POST /charges
+  1: 201 /charges/43 (lost)
+  2: 201 /charges/44 (lost)
+  3: 201 /charges/45 (received)
+  state: {43=R$ 250.00, 44=R$ 250.00, 45=R$ 250.00}
+```
+
+```notes
+15 = "The response changed, the effect didn't: treat that 404 as success."
+17 = "Each POST is born with a new id: 3 attempts, 3 charges."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -565,6 +632,41 @@ POST /charges
 
 ```notes
 2 = "Here it is a Map. In production it is a table with a unique key; the Map only protects one process, as the Extra shows."
+```
+
+```kotlin name=repeat_with_key.kt
+val charges = sortedMapOf<Int, String>()
+val responsesByKey = mutableMapOf<String, String>()
+var nextId = 43
+
+fun post(key: String, body: String): String =
+    responsesByKey.getOrPut(key) {
+        val id = nextId++
+        charges[id] = body
+        "201 Location: /charges/$id"
+    }
+
+fun main() {
+    val key = "7f3c9a10-order-981"
+    println("POST /charges")
+    println("  Idempotency-Key: $key")
+    for (t in 1..3)
+        println("  $t: ${post(key, "R$ 250.00")}")
+    println("  state: $charges")
+}
+```
+
+```output
+POST /charges
+  Idempotency-Key: 7f3c9a10-order-981
+  1: 201 Location: /charges/43
+  2: 201 Location: /charges/43
+  3: 201 Location: /charges/43
+  state: {43=R$ 250.00}
+```
+
+```notes
+6 = "Here it's a map, with no protection against simultaneous calls. In production it's a table with a unique key, as the Extra shows."
 ```
 
 # The number on the seal
@@ -979,6 +1081,89 @@ reservation: 1 charge(s) [201, 409 IN_PROGRESS]
 ```notes
 18 = "The barrier makes both check before either one inserts: the race happens on every run."
 28 = "No `await` from this get to the set, so no other request gets in: the UNIQUE of a single process. In the database, the INSERT fails."
+```
+
+```kotlin name=reservation.kt
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
+
+val keys = ConcurrentHashMap<String, String>()
+val charges = CopyOnWriteArrayList<String>()
+
+// holds each coroutine until all arrive
+class Barrier(parties: Int) {
+    private val left = AtomicInteger(parties)
+    private val open = CompletableDeferred<Unit>()
+
+    suspend fun await() {
+        if (left.decrementAndGet() == 0)
+            open.complete(Unit)
+        open.await()
+    }
+}
+
+lateinit var checked: Barrier
+lateinit var saw: CompletableDeferred<Unit>
+
+// check and then insert: two steps
+suspend fun naive(key: String): String {
+    val exists = keys.containsKey(key)
+    checked.await() // both have checked
+    if (exists) return "stored"
+    charges += "R$ 250.00"
+    keys[key] = "COMPLETED"
+    return "201"
+}
+
+// reserve before charging: a single step
+suspend fun withReservation(key: String): String {
+    checked.await() // they arrive together
+    val before =
+        keys.putIfAbsent(key, "IN_PROGRESS")
+    if (before != null) {
+        saw.complete(Unit)
+        return "409 $before"
+    }
+    saw.await() // the other arrives midway
+    charges += "R$ 250.00"
+    keys[key] = "COMPLETED"
+    return "201"
+}
+
+suspend fun run(
+    name: String,
+    route: suspend (String) -> String,
+) {
+    keys.clear()
+    charges.clear()
+    checked = Barrier(2)
+    saw = CompletableDeferred()
+    val r = coroutineScope {
+        List(2) {
+            async(Dispatchers.Default) {
+                route("order-981")
+            }
+        }.awaitAll()
+    }.sorted()
+    println("$name: ${charges.size} charge(s) $r")
+}
+
+fun main() = runBlocking {
+    run("naive", ::naive)
+    run("reservation", ::withReservation)
+}
+```
+
+```output
+naive: 2 charge(s) [201, 201]
+reservation: 1 charge(s) [201, 409 IN_PROGRESS]
+```
+
+```notes
+27 = "The barrier forces both to check before either inserts: the race happens on every run."
+38 = "putIfAbsent is the UNIQUE of a single process. In the database, it's the INSERT that fails."
 ```
 
 ## incidente-presa.log

@@ -222,6 +222,39 @@ cursor id < 9: 8, 7, 6, 5
 19 = "The new ones push everything two positions."
 ```
 
+```kotlin name=pages.kt
+// ids grow over time: newest first
+val table = sortedSetOf<Int>(reverseOrder())
+
+fun byOffset(skip: Int) =
+    table.asSequence().drop(skip).take(4).toList()
+
+fun byCursor(last: Int) = table.asSequence()
+    .filter { it < last }.take(4).toList()
+
+fun main() {
+    table.addAll(1..12)
+    val p1 = byOffset(0)
+    println("page 1:         $p1")
+    table += listOf(13, 14) // 2 new
+    println("offset 4:       ${byOffset(4)}"
+        + "  repeats 10 and 9")
+    val last = p1.last()
+    println("cursor id < $last: ${byCursor(last)}")
+}
+```
+
+```output
+page 1:         [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repeats 10 and 9
+cursor id < 9: [8, 7, 6, 5]
+```
+
+```notes
+4 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
+14 = "The new ones push everything two positions."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -496,6 +529,68 @@ Charge 999 does not exist.
 19 = "An extension member, allowed by the RFC: it goes at the top level of the JSON."
 ```
 
+```kotlin name=charge_not_found.kt
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.*
+import io.ktor.server.application.install
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.*
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.*
+
+const val BASE = "https://api.example.com/problems/"
+
+class ChargeNotFound(val id: Long) :
+    RuntimeException()
+
+fun problem(id: Long) = buildJsonObject {
+    put("type", BASE + "charge-not-found")
+    put("title", "Charge not found")
+    put("status", 404)
+    put("detail", "Charge $id does not exist.")
+    put("chargeId", id)
+}
+
+fun main() = testApplication {
+    install(StatusPages) {
+        exception<ChargeNotFound> { call, e ->
+            call.respondText(
+                problem(e.id).toString(),
+                ContentType.Application.ProblemJson,
+                HttpStatusCode.NotFound,
+            )
+        }
+    }
+    routing {
+        get("/v1/charges/{id}") {
+            val id = call.parameters["id"]!!.toLong()
+            throw ChargeNotFound(id)
+        }
+    }
+    val r = client.get("/v1/charges/999")
+    val type = r.contentType()?.withoutParameters()
+    println("${r.status.value} $type")
+    Json.parseToJsonElement(r.bodyAsText()).jsonObject
+        .forEach { (field, v) -> println("$field: $v") }
+}
+```
+
+```output
+404 application/problem+json
+type: "https://api.example.com/problems/charge-not-found"
+title: "Charge not found"
+status: 404
+detail: "Charge 999 does not exist."
+chargeId: 999
+```
+
+```notes
+17 = "Stable and documented: the client switches on it, never on the detail."
+21 = "An extension allowed by the RFC, at the top level of the JSON."
+```
+
 ```panel
 kind = "table"
 title = "Real responses from the application"
@@ -694,6 +789,39 @@ Invalid option: expected one of "PENDING"|"PAID"
 ```notes
 3 = "`z.object` drops unknown fields; a `z.strictObject` would fail already on the new field."
 13 = "For the backend it was just one more value."
+```
+
+```kotlin name=new_enum.kt
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+enum class Status { PENDING, PAID }
+
+@Serializable
+data class Charge(val id: Long, val status: Status)
+
+fun main() {
+    val json = Json { ignoreUnknownKeys = true }
+    println(json.decodeFromString<Charge>(
+        """{"id":1,"status":"PAID","newField":"x"}"""))
+    try {
+        println(json.decodeFromString<Charge>(
+            """{"id":1,"status":"REVERSED"}"""))
+    } catch (e: SerializationException) {
+        println(e.message!!.lineSequence().first())
+    }
+}
+```
+
+```output
+Charge(id=1, status=PAID)
+Status does not contain element with name 'REVERSED' at path $.status
+```
+
+```notes
+11 = "The default `Json` already fails on the new field; this makes it ignore unknown fields."
+16 = "For the backend it was just one more value."
 ```
 
 ## incidente-estornada.log
@@ -1048,6 +1176,51 @@ charge 5
 6 = "The size of each window is a fixed limit, decided by the server."
 13 = "A null sort column breaks the row comparison."
 27 = "The id is unique, so it works alone. Sorting by another column, add the primary key at the end: the tiebreaker of ch. 1."
+```
+
+```kotlin name=window_scroll.kt
+data class Charge(val id: Long, val status: String)
+
+val TABLE = (10L downTo 5L).map { Charge(it, "PAID") }
+
+// fake repository: keyset by id
+fun pageAfter(
+    status: String,
+    before: Long,
+): Pair<List<Charge>, Boolean> {
+    val rows = TABLE.asSequence()
+        .filter { it.status == status && it.id < before }
+        .take(5).toList()
+    return rows.take(4) to (rows.size > 4)
+}
+
+fun scroll(status: String) = sequence {
+    var before = Long.MAX_VALUE
+    do {
+        val (page, more) = pageAfter(status, before)
+        yieldAll(page)
+        if (more) before = page.last().id
+    } while (more)
+}
+
+fun main() {
+    for (c in scroll("PAID"))
+        println("charge ${c.id}")
+}
+```
+
+```output
+charge 10
+charge 9
+charge 8
+charge 7
+charge 6
+charge 5
+```
+
+```notes
+12 = "Asks for one more than the page, just to know whether there is another."
+21 = "The cursor is the id of the last row delivered."
 ```
 
 ```panel
