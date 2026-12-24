@@ -41,6 +41,11 @@ track = "js-ts"
 name = "estrategia.ts"
 command = "node estrategia.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "estrategia.go"
+command = "go run estrategia.go"
+
 [[chapters]]
 index = 2
 
@@ -65,6 +70,11 @@ track = "js-ts"
 name = "impostos.ts"
 command = "node impostos.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "impostos.go"
+command = "go run impostos.go"
+
 [[chapters]]
 index = 3
 
@@ -88,6 +98,11 @@ command = "python3 cobranca.py"
 track = "js-ts"
 name = "cobranca.ts"
 command = "node cobranca.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cobranca.go"
+command = "go run cobranca.go"
 
 [[chapters.files]]
 name = "incidente-builder.log"
@@ -119,6 +134,11 @@ track = "js-ts"
 name = "embrulho.ts"
 command = "node embrulho.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "embrulho.go"
+command = "go run embrulho.go"
+
 [[chapters.files]]
 name = "incidente-email.log"
 role = "incident"
@@ -148,6 +168,11 @@ command = "python3 criacao.py"
 track = "js-ts"
 name = "criacao.ts"
 command = "node criacao.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "criacao.go"
+command = "go run criacao.go"
 
 [[chapters.files]]
 name = "armadilha-familia.java"
@@ -179,6 +204,11 @@ track = "js-ts"
 name = "cadeia.ts"
 command = "node cadeia.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "cadeia.go"
+command = "go run cadeia.go"
+
 [[chapters.files]]
 name = "FluxoPedido.java"
 role = "example"
@@ -194,6 +224,11 @@ command = "python3 fluxo_pedido.py"
 track = "js-ts"
 name = "fluxo-pedido.ts"
 command = "node fluxo-pedido.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fluxo_pedido.go"
+command = "go run fluxo_pedido.go"
 
 [[chapters.files]]
 name = "incidente-cota.log"
@@ -225,6 +260,11 @@ track = "js-ts"
 name = "regras.ts"
 command = "node regras.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "regras.go"
+command = "go run regras.go"
+
 [[chapters.files]]
 name = "TelaInicial.java"
 role = "example"
@@ -240,6 +280,11 @@ command = "python3 tela_inicial.py"
 track = "js-ts"
 name = "tela-inicial.ts"
 command = "node tela-inicial.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tela_inicial.go"
+command = "go run tela_inicial.go"
 
 [[chapters.files]]
 name = "armadilha-fachada.java"

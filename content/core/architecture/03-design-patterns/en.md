@@ -289,6 +289,81 @@ duplicate code: PIX
 36 = "`Map.set` on a key that already exists replaces the value without any error: without this check, the second one would silently win."
 ```
 
+```go name=strategy.go
+package main
+
+import "fmt"
+
+type Method interface {
+	Code() string
+	Fee(cents int64) int64
+}
+
+type Pix struct{}
+
+func (Pix) Code() string    { return "PIX" }
+func (Pix) Fee(int64) int64 { return 0 }
+
+type Boleto struct{}
+
+func (Boleto) Code() string    { return "BOLETO" }
+func (Boleto) Fee(int64) int64 { return 350 }
+
+type Card struct{}
+
+func (Card) Code() string      { return "CARD" }
+func (Card) Fee(v int64) int64 { return v * 299 / 10_000 } // 2.99%
+
+// new method: one new type, nothing else changes
+type InstallmentPix struct{ N int64 }
+
+func (InstallmentPix) Code() string { return "PIX_3X" }
+func (p InstallmentPix) Fee(v int64) int64 {
+	return v * 149 / 10_000 * p.N // 1.49%
+}
+
+// picks the method by its code
+func NewPayments(methods ...Method) (map[string]Method, error) {
+	byCode := map[string]Method{}
+	for _, m := range methods {
+		if _, taken := byCode[m.Code()]; taken {
+			return nil, fmt.Errorf("duplicate code: %s", m.Code())
+		}
+		byCode[m.Code()] = m
+	}
+	return byCode, nil
+}
+
+func main() {
+	methods := []Method{Pix{}, Boleto{}, Card{}, InstallmentPix{3}}
+	byCode, err := NewPayments(methods...)
+	if err != nil {
+		panic(err)
+	}
+	const order = 25_000 // R$ 250.00
+	for _, m := range methods {
+		t := byCode[m.Code()].Fee(order)
+		fmt.Printf("%-7s fee R$ %d.%02d\n", m.Code(), t/100, t%100)
+	}
+	if _, err := NewPayments(Pix{}, Pix{}); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+```output
+PIX     fee R$ 0.00
+BOLETO  fee R$ 3.50
+CARD    fee R$ 7.47
+PIX_3X  fee R$ 11.16
+duplicate code: PIX
+```
+
+```notes
+46 = "Go does not collect implementations by itself: the new type also has to go into this list."
+37 = "Writing a repeated map key overwrites silently; without this check, startup would not fail."
+```
+
 # Pick by the axis that changes
 
 - Strategy makes adding types easy; a switch over sealed types makes adding operations easy.
@@ -477,6 +552,66 @@ Card   tax 500 days 30
 16 = "With Strategy, this operation would be a new method on the interface and on each of the classes."
 ```
 
+```go name=taxes.go
+package main
+
+import "fmt"
+
+type Payment interface{ Accept(Operation) }
+
+// one method per type: an operation must handle them all
+type Operation interface {
+	Pix(Pix)
+	Boleto(Boleto)
+	Card(Card)
+}
+
+type Pix struct{ V int64 }
+type Boleto struct{ V int64 }
+type Card struct{ V int64 }
+
+func (p Pix) Accept(o Operation)    { o.Pix(p) }
+func (b Boleto) Accept(o Operation) { o.Boleto(b) }
+func (c Card) Accept(o Operation)   { o.Card(c) }
+
+// illustrative rates, in cents
+type Tax struct{ Cents int64 }
+
+func (t *Tax) Pix(Pix)         { t.Cents = 0 }
+func (t *Tax) Boleto(b Boleto) { t.Cents = b.V * 2 / 100 }
+func (t *Tax) Card(c Card)     { t.Cents = c.V * 5 / 100 }
+
+// new operation: one new type, no payment changes
+type DaysToClear struct{ Days int }
+
+func (d *DaysToClear) Pix(Pix)       { d.Days = 0 }
+func (d *DaysToClear) Boleto(Boleto) { d.Days = 2 }
+func (d *DaysToClear) Card(Card)     { d.Days = 30 }
+
+func main() {
+	ps := []Payment{Pix{10_000}, Boleto{10_000}, Card{10_000}}
+	for _, p := range ps {
+		var t Tax
+		var d DaysToClear
+		p.Accept(&t)
+		p.Accept(&d)
+		fmt.Printf("%-11s tax %3d days %d\n",
+			fmt.Sprintf("%T", p), t.Cents, d.Days)
+	}
+}
+```
+
+```output
+main.Pix    tax   0 days 0
+main.Boleto tax 200 days 2
+main.Card   tax 500 days 30
+```
+
+```notes
+8 = "Add Debit: its Accept needs a new method here, and every operation stops compiling until it has one. A plain type switch would still compile."
+30 = "With Strategy, this operation would be a new method on the interface and on each of the types."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -654,6 +789,66 @@ createCharge() refused: amount must be positive
 9 = "No `?`: leaving `amount` out does not compile. The value is checked at run time, because the type does not see it."
 16 = "Default in the destructuring: only whoever needs to changes it."
 17 = "Runs on every `createCharge()` call. A literal annotated as `Charge` skips it: the type checks the shape, not the value."
+```
+
+```go name=charge.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+type Charge struct {
+	Order   string
+	Amount  int64
+	Method  string
+	DueDate *time.Time
+}
+
+type Option func(*Charge)
+
+func WithMethod(m string) Option { return func(c *Charge) { c.Method = m } }
+
+func WithDueDate(d time.Time) Option {
+	return func(c *Charge) { c.DueDate = &d }
+}
+
+func NewCharge(order string, amount int64, opts ...Option) (Charge, error) {
+	c := Charge{Order: order, Amount: amount, Method: "PIX"}
+	for _, opt := range opts {
+		opt(&c)
+	}
+	if c.Order == "" || c.Method == "" {
+		return Charge{}, errors.New("order and method are required")
+	}
+	if c.Amount <= 0 {
+		return Charge{}, errors.New("amount must be positive")
+	}
+	return c, nil
+}
+
+func main() {
+	c, err := NewCharge("P-1", 1990)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%+v\n", c)
+	if _, err := NewCharge("P-2", 0); err != nil {
+		fmt.Println("NewCharge refused:", err)
+	}
+}
+```
+
+```output
+{Order:P-1 Amount:1990 Method:PIX DueDate:<nil>}
+NewCharge refused: amount must be positive
+```
+
+```notes
+25 = "Default set before the options: only whoever needs to changes it. These option functions play the builder's role."
+32 = "Runs after the options: NewCharge never returns an invalid charge. A Charge{} literal goes around it."
 ```
 
 ## incidente-builder.log
@@ -966,6 +1161,104 @@ effective charges: [CB-1 (P-8)]
 45 = "Without this `await`, the rejected promise leaves the `try` and the `catch` never runs."
 ```
 
+```go name=wrapping.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Gateway interface {
+	Charge(order string, cents int64) (string, error)
+}
+
+// charges and loses the 1st response on the way
+type FlakyGateway struct {
+	effective []string
+	byKey     map[string]string
+	honorsKey bool
+	calls     int
+}
+
+func (g *FlakyGateway) Charge(order string, c int64) (string, error) {
+	g.calls++
+	if id, seen := g.byKey[order]; seen && g.honorsKey {
+		return id, nil
+	}
+	id := fmt.Sprintf("CB-%d", len(g.effective)+1)
+	g.effective = append(g.effective, id+" ("+order+")")
+	g.byKey[order] = id
+	if g.calls == 1 {
+		return "", errors.New("timeout reading the response")
+	}
+	return id, nil
+}
+
+type WithLog struct{ target Gateway }
+
+func (w WithLog) Charge(order string, c int64) (string, error) {
+	fmt.Println("  log:", order)
+	r, err := w.target.Charge(order, c)
+	if err == nil {
+		fmt.Println("  log: ok", r)
+	}
+	return r, err
+}
+
+type WithRetry struct {
+	target   Gateway
+	attempts int
+}
+
+func (w WithRetry) Charge(order string, c int64) (string, error) {
+	for i := 1; ; i++ {
+		r, err := w.target.Charge(order, c)
+		if err == nil {
+			return r, nil
+		}
+		fmt.Println("  retry:", i, "failed")
+		if i == w.attempts {
+			return "", err
+		}
+	}
+}
+
+func run(order string, key bool) {
+	gw := &FlakyGateway{byKey: map[string]string{}, honorsKey: key}
+	g := WithLog{WithRetry{gw, 3}}
+	if _, err := g.Charge(order, 19_990); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println("effective charges:", gw.effective)
+}
+
+func main() {
+	fmt.Println("== without key")
+	run("P-7", false)
+	fmt.Println("== with key")
+	run("P-8", true)
+}
+```
+
+```output
+== without key
+  log: P-7
+  retry: 1 failed
+  log: ok CB-2
+effective charges: [CB-1 (P-7) CB-2 (P-7)]
+== with key
+  log: P-8
+  retry: 1 failed
+  log: ok CB-1
+effective charges: [CB-1 (P-8)]
+```
+
+```notes
+29 = "The gateway charged; the caller does not know. Repeating charges again."
+34 = "Every layer satisfies the same interface: stack them in any order; the order changes what each sees."
+```
+
 ```panel
 kind = "text"
 title = "Retry only on an idempotent operation"
@@ -1152,6 +1445,50 @@ shallow: [date, cost]
 
 ```notes
 18 = "The same array in both objects: the trap of prototype. `readonly` only blocks reassigning the field, not `push`."
+```
+
+```go name=creational.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Money struct{ Cents int64 }
+
+// constructor function
+func FromReais(reais int64) Money { return Money{reais * 100} }
+
+type Report struct{ Columns []string }
+
+// prototype: copying the struct copies the slice header
+func (r Report) ShallowCopy() Report { return r }
+
+func (r Report) DeepCopy() Report {
+	return Report{slices.Clone(r.Columns)}
+}
+
+func main() {
+	fmt.Printf("%+v\n", FromReais(3))
+	base := Report{[]string{"date"}}
+	safe := base.DeepCopy()
+	safe.Columns[0] = "tax"
+	fmt.Println("deep:   ", base.Columns)
+	risky := base.ShallowCopy()
+	risky.Columns[0] = "cost"
+	fmt.Println("shallow:", base.Columns)
+}
+```
+
+```output
+{Cents:300}
+deep:    [date]
+shallow: [cost]
+```
+
+```notes
+16 = "Both slices point at the same array: changing an element shows in the base. The trap of prototype."
 ```
 
 ## trap-family.java
@@ -1357,6 +1694,79 @@ log after auth
 31 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
 ```
 
+```go name=chain.go
+package main
+
+import "fmt"
+
+type Msg struct {
+	User, Path string
+	Calls      int
+}
+
+type Handler func(Msg) string
+
+type Link func(r Msg, next Handler) string
+
+func auth(r Msg, next Handler) string {
+	if r.User == "" {
+		return "401"
+	}
+	return next(r)
+}
+
+func rateLimit(r Msg, next Handler) string {
+	if r.Calls > 100 {
+		return "429"
+	}
+	return next(r)
+}
+
+func logLink(r Msg, next Handler) string {
+	status := next(r)
+	fmt.Println("  log", r.Path, status)
+	return status
+}
+
+func run(links []Link, r Msg) string {
+	if len(links) == 0 {
+		return "200"
+	}
+	return links[0](r, func(forwarded Msg) string {
+		return run(links[1:], forwarded)
+	})
+}
+
+func main() {
+	anonymous := Msg{"", "/balance", 1}
+	greedy := Msg{"bea", "/balance", 101}
+	fmt.Println("log first")
+	a := []Link{logLink, auth, rateLimit}
+	fmt.Println(run(a, anonymous))
+	fmt.Println(run(a, greedy))
+	fmt.Println("log after auth")
+	b := []Link{auth, logLink, rateLimit}
+	fmt.Println(run(b, anonymous))
+	fmt.Println(run(b, greedy))
+}
+```
+
+```output
+log first
+  log /balance 401
+401
+  log /balance 429
+429
+log after auth
+401
+  log /balance 429
+429
+```
+
+```notes
+47 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
+```
+
 ## OrderFlow.java
 
 ```java
@@ -1534,6 +1944,76 @@ rejected: SHIPPED -> CANCELLED
 3 = "`Record<State, State[]>` requires an entry for every state: a new one with no entry does not compile."
 11 = "The command carries the id and the target, never the live object: the handler reads the current state."
 18 = "Redelivery: it is already in the target, so there is nothing to do."
+```
+
+```go name=order_flow.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type State string
+
+const (
+	Created   State = "CREATED"
+	Paid      State = "PAID"
+	Shipped   State = "SHIPPED"
+	Cancelled State = "CANCELLED"
+)
+
+var nextStates = map[State][]State{
+	Created: {Paid, Cancelled},
+	Paid:    {Shipped, Cancelled},
+}
+
+// a command is plain data: it fits a queue
+type Command struct {
+	Order  string
+	Target State
+}
+
+var orders = map[string]State{}
+
+func execute(c Command) string {
+	current := orders[c.Order]
+	if current == c.Target {
+		return "duplicate, ignored"
+	}
+	if !slices.Contains(nextStates[current], c.Target) {
+		return fmt.Sprintf("rejected: %s -> %s", current, c.Target)
+	}
+	orders[c.Order] = c.Target
+	return fmt.Sprintf("ok: %s -> %s", current, c.Target)
+}
+
+func main() {
+	orders["P1"] = Created
+	queue := []Command{
+		{"P1", Shipped},
+		{"P1", Paid},
+		{"P1", Paid},
+		{"P1", Shipped},
+		{"P1", Cancelled},
+	}
+	for _, c := range queue {
+		fmt.Println(execute(c))
+	}
+}
+```
+
+```output
+rejected: CREATED -> SHIPPED
+ok: CREATED -> PAID
+duplicate, ignored
+ok: PAID -> SHIPPED
+rejected: SHIPPED -> CANCELLED
+```
+
+```notes
+23 = "The command carries the id and the target, never the live object: the handler reads the current state."
+32 = "Redelivery: it is already in the target, so there is nothing to do."
 ```
 
 ## incidente-cota.log
@@ -1729,6 +2209,81 @@ empty all(): true
 31 = "Vacuous truth: with no rule at all, the cart gets free shipping."
 ```
 
+```go name=rules.go
+package main
+
+import "fmt"
+
+type Cart struct {
+	Cents         int
+	FirstPurchase bool
+	State         string
+}
+
+type Rule func(Cart) bool
+
+// leaves
+func atLeast(v int) Rule {
+	return func(c Cart) bool { return c.Cents >= v }
+}
+
+func inState(state string) Rule {
+	return func(c Cart) bool { return c.State == state }
+}
+
+func newcomer(c Cart) bool { return c.FirstPurchase }
+
+// composites: each is also a Rule
+func all(parts ...Rule) Rule {
+	return func(c Cart) bool {
+		for _, r := range parts {
+			if !r(c) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func anyOf(parts ...Rule) Rule {
+	return func(c Cart) bool {
+		for _, r := range parts {
+			if r(c) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func main() {
+	freeShipping := anyOf(
+		atLeast(20_000),
+		all(newcomer, inState("SP")))
+	carts := []Cart{
+		{25_000, false, "BA"},
+		{5_000, true, "SP"},
+		{5_000, true, "BA"},
+	}
+	for _, c := range carts {
+		fmt.Println(c.State, c.Cents, freeShipping(c))
+	}
+	fmt.Println("empty all():", all()(carts[2]))
+}
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+empty all(): true
+```
+
+```notes
+25 = "A group returns the same type as a leaf: you can put a group inside a group."
+59 = "Vacuous truth: with no rule at all, the cart gets free shipping."
+```
+
 ## HomeScreen.java
 
 ```java
@@ -1870,6 +2425,68 @@ console.log(await facade.home());
 
 ```notes
 21 = "Only the showcase is optional; profile and orders still propagate the failure."
+```
+
+```go name=home_screen.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Response struct {
+	Greeting    string
+	OpenOrders  int
+	Suggestions []string
+}
+
+type Facade struct {
+	Profile  func() (string, error)
+	Orders   func() ([]string, error)
+	Showcase func() ([]string, error)
+}
+
+func (f Facade) Home() (Response, error) {
+	suggestions, err := f.Showcase()
+	if err != nil {
+		suggestions = nil // optional
+	}
+	name, err := f.Profile()
+	if err != nil {
+		return Response{}, err
+	}
+	orders, err := f.Orders()
+	if err != nil {
+		return Response{}, err
+	}
+	return Response{"Hi, " + name, len(orders), suggestions}, nil
+}
+
+func main() {
+	facade := Facade{
+		Profile: func() (string, error) { return "Lia", nil },
+		Orders: func() ([]string, error) {
+			return []string{"P7", "P9"}, nil
+		},
+		Showcase: func() ([]string, error) {
+			return nil, errors.New("down")
+		},
+	}
+	r, err := facade.Home()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%+v\n", r)
+}
+```
+
+```output
+{Greeting:Hi, Lia OpenOrders:2 Suggestions:[]}
+```
+
+```notes
+23 = "Only the showcase is optional; profile and orders still return the error."
 ```
 
 ```panel
