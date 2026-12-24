@@ -36,6 +36,11 @@ track = "go"
 name = "propriedade.go"
 command = "go run propriedade.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "propriedade.ts"
+command = "node propriedade.ts"
+
 [[chapters.files]]
 name = "incidente-jqwik.log"
 role = "incident"
@@ -86,6 +91,11 @@ track = "go"
 name = "mutacao.go"
 command = "go run mutacao.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mutacao.ts"
+command = "node mutacao.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -130,6 +140,11 @@ command = "python3 sequencias.py"
 track = "go"
 name = "sequencias.go"
 command = "go run sequencias.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "sequencias.ts"
+command = "node sequencias.ts"
 
 [[chapters.files]]
 name = "incidente-semente.log"

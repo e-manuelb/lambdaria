@@ -119,14 +119,12 @@ encolhido: 2 em 4 = [1, 1, 1, -1]
 ```python name=propriedade.py
 import random
 
-
 # com bug: arredonda e joga a sobra na última
 def dividir(total: int, n: int) -> list[int]:
     parte = round(total / n)
     partes = [parte] * n
     partes[-1] = total - parte * (n - 1)
     return partes
-
 
 # vale para QUALQUER entrada válida
 def vale(total: int, n: int) -> bool:
@@ -251,6 +249,87 @@ encolhido: 2 em 4 = [1 1 1 -1]
 26 = "Três propriedades, nenhum valor esperado fixo: soma igual ao total, nenhuma negativa, diferença de no máximo 1."
 48 = "Semente fixa: a mesma falha se repete. Já o fuzzing do Go (`go test -fuzz`) grava a entrada que falhou em testdata/ e o `go test` a roda de novo."
 33 = "Tenta entradas menores e fica com a primeira que ainda falha."
+```
+
+```typescript name=propriedade.ts
+// com bug: arredonda e joga a sobra na última
+function dividir(total: number, n: number): number[] {
+  const parte = Math.round(total / n);
+  const partes = Array<number>(n).fill(parte);
+  partes[n - 1] = total - parte * (n - 1);
+  return partes;
+}
+
+// vale para QUALQUER entrada válida
+function vale(total: number, n: number): boolean {
+  const p = dividir(total, n);
+  const soma = p.reduce((a, b) => a + b, 0);
+  const menor = Math.min(...p);
+  return soma === total && menor >= 0 && Math.max(...p) - menor <= 1;
+}
+
+// Math.random não aceita semente: este gerador aceita
+function semeado(semente: number): (limite: number) => number {
+  let estado = semente;
+  return (limite) => {
+    estado = (estado * 48271) % 2147483647;
+    return estado % limite;
+  };
+}
+
+// encolher enquanto o menor ainda falha
+function encolher(total: number, n: number): [number, number] {
+  for (let mudou = true; mudou; ) {
+    mudou = false;
+    for (let m = 0; m < total; m++)
+      if (!vale(m, n)) {
+        total = m;
+        mudou = true;
+        break;
+      }
+    if (n > 1 && !vale(total, n - 1)) {
+      n--;
+      mudou = true;
+    }
+  }
+  return [total, n];
+}
+
+function mostrar(partes: number[]): string {
+  return `[${partes.join(", ")}]`;
+}
+
+function principal(): void {
+  console.log(`exemplo 1000 em 4: ${mostrar(dividir(1000, 4))}`);
+  const sortear = semeado(7);
+  for (let i = 1; i <= 1000; i++) {
+    const total = sortear(1_000_000);
+    const n = 1 + sortear(12);
+    if (vale(total, n)) continue;
+    console.log(`tentativa ${i}: falhou com ${total} em ${n}`);
+    const [t, k] = encolher(total, n);
+    const partes = mostrar(dividir(t, k));
+    console.log(`encolhido: ${t} em ${k} = ${partes}`);
+    return;
+  }
+  console.log("1000 entradas, tudo vale");
+}
+
+principal();
+```
+
+```output
+exemplo 1000 em 4: [250, 250, 250, 250]
+tentativa 3: falhou com 781405 em 11
+encolhido: 2 em 4 = [1, 1, 1, -1]
+```
+
+```notes
+3 = "Arredonda cada parte e joga a sobra na última. Com 2 em 4, a parte é 1 e a última é 2 − 3 = −1."
+10 = "Três propriedades, nenhum valor esperado fixo: soma igual ao total, nenhuma negativa, diferença de no máximo 1."
+28 = "Tenta entradas menores e fica com a primeira que ainda falha."
+50 = "O `Math.random` não tem semente. A semente fixa repete a falha."
+51 = "O fast-check faz este laço: `await fc.assert(fc.property(...))` sorteia 100 entradas por padrão e informa semente e contraexemplo encolhido."
 ```
 
 ## incidente-desconto.log
@@ -599,6 +678,81 @@ suíte forte
 57 = "Pré-condição de qualquer mutação: os testes passam no código original. Se algum falhar, não há o que comparar."
 ```
 
+```typescript name=mutacao.ts
+type Tarifa = (v: number) => number;
+type Testes = Record<string, (f: Tarifa) => boolean>;
+
+// k = 0 é o original; 1 a 4 mudam um ponto só
+function tarifa(k: number): Tarifa {
+  return (v) => {
+    if (k === 1 ? v < 0 : v <= 0) throw new RangeError("inválido");
+    if (k === 2 ? v < 10_000 : v <= 10_000) return 0;
+    const x = Math.trunc((v * (k === 3 ? 3 : 2)) / 100);
+    return k === 4 ? x : Math.min(500, x);
+  };
+}
+
+function rejeitaZero(f: Tarifa): boolean {
+  try {
+    f(0);
+    return false;
+  } catch (e) {
+    return e instanceof RangeError;
+  }
+}
+
+function rodar(titulo: string, testes: Testes): void {
+  const todos = Object.entries(testes);
+  for (const [nome, ok] of todos)
+    if (!ok(tarifa(0))) throw new Error(nome);
+  console.log(titulo);
+  const mutantes = ["v < 0", "v < 10_000", "v * 3", "sem Math.min"];
+  let mortos = 0;
+  mutantes.forEach((mutante, i) => {
+    const quem = todos.find(([, ok]) => !ok(tarifa(i + 1)));
+    if (quem) mortos++;
+    const fim = quem ? `MORTO por ${quem[0]}` : "SOBREVIVEU";
+    console.log(`  ${mutante}: ${fim}`);
+  });
+  console.log(`  mortos: ${mortos}/4`);
+}
+
+const fraca: Testes = {
+  "R$ 50": (f) => f(5_000) === 0,
+  "R$ 200": (f) => f(20_000) === 400,
+};
+const forte: Testes = {
+  ...fraca,
+  "R$ 100,00": (f) => f(10_000) === 0,
+  teto: (f) => f(100_000) === 500,
+  zero: rejeitaZero,
+};
+rodar("suíte fraca", fraca);
+rodar("suíte forte", forte);
+```
+
+```output
+suíte fraca
+  v < 0: SOBREVIVEU
+  v < 10_000: SOBREVIVEU
+  v * 3: MORTO por R$ 200
+  sem Math.min: SOBREVIVEU
+  mortos: 1/4
+suíte forte
+  v < 0: MORTO por zero
+  v < 10_000: MORTO por R$ 100,00
+  v * 3: MORTO por R$ 200
+  sem Math.min: MORTO por teto
+  mortos: 4/4
+```
+
+```notes
+7 = "Mutante de borda: `v < 0` deixa o zero passar. Só um teste com o zero exato o mata."
+9 = "`v` é o preço (`price`) em centavos: a tarifa é 2% dele."
+26 = "Pré-condição de qualquer rodada de mutação: os testes passam no código original. O StrykerJS também começa rodando os testes no código sem mutação."
+28 = "Estes quatro foram escritos à mão. O StrykerJS os cria sozinho: `mutate` escolhe os arquivos, e `thresholds.break` reprova a execução abaixo da pontuação."
+```
+
 ```panel
 kind = "text"
 title = "O código sob teste"
@@ -896,6 +1050,82 @@ encolhida: A1 E1
 ```notes
 26 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
 43 = "Candidatas: a sequência sem um comando, ou com um valor cortado ao meio."
+```
+
+```typescript name=sequencias.ts
+type Cmd = { op: "A" | "C" | "E"; v: number };
+
+function falha(seq: Cmd[]): boolean {
+  let aut = 0;
+  let cap = 0;
+  let est = 0;
+  for (const { op, v } of seq) {
+    if (op === "A") aut += v;
+    else if (op === "C") {
+      if (cap + v <= aut) cap += v;
+    } else {
+      // bug: devia comparar com cap
+      if (est + v <= aut) est += v;
+    }
+    if (est > cap) return true; // invariante
+  }
+  return false;
+}
+
+function* menores(seq: Cmd[]): Generator<Cmd[]> {
+  for (const [i, { op, v }] of seq.entries()) {
+    yield seq.toSpliced(i, 1);
+    if (v > 1) yield seq.with(i, { op, v: Math.floor(v / 2) });
+  }
+}
+
+function encolher(seq: Cmd[]): Cmd[] {
+  for (;;) {
+    const menor = menores(seq).find(falha);
+    if (!menor) return seq;
+    seq = menor;
+  }
+}
+
+function mostrar(seq: Cmd[]): string {
+  return seq.map(({ op, v }) => `${op}${v}`).join(" ");
+}
+
+// Math.random não aceita semente: este gerador aceita
+function semeado(semente: number): (limite: number) => number {
+  let estado = semente;
+  return (limite) => {
+    estado = (estado * 48271) % 2147483647;
+    return estado % limite;
+  };
+}
+
+function principal(): void {
+  const sortear = semeado(11);
+  const ops = ["A", "C", "E"] as const;
+  for (let n = 1; n <= 1000; n++) {
+    const seq: Cmd[] = Array.from({ length: 2 + sortear(7) }, () => ({
+      op: ops[sortear(3)]!,
+      v: 1 + sortear(200),
+    }));
+    if (!falha(seq)) continue;
+    console.log(`falhou na ${n}: ${mostrar(seq)}`);
+    console.log(`encolhida: ${mostrar(encolher(seq))}`);
+    return;
+  }
+}
+
+principal();
+```
+
+```output
+falhou na 1: A65 E182 E137 A108 E82
+encolhida: A1 E1
+```
+
+```notes
+13 = "O bug: o estorno confere com o valor autorizado, não com o capturado. Estornar sem capturar passa."
+29 = "Candidatas: a sequência sem um comando, ou com um valor pela metade. Fica a primeira que ainda falha."
 ```
 
 ```panel

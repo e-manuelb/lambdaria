@@ -216,6 +216,53 @@ func main() {
 25 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
 ```
 
+```typescript name=esteira.ts
+import { createHash } from "node:crypto";
+
+const ETAPAS = ["build", "testes", "imagem",
+  "staging", "smoke", "producao"];
+
+function digest(commit: string): string {
+  const hex = createHash("sha256").update(commit).digest("hex");
+  return `sha256:${hex.slice(0, 12)}`;
+}
+
+function rodar(commit: string, falha: Set<string>): void {
+  console.log(`== commit ${commit}`);
+  // build once: a imagem nasce uma vez só
+  const imagem = `pedidos@${digest(commit)}`;
+  for (const etapa of ETAPAS) {
+    if (falha.has(etapa)) {
+      console.log(`  X ${etapa}: esteira para aqui`);
+      return;
+    }
+    const deploy = etapa === "staging" || etapa === "producao";
+    console.log(`  ok ${etapa}` + (deploy ? ` <- ${imagem}` : ""));
+  }
+}
+
+rodar("a1b2c3d", new Set());
+rodar("e4f5a6b", new Set(["testes"]));
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok testes
+  ok imagem
+  ok staging <- pedidos@sha256:c660617cef9b
+  ok smoke
+  ok producao <- pedidos@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X testes: esteira para aqui
+```
+
+```notes
+14 = "A imagem nasce uma vez, antes de qualquer ambiente. O digest vem do commit."
+21 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai ao ar."
+```
+
 ## incidente-commit.log
 
 {{quiz:c1-incident-1}}
@@ -486,6 +533,78 @@ PROMOVIDO
 57 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
 ```
 
+```typescript name=analise_canary.ts
+type Janela = {
+  peso: number;
+  reqE: number; errE: number; // estável
+  reqC: number; errC: number; // canary
+};
+
+const AMOSTRA_MINIMA = 500;
+const MARGEM = 0.01;
+const FALHAS_TOLERADAS = 1;
+
+function avaliar(j: Janela): "PASSOU" | "FALHOU" | "INCONCLUSIVO" {
+  if (j.reqC < AMOSTRA_MINIMA) return "INCONCLUSIVO";
+  const ok = j.errC / j.reqC <= j.errE / j.reqE + MARGEM;
+  return ok ? "PASSOU" : "FALHOU";
+}
+
+const porcento = (erros: number, total: number): string =>
+  `${((100 * erros) / total).toFixed(2)}%`;
+
+function executar(nome: string, janelas: Janela[]): void {
+  console.log(`== ${nome}`);
+  let falhas = 0;
+  for (const j of janelas) {
+    const v = avaliar(j);
+    console.log(`peso ${String(j.peso).padStart(2)}% | ` +
+      `estável ${porcento(j.errE, j.reqE)} | ` +
+      `canary ${porcento(j.errC, j.reqC)} (${j.reqC} req) -> ${v}`);
+    if (v === "FALHOU" && ++falhas > FALHAS_TOLERADAS) {
+      console.log("ROLLBACK: peso 0%");
+      return;
+    }
+    if (v === "PASSOU") falhas = 0;
+  }
+  console.log("PROMOVIDO");
+}
+
+const em = (peso: number, reqE: number, errE: number,
+  reqC: number, errC: number): Janela =>
+  ({ peso, reqE, errE, reqC, errC });
+
+executar("bug que só aparece com carga", [
+  em(5, 19_000, 95, 1_000, 7),
+  em(25, 15_000, 75, 5_000, 160),
+  em(25, 15_000, 78, 5_000, 410),
+  em(50, 10_000, 50, 10_000, 1_200),
+]);
+executar("madrugada com pouco tráfego", [
+  em(5, 2_280, 11, 120, 3),
+  em(5, 11_400, 57, 600, 3),
+]);
+```
+
+```output
+== bug que só aparece com carga
+peso  5% | estável 0.50% | canary 0.70% (1000 req) -> PASSOU
+peso 25% | estável 0.50% | canary 3.20% (5000 req) -> FALHOU
+peso 25% | estável 0.52% | canary 8.20% (5000 req) -> FALHOU
+ROLLBACK: peso 0%
+== madrugada com pouco tráfego
+peso  5% | estável 0.48% | canary 2.50% (120 req) -> INCONCLUSIVO
+peso  5% | estável 0.50% | canary 0.50% (600 req) -> PASSOU
+PROMOVIDO
+```
+
+```notes
+12 = "Com 120 requisições, 1 erro é quase 1 ponto. Amostra pequena engana."
+13 = "Comparação no mesmo intervalo: um banco lento para todos não é culpa do canary."
+29 = "A versão estável nunca saiu do ar. Rollback é só roteamento."
+43 = "O pool pequeno só estoura com carga: 5% passa, 25% falha. Por isso o peso sobe em degraus."
+```
+
 ```panel
 kind = "list"
 title = "No cluster"
@@ -734,6 +853,67 @@ expand/contract
 58 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
 ```
 
+```typescript name=expand_contract.ts
+const USA = {
+  v1: ["cpf"],
+  v2: ["cpf", "documento"],
+  v3: ["documento"],
+};
+type Versao = keyof typeof USA;
+
+type Passo = {
+  nome: string;
+  esquema: Set<string>;
+  rodando: Versao[];
+  volta: Versao;
+};
+
+function serve(p: Passo, v: Versao): boolean {
+  return USA[v].every((coluna) => p.esquema.has(coluna));
+}
+
+function rodar(titulo: string, passos: Passo[]): void {
+  console.log(titulo);
+  for (const p of passos) {
+    const quebram = p.rodando.filter((v) => !serve(p, v));
+    const fim = serve(p, p.volta) ? "ok" : "QUEBRA";
+    console.log(`  ${p.nome}: quebram [${quebram.join(", ")}]` +
+      ` | volta p/ ${p.volta}: ${fim}`);
+  }
+}
+
+const passo = (nome: string, esquema: Set<string>,
+  rodando: Versao[], volta: Versao): Passo =>
+  ({ nome, esquema, rodando, volta });
+
+const duas = new Set(["cpf", "documento"]);
+const nova = new Set(["documento"]);
+rodar("tudo de uma vez", [
+  passo("RENAME cpf p/ documento", nova, ["v1", "v3"], "v1"),
+]);
+rodar("expand/contract", [
+  passo("ADD documento", duas, ["v1"], "v1"),
+  passo("deploy v2", duas, ["v1", "v2"], "v1"),
+  passo("deploy v3", duas, ["v2", "v3"], "v2"),
+  passo("DROP cpf", nova, ["v3"], "v2"),
+]);
+```
+
+```output
+tudo de uma vez
+  RENAME cpf p/ documento: quebram [v1] | volta p/ v1: QUEBRA
+expand/contract
+  ADD documento: quebram [] | volta p/ v1: ok
+  deploy v2: quebram [] | volta p/ v1: ok
+  deploy v3: quebram [] | volta p/ v2: ok
+  DROP cpf: quebram [] | volta p/ v2: QUEBRA
+```
+
+```notes
+16 = "O esquema atende a versão se tem todas as colunas que ela usa."
+42 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
+```
+
 # Implantar não é liberar
 
 - Feature flag separa implantar (o código está em produção) de liberar (o cliente vê). Desligar a flag é mais rápido que qualquer rollback.
@@ -840,7 +1020,6 @@ from zlib import crc32
 
 # flag -> % liberado (vem de um serviço de flags)
 pct: dict[str, int] = {}
-
 
 # balde 0 a 99: depende da flag e do cliente
 def balde(flag: str, cliente: str) -> int:
@@ -954,6 +1133,58 @@ flag que não existe: false
 14 = "O nome da flag espalha o risco entre os clientes. Sem ele, os mesmos 10% recebem todas as novidades primeiro."
 20 = "Flag desconhecida é desligada: padrão seguro."
 51 = "Nenhum build, nenhum deploy: só zerar o percentual."
+```
+
+```typescript name=feature_flags.ts
+import { crc32 } from "node:zlib";
+
+// flag -> % liberado (vem de um serviço de flags)
+const pct = new Map<string, number>();
+
+// balde 0 a 99: depende da flag e do cliente
+function balde(flag: string, cli: string): number {
+  return crc32(`${flag}:${cli}`) % 100;
+}
+
+function ligada(flag: string, cli: string): boolean {
+  return balde(flag, cli) < (pct.get(flag) ?? 0);
+}
+
+const clientes = Array.from({ length: 10_000 },
+  (_, i) => `cliente-${i + 1}`);
+
+function alcancados(flag: string): string[] {
+  return clientes.filter((cli) => ligada(flag, cli));
+}
+
+const f = "pix-parcelado";
+pct.set(f, 10);
+const antes = alcancados(f);
+console.log(`10%: ${antes.length} de 10000`);
+pct.set(f, 50);
+const perderam = antes.filter((cli) => !ligada(f, cli)).length;
+console.log(`50%: ${alcancados(f).length} de 10000, ` +
+  `perderam: ${perderam}`);
+const c = "cliente-42";
+console.log(`${c} no balde ${balde(f, c)}: ${ligada(f, c)}`);
+pct.set(f, 0);
+console.log(`kill switch: ${alcancados(f).length}`);
+const fantasma = ligada("flag-esquecida", c);
+console.log(`flag que não existe: ${fantasma}`);
+```
+
+```output
+10%: 981 de 10000
+50%: 5008 de 10000, perderam: 0
+cliente-42 no balde 50: false
+kill switch: 0
+flag que não existe: false
+```
+
+```notes
+8 = "O nome da flag espalha o risco entre os clientes. Sem ele, os mesmos 10% recebem toda novidade primeiro."
+12 = "Flag desconhecida fica desligada: um padrão seguro."
+32 = "Sem build nem deploy: basta zerar o percentual."
 ```
 
 ## armadilha.java
@@ -1111,6 +1342,41 @@ diferenças: 1
 
 ```notes
 24 = "O resultado novo é calculado e nunca devolvido."
+```
+
+```typescript name=lancamento_escuro.ts
+function freteAntigo(gramas: number): number {
+  return gramas <= 1000 ? 1500 : 2500;
+}
+
+function freteNovo(gramas: number): number {
+  return gramas < 1000 ? 1500 : 2500;
+}
+
+let diferencas = 0;
+const exibidos: number[] = [];
+for (const gramas of [300, 1000, 1800]) {
+  const frete = freteAntigo(gramas);
+  const escuro = freteNovo(gramas); // ninguém vê
+  if (escuro !== frete) {
+    diferencas++;
+    console.log(`difere em ${gramas} g: ` +
+      `antigo ${frete}, novo ${escuro}`);
+  }
+  exibidos.push(frete);
+}
+console.log(`cliente viu: [${exibidos.join(", ")}]`);
+console.log(`diferenças: ${diferencas}`);
+```
+
+```output
+difere em 1000 g: antigo 1500, novo 2500
+cliente viu: [1500, 1500, 2500]
+diferenças: 1
+```
+
+```notes
+13 = "O resultado novo é calculado e nunca é devolvido."
 ```
 
 ## armadilha-escuro.java
