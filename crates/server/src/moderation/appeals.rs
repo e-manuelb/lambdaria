@@ -26,6 +26,7 @@ use super::routes::{Actor, ModError, lift_locked, report_of};
 use super::sanctions::ACTIVE_SQL;
 use crate::auth::AuthError;
 use crate::config::Owners;
+use crate::db;
 use crate::retention::DISMISSED_REPORT;
 
 /// How many appeals one page of the owner's list has.
@@ -294,7 +295,8 @@ fn own_reports_sql() -> String {
     )
 }
 
-/// The reports `account` made, newest first.
+/// The reports `account` made, newest first. It has the time limit of
+/// [`db::limited`].
 pub(crate) async fn own_reports(
     pool: &PgPool,
     account: i64,
@@ -303,12 +305,12 @@ pub(crate) async fn own_reports(
         "SELECT id, at, room, details, outcome FROM ({}) AS own",
         own_reports_sql()
     );
-    let rows: Vec<(i64, i64, String, Option<String>, String)> = sqlx::query_as(AssertSqlSafe(sql))
+    let query = sqlx::query_as(AssertSqlSafe(sql))
         .bind(account)
         .bind(DISMISSED_REPORT.as_secs_f64())
-        .bind(MAX_OWN_REPORTS as i64)
-        .fetch_all(pool)
-        .await?;
+        .bind(MAX_OWN_REPORTS as i64);
+    let rows: Vec<(i64, i64, String, Option<String>, String)> =
+        db::limited(pool, async |tx| query.fetch_all(&mut **tx).await).await?;
     Ok(rows
         .into_iter()
         .filter_map(|(id, at, room, details, outcome)| {
@@ -347,12 +349,14 @@ pub(crate) async fn reports_news(
 /// unknown, someone else's, still open or already seen is skipped.
 ///
 /// It takes ids, and not a bare "clear all": that would also clear an answer
-/// that arrived after the list was read, and that nobody saw.
+/// that arrived after the list was read, and that nobody saw. It has the time
+/// limit of [`db::limited`].
 pub(crate) async fn seen(pool: &PgPool, account: i64, ids: &[i64]) -> Result<(), sqlx::Error> {
     // `SKIP LOCKED`: this locks the rows as it finds them, while the deletion
     // of an account and the purge lock theirs by id. Waiting for one of those
     // with some rows locked here could make a circle. A row that is busy just
-    // stays news until the list is opened again.
+    // stays news until the list is opened again. It does not skip a lock on
+    // the whole table: the time limit is for that.
     let sql = format!(
         "UPDATE reports SET outcome_seen_at = clock_timestamp()
          WHERE id IN (SELECT id FROM reports
@@ -360,10 +364,13 @@ pub(crate) async fn seen(pool: &PgPool, account: i64, ids: &[i64]) -> Result<(),
                         AND outcome_seen_at IS NULL AND {OUTCOME_SQL} <> 'open'
                       FOR NO KEY UPDATE SKIP LOCKED)"
     );
-    sqlx::query(AssertSqlSafe(sql))
-        .bind(account)
-        .bind(ids)
-        .execute(pool)
-        .await?;
-    Ok(())
+    db::limited(pool, async |tx| {
+        sqlx::query(AssertSqlSafe(sql))
+            .bind(account)
+            .bind(ids)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    })
+    .await
 }

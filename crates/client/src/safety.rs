@@ -5,7 +5,14 @@
 //! nothing changes on screen until the server's `ServerMsg::Hidden` lists
 //! the player, and only then does the toast say it is done. A report
 //! waits for `Reported` or `ChatRefused`; with neither after
-//! [`REPORT_TIMEOUT_MS`], the player is told it did not go out.
+//! [`REPORT_TIMEOUT_MS`], the player is told it did not go out, and told
+//! again if a late `Reported` says that it did.
+//!
+//! No answer says which report it is for, and some reports get none (the
+//! database failed). So a `Ping` goes out right behind each report: the
+//! server takes a connection's messages in order, so once that ping's
+//! `Pong` is here, the answer to its report either came before it or
+//! never will.
 //!
 //! `Hidden` lists everyone this connection does not hear, without saying
 //! why (muted, blocked, or blocking you). The card wants to say which, so
@@ -16,13 +23,29 @@
 use std::collections::{HashMap, HashSet};
 
 use lambdaria_shared::protocol::{ChatRefusal, ClientMsg, PlayerId};
+use lambdaria_shared::report::REPORT_ANSWER_SECS;
 
 use crate::ui::report::ReportForm;
 use crate::ui::toast::Toast;
 
 /// How long a report waits for the server's answer before the player is
-/// told it could not be sent (board row 199).
-pub const REPORT_TIMEOUT_MS: f64 = 10_000.0;
+/// told it could not be sent (board row 199): the longest the server takes,
+/// and the way there and back.
+pub const REPORT_TIMEOUT_MS: f64 = (REPORT_ANSWER_SECS + NETWORK_MARGIN_SECS) as f64 * 1_000.0;
+
+/// The time left for the network, in seconds.
+const NETWORK_MARGIN_SECS: u64 = 4;
+
+// Book ch. 3 (constants): checked while compiling. A client that gives up
+// before the server can would say "not sent" of a report that is stored.
+const _: () = assert!(
+    REPORT_TIMEOUT_MS > REPORT_ANSWER_SECS as f64 * 1_000.0,
+    "the client must wait longer than the server takes"
+);
+
+/// The pings behind the reports are numbered from here on, far from the
+/// keep-alive ones (`net.rs`), which count up from 1.
+pub const FIRST_REPORT_PING: u32 = 1 << 31;
 
 /// Whether you hear a player, and if not, why, as far as this tab knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +135,30 @@ struct Asked {
     quiet: bool,
 }
 
-/// What this client knows about who it hears, and the report on its way.
+/// A report that went out. It is kept while the player waits for it or its
+/// answer may still come.
+#[derive(Debug)]
+struct SentReport {
+    /// The reported player.
+    target: PlayerId,
+    /// Until when (ms) the player waits; `None` once told "could not send".
+    until: Option<f64>,
+    /// The ping sent behind it, while its answer may still come; `None`
+    /// after that ping's `Pong`, or when the connection ended.
+    ping: Option<u32>,
+}
+
+/// What a `ChatRefused` was about ([`Safety::on_refused`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// Not a report: the last chat line.
+    Chat,
+    /// A report, with the notice to show; none if the player was already
+    /// told that it could not be sent.
+    Report(Option<Toast>),
+}
+
+/// What this client knows about who it hears, and the reports on their way.
 #[derive(Debug, Default)]
 pub struct Safety {
     // Book ch. 8 (hash sets and maps): one lookup each to ask whether a
@@ -122,8 +168,10 @@ pub struct Safety {
     /// The asks still waiting, oldest first: for each player at most one
     /// about the mute and one about the block.
     asked: Vec<Asked>,
-    /// While a report waits for its answer: until when (ms).
-    report_until: Option<f64>,
+    /// The reports sent, oldest first, which is the order of the answers.
+    reports: Vec<SentReport>,
+    /// How many reports were sent in this visit, to number their pings.
+    report_count: u32,
 }
 
 impl Safety {
@@ -234,15 +282,22 @@ impl Safety {
         toasts
     }
 
-    /// Sends `form` as a report at `now_ms`: the message to send, and a
-    /// quiet mute is remembered when "Also mute" is ticked (the server
-    /// mutes them with the report). A form with no category sends nothing,
-    /// so nothing is waited for either.
-    pub fn report(&mut self, form: &ReportForm, now_ms: f64) -> Option<ClientMsg> {
+    /// Sends `form` as a report at `now_ms`: the report and the ping behind
+    /// it, to send in this order. A quiet mute is remembered when "Also
+    /// mute" is ticked (the server mutes them with the report). A form with
+    /// no category sends nothing, so nothing is waited for either.
+    // Book ch. 3 (arrays): always exactly two messages, so the type says so.
+    pub fn report(&mut self, form: &ReportForm, now_ms: f64) -> Option<[ClientMsg; 2]> {
         let msg = form.message()?;
-        self.report_until = Some(now_ms + REPORT_TIMEOUT_MS);
+        let target = &form.target;
+        let nonce = FIRST_REPORT_PING + self.report_count;
+        self.report_count += 1;
+        self.reports.push(SentReport {
+            target: target.id,
+            until: Some(now_ms + REPORT_TIMEOUT_MS),
+            ping: Some(nonce),
+        });
         if form.also_mute {
-            let target = &form.target;
             self.wait_for(Asked {
                 id: target.id,
                 ask: Ask::Mute,
@@ -251,45 +306,82 @@ impl Safety {
                 quiet: true,
             });
         }
-        Some(msg)
+        Some([msg, ClientMsg::Ping { nonce }])
     }
 
-    /// The server stored the report: "Report sent".
+    /// The server stored a report: "Report sent", also when the player was
+    /// told before that it could not be sent.
     pub fn on_reported(&mut self) -> Option<Toast> {
-        // Book ch. 6 (`Option`): `take` empties the slot, so the answer
-        // is used once; `map` turns a waiting report into the toast.
-        self.report_until.take().map(|_| Toast::Reported)
+        // Book ch. 6 (`Option`): `map` turns the answered report, if there
+        // is one, into the toast.
+        self.take_answered().map(|_| Toast::Reported)
     }
 
-    /// The server refused something with `ChatRefused`. While a report
-    /// waits, a `reason` a report can get is its answer (ADR 027) and the
-    /// player is told it was not sent: `Some(toast)`. Otherwise it is the
-    /// chat's, and the report goes on waiting.
-    pub fn on_refused(&mut self, reason: ChatRefusal) -> Option<Toast> {
+    /// Takes out the report that an answer is for: the oldest one whose
+    /// answer may still come.
+    fn take_answered(&mut self) -> Option<SentReport> {
+        let at = self.reports.iter().position(|r| r.ping.is_some())?;
+        Some(self.reports.remove(at))
+    }
+
+    /// The server refused something with `ChatRefused`. While the answer to
+    /// a report may still come, a `reason` a report can get is that answer
+    /// (ADR 027). Otherwise it is the chat's, and the reports go on waiting.
+    pub fn on_refused(&mut self, reason: ChatRefusal) -> Refused {
         // Book ch. 6 (match): no `_` arm, so a new reason must choose.
         match reason {
             ChatRefusal::Guest | ChatRefusal::Invalid | ChatRefusal::SlowDown { .. } => {
-                self.report_until.take()?;
+                let Some(report) = self.take_answered() else {
+                    return Refused::Chat;
+                };
                 // Nor did the server mute anyone with it.
-                self.asked.retain(|a| !a.quiet);
-                Some(Toast::ReportFailed)
+                self.asked.retain(|a| !a.quiet || a.id != report.target);
+                Refused::Report(report.until.map(|_| Toast::ReportFailed))
             }
             ChatRefusal::NewAccount { .. }
             | ChatRefusal::NeedsLesson
             | ChatRefusal::Muted { .. }
-            | ChatRefusal::NotSent => None,
+            | ChatRefusal::NotSent => Refused::Chat,
         }
     }
 
-    /// At `now_ms`: a report still unanswered after [`REPORT_TIMEOUT_MS`]
-    /// gives up, with the "could not send" toast.
-    pub fn check_report(&mut self, now_ms: f64) -> Option<Toast> {
-        let until = self.report_until?;
-        if now_ms < until {
-            return None;
+    /// The server's `Pong` with `nonce`: if it is the one behind a report,
+    /// no answer to that report comes any more.
+    pub fn on_pong(&mut self, nonce: u32) {
+        self.no_answer_for(|r| r.ping == Some(nonce));
+    }
+
+    /// The connection ended, or a report could not go out on it: no report
+    /// so far gets an answer. The player still waits until the time is up.
+    pub fn on_connection_lost(&mut self) {
+        self.no_answer_for(|_| true);
+    }
+
+    /// Notes that the reports `over` picks get no answer, and forgets those
+    /// the player does not wait for either.
+    // Book ch. 10 (traits as parameters): `impl Fn` takes any closure that
+    // looks at a report and says yes or no.
+    fn no_answer_for(&mut self, over: impl Fn(&SentReport) -> bool) {
+        for report in self.reports.iter_mut().filter(|r| over(r)) {
+            report.ping = None;
         }
-        self.report_until = None;
-        Some(Toast::ReportFailed)
+        self.reports
+            .retain(|r| r.ping.is_some() || r.until.is_some());
+    }
+
+    /// At `now_ms`: a report still unanswered after [`REPORT_TIMEOUT_MS`]
+    /// gives up, with the "could not send" toast. Its answer may still come.
+    pub fn check_report(&mut self, now_ms: f64) -> Option<Toast> {
+        let mut gave_up = false;
+        for report in &mut self.reports {
+            if report.until.is_some_and(|until| now_ms >= until) {
+                report.until = None;
+                gave_up = true;
+            }
+        }
+        self.reports
+            .retain(|r| r.ping.is_some() || r.until.is_some());
+        gave_up.then_some(Toast::ReportFailed)
     }
 }
 
@@ -588,7 +680,7 @@ mod tests {
         s.report(&form(true), 0.0);
         assert_eq!(
             s.on_refused(ChatRefusal::Invalid),
-            Some(Toast::ReportFailed)
+            Refused::Report(Some(Toast::ReportFailed))
         );
         s.ask(DUDA, "Duda", Ask::Block, false);
         s.on_hidden(&[DUDA]);
@@ -628,11 +720,14 @@ mod tests {
         let msg = s.report(&form(true), 0.0);
         assert!(matches!(
             msg,
-            Some(ClientMsg::Report {
-                id: DUDA,
-                also_mute: true,
-                ..
-            })
+            Some([
+                ClientMsg::Report {
+                    id: DUDA,
+                    also_mute: true,
+                    ..
+                },
+                ClientMsg::Ping { .. }
+            ])
         ));
         assert_eq!(s.on_reported(), Some(Toast::Reported));
         // The mute that came with it gives no toast of its own.
@@ -641,7 +736,7 @@ mod tests {
         // A second `Reported` with no report waiting says nothing.
         assert_eq!(s.on_reported(), None);
         // A chat refusal with no report waiting is the chat's.
-        assert_eq!(s.on_refused(ChatRefusal::Invalid), None);
+        assert_eq!(s.on_refused(ChatRefusal::Invalid), Refused::Chat);
         // A refused report: "could not send", once.
         for reason in [
             ChatRefusal::Guest,
@@ -651,8 +746,11 @@ mod tests {
             },
         ] {
             s.report(&form(false), 0.0);
-            assert_eq!(s.on_refused(reason), Some(Toast::ReportFailed));
-            assert_eq!(s.on_refused(reason), None);
+            assert_eq!(
+                s.on_refused(reason),
+                Refused::Report(Some(Toast::ReportFailed))
+            );
+            assert_eq!(s.on_refused(reason), Refused::Chat);
             assert_eq!(s.check_report(REPORT_TIMEOUT_MS * 2.0), None);
         }
     }
@@ -669,7 +767,7 @@ mod tests {
         ] {
             let mut s = Safety::default();
             s.report(&form(true), 0.0);
-            assert_eq!(s.on_refused(reason), None, "{reason:?}");
+            assert_eq!(s.on_refused(reason), Refused::Chat, "{reason:?}");
             assert_eq!(s.on_reported(), Some(Toast::Reported), "{reason:?}");
             // Its mute is still expected too: known, and with no toast.
             assert_eq!(s.on_hidden(&[DUDA]), vec![], "{reason:?}");
@@ -691,8 +789,9 @@ mod tests {
         assert_eq!(s.standing(DUDA), Standing::Hidden, "not asked by this tab");
     }
 
-    /// Board row 199: no `Reported` and no `ChatRefused` within 10 s
-    /// tells the player the report could not be sent.
+    /// Board row 199: no `Reported` and no `ChatRefused` in time tells the
+    /// player the report could not be sent. Row 955: a late `Reported`
+    /// still says that it was, once.
     #[test]
     fn report_without_answer_times_out() {
         let mut s = Safety::default();
@@ -702,12 +801,133 @@ mod tests {
             s.check_report(1_000.0 + REPORT_TIMEOUT_MS),
             Some(Toast::ReportFailed)
         );
-        // Given up: told once, and a late answer is not toasted again.
+        // Given up: told once.
         assert_eq!(s.check_report(1_000.0 + REPORT_TIMEOUT_MS * 2.0), None);
+        assert_eq!(s.on_reported(), Some(Toast::Reported), "late, but stored");
         assert_eq!(s.on_reported(), None);
         // Answered in time: no timeout afterwards.
         s.report(&form(false), 50_000.0);
         assert_eq!(s.on_reported(), Some(Toast::Reported));
         assert_eq!(s.check_report(50_000.0 + REPORT_TIMEOUT_MS), None);
+    }
+
+    /// When the second report of [`gave_up_then_waiting`] goes out, and when
+    /// it gives up.
+    const SECOND: f64 = REPORT_TIMEOUT_MS + 1_000.0;
+    const SECOND_GIVES_UP: f64 = SECOND + REPORT_TIMEOUT_MS;
+
+    /// A report that gave up, and a second one waiting; with the nonce of
+    /// each one's ping.
+    fn gave_up_then_waiting() -> (Safety, u32, u32) {
+        let mut s = Safety::default();
+        let first = ping_of(s.report(&form(false), 0.0));
+        assert_eq!(s.check_report(REPORT_TIMEOUT_MS), Some(Toast::ReportFailed));
+        let second = ping_of(s.report(&form(false), SECOND));
+        (s, first, second)
+    }
+
+    fn ping_of(sent: Option<[ClientMsg; 2]>) -> u32 {
+        match sent {
+            Some([ClientMsg::Report { .. }, ClientMsg::Ping { nonce }]) => nonce,
+            other => panic!("not a report and its ping: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_late_answer_does_not_end_the_wait_of_the_next_report() {
+        let (mut s, first, second) = gave_up_then_waiting();
+        assert_eq!(s.on_reported(), Some(Toast::Reported), "the first");
+        s.on_pong(first);
+        // The second got none: it still gives up, at its own time.
+        s.on_pong(second);
+        assert_eq!(s.check_report(SECOND_GIVES_UP - 1.0), None);
+        assert_eq!(s.check_report(SECOND_GIVES_UP), Some(Toast::ReportFailed));
+        assert_eq!(s.on_reported(), None);
+
+        let (mut s, first, _) = gave_up_then_waiting();
+        assert_eq!(s.on_reported(), Some(Toast::Reported), "the first");
+        s.on_pong(first);
+        assert_eq!(s.on_reported(), Some(Toast::Reported), "the second");
+        assert_eq!(s.on_reported(), None);
+        assert_eq!(s.check_report(SECOND_GIVES_UP), None);
+    }
+
+    // The server could not store the first report, so it never answers it.
+    // The next answer is the second's, which must not be told as failed.
+    #[test]
+    fn a_report_never_answered_does_not_take_the_next_ones_answer() {
+        let (mut s, first, _) = gave_up_then_waiting();
+        s.on_pong(first);
+        assert_eq!(s.on_reported(), Some(Toast::Reported));
+        assert_eq!(s.check_report(SECOND_GIVES_UP), None);
+
+        // The same with the first one still waiting: it alone gives up.
+        let mut s = Safety::default();
+        let first = ping_of(s.report(&form(false), 0.0));
+        s.report(&form(false), 1_000.0);
+        s.on_pong(first);
+        assert_eq!(s.on_reported(), Some(Toast::Reported));
+        assert_eq!(s.check_report(REPORT_TIMEOUT_MS), Some(Toast::ReportFailed));
+        assert_eq!(s.check_report(REPORT_TIMEOUT_MS + 1_000.0), None);
+    }
+
+    #[test]
+    fn a_keep_alive_pong_ends_no_wait() {
+        let mut s = Safety::default();
+        s.report(&form(false), 0.0);
+        s.on_pong(1);
+        assert_eq!(s.on_reported(), Some(Toast::Reported));
+    }
+
+    // The player already knows that the first was not sent. Its late refusal
+    // is neither told again nor taken for the second's or the chat's.
+    #[test]
+    fn a_late_refusal_says_nothing_new() {
+        let (mut s, first, _) = gave_up_then_waiting();
+        assert_eq!(s.on_refused(ChatRefusal::Invalid), Refused::Report(None));
+        s.on_pong(first);
+        assert_eq!(s.on_reported(), Some(Toast::Reported));
+        assert_eq!(s.on_refused(ChatRefusal::Invalid), Refused::Chat);
+        // Once its pong is here, a refusal is not the report's.
+        let (mut s, first, second) = gave_up_then_waiting();
+        s.on_pong(first);
+        s.on_pong(second);
+        assert_eq!(s.on_refused(ChatRefusal::Invalid), Refused::Chat);
+    }
+
+    // A refused report takes back its own mute only.
+    #[test]
+    fn a_late_refusal_keeps_the_mute_of_the_next_report() {
+        let mut s = Safety::default();
+        let mut first = form(true);
+        first.target.id = GABI;
+        s.report(&first, 0.0);
+        s.check_report(REPORT_TIMEOUT_MS);
+        s.report(&form(true), SECOND);
+        assert_eq!(s.on_refused(ChatRefusal::Invalid), Refused::Report(None));
+        s.on_hidden(&[GABI, DUDA]);
+        assert_eq!(s.standing(GABI), Standing::Hidden, "not by this tab");
+        assert_eq!(s.standing(DUDA), Standing::Muted);
+    }
+
+    #[test]
+    fn a_lost_connection_owes_no_answer() {
+        // Given up before the drop: the next connection's answer is not its.
+        let mut s = Safety::default();
+        s.report(&form(false), 0.0);
+        s.check_report(REPORT_TIMEOUT_MS);
+        s.on_connection_lost();
+        assert_eq!(s.on_reported(), None);
+        assert_eq!(s.on_refused(ChatRefusal::Invalid), Refused::Chat);
+
+        // Still waiting at the drop: it gives up at its time, and the answer
+        // to a report on the new connection does not end its wait.
+        let mut s = Safety::default();
+        s.report(&form(false), 0.0);
+        s.on_connection_lost();
+        s.report(&form(false), 5_000.0);
+        assert_eq!(s.on_reported(), Some(Toast::Reported));
+        assert_eq!(s.check_report(REPORT_TIMEOUT_MS), Some(Toast::ReportFailed));
+        assert_eq!(s.check_report(SECOND_GIVES_UP), None);
     }
 }

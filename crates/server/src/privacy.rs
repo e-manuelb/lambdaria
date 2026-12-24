@@ -9,15 +9,17 @@
 //! The routes live in `auth::routes`, next to the other `/me` routes.
 
 use std::fmt;
+use std::time::Duration;
 
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
-use sqlx::postgres::PgRow;
+use sqlx::postgres::{PgRow, PgTransaction};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 
 use crate::auth::AuthError;
+use crate::db::{self, Limits};
 use crate::moderation::ban_mark;
 use crate::receipt::KeyError;
 use crate::retention::report_past_sql;
@@ -357,6 +359,14 @@ where
         .await
 }
 
+/// The export reads some 16 tables, and all the messages of an account, so it
+/// may honestly need longer than the other routes. It still ends, 25 seconds
+/// at most with the wait for a connection.
+const EXPORT_LIMITS: Limits = Limits {
+    statement: Duration::from_secs(10),
+    transaction: Duration::from_secs(20),
+};
+
 /// Everything stored about `account`, or `None` if it does not exist.
 ///
 /// The reads run in one `REPEATABLE READ` transaction, so they all see the
@@ -365,13 +375,25 @@ where
 // Book ch. 17 (async): each query awaits the database in turn; the
 // request's task waits, not a thread.
 pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    db::limited_to(pool, EXPORT_LIMITS, async |tx| {
+        read_export(tx, account).await
+    })
+    .await
+}
+
+/// Reads the whole [`Export`] in `tx`, as its first queries.
+async fn read_export(
+    tx: &mut PgTransaction<'_>,
+    account: i64,
+) -> Result<Option<Export>, sqlx::Error> {
+    // One snapshot for every read. PostgreSQL takes this only before the
+    // first query; the `SET LOCAL` of the time limit is not one.
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     // Book ch. 6 (let else): no row, no account: nothing to export.
     let Some(mut account_row) = rows::<AccountRow>(
-        &mut tx,
+        tx,
         "SELECT id, display_name, lang, track, look::text AS look_text,
                 to_char(age_confirmed_at AT TIME ZONE 'UTC', $2) AS age_confirmed_at,
                 terms_version,
@@ -391,18 +413,18 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         .look_text
         .as_deref()
         .and_then(|text| serde_json::from_str(text).ok());
-    // Book ch. 15 (deref coercion): `&mut tx` is a `&mut Transaction`; it
-    // derefs to the `&mut PgConnection` that `rows` asks for, so every read
-    // runs inside the transaction. Each call borrows `tx` again only until
-    // its `.await` ends (ch. 4), so the next call can borrow it.
+    // Book ch. 15 (deref coercion): `tx` is a `&mut Transaction`; it derefs
+    // to the `&mut PgConnection` that `rows` asks for, so every read runs
+    // inside the transaction. Each call borrows it again only until its
+    // `.await` ends (ch. 4), so the next call can borrow it.
     let export = Export {
         exported_at: sqlx::query_scalar("SELECT to_char(now() AT TIME ZONE 'UTC', $1)")
             .bind(TIME_FORMAT)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?,
         account: account_row,
         identities: rows(
-            &mut tx,
+            tx,
             "SELECT provider, provider_user_id, login,
                     to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM auth_identities WHERE account_id = $1 ORDER BY id",
@@ -410,7 +432,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )
         .await?,
         sessions: rows(
-            &mut tx,
+            tx,
             "SELECT to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                     to_char(expires_at AT TIME ZONE 'UTC', $2) AS expires_at
              FROM sessions WHERE account_id = $1 ORDER BY created_at",
@@ -418,21 +440,21 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )
         .await?,
         mutes: rows(
-            &mut tx,
+            tx,
             "SELECT muted_id, handle::text AS handle, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM mutes WHERE muter_id = $1 ORDER BY created_at, muted_id",
             account,
         )
         .await?,
         blocks: rows(
-            &mut tx,
+            tx,
             "SELECT blocked_id, handle::text AS handle, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM blocks WHERE blocker_id = $1 ORDER BY created_at, blocked_id",
             account,
         )
         .await?,
         messages: rows(
-            &mut tx,
+            tx,
             "SELECT id, room, text, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM messages WHERE account_id = $1 ORDER BY id",
             account,
@@ -452,10 +474,10 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )))
         .bind(account)
         .bind(TIME_FORMAT)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?,
         report_context_lines: rows(
-            &mut tx,
+            tx,
             "SELECT lines.report_id, lines.message_id, lines.text,
                     to_char(lines.sent_at AT TIME ZONE 'UTC', $2) AS sent_at
              FROM report_messages AS lines
@@ -467,7 +489,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )
         .await?,
         progress: rows(
-            &mut tx,
+            tx,
             "SELECT master_id, required_done,
                     to_char(extra_done_at AT TIME ZONE 'UTC', $2) AS extra_done_at,
                     to_char(master_done_at AT TIME ZONE 'UTC', $2) AS master_done_at,
@@ -477,14 +499,14 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )
         .await?,
         boss_victories: rows(
-            &mut tx,
+            tx,
             "SELECT boss_id, to_char(first_won_at AT TIME ZONE 'UTC', $2) AS first_won_at
              FROM boss_victories WHERE account_id = $1 ORDER BY boss_id",
             account,
         )
         .await?,
         reviews: rows(
-            &mut tx,
+            tx,
             "SELECT master_id, step,
                     to_char(due_at AT TIME ZONE 'UTC', $2) AS due_at,
                     needs_review,
@@ -494,7 +516,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )
         .await?,
         build_projects: rows(
-            &mut tx,
+            tx,
             "SELECT track, repo_id, full_name, default_branch, show_on_profile,
                     to_char(linked_at AT TIME ZONE 'UTC', $2) AS linked_at
              FROM build_projects WHERE account_id = $1 ORDER BY track",
@@ -502,7 +524,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )
         .await?,
         build_results: rows(
-            &mut tx,
+            tx,
             "SELECT projects.track, projects.full_name,
                     results.kind, results.item, results.status,
                     results.commit_sha, results.issue_number,
@@ -516,7 +538,7 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         )
         .await?,
         sanctions: rows(
-            &mut tx,
+            tx,
             "SELECT kind, rule, message, appeal_text, appeal_outcome,
                     to_char(starts_at AT TIME ZONE 'UTC', $2) AS starts_at,
                     to_char(ends_at AT TIME ZONE 'UTC', $2) AS ends_at,
@@ -531,17 +553,16 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
             "SELECT EXISTS (SELECT 1 FROM moderators WHERE account_id = $1)",
         )
         .bind(account)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?,
         moderation_actions: rows(
-            &mut tx,
+            tx,
             "SELECT kind, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM mod_actions WHERE actor_id = $1 ORDER BY id",
             account,
         )
         .await?,
     };
-    tx.commit().await?;
     Ok(Some(export))
 }
 

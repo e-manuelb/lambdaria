@@ -338,6 +338,53 @@ array ordenado, primeiro > 5: 6
 28 = "Array ordenado permite busca por metades, mas inserir no meio é O(n)."
 ```
 
+```kotlin name=arvore.kt
+import java.util.TreeSet
+
+class No(val chave: Int) {
+    var esq: No? = null // menores
+    var dir: No? = null // maiores
+}
+
+// "maior ou menor?" até achar um galho vazio
+fun inserir(no: No?, chave: Int): No {
+    if (no == null) return No(chave)
+    if (chave < no.chave) no.esq = inserir(no.esq, chave)
+    else if (chave > no.chave) no.dir = inserir(no.dir, chave)
+    return no
+}
+
+// altura = máximo de perguntas numa busca
+fun altura(no: No?): Int =
+    if (no == null) 0
+    else 1 + maxOf(altura(no.esq), altura(no.dir))
+
+fun main() {
+    val ordens = listOf(
+        listOf(1, 2, 3, 4, 5, 6, 7),
+        listOf(4, 2, 6, 1, 3, 5, 7),
+    )
+    for (ordem in ordens) {
+        val raiz = ordem.fold(null, ::inserir)
+        println("$ordem -> altura ${altura(raiz)}")
+    }
+    // TreeSet: rubro-negra, se balanceia sozinha
+    val set = TreeSet(ordens[0])
+    println("TreeSet, primeiro > 5: ${set.higher(5)}")
+}
+```
+
+```output
+[1, 2, 3, 4, 5, 6, 7] -> altura 7
+[4, 2, 6, 1, 3, 5, 7] -> altura 3
+TreeSet, primeiro > 5: 6
+```
+
+```notes
+24 = "Os mesmos 7 números, só muda a ordem."
+31 = "sortedSetOf() e sortedMapOf() usam essas árvores."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -633,6 +680,45 @@ oi nós: nenhuma
 ```notes
 7 = "O Set guarda a ordem de inserção: as páginas saem como foram indexadas."
 16 = "Fica só com o que está nos dois conjuntos: é o E da busca."
+```
+
+```kotlin name=indice.kt
+// palavra -> páginas onde ela aparece
+val indice = mutableMapOf<String, MutableSet<String>>()
+
+fun indexar(pagina: String, texto: String) {
+    for (palavra in texto.split(" "))
+        indice.getOrPut(palavra) { sortedSetOf() }.add(pagina)
+}
+
+// busca E: só páginas com todas as palavras
+fun buscar(consulta: String): Set<String> {
+    val conjuntos = consulta.split(" ").map { indice[it].orEmpty() }
+    val resultado = conjuntos.first().toSortedSet()
+    for (paginas in conjuntos.drop(1)) resultado.retainAll(paginas)
+    return resultado
+}
+
+fun main() {
+    indexar("A", "oi tudo bem por lá")
+    indexar("B", "oi aqui é o adit")
+    indexar("C", "lá vamos nós")
+    for (consulta in listOf("oi", "oi adit", "oi nós")) {
+        val achadas = buscar(consulta)
+        println("$consulta: ${if (achadas.isEmpty()) "nenhuma" else achadas}")
+    }
+}
+```
+
+```output
+oi: [A, B]
+oi adit: [B]
+oi nós: nenhuma
+```
+
+```notes
+6 = "Cada palavra é achada pelo hashCode(). sortedSetOf() deixa a saída em ordem."
+13 = "Fica só o que está nos dois conjuntos: é o E da busca."
 ```
 
 # Certeza ou memória: filtro de Bloom
@@ -1047,6 +1133,69 @@ memória: 16 bytes, para 1 ou 1 milhão
 40 = "Com 50 itens, 86 das 128 lâmpadas estão acesas: as k de um item novo já foram acesas por outros. É o alarme falso."
 ```
 
+```kotlin name=bloom.kt
+import java.util.BitSet
+import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.pow
+
+const val M = 128 // lâmpadas (bits)
+const val K = 3 // funções hash
+val lampadas = BitSet(M)
+
+fun hash(s: String, seed: Int): Int { // FNV-1a
+    var h = seed
+    for (c in s) {
+        h = h xor c.code
+        h *= 0x01000193
+    }
+    h = h xor (h ushr 16)
+    h *= 0x85ebca6b.toInt() // mistura
+    h = h xor (h ushr 13)
+    h *= 0xc2b2ae35.toInt()
+    return h xor (h ushr 16)
+}
+
+fun posicoes(s: String): List<Int> {
+    val h1 = hash(s, 0x811c9dc5.toInt())
+    val h2 = hash(s, 0x9747b28c.toInt()) or 1
+    return List(K) { Integer.remainderUnsigned(h1 + it * h2, M) }
+}
+
+fun guardar(s: String) = posicoes(s).forEach { lampadas.set(it) }
+
+// true = provavelmente sim
+fun talvezContenha(s: String) = posicoes(s).all { lampadas[it] }
+
+fun main() {
+    val site = "wikipedia.org"
+    println("lâmpadas ${posicoes(site)}")
+    guardar(site)
+    val visto = talvezContenha("netflix.com")
+    println("netflix.com: ${if (visto) "provavelmente sim" else "com certeza não"}")
+    for (i in 1..49) guardar("site$i.com.br")
+    val falsos = (0..<1000).count { talvezContenha("teste$it.org") }
+    val conta = (1 - exp(-K * 50.0 / M)).pow(K)
+    println("alarme falso medido: %.1f%%".format(Locale.of("pt", "BR"), falsos / 10.0))
+    println("alarme falso pela conta: %.1f%%".format(Locale.of("pt", "BR"), conta * 100))
+    println("memória: ${M / 8} bytes, para 1 ou 1 milhão")
+}
+```
+
+```output
+lâmpadas [78, 51, 24]
+netflix.com: com certeza não
+alarme falso medido: 31,1%
+alarme falso pela conta: 32,9%
+memória: 16 bytes, para 1 ou 1 milhão
+```
+
+```notes
+26 = "Dois hashes geram os k: h1 + i·h2."
+32 = "Basta uma apagada para ter certeza."
+41 = "Com 50 itens, 86 das 128 lâmpadas estão acesas: as k de um item novo já tinham sido acesas por outros. Esse é o alarme falso."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1398,6 +1547,64 @@ login da ana: true
 15 = "N define o custo de CPU e memória: dobrar o N dobra o tempo de quem ataca, e o seu."
 ```
 
+```kotlin name=senhas.kt
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+const val RODADAS = 600_000
+
+fun sha256(s: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(s.toByteArray())
+        .toHexString()
+        .take(16)
+
+class Guardada(val sal: ByteArray, val chave: ByteArray)
+
+fun hashLento(senha: String, sal: ByteArray): ByteArray {
+    val spec = PBEKeySpec(senha.toCharArray(), sal, RODADAS, 256)
+    return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(spec)
+        .encoded
+}
+
+fun proteger(senha: String): Guardada {
+    val sal = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    return Guardada(sal, hashLento(senha, sal))
+}
+
+fun confere(senha: String, guardada: Guardada): Boolean =
+    MessageDigest.isEqual(hashLento(senha, guardada.sal), guardada.chave)
+
+fun main() {
+    val senha = "laranja123" // ana e bia
+    println("SHA ana: ${sha256(senha)}")
+    println("SHA bia: ${sha256(senha)}")
+
+    val ana = proteger(senha)
+    val bia = proteger(senha)
+    println("PBKDF2, $RODADAS rodadas")
+    println("ana igual a bia? ${ana.chave.contentEquals(bia.chave)}")
+    println("login da ana: ${confere(senha, ana)}")
+}
+```
+
+```output
+SHA ana: 5391cf64932e26fe
+SHA bia: 5391cf64932e26fe
+PBKDF2, 600000 rodadas
+ana igual a bia? false
+login da ana: true
+```
+
+```notes
+12 = "Só os 8 primeiros bytes, em hexadecimal, para caber na tela."
+17 = "O PBKDF2 vem no JDK: cada tentativa custa 600.000 rodadas, para o atacante e para você. bcrypt e Argon2 vêm de bibliotecas."
+25 = "O sal aleatório é guardado junto da chave, para a conferência refazer a conta."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A rubro-negra garante que o caminho mais longo tenha no máximo o dobro do mais curto: altura até ~2 log n, ainda O(log n).
@@ -1640,6 +1847,48 @@ com o triplo de itens: 44%
 1 = "Na prática, um pacote pronto de filtro de Bloom faz essa conta."
 13 = "O k ideal é ~0,7 × bits por item."
 23 = "A conta da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
+```
+
+```kotlin name=dimensionar.kt
+import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+val LN2 = ln(2.0)
+
+fun bits(n: Double, erro: Double) = -n * ln(erro) / (LN2 * LN2)
+
+fun main() {
+    val n = 100_000_000.0 // itens esperados
+    for (p in listOf(0.1, 0.01, 0.001)) {
+        val m = bits(n, p)
+        val k = (m / n * LN2).roundToInt()
+        println(
+            "%4.1f%%: %4.1f bits/item, k=%2d, %3.0f MB"
+                .format(Locale.of("pt", "BR"), p * 100, m / n, k, m / 8 / 1e6),
+        )
+    }
+    // planejado para 1%, mas chegou o triplo
+    val m = bits(n, 0.01)
+    val k = 7
+    val erro = (1 - exp(-k * 3 * n / m)).pow(k)
+    println("com o triplo de itens: %.0f%%".format(Locale.of("pt", "BR"), erro * 100))
+}
+```
+
+```output
+10,0%:  4,8 bits/item, k= 3,  60 MB
+ 1,0%:  9,6 bits/item, k= 7, 120 MB
+ 0,1%: 14,4 bits/item, k=10, 180 MB
+com o triplo de itens: 44%
+```
+
+```notes
+13 = "Na prática, o BloomFilter.create(funnel, expected, 0.01) do Guava faz essa conta."
+15 = "O k ideal é ~0,7 × bits por item."
+24 = "A fórmula da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
 ```
 
 ## incidente-bloom.log

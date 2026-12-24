@@ -29,6 +29,7 @@ use tower::ServiceExt;
 
 use crate::support;
 use crate::support::chat::{CLIENT_ORIGIN, Client, account, join, settings};
+use crate::support::locks::{connection, lock_table, pool_of, until_blocked};
 use crate::support::moderation::purge;
 
 const OTHER_ORIGIN: &str = "https://evil.example";
@@ -437,6 +438,58 @@ async fn export_of(app: &Router, cookie: &str) -> (String, serde_json::Value) {
     let text = body_text(response).await;
     let json = serde_json::from_str(&text).unwrap();
     (text, json)
+}
+
+/// A locked table fails the export instead of holding it, and its connection,
+/// for as long as the lock lasts.
+#[sqlx::test]
+async fn export_does_not_wait_for_a_lock_without_end(pool: PgPool) {
+    let w = world(&pool).await;
+    let small = pool_of(&pool, 1);
+    let app = app_with(settings(), Some(small.clone()));
+    let before = connection(&small).await;
+    let held = lock_table(&pool, "reports").await;
+    let asked = send(&app, export_req(Some(&w.ana_cookie), None));
+    // Above the export's own limits, which are longer than those of the
+    // other routes.
+    let answer = tokio::time::timeout(Duration::from_secs(40), asked)
+        .await
+        .expect("the export is given up");
+    assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body_text(answer).await, "");
+    // The same connection, and nothing of the limit left on it.
+    assert_eq!(connection(&small).await, before);
+    held.rollback().await.unwrap();
+    export_of(&app, &w.ana_cookie).await;
+    small.close().await;
+}
+
+/// The export may take longer than the 2 seconds of the other routes, and is
+/// still one picture of the database, that of its first read: what is stored
+/// while it runs is not in it.
+#[sqlx::test]
+async fn a_slow_export_is_one_snapshot(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
+    let actions = async || export_of(&app, &w.ana_cookie).await.1["moderation_actions"].clone();
+    let before = actions().await;
+    // The last table it reads.
+    let mut held = lock_table(&pool, "mod_actions").await;
+    let running = tokio::spawn({
+        let (app, cookie) = (app.clone(), w.ana_cookie.clone());
+        async move { export_of(&app, &cookie).await.1 }
+    });
+    until_blocked(&pool, "SELECT kind, to_char(created_at").await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    sqlx::query("INSERT INTO mod_actions (actor_id, kind) VALUES ($1, 'dismissed')")
+        .bind(w.ana)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    held.commit().await.unwrap();
+    let slow = running.await.unwrap();
+    assert_eq!(slow["moderation_actions"], before);
+    assert_ne!(actions().await, before, "the next export has it");
 }
 
 #[sqlx::test]
