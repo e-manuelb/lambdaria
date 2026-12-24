@@ -31,6 +31,11 @@ role = "example"
 lang = "java"
 command = "java Cobranca.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cobranca.kt"
+command = "kotlinc cobranca.kt -include-runtime -d cobranca.jar && java -jar cobranca.jar"
+
 [[chapters]]
 index = 2
 
@@ -44,6 +49,11 @@ name = "Checkout.java"
 role = "example"
 lang = "java"
 command = "java Checkout.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "checkout.kt"
+command = "kotlinc checkout.kt -include-runtime -d checkout.jar && java -jar checkout.jar"
 
 [[chapters.files]]
 name = "incidente-conversao.log"
@@ -65,6 +75,12 @@ role = "example"
 lang = "java"
 command = "java Vop.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "vop.kt"
+command = "kotlinc -cp \"libs/*\" vop.kt -d out && java -cp \"out:libs/*\" VopKt"
+deps = ["coroutines"]
+
 [[chapters.files]]
 name = "incidente-madrugada.log"
 role = "incident"
@@ -84,6 +100,11 @@ name = "Regulacao.java"
 role = "example"
 lang = "java"
 command = "java Regulacao.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "regulacao.kt"
+command = "kotlinc regulacao.kt -include-runtime -d regulacao.jar && java -jar regulacao.jar"
 
 [[chapters.files]]
 name = "incidente-nuvem.log"
@@ -106,6 +127,11 @@ name = "Iso20022.java"
 role = "example"
 lang = "java"
 command = "java Iso20022.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "iso20022.kt"
+command = "kotlinc iso20022.kt -include-runtime -d iso20022.jar && java -jar iso20022.jar"
 
 [[chapters.files]]
 name = "pci-v4.md"

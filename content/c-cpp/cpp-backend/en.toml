@@ -1,0 +1,2 @@
+name = "Backend: Sockets, HTTP, JSON & PostgreSQL"
+intro = "Sockets, an HTTP server, JSON and PostgreSQL access."

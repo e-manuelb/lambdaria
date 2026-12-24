@@ -45,6 +45,11 @@ track = "js-ts"
 name = "vizinhos.ts"
 command = "node vizinhos.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "vizinhos.kt"
+command = "kotlinc vizinhos.kt -include-runtime -d vizinhos.jar && java -jar vizinhos.jar"
+
 [[chapters]]
 index = 2
 
@@ -78,6 +83,11 @@ command = "go run escala.go"
 track = "js-ts"
 name = "escala.ts"
 command = "node escala.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "escala.kt"
+command = "kotlinc escala.kt -include-runtime -d escala.jar && java -jar escala.jar"
 
 [[chapters.files]]
 name = "incidente-similares.log"
@@ -123,6 +133,11 @@ command = "go run vizinhos_heap.go"
 track = "js-ts"
 name = "vizinhos-heap.ts"
 command = "node vizinhos-heap.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "vizinhos_heap.kt"
+command = "kotlinc vizinhos_heap.kt -include-runtime -d vizinhos_heap.jar && java -jar vizinhos_heap.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -170,6 +185,11 @@ track = "js-ts"
 name = "dimensoes.ts"
 command = "node dimensoes.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "dimensoes.kt"
+command = "kotlinc dimensoes.kt -include-runtime -d dimensoes.jar && java -jar dimensoes.jar"
+
 [[chapters]]
 index = 5
 extra = true
@@ -210,3 +230,8 @@ command = "go run unitarios.go"
 track = "js-ts"
 name = "unitarios.ts"
 command = "node unitarios.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "unitarios.kt"
+command = "kotlinc unitarios.kt -include-runtime -d unitarios.jar && java -jar unitarios.jar"

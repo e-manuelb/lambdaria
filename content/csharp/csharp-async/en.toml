@@ -1,0 +1,2 @@
+name = "Tasks, async/await & Channels"
+intro = "Tasks, async/await, cancellation, locks, channels and async streams."

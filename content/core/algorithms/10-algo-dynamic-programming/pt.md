@@ -317,6 +317,57 @@ total: R$ 3500
 27 = "Mudou? O item entrou."
 ```
 
+```kotlin name=mochila.kt
+fun main() {
+    val nome = listOf("Violão", "Rádio", "Notebook")
+    val peso = intArrayOf(1, 4, 3)
+    val valor = intArrayOf(1500, 3000, 2000)
+    val cap = 4
+    val n = nome.size
+    // linha 0 e coluna 0 ficam com zero
+    val t = Array(n + 1) { IntArray(cap + 1) }
+    for (i in 1..n) {
+        val p = peso[i - 1]
+        for (w in 1..cap) {
+            val a = t[i - 1][w] // (A) sem o item
+            if (p > w) {
+                t[i][w] = a
+                continue
+            }
+            // (B) item + melhor da sobra
+            val b = valor[i - 1] + t[i - 1][w - p]
+            t[i][w] = maxOf(a, b)
+        }
+        val celulas = t[i].drop(1).joinToString("") { "%6d".format(it) }
+        println(nome[i - 1].padEnd(9) + celulas)
+    }
+    // caminho de volta: mudou? o item entrou
+    var w = cap
+    for (i in n downTo 1) {
+        if (t[i][w] != t[i - 1][w]) {
+            println("leva ${nome[i - 1]}")
+            w -= peso[i - 1]
+        }
+    }
+    println("total: R$ ${t[n][cap]}")
+}
+```
+
+```output
+Violão     1500  1500  1500  1500
+Rádio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violão
+total: R$ 3500
+```
+
+```notes
+12 = "Sem este item: o melhor que as linhas de cima já acharam neste espaço."
+18 = "A sobra é lida em i - 1: a linha de cima ainda não usou este item."
+27 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
+```
+
 ```panel
 kind = "table"
 title = "A receita aplicada à mochila"
@@ -635,6 +686,58 @@ hish × fish  subseq=3 substring=3 edicao=1
 23 = "A edição paga 1."
 ```
 
+```kotlin name=palavras.kt
+fun comparar(a: String, b: String) {
+    val m = a.length
+    val n = b.length
+    val seq = Array(m + 1) { IntArray(n + 1) }
+    val sub = Array(m + 1) { IntArray(n + 1) }
+    // a edição começa com o custo de esvaziar cada prefixo
+    val ed = Array(m + 1) { i ->
+        IntArray(n + 1) { j -> if (i == 0 || j == 0) i + j else 0 }
+    }
+    var maior = 0
+    for (i in 1..m) {
+        for (j in 1..n) {
+            val diag = ed[i - 1][j - 1]
+            val cima = ed[i - 1][j]
+            val esq = ed[i][j - 1]
+            if (a[i - 1] == b[j - 1]) {
+                seq[i][j] = seq[i - 1][j - 1] + 1
+                sub[i][j] = sub[i - 1][j - 1] + 1
+                ed[i][j] = diag
+            } else {
+                seq[i][j] = maxOf(seq[i - 1][j], seq[i][j - 1])
+                sub[i][j] = 0
+                ed[i][j] = 1 + minOf(diag, cima, esq)
+            }
+            maior = maxOf(maior, sub[i][j])
+        }
+    }
+    println("$a × $b  subseq=${seq[m][n]}" +
+        " substring=$maior edição=${ed[m][n]}")
+}
+
+fun main() {
+    comparar("fosh", "fish")
+    comparar("fosh", "fort")
+    comparar("hish", "fish")
+}
+```
+
+```output
+fosh × fish  subseq=3 substring=2 edição=1
+fosh × fort  subseq=2 substring=2 edição=2
+hish × fish  subseq=3 substring=3 edição=1
+```
+
+```notes
+8 = "Transformar \"fos\", o começo de fosh, na palavra vazia custa 3 remoções."
+21 = "Subsequência: não ganha letra, mas não perde o que já tinha."
+22 = "Substring: o pedaço colado foi interrompido."
+23 = "Edição: paga 1 e fica com a operação mais barata."
+```
+
 ```panel
 kind = "list"
 title = "No backend"
@@ -913,6 +1016,46 @@ células da tabela: 16.004
 12 = "Um nível de pilha por item: milhares causam `RangeError`."
 ```
 
+```kotlin name=mochila_memo.kt
+import java.util.Locale
+
+val pesos = intArrayOf(1000, 4000, 3000) // g
+val valores = intArrayOf(1500, 3000, 2000)
+val memo = mutableMapOf<Pair<Int, Int>, Int>()
+
+// melhor valor com os i primeiros itens em w
+fun melhor(i: Int, w: Int): Int {
+    if (i == 0 || w == 0) return 0 // borda
+    return memo.getOrPut(i to w) {
+        val peso = pesos[i - 1]
+        val sem = melhor(i - 1, w) // (A)
+        if (peso > w) sem
+        else maxOf(sem, valores[i - 1] + melhor(i - 1, w - peso))
+    }
+}
+
+fun main() {
+    val cap = 4000
+    val n = pesos.size
+    println("melhor: R$ ${melhor(n, cap)}")
+    println("estados calculados: ${memo.size}")
+    val celulas = (n + 1) * (cap + 1)
+    println("células da tabela: %,d".format(Locale.of("pt", "BR"), celulas))
+}
+```
+
+```output
+melhor: R$ 3500
+estados calculados: 5
+células da tabela: 16.004
+```
+
+```notes
+3 = "A mesma mochila, em gramas: a tabela teria 4.001 colunas por linha."
+10 = "Anotado? O `getOrPut` devolve; senão, roda o bloco e guarda o resultado. Uma chave Pair é comparada por valor."
+12 = "Cada item é um nível de pilha: com dezenas de milhares de itens, StackOverflowError."
+```
+
 # Quando a tabela não cabe
 
 - Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
@@ -1160,6 +1303,41 @@ melhor: R$ 3500
 9 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
 11 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
 17 = "A resposta: o maior v com minPeso[v] <= capacidade."
+```
+
+```kotlin name=mochila_por_valor.kt
+import java.util.Locale
+
+fun main() {
+    // pesos em mg, valores em centenas de R$
+    val pesos = intArrayOf(1_000_000, 4_000_000, 3_000_000)
+    val valores = intArrayOf(15, 30, 20)
+    val cap = 4_000_000L
+    val soma = valores.sum()
+    // minPeso[v]: menor peso que soma valor v
+    val minPeso = LongArray(soma + 1) { Long.MAX_VALUE }
+    minPeso[0] = 0
+    for ((i, valor) in valores.withIndex())
+        for (v in soma downTo valor) {
+            val s = minPeso[v - valor]
+            if (s == Long.MAX_VALUE) continue
+            minPeso[v] = minOf(minPeso[v], s + pesos[i])
+        }
+    val melhor = minPeso.indexOfLast { it <= cap }
+    println("colunas: %,d em vez de %,d".format(Locale.of("pt", "BR"), soma + 1, cap + 1))
+    println("melhor: R$ ${melhor * 100}")
+}
+```
+
+```output
+colunas: 66 em vez de 4.000.001
+melhor: R$ 3500
+```
+
+```notes
+11 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+13 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+18 = "A resposta: o maior v com minPeso[v] <= cap."
 ```
 
 ## ideia.md

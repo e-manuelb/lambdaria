@@ -7,9 +7,10 @@
 use std::fmt;
 use std::time::Duration;
 
-use sqlx::Connection;
+use lambdaria_shared::report::REPORT_ANSWER_SECS;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgPool, PgPoolOptions, PgTransaction};
+use sqlx::{AssertSqlSafe, Connection};
 
 /// Most connections the pool keeps open. PostgreSQL's default limit is 100;
 /// one server with a few rooms needs far fewer.
@@ -20,18 +21,36 @@ const MAX_CONNECTIONS: u32 = 10;
 /// request quickly instead of hanging it.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How long PostgreSQL lets one statement of [`limited`] run, waits for a
-/// lock included. Not the commit: PostgreSQL stops this clock before it. It ends the statement itself, so nothing of it stays behind
-/// there and its connection is good for the next user. `LOCAL`: only until the
-/// end of the transaction, as the purge and the export share the pool and may
-/// need longer.
-const STATEMENT_LIMIT_SQL: &str = "SET LOCAL statement_timeout = '2s'";
+/// How long the work of one [`limited_to`] may take.
+pub(crate) struct Limits {
+    /// How long PostgreSQL lets one statement run, waits for a lock included.
+    /// Not the commit: PostgreSQL stops this clock before it. It ends the
+    /// statement itself, so nothing of it stays behind there and its
+    /// connection is good for the next user.
+    pub statement: Duration,
+    /// The longest wait for the database once there is a connection. It ends
+    /// a network that went silent, where PostgreSQL's own "too long" never
+    /// arrives, a commit that hangs, and a long row of statements that each
+    /// stay under their limit. So it is clearly longer than `statement`.
+    pub transaction: Duration,
+}
 
-/// The longest [`limited`] waits for the database once it has a connection.
-/// It ends a network that went silent, where PostgreSQL's own "too long" never
-/// arrives, a commit that hangs, and a long row of statements that each stay
-/// under their limit. So it is clearly longer than [`STATEMENT_LIMIT_SQL`].
-const TRANSACTION_LIMIT: Duration = Duration::from_secs(6);
+/// The limits of [`limited`]. The export has longer ones of its own
+/// (`privacy.rs`).
+const SHORT: Limits = Limits {
+    statement: Duration::from_secs(2),
+    transaction: Duration::from_secs(6),
+};
+
+// What the shared crate tells the client about a report, which is stored
+// through `limited`. Book ch. 3 (constants): the value of a `const` is worked
+// out while compiling, so an `assert!` in one that does not hold is a build
+// error, not a failure at run time.
+const _: () = assert!(
+    ACQUIRE_TIMEOUT.as_millis() + SHORT.transaction.as_millis()
+        == REPORT_ANSWER_SECS as u128 * 1_000,
+    "REPORT_ANSWER_SECS must follow the limits above"
+);
 
 /// Why the database could not be used at startup.
 // Book ch. 9 (errors): our own error type names what went wrong in this
@@ -94,13 +113,23 @@ pub async fn migrate(pool: &PgPool) -> Result<(), DbError> {
     migrator.run(pool).await.map_err(DbError::Migrate)
 }
 
+/// [`limited_to`] with the [`SHORT`] limits, for everything a player waits
+/// for that reads or writes a few rows.
+///
+/// The worst case is [`ACQUIRE_TIMEOUT`] for a connection plus 6 seconds for
+/// all the rest, 11 seconds. With one statement behind a lock it is 2
+/// seconds.
+pub(crate) async fn limited<T, E: From<sqlx::Error>>(
+    pool: &PgPool,
+    work: impl AsyncFnOnce(&mut PgTransaction<'_>) -> Result<T, E>,
+) -> Result<T, E> {
+    limited_to(pool, SHORT, work).await
+}
+
 /// Runs `work` in a transaction of its own that cannot last: commits when it
 /// gives `Ok`, rolls back when it gives `Err`. Running out of time is an error
-/// like any other.
-///
-/// The worst case is [`ACQUIRE_TIMEOUT`] for a connection plus
-/// [`TRANSACTION_LIMIT`] for all the rest, 11 seconds. With one statement
-/// behind a lock it is 2 seconds.
+/// like any other. The wait for a connection ([`ACQUIRE_TIMEOUT`]) comes
+/// before the `limits`.
 ///
 /// After an error nothing of `work` is stored, with one exception: when the
 /// time runs out, or the connection breaks, during the commit itself,
@@ -110,15 +139,26 @@ pub async fn migrate(pool: &PgPool) -> Result<(), DbError> {
 // Book ch. 13 (closures): `AsyncFnOnce` is a closure whose body may `.await`,
 // called once. It borrows the transaction, so it cannot keep it, and ending
 // it is always done here.
-pub(crate) async fn limited<T, E: From<sqlx::Error>>(
+pub(crate) async fn limited_to<T, E: From<sqlx::Error>>(
     pool: &PgPool,
+    limits: Limits,
     work: impl AsyncFnOnce(&mut PgTransaction<'_>) -> Result<T, E>,
 ) -> Result<T, E> {
+    // `LOCAL`: only until the end of the transaction, as the pool is shared.
+    // `SET` takes no bound value, and `SELECT set_config(..)` would be a
+    // query, after which `work` could no longer choose its isolation level.
+    // The text holds a number only, in milliseconds.
+    let set_limit = format!(
+        "SET LOCAL statement_timeout = {}",
+        limits.statement.as_millis()
+    );
     // This wait has the pool's own limit.
     let mut conn = pool.acquire().await?;
     let transaction = async {
         let mut tx = conn.begin().await?;
-        sqlx::query(STATEMENT_LIMIT_SQL).execute(&mut *tx).await?;
+        sqlx::query(AssertSqlSafe(set_limit))
+            .execute(&mut *tx)
+            .await?;
         match work(&mut tx).await {
             Ok(done) => {
                 tx.commit().await?;
@@ -133,7 +173,7 @@ pub(crate) async fn limited<T, E: From<sqlx::Error>>(
             }
         }
     };
-    match tokio::time::timeout(TRANSACTION_LIMIT, transaction).await {
+    match tokio::time::timeout(limits.transaction, transaction).await {
         Ok(answer) => answer,
         Err(_) => {
             // The pool would first wait for the answer that does not come.

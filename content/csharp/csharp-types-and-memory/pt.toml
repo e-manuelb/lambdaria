@@ -1,0 +1,2 @@
+name = "Tipos de Valor, Referências e Nulidade"
+intro = "O que é copiado, o que é compartilhado, quanto custa o boxing e como o compilador acompanha o null."

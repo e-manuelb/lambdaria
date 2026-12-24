@@ -1,0 +1,2 @@
+name = "Request Lifecycle, Processes & Fibers"
+intro = "Shared-nothing requests under PHP-FPM, processes, signals, Fibers and races between requests."
