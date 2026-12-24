@@ -1,0 +1,122 @@
+id = "php-array-functions"
+order = 2
+techniques = ["php-reindex-after-filter", "php-strict-in-array", "php-spaceship-comparator", "php-array-find-over-loop"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#1c1c1c"
+shirt = "#8a4b2f"
+pants = "#2b3040"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-arrays"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "totals.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "reindex.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "first_in_line.php"
+role = "trap"
+lang = "php"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "search.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "strict.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-blocklist.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sorting.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "comparator.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-queue.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "columns.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "join.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-scores.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "steps.php"
+role = "example"
+lang = "php"

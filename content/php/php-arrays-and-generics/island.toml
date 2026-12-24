@@ -1,4 +1,4 @@
 id = "php-arrays-and-generics"
 order = 3
 atlas_regions = []
-bosses = []
+bosses = ["php-key-coercer"]
