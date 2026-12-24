@@ -4,7 +4,7 @@
 
 > **Status:** Approved by the Tech Lead on 2026-12-13. The owner delegated tracks C2–C9 to the Tech Lead (2026-12-13); both former open questions are decided below.
 
-**Goal:** the Kotlin track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code with a pinned Kotlin compiler. The 95 core masters also get their Kotlin variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Kotlin track sees Kotlin everywhere it exists.
+**Goal:** the Kotlin track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code with a pinned Kotlin compiler. The core masters with Java code also get their Kotlin variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Kotlin track sees Kotlin everywhere it exists.
 
 **Architecture:**
 - **`crates/content` (`lambdaria-content`):**
@@ -1017,7 +1017,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 41 · boss `kotlin-boxed-ghost`.** It requires Tasks 37–40.
 
-### Tasks 42–65: Kotlin variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 42–65 and 67–71: Kotlin variants of the core (Conteúdo; QA Conteúdo)
 
 The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1 on `main`. They start after island 8's boss (Task 41) is merged, so the track is complete first (choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`.
 
@@ -1074,12 +1074,23 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 | 63 | System Design | 05–08 | 0 | |
 | 64 | Career | 01–05 | 0 | |
 | 65 | Career | 06–09 | 2 (`project-service`, `project-platform`) | |
+| 67 | Networking + AI | networking 04, ai 03–05 | 0 | insertion-ordered `mutableMapOf` and `toSortedMap` in the tokenizer; formatted numbers with an explicit `Locale` |
+| 68 | Architecture | 14–17 | 0 | data classes; `by` delegation for the decorator; Kotlin classes are final unless `open`, which matters in the substitution example |
+| 69 | Architecture | 18–20 | 0 | a sealed interface whose types each implement the method (the example teaches polymorphism, so no `when`); durable steps as lambdas |
+| 70 | Data | 09–12 | 0 | data classes and `copy`; `groupBy` and sorted maps for the windows and the merges |
+| 71 | Delivery + Scale & Observability | delivery 10, scale-observability 07–08 | 0 | hand-written doubles as small classes or `object` expressions, no mocking library |
+
+**Tasks 67–71** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 65 and before the close (Task 66). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant.
 
 The counts are read from the C0 tagging table, as in C1. The Conteúdo bot confirms them at the start of each batch.
 
 **Reference:** none (content only). The study note for these tasks points to ADR 035.
 
 ### Task 66: Close C2 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 42–65 and 67–71) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c2-kotlin-track.md`, the checklist below, rerun by QA Conteúdo whenever Kotlin content changes.
@@ -1125,8 +1136,8 @@ C2 runs **in parallel with C1** (owner decision 2026-12-13). There are up to thr
 | 1 | Task 1 (Kotlin runner). It goes into the Dev's queue after the M4 task in progress. | Task 2 (skeleton). No outputs, so it merges on its own. | C1 continues as planned. |
 | 2 | Task 1 in review. | Waits: no master starts before Task 1 is on `main`. | C1 continues. |
 | 3 | Task 1 merged; `deploy-staging` green. Dev back to M4. | Tasks 3–7 (island 1 and its boss), then islands 2–8 (Tasks 8–41), in order. | C1 continues. |
-| 4 | Pin PRs only when a C2 batch needs a library (rare). | Tasks 42–65 (core variants), after Task 41. | C1 core variants. |
-| 5 | — | Task 66, with QA Conteúdo. | — |
+| 4 | Pin PRs only when a C2 batch needs a library (rare). | Tasks 42–65 and 67–71 (core variants), after Task 41. | C1 core variants. |
+| 5 | — | Task 66, after every core batch, with QA Conteúdo. | — |
 
 **Rules:**
 - **No Kotlin master starts before Task 1 is on `main`.** Before that, nothing would check its outputs.

@@ -17,7 +17,7 @@ desc = "Com 302, por padrão, todo acesso passa pelo servidor: dá para contar c
 
 [techniques.queued-clicks]
 name = "Clique na fila, sem esperar"
-desc = "O send do clique ao Kafka usa max.block.ms de poucos ms (o padrão é 60 s) e descarta o clique se falhar; gravar no banco antes do 302 multiplica as escritas por 100."
+desc = "O send do clique ao Kafka pode esperar só poucos ms (no cliente Java, max.block.ms, padrão 60 s) e descarta o clique se falhar; gravar no banco antes do 302 multiplica as escritas por 100."
 +++
 
 # O código curto: contador, não hash
@@ -109,6 +109,54 @@ api-2: 1001 a 2000, sem rede
 16 = "No JPA (Jakarta Persistence API, API de Persistência Jakarta) é o allocationSize do @SequenceGenerator. Reiniciar deixa buracos: num link, não importa."
 ```
 
+```python name=base62.py
+from string import ascii_lowercase, ascii_uppercase, digits
+
+A = digits + ascii_lowercase + ascii_uppercase
+
+
+def codificar(n: int) -> str:
+    saida = []
+    while True:
+        n, resto = divmod(n, 62)
+        saida.append(A[resto])
+        if n == 0:
+            return "".join(reversed(saida))
+
+
+sequencia = 1  # SEQUENCE no banco
+
+
+def reservar(tamanho: int) -> range:
+    global sequencia
+    ini = sequencia  # 1 ida ao banco
+    sequencia += tamanho
+    return range(ini, sequencia)
+
+
+for n in (61, 62, 1_000_000):
+    print(f"{n} -> {codificar(n)}")
+a = reservar(1000)
+b = reservar(1000)
+print(f"api-1: {a[0]} a {a[-1]}, sem rede")
+print(f"api-2: {b[0]} a {b[-1]}, sem rede")
+print(f"62^7 = {62**7}")
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 a 1000, sem rede
+api-2: 1001 a 2000, sem rede
+62^7 = 3521614606208
+```
+
+```notes
+9 = "O resto da divisão é o dígito menos significativo e sai primeiro."
+21 = "No Postgres, uma SEQUENCE com INCREMENT BY 1000 dá uma faixa por nextval. Buracos não importam."
+```
+
 ```kotlin name=base62.kt
 const val A = "0123456789" +
     "abcdefghijklmnopqrstuvwxyz" +
@@ -175,7 +223,7 @@ items = [
 
 - Redirecionar é o produto: cache-aside, Redis primeiro e banco na falta.
 - Uso 302, para todo acesso passar pelo servidor: contar, expirar e trocar o destino.
-- O clique vai como evento ao Kafka, com max.block.ms de poucos ms, e nunca vira escrita antes do 302.
+- O clique vai como evento ao Kafka, esperando no máximo poucos ms (max.block.ms no Java), e nunca vira escrita antes do 302.
 
 ## ideia.md
 
@@ -192,6 +240,21 @@ items = [
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
 6 = "No cliente Java do Kafka, o send() devolve um futuro; .get() esperaria o broker. Antes, ele espera os metadados do tópico até max.block.ms (padrão 60.000 ms)."
+```
+
+```python name=ideia.md
+# Dois caminhos, um é o produto
+- **Criar** é raro: id da faixa, base62, grava.
+- **Redirecionar** é o produto: Redis primeiro e, na falta, o banco, com **TTL** (Time To Live, Tempo de Vida). É o cache-aside.
+- O 404 também vai ao cache, por pouco tempo.
+- **302**: todo acesso volta ao servidor. O 301 o navegador guarda.
+- O **clique** sai como evento, sem esperar.
+```
+
+```notes
+2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
+4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
+6 = "No aiokafka, await send() devolve um futuro, e esperar esse futuro seria esperar o broker. Antes, o send() espera os metadados do tópico até request_timeout_ms (padrão 40.000 ms)."
 ```
 
 ```panel
@@ -254,6 +317,34 @@ cache 95%, clique na fila:  6000
 ```notes
 7 = "Cada leitura vira uma escrita."
 17 = "O Kafka absorve, e o banco principal só vê faltas e criações."
+```
+
+```python name=carga_no_banco.py
+LER = 100_000
+CRIAR = 1_000
+
+
+# operações no banco para LER redirecionamentos
+def banco(acerto: float, sync: bool) -> int:
+    faltas = round(LER * (1 - acerto))
+    cliques = LER if sync else 0
+    return faltas + cliques + CRIAR
+
+
+print(f"sem cache, clique síncrono: {banco(0, sync=True)}")
+print(f"cache 95%, clique síncrono: {banco(0.95, sync=True)}")
+print(f"cache 95%, clique na fila:  {banco(0.95, sync=False)}")
+```
+
+```output
+sem cache, clique síncrono: 201000
+cache 95%, clique síncrono: 106000
+cache 95%, clique na fila:  6000
+```
+
+```notes
+8 = "Cada leitura vira uma escrita."
+14 = "O Kafka absorve, e o banco principal só vê faltas e criações."
 ```
 
 ```kotlin name=carga_no_banco.kt
@@ -372,6 +463,42 @@ cache local 1 s, 50 pods:
 23 = "O preço: um link desativado segue redirecionando até o TTL vencer."
 ```
 
+```python name=chave_quente.py
+from zlib import crc32
+
+RPS = 200_000  # um link viral
+
+
+# a chave mora em um nó só: os outros ficam livres
+def no_mais_cheio(nos: int) -> int:
+    carga = [0] * nos
+    dono = crc32(b"aZ3k9Qx") % nos
+    carga[dono] = RPS
+    return max(carga)
+
+
+# cada instância busca no Redis 1 vez por TTL
+def redis_ve(instancias: int, ttl_seg: int) -> int:
+    return instancias // ttl_seg
+
+
+for nos in (3, 12):
+    print(f"{nos} nós: mais cheio {no_mais_cheio(nos)} req/s")
+print("cache local 1 s, 50 pods:")
+print(f"  Redis vê {redis_ve(50, 1)} req/s")
+```
+
+```output
+3 nós: mais cheio 200000 req/s
+12 nós: mais cheio 200000 req/s
+cache local 1 s, 50 pods:
+  Redis vê 50 req/s
+```
+
+```notes
+16 = "O preço: um link desativado segue redirecionando até o TTL vencer."
+```
+
 ```kotlin name=chave_quente.kt
 const val RPS = 200_000L // um link viral
 
@@ -430,6 +557,18 @@ cache local 1 s, 50 pods:
 # Mais fundo
 - Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
 - Cliques contam pela hora do evento, com tolerância a atraso (`TimeWindows.ofSizeAndGrace`).
+- Link viral: uma partição só. Mais partições não ajudam: pré-agregue por segundo ou ponha sal na chave.
+- Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
+```
+
+```notes
+3 = "Visitantes únicos usam HyperLogLog, já visto em Algoritmos."
+```
+
+```python name=fundo.md
+# Mais fundo
+- Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
+- Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
 - Link viral: uma partição só. Mais partições não ajudam: pré-agregue por segundo ou ponha sal na chave.
 - Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
 ```
