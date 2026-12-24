@@ -417,7 +417,7 @@ https://loja.com.br content-type
 
 ## incidente-origem.log
 
-{{quiz:c2-incident-3}}
+{{quiz:c2-incident-4}}
 
 # O preflight e o middleware de CORS {track=go}
 
