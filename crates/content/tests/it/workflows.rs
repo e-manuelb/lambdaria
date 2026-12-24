@@ -15,6 +15,8 @@ const MAIN_ONLY: &str = "github.ref == 'refs/heads/main'";
 struct Step {
     job: String,
     yaml: Value,
+    /// The `env:` the step sees: the workflow's, the job's and its own.
+    env: serde_json::Map<String, Value>,
 }
 
 impl Step {
@@ -95,9 +97,18 @@ fn steps(workflow: &Value) -> Vec<Step> {
     jobs.iter()
         .flat_map(|(name, job)| {
             let steps = job["steps"].as_array().expect("a job has steps");
-            steps.iter().map(move |yaml| Step {
-                job: name.clone(),
-                yaml: yaml.clone(),
+            steps.iter().map(move |yaml| {
+                let mut env = serde_json::Map::new();
+                // Book ch. 8 (hash maps): a later insert of the same name
+                // replaces the value, so the closest `env:` wins.
+                for source in [&workflow["env"], &job["env"], &yaml["env"]] {
+                    env.extend(source.as_object().cloned().unwrap_or_default());
+                }
+                Step {
+                    job: name.clone(),
+                    yaml: yaml.clone(),
+                    env,
+                }
             })
         })
         .collect()
@@ -405,25 +416,135 @@ fn setup_caches_on(workflow: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Whether one line of a cache `path:` is npm's cache.
-fn is_npm_cache(path: &str) -> bool {
-    matches!(
-        path.trim().trim_end_matches('/'),
-        "~/.npm" | "~/.npm/_cacache"
-    )
+/// The variable a path segment stands for: `${{ env.X }}`, `$X` or `${X}`.
+fn variable(segment: &str) -> Option<&str> {
+    if let Some(expression) = segment.strip_prefix("${{") {
+        return expression.strip_suffix("}}")?.trim().strip_prefix("env.");
+    }
+    let name = segment.strip_prefix('$')?;
+    // Book ch. 6 (`Option`): `or` keeps the name as it is without braces.
+    name.strip_prefix('{')
+        .and_then(|name| name.strip_suffix('}'))
+        .or(Some(name))
 }
 
-/// The jobs that save npm's cache before `npm ci` has filled it.
+/// Whether one line of a cache `path:` is npm's cache.
+///
+/// Limits: a variable is read once, from `env:` only, and only when it is a
+/// whole segment of the path. One set through `$GITHUB_ENV`, or whose value
+/// names another variable, is not followed.
+fn is_npm_cache(path: &str, env: &serde_json::Map<String, Value>) -> bool {
+    let expanded: Vec<String> = path
+        .trim()
+        .split('/')
+        .map(|segment| {
+            variable(segment)
+                .and_then(|name| text(env.get(name)?))
+                .unwrap_or_else(|| segment.to_string())
+        })
+        .collect();
+    let mut path = expanded.join("/");
+    // A folder and everything in it are the same cache.
+    while let Some(rest) = ["/**", "/*", "/"]
+        .iter()
+        .find_map(|end| path.strip_suffix(end))
+    {
+        path.truncate(rest.len());
+    }
+    ["~/", "$HOME/", "${HOME}/", "/home/runner/"]
+        .iter()
+        .filter_map(|home| path.strip_prefix(home))
+        .any(|folder| matches!(folder, ".npm" | ".npm/_cacache"))
+}
+
+/// The word that ends the heredoc a line opens, as in `cat <<EOF`.
+///
+/// Limits: only the first heredoc of a line is seen, and a `<<` inside quotes
+/// or arithmetic is taken for one, which at worst hides a later install and so
+/// fails the check instead of passing it.
+fn heredoc_end(line: &str) -> Option<&str> {
+    let (_, after) = line.split_once("<<")?;
+    // `<<<` is a here-string, which has no body: its third `<` stops here.
+    let after = after
+        .strip_prefix('-')
+        .unwrap_or(after)
+        .trim_start_matches([' ', '\'', '"', '\\']);
+    let length = after
+        .find(|c: char| !c.is_alphanumeric() && c != '_')
+        .unwrap_or(after.len());
+    (length > 0).then(|| &after[..length])
+}
+
+/// Whether one line of a script starts by installing the locked packages:
+/// `npm ci` or a bare `npm install`, possibly after `cd <folder> &&`.
+///
+/// This is no shell parser: an install written any other way does not count,
+/// which fails the check instead of passing it. An `||` after the install is
+/// not looked at.
+fn is_npm_install(line: &str) -> bool {
+    let mut words = line.split_whitespace().peekable();
+    if words.next_if_eq(&"cd").is_some() {
+        words.next();
+        if words.next() != Some("&&") {
+            return false;
+        }
+    }
+    if words.next() != Some("npm") {
+        return false;
+    }
+    // Book ch. 13 (iterators): `take_while` stops where the command ends.
+    let mut arguments = words.take_while(|word| !["&&", "||", ";", "|", "#"].contains(word));
+    let mut plain = Vec::new();
+    while let Some(argument) = arguments.next() {
+        match argument {
+            "--dry-run" | "--dry-run=true" => return false,
+            // The folder after it is not a command or a package.
+            "--prefix" => {
+                arguments.next();
+            }
+            _ if argument.starts_with('-') => {}
+            _ => plain.push(argument),
+        }
+    }
+    // Book ch. 18 (slice patterns): `..` stands for any further words. A
+    // package after `install` would fill the cache with something else.
+    matches!(plain[..], ["ci", ..] | ["install"])
+}
+
+/// Whether a step installs for sure. An `if:` other than a plain `false` is
+/// not evaluated, so such a step counts.
+fn installs_npm(step: &Step) -> bool {
+    let skipped = matches!(step.field("if").as_deref(), Some("false" | "${{ false }}"));
+    let may_fail = step
+        .field("continue-on-error")
+        .is_some_and(|value| value != "false");
+    if skipped || may_fail {
+        return false;
+    }
+    let Some(script) = step.field("run") else {
+        return false;
+    };
+    // A trailing `\` continues the command on the next line.
+    let script = script.replace("\\\n", " ");
+    let mut heredoc = None;
+    for line in script.lines().map(str::trim) {
+        if let Some(end) = heredoc {
+            // The body of a heredoc is text, not commands.
+            if line == end {
+                heredoc = None;
+            }
+        } else if is_npm_install(line) {
+            return true;
+        } else if !line.starts_with('#') {
+            heredoc = heredoc_end(line);
+        }
+    }
+    false
+}
+
+/// The jobs that save npm's cache before an install has filled it.
 fn early_npm_saves(workflow: &Value) -> Vec<String> {
     let steps = steps(workflow);
-    let runs_npm_ci = |step: &Step| {
-        step.field("run").is_some_and(|script| {
-            // Whole commands, so that a commented-out one does not count.
-            script
-                .lines()
-                .any(|line| line.split_whitespace().take(2).eq(["npm", "ci"]))
-        })
-    };
     steps
         .iter()
         .enumerate()
@@ -432,13 +553,13 @@ fn early_npm_saves(workflow: &Value) -> Vec<String> {
             save.uses("actions/cache/save")
                 && save
                     .input_any_case("path")
-                    .is_some_and(|paths| paths.lines().any(is_npm_cache))
+                    .is_some_and(|paths| paths.lines().any(|path| is_npm_cache(path, &save.env)))
         })
         // Book ch. 4 (slices): `..at` borrows only the steps before the save.
         .filter(|(at, save)| {
             !steps[..*at]
                 .iter()
-                .any(|step| step.job == save.job && runs_npm_ci(step))
+                .any(|step| step.job == save.job && installs_npm(step))
         })
         .map(|(_, save)| save.job.clone())
         .collect()
@@ -531,4 +652,160 @@ fn npm_ci_in_another_job_does_not_count() {
         "jobs:\n  build:\n    steps:\n      - run: npm ci\n  save:\n    steps:\n      - uses: actions/cache/save@v1\n        with:\n          path: ~/.npm\n",
     );
     assert_eq!(early_npm_saves(&workflow), ["save"]);
+}
+
+/// The jobs caught when a job installs with `install` (one step, written as
+/// YAML keys) and then saves `~/.npm`.
+fn caught_after(install: &str) -> Vec<String> {
+    let step = install.replace('\n', "\n        ");
+    early_npm_saves(&parse(&format!(
+        "jobs:\n  build:\n    steps:\n      - {step}\n      - uses: actions/cache/save@v1\n        with:\n          path: ~/.npm\n"
+    )))
+}
+
+/// The jobs caught when `path` is saved with no install, under the given
+/// workflow, job and step `env:` (YAML flow maps).
+fn caught_saving(path: &str, envs: [&str; 3]) -> Vec<String> {
+    let [workflow, job, step] = envs;
+    early_npm_saves(&parse(&format!(
+        "env: {workflow}\njobs:\n  build:\n    env: {job}\n    steps:\n      - uses: actions/cache/save@v1\n        env: {step}\n        with:\n          path: '{path}'\n"
+    )))
+}
+
+const NO_ENV: [&str; 3] = ["{}", "{}", "{}"];
+
+#[test]
+fn the_home_folder_written_out_and_globs_are_npm_cache_paths() {
+    for path in [
+        "$HOME/.npm",
+        "${HOME}/.npm",
+        "/home/runner/.npm",
+        "~/.npm/**",
+        "~/.npm/*",
+        "~/.npm/**/*",
+        "~/.npm/_cacache/**",
+        "/home/runner/.npm/_cacache/",
+    ] {
+        assert_eq!(caught_saving(path, NO_ENV), ["build"], "{path}");
+    }
+}
+
+#[test]
+fn other_folders_are_not_npm_cache_paths() {
+    for path in [
+        ".npm",
+        "$HOME/.npmrc",
+        "/home/other/.npm",
+        "~/.npm/_logs/**",
+        "~/.cache/**",
+        "!~/.npm",
+    ] {
+        assert_eq!(caught_saving(path, NO_ENV), Vec::<String>::new(), "{path}");
+    }
+}
+
+#[test]
+fn an_npm_cache_path_given_through_env_is_caught() {
+    let cache = "{DIR: ~/.npm}";
+    for (path, envs) in [
+        ("${{ env.DIR }}", [cache, "{}", "{}"]),
+        ("${{env.DIR}}", ["{}", cache, "{}"]),
+        ("$DIR", ["{}", "{}", cache]),
+        ("${DIR}/_cacache", [cache, "{}", "{}"]),
+        ("${{ env.DIR }}/.npm", ["{DIR: /home/runner}", "{}", "{}"]),
+    ] {
+        assert_eq!(caught_saving(path, envs), ["build"], "{path}");
+    }
+}
+
+#[test]
+fn env_naming_another_folder_passes() {
+    let (npm, other) = ("{DIR: ~/.npm}", "{DIR: target}");
+    // The closer `env:` wins: the step over the job over the workflow.
+    for envs in [
+        [other, "{}", "{}"],
+        [npm, other, "{}"],
+        [npm, npm, other],
+        ["{OTHER: ~/.npm}", "{}", "{}"],
+    ] {
+        let caught = caught_saving("${{ env.DIR }}", envs);
+        assert_eq!(caught, Vec::<String>::new(), "{envs:?}");
+    }
+    // Only `env` is read.
+    let caught = caught_saving("${{ vars.DIR }}", [npm, "{}", "{}"]);
+    assert_eq!(caught, Vec::<String>::new());
+}
+
+#[test]
+fn an_npm_ci_that_does_not_install_does_not_count() {
+    for install in [
+        "run: npm ci\nif: false",
+        "run: npm ci\nif: ${{ false }}",
+        "run: npm ci\ncontinue-on-error: true",
+        "run: npm ci\ncontinue-on-error: ${{ matrix.optional }}",
+        "run: npm ci --dry-run",
+        "run: npm ci --ignore-scripts --dry-run=true",
+        "run: |\n  npm ci \\\n    --dry-run",
+        "run: |\n  cat <<EOF\n  npm ci\n  EOF",
+        "run: |\n  cat << EOF\n  npm ci\n  EOF",
+        "run: |\n  cat <<\\END\n  npm ci\n  END",
+        "run: |\n  cat > x <<-'END_1'\n  EOF\n  npm ci\n  END_1",
+    ] {
+        assert_eq!(caught_after(install), ["build"], "{install}");
+    }
+}
+
+#[test]
+fn an_npm_ci_that_runs_counts() {
+    for install in [
+        "run: npm ci\nif: matrix.node",
+        "run: npm ci\ncontinue-on-error: false",
+        "run: npm ci --dry-run=false",
+        "run: npm ci && echo --dry-run",
+        "run: |\n  cat <<EOF\n  text\n  EOF\n  npm ci",
+        "run: |\n  cat <<-\\END\n  text\n  END\n  npm ci",
+        "run: |\n  grep x <<< word\n  npm ci",
+        "run: |\n  cat <<END_1\n  text\n  END_1\n  npm ci",
+        "run: |\n  # see <<EOF\n  npm ci",
+    ] {
+        assert_eq!(caught_after(install), Vec::<String>::new(), "{install}");
+    }
+}
+
+#[test]
+fn other_ways_to_install_count() {
+    for install in [
+        "cd x && npm ci",
+        "npm --prefix x ci",
+        "npm ci --prefix x",
+        "npm ci --loglevel warn",
+        "npm --prefix=x ci",
+        "npm install",
+        "npm install --ignore-scripts",
+        "npm install --prefix x",
+        "npm install && npm run build",
+        "npm install # the locked packages",
+    ] {
+        let step = format!("run: |\n  {install}");
+        assert_eq!(caught_after(&step), Vec::<String>::new(), "{install}");
+    }
+}
+
+#[test]
+fn other_commands_are_not_installs() {
+    for command in [
+        "cd x && ls",
+        "cd x || npm ci",
+        "echo npm ci",
+        "echo 'a && npm ci'",
+        "cd x # && npm ci",
+        "npm --prefix ci test",
+        "npm run ci",
+        "npm install left-pad",
+        "npm install -g npm@11",
+        "npm install --dry-run",
+    ] {
+        let step = format!("run: |\n  {command}");
+        assert_eq!(caught_after(&step), ["build"], "{command}");
+    }
 }
