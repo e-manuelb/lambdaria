@@ -156,6 +156,62 @@ charges: 1
 15 = "Null response: another copy is still processing. The client waits and repeats with the same key."
 ```
 
+```python name=idempotency.py
+import hashlib
+import threading
+from dataclasses import dataclass
+
+
+@dataclass
+class Rec:
+    body_hash: str
+    response: str | None = None  # None: in progress
+
+
+keys = {}
+lock = threading.Lock()
+charges = []
+
+
+def pay(key, body):
+    h = hashlib.sha256(body.encode()).hexdigest()
+    # store the key BEFORE the effect, atomically
+    with lock:
+        r = keys.get(key)
+        if r is None:
+            new = keys[key] = Rec(h)
+    if r is not None:
+        if r.body_hash != h:
+            return "422 different body"
+        if r.response is None:
+            return "409 in progress"
+        return f"200 {r.response} (replay)"
+    charges.append(body)  # effect: charge
+    new.response = f"ch_{len(charges)}"
+    return f"201 {new.response}"
+
+
+# the key is born once, before the 1st attempt
+key = "k-123"
+print(pay(key, "amount=4990"))
+print(pay(key, "amount=4990"))
+print(pay(key, "amount=9990"))
+print(f"charges: {len(charges)}")
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 different body
+charges: 1
+```
+
+```notes
+18 = "SHA-256 (Secure Hash Algorithm) of the body; really, the canonical one."
+20 = "Only one thread stores. The other receives the record that already exists."
+27 = "No response yet: the client retries with the same key."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -296,14 +352,67 @@ charges at the acquirer: 1
 16 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
 ```
 
+```python name=crash_midway.py
+acquirer = {}
+responses = {}
+
+
+# the acquirer deduplicates by the key
+def charge(key):
+    return acquirer.setdefault(
+        key, f"ch_{len(acquirer) + 1}")
+
+
+def pay(key, crash):
+    before = responses.setdefault(key, "")
+    if before:
+        return f"200 {before} (replay)"
+    # new, or in progress from a copy that crashed
+    ch = charge(key)
+    if crash:
+        raise ConnectionError
+    responses[key] = ch
+    return f"201 {ch}"
+
+
+try:
+    pay("k-1", True)
+except ConnectionError:
+    print("1st attempt: crashed after charging")
+print(f"retry: {pay('k-1', False)}")
+print(f"charges at the acquirer: {len(acquirer)}")
+```
+
+```output
+1st attempt: crashed after charging
+retry: 201 ch_1
+charges at the acquirer: 1
+```
+
+```notes
+7 = "Without the key, the acquirer would charge twice."
+16 = "The copy crashed and the lock expired. Before the deadline, 409."
+```
+
 ```panel
 kind = "list"
 track = "java"
 title = "In Spring"
 items = [
   "A filter (`OncePerRequestFilter`) or aspect reads the header. No key on a POST: 400.",
-  "The key goes into a table with a unique key, in the same transaction as the internal entry.",
+  "Store it uniquely, with the entry.",
   "Redis `SET NX` with a deadline only if losing atomicity with the database is acceptable.",
+]
+```
+
+```panel
+kind = "list"
+track = "python"
+title = "In FastAPI"
+items = [
+  "`Header(default=None)` reads the key. A POST without it: 400.",
+  "Store it uniquely, with the entry.",
+  "A `dict` with `threading.Lock` covers one process only.",
 ]
 ```
 
@@ -408,7 +517,7 @@ AUTHORIZED → REVERSED illegal
 
 ```notes
 8 = "No default: a new state in the enum becomes a compile error here."
-23 = "In production, the database guarantees this, with the conditional UPDATE."
+23 = "In production, the database does it: conditional UPDATE."
 24 = "This is what makes a duplicated webhook harmless."
 ```
 
@@ -463,8 +572,65 @@ AUTHORIZED → REVERSED illegal
 
 ```notes
 4 = "No `else`: a new state in the enum becomes a compile error here."
-18 = "In production, the database guarantees this, with the conditional UPDATE."
+18 = "In production, the database does it: conditional UPDATE."
 20 = "This is what makes a duplicated webhook harmless."
+```
+
+```python name=payment.py
+import threading
+from enum import Enum
+
+Status = Enum("Status", [
+    "CREATED", "AUTHORIZED", "CAPTURED",
+    "FAILED", "REVERSED"])
+
+NEXT = {
+    Status.CREATED: {Status.AUTHORIZED, Status.FAILED},
+    Status.AUTHORIZED: {Status.CAPTURED, Status.FAILED},
+    Status.CAPTURED: {Status.REVERSED},
+    Status.FAILED: set(),
+    Status.REVERSED: set(),
+}
+
+
+class Payment:
+    def __init__(self):
+        self.status = Status.CREATED
+        self.version = 0
+        self.lock = threading.Lock()
+
+    def move(self, new):
+        with self.lock:
+            if self.status == new:
+                return False
+            if new not in NEXT[self.status]:
+                raise ValueError(f"{self.status.name} → "
+                                 f"{new.name} illegal")
+            self.status = new
+            self.version += 1
+            return True
+
+
+p = Payment()
+a = Status.AUTHORIZED
+print(f"CREATED → AUTHORIZED: {p.move(a)}")
+print(f"again: {p.move(a)}, version {p.version}")
+try:
+    p.move(Status.REVERSED)
+except ValueError as error:
+    print(error)
+```
+
+```output
+CREATED → AUTHORIZED: True
+again: False, version 1
+AUTHORIZED → REVERSED illegal
+```
+
+```notes
+8 = "A state missing from the map raises KeyError: test all."
+24 = "In production, the database does it: conditional UPDATE."
+26 = "This is what makes a duplicate webhook harmless."
 ```
 
 ## incidente-webhook.log

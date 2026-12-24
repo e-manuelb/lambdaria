@@ -182,6 +182,93 @@ true
 
 {{quiz:c1-incident-2}}
 
+# Dinheiro não é float {track=python}
+
+- O float guarda frações em base 2, então 0,1 vira dízima e 0.1 + 0.2 dá 0.30000000000000004.
+- Saldo em int de centavos, taxa e conta do meio em Decimal criado de texto.
+- O == do Decimal olha o valor (2.0 == 2.00), mas o texto guarda a escala.
+
+## ideia.md
+
+```md
+# Dinheiro não é float
+- **float** guarda frações em base 2: 0,1 vira dízima, como 1/3 em decimal.
+- Saldo e lançamento: **int** de centavos. É exato e cabe num BIGINT.
+- Taxa, juros e conta do meio: **Decimal**, criado de texto: `Decimal("0.1")`.
+- `Decimal * float` não passa: dá TypeError, e o erro aparece cedo.
+- Decimal é imutável: `total + x` sem atribuir não faz nada.
+```
+
+```notes
+2 = "A régua do float marca potências de 2. Um décimo não cai em marca nenhuma."
+3 = "O `int` do Python não estoura, mas a coluna BIGINT tem limite: valide antes de gravar."
+```
+
+```panel
+kind = "table"
+title = "Qual tipo, para quê"
+header = ["Tipo", "Use para"]
+rows = [
+  ["`int` de centavos", "saldo, lançamento, valor de pagamento"],
+  ["`Decimal`", "taxa, juros, câmbio, conta do meio"],
+  ["`float`", "nunca para valor; ok para métrica"],
+]
+```
+
+## dinheiro.py
+
+```python
+from decimal import Decimal
+
+print(0.1 + 0.2)
+print(Decimal(0.1))
+print(Decimal(str(0.1)))
+print(Decimal("0.1"))
+
+a = Decimal("2.0")
+b = Decimal("2.00")
+print(a == b, len({a, b}))
+print(a, b)
+
+try:
+    Decimal("19.90") * 1.1
+except TypeError as erro:
+    print(type(erro).__name__)
+
+total = a
+total + b
+print(total)
+total += b
+print(total)
+```
+
+```output
+0.30000000000000004
+0.1000000000000000055511151231257827021181583404541015625
+0.1
+0.1
+True 1
+2.0 2.00
+TypeError
+2.0
+4.00
+```
+
+```notes
+4 = "`Decimal(0.1)` copia o float inteiro, com o erro da base 2: são esses 55 dígitos."
+5 = "`str(0.1)` é o texto curto do float e dá 0.1. Não conserta uma soma que já desviou."
+10 = "`2.0` e `2.00` são iguais e têm o mesmo hash: o set fica com um só."
+19 = "O resultado é jogado fora, sem aviso. `total += b` guarda o objeto novo."
+```
+
+## armadilha.py
+
+{{quiz:c1-trap-3}}
+
+## incidente-webhook.log
+
+{{quiz:c1-incident-3}}
+
 # Arredondar uma vez, com a regra do contrato
 
 - Toda conta que cria casas pede escala e modo explícitos: divide sem escala numa dízima lança ArithmeticException.
@@ -349,6 +436,95 @@ Non-terminating decimal expansion
 ## incidente-taxa.log
 
 {{quiz:c2-incident-2}}
+
+# Arredondar uma vez, com a regra do contrato {track=python}
+
+- O Decimal corta cada operação na precisão do contexto (28 dígitos): uma dízima não lança erro, e o centavo sai de um quantize.
+- HALF_UP acumula viés numa soma. HALF_EVEN, o padrão do contexto, leva o empate ao par.
+- O modo vem do contrato ou do regulador, e arredondo uma vez, no fim.
+
+## ideia.md
+
+```md
+# Uma casa nova pede escala e modo
+- Divisão, taxa, juros e câmbio criam casas: saiba sempre a **escala** e o **modo**.
+- **HALF_UP** sobe todo empate e cria viés. **HALF_EVEN**, o do banqueiro, leva o empate ao par: 2,345 vira 2,34 e 2,355 vira 2,36.
+- `x.quantize(Decimal("0.01"))` deixa `x` com as casas do modelo; sem `rounding=`, vale o modo do contexto.
+- O modo vem do **contrato** ou do regulador. Eu o deixo explícito, num lugar só, com teste.
+- Arredonde **uma vez, no fim**: arredondar a cada passo faz o erro render.
+```
+
+```notes
+2 = "Ligar a armadilha `Inexact` do contexto faz um arredondamento virar exceção: bom para validar entrada."
+3 = "`ROUND_DOWN` trunca rumo a zero. `ROUND_FLOOR` desce mesmo nos negativos: -2.345 vira -2.35."
+```
+
+```panel
+kind = "bars"
+title = "Somando 10.000 valores com meio centavo"
+caption = "Soma exata: 500.000,00. A cantina que sobe todo meio centavo ganha em cada troco."
+unit = "R$"
+items = [
+  { label = "HALF_UP", value = 50.0, color = "erro", text = "+50.00" },
+  { label = "HALF_EVEN", value = 0.0, color = "ok", text = "+0.00" },
+]
+```
+
+## arredondar.py
+
+```python
+from decimal import (
+    ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_EVEN,
+    ROUND_HALF_UP, Decimal, Inexact, localcontext)
+
+CENTAVO = Decimal("0.01")
+
+
+def r(v, modo):
+    return Decimal(v).quantize(CENTAVO, rounding=modo)
+
+
+for v in ["2.345", "2.355", "-2.345"]:
+    print(f"{v} UP={r(v, ROUND_HALF_UP)}"
+          f" EVEN={r(v, ROUND_HALF_EVEN)}"
+          f" DOWN={r(v, ROUND_DOWN)}"
+          f" FLOOR={r(v, ROUND_FLOOR)}")
+
+terco = Decimal("10") / Decimal("3")
+print(terco)
+print(terco.quantize(CENTAVO))
+print(Decimal("2.665").quantize(CENTAVO))
+print(round(Decimal("2.665"), 2), round(2.665, 2))
+
+with localcontext() as contexto:
+    contexto.traps[Inexact] = True
+    try:
+        Decimal("2.665").quantize(CENTAVO)
+    except Inexact:
+        print("precisaria arredondar")
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+3.333333333333333333333333333
+3.33
+2.66
+2.66 2.67
+precisaria arredondar
+```
+
+```notes
+16 = "DOWN e FLOOR só se separam nos negativos: -2.345 dá -2.34 com DOWN e -2.35 com FLOOR."
+19 = "10/3 não termina, e o contexto corta em 28 dígitos, sem exceção."
+22 = "O `round` do Decimal usa HALF_EVEN. O float 2.665 já é um fio acima de 2,665, por isso sobe."
+25 = "Com a armadilha ligada, arredondar levanta `Inexact`."
+```
+
+## incidente-juros.log
+
+{{quiz:c2-incident-3}}
 
 # O centavo que sobra
 
@@ -519,6 +695,65 @@ fun main() {
 
 ```notes
 12 = "`sortedByDescending` é estável: empate de resto vai para o menor índice. É o desempate fixo."
+37 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
+```
+
+```python name=rateio.py
+import random
+from decimal import Decimal
+
+
+def ratear(total, pesos):
+    soma = sum(pesos)
+    contas = [divmod(total * p, soma) for p in pesos]
+    parte = [q for q, _ in contas]
+    ordem = sorted(range(len(pesos)),
+                   key=lambda i: contas[i][1],
+                   reverse=True)
+    for i in ordem[:total - sum(parte)]:
+        parte[i] += 1
+    return parte
+
+
+def mostrar(partes):
+    reais = [str(Decimal(c).scaleb(-2)) for c in partes]
+    return "[" + ", ".join(reais) + "]"
+
+
+def fecha(total, pesos):
+    partes = ratear(total, pesos)
+    soma = sum(pesos)
+    perto = all(
+        abs(parte * soma - total * peso) < soma
+        for parte, peso in zip(partes, pesos))
+    return perto and sum(partes) == total
+
+
+print(mostrar(ratear(10_000, [1, 1, 1])))
+print(mostrar(ratear(10_000, [50, 30, 20])))
+print(mostrar(ratear(1_001, [40, 35, 25])))
+
+sorteio = random.Random(3)
+ok = True
+for _ in range(100_000):
+    total = sorteio.randrange(10_000_000)
+    n = sorteio.randint(1, 12)
+    pesos = [sorteio.randrange(1, 1000) for _ in range(n)]
+    ok &= fecha(total, pesos)
+resultado = "ok" if ok else "FALHOU"
+print(f"100 mil rateios: {resultado}")
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[4.01, 3.50, 2.50]
+100 mil rateios: ok
+```
+
+```notes
+9 = "`sorted` é estável, mesmo com `reverse=True`: no empate de resto, vence o menor índice. É o desempate fixo."
+26 = "O invariante usa só inteiros: a parte fica a menos de 1 centavo do ideal."
 37 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
 ```
 
@@ -759,6 +994,121 @@ rows = [
 ]
 ```
 
+# Valor tem moeda, e a borda devolve o float {track=python}
+
+- Valor sem moeda é número solto: a dataclass Money recusa somar moedas diferentes.
+- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): guardo numa tabela, nunca × 100 fixo.
+- Na API o valor vai como inteiro na unidade menor mais a moeda, e no banco como NUMERIC ou BIGINT, nunca FLOAT.
+
+## ideia.md
+
+```md
+# Valor tem moeda
+- **Money** = valor em unidade menor + moeda, juntos numa dataclass.
+- Cada moeda tem suas casas. A biblioteca padrão não traz essa tabela: eu a guardo.
+- Com `__add__`, o `a + b` confere as moedas: o Money recusa misturar.
+- Casas demais também: 10,005 em EUR é recusado.
+```
+
+```panel
+kind = "table"
+title = "Casas por moeda"
+header = ["Moeda", "Casas"]
+rows = [
+  ["EUR", "2"],
+  ["BRL", "2"],
+  ["JPY", "0"],
+  ["KWD", "3"],
+]
+```
+
+## moeda.py
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+
+CASAS = {"EUR": 2, "BRL": 2, "JPY": 0, "KWD": 3}
+
+
+@dataclass(frozen=True)
+class Money:
+    centavos: int
+    moeda: str
+
+    @classmethod
+    def de(cls, valor, moeda):
+        unidades = Decimal(valor).scaleb(CASAS[moeda])
+        if unidades != unidades.to_integral_value():
+            raise ValueError("casas demais")
+        return cls(int(unidades), moeda)
+
+    def __add__(self, outro):
+        if self.moeda != outro.moeda:
+            raise ValueError("moedas diferentes")
+        soma = self.centavos + outro.centavos
+        return Money(soma, self.moeda)
+
+    def __str__(self):
+        casas = CASAS[self.moeda]
+        valor = Decimal(self.centavos).scaleb(-casas)
+        return f"{valor} {self.moeda}"
+
+
+def tenta(rotulo, acao):
+    try:
+        acao()
+    except ValueError as erro:
+        print(f"{rotulo}: {erro}")
+
+
+print(Money.de("1500", "JPY"), "·",
+      Money.de("12.345", "KWD"))
+tenta("10.005 EUR",
+      lambda: Money.de("10.005", "EUR"))
+tenta("EUR + BRL",
+      lambda: Money.de("10", "EUR")
+      + Money.de("10", "BRL"))
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: casas demais
+EUR + BRL: moedas diferentes
+```
+
+```notes
+14 = "`scaleb` anda a vírgula sem passar por float."
+15 = "Sobrou fração de centavo: recusar é melhor que arredondar em silêncio."
+```
+
+## incidente-importacao.log
+
+{{quiz:c4-incident-3}}
+
+## bordas.md
+
+```md
+# Na borda, o float volta
+- Na **API** (Application Programming Interface, Interface de Programação de Aplicações), o valor vai como inteiro na unidade menor mais a moeda: `{"amount": 1999, "currency": "BRL"}`.
+- Número **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) como `19.99` vira double no JavaScript e, sem configuração, float no `json` do Python.
+- `json.loads(corpo, parse_float=Decimal)` entrega o número como Decimal. Para escrever, `json.dumps` não aceita Decimal: mande `str(valor)`.
+- No banco, `NUMERIC` ou `BIGINT` de centavos, com a moeda numa coluna ao lado. No **SQLAlchemy**, `Numeric(19, 4)`.
+```
+
+```panel
+kind = "table"
+title = "Na borda"
+header = ["Camada", "Faça", "Nunca"]
+rows = [
+  ["JSON", "`amount` inteiro + `currency`, ou string", "número 19.99"],
+  ["DTO", "`int`, ou `Decimal` lido de string", "campo `float`"],
+  ["`json`", "`parse_float=Decimal`", "`float` no meio do caminho"],
+  ["Banco", "`NUMERIC(19,4)` ou `BIGINT` + moeda", "`FLOAT`"],
+  ["SQLAlchemy", "`Numeric(19, 4)`", "`Float`"],
+]
+```
+
 # Mais fundo: juros, planilha e câmbio
 
 - Juros simples são uma conta e um setScale no fim. Nos compostos, o MathContext fixa a precisão do meio.
@@ -882,3 +1232,68 @@ escala sem MathContext: 235
 ## incidente-relatorio.txt
 
 {{quiz:c5-incident-2}}
+
+# Mais fundo: juros, planilha e câmbio {track=python}
+
+- Juros simples são uma conta e um quantize no fim. Nos compostos, a precisão do contexto limita os dígitos do meio.
+- Diferença contra a planilha: compare a regra antes do código e uma amostra antes do total.
+- Câmbio é fato histórico: guardo taxa, fonte e momento, e nunca recalculo com a taxa de hoje.
+
+## juros.md
+
+```md
+# Juros: uma conta, um arredondamento
+- **Simples**: `principal * taxa * dias`, e um `quantize` no fim.
+- **Compostos**: principal × (1 + taxa)^n. Arredondar a cada dia faz o erro render.
+- O `*` soma as casas, até o limite do **contexto**: 28 dígitos por padrão. `localcontext(prec=34)` muda isso só dentro do bloco.
+- **Precisão** é o total de dígitos. **Escala** são as casas depois da vírgula, e só entra no resultado.
+- **Câmbio** é fato histórico: guarde origem, destino, taxa, fonte e hora.
+```
+
+```notes
+2 = "A taxa entra como texto ou do banco como NUMERIC, nunca passando por float."
+6 = "O ledger lança as duas pontas, e a diferença vai para uma conta de ganho ou perda cambial."
+```
+
+## juros.py
+
+```python
+from decimal import (
+    ROUND_HALF_EVEN, Decimal, getcontext, localcontext)
+
+CENTAVO = Decimal("0.01")
+principal = Decimal("1234.56")
+taxa = Decimal("0.00033")  # ao dia
+dias = 47
+
+simples = principal * taxa * dias
+fator = (1 + taxa) ** dias
+composto = principal * fator - principal
+for nome, juros in [("simples: ", simples),
+                    ("composto:", composto)]:
+    final = juros.quantize(CENTAVO, ROUND_HALF_EVEN)
+    print(nome, final)
+
+print("precisão padrão:", getcontext().prec)
+print("casas do fator:", -fator.as_tuple().exponent)
+with localcontext(prec=1000):
+    exato = (1 + taxa) ** dias
+    print("casas sem cortar:", -exato.as_tuple().exponent)
+```
+
+```output
+simples:  19.15
+composto: 19.29
+precisão padrão: 28
+casas do fator: 27
+casas sem cortar: 235
+```
+
+```notes
+14 = "O modo vem do contrato, não do engenheiro."
+19 = "Com precisão sobrando, a potência exata teria 235 casas."
+```
+
+## incidente-saldo.log
+
+{{quiz:c5-incident-3}}

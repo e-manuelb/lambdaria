@@ -166,6 +166,60 @@ fees: -100
 30 = "Negative is credit: the company owes Ana, and the books close at zero."
 ```
 
+```python name=ledger.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Leg:  # debit +, credit -, in cents
+    account: str
+    cents: int
+
+
+journal = []
+
+
+def post(*legs):
+    total = sum(p.cents for p in legs)
+    if total != 0:
+        raise ValueError(f"unbalanced, sum {total}")
+    journal.append(legs)  # append only
+
+
+def balance(account):
+    return sum(p.cents
+               for legs in journal for p in legs
+               if p.account == account)
+
+
+p = Leg
+# Ana deposits; pix-7: 30.00 and fee 1.00
+post(p("bank", 10_000), p("ana", -10_000))
+post(p("ana", 3_100), p("bruno", -3_000),
+     p("fees", -100))
+try:
+    post(p("bank", 500), p("fees", -400))
+except ValueError as error:
+    print(f"rejected: {error}")
+print(f"journal: {len(journal)}")
+for a in ["bank", "ana", "bruno", "fees"]:
+    print(f"{a}: {balance(a)}")
+```
+
+```output
+rejected: unbalanced, sum 100
+journal: 2
+bank: 10000
+ana: -6900
+bruno: -3000
+fees: -100
+```
+
+```notes
+30 = "Three legs, sum zero: 3,100 - 3,000 - 100."
+36 = "Negative is credit: the company owes Ana, and the books close at zero."
+```
+
 # Nothing gets erased
 
 - The journal only grows: a mistake is fixed with a reversal, a new entry with inverted legs.
@@ -340,6 +394,77 @@ check: projection diverged at bruno
 ```notes
 10 = "The same id with other content is a bug in the caller, not a retry. `check` throws IllegalStateException."
 25 = "The seed of the nightly invariants job: recompute from the journal and compare."
+```
+
+```python name=immutable_ledger.py
+from collections import defaultdict
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Leg:
+    account: str
+    v: int
+
+
+journal = {}
+balances = defaultdict(int)
+
+
+def post(id, *legs):
+    if id in journal:
+        if journal[id] != legs:
+            raise ValueError(
+                f"id {id} with other content")
+        return
+    journal[id] = legs
+    for p in legs:
+        balances[p.account] += p.v
+
+
+def reverse(id):
+    inv = [Leg(p.account, -p.v) for p in journal[id]]
+    post(f"{id}-reversal", *inv)
+
+
+def check():
+    calc = defaultdict(int)
+    for legs in journal.values():
+        for p in legs:
+            calc[p.account] += p.v
+    for account, v in calc.items():
+        if v != balances[account]:
+            return f"projection diverged at {account}"
+    return "ok"
+
+
+pix = [Leg("ana", 3_100),
+       Leg("bruno", -3_000),
+       Leg("fees", -100)]
+post("pix-7", *pix)
+post("pix-7", *pix)
+print(f"journal: {len(journal)}")
+
+post("fee-err", Leg("bruno", 200),
+     Leg("fees", -200))
+reverse("fee-err")
+print(f"journal: {len(journal)}")
+print(f"check: {check()}")
+
+balances["bruno"] = -3_200  # support adjusts
+print(f"check: {check()}")
+```
+
+```output
+journal: 1
+journal: 3
+check: ok
+check: projection diverged at bruno
+```
+
+```notes
+17 = "The same id with other content is a bug in the caller, not a retry."
+31 = "The seed of the nightly invariants job: recompute from the journal and compare."
 ```
 
 ## incidente-ajuste.log
@@ -572,6 +697,90 @@ pix-7 again: already existed, 1 entry
 65 = "From here on, nothing is written until `commit`."
 ```
 
+```python name=ledger_sql.py
+import os
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
+
+MOVE = text(
+    "UPDATE balances SET cents = cents + :v "
+    "WHERE account = :account "
+    "AND (kind <> 'LIABILITY' OR cents + :v <= 0)")
+ENTRY = text("INSERT INTO entries VALUES (:id)")
+LEG = text(
+    "INSERT INTO legs VALUES (:id, :account, :v)")
+
+engine = create_engine(os.environ["DATABASE_URL"])
+
+
+class NoFunds(Exception):
+    pass
+
+
+def count(tab, col, id):
+    sql = text(f"SELECT count(*) FROM {tab} "
+               f"WHERE {col} = :id")
+    with engine.connect() as db:
+        return db.scalar(sql, {"id": id})
+
+
+def post(id, *legs):
+    try:
+        with engine.begin() as db:  # one transaction
+            db.execute(ENTRY, {"id": id})
+            for account, v in legs:
+                data = dict(id=id, account=account, v=v)
+                db.execute(LEG, data)
+                if db.execute(MOVE, data).rowcount == 0:
+                    raise NoFunds()
+        return f"{id}: posted"
+    except NoFunds:
+        n = count("legs", "entry", id)
+        return f"{id}: rejected, {n} legs stored"
+    except IntegrityError as error:
+        if error.orig.args[0]["C"] != "23505":
+            raise  # only duplicate key
+        n = count("entries", "id", id)
+        return (f"{id} again: already existed, "
+                f"{n} entry")
+
+
+with engine.begin() as db:
+    for sql in [
+        "CREATE TABLE entries(id text PRIMARY KEY)",
+        "CREATE TABLE legs(entry text, "
+        "account text, cents bigint)",
+        "CREATE TABLE balances(account text PRIMARY KEY, "
+        "kind text, cents bigint)",
+        "INSERT INTO balances VALUES "
+        "('bank', 'ASSET', 10000), "
+        "('ana', 'LIABILITY', -10000), "
+        "('bruno', 'LIABILITY', 0), "
+        "('fees', 'REVENUE', 0)",
+    ]:
+        db.exec_driver_sql(sql)
+
+pix = [("ana", 3_100), ("bruno", -3_000),
+       ("fees", -100)]
+print(post("pix-7", *pix))
+print(post("withdrawal-9",
+           ("ana", 8_000), ("bank", -8_000)))
+print(post("pix-7", *pix))
+```
+
+```output
+pix-7: posted
+withdrawal-9: rejected, 0 legs stored
+pix-7 again: already existed, 1 entry
+```
+
+```notes
+9 = "Liability: debiting the wallet moves the raw balance up toward zero. Going past zero is a negative customer balance."
+36 = "Zero rows updated: the exception leaves the `begin()` block, which rolls everything back. No leg stays stored."
+42 = "The primary key rejects the repeated id (PostgreSQL error 23505). That holds across pods."
+```
+
 # Reconciliation: the ledger against the bank
 
 - Reconciling is matching the ledger with the bank statement and the acquirer report, by reference and amount, every day.
@@ -704,6 +913,43 @@ different amount: [fee-1 (ledger -50, bank -55)]
 ```notes
 13 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
 20 = "The bank moved money and the ledger doesn't know."
+```
+
+```python name=reconciliation.py
+from collections import defaultdict
+
+ledger = {"dep-1": 10_000, "fee-1": -50, "dep-2": 5_000}
+statement = [("dep-1", 10_000),
+             ("fee-1", -55),
+             ("chargeback-9", -2_500)]
+
+bank = defaultdict(int)
+for ref, cents in statement:
+    bank[ref] += cents
+
+ledger_only = [r for r in ledger if r not in bank]
+bank_only = [r for r in bank if r not in ledger]
+both = [r for r in ledger if r in bank]
+ok = [r for r in both if bank[r] == ledger[r]]
+diff = [f"{r} (ledger {ledger[r]}, bank {bank[r]})"
+        for r in both if bank[r] != ledger[r]]
+
+print("matched:         ", ok)
+print("only in ledger:  ", ledger_only)
+print("only in bank:    ", bank_only)
+print("different amount:", diff)
+```
+
+```output
+matched:          ['dep-1']
+only in ledger:   ['dep-2']
+only in bank:     ['chargeback-9']
+different amount: ['fee-1 (ledger -50, bank -55)']
+```
+
+```notes
+10 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
+13 = "The bank moved money and the ledger doesn't know."
 ```
 
 ## incidente-liquidacao.log

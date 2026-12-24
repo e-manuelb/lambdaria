@@ -125,6 +125,46 @@ Clean(pan=411111******1111, cents=4990)
 8 = "Override the toString of every DTO (Data Transfer Object) that holds sensitive data."
 ```
 
+```python name=charge.py
+from dataclasses import dataclass
+
+
+def mask(pan):
+    middle = "*" * (len(pan) - 10)
+    return pan[:6] + middle + pan[-4:]
+
+
+@dataclass
+class Leaky:
+    pan: str
+    cents: int
+
+
+@dataclass
+class Clean:
+    pan: str
+    cents: int
+
+    def __repr__(self):
+        return (f"Clean(pan={mask(self.pan)}, "
+                f"cents={self.cents})")
+
+
+pan = "4111111111111111"
+print(Leaky(pan, 4_990))
+print(Clean(pan, 4_990))
+```
+
+```output
+Leaky(pan='4111111111111111', cents=4990)
+Clean(pan=411111******1111, cents=4990)
+```
+
+```notes
+9 = "`@dataclass` generates a `__repr__` with every field. Logging the object is enough to leak the PAN."
+20 = "Write the `__repr__` of every DTO (Data Transfer Object) that holds sensitive data, or take the field out of it with `field(repr=False)`."
+```
+
 ```panel
 kind = "list"
 title = "Where the card escapes"
@@ -246,6 +286,61 @@ show: insufficient funds
 ```notes
 3 = "The soft decline comes back with its own code, such as authentication_required, separate from funds and from suspicion."
 6 = "Sealed with `when`: the compiler forces you to handle the soft decline."
+```
+
+```python name=checkout.py
+from dataclasses import dataclass
+from typing import assert_never
+
+
+@dataclass
+class Approved:
+    id: str
+
+
+@dataclass
+class SoftDecline:
+    code: str
+
+
+@dataclass
+class Declined:
+    reason: str
+
+
+Result = Approved | SoftDecline | Declined
+
+
+def handle(r: Result) -> str:
+    match r:
+        case Approved(id=charge):
+            return f"confirm {charge}"
+        case SoftDecline():
+            return "3DS challenge and charge again"
+        case Declined(reason=reason):
+            return f"show: {reason}"
+        case _:
+            assert_never(r)
+
+
+cases = [
+    Approved("ch_1"),
+    SoftDecline("authentication_required"),
+    Declined("insufficient funds"),
+]
+for r in cases:
+    print(handle(r))
+```
+
+```output
+confirm ch_1
+3DS challenge and charge again
+show: insufficient funds
+```
+
+```notes
+11 = "The soft decline comes back with its own code, such as authentication_required, separate from funds and from suspicion."
+32 = "`match` allows a missing case; `assert_never` makes mypy report it."
 ```
 
 ## incidente-conversao.log
@@ -381,6 +476,57 @@ under 1.2 s: true
 16 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
 ```
 
+```python name=vop.py
+import asyncio
+import time
+from dataclasses import dataclass
+from enum import Enum
+
+Result = Enum(
+    "Result", "MATCH PARTIAL NO_MATCH UNAVAILABLE")
+
+
+@dataclass(frozen=True)
+class Payment:
+    e2e: str
+    vop: Result
+
+
+async def check(bank_ms):
+    try:
+        async with asyncio.timeout(0.8):
+            await asyncio.sleep(bank_ms / 1000)
+            return Result.MATCH
+    except TimeoutError:
+        return Result.UNAVAILABLE
+
+
+async def main():
+    t0 = time.monotonic()
+    a = Payment("E2E-1", await check(50))
+    b = Payment("E2E-2", await check(3_000))
+    spent = time.monotonic() - t0
+    for p in (a, b):
+        print(f"{p.e2e} vop={p.vop.name}")
+    fast = spent < 1.2
+    print(f"under 1.2 s: {fast}")
+
+
+asyncio.run(main())
+```
+
+```output
+E2E-1 vop=MATCH
+E2E-2 vop=UNAVAILABLE
+under 1.2 s: True
+```
+
+```notes
+11 = "The vop stored in the object is proof of what the customer saw."
+18 = "Short timeout: VoP spends the user's budget, not the 10 s one."
+22 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
+```
+
 ## incidente-madrugada.log
 
 {{quiz:c3-incident-1}}
@@ -499,6 +645,43 @@ classified 29/10 23:10 -> notify by 30/10 02:10
 
 ```notes
 7 = "ZonedDateTime counts real hours. With LocalDateTime, a clock change in the middle of the incident gets the deadline wrong by 1 h."
+```
+
+```python name=regulation.py
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+LISBON = ZoneInfo("Europe/Lisbon")
+
+
+# DORA: 4 h from classification, max 24 h from detection
+def initial_deadline(detected, classified):
+    return min(classified + timedelta(hours=4),
+               detected + timedelta(hours=24))
+
+
+def show(moment):
+    return f"{moment.astimezone(LISBON):%d/%m %H:%M}"
+
+
+det = datetime(2026, 10, 29, 2, 10, tzinfo=LISBON)
+det = det.astimezone(UTC)
+print("detected", show(det))
+for hours in (2, 21):
+    cls = det + timedelta(hours=hours)
+    end = initial_deadline(det, cls)
+    print(f"classified {show(cls)} "
+          f"-> notify by {show(end)}")
+```
+
+```output
+detected 29/10 02:10
+classified 29/10 04:10 -> notify by 29/10 08:10
+classified 29/10 23:10 -> notify by 30/10 02:10
+```
+
+```notes
+18 = "Adding hours to a `ZoneInfo` datetime moves the wall clock: across a clock change, the deadline is off by 1 h. I count in UTC."
 ```
 
 ## incidente-nuvem.log
@@ -649,6 +832,50 @@ rejected: cvc-complex-type.2.4.a
 ```notes
 10 = "In production, classes generated from the official XSD (XML Schema Definition), with JAXB (Jakarta XML Binding) or Prowide."
 33 = "The generated type doesn't leave the boundary: the rest of the service sees your data class."
+```
+
+```python name=iso20022.py
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+
+FIELDS = ["EndToEndId", "Amt", "CdtrIBAN"]
+
+
+@dataclass(frozen=True)
+class Received:
+    e2e: str
+    amount: str
+    iban: str
+
+
+def read(xml):
+    root = ET.fromstring(xml)
+    names = [child.tag for child in root]
+    if root.tag != "pacs" or names != FIELDS:
+        raise ValueError(f"wrong fields: {names}")
+    return Received(*(child.text for child in root))
+
+
+ok = ("<pacs><EndToEndId>E2E-9</EndToEndId>"
+      "<Amt>8000.00</Amt>"
+      "<CdtrIBAN>PT50000201231234567890154"
+      "</CdtrIBAN></pacs>")
+missing = "<pacs><Amt>8000.00</Amt></pacs>"
+print(read(ok))
+try:
+    read(missing)
+except ValueError as e:
+    print("rejected:", e)
+```
+
+```output
+Received(e2e='E2E-9', amount='8000.00', iban='PT50000201231234567890154')
+rejected: wrong fields: ['Amt']
+```
+
+```notes
+17 = "The standard library does not validate XSD (XML Schema Definition): I only check names and order. In production, validate with `xmlschema` or `lxml`."
+19 = "Only the dataclass leaves the boundary: the rest of the service sees no XML."
 ```
 
 ## pci-v4.md
