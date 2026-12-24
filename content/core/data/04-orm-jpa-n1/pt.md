@@ -10,6 +10,7 @@ after = "Uma viagem só, com JOIN FETCH, e as minhas pernas agradecem."
 [track_titles]
 python = "ORM, SQLAlchemy e o problema N+1"
 go = "N+1 com consultas diretas"
+js-ts = "N+1 com node-postgres"
 
 [techniques.join-fetch]
 name = "JOIN FETCH no caso de uso"
@@ -370,6 +371,97 @@ JOIN: 150 itens em 1 consulta
 
 {{quiz:c1-trap-3}}
 
+# Cada await no laço é uma viagem {track=js-ts}
+
+- O pg manda exatamente o SQL que eu escrevo: não há ORM nem coleção preguiçosa.
+- Uma consulta dentro de um laço sobre uma lista faz 1 + N consultas.
+- Promise.all não diminui a contagem: só sobrepõe as viagens.
+- Um Map do que já foi lido, ou um JOIN, baixa o número: eu conto as consultas num teste.
+
+## ideia.md
+
+```md
+# Cada consulta no laço é uma viagem
+Sem **ORM** (Object-Relational Mapping) aqui: o `pg` manda o **SQL** (Structured Query Language) que eu escrevo.
+`await db.query` num `for`: 1 consulta da lista + **N**, uma por elemento.
+`Promise.all` manda as mesmas N consultas: elas só esperam juntas.
+Um `Map` dos clientes já lidos faz N virar o número de **distintos**.
+Cada consulta paga um **RTT** (Round-Trip Time), mesmo que o banco responda na hora.
+Para contar, embrulho o `query` numa função minha.
+```
+
+```notes
+4 = "Num `pg.Client` sozinho, as consultas ainda entram em fila, uma por vez."
+```
+
+## contar-consultas.ts
+
+```typescript
+import pg from "pg";
+
+const schema = `
+CREATE TABLE cliente (id int PRIMARY KEY, nome text);
+INSERT INTO cliente SELECT g, 'c' || g FROM generate_series(1, 5) g;
+CREATE TABLE pedido (id int PRIMARY KEY, cliente_id int);
+INSERT INTO pedido SELECT g, g % 5 + 1 FROM generate_series(1, 50) g;
+CREATE TABLE item (pedido_id int, nome text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 50) g,
+  unnest(ARRAY['Livro', 'Caneca', 'Camiseta']) n`;
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(schema);
+
+// conta cada consulta enviada
+let viagens = 0;
+async function consultar(sql: string, params: unknown[] = []) {
+  viagens++;
+  return (await db.query(sql, params)).rows;
+}
+
+viagens = 0;
+let total = 0;
+for (const pedido of await consultar("SELECT id FROM pedido")) {
+  const itens = await consultar(
+    "SELECT * FROM item WHERE pedido_id = $1", [pedido.id]);
+  total += itens.length;
+}
+console.log(`no laço: ${total} itens em ${viagens} consultas`);
+
+viagens = 0;
+const nomes = new Map<number, string>(); // clientes já lidos
+for (const pedido of await consultar("SELECT cliente_id FROM pedido")) {
+  const id: number = pedido.cliente_id;
+  if (!nomes.has(id)) {
+    const [c] = await consultar(
+      "SELECT nome FROM cliente WHERE id = $1", [id]);
+    nomes.set(id, c.nome);
+  }
+}
+console.log(`com um Map: ${viagens} consultas (1 + 5 distintos)`);
+
+viagens = 0;
+total = (await consultar(`SELECT o.id FROM pedido o
+  JOIN item i ON i.pedido_id = o.id`)).length;
+console.log(`JOIN: ${total} itens em ${viagens} consulta`);
+await db.end();
+```
+
+```output
+no laço: 150 itens em 51 consultas
+com um Map: 6 consultas (1 + 5 distintos)
+JOIN: 150 itens em 1 consulta
+```
+
+```notes
+18 = "Toda consulta passa por aqui: o contador não perde nenhuma."
+36 = "O Map vive só neste pedido: 5 leituras em vez de 50."
+```
+
+## armadilha.ts
+
+{{quiz:c1-trap-4}}
+
 # Buscar junto, sem pagar outra conta
 
 - Tudo LAZY no mapeamento, e cada caso de uso diz o que buscar: EAGER não se desliga por consulta.
@@ -659,6 +751,83 @@ N = 1000  loop: 1001 consultas | ANY: 2 consultas, 3000 linhas de item, 1000 gru
 ## incidente-pagina.log
 
 {{quiz:c2-incident-3}}
+
+# Buscar junto com SQL e um Map {track=js-ts}
+
+- Um JOIN traz pais e filhos numa consulta, uma linha por filho.
+- Duas consultas mantêm os pais inteiros: a página, depois os filhos com = ANY($1), agrupados num Map.
+- LIMIT sobre um JOIN conta linhas, não pais: pagino os ids primeiro.
+- Uma segunda lista no mesmo JOIN multiplica as linhas: cada lista na sua consulta.
+
+## ideia.md
+
+```md
+# Buscar junto com SQL e um Map
+**JOIN**: pai e filho numa consulta; o pai se repete a cada linha.
+**Duas consultas**: os pais, depois `WHERE pedido_id = ANY($1)` com os ids.
+O `pg` manda o array como um parâmetro só: `[ids]` na lista de valores.
+Agrupo os filhos num `Map` pelo id do pai.
+O `pg` entrega `int8` como texto: as chaves do meu `Map` têm um tipo só.
+```
+
+```notes
+4 = "Não precisa montar `$1, $2, $3` à mão."
+```
+
+## duas-consultas.ts
+
+```typescript
+import pg from "pg";
+
+const schema = `
+CREATE TABLE pedido (id int PRIMARY KEY);
+INSERT INTO pedido SELECT generate_series(1, 1000);
+CREATE TABLE item (pedido_id int, nome text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 1000) g,
+  unnest(ARRAY['Livro', 'Caneca', 'Camiseta']) n`;
+
+type Item = { pedido_id: number; nome: string };
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(schema);
+
+for (const n of [10, 100, 1000]) {
+  const pagina = await db.query<{ id: number }>(
+    "SELECT id FROM pedido ORDER BY id LIMIT $1", [n]);
+  const ids = pagina.rows.map((r) => r.id);
+  const itens = await db.query<Item>(
+    `SELECT pedido_id, nome FROM item
+     WHERE pedido_id = ANY($1)`, [ids]);
+
+  const porPedido = new Map<number, string[]>();
+  for (const it of itens.rows) {
+    const lista = porPedido.get(it.pedido_id) ?? [];
+    lista.push(it.nome);
+    porPedido.set(it.pedido_id, lista);
+  }
+  console.log(`N = ${String(n).padStart(4)}  laço: `
+    + `${String(1 + n).padStart(4)} consultas | ANY: 2 consultas, `
+    + `${String(itens.rows.length).padStart(4)} linhas de item, `
+    + `${String(porPedido.size).padStart(4)} grupos`);
+}
+await db.end();
+```
+
+```output
+N =   10  laço:   11 consultas | ANY: 2 consultas,   30 linhas de item,   10 grupos
+N =  100  laço:  101 consultas | ANY: 2 consultas,  300 linhas de item,  100 grupos
+N = 1000  laço: 1001 consultas | ANY: 2 consultas, 3000 linhas de item, 1000 grupos
+```
+
+```notes
+22 = "A página inteira vai num parâmetro."
+25 = "Uma passada pelas linhas monta os grupos."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-4}}
 
 # O contexto lembra de tudo
 
@@ -1012,6 +1181,79 @@ a outra cópia: Ana
 
 {{quiz:c3-trap-3}}
 
+# Linhas do pg são objetos comuns {track=js-ts}
+
+- O pg não guarda contexto nem foto: cada leitura cria objetos novos.
+- Mudar uma propriedade muda só o meu objeto; o banco muda quando mando o UPDATE.
+- Atribuir ou copiar um array não duplica os objetos dentro dele.
+- rowCount diz quantas linhas a escrita tocou, e RETURNING devolve os valores novos.
+
+## ideia.md
+
+```md
+# Linhas são objetos comuns
+Ler o mesmo id duas vezes manda duas consultas e cria **dois objetos**.
+Não há dirty checking: mudar uma propriedade não manda SQL.
+A escrita é explícita: `UPDATE`, conferindo o `rowCount`.
+`const b = a` e `[...linhas]` compartilham os objetos; `{ ...a }` copia só o primeiro nível.
+`sort` reordena o próprio array; `toSorted` devolve outro.
+Uma instância por id é trabalho meu: um `Map` dentro do pedido.
+```
+
+```notes
+3 = "Dirty checking é o que um ORM faz no commit; o `pg` não tem."
+```
+
+## copias.ts
+
+```typescript
+import pg from "pg";
+
+type Cliente = { id: number; nome: string };
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(`
+CREATE TABLE cliente (id int, nome text);
+INSERT INTO cliente VALUES (1, 'Ana')`);
+
+async function buscar(id: number): Promise<Cliente> {
+  const r = await db.query<Cliente>(
+    "SELECT id, nome FROM cliente WHERE id = $1", [id]);
+  return r.rows[0]!;
+}
+
+const a = await buscar(1);
+const b = await buscar(1);
+console.log("mesmo objeto?", a === b);
+
+a.nome = "Ana Souza";
+console.log("depois de mudar a propriedade:", (await buscar(1)).nome);
+
+const r = await db.query(
+  "UPDATE cliente SET nome = $1 WHERE id = $2", [a.nome, a.id]);
+console.log("depois do UPDATE:", (await buscar(1)).nome,
+  "| linhas:", r.rowCount);
+console.log("a outra cópia:", b.nome);
+await db.end();
+```
+
+```output
+mesmo objeto? false
+depois de mudar a propriedade: Ana
+depois do UPDATE: Ana Souza | linhas: 1
+a outra cópia: Ana
+```
+
+```notes
+19 = "Duas leituras, dois objetos."
+24 = "Só esta chamada muda o banco."
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-4}}
+
 # Quando o contexto fecha
 
 - LazyInitializationException é lazy tocado com o contexto fechado, em geral no controller ou no JSON.
@@ -1122,6 +1364,47 @@ rows = [
 ## incidente-pool.log
 
 {{quiz:c4-incident-6}}
+
+# As conexões do pool são emprestadas {track=js-ts}
+
+- pool.query pega uma conexão, roda e devolve sozinho.
+- Com pool.connect() o cliente é meu até o release(), que vai no finally.
+- Passou do max, o pedido espera na fila; connectionTimeoutMillis limita essa espera.
+- Uma conexão parada que cai emite error no pool: preciso de um ouvinte.
+
+## ideia.md
+
+```md
+# Conexões são emprestadas
+pool.query: pega, roda, devolve
+pool.connect: minha até client.release()
+release mora no finally, uma vez só
+max: 10 conexões por padrão
+connectionTimeoutMillis: 0 = espera para sempre
+pool.on("error", ...): erro de conexão parada
+```
+
+```notes
+7 = "Sem ouvinte, um `error` emitido derruba o processo do Node."
+```
+
+```panel
+kind = "table"
+title = "Duas formas de consultar"
+header = ["Forma", "Quem devolve a conexão"]
+rows = [
+  ["`pool.query`", "o pool, ao fim da consulta"],
+  ["`pool.connect` + `client.query`", "eu, com `client.release()`"],
+]
+```
+
+## incidente-vazamento.log
+
+{{quiz:c4-incident-7}}
+
+## incidente-fila.log
+
+{{quiz:c4-incident-8}}
 
 # Mais fundo: o contexto é um cache
 
@@ -1368,3 +1651,72 @@ ForEachRow: linhas vistas: 100000 | soma: 5000050000
 ## incidente-bulk.log
 
 {{quiz:c5-incident-3}}
+
+# Grandes volumes e objetos velhos {track=js-ts}
+
+- Um UPDATE em conjunto muda as linhas, não os objetos que eu já li.
+- Gravar um objeto velho inteiro devolve valores antigos: atualizo só o que mudei.
+- O result.rows guarda todas as linhas: leio grandes tabelas em lotes, pelo último id.
+- Muitas linhas vão num comando só, com arrays e unnest.
+
+## ideia.md
+
+```md
+# Grandes volumes e objetos velhos
+Um objeto lido é uma foto do momento: escritas depois não chegam nele.
+`UPDATE ... WHERE` trata um milhão de linhas sem trazer nenhuma.
+`db.query` monta `rows` inteiro: milhões de linhas podem acabar em **OOM** (Out Of Memory).
+Em lotes: `WHERE id > $1 ORDER BY id LIMIT 1000`, com o último id lido.
+`INSERT ... SELECT * FROM unnest($1::int[], $2::text[])` leva um array por coluna.
+```
+
+```notes
+3 = "O `rowCount` diz quantas linhas mudaram."
+```
+
+## lotes-por-id.ts
+
+```typescript
+import pg from "pg";
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(`
+CREATE TABLE venda (id int PRIMARY KEY);
+INSERT INTO venda SELECT generate_series(1, 100000)`);
+
+const tudo = await db.query("SELECT id FROM venda");
+console.log("de uma vez: linhas na memória:", tudo.rows.length);
+
+let ultimo = 0;
+let consultas = 0;
+let maior = 0;
+let soma = 0;
+while (true) {
+  const { rows } = await db.query<{ id: number }>(
+    "SELECT id FROM venda WHERE id > $1 ORDER BY id LIMIT 1000",
+    [ultimo]);
+  consultas++;
+  if (rows.length === 0) break;
+  maior = Math.max(maior, rows.length);
+  for (const r of rows) soma += r.id; // um lote por vez
+  ultimo = rows.at(-1)!.id;
+}
+console.log(`em lotes: ${consultas} consultas, `
+  + `no máximo ${maior} linhas, soma ${soma}`);
+await db.end();
+```
+
+```output
+de uma vez: linhas na memória: 100000
+em lotes: 101 consultas, no máximo 1000 linhas, soma 5000050000
+```
+
+```notes
+9 = "Os 100000 objetos existem ao mesmo tempo."
+22 = "Nunca há mais que um lote na mão."
+```
+
+## incidente-envio.log
+
+{{quiz:c5-incident-4}}
