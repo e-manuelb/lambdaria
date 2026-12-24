@@ -33,6 +33,23 @@ chose one fixed limit instead.
 - CI only reports the size today (`.github/workflows/ci.yml`, "Report .wasm
   size"); it does not enforce the ceiling. Review does.
 
+- **What keeps the client small (2026-12-24).** The client reached 981,516 B
+  on `main` and 1,047,885 B with the next two PRs. These choices took it back
+  to 864,129 B and 923,249 B, and a change that undoes one shows in the
+  size:
+  - `opt-level = "z"` belongs to the `wasm-release` profile, so it covers
+    every crate, `lambdaria-shared` too (`Cargo.toml`).
+  - `wasm-opt` puts functions with similar names side by side, where gzip
+    finds the repeats (`crates/client/index.html`).
+  - The `.ftl` files are read while the client compiles
+    (`crates/client/build.rs`); the Fluent library is only in the tests. A
+    Fluent feature the game does not use yet stops the build with the
+    message's key, and then goes into `build.rs` and `src/i18n.rs`.
+  - Nothing in the release client calls `parse::<f64>()`: its tables alone
+    are about 14 KB.
+  - The world map's outlines are stored as steps from corner to corner
+    (`worldmap::fill_shape`).
+
 ## Links
 
 - Spec 12.4 (client) and 16 (dependencies).
