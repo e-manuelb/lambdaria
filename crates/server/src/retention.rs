@@ -292,7 +292,7 @@ async fn one_batch(pool: &PgPool, rule: Rule, limit: Duration) -> Result<u64, sq
 /// Makes PostgreSQL itself give up a statement of this transaction after
 /// `limit`. A timeout on this side alone would leave the statement running
 /// there, and its connection busy.
-pub(crate) async fn limit_statements(
+async fn limit_statements(
     conn: &mut sqlx::PgConnection,
     limit: Duration,
 ) -> Result<(), sqlx::Error> {

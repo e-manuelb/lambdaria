@@ -299,7 +299,7 @@ impl Account {
 /// [`AuthError::Banned`] while the account is under a ban.
 ///
 /// The one to use in a new route. Its reads have the time limit of
-/// [`db::limited`]; what the route does after them does not.
+/// [`db::limited`]; what the route does after them needs its own.
 pub(crate) async fn signed_in(
     pool: Option<&PgPool>,
     headers: &HeaderMap,
@@ -373,14 +373,15 @@ pub(crate) async fn sign_in<P: IdentityProvider>(
     if !allowed {
         return Err(AuthError::NotAllowed);
     }
-    // Book ch. 9 (? in a transaction): every `?` below returns early on an
-    // error. `tx` is then dropped without `commit`, and sqlx rolls the
-    // transaction back, so a failed login never leaves an account without
-    // its identity.
-    let mut tx = pool.begin().await?;
-    let account_id = upsert_account(&mut tx, provider.provider(), &user, lang).await?;
-    tx.commit().await?;
-    let token = session::create(pool, account_id, state.settings.session_ttl).await?;
+    // Only now, so no connection waits for the provider above. The account
+    // and its session in one transaction: a failed login leaves neither.
+    // Book ch. 9 (`?` in a closure): it ends the closure, not `sign_in`, with
+    // an `Err`, and `limited` then rolls everything back.
+    let token = db::limited(pool, async |tx| {
+        let account_id = upsert_account(tx, provider.provider(), &user, lang).await?;
+        session::create_in(tx, account_id, state.settings.session_ttl).await
+    })
+    .await?;
     tracing::info!("signed in");
     Ok(session::set_cookie(&token, state.settings.session_ttl))
 }
@@ -398,7 +399,7 @@ pub(crate) async fn sign_in<P: IdentityProvider>(
 ///
 /// A new account records `age_confirmed_at` and `lang`, as [`sign_in`]
 /// explains.
-// Book ch. 15 (deref coercion): `sign_in` passes `&mut tx`, a transaction;
+// Book ch. 15 (deref coercion): `sign_in` passes `tx`, a transaction;
 // it derefs to its `PgConnection`, so the compiler turns it into the
 // `&mut PgConnection` asked for here, and every query runs inside it.
 // Each query takes `&mut *conn`, a fresh short borrow (Book ch. 4), so

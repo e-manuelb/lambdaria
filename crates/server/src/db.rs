@@ -35,8 +35,8 @@ pub(crate) struct Limits {
     pub transaction: Duration,
 }
 
-/// The limits of [`limited`]. The export has longer ones of its own
-/// (`privacy.rs`).
+/// The limits of [`limited`]. The export and the deletion of an account have
+/// longer ones of their own (`privacy.rs`).
 const SHORT: Limits = Limits {
     statement: Duration::from_secs(2),
     transaction: Duration::from_secs(6),

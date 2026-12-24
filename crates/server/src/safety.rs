@@ -185,8 +185,9 @@ impl Handle {
 /// The people `account` muted or blocked, newest first. Only rows the
 /// account owns: who muted or blocked *it* stays out, as in the export.
 pub(crate) async fn own_list(pool: &PgPool, account: i64) -> Result<Vec<OwnEntry>, SafetyError> {
-    let rows: Vec<(Option<String>, bool, String)> = sqlx::query_as(
-        "SELECT name, block, handle FROM (
+    let rows: Vec<(Option<String>, bool, String)> = db::limited(pool, async |tx| {
+        sqlx::query_as(
+            "SELECT name, block, handle FROM (
              SELECT a.display_name AS name, false AS block, m.handle::text AS handle,
                     m.created_at
              FROM mutes m JOIN accounts a ON a.id = m.muted_id
@@ -197,9 +198,11 @@ pub(crate) async fn own_list(pool: &PgPool, account: i64) -> Result<Vec<OwnEntry
              WHERE b.blocker_id = $1
          ) AS own
          ORDER BY created_at DESC, block, handle",
-    )
-    .bind(account)
-    .fetch_all(pool)
+        )
+        .bind(account)
+        .fetch_all(&mut **tx)
+        .await
+    })
     .await?;
     // Book ch. 8 (vectors): `into_iter` consumes the rows and `collect`
     // builds a new `Vec<OwnEntry>` in the same order.
@@ -229,32 +232,35 @@ pub(crate) async fn remove(
     account: i64,
     handle: &Handle,
 ) -> Result<Option<Removed>, SafetyError> {
-    // Handles are unique per table, and a random UUID in one table is not
-    // in the other, so at most one of these two deletes finds a row.
-    let muted: Option<(i64,)> = sqlx::query_as(
-        "DELETE FROM mutes WHERE handle = $1::uuid AND muter_id = $2 RETURNING muted_id",
-    )
-    .bind(&handle.0)
-    .bind(account)
-    .fetch_optional(pool)
-    .await?;
-    if let Some((other,)) = muted {
-        return Ok(Some(Removed {
-            kind: Kind::Mute,
+    db::limited(pool, async |tx| {
+        // Handles are unique per table, and a random UUID in one table is not
+        // in the other, so at most one of these two deletes finds a row.
+        let muted: Option<(i64,)> = sqlx::query_as(
+            "DELETE FROM mutes WHERE handle = $1::uuid AND muter_id = $2 RETURNING muted_id",
+        )
+        .bind(&handle.0)
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some((other,)) = muted {
+            return Ok(Some(Removed {
+                kind: Kind::Mute,
+                other,
+            }));
+        }
+        let blocked: Option<(i64,)> = sqlx::query_as(
+            "DELETE FROM blocks WHERE handle = $1::uuid AND blocker_id = $2 RETURNING blocked_id",
+        )
+        .bind(&handle.0)
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?;
+        Ok(blocked.map(|(other,)| Removed {
+            kind: Kind::Block,
             other,
-        }));
-    }
-    let blocked: Option<(i64,)> = sqlx::query_as(
-        "DELETE FROM blocks WHERE handle = $1::uuid AND blocker_id = $2 RETURNING blocked_id",
-    )
-    .bind(&handle.0)
-    .bind(account)
-    .fetch_optional(pool)
-    .await?;
-    Ok(blocked.map(|(other,)| Removed {
-        kind: Kind::Block,
-        other,
-    }))
+        }))
+    })
+    .await
 }
 
 /// How many reports an account may make in an hour (spec 9).
