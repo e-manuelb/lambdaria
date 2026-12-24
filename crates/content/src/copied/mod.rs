@@ -9,11 +9,13 @@
 //!
 //! Findings that already existed are recorded in
 //! `lambdaria-quiz/checks/copy-baseline.toml`: a new finding, or one that got
-//! worse, fails. Nothing here prints item text: only the quiz file, the item
+//! worse, fails. A finding that is not in it, and that holds only because of
+//! lines rustc words the same way in any report, is not one. Nothing here prints item text: only the quiz file, the item
 //! id, the field, the lesson line and a percentage.
 
 pub mod measure;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -30,7 +32,9 @@ use crate::lesson::{
 use crate::quiz::{
     Boss, Question, QuestionKind, QuestionText, QuizMaster, QuizTree, TrackText, checked_tracks,
 };
-use measure::{CODE_PERCENT, Lines, code_similarity, program_tokens, tokenize, words};
+use measure::{
+    CODE_PERCENT, Lines, code_similarity, program_tokens, tokenize, without_compiler_lines, words,
+};
 
 /// Where the baseline lives, relative to the `lambdaria-quiz` root.
 pub const COPY_BASELINE: &str = "checks/copy-baseline.toml";
@@ -101,6 +105,8 @@ struct Corpus {
     /// with: a block pasted as a log is a copy however short its lines are.
     blocks: Lines,
     block_places: Vec<Place>,
+    /// Compare logs and blocks without the standard compiler lines.
+    skip_compiler_lines: bool,
 }
 
 impl Corpus {
@@ -157,8 +163,19 @@ impl Corpus {
         }
     }
 
+    /// A log, or a block that logs are compared with, as this corpus reads it.
+    // Book ch. 15 (smart pointers): `Cow` is either borrowed or owned, so
+    // only a filtered text needs a new string.
+    fn read<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if self.skip_compiler_lines {
+            Cow::Owned(without_compiler_lines(text))
+        } else {
+            Cow::Borrowed(text)
+        }
+    }
+
     fn add_block(&mut self, path: &Path, first: usize, code: &str) {
-        self.blocks.push(words(code));
+        self.blocks.push(words(&self.read(code)));
         self.block_places.push(Place {
             path: path.to_path_buf(),
             line: first,
@@ -256,12 +273,17 @@ impl Pass<'_> {
             }
         }
         for (field, text) in &item.texts {
+            let text = if field == "log" {
+                self.corpus.read(text)
+            } else {
+                Cow::Borrowed(*text)
+            };
             // A log is a list of lines. Every other field is one piece of
             // prose, so wrapping a sentence over two lines hides nothing.
             let parts: Vec<&str> = if field == "log" {
                 text.lines().collect()
             } else {
-                vec![text]
+                vec![text.as_ref()]
             };
             for part in parts {
                 if let Some((percent, line)) =
@@ -274,7 +296,7 @@ impl Pass<'_> {
             // The whole log against each block. Like a line of it, it needs
             // the long run: a short error message proves no copy.
             if field == "log"
-                && let Some((percent, block)) = self.corpus.blocks.copied(&words(text), false)
+                && let Some((percent, block)) = self.corpus.blocks.copied(&words(&text), false)
             {
                 let place = &self.corpus.block_places[block];
                 self.record(item, Kind::Text, field, percent, place, findings);
@@ -282,7 +304,7 @@ impl Pass<'_> {
             // A whole lesson program quoted in a prompt (`q`, or a boss
             // attack's `text`) or in an option.
             if field == "q" || field == "text" || field.starts_with("option-") {
-                self.compare_quoted(item, field, text, findings);
+                self.compare_quoted(item, field, &text, findings);
             }
         }
     }
@@ -417,7 +439,12 @@ fn fill_gap(code: &str, option: &str) -> String {
     }
 }
 
-fn master_findings(master: &Master, quiz: &QuizMaster, findings: &mut Findings) {
+fn master_findings(
+    master: &Master,
+    quiz: &QuizMaster,
+    skip_compiler_lines: bool,
+    findings: &mut Findings,
+) {
     for (&lang, text) in &quiz.texts {
         // Only the same language: an untranslated lesson has nothing to
         // copy from.
@@ -425,7 +452,10 @@ fn master_findings(master: &Master, quiz: &QuizMaster, findings: &mut Findings) 
             continue;
         };
         for track in checked_tracks(master, quiz) {
-            let mut corpus = Corpus::default();
+            let mut corpus = Corpus {
+                skip_compiler_lines,
+                ..Corpus::default()
+            };
             corpus.add_lesson(lesson, track);
             let pass = Pass {
                 folder: &quiz.key,
@@ -507,10 +537,18 @@ fn master_findings(master: &Master, quiz: &QuizMaster, findings: &mut Findings) 
 
 /// A boss is compared with the lessons it requires, in the originals' view:
 /// its items have no track variants of their own.
-fn boss_findings(content: &ContentTree, boss: &Boss, findings: &mut Findings) {
+fn boss_findings(
+    content: &ContentTree,
+    boss: &Boss,
+    skip_compiler_lines: bool,
+    findings: &mut Findings,
+) {
     let folder = format!("bosses/{}", boss.id);
     for (&lang, text) in &boss.texts {
-        let mut corpus = Corpus::default();
+        let mut corpus = Corpus {
+            skip_compiler_lines,
+            ..Corpus::default()
+        };
         for master in masters(content) {
             if boss.requires.contains(&master.meta.id)
                 && let Some(lesson) = master.lessons.get(&lang)
@@ -558,7 +596,7 @@ fn masters(content: &ContentTree) -> impl Iterator<Item = &Master> {
         .flat_map(|island| &island.masters)
 }
 
-fn findings(content: &ContentTree, quiz: &QuizTree) -> Findings {
+fn findings(content: &ContentTree, quiz: &QuizTree, skip_compiler_lines: bool) -> Findings {
     let mut lessons: BTreeMap<String, &Master> = BTreeMap::new();
     for island in content.tracks.iter().flat_map(|track| &track.islands) {
         for master in &island.masters {
@@ -569,11 +607,30 @@ fn findings(content: &ContentTree, quiz: &QuizTree) -> Findings {
     for quiz_master in &quiz.masters {
         // A master without a lesson is the cross check's error.
         if let Some(master) = lessons.get(&quiz_master.key) {
-            master_findings(master, quiz_master, &mut found);
+            master_findings(master, quiz_master, skip_compiler_lines, &mut found);
         }
     }
     for boss in &quiz.bosses {
-        boss_findings(content, boss, &mut found);
+        boss_findings(content, boss, skip_compiler_lines, &mut found);
+    }
+    found
+}
+
+/// The findings the gate acts on. One that is in the baseline is measured on
+/// the whole text. A new one must also hold without the standard compiler
+/// lines.
+// Book ch. 13 (closures): `baselined` answers for either kind of baseline
+// that the two callers hold.
+fn gated_findings(
+    content: &ContentTree,
+    quiz: &QuizTree,
+    baselined: impl Fn(&Key) -> bool,
+) -> Findings {
+    let mut found = findings(content, quiz, false);
+    // The second pass costs as much as the first: only a new finding needs it.
+    if found.keys().any(|key| !baselined(key)) {
+        let without = findings(content, quiz, true);
+        found.retain(|key, _| baselined(key) || without.contains_key(key));
     }
     found
 }
@@ -675,7 +732,8 @@ pub fn check(content: &ContentTree, quiz: &QuizTree) -> Report {
             );
         }
     }
-    for (key, finding) in findings(content, quiz) {
+    let found = gated_findings(content, quiz, |key| allowed.contains_key(key));
+    for (key, finding) in found {
         let what = describe(&key, &finding);
         // `remove` leaves in `allowed` only the entries nobody needed.
         match allowed.remove(&key) {
@@ -728,7 +786,10 @@ pub fn write_baseline(content: &ContentTree, quiz: &QuizTree) -> Result<usize, C
     });
     let mut text = HEADER.to_string();
     let mut written = 0;
-    for (key, finding) in findings(content, quiz) {
+    let found = gated_findings(content, quiz, |key| {
+        old.as_ref().is_some_and(|old| old.contains_key(key))
+    });
+    for (key, finding) in found {
         let value = match &old {
             None => finding.percent,
             Some(old) => match old.get(&key) {

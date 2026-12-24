@@ -456,6 +456,114 @@ fn a_lesson_output_pasted_as_a_log_fails() {
     );
 }
 
+/// The closing line of any rustc report.
+const FOOTER: &str = "For more information about this error, try `rustc --explain E0000`.";
+
+/// The fixture lesson with `output` as its output, and a quiz with `log`.
+fn log_against_output(name: &str, output: &str, log: &str) -> (PathBuf, PathBuf) {
+    let content = fresh_dir(&format!("{name}_content"));
+    copy_dir(&fixtures().join("content"), &content);
+    let lesson_file = content.join(MASTER).join("en.md");
+    let text = fs::read_to_string(&lesson_file).unwrap();
+    let changed = text.replace(
+        "```output\nrtt = 60 ms\n```",
+        &format!("```output\n{output}\n```"),
+    );
+    assert_ne!(changed, text);
+    fs::write(&lesson_file, changed).unwrap();
+    let root = quiz_tree(name);
+    set_log(&root, log);
+    (content, root)
+}
+
+fn check_trees((content, root): &(PathBuf, PathBuf)) -> Report {
+    copied::check(
+        &lesson::load_tree(content).unwrap(),
+        &quiz::load_tree(root).unwrap(),
+    )
+}
+
+/// A log and an output that share nothing but standard compiler lines.
+fn boilerplate_only(name: &str) -> (PathBuf, PathBuf) {
+    log_against_output(
+        name,
+        &format!("the kettle is cold\n   |     ---- borrow later used here\n{FOOTER}"),
+        &format!("the oven is warm\n   |     ---- borrow later used here\n{FOOTER}"),
+    )
+}
+
+#[test]
+fn a_baselined_log_keeps_its_value_with_compiler_lines() {
+    let trees = boilerplate_only("copied_log_baselined");
+    let (content, root) = &trees;
+    fs::create_dir_all(root.join("checks")).unwrap();
+    fs::write(
+        root.join(COPY_BASELINE),
+        format!(
+            "[[items]]\nfolder = \"{MASTER}\"\nid = \"c2-incident-1\"\nlang = \"en\"\nmeasure = \"text\"\nfield = \"log\"\npercent = 100\n"
+        ),
+    )
+    .unwrap();
+
+    // A new finding makes the gate measure again without the compiler lines.
+    add_question(root, "new", LITERAL, "Short and new.");
+
+    // The baselined log is neither stale nor lower than recorded.
+    let report = check_trees(&trees);
+    let found = errors(&report);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(found[0].contains("item new"), "{found:#?}");
+    assert!(report.warnings.is_empty(), "{:#?}", report.warnings);
+
+    let written = copied::write_baseline(
+        &lesson::load_tree(content).unwrap(),
+        &quiz::load_tree(root).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(written, 1);
+    let text = fs::read_to_string(root.join(COPY_BASELINE)).unwrap();
+    assert!(text.contains("percent = 100"), "{text}");
+}
+
+#[test]
+fn standard_compiler_lines_in_a_log_pass() {
+    let trees = boilerplate_only("copied_log_boilerplate");
+    let found = errors(&check_trees(&trees));
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_copied_output_with_compiler_lines_still_fails() {
+    let output = format!("rtt = 60 ms\nrtt = 61 ms\nrtt = 62 ms\nrtt = 63 ms\n{FOOTER}");
+    let trees = log_against_output("copied_log_with_footer", &output, &output);
+    let found = errors(&check_trees(&trees));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(
+        found[0].contains("item c2-incident-1 (en, text, log) is 100% like"),
+        "{}",
+        found[0]
+    );
+}
+
+#[test]
+fn a_compiler_line_inside_an_output_does_not_hide_a_copy() {
+    // Each side of the footer is too short to count on its own.
+    let above = "the copper kettle hums beside the stove";
+    let below = "until the baker lifts it away again";
+    let trees = log_against_output(
+        "copied_log_split_output",
+        &format!("{above}\n{FOOTER}\n{below}"),
+        &format!("{above}\n{FOOTER}\n{below}"),
+    );
+    let found = errors(&check_trees(&trees));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(
+        found[0].contains("item c2-incident-1 (en, text, log)"),
+        "{}",
+        found[0]
+    );
+}
+
 #[test]
 fn a_short_line_of_a_program_in_a_log_passes() {
     let root = quiz_tree("copied_log_short");

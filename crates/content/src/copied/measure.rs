@@ -360,6 +360,55 @@ pub fn code_similarity(code: &[String], program: &[String]) -> Option<(usize, us
     (percent >= CODE_PERCENT).then_some((percent, end))
 }
 
+/// Labels rustc puts under the code of a borrow error.
+const BORROW_LABELS: [&str; 4] = [
+    "borrow later used here",
+    "first borrow later used here",
+    "immutable borrow later used here",
+    "mutable borrow later used here",
+];
+
+/// `text` without the lines that rustc words the same way in any report, so
+/// sharing them with a lesson proves no copy.
+// Book ch. 13 (iterators): `filter` keeps the lines the closure accepts.
+pub fn without_compiler_lines(text: &str) -> String {
+    text.lines()
+        .filter(|line| !is_compiler_line(line))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Only whole lines count: the same words inside a sentence, or after code,
+/// are still compared.
+fn is_compiler_line(line: &str) -> bool {
+    let line = line.trim();
+    if let Some(gutter) = line.strip_prefix('|') {
+        // Book ch. 8 (strings): an array of `char`s is a pattern too, so
+        // this cuts the gutter and the underline before the label.
+        let label = gutter.trim_start_matches([' ', '|', '_', '-', '^']);
+        return BORROW_LABELS.contains(&label);
+    }
+    if let Some(codes) = line
+        .strip_prefix("Some errors have detailed explanations: ")
+        .and_then(|rest| rest.strip_suffix('.'))
+    {
+        return codes.split(", ").all(is_error_code);
+    }
+    ["this error", "an error"].iter().any(|which| {
+        line.strip_prefix("For more information about ")
+            .and_then(|rest| rest.strip_prefix(which))
+            .and_then(|rest| rest.strip_prefix(", try `rustc --explain "))
+            .and_then(|rest| rest.strip_suffix("`."))
+            .is_some_and(is_error_code)
+    })
+}
+
+/// An error code such as `E0502`.
+fn is_error_code(code: &str) -> bool {
+    code.strip_prefix('E')
+        .is_some_and(|digits| digits.len() == 4 && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The words of a text, lowercased, without punctuation.
 // Book ch. 13 (iterators): `split`, `filter` and `map` are lazy; `collect`
 // runs them.
@@ -488,6 +537,33 @@ mod tests {
         assert_eq!(lines[1].1, ["More words."]);
         // A string that is a value stays a string.
         assert_eq!(tokens("x = \"\"\"a\nb\"\"\"", "python"), ["ID", "=", "S"]);
+    }
+
+    #[test]
+    fn standard_compiler_lines_are_dropped() {
+        for line in [
+            "For more information about this error, try `rustc --explain E0000`.",
+            "For more information about an error, try `rustc --explain E0000`.",
+            "Some errors have detailed explanations: E0000, E0001.",
+            "   |     ---- borrow later used here",
+            "   |  _____^ mutable borrow later used here",
+        ] {
+            assert_eq!(without_compiler_lines(line), "", "{line}");
+        }
+    }
+
+    #[test]
+    fn lines_that_only_resemble_compiler_lines_stay() {
+        for line in [
+            "The pantry door shows a borrow later used here",
+            "7 | shelve(jar); // borrow later used here",
+            "   |     ---- the jar is borrowed later used here",
+            "For more information about this error, ask the baker.",
+            "For more information about this error, try `rustc --explain jars`.",
+            "Some errors have detailed explanations: ask the baker.",
+        ] {
+            assert_eq!(without_compiler_lines(line), line);
+        }
     }
 
     #[test]
