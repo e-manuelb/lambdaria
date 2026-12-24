@@ -98,6 +98,32 @@ budget at 99.9%: 86,400 errors
 18 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
 ```
 
+```python name=budget.py
+MINUTES_PER_MONTH = 30 * 24 * 60  # 43,200
+
+for slo in (99, 99.9, 99.99):
+    down = (100 - slo) / 100 * MINUTES_PER_MONTH
+    print(f"SLO {slo:.2f}%: {down:.1f} min/month")
+
+requests = 2_000 * MINUTES_PER_MONTH  # 2,000 req/min
+errors = f"{requests * 0.001:,.0f}"
+print(f"budget at 99.9%: {errors} errors")
+
+print(f"3 dependencies: {0.999 ** 3:.2%}")
+```
+
+```output
+SLO 99.00%: 432.0 min/month
+SLO 99.90%: 43.2 min/month
+SLO 99.99%: 4.3 min/month
+budget at 99.9%: 86,400 errors
+3 dependencies: 99.70%
+```
+
+```notes
+11 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -187,6 +213,47 @@ budget: 43.2 min/month
 ```notes
 13 = "Both windows must agree."
 25 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
+```
+
+```python name=burn.py
+BUDGET = 1 - 0.999  # 0.1%
+
+
+def burn(error: float) -> float:
+    return error / BUDGET
+
+
+def decide(hour: float, five_min: float) -> str:
+    now = burn(hour) >= 14.4 and burn(five_min) >= 14.4
+    return "wakes the on-call" if now else "wakes nobody"
+
+
+minutes = f"{BUDGET * 30 * 24 * 60:.1f}"
+print(f"budget: {minutes} min/month")
+# error in the last 1 h and the last 5 min
+cases = [
+    (0.020, 0.030),   # outage happening
+    (0.020, 0.0005),  # outage already over
+    (0.004, 0.004),   # slow: becomes a ticket
+]
+for h1, m5 in cases:
+    rates = f"1h {burn(h1):4.1f}x, 5min {burn(m5):4.1f}x"
+    print(f"{rates}: {decide(h1, m5)}")
+# share of the month's budget spent in 1 h
+print(f"1 h at 14.4x spends {14.4 / (30 * 24):.0%}")
+```
+
+```output
+budget: 43.2 min/month
+1h 20.0x, 5min 30.0x: wakes the on-call
+1h 20.0x, 5min  0.5x: wakes nobody
+1h  4.0x, 5min  4.0x: wakes nobody
+1 h at 14.4x spends 2%
+```
+
+```notes
+9 = "Both windows must agree."
+18 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
 ```
 
 ## armadilha.java
@@ -337,6 +404,57 @@ fallback=true
 21 = "The stop rule was written before the run: under 99% of checkouts, remove the delay."
 ```
 
+```python name=experiment.py
+import asyncio
+
+TIMEOUT_S = 0.2
+STOCK_S = 0.04 + 0.3  # 300 ms injected
+
+
+async def checkout(fallback: bool) -> bool:
+    try:  # one checkout while the stock service is slow
+        async with asyncio.timeout(TIMEOUT_S):
+            await asyncio.sleep(STOCK_S)
+        return True
+    except TimeoutError:
+        return fallback  # cached stock answers instead
+
+
+async def experiment(fallback: bool) -> None:
+    print(f"fallback={fallback}")
+    for percent in (1, 5, 25):
+        users = 1000 * percent // 100
+        calls = (checkout(fallback) for _ in range(users))
+        ok = sum(await asyncio.gather(*calls))
+        rate = 100 * ok // users
+        print(f"  {users} users: {rate}% ok")
+        if rate < 99:
+            print("  stop: remove the delay")
+            return
+    print("  hypothesis held")
+
+
+asyncio.run(experiment(fallback=False))
+asyncio.run(experiment(fallback=True))
+```
+
+```output
+fallback=False
+  10 users: 0% ok
+  stop: remove the delay
+fallback=True
+  10 users: 100% ok
+  50 users: 100% ok
+  250 users: 100% ok
+  hypothesis held
+```
+
+```notes
+9 = "At 200 ms asyncio.timeout cancels the wait and raises TimeoutError."
+18 = "1%, then 5%, then 25% of 1,000 users: each step runs only after the one before it passed."
+24 = "Stop rule written before the run: under 99% of checkouts, remove the delay."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -412,6 +530,43 @@ usable per app: 300
 ```notes
 9 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
 18 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
+```
+
+```python name=capacity.py
+from typing import NamedTuple
+
+
+class Step(NamedTuple):  # one load-test step of a single instance
+    rps: int
+    p99_ms: int
+
+
+def usable(test: list[Step], slo_ms: int) -> int:
+    within = (s.rps for s in test if s.p99_ms <= slo_ms)
+    return max(within, default=0)
+
+
+app = [Step(100, 80), Step(200, 95),
+       Step(300, 140), Step(400, 900)]
+per_app = usable(app, slo_ms=300)
+database = 1400  # req/s it sustains, same test
+print(f"usable per app: {per_app}")
+for n in (4, 6, 12):
+    apps = n * per_app
+    limit = "apps" if apps < database else "database"
+    print(f"{n:2} apps: system {min(apps, database)} ({limit})")
+```
+
+```output
+usable per app: 300
+ 4 apps: system 1200 (apps)
+ 6 apps: system 1400 (database)
+12 apps: system 1400 (database)
+```
+
+```notes
+10 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
+17 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
 ```
 
 ## armadilha-previsao.java

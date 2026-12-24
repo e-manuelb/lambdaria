@@ -61,8 +61,8 @@ rows = [
 # O trace id viaja no cabeçalho
 
 - O trace id é o mesmo em todos os saltos; só o span pai muda.
-- Ele viaja no traceparent e mora num ThreadLocal: troca de thread ou cliente criado com new partem o trace.
-- Cliente HTTP sempre pelo builder injetado. No Kafka, ligo observation-enabled no template e no listener.
+- Ele viaja no traceparent. Em Java, mora num ThreadLocal: troca de thread ou cliente criado com new partem o trace.
+- No Spring, cliente HTTP sempre pelo builder injetado. No Kafka, ligo observation-enabled no template e no listener.
 
 ## ideia.md
 
@@ -71,7 +71,7 @@ rows = [
 - O 1º serviço cria o **trace id**. Cada operação vira um **span**, com o id do span pai.
 - Ao chamar o próximo, a instrumentação injeta o cabeçalho `traceparent`: `00-<trace id>-<span pai>-<flags>`. É o padrão W3C (World Wide Web Consortium, Consórcio da Web Mundial).
 - Como o rastreio da encomenda: se um centro troca a etiqueta, o rastreio para ali.
-- Dentro do serviço o contexto mora num **ThreadLocal**: uma thread nova nasce sem ele.
+- Dentro de um serviço Java o contexto mora num **ThreadLocal**: uma thread nova nasce sem ele.
 - No **Kafka** o traceparent vai nos headers da mensagem. No Spring Kafka, a observação que grava e lê esses headers vem desligada no template e no listener.
 ```
 
@@ -156,6 +156,69 @@ pedidos sem cabeçalho:
 38 = "O bug clássico: pedidos chama sem o cabeçalho, por ex. com um cliente criado com new."
 ```
 
+```python name=traceparent.py
+import random
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Ctx:
+    trace_id: str
+    span_id: str
+
+    def cabecalho(self) -> str:
+        return f"00-{self.trace_id}-{self.span_id}-01"
+
+    @classmethod
+    def ler(cls, cabecalhos: dict[str, str]) -> "Ctx | None":
+        if valor := cabecalhos.get("traceparent"):
+            _, trace_id, span_id, _ = valor.split("-")
+            return cls(trace_id, span_id)
+        return None
+
+
+CADEIA = ["gateway", "pedidos", "pagamentos"]
+sorteio = random.Random(7)
+atual: ContextVar[Ctx] = ContextVar("atual")
+
+
+def salto(i: int, cabecalhos: dict[str, str], propaga: bool) -> None:
+    pai = Ctx.ler(cabecalhos)
+    trace_id = pai.trace_id if pai else sorteio.randbytes(16).hex()
+    atual.set(Ctx(trace_id, sorteio.randbytes(8).hex()))
+    print(f"[{CADEIA[i]}] trace={trace_id[:8]} recebido")
+    if i == len(CADEIA) - 1:
+        return
+    saida = {}
+    if propaga or CADEIA[i] != "pedidos":
+        saida["traceparent"] = atual.get().cabecalho()
+    salto(i + 1, saida, propaga)
+
+
+print("com cabeçalho:")
+salto(0, {}, propaga=True)
+print("pedidos sem cabeçalho:")
+salto(0, {}, propaga=False)
+```
+
+```output
+com cabeçalho:
+[gateway] trace=38b4e652 recebido
+[pedidos] trace=38b4e652 recebido
+[pagamentos] trace=38b4e652 recebido
+pedidos sem cabeçalho:
+[gateway] trace=f8c99d5d recebido
+[pedidos] trace=f8c99d5d recebido
+[pagamentos] trace=5a67036f recebido
+```
+
+```notes
+12 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
+24 = "O papel do ThreadLocal, em Python: um valor por thread e por task do asyncio."
+35 = "O bug clássico: pedidos chama sem o cabeçalho."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -233,6 +296,36 @@ p99   1500 ms
 20 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
 ```
 
+```python name=medidor.py
+from math import ceil
+from statistics import fmean
+
+
+def percentil(ordenado: list[int], p: int) -> int:
+    return ordenado[ceil(p * len(ordenado) / 100) - 1]
+
+
+# 100 leituras: 97 rápidas, 3 lentas
+ms = [180 + i % 10 for i in range(97)] + [1500] * 3
+ordenado = sorted(ms)
+
+print(f"média {fmean(ms):.0f} ms")
+for p in (50, 95, 99):
+    print(f"p{p}   {percentil(ordenado, p)} ms")
+```
+
+```output
+média 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+6 = "É o percentil exato porque temos todas as leituras. De um histograma do Prometheus, só sai uma estimativa."
+13 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
+```
+
 ## incidente-prometheus.log
 
 {{quiz:c3-incident-1}}
@@ -277,6 +370,109 @@ rows = [
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
+
+# Instrumentando um serviço Python sem perder o trace {track=python}
+
+- O que tem poucos valores vai na métrica e no span; o que tem muitos, só no span.
+- O OpenTelemetry é configurado uma vez, na subida: provider, processador em lote e exporter OTLP.
+- Para guardar todo erro, envio 100% ao Collector e faço tail sampling.
+
+## ideia.md
+
+```md
+# Uma configuração, métricas e traces
+- **OpenTelemetry** é a camada comum: o serviço registra, o **Collector** recebe por OTLP (OpenTelemetry Protocol) e repassa. Trocar por Jaeger, Tempo ou Datadog não mexe no código.
+- Na subida: um TracerProvider com BatchSpanProcessor e exporter OTLP; para métricas, um MeterProvider.
+- `span.set_attribute` serve para um valor que muda a cada chamada, como o id do pedido. Atributo de métrica deve ter poucos valores.
+- O `logging` comum não mostra o trace id: um filtro de log o acrescenta.
+- Uma métrica fica na memória do processo que a registra.
+- **Head sampling** decide antes de saber o resultado. O **tail sampling** no Collector decide depois de ver o trace inteiro.
+```
+
+```notes
+3 = "Pacotes: opentelemetry-sdk e opentelemetry-exporter-otlp."
+```
+
+```panel
+kind = "table"
+title = "Variáveis de ambiente do SDK"
+header = ["Variável", "Para quê"]
+rows = [
+  ["`OTEL_SERVICE_NAME`", "nome do serviço nos sinais"],
+  ["`OTEL_EXPORTER_OTLP_ENDPOINT`", "para onde vai o OTLP (o Collector)"],
+  ["`OTEL_TRACES_SAMPLER`", "qual sampler decide na entrada"],
+  ["`OTEL_TRACES_SAMPLER_ARG`", "o parâmetro dele, ex. a fração"],
+]
+```
+
+## observacao.py
+
+```python
+import logging
+import sys
+from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+trace_id = ContextVar("trace_id", default="-")
+series: Counter[tuple[str, ...]] = Counter()
+spans: list[dict[str, str]] = []
+
+
+def por_trace_id(registro: logging.LogRecord) -> bool:
+    registro.trace_id = trace_id.get()
+    return True
+
+
+saida = logging.StreamHandler(sys.stdout)
+saida.addFilter(por_trace_id)
+saida.setFormatter(logging.Formatter("%(trace_id)s %(message)s"))
+log = logging.getLogger("pagamentos")
+log.addHandler(saida)
+log.setLevel(logging.INFO)
+
+
+@contextmanager
+def medir(nome: str, poucos: dict, muitos: dict):
+    try:
+        yield
+    finally:
+        series[(nome, *poucos.values())] += 1
+        spans.append(poucos | muitos)
+
+
+for n, metodo in enumerate(["pix", "card", "pix", "pix"], 1):
+    trace_id.set(f"trace-{n}")
+    pedido = {"order.id": f"A{n}"}
+    with medir("pagamento.cobrar", {"method": metodo}, pedido):
+        log.info("cobrando o pedido A%d", n)
+
+print(f"séries de métrica: {len(series)}")
+print(f"spans: {len(spans)}, último: {spans[-1]}")
+```
+
+```output
+trace-1 cobrando o pedido A1
+trace-2 cobrando o pedido A2
+trace-3 cobrando o pedido A3
+trace-4 cobrando o pedido A4
+séries de métrica: 2
+spans: 4, último: {'method': 'pix', 'order.id': 'A4'}
+```
+
+```notes
+13 = "O filtro carimba o trace id atual em todo registro: ninguém precisa passá-lo à mão."
+30 = "Só os rótulos de poucos valores formam as séries da métrica."
+31 = "O span leva tudo, inclusive o id do pedido."
+```
+
+## armadilha.py
+
+{{quiz:c4-trap-2}}
+
+## incidente-sem-span.log
+
+{{quiz:c4-incident-2}}
 
 # Mais fundo: o que o entrevistador cava
 

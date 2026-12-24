@@ -295,6 +295,53 @@ processa em 45 s, visibilidade 90 s:
 35 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
+```typescript name=fila.ts
+// SQS: quem recebe deixa a mensagem invisível
+// por "vis" segundos; se não apagar, ela volta.
+function entregas(duracao: number, vis: number): number {
+  let n = 0;
+  let visivelEm = 0;
+  let apagaEm = Infinity;
+  for (let t = 0; t <= 120 && t < apagaEm; t++) {
+    if (t < visivelEm) continue;
+    n++; // um consumidor recebe
+    visivelEm = t + vis;
+    apagaEm = Math.min(apagaEm, t + duracao);
+    console.log(`  t=${t}s entrega ${n}`);
+  }
+  return n;
+}
+
+function cenario(duracao: number, vis: number): void {
+  console.log(`processa em ${duracao} s, ` +
+    `visibilidade ${vis} s:`);
+  const n = entregas(duracao, vis);
+  console.log(`  notas emitidas: ${n}`);
+}
+
+cenario(12, 30);
+cenario(45, 30); // passou do timeout
+cenario(45, 90); // timeout > pior caso
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+9 = "Receber esconde a mensagem e não apaga: a fila não faz ideia de que o consumidor ainda está ocupado."
+21 = "Uma segunda entrega aparece em ApproximateReceiveCount: sinal cedo de que o processamento está lento."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}
