@@ -1,0 +1,103 @@
+id = "ruby-classes-and-objects"
+order = 1
+techniques = ["attr-reader-over-hand-written-getters", "private-for-helpers", "eql-and-hash-with-equality", "data-for-value-objects"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c68a5e"
+hair = "#2b1d16"
+shirt = "#7a3b4f"
+pants = "#2e3440"
+hat = "#e0b341"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-methods-and-arguments"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "barco.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "carga.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "boia.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-assentos.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-envio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mare.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-reserva.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-pedido.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -1,0 +1,109 @@
+id = "ruby-mutability-and-frozen-objects"
+order = 4
+techniques = ["dup-before-changing-an-argument", "freeze-constants", "count-characters-not-bytes"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#a86f4c"
+hair = "#f2f2f2"
+shirt = "#3d5a80"
+pants = "#232323"
+hat = "#5b8c5a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nomes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-reuniao.rb"
+role = "trap"
+lang = "ruby"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "prateleiras.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-fatura.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "portos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "gelado.rb"
+role = "example"
+lang = "ruby"
+command = "ruby -W:deprecated gelado.rb"
+
+[[chapters.files]]
+name = "incidente-opcoes.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "letras.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-crachas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fundo.rb"
+role = "example"
+lang = "ruby"
