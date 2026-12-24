@@ -254,9 +254,6 @@ pub struct Scene {
     pending_sit: Cell<Option<PendingSit>>,
     /// The door trip going on, from the request to the end of the fade in.
     door: Cell<Option<DoorTrip>>,
-    /// When the door request goes out, while it has not yet: at once,
-    /// except with the debug `?doorDelay`.
-    door_send_at: Cell<Option<f64>>,
     /// The door tile you last asked to go through. Standing on it after a
     /// refusal does not ask again; walking off it forgets it.
     door_tried: Cell<Option<TilePos>>,
@@ -479,7 +476,6 @@ impl Scene {
             markers: RefCell::new(Markers::default()),
             pending_sit: Cell::new(None),
             door: Cell::new(None),
-            door_send_at: Cell::new(None),
             door_tried: Cell::new(None),
             held: RefCell::new(Vec::new()),
             crossing: RefCell::new(Crossing::default()),
@@ -1114,36 +1110,38 @@ impl Scene {
         self.pending_sit.set(None);
         self.pending_talk.replace(None);
         self.keys.borrow_mut().clear();
-        self.door
-            .set(Some(DoorTrip::start(to, now, reduced_motion())));
-        self.door_send_at.set(Some(now + delay));
+        let from = self.world.borrow().your_dest();
+        let trip = DoorTrip::start(to, from, now, now + delay, reduced_motion());
+        self.door.set(Some(trip));
         self.send_door(now);
     }
 
     /// Sends the door request once it is due. If it cannot go out (not
     /// connected), the trip ends.
     fn send_door(&self, now: f64) {
-        if !self.door_send_at.get().is_some_and(|at| now >= at) {
+        let Some(mut trip) = self.door.get() else {
             return;
-        }
-        self.door_send_at.set(None);
-        if !self.send(&ClientMsg::UseDoor) {
+        };
+        let due = trip.take_request(self.world.borrow().your_dest(), now);
+        self.door.set(Some(trip));
+        if due && !self.send(&ClientMsg::UseDoor) {
             self.door.set(None);
         }
     }
 
-    /// Moves the door trip along at `now`: sends a delayed request, lets
-    /// held messages through once the screen is dark, gives up on a
-    /// request with no answer, and ends the trip after the fade in.
+    /// Moves the door trip along at `now`: gives up on a request with no
+    /// answer, sends a delayed one (a retry), lets held messages through
+    /// once the screen is dark, and ends the trip after the fade in.
     fn tick_door(&self, now: f64) {
         let Some(mut trip) = self.door.get() else {
             return;
         };
-        self.send_door(now);
+        // Before sending: a tab hidden past the limit must not ask late.
         if trip.timed_out(now) {
             trip.answer(Answer::Refused, now);
             self.door.set(Some(trip));
         }
+        self.send_door(now);
         self.release_held(now);
         // The trip may have changed while the messages went through.
         if let Some(trip) = self.door.get()
@@ -1268,39 +1266,29 @@ impl Scene {
     /// of another room and so another map: after a door, or after a
     /// reconnect, which always lands in the plaza (ADR 020). Nothing from
     /// the room before stays: no sit or door waiting, no marker. A
-    /// `Corrected` while a door request waits is the server refusing it.
+    /// `Corrected` while a door request waits is the server refusing it
+    /// (`DoorTrip::on_server` says what then).
     fn apply_msg(&self, msg: ServerMsg, now: f64) {
         let welcome = matches!(msg, ServerMsg::Welcome { .. });
-        match &msg {
-            ServerMsg::Welcome { room, .. } => {
-                self.enter(map_of(room));
-                *self.island.borrow_mut() = room
-                    .place
-                    .clone()
-                    .filter(|_| matches!(room.key, RoomKind::Island | RoomKind::Arena));
-                if let Some(mut trip) = self.door.get() {
-                    trip.answer(Answer::Entered, now);
-                    self.door.set(Some(trip));
-                }
-                self.door_send_at.set(None);
-                self.pending_sit.set(None);
-                self.pending_talk.replace(None);
-                *self.markers.borrow_mut() = Markers::default();
-                self.keys.borrow_mut().clear();
+        if let Some(mut trip) = self.door.get() {
+            let shut = trip.on_server(&msg, now);
+            self.door.set(Some(trip));
+            if shut {
+                let mut refusals = self.refusals.get();
+                refusals.add(now);
+                self.refusals.set(refusals);
             }
-            ServerMsg::Corrected { .. } => {
-                if let Some(mut trip) = self.door.get()
-                    && trip.waiting()
-                    && self.door_send_at.get().is_none()
-                {
-                    trip.answer(Answer::Refused, now);
-                    self.door.set(Some(trip));
-                    let mut refusals = self.refusals.get();
-                    refusals.add(now);
-                    self.refusals.set(refusals);
-                }
-            }
-            _ => {}
+        }
+        if let ServerMsg::Welcome { room, .. } = &msg {
+            self.enter(map_of(room));
+            *self.island.borrow_mut() = room
+                .place
+                .clone()
+                .filter(|_| matches!(room.key, RoomKind::Island | RoomKind::Arena));
+            self.pending_sit.set(None);
+            self.pending_talk.replace(None);
+            *self.markers.borrow_mut() = Markers::default();
+            self.keys.borrow_mut().clear();
         }
         self.world.borrow_mut().apply(msg, now);
         if welcome {

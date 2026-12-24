@@ -12,7 +12,7 @@
 
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{Map, TilePos};
-use lambdaria_shared::protocol::RoomKind;
+use lambdaria_shared::protocol::{RoomKind, ServerMsg};
 use lambdaria_shared::world::{self, Place};
 
 /// The fade to dark before the door request is answered.
@@ -28,6 +28,12 @@ pub const PANEL_AFTER_MS: f64 = 400.0;
 /// No answer after this long (the connection dropped, say): give up and
 /// show the room you are in again. A reconnect brings a fresh `Welcome`.
 pub const GIVE_UP_MS: f64 = 5000.0;
+/// How long after a door refused mid-walk the client asks once more. The
+/// server refuses while the walk it knows of has over 100 ms left
+/// (`STEP_EARLY_SLACK_MS`), because the network delivered the walk late.
+/// One tile's walk (250 ms) on top of that slack covers a walk up to 350 ms
+/// late, and is short enough to pass for a slow door.
+pub const RETRY_AFTER_MS: f64 = 250.0;
 /// How long the "the door didn't open" notice shows.
 pub const TOAST_MS: f64 = 2500.0;
 /// How long a `ServerMsg::DoorRefused`'s reason stays the notice's text
@@ -118,8 +124,17 @@ pub fn door_on_tap(
 pub enum Answer {
     /// A `Welcome` in the new room.
     Entered,
-    /// A `Corrected`: you stay where you are.
+    /// Refused, given up or dropped: you stay where you are.
     Refused,
+}
+
+/// What to do about a refused request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// The server still had you walking to the door: ask once more.
+    AskAgain,
+    /// Anything else, or the second refusal: the door stays shut.
+    GiveUp,
 }
 
 /// What to draw over the scene at a moment: a dark veil and, maybe, the
@@ -137,7 +152,16 @@ pub struct Veil {
 pub struct DoorTrip {
     /// Where the door leads, for the panel.
     pub to: RoomKind,
+    /// The door tile you ask from.
+    from: Option<TilePos>,
     start_ms: f64,
+    /// When the next request goes out, while one is due. It lives in the
+    /// trip, so none can outlast it.
+    send_at: Option<f64>,
+    /// The one retry is scheduled or sent.
+    retried: bool,
+    /// The server said why the door is shut (`DoorRefused`).
+    barred: bool,
     /// The answer and when it came.
     answer: Option<(Answer, f64)>,
     /// `prefers-reduced-motion`: cuts instead of fades.
@@ -145,11 +169,22 @@ pub struct DoorTrip {
 }
 
 impl DoorTrip {
-    /// The request for the door to `to` went out at `now_ms`.
-    pub fn start(to: RoomKind, now_ms: f64, reduced: bool) -> DoorTrip {
+    /// A trip to `to` through the door on `from` starts at `now_ms`; its
+    /// request is due at `send_at`.
+    pub fn start(
+        to: RoomKind,
+        from: Option<TilePos>,
+        now_ms: f64,
+        send_at: f64,
+        reduced: bool,
+    ) -> DoorTrip {
         DoorTrip {
             to,
+            from,
             start_ms: now_ms,
+            send_at: Some(send_at),
+            retried: false,
+            barred: false,
             answer: None,
             reduced,
         }
@@ -163,8 +198,62 @@ impl DoorTrip {
         if self.reduced { 0.0 } else { FADE_IN_MS }
     }
 
-    /// The server answered at `now_ms`. Only the first answer counts.
+    /// Whether to send `UseDoor` at `now_ms`; says yes once per request.
+    /// A retry is dropped, and the trip ends with no notice, if your walk
+    /// no longer ends (`dest`) on the door.
+    pub fn take_request(&mut self, dest: Option<TilePos>, now_ms: f64) -> bool {
+        if !self.send_at.is_some_and(|at| now_ms >= at) {
+            return false;
+        }
+        self.send_at = None;
+        if self.retried && dest != self.from {
+            self.answer(Answer::Refused, now_ms);
+            return false;
+        }
+        true
+    }
+
+    /// Follows a message from the server. Returns whether it shuts the
+    /// door for good, so the notice must show.
+    pub fn on_server(&mut self, msg: &ServerMsg, now_ms: f64) -> bool {
+        match msg {
+            ServerMsg::Welcome { .. } => self.answer(Answer::Entered, now_ms),
+            ServerMsg::DoorRefused { .. } => self.barred = true,
+            // Book ch. 19 (match guards): with a request still to go out,
+            // a `Corrected` answers something else, such as a step.
+            ServerMsg::Corrected { pos, .. } if self.waiting() && self.send_at.is_none() => {
+                // Book ch. 6 (enums/match): each meaning is one arm.
+                match self.refusal(*pos) {
+                    Refusal::AskAgain => {
+                        self.retried = true;
+                        self.send_at = Some(now_ms + RETRY_AFTER_MS);
+                    }
+                    Refusal::GiveUp => {
+                        self.answer(Answer::Refused, now_ms);
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// What a refusal that puts you on `pos` means. The server gives no
+    /// reason for "still walking", but it is the one left: a barred door
+    /// says so first, and "not on a door" puts you on another tile.
+    fn refusal(&self, pos: TilePos) -> Refusal {
+        if !self.retried && !self.barred && self.from == Some(pos) {
+            Refusal::AskAgain
+        } else {
+            Refusal::GiveUp
+        }
+    }
+
+    /// The trip is answered at `now_ms`: nothing more is sent. Only the
+    /// first answer counts.
     pub fn answer(&mut self, answer: Answer, now_ms: f64) {
+        self.send_at = None;
         if self.answer.is_none() {
             self.answer = Some((answer, now_ms));
         }
@@ -226,13 +315,121 @@ impl DoorTrip {
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::Lang;
     use lambdaria_shared::content::Track;
     use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, STUDY_ROOM, maps, plaza};
+    use lambdaria_shared::protocol::{PlayerId, RoomName};
+    use lambdaria_shared::world::Barred;
 
     use super::*;
 
     fn tile(x: u16, y: u16) -> TilePos {
         TilePos { x, y }
+    }
+
+    const DOOR: TilePos = TilePos { x: 10, y: 12 };
+
+    /// A trip from `DOOR` whose request is due at once.
+    fn start(to: RoomKind, now: f64, reduced: bool) -> DoorTrip {
+        DoorTrip::start(to, Some(DOOR), now, now, reduced)
+    }
+
+    /// A trip started at 0 whose first request is out.
+    fn asked() -> DoorTrip {
+        let mut trip = start(RoomKind::StudyRoom, 0.0, false);
+        assert!(trip.take_request(Some(DOOR), 0.0));
+        trip
+    }
+
+    /// The same trip, refused at 200 because you were still walking.
+    fn refused_mid_walk() -> DoorTrip {
+        let mut trip = asked();
+        assert!(!trip.on_server(&corrected(DOOR), 200.0), "no notice");
+        trip
+    }
+
+    const RETRY_AT: f64 = 200.0 + RETRY_AFTER_MS;
+
+    fn corrected(pos: TilePos) -> ServerMsg {
+        ServerMsg::Corrected { pos, seq: 0 }
+    }
+
+    fn welcome() -> ServerMsg {
+        ServerMsg::Welcome {
+            you: PlayerId(1),
+            room: RoomName {
+                key: RoomKind::StudyRoom,
+                n: 1,
+                lang: Lang::En,
+                place: None,
+            },
+            players: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_door_refused_mid_walk_is_asked_again_and_opens() {
+        let mut trip = refused_mid_walk();
+        // Dark all through the wait.
+        assert_eq!(trip.veil(RETRY_AT).unwrap().alpha, 1.0);
+        assert!(!trip.take_request(Some(DOOR), RETRY_AT - 1.0), "too soon");
+        assert!(trip.take_request(Some(DOOR), RETRY_AT));
+        assert!(!trip.take_request(Some(DOOR), RETRY_AT + 1.0), "once");
+        assert!(!trip.on_server(&welcome(), 500.0), "no notice");
+        assert_eq!(trip.answer, Some((Answer::Entered, 500.0)));
+        assert_eq!(trip.veil(500.0 + FADE_IN_MS), None);
+    }
+
+    #[test]
+    fn a_second_refusal_gives_one_notice_and_no_third_request() {
+        let mut trip = refused_mid_walk();
+        assert!(trip.take_request(Some(DOOR), RETRY_AT));
+        assert!(trip.on_server(&corrected(DOOR), 500.0), "the notice");
+        assert!(!trip.on_server(&corrected(DOOR), 510.0), "only one");
+        assert!(!trip.take_request(Some(DOOR), 4000.0));
+        // A new trip has its own retry.
+        let mut again = refused_mid_walk();
+        assert!(again.take_request(Some(DOOR), RETRY_AT));
+    }
+
+    #[test]
+    fn a_barred_door_gives_the_notice_at_once() {
+        let mut trip = asked();
+        let barred = ServerMsg::DoorRefused {
+            reason: Barred::SignInToPlay,
+        };
+        assert!(!trip.on_server(&barred, 200.0));
+        assert!(trip.on_server(&corrected(DOOR), 200.0));
+        assert!(!trip.take_request(Some(DOOR), 4000.0), "no retry");
+    }
+
+    #[test]
+    fn a_refusal_that_puts_you_elsewhere_gives_the_notice_at_once() {
+        let mut trip = asked();
+        assert!(trip.on_server(&corrected(tile(10, 13)), 200.0));
+        assert!(!trip.take_request(Some(DOOR), 4000.0), "no retry");
+    }
+
+    #[test]
+    fn a_retry_is_dropped_when_you_are_headed_elsewhere() {
+        let mut trip = refused_mid_walk();
+        // A correction during the wait moves you; it is no refusal.
+        assert!(!trip.on_server(&corrected(tile(10, 13)), 300.0));
+        assert!(!trip.take_request(Some(tile(10, 13)), RETRY_AT));
+        assert!(!trip.take_request(Some(DOOR), 4000.0), "nor later");
+        assert_eq!(trip.veil(RETRY_AT + FADE_IN_MS), None, "clear again");
+    }
+
+    #[test]
+    fn a_welcome_or_giving_up_cancels_the_retry() {
+        let mut trip = refused_mid_walk();
+        assert!(!trip.on_server(&welcome(), 300.0));
+        assert!(!trip.take_request(Some(DOOR), RETRY_AT));
+
+        let mut trip = refused_mid_walk();
+        assert!(trip.timed_out(GIVE_UP_MS));
+        trip.answer(Answer::Refused, GIVE_UP_MS);
+        assert!(!trip.take_request(Some(DOOR), GIVE_UP_MS));
     }
 
     #[test]
@@ -342,7 +539,7 @@ mod tests {
 
     #[test]
     fn fades_out_waits_then_fades_in() {
-        let mut trip = DoorTrip::start(RoomKind::StudyRoom, 1000.0, false);
+        let mut trip = start(RoomKind::StudyRoom, 1000.0, false);
         let veil = |trip: &DoorTrip, now: f64| trip.veil(now).unwrap();
         assert_eq!(veil(&trip, 1000.0).alpha, 0.0);
         assert!((veil(&trip, 1090.0).alpha - 0.5).abs() < 1e-9);
@@ -363,7 +560,7 @@ mod tests {
 
     #[test]
     fn a_fast_answer_still_waits_for_the_dark() {
-        let mut trip = DoorTrip::start(RoomKind::StudyRoom, 0.0, false);
+        let mut trip = start(RoomKind::StudyRoom, 0.0, false);
         trip.answer(Answer::Entered, 50.0);
         assert!(trip.holds_messages(50.0), "the new room waits");
         assert!((trip.veil(90.0).unwrap().alpha - 0.5).abs() < 1e-9);
@@ -373,7 +570,7 @@ mod tests {
 
     #[test]
     fn reduced_motion_cuts() {
-        let mut trip = DoorTrip::start(RoomKind::Plaza, 0.0, true);
+        let mut trip = start(RoomKind::Plaza, 0.0, true);
         assert_eq!(trip.veil(0.0).unwrap().alpha, 1.0, "dark at once");
         assert!(!trip.holds_messages(0.0));
         trip.answer(Answer::Entered, 10.0);
@@ -383,7 +580,7 @@ mod tests {
 
     #[test]
     fn gives_up_without_an_answer() {
-        let trip = DoorTrip::start(RoomKind::StudyRoom, 0.0, false);
+        let trip = start(RoomKind::StudyRoom, 0.0, false);
         assert!(!trip.timed_out(GIVE_UP_MS - 1.0));
         assert!(trip.timed_out(GIVE_UP_MS));
     }
