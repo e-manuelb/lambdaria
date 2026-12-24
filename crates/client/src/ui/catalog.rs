@@ -20,7 +20,8 @@ use leptos::prelude::*;
 // `Track` above is a language's track; this is the trait with that name,
 // for `.track()` on a signal.
 use leptos::prelude::Track as _;
-use web_sys::{ScrollIntoViewOptions, ScrollLogicalPosition};
+use wasm_bindgen::JsCast;
+use web_sys::{HtmlElement, ScrollIntoViewOptions, ScrollLogicalPosition};
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
@@ -476,16 +477,72 @@ pub fn Catalog(
         <div class="les-veil" on:click=move |_| close.run(())></div>
         <div class="les" role="dialog" aria-modal="true" aria-labelledby="les-title"
             tabindex="-1" node_ref=window
-            on:keydown=|e| {
+            on:keydown=move |e| {
                 // The game listens to the keys on the window, and the
                 // character must not walk behind the catalog. Esc goes on:
                 // the app closes with it.
                 if e.key() != "Escape" {
                     e.stop_propagation();
                 }
+                if e.key() == "Tab"
+                    && let Some(window) = window.get_untracked()
+                    && wrap_focus(&window, e.shift_key())
+                {
+                    e.prevent_default();
+                }
             }>
             <Panel>{body}</Panel>
         </div>
+    }
+}
+
+/// Tab at an end of the window: moves the focus to the other end and says
+/// so. Anywhere else the browser moves it, in the order of the page.
+fn wrap_focus(window: &HtmlElement, back: bool) -> bool {
+    let Ok(found) = window.query_selector_all("button, [tabindex='0']") else {
+        return false;
+    };
+    // What Tab stops at: not the closed tabs (`tabindex="-1"`), nor what is
+    // hidden, such as the closed list of islands on a phone.
+    let stops: Vec<HtmlElement> = (0..found.length())
+        .filter_map(|n| found.item(n)?.dyn_into().ok())
+        .filter(|stop: &HtmlElement| stop.tab_index() >= 0 && stop.offset_parent().is_some())
+        .collect();
+    let focused = document().active_element();
+    let is_focused = |place: &HtmlElement| focused.as_ref() == Some(place.as_ref());
+    let at = if is_focused(window) {
+        Place::Window
+    } else {
+        match stops.iter().position(is_focused) {
+            Some(n) => Place::Stop(n),
+            None => return false,
+        }
+    };
+    let Some(stop) = wrap_tab(at, stops.len(), back).and_then(|n| stops.get(n)) else {
+        return false;
+    };
+    stop.focus().is_ok()
+}
+
+/// Where the focus is as Tab is pressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    /// The window itself, which has the focus as it opens: before the first
+    /// stop.
+    Window,
+    Stop(usize),
+}
+
+/// The stop Tab must go to by hand, of `count`, or `None` while the
+/// browser's own next one is still in the window. `back` is Shift+Tab.
+fn wrap_tab(at: Place, count: usize, back: bool) -> Option<usize> {
+    // Book ch. 9 (`?` on an `Option`): with no stops, `count - 1` would
+    // overflow; `checked_sub` gives `None`, which `?` returns at once.
+    let last = count.checked_sub(1)?;
+    match (at, back) {
+        (Place::Window | Place::Stop(0), true) => Some(last),
+        (Place::Stop(n), false) if n == last => Some(0),
+        _ => None,
     }
 }
 
@@ -1736,6 +1793,24 @@ mod tests {
             .collect();
         assert_eq!(now(&outline, &all, &progress), Some(Now::AllDone));
         assert_eq!(now(&outline, &[], &progress), None);
+    }
+
+    #[test]
+    fn tab_goes_round_inside_the_window() {
+        let forward = |at| wrap_tab(at, 3, false);
+        assert_eq!(forward(Place::Stop(2)), Some(0));
+        assert_eq!(forward(Place::Window), None);
+        assert_eq!(forward(Place::Stop(0)), None);
+        assert_eq!(forward(Place::Stop(1)), None);
+        let back = |at| wrap_tab(at, 3, true);
+        assert_eq!(back(Place::Window), Some(2));
+        assert_eq!(back(Place::Stop(0)), Some(2));
+        assert_eq!(back(Place::Stop(1)), None);
+        assert_eq!(back(Place::Stop(2)), None);
+        // The loading message has only the button that closes the window.
+        assert_eq!(wrap_tab(Place::Stop(0), 1, false), Some(0));
+        assert_eq!(wrap_tab(Place::Stop(0), 1, true), Some(0));
+        assert_eq!(wrap_tab(Place::Window, 0, true), None);
     }
 
     #[test]
