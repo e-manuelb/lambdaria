@@ -5,7 +5,7 @@
    keep their colours until their own task. */
 :root {
   /* Fonts (styles/fonts.css). A letter a font lacks falls to the next. */
-  --font-title: "Pixelify Sans", system-ui, sans-serif;
+  --font-title: "Pixelify Sans", "Space Grotesk", system-ui, sans-serif;
   --font-text: "Space Grotesk", system-ui, sans-serif;
   --font-mono: "Lambdaria Mono", ui-monospace, monospace;
   /* Text sizes: three titles, text, small text, label; then the line. */

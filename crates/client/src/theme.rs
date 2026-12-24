@@ -650,4 +650,27 @@ mod tests {
             assert!(tokens.contains(&format!(": \"{family}\", ")));
         }
     }
+
+    /// Pixelify Sans draws a 5 like an S and a 2 like an 8, so titles take
+    /// their digits from Space Grotesk: the first font skips exactly 0-9, the
+    /// second one comes next in the list and is not cut, and it has the
+    /// weight the titles ask for (600).
+    #[test]
+    fn titles_take_their_digits_from_the_text_font() {
+        let css = read("styles/fonts.css");
+        let face = |family: &str| {
+            css.split("@font-face")
+                .find(|face| face.contains(&format!("font-family: \"{family}\";")))
+                .expect("a family of fonts.css")
+        };
+        let title = face("Pixelify Sans");
+        assert!(title.contains("unicode-range: U+0000-002F, U+003A-10FFFF;"));
+        // The two ends of the hole are the neighbours of '0' and '9'.
+        assert_eq!(('0' as u32 - 1, '9' as u32 + 1), (0x2F, 0x3A));
+        let text = face("Space Grotesk");
+        assert!(!text.contains("unicode-range"));
+        assert!(text.contains("font-weight: 400 700;"));
+        let tokens = read("styles/tokens.css");
+        assert!(tokens.contains("--font-title: \"Pixelify Sans\", \"Space Grotesk\", "));
+    }
 }
