@@ -64,7 +64,7 @@ where
                 <label class="ui-opt mod-opt">
                     <input type="radio" name=name prop:checked=chosen
                         on:change=move |_| choose.run(item) />
-                    <span class="ui-face">
+                    <span class="ui-face mod-face">
                         // The check says it without the colour.
                         {move || chosen().then(|| view! { <Glyph icon=Icon::Check /> })}
                         <span class="ui-answer">{move || t(lang.get(), key(item))}</span>

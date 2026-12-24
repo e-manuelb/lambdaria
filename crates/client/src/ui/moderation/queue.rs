@@ -125,7 +125,7 @@ fn Row(
     let name =
         Signal::derive(move || format!("{} · {}", t(lang.get(), "mod-open-report"), title()));
     view! {
-        <li class="mod-item">
+        <li class="mod-item" class:mod-urgent=is_urgent(category)>
             <Panel>
                 <div class="mod-about">
                     <h3>{title}</h3>

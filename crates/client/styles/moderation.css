@@ -157,7 +157,7 @@
   color: var(--text);
 }
 /* The flag stands in the line, before the name. */
-.mod-said .ui-ico {
+.mod-said svg {
   display: inline-block;
   width: 16px;
   height: 16px;
@@ -190,7 +190,7 @@
 }
 /* A choice has the face of a button (styles/parts.css), and the chosen one
    that of the main button. Heavier than the answer option's own rules. */
-.mod-chips > .mod-opt > input + .ui-face {
+.mod-chips > .mod-opt > input + .mod-face {
   --ui-edge: var(--edge-btn);
   --ui-face: var(--bg-2);
   position: relative;
@@ -206,28 +206,28 @@
   font-weight: 500;
   line-height: 1.2;
 }
-.mod-opt > .ui-face::before,
-.mod-opt > .ui-face::after {
+.mod-opt > .mod-face::before,
+.mod-opt > .mod-face::after {
   content: "";
   position: absolute;
   z-index: -1;
   clip-path: var(--step-btn);
 }
-.mod-opt > .ui-face::before {
+.mod-opt > .mod-face::before {
   inset: 0;
   background: var(--ui-edge);
 }
-.mod-opt > .ui-face::after {
+.mod-opt > .mod-face::after {
   inset: 1px;
   background: var(--ui-face);
 }
 @media (hover: hover) {
-  .mod-chips > .mod-opt:hover > input + .ui-face {
+  .mod-chips > .mod-opt:hover > input + .mod-face {
     --ui-edge: var(--edge);
     --ui-face: var(--bg-hover);
   }
 }
-.mod-chips > .mod-opt > input:checked + .ui-face {
+.mod-chips > .mod-opt > input:checked + .mod-face {
   --ui-edge: var(--edge-pri);
   --ui-face: var(--pri);
   --ico-line: var(--on-pri);
@@ -270,7 +270,7 @@
     grid-template-columns: 1fr;
   }
   /* The mark and the button share the line under the text. */
-  .mod-item:has(.ui-chip) .mod-about {
+  .mod-urgent .mod-about {
     flex-basis: 100%;
   }
   /* The small windows stand at the bottom, by the thumb. */
