@@ -133,6 +133,69 @@ ADR 0013: falta consequência negativa
 31 = "ADR só com vantagens é propaganda, não decisão."
 ```
 
+```typescript name=adrs.ts
+type Adr = {
+  num: number;
+  titulo: string;
+  status: string;
+  alts: string[];
+  cons: string[];
+};
+
+// docs/adr: um arquivo por decisão
+const docs = new Map<number, Adr>();
+const zeros = (n: number) => String(n).padStart(4, "0");
+
+function aceitar(a: Adr) {
+  docs.set(a.num, a);
+}
+
+// a decisão mudou: acrescenta, não edita
+function substituir(velho: number, novo: Adr) {
+  const v = docs.get(velho)!;
+  const status = "substituído por " + zeros(novo.num);
+  docs.set(velho, { ...v, status });
+  aceitar(novo);
+}
+
+function checar(a: Adr) {
+  const id = `ADR ${zeros(a.num)}: falta `;
+  if (a.alts.length < 2)
+    console.log(id + "alternativa");
+  if (!a.cons.some((c) => c.startsWith("−")))
+    console.log(id + "consequência negativa");
+}
+
+const alts = ["RabbitMQ", "Kafka"];
+aceitar({ num: 7, titulo: "RabbitMQ para eventos",
+  status: "aceito", alts, cons: [
+    "+ o time já opera",
+    "− não guarda eventos já lidos"] });
+substituir(7, { num: 12, titulo: "Kafka para eventos",
+  status: "aceito", alts, cons: [
+    "+ reprocessa eventos",
+    "− mais um cluster para operar"] });
+console.log("docs/adr");
+for (const a of docs.values())
+  console.log(zeros(a.num), a.titulo.padEnd(22), a.status);
+
+checar({ num: 13, titulo: "Cache no catálogo",
+  status: "proposto", alts: ["Redis", "node-cache"],
+  cons: ["+ menos leituras no banco"] });
+```
+
+```output
+docs/adr
+0007 RabbitMQ para eventos  substituído por 0012
+0012 Kafka para eventos     aceito
+ADR 0013: falta consequência negativa
+```
+
+```notes
+21 = "O 0007 fica, só muda o status: a história continua legível."
+29 = "ADR só com vantagens é propaganda, não decisão."
+```
+
 ## incidente-pr.txt
 
 {{quiz:c1-incident-1}}
@@ -281,6 +344,68 @@ P95: 33,8 dias
 43 = "Percentil é uma posição no vetor ordenado: o P85 é o total que 85% das simulações não passaram."
 ```
 
+```typescript name=estimativa.ts
+type Tarefa = { oti: number; prov: number; pess: number };
+
+// gerador com semente (mulberry32): números em [0, 1)
+function semeado(semente: number): () => number {
+  return () => {
+    semente = (semente + 0x6d2b79f5) | 0;
+    let t = Math.imul(semente ^ (semente >>> 15), 1 | semente);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// sorteio numa distribuição triangular
+function sortear(k: Tarefa, rnd: () => number): number {
+  const a = k.oti, c = k.prov, b = k.pess;
+  const u = rnd();
+  return u < (c - a) / (b - a)
+    ? a + Math.sqrt(u * (b - a) * (c - a))
+    : b - Math.sqrt((1 - u) * (b - a) * (b - c));
+}
+
+const tarefa = (oti: number, prov: number,
+    pess: number): Tarefa => ({ oti, prov, pess });
+const projeto = [
+  tarefa(2, 3, 6), tarefa(3, 4, 8),
+  tarefa(3, 5, 15), // adquirente
+  tarefa(2, 4, 9), tarefa(1, 2, 4),
+  tarefa(2, 3, 7),
+];
+const prov = projeto.reduce((s, k) => s + k.prov, 0);
+
+const n = 100_000;
+let cumpre = 0;
+const tot = new Float64Array(n);
+const rnd = semeado(2026); // semente fixa
+for (let i = 0; i < n; i++) {
+  for (const k of projeto) tot[i] += sortear(k, rnd);
+  if (tot[i] <= prov) cumpre++;
+}
+tot.sort();
+const dias = (v: number) => v.toFixed(1).replace(".", ",");
+console.log(`soma dos prováveis: ${prov} dias`);
+console.log(`chance de cumprir:  ${(100 * cumpre / n).toFixed(0)}%`);
+for (const p of [50, 85, 95])
+  console.log(`P${p}: ${dias(tot[(n * p) / 100])} dias`);
+```
+
+```output
+soma dos prováveis: 21 dias
+chance de cumprir:  2%
+P50: 27,5 dias
+P85: 31,5 dias
+P95: 33,8 dias
+```
+
+```notes
+14 = "Sorteio numa triangular: simples e suficiente para estimativa. Não é preciso decorar a fórmula."
+35 = "Semente fixa: a mesma saída a cada execução. `Math.random()` não aceita semente, por isso o gerador está escrito aqui."
+45 = "Percentil é uma posição no vetor ordenado: o P85 é o total que 85% das simulações não passaram."
+```
+
 ```panel
 kind = "bars"
 title = "Spike no adquirente: 3/5/15 vira 4/5/7, mais 2 dias de spike"
@@ -367,6 +492,42 @@ busca    2 a 9: discutir
 
 ```notes
 14 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
+```
+
+```typescript name=riscos.ts
+type Voto = {
+  quem: string;
+  impacto: number;
+  chance: number;
+};
+
+function relatar(parte: string, votos: Voto[]) {
+  const notas = votos.map(
+    (v) => v.impacto * v.chance);
+  const menor = Math.min(...notas);
+  const maior = Math.max(...notas);
+  const passo = maior - menor >= 3 ? "discutir" : "de acordo";
+  console.log(`${parte.padEnd(8)} ${menor} a ${maior}: ${passo}`);
+}
+
+const voto = (quem: string, impacto: number,
+    chance: number): Voto =>
+  ({ quem, impacto, chance });
+relatar("gateway", [
+  voto("Ana", 3, 1), voto("Bia", 3, 1),
+  voto("Caio", 2, 2)]);
+relatar("busca", [
+  voto("Ana", 1, 2), voto("Bia", 2, 1),
+  voto("Caio", 3, 3)]);
+```
+
+```output
+gateway  3 a 4: de acordo
+busca    2 a 9: discutir
+```
+
+```notes
+12 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
 ```
 
 ## incidente-sessao-risco.log
