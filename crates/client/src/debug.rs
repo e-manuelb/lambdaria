@@ -73,6 +73,17 @@
 //!   `team-failed`, `team-stale`, `team-unknown` (a login that names nobody),
 //!   `team-add` (the confirmation), `team-added`, `team-add-failed`,
 //!   `team-remove` and `team-remove-failed`.
+//!   The held reports, also only as an owner. The list: `held`,
+//!   `held-loading`, `held-empty`, `held-failed`, `held-stale`, `held-more`
+//!   (a full page), `held-more-loading` and `held-more-failed`. One of them:
+//!   `held-report`, `held-report-gone` (its account was deleted),
+//!   `held-report-decided`, `held-decide` (its form) and `held-decided` (just
+//!   decided); one that did not open: `held-no-key`, `held-cannot-open` and
+//!   `held-not-found`. A hold: `hold` (the confirmation), `hold-gone`,
+//!   `hold-done`, `hold-no-key`, `hold-cannot-seal`, `hold-offline` and
+//!   `hold-already`. A release: `release`, `release-gone`, `release-deletes`,
+//!   `release-deletes-decided`, `release-done`, `release-no-key`,
+//!   `release-cannot-open`, `release-offline` and `release-already`.
 //! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
@@ -182,7 +193,7 @@ use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::moderation::{
-    Appointment, ContextLineView, HistoryEntry, ModAction, ModeratorView, OwnSanction,
+    Appointment, ContextLineView, HeldSummary, HistoryEntry, ModAction, ModeratorView, OwnSanction,
     ReportDetail, ReportPlace, ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind,
     SanctionLength, SanctionView,
 };
@@ -198,7 +209,7 @@ use lambdaria_shared::Lang;
 
 use crate::api::{HiddenKind, HiddenRow};
 use crate::masters::{IslandMaster, Marker};
-use crate::moderation::{Action, Ask, Desk, ModError, Tab};
+use crate::moderation::{Action, Ask, Desk, ModError, Step, Tab};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -413,14 +424,22 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         team_demo(&mut desk, word, role, now)?;
         return done(Some(desk));
     }
+    if word.starts_with("held") || word.starts_with("release") {
+        held_demo(&mut desk, word, role, now)?;
+        return done(Some(desk));
+    }
 
     let mut report = made_up_report(now);
-    if matches!(word, "gone" | "gone-form") {
+    if matches!(word, "gone" | "gone-form" | "hold-gone") {
         report.reported = None;
     }
     let ask = desk.open_report(DEMO_REPORT);
     desk.report_came(ask.n, Ok(report));
     if matches!(word, "report" | "gone") {
+        return done(Some(desk));
+    }
+    if word.starts_with("hold") {
+        hold_demo(&mut desk, word, role, now)?;
         return done(Some(desk));
     }
 
@@ -453,7 +472,7 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
     };
     let sent = desk.confirm()?;
     // A decided report asks for the queue again.
-    if let Some(page) = desk.decided(sent.n, answer) {
+    if let Some(Ask::Queue(page)) = desk.decided(sent.n, answer) {
         let mut rows = made_up_queue(now);
         rows.retain(|row| row.id != DEMO_REPORT);
         desk.page_came(page.n, Ok(rows));
@@ -569,6 +588,195 @@ fn team_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
     let page = desk.appointed(sent.n, Ok(Appointment { name, stored: true }))?;
     desk.team_came(page.n, Ok(rows));
     Some(())
+}
+
+/// The held reports, which only an owner has.
+fn held_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
+    let page = desk.open_held(Some(role))?;
+    let decided = matches!(word, "held-report-decided" | "release-deletes-decided");
+    let status = if decided {
+        ReportStatus::Acted
+    } else {
+        ReportStatus::Open
+    };
+    let mut rows = made_up_held(now);
+    if word.starts_with("held-more") {
+        rows = full_held_page(now);
+    }
+    for row in rows.iter_mut().filter(|row| row.id == DEMO_REPORT) {
+        row.status = status;
+        row.release_deletes = word.starts_with("release-deletes");
+    }
+    let answer = match word {
+        "held-loading" => return Some(()),
+        "held-empty" => Ok(Vec::new()),
+        "held-failed" => Err(ModError::Offline),
+        _ => Ok(rows.clone()),
+    };
+    desk.held_came(page.n, answer);
+    match word {
+        "held" | "held-empty" | "held-failed" | "held-more" => return Some(()),
+        "held-stale" => {
+            let page = desk.refresh_held()?;
+            desk.held_came(page.n, Err(ModError::Offline));
+            return Some(());
+        }
+        "held-more-loading" | "held-more-failed" => {
+            let page = desk.more_held()?;
+            if word == "held-more-failed" {
+                desk.held_came(page.n, Err(ModError::Offline));
+            }
+            return Some(());
+        }
+        _ => {}
+    }
+
+    let mut report = ReportDetail {
+        status,
+        ..made_up_held_report(now)
+    };
+    if matches!(word, "held-report-gone" | "release-gone") {
+        report.reported = None;
+    }
+    let ask = desk.open_held_report(DEMO_REPORT);
+    let answer = match word {
+        "held-no-key" => Err(ModError::NoHoldKey),
+        "held-cannot-open" => Err(ModError::CannotOpen),
+        "held-not-found" => Err(ModError::NotFound),
+        _ => Ok(report),
+    };
+    let after = desk.report_came(ask.n, answer);
+    let without = |mut rows: Vec<HeldSummary>| {
+        rows.retain(|row| row.id != DEMO_REPORT);
+        rows
+    };
+    match word {
+        "held-not-found" => return came_again(desk, after?, Ok(without(rows))),
+        "held-no-key"
+        | "held-cannot-open"
+        | "held-report"
+        | "held-report-gone"
+        | "held-report-decided" => return Some(()),
+        "held-decide" | "held-decided" => {
+            desk.decide(role);
+            if word == "held-decided" {
+                desk.edit(|form| form.choose(Action::Dismiss));
+                desk.review();
+                let sent = desk.confirm()?;
+                let after = desk.decided(sent.n, Ok(()))?;
+                for row in rows.iter_mut().filter(|row| row.id == DEMO_REPORT) {
+                    row.status = ReportStatus::Dismissed;
+                }
+                return came_again(desk, after, Ok(rows));
+            }
+            return Some(());
+        }
+        _ => {}
+    }
+
+    let answer = match word {
+        "release" | "release-gone" | "release-deletes" | "release-deletes-decided" => None,
+        "release-done" => Some(Ok(())),
+        "release-no-key" => Some(Err(ModError::NoHoldKey)),
+        "release-cannot-open" => Some(Err(ModError::CannotOpen)),
+        "release-offline" => Some(Err(ModError::Offline)),
+        "release-already" => Some(Err(ModError::NotHeld)),
+        _ => return None,
+    };
+    desk.ask_hold(Some(role));
+    let Some(answer) = answer else {
+        return Some(());
+    };
+    let sent = desk.hold()?;
+    let after = desk.held_changed(sent.n, answer)?;
+    let rows = if matches!(answer, Ok(()) | Err(ModError::NotHeld)) {
+        without(rows)
+    } else {
+        rows
+    };
+    came_again(desk, after, Ok(rows))
+}
+
+/// Gives the held reports `rows` as the answer to `ask`.
+fn came_again(desk: &mut Desk, ask: Ask, rows: Result<Vec<HeldSummary>, ModError>) -> Option<()> {
+    let Ask::Held(page) = ask else {
+        return None;
+    };
+    desk.held_came(page.n, rows);
+    Some(())
+}
+
+/// The report on the screen is held, or not.
+fn hold_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
+    let answer = match word {
+        "hold" | "hold-gone" => None,
+        "hold-done" => Some(Ok(())),
+        "hold-no-key" => Some(Err(ModError::NoHoldKey)),
+        "hold-cannot-seal" => Some(Err(ModError::CannotSeal)),
+        "hold-offline" => Some(Err(ModError::Offline)),
+        "hold-already" => Some(Err(ModError::AlreadyHeld)),
+        _ => return None,
+    };
+    desk.ask_hold(Some(role));
+    // For a moderator there is nothing to confirm.
+    if desk.step() != Step::Hold {
+        return None;
+    }
+    let Some(answer) = answer else {
+        return Some(());
+    };
+    let sent = desk.hold()?;
+    match desk.held_changed(sent.n, answer)? {
+        Ask::Report(ask) => {
+            desk.report_came(ask.n, Ok(made_up_held_report(now)));
+        }
+        Ask::Queue(page) => {
+            let mut rows = made_up_queue(now);
+            rows.retain(|row| answer.is_err() || row.id != DEMO_REPORT);
+            desk.page_came(page.n, Ok(rows));
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+/// The held reports of `?moderation=held`: one of each status, and the one
+/// the other words open.
+fn made_up_held(now: u64) -> Vec<HeldSummary> {
+    const DAY: u64 = 24 * 60 * 60;
+    let row = |id, made: u64, held: u64, status| HeldSummary {
+        id,
+        reported_at: now - made * DAY,
+        held_at: now - held * DAY,
+        status,
+        release_deletes: false,
+    };
+    vec![
+        row(18, 19, 17, ReportStatus::Acted),
+        row(21, 13, 13, ReportStatus::Dismissed),
+        row(DEMO_REPORT, 2, 0, ReportStatus::Open),
+        row(41, 0, 0, ReportStatus::Open),
+    ]
+}
+
+/// A full page of them, for "Show 30 more".
+fn full_held_page(now: u64) -> Vec<HeldSummary> {
+    let few = made_up_held(now);
+    // Book ch. 13 (`cycle`): the same four again and again, with other
+    // numbers.
+    (101..=130)
+        .zip(few.iter().cycle())
+        .map(|(id, row)| HeldSummary { id, ..row.clone() })
+        .collect()
+}
+
+/// The report of `?moderation=`, held.
+fn made_up_held_report(now: u64) -> ReportDetail {
+    ReportDetail {
+        held: true,
+        held_name: Some("Ana".to_string()),
+        ..made_up_report(now)
+    }
 }
 
 /// The entry `?moderation=lift` lifts.
@@ -2894,16 +3102,59 @@ mod tests {
             ("team-add-failed", Step::Team),
             ("team-remove", Step::Remove),
             ("team-remove-failed", Step::Remove),
+            ("held", Step::Held),
+            ("held-loading", Step::Held),
+            ("held-empty", Step::Held),
+            ("held-failed", Step::Held),
+            ("held-stale", Step::Held),
+            ("held-more", Step::Held),
+            ("held-more-loading", Step::Held),
+            ("held-more-failed", Step::Held),
+            ("held-report", Step::Report),
+            ("held-report-gone", Step::Report),
+            ("held-report-decided", Step::Report),
+            ("held-decide", Step::Decide),
+            ("held-decided", Step::Held),
+            ("held-no-key", Step::Held),
+            ("held-cannot-open", Step::Held),
+            ("held-not-found", Step::Held),
+            ("hold", Step::Hold),
+            ("hold-gone", Step::Hold),
+            ("hold-done", Step::Queue),
+            ("hold-no-key", Step::Report),
+            ("hold-cannot-seal", Step::Report),
+            ("hold-offline", Step::Report),
+            ("hold-already", Step::Report),
+            ("release", Step::Release),
+            ("release-gone", Step::Release),
+            ("release-deletes", Step::Release),
+            ("release-deletes-decided", Step::Release),
+            ("release-done", Step::Held),
+            ("release-no-key", Step::Report),
+            ("release-cannot-open", Step::Report),
+            ("release-offline", Step::Report),
+            ("release-already", Step::Held),
         ] {
             assert_eq!(step(word), Some(window), "{word}");
         }
-        for word in ["other", "history-other", "lift-other", "team-other"] {
+        for word in [
+            "other",
+            "history-other",
+            "lift-other",
+            "team-other",
+            "held-other",
+            "hold-other",
+            "release-other",
+        ] {
             assert_eq!(step(word), None, "{word}");
         }
-        assert!(
-            moderation_demo("?moderation=team&role=moderator", now).is_none(),
-            "a moderator has no such tab"
-        );
+        for word in ["team", "held", "held-report", "hold", "release"] {
+            let query = format!("?moderation={word}&role=moderator");
+            assert!(
+                moderation_demo(&query, now).is_none(),
+                "only an owner has it"
+            );
+        }
         for role in [Role::Owner, Role::Moderator] {
             let history = made_up_history(now, role);
             assert_eq!(history.len(), 30, "a full page");
