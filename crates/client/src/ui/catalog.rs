@@ -839,8 +839,11 @@ fn Trail(
     Effect::new(move |_| {
         shows.track();
         request_animation_frame(move || {
+            // `try_`: the frame comes after this code, and a tab in the background gets none until
+            // the player is back on it. The window may be closed by then and `list` gone with it.
             let row = list
-                .get_untracked()
+                .try_get_untracked()
+                .flatten()
                 .and_then(|list| list.query_selector("[aria-pressed=true]").ok()?);
             if let Some(row) = row {
                 let nearest = ScrollIntoViewOptions::new();
