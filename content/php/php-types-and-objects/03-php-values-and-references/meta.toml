@@ -1,0 +1,123 @@
+id = "php-values-and-references"
+order = 3
+techniques = ["php-objects-shared-arrays-copied", "php-unset-after-reference-loop", "php-weakmap-object-cache"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c89068"
+hair = "#9a9a9a"
+shirt = "#5a3f7a"
+pants = "#2b3040"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-classes-readonly-and-enums"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "copies.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "returned.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-basket.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "handles.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "deep_copy.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-draft.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "by_ref.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "leftover.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "trap_prices.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "weak_reference.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "weak_map.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-worker.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "shared_element.php"
+role = "example"
+lang = "php"

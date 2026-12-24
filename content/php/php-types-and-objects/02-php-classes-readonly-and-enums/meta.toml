@@ -1,0 +1,122 @@
+id = "php-classes-readonly-and-enums"
+order = 2
+techniques = ["php-readonly-promotion", "php-clone-with-changes", "php-enum-over-string-constants", "php-try-from-for-input"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#7a4f36"
+hair = "#1b1b1b"
+shirt = "#8a6a2f"
+pants = "#33303a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-type-system"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "promotion.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "named.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "readonly.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "copy.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-discount.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "trap_cart.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "levels.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "from_input.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-status.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "hooks.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "visibility.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-stockroom.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mixins.php"
+role = "example"
+lang = "php"
