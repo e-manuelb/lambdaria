@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Rodadas.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "rodadas.go"
+command = "go run rodadas.go"
+
 [[chapters.files]]
 name = "incidente-wsdl.txt"
 role = "incident"
@@ -44,6 +49,11 @@ name = "Protobuf.java"
 role = "example"
 lang = "java"
 command = "java Protobuf.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "protobuf.go"
+command = "go run protobuf.go"
 
 [[chapters.files]]
 name = "armadilha.proto"
@@ -90,6 +100,11 @@ name = "Resolvers.java"
 role = "example"
 lang = "java"
 command = "java Resolvers.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "resolvers.go"
+command = "go run resolvers.go"
 
 [[chapters]]
 index = 5

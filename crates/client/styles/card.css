@@ -2,7 +2,8 @@
    parts of styles/parts.css, in the colours and sizes of styles/tokens.css.
    On a wide screen it floats beside the player (`place_at` gives left and
    top); on a phone (`.sheet`) it lies at the bottom. The name, the place and
-   the way out stay on top; the rest scrolls when the screen is low. */
+   the way out stay on top and the actions stay whole below
+   (`.pcard-foot`); on a low screen what lies between them scrolls. */
 .pcard {
   position: fixed;
   z-index: 8;
@@ -13,6 +14,22 @@
   bottom: calc(var(--s1) + env(safe-area-inset-bottom, 0px));
   left: calc(var(--s1) + env(safe-area-inset-left, 0px));
   width: auto;
+}
+/* `notice_spot` (src/ui/mod.rs) counts on these two: over the sheet there is
+   room for a notice, or beside it on a phone on its side. */
+@media (min-height: 480px) {
+  .pcard.sheet > div {
+    max-height: calc(100vh - 200px);
+    max-height: calc(
+      100dvh - 200px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+@media (min-width: 480px) and (max-height: 479px) {
+  .pcard.sheet {
+    left: auto;
+    width: 300px;
+  }
 }
 .pcard > div {
   display: flex;
@@ -63,16 +80,63 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.pcard-body {
+.pcard-body,
+.pcard-foot {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-height: 0;
   /* Under the line, not over it, when it scrolls. */
   margin-top: 0;
+}
+/* The body gives way first: the foot only shrinks, and scrolls, once the
+   body has nothing left to give. */
+.pcard-body {
+  flex: 0 1000 auto;
+  margin-bottom: 0;
+  padding-top: var(--s3);
+  padding-bottom: 0;
+  /* A link reached with Tab stops above the fade. */
+  scroll-padding-bottom: 28px;
+}
+/* Its last line fades while there is more to scroll. The fade follows the
+   scroll position, as in a code answer (styles/battle.css): when everything
+   fits, the timeline is inactive and nothing fades. A mask takes no clicks and
+   needs no colour of the theme. */
+@property --cfade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes cfade {
+  0%,
+  80% {
+    --cfade: 28px;
+  }
+  100% {
+    --cfade: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .pcard-body {
+    -webkit-mask-image: linear-gradient(to top, transparent, #000 var(--cfade));
+    mask-image: linear-gradient(to top, transparent, #000 var(--cfade));
+    animation: cfade linear both;
+    animation-timeline: scroll(self block);
+  }
+}
+.pcard-body:empty {
+  display: none;
+}
+.pcard-foot {
+  flex: 0 1 auto;
   padding-top: var(--s3);
 }
-.pcard-body p {
+.pcard-body:not(:empty) + .pcard-foot {
+  padding-top: 6px;
+}
+.pcard-body p,
+.pcard-foot p {
   margin: 0;
   font-size: var(--fs-small);
 }
@@ -134,7 +198,7 @@
   vertical-align: -3px;
 }
 /* A name can be long, so the texts may break. */
-.pcard-body button {
+.pcard-foot button {
   flex: none;
   min-width: 0;
   white-space: normal;

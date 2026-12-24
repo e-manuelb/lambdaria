@@ -105,6 +105,53 @@ after lag -> replica: 10 New Street
 34 = "Up to here, whoever reads the replica sees 5 Old Street."
 ```
 
+```python name=read_your_writes.py
+from collections import deque
+
+primary = replica = "5 Old Street"
+primary_pos = replica_pos = 0
+wal = deque()
+
+# the COMMIT confirms without waiting for the replica
+def write(address):
+    global primary, primary_pos
+    primary = address
+    wal.append(address)
+    primary_pos += 1
+    return primary_pos
+
+def replicate():
+    global replica, replica_pos
+    replica = wal.popleft()
+    replica_pos += 1
+
+# read-your-writes: the replica only serves
+# if it already applied my write's position
+def read(my_pos):
+    if replica_pos >= my_pos:
+        return "replica: " + replica
+    return "primary: " + primary
+
+pos = write("10 New Street")
+print(f"COMMIT ok, position {pos}")
+print("replica only:", replica)
+print("with RYW ->", read(pos))
+replicate()
+print("after lag ->", read(pos))
+```
+
+```output
+COMMIT ok, position 1
+replica only: 5 Old Street
+with RYW -> primary: 10 New Street
+after lag -> replica: 10 New Street
+```
+
+```notes
+23 = "In PostgreSQL, this means comparing LSNs (Log Sequence Number): the position in the WAL."
+31 = "Up to here, whoever reads the replica sees Old Street."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -203,6 +250,87 @@ items = [
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
+
+# Replica in SQLAlchemy: who picks the engine {track=python}
+
+- Overriding Session.get_bind lets the session pick the engine for each statement: primary or replica.
+- The choice uses what the session knows at the moment the statement needs a database.
+- With postgresql_readonly on the replica engine, a write that lands there is refused.
+- A long query on the replica may be cancelled by WAL replay: heavy reports go to their own replica.
+
+## ideia.md
+
+```md
+# The session picks the database
+- Two **engines**, one for the primary and one for the replica, each with its own pool.
+- The **Session** asks `get_bind()` which one to use when a statement needs a database.
+- The "read only" mark can travel in `session.info`, a dictionary of the session itself.
+- Whoever did not mark goes to the primary: erring that way is only extra load.
+- A read that needs what was just written does not go to the replica.
+```
+
+## routing.py
+
+```python
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+def database(name):
+    # an in-memory SQLite playing each database
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(text("create table source (name text)"))
+        conn.execute(
+            text("insert into source values (:n)"), {"n": name})
+    return engine
+
+primary = database("primary")
+replica = database("replica")
+
+class RoutedSession(Session):
+    # called for each statement that needs a database
+    def get_bind(self, mapper=None, clause=None, **kw):
+        if self.info.get("read_only"):
+            return replica
+        return primary
+
+def who_answers(session):
+    return session.scalar(text("select name from source"))
+
+with RoutedSession() as s:
+    print("no mark:  ", who_answers(s))
+
+with RoutedSession(info={"read_only": True}) as s:
+    print("read only:", who_answers(s))
+```
+
+```output
+no mark:   primary
+read only: replica
+```
+
+```notes
+18 = "Asked again for each statement that needs a database."
+19 = "`info` is a free dictionary on each Session."
+```
+
+```panel
+kind = "list"
+title = "On the engines"
+items = [
+  "`create_engine(url, execution_options={\"postgresql_readonly\": True})` on the replica: the database refuses a write by mistake.",
+  "A larger `pool_size` on the replica than on the primary: it takes the reads.",
+  "If the WAL carries VACUUM's cleanup of rows a long query is reading, the replica waits `max_standby_streaming_delay` (30 s by default) and cancels it.",
+]
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-2}}
+
+## incidente-total.log
+
+{{quiz:c2-incident-2}}
 
 # Who confirms the COMMIT
 
@@ -413,6 +541,98 @@ sold: [Ana, Bruno] for 1 unit
 90 = "The replicas agree, and the damage is done: 2 confirmed sales."
 ```
 
+```python name=partitioned_network.py
+class Node:
+    def __init__(self, name, side):
+        self.name, self.side = name, side
+        self.stock, self.version = 1, 0
+        self.orders = []
+
+class Network:
+    def __init__(self):
+        self.nodes = [Node("n1", "A"),
+                      Node("n2", "A"), Node("n3", "B")]
+        self.partitioned = True
+        self.clock = 0
+
+    def reachable(self, side):
+        return [n for n in self.nodes
+                if not self.partitioned or n.side == side]
+
+    # CP: every write goes through the leader (n1)
+    def buy_cp(self, cust, side):
+        leader = self.nodes[0]
+        if self.partitioned and leader.side != side:
+            return cust + ": ERROR, no leader"
+        votes = self.reachable(leader.side)
+        if len(votes) < 2:
+            return cust + ": ERROR, no majority"
+        if leader.stock == 0:
+            return cust + ": refused, out of stock"
+        self.clock += 1
+        for n in votes:
+            n.stock -= 1
+            n.version = self.clock
+            n.orders.append(cust)
+        return f"{cust}: OK, {len(votes)} of 3 replicas"
+
+    # AP: the local replica accepts on its own
+    def buy_ap(self, cust, side):
+        local = self.reachable(side)[0]
+        if local.stock == 0:
+            return cust + ": refused, out of stock"
+        updated = local.stock - 1
+        self.clock += 1
+        for n in self.reachable(side):
+            n.stock, n.version = updated, self.clock
+            n.orders.append(cust)
+        return f"{cust}: OK, only {local.name}"
+
+    # reconnect: last-write-wins on the value,
+    # union on the orders
+    def reconnect_ap(self):
+        self.partitioned = False
+        newest = max(self.nodes, key=lambda n: n.version)
+        everyone = list(dict.fromkeys(
+            o for n in self.nodes for o in n.orders))
+        for n in self.nodes:
+            n.stock, n.version = newest.stock, newest.version
+            n.orders = list(everyone)
+
+print("== CP, network partitioned")
+cp = Network()
+print(cp.buy_cp("Ana", "A"))
+print(cp.buy_cp("Bruno", "B"))
+
+print("== AP, network partitioned")
+ap = Network()
+print(ap.buy_ap("Ana", "A"))
+print(ap.buy_ap("Bruno", "B"))
+ap.reconnect_ap()
+for n in ap.nodes:
+    print(f"{n.name}: stock={n.stock} v{n.version}")
+print("sold:", ap.nodes[0].orders, "for 1 unit")
+```
+
+```output
+== CP, network partitioned
+Ana: OK, 2 of 3 replicas
+Bruno: ERROR, no leader
+== AP, network partitioned
+Ana: OK, only n1
+Bruno: OK, only n3
+n1: stock=0 v2
+n2: stock=0 v2
+n3: stock=0 v2
+sold: ['Ana', 'Bruno'] for 1 unit
+```
+
+```notes
+24 = "Majority: 2 of 3. Alone, n3 would never have it."
+51 = "Last-write-wins picks a number; it does not know the stock rule."
+67 = "After reconnecting, the replicas agree, and the damage is done: 2 confirmed sales."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -545,6 +765,67 @@ hash % N (3 -> 4): 74768 changed (74.8%)
 16 = "Clockwise: the 1st point ≥ h, the same as `ceilingEntry(h)` (ceiling). `floorEntry` would give the previous one."
 25 = "MD5 here only spreads, it isn't security."
 60 = "Only those with h % 3 == h % 4 stay: ~1 in 4."
+```
+
+```python name=hash_ring.py
+import hashlib
+from bisect import bisect_left, insort
+
+class Ring:
+    def __init__(self, virtual_nodes):
+        self.virtual_nodes = virtual_nodes
+        self.points, self.owners = [], {}
+
+    def add(self, node):
+        for i in range(self.virtual_nodes):
+            h = hash_md5(f"{node}#{i}")
+            insort(self.points, h)
+            self.owners[h] = node
+
+    def node_for(self, key):
+        i = bisect_left(self.points, hash_md5(key))
+        return self.owners[self.points[i % len(self.points)]]
+
+# hash() of a str changes between runs; MD5 doesn't
+def hash_md5(s):
+    return int.from_bytes(hashlib.md5(s.encode()).digest()[:8])
+
+# realistic keys: base62 of a counter
+A = ("0123456789abcdefghij"
+     "klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+def code(n):
+    n += 1_000_000
+    letters = []
+    while n > 0:
+        n, rest = divmod(n, 62)
+        letters.append(A[rest])
+    return "".join(reversed(letters))
+
+total = 100_000
+keys = [code(i) for i in range(total)]
+r = Ring(200)
+for node in ("shard-a", "shard-b", "shard-c"):
+    r.add(node)
+before = [r.node_for(c) for c in keys]
+
+r.add("shard-d")
+moved = sum(r.node_for(c) != b for c, b in zip(keys, before))
+print(f"ring (3 -> 4): {moved} changed "
+      f"({moved / total:.1%})")
+
+mod = sum(h % 3 != h % 4 for h in map(hash_md5, keys))
+print(f"hash % N (3 -> 4): {mod} changed ({mod / total:.1%})")
+```
+
+```output
+ring (3 -> 4): 21982 changed (22.0%)
+hash % N (3 -> 4): 75143 changed (75.1%)
+```
+
+```notes
+16 = "Clockwise: the first point greater than or equal to the hash."
+47 = "Only keys with h % 3 == h % 4 stay: ~1 in 4."
 ```
 
 # Going deeper: what the interviewer digs into

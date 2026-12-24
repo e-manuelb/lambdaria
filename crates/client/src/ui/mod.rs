@@ -49,6 +49,7 @@ use lambdaria_shared::protocol::{Look, PlayerId};
 use leptos::prelude::*;
 
 use crate::api::{ApiError, Me, MeAnswer};
+use crate::chat_log::WIDE_PX;
 use crate::i18n::{Lang, t};
 use crate::ui::report::Quoted;
 
@@ -158,6 +159,190 @@ pub fn place_beside(anchor: Anchor, (w, h): (f64, f64), (vw, vh): (f64, f64)) ->
         }
     };
     (x.round(), y.round())
+}
+
+/// What a notice has to fit into while a card is open.
+#[derive(Debug, Clone, Copy)]
+pub struct NoticeRoom {
+    /// The window, in CSS pixels.
+    pub view: (f64, f64),
+    /// The chat is open: on a wide window its panel is at the left.
+    pub chat: bool,
+    /// How much of the bottom a phone's chat sheet and keyboard take.
+    pub sheet: f64,
+    /// What the phone keeps for itself.
+    pub safe: Insets,
+}
+
+/// The strips at the window's edges under a phone's notch, round corners or
+/// home bar, in CSS pixels: `env(safe-area-inset-*)`, which `:root` holds as
+/// `--safe-*` (`styles/tokens.css`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Insets {
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
+}
+
+/// A length as the browser gives it, "34px", as a number; 0 for anything
+/// else.
+pub fn px_length(css: &str) -> f64 {
+    // Book ch. 6 (`Option`): each step goes on only with a value.
+    css.trim()
+        .strip_suffix("px")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0.0)
+}
+
+/// Where a notice steps aside to: its middle and its widest, and how far
+/// its bottom is from the window's (`main.aside` in `styles/hud.css`). The
+/// insets are counted here, so the style adds none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoticeSpot {
+    pub x: f64,
+    pub bottom: f64,
+    pub max_w: f64,
+}
+
+/// The widest a notice gets, and the height kept for one: the tallest, the
+/// three lines of an open island with its button, takes 160 px on a 360 px
+/// phone.
+const NOTICE_W: f64 = 440.0;
+const NOTICE_H: f64 = 176.0;
+/// The narrowest room beside the card worth taking.
+const NOTICE_SIDE: f64 = 200.0;
+/// Where the open chat panel ends on a wide window (`styles/hud.css`).
+const CHAT_END: f64 = 374.0;
+
+/// Where a notice goes so it does not cover `card`: `None` when its usual
+/// place, over the bottom middle, is clear of it. Else beside the card, on
+/// the side with more room, at the usual height; else over the card; else
+/// under it.
+pub fn notice_spot(card: Anchor, room: NoticeRoom) -> Option<NoticeSpot> {
+    let (vw, vh) = room.view;
+    let safe = room.safe;
+    // The usual place, as the style has it: in the middle of the window, or
+    // of what is right of the chat panel.
+    let (start, end) = if room.chat && vw >= WIDE_PX {
+        (safe.left + CHAT_END, vw - POP_MARGIN)
+    } else {
+        (POP_MARGIN, vw - POP_MARGIN)
+    };
+    let middle = (start + end) / 2.0;
+    let half = NOTICE_W.min(end - start) / 2.0;
+    // Where a notice may go instead: never over a strip of the phone's.
+    let (edge, right) = (safe.left + POP_MARGIN, end - safe.right);
+    let left = start.max(edge);
+    let low = safe.bottom + if notices::is_low(vh) { 72.0 } else { 80.0 };
+    // Over a phone's chat sheet, when that leaves the notice its height.
+    let bottom = if room.sheet > 0.0 && vh - room.sheet - POP_GAP >= NOTICE_H {
+        room.sheet + POP_GAP
+    } else {
+        low
+    };
+    let (card_right, card_bottom) = (card.x + card.w, card.y + card.h);
+
+    let aside = card_right + POP_GAP <= middle - half || card.x - POP_GAP >= middle + half;
+    let over = vh - bottom + POP_GAP <= card.y;
+    let under = vh - bottom - NOTICE_H >= card_bottom + POP_GAP;
+    if aside || over || under {
+        return None;
+    }
+
+    // Book ch. 13 (closures): the free stretch on either side of the card,
+    // from `from` on; the wider one wins.
+    let widest = |from: f64| {
+        let before = (from, card.x - POP_GAP);
+        let after = (from.max(card_right + POP_GAP), right);
+        if before.1 - before.0 >= after.1 - after.0 {
+            before
+        } else {
+            after
+        }
+    };
+    let within = |(from, to): (f64, f64), bottom: f64| {
+        let max_w = NOTICE_W.min(to - from).max(0.0);
+        NoticeSpot {
+            // As near the usual middle as the room lets it.
+            x: middle.min(to - max_w / 2.0).max(from + max_w / 2.0).round(),
+            bottom: bottom.round(),
+            max_w: max_w.floor(),
+        }
+    };
+    let side = widest(left);
+    if side.1 - side.0 >= NOTICE_SIDE {
+        return Some(within(side, bottom));
+    }
+    let across = |bottom: f64| within((left, right), bottom);
+    if card.y - POP_GAP >= NOTICE_H {
+        return Some(across(vh - card.y + POP_GAP));
+    }
+    let lowest = safe.bottom + POP_MARGIN;
+    if vh - card_bottom - POP_GAP - lowest >= NOTICE_H {
+        return Some(across(lowest));
+    }
+    // No clean room at all. Over the chat panel rather than over the card,
+    // when that leaves a readable width; else as high as the window lets it.
+    let side = widest(edge);
+    if side.1 - side.0 >= NOTICE_SIDE / 2.0 {
+        return Some(within(side, bottom));
+    }
+    let top = (vh - POP_MARGIN - NOTICE_H).max(lowest);
+    Some(across((vh - card.y + POP_GAP).min(top)))
+}
+
+/// What the notices do about the window open over the game.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoticePlan {
+    /// Where they step aside to; `None` in their usual place.
+    pub spot: Option<NoticeSpot>,
+    /// How many progress notices show at once; the others wait.
+    pub max: usize,
+}
+
+impl NoticePlan {
+    /// The class `<main>` has while the notices step aside
+    /// (`styles/hud.css`).
+    pub fn class(self) -> Option<&'static str> {
+        self.spot.map(|_| "aside")
+    }
+
+    /// The spot for that class's rules, to go after the other variables of
+    /// the `style` of `<main>`; empty without one.
+    pub fn style(self) -> String {
+        self.spot.map_or_else(String::new, |at| {
+            format!(
+                ";--nt-x:{}px;--nt-b:{}px;--nt-w:{}px",
+                at.x, at.bottom, at.max_w
+            )
+        })
+    }
+}
+
+/// The plan with `pop` open, a card lying at `card_box`: a player's card
+/// moves the notices away and leaves room for one of them, from before it is
+/// placed. The menu of a chat line changes nothing, nor does the box of a
+/// card that closed.
+pub fn notice_plan(pop: Option<&Pop>, card_box: Option<Anchor>, room: NoticeRoom) -> NoticePlan {
+    // Book ch. 6 (match): the `_` arm is "no window" and "a menu" together.
+    match pop {
+        Some(Pop::Card(_)) => NoticePlan {
+            spot: card_box.and_then(|card| notice_spot(card, room)),
+            max: 1,
+        },
+        _ => NoticePlan {
+            spot: None,
+            max: notices::max_notices(room.view.0, room.view.1),
+        },
+    }
+}
+
+/// Whether a player's card has the window, `h` CSS pixels high, for itself:
+/// on a low one there is no room beside it, so the chat and the minimap hide
+/// under it (`main.card-alone` in `styles/hud.css`) and a chat asked for
+/// closes it.
+pub fn card_alone(pop: Option<&Pop>, h: f64) -> bool {
+    matches!(pop, Some(Pop::Card(_))) && notices::is_low(h)
 }
 
 /// The value of `name` in a URL query such as `?a=1&login=failed`, or
@@ -282,7 +467,10 @@ pub fn Banner(lang: RwSignal<Lang>, key: &'static str, info: bool) -> impl IntoV
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::protocol::MessageId;
+
     use super::*;
+    use crate::css;
 
     fn me(needs_profile: bool) -> Me {
         Me {
@@ -333,6 +521,327 @@ mod tests {
     /// Whether two boxes share any point.
     fn overlap(a: Anchor, (x, y, w, h): (f64, f64, f64, f64)) -> bool {
         a.x < x + w && x < a.x + a.w && a.y < y + h && y < a.y + a.h
+    }
+
+    fn alone(w: f64, h: f64) -> NoticeRoom {
+        NoticeRoom {
+            view: (w, h),
+            chat: false,
+            sheet: 0.0,
+            safe: Insets::default(),
+        }
+    }
+
+    // Board row 893: the notice lay over the card's buttons.
+    #[test]
+    fn a_notice_steps_aside_for_the_card() {
+        let card = |x, y, w, h| Anchor { x, y, w, h };
+        // A computer: beside the card, on the side with more room.
+        let tall = card(540.0, 200.0, 300.0, 580.0);
+        let spot = notice_spot(tall, alone(1000.0, 800.0)).expect("the card is in the way");
+        assert_eq!((spot.bottom, spot.max_w), (80.0, 440.0));
+        assert_eq!(spot.x, 312.0, "up to the card's gap");
+        // A card that ends well over the usual place moves nothing.
+        let high = card(540.0, 100.0, 300.0, 300.0);
+        assert_eq!(notice_spot(high, alone(1000.0, 800.0)), None);
+        // Nor does one off to the side.
+        let far = card(1100.0, 300.0, 300.0, 580.0);
+        assert_eq!(notice_spot(far, alone(1440.0, 900.0)), None);
+        // An upright phone: over the sheet, in the middle.
+        let sheet = card(4.0, 420.0, 382.0, 420.0);
+        let spot = notice_spot(sheet, alone(390.0, 844.0)).expect("in the way");
+        assert_eq!((spot.x, spot.bottom, spot.max_w), (195.0, 432.0, 366.0));
+        // The chat panel is kept free too while there is room elsewhere:
+        // here, over the card.
+        let room = NoticeRoom {
+            chat: true,
+            ..alone(1000.0, 800.0)
+        };
+        let low = card(540.0, 400.0, 300.0, 380.0);
+        let spot = notice_spot(low, room).expect("in the way");
+        assert_eq!((spot.x, spot.bottom), (681.0, 408.0));
+        // No room there: over the chat, never over the card.
+        let taller = card(540.0, 100.0, 300.0, 680.0);
+        let spot = notice_spot(taller, room).expect("in the way");
+        assert!(spot.x + spot.max_w / 2.0 <= 532.0, "{spot:?}");
+        // A phone on its side: over the chat's sheet while the notice fits
+        // there, else over the buttons as with the chat closed.
+        let side = card(364.0, 20.0, 300.0, 351.0);
+        for (sheet, bottom) in [(191.0, 199.0), (192.0, 72.0)] {
+            let room = NoticeRoom {
+                chat: true,
+                sheet,
+                ..alone(667.0, 375.0)
+            };
+            let spot = notice_spot(side, room).expect("in the way");
+            assert_eq!(spot.bottom, bottom, "sheet: {sheet}");
+        }
+    }
+
+    const STRIPS: Insets = Insets {
+        right: 47.0,
+        bottom: 21.0,
+        left: 44.0,
+    };
+
+    // Every window the game is played in, the card anywhere in it: the
+    // notice's box and the card's never meet, and it stays in the window.
+    #[test]
+    fn a_notice_never_covers_the_card() {
+        // Book ch. 8 (vectors): an array of the cases, walked in order.
+        for (w, h, chat) in [
+            (1920.0, 1080.0, true),
+            (1000.0, 800.0, false),
+            (1000.0, 800.0, true),
+            (844.0, 390.0, false),
+            (844.0, 390.0, true),
+            (720.0, 600.0, true),
+        ] {
+            // Without and with the strips of a phone's edges.
+            for (card_h, safe) in [220.0, 330.0, h - 24.0]
+                .into_iter()
+                .flat_map(|card_h| [(card_h, Insets::default()), (card_h, STRIPS)])
+            {
+                let room = NoticeRoom {
+                    chat,
+                    safe,
+                    ..alone(w, h)
+                };
+                let mut x = 12.0;
+                while x <= w - 312.0 {
+                    let mut y = 12.0;
+                    while y + card_h <= h - 12.0 {
+                        let card = Anchor {
+                            x,
+                            y,
+                            w: 300.0,
+                            h: card_h,
+                        };
+                        check_clear(card, room);
+                        y += 20.0;
+                    }
+                    x += 20.0;
+                }
+            }
+        }
+        // Phones: a sheet at the bottom, as `.pcard.sheet` sizes it, or at
+        // the right of a phone on its side.
+        for (w, h) in [(390.0, 844.0), (360.0, 800.0), (320.0, 568.0)] {
+            for card_h in [220.0, h - 200.0] {
+                let card = Anchor {
+                    x: 4.0,
+                    y: h - 4.0 - card_h,
+                    w: w - 8.0,
+                    h: card_h,
+                };
+                check_clear(card, alone(w, h));
+            }
+        }
+        for (w, h) in [(667.0, 375.0), (568.0, 320.0)] {
+            let card = Anchor {
+                x: w - 304.0,
+                y: 20.0,
+                w: 300.0,
+                h: h - 24.0,
+            };
+            check_clear(card, alone(w, h));
+        }
+    }
+
+    // The strips a phone keeps (notch, home bar) are counted here and
+    // nowhere else, so a notice is over none of them.
+    #[test]
+    fn a_notice_keeps_out_of_the_phones_own_strips() {
+        let card = |x, y, w, h| Anchor { x, y, w, h };
+        let with = |room| NoticeRoom {
+            safe: STRIPS,
+            ..room
+        };
+        // Beside the card on the right: the left strip and the bottom one.
+        let side = card(319.0, 20.0, 300.0, 330.0);
+        let spot = notice_spot(side, with(alone(667.0, 375.0))).expect("in the way");
+        assert_eq!((spot.x, spot.max_w), (184.0, 255.0), "from 56 to 311");
+        assert_eq!(spot.bottom, 93.0, "72 over the strip");
+        // On the other side: up to the right strip.
+        let west = card(189.0, 33.0, 300.0, 345.0);
+        let spot = notice_spot(west, with(alone(844.0, 390.0))).expect("in the way");
+        assert_eq!((spot.x, spot.max_w), (641.0, 288.0), "from 497 to 785");
+        // Over the card of an upright phone: the card is over the strip
+        // already, so it is not counted twice.
+        let home = Insets {
+            bottom: 34.0,
+            ..Insets::default()
+        };
+        let sheet = card(4.0, 386.0, 382.0, 420.0);
+        let room = NoticeRoom {
+            safe: home,
+            ..alone(390.0, 844.0)
+        };
+        let spot = notice_spot(sheet, room).expect("in the way");
+        assert_eq!((spot.x, spot.bottom, spot.max_w), (195.0, 466.0, 366.0));
+        // Under a card high up: over the strip.
+        let high = card(12.0, 12.0, 366.0, 580.0);
+        let spot = notice_spot(high, room).expect("in the way");
+        assert_eq!(spot.bottom, 46.0);
+        // The strip lifts the usual place too, into a card that ends 8 px
+        // short of it without one: exactly there, and one pixel lower.
+        let clear = 844.0 - 80.0 - NOTICE_H - 8.0;
+        let ends = |at: f64| card(12.0, at - 300.0, 366.0, 300.0);
+        assert_eq!(notice_spot(ends(clear - 34.0), room), None);
+        assert!(notice_spot(ends(clear - 33.0), room).is_some());
+        // With the chat open its panel moves over with the strip.
+        let chat = NoticeRoom {
+            chat: true,
+            ..with(alone(1000.0, 800.0))
+        };
+        let low = card(540.0, 400.0, 300.0, 380.0);
+        let spot = notice_spot(low, chat).expect("in the way");
+        assert!(spot.x - spot.max_w / 2.0 >= 418.0, "{spot:?}");
+        assert!(spot.x + spot.max_w / 2.0 <= 941.0, "{spot:?}");
+        let east = card(700.0, 400.0, 288.0, 380.0);
+        let spot = notice_spot(east, chat).expect("in the way");
+        assert_eq!((spot.x, spot.max_w), (555.0, 274.0), "from 418 to 692");
+    }
+
+    #[test]
+    fn a_length_from_the_browser() {
+        assert_eq!(px_length("34px"), 34.0);
+        assert_eq!(px_length(" 20.5px "), 20.5);
+        // No such variable, or a browser that left it as written.
+        assert_eq!(px_length(""), 0.0);
+        assert_eq!(px_length("env(safe-area-inset-left)"), 0.0);
+    }
+
+    /// A player's card, and a line's menu.
+    fn pops() -> (Pop, Pop) {
+        let card = Pop::Card(Picked {
+            id: PlayerId(5),
+            name: "Enzo".to_string(),
+            look: Look {
+                hair: 0,
+                hair_color: 0,
+                skin: 0,
+                shirt: 0,
+                cap: false,
+                glasses: false,
+                beard: false,
+            },
+            anchor: Anchor::default(),
+        });
+        let menu = Pop::Menu(MenuLine {
+            key: 1,
+            id: PlayerId(5),
+            name: "Enzo".to_string(),
+            quote: Quoted {
+                msg: MessageId(7),
+                text: "hi".to_string(),
+                at: 0,
+            },
+            anchor: Anchor::default(),
+        });
+        (card, menu)
+    }
+
+    #[test]
+    fn a_card_has_only_a_low_window_for_itself() {
+        let (card, menu) = pops();
+        for (h, low) in [(320.0, true), (479.0, true), (480.0, false), (800.0, false)] {
+            assert_eq!(card_alone(Some(&card), h), low, "{h}");
+            assert!(!card_alone(Some(&menu), h), "{h}");
+            assert!(!card_alone(None, h), "{h}");
+        }
+    }
+
+    /// `card_alone` already looked at the height, so its class hides the two
+    /// with no `@media` around the rule: a second limit could disagree.
+    #[test]
+    fn a_card_alone_hides_the_minimap_and_the_chat() {
+        let hud = css::rules(&css::read("styles/hud.css"));
+        for under in [".mini", ".chat"] {
+            let selector = format!("main.card-alone {under}");
+            let seen = css::value(&hud, "", &selector, "visibility");
+            assert_eq!(seen, Some("hidden"), "{selector}");
+        }
+    }
+
+    /// Wave and Dance go from under a card on a narrow window, and also on a
+    /// low one of any width: the two limits are those of `WIDE_PX` and
+    /// `is_low`, which the styles cannot read.
+    #[test]
+    fn a_card_hides_the_gestures_on_a_narrow_or_a_low_window() {
+        let hud = css::rules(&css::read("styles/hud.css"));
+        // Book ch. 13 (iterators): a range is one, so this is the last whole
+        // height still low.
+        let lows = (0..2_000).take_while(|h| notices::is_low(f64::from(*h)));
+        let low = lows.last().expect("a low window");
+        let gone: Vec<&str> = css::rules_for(&hud, "main.carded .gest")
+            .into_iter()
+            .filter(|rule| rule.value("display") == Some("none"))
+            .filter_map(|rule| rule.at.strip_prefix("@media "))
+            // A comma in a `@media` means "or".
+            .flat_map(|media| media.split(','))
+            .collect();
+        for limit in [
+            format!("(max-width:{}px)", WIDE_PX - 1.0),
+            format!("(max-height:{low}px)"),
+        ] {
+            assert!(gone.contains(&limit.as_str()), "{limit} in {gone:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_card_moves_the_notices_and_leaves_room_for_one() {
+        let (card, menu) = pops();
+        let room = alone(1000.0, 800.0);
+        let usual = notices::max_notices(1000.0, 800.0);
+        assert!(usual > 1);
+        let in_the_way = Anchor {
+            x: 540.0,
+            y: 200.0,
+            w: 300.0,
+            h: 580.0,
+        };
+
+        let plan = notice_plan(Some(&card), Some(in_the_way), room);
+        assert_eq!(plan.spot, notice_spot(in_the_way, room));
+        assert_eq!((plan.max, plan.class()), (1, Some("aside")));
+        assert_eq!(plan.style(), ";--nt-x:312px;--nt-b:80px;--nt-w:440px");
+        // Open but not drawn yet, or well clear: the usual place, still one.
+        let clear = Anchor {
+            y: 12.0,
+            h: 300.0,
+            ..in_the_way
+        };
+        for at in [None, Some(clear)] {
+            let plan = notice_plan(Some(&card), at, room);
+            assert_eq!((plan.spot, plan.max), (None, 1), "{at:?}");
+            assert_eq!((plan.class(), plan.style()), (None, String::new()));
+        }
+        // No card, whatever box the last one left behind: as ever.
+        for pop in [None, Some(&menu)] {
+            let plan = notice_plan(pop, Some(in_the_way), room);
+            assert_eq!((plan.spot, plan.max), (None, usual), "{pop:?}");
+            assert_eq!(plan.class(), None);
+        }
+    }
+
+    fn check_clear(card: Anchor, room: NoticeRoom) {
+        let Some(at) = notice_spot(card, room) else {
+            return;
+        };
+        let (vw, vh) = room.view;
+        let notice = (
+            at.x - at.max_w / 2.0,
+            vh - at.bottom - NOTICE_H,
+            at.max_w,
+            NOTICE_H,
+        );
+        assert!(!overlap(card, notice), "{room:?} {card:?} {at:?}");
+        assert!(at.max_w >= NOTICE_SIDE / 2.0, "{room:?} {card:?} {at:?}");
+        let safe = room.safe;
+        assert!(notice.0 >= safe.left, "{room:?} {card:?} {at:?}");
+        assert!(notice.0 + at.max_w <= vw - safe.right, "{room:?} {at:?}");
+        assert!(notice.1 >= 0.0 && at.bottom >= safe.bottom, "{at:?}");
     }
 
     #[test]

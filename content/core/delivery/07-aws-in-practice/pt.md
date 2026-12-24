@@ -234,6 +234,59 @@ publicador enviou 6 mensagens, não 18
 35 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
+```typescript name=fan-out.ts
+const servicos = ["antifraude", "e-mail", "contabilidade"];
+
+function ver(titulo: string, totais: number[]): void {
+  console.log(titulo);
+  servicos.forEach((servico, i) => {
+    console.log(`  ${servico}: ${totais[i]}`);
+  });
+}
+
+// uma fila: cada mensagem vai para um só
+const fila = [0, 0, 0];
+for (let p = 0; p < 6; p++) fila[p % 3]++;
+ver("uma fila (de 6):", fila);
+
+// tópico + uma fila por serviço
+const filas: number[][] = servicos.map(() => []);
+let enviadas = 0;
+for (let pagamento = 0; pagamento < 6; pagamento++) {
+  enviadas++; // o publicador envia uma vez
+  for (const pendentes of filas) pendentes.push(pagamento);
+}
+ver("tópico + filas (de 6):", filas.map((f) => f.length));
+
+// o e-mail cai; os outros consomem tudo
+filas.forEach((pendentes, i) => {
+  if (servicos[i] !== "e-mail") pendentes.length = 0;
+});
+ver("e-mail caiu (pendentes):", filas.map((f) => f.length));
+console.log(`publicador enviou ${enviadas} mensagens, não 18`);
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador enviou 6 mensagens, não 18
+```
+
+```notes
+19 = "Uma só publicação; o SNS entrega uma cópia a cada fila inscrita."
+28 = "Pendentes ficam na fila. Após N falhas, vão para a DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -486,6 +539,74 @@ bytes do arquivo na API: 0
 25 = "Em produção, o aws-sdk-go-v2 faz isso (s3.NewPresignClient): um cliente por aplicação, seguro para uso concorrente. A assinatura é matemática local: não chama a rede."
 ```
 
+```typescript name=assinar.ts
+import { createHash, createHmac } from "node:crypto";
+
+// chaves falsas, só para rodar offline
+const CHAVE = "AKIAFALSA";
+const SEGREDO = "segredo-falso";
+const REGIAO = "eu-west-1";
+
+const mac = (k: string | Buffer, texto: string): Buffer =>
+  createHmac("sha256", k).update(texto).digest();
+
+function assinarPut(bucket: string, objeto: string,
+                    expira: number, agora: string): string {
+  const host = `${bucket}.s3.${REGIAO}.amazonaws.com`;
+  const caminho = "/" +
+    objeto.split("/").map(encodeURIComponent).join("/");
+  const escopo = `${agora.slice(0, 8)}/${REGIAO}/s3/aws4_request`;
+  const consulta = new URLSearchParams({
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": `${CHAVE}/${escopo}`,
+    "X-Amz-Date": agora,
+    "X-Amz-Expires": String(expira),
+    "X-Amz-SignedHeaders": "host",
+  }).toString();
+  const pedido = ["PUT", caminho, consulta, `host:${host}`,
+    "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const resumo = createHash("sha256").update(pedido)
+    .digest("hex");
+  const aAssinar = ["AWS4-HMAC-SHA256", agora, escopo, resumo]
+    .join("\n");
+  let derivada: string | Buffer = `AWS4${SEGREDO}`;
+  for (const parte of
+    [agora.slice(0, 8), REGIAO, "s3", "aws4_request"]) {
+    derivada = mac(derivada, parte);
+  }
+  const assinatura = mac(derivada, aAssinar).toString("hex");
+  return `https://${host}${caminho}?${consulta}` +
+    `&X-Amz-Signature=${assinatura}`;
+}
+
+// data fixa, para a saída se repetir
+const url = new URL(assinarPut(
+  "acme-comprovantes", "pagamentos/p233.pdf", 600,
+  "20261001T120000Z"));
+console.log("método: PUT");
+console.log(`host: ${url.host}`);
+console.log(`caminho: ${url.pathname}`);
+console.log("expira (s): " +
+  url.searchParams.get("X-Amz-Expires"));
+console.log("assinados: " +
+  url.searchParams.get("X-Amz-SignedHeaders"));
+console.log("bytes do arquivo na API: 0");
+```
+
+```output
+método: PUT
+host: acme-comprovantes.s3.eu-west-1.amazonaws.com
+caminho: /pagamentos/p233.pdf
+expira (s): 600
+assinados: host
+bytes do arquivo na API: 0
+```
+
+```notes
+5 = "Código de produção não guarda chaves: a cadeia de credenciais padrão do SDK usa a role da task do ECS (Elastic Container Service)."
+41 = "SDK v3: o getSignedUrl recebe um S3Client e assina localmente."
+```
+
 ```panel
 kind = "table"
 title = "No Spring Boot (Spring Cloud AWS 3.x)"
@@ -521,7 +642,7 @@ rows = [
 ```
 
 ```notes
-2 = "Cada valor de PK aguenta cerca de 1.000 escritas/s, por maior que seja a tabela. Se o tráfego todo cai numa PK, o excedente é rejeitado."
+2 = "Cada partição aguenta cerca de 1.000 escritas/s (itens de até 1 KB), por maior que seja a tabela. Tráfego concentrado numa PK pode bater nesse limite e ser rejeitado."
 6 = "Outra PK e SK sobre os mesmos itens, atualizada de forma assíncrona: a leitura nele pode vir atrasada."
 ```
 
@@ -702,13 +823,64 @@ Scan leria: 2005
 46 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
+```typescript name=tabela.ts
+// PK -> pares [SK, valor], mantidos na ordem da SK
+const tabela = new Map<string, [string, string][]>();
+
+function gravar(pk: string, sk: string, valor: string): void {
+  const itens = tabela.get(pk) ?? [];
+  const pos = itens.findIndex(([outra]) => outra > sk);
+  itens.splice(pos < 0 ? itens.length : pos, 0, [sk, valor]);
+  tabela.set(pk, itens);
+}
+
+function query(pk: string, de: string, ate: string) {
+  const itens = tabela.get(pk)!;
+  const inicio = itens.findIndex(([sk]) => sk >= de);
+  if (inicio < 0) return [];
+  const fim = itens.findIndex(([sk]) => sk >= ate);
+  return itens.slice(inicio, fim < 0 ? itens.length : fim);
+}
+
+const pk = "CLIENTE#42";
+gravar(pk, "PERFIL", "Ana");
+gravar(pk, "PEDIDO#2026-09-12", "39,90");
+gravar(pk, "PEDIDO#2026-10-01", "120,00");
+gravar(pk, "PEDIDO#2026-10-15", "15,50");
+gravar(pk, "PEDIDO#2026-11-02", "42,00");
+for (let c = 1; c <= 2000; c++) {
+  gravar(`CLIENTE#${1000 + c}`, "PEDIDO#2026-10-05", "10,00");
+}
+
+// Query: uma PK e uma faixa de SK
+const outubro = query(pk, "PEDIDO#2026-10", "PEDIDO#2026-11");
+console.log("Query:", Object.fromEntries(outubro));
+console.log(`itens lidos: ${outubro.length}`);
+
+// Scan: lê a tabela inteira e filtra depois
+const lidos = [...tabela.values()]
+  .reduce((total, itens) => total + itens.length, 0);
+console.log(`Scan leria: ${lidos}`);
+```
+
+```output
+Query: { 'PEDIDO#2026-10-01': '120,00', 'PEDIDO#2026-10-15': '15,50' }
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+30 = "Este é o Query: uma PK e uma faixa de SK. Ele lê só o que devolve."
+35 = "O Scan filtra depois de ler: os 2.005 itens entram na conta."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
 
 # Chave quente: tabela ociosa que rejeita
 
-- Cada valor de PK aguenta cerca de 1.000 escritas e 3.000 leituras por segundo, por mais capacidade que a tabela tenha.
+- Cada partição aguenta cerca de 1.000 escritas e 3.000 leituras por segundo, seja qual for a capacidade da tabela. Uma PK quente pode bater nesse teto.
 - Acho a chave com o CloudWatch Contributor Insights, que mostra as PKs mais acessadas e as mais rejeitadas.
 - Corrijo com sufixo na PK, pagando N Queries na leitura, ou com PK de alta cardinalidade e GSI. On-demand não resolve chave quente.
 
@@ -925,10 +1097,75 @@ PK = pedidoId (UUID)       ▂▆▂▂▆▂▆▂▂▆  rejeitadas    0
 59 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
+```typescript name=particoes.ts
+const N = 10;
+const LIMITE = 1000;
+
+// o hash FNV-1a da PK escolhe a partição
+function particao(pk: string): number {
+  let hash = 0x811c9dc5;
+  for (const letra of pk) {
+    hash = Math.imul(hash ^ letra.codePointAt(0)!, 0x01000193);
+  }
+  return (hash >>> 0) % N;
+}
+
+function barra(x: number): string {
+  if (x > LIMITE) return "█";
+  if (x > LIMITE / 2) return "▆";
+  return x > 0 ? "▂" : "·";
+}
+
+// gerador com semente (mulberry32), para a saída se repetir
+let semente = 1;
+function sortear(): number {
+  let t = (semente += 0x6d2b79f5);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const abaixo = (n: number) => Math.floor(sortear() * n);
+const hex = () => abaixo(2 ** 32).toString(16).padStart(8, "0");
+
+// 5.000 escritas/s; cada chave cai numa partição
+function carga(nome: string, chave: () => string): void {
+  const escritas: number[] = Array.from({ length: N }, () => 0);
+  for (let i = 0; i < 5000; i++) escritas[particao(chave())]++;
+  const rejeitadas = escritas.reduce(
+    (total, x) => total + Math.max(0, x - LIMITE), 0);
+  const barras = escritas.map(barra).join("");
+  console.log(`${nome.padEnd(26)} ${barras}` +
+    `  rejeitadas ${String(rejeitadas).padStart(4)}`);
+}
+
+// 200 lojas; a loja-1 tem 40% do tráfego
+const loja = () =>
+  sortear() < 0.4 ? "loja-1" : `loja-${2 + abaixo(199)}`;
+
+carga("PK = data", () => "2026-10-29");
+carga("PK = lojaId", loja);
+carga("PK = lojaId + sufixo 0..9",
+  () => `${loja()}#${abaixo(10)}`);
+carga("PK = pedidoId (sorteado)", () => hex() + hex());
+```
+
+```output
+PK = data                  ·······█··  rejeitadas 4000
+PK = lojaId                ▂▂▂▂▂▂▂▂▂█  rejeitadas 1331
+PK = lojaId + sufixo 0..9  ▆▆▆▂▂▆▆▂▆▂  rejeitadas    0
+PK = pedidoId (sorteado)   ▆▆▂▆▆▂▂▂▂▆  rejeitadas    0
+```
+
+```notes
+45 = "Todas as escritas do dia caem numa só chave: 80% rejeitadas."
+48 = "Aqui o sufixo é sorteado. Calcule-o de um campo do item, como o id do pedido, para saber onde cada um foi parar."
+49 = "Espalha bem, mas só responde à pergunta \"pedido X\"."
+```
+
 ```panel
 kind = "table"
 title = "Dois caminhos"
-caption = "O modo on-demand ajusta a capacidade da tabela inteira, não o limite de cada chave."
+caption = "O modo on-demand ajusta a capacidade da tabela inteira, não o limite de cada partição."
 header = ["Correção", "Escrita", "Leitura"]
 rows = [
   ["sufixo na PK quente", "espalha por N chaves", "N Queries em paralelo, e juntar"],

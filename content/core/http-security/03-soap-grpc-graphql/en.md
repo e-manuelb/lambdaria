@@ -99,6 +99,45 @@ GraphQL/BFF: 103 ms
 17 = "The **BFF** (Backend for Frontend) doesn't eliminate the lookups: it moves them close to the data."
 ```
 
+```go name=rounds.go
+package main
+
+import "fmt"
+
+const mobile = 100 // ms
+const internal = 1 // datacenter
+
+// each round waits one whole RTT
+func waits(rounds, rtt int) int {
+	return rounds * rtt
+}
+
+func main() {
+	// GET /orders/1001, then customer
+	// and products in parallel
+	rest := waits(2, mobile)
+
+	// 1 POST /graphql; inside, order,
+	// items and products, one after another
+	bff := waits(1, mobile) +
+		waits(3, internal)
+
+	fmt.Println("REST over mobile:", rest, "ms")
+	fmt.Println("GraphQL/BFF:", bff, "ms")
+}
+```
+
+```output
+REST over mobile: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+5 = "Illustrative value, the same as on the page. It's the Harbor's math: latency = RTT × waits."
+16 = "The 2nd round waits for the 1st: the customer and product ids come in it."
+20 = "The **BFF** (Backend for Frontend) doesn't eliminate the lookups: it moves them close to the data."
+```
+
 ## incidente-wsdl.txt
 
 {{quiz:c1-incident-1}}
@@ -185,6 +224,47 @@ protobuf: 3 bytes, JSON: 10 bytes
 ```notes
 9 = "Keeps the low 7 bits and sets bit 8: \"another byte follows\". The last byte goes out without it."
 17 = "The field number shifted 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
+```
+
+```go name=protobuf.go
+package main
+
+import "fmt"
+
+// 7 bits per byte; bit 8 says "more follows"
+func varint(out []byte, v uint64) []byte {
+	for v >= 0x80 {
+		out = append(out, byte(v&0x7F)|0x80)
+		v >>= 7
+	}
+	return append(out, byte(v))
+}
+
+func main() {
+	var pb []byte
+	pb = varint(pb, (1<<3)|0) // field 1, varint
+	pb = varint(pb, 150)
+	fmt.Printf("field 1 = 150: % x\n", pb)
+
+	fmt.Printf("varint of 1001: % x\n",
+		varint(nil, 1001))
+
+	json := `{"id":150}`
+	fmt.Println("protobuf:", len(pb),
+		"bytes, JSON:", len(json), "bytes")
+	// the name "id" doesn't travel, only the number 1
+}
+```
+
+```output
+field 1 = 150: 08 96 01
+varint of 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+8 = "Keeps the low 7 bits and sets bit 8: \"another byte follows\". The last byte goes out without it."
+16 = "The field number shifted 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
 ```
 
 ## armadilha.proto
@@ -347,6 +427,91 @@ by batch: 4 SELECTs (7 customers, 2 products)
 42 = "It's the plain @SchemaMapping: runs once per order. 50 orders, 50 customer lookups."
 52 = "It's the @BatchMapping: `Map<Order, Customer> customer(List<Order> batch)`, called once with all orders."
 53 = "In Spring the map comes from toMap, which rejects null: leave out the order with no customer."
+```
+
+```go name=resolvers.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Order struct{ ID, CustomerID int }
+type Item struct{ OrderID, ProductID int }
+
+// fake repository: each call, 1 SELECT
+var selects int
+
+func query[T any](rows T) T {
+	selects++
+	return rows
+}
+
+func recent() (l []Order) {
+	for i := 1; i <= 50; i++ {
+		l = append(l, Order{i, i % 7})
+	}
+	return query(l)
+}
+
+func items(orders ...int) (l []Item) {
+	for _, o := range orders {
+		l = append(l, Item{o, 1}, Item{o, 2})
+	}
+	return query(l)
+}
+
+func byID(table string, ids ...int) map[int]string {
+	m := map[int]string{}
+	for _, id := range ids {
+		m[id] = fmt.Sprint(table, id)
+	}
+	return query(m)
+}
+
+func unique(ids []int) []int {
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+func main() {
+	// one resolver per object: fetches on its own
+	for _, o := range recent() {
+		byID("customer", o.CustomerID)
+		for _, i := range items(o.ID) {
+			byID("prod", i.ProductID)
+		}
+	}
+	fmt.Println("field by field:", selects, "SELECTs")
+
+	// one resolver per field: the whole list
+	selects = 0
+	var orderIDs, customerIDs, productIDs []int
+	for _, o := range recent() {
+		orderIDs = append(orderIDs, o.ID)
+		customerIDs = append(customerIDs, o.CustomerID)
+	}
+	customers := byID("customer", unique(customerIDs)...)
+	for _, i := range items(orderIDs...) {
+		productIDs = append(productIDs, i.ProductID)
+	}
+	products := byID("prod", unique(productIDs)...)
+	fmt.Printf("by batch: %d SELECTs "+
+		"(%d customers, %d products)\n",
+		selects, len(customers), len(products))
+}
+```
+
+```output
+field by field: 201 SELECTs
+by batch: 4 SELECTs (7 customers, 2 products)
+```
+
+```notes
+49 = "One resolver per object: runs once per order. 50 orders, 50 customer lookups."
+63 = "The batch resolver: one call gets the ids of all the orders, as a DataLoader does."
+43 = "Ids repeat: sorted and compacted, 50 orders ask for 7 customers."
 ```
 
 # Going deeper: what the interviewer digs into

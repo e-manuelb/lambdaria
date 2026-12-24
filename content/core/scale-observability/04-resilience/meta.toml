@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Bulkhead.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "bulkhead.py"
+command = "python3 bulkhead.py"
+
 [[chapters.files]]
 name = "incidente-timeout.log"
 role = "incident"
@@ -45,6 +50,11 @@ name = "Disjuntor.java"
 role = "example"
 lang = "java"
 command = "java Disjuntor.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "disjuntor.py"
+command = "python3 disjuntor.py"
 
 [[chapters.files]]
 name = "incidente-breaker.log"
@@ -86,6 +96,11 @@ role = "example"
 lang = "java"
 command = "java Senhas.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "senhas.py"
+command = "python3 senhas.py"
+
 [[chapters.files]]
 name = "incidente-fila.log"
 role = "incident"
@@ -105,6 +120,11 @@ name = "Metaestavel.java"
 role = "example"
 lang = "java"
 command = "java Metaestavel.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "metaestavel.py"
+command = "python3 metaestavel.py"
 
 [[chapters]]
 index = 6

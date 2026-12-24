@@ -61,8 +61,8 @@ rows = [
 # The trace id travels in the header
 
 - The trace id is the same at every hop; only the parent span changes.
-- It travels in the traceparent and lives in a ThreadLocal: a thread switch or a client created with new splits the trace.
-- I always take the HTTP client from the injected builder. With Kafka, I turn observation-enabled on in the template and the listener.
+- It travels in the traceparent. In Java it lives in a ThreadLocal: a thread switch or a client created with new splits the trace.
+- In Spring, I always take the HTTP client from the injected builder. With Kafka, I turn observation-enabled on in the template and the listener.
 
 ## ideia.md
 
@@ -71,7 +71,7 @@ rows = [
 - The 1st service creates the **trace id**. Each operation becomes a **span**, with the id of its parent span.
 - When it calls the next one, the instrumentation injects the `traceparent` header: `00-<trace id>-<parent span>-<flags>`. It is the W3C (World Wide Web Consortium) standard.
 - Like package tracking: if a hub swaps the label, tracking stops there.
-- Inside the service the context lives in a **ThreadLocal**: a new thread is born without it.
+- Inside a Java service the context lives in a **ThreadLocal**: a new thread is born without it.
 - In **Kafka** the traceparent goes in the message headers. In Spring Kafka, the observation that writes and reads those headers comes turned off on the template and the listener.
 ```
 
@@ -156,6 +156,69 @@ orders without header:
 38 = "The classic bug: orders calls without the header, e.g. with a client created with new."
 ```
 
+```python name=traceparent.py
+import random
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Ctx:
+    trace_id: str
+    span_id: str
+
+    def header(self) -> str:
+        return f"00-{self.trace_id}-{self.span_id}-01"
+
+    @classmethod
+    def read(cls, headers: dict[str, str]) -> "Ctx | None":
+        if value := headers.get("traceparent"):
+            _, trace_id, span_id, _ = value.split("-")
+            return cls(trace_id, span_id)
+        return None
+
+
+CHAIN = ["gateway", "orders", "payments"]
+rnd = random.Random(7)
+current: ContextVar[Ctx] = ContextVar("current")
+
+
+def hop(i: int, headers: dict[str, str], propagate: bool) -> None:
+    parent = Ctx.read(headers)
+    trace_id = parent.trace_id if parent else rnd.randbytes(16).hex()
+    current.set(Ctx(trace_id, rnd.randbytes(8).hex()))
+    print(f"[{CHAIN[i]}] trace={trace_id[:8]} received")
+    if i == len(CHAIN) - 1:
+        return
+    outgoing = {}
+    if propagate or CHAIN[i] != "orders":
+        outgoing["traceparent"] = current.get().header()
+    hop(i + 1, outgoing, propagate)
+
+
+print("with header:")
+hop(0, {}, propagate=True)
+print("orders without header:")
+hop(0, {}, propagate=False)
+```
+
+```output
+with header:
+[gateway] trace=38b4e652 received
+[orders] trace=38b4e652 received
+[payments] trace=38b4e652 received
+orders without header:
+[gateway] trace=f8c99d5d received
+[orders] trace=f8c99d5d received
+[payments] trace=5a67036f received
+```
+
+```notes
+12 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
+24 = "The job of the ThreadLocal, in Python: a value per thread and per asyncio task."
+35 = "The classic bug: orders calls without the header."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -233,6 +296,36 @@ p99   1500 ms
 20 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
 ```
 
+```python name=latency_meter.py
+from math import ceil
+from statistics import fmean
+
+
+def percentile(ordered: list[int], p: int) -> int:
+    return ordered[ceil(p * len(ordered) / 100) - 1]
+
+
+# 100 readings: 97 fast, 3 slow
+ms = [180 + i % 10 for i in range(97)] + [1500] * 3
+ordered = sorted(ms)
+
+print(f"average {fmean(ms):.0f} ms")
+for p in (50, 95, 99):
+    print(f"p{p}   {percentile(ordered, p)} ms")
+```
+
+```output
+average 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+6 = "It is the exact percentile because we have every reading. From a Prometheus histogram, it is only an estimate."
+13 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
+```
+
 ## incidente-prometheus.log
 
 {{quiz:c3-incident-1}}
@@ -277,6 +370,109 @@ rows = [
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
+
+# Instrumenting a Python service without losing the trace {track=python}
+
+- What has few values goes on the metric and on the span; what has many, only on the span.
+- OpenTelemetry is set up once, at startup: provider, batch processor and OTLP exporter.
+- To keep every error, I send 100% to the Collector and do tail sampling.
+
+## idea.md
+
+```md
+# One setup, metrics and traces
+- **OpenTelemetry** is the common layer: the service records, the **Collector** receives over OTLP (OpenTelemetry Protocol) and forwards. Switching to Jaeger, Tempo or Datadog doesn't touch the code.
+- At startup: a TracerProvider with a BatchSpanProcessor and an OTLP exporter; for metrics, a MeterProvider.
+- `span.set_attribute` fits a value that changes on every call, like the order id. A metric attribute should have few values.
+- Plain `logging` does not show the trace id: a logging filter adds it.
+- A metric lives in the memory of the process that records it.
+- **Head sampling** decides before the outcome is known. **Tail sampling** in the Collector decides after seeing the whole trace.
+```
+
+```notes
+3 = "Packages: opentelemetry-sdk and opentelemetry-exporter-otlp."
+```
+
+```panel
+kind = "table"
+title = "Environment variables of the SDK"
+header = ["Variable", "What for"]
+rows = [
+  ["`OTEL_SERVICE_NAME`", "the service's name on the signals"],
+  ["`OTEL_EXPORTER_OTLP_ENDPOINT`", "where the OTLP goes (the Collector)"],
+  ["`OTEL_TRACES_SAMPLER`", "which sampler decides at the start"],
+  ["`OTEL_TRACES_SAMPLER_ARG`", "its parameter, e.g. the fraction"],
+]
+```
+
+## observation.py
+
+```python
+import logging
+import sys
+from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+trace_id = ContextVar("trace_id", default="-")
+series: Counter[tuple[str, ...]] = Counter()
+spans: list[dict[str, str]] = []
+
+
+def add_trace_id(record: logging.LogRecord) -> bool:
+    record.trace_id = trace_id.get()
+    return True
+
+
+handler = logging.StreamHandler(sys.stdout)
+handler.addFilter(add_trace_id)
+handler.setFormatter(logging.Formatter("%(trace_id)s %(message)s"))
+log = logging.getLogger("payments")
+log.addHandler(handler)
+log.setLevel(logging.INFO)
+
+
+@contextmanager
+def measure(name: str, few: dict, many: dict):
+    try:
+        yield
+    finally:
+        series[(name, *few.values())] += 1
+        spans.append(few | many)
+
+
+for n, method in enumerate(["pix", "card", "pix", "pix"], 1):
+    trace_id.set(f"trace-{n}")
+    order = {"order.id": f"A{n}"}
+    with measure("payment.charge", {"method": method}, order):
+        log.info("charging order A%d", n)
+
+print(f"metric series: {len(series)}")
+print(f"spans: {len(spans)}, last: {spans[-1]}")
+```
+
+```output
+trace-1 charging order A1
+trace-2 charging order A2
+trace-3 charging order A3
+trace-4 charging order A4
+metric series: 2
+spans: 4, last: {'method': 'pix', 'order.id': 'A4'}
+```
+
+```notes
+13 = "The filter stamps the current trace id on every record: nobody has to pass it by hand."
+30 = "Only the few-valued labels make up the metric series."
+31 = "The span takes everything, the order id included."
+```
+
+## trap.py
+
+{{quiz:c4-trap-2}}
+
+## incident-no-span.log
+
+{{quiz:c4-incident-2}}
 
 # Going deeper: what the interviewer digs into
 

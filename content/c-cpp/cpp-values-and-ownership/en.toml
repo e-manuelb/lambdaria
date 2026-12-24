@@ -1,0 +1,2 @@
+name = "Values, Moves & Smart Pointers"
+intro = "Copies, moves, smart pointers and views that do not own their data."

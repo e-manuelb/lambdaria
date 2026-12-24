@@ -1851,6 +1851,19 @@ fn maven_cache_key_follows_the_coordinates_only() {
     );
 }
 
+/// Whether a workflow line is `cache: false`, in any way YAML and the action
+/// read it: quoted or not, in any case, with or without a comment.
+// Book ch. 6 (`let...else`): leave early when the line has another key.
+fn turns_the_cache_off(line: &str) -> bool {
+    let Some(value) = line.trim().strip_prefix("cache:") else {
+        return false;
+    };
+    let value = value.split('#').next().unwrap_or_default().trim();
+    value
+        .trim_matches(['"', '\''])
+        .eq_ignore_ascii_case("false")
+}
+
 /// The `content` workflow's Go job runs the Go tests and both languages with
 /// the pinned toolchain, its caches are keyed on the pin files, and the other
 /// jobs skip the Go tests.
@@ -1869,7 +1882,6 @@ fn workflow_runs_the_go_job() {
         "sed -n 's/^toolchain go//p' go.mod",
         "go-version: ${{ steps.go-toolchain.outputs.version }}",
         "test \"$(go env GOVERSION)\" = \"$(sed -n 's/^toolchain //p' go.mod)\"",
-        "cache-dependency-path: crates/content/data/go-examples/go.sum",
         "working-directory: crates/content/data/go-examples",
         "go mod verify",
         "go mod tidy -diff",
@@ -1882,6 +1894,15 @@ fn workflow_runs_the_go_job() {
     ] {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
+    assert!(
+        text.lines().any(turns_the_cache_off),
+        "content.yml must turn the setup-go cache off"
+    );
+    for form in ["false", "\"false\"", "'false'", "False", "FALSE"] {
+        assert!(turns_the_cache_off(&format!("  cache: {form}")), "{form}");
+    }
+    assert!(!turns_the_cache_off("  cache: true"));
+    assert!(!turns_the_cache_off("  package-manager-cache: false"));
     assert!(
         !text.contains("go-version-file:"),
         "content.yml must not pin Go through `go-version-file` (it reads the `go` line)"

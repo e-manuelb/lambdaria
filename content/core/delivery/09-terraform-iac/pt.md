@@ -248,6 +248,56 @@ nome novo:     +   criar
 50 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
+```typescript name=plan.ts
+// atributos que não mudam no lugar (ForceNew)
+const FORCE_NEW = new Set(["availability_zone", "bucket"]);
+
+type Atributos = Record<string, string>;
+
+// compara o state (tem) com o código (quer)
+function acao(tem: Atributos | null, quer: Atributos | null) {
+  if (tem === null) return "+   criar";
+  if (quer === null) return "-   destruir";
+  let resultado = "    nada a fazer";
+  for (const [chave, valor] of Object.entries(quer)) {
+    if (tem[chave] === valor) continue;
+    if (FORCE_NEW.has(chave)) return `-/+ recriar (${chave})`;
+    resultado = `~   alterar ${chave}`;
+  }
+  return resultado;
+}
+
+const db = (classe: string, az: string): Atributos =>
+  ({ availability_zone: az, instance_class: classe });
+
+function caso(nome: string, tem: Atributos | null,
+              quer: Atributos | null): void {
+  console.log(`${nome.padEnd(14)} ${acao(tem, quer)}`);
+}
+
+const st = db("db.t3.medium", "eu-west-1a");
+caso("igual:", st, db("db.t3.medium", "eu-west-1a"));
+caso("classe maior:", st, db("db.r6g.large", "eu-west-1a"));
+caso("outra zona:", st, db("db.t3.medium", "eu-west-1b"));
+// renomeado no código, sem bloco moved:
+caso("nome antigo:", st, null);
+caso("nome novo:", null, st);
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+2 = "Alguns atributos, como a zona de um banco, não mudam num recurso existente. O provider marca isso como \"forces replacement\"."
+30 = "O mesmo tipo de edição no código que a classe, com o efeito oposto: o banco novo nasce vazio."
+32 = "Renomear no código vira destruir um e criar outro. O capítulo 2 resolve isso."
+```
+
 ```panel
 kind = "table"
 title = "Os símbolos num banco"
@@ -540,6 +590,65 @@ com trava: [db api fila bucket] órfãos: []
 33 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
 47 = "A última escrita vence: lost update, como dois UPDATEs sem coluna de versão."
 53 = "`TryLock` não espera. O Terraform, por padrão, também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
+```
+
+```typescript name=trava.ts
+import { setImmediate } from "node:timers/promises";
+
+let state = { v: 1, itens: ["db", "api"] };
+let nuvem: string[] = [];
+let dono = "";
+
+function zera(): void {
+  state = { v: 1, itens: ["db", "api"] };
+  nuvem = [...state.itens];
+}
+
+// apply: lê, cria na nuvem, grava um state novo
+async function apply(novo: string): Promise<void> {
+  const lido = state;
+  await setImmediate(); // a nuvem demora um pouco
+  nuvem.push(novo);
+  state = { v: lido.v + 1, itens: [...lido.itens, novo] };
+}
+
+async function comTrava(quem: string, novo: string) {
+  if (dono !== "") {
+    console.log(`${quem}: Error acquiring the state lock`);
+    return;
+  }
+  dono = quem;
+  await apply(novo);
+  dono = "";
+}
+
+function mostra(titulo: string): void {
+  const orfaos = nuvem.filter((x) => !state.itens.includes(x));
+  console.log(`${titulo} [${state.itens.join(" ")}] ` +
+    `órfãos: [${orfaos.join(" ")}]`);
+}
+
+zera(); // sem trava: os dois leem a v1, a última escrita vence
+await Promise.all([apply("fila"), apply("bucket")]);
+mostra("sem trava:");
+
+zera(); // com trava: Ana pega primeiro
+await Promise.all(
+  [comTrava("Ana", "fila"), comTrava("Bruno", "bucket")]);
+await comTrava("Bruno", "bucket"); // roda de novo, lê a v2
+mostra("com trava:");
+```
+
+```output
+sem trava: [db api bucket] órfãos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db api fila bucket] órfãos: []
+```
+
+```notes
+16 = "Um órfão existe na nuvem e não no state. O refresh só revê o que o state conhece; o bloco import liga um endereço a um ID real."
+17 = "A última escrita vence: quem leu a v1 passa por cima do que o outro gravou."
+21 = "O Terraform não faz fila por padrão: ele falha, e quem perdeu roda de novo com o state novo."
 ```
 
 ## incidente-orfao.log

@@ -56,9 +56,9 @@ defaults:
 
 # Caches: GitHub keeps 10 GB per repository, and a cache saved by a pull
 # request is visible to that pull request only. So the large ones (rust-cache,
-# the Go, Rust, Maven, LLVM and Ruby gem folders) are saved by runs on main and only
-# restored by pull requests. A missing cache only makes a job slower: every
-# example still runs.
+# the Go, Rust, Maven, LLVM, Ruby gem, uv and npm folders) are saved by runs on
+# main and only restored by pull requests. A missing cache only makes a job
+# slower: every example still runs.
 env:
   CARGO_TERM_COLOR: always
 
@@ -480,6 +480,8 @@ jobs:
         with:
           version-file: crates/content/data/python-examples/pyproject.toml
           enable-cache: true
+          # A pull request only restores; only a run on main writes.
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           cache-dependency-glob: |
             crates/content/data/python-examples/uv.lock
             crates/content/data/python-examples/.python-version
@@ -569,14 +571,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The Node.js release of .node-version, first on PATH. npm's download
-      # cache is keyed on the lock, so `npm ci` reads the packages from it
-      # (the runner still checks every package against the lock's hashes).
+      # The Node.js release of .node-version, first on PATH.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: crates/content/data/js-ts-examples/.node-version
-          cache: npm
-          cache-dependency-path: crates/content/data/js-ts-examples/package-lock.json
+          # Its built-in cache would also save from pull requests; the
+          # `npm-cache` steps below restore and save on main only.
+          package-manager-cache: false
+
+      # npm's download cache, keyed on the lock, so `npm ci` reads the
+      # packages from it (the runner still checks every package against the
+      # lock's hashes).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: npm-cache
+        with:
+          path: ~/.npm
+          key: js-ts-npm-${{ runner.os }}-${{ hashFiles('crates/content/data/js-ts-examples/package-lock.json') }}
 
       # node-version.toml must name the same Node and npm releases as the
       # one installed (the runner checks it too, before it installs).
@@ -609,6 +619,13 @@ jobs:
           npx --no-install tsc --version
           rm -rf node_modules
           psql --version
+
+      # Saved here, right after `npm ci` downloaded every locked package.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
 
       # The JS/TS runner's tests, against the synthetic fixtures.
       - name: Run tests (with Node.js)
@@ -663,7 +680,7 @@ jobs:
       # The Go release of the `toolchain` line of go.mod, first on PATH.
       # `go-version-file` would read the `go` line (the minimum language
       # version), not `toolchain`, so the version is read here and passed
-      # explicitly. Its own module cache is keyed on go.sum.
+      # explicitly.
       - name: Read the pinned Go toolchain
         id: go-toolchain
         working-directory: crates/content/data/go-examples
@@ -681,17 +698,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.go-toolchain.outputs.version }}
-          cache-dependency-path: crates/content/data/go-examples/go.sum
-
-      # The installed release is the pinned one, every module matches the
-      # committed go.sum, and go.mod and go.sum are what `go mod tidy`
-      # writes (the build constraint of pins.go keeps every pin).
-      - name: Check the toolchain and the pins
-        working-directory: crates/content/data/go-examples
-        run: |
-          test "$(go env GOVERSION)" = "$(sed -n 's/^toolchain //p' go.mod)"
-          go mod verify
-          go mod tidy -diff
+          # Its built-in cache would also save from pull requests; the
+          # `go-cache` steps below restore and save on main only.
+          cache: false
 
       - name: Install Rust toolchain
         run: |
@@ -710,12 +719,27 @@ jobs:
       - name: Name the build cache
         run: echo "LAMBDARIA_GO_EXAMPLES_CACHE=$HOME/go-examples-cache" >> "$GITHUB_ENV"
 
-      # `v2`: change it when the build commands below change.
+      # `v3`: change it when the commands that fill the folder change.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: go-cache
         with:
           path: ~/go-examples-cache
-          key: go-examples-v2-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+          key: go-examples-v3-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+
+      # The installed release is the pinned one, every module matches the
+      # committed go.sum, and go.mod and go.sum are what `go mod tidy`
+      # writes (the build constraint of pins.go keeps every pin). It fills
+      # the cached module folder, because `tidy` also reads modules that
+      # `go mod download` leaves out (tests of the pins' packages). On a
+      # cache miss that folder is still empty, so `go mod verify` checks
+      # nothing; Go checks what `tidy` downloads against go.sum.
+      - name: Check the toolchain and the pins
+        working-directory: crates/content/data/go-examples
+        run: |
+          export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod"
+          test "$(go env GOVERSION)" = "$(sed -n 's/^toolchain //p' go.mod)"
+          go mod verify
+          go mod tidy -diff
 
       # The same settings as the runner (cgo only for `-race`). `-tags pins`
       # selects pins.go, which imports every pinned module.

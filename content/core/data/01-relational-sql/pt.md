@@ -130,6 +130,156 @@ FULL: 5 linhas
 27 = "A sobra entra uma vez, com NULL do outro lado."
 ```
 
+```python name=join_na_mao.py
+from typing import NamedTuple
+
+class Cliente(NamedTuple):
+    id: int
+    nome: str
+
+class Pedido(NamedTuple):
+    id: int
+    cliente_id: int | None
+
+CLIENTES = [Cliente(1, "Ana"), Cliente(2, "Bruno"),
+            Cliente(3, "Carla")]
+PEDIDOS = [Pedido(10, 1), Pedido(11, 1),
+           Pedido(12, 2), Pedido(13, None)]
+
+def igual(a, b):
+    if a is None or b is None:
+        return None  # desconhecido, como no SQL
+    return a == b
+
+def nested_loop(tipo):
+    saida, casados = [], set()
+    for c in CLIENTES:
+        achou = False
+        for p in PEDIDOS:
+            if igual(p.cliente_id, c.id):
+                saida.append(f"{c.nome} | {p.id}")
+                casados.add(p.id)
+                achou = True
+        if not achou and tipo != "INNER":
+            saida.append(f"{c.nome} | NULL")
+    if tipo == "FULL":
+        saida += [f"NULL | {p.id}" for p in PEDIDOS
+                  if p.id not in casados]
+    return saida
+
+for tipo in ("INNER", "LEFT", "FULL"):
+    linhas = nested_loop(tipo)
+    print(f"{tipo}: {len(linhas)} linhas")
+    for linha in linhas:
+        print(f"  {linha}")
+```
+
+```output
+INNER: 3 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+22 = "Em Python, `None == None` é `True`; no SQL, `NULL = NULL` é desconhecido. A função precisa dizer isso."
+```
+
+```go name=join_na_mao.go
+package main
+
+import "fmt"
+
+type Cliente struct {
+	ID   int
+	Nome string
+}
+
+type Pedido struct {
+	ID        int
+	ClienteID *int // nil é o NULL
+}
+
+var clientes = []Cliente{{1, "Ana"}, {2, "Bruno"}, {3, "Carla"}}
+
+func ref(id int) *int { return &id }
+
+var pedidos = []Pedido{
+	{10, ref(1)}, {11, ref(1)},
+	{12, ref(2)}, {13, nil},
+}
+
+func nestedLoop(tipo string) []string {
+	var saida []string
+	casados := map[int]bool{}
+	for _, c := range clientes {
+		casou := false
+		for _, p := range pedidos {
+			if p.ClienteID != nil && *p.ClienteID == c.ID {
+				saida = append(saida, fmt.Sprintf("%s | %d", c.Nome, p.ID))
+				casou = true
+				casados[p.ID] = true
+			}
+		}
+		if !casou && tipo != "INNER" {
+			saida = append(saida, c.Nome+" | NULL")
+		}
+	}
+	if tipo == "FULL" {
+		for _, p := range pedidos {
+			if !casados[p.ID] {
+				saida = append(saida, fmt.Sprintf("NULL | %d", p.ID))
+			}
+		}
+	}
+	return saida
+}
+
+func main() {
+	for _, tipo := range []string{"INNER", "LEFT", "FULL"} {
+		linhas := nestedLoop(tipo)
+		fmt.Printf("%s: %d linhas\n", tipo, len(linhas))
+		for _, linha := range linhas {
+			fmt.Println("  " + linha)
+		}
+	}
+}
+```
+
+```output
+INNER: 3 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+30 = "NULL não é igual a nada, nem a outro NULL: o pedido 13 nunca casa."
+36 = "A sobra entra uma vez, com NULL do outro lado."
+```
+
 ```panel
 kind = "table"
 title = "Quem aparece"
@@ -227,6 +377,133 @@ WHERE valor > 50:
 
 ```notes
 37 = "O WHERE roda depois do join: para a Carla, `NULL > 50` é desconhecido e a linha cai."
+```
+
+```python name=join_fichas.py
+from typing import NamedTuple
+
+class Pedido(NamedTuple):
+    id: int
+    cli: int | None
+    valor: int
+
+CLI = {1: "Ana", 2: "Bruno", 3: "Carla"}
+PEDIDOS = [Pedido(10, 1, 120), Pedido(11, 1, 35),
+           Pedido(12, 2, 80), Pedido(13, None, 42)]
+
+def left_join(on):
+    for cid, nome in CLI.items():
+        achados = [p for p in PEDIDOS
+                   if p.cli == cid and on(p)]
+        for p in achados or [None]:  # sobra: None
+            yield nome, p
+
+def mostrar(linhas):
+    return ", ".join(
+        f"{nome} | {p.id if p else 'NULL'}"
+        for nome, p in linhas)
+
+com_on = left_join(lambda p: p.valor > 50)
+print(f"ON valor > 50:\n  {mostrar(com_on)}")
+
+# o WHERE roda depois: NULL > 50 é desconhecido
+com_where = ((nome, p)
+             for nome, p in left_join(lambda p: True)
+             if p is not None and p.valor > 50)
+print(f"WHERE valor > 50:\n  {mostrar(com_where)}")
+```
+
+```output
+ON valor > 50:
+  Ana | 10, Bruno | 12, Carla | NULL
+WHERE valor > 50:
+  Ana | 10, Bruno | 12
+```
+
+```notes
+30 = "O WHERE roda depois do join. Para a Carla, `p` é `None`: em Python o filtro precisa testar isso antes de ler `p.valor`."
+```
+
+```go name=join_fichas.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type Pedido struct {
+	ID, Valor int
+	Cliente   *int
+}
+
+type Linha struct {
+	Nome   string
+	Pedido *Pedido // nil é o lado NULL
+}
+
+func (l Linha) String() string {
+	if l.Pedido == nil {
+		return l.Nome + " | NULL"
+	}
+	return fmt.Sprintf("%s | %d", l.Nome, l.Pedido.ID)
+}
+
+var nomes = []string{"Ana", "Bruno", "Carla"} // ids 1, 2, 3
+
+func ref(id int) *int { return &id }
+
+var pedidos = []Pedido{
+	{10, 120, ref(1)}, {11, 35, ref(1)},
+	{12, 80, ref(2)}, {13, 42, nil},
+}
+
+func leftJoin(on func(Pedido) bool) []Linha {
+	var resultado []Linha
+	for i, nome := range nomes {
+		antes := len(resultado)
+		for _, p := range pedidos { // NULL não casa
+			if p.Cliente != nil && *p.Cliente == i+1 && on(p) {
+				resultado = append(resultado, Linha{nome, &p})
+			}
+		}
+		if len(resultado) == antes { // sobra com NULL
+			resultado = append(resultado, Linha{nome, nil})
+		}
+	}
+	return resultado
+}
+
+func mostrar(linhas []Linha) string {
+	partes := make([]string, len(linhas))
+	for i, l := range linhas {
+		partes[i] = l.String()
+	}
+	return "[" + strings.Join(partes, ", ") + "]"
+}
+
+func main() {
+	fmt.Println("ON valor > 50:\n  " +
+		mostrar(leftJoin(func(p Pedido) bool { return p.Valor > 50 })))
+	// WHERE roda depois: NULL > 50 é desconhecido
+	todas := leftJoin(func(Pedido) bool { return true })
+	ficam := slices.DeleteFunc(todas, func(l Linha) bool {
+		return l.Pedido == nil || l.Pedido.Valor <= 50
+	})
+	fmt.Println("WHERE valor > 50:\n  " + mostrar(ficam))
+}
+```
+
+```output
+ON valor > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE valor > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+65 = "O WHERE roda depois do join: para a Carla, `NULL > 50` é desconhecido e a linha cai."
 ```
 
 ## armadilha.sql
@@ -360,6 +637,109 @@ Hash join: 21.000 operações, 20.000 pares
 10 = "Com índice no lado de dentro, o nested loop não varre: desce direto. Por isso ganha para 1 cliente."
 ```
 
+```python name=custo_do_join.py
+N_CLI, N_PED = 1_000, 20_000
+cli_do_pedido = [1 + i % N_CLI for i in range(N_PED)]
+
+# nested loop sem índice: cada cliente
+# percorre todos os pedidos
+comparacoes = pares = 0
+for c in range(1, N_CLI + 1):
+    for cli in cli_do_pedido:
+        comparacoes += 1
+        if cli == c:
+            pares += 1
+
+# hash join: monta com o menor,
+# sonda com o maior
+tabela, ops, pares_hash = set(), 0, 0
+for c in range(1, N_CLI + 1):
+    tabela.add(c)
+    ops += 1
+for cli in cli_do_pedido:
+    ops += 1
+    if cli in tabela:
+        pares_hash += 1
+
+print(f"Nested loop: {comparacoes:,} comparações,"
+      f" {pares:,} pares")
+print(f"Hash join: {ops:,} operações,"
+      f" {pares_hash:,} pares")
+```
+
+```output
+Nested loop: 20,000,000 comparações, 20,000 pares
+Hash join: 21,000 operações, 20,000 pares
+```
+
+```notes
+8 = "Com índice no lado de dentro, o nested loop não varre: desce direto. Por isso ele vence para 1 cliente."
+```
+
+```go name=custo_do_join.go
+package main
+
+import "fmt"
+
+// milhares escreve n com um ponto a cada 3 dígitos.
+func milhares(n int) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "." + s[i:]
+	}
+	return s
+}
+
+func main() {
+	nClientes, nPedidos := 1_000, 20_000
+	clienteDoPedido := make([]int, nPedidos)
+	for i := range clienteDoPedido {
+		clienteDoPedido[i] = 1 + i%nClientes
+	}
+
+	// nested loop sem índice: cada cliente
+	// percorre todos os pedidos
+	comparacoes, pares := 0, 0
+	for c := 1; c <= nClientes; c++ {
+		for _, dono := range clienteDoPedido {
+			comparacoes++
+			if dono == c {
+				pares++
+			}
+		}
+	}
+
+	// hash join: constrói com o menor,
+	// sonda com o maior
+	hash := map[int]bool{}
+	ops, paresHash := 0, 0
+	for c := 1; c <= nClientes; c++ {
+		hash[c] = true
+		ops++
+	}
+	for _, dono := range clienteDoPedido {
+		ops++
+		if hash[dono] {
+			paresHash++
+		}
+	}
+
+	fmt.Printf("Nested loop: %s comparações, %s pares\n",
+		milhares(comparacoes), milhares(pares))
+	fmt.Printf("Hash join: %s operações, %s pares\n",
+		milhares(ops), milhares(paresHash))
+}
+```
+
+```output
+Nested loop: 20.000.000 comparações, 20.000 pares
+Hash join: 21.000 operações, 20.000 pares
+```
+
+```notes
+21 = "Com índice no lado de dentro, o nested loop não varre: desce direto. Por isso ganha para 1 cliente."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -411,6 +791,81 @@ Caio  7000   3    3     2
 
 ```notes
 7 = "Sem o id de desempate no ORDER BY, qual dos 9000 leva o 1 é arbitrário e pode mudar entre execuções."
+```
+
+```python name=top_n.py
+from itertools import groupby
+from operator import itemgetter
+
+# já vem na ordem de sal desc, id
+dep = [(1, "Ana", 9000), (2, "Bia", 9000),
+       (3, "Caio", 7000)]
+
+print("nome  sal  row rank dense")
+row = 0
+empates = groupby(dep, key=itemgetter(2))
+for dense, (sal, grupo) in enumerate(empates, 1):
+    rank = row + 1  # o mesmo no empate inteiro
+    for _, nome, _ in grupo:
+        row += 1
+        print(f"{nome:<4} {sal:>5} {row:>3}"
+              f" {rank:>4} {dense:>5}")
+```
+
+```output
+nome  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+10 = "`groupby` só agrupa vizinhos: a lista já precisa chegar ordenada por salário."
+5 = "O id é o desempate: sem ele no ORDER BY, qual dos 9000 leva o 1 pode mudar entre execuções."
+```
+
+```go name=top_n.go
+package main
+
+import "fmt"
+
+type Emp struct {
+	ID      int
+	Nome    string
+	Salario int
+}
+
+func main() {
+	// já em order by salário desc, id
+	depto := []Emp{
+		{1, "Ana", 9000},
+		{2, "Bia", 9000},
+		{3, "Caio", 7000},
+	}
+	rank, dense, anterior := 0, 0, -1
+	fmt.Println("nome  sal  row rank dense")
+	for i, e := range depto {
+		row := i + 1
+		if e.Salario != anterior {
+			rank = row // pula os empatados
+			dense++    // não pula
+			anterior = e.Salario
+		}
+		fmt.Printf("%-4s %5d %3d %4d %5d\n",
+			e.Nome, e.Salario, row, rank, dense)
+	}
+}
+```
+
+```output
+nome  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+12 = "Sem o id de desempate no ORDER BY, qual dos 9000 leva o 1 é arbitrário e pode mudar entre execuções."
 ```
 
 ```panel

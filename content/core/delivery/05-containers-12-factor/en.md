@@ -311,6 +311,67 @@ modules first, changed gomod: 4 of 5
 41 = "With multi-stage, only the binary goes to the final image; with `CGO_ENABLED=0` it is static and runs even on `scratch`."
 ```
 
+```typescript name=layers.ts
+// a Dockerfile instruction and what it reads
+type Step = { text: string; reads: string };
+
+function build(name: string, steps: Step[], changed: string): void {
+  let cached = true;
+  let rebuilt = 0;
+  const lines = steps.map(({ text, reads }) => {
+    // cache lost: every step above is redone
+    cached &&= !reads.includes(changed);
+    if (!cached) rebuilt++;
+    return `  ${cached ? "CACHE" : "REDO "} ${text}`;
+  });
+  console.log(`${name}, changed ${changed}: ` +
+    `${rebuilt} of ${steps.length}`);
+  console.log(lines.join("\n"));
+}
+
+const step = (text: string, reads: string): Step => ({ text, reads });
+
+const allTogether = [
+  step("FROM node:26-slim", "base"),
+  step("COPY . .", "lock src"),
+  step("RUN npm ci && npm run build", ""),
+];
+const depsFirst = [
+  step("FROM node:26-slim", "base"),
+  step("COPY package*.json ./", "lock"),
+  step("RUN npm ci", ""),
+  step("COPY . .", "lock src"),
+  step("RUN npm run build", ""),
+];
+build("COPY . . first", allTogether, "src");
+build("dependencies first", depsFirst, "src");
+build("dependencies first", depsFirst, "lock");
+```
+
+```output
+COPY . . first, changed src: 2 of 3
+  CACHE FROM node:26-slim
+  REDO  COPY . .
+  REDO  RUN npm ci && npm run build
+dependencies first, changed src: 2 of 5
+  CACHE FROM node:26-slim
+  CACHE COPY package*.json ./
+  CACHE RUN npm ci
+  REDO  COPY . .
+  REDO  RUN npm run build
+dependencies first, changed lock: 4 of 5
+  CACHE FROM node:26-slim
+  REDO  COPY package*.json ./
+  REDO  RUN npm ci
+  REDO  COPY . .
+  REDO  RUN npm run build
+```
+
+```notes
+9 = "Lose the cache once and you lose it for everything above, even layers with identical content."
+28 = "RUN doesn't look at files: only at the command text and the layer below."
+```
+
 ## Dockerfile
 
 {{quiz:c2-trap-1}}
@@ -567,6 +628,87 @@ live 1100, GOMEMLIMIT 920: peak 1100
 ## incidente-oom.log
 
 {{quiz:c3-incident-3}}
+
+# Node inside the limit {track=js-ts}
+
+- V8's default heap ceiling is about half the cgroup limit from 1 to 4 GiB. With 256 MiB it is 262 MiB: above the limit itself.
+- Buffers and native memory live outside the heap and count against the same limit: I leave headroom.
+- os.cpus() lists the node's cores; os.availableParallelism() follows the CPU quota.
+- "JavaScript heap out of memory" is V8 giving up; OOMKilled, exit 137, is the kernel with SIGKILL, with no stack trace.
+
+## ideia.md
+
+```md
+# Ask how much fits in the room
+**V8** (the JavaScript engine inside Node) picks its heap ceiling from the memory it sees.
+In a container that is the cgroup limit, not the host's memory.
+`--max-old-space-size`, in MiB, sets the ceiling of the old generation by hand.
+Every process has its own heap: 4 processes multiply the bill.
+The math: (heap + outside) × processes ≤ limit.
+```
+
+```notes
+4 = "Pass it without touching the ENTRYPOINT: env NODE_OPTIONS=--max-old-space-size=768 in the Deployment."
+5 = "A forked child process picks its own ceiling from the same limit: with -m 1g, parent and child both got 536 MiB."
+```
+
+```panel
+kind = "table"
+title = "Measured on Node 26.15.0, docker run"
+header = ["What", "Result"]
+rows = [
+  ["Default heap ceiling, `-m 256m`", "262 MiB"],
+  ["Default heap ceiling, `-m 1g`", "536 MiB"],
+  ["`os.cpus().length` with `--cpus=2`", "14"],
+  ["`os.availableParallelism()` with `--cpus=2`", "2"],
+  ["Allocating 300 MiB of Buffers, `-m 100m`, no swap", "exit 137, no JavaScript error"],
+]
+```
+
+## fits.ts
+
+```typescript
+const LIMIT = 1024; // MiB
+const OUTSIDE = 200; // Buffers, code and stacks, per process
+
+function verdict(total: number): string {
+  const spare = LIMIT - total;
+  if (spare < 0) return "over the limit: OOMKilled";
+  if (spare > 256) return `fits, but ${spare} MiB paid and unused`;
+  return `fits, ${spare} MiB to spare`;
+}
+
+// processes, --max-old-space-size of each one
+const plans: [number, number][] = [
+  [1, 512], [1, 768], [1, 920], [4, 512],
+];
+for (const [processes, heap] of plans) {
+  const total = processes * (heap + OUTSIDE);
+  console.log(`${processes} x (${heap} + ${OUTSIDE}) = ${total}`);
+  console.log(`    ${verdict(total)}`);
+}
+```
+
+```output
+1 x (512 + 200) = 712
+    fits, but 312 MiB paid and unused
+1 x (768 + 200) = 968
+    fits, 56 MiB to spare
+1 x (920 + 200) = 1120
+    over the limit: OOMKilled
+4 x (512 + 200) = 2848
+    over the limit: OOMKilled
+```
+
+```notes
+2 = "An example figure: measure yours under load, at the peak."
+13 = "Heap ceilings you might configure. The last plan repeats the first one in 4 processes."
+16 = "Each process brings its own heap and its own share outside it."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-4}}
 
 # Disposable and stateless
 

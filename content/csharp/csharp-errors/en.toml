@@ -1,0 +1,2 @@
+name = "Exceptions, Disposal & Results"
+intro = "Exceptions, resource disposal with using and expected failures handled as values."

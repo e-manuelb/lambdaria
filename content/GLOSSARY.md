@@ -103,13 +103,47 @@ island meets the same word in the next.
 | Concorrência e Async | Concurrency & Async | `rust/concurrency` |
 | Erros, Defer e Panic | Errors, Defer & Panic | `go/go-errors` |
 | Erros | Errors | `rust/errors`, `kotlin/kotlin-errors` |
-| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `go/go-fundamentals`, `python/python-fundamentals` |
+| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `go/go-fundamentals`, `python/python-fundamentals`, `csharp/csharp-fundamentals`, `php/php-fundamentals` |
 | Posse e Empréstimo | Ownership & Borrowing | `rust/ownership` |
 | Redes | Networking | `core/networking` |
 | Runtime e Desempenho | Runtime & Performance | `rust/performance` |
 | Rust | Rust | `rust` (track) |
 | Testes e Ferramentas | Testing & Tooling | `rust/tooling` |
 | Spring | Spring | `java/spring` |
+| Tipos de Valor, Referências e Nulidade | Value Types, References & Nullability | `csharp/csharp-types-and-memory` |
+| Coleções, Genéricos e LINQ | Collections, Generics & LINQ | `csharp/csharp-collections-and-linq` |
+| Exceções, Descarte e Resultados | Exceptions, Disposal & Results | `csharp/csharp-errors` |
+| Tasks, async/await e Channels | Tasks, async/await & Channels | `csharp/csharp-async` |
+| Backend: ASP.NET Core, EF Core e PostgreSQL | Backend: ASP.NET Core, EF Core & PostgreSQL | `csharp/csharp-aspnet-core` |
+| SDK, NuGet, Testes e Analisadores | SDK, NuGet, Testing & Analyzers | `csharp/csharp-testing-and-tooling` |
+| CLR, GC e Desempenho | CLR, GC & Performance | `csharp/csharp-runtime` |
+| C# | C# | `csharp` (track) |
+| Tipos, Objetos e Memória | Types, Objects & Memory | `php/php-types-and-objects` |
+| Arrays, Iteradores e Genéricos | Arrays, Iterators & Generics | `php/php-arrays-and-generics` |
+| Exceções, Warnings e Erros | Exceptions, Warnings & Errors | `php/php-errors` |
+| Ciclo da Requisição, Processos e Fibers | Request Lifecycle, Processes & Fibers | `php/php-requests-and-concurrency` |
+| Backend: PSR, PDO, Segurança e Laravel | Backend: PSR, PDO, Security & Laravel | `php/php-backend` |
+| Composer, Testes e Análise Estática | Composer, Testing & Static Analysis | `php/php-testing-and-tooling` |
+| Engine, OPcache e Produção | Engine, OPcache & Production | `php/php-runtime` |
+| PHP | PHP | `php` (track) |
+| Fundamentos de C | C Fundamentals | `c-cpp/c-fundamentals` |
+| Ponteiros, Memória e Comportamento Indefinido | Pointers, Memory & Undefined Behavior | `c-cpp/c-pointers-and-memory` |
+| Erros, Limpeza e RAII | Errors, Cleanup & RAII | `c-cpp/cpp-resources-and-errors` |
+| Valores, Moves e Smart Pointers | Values, Moves & Smart Pointers | `c-cpp/cpp-values-and-ownership` |
+| Contêineres, Algoritmos e Templates | Containers, Algorithms & Templates | `c-cpp/cpp-stl-and-generics` |
+| Threads, Locks e Atômicos | Threads, Locks & Atomics | `c-cpp/cpp-concurrency` |
+| Backend: Sockets, HTTP, JSON e PostgreSQL | Backend: Sockets, HTTP, JSON & PostgreSQL | `c-cpp/cpp-backend` |
+| Build, Ferramentas e Desempenho | Build, Tooling & Performance | `c-cpp/cpp-build-and-performance` |
+| C · C++ | C · C++ | `c-cpp` (track) |
+| Fundamentos: Tudo É Objeto | Fundamentals: Everything Is an Object | `ruby/ruby-fundamentals` |
+| Classes, Mixins e Metaprogramação | Classes, Mixins & Metaprogramming | `ruby/ruby-object-model` |
+| Blocos, Coleções e Enumerable | Blocks, Collections & Enumerable | `ruby/ruby-blocks-and-collections` |
+| Exceções, Ensure e Retentativas | Exceptions, Ensure & Retries | `ruby/ruby-errors` |
+| Threads, GVL, Fibers e Ractors | Threads, the GVL, Fibers & Ractors | `ruby/ruby-concurrency` |
+| Backend: Rack, Rails e Active Record | Backend: Rack, Rails & Active Record | `ruby/ruby-backend` |
+| Gems, Testes e RuboCop | Gems, Testing & RuboCop | `ruby/ruby-testing-and-tooling` |
+| Runtime, GC, YJIT e Puma | Runtime, GC, YJIT & Puma | `ruby/ruby-runtime` |
+| Ruby | Ruby | `ruby` (track) |
 
 The EN names are those of spec 7.1 and 7.2. An island's `en.toml` uses
 exactly the EN name in this table.
@@ -903,7 +937,7 @@ into PT when editing PT text either.
 
 | Term | Notes |
 |---|---|
-| async | Rust: `async fn` and asynchronous code; JavaScript: `async`/`await`, kept in English in PT and EN |
+| async | Rust: `async fn` and asynchronous code; JavaScript: `async`/`await`, kept in English in PT and EN; also C# |
 | authorized_keys | SSH: the file of public keys allowed to log in |
 | backend | |
 | architecture quantum, quantum | the smallest independently deployed part with its own data and characteristics |
@@ -927,14 +961,14 @@ into PT when editing PT text either.
 | bulkhead | |
 | bytecode | |
 | backpressure | the signal that makes a fast producer wait for a slow consumer |
-| bundler | a tool that joins modules into fewer files for delivery |
+| bundler | a tool that joins modules into fewer files for delivery; Ruby: Bundler, the tool that installs the gems a project declares |
 | cache | |
 | callback | JavaScript: a function passed to be called later |
 | carrier | the platform thread that runs a virtual thread |
-| channel | Go: a typed pipe between goroutines (`chan T`) |
+| channel | Go: a typed pipe between goroutines (`chan T`); C#: a queue between producers and consumers (`System.Threading.Channels`) |
 | checkpoint | |
 | circuit breaker | |
-| closure | JavaScript: a function that keeps the variables of the scope where it was created; PT keeps `closure` |
+| closure | JavaScript: a function that keeps the variables of the scope where it was created; PT keeps `closure`; also PHP |
 | cluster | |
 | commit | |
 | context | Go: the `context` package; carries cancellation and deadlines; not the DDD `contexto delimitado` |
@@ -952,7 +986,7 @@ into PT when editing PT text either.
 | deploy | |
 | dispatcher | Kotlin: the coroutine context element that picks the threads (`Dispatchers.IO`) |
 | doc test | Rust: a code block in a `///` comment, run by `cargo test`; kept in English in PT |
-| endpoint | |
+| endpoint | also C# |
 | embedding | an LLM's vector for a text |
 | event loop | JavaScript: the loop that runs callbacks and promise jobs one at a time; PT keeps `event loop` in prose and in the island name |
 | escape analysis | Go: the compiler step that decides whether a value lives on the stack or the heap |
@@ -964,8 +998,8 @@ into PT when editing PT text either.
 | fallback | |
 | feature | Cargo: a named compile-time switch (the existing `característica` row is machine learning); kept in English |
 | fencing token | |
-| fixture | pytest: a function that prepares what a test needs |
-| file descriptor | a number a process uses to refer to an open file or stream |
+| fixture | pytest: a function that prepares what a test needs; also C# |
+| file descriptor | a number a process uses to refer to an open file or stream; also C/C++ |
 | flag | |
 | flame graph | |
 | flapping | |
@@ -975,7 +1009,7 @@ into PT when editing PT text either.
 | future | Rust: a value for work not finished yet (`Future`) |
 | fuzzing | Go: `go test -fuzz`, tests with generated inputs |
 | gateway | |
-| generic | TypeScript: a type or function with a type parameter; PT prose says `genérico` and the island name is `Coleções, Iteração e Genéricos` |
+| generic | TypeScript: a type or function with a type parameter; PT prose says `genérico` and the island name is `Coleções, Iteração e Genéricos`; also C# |
 | hash | |
 | heap | the memory area and the data structure |
 | heartbeat | |
@@ -985,14 +1019,14 @@ into PT when editing PT text either.
 | inline cache | V8: the cache at a property access that remembers the hidden class |
 | goroutine | Go: a function running concurrently, scheduled by the Go runtime |
 | interface | Go: a set of methods a type satisfies implicitly |
-| generator | Python: a function with `yield` that produces values one at a time |
+| generator | Python: a function with `yield` that produces values one at a time; also PHP |
 | GIL | Python: the global interpreter lock of CPython |
-| iterator | Python: an object that gives one value per `next()` call |
+| iterator | Python: an object that gives one value per `next()` call; C++: an object that points at an element and moves through a range, kept in English in PT |
 | inode | the file-system record of a file, apart from its name |
 | jitter | |
 | journal | systemd: the log store read with `journalctl` |
 | known_hosts | SSH: the file of server keys the client already trusts |
-| lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
+| lambda | Kotlin: an anonymous function written as `{ x -> ... }`; also C#, Ruby |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
 | lifetime | Rust: how long a reference stays valid (`'a`); not the cache sense of `fresca, velha` |
 | lint | the check and its message; `um lint`, `os lints` |
@@ -1004,8 +1038,8 @@ into PT when editing PT text either.
 | map | Go: the built-in hash table type (`map[K]V`); PT prose may say `mapa` only for the geographic sense |
 | merge | |
 | miss | a cache miss; the opposite of `hit` |
-| module | Go: a tree of packages versioned together, defined by `go.mod` |
-| mutex | Go: `sync.Mutex`, a lock for shared data |
+| module | Go: a tree of packages versioned together, defined by `go.mod`; Ruby: a namespace and mixin declared with `module` |
+| mutex | Go: `sync.Mutex`, a lock for shared data; C++: `std::mutex` |
 | null safety | Kotlin: the type-system rule that separates `String` from `String?` |
 | offset | |
 | OOM killer | the kernel mechanism that kills a process when memory runs out |
@@ -1020,7 +1054,7 @@ into PT when editing PT text either.
 | plugin | Fastify: a unit of encapsulated routes, decorators and hooks (`app.register`) |
 | pod | |
 | polling | |
-| pool | |
+| pool | also PHP |
 | posting list | the list of documents for a term in an inverted index |
 | postmortem | |
 | promise | JavaScript: used as a term in code (`Promise`); PT prose keeps `promise` and the island name is `Event Loop, Promises e Workers` |
@@ -1046,7 +1080,7 @@ into PT when editing PT text either.
 | singleton | |
 | slice | Go: a view over an array (pointer, length, capacity) |
 | smart cast | Kotlin: the compiler narrows a type after a check (`is`, `!= null`) |
-| span | |
+| span | C#: `Span<T>`, a view over contiguous memory; in tracing, one timed operation |
 | spike | |
 | starter | Spring Boot |
 | stderr | the error output channel, as opposed to `stdout` |
@@ -1055,21 +1089,21 @@ into PT when editing PT text either.
 | sticky session | |
 | stream | JavaScript: Node and web streams; PT prose keeps `stream` |
 | stream | |
-| struct | Go: a type that groups named fields |
+| struct | Go: a type that groups named fields; C#: a value type declared with `struct` |
 | suspend | Kotlin: the modifier of a function that can pause a coroutine |
 | swap | disk space the kernel uses as extra memory |
-| thread | |
+| thread | also Ruby |
 | timeout | |
 | token | |
 | toolchain | Go: the compiler and tools selected by the `go` command |
 | trace | |
 | traceback | Python: the report of the call stack printed for an uncaught exception |
-| trait | Rust: a set of shared behavior types can implement |
+| trait | Rust: a set of shared behavior types can implement; PHP: a set of methods reused inside classes with `use` |
 | type guard | TypeScript: a check that narrows a type (`typeof`, `in`, a `x is T` function) |
 | type stripping | Node and TypeScript: running `.ts` by erasing the types, with no type check |
 | union type | TypeScript: a type that is one of several (`A` or `B`) |
 | webhook | |
-| worker | JavaScript: a `node:worker_threads` thread with its own event loop |
+| worker | JavaScript: a `node:worker_threads` thread with its own event loop; PHP, Ruby: a process or thread that serves requests or jobs |
 | type hint | Python: an annotation such as `x: int` read by tools like mypy |
 | virtual environment | Python: an isolated folder of installed packages (`venv`) |
 | wheel | Python: the built package format (`.whl`) |
@@ -1077,6 +1111,69 @@ into PT when editing PT text either.
 | unit | systemd: a service, timer or other object it manages |
 | zombie | a process that ended but was not yet reaped by its parent |
 | workspace | Cargo: a set of crates under one root manifest; kept in English |
+| await | C#: kept in English in PT and EN |
+| Task | C#: kept in English in PT and EN |
+| record | C#: kept in English in PT and EN |
+| nullable | C#: kept in English in PT and EN |
+| LINQ | C#: kept in English in PT and EN |
+| query | C#: kept in English in PT and EN |
+| delegate | C#: kept in English in PT and EN |
+| middleware | C#, PHP, Ruby: kept in English in PT and EN |
+| DbContext | C#: kept in English in PT and EN |
+| tracking | C#: kept in English in PT and EN |
+| boxing | C#: kept in English in PT and EN |
+| JIT | C#: kept in English in PT and EN |
+| Native AOT | C#: kept in English in PT and EN |
+| garbage collector | C#: kept in English in PT and EN |
+| analyzer | C#: kept in English in PT and EN; only the island name says `Analisadores` |
+| NuGet | C#: kept in English in PT and EN |
+| SDK | C#: kept in English in PT and EN |
+| array | PHP: kept in English in PT and EN |
+| enum | PHP: kept in English in PT and EN |
+| readonly | PHP: kept in English in PT and EN |
+| fiber | PHP, Ruby: kept in English in PT and EN |
+| handler | PHP: kept in English in PT and EN |
+| autoload | PHP: kept in English in PT and EN |
+| opcode | PHP: kept in English in PT and EN |
+| OPcache | PHP: kept in English in PT and EN |
+| prepared statement | PHP: kept in English in PT and EN |
+| strict types | PHP: kept in English in PT and EN |
+| copy-on-write | PHP: kept in English in PT and EN |
+| refcount | PHP: kept in English in PT and EN |
+| stub | PHP: kept in English in PT and EN |
+| mock | PHP: kept in English in PT and EN |
+| undefined behavior | C/C++: kept in English in PT and EN; PT gives `comportamento indefinido` once |
+| RAII | C/C++: kept in English in PT and EN |
+| move | C/C++: kept in English in PT and EN |
+| smart pointer | C/C++: kept in English in PT and EN |
+| template | C/C++: kept in English in PT and EN |
+| concept | C/C++: kept in English in PT and EN |
+| range | C/C++: kept in English in PT and EN |
+| view | C/C++: kept in English in PT and EN |
+| atomic | C/C++: kept in English in PT and EN; only the island name says `Atômicos` |
+| data race | C/C++: kept in English in PT and EN |
+| sanitizer | C/C++: kept in English in PT and EN |
+| linker | C/C++: kept in English in PT and EN |
+| header | C/C++: kept in English in PT and EN |
+| socket | C/C++: kept in English in PT and EN |
+| block | Ruby: kept in English in PT and EN; only the island name says `Blocos` |
+| proc | Ruby: kept in English in PT and EN |
+| mixin | Ruby: kept in English in PT and EN |
+| gem | Ruby: kept in English in PT and EN |
+| Gemfile | Ruby: kept in English in PT and EN |
+| GVL | Ruby: kept in English in PT and EN |
+| Ractor | Ruby: kept in English in PT and EN |
+| Enumerable | Ruby: kept in English in PT and EN |
+| enumerator | Ruby: kept in English in PT and EN |
+| monkey patch | Ruby: kept in English in PT and EN |
+| refinement | Ruby: kept in English in PT and EN |
+| Active Record | Ruby: kept in English in PT and EN |
+| N+1 | Ruby: kept in English in PT and EN |
+| eager loading | Ruby: kept in English in PT and EN |
+| spec | Ruby: kept in English in PT and EN |
+| double | Ruby: kept in English in PT and EN |
+| cop | Ruby: kept in English in PT and EN |
+| YJIT | Ruby: kept in English in PT and EN |
 
 Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
 as they are. Where the PT expands one with a Portuguese gloss, as

@@ -36,6 +36,11 @@ track = "go"
 name = "fan_out.go"
 command = "go run fan_out.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fan-out.ts"
+command = "node fan-out.ts"
+
 [[chapters.files]]
 name = "incidente-pagamento.log"
 role = "incident"
@@ -73,6 +78,11 @@ track = "go"
 name = "assinar.go"
 command = "go run assinar.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "assinar.ts"
+command = "node assinar.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -102,6 +112,11 @@ command = "python3 tabela.py"
 track = "go"
 name = "tabela.go"
 command = "go run tabela.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "tabela.ts"
+command = "node tabela.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -133,6 +148,11 @@ command = "python3 particoes.py"
 track = "go"
 name = "particoes.go"
 command = "go run particoes.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "particoes.ts"
+command = "node particoes.ts"
 
 [[chapters]]
 index = 5

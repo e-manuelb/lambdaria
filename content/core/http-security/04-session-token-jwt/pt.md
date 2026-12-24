@@ -172,6 +172,132 @@ GET    A  200 ana
 55 = "Nada para apagar: o cap. 3 resolve isso."
 ```
 
+```go name=sessao_instancias.go
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+	"strings"
+)
+
+type Inst struct {
+	nome string
+	mem  map[string]string
+}
+
+type Estrategia interface {
+	login(i Inst, usuario string) string
+	quemE(i Inst, cred string) (string, bool)
+	logout(i Inst, cred string)
+}
+
+// em memória: só a réplica do login conhece
+type EmMemoria struct{}
+
+func (EmMemoria) login(i Inst, u string) string {
+	i.mem["SESSION=s1"] = u
+	return "SESSION=s1"
+}
+func (EmMemoria) quemE(i Inst, c string) (string, bool) {
+	u, ok := i.mem[c]
+	return u, ok
+}
+func (EmMemoria) logout(i Inst, c string) {
+	delete(i.mem, c)
+}
+
+// um só armazém para as réplicas, como o Redis
+type Compartilhada struct{ redis map[string]string }
+
+func (s Compartilhada) login(i Inst, u string) string {
+	s.redis["SESSION=r1"] = u
+	return "SESSION=r1"
+}
+func (s Compartilhada) quemE(i Inst, c string) (string, bool) {
+	u, ok := s.redis[c]
+	return u, ok
+}
+func (s Compartilhada) logout(i Inst, c string) {
+	delete(s.redis, c)
+}
+
+// token: ninguém guarda nada, todos têm a chave
+type TokenAssinado struct{}
+
+func selo(u string) string {
+	h := fnv.New32a()
+	h.Write([]byte(u + "chave"))
+	return fmt.Sprintf("%x", h.Sum32())
+}
+func (TokenAssinado) login(i Inst, u string) string {
+	return u + "." + selo(u)
+}
+func (TokenAssinado) quemE(i Inst, c string) (string, bool) {
+	u, s, _ := strings.Cut(c, ".")
+	return u, s == selo(u)
+}
+func (TokenAssinado) logout(Inst, string) {}
+
+func rodar(titulo string, s Estrategia) {
+	pool := []Inst{
+		{"A", map[string]string{}},
+		{"B", map[string]string{}},
+		{"C", map[string]string{}},
+	}
+	ordem := "ABCBA" // o balanceador
+	fmt.Println("==", titulo)
+	c := s.login(pool[0], "ana")
+	fmt.Println("login  A ", c)
+	for k := 1; k < 5; k++ {
+		i := pool[ordem[k]-'A']
+		if k == 3 {
+			s.logout(i, c)
+			fmt.Println("logout", i.nome)
+			continue
+		}
+		r := "401"
+		if u, ok := s.quemE(i, c); ok {
+			r = "200 " + u
+		}
+		fmt.Println("GET   ", i.nome, "", r)
+	}
+}
+
+func main() {
+	rodar("memória", EmMemoria{})
+	rodar("Redis", Compartilhada{map[string]string{}})
+	rodar("token", TokenAssinado{})
+}
+```
+
+```output
+== memória
+login  A  SESSION=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  SESSION=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.11ac331c
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+21 = "Um map neste processo é o começo comum: mora na memória da réplica. Reiniciou a réplica, a sessão some junto."
+54 = "Um hash FNV no lugar da assinatura só para caber; o cap. 2 assina de verdade."
+65 = "Nada para apagar: o cap. 3 resolve isso."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -283,6 +409,69 @@ virou admin: false
 30 = "Conferir é refazer a assinatura com a mesma chave: quem confere sabe assinar. No **RS256** (RSA with SHA-256, RSA com SHA-256), a privada assina e a pública confere."
 31 = "Compara em tempo constante: não vaza quantos bytes bateram."
 51 = "O atacante troca o payload e mantém a assinatura antiga: não tem a chave."
+```
+
+```go name=jwt.go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"strings"
+)
+
+var chave = []byte( // 256 bits
+	"segredo-de-exemplo-com-32-bytes!")
+
+var b64 = base64.RawURLEncoding
+
+func enc(json string) string {
+	return b64.EncodeToString([]byte(json))
+}
+
+func assinar(dados string) string {
+	mac := hmac.New(sha256.New, chave)
+	mac.Write([]byte(dados))
+	return b64.EncodeToString(mac.Sum(nil))
+}
+
+func confere(jwt string) bool {
+	i := strings.LastIndexByte(jwt, '.')
+	esperada := assinar(jwt[:i])
+	return hmac.Equal(
+		[]byte(esperada),
+		[]byte(jwt[i+1:]))
+}
+
+func main() {
+	h := enc(`{"alg":"HS256"}`)
+	p := enc(`{"sub":"ana","papel":"cliente"}`)
+	jwt := h + "." + p + "." + assinar(h+"."+p)
+	for _, parte := range strings.Split(jwt, ".") {
+		fmt.Println(parte)
+	}
+	fmt.Println("original:", confere(jwt))
+
+	admin := enc(`{"sub":"ana","papel":"admin"}`)
+	forjado := strings.Replace(jwt, p, admin, 1)
+	fmt.Println("virou admin:", confere(forjado))
+}
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJwYXBlbCI6ImNsaWVudGUifQ
+3gmuNgtaypk4nSqEaQZj8QQ_0jIoeFOfLS0TMaI7TBA
+original: true
+virou admin: false
+```
+
+```notes
+26 = "Conferir é refazer a assinatura com a mesma chave: quem confere sabe assinar. No **RS256** (RSA with SHA-256, RSA com SHA-256), a privada assina e a pública confere."
+29 = "Compara em tempo constante: não vaza quantos bytes bateram."
+44 = "O atacante troca o payload e mantém a assinatura antiga: não tem a chave."
 ```
 
 ## armadilha.java
@@ -401,6 +590,74 @@ negado: sessão revogada
 ```notes
 20 = "Vazou o banco, não vazam refresh tokens: só o hash fica guardado, como senha."
 40 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com dois pedidos juntos, só um leva."
+```
+
+```go name=refresh_rotacao.go
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+)
+
+type Reg struct {
+	familia string
+	usado   bool
+}
+
+var banco = map[string]Reg{}
+var revogadas = map[string]bool{}
+
+func resumoDe(s string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s)))
+}
+
+func emitir(fam string) string {
+	b := make([]byte, 32) // 256 bits aleatórios
+	rand.Read(b)
+	refresh := hex.EncodeToString(b)
+	banco[resumoDe(refresh)] = Reg{fam, false}
+	return refresh
+}
+
+func renovar(refresh string) string {
+	hash := resumoDe(refresh)
+	r := banco[hash]
+	if revogadas[r.familia] {
+		fmt.Println("negado: sessão revogada")
+		return ""
+	}
+	if r.usado {
+		revogadas[r.familia] = true
+		fmt.Println("reuso: família revogada")
+		return ""
+	}
+	banco[hash] = Reg{r.familia, true}
+	fmt.Println("renovado: refresh novo")
+	return emitir(r.familia)
+}
+
+func main() {
+	r1 := emitir("familia-1")
+	fmt.Println("login: emite r1")
+	r2 := renovar(r1) // o usuário
+	renovar(r1)       // atacante, com a cópia
+	renovar(r2)       // o usuário, de novo
+}
+```
+
+```output
+login: emite r1
+renovado: refresh novo
+reuso: família revogada
+negado: sessão revogada
+```
+
+```notes
+26 = "Vazou o banco, não vazam refresh tokens: só o hash fica guardado, como senha."
+42 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com dois pedidos juntos, só um leva."
 ```
 
 # Cookie, header e o navegador

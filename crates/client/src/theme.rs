@@ -140,8 +140,10 @@ mod tests {
     use leptos::prelude::{GetUntracked, Owner};
 
     use super::*;
+    use crate::css::read;
     use crate::render::life::top::Fade;
     use crate::storage::Memory;
+    use crate::ui::icon::{CLASSES, Icon};
 
     #[test]
     fn auto_follows_the_sky() {
@@ -246,12 +248,6 @@ mod tests {
             save_choice(&mut Broken, Choice::Night),
             Err(StorageError::Write)
         );
-    }
-
-    /// A file of this crate, read when the test runs.
-    fn read(path: &str) -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
     /// The tokens of one theme in `tokens.css`, name to value.
@@ -406,6 +402,31 @@ mod tests {
                 rule.contains("background: var(--bar-fill);"),
                 "{part}: {rule}"
             );
+        }
+    }
+
+    /// The "!" of the warning is painted on the icon's own fill, not on the
+    /// screen, so it needs a colour that reads there in both themes.
+    #[test]
+    fn warning_mark_reads_on_its_fill() {
+        let (css, parts) = (read("styles/tokens.css"), read("styles/parts.css"));
+        // The class of the "!", taken from the drawing: fifth row, middle.
+        let mark = Icon::Warn.rows()[4].chars().nth(5);
+        let class = CLASSES.iter().find(|(c, _)| Some(*c) == mark);
+        let (_, class) = class.expect("a painted cell");
+        let rule = format!(".{class} {{\n  fill: ");
+        let (_, rest) = parts.split_once(&rule).expect("the rule of the mark");
+        let (paint, _) = rest.split_once(';').expect("the end of the rule");
+        for theme in [Theme::Light, Theme::Night] {
+            let tokens = tokens(&css, theme);
+            // One token can name another: `var(--ico-line)` is `var(--text)`.
+            let mut color = paint;
+            while let Some(name) = color.strip_prefix("var(") {
+                color = &tokens[name.trim_end_matches(')')];
+            }
+            let fill = &tokens["--ico-fill"];
+            let ratio = contrast(color, fill);
+            assert!(ratio >= 3.0, "{theme:?} {color} on {fill}: {ratio:.2}");
         }
     }
 

@@ -31,6 +31,11 @@ role = "example"
 lang = "java"
 command = "java TwoSum.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "soma_dois.py"
+command = "python3 soma_dois.py"
+
 [[chapters]]
 index = 2
 
@@ -39,6 +44,11 @@ name = "TopK.java"
 role = "example"
 lang = "java"
 command = "java TopK.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "top_k.py"
+command = "python3 top_k.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -54,6 +64,11 @@ name = "Window.java"
 role = "example"
 lang = "java"
 command = "java Window.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "janela.py"
+command = "python3 janela.py"
 
 [[chapters.files]]
 name = "incidente-oraculo.log"
@@ -80,3 +95,7 @@ slot = "c4-incident-1"
 name = "java-que-repara.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "detalhes_python.py"

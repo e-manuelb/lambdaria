@@ -99,6 +99,57 @@ cursor id < 9: [8, 7, 6, 5]
 23 = "The new ones push everything two positions."
 ```
 
+```go name=pages.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// ids grow over time: newest first
+var table []int
+
+func byOffset(skip int) []int {
+	rest := table[min(skip, len(table)):]
+	return slices.Clone(rest[:min(4, len(rest))])
+}
+
+func byCursor(last int) []int {
+	var page []int
+	for _, id := range table {
+		if id < last && len(page) < 4 {
+			page = append(page, id)
+		}
+	}
+	return page
+}
+
+func main() {
+	for id := 12; id >= 1; id-- {
+		table = append(table, id)
+	}
+	p1 := byOffset(0)
+	fmt.Println("page 1:        ", p1)
+	table = slices.Insert(table, 0, 14, 13) // 2 new
+	fmt.Println("offset 4:      ",
+		byOffset(4), " repeats 10 and 9")
+	last := p1[len(p1)-1]
+	fmt.Println("cursor id <", last, byCursor(last))
+}
+```
+
+```output
+page 1:         [12 11 10 9]
+offset 4:       [10 9 8 7]  repeats 10 and 9
+cursor id < 9 [8 7 6 5]
+```
+
+```notes
+12 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
+32 = "The new ones push everything two positions."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -195,6 +246,72 @@ Charge 999 does not exist.
 19 = "An extension allowed by the RFC. In Spring Boot it comes out at the top level of the JSON."
 ```
 
+```go name=charge_not_found.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+type problem struct {
+	Type     string `json:"type"`
+	Title    string `json:"title"`
+	Status   int    `json:"status"`
+	Detail   string `json:"detail"`
+	ChargeID int    `json:"chargeId"`
+}
+
+func notFound(id int) problem {
+	return problem{
+		Type: "https://api.example.com" +
+			"/problems/charge-not-found",
+		Title:  "Charge not found",
+		Status: http.StatusNotFound,
+		Detail: fmt.Sprintf(
+			"Charge %d does not exist.", id),
+		ChargeID: id,
+	}
+}
+
+func write(w http.ResponseWriter, p problem) {
+	h := w.Header()
+	h.Set("Content-Type", "application/problem+json")
+	w.WriteHeader(p.Status)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(p); err != nil {
+		fmt.Println(err)
+	}
+}
+
+func main() {
+	w := httptest.NewRecorder()
+	write(w, notFound(999))
+	fmt.Println(w.Code, w.Header().Get("Content-Type"))
+	fmt.Print(w.Body)
+}
+```
+
+```output
+404 application/problem+json
+{
+  "type": "https://api.example.com/problems/charge-not-found",
+  "title": "Charge not found",
+  "status": 404,
+  "detail": "Charge 999 does not exist.",
+  "chargeId": 999
+}
+```
+
+```notes
+21 = "Stable and documented: the client switches on it, never on the detail."
+15 = "An extension allowed by the RFC: one more field at the top level of the JSON."
+33 = "Headers go before WriteHeader, which sends them; later changes are ignored."
+```
+
 ```panel
 kind = "table"
 title = "Real responses from the application"
@@ -284,6 +401,51 @@ not one of the values accepted for Enum class: [PAID, PENDING]
 ```notes
 12 = "A plain new ObjectMapper() already fails on the new field."
 22 = "For the backend it was just one more value."
+```
+
+```go name=new_enum.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Status string
+
+func (s *Status) UnmarshalText(b []byte) error {
+	switch v := Status(b); v {
+	case "PENDING", "PAID":
+		*s = v
+		return nil
+	}
+	return fmt.Errorf("unknown status %q", b)
+}
+
+type charge struct {
+	ID     int    `json:"id"`
+	Status Status `json:"status"`
+}
+
+func main() {
+	var c charge
+	body := `{"id":1,"status":"PAID","newField":"x"}`
+	err := json.Unmarshal([]byte(body), &c)
+	fmt.Println(c, err)
+	body = `{"id":1,"status":"REVERSED"}`
+	fmt.Println(json.Unmarshal([]byte(body), &c))
+}
+```
+
+```output
+{1 PAID} <nil>
+unknown status "REVERSED"
+```
+
+```notes
+10 = "A plain string type would take REVERSED in silence: this method makes the reader strict."
+26 = "An unknown field is ignored unless the decoder calls DisallowUnknownFields."
+30 = "For the backend it was just one more value."
 ```
 
 ## incidente-estornada.log
@@ -464,6 +626,77 @@ charge 5
 17 = "In Spring Data, the findFirst4 in the method name sets the window limit."
 26 = "A null sort column breaks the row comparison."
 29 = "Spring appends the primary key to the end of the ordering: the tiebreaker from ch. 1."
+```
+
+```go name=window_scroll.go
+package main
+
+import (
+	"fmt"
+	"iter"
+	"math"
+)
+
+type charge struct {
+	id     int
+	status string
+}
+
+var table = []charge{
+	{10, "PAID"}, {9, "PAID"}, {8, "PAID"},
+	{7, "PAID"}, {6, "PAID"}, {5, "PAID"},
+}
+
+// fake repository: keyset by id
+func pageAfter(status string,
+	before int) (page []charge, more bool) {
+	for _, c := range table {
+		if c.status == status && c.id < before {
+			page = append(page, c)
+		}
+		if len(page) == 4 {
+			return page, true
+		}
+	}
+	return page, false
+}
+
+func scroll(status string) iter.Seq[charge] {
+	return func(yield func(charge) bool) {
+		before, more := math.MaxInt, true
+		for more {
+			var page []charge
+			page, more = pageAfter(status, before)
+			for _, c := range page {
+				if !yield(c) {
+					return
+				}
+				before = c.id
+			}
+		}
+	}
+}
+
+func main() {
+	for c := range scroll("PAID") {
+		fmt.Println("charge", c.id)
+	}
+}
+```
+
+```output
+charge 10
+charge 9
+charge 8
+charge 7
+charge 6
+charge 5
+```
+
+```notes
+26 = "The limit of 4 is the page size: in SQL it would be LIMIT 4."
+43 = "The cursor is the last id seen. A null sort column would break the comparison."
+23 = "With another sort column, id still goes at the end: the tiebreaker from ch. 1."
 ```
 
 ```panel
