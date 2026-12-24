@@ -383,10 +383,10 @@ pub fn ChatPanel(
     // keyboard resizing), so the newest line never hides behind the note;
     // but only while the player is at the bottom (`Follow`): scrolled up
     // to read, the list stays put.
-    let follow = StoredValue::new(Follow::default());
+    let follow = RwSignal::new(Follow::default());
     let on_scroll = move |_| {
         if let Some(list) = list.get_untracked() {
-            follow.update_value(|f| {
+            follow.update(|f| {
                 f.on_scroll(
                     f64::from(list.scroll_top()),
                     f64::from(list.scroll_height()),
@@ -404,9 +404,11 @@ pub fn ChatPanel(
         let _ = layout.get();
         request_animation_frame(move || {
             if let Some(list) = list.get_untracked()
-                && follow.get_value().sticks()
+                && follow.get_untracked().sticks()
             {
                 list.set_scroll_top(list.scroll_height());
+                // The browser stops at the end: where it really is.
+                follow.update(|f| f.placed(f64::from(list.scroll_top())));
             }
         });
     });
@@ -500,7 +502,8 @@ pub fn ChatPanel(
                     <IconButton icon=Icon::Down label=tr("chat-collapse")
                         on_press=Callback::new(move |()| set_open(false)) />
                 </div>
-                <ol class="chat-list" node_ref=list aria-live="polite" on:scroll=on_scroll>
+                <ol class="chat-list" class:follows=move || follow.get().sticks() node_ref=list
+                    aria-live="polite" on:scroll=on_scroll>
                     <For each=lines key=|line| line.key let:line>
                         {line_view(lang, line, room, selected, on_menu)}
                     </For>

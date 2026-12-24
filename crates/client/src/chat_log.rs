@@ -575,14 +575,24 @@ const BOTTOM_SLACK_PX: f64 = 4.0;
 /// is at the bottom; once they scroll up to read, nothing moves the list
 /// (a new line, a note appearing or going, the sheet resizing) until they
 /// scroll back down.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// The browser tells of a scroll one frame late. Meanwhile another line may
+/// come, or the window may shrink, so the end is no longer where the scroll
+/// left the list. That distance alone does not mean that the player left:
+/// only a list that went *up* does (board row 938).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Follow {
     at_bottom: bool,
+    /// Where the list was when it was last at its newest line.
+    top: f64,
 }
 
 impl Default for Follow {
     fn default() -> Follow {
-        Follow { at_bottom: true }
+        Follow {
+            at_bottom: true,
+            top: 0.0,
+        }
     }
 }
 
@@ -591,7 +601,21 @@ impl Follow {
     /// down it is, `height` how tall its content is and `client` how tall
     /// its window is.
     pub fn on_scroll(&mut self, top: f64, height: f64, client: f64) {
-        self.at_bottom = height - top - client <= BOTTOM_SLACK_PX;
+        if height - top - client <= BOTTOM_SLACK_PX {
+            self.placed(top);
+        } else if top < self.top {
+            self.at_bottom = false;
+        }
+    }
+
+    /// The list is at its newest line, `top` down.
+    pub fn placed(&mut self, top: f64) {
+        // Book ch. 4 (references): through `&mut self` the caller's own
+        // value changes, not a copy of it.
+        *self = Follow {
+            at_bottom: true,
+            top,
+        };
     }
 
     /// Whether to put the list back at its newest line after it changed.
@@ -1149,5 +1173,45 @@ mod tests {
         // A list too short to scroll is always at the bottom.
         follow.on_scroll(0.0, 150.0, 200.0);
         assert!(follow.sticks());
+    }
+
+    /// Board row 938: the first line put the list at 400; the browser tells
+    /// of it only when a second line is there too.
+    #[test]
+    fn a_second_line_before_the_scroll_is_told_keeps_following() {
+        let mut follow = Follow::default();
+        follow.on_scroll(400.0, 600.0, 200.0);
+        follow.placed(420.0);
+        follow.on_scroll(420.0, 660.0, 200.0);
+        assert!(follow.sticks(), "nobody scrolled up");
+        // The player did scroll up, in that same frame: the list lets go.
+        follow.on_scroll(405.0, 660.0, 200.0);
+        assert!(!follow.sticks());
+        // More lines, and a scroll down that stops short of the end, do
+        // not take the player back.
+        follow.on_scroll(430.0, 700.0, 200.0);
+        assert!(!follow.sticks());
+        follow.on_scroll(500.0, 700.0, 200.0);
+        assert!(follow.sticks());
+    }
+
+    /// Board row 938: a note puts the list lower, and before the browser
+    /// tells of it the window of a phone on its side shrinks.
+    #[test]
+    fn a_window_that_shrinks_before_the_scroll_is_told_keeps_following() {
+        let mut follow = Follow::default();
+        follow.placed(440.0);
+        follow.on_scroll(440.0, 600.0, 100.0);
+        assert!(follow.sticks());
+        // A window that grows moves the list up by itself, to its end.
+        follow.on_scroll(380.0, 600.0, 220.0);
+        assert!(follow.sticks());
+        // Scrolled up pixel by pixel, the first ones still at the end.
+        for top in [378.0, 376.0] {
+            follow.on_scroll(top, 600.0, 220.0);
+            assert!(follow.sticks());
+        }
+        follow.on_scroll(375.0, 600.0, 220.0);
+        assert!(!follow.sticks());
     }
 }
