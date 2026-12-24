@@ -25,7 +25,7 @@ use serde::Deserialize;
 use crate::check::{self, Report};
 use crate::error::{ContentError, ErrorKind, Unreadable, WorkshopProblem};
 use crate::incident;
-use crate::lesson::{ContentTree, folder_name, kebab_id, read_file, read_toml, subdirs};
+use crate::lesson::{ContentTree, folder_name, kebab_id, only_subdirs, read_file, read_toml};
 use crate::project;
 
 /// The folder of a track that holds its exercises. It is not an island.
@@ -62,7 +62,7 @@ struct MetaFile {
 /// Loads every exercise of `dir` (`content/<track>/workshop/`), in folder
 /// order.
 pub(crate) fn load(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Vec<Exercise> {
-    subdirs(dir, errors)
+    only_subdirs(dir, errors)
         .into_iter()
         .filter_map(|folder| load_exercise(folder, track, errors))
         .collect()

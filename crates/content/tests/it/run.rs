@@ -2784,6 +2784,30 @@ fn php_scan_keeps_a_class_open_after_a_brace_that_is_text() {
     }
 }
 
+/// The `{` of `"{$x}"` and `"${x}"` is a token of its own kind, closed by a
+/// plain `}`. If it opened no block, that `}` would end the method early and
+/// the class's trait `use` would be read as an import.
+#[test]
+#[ignore = "needs the pinned PHP; the content workflow runs it"]
+fn php_scan_counts_the_braces_of_an_interpolation() {
+    for (name, text) in [("curly", "$s = \"{$x}\";"), ("dollar", "$s = \"${x}\";")] {
+        let code = format!(
+            "<?php\n\nnamespace App;\n\nclass Q {{\n    public function f($x) {{ {text} }}\n    use Local\\Greets;\n}}\n"
+        );
+        let scan = scan_php(&code, &format!("php-scan-interpolation-{name}"));
+        assert!(scan.names.is_empty(), "{name}: {:?}", scan.names);
+    }
+}
+
+/// `?>` ends a `require` as `;` does: the HTML after it is not the target.
+#[test]
+#[ignore = "needs the pinned PHP; the content workflow runs it"]
+fn php_scan_ends_a_require_target_at_a_closing_tag() {
+    let code = "<?php\n\nrequire 'lib.php' ?>\n<p>after</p>\n";
+    let scan = scan_php(code, "php-scan-require-closing-tag");
+    assert_eq!(scan.requires, ["'lib.php'"]);
+}
+
 /// A `(`, `)` or `;` that is a piece of a string neither nests nor ends a
 /// `require`: the whole target is read, and nothing after it.
 #[test]
