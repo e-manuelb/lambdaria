@@ -11,6 +11,8 @@ use lambdaria_shared::protocol::{
     PROTOCOL_VERSION, ServerMsg, decode, encode,
 };
 
+use crate::safety::FIRST_REPORT_PING;
+
 /// Longest wait between reconnect attempts, in milliseconds.
 const MAX_BACKOFF_MS: u32 = 30_000;
 
@@ -156,7 +158,14 @@ impl Session {
                 self.room.push(msg);
                 Action::None
             }
-            // Pong, other errors and frames we cannot read change nothing.
+            // The pong behind a report says that its answer came or never
+            // will (`safety.rs`).
+            Ok(msg @ ServerMsg::Pong { nonce }) if nonce >= FIRST_REPORT_PING => {
+                self.room.push(msg);
+                Action::None
+            }
+            // Other pongs and errors, and frames we cannot read, change
+            // nothing.
             // That includes frames for older clients: the server sends one
             // to tabs still running the M0 client (ADR 011).
             Ok(_) | Err(_) => Action::None,
@@ -684,6 +693,22 @@ mod tests {
         assert_eq!(session.take_room_msgs(), vec![left, walk]);
         assert!(session.take_room_msgs().is_empty(), "taken once");
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
+    /// The pong behind a report is handed on in its place among the others,
+    /// as it tells which answers came before it.
+    #[test]
+    fn the_pong_behind_a_report_is_handed_on_in_order() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let pong = ServerMsg::Pong {
+            nonce: FIRST_REPORT_PING,
+        };
+        let sent = [ServerMsg::Reported, pong, ServerMsg::Reported];
+        for msg in &sent {
+            assert_eq!(session.on_text(&encode(msg)), Action::None);
+        }
+        assert_eq!(session.take_room_msgs(), sent);
     }
 
     /// Seats and gestures (ADR 020) reach the world too, in order, so
