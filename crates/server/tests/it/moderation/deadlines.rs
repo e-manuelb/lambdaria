@@ -3,7 +3,11 @@
 
 use super::*;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use sqlx::postgres::PgPoolOptions;
+use tokio::sync::Mutex;
 
 const FAILED: (StatusCode, Value) = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
 
@@ -91,9 +95,70 @@ async fn locked_table_fails_a_request_and_frees_its_connection(pool: PgPool) {
     small.close().await;
 }
 
-/// The other routes, each with the last table it needs locked. The lists of
-/// the appeals and of the moderators are not here: the guard reads the same
-/// tables first, so a lock never reaches them.
+/// The moderators list reads the tables the guard has just read, so a lock
+/// that is there from the start stops the guard and never reaches the list.
+/// Here the lock comes in between: when the request takes the pool's only
+/// connection for the last time, which is for the list.
+#[sqlx::test]
+async fn locked_table_fails_the_moderators_list(pool: PgPool) {
+    let c = cast(&pool).await;
+    // Book ch. 16 (shared state): the pool keeps the hook, which must own
+    // what it uses, so the test and the hook share these through `Arc`.
+    let taken = Arc::new(AtomicUsize::new(0));
+    let lock_at = Arc::new(AtomicUsize::new(usize::MAX));
+    let held = Arc::new(Mutex::new(None));
+    let hook = (
+        pool.clone(),
+        Arc::clone(&taken),
+        Arc::clone(&lock_at),
+        Arc::clone(&held),
+    );
+    let small = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(5))
+        // Runs each time a connection the pool already has is taken.
+        .before_acquire(move |_conn, _meta| {
+            let (pool, taken, lock_at, held) = hook.clone();
+            Box::pin(async move {
+                let turn = taken.fetch_add(1, Ordering::SeqCst) + 1;
+                if turn == lock_at.load(Ordering::SeqCst) {
+                    *held.lock().await = Some(lock_table(&pool, "moderators").await);
+                }
+                Ok(true)
+            })
+        })
+        .connect_lazy_with(pool.connect_options().as_ref().clone());
+    let app = app_with(c.settings.clone(), Some(small.clone()));
+    let first = connection(&small).await;
+
+    taken.store(0, Ordering::SeqCst);
+    let (status, _) = call(&app, "GET", "/mod/moderators", Some(&c.owner.cookie), "").await;
+    assert_eq!(status, StatusCode::OK);
+    let last = taken.swap(0, Ordering::SeqCst);
+    assert!(last > 1, "the guard takes it too");
+
+    lock_at.store(last, Ordering::SeqCst);
+    let asked = call(&app, "GET", "/mod/moderators", Some(&c.owner.cookie), "");
+    let answer = tokio::time::timeout(LIMIT, asked).await;
+    assert_eq!(answer, Ok(FAILED));
+    assert_eq!(
+        taken.load(Ordering::SeqCst),
+        last,
+        "the guard let it through"
+    );
+    assert_eq!(connection(&small).await, first);
+    let lock = held.lock().await.take().expect("the lock was taken");
+    lock.rollback().await.unwrap();
+
+    let (status, _) = call(&app, "GET", "/mod/moderators", Some(&c.owner.cookie), "").await;
+    assert_eq!(status, StatusCode::OK);
+    small.close().await;
+}
+
+/// The other routes, each with the last table it needs locked. The list of
+/// the appeals is not here: the guard reads the same tables first, so a lock
+/// never reaches it. For that of the moderators see
+/// [`locked_table_fails_the_moderators_list`].
 #[sqlx::test]
 async fn no_route_waits_for_a_lock_without_end(pool: PgPool) {
     let c = cast(&pool).await;

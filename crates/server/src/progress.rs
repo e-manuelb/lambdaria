@@ -81,6 +81,9 @@ pub struct FirstReview {
 /// Only grows: the stored count becomes the larger of the two, and the
 /// times of the extra chapter and of the whole master are set once, the
 /// first time. A master that already has a review keeps it.
+///
+/// Like all that a connection's loop awaits here, it has the time limit of
+/// [`db::limited`]: the loop does nothing else meanwhile.
 pub async fn save_chapters(
     pool: &PgPool,
     account: i64,
@@ -88,49 +91,52 @@ pub async fn save_chapters(
     done: ChapterProgress,
     first_review: Option<FirstReview>,
 ) -> Result<(), sqlx::Error> {
-    // Book ch. 9 (error handling): each `?` below returns the error early.
-    // `tx` is then dropped without `commit`, and sqlx rolls the whole
-    // transaction back, so the chapter and its review are saved together
-    // or not at all.
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO progress_chapters
-             (account_id, master_id, required_done, extra_done_at, master_done_at)
-         VALUES ($1, $2, $3,
-                 CASE WHEN $4 THEN now() END,
-                 CASE WHEN $5 THEN now() END)
-         ON CONFLICT (account_id, master_id) DO UPDATE SET
-             required_done  = GREATEST(progress_chapters.required_done, EXCLUDED.required_done),
-             extra_done_at  = COALESCE(progress_chapters.extra_done_at, EXCLUDED.extra_done_at),
-             master_done_at = COALESCE(progress_chapters.master_done_at, EXCLUDED.master_done_at),
-             updated_at     = now()",
-    )
-    .bind(account)
-    .bind(master.as_str())
-    .bind(i16::from(done.required_done))
-    .bind(done.extra_done)
-    .bind(first_review.is_some())
-    .execute(&mut *tx)
-    .await?;
-    if let Some(first) = first_review {
-        schedule_first_review(&mut tx, account, master, first).await?;
-    }
-    tx.commit().await?;
-    Ok(())
+    // Book ch. 9 (error handling): each `?` below ends the closure early with
+    // the error. `limited` then rolls the whole transaction back, so the
+    // chapter and its review are saved together or not at all.
+    db::limited(pool, async |tx| {
+        sqlx::query(
+            "INSERT INTO progress_chapters
+                 (account_id, master_id, required_done, extra_done_at, master_done_at)
+             VALUES ($1, $2, $3,
+                     CASE WHEN $4 THEN now() END,
+                     CASE WHEN $5 THEN now() END)
+             ON CONFLICT (account_id, master_id) DO UPDATE SET
+                 required_done  = GREATEST(progress_chapters.required_done, EXCLUDED.required_done),
+                 extra_done_at  = COALESCE(progress_chapters.extra_done_at, EXCLUDED.extra_done_at),
+                 master_done_at = COALESCE(progress_chapters.master_done_at, EXCLUDED.master_done_at),
+                 updated_at     = now()",
+        )
+        .bind(account)
+        .bind(master.as_str())
+        .bind(i16::from(done.required_done))
+        .bind(done.extra_done)
+        .bind(first_review.is_some())
+        .execute(&mut **tx)
+        .await?;
+        if let Some(first) = first_review {
+            schedule_first_review(tx, account, master, first).await?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Records that `account` beat `boss`; a second victory keeps the first
-/// one's time.
+/// one's time. It has the time limit of [`db::limited`].
 pub async fn save_victory(pool: &PgPool, account: i64, boss: &BossId) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO boss_victories (account_id, boss_id) VALUES ($1, $2)
-         ON CONFLICT (account_id, boss_id) DO NOTHING",
-    )
-    .bind(account)
-    .bind(boss.as_str())
-    .execute(pool)
-    .await?;
-    Ok(())
+    db::limited(pool, async |tx| {
+        sqlx::query(
+            "INSERT INTO boss_victories (account_id, boss_id) VALUES ($1, $2)
+             ON CONFLICT (account_id, boss_id) DO NOTHING",
+        )
+        .bind(account)
+        .bind(boss.as_str())
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    })
+    .await
 }
 
 /// The snapshot of `account` at `now` (UTC seconds), with review days of
@@ -221,21 +227,25 @@ async fn schedule_first_review(
 }
 
 /// The ladder step of `master`'s review for `account` when it is due at
-/// `now`; `None` when it is not due yet, or the master has no review.
+/// `now`; `None` when it is not due yet, or the master has no review. It has
+/// the time limit of [`db::limited`].
 pub async fn due_step(
     pool: &PgPool,
     account: i64,
     master: &MasterId,
     now: u64,
 ) -> Result<Option<u8>, sqlx::Error> {
-    let row: Option<(i16,)> = sqlx::query_as(
-        "SELECT step FROM reviews
-         WHERE account_id = $1 AND master_id = $2 AND due_at <= to_timestamp($3)",
-    )
-    .bind(account)
-    .bind(master.as_str())
-    .bind(secs(now))
-    .fetch_optional(pool)
+    let row: Option<(i16,)> = db::limited(pool, async |tx| {
+        sqlx::query_as(
+            "SELECT step FROM reviews
+             WHERE account_id = $1 AND master_id = $2 AND due_at <= to_timestamp($3)",
+        )
+        .bind(account)
+        .bind(master.as_str())
+        .bind(secs(now))
+        .fetch_optional(&mut **tx)
+        .await
+    })
     .await?;
     // A stored step that does not fit a `u8` cannot happen (the column's
     // CHECK keeps it in 0..=3); read it as the top step.
@@ -254,7 +264,8 @@ pub struct ReviewUpdate {
 /// Records a review of `master` that `account` finished at `now`, with a
 /// ladder day of `day`. Only a review that is still due is changed:
 /// when two tabs finish the same review, the first one counts and the
-/// second changes nothing. Returns whether it was recorded.
+/// second changes nothing. Returns whether it was recorded. It has the time
+/// limit of [`db::limited`].
 pub async fn save_review(
     pool: &PgPool,
     account: i64,
@@ -264,18 +275,21 @@ pub async fn save_review(
     day: Duration,
 ) -> Result<bool, sqlx::Error> {
     let due = now.saturating_add(u64::from(update.due_in_days) * day.as_secs());
-    let done = sqlx::query(
-        "UPDATE reviews SET step = $3, due_at = to_timestamp($4), needs_review = $5,
-                            last_at = to_timestamp($6)
-         WHERE account_id = $1 AND master_id = $2 AND due_at <= to_timestamp($6)",
-    )
-    .bind(account)
-    .bind(master.as_str())
-    .bind(i16::from(update.step))
-    .bind(secs(due))
-    .bind(update.needs_review)
-    .bind(secs(now))
-    .execute(pool)
+    let done = db::limited(pool, async |tx| {
+        sqlx::query(
+            "UPDATE reviews SET step = $3, due_at = to_timestamp($4), needs_review = $5,
+                                last_at = to_timestamp($6)
+             WHERE account_id = $1 AND master_id = $2 AND due_at <= to_timestamp($6)",
+        )
+        .bind(account)
+        .bind(master.as_str())
+        .bind(i16::from(update.step))
+        .bind(secs(due))
+        .bind(update.needs_review)
+        .bind(secs(now))
+        .execute(&mut **tx)
+        .await
+    })
     .await?;
     Ok(done.rows_affected() == 1)
 }
