@@ -335,6 +335,52 @@ put    actual 1  estimated 1
 29 = "del: actual 1, estimated 3."
 ```
 
+```kotlin name=count_min.kt
+const val D = 3
+const val W = 8 // 3 x 8
+val SEEDS = intArrayOf(11, 23, 47)
+val table = Array(D) { LongArray(W) }
+
+fun pos(row: Int, key: String): Int {
+    val h = (key.hashCode() xor SEEDS[row]) * 0x9E3779B1.toInt()
+    return (h xor (h ushr 15)).mod(W)
+}
+
+fun add(key: String) {
+    for (row in 0 until D) table[row][pos(row, key)]++
+}
+
+fun estimate(key: String): Long =
+    (0 until D).minOf { table[it][pos(it, key)] }
+
+fun main() {
+    val stream = "get get post get put get post" +
+        " del get patch get post head opt"
+    val keys = stream.split(" ")
+    keys.forEach(::add)
+    val actual = keys.groupingBy { it }.eachCount()
+    for ((key, n) in actual.toSortedMap())
+        println("%-6s actual %d  estimated %d"
+            .format(key, n, estimate(key)))
+}
+```
+
+```output
+del    actual 1  estimated 1
+get    actual 6  estimated 6
+head   actual 1  estimated 4
+opt    actual 1  estimated 2
+patch  actual 1  estimated 1
+post   actual 3  estimated 4
+put    actual 1  estimated 1
+```
+
+```notes
+2 = "8 columns is little on purpose: that way the collisions show up."
+16 = "Every cell holds the actual count plus intruders. The smallest has the fewest."
+25 = "head: actual 1, estimated 4. The rare one suffers most."
+```
+
 ```panel
 kind = "bars"
 title = "Error on the page (1 million hits)"
@@ -642,6 +688,50 @@ tea    4 (error ≤ 3) · actual 1
 18 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
 ```
 
+```kotlin name=space_saving.kt
+const val K = 3 // spots on the board
+
+class Tally(var count: Long, val error: Long = 0)
+
+val board = HashMap<String, Tally>()
+
+fun add(item: String) {
+    val tally = board[item]
+    when {
+        tally != null -> tally.count++
+        board.size < K -> board[item] = Tally(1)
+        else -> {
+            // the smallest leaves; its count becomes the error
+            val (smallest, low) = board.entries
+                .minBy { it.value.count }
+            board.remove(smallest)
+            board[item] = Tally(low.count + 1, low.count)
+        }
+    }
+}
+
+fun main() {
+    val stream = ("coffee bread coffee juice coffee bread" +
+        " coffee juice coffee bread coffee" +
+        " cake pie tea").split(" ")
+    stream.forEach(::add)
+    val actual = stream.groupingBy { it }.eachCount()
+    for ((item, tally) in board)
+        println("%-6s %d (error ≤ %d) · actual %d".format(
+            item, tally.count, tally.error, actual[item]))
+}
+```
+
+```output
+tea    4 (error ≤ 3) · actual 1
+coffee 6 (error ≤ 0) · actual 6
+pie    4 (error ≤ 3) · actual 1
+```
+
+```notes
+17 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
+```
+
 ```panel
 kind = "list"
 title = "Who has the guarantee"
@@ -930,6 +1020,44 @@ max: 20325
 ```notes
 19 = "Drawing among seen + 1 is k/i from 1."
 36 = "The 1st and the last have the same chance: that is what \"uniform\" means."
+```
+
+```kotlin name=reservoir.kt
+import java.util.Random
+
+// k uniform items from a stream of n items
+fun reservoir(n: Int, k: Int, r: Random): IntArray {
+    val sample = IntArray(k) { it } // the first k go in
+    for (i in k until n) {
+        val j = r.nextInt(i + 1)
+        if (j < k) sample[j] = i
+    }
+    return sample
+}
+
+fun main() {
+    val r = Random(2026)
+    val times = LongArray(100)
+    repeat(200_000) {
+        for (x in reservoir(100, 10, r)) times[x]++
+    }
+    println("expected: 20000 each")
+    println("min: ${times.min()}")
+    println("max: ${times.max()}")
+    println("1st item: ${times.first()} · last: ${times.last()}")
+}
+```
+
+```output
+expected: 20000 each
+min: 19652
+max: 20297
+1st item: 19893 · last: 20032
+```
+
+```notes
+7 = "i starts at k: drawing among i + 1 positions is the same as k/i counting from 1."
+22 = "The 1st and the last have the same chance: that is what \"uniform\" means."
 ```
 
 ## armadilha.java
@@ -1390,6 +1518,77 @@ help       1      1      0
 ```notes
 23 = "It only holds with the same d, the same w and the same hash functions."
 44 = "Seed 9, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
+```
+
+```kotlin name=merge.kt
+import java.util.Random
+
+const val D = 3
+const val W = 8
+
+class CountMin(seed: Long) {
+    private val table = Array(D) { LongArray(W) }
+    private val seeds = Random(seed)
+        .let { r -> IntArray(D) { r.nextInt() or 1 } }
+
+    private fun pos(row: Int, key: String): Int {
+        var h = key.hashCode() * seeds[row]
+        h = (h xor (h ushr 16)) * 0x45d9f3b
+        return (h xor (h ushr 16)).mod(W)
+    }
+
+    fun add(key: String) {
+        for (row in 0 until D) table[row][pos(row, key)]++
+    }
+
+    fun estimate(key: String): Long =
+        (0 until D).minOf { table[it][pos(it, key)] }
+
+    fun merge(other: CountMin) {
+        for (row in 0 until D)
+            for (col in 0 until W)
+                table[row][col] += other.table[row][col]
+    }
+}
+
+fun main() {
+    val stream = ("home search home pay" +
+        " home login search home cart" +
+        " home search pay home help").split(" ")
+    val single = CountMin(1)
+    val m1 = CountMin(1) // machine 1
+    val m2 = CountMin(1) // machine 2
+    val m2x = CountMin(2) // another seed
+    stream.forEachIndexed { i, route ->
+        single.add(route)
+        if (i % 2 == 0) {
+            m1.add(route)
+        } else {
+            m2.add(route)
+            m2x.add(route)
+        }
+    }
+    val same = CountMin(1).apply { merge(m1); merge(m2) }
+    val skewed = CountMin(1).apply { merge(m1); merge(m2x) }
+    println("route  single same other")
+    for (route in listOf("home", "search", "pay", "help"))
+        println("%-6s %5d %6d %6d".format(route,
+            single.estimate(route), same.estimate(route),
+            skewed.estimate(route)))
+}
+```
+
+```output
+route  single same other
+home       6      6      6
+search     3      3      2
+pay        2      2      0
+help       1      1      0
+```
+
+```notes
+24 = "It only holds with the same d, the same w and the same hash functions."
+49 = "Seed 2, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
 ```
 
 ```panel
