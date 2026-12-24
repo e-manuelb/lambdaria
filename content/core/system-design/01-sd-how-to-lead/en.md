@@ -113,6 +113,43 @@ public class Nines {
 4 = "Downtime comes from the unavailable fraction, 1 - slo."
 ```
 
+```python name=nines.py
+# minutes of downtime for an SLO target
+def downtime(slo: float, minutes: int) -> float:
+    return minutes * (1 - slo)
+
+
+def readable(minutes: float) -> str:
+    if minutes >= 60:
+        return f"{minutes / 60:.1f} h"
+    if minutes >= 1:
+        return f"{minutes:.1f} min"
+    return f"{round(minutes * 60)} s"
+
+
+targets = [
+    ("99%", 0.99, "automatic restart"),
+    ("99.9%", 0.999, "redundancy"),
+    ("99.99%", 0.9999, "multiple zones"),
+    ("99.999%", 0.99999, "multiple regions"),
+]
+for name, slo, requires in targets:
+    month = readable(downtime(slo, 43_200))
+    year = readable(downtime(slo, 525_600))
+    print(f"{name}: {month}/month, {year}/year, {requires}")
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+3 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
 ```kotlin name=nines.kt
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -229,6 +266,44 @@ conclusion: reads rule; cache in front
 ```notes
 18 = "Size for this number."
 27 = "Only writes accumulate; reads take no disk."
+```
+
+```python name=estimate.py
+DAY = 86_400  # seconds
+
+
+def per_sec(per_day: float, peak: int = 1) -> int:
+    return round(per_day / DAY * peak)
+
+
+dau = 10_000_000
+reads = dau * 10      # per day
+writes = dau // 10    # per day
+peak = 3
+
+print(f"reads/s: {per_sec(reads)} average, "
+      f"{per_sec(reads, peak)} peak")
+print(f"writes/s: {per_sec(writes)} average, "
+      f"{per_sec(writes, peak)} peak")
+print(f"read:write = {reads / writes:.0f}:1")
+
+# 500 bytes, 5 years, 3 replicas
+size = writes * 500 * 365 * 5
+print(f"disk: {size * 3 / 1e12:.1f} TB")
+print("conclusion: reads rule; cache in front")
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+5 = "Size for this number."
+20 = "Only writes accumulate; reads take no disk."
 ```
 
 ```kotlin name=estimate.kt
@@ -392,6 +467,56 @@ peak 10x: 34720
 ```notes
 6 = "It comes from load testing or from Little's law (Plant): 200 threads ÷ 0.1 s."
 10 = "The database only sees the misses."
+```
+
+```python name=bottleneck.py
+from typing import NamedTuple
+
+
+class Stage(NamedTuple):
+    name: str
+    cap: float
+
+
+def smallest(api: int, hit: float) -> Stage:
+    stages = [
+        Stage("API", api * 2_000),
+        Stage("redis", 100_000 if hit > 0 else 1e9),
+        Stage("database", 10_000 / (1 - hit)),
+    ]
+    return min(stages, key=lambda s: s.cap)
+
+
+def show(cfg: str, api: int, hit: float) -> None:
+    m = smallest(api, hit)
+    print(f"{cfg}: {int(m.cap)} req/s, limited by {m.name}")
+
+
+show("no cache, 10 API", 10, 0)
+show("cache 90%, 10 API", 10, 0.9)
+show("cache 90%, 40 API", 40, 0.9)
+show("cache 80%, 40 API", 40, 0.8)
+peak = 3_472 * 10
+print(f"peak 10x: {peak}")
+for n in (10, 20):
+    m = smallest(n, 0.9)
+    verdict = "holds" if m.cap >= peak else "breaks"
+    print(f"{n} API: {verdict} ({int(m.cap)})")
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+11 = "It comes from load testing or from Little's law (Plant): 200 threads ÷ 0.1 s."
+13 = "The database only sees the misses."
 ```
 
 ```kotlin name=bottleneck.kt
@@ -570,6 +695,37 @@ R=1 W=3: R+W>N true, crosses true
 ```notes
 15 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
 20 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+```
+
+```python name=quorum.py
+from itertools import combinations
+
+N = 3
+
+
+# does every read cross every write?
+def crosses(r: int, w: int) -> bool:
+    return all(
+        set(ws) & set(rs)
+        for ws in combinations(range(N), w)
+        for rs in combinations(range(N), r)
+    )
+
+
+for r, w in [(2, 2), (1, 1), (1, 3)]:
+    print(f"R={r} W={w}: R+W>N {r + w > N}, "
+          f"crosses {crosses(r, w)}")
+```
+
+```output
+R=2 W=2: R+W>N True, crosses True
+R=1 W=1: R+W>N False, crosses False
+R=1 W=3: R+W>N True, crosses True
+```
+
+```notes
+15 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+17 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
 ```
 
 ```kotlin name=quorum.kt

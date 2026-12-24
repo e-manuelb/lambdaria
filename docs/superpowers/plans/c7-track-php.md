@@ -614,7 +614,7 @@ pub trait Runner {
 
 ### Tasks 3–41: PHP masters and bosses, one island per PR (Conteúdo; QA Conteúdo)
 
-**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–69) still go in batches of 3–5 masters.
+**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–69 and 72–73) still go in batches of 3–5 masters.
 
 | Island task | Checklist | Island | PR pair |
 |---|---|---|---|
@@ -1099,7 +1099,7 @@ The work goes island by island, in order. Inside an island task, the masters are
 
 **Task 41 · boss `php-leaky-worker`.** It requires Tasks 37–40.
 
-### Tasks 42–69: PHP variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 42–69 and 72–73: PHP variants of the core (Conteúdo; QA Conteúdo)
 
 The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1 on `main`. They start after island 8's boss (Task 41) is merged, so the track is complete first (choice 6). One task is one batch of 3–5 masters of one core island (2 where an island's rest is that small), in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md` and, for masters added after C0, from their own track variants.
 
@@ -1161,6 +1161,12 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 | 67 | Career | 01–04 | 0 | |
 | 68 | Career | 05–08 | about 2 (`project-service`, `project-platform`) | PSR-15 or Laravel services |
 | 69 | Career | 09–11 | 0 | |
+| 72 | Data | 10–12 | 0 | arrays keep insertion order; `ksort` before printing where the order matters |
+| 73 | Architecture + Scale & Observability | architecture 19–20, scale-observability 08 | 0 | readonly classes behind one interface for the sealed type (PHP has no sealed classes); durable steps as closures; `number_format` for the printed numbers |
+
+**Tasks 72–73** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 69 and before the close (Task 71). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant, even where a batch above includes them in its range.
 
 The counts are estimates from the C0 tagging table and the masters on `main` on 2026-12-14 (the core grows with the curriculum-gaps batches). The Conteúdo bot confirms them at the start of each batch; a core master added after this plan gets its PHP variant in the batch of its island, or in one extra batch at the end if its island's batch has merged.
 
@@ -1195,6 +1201,8 @@ The counts are estimates from the C0 tagging table and the masters on `main` on 
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 71: Close C7 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 42–69 and 72–73) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c7-php-track.md`, the checklist below, rerun by QA Conteúdo whenever PHP content changes.
@@ -1248,8 +1256,8 @@ C7 is planned now and **active from 2026-12-14** with all the launch tracks (own
 | 1 | Runners of the tracks before C7. | Waits for the runner. | The active tracks run. |
 | 2 | C7 Task 1 (PHP runner), then its review. | Task 2 (skeleton) after the C# skeleton; no outputs, so it merges on its own. | Continue. |
 | 3 | Task 1 merged; `deploy-staging` green. Dev back to the milestones. | As soon as Task 1 is on `main`: island 1 (Tasks 3–7, one PR pair), then islands 2–8 (Tasks 8–41), one PR pair per island, in order. | Continue. |
-| 4 | Pin PRs only when a C7 batch needs a package (rare). Task 70 after C1 Task 68. | Tasks 42–69 (core variants), after Task 41. | Core variants of their own. |
-| 5 | — | Task 71, with QA Conteúdo. | — |
+| 4 | Pin PRs only when a C7 batch needs a package (rare). Task 70 after C1 Task 68. | Tasks 42–69 and 72–73 (core variants), after Task 41. | Core variants of their own. |
+| 5 | — | Task 71, after every core batch, with QA Conteúdo. | — |
 
 **Rules:**
 - **No PHP master starts before Task 1 is on `main`.** Before that, nothing would check its outputs.

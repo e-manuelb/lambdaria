@@ -306,7 +306,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 - [x] The still part is drawn once per map, time of day and biome, as today. Each frame copies only the visible piece and draws the dots.
 - [x] You: an amber dot with a white edge. Others: teal. Masters, doors, bosses and the boat keep their marks, still told apart by shape as well as by colour.
 - [x] At night the map darkens and the windows light up, following the same `is_night`.
-- [x] Below the map: the place's name, a button to enlarge (it opens Task 9's view and stays hidden until then) and one to hide the map. Two actions need two real buttons; today the whole panel is one.
+- [x] Below the map: the place's name, a button to enlarge (it opens Task 9's view and came with it) and one to hide the map. Two actions need two real buttons; today the whole panel is one.
 - [x] Measure the time per frame before and after on the plaza and on an island. It does not grow by more than 0.5 ms on the Dev's machine, and both numbers go in the PR.
 
 **Tests (host):** `view_follows_the_player`, `view_stops_at_the_edges`, `small_room_is_centred`, `whole_pixels_everywhere`, `every_map_draws`, and today's marker tests.
@@ -319,12 +319,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Visual.** Starts after Task 8. **Conflict risk:** `app.rs`.
 
-**Files:** create `src/ui/place_map.rs`; modify `src/{app,scene,input}.rs`, `styles/hud.css`, both `main.ftl`.
+**Files:** create `src/ui/place_map.rs`; modify `src/{app,scene}.rs`, `src/render/topdown/{cache,minimap}.rs`, `src/ui/minimap.rs`, `styles/minimap.css`, both `main.ftl`.
 
-- [ ] "Ampliar" opens the place you are in, whole, at the largest whole number of pixels per tile that fits, with the same drawing as Task 8 and a short legend.
-- [ ] It is a dialog: Esc and the close button leave it, focus goes back to where it was, and the world's keys do nothing while it is open.
-- [ ] It only shows. A tap on it does not walk. The dots move while it is open.
-- [ ] It is not the world map of the archipelagos, which stays at the dock (Task 17).
+- [x] "Ampliar" opens the place you are in, whole, at the largest whole number of pixels per tile that fits, with the same drawing as Task 8 and a short legend.
+- [x] It is a dialog: Esc and the close button leave it, focus goes back to where it was, and the world's keys do nothing while it is open.
+- [x] It only shows. A tap on it does not walk. The dots move while it is open.
+- [x] It is not the world map of the archipelagos, which stays at the dock (Task 17).
 
 **Tests (host):** `whole_map_fits_each_screen`, `legend_names_every_mark`.
 

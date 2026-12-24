@@ -27,6 +27,11 @@ lang = "java"
 command = "java Prioridade.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "prioridade.py"
+command = "python3 prioridade.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "prioridade.kt"
 command = "kotlinc prioridade.kt -include-runtime -d prioridade.jar && java -jar prioridade.jar"
@@ -58,6 +63,11 @@ lang = "java"
 command = "java Claim.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "claim.py"
+command = "python3 claim.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "claim.kt"
 command = "kotlinc claim.kt -include-runtime -d claim.jar && java -jar claim.jar"
@@ -76,6 +86,11 @@ name = "Retentativa.java"
 role = "example"
 lang = "java"
 command = "java Retentativa.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "retentativa.py"
+command = "python3 retentativa.py"
 
 [[chapters.files.variants]]
 track = "kotlin"
@@ -102,6 +117,11 @@ name = "Campanha.java"
 role = "example"
 lang = "java"
 command = "java Campanha.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "campanha.py"
+command = "python3 campanha.py"
 
 [[chapters.files.variants]]
 track = "kotlin"
