@@ -260,7 +260,7 @@ impl Safety {
 
     /// The players whose block is still in doubt after the server's list,
     /// to ask it who they are: once for each block.
-    pub fn to_look_up(&mut self) -> Vec<PlayerId> {
+    pub fn take_doubts(&mut self) -> Vec<PlayerId> {
         let mut ids = Vec::new();
         for a in &mut self.asked {
             if a.heard && a.doubt == Doubt::Yes {
@@ -509,12 +509,12 @@ mod tests {
             s.block_in_doubt(GABI, "Gabi", false),
             ClientMsg::Block { id: GABI }
         );
-        assert_eq!(s.to_look_up(), vec![], "no list yet");
+        assert_eq!(s.take_doubts(), vec![], "no list yet");
         s.ask(GABI, "Gabi", Ask::Mute, false);
         assert_eq!(s.on_hidden(&[GABI]), vec![Toast::Muted(name())]);
         assert_eq!(s.standing(GABI), Standing::Muted);
-        assert_eq!(s.to_look_up(), vec![GABI]);
-        assert_eq!(s.to_look_up(), vec![], "once");
+        assert_eq!(s.take_doubts(), vec![GABI]);
+        assert_eq!(s.take_doubts(), vec![], "once");
         assert_eq!(s.on_hidden(&[GABI]), vec![], "still in doubt");
         // An unmute changes nothing on the list while the block stands.
         s.ask(GABI, "Gabi", Ask::Unmute, false);

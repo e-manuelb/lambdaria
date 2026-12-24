@@ -1091,7 +1091,7 @@ pub fn App() -> impl IntoView {
                 notify(toasts);
                 // A block the list cannot tell from a mute, of a player
                 // whose profile did not come: the server is asked again.
-                for id in safety.try_update(Safety::to_look_up).unwrap_or_default() {
+                for id in safety.try_update(Safety::take_doubts).unwrap_or_default() {
                     let n = card_build.with_untracked(CardProfiles::latest);
                     spawn_local(async move {
                         let base = api::api_base(SERVER_URL);
