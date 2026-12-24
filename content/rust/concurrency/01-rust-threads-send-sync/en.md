@@ -257,7 +257,7 @@ error: could not compile `two_writers` (bin "two_writers") due to 1 previous err
 - The guard works like a `&mut T`, and the lock is freed when it goes out of scope. Hold it briefly, and do the slow work, such as sleeping, before you take it or after you drop it.
 - `lock()` is an `Err` when another thread panicked with the guard in hand: the lock is poisoned, a warning that the data may be half changed.
 - `into_inner()` on that error still hands over the guard. Use it only if you can check the data.
-- See it in Lambdaria: `run_with_timeout` in `crates/content/src/run/mod.rs` polls a child process with `thread::sleep`, and a comment there says why it avoids an `Arc<Mutex<Child>>`.
+- See it in Lambdaria: `wait_contained` in `crates/content/src/run/mod.rs` polls a child process with `thread::sleep`, and a comment there says why it avoids an `Arc<Mutex<Child>>`.
 - See Rust Book ch. 16.3.
 ```
 

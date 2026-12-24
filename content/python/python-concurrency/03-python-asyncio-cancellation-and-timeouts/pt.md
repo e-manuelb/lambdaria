@@ -486,7 +486,7 @@ terceira pronta: True tamanho: 2
 - Cancelar não espera. Rode `await asyncio.gather(*tasks, return_exceptions=True)` para que todo `finally` tenha rodado antes de o programa acabar.
 - Envolva a drenagem em `asyncio.timeout`: um operário que não termina a tempo é cancelado.
 - Sem `return_exceptions=True`, o primeiro `CancelledError` é levantado no seu código de desligamento.
-- Compare: o servidor do Lambdaria guarda seus timeouts e limites em `crates/server/src/limit.rs`; as mesmas ideias, em Rust.
+- Compare: o servidor do Lambdaria guarda seus limites de taxa em `crates/server/src/limit.rs` e usa `tokio::time::timeout` em `crates/server/src/ws.rs`; as mesmas ideias, em Rust.
 - Veja a documentação do Python, "Coroutines and Tasks" (timeouts e cancelamento) e "Queues".
 ```
 
