@@ -2,8 +2,9 @@
 //! that loads a whole tree. The format is described in
 //! `docs/content-format.md` and ADR 014.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -572,8 +573,21 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
         // The incidents that did load are checked here, so a problem in any
         // other folder does not hide theirs.
         errors.extend(incident::problems(&incidents));
+        one_io_error_per_path(&mut errors);
         Err(errors)
     }
+}
+
+/// Keeps only the first `Io` error of each path: the folder walk and the
+/// reader of a file can both report the same broken entry.
+// Book ch. 8 (collections): `insert` on a set answers `false` for a value it
+// already holds, so `retain` drops the repeats and keeps the order.
+pub(crate) fn one_io_error_per_path(errors: &mut Vec<ContentError>) {
+    let mut unreadable = BTreeSet::new();
+    errors.retain(|error| match error.kind {
+        ErrorKind::Io(_) => unreadable.insert(error.path.clone()),
+        _ => true,
+    });
 }
 
 pub(crate) fn folder_name(path: &Path) -> String {
@@ -681,6 +695,16 @@ fn entries(dir: &Path, errors: &mut Vec<ContentError>) -> (Vec<PathBuf>, Vec<Pat
     (dirs, files)
 }
 
+/// Whether something stands at `path`, so that it must be read. Only a
+/// "not found" answer means the file is absent.
+// Book ch. 9 (`ErrorKind`): `Path::exists` follows symlinks and answers
+// `false` for a broken link or a failed lookup, which would hide both.
+// `symlink_metadata` looks at the entry itself; reading it then reports
+// what is wrong with it.
+pub(crate) fn is_present(path: &Path) -> bool {
+    !matches!(fs::symlink_metadata(path), Err(err) if err.kind() == io::ErrorKind::NotFound)
+}
+
 pub(crate) fn read_file(path: &Path, errors: &mut Vec<ContentError>) -> Option<String> {
     match fs::read_to_string(path) {
         Ok(text) => Some(text),
@@ -702,7 +726,7 @@ pub(crate) fn read_toml<T: DeserializeOwned>(
     errors: &mut Vec<ContentError>,
 ) -> Option<T> {
     let path = dir.join(name);
-    if !path.exists() {
+    if !is_present(&path) {
         errors.push(ContentError::new(dir, None, ErrorKind::MissingFile(name)));
         return None;
     }
@@ -856,6 +880,7 @@ fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Optio
             .partition(|dir| folder_name(dir) == workshop::WORKSHOP_DIR);
     // A track folder with no folder inside and no `track.toml` (only a
     // `.gitkeep`) is a placeholder for content to come.
+    // The folder walk above already reports a broken `track.toml`.
     if island_dirs.is_empty() && workshop_dirs.is_empty() && !dir.join("track.toml").exists() {
         return None;
     }
@@ -874,6 +899,7 @@ fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Optio
         .filter_map(|island| load_island(island, track, errors))
         .collect();
     // The project file is optional: a track without one has no project.
+    // The folder walk already reports a broken link that this probe misses.
     let project = if dir.join(project::FILE_NAME).exists() {
         read_toml(dir, project::FILE_NAME, errors)
     } else {
@@ -905,6 +931,7 @@ fn load_texts(dir: &Path, errors: &mut Vec<ContentError>) -> BTreeMap<Lang, Name
         // Only `pt.toml` is required: a missing English file is reported by
         // the checks, not here.
         let required = lang == Lang::Pt;
+        // The folder walk already reports a broken link that this probe misses.
         if (required || dir.join(name).exists())
             && let Some(text) = read_toml(dir, name, errors)
         {
@@ -948,7 +975,7 @@ fn load_master(dir: &Path, errors: &mut Vec<ContentError>) -> Option<Master> {
     let mut lessons = BTreeMap::new();
     for lang in Lang::ALL {
         let path = dir.join(format!("{lang}.md"));
-        if !path.exists() {
+        if !is_present(&path) {
             if lang == Lang::Pt {
                 errors.push(ContentError::new(
                     dir,

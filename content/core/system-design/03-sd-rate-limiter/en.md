@@ -106,6 +106,59 @@ minute turn: fixed=20 bucket=10 of 20
 19 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```python name=limiters.py
+LIMIT = 10  # per minute
+
+
+# fixed window: the counter resets at the turn
+class FixedWindow:
+    def __init__(self) -> None:
+        self.window = -1
+        self.count = 0
+
+    def allow(self, t: int) -> bool:
+        if t // 60_000 != self.window:
+            self.window = t // 60_000
+            self.count = 0
+        if self.count >= LIMIT:
+            return False
+        self.count += 1
+        return True
+
+
+# bucket of 10 tokens, +1 token every 6 s
+class Bucket:
+    def __init__(self) -> None:
+        self.tokens = float(LIMIT)
+        self.last = 0
+
+    def allow(self, t: int) -> bool:
+        self.tokens = min(
+            LIMIT, self.tokens + (t - self.last) / 6_000)
+        self.last = t
+        if self.tokens < 1:
+            return False
+        self.tokens -= 1
+        return True
+
+
+# 10 requests at t=59s and 10 at t=61s
+arrivals = [59_000] * 10 + [61_000] * 10
+window, pail = FixedWindow(), Bucket()
+fixed = sum(window.allow(t) for t in arrivals)
+bucket = sum(pail.allow(t) for t in arrivals)
+print(f"minute turn: fixed={fixed} bucket={bucket} of 20")
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+28 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+29 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 ```kotlin name=limiters.kt
 const val LIMIT = 10 // per minute
 
@@ -244,6 +297,49 @@ single scoreboard: 100 accepted
 28 = "Here the shared thing is an object in the same JVM (Java Virtual Machine). Between pods, Redis plays that role."
 ```
 
+```python name=counting_pods.py
+from time import monotonic
+
+
+# in-memory limiter: lives inside one process
+class Limiter:
+    def __init__(self, limit: int, period: float) -> None:
+        self.limit, self.period = limit, period
+        self.start, self.used = monotonic(), 0
+
+    def accepts(self) -> bool:
+        now = monotonic()
+        if now - self.start >= self.period:
+            self.start, self.used = now, 0
+        if self.used >= self.limit:
+            return False
+        self.used += 1
+        return True
+
+
+# 12 pods, each with its own limiter
+pods = [Limiter(100, 60) for _ in range(12)]
+per_pod = sum(
+    pods[i % 12].accepts()  # round robin
+    for i in range(1_500))
+print(f"one per pod: {per_pod} accepted")
+
+# a single scoreboard that every call consults
+single = Limiter(100, 60)
+scoreboard = sum(single.accepts() for _ in range(1_500))
+print(f"single scoreboard: {scoreboard} accepted")
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+21 = "Each pod only knows its own calls: 12 independent counters."
+28 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
+```
+
 ```kotlin name=counting_pods.kt
 import io.ktor.server.plugins.ratelimit.RateLimiter
 import kotlin.time.Duration.Companion.minutes
@@ -312,6 +408,19 @@ The limit lives in the gateway or in a service filter. On the client side it's u
 ```notes
 3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
 4 = "In X-Forwarded-For, `maxTrustedIndex(1)` trusts only our own hop. `trustAll` takes the first IP, which the client forges."
+```
+
+```python name=ideia.md
+# The edge in FastAPI
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP.
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "uvicorn's `--forwarded-allow-ips` lists trusted proxies: it reads X-Forwarded-For from the right up to the first IP outside the list. With `*`, it takes the first, forgeable."
 ```
 
 ```panel

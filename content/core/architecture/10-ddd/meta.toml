@@ -33,11 +33,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Valores.java"
 role = "example"
 lang = "java"
 command = "java Valores.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "valores.py"
+command = "python3 valores.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -53,6 +62,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -65,6 +78,11 @@ role = "example"
 lang = "java"
 command = "java AgregadoAssinatura.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "agregado_assinatura.py"
+command = "python3 agregado_assinatura.py"
+
 [[chapters]]
 index = 4
 
@@ -72,6 +90,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-fechamento.log"
@@ -85,6 +107,11 @@ role = "example"
 lang = "java"
 command = "java CamadaAnticorrupcao.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "camada_anticorrupcao.py"
+command = "python3 camada_anticorrupcao.py"
+
 [[chapters]]
 index = 5
 
@@ -93,11 +120,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "RegraTransferencia.java"
 role = "example"
 lang = "java"
 command = "java RegraTransferencia.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "regra_transferencia.py"
+command = "python3 regra_transferencia.py"
 
 [[chapters.files]]
 name = "armadilha-servico.java"
@@ -113,11 +149,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "AgregadoInteiro.java"
 role = "example"
 lang = "java"
 command = "java AgregadoInteiro.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "agregado_inteiro.py"
+command = "python3 agregado_inteiro.py"
 
 [[chapters.files]]
 name = "incidente-cascade.log"
@@ -133,11 +178,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "NascerECarregar.java"
 role = "example"
 lang = "java"
 command = "java NascerECarregar.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "nascer_e_carregar.py"
+command = "python3 nascer_e_carregar.py"
 
 [[chapters.files]]
 name = "armadilha-fabrica.java"
@@ -166,7 +220,16 @@ role = "example"
 lang = "java"
 command = "java ReservaDeEmail.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "reserva_de_email.py"
+command = "python3 reserva_de_email.py"
+
 [[chapters.files]]
 name = "evento-para-fora.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "evento-para-fora.md"
