@@ -1037,7 +1037,9 @@ panel. The rules `check content` enforces:
 
 A player whose track has no code in a file sees another track's code with a
 notice, and still only the panels of their own track. A tagged panel counts
-towards the chapter length of its track only. Panels of traps and incidents
+towards the chapter length of its track only, and `check-quiz` counts it as
+taught to that track only: its pass without a track (`no track`) reads the
+untagged panels, although a guest sees every panel. Panels of traps and incidents
 (in the quiz files) have no `track`.
 
 ### `content/project/incidents/<id>/`

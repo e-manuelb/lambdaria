@@ -311,7 +311,13 @@ fn push_taught(out: &mut String, chapter: &ChapterView, check: GapCheck) {
                     }
                     block.notes.values().for_each(|note| push(out, note));
                 }
-                for panel in &file.panels {
+                // Book ch. 13 (closures): a panel of another track teaches
+                // nothing to a player of this one.
+                let shown = file
+                    .panels
+                    .iter()
+                    .filter(|panel| panel.track.is_none_or(|own| own == chapter.track));
+                for panel in shown {
                     push_panel(
                         out,
                         panel.title.as_deref(),

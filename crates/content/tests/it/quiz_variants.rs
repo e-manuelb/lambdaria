@@ -676,3 +676,43 @@ fn length_does_not_add_the_original_notes_to_the_track_notes() {
     let report = trees.check();
     assert!(report.is_ok(), "{report}");
 }
+
+/// Appends a panel of `words` words to `## Total.java` of the cents lesson,
+/// in PT and EN, tagged for `track`.
+fn add_long_panel(trees: &Trees, track: &str, words: usize) {
+    let line = vec!["lorem"; words].join(" ");
+    for (file, next) in [("pt.md", "## Troco.java"), ("en.md", "## Change.java")] {
+        edit(
+            &trees.content.join(CENTS).join(file),
+            next,
+            &format!(
+                "```panel\nkind = \"text\"\ntrack = \"{track}\"\nlines = [\"{line}\"]\n```\n\n{next}"
+            ),
+        );
+    }
+}
+
+#[test]
+fn length_ignores_the_panel_of_another_track() {
+    // Neither Java, Rust nor a reader without a track (the unread original)
+    // reads a Go panel.
+    let trees = fresh_trees("length_ignores_the_panel_of_another_track");
+    add_idea(&trees, "short", &SHORT_BLOCKS);
+    add_long_panel(&trees, "go", 600);
+    let report = trees.check();
+    assert!(report.is_ok(), "{report}");
+
+    // A Java panel counts for Java (PT and EN), and for no other pass.
+    let trees = fresh_trees("length_counts_the_panel_of_its_track");
+    add_idea(&trees, "short", &SHORT_BLOCKS);
+    add_long_panel(&trees, "java", 600);
+    let report = trees.check();
+    let found = messages(&report);
+    assert_eq!(found.len(), 2, "{report}");
+    assert!(
+        found
+            .iter()
+            .all(|message| message.contains("chapter 1 with its questions has")),
+        "{report}"
+    );
+}

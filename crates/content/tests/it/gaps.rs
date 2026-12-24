@@ -347,3 +347,36 @@ fn parity_with_atlas_counts_on_fixture() {
         ["c1-q1 MockInterview", "c1-q1 StarMethod"]
     );
 }
+
+#[test]
+fn term_in_a_panel_of_another_track_is_not_taught() {
+    // `Track::Java` is the only pass of this master, so a Go panel teaches
+    // nothing to it, and a Java panel does.
+    let add_panel = |trees: &Trees, track: &str| {
+        for (file, next) in [("pt.md", "## Rtt.java"), ("en.md", "## Rtt.java")] {
+            edit(
+                &trees.content.join(RTT).join(file),
+                next,
+                &format!(
+                    "```panel\nkind = \"text\"\ntrack = \"{track}\"\nlines = [\"`FooBarWidget`\"]\n```\n\n{next}"
+                ),
+            );
+        }
+    };
+
+    let trees = fresh_trees("gaps_term_in_a_panel_of_another_track");
+    add_panel(&trees, "go");
+    rtt_why_with(&trees, "FooBarWidget");
+    assert_eq!(
+        gaps_of(&trees),
+        vec![
+            gap(RTT, GapCheck::Lessons, "c1-q1", "FooBarWidget"),
+            gap(RTT, GapCheck::Questions, "c1-q1", "FooBarWidget"),
+        ]
+    );
+
+    let trees = fresh_trees("gaps_term_in_a_panel_of_its_track");
+    add_panel(&trees, "java");
+    rtt_why_with(&trees, "FooBarWidget");
+    assert_eq!(gaps_of(&trees), vec![]);
+}
