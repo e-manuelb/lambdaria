@@ -37,6 +37,11 @@ track = "js-ts"
 name = "adrs.ts"
 command = "node adrs.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "adrs.go"
+command = "go run adrs.go"
+
 [[chapters.files]]
 name = "incidente-pr.txt"
 role = "incident"
@@ -93,6 +98,11 @@ track = "js-ts"
 name = "estimativa.ts"
 command = "node estimativa.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "estimativa.go"
+command = "go run estimativa.go"
+
 [[chapters.files]]
 name = "incidente-data.txt"
 role = "incident"
@@ -122,6 +132,11 @@ command = "python3 riscos.py"
 track = "js-ts"
 name = "riscos.ts"
 command = "node riscos.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "riscos.go"
+command = "go run riscos.go"
 
 [[chapters.files]]
 name = "incidente-sessao-risco.log"
