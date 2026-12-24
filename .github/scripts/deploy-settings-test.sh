@@ -82,6 +82,12 @@ rejects() {
 }
 
 s=.jobs.server.steps
+rejects "checkout step with an extra key" "${s}[0].env.A = \"b\""
+rejects "checkout not pinned to a commit" "${s}[0].uses = \"actions/checkout@v4\""
+rejects "SSH setup with another shell" "${s}[1].shell = \"true {0}\""
+rejects "SSH setup with another name" "${s}[1].name = \"Other\""
+rejects "deploy gate with another shell" "${s}[2].shell = \"true {0}\""
+rejects "deploy gate with another name" "${s}[2].name = \"Other\""
 rejects "check with if: false" "${s}[3].if = false"
 rejects "check with continue-on-error" "${s}[3].\"continue-on-error\" = true"
 rejects "check with another shell" "${s}[3].shell = \"true {0}\""

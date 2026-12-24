@@ -58,4 +58,10 @@ for files in 1 11 100000; do
     exit 1
   fi
 done
+# One bad service is enough to refuse the file, though the others are fine.
+mutant=$(jq '.services[.services | keys[0]].logging.options["max-file"] = "11"' <<< "$config")
+if limited "$mutant"; then
+  echo "FAIL max-file 11 in a single service was not refused"
+  exit 1
+fi
 echo "all passed"
