@@ -145,6 +145,10 @@ impl IntoResponse for PrivacyError {
 /// actions *on* the account stay out, since they
 /// would show that it was reported. A moderator's own actions are here,
 /// without whom they were about.
+///
+/// Friendships and friend requests (migration 0022) name the other person by
+/// display name only. A request it sent never says whether it was declined
+/// (ADR 055).
 // Book ch. 8 (collections): one `Vec` per table, each row a small struct;
 // `Serialize` turns the whole tree into JSON in one call. There is no
 // `Debug`: it would print the text of an appeal.
@@ -171,6 +175,13 @@ pub(crate) struct Export {
     pub build_projects: Vec<BuildProjectRow>,
     /// The last CI result of each stage and incident of those projects.
     pub build_results: Vec<BuildResultRow>,
+    /// Who it is friends with.
+    pub friendships: Vec<FriendshipRow>,
+    /// The friend requests it sent that are still stored.
+    pub friend_requests_sent: Vec<SentRequestRow>,
+    /// The friend requests it received that are still stored, with when it
+    /// declined them.
+    pub friend_requests_received: Vec<ReceivedRequestRow>,
     /// The mutes and bans it was given, past ones included.
     pub sanctions: Vec<SanctionRow>,
     /// Whether it is a moderator now.
@@ -326,6 +337,28 @@ pub(crate) struct BuildResultRow {
     checked_at: String,
 }
 
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct FriendshipRow {
+    display_name: Option<String>,
+    since: String,
+}
+
+/// A request the account sent. There is no field for the answer: a declined
+/// one must look like a pending one.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct SentRequestRow {
+    display_name: Option<String>,
+    sent_at: String,
+}
+
+/// A request the account received; declining it was its own act.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct ReceivedRequestRow {
+    display_name: Option<String>,
+    sent_at: String,
+    declined_at: Option<String>,
+}
+
 /// A mute or a ban the account was given, with what it was told. A
 /// `lifted_at` means it ended early: lifted, or replaced by a newer one. The
 /// last four are the appeal, all `None` if it sent none.
@@ -372,7 +405,7 @@ where
         .await
 }
 
-/// The limits of the export and of the deletion. The first reads some 16
+/// The limits of the export and of the deletion. The first reads some 19
 /// tables and all the messages of an account, and the second removes them in
 /// one statement, so on a big account they may honestly need longer than the
 /// other routes. They still end, 25 seconds at most with the wait for a
@@ -557,6 +590,34 @@ async fn read_export(
             account,
         )
         .await?,
+        friendships: rows(
+            tx,
+            "SELECT a.display_name, to_char(f.since AT TIME ZONE 'UTC', $2) AS since
+             FROM friendships AS f
+             JOIN accounts AS a
+               ON a.id = CASE WHEN f.low_id = $1 THEN f.high_id ELSE f.low_id END
+             WHERE f.low_id = $1 OR f.high_id = $1
+             ORDER BY f.since, a.id",
+            account,
+        )
+        .await?,
+        friend_requests_sent: rows(
+            tx,
+            "SELECT a.display_name, to_char(r.sent_at AT TIME ZONE 'UTC', $2) AS sent_at
+             FROM friend_requests AS r JOIN accounts AS a ON a.id = r.recipient_id
+             WHERE r.sender_id = $1 ORDER BY r.sent_at, a.id",
+            account,
+        )
+        .await?,
+        friend_requests_received: rows(
+            tx,
+            "SELECT a.display_name, to_char(r.sent_at AT TIME ZONE 'UTC', $2) AS sent_at,
+                    to_char(r.declined_at AT TIME ZONE 'UTC', $2) AS declined_at
+             FROM friend_requests AS r JOIN accounts AS a ON a.id = r.sender_id
+             WHERE r.recipient_id = $1 ORDER BY r.sent_at, a.id",
+            account,
+        )
+        .await?,
         sanctions: rows(
             tx,
             "SELECT kind, rule, message, appeal_text, appeal_outcome,
@@ -598,7 +659,8 @@ async fn read_export(
 ///   context copies, its progress and boss victories (migration 0011),
 ///   its reviews (migration 0013), its build projects, whose results
 ///   cascade in turn (migration 0016), and its moderator role (migration
-///   0017);
+///   0017), and its friendships and friend requests, both ways (migration
+///   0022);
 /// - the sealed copy of a held report has no link to the report's row, so it
 ///   stays until the owner releases it, whoever deletes their account; its
 ///   links to the accounts are nulled (migration 0020, ADR 054);

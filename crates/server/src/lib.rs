@@ -13,6 +13,7 @@ pub mod content;
 pub mod db;
 mod export_places;
 mod filter;
+pub mod friends;
 mod guest;
 mod http_client;
 mod limit;
