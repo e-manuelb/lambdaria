@@ -382,6 +382,84 @@ autocommit: {"ana":70,"bia":100} total 170
 29 = "Atomicity: only transactions with a COMMIT in the log are replayed. The rest vanishes entirely."
 ```
 
+```kotlin name=wal_atomicity.kt
+sealed interface Entry {
+    val tx: Int
+}
+data class Update(
+    override val tx: Int, val account: String, val value: Int,
+) : Entry
+data class Commit(override val tx: Int) : Entry
+
+class Bank {
+    val disk = sortedMapOf("ana" to 100, "bia" to 100)
+    val memory = disk.toSortedMap()
+    private val logInMemory = mutableListOf<Entry>()
+    private val logOnDisk = mutableListOf<Entry>()
+
+    fun update(tx: Int, account: String, value: Int) {
+        logInMemory += Update(tx, account, value)
+        memory[account] = value // the page comes later
+    }
+
+    fun commit(tx: Int) {
+        logInMemory += Commit(tx)
+        logOnDisk += logInMemory // log fsync
+        logInMemory.clear()
+    }
+
+    fun crash() {
+        memory.clear()
+        logInMemory.clear()
+    }
+
+    fun recover() {
+        val committed = logOnDisk.filterIsInstance<Commit>()
+            .map { it.tx }.toSet()
+        memory.putAll(disk)
+        logOnDisk.filterIsInstance<Update>()
+            .filter { it.tx in committed }
+            .forEach { memory[it.account] = it.value }
+    }
+}
+
+fun main() {
+    val first = Bank()
+    first.update(1, "ana", 70)
+    first.crash()
+    first.recover()
+    println("before COMMIT: ${first.memory}")
+
+    val second = Bank()
+    second.update(2, "ana", 70)
+    second.update(2, "bia", 130)
+    second.commit(2)
+    println("disk at crash: ${second.disk}")
+    second.crash()
+    second.recover()
+    println("after COMMIT: ${second.memory}")
+
+    val third = Bank() // autocommit
+    third.update(3, "ana", 70)
+    third.commit(3)
+    third.crash()
+    third.recover() // bia never ran
+    val total = third.memory.values.sum()
+    println("autocommit: ${third.memory} total $total")
+}
+```
+
+```output
+before COMMIT: {ana=100, bia=100}
+disk at crash: {ana=100, bia=100}
+after COMMIT: {ana=70, bia=130}
+autocommit: {ana=70, bia=100} total 170
+```
+
+```notes
+22 = "The `COMMIT` returns only after the log is on disk; the data page can wait."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -635,6 +713,60 @@ RR balance: 130 (B repeats the whole transaction)
 ```notes
 22 = "B computed from the stale 100: the row lock only made B wait. A's deposit of 30 vanishes without an error."
 27 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
+```
+
+```kotlin name=two_deposits.kt
+class Account {
+    var balance = 100
+    var version = 1
+        private set
+
+    // REPEATABLE READ: did the row change after
+    // my snapshot? The database aborts with 40001.
+    fun writeRR(snapshot: Int, newBalance: Int): String {
+        if (version != snapshot) return "ERROR 40001"
+        balance = newBalance
+        version++
+        return "UPDATE 1"
+    }
+}
+
+fun main() {
+    var account = Account() // READ COMMITTED, read and write
+    var a = account.balance
+    var b = account.balance // both read 100
+    account.balance = a + 30 // A's deposit
+    account.balance = b + 50 // B writes over the 100
+    println("RC read and write: ${account.balance}")
+
+    account = Account() // UPDATE ... SET balance = balance + x
+    account.balance += 30
+    account.balance += 50 // reevaluates the new version
+    println("RC balance + x:    ${account.balance}")
+
+    account = Account() // REPEATABLE READ, read and write
+    val snapshotA = account.version
+    val snapshotB = account.version
+    a = account.balance
+    b = account.balance
+    val resultA = account.writeRR(snapshotA, a + 30)
+    val resultB = account.writeRR(snapshotB, b + 50)
+    println("RR A: $resultA, B: $resultB")
+    println("RR balance: ${account.balance}" +
+        " (B repeats the whole transaction)")
+}
+```
+
+```output
+RC read and write: 150
+RC balance + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR balance: 130 (B repeats the whole transaction)
+```
+
+```notes
+9 = "REPEATABLE READ refuses to write over a change the snapshot never saw."
+21 = "B writes a value computed from a stale read: A's deposit disappears."
 ```
 
 ## armadilha.sql
@@ -1048,6 +1180,94 @@ optimistic: B rereads 0, withdrawal denied
 67 = "0 rows: the application has to check the count, then reread and decide. Nobody waited."
 ```
 
+```kotlin name=withdrawals.kt
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
+
+class Account {
+    var balance = 100
+    var version = 1
+        private set
+    // the row lock, which FOR UPDATE takes
+    val row = ReentrantLock()
+
+    @Synchronized
+    fun write(newBalance: Int, read: Int): Int {
+        if (version != read) return 0
+        balance = newBalance
+        version++
+        return 1
+    }
+}
+
+fun verdict(balance: Int) = if (balance >= 100) "ok" else "denied"
+
+fun main() {
+    // 1) unprotected: both read, then both write
+    val plain = Account()
+    val readA = plain.balance
+    val readB = plain.balance
+    if (readA >= 100) plain.balance = readA - 100
+    if (readB >= 100) plain.balance = readB - 100
+    println("unprotected: balance ${plain.balance}, R$ 200 left")
+
+    // 2) pessimistic: SELECT ... FOR UPDATE
+    val locked = Account()
+    val aLocked = CountDownLatch(1)
+    val a = thread {
+        locked.row.withLock {
+            aLocked.countDown()
+            while (!locked.row.hasQueuedThreads())
+                Thread.onSpinWait() // B in the queue
+            if (locked.balance >= 100) locked.balance -= 100
+            println("pessimistic: A withdrew," +
+                " COMMIT releases the lock")
+        }
+    }
+    val b = thread {
+        aLocked.await()
+        println("pessimistic: B waits")
+        locked.row.withLock {
+            println("pessimistic: B reads ${locked.balance}," +
+                " withdrawal ${verdict(locked.balance)}")
+        }
+    }
+    a.join()
+    b.join()
+
+    // 3) optimistic: both read version 1
+    val versioned = Account()
+    val balanceA = versioned.balance
+    val versionA = versioned.version
+    val balanceB = versioned.balance
+    val versionB = versioned.version
+    val first = versioned.write(balanceA - 100, versionA)
+    println("optimistic: A writes version=$versionA → $first row")
+    val second = versioned.write(balanceB - 100, versionB)
+    println("optimistic: B writes version=$versionB → $second rows")
+    if (second == 0) println(
+        "optimistic: B rereads ${versioned.balance}," +
+            " withdrawal ${verdict(versioned.balance)}")
+}
+```
+
+```output
+unprotected: balance 0, R$ 200 left
+pessimistic: B waits
+pessimistic: A withdrew, COMMIT releases the lock
+pessimistic: B reads 0, withdrawal denied
+optimistic: A writes version=1 → 1 row
+optimistic: B writes version=1 → 0 rows
+optimistic: B rereads 0, withdrawal denied
+```
+
+```notes
+15 = "Zero rows: someone changed it first."
+30 = "Same old balance: the first write is lost."
+```
+
 # @Transactional without surprises
 
 - @Transactional is a proxy: it takes a connection, turns autocommit off, calls the method and does COMMIT or ROLLBACK.
@@ -1209,6 +1429,50 @@ rows = [
 ## armadilha.ts
 
 {{quiz:c4-trap-4}}
+
+# Exposed transactions without surprises {track=kotlin}
+
+- `transaction { }` commits when the block ends normally and rolls back if an exception leaves it. Kotlin has no checked exceptions: nothing forces a `catch`.
+- A `transaction` inside another joins the outer one by default; `inTopLevelTransaction` opens a separate one, which commits on its own.
+- A database failure (`SQLException`) makes Exposed run the whole block again, up to 3 attempts by default.
+- Short transaction: no HTTP, email or queue inside.
+
+## ideia.md
+
+```md
+# Exposed transactions without surprises
+In Exposed 1.6 the transaction is the **block**: there is no annotation and no proxy.
+The block is BEGIN and its normal end is COMMIT; an exception that leaves it is a ROLLBACK.
+A nested `transaction { }` uses the outer's connection: the COMMIT comes only at the end of the outer block.
+With `useNestedTransactions = true`, the nested block becomes a **SAVEPOINT** and can be undone alone.
+`inTopLevelTransaction { }` takes another connection: what it writes stays even if the outer block fails.
+`maxAttempts` sets how many times the block may run; 1 turns the repetition off.
+The transaction holds its connection and row locks until it ends: keep it short.
+```
+
+```notes
+4 = "You set it in `DatabaseConfig`, when calling `Database.connect`."
+6 = "The default for the whole database is `defaultMaxAttempts`, in `DatabaseConfig`."
+```
+
+```panel
+kind = "table"
+title = "Three ways to write a step"
+header = ["Call", "Where it runs"]
+rows = [
+  ["`transaction { }` inside another", "the same transaction"],
+  ["the same, with `useNestedTransactions`", "a savepoint inside it"],
+  ["`inTopLevelTransaction { }`", "another connection and transaction"],
+]
+```
+
+## incidente-fatura.log
+
+{{quiz:c4-incident-5}}
+
+## armadilha.kt
+
+{{quiz:c4-trap-5}}
 
 # Going deeper: what the interviewer digs into
 
@@ -1491,6 +1755,69 @@ email after the commit:
 ```notes
 16 = "Send only after COMMIT returns. Outbox is the robust version: see guaranteed delivery."
 21 = "The retry unit is the whole transaction, BEGIN included. After the error, PostgreSQL only accepts ROLLBACK."
+```
+
+```kotlin name=retry.kt
+class SerializationFailure : RuntimeException() // SQLSTATE 40001
+
+var commits = 0
+var emails = 0
+
+// the "database": the first 2 COMMITs give 40001
+fun commit() {
+    if (++commits <= 2) throw SerializationFailure()
+}
+
+// the whole transaction: write, notify, commit
+fun reserve(afterCommit: Boolean): String {
+    // ... insert into reservation ...
+    if (!afterCommit) emails++ // already sent
+    commit()
+    if (afterCommit) emails++ // only if committed
+    return "  attempt $commits: COMMIT"
+}
+
+fun <T> execute(transaction: () -> T): T {
+    var attempt = 1
+    while (true) {
+        try {
+            return transaction()
+        } catch (e: SerializationFailure) {
+            println("  attempt $attempt: 40001, ROLLBACK")
+            if (attempt++ == 3) throw e
+        }
+    }
+}
+
+fun main() {
+    for (afterCommit in listOf(false, true)) {
+        commits = 0
+        emails = 0
+        println(
+            if (afterCommit) "email after the commit:"
+            else "email inside the transaction:")
+        println(execute { reserve(afterCommit) })
+        println("  emails: $emails")
+    }
+}
+```
+
+```output
+email inside the transaction:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 3
+email after the commit:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 1
+```
+
+```notes
+14 = "A rollback does not call the email back."
+24 = "What runs again is the whole transaction, never only the `COMMIT`."
 ```
 
 ```panel

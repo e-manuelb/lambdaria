@@ -348,6 +348,66 @@ FULL: 5 rows
 28 = "The leftover enters once, with NULL on the other side."
 ```
 
+```kotlin name=hand_join.kt
+data class Customer(val id: Int, val name: String)
+data class Order(val id: Int, val customerId: Int?)
+
+val customers = listOf(
+    Customer(1, "Ana"), Customer(2, "Bruno"),
+    Customer(3, "Carla"))
+val orders = listOf(
+    Order(10, 1), Order(11, 1),
+    Order(12, 2), Order(13, null))
+
+fun nestedLoop(type: String): List<String> {
+    val matched = mutableSetOf<Int>()
+    val rows = customers.flatMap { c ->
+        val mine = orders.filter { it.customerId == c.id }
+        matched += mine.map { it.id }
+        when {
+            mine.isNotEmpty() ->
+                mine.map { "${c.name} | ${it.id}" }
+            type == "INNER" -> emptyList()
+            else -> listOf("${c.name} | NULL")
+        }
+    }
+    if (type != "FULL") return rows
+    return rows + orders.filter { it.id !in matched }
+        .map { "NULL | ${it.id}" }
+}
+
+fun main() {
+    for (type in listOf("INNER", "LEFT", "FULL")) {
+        val rows = nestedLoop(type)
+        println("$type: ${rows.size} rows")
+        rows.forEach { println("  $it") }
+    }
+}
+```
+
+```output
+INNER: 3 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+14 = "In Kotlin, `null == null` is `true`; here `c.id` is never null, so order 13 never matches."
+20 = "The leftover enters once, with NULL on the other side."
+```
+
 ```panel
 kind = "table"
 title = "Who shows up"
@@ -622,6 +682,47 @@ WHERE amount > 50:
 
 ```notes
 33 = "The WHERE runs after the join: Carla has no order, `NULL > 50` is unknown and the row drops."
+```
+
+```kotlin name=card_join.kt
+data class Order(val id: Int, val customer: Int?, val amount: Int)
+
+data class Row(val name: String, val order: Order?) {
+    override fun toString() = "$name | ${order?.id ?: "NULL"}"
+}
+
+val customers = mapOf(1 to "Ana", 2 to "Bruno", 3 to "Carla")
+val orders = listOf(
+    Order(10, 1, 120), Order(11, 1, 35),
+    Order(12, 2, 80), Order(13, null, 42))
+
+fun leftJoin(on: (Order) -> Boolean): List<Row> =
+    customers.flatMap { (id, name) ->
+        orders.filter { it.customer == id && on(it) }
+            .map { Row(name, it) }
+            .ifEmpty { listOf(Row(name, null)) }
+    }
+
+fun main() {
+    println("ON amount > 50:\n  ${leftJoin { it.amount > 50 }}")
+    // WHERE runs later: NULL > 50 is unknown
+    val later = leftJoin { true }.filter { row ->
+        row.order?.let { it.amount > 50 } == true
+    }
+    println("WHERE amount > 50:\n  $later")
+}
+```
+
+```output
+ON amount > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE amount > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+16 = "`ON` filters before this: no matching order still gives a row."
+23 = "Carla's `order` is null: `null == true` is false."
 ```
 
 ## armadilha.sql
@@ -906,6 +1007,56 @@ Hash join: 21,000 operations, 20,000 pairs
 12 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
 ```
 
+```kotlin name=join_cost.kt
+import java.util.Locale
+
+fun main() {
+    val customers = 1_000
+    val orders = 20_000
+    val customerOfOrder = IntArray(orders) { 1 + it % customers }
+
+    // nested loop without index: each customer
+    // walks all the orders
+    var comparisons = 0L
+    var pairs = 0L
+    for (c in 1..customers) {
+        for (owner in customerOfOrder) {
+            comparisons++
+            if (owner == c) pairs++
+        }
+    }
+
+    // hash join: build with the smaller,
+    // probe with the larger
+    val hash = HashSet<Int>()
+    var ops = 0L
+    var hashPairs = 0L
+    for (c in 1..customers) {
+        hash.add(c)
+        ops++
+    }
+    for (owner in customerOfOrder) {
+        ops++
+        if (owner in hash) hashPairs++
+    }
+
+    val us = Locale.US
+    println("Nested loop: %,d comparisons, %,d pairs"
+        .format(us, comparisons, pairs))
+    println("Hash join: %,d operations, %,d pairs"
+        .format(us, ops, hashPairs))
+}
+```
+
+```output
+Nested loop: 20,000,000 comparisons, 20,000 pairs
+Hash join: 21,000 operations, 20,000 pairs
+```
+
+```notes
+14 = "Without an index on the inner side, every outer row walks all the orders."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -1071,6 +1222,41 @@ Caio  7000   3    3     2
 
 ```notes
 3 = "Without the tiebreaker id in the ORDER BY, which of the 9000s gets the 1 is arbitrary and can change between runs."
+```
+
+```kotlin name=top_n.kt
+data class Emp(val id: Int, val name: String, val salary: Int)
+
+fun main() {
+    // already in order by salary desc, id
+    val dept = listOf(
+        Emp(1, "Ana", 9000),
+        Emp(2, "Bia", 9000),
+        Emp(3, "Caio", 7000))
+    var row = 0
+    println("name  sal  row rank dense")
+    val ties = dept.groupBy { it.salary }.values
+    for ((index, tied) in ties.withIndex()) {
+        val rank = row + 1 // the same for the whole tie
+        val dense = index + 1
+        for (e in tied) {
+            row++
+            println("%-4s %5d %3d %4d %5d"
+                .format(e.name, e.salary, row, rank, dense))
+        }
+    }
+}
+```
+
+```output
+name  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+11 = "`groupBy` keeps the order in which each salary first appears, so the list must already be sorted."
 ```
 
 ```panel
