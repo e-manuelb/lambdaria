@@ -28,6 +28,11 @@ lang = "java"
 command = "java Base62.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "base62.py"
+command = "python3 base62.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "base62.kt"
 command = "kotlinc base62.kt -include-runtime -d base62.jar && java -jar base62.jar"
@@ -46,6 +51,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -57,6 +66,11 @@ name = "CargaNoBanco.java"
 role = "example"
 lang = "java"
 command = "java CargaNoBanco.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "carga_no_banco.py"
+command = "python3 carga_no_banco.py"
 
 [[chapters.files.variants]]
 track = "kotlin"
@@ -90,6 +104,11 @@ lang = "java"
 command = "java ChaveQuente.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "chave_quente.py"
+command = "python3 chave_quente.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "chave_quente.kt"
 command = "kotlinc chave_quente.kt -include-runtime -d chave_quente.jar && java -jar chave_quente.jar"
@@ -120,3 +139,7 @@ slot = "c4-incident-1"
 name = "fundo.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fundo.md"

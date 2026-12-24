@@ -1,0 +1,112 @@
+id = "cpp-smart-pointers"
+order = 3
+techniques = ["cpp-unique-ownership-by-default", "cpp-weak-ptr-for-back-links", "cpp-raw-pointers-never-own"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#b9b4ab"
+shirt = "#8a3b4f"
+pants = "#2e3440"
+hat = "#4a6fa5"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-move-semantics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ingresso.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-move-semantics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "faixa.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_sessoes.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-move-semantics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "equipe.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "observador.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_sala.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha_central.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-move-semantics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "acervo.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_tela.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-move-semantics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cronometro.cpp"
+role = "example"
+lang = "cpp"

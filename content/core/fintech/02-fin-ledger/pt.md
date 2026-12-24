@@ -220,6 +220,81 @@ tarifas: -100
 36 = "Negativo é crédito: a empresa deve à Ana, e o livro fecha em zero."
 ```
 
+```go name=ledger.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// débito +, crédito -, em centavos
+type Perna struct {
+	conta    string
+	centavos int64
+}
+
+var diario [][]Perna
+
+func lancar(pernas ...Perna) error {
+	var soma int64
+	for _, l := range pernas {
+		soma += l.centavos
+	}
+	if soma != 0 {
+		return fmt.Errorf("desbalanceado, soma %d", soma)
+	}
+	diario = append(diario, slices.Clone(pernas)) // só acrescenta
+	return nil
+}
+
+func saldo(conta string) (total int64) {
+	for _, lancamento := range diario {
+		for _, l := range lancamento {
+			if l.conta == conta {
+				total += l.centavos
+			}
+		}
+	}
+	return total
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	// Ana deposita; pix-7: 30,00 e tarifa 1,00
+	must(lancar(Perna{"banco", 10_000}, Perna{"ana", -10_000}))
+	must(lancar(Perna{"ana", 3_100}, Perna{"bruno", -3_000},
+		Perna{"tarifas", -100}))
+	err := lancar(Perna{"banco", 500}, Perna{"tarifas", -400})
+	if err != nil {
+		fmt.Println("recusado:", err)
+	}
+	fmt.Println("diário:", len(diario))
+	for _, a := range []string{"banco", "ana", "bruno", "tarifas"} {
+		fmt.Printf("%s: %d\n", a, saldo(a))
+	}
+}
+```
+
+```output
+recusado: desbalanceado, soma 100
+diário: 2
+banco: 10000
+ana: -6900
+bruno: -3000
+tarifas: -100
+```
+
+```notes
+49 = "Três pernas, soma zero: 3.100 - 3.000 - 100."
+56 = "Negativo é crédito: a empresa deve à Ana, e a conta fecha em zero."
+```
+
 # Nada se apaga
 
 - O diário só cresce: o erro se corrige com estorno, um lançamento novo de pernas invertidas.
@@ -465,6 +540,98 @@ conferir: projeção divergiu em bruno
 ```notes
 17 = "O mesmo id com outro conteúdo é bug de quem chamou, não reenvio."
 31 = "A semente do job noturno de invariantes: recalcular pelo diário e comparar."
+```
+
+```go name=livro_imutavel.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Perna struct {
+	conta string
+	v     int64
+}
+
+var diario = map[string][]Perna{}
+var saldos = map[string]int64{}
+
+func lancar(id string, pernas ...Perna) error {
+	if antigas, ok := diario[id]; ok {
+		if slices.Equal(antigas, pernas) {
+			return nil
+		}
+		return fmt.Errorf("id %s com outro conteúdo", id)
+	}
+	diario[id] = slices.Clone(pernas)
+	for _, l := range pernas {
+		saldos[l.conta] += l.v
+	}
+	return nil
+}
+
+func estornar(id string) error {
+	var inversas []Perna
+	for _, l := range diario[id] {
+		inversas = append(inversas, Perna{l.conta, -l.v})
+	}
+	return lancar(id+"-estorno", inversas...)
+}
+
+func conferir() string {
+	calc := map[string]int64{}
+	for _, pernas := range diario {
+		for _, l := range pernas {
+			calc[l.conta] += l.v
+		}
+	}
+	for _, a := range slices.Sorted(maps.Keys(calc)) {
+		if calc[a] != saldos[a] {
+			return "projeção divergiu em " + a
+		}
+	}
+	return "ok"
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	pix := []Perna{
+		{"ana", 3_100},
+		{"bruno", -3_000},
+		{"tarifas", -100},
+	}
+	must(lancar("pix-7", pix...))
+	must(lancar("pix-7", pix...))
+	fmt.Println("diário:", len(diario))
+
+	must(lancar("tar-erro", Perna{"bruno", 200}, Perna{"tarifas", -200}))
+	must(estornar("tar-erro"))
+	fmt.Println("diário:", len(diario))
+	fmt.Println("conferir:", conferir())
+
+	saldos["bruno"] = -3_200 // suporte ajusta
+	fmt.Println("conferir:", conferir())
+}
+```
+
+```output
+diário: 1
+diário: 3
+conferir: ok
+conferir: projeção divergiu em bruno
+```
+
+```notes
+22 = "Mesmo id com outro conteúdo é bug de quem chama, não retry."
+39 = "A semente do job noturno de invariantes: recalcula do diário e compara."
 ```
 
 ## incidente-ajuste.log
@@ -781,6 +948,123 @@ pix-7 de novo: já existia, 1 lançamento
 42 = "A chave primária recusa o id repetido (erro 23505 do PostgreSQL). Isso vale entre pods."
 ```
 
+```go name=ledger_jdbc.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type P struct {
+	conta string
+	v     int64
+}
+
+const mover = `UPDATE saldos SET centavos = centavos + $1
+WHERE conta = $2
+AND (tipo <> 'PASSIVO' OR centavos + $1 <= 0)`
+
+const sqlLancamento = "INSERT INTO lancamentos VALUES ($1)"
+const sqlPerna = "INSERT INTO pernas VALUES ($1, $2, $3)"
+
+var errSemSaldo = errors.New("sem saldo")
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func contar(ctx context.Context, db *pgx.Conn,
+	tab, col, id string) (n int64) {
+	q := "SELECT count(*) FROM " + tab + " WHERE " + col + " = $1"
+	must(db.QueryRow(ctx, q, id).Scan(&n))
+	return n
+}
+
+func lancar(ctx context.Context, db *pgx.Conn,
+	id string, pernas ...P) string {
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, sqlLancamento, id); err != nil {
+			return err
+		}
+		for _, p := range pernas {
+			_, err := tx.Exec(ctx, sqlPerna, id, p.conta, p.v)
+			if err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, mover, p.v, p.conta)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errSemSaldo
+			}
+		}
+		return nil
+	})
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, errSemSaldo):
+		n := contar(ctx, db, "pernas", "lancamento", id)
+		return fmt.Sprintf("%s: recusado, %d pernas gravadas", id, n)
+	case errors.As(err, &pgErr) && pgErr.Code == "23505":
+		n := contar(ctx, db, "lancamentos", "id", id)
+		return fmt.Sprintf("%s de novo: já existia, %d lançamento", id, n)
+	}
+	must(err)
+	return id + ": lançado"
+}
+
+func main() {
+	ctx := context.Background()
+	db, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	must(err)
+	defer db.Close(ctx)
+	for _, s := range []string{
+		"CREATE TEMP TABLE lancamentos(id text PRIMARY KEY)",
+		"CREATE TEMP TABLE pernas(lancamento text, " +
+			"conta text, centavos bigint)",
+		"CREATE TEMP TABLE saldos(" +
+			"conta text PRIMARY KEY, " +
+			"tipo text, centavos bigint)",
+		"INSERT INTO saldos VALUES " +
+			"('banco', 'ATIVO', 10000), " +
+			"('ana', 'PASSIVO', -10000), " +
+			"('bruno', 'PASSIVO', 0), " +
+			"('tarifas', 'RECEITA', 0)",
+	} {
+		_, err := db.Exec(ctx, s)
+		must(err)
+	}
+
+	pix := []P{{"ana", 3_100}, {"bruno", -3_000}, {"tarifas", -100}}
+	fmt.Println(lancar(ctx, db, "pix-7", pix...))
+	fmt.Println(lancar(ctx, db, "saque-9",
+		P{"ana", 8_000}, P{"banco", -8_000}))
+	fmt.Println(lancar(ctx, db, "pix-7", pix...))
+}
+```
+
+```output
+pix-7: lançado
+saque-9: recusado, 0 pernas gravadas
+pix-7 de novo: já existia, 1 lançamento
+```
+
+```notes
+20 = "Passivo: debitar a carteira sobe o saldo bruto rumo a zero. Passar de zero é saldo negativo do cliente."
+42 = "`pgx.BeginFunc` faz o `commit` quando a função devolve nil e o `rollback` quando ela devolve um erro."
+56 = "Zero linhas atualizadas: o erro desfaz a transação inteira, e nenhuma perna fica gravada."
+66 = "A chave primária recusa o id repetido (erro 23505 do PostgreSQL). Isso vale entre pods."
+```
+
 # Reconciliação: o livro contra o banco
 
 - Reconciliar é casar o livro com o extrato do banco e o relatório do adquirente, por referência e valor, todo dia.
@@ -950,6 +1234,77 @@ valor diferente: ['taxa-1 (livro -50, banco -55)']
 ```notes
 10 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: a duplicidade aparece."
 13 = "O banco mexeu no dinheiro e o livro não sabe."
+```
+
+```go name=reconciliacao.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Linha struct {
+	ref      string
+	centavos int64
+}
+
+func main() {
+	livro := map[string]int64{
+		"dep-1":  10_000,
+		"taxa-1": -50,
+		"dep-2":  5_000,
+	}
+	extrato := []Linha{
+		{"dep-1", 10_000},
+		{"taxa-1", -55},
+		{"chargeback-9", -2_500},
+	}
+
+	banco := map[string]int64{}
+	for _, l := range extrato {
+		banco[l.ref] += l.centavos
+	}
+
+	var ok, soLivro, soBanco, dif []string
+	for _, ref := range slices.Sorted(maps.Keys(livro)) {
+		v := livro[ref]
+		b, achou := banco[ref]
+		switch {
+		case !achou:
+			soLivro = append(soLivro, ref)
+		case b != v:
+			dif = append(dif, fmt.Sprintf(
+				"%s (livro %d, banco %d)", ref, v, b))
+		default:
+			ok = append(ok, ref)
+		}
+	}
+	for _, ref := range slices.Sorted(maps.Keys(banco)) {
+		if _, achou := livro[ref]; !achou {
+			soBanco = append(soBanco, ref)
+		}
+	}
+
+	fmt.Println("conferidos:     ", ok)
+	fmt.Println("só no livro:    ", soLivro)
+	fmt.Println("só no banco:    ", soBanco)
+	fmt.Println("valor diferente:", dif)
+}
+```
+
+```output
+conferidos:      [dep-1]
+só no livro:     [dep-2]
+só no banco:     [chargeback-9]
+valor diferente: [taxa-1 (livro -50, banco -55)]
+```
+
+```notes
+28 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que aparece a duplicidade."
+32 = "O Go percorre um map em ordem aleatória: ordenar as chaves mantém o relatório igual a cada execução."
+47 = "O banco movimentou e o livro não sabe."
 ```
 
 ## incidente-liquidacao.log

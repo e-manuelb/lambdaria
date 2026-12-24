@@ -42,6 +42,21 @@ desc = "Excesso de chegada na entrada: a fila com teto devolve 503 ao que passa 
 6 = "Connect, read e o RestClient como @Bean você viu com o Seu Bento (porto). Aqui a pergunta é quanto: read um pouco acima do p99, connect curto."
 ```
 
+```typescript name=ideia.md
+# Lento derruba mais que fora do ar
+- Fora do ar falha na hora. **Lento** deixa a requisição aberta, segurando memória e conexões.
+- O Node não tem uma thread por requisição: em threads presas, leia **chamadas em andamento**.
+- Quando o pool compartilhado ou a memória acabam, até o catálogo para: **falha em cascata**.
+- **Chamadas em andamento = chegadas/s × espera.**
+- Defesas, nesta ordem: **timeout**, **bulkhead** (teto de chamadas simultâneas por dependência), **circuit breaker**, **fallback** (plano B).
+- O timeout vem da latência medida.
+```
+
+```notes
+5 = "10 checkouts/s × 8 s = 80 chamadas esperando. Com timeout de 1 s, 10."
+7 = "O `fetch` espera minutos por padrão: passe `signal: AbortSignal.timeout(ms)`, com `ms` um pouco acima do p99."
+```
+
 ```panel
 kind = "bars"
 title = "Threads presas, de 200"
@@ -205,6 +220,42 @@ catálogo: atendido
 ```notes
 16 = "Com as duas vagas ocupadas, o `select` cai no `default`: a 3ª chamada é recusada."
 20 = "Liberada num `defer`, ou um retorno antecipado vaza a vaga."
+```
+
+```typescript name=bulkhead.ts
+const antifraudeResponde = Promise.withResolvers<void>();
+let livres = 2;
+
+async function antifraude(pedido: number): Promise<string> {
+  if (livres === 0) return `${pedido}: recusado, fallback`;
+  livres--;
+  try {
+    await antifraudeResponde.promise; // antifraude lento
+    return `${pedido}: ok`;
+  } finally {
+    livres++;
+  }
+}
+
+const presos = [antifraude(1), antifraude(2)]; // ficam as vagas
+console.log(await antifraude(3));
+console.log(await antifraude(4));
+console.log("catalogo: atendido");
+antifraudeResponde.resolve();
+for (const resposta of await Promise.all(presos)) console.log(resposta);
+```
+
+```output
+3: recusado, fallback
+4: recusado, fallback
+catalogo: atendido
+1: ok
+2: ok
+```
+
+```notes
+5 = "Sem vaga, a chamada é recusada na hora. Não há `await` entre este teste e pegar a vaga, então nenhuma outra chamada entra no meio."
+10 = "A liberação fica no `finally`, senão uma exceção vaza a vaga para sempre."
 ```
 
 ```panel
@@ -509,6 +560,74 @@ t=16s ok                   FECHADO
 44 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
 ```
 
+```typescript name=disjuntor.ts
+type Estado = "CLOSED" | "OPEN" | "HALF_OPEN";
+
+const JANELA = 4;
+const TESTES = 2;
+const TAXA = 0.5;
+const ESPERA = 5; // segundos aberto
+
+class Disjuntor {
+  estado: Estado = "CLOSED";
+  private recentes: boolean[] = [];
+  private abriuEm = 0;
+
+  chamar(t: number, turbinaOk: boolean): string {
+    if (this.estado === "OPEN") {
+      if (t - this.abriuEm < ESPERA) return "fallback, sem chamar";
+      this.estado = "HALF_OPEN"; // testes
+    }
+    this.recentes.push(turbinaOk);
+    const tamanho = this.estado === "HALF_OPEN" ? TESTES : JANELA;
+    if (this.recentes.length === tamanho) {
+      const ruins = this.recentes.filter((ok) => !ok).length;
+      if (ruins >= TAXA * tamanho) {
+        this.estado = "OPEN";
+        this.abriuEm = t;
+      } else {
+        this.estado = "CLOSED";
+      }
+      this.recentes = [];
+    }
+    return turbinaOk ? "ok" : "falhou (timeout)";
+  }
+}
+
+const disjuntor = new Disjuntor();
+// ok nos 2 primeiros segundos, cai, volta no 11
+for (let t = 0; t <= 16; t++) {
+  const resultado = disjuntor.chamar(t, t < 2 || t >= 11);
+  const segundo = String(t).padStart(2);
+  console.log(`t=${segundo}s ${resultado.padEnd(20)} ${disjuntor.estado}`);
+}
+```
+
+```output
+t= 0s ok                   CLOSED
+t= 1s ok                   CLOSED
+t= 2s falhou (timeout)     CLOSED
+t= 3s falhou (timeout)     OPEN
+t= 4s fallback, sem chamar OPEN
+t= 5s fallback, sem chamar OPEN
+t= 6s fallback, sem chamar OPEN
+t= 7s fallback, sem chamar OPEN
+t= 8s falhou (timeout)     HALF_OPEN
+t= 9s falhou (timeout)     OPEN
+t=10s fallback, sem chamar OPEN
+t=11s fallback, sem chamar OPEN
+t=12s fallback, sem chamar OPEN
+t=13s fallback, sem chamar OPEN
+t=14s ok                   HALF_OPEN
+t=15s ok                   CLOSED
+t=16s ok                   CLOSED
+```
+
+```notes
+15 = "A turbina nem é chamada: quem chamou recebe o fallback na hora. No Resilience4j, isso é uma `CallNotPermittedException`."
+22 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que aconteceu no 3º segundo."
+```
+
 ## incidente-breaker.log
 
 {{quiz:c2-incident-1}}
@@ -531,6 +650,18 @@ t=16s ok                   FECHADO
 
 ```notes
 5 = "A fórmula do full jitter você treinou na Cidadela. Aqui é onde ele mora na config."
+```
+
+```typescript name=ideia.md
+# Retry sem afogar
+- Timeout é **falha ambígua**: não diz se o outro lado cobrou. Só repita o que é **idempotente** (repetir dá o mesmo resultado) ou que leva chave de idempotência.
+- Só em falha transitória e rápida. Num 400, não. Contra lentidão, deixa a requisição aberta 3 vezes mais e triplica a carga em quem já sofre.
+- **Uma camada só**: app, gateway e serviço com 3 tentativas cada viram 27 chamadas.
+- **Backoff exponencial com jitter** (espera crescente e sorteada) tira os clientes das ondas. E um orçamento: no máximo 10% das chamadas são tentativas extras.
+```
+
+```notes
+5 = "O `fetch` não tenta de novo sozinho: o laço e a espera são código seu, ou de uma biblioteca."
 ```
 
 ```panel
@@ -765,6 +896,57 @@ tarefa 2 rodou no operário
 35 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
 ```
 
+```typescript name=senhas.ts
+const fila: number[] = [];
+for (let pedido = 1; pedido <= 5; pedido++) {
+  if (fila.length < 3) {
+    fila.push(pedido);
+    console.log(`pedido ${pedido}: aceito`);
+  } else {
+    console.log(`pedido ${pedido}: recusado, 503`);
+  }
+}
+
+const liberar = Promise.withResolvers<void>();
+let executor: Promise<void> = Promise.resolve(); // uma por vez
+let lugares = 2; // 1 rodando + 1 esperando
+
+async function tarefa(n: number, onde: string): Promise<void> {
+  if (n === 1) await liberar.promise;
+  console.log(`tarefa ${n} rodou no ${onde}`);
+}
+
+async function enviar(n: number): Promise<void> {
+  if (lugares === 0) return tarefa(n, "chamador"); // sem lugar
+  lugares--;
+  executor = executor
+    .then(() => tarefa(n, "executor"))
+    .then(() => void lugares++);
+}
+
+await enviar(1);
+await enviar(2);
+await enviar(3);
+liberar.resolve();
+await executor;
+```
+
+```output
+pedido 1: aceito
+pedido 2: aceito
+pedido 3: aceito
+pedido 4: recusado, 503
+pedido 5: recusado, 503
+tarefa 3 rodou no chamador
+tarefa 1 rodou no executor
+tarefa 2 rodou no executor
+```
+
+```notes
+3 = "Um array não tem limite: sem este teste, o `push` nunca recusa. Recusar na hora é o descarte."
+21 = "Sem lugar: o próprio produtor faz a tarefa e só segue quando ela termina. Backpressure sem perder tarefa."
+```
+
 ## incidente-fila.log
 
 {{quiz:c4-incident-1}}
@@ -930,6 +1112,42 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 24 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora (em Go, o `context.WithTimeout` dele venceu)."
 ```
 
+```typescript name=metaestavel.ts
+type Espera = { enviado: number; tentativa: number };
+
+function rodar(repeticoes: number): void {
+  const esperando: Espera[] = [];
+  const uteis: number[] = [];
+  for (let segundo = 1; segundo <= 12; segundo++) {
+    for (let i = 0; i < 80; i++) {
+      esperando.push({ enviado: segundo, tentativa: 0 });
+    }
+    const capacidade = segundo === 3 ? 0 : 100; // um soluço
+    const atendidos = esperando.splice(0, capacidade);
+    uteis.push(atendidos.filter((r) => r.enviado === segundo).length);
+    for (const { enviado, tentativa } of atendidos) {
+      if (enviado < segundo && tentativa < repeticoes) { // desistiu
+        esperando.push({ enviado: segundo, tentativa: tentativa + 1 });
+      }
+    }
+  }
+  console.log(`repetições ${repeticoes}: ${uteis.join(" ")}`);
+}
+
+rodar(5);
+rodar(0);
+```
+
+```output
+repetições 5: 80 80 0 20 0 0 0 0 0 0 0 0
+repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+10 = "Um soluço: no segundo 3 nada é atendido."
+14 = "Resposta a um pedido mais velho que este segundo é desperdício: quem chamou já foi embora."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Virtual threads tiram o teto de 200 threads, não o problema: o limite passa para o Hikari, a memória e a dependência. Uso SemaphoreBulkhead.
@@ -953,6 +1171,20 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 
 ```notes
 4 = "A armadilha da liveness com /actuator/health completo você viu no Estaleiro."
+5 = "É a regra do controle de congestionamento do TCP."
+```
+
+```typescript name=cadeia.md
+# Prazo, probe e limite
+- **Deadline propagado**: A tem 2 s e gastou 300 ms, então B recebe 1,7 s. B gasta 1 s, e C recebe 0,7 s.
+- No HTTP é um cabeçalho que você propaga. Servidor sobrecarregado responde 503 com **Retry-After**.
+- **Readiness** não checa dependência que todos os pods compartilham: o banco cai, o Service fica sem endpoint e quem chama nem vê o fallback.
+- Rate limit fixo erra quando a capacidade muda. O **adaptativo** acompanha a latência: **AIMD** (Additive Increase, Multiplicative Decrease).
+- No Node, uma chamada esperando não segura thread: o que acaba primeiro é o pool do banco, a memória ou o que a dependência aceita.
+- Priority shedding: corta prefetch e lote primeiro, e o checkout segue.
+```
+
+```notes
 5 = "É a regra do controle de congestionamento do TCP."
 ```
 

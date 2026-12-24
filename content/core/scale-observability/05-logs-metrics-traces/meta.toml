@@ -20,6 +20,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-checkout.log"
 role = "incident"
@@ -33,6 +37,10 @@ index = 2
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "Traceparent.java"
@@ -50,6 +58,11 @@ track = "go"
 name = "traceparent.go"
 command = "go run traceparent.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "traceparent.ts"
+command = "node traceparent.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -63,6 +76,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "Medidor.java"
@@ -79,6 +96,11 @@ command = "python3 medidor.py"
 track = "go"
 name = "medidor.go"
 command = "go run medidor.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "medidor.ts"
+command = "node medidor.ts"
 
 [[chapters.files]]
 name = "incidente-prometheus.log"
@@ -158,6 +180,32 @@ name = "incidente-trace-partido.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-3"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "observacao.ts"
+role = "example"
+lang = "typescript"
+command = "node observacao.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c4-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-banco-sumido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
 
 [[chapters]]
 index = 5

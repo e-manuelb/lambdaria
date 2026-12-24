@@ -1,0 +1,103 @@
+id = "ruby-modules-and-mixins"
+order = 2
+techniques = ["include-module-for-shared-behavior", "prepend-to-wrap-a-method", "refinements-instead-of-global-patches"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#8d5a3c"
+hair = "#d9d9d9"
+shirt = "#2f6f62"
+pants = "#3b2f2f"
+hat = "#4a5a8a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "porto.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bandeiras.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-exportacao.rb"
+role = "trap"
+lang = "ruby"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-etiquetas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sino.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-estoque.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caixotes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-ranking.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nos.rb"
+role = "example"
+lang = "ruby"

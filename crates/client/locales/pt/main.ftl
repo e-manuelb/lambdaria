@@ -18,6 +18,23 @@ minimap-plaza = Praça Lambda
 minimap-study-room = Academia Rust
 minimap-show = Mostrar mapa
 minimap-hide = Esconder mapa
+minimap-expand = ampliar
+minimap-expand-name = ampliar o mapa
+
+# The whole map, opened from the minimap: its title with the place's name
+# (or without, until it is known), what it shows for screen readers, and
+# its legend.
+place-map-title = Mapa: { $place }
+place-map-unnamed = Mapa
+place-map-about = O lugar inteiro, visto de cima. Os sinais estão explicados abaixo.
+map-you = Você
+map-others = Outras pessoas
+map-doors = Entradas
+map-lesson = Lição ou revisão
+map-lesson-done = Lição concluída
+map-boss = Chefe
+map-fight = Pise para lutar
+map-boat = Barco
 
 # The gesture buttons at the bottom right: the group's label (for screen
 # readers) and each button's label.
@@ -866,11 +883,124 @@ mod-error-own-account = Esta denúncia é sobre você. Só dá para arquivar.
 mod-error-target-owner = Esta denúncia é sobre quem administra o jogo. Só dá para arquivar.
 mod-error-target-moderator = Esta denúncia é sobre alguém da moderação. Só quem administra o jogo pode decidir.
 mod-error-not-found = Esta denúncia não existe mais, ou não é para a sua conta.
-mod-error-held = Esta denúncia está guardada. Ninguém pode decidir agora.
 mod-error-longer-active = Esta pessoa já tem uma punição que termina depois. Arquive, ou escolha uma mais longa, se o seu papel tiver.
 mod-error-busy = O servidor está ocupado. Tente daqui a pouco.
 mod-error-refused = O servidor não aceitou o pedido. Recarregue a página.
 mod-error-broken = O servidor falhou.
+
+# The history and the team (M9 Task 12).
+# The tabs.
+mod-tab-queue = Fila
+mod-tab-history = Histórico
+mod-tab-team = Moderadores
+# The history: a line is who did it, then one of the `mod-kind-` texts.
+mod-history-intro = Você vê tudo o que a moderação fez.
+mod-history-own = Você vê o que você fez.
+mod-history-empty = Nada no histórico ainda.
+mod-history-failed = Não deu para carregar o histórico.
+mod-history-stale = Não deu para atualizar. O histórico pode estar desatualizado.
+mod-you = Você
+mod-kind-viewed = abriu uma denúncia sobre { $name }
+mod-kind-dismissed = arquivou uma denúncia sobre { $name }
+mod-kind-name-reset = trocou o nome de { $name }
+mod-kind-muted = pausou a conversa de { $name }
+mod-kind-banned = baniu { $name }
+# A sanction the server says nothing else about.
+mod-kind-sanctioned = puniu { $name }
+mod-kind-lifted = retirou a punição de { $name }
+mod-kind-added = adicionou { $name } à moderação
+mod-kind-removed = tirou { $name } da moderação
+mod-kind-appeal-kept = manteve a decisão no recurso de { $name }
+mod-kind-appeal-lifted = retirou a punição no recurso de { $name }
+# An appeal whose end the entry does not tell.
+mod-kind-appeal = decidiu o recurso de { $name }
+mod-kind-held = guardou para as autoridades uma denúncia sobre { $name }
+mod-kind-released = liberou a denúncia guardada sobre { $name }
+mod-until = até { $end }
+# Lifting a sanction.
+mod-lift = Retirar
+mod-lift-title = Retirar a punição?
+mod-lift-lead-mute = A pausa na conversa de { $name } termina agora.
+mod-lift-lead-ban = O banimento de { $name } termina agora.
+mod-lift-mute = Conversa pausada até { $end }.
+mod-lift-ban = Banimento até { $end }.
+mod-lifted = Punição retirada.
+mod-lift-gone = Esta punição não existe mais. A conta pode ter sido excluída.
+mod-lift-own = Você não pode retirar uma punição sua.
+mod-error-not-yours = Esta punição não é sua. Só quem administra o jogo pode retirar.
+mod-error-not-active = Esta punição já terminou ou já foi retirada.
+# Read aloud while the button of a confirmation shows the blocks.
+mod-saving = Salvando…
+# A hold, a release, a lift or a change of the team that got no clear answer.
+mod-unsure-offline = Sem conexão. A mudança pode ter sido registrada. Tente de novo para saber.
+mod-unsure-broken = O servidor falhou, e a mudança pode ter sido registrada. Tente de novo para saber.
+# The held reports, for the owner. The first two are on an open report.
+mod-hold = Guardar para autoridades
+mod-release = Liberar para apagar
+mod-held-open = Guardadas
+mod-held-title = Denúncias guardadas
+mod-held-intro = Só você vê. Abrir uma fica registrado no histórico.
+mod-held-empty = Nenhuma denúncia guardada.
+mod-held-load-failed = Não deu para carregar a lista.
+mod-held-stale = Não deu para atualizar. A lista pode estar desatualizada.
+mod-held-dates = Feita em { $made } · Guardada em { $held }
+mod-held-status = Situação
+mod-held-status-open = sem decisão
+mod-held-status-dismissed = arquivada
+mod-held-status-acted = com medida
+mod-held-back = Voltar às guardadas
+mod-held-name = Nome quando foi guardada: { $name }
+# To hold a report, and what it does.
+mod-hold-title = Guardar denúncia { $n }?
+mod-hold-lead = Ela não será apagada até você liberar, mesmo que alguém exclua a conta.
+mod-hold-effect = O conteúdo é cifrado, ela sai da fila e só você a vê.
+mod-hold-gone = A conta denunciada já foi excluída. O nome de hoje não existe mais para guardar.
+mod-hold-confirm = Guardar
+# To release one. The two "deletes" are for a report that a release erases.
+mod-release-title = Liberar denúncia { $n }?
+mod-release-lead = Ela volta ao prazo normal de apagamento e os moderadores podem vê-la.
+mod-release-deletes = Liberar apaga esta denúncia, na hora ou na próxima limpeza.
+mod-release-deletes-open = Liberar apaga esta denúncia, na hora ou na próxima limpeza. Para decidir, decida antes de liberar.
+mod-release-now = Se o prazo já passou, some na próxima limpeza (a cada hora). Se quem denunciou excluiu a conta, é apagada agora.
+mod-release-gone = A conta denunciada foi excluída: o nome { $name } se perde.
+mod-release-final = O que for apagado não volta.
+mod-release-confirm = Liberar
+# How it went.
+mod-held-done = Denúncia { $n } guardada.
+mod-released-done = Denúncia { $n } liberada.
+mod-held-already-decided = Outra pessoa já decidiu esta denúncia. A lista foi atualizada.
+mod-hold-no-key = Não dá para guardar: a chave ainda não foi configurada no servidor. Nada mudou, e o prazo de apagamento continua correndo.
+mod-hold-cannot-seal = Não deu para guardar. Nada mudou. Tente de novo.
+mod-held-no-key = Falta a chave no servidor para abrir ou liberar esta denúncia. Ela continua guardada.
+mod-held-cannot-open = O conteúdo desta denúncia não abre. Nada foi apagado.
+mod-already-held = Esta denúncia já estava guardada.
+mod-already-released = Esta denúncia já tinha sido liberada. A lista foi atualizada.
+mod-held-not-found = Esta denúncia não existe mais. A lista foi atualizada.
+# The moderators, for the owner.
+mod-team-intro = Só adicione adultos que você conhece.
+mod-team-login = Usuário do GitHub
+mod-team-find = Procurar
+mod-team-empty = Ninguém na moderação ainda.
+mod-team-failed = Não deu para carregar a lista.
+mod-team-stale = Não deu para atualizar. A lista pode estar desatualizada.
+mod-team-needs-login = Escreva o usuário do GitHub.
+mod-team-unknown = Ninguém com esse usuário entrou no jogo.
+mod-team-ambiguous = Duas contas do jogo têm esse usuário. Não dá para saber qual é a certa.
+mod-team-unfinished = Essa pessoa ainda não terminou de criar a conta.
+mod-team-banned = Essa pessoa está banida e não pode moderar.
+mod-team-already = Essa pessoa já faz parte da moderação.
+mod-team-own = Esse usuário é o seu. Você já tem esse acesso.
+mod-team-owner = Essa pessoa administra o jogo e já tem esse acesso.
+mod-team-add-title = Adicionar { $name }?
+mod-team-add-lead = { $name } poderá ver denúncias, pausar conversas e banir por até 30 dias.
+mod-team-add = Adicionar
+mod-team-added = { $name } agora faz parte da moderação.
+mod-team-since = desde { $date }
+mod-team-remove = Remover
+mod-team-remove-title = Remover { $name }?
+mod-team-remove-lead = O acesso à moderação acaba na hora.
+mod-team-removed = { $name } não faz mais parte da moderação.
+mod-team-gone = Essa pessoa já não fazia parte da moderação.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).

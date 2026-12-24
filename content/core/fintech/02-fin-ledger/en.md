@@ -220,6 +220,81 @@ fees: -100
 36 = "Negative is credit: the company owes Ana, and the books close at zero."
 ```
 
+```go name=ledger.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// debit +, credit -, in cents
+type Leg struct {
+	account string
+	cents   int64
+}
+
+var journal [][]Leg
+
+func post(legs ...Leg) error {
+	var sum int64
+	for _, l := range legs {
+		sum += l.cents
+	}
+	if sum != 0 {
+		return fmt.Errorf("unbalanced, sum %d", sum)
+	}
+	journal = append(journal, slices.Clone(legs)) // append only
+	return nil
+}
+
+func balance(account string) (total int64) {
+	for _, entry := range journal {
+		for _, l := range entry {
+			if l.account == account {
+				total += l.cents
+			}
+		}
+	}
+	return total
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	// Ana deposits; pix-7: 30.00 and fee 1.00
+	must(post(Leg{"bank", 10_000}, Leg{"ana", -10_000}))
+	must(post(Leg{"ana", 3_100}, Leg{"bruno", -3_000},
+		Leg{"fees", -100}))
+	err := post(Leg{"bank", 500}, Leg{"fees", -400})
+	if err != nil {
+		fmt.Println("rejected:", err)
+	}
+	fmt.Println("journal:", len(journal))
+	for _, a := range []string{"bank", "ana", "bruno", "fees"} {
+		fmt.Printf("%s: %d\n", a, balance(a))
+	}
+}
+```
+
+```output
+rejected: unbalanced, sum 100
+journal: 2
+bank: 10000
+ana: -6900
+bruno: -3000
+fees: -100
+```
+
+```notes
+49 = "Three legs, sum zero: 3,100 - 3,000 - 100."
+56 = "Negative is credit: the company owes Ana, and the books close at zero."
+```
+
 # Nothing gets erased
 
 - The journal only grows: a mistake is fixed with a reversal, a new entry with inverted legs.
@@ -465,6 +540,98 @@ check: projection diverged at bruno
 ```notes
 17 = "The same id with other content is a bug in the caller, not a retry."
 31 = "The seed of the nightly invariants job: recompute from the journal and compare."
+```
+
+```go name=immutable_ledger.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Leg struct {
+	account string
+	v       int64
+}
+
+var journal = map[string][]Leg{}
+var balances = map[string]int64{}
+
+func post(id string, legs ...Leg) error {
+	if old, ok := journal[id]; ok {
+		if slices.Equal(old, legs) {
+			return nil
+		}
+		return fmt.Errorf("id %s with other content", id)
+	}
+	journal[id] = slices.Clone(legs)
+	for _, l := range legs {
+		balances[l.account] += l.v
+	}
+	return nil
+}
+
+func reverse(id string) error {
+	var inverted []Leg
+	for _, l := range journal[id] {
+		inverted = append(inverted, Leg{l.account, -l.v})
+	}
+	return post(id+"-reversal", inverted...)
+}
+
+func check() string {
+	calc := map[string]int64{}
+	for _, legs := range journal {
+		for _, l := range legs {
+			calc[l.account] += l.v
+		}
+	}
+	for _, a := range slices.Sorted(maps.Keys(calc)) {
+		if calc[a] != balances[a] {
+			return "projection diverged at " + a
+		}
+	}
+	return "ok"
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	pix := []Leg{
+		{"ana", 3_100},
+		{"bruno", -3_000},
+		{"fees", -100},
+	}
+	must(post("pix-7", pix...))
+	must(post("pix-7", pix...))
+	fmt.Println("journal:", len(journal))
+
+	must(post("fee-err", Leg{"bruno", 200}, Leg{"fees", -200}))
+	must(reverse("fee-err"))
+	fmt.Println("journal:", len(journal))
+	fmt.Println("check:", check())
+
+	balances["bruno"] = -3_200 // support tweak
+	fmt.Println("check:", check())
+}
+```
+
+```output
+journal: 1
+journal: 3
+check: ok
+check: projection diverged at bruno
+```
+
+```notes
+22 = "The same id with other content is a bug in the caller, not a retry."
+39 = "The seed of the nightly invariants job: recompute from the journal and compare."
 ```
 
 ## incidente-ajuste.log
@@ -781,6 +948,123 @@ pix-7 again: already existed, 1 entry
 42 = "The primary key rejects the repeated id (PostgreSQL error 23505). That holds across pods."
 ```
 
+```go name=ledger_jdbc.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type P struct {
+	account string
+	v       int64
+}
+
+const move = `UPDATE balances SET cents = cents + $1
+WHERE account = $2
+AND (kind <> 'LIABILITY' OR cents + $1 <= 0)`
+
+const entrySQL = "INSERT INTO entries VALUES ($1)"
+const legSQL = "INSERT INTO legs VALUES ($1, $2, $3)"
+
+var errNoFunds = errors.New("no funds")
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func count(ctx context.Context, db *pgx.Conn,
+	tab, col, id string) (n int64) {
+	q := "SELECT count(*) FROM " + tab + " WHERE " + col + " = $1"
+	must(db.QueryRow(ctx, q, id).Scan(&n))
+	return n
+}
+
+func post(ctx context.Context, db *pgx.Conn,
+	id string, legs ...P) string {
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, entrySQL, id); err != nil {
+			return err
+		}
+		for _, p := range legs {
+			_, err := tx.Exec(ctx, legSQL, id, p.account, p.v)
+			if err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, move, p.v, p.account)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errNoFunds
+			}
+		}
+		return nil
+	})
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, errNoFunds):
+		n := count(ctx, db, "legs", "entry", id)
+		return fmt.Sprintf("%s: rejected, %d legs stored", id, n)
+	case errors.As(err, &pgErr) && pgErr.Code == "23505":
+		n := count(ctx, db, "entries", "id", id)
+		return fmt.Sprintf("%s again: already existed, %d entry", id, n)
+	}
+	must(err)
+	return id + ": posted"
+}
+
+func main() {
+	ctx := context.Background()
+	db, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	must(err)
+	defer db.Close(ctx)
+	for _, s := range []string{
+		"CREATE TEMP TABLE entries(id text PRIMARY KEY)",
+		"CREATE TEMP TABLE legs(entry text, " +
+			"account text, cents bigint)",
+		"CREATE TEMP TABLE balances(" +
+			"account text PRIMARY KEY, " +
+			"kind text, cents bigint)",
+		"INSERT INTO balances VALUES " +
+			"('bank', 'ASSET', 10000), " +
+			"('ana', 'LIABILITY', -10000), " +
+			"('bruno', 'LIABILITY', 0), " +
+			"('fees', 'REVENUE', 0)",
+	} {
+		_, err := db.Exec(ctx, s)
+		must(err)
+	}
+
+	pix := []P{{"ana", 3_100}, {"bruno", -3_000}, {"fees", -100}}
+	fmt.Println(post(ctx, db, "pix-7", pix...))
+	fmt.Println(post(ctx, db, "withdrawal-9",
+		P{"ana", 8_000}, P{"bank", -8_000}))
+	fmt.Println(post(ctx, db, "pix-7", pix...))
+}
+```
+
+```output
+pix-7: posted
+withdrawal-9: rejected, 0 legs stored
+pix-7 again: already existed, 1 entry
+```
+
+```notes
+20 = "Liability: debiting the wallet moves the raw balance up toward zero. Going past zero is a negative customer balance."
+42 = "`pgx.BeginFunc` commits when the function returns nil and rolls back when it returns an error."
+56 = "Zero rows updated: the error rolls back the whole transaction, and no leg stays stored."
+66 = "The primary key rejects the repeated id (PostgreSQL error 23505). That holds across pods."
+```
+
 # Reconciliation: the ledger against the bank
 
 - Reconciling is matching the ledger with the bank statement and the acquirer report, by reference and amount, every day.
@@ -950,6 +1234,77 @@ different amount: ['fee-1 (ledger -50, bank -55)']
 ```notes
 10 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
 13 = "The bank moved money and the ledger doesn't know."
+```
+
+```go name=reconciliation.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Line struct {
+	ref   string
+	cents int64
+}
+
+func main() {
+	ledger := map[string]int64{
+		"dep-1": 10_000,
+		"fee-1": -50,
+		"dep-2": 5_000,
+	}
+	statement := []Line{
+		{"dep-1", 10_000},
+		{"fee-1", -55},
+		{"chargeback-9", -2_500},
+	}
+
+	bank := map[string]int64{}
+	for _, l := range statement {
+		bank[l.ref] += l.cents
+	}
+
+	var ok, ledgerOnly, bankOnly, diff []string
+	for _, ref := range slices.Sorted(maps.Keys(ledger)) {
+		v := ledger[ref]
+		b, found := bank[ref]
+		switch {
+		case !found:
+			ledgerOnly = append(ledgerOnly, ref)
+		case b != v:
+			diff = append(diff, fmt.Sprintf(
+				"%s (ledger %d, bank %d)", ref, v, b))
+		default:
+			ok = append(ok, ref)
+		}
+	}
+	for _, ref := range slices.Sorted(maps.Keys(bank)) {
+		if _, found := ledger[ref]; !found {
+			bankOnly = append(bankOnly, ref)
+		}
+	}
+
+	fmt.Println("matched:         ", ok)
+	fmt.Println("only in ledger:  ", ledgerOnly)
+	fmt.Println("only in bank:    ", bankOnly)
+	fmt.Println("different amount:", diff)
+}
+```
+
+```output
+matched:          [dep-1]
+only in ledger:   [dep-2]
+only in bank:     [chargeback-9]
+different amount: [fee-1 (ledger -50, bank -55)]
+```
+
+```notes
+28 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
+32 = "Go visits a map in random order: sorting the keys keeps the report the same on every run."
+47 = "The bank moved money and the ledger doesn't know."
 ```
 
 ## incidente-liquidacao.log

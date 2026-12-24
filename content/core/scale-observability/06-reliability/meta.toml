@@ -38,6 +38,11 @@ track = "go"
 name = "orcamento.go"
 command = "go run orcamento.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "orcamento.ts"
+command = "node orcamento.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -67,6 +72,11 @@ command = "python3 queima.py"
 track = "go"
 name = "queima.go"
 command = "go run queima.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "queima.ts"
+command = "node queima.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -124,6 +134,11 @@ track = "go"
 name = "experimento.go"
 command = "go run experimento.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "experimento.ts"
+command = "node experimento.ts"
+
 [[chapters.files]]
 name = "incidente-experimento.log"
 role = "incident"
@@ -153,6 +168,11 @@ command = "python3 capacidade.py"
 track = "go"
 name = "capacidade.go"
 command = "go run capacidade.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "capacidade.ts"
+command = "node capacidade.ts"
 
 [[chapters.files]]
 name = "armadilha-previsao.java"
