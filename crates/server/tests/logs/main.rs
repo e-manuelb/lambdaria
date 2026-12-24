@@ -15,6 +15,7 @@ mod chat_logs;
 mod import;
 mod login_logs;
 mod moderation_logs;
+mod question_report_logs;
 mod receipt_logs;
 mod report_logs;
 mod retention_logs;
