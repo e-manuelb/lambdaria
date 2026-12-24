@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java JoinNaMao.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "join_na_mao.py"
+command = "python3 join_na_mao.py"
+
 [[chapters]]
 index = 2
 
@@ -40,6 +45,11 @@ name = "JoinFichas.java"
 role = "example"
 lang = "java"
 command = "java JoinFichas.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "join_fichas.py"
+command = "python3 join_fichas.py"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -81,6 +91,11 @@ role = "example"
 lang = "java"
 command = "java CustoDoJoin.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "custo_do_join.py"
+command = "python3 custo_do_join.py"
+
 [[chapters.files]]
 name = "incidente-fk.log"
 role = "incident"
@@ -96,6 +111,11 @@ name = "TopN.java"
 role = "example"
 lang = "java"
 command = "java TopN.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "top_n.py"
+command = "python3 top_n.py"
 
 [[chapters.files]]
 name = "armadilha.sql"
