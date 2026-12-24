@@ -63,7 +63,8 @@ FROM reports, generate_series(1, 35) ORDER BY id LIMIT 35;
   the line above it says which one is missing.
 - [ ] **P7 The decision.** Pause bob's chat for 1 hour. The confirmation names
   the action, bob and the length. After "Confirm" the report leaves the queue,
-  and bob's chat field closes with the message.
+  and bob's chat field gives way to the end of the pause; "See why" shows
+  the message.
 - [ ] **P8 No connection.** Write a ban, open the confirmation, stop the
   server and press "Confirm": the form comes back as it was, with "No
   connection". Start the server and send it again.
@@ -74,8 +75,10 @@ FROM reports, generate_series(1, 35) ORDER BY id LIMIT 35;
   `moderators` and press "Refresh": only "You are no longer a moderator"
   shows. Close it: the account menu has no "Moderation".
 - [ ] **P11 Keyboard and phone.** Tab reaches every control, the arrows
-  change a choice, and Escape goes one step back. At 360×800 and with the
-  phone on its side, the buttons at the bottom stay on the screen.
+  change a choice, and Escape goes one step back. On a report with a
+  decision already written Escape stays: only "Back to the queue" and the ✕
+  leave. At 360×800 and with the phone on its side, the buttons at the bottom
+  stay on the screen.
 
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at

@@ -165,8 +165,8 @@ pub fn facts(
     .into_any()
 }
 
-/// A line of the saved conversation. The one reported has a flag and a word,
-/// not only another colour.
+/// A line of the saved conversation. The one reported has a flag, and a word
+/// for screen readers, not only another colour.
 fn said(lang: Lang, line: &ContextLineView) -> impl IntoView + use<> {
     let nobody = line.sender.trim().is_empty();
     let sender = if nobody {
@@ -177,7 +177,7 @@ fn said(lang: Lang, line: &ContextLineView) -> impl IntoView + use<> {
     let flag = line.reported.then(|| {
         view! {
             <Glyph icon=Icon::Flag />
-            <span class="mod-word">{t(lang, "mod-line-reported")}</span>
+            <span class="ui-hidden">{t(lang, "mod-line-reported")}</span>
             " "
         }
     });

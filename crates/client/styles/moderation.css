@@ -156,9 +156,13 @@
 .mod-bad b {
   color: var(--text);
 }
-.mod-word {
-  color: var(--danger);
-  font-size: var(--fs-small);
+/* The flag stands in the line, before the name. */
+.mod-said .ui-ico {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: var(--s1);
+  vertical-align: -2px;
 }
 .mod-people {
   display: grid;
@@ -184,16 +188,56 @@
   gap: 6px;
   margin-top: 6px;
 }
-.mod-opt > span {
+/* A choice has the face of a button (styles/parts.css), and the chosen one
+   that of the main button. Heavier than the answer option's own rules. */
+.mod-chips > .mod-opt > input + .ui-face {
+  --ui-edge: var(--edge-btn);
+  --ui-face: var(--bg-2);
+  position: relative;
+  isolation: isolate;
   gap: 6px;
-}
-/* Heavier than the answer option's own rule for the chosen one. */
-.mod-chips > .mod-opt > :checked + span {
-  --ico-line: var(--on-pri);
-  border-color: var(--edge-pri);
-  background: var(--pri);
-  color: var(--on-pri);
+  min-width: var(--touch);
+  justify-content: center;
+  padding: var(--s2) 14px;
+  border: 0;
+  background: none;
   box-shadow: none;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.mod-opt > .ui-face::before,
+.mod-opt > .ui-face::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: var(--step-btn);
+}
+.mod-opt > .ui-face::before {
+  inset: 0;
+  background: var(--ui-edge);
+}
+.mod-opt > .ui-face::after {
+  inset: 1px;
+  background: var(--ui-face);
+}
+@media (hover: hover) {
+  .mod-chips > .mod-opt:hover > input + .ui-face {
+    --ui-edge: var(--edge);
+    --ui-face: var(--bg-hover);
+  }
+}
+.mod-chips > .mod-opt > input:checked + .ui-face {
+  --ui-edge: var(--edge-pri);
+  --ui-face: var(--pri);
+  --ico-line: var(--on-pri);
+  color: var(--on-pri);
+  font-weight: 700;
+}
+/* The names of the groups, as the message's own. */
+.mod-form .report-options > legend {
+  color: var(--text);
+  font: 400 var(--fs-small) / var(--lh) var(--font-text);
 }
 .mod-field {
   margin-top: var(--s3);
@@ -213,6 +257,7 @@
 }
 .mod-count {
   color: var(--muted);
+  font-family: var(--font-mono);
   white-space: nowrap;
 }
 .mod-count.bad {
@@ -223,6 +268,10 @@
 @media (max-width: 699px) {
   .mod-people {
     grid-template-columns: 1fr;
+  }
+  /* The mark and the button share the line under the text. */
+  .mod-item:has(.ui-chip) .mod-about {
+    flex-basis: 100%;
   }
   /* The small windows stand at the bottom, by the thumb. */
   .mod-small {
