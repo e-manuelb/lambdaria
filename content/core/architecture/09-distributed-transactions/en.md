@@ -43,6 +43,20 @@ A **dual write** (save and publish) goes wrong both ways: before the commit, it 
 6 = "How the relay fetches what is pending is a matter for Guaranteed delivery."
 ```
 
+```python name=ideia.md
+# No eraser for two books
+The registry office refused after the bank released the loan: the bank makes a new entry, it doesn't erase the old one.
+`with session.begin():` in SQLAlchemy opens an **ACID** (Atomicity, Consistency, Isolation, Durability) transaction on one connection, with a single database.
+An **HTTP** (Hypertext Transfer Protocol) call, a Kafka message and an email stay outside: rollback doesn't undo them.
+A **dual write** (save and publish) goes wrong both ways: before the commit, it spreads a false event; after, it loses the event if the process dies in between.
+**Outbox**: the event goes to a table in the same commit as the data, and a relay publishes later, at least once.
+```
+
+```notes
+5 = "The COMMIT can fail at the end, from a deadlock, a timeout or a constraint on flush."
+6 = "How the relay fetches what is pending is a matter for Guaranteed delivery."
+```
+
 ```panel
 kind = "table"
 title = "Where to publish the event"
@@ -122,6 +136,65 @@ C broker: [OrderClosed 42] | database: [Order 42]
 32 = "Same commit: both or neither."
 ```
 
+```python name=double_write.py
+from collections.abc import Callable
+
+database: list[str] = []
+outbox: list[str] = []
+broker: list[str] = []
+
+
+# the transaction: at the end, COMMIT or ROLLBACK
+def tx(
+    commit_ok: bool, work: Callable[[], None]
+) -> None:
+    db_before, out_before = database[:], outbox[:]
+    work()
+    if not commit_ok:  # constraint on flush
+        database[:] = db_before
+        outbox[:] = out_before
+
+
+# A: publishes before the commit
+def publish_first() -> None:
+    database.append("Order 42")
+    broker.append("OrderClosed 42")
+
+
+tx(False, publish_first)
+print(f"A broker: {broker} | database: {database}")
+
+broker.clear()
+
+
+# B: event in the outbox, same transaction
+def write_outbox() -> None:
+    database.append("Order 42")
+    outbox.append("OrderClosed 42")
+
+
+tx(False, write_outbox)
+print(f"B outbox: {outbox} | database: {database}")
+
+# C: the commit passes; the relay publishes later
+tx(True, write_outbox)
+broker.extend(outbox)  # relay
+outbox.clear()
+print(f"C broker: {broker} | database: {database}")
+```
+
+```output
+A broker: ['OrderClosed 42'] | database: []
+B outbox: [] | database: []
+C broker: ['OrderClosed 42'] | database: ['Order 42']
+```
+
+```notes
+22 = "Published before the commit: the world has already heard, and rollback can't reach the broker."
+34 = "Same commit: both or neither."
+```
+
+
 # 2PC: atomic, but it blocks
 
 - In 2PC, the coordinator asks for prepare. Whoever votes YES writes, holds the locks and no longer decides alone.
@@ -137,6 +210,15 @@ At a wedding, the judge faints between the last "yes" and the declaration: nobod
 Phase 2: the coordinator writes the decision to the log and only then sends it. If it dies in the middle, the participant is **in doubt**.
 Everyone must speak **XA** (eXtended Architecture). Kafka and **REST** (Representational State Transfer) **APIs** (Application Programming Interface) don't.
 In Java, XA comes through **JTA** (Jakarta Transactions API). And everyone's availability is tied to the coordinator's.
+```
+
+```python name=ideia.md
+# Everyone says yes, then someone decides
+At a wedding, the judge faints between the last "yes" and the declaration: nobody knows whether they got married.
+**2PC** (two-phase commit). Phase 1: the coordinator asks for **prepare**. Whoever votes YES writes, holds the locks and no longer decides alone.
+Phase 2: the coordinator writes the decision to the log and only then sends it. If it dies in the middle, the participant is **in doubt**.
+Everyone must speak **XA** (eXtended Architecture). Kafka and **REST** (Representational State Transfer) **APIs** (Application Programming Interface) don't.
+In Python, some drivers expose `tpc_prepare` and `tpc_commit` (DB-API); the coordinator and its log are yours to provide. And everyone's availability is tied to the coordinator's.
 ```
 
 ```panel
@@ -253,6 +335,105 @@ Coordinator comes back, reads the log and finishes phase 2: COMMIT
 59 = "Written before sending: on coming back, the coordinator rereads it and finishes."
 ```
 
+```python name=two_pc_blocked.py
+import threading
+
+
+class Participant:
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.row_lock = threading.Lock()
+        self.state = "ACTIVE"
+
+    def prepare(self) -> bool:  # phase 1
+        self.row_lock.acquire()
+        self.state = "PREPARED"
+        say(
+            f"{self.name}: PREPARED, votes YES"
+            " and holds the row lock"
+        )
+        return True
+
+    def decide(self, commit: bool) -> None:  # phase 2
+        self.state = (
+            "COMMITTED" if commit else "ROLLED_BACK"
+        )
+        self.row_lock.release()
+        say(f"{self.name}: {self.state}, lock released")
+
+
+def say(s: str) -> None:
+    print("  " + s)
+
+
+# another transaction wants the same row
+def other_tries(p: Participant) -> None:
+    def attempt() -> None:
+        got = p.row_lock.acquire(timeout=0.3)
+        say(
+            f"other transaction on {p.name}: "
+            + (
+                "got the lock"
+                if got
+                else "waited 300 ms and gave up (row"
+                f" locked, state {p.state})"
+            )
+        )
+        if got:
+            p.row_lock.release()
+
+    t = threading.Thread(target=attempt)
+    t.start()
+    t.join()
+
+
+inventory = Participant("inventory-db")
+payments = Participant("payments-db")
+durable_log: list[str] = []
+print("Phase 1 (prepare):")
+yes = all([inventory.prepare(), payments.prepare()])
+durable_log.append("COMMIT" if yes else "ABORT")
+say(
+    f"coordinator writes the decision to the log: {durable_log}"
+)
+print("Coordinator DIES before sending phase 2.")
+other_tries(inventory)
+other_tries(payments)
+say(
+    "participants can't roll back on their own: "
+    "the coordinator may have decided COMMIT"
+)
+d = durable_log[0]
+print(
+    "Coordinator comes back, reads the log and finishes phase 2: "
+    + d
+)
+inventory.decide(d == "COMMIT")
+payments.decide(d == "COMMIT")
+other_tries(inventory)
+```
+
+```output
+Phase 1 (prepare):
+  inventory-db: PREPARED, votes YES and holds the row lock
+  payments-db: PREPARED, votes YES and holds the row lock
+  coordinator writes the decision to the log: ['COMMIT']
+Coordinator DIES before sending phase 2.
+  other transaction on inventory-db: waited 300 ms and gave up (row locked, state PREPARED)
+  other transaction on payments-db: waited 300 ms and gave up (row locked, state PREPARED)
+  participants can't roll back on their own: the coordinator may have decided COMMIT
+Coordinator comes back, reads the log and finishes phase 2: COMMIT
+  inventory-db: COMMITTED, lock released
+  payments-db: COMMITTED, lock released
+  other transaction on inventory-db: got the lock
+```
+
+```notes
+11 = "It's the database's row lock, held until phase 2."
+34 = "Another transaction on the same row gives up. In real life it's a timeout for the customer."
+57 = "Written before sending: on coming back, the coordinator rereads it and finishes."
+```
+
 ```panel
 kind = "list"
 title = "In PostgreSQL"
@@ -353,6 +534,51 @@ undo: cancel the order
 26 = "Stack: the last one done stays on top, and pop returns them in reverse order."
 ```
 
+```python name=saga.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Step:
+    does: str
+    undoes: str
+
+
+steps = [
+    Step("create PENDING order", "cancel the order"),
+    Step("reserve 2 units", "release the reservation"),
+    Step("charge R$ 180.00", "reverse R$ 180.00"),
+    Step("schedule the delivery", "cancel the pickup"),
+]
+done: list[Step] = []
+failed = False
+for s in steps:
+    if s.does.startswith("schedule"):
+        print("FAILED: address with no carrier")
+        failed = True
+        break
+    print("ok: " + s.does)
+    done.append(s)  # the last one stays at the end
+# from the last done back to the first
+while failed and done:
+    print("undo: " + done.pop().undoes)
+```
+
+```output
+ok: create PENDING order
+ok: reserve 2 units
+ok: charge R$ 180.00
+FAILED: address with no carrier
+undo: reverse R$ 180.00
+undo: release the reservation
+undo: cancel the order
+```
+
+```notes
+24 = "A list used as a stack: `pop()` takes the last one done first, so the undo runs in reverse order."
+```
+
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -411,6 +637,19 @@ It gains auditing, time queries and new views. It pays with event schema, snapsh
 
 ```notes
 5 = "To only audit, a history table (or Hibernate Envers, which versions the entities) is enough. Event sourcing pays off when the history is the business: account, ledger, tracking."
+```
+
+```python name=ideia.md
+# The statement, not the balance
+The statement keeps every deposit, Pix and reversal. The balance is the arithmetic done on top.
+**Event sourcing**: keeps the events (PixSent, PixReversed), immutable, and only appends.
+The state is the **fold** of the events: applied in order. "How it was on day 4" comes from rereading up to day 4.
+It gains auditing, time queries and new views. It pays with event schema, snapshots and hard queries.
+**CQRS** (Command Query Responsibility Segregation): the side that validates commands is kept apart from the read side, made of projections and eventually consistent.
+```
+
+```notes
+5 = "To only audit, a history table (SQLAlchemy ships a versioned-history example) is enough. Event sourcing pays off when the history is the business: account, ledger, tracking."
 ```
 
 ```panel
@@ -517,6 +756,114 @@ on 2026-10-04: 380.00
 59 = "Append only. Nothing is edited or deleted."
 ```
 
+```python name=event_sourcing_account.py
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Event:
+    account: str
+    day: date
+
+
+@dataclass(frozen=True)
+class AccountOpened(Event): ...
+
+
+@dataclass(frozen=True)
+class Deposited(Event):
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class PixSent(Event):
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class PixReversed(Event):
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class Account:
+    balance: Decimal = Decimal(0)
+
+    def apply(self, e: Event) -> "Account":
+        match e:
+            case AccountOpened():
+                return Account()
+            case (
+                Deposited(amount=v) | PixReversed(amount=v)
+            ):
+                return Account(self.balance + v)
+            case PixSent(amount=v):
+                return Account(self.balance - v)
+            case _:
+                raise ValueError(
+                    f"unknown event: {e}"
+                )
+
+
+event_store: list[Event] = []
+
+
+def load(
+    account_id: str, until: date = date.max
+) -> Account:
+    c = Account()
+    for e in event_store:
+        if e.account == account_id and e.day <= until:
+            c = c.apply(e)
+    return c
+
+
+def send_pix(
+    account_id: str, day: date, amount: str
+) -> None:
+    c = load(account_id)
+    v = Decimal(amount)
+    if c.balance < v:
+        print(
+            f"refused: Pix of {amount} "
+            f"with balance {c.balance}"
+        )
+        return
+    event_store.append(PixSent(account_id, day, v))
+
+
+d1 = date(2026, 10, 1)
+event_store.append(AccountOpened("c-77", d1))
+event_store.append(
+    Deposited("c-77", d1, Decimal("500.00"))
+)
+send_pix("c-77", d1 + timedelta(days=2), "120.00")
+send_pix("c-77", d1 + timedelta(days=4), "900.00")
+event_store.append(
+    PixReversed(
+        "c-77", d1 + timedelta(days=5), Decimal("120.00")
+    )
+)
+print(f"current balance: {load('c-77').balance}")
+day4 = d1 + timedelta(days=3)
+print(f"on {day4}: {load('c-77', day4).balance}")
+```
+
+```output
+refused: Pix of 900.00 with balance 380.00
+current balance: 500.00
+on 2026-10-04: 380.00
+```
+
+```notes
+60 = "This is the fold: state = events applied in order."
+67 = "The command validates against the CURRENT state. The past date is only for reading."
+75 = "Append only. Nothing is edited or deleted."
+```
+
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -584,6 +931,40 @@ shapes: 8
 3 = "The same 99.9% for each service: the point is how they add up."
 12 = "The queue is one more piece that must be up."
 ```
+
+```python name=saga_shapes.py
+import math
+
+up = 0.999  # each service
+steps = 4
+
+# sync: all must answer in the same call
+sync = math.pow(up, steps)
+print(
+    f"sync chain:  {round(sync * 10000) / 100}%"
+)
+
+# async: only the entry and the queue
+async_up = up * 0.9999
+print(
+    f"async entry: {round(async_up * 10000) / 100}%"
+)
+
+# three yes/no choices
+print(f"shapes: {2 * 2 * 2}")
+```
+
+```output
+sync chain:  99.6%
+async entry: 99.89%
+shapes: 8
+```
+
+```notes
+3 = "The same 99.9% for each service: the point is how they add up."
+13 = "The queue is one more piece that must be up."
+```
+
 
 # Going deeper: what the interviewer digs into
 
@@ -659,6 +1040,74 @@ public class OptimisticAppend {
 
 ```notes
 15 = "Same idea as JPA's @Version (Jakarta Persistence API)."
+```
+
+```python name=optimistic_append.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Event:
+    type: str
+    amount: int
+
+
+class VersionConflict(Exception):
+    pass
+
+
+store: dict[str, list[Event]] = {}
+
+
+def append(
+    stream: str, expected_version: int, ev: Event
+) -> None:
+    evs = store.setdefault(stream, [])
+    if len(evs) != expected_version:
+        raise VersionConflict()
+    evs.append(ev)
+
+
+def balance_of(evs: list[Event]) -> int:
+    return sum(e.amount for e in evs)
+
+
+# the command remembers the version it read
+def pix(
+    stream: str, version: int, balance: int, amount: int
+) -> str:
+    if balance < amount:
+        return f"refused, balance {balance}"
+    try:
+        append(stream, version, Event("PixSent", -amount))
+        return f"wrote v{version + 1}"
+    except VersionConflict:
+        evs = store[stream]  # reload
+        print(
+            f"  conflict: the stream is already at v{len(evs)}"
+        )
+        return pix(
+            stream, len(evs), balance_of(evs), amount
+        )
+
+
+append("c-77", 0, Event("Opened", 0))
+append("c-77", 1, Event("Deposit", 500))
+# both commands read v2, balance 500
+evs = store["c-77"]
+v, s = len(evs), balance_of(evs)
+print("1st Pix of 400: " + pix("c-77", v, s, 400))
+print("2nd Pix of 400: " + pix("c-77", v, s, 400))
+```
+
+```output
+1st Pix of 400: wrote v3
+  conflict: the stream is already at v3
+2nd Pix of 400: refused, balance 100
+```
+
+```notes
+21 = "Same idea as SQLAlchemy's `version_id_col`: the write only passes if the version did not change."
 ```
 
 ```panel
