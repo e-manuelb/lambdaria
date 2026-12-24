@@ -12,6 +12,9 @@
   .mod-small {
     width: 440px;
   }
+  .mod-small h2 {
+    font-size: var(--fs-h1);
+  }
 }
 .mod-wide p,
 .mod-form p,
@@ -152,6 +155,7 @@
 }
 .mod-small .mod-line {
   margin: var(--s2) 0 0;
+  font-size: var(--fs-small);
 }
 /* What a confirmation says: it scrolls before its buttons leave the screen. */
 .mod-small div.mod-line {
@@ -317,6 +321,10 @@
   /* The mark and the button share the line under the text. */
   .mod-urgent .mod-about {
     flex-basis: 100%;
+  }
+  /* A long line of the history has all the width, and "Lift" goes under it. */
+  .mod-long .mod-about {
+    flex-basis: auto;
   }
   .mod-wide [role="tabpanel"] {
     flex: 1;

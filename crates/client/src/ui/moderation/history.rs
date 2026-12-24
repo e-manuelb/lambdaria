@@ -103,7 +103,7 @@ pub fn row(
         }
     };
     view! {
-        <li class="mod-item">
+        <li class="mod-item mod-long">
             <Panel>
                 <div class="mod-about">{line}</div>
                 {lift}
