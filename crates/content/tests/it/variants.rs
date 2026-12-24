@@ -647,3 +647,157 @@ fn java_view_unchanged_for_c0_tree() {
     }
     assert_eq!(golden.lines().count(), actual.lines().count());
 }
+
+/// The heading of the file after `Total.java`, which is translated.
+fn next_heading(lang: &str) -> &'static str {
+    if lang == "pt" {
+        "## Troco.java"
+    } else {
+        "## Change.java"
+    }
+}
+
+/// Appends a `panel` block at the end of `## Total.java` (before the next
+/// file) in one language of the cents lesson.
+fn add_panel(root: &Path, lang: &str, extra: &str) {
+    let path = root.join(CENTS).join(format!("{lang}.md"));
+    let heading = next_heading(lang);
+    let panel = format!("```panel\nkind = \"text\"\n{extra}\nlines = [\"zorb\"]\n```\n\n{heading}");
+    edit(&path, heading, &panel);
+}
+
+/// A copy of the fixture with one panel per language, tagged as given.
+fn with_panel(name: &str, pt: &str, en: &str) -> PathBuf {
+    let root = fresh_copy(name);
+    add_panel(&root, "pt", pt);
+    add_panel(&root, "en", en);
+    root
+}
+
+fn panel_tracks(root: &Path) -> Vec<Option<Track>> {
+    let view = view::lesson(master(&load(root), "cents"), Lang::En, None);
+    view.chapters[0].files[0]
+        .panels
+        .iter()
+        .map(|panel| panel.track)
+        .collect()
+}
+
+#[test]
+fn a_panel_may_belong_to_one_track() {
+    for (name, extra, track) in [
+        ("panel-none", "", None),
+        ("panel-java", "track = \"java\"", Some(Track::Java)),
+        ("panel-go", "track = \"go\"", Some(Track::Go)),
+    ] {
+        let root = with_panel(name, extra, extra);
+        let report = check_tree(&root);
+        assert!(report.is_ok(), "{report}");
+        assert_eq!(panel_tracks(&root), [track]);
+    }
+}
+
+#[test]
+fn a_panel_of_an_unknown_track_is_an_error() {
+    for extra in ["track = \"cobol\"", "track = 3"] {
+        let root = with_panel("panel-unknown", extra, extra);
+        let errors = lesson::load_tree(&root).expect_err("the panel must not load");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.to_string().contains("panel `track`")),
+            "{errors:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_panel_track_the_player_cannot_have_is_an_error() {
+    let core = "track = \"core\"";
+    let report = check_tree(&with_panel("panel-core", core, core));
+    assert!(has_error(&report, "not `core`"), "{report}");
+}
+
+#[test]
+fn a_panel_track_without_a_reader_is_an_error() {
+    // Chapter 2 is bound to Java and has a Rust version: a Rust player
+    // never reads the chapter as written, nor anyone else the Rust one.
+    for (name, nth, track) in [("panel-base", 0, "rust"), ("panel-variant", 1, "java")] {
+        let root = fresh_copy(name);
+        for lang in ["pt", "en"] {
+            let path = root.join(CENTS).join(format!("{lang}.md"));
+            let text = std::fs::read_to_string(&path).unwrap();
+            // The first idea file of chapter 2 is Java's (`nth` 0), the
+            // second Rust's.
+            let heading = if lang == "pt" {
+                "## ideia.md"
+            } else {
+                "## idea.md"
+            };
+            let (at, _) = text.match_indices(heading).nth(nth).unwrap();
+            let end = at + text[at..].find("\n```\n").unwrap() + "\n```\n".len();
+            let panel = format!(
+                "\n```panel\nkind = \"text\"\ntrack = \"{track}\"\nlines = [\"zorb\"]\n```\n"
+            );
+            let text = format!("{}{panel}{}", &text[..end], &text[end..]);
+            std::fs::write(&path, text).unwrap();
+        }
+        let report = check_tree(&root);
+        assert!(has_error(&report, "no player of this track"), "{report}");
+    }
+}
+
+#[test]
+fn a_panel_in_a_language_track_has_no_track() {
+    let root = fresh_dir("panel-language-track");
+    copy_dir(&fixture(), &root);
+    std::fs::rename(root.join("core"), root.join("java")).unwrap();
+    let toml = root.join("java/track.toml");
+    if toml.exists() {
+        edit(&toml, "core", "java");
+    }
+    let path = root.join("java/money/01-cents");
+    for lang in ["pt", "en"] {
+        let heading = next_heading(lang);
+        edit(
+            &path.join(format!("{lang}.md")),
+            heading,
+            &format!(
+                "```panel\nkind = \"text\"\ntrack = \"java\"\nlines = [\"zorb\"]\n```\n\n{heading}"
+            ),
+        );
+    }
+    let report = check_tree(&root);
+    assert!(has_error(&report, "only a core lesson"), "{report}");
+}
+
+#[test]
+fn pt_and_en_tag_the_same_panels() {
+    let java = "track = \"java\"";
+    for (name, pt, en) in [
+        ("panel-parity-none", java, ""),
+        ("panel-parity-other", java, "track = \"go\""),
+    ] {
+        let report = check_tree(&with_panel(name, pt, en));
+        assert!(has_error(&report, "panel tracks differ"), "{report}");
+    }
+}
+
+#[test]
+fn a_tagged_panel_counts_only_for_its_track() {
+    // 560 words are over the chapter limit (550) on their own.
+    let extra = format!(
+        "track = \"go\"\ncaption = \"{}\"",
+        "zorb ".repeat(560).trim_end()
+    );
+    let report = check_tree(&with_panel("panel-words", &extra, &extra));
+    let warnings: Vec<String> = report.warnings.iter().map(ToString::to_string).collect();
+    // One per language: no warning for the chapter as written or for Rust.
+    assert_eq!(warnings.len(), 2, "{warnings:#?}");
+    assert!(
+        warnings
+            .iter()
+            .all(|warning| warning.contains("(go track)")),
+        "{warnings:#?}"
+    );
+}

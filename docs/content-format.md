@@ -1014,6 +1014,32 @@ optional `caption`, plus the fields of its kind. Non-text fields (`kind`,
 | `table` | `tabela` | `header`: list of strings; `rows`: list of lists |
 | `bars` | `barras` | `unit`, `stacked` (bool), `items`: list of `{ label, value, color, text }` |
 
+**Panel track.** A panel about one language may name its track, and then only
+players of that track see it:
+
+```toml
+kind = "list"
+track = "java"   # optional: a language track id
+title = "In Spring"
+items = ["..."]
+```
+
+Without `track`, everyone sees the panel. A guest has no track and sees every
+panel. The rules `check content` enforces:
+
+- `track` is a language track id; an unknown id and `core` are errors.
+- Only panels of a `content/core/` lesson have it: the other folders are
+  already one track's.
+- In a chapter with track variants, the chapter as written cannot name the
+  track of a variant, and a variant can name only its own track: nobody would
+  see such a panel.
+- PT and EN give the same `track` (or none) to the same panel.
+
+A player whose track has no code in a file sees another track's code with a
+notice, and still only the panels of their own track. A tagged panel counts
+towards the chapter length of its track only. Panels of traps and incidents
+(in the quiz files) have no `track`.
+
 ### `content/project/incidents/<id>/`
 
 The on-call incidents of build mode (ADR 044), the same list for every
