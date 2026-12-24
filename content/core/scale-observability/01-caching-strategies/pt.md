@@ -268,6 +268,50 @@ t=70s  18.90 (banco)  <- invalidado
 27 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
 ```
 
+```kotlin name=cacheAoLado.kt
+data class Entrada(val valor: String, val venceEm: Int)
+
+val cache = mutableMapOf<String, Entrada>()
+var banco = "19.90"
+var agora = 0 // segundos "de mentira"
+
+fun ler(id: String, ttl: Int = 60): String {
+    cache[id]?.takeIf { agora < it.venceEm }
+        ?.let { return "${it.valor} (cache)" }
+    cache[id] = Entrada(banco, agora + ttl)
+    return "$banco (banco)"
+}
+
+fun passo(t: Int, nota: String = "") {
+    agora = t
+    println("t=${t}s  ${ler("42")}$nota")
+}
+
+fun main() {
+    passo(0)
+    passo(10)
+    banco = "21.90" // ninguém apagou a chave
+    passo(30, "  <- dado velho")
+    passo(61)
+    banco = "18.90"
+    cache.remove("42") // a escrita apaga a chave
+    passo(70, "  <- invalidado")
+}
+```
+
+```output
+t=0s  19.90 (banco)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- dado velho
+t=61s  21.90 (banco)
+t=70s  18.90 (banco)  <- invalidado
+```
+
+```notes
+22 = "Mudou o banco e ninguém apagou a chave: o TTL é o único limite do dado velho."
+26 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
+```
+
 ```panel
 kind = "table"
 title = "Onde mora o cache"
@@ -523,6 +567,52 @@ single-flight: idas ao banco = 1
 ```notes
 15 = "Entre o get e o set não há await: numa só thread, ninguém se mete no meio."
 19 = "Quem chega depois recebe a mesma promise. Vale para um processo; entre instâncias, SET NX PX no Redis."
+```
+
+```kotlin name=estampida.kt
+import kotlinx.coroutines.*
+
+var consultas = 0
+val emVoo = mutableMapOf<String, Deferred<String>>()
+
+suspend fun consultar(): String {
+    consultas++
+    delay(100) // o banco leva 100 ms
+    return "9.90"
+}
+
+fun CoroutineScope.ler(
+    chave: String,
+    singleFlight: Boolean,
+): Deferred<String> {
+    if (!singleFlight) return async { consultar() }
+    return emVoo.getOrPut(chave) { // primeiro a chegar
+        async { consultar() }.also { recarga ->
+            recarga.invokeOnCompletion { emVoo.remove(chave) }
+        }
+    }
+}
+
+fun main() = runBlocking {
+    for (singleFlight in listOf(false, true)) {
+        consultas = 0
+        // a chave quente venceu: 100 pedidos antes da recarga
+        List(100) { ler("vitrine", singleFlight) }.awaitAll()
+        val modo =
+            if (singleFlight) "single-flight" else "sem proteção"
+        println("$modo: idas ao banco = $consultas")
+    }
+}
+```
+
+```output
+sem proteção: idas ao banco = 100
+single-flight: idas ao banco = 1
+```
+
+```notes
+17 = "Entre threads, getOrPut (extensão do Kotlin) pode repetir o bloco; computeIfAbsent é do ConcurrentHashMap; getOrElse só lê."
+28 = "1.000 req/s × 100 ms = 100 idas sem proteção."
 ```
 
 ## incidente-jitter.log
@@ -850,6 +940,77 @@ carrinho(1, 1, 1): idas = 3  <- chama preco
 
 {{quiz:c4-incident-4}}
 
+# O cache por delegação {track=kotlin}
+
+- `by` gera os membros que a classe não sobrescreve: cada um só repassa a chamada ao objeto de dentro.
+- Dentro do objeto de dentro, this é ele mesmo: a chamada interna não passa pelo preco() com cache.
+- Chame pelo wrapper, ou sobrescreva também o membro que usa o outro.
+- A chave do mapa é comparada por equals e hashCode. Resultado null pede atenção.
+
+## cacheDelegado.kt
+
+```kotlin
+interface Catalogo {
+    fun preco(id: Int): String
+    fun carrinho(vararg ids: Int): List<String>
+}
+
+class CatalogoBanco : Catalogo {
+    var idas = 0
+
+    override fun preco(id: Int): String {
+        idas++ // a parte cara: SELECT no banco
+        return "R$ ${10 + id},90"
+    }
+
+    override fun carrinho(vararg ids: Int) =
+        ids.map { preco(it) } // o mesmo que this.preco(it)
+}
+
+class ComCache(private val alvo: Catalogo) : Catalogo by alvo {
+    private val precos = mutableMapOf<Int, String>()
+
+    override fun preco(id: Int) =
+        precos.getOrPut(id) { alvo.preco(id) }
+}
+
+fun main() {
+    val real = CatalogoBanco()
+    val catalogo: Catalogo = ComCache(real)
+    repeat(3) { catalogo.preco(1) }
+    println("3 chamadas de fora: idas = ${real.idas}")
+    real.idas = 0
+    catalogo.carrinho(1, 1, 1)
+    println("carrinho(1, 1, 1): idas = ${real.idas}  <- via this")
+}
+```
+
+```output
+3 chamadas de fora: idas = 1
+carrinho(1, 1, 1): idas = 3  <- via this
+```
+
+```notes
+18 = "carrinho() não foi sobrescrito: o compilador gera um repasse para alvo.carrinho()."
+15 = "Aqui this é o objeto de dentro, não o ComCache."
+```
+
+```panel
+kind = "list"
+title = "Zero acertos: o que conferir"
+items = [
+  "Quem chama: de fora, pelo wrapper, ou de dentro, via `this`.",
+  "O membro chamado está sobrescrito no wrapper, ou só repassado.",
+  "A chave: duas com o mesmo conteúdo são iguais para o mapa?",
+  "Resultado `null`: o que o cache faz com ele.",
+  "TTL e remoção: o `mutableMapOf` não faz nenhum dos dois sozinho.",
+]
+```
+
+## incidente-tarifa-rota.log
+
+{{quiz:c4-incident-5}}
+
 # Memória cheia e a thread única
 
 - O Redis vem sem limite e com noeviction: para cache, defino maxmemory e allkeys-lru ou allkeys-lfu, e ponho TTL em toda chave.
@@ -1135,6 +1296,65 @@ LFU: 6 acertos; saíram [C, D]
 ```notes
 9 = "Apagar e gravar de novo leva a chave para o fim: o Map guarda a ordem de inserção."
 32 = "O sort copia e ordena todas as chaves. Serve para a aula, não para um cache grande."
+```
+
+```kotlin name=remocaoLruLfu.kt
+// LRU: accessOrder = true move a chave lida para o fim
+class Lru(private val cap: Int) :
+    LinkedHashMap<String, Unit>(16, 0.75f, true) {
+    val sairam = mutableListOf<String>()
+
+    fun acessar(chave: String): Boolean {
+        if (get(chave) != null) return true
+        put(chave, Unit)
+        return false
+    }
+
+    override fun removeEldestEntry(
+        velha: MutableMap.MutableEntry<String, Unit>,
+    ) = (size > cap).also { if (it) sairam += velha.key }
+}
+
+// LFU ingênuo: tira a menos usada
+class Lfu(private val cap: Int) {
+    private val usos = mutableMapOf<String, Int>()
+    val sairam = mutableListOf<String>()
+
+    fun acessar(chave: String): Boolean {
+        usos[chave]?.let {
+            usos[chave] = it + 1
+            return true
+        }
+        if (usos.size == cap) {
+            val vitima = usos.minBy { it.value }.key
+            usos -= vitima
+            sairam += vitima
+        }
+        usos[chave] = 1
+        return false
+    }
+}
+
+fun main() {
+    // A e B vendem mais; um relatório lê C, D, E, F
+    val sequencia = "A B A B A B C D E F A B".split(" ")
+    val lru = Lru(4)
+    val lfu = Lfu(4)
+    val acertosLru = sequencia.count { lru.acessar(it) }
+    val acertosLfu = sequencia.count { lfu.acessar(it) }
+    println("LRU: $acertosLru acertos; saíram ${lru.sairam}")
+    println("LFU: $acertosLfu acertos; saíram ${lfu.sairam}")
+}
+```
+
+```output
+LRU: 4 acertos; saíram [A, B, C, D]
+LFU: 6 acertos; saíram [C, D]
+```
+
+```notes
+3 = "true = ordem de acesso: get move a chave para o fim."
+14 = "LRU em poucas linhas: pergunta comum em entrevista de código."
 ```
 
 ```panel

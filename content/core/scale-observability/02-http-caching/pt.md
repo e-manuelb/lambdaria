@@ -259,6 +259,51 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 28 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
 ```
 
+```kotlin name=revalida.kt
+var versao = 7 // @Version da linha
+var etagGuardada: String? = null // no navegador
+var frescaAte = -1 // max-age=60
+
+fun origem(ifNoneMatch: String?): Pair<Int, String> {
+    val etag = "\"42-v$versao\""
+    // 304 não leva corpo; 200 leva o corpo inteiro
+    return (if (etag == ifNoneMatch) 304 else 200) to etag
+}
+
+fun buscar(t: Int) {
+    print("t=%3ds  ".format(t))
+    if (t < frescaAte) return println("fresca, usa $etagGuardada")
+    val pedido =
+        etagGuardada?.let { "If-None-Match: $it" } ?: "GET"
+    val (status, etag) = origem(etagGuardada)
+    etagGuardada = etag
+    frescaAte = t + 60 // 200 e 304 renovam
+    println("$pedido -> $status $etag")
+}
+
+fun main() {
+    buscar(0)
+    buscar(30)
+    buscar(90)
+    versao = 8 // preço muda na origem
+    buscar(120) // ainda fresca: preço velho
+    buscar(160)
+}
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresca, usa "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresca, usa "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+18 = "O 304 também renova o prazo: a cópia ganha mais 60 s sem baixar nada."
+26 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -473,6 +518,60 @@ for (const caminho of ["/catalogo", "/pedidos", "/extrato", "/app.3f9a1c.js"]) {
 ```notes
 13 = "stale-while-revalidate: pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
 16 = "Só com hash no nome do arquivo: o navegador nem revalida."
+```
+
+```kotlin name=politicas.kt
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.server.testing.*
+
+val publico = CacheControl.Visibility.Public
+val politicas = mapOf(
+    "catalogo" to listOf(
+        CacheControl.MaxAge(60, proxyMaxAgeSeconds = 300,
+            visibility = publico),
+    ),
+    "pedidos" to listOf(
+        CacheControl.NoCache(CacheControl.Visibility.Private),
+    ),
+    "extrato" to listOf(CacheControl.NoStore(null)),
+)
+
+fun main() = testApplication {
+    routing {
+        for ((rota, regras) in politicas) get("/$rota") {
+            regras.forEach { call.response.cacheControl(it) }
+            if (rota == "catalogo") call.response.header(
+                HttpHeaders.CacheControl,
+                "stale-while-revalidate=30")
+            call.respondText("ok")
+        }
+        get("/app.js") { // o Ktor não tem tipo para immutable
+            call.response.header(HttpHeaders.CacheControl,
+                "public, max-age=31536000, immutable")
+            call.respondText("ok")
+        }
+    }
+    for (rota in politicas.keys + "app.js") {
+        val resposta = client.get("/$rota")
+        val valores = resposta.headers.getAll("Cache-Control")
+        println("${rota.padEnd(11)}${valores?.joinToString()}")
+    }
+}
+```
+
+```output
+catalogo   max-age=60, s-maxage=300, public, stale-while-revalidate=30
+pedidos    no-cache, private
+extrato    no-store
+app.js     public, max-age=31536000, immutable
+```
+
+```notes
+25 = "stale-while-revalidate: pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
+30 = "Só com hash no nome do arquivo: o navegador nem revalida."
 ```
 
 ## incidente-cdn.log
@@ -781,6 +880,85 @@ await buscar(primeira);
 ## incidente-preco-antigo.log
 
 {{quiz:c3-incident-4}}
+
+# ETag no Ktor sem enganar ninguém {track=kotlin}
+
+- A ETag barata vem da coluna de versão da linha: compare o If-None-Match antes da carga cara e responda 304.
+- A ETag precisa mudar sempre que a resposta muda, e sair igual em todo processo: um hashCode de identidade não serve.
+- Aqui a comparação é escrita à mão no handler. Um hash do corpo já pronto pouparia só banda.
+- O 304 leva a ETag e o Cache-Control da rota, sem corpo.
+
+## ideia.md
+
+```md
+# De onde vem a ETag
+- **Coluna de versão**: leia só a versão, compare com o If-None-Match e responda **304**.
+- **Hash do corpo**: a resposta é montada inteira antes de decidir. Poupa só banda.
+- A ETag vai entre aspas, e o cliente a devolve exatamente como recebeu.
+```
+
+```notes
+2 = "O 304 deve repetir o Cache-Control do 200 (RFC 9110, 15.4.5)."
+```
+
+## rotaEtag.kt
+
+```kotlin
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.server.testing.*
+
+data class Produto(val versao: Int, val nome: String)
+
+val produto = Produto(7, "Cafeteira")
+var cargas = 0
+
+fun main() = testApplication {
+    routing {
+        get("/catalogo/42") {
+            val etag = "\"42-v${produto.versao}\""
+            call.response.header(HttpHeaders.ETag, etag)
+            call.response.cacheControl(CacheControl.MaxAge(60))
+            val enviada =
+                call.request.headers[HttpHeaders.IfNoneMatch]
+            if (enviada == etag) {
+                call.respond(HttpStatusCode.NotModified)
+                return@get
+            }
+            cargas++ // a carga cara
+            call.respondText(produto.nome)
+        }
+    }
+    val primeira = client.get("/catalogo/42")
+    val etag = primeira.headers[HttpHeaders.ETag]!!
+    println("${primeira.status.value} $etag cargas=$cargas")
+    val repetida = client.get("/catalogo/42") {
+        header(HttpHeaders.IfNoneMatch, etag)
+    }
+    val tamanho = repetida.bodyAsText().length
+    println("${repetida.status.value} corpo=$tamanho cargas=$cargas")
+}
+```
+
+```output
+200 "42-v7" cargas=1
+304 corpo=0 cargas=1
+```
+
+```notes
+21 = "A comparação vem antes da carga cara: é aí que se poupa trabalho."
+```
+
+## armadilha.kt
+
+{{quiz:c3-trap-5}}
+
+## incidente-formato.log
+
+{{quiz:c3-incident-5}}
 
 # Mais fundo: o que o entrevistador cava
 

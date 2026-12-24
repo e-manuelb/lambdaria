@@ -259,6 +259,51 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 28 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
 ```
 
+```kotlin name=revalidate.kt
+var version = 7 // the row's @Version
+var storedEtag: String? = null // in the browser
+var freshUntil = -1 // max-age=60
+
+fun origin(ifNoneMatch: String?): Pair<Int, String> {
+    val etag = "\"42-v$version\""
+    // a 304 has no body; a 200 has the whole body
+    return (if (etag == ifNoneMatch) 304 else 200) to etag
+}
+
+fun fetch(t: Int) {
+    print("t=%3ds  ".format(t))
+    if (t < freshUntil) return println("fresh, uses $storedEtag")
+    val request =
+        storedEtag?.let { "If-None-Match: $it" } ?: "GET"
+    val (status, etag) = origin(storedEtag)
+    storedEtag = etag
+    freshUntil = t + 60 // 200 and 304 renew it
+    println("$request -> $status $etag")
+}
+
+fun main() {
+    fetch(0)
+    fetch(30)
+    fetch(90)
+    version = 8 // the price changes at the origin
+    fetch(120) // still fresh: old price
+    fetch(160)
+}
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresh, uses "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresh, uses "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+18 = "A 304 also renews the deadline: the copy gets 60 more s with nothing downloaded."
+26 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -473,6 +518,60 @@ for (const path of ["/catalog", "/orders", "/statement", "/app.3f9a1c.js"]) {
 ```notes
 13 = "stale-while-revalidate: it may serve the stale copy for 30 more seconds while revalidating in the background (RFC 5861)."
 16 = "Only with a hash in the file name: the browser does not even revalidate."
+```
+
+```kotlin name=policies.kt
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.server.testing.*
+
+val shared = CacheControl.Visibility.Public
+val policies = mapOf(
+    "catalog" to listOf(
+        CacheControl.MaxAge(60, proxyMaxAgeSeconds = 300,
+            visibility = shared),
+    ),
+    "orders" to listOf(
+        CacheControl.NoCache(CacheControl.Visibility.Private),
+    ),
+    "statement" to listOf(CacheControl.NoStore(null)),
+)
+
+fun main() = testApplication {
+    routing {
+        for ((route, rules) in policies) get("/$route") {
+            rules.forEach { call.response.cacheControl(it) }
+            if (route == "catalog") call.response.header(
+                HttpHeaders.CacheControl,
+                "stale-while-revalidate=30")
+            call.respondText("ok")
+        }
+        get("/app.js") { // Ktor has no type for immutable
+            call.response.header(HttpHeaders.CacheControl,
+                "public, max-age=31536000, immutable")
+            call.respondText("ok")
+        }
+    }
+    for (route in policies.keys + "app.js") {
+        val response = client.get("/$route")
+        val values = response.headers.getAll("Cache-Control")
+        println("${route.padEnd(11)}${values?.joinToString()}")
+    }
+}
+```
+
+```output
+catalog    max-age=60, s-maxage=300, public, stale-while-revalidate=30
+orders     no-cache, private
+statement  no-store
+app.js     public, max-age=31536000, immutable
+```
+
+```notes
+25 = "stale-while-revalidate: may serve the stale copy for 30 more s while revalidating in the background (RFC 5861)."
+30 = "Only with a hash in the file name: the browser doesn't even revalidate."
 ```
 
 ## incidente-cdn.log
@@ -781,6 +880,85 @@ await get(first);
 ## incident-old-price.log
 
 {{quiz:c3-incident-4}}
+
+# ETag in Ktor without fooling anyone {track=kotlin}
+
+- The cheap ETag comes from the row's version column: compare If-None-Match before the expensive load and answer 304.
+- The ETag has to change whenever the response changes, and come out the same in every process: an identity hashCode will not do.
+- Here the comparison is handwritten in the handler. A hash of the finished body would save bandwidth only.
+- The 304 carries the route's ETag and Cache-Control, with no body.
+
+## idea.md
+
+```md
+# Where the ETag comes from
+- **Version column**: read only the version, compare with If-None-Match and answer **304**.
+- **Body hash**: the whole response is built before deciding. Saves bandwidth only.
+- The ETag goes in quotes, and the client returns it exactly as received.
+```
+
+```notes
+2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5)."
+```
+
+## etagRoute.kt
+
+```kotlin
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.server.testing.*
+
+data class Product(val version: Int, val name: String)
+
+val product = Product(7, "Coffee maker")
+var loads = 0
+
+fun main() = testApplication {
+    routing {
+        get("/catalog/42") {
+            val etag = "\"42-v${product.version}\""
+            call.response.header(HttpHeaders.ETag, etag)
+            call.response.cacheControl(CacheControl.MaxAge(60))
+            val sent =
+                call.request.headers[HttpHeaders.IfNoneMatch]
+            if (sent == etag) {
+                call.respond(HttpStatusCode.NotModified)
+                return@get
+            }
+            loads++ // the expensive load
+            call.respondText(product.name)
+        }
+    }
+    val first = client.get("/catalog/42")
+    val etag = first.headers[HttpHeaders.ETag]!!
+    println("${first.status.value} $etag loads=$loads")
+    val again = client.get("/catalog/42") {
+        header(HttpHeaders.IfNoneMatch, etag)
+    }
+    val size = again.bodyAsText().length
+    println("${again.status.value} body=$size loads=$loads")
+}
+```
+
+```output
+200 "42-v7" loads=1
+304 body=0 loads=1
+```
+
+```notes
+21 = "The comparison comes before the expensive load: that is where work is saved."
+```
+
+## trap.kt
+
+{{quiz:c3-trap-5}}
+
+## incident-format.log
+
+{{quiz:c3-incident-5}}
 
 # Going deeper: what the interviewer digs into
 

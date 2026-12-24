@@ -268,6 +268,50 @@ t=70s  18.90 (database)  <- invalidated
 27 = "Invalidation: the next reader misses and fetches the new value."
 ```
 
+```kotlin name=cacheAside.kt
+data class Entry(val value: String, val expiresAt: Int)
+
+val cache = mutableMapOf<String, Entry>()
+var database = "19.90"
+var now = 0 // "pretend" seconds
+
+fun read(id: String, ttl: Int = 60): String {
+    cache[id]?.takeIf { now < it.expiresAt }
+        ?.let { return "${it.value} (cache)" }
+    cache[id] = Entry(database, now + ttl)
+    return "$database (database)"
+}
+
+fun step(t: Int, note: String = "") {
+    now = t
+    println("t=${t}s  ${read("42")}$note")
+}
+
+fun main() {
+    step(0)
+    step(10)
+    database = "21.90" // nobody deleted the key
+    step(30, "  <- stale data")
+    step(61)
+    database = "18.90"
+    cache.remove("42") // the write deletes the key
+    step(70, "  <- invalidated")
+}
+```
+
+```output
+t=0s  19.90 (database)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- stale data
+t=61s  21.90 (database)
+t=70s  18.90 (database)  <- invalidated
+```
+
+```notes
+22 = "The database changed and nobody deleted the key: the TTL is the only limit on stale data."
+26 = "Invalidation: the next reader misses and fetches the new value."
+```
+
 ```panel
 kind = "table"
 title = "Where the cache lives"
@@ -523,6 +567,52 @@ single-flight: database trips = 1
 ```notes
 15 = "There is no await between the get and the set: on a single thread, nobody gets in between."
 19 = "Later callers get the same promise. It covers one process; across instances, SET NX PX in Redis."
+```
+
+```kotlin name=stampede.kt
+import kotlinx.coroutines.*
+
+var queries = 0
+val inFlight = mutableMapOf<String, Deferred<String>>()
+
+suspend fun query(): String {
+    queries++
+    delay(100) // the database takes 100 ms
+    return "9.90"
+}
+
+fun CoroutineScope.read(
+    key: String,
+    singleFlight: Boolean,
+): Deferred<String> {
+    if (!singleFlight) return async { query() }
+    return inFlight.getOrPut(key) { // first to arrive
+        async { query() }.also { reload ->
+            reload.invokeOnCompletion { inFlight.remove(key) }
+        }
+    }
+}
+
+fun main() = runBlocking {
+    for (singleFlight in listOf(false, true)) {
+        queries = 0
+        // the hot key expired: 100 requests before the reload
+        List(100) { read("window", singleFlight) }.awaitAll()
+        val mode =
+            if (singleFlight) "single-flight" else "no protection"
+        println("$mode: database trips = $queries")
+    }
+}
+```
+
+```output
+no protection: database trips = 100
+single-flight: database trips = 1
+```
+
+```notes
+17 = "Across threads, getOrPut (a Kotlin extension) may repeat the block; computeIfAbsent belongs to ConcurrentHashMap; getOrElse only reads."
+28 = "1,000 req/s × 100 ms = 100 trips with no protection."
 ```
 
 ## incidente-jitter.log
@@ -850,6 +940,77 @@ cart(1, 1, 1): trips = 3  <- calls price
 
 {{quiz:c4-incident-4}}
 
+# Caching by delegation {track=kotlin}
+
+- `by` generates the members the class does not override: each one only forwards the call to the inner object.
+- Inside the inner object, this is itself: the internal call does not go through the caching price().
+- Call through the wrapper, or also override the member that uses the other.
+- A map key is compared by equals and hashCode. A null result deserves care.
+
+## delegatingCache.kt
+
+```kotlin
+interface Catalog {
+    fun price(id: Int): String
+    fun cart(vararg ids: Int): List<String>
+}
+
+class DbCatalog : Catalog {
+    var trips = 0
+
+    override fun price(id: Int): String {
+        trips++ // the expensive part: a database SELECT
+        return "R$ ${10 + id},90"
+    }
+
+    override fun cart(vararg ids: Int) =
+        ids.map { price(it) } // the same as this.price(it)
+}
+
+class Cached(private val target: Catalog) : Catalog by target {
+    private val prices = mutableMapOf<Int, String>()
+
+    override fun price(id: Int) =
+        prices.getOrPut(id) { target.price(id) }
+}
+
+fun main() {
+    val real = DbCatalog()
+    val catalog: Catalog = Cached(real)
+    repeat(3) { catalog.price(1) }
+    println("3 outside calls: trips = ${real.trips}")
+    real.trips = 0
+    catalog.cart(1, 1, 1)
+    println("cart(1, 1, 1): trips = ${real.trips}  <- via this")
+}
+```
+
+```output
+3 outside calls: trips = 1
+cart(1, 1, 1): trips = 3  <- via this
+```
+
+```notes
+18 = "cart() was not overridden: the compiler generates a forward to target.cart()."
+15 = "Here this is the inner object, not the wrapper."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: what to check"
+items = [
+  "Who calls: from outside, through the wrapper, or from inside, via `this`.",
+  "Whether the wrapper overrides the called member or only forwards it.",
+  "The key: are two with the same content equal to the map?",
+  "A `null` result: what the cache does with it.",
+  "TTL and eviction: `mutableMapOf` does neither on its own.",
+]
+```
+
+## incident-route-fare.log
+
+{{quiz:c4-incident-5}}
+
 # Full memory and the single thread
 
 - Redis comes with no limit and noeviction: for a cache, I set maxmemory and allkeys-lru or allkeys-lfu, and put a TTL on every key.
@@ -1135,6 +1296,65 @@ LFU: 6 hits; evicted [C, D]
 ```notes
 9 = "Deleting and setting again moves the key to the end: a Map keeps insertion order."
 32 = "The sort copies and orders every key. Fine for the lesson, not for a large cache."
+```
+
+```kotlin name=lruLfuEviction.kt
+// LRU: accessOrder = true moves the key just read to the end
+class Lru(private val cap: Int) :
+    LinkedHashMap<String, Unit>(16, 0.75f, true) {
+    val evicted = mutableListOf<String>()
+
+    fun access(key: String): Boolean {
+        if (get(key) != null) return true
+        put(key, Unit)
+        return false
+    }
+
+    override fun removeEldestEntry(
+        eldest: MutableMap.MutableEntry<String, Unit>,
+    ) = (size > cap).also { if (it) evicted += eldest.key }
+}
+
+// naive LFU: drops the least used
+class Lfu(private val cap: Int) {
+    private val uses = mutableMapOf<String, Int>()
+    val evicted = mutableListOf<String>()
+
+    fun access(key: String): Boolean {
+        uses[key]?.let {
+            uses[key] = it + 1
+            return true
+        }
+        if (uses.size == cap) {
+            val victim = uses.minBy { it.value }.key
+            uses -= victim
+            evicted += victim
+        }
+        uses[key] = 1
+        return false
+    }
+}
+
+fun main() {
+    // A and B sell the most; a report reads C, D, E, F
+    val sequence = "A B A B A B C D E F A B".split(" ")
+    val lru = Lru(4)
+    val lfu = Lfu(4)
+    val lruHits = sequence.count { lru.access(it) }
+    val lfuHits = sequence.count { lfu.access(it) }
+    println("LRU: $lruHits hits; evicted ${lru.evicted}")
+    println("LFU: $lfuHits hits; evicted ${lfu.evicted}")
+}
+```
+
+```output
+LRU: 4 hits; evicted [A, B, C, D]
+LFU: 6 hits; evicted [C, D]
+```
+
+```notes
+3 = "true = access order: get moves the key to the end."
+14 = "LRU in a few lines: a common question in a coding interview."
 ```
 
 ```panel
