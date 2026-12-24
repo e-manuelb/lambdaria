@@ -103,7 +103,7 @@ echo array_sum($round), " ", array_sum($total), "\n";
 16 = "The result must be kept."
 ```
 
-## incident-basket.log
+## incident-invoice.log
 
 {{quiz:c1-incident-1}}
 
@@ -206,7 +206,7 @@ bool(false)
 26 = "`===` on objects asks: the same one?"
 ```
 
-## incident-draft.log
+## incident-history.log
 
 {{quiz:c2-incident-1}}
 
@@ -384,7 +384,7 @@ echo count($visits), "\n";
 # What the engine counts
 - The engine keeps a reference count per array, string and object. When it drops to zero, the value is freed.
 - Copy-on-write reads that count: a write to a shared array copies it first.
-- `debug_zval_refcount` shows the number while you study. Do not write programs that depend on it.
+- `debug_zval_dump` shows the number while you study. Do not write programs that depend on it.
 - Adding `&` to "save memory" does not help: arrays are already shared until written, and references add work.
 - An element that is a reference stays shared when the array around it is copied.
 - See the PHP manual, "References Explained".

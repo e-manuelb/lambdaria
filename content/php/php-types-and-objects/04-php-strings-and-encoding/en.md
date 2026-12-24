@@ -171,7 +171,7 @@ maçã
 8 = "Name the source encoding to convert."
 ```
 
-## trap_initials.php
+## trap_mirror.php
 
 {{quiz:c2-trap-1}}
 
@@ -350,7 +350,7 @@ ABC 0042
 19 = "Cast when a function wants a `string`."
 ```
 
-## incident-slug.log
+## incident-search.log
 
 {{quiz:c4-incident-1}}
 

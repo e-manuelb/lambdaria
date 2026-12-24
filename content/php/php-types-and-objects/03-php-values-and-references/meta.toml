@@ -31,7 +31,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "incident-basket.log"
+name = "incident-invoice.log"
 role = "incident"
 lang = "log"
 slot = "c1-incident-1"
@@ -55,7 +55,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "incident-draft.log"
+name = "incident-history.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"

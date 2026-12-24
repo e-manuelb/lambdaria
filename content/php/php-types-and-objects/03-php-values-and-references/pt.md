@@ -384,7 +384,7 @@ echo count($visitas), "\n";
 # O que o motor conta
 - O motor mantém uma contagem de referências por array, string e objeto. Quando chega a zero, o valor é liberado.
 - O copy-on-write lê essa contagem: escrever num array compartilhado copia antes.
-- `debug_zval_refcount` mostra o número enquanto você estuda. Não escreva programas que dependam dele.
+- `debug_zval_dump` mostra o número enquanto você estuda. Não escreva programas que dependam dele.
 - Pôr `&` para "economizar memória" não ajuda: arrays já são compartilhados até a escrita, e referências dão trabalho.
 - Um elemento que é referência continua compartilhado quando o array em volta é copiado.
 - Veja o manual do PHP, "References Explained".

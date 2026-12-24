@@ -55,7 +55,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "trap_initials.php"
+name = "trap_mirror.php"
 role = "trap"
 lang = "php"
 slot = "c2-trap-1"
@@ -103,7 +103,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "incident-slug.log"
+name = "incident-search.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-1"
