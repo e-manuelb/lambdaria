@@ -1180,7 +1180,12 @@ jobs:
       - name: Check the lock and the RuboCop version
         working-directory: crates/content/data/ruby-examples
         run: |
-          export BUNDLE_PATH="$(echo "$LAMBDARIA_RUBY_EXAMPLES_CACHE"/*/bundle)"
+          installs=("$LAMBDARIA_RUBY_EXAMPLES_CACHE"/*/bundle)
+          if [ "${#installs[@]}" -ne 1 ]; then
+            echo "expected one gem install, found: ${installs[*]}" >&2
+            exit 1
+          fi
+          export BUNDLE_PATH="${installs[0]}"
           BUNDLE_FROZEN=true bundle check
           awk '/^CHECKSUMS$/ { inside = 1; found = 1; next }
                /^$/ { inside = 0 }

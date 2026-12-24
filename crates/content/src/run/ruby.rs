@@ -735,7 +735,7 @@ impl RubyRunner {
             .env("BUNDLE_PATH", self.bundle())
             .env("BUNDLE_FROZEN", "true")
             .env("BUNDLE_APP_CONFIG", self.cache.join("config"))
-            .env("BUNDLE_USER_HOME", self.home().join("bundle"));
+            .env("BUNDLE_USER_HOME", self.home().join(".bundle"));
         command
     }
 
