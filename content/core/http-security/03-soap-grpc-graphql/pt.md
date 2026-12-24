@@ -99,6 +99,45 @@ GraphQL/BFF: 103 ms
 17 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
 ```
 
+```go name=rodadas.go
+package main
+
+import "fmt"
+
+const celular = 100 // ms
+const interno = 1   // datacenter
+
+// cada rodada espera um RTT inteiro
+func esperas(rodadas, rtt int) int {
+	return rodadas * rtt
+}
+
+func main() {
+	// GET /pedidos/1001, depois cliente
+	// e produtos em paralelo
+	rest := esperas(2, celular)
+
+	// 1 POST /graphql; lá dentro, pedido,
+	// itens e produtos, um depois do outro
+	bff := esperas(1, celular) +
+		esperas(3, interno)
+
+	fmt.Println("REST pelo celular:", rest, "ms")
+	fmt.Println("GraphQL/BFF:", bff, "ms")
+}
+```
+
+```output
+REST pelo celular: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+5 = "Valor ilustrativo, o mesmo da página. É a conta do porto: latência = RTT × esperas."
+16 = "A 2ª rodada espera a 1ª: os ids do cliente e dos produtos vêm nela."
+20 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
+```
+
 ## incidente-wsdl.txt
 
 {{quiz:c1-incident-1}}
@@ -185,6 +224,47 @@ protobuf: 3 bytes, JSON: 10 bytes
 ```notes
 9 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
 17 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
+```
+
+```go name=protobuf.go
+package main
+
+import "fmt"
+
+// 7 bits por byte; o bit 8 diz "tem mais"
+func varint(saida []byte, v uint64) []byte {
+	for v >= 0x80 {
+		saida = append(saida, byte(v&0x7F)|0x80)
+		v >>= 7
+	}
+	return append(saida, byte(v))
+}
+
+func main() {
+	var pb []byte
+	pb = varint(pb, (1<<3)|0) // campo 1, varint
+	pb = varint(pb, 150)
+	fmt.Printf("campo 1 = 150: % x\n", pb)
+
+	fmt.Printf("varint de 1001: % x\n",
+		varint(nil, 1001))
+
+	json := `{"id":150}`
+	fmt.Println("protobuf:", len(pb),
+		"bytes, JSON:", len(json), "bytes")
+	// o nome "id" não viaja, só o número 1
+}
+```
+
+```output
+campo 1 = 150: 08 96 01
+varint de 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+8 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
+16 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
 ```
 
 ## armadilha.proto
@@ -347,6 +427,91 @@ por lote: 4 SELECTs (7 clientes, 2 produtos)
 42 = "É o @SchemaMapping comum: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
 52 = "É o @BatchMapping: `Map<Pedido, Cliente> cliente(List<Pedido> lote)`, chamado uma vez com todos os pedidos."
 53 = "No Spring o mapa sai de um toMap, que não aceita null: deixe de fora o pedido sem cliente."
+```
+
+```go name=resolvers.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Pedido struct{ ID, ClienteID int }
+type Item struct{ PedidoID, ProdutoID int }
+
+// repositório falso: cada chamada, 1 SELECT
+var selects int
+
+func consultar[T any](linhas T) T {
+	selects++
+	return linhas
+}
+
+func recentes() (l []Pedido) {
+	for i := 1; i <= 50; i++ {
+		l = append(l, Pedido{i, i % 7})
+	}
+	return consultar(l)
+}
+
+func itens(pedidos ...int) (l []Item) {
+	for _, p := range pedidos {
+		l = append(l, Item{p, 1}, Item{p, 2})
+	}
+	return consultar(l)
+}
+
+func porID(tabela string, ids ...int) map[int]string {
+	m := map[int]string{}
+	for _, id := range ids {
+		m[id] = fmt.Sprint(tabela, id)
+	}
+	return consultar(m)
+}
+
+func unicos(ids []int) []int {
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+func main() {
+	// um resolver por objeto: busca sozinho
+	for _, p := range recentes() {
+		porID("cliente", p.ClienteID)
+		for _, i := range itens(p.ID) {
+			porID("prod", i.ProdutoID)
+		}
+	}
+	fmt.Println("campo a campo:", selects, "SELECTs")
+
+	// um resolver por campo: a lista inteira
+	selects = 0
+	var pedidoIDs, clienteIDs, produtoIDs []int
+	for _, p := range recentes() {
+		pedidoIDs = append(pedidoIDs, p.ID)
+		clienteIDs = append(clienteIDs, p.ClienteID)
+	}
+	clientes := porID("cliente", unicos(clienteIDs)...)
+	for _, i := range itens(pedidoIDs...) {
+		produtoIDs = append(produtoIDs, i.ProdutoID)
+	}
+	prods := porID("prod", unicos(produtoIDs)...)
+	fmt.Printf("por lote: %d SELECTs "+
+		"(%d clientes, %d produtos)\n",
+		selects, len(clientes), len(prods))
+}
+```
+
+```output
+campo a campo: 201 SELECTs
+por lote: 4 SELECTs (7 clientes, 2 produtos)
+```
+
+```notes
+49 = "Um resolver por objeto: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
+63 = "O resolver em lote: uma chamada recebe os ids de todos os pedidos, como um DataLoader."
+43 = "Ids se repetem: ordenados e compactados, 50 pedidos pedem 7 clientes."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -1,0 +1,2 @@
+name = "SDK, NuGet, Testing & Analyzers"
+intro = "The SDK, NuGet packages, testing with xUnit, fakes, analyzers and CI."

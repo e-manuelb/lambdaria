@@ -1,0 +1,2 @@
+name = "Composer, Testes e Análise Estática"
+intro = "Composer, testes com PHPUnit, dublês de teste, PHPStan e CI."
