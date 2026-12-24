@@ -89,7 +89,7 @@ lang = "php"
 command = "php -l lint_passes.php"
 
 [[chapters.files]]
-name = "trap_exit.php"
+name = "trap_export.php"
 role = "trap"
 lang = "php"
 slot = "c3-trap-1"

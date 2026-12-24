@@ -13,7 +13,7 @@ desc = "Ponha `declare(strict_types=1);` logo depois de `<?php` em cada arquivo.
 
 [techniques.php-errors-to-stderr]
 name = "Erros no STDERR, com um código de falha"
-desc = "Escreva a falha com `fwrite(STDERR, ...)` e termine com `exit(1)` ou outro código diferente de zero. Assim a saída normal leva só resultados, e o shell, o cron ou o CI percebem que o script falhou."
+desc = "Escreva a falha com `fwrite(STDERR, ...)` e termine com `exit(1)` ou outro código diferente de zero. Assim a saída normal leva só resultados, e o shell ou o CI percebem que o script falhou."
 
 [techniques.php-lint-before-running]
 name = "`php -l` antes de rodar"
@@ -216,9 +216,9 @@ relatorio: fim
 # Códigos de saída e a checagem de sintaxe
 - Quando o script chega ao fim, o código de saída é 0, que significa sucesso.
 - `exit(2);` encerra o script na hora com o código 2. Nada depois roda.
-- Um shell, o cron ou o CI julgam o programa por esse código, não pelo texto que ele imprimiu.
+- Um shell ou o CI julgam o programa por esse código, não pelo texto que ele imprimiu.
 - Escolha um código diferente de zero para cada tipo de falha que você queira distinguir.
-- `php -l arquivo.php` só analisa a sintaxe. Imprime `No syntax errors detected`, ou o primeiro erro de sintaxe com a linha.
+- `php -l arquivo.php` lê e compila o arquivo sem executá-lo. Imprime `No syntax errors detected`, ou o primeiro erro que achar com a linha.
 - Um erro de sintaxe faz nenhuma linha do arquivo rodar.
 - O lint não chama nada, então um nome de função errado passa.
 - Veja o manual do PHP, "exit" e "Command line usage".
@@ -227,7 +227,7 @@ relatorio: fim
 ```notes
 3 = "As ferramentas leem o código, não a mensagem."
 6 = "`-l` vem de lint."
-8 = "Só a gramática é conferida."
+8 = "Nada do arquivo é executado."
 ```
 
 ## codigo_saida.php
@@ -297,7 +297,7 @@ No syntax errors detected in lint_passa.php
 5 = "`precoDe` não existe, e o lint não tem como saber."
 ```
 
-## armadilha_saida.php
+## armadilha_exportacao.php
 
 {{quiz:c3-trap-1}}
 

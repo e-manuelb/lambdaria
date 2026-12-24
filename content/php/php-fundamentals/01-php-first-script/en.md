@@ -13,7 +13,7 @@ desc = "Put `declare(strict_types=1);` right after `<?php` in each file. A scala
 
 [techniques.php-errors-to-stderr]
 name = "Errors to STDERR, with a failing exit code"
-desc = "Write a failure with `fwrite(STDERR, ...)` and end with `exit(1)` or another non-zero code. Normal output then carries only results, and a shell, cron or CI sees that the script failed."
+desc = "Write a failure with `fwrite(STDERR, ...)` and end with `exit(1)` or another non-zero code. Normal output then carries only results, and a shell or CI sees that the script failed."
 
 [techniques.php-lint-before-running]
 name = "`php -l` before running"
@@ -216,9 +216,9 @@ report: end
 # Exit codes and the syntax check
 - When a script reaches its end, its exit code is 0, which means success.
 - `exit(2);` ends the script at once with code 2. Nothing after it runs.
-- A shell, cron or CI judges a program by this code, not by the text it printed.
+- A shell or CI judges a program by this code, not by the text it printed.
 - Choose a non-zero code for each kind of failure you want to tell apart.
-- `php -l file.php` only parses the file. It prints `No syntax errors detected`, or the first parse error with its line.
+- `php -l file.php` reads and compiles the file without running it. It prints `No syntax errors detected`, or the first error it finds with its line.
 - A parse error means that not one line of the file runs.
 - Linting does not call anything, so a wrong function name still passes.
 - See the PHP manual, "exit" and "Command line usage".
@@ -227,7 +227,7 @@ report: end
 ```notes
 3 = "The code, not the message, is what tools read."
 6 = "`-l` stands for lint."
-8 = "It checks the grammar only."
+8 = "Nothing in the file is executed."
 ```
 
 ## exit_code.php
@@ -297,7 +297,7 @@ No syntax errors detected in lint_passes.php
 5 = "`priceOf` does not exist, and linting cannot know it."
 ```
 
-## trap_exit.php
+## trap_export.php
 
 {{quiz:c3-trap-1}}
 

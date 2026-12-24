@@ -39,7 +39,7 @@ desc = "O `/` devolve um float quando o resultado não é inteiro. `intdiv(a, b)
 - O `print_r` imprime para pessoas: `false` e `null` não imprimem nada.
 - O `var_export` imprime PHP válido, então `false` sai como a palavra `false`.
 - `get_debug_type` devolve o nome curto usado em declarações de tipo, como `int` ou `float`. O antigo `gettype` devolve nomes como `integer` e `double`.
-- Numa condição, `""`, `"0"`, `0`, `0.0`, `[]` e `null` contam como falso. Os outros valores contam como verdadeiro.
+- Numa condição, `false`, `""`, `"0"`, `0`, `0.0`, `[]` e `null` contam como falso. Os outros valores contam como verdadeiro.
 - Veja o manual do PHP, "Types" e "Converting to boolean".
 ```
 
@@ -211,7 +211,7 @@ bool(false)
 - O `int` tem 64 bits nos sistemas comuns, até `PHP_INT_MAX`.
 - Uma conta que passa desse limite não dá a volta: o resultado vira um `float`, que guarda só cerca de 15 a 17 dígitos significativos.
 - Um `float` é binário, por isso `0.1 + 0.2` não é exatamente `0.3`. Guarde dinheiro em centavos inteiros.
-- `/` só devolve um `int` quando a divisão é exata; senão, um `float`.
+- Com dois inteiros, `/` só devolve um `int` quando a divisão é exata; senão, um `float`.
 - `intdiv(7, 2)` é 3, cortado em direção ao zero.
 - `%` é o resto de inteiros e mantém o sinal do lado esquerdo. `fmod` faz o mesmo para floats.
 - `is_numeric` diz se um valor é um número ou um texto numérico.
