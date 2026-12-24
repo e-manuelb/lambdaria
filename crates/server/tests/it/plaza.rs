@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use crate::support::chat::{FRAME_WAIT, hold_the_clock};
+use crate::support::chat::{FRAME_WAIT, hold_the_clock, real_pause, within_virtual};
 
 type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -399,16 +399,19 @@ async fn rate_limit_drops_then_closes() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn leave_is_broadcast() {
+    let clock = hold_the_clock();
     let addr = spawn_server(Settings::default()).await;
     let mut a = join(addr).await;
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
     b.client.close(None).await.unwrap();
-    // `next_msg` fails instead of hanging when `Left` never comes.
-    assert_eq!(next_msg(&mut a.client).await, ServerMsg::Left { id: b.id });
+    // 2 s is the limit the plan sets, counted on Tokio's clock.
+    let left = within_virtual(Duration::from_secs(2), next_msg(&mut a.client)).await;
+    assert_eq!(left, ServerMsg::Left { id: b.id });
+    drop(clock);
 }
 
 #[tokio::test]
@@ -574,8 +577,12 @@ async fn slow_client_is_dropped_not_blocking() {
     drop(clock);
 }
 
-#[tokio::test]
+// The clock is paused and held, so it moves only by the `advance` below:
+// the 2 s for `b` to leave is time the server's timers see, not the time a
+// busy machine needs.
+#[tokio::test(start_paused = true)]
 async fn idle_connection_is_closed() {
+    let clock = hold_the_clock();
     let settings = Settings {
         idle_timeout: Duration::from_millis(200),
         // `a` walks faster than the real limit; a dropped move would leave
@@ -591,10 +598,10 @@ async fn idle_connection_is_closed() {
     // `b` reads but says nothing. `a` keeps walking, so `b` keeps getting
     // room messages: those must not count as `b` being active.
     let ends = [pos(27, 21), pos(13, 21)];
-    let started = Instant::now();
+    let started = tokio::time::Instant::now();
     let mut walks = 0;
     loop {
-        assert!(started.elapsed() < FRAME_WAIT, "b never left");
+        assert!(started.elapsed() < Duration::from_secs(2), "b never left");
         send(
             &mut a.client,
             ClientMsg::MoveTo {
@@ -605,7 +612,12 @@ async fn idle_connection_is_closed() {
         match next_msg(&mut a.client).await {
             ServerMsg::Walk { .. } => {
                 walks += 1;
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                // Once `b` is due, give its `Left` real time to arrive
+                // before the clock moves on.
+                if started.elapsed() >= Duration::from_millis(200) {
+                    real_pause(Duration::from_secs(1)).await;
+                }
+                tokio::time::advance(Duration::from_millis(50)).await;
             }
             ServerMsg::Left { id } => {
                 assert_eq!(id, b.id);
@@ -625,6 +637,7 @@ async fn idle_connection_is_closed() {
             other => panic!("expected b's close frame, got {other:?}"),
         }
     }
+    drop(clock);
 }
 
 /// Whether two tiles are side by side (or the same tile).

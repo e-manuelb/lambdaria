@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use crate::support::chat::{FRAME_WAIT, hold_the_clock};
+use crate::support::chat::{FRAME_WAIT, hold_the_clock, within_virtual};
 
 type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -600,25 +600,33 @@ async fn others_see_left_and_joined_on_door() {
     let mut a = join(addr).await;
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
-    enter_study(&mut a).await;
+    walk_to(&mut a, STUDY_DOOR).await;
 
-    // `b` saw `a` walk to the door, then leave; `next_msg` fails instead
-    // of hanging when a message never comes.
-    assert!(matches!(
-        next_about(&mut b.client, a.id).await,
-        ServerMsg::Walk { .. }
-    ));
-    assert_eq!(
-        next_about(&mut b.client, a.id).await,
-        ServerMsg::Left { id: a.id }
-    );
-    match next_about(&mut c.client, a.id).await {
-        ServerMsg::Joined { player, .. } => {
-            assert_eq!(player.pos, a.pos);
-            assert_eq!(player.seat, None);
+    // `b` saw `a` walk to the door, then leave, and `c` saw `a` arrive:
+    // all within 2 s on Tokio's clock, the limit of the Review Focus.
+    // Book ch. 17 (futures): an `async` block is one future, run only when
+    // it is awaited, here by `within_virtual`.
+    within_virtual(Duration::from_secs(2), async {
+        send_msg(&mut a, ClientMsg::UseDoor).await;
+        read_welcome(&mut a).await;
+        assert_eq!(a.room.key, RoomKind::StudyRoom);
+        assert!(matches!(
+            next_about(&mut b.client, a.id).await,
+            ServerMsg::Walk { .. }
+        ));
+        assert_eq!(
+            next_about(&mut b.client, a.id).await,
+            ServerMsg::Left { id: a.id }
+        );
+        match next_about(&mut c.client, a.id).await {
+            ServerMsg::Joined { player, .. } => {
+                assert_eq!(player.pos, a.pos);
+                assert_eq!(player.seat, None);
+            }
+            other => panic!("expected Joined, got {other:?}"),
         }
-        other => panic!("expected Joined, got {other:?}"),
-    }
+    })
+    .await;
     let ids: Vec<PlayerId> = a.players.iter().map(|p| p.id).collect();
     assert!(ids.contains(&c.id) && ids.contains(&a.id) && ids.len() == 2);
 
