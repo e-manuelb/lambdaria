@@ -145,7 +145,14 @@ fn large_caches_are_saved_on_main_only() {
     // The order of the jobs does not matter, so both sides are sorted.
     restored.sort();
     saved.sort();
-    let large = ["go-cache", "kotlin-m2", "llvm", "m2", "rust-examples-cache"];
+    let large = [
+        "go-cache",
+        "kotlin-m2",
+        "llvm",
+        "m2",
+        "npm-cache",
+        "rust-examples-cache",
+    ];
     assert_eq!(restored, large);
     assert_eq!(saved, large);
 }
@@ -211,6 +218,37 @@ fn setup_go_keeps_its_own_cache_off() {
         }
     }
     assert!(found > 0, "no setup-go step found");
+}
+
+/// `astral-sh/setup-uv` and `actions/setup-node` can also save a cache from a
+/// pull request. uv is told to save on main only. setup-node has no such
+/// switch, so its cache stays off and `large_caches_are_saved_on_main_only`
+/// covers the `actions/cache` steps that replace it.
+#[test]
+fn setup_uv_and_setup_node_do_not_save_from_pull_requests() {
+    let main_only = format!("${{{{ {MAIN_ONLY} }}}}");
+    let (mut uv, mut node) = (0, 0);
+    for entry in std::fs::read_dir(workflows()).expect("the workflows are there") {
+        let name = entry.expect("a directory entry").file_name();
+        let name = name.to_str().expect("a UTF-8 file name");
+        for step in steps(&read(name)) {
+            let job = &step.job;
+            if step.uses("astral-sh/setup-uv") {
+                // A missing `save-cache` means "save".
+                let save = step.input("save-cache");
+                assert_eq!(save.as_ref(), Some(&main_only), "{name}: {job}");
+                uv += 1;
+            }
+            if step.uses("actions/setup-node") {
+                assert_eq!(step.input("cache"), None, "{name}: {job}");
+                // Left on, it caches by itself when package.json names npm.
+                let automatic = step.input("package-manager-cache");
+                assert_eq!(automatic.as_deref(), Some("false"), "{name}: {job}");
+                node += 1;
+            }
+        }
+    }
+    assert!(uv > 0 && node > 0, "setup-uv: {uv}, setup-node: {node}");
 }
 
 /// The Go cache holds nothing that depends on the content: it is filled with
@@ -285,10 +323,19 @@ fn go_cache_is_warmed_up_and_keyed_on_pins_and_image() {
             .unwrap_or_else(|| panic!("`{wanted}` is missing in {script}"))
     };
     let export = line_at(r#"export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod""#);
+    let tidy = line_at("go mod tidy -diff");
     assert!(
-        export < line_at("go mod verify") && export < line_at("go mod tidy -diff"),
+        export < line_at("go mod verify") && export < tidy,
         "{script}"
     );
+    // Nothing may `unset` the variable or point it elsewhere on the way, so
+    // the export is the only line before `tidy` that names it.
+    let naming: Vec<_> = script
+        .lines()
+        .take(tidy)
+        .filter(|line| line.contains("GOMODCACHE"))
+        .collect();
+    assert_eq!(naming.len(), 1, "{script}");
     let restored = at(&|step| step.uses("actions/cache/restore"));
     let checked = at(&|step| step.field("run") == check.field("run"));
     assert!(restored < checked && checked < warm && warm < save && save < tests);
