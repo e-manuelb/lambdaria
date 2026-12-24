@@ -1,0 +1,2 @@
+name = "CLR, GC & Performance"
+intro = "The CLR, the JIT, the garbage collector, spans, allocations and diagnostics in production."

@@ -1,0 +1,2 @@
+name = "Tipos, Objetos e Memória"
+intro = "O sistema de tipos, classes, enums, valores, referências, copy-on-write e strings como bytes."

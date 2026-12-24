@@ -1,0 +1,2 @@
+name = "C · C++"
+intro = "C first, then modern C++: pointers and memory, RAII, the STL, concurrency, backend, build and performance."
