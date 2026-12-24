@@ -868,7 +868,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. closures: a block captures local variables, a counter built from a lambda, and `method(:name)` as a callable;
   5. extra: the block form for resources (`File.open` with a block, inside `Dir.mktmpdir`), named for island 4.
 - **Traps:** a `return` inside a `Proc` that leaves the enclosing method. **Incidents:** a callback list that kept stale data through a closure; a `LocalJumpError` from a proc called after its method returned.
-- **See it in:** no Lambdaria link. Compare: closures and `Fn` traits in the C1 master `rust-closures-iterators` (if it exists by then).
+- **See it in:** no Lambdaria link. Compare: closures and `Fn` traits in the C1 master `rust-iterators-closures`.
 - **Reference:** Ruby docs "Proc", "Methods" (blocks), "Calling Methods" (block arguments); Ruby docs "Kernel" (`lambda`, `block_given?`).
 - **Prerequisite:** Task 5.
 
@@ -910,7 +910,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. reading `NoMethodError: undefined method 'x' for nil` with `error_highlight`, and finding where the `nil` came from;
   5. extra: `full_message`, `backtrace_locations`, and `raise` with no arguments inside `rescue`.
 - **Traps:** `rescue Exception` around a loop. **Incidents:** a worker that could not be stopped with Ctrl-C; a `rescue` with `nil` as the fallback that hid a typo for weeks.
-- **See it in:** no Lambdaria link. Compare: `Result` and `?` in Lambdaria's Rust (`crates/content/src/error.rs`), where errors are values.
+- **See it in:** no Lambdaria link. Compare: `Result` and `?` in Lambdaria's Rust (`crates/server/src/config.rs`), where errors are values.
 - **Reference:** Ruby docs "Exceptions" (`exceptions.rdoc`), "Exception", "StandardError"; Ruby docs "Control Expressions" (`begin`/`rescue`).
 - **Prerequisite:** Task 6.
 
@@ -922,7 +922,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. exceptions vs result values: a `Data` result for expected outcomes (`Resultado.new(ok:, valor:, erro:)`), `catch`/`throw` for leaving nested loops;
   5. extra: why `Timeout.timeout` around I/O can leave a connection half-used, and what to use instead (the library's own timeouts).
 - **Traps:** a `retry` without a limit. **Incidents:** a payment retried on a validation error that could never succeed; an API client whose errors all surfaced as `RuntimeError` with no class to rescue.
-- **See it in:** no Lambdaria link. Compare: `thiserror`-style error enums in `crates/content/src/error.rs`.
+- **See it in:** no Lambdaria link. Compare: the error enums written by hand in `crates/content/src/error.rs`.
 - **Reference:** Ruby docs "Exception" (`cause`, `detailed_message`), "Kernel" (`catch`, `throw`), "Timeout".
 - **Prerequisite:** Task 18.
 
@@ -952,7 +952,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. `Queue` and `SizedQueue`: producer and consumer, closing a queue, backpressure;
   5. extra: thread-unsafe memoization with `||=`, and `ConditionVariable` as an idea.
 - **Traps:** a lazily built shared cache with `||=` across threads. **Incidents:** a counter that lost increments under Puma's threads; a thread that died silently with an exception and left work undone.
-- **See it in:** no Lambdaria link. Compare: `Arc<Mutex<_>>` in the C1 concurrency island, where shared mutation without a lock does not compile.
+- **See it in:** no Lambdaria link. Compare: `Arc<Mutex<_>>` in the C1 master `rust-threads-send-sync`: shared mutation without a lock or an atomic does not compile.
 - **Reference:** Ruby docs "Thread", "Thread::Mutex", "Thread::Queue", "Thread::SizedQueue".
 - **Prerequisite:** Task 20.
 
@@ -1006,7 +1006,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. testing with `Rack::Test` (`get`, `post`, `last_response`), and a body size limit middleware (413 printed);
   5. extra: `config.ru` and Puma (shown, not run), and how Rails and every other framework sit on Rack.
 - **Traps:** a middleware that reads the whole body without a limit. **Incidents:** an out-of-memory crash from a huge upload; a header check that failed after the Rack 3 upgrade because of uppercase names.
-- **See it in:** no Lambdaria link. Compare: Axum layers (`tower` middleware) in `crates/server/src/main.rs`.
+- **See it in:** no Lambdaria link. Compare: Axum layers (`middleware::from_fn_with_state`) in `crates/server/src/lib.rs`.
 - **Reference:** the Rack docs, "SPEC"; the `rack-test` docs; the Puma docs (README, configuration).
 - **Prerequisite:** Task 14.
 
@@ -1018,7 +1018,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. errors: `rescue_from ActiveRecord::RecordNotFound` to a 404, `ActionController::ParameterMissing` to a 400, and convention over configuration;
   5. extra: a full Rails app's folders and autoloading with Zeitwerk (tree shown), and CSRF protection as an idea for HTML forms.
 - **Traps:** `Model.new(params[:pedido])` without strong parameters (`nature = "security"`). **Incidents:** a user who made themselves admin through mass assignment; a 500 page for a missing record that should have been a 404.
-- **See it in:** no Lambdaria link. Compare: Axum routes in `crates/server/src/main.rs`.
+- **See it in:** no Lambdaria link. Compare: Axum routes in `crates/server/src/lib.rs`.
 - **Reference:** the Rails Guides, "Rails Routing from the Outside In", "Action Controller Overview".
 - **Prerequisite:** Task 27.
 
@@ -1042,7 +1042,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. reading less: `pluck`, `select`, `exists?`, `find_each` in batches, counter caches;
   5. extra: an index for the foreign key and `EXPLAIN` (the plan's node types printed, without costs).
 - **Traps:** a `.count` inside a loop over records. **Incidents:** a page that made 1,200 queries after a new column was shown; a nightly job that loaded a whole table with `all.each`.
-- **See it in:** no Lambdaria link. Compare: the core's `orm-jpa-n1` chapter (the same problem in JPA).
+- **See it in:** no Lambdaria link. Compare: the core master `orm-jpa-n1` (the same problem in JPA).
 - **Reference:** the Rails Guides, "Active Record Query Interface" (eager loading, `find_each`), "Active Record Associations" (counter cache), "Active Support Instrumentation".
 - **Prerequisite:** Task 29.
 
@@ -1060,7 +1060,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. the supply chain: typosquatting, `bundler-audit` and advisories as ideas, reviewing a gem before adding it;
   5. extra: a gem's own layout (`.gemspec`, `lib/`, a version constant; tree shown) and semantic versioning.
 - **Traps:** an app that runs `rspec` without `bundle exec` and loads another version. **Incidents:** a deploy that picked a different gem version than CI because the lock was not committed; a typo-named gem that stole environment variables.
-- **See it in:** no Lambdaria link. Compare: `Cargo.lock` at the root of the repository and `cargo --locked` in `.github/workflows/ci.yml`.
+- **See it in:** no Lambdaria link. Compare: `Cargo.lock` at the root of the repository and `--locked` on the content check (`cargo run -p lambdaria-content --locked`) in `.github/workflows/ci.yml`.
 - **Reference:** the Bundler docs ("Gemfile", "bundle install", "bundle lock"); the RubyGems guides ("What is a gem?", "Patterns"); Ruby 4.0 NEWS, "Stdlib updates".
 - **Prerequisite:** Task 3.
 
@@ -1096,7 +1096,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. types as an idea: RBS signatures (shown), type checkers, and where they help in a Ruby service;
   5. extra: a CI pipeline for a Ruby service (`bundle exec rubocop`, `rspec`, `bundler-audit`), shown as YAML.
 - **Traps:** a `Lint/` offense silenced with an inline disable that hid a bug. **Incidents:** an unused variable that was really a misspelled one; a style war in review that a shared config would have ended.
-- **See it in:** no Lambdaria link. Compare: `cargo clippy -- -D warnings` in `.github/workflows/ci.yml`.
+- **See it in:** no Lambdaria link. Compare: `cargo clippy --all-targets -- -D warnings` in `.github/workflows/ci.yml`.
 - **Reference:** the RuboCop docs ("Basic usage", "Configuration", the Lint department); Ruby docs "Prism"; the RBS docs (syntax).
 - **Prerequisite:** Task 32.
 
@@ -1138,7 +1138,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. timing as an idea: `Benchmark.realtime` and `benchmark-ips` output shown as `text` (never recorded), and why lessons print counts, not times;
   5. extra: sampling profilers (stackprof, rbspy) and flame graphs as ideas.
 - **Traps:** an "optimization" that reduced lines but doubled allocations. **Incidents:** a JSON endpoint that allocated 40,000 strings per call; a benchmark run on a laptop that misled a capacity plan.
-- **See it in:** no Lambdaria link. Compare: the C1 runtime island's allocation counting with a counting allocator (if it exists by then).
+- **See it in:** no Lambdaria link. Compare: the counting allocator in the C1 master `rust-profiling-and-benchmarks`.
 - **Reference:** Ruby docs "GC" (`stat`), "Benchmark"; the `memory_profiler` docs; the `benchmark-ips` docs.
 - **Prerequisite:** Task 38.
 
@@ -1335,7 +1335,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 14. **Merge order: the quiz PR first, then the public PR**, as in C1–C5.
 15. **Conteúdo merges its own PR pairs** after QA Conteúdo approves both heads; the Dev merges Tasks 0, 1 and 66 after their reviewers approve.
 16. **Lessons cite the Ruby docs by page title, the Rails Guides by guide title, and gems by their own docs**, without quotes and without version-bound links.
-17. **"See it in" never points at a Lambdaria file as Ruby.** Lambdaria has no Ruby code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (every `crates/` path in this plan exists on `main` as of 2026-12-14; C1 master ids marked "if it exists by then" are checked by the author when writing); otherwise the task says "no Lambdaria link".
+17. **"See it in" never points at a Lambdaria file as Ruby.** Lambdaria has no Ruby code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (every `crates/` path named as a comparison exists on `main` as of 2026-12-24); otherwise the task says "no Lambdaria link".
 18. **No island map work beyond the biome.** Ruby islands use the generic island and arena of M4 Task 17, in the Ruby biome of Task 0. An own Ruby island map would be a Designer and Dev task added later only if the owner asks.
 19. **One file per example**, including Rails: the single-file app pattern keeps a Rails lesson runnable and reviewable in one block.
 20. **Normalization is applied to both sides** (actual and recorded output) for paths, `inspect` addresses and test timings, so a lesson can paste the real captured text.
