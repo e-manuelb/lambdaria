@@ -109,6 +109,55 @@ api-2: 1001 to 2000, no network
 16 = "In JPA (Jakarta Persistence API) it's the @SequenceGenerator's allocationSize. A restart leaves gaps: on a link, it doesn't matter."
 ```
 
+```kotlin name=base62.kt
+const val A = "0123456789" +
+    "abcdefghijklmnopqrstuvwxyz" +
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+fun encode(id: Long): String {
+    val sb = StringBuilder()
+    var n = id
+    do {
+        sb.insert(0, A[(n % 62).toInt()])
+        n /= 62
+    } while (n > 0)
+    return sb.toString()
+}
+
+var sequence = 1L // SEQUENCE in the database
+
+// 1 trip to the database
+fun reserve(size: Int): LongRange {
+    val start = sequence
+    sequence += size
+    return start until sequence
+}
+
+fun main() {
+    for (id in listOf(61L, 62L, 1_000_000L))
+        println("$id -> ${encode(id)}")
+    val a = reserve(1000)
+    val b = reserve(1000)
+    println("api-1: ${a.first} to ${a.last}, no network")
+    println("api-2: ${b.first} to ${b.last}, no network")
+    println("62^7 = ${(1..7).fold(1L) { p, _ -> p * 62 }}")
+}
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+9 = "The remainder of the division is the least significant digit and comes out first."
+21 = "In JPA (Jakarta Persistence API) it's the @SequenceGenerator's allocationSize. A restart leaves gaps: on a link, it doesn't matter."
+```
+
 ```panel
 kind = "list"
 title = "Why a range and not one id per link"
@@ -207,6 +256,40 @@ cache 95%, click queued:  6000
 17 = "Kafka absorbs it, and the main database only sees misses and creations."
 ```
 
+```kotlin name=database_load.kt
+import kotlin.math.roundToLong
+
+const val READS = 100_000L
+const val CREATES = 1_000L
+
+// database operations for READS redirects
+fun database(hitRate: Double, sync: Boolean): Long {
+    val misses = (READS * (1 - hitRate)).roundToLong()
+    val clicks = if (sync) READS else 0L
+    return misses + clicks + CREATES
+}
+
+fun main() {
+    println("no cache, sync click: " +
+        database(0.0, sync = true))
+    println("cache 95%, sync click: " +
+        database(0.95, sync = true))
+    println("cache 95%, click queued:  " +
+        database(0.95, sync = false))
+}
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+9 = "Every read becomes a write."
+19 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
 ## incidente-kafka.log
 
 {{quiz:c2-incident-1}}
@@ -287,6 +370,40 @@ local cache 1 s, 50 pods:
 
 ```notes
 23 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
+```kotlin name=hot_key.kt
+const val RPS = 200_000L // a viral link
+
+// the key lives on one node only: the others stay free
+fun busiestNode(nodes: Int): Long {
+    val owner = "aZ3k9Qx".hashCode().mod(nodes)
+    val load = LongArray(nodes) { if (it == owner) RPS else 0 }
+    return load.max()
+}
+
+// each instance fetches from Redis once per TTL
+fun redisSees(instances: Int, ttlSec: Int) =
+    instances / ttlSec
+
+fun main() {
+    for (nodes in listOf(3, 12))
+        println("$nodes nodes: busiest " +
+            "${busiestNode(nodes)} req/s")
+    println("local cache 1 s, 50 pods:")
+    println("  Redis sees ${redisSees(50, 1)} req/s")
+}
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+12 = "The price: a deactivated link keeps redirecting until the TTL runs out."
 ```
 
 ## armadilha.java

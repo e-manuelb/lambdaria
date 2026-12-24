@@ -110,6 +110,50 @@ number in Result: true
 32 = "A number, or a fact someone can check."
 ```
 
+```python name=star_check.py
+import re
+
+
+def words(text):
+    return re.findall(r"\w+", text.lower())
+
+
+story = {
+    "S": "Our nightly billing job took 6 hours.",
+    "T": "I owned the job and had to fix it.",
+    "A": "I profiled it and found one query per"
+         " row. I rewrote the hot path with batch"
+         " reads and paired with a junior on the"
+         " tests.",
+    "R": "The run dropped from 6 hours to 40"
+         " minutes.",
+}
+total = sum(len(words(t)) for t in story.values())
+for step, text in story.items():
+    n = len(words(text))
+    print(f"{step} {n:2} words {100 * n // total:3}%")
+print(f"~{total * 60 // 140} s at 140 words/min")
+we = words(story["A"]).count("we")
+print("'we' in Action:", we)
+has_number = bool(re.search(r"\d", story["R"]))
+print("number in Result:", has_number)
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: True
+```
+
+```notes
+22 = "Speaking in a second language is slower: record yourself and measure your own pace."
+25 = "A number, or a fact someone can check."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -213,6 +257,61 @@ beyond the team: 2
 5 = "A senior needs at least one story with another team or the whole company."
 ```
 
+```python name=story_bank.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Story:
+    name: str
+    year: int
+    reach: str
+    answers: set[str]
+
+
+bank = [
+    Story("kafka-vs-polling", 2025, "team",
+          {"conflict", "disagreement"}),
+    Story("boleto-deploy", 2024, "team",
+          {"failure", "deadline"}),
+    Story("db-proxy-limit", 2025, "company",
+          {"influence", "conflict"}),
+    Story("partner-503", 2025, "company",
+          {"ambiguity", "failure"}),
+    Story("pr-reviews", 2021, "team",
+          {"conflict", "disagreement"}),
+    Story("pix-launch", 2024, "team",
+          {"ambiguity", "deadline"}),
+]
+for theme in ["conflict", "failure", "influence",
+              "ambiguity", "mentoring", "deadline",
+              "disagreement"]:
+    n = sum(theme in s.answers for s in bank)
+    warning = "  <- need 2" if n < 2 else ""
+    print(f"{theme}: {n}{warning}")
+old = [s.name for s in bank if s.year < 2023]
+print("older than 3 years:", old)
+wide = sum(s.reach != "team" for s in bank)
+print("beyond the team:", wide)
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: ['pr-reviews']
+beyond the team: 2
+```
+
+```notes
+7 = "\"Do you have a more recent example?\" is a common probe."
+8 = "A senior needs at least one story with another team or the whole company."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -284,6 +383,33 @@ after-hours: 5 -> 1
 ```notes
 9 = "Ties the drop to its cause."
 11 = "Compare with an equivalent period: it rules out seasonality."
+```
+
+```python name=measure.py
+before, after = 11, 4  # pages per week
+fixed = 7              # noisy alerts fixed
+last_year = 10         # same weeks, last year
+drop = before - after
+print(f"drop: {drop} pages/week")
+print("explained by fixed sources:",
+      f"{min(fixed, drop)} of {drop}")
+season = ""
+if last_year >= before - 2:
+    season = " -> not a quiet season"
+print(f"same weeks last year: {last_year}{season}")
+print("after-hours: 5 -> 1")
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+6 = "Ties the drop to its cause."
+9 = "Rules out seasonality."
 ```
 
 ```panel

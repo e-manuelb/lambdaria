@@ -141,6 +141,77 @@ duplicate code: PIX
 39 = "Without the merge function, toMap already throws IllegalStateException on a duplicate key; the merge only makes the message clear. Failure at startup, not at 3 a.m."
 ```
 
+```typescript name=strategy.ts
+interface Method {
+  readonly code: string;
+  fee(cents: number): number;
+}
+class Pix implements Method {
+  readonly code = "PIX";
+  fee(): number { return 0; }
+}
+class Boleto implements Method {
+  readonly code = "BOLETO";
+  fee(): number { return 350; }
+}
+class Card implements Method {
+  readonly code = "CARD";
+  fee(v: number): number {
+    return Math.floor((v * 299) / 10_000); // 2.99%
+  }
+}
+// new method: one new class, nothing else changes
+class InstallmentPix implements Method {
+  readonly code = "PIX_3X";
+  readonly n: number;
+  constructor(n: number) { this.n = n; }
+  fee(v: number): number {
+    return Math.floor((v * 149) / 10_000) * this.n;
+  }
+}
+
+// picks the method by its code
+class Payments {
+  readonly byCode = new Map<string, Method>();
+  // the list comes from whoever assembles the app
+  constructor(methods: Method[]) {
+    for (const m of methods) {
+      if (this.byCode.has(m.code))
+        throw new Error("duplicate code: " + m.code);
+      this.byCode.set(m.code, m);
+    }
+  }
+}
+
+const p = new Payments([new Pix(), new Boleto(),
+  new Card(), new InstallmentPix(3)]);
+const order = 25_000; // R$ 250.00
+for (const m of p.byCode.values()) {
+  const t = m.fee(order);
+  const cents = String(t % 100).padStart(2, "0");
+  console.log(m.code.padEnd(7),
+    `fee R$ ${Math.floor(t / 100)}.${cents}`);
+}
+try {
+  new Payments([new Pix(), new Pix()]);
+} catch (e) {
+  console.log((e as Error).message);
+}
+```
+
+```output
+PIX     fee R$ 0.00
+BOLETO  fee R$ 3.50
+CARD    fee R$ 7.47
+PIX_3X  fee R$ 11.16
+duplicate code: PIX
+```
+
+```notes
+33 = "No container here: whoever assembles the app passes the list; a new method is one more item in it."
+36 = "`Map.set` on a key that already exists replaces the value without any error: without this check, the second one would silently win."
+```
+
 # Pick by the axis that changes
 
 - Strategy makes adding types easy; a switch over sealed types makes adding operations easy.
@@ -219,6 +290,53 @@ Card   tax 500 days 30
 ```notes
 12 = "No default. Add Debit to permits and javac flags it: the switch expression does not cover all possible input values."
 19 = "With Strategy, this operation would be a new method on the interface and on each of the classes."
+```
+
+```typescript name=taxes.ts
+type Payment =
+  | { kind: "Pix"; v: number }
+  | { kind: "Boleto"; v: number }
+  | { kind: "Card"; v: number };
+
+// illustrative rates, in cents
+function tax(p: Payment): number {
+  switch (p.kind) {
+    case "Pix": return 0;
+    case "Boleto": return Math.floor((p.v * 2) / 100);
+    case "Card": return Math.floor((p.v * 5) / 100);
+  }
+}
+
+// new operation: one function, no type changes
+function daysToClear(p: Payment): number {
+  switch (p.kind) {
+    case "Pix": return 0;
+    case "Boleto": return 2;
+    case "Card": return 30;
+  }
+}
+
+const ps: Payment[] = [
+  { kind: "Pix", v: 10_000 },
+  { kind: "Boleto", v: 10_000 },
+  { kind: "Card", v: 10_000 },
+];
+for (const p of ps) {
+  const t = String(tax(p)).padStart(3);
+  console.log(
+    `${p.kind.padEnd(6)} tax ${t} days ${daysToClear(p)}`);
+}
+```
+
+```output
+Pix    tax   0 days 0
+Boleto tax 200 days 2
+Card   tax 500 days 30
+```
+
+```notes
+8 = "No `default`. Add `Debit` to `Payment` and `tsc` flags it: `Function lacks ending return statement and return type does not include 'undefined'.`"
+16 = "With Strategy, this operation would be a new method on the interface and on each of the classes."
 ```
 
 ```panel
@@ -316,6 +434,49 @@ build() refused: amount must be positive
 ```notes
 6 = "Runs on every new, including the one in build(): no Charge is born invalid."
 21 = "Default in the builder: only whoever needs to changes it."
+```
+
+```typescript name=charge.ts
+type Charge = Readonly<{
+  order: string;
+  amount: number;
+  method: string;
+  dueDate: string | null;
+}>;
+type ChargeInput = {
+  order: string;
+  amount: number;
+  method?: string;
+  dueDate?: string;
+};
+
+// defaults and validation in one place
+function createCharge({ order, amount,
+    method = "PIX", dueDate }: ChargeInput): Charge {
+  if (!Number.isInteger(amount) || amount <= 0)
+    throw new Error("amount must be positive");
+  return { order, amount, method,
+    dueDate: dueDate ?? null };
+}
+
+console.log(createCharge({ order: "P-1", amount: 1990 }));
+try {
+  createCharge({ order: "P-2", amount: 0 });
+} catch (e) {
+  console.log("createCharge() refused: "
+    + (e as Error).message);
+}
+```
+
+```output
+{ order: 'P-1', amount: 1990, method: 'PIX', dueDate: null }
+createCharge() refused: amount must be positive
+```
+
+```notes
+9 = "No `?`: leaving `amount` out does not compile. The value is checked at run time, because the type does not see it."
+16 = "Default in the destructuring: only whoever needs to changes it."
+17 = "Runs on every `createCharge()` call. A literal annotated as `Charge` skips it: the type checks the shape, not the value."
 ```
 
 ## incidente-builder.log
@@ -454,6 +615,94 @@ effective charges: [CB-1 (P-8)]
 59 = "Every layer has the same interface: stack them in any order; the order changes what each sees."
 ```
 
+```typescript name=wrapping.ts
+interface Gateway {
+  charge(order: string, cents: number): Promise<string>;
+}
+
+// charges and loses the 1st response on the way
+class FlakyGateway implements Gateway {
+  readonly effective: string[] = [];
+  readonly byKey = new Map<string, string>();
+  readonly honorsKey: boolean;
+  calls = 0;
+  constructor(honorsKey: boolean) {
+    this.honorsKey = honorsKey;
+  }
+  async charge(order: string): Promise<string> {
+    this.calls++;
+    const seen = this.byKey.get(order);
+    if (this.honorsKey && seen !== undefined)
+      return seen;
+    const id = "CB-" + (this.effective.length + 1);
+    this.effective.push(`${id} (${order})`);
+    this.byKey.set(order, id);
+    if (this.calls === 1)
+      throw new Error("timeout reading the response");
+    return id;
+  }
+}
+
+function withLog(target: Gateway): Gateway {
+  return {
+    async charge(order, cents) {
+      console.log("  log: " + order);
+      const r = await target.charge(order, cents);
+      console.log("  log: ok " + r);
+      return r;
+    },
+  };
+}
+
+function withRetry(target: Gateway,
+    attempts: number): Gateway {
+  return {
+    async charge(order, cents) {
+      for (let i = 1; ; i++) {
+        try {
+          return await target.charge(order, cents);
+        } catch (e) {
+          console.log(`  retry: ${i} failed`);
+          if (i === attempts) throw e;
+        }
+      }
+    },
+  };
+}
+
+async function run(order: string, key: boolean) {
+  const gw = new FlakyGateway(key);
+  const g = withLog(withRetry(gw, 3));
+  await g.charge(order, 19_990);
+  console.log("effective charges: ["
+    + gw.effective.join(", ") + "]");
+}
+
+console.log("== without key");
+await run("P-7", false);
+console.log("== with key");
+await run("P-8", true);
+```
+
+```output
+== without key
+  log: P-7
+  retry: 1 failed
+  log: ok CB-2
+effective charges: [CB-1 (P-7), CB-2 (P-7)]
+== with key
+  log: P-8
+  retry: 1 failed
+  log: ok CB-1
+effective charges: [CB-1 (P-8)]
+```
+
+```notes
+23 = "The gateway charged; the caller does not know. Repeating charges again."
+28 = "Every layer takes a `Gateway` and returns a `Gateway`: stack them in any order; the order changes what each sees."
+45 = "Without this `await`, the rejected promise leaves the `try` and the `catch` never runs."
+```
+
 ```panel
 kind = "text"
 title = "Retry only on an idempotent operation"
@@ -551,6 +800,51 @@ shallow: [date, cost]
 19 = "Same list in both objects: the trap of prototype."
 ```
 
+```typescript name=creational.ts
+class Money {
+  readonly cents: number;
+  private constructor(cents: number) {
+    this.cents = cents;
+  }
+  // static factory: a name and a unit
+  static ofReais(reais: number): Money {
+    return new Money(reais * 100);
+  }
+}
+
+class Report {
+  readonly columns: string[];
+  constructor(columns: string[]) {
+    this.columns = columns;
+  }
+  shallowCopy(): Report { // prototype
+    return new Report(this.columns);
+  }
+  deepCopy(): Report {
+    return new Report([...this.columns]);
+  }
+}
+
+console.log(Money.ofReais(3));
+const base = new Report(["date"]);
+const safe = base.deepCopy();
+safe.columns.push("tax");
+console.log(`deep:    [${base.columns.join(", ")}]`);
+const risky = base.shallowCopy();
+risky.columns.push("cost");
+console.log(`shallow: [${base.columns.join(", ")}]`);
+```
+
+```output
+Money { cents: 300 }
+deep:    [date]
+shallow: [date, cost]
+```
+
+```notes
+18 = "The same array in both objects: the trap of prototype. `readonly` only blocks reassigning the field, not `push`."
+```
+
 ## trap-family.java
 
 {{quiz:c5-trap-1}}
@@ -638,6 +932,58 @@ log after auth
 39 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
 ```
 
+```typescript name=chain.ts
+type Req = {
+  user: string | null;
+  path: string;
+  calls: number;
+};
+type Link = (r: Req, next: (r: Req) => string) => string;
+
+const AUTH: Link = (r, next) =>
+  r.user === null ? "401" : next(r);
+const RATE_LIMIT: Link = (r, next) =>
+  r.calls > 100 ? "429" : next(r);
+const LOG: Link = (r, next) => {
+  const status = next(r);
+  console.log(`  log ${r.path} ${status}`);
+  return status;
+};
+
+function run(links: Link[], i: number, r: Req): string {
+  if (i === links.length) return "200";
+  return links[i](r,
+    (forwarded) => run(links, i + 1, forwarded));
+}
+
+const anonymous = { user: null, path: "/balance", calls: 1 };
+const greedy = { user: "bea", path: "/balance", calls: 101 };
+console.log("log first");
+const a = [LOG, AUTH, RATE_LIMIT];
+console.log(run(a, 0, anonymous));
+console.log(run(a, 0, greedy));
+console.log("log after auth");
+const b = [AUTH, LOG, RATE_LIMIT];
+console.log(run(b, 0, anonymous));
+console.log(run(b, 0, greedy));
+```
+
+```output
+log first
+  log /balance 401
+401
+  log /balance 429
+429
+log after auth
+401
+  log /balance 429
+429
+```
+
+```notes
+31 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
+```
+
 ## OrderFlow.java
 
 ```java
@@ -697,6 +1043,56 @@ rejected: SHIPPED -> CANCELLED
 ```notes
 18 = "The command carries the id and the target, never the live object: the handler reads the current state."
 25 = "Redelivery: it is already in the target, so there is nothing to do."
+```
+
+```typescript name=order-flow.ts
+type State = "CREATED" | "PAID" | "SHIPPED" | "CANCELLED";
+
+const NEXT: Record<State, State[]> = {
+  CREATED: ["PAID", "CANCELLED"],
+  PAID: ["SHIPPED", "CANCELLED"],
+  SHIPPED: [],
+  CANCELLED: [],
+};
+
+// a command is plain data: it fits a queue
+type Command = { order: string; target: State };
+
+const orders = new Map<string, State>();
+
+function execute(c: Command): string {
+  const current = orders.get(c.order);
+  if (current === undefined) return "unknown order";
+  if (current === c.target) return "duplicate, ignored";
+  if (!NEXT[current].includes(c.target))
+    return `rejected: ${current} -> ${c.target}`;
+  orders.set(c.order, c.target);
+  return `ok: ${current} -> ${c.target}`;
+}
+
+orders.set("P1", "CREATED");
+const queue: Command[] = [
+  { order: "P1", target: "SHIPPED" },
+  { order: "P1", target: "PAID" },
+  { order: "P1", target: "PAID" },
+  { order: "P1", target: "SHIPPED" },
+  { order: "P1", target: "CANCELLED" },
+];
+for (const c of queue) console.log(execute(c));
+```
+
+```output
+rejected: CREATED -> SHIPPED
+ok: CREATED -> PAID
+duplicate, ignored
+ok: PAID -> SHIPPED
+rejected: SHIPPED -> CANCELLED
+```
+
+```notes
+3 = "`Record<State, State[]>` requires an entry for every state: a new one with no entry does not compile."
+11 = "The command carries the id and the target, never the live object: the handler reads the current state."
+18 = "Redelivery: it is already in the target, so there is nothing to do."
 ```
 
 ## incidente-cota.log
@@ -784,6 +1180,52 @@ empty all(): true
 42 = "Vacuous truth: with no rule at all, the cart gets free shipping."
 ```
 
+```typescript name=rules.ts
+type Cart = {
+  cents: number;
+  firstPurchase: boolean;
+  state: string;
+};
+type Rule = (c: Cart) => boolean;
+
+// leaves
+const atLeast = (v: number): Rule =>
+  (c) => c.cents >= v;
+const inState = (state: string): Rule =>
+  (c) => c.state === state;
+const NEWCOMER: Rule = (c) => c.firstPurchase;
+
+// composites: each is also a Rule
+const all = (...parts: Rule[]): Rule =>
+  (c) => parts.every((r) => r(c));
+const any = (...parts: Rule[]): Rule =>
+  (c) => parts.some((r) => r(c));
+
+const freeShipping = any(
+  atLeast(20_000),
+  all(NEWCOMER, inState("SP")));
+const carts: Cart[] = [
+  { cents: 25_000, firstPurchase: false, state: "BA" },
+  { cents: 5_000, firstPurchase: true, state: "SP" },
+  { cents: 5_000, firstPurchase: true, state: "BA" },
+];
+for (const c of carts)
+  console.log(c.state, c.cents, freeShipping(c));
+console.log("empty all():", all()(carts[2]));
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+empty all(): true
+```
+
+```notes
+16 = "A group returns the same type as a leaf: you can put a group inside a group."
+31 = "Vacuous truth: with no rule at all, the cart gets free shipping."
+```
+
 ## HomeScreen.java
 
 ```java
@@ -837,6 +1279,54 @@ Response[greeting=Hi, Lia, openOrders=2, suggestions=[]]
 
 ```notes
 26 = "Only the showcase is optional; profile and orders still propagate the failure."
+```
+
+```typescript name=home-screen.ts
+type Source<T> = () => Promise<T>;
+
+class Facade {
+  readonly profile: Source<string>;
+  readonly orders: Source<string[]>;
+  readonly showcase: Source<string[]>;
+
+  constructor(profile: Source<string>,
+      orders: Source<string[]>,
+      showcase: Source<string[]>) {
+    this.profile = profile;
+    this.orders = orders;
+    this.showcase = showcase;
+  }
+
+  async home() {
+    let suggestions: string[];
+    try {
+      suggestions = await this.showcase();
+    } catch {
+      suggestions = []; // optional
+    }
+    return {
+      greeting: "Hi, " + (await this.profile()),
+      openOrders: (await this.orders()).length,
+      suggestions,
+    };
+  }
+}
+
+const facade = new Facade(
+  async () => "Lia",
+  async () => ["P7", "P9"],
+  async () => {
+    throw new Error("down");
+  });
+console.log(await facade.home());
+```
+
+```output
+{ greeting: 'Hi, Lia', openOrders: 2, suggestions: [] }
+```
+
+```notes
+21 = "Only the showcase is optional; profile and orders still propagate the failure."
 ```
 
 ```panel
