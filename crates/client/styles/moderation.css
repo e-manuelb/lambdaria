@@ -234,7 +234,7 @@
 /* How a decision went, in the page's notice: over the panel and in its
    middle, also with the chat or a card open behind the veil, which move the
    notice in styles/hud.css. */
-main.moderating .toast {
+main.moderating .toast.safety {
   z-index: 11;
   left: 50%;
   bottom: calc(80px + env(safe-area-inset-bottom, 0px));
@@ -242,7 +242,7 @@ main.moderating .toast {
   transform: translateX(-50%);
 }
 @media (max-width: 699px), (max-height: 479px) {
-  main.moderating .toast {
+  main.moderating .toast.safety {
     bottom: calc(70px + env(safe-area-inset-bottom, 0px));
   }
 }
