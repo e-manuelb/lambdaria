@@ -1,0 +1,111 @@
+id = "c-error-codes-and-cleanup"
+order = 1
+techniques = ["c-save-errno-first", "c-check-fclose-on-writes", "c-release-through-one-exit"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5b3a"
+hair = "#1f1b18"
+shirt = "#4f6f52"
+pants = "#3b3a3a"
+hat = "#c9b458"
+
+[[chapters]]
+index = 1
+prerequisites = ["c-heap-allocation", "files-and-streams"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler_porta.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-heap-allocation", "files-and-streams"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "abrir_ausente.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_cotacoes.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-heap-allocation", "files-and-streams"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "gravar_total.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-heap-allocation", "files-and-streams"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contar_bytes.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "linha_perdida.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_lote.c"
+role = "trap"
+lang = "c"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_descritores.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-heap-allocation", "files-and-streams"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "diario.c"
+role = "example"
+lang = "c"

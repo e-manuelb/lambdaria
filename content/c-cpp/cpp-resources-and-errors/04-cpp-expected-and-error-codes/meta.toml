@@ -1,0 +1,106 @@
+id = "cpp-expected-and-error-codes"
+order = 4
+techniques = ["cpp-check-before-reading", "cpp-expected-for-handled-failures", "cpp-nodiscard-on-results"]
+topic = "errors"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#8a8a8a"
+shirt = "#2f6f7a"
+pants = "#403a35"
+hat = "#b5563c"
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-exceptions-and-safety"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apelido.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_assentos.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente_loja.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-exceptions-and-safety"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saque.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_sms.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-exceptions-and-safety"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "corrente.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-exceptions-and-safety"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conferir_arquivo.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_limites.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-exceptions-and-safety"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fronteira.cpp"
+role = "example"
+lang = "cpp"
