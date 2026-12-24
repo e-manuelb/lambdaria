@@ -248,6 +248,56 @@ new name:      +   create
 50 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
 ```
 
+```typescript name=plan.ts
+// attributes that don't change in place (ForceNew)
+const FORCE_NEW = new Set(["availability_zone", "bucket"]);
+
+type Attrs = Record<string, string>;
+
+// compares the state (has) with the code (wants)
+function action(has: Attrs | null, wants: Attrs | null): string {
+  if (has === null) return "+   create";
+  if (wants === null) return "-   destroy";
+  let result = "    nothing to do";
+  for (const [key, value] of Object.entries(wants)) {
+    if (has[key] === value) continue;
+    if (FORCE_NEW.has(key)) return `-/+ recreate (${key})`;
+    result = `~   change ${key}`;
+  }
+  return result;
+}
+
+const db = (cls: string, az: string): Attrs =>
+  ({ availability_zone: az, instance_class: cls });
+
+function scenario(name: string, has: Attrs | null,
+                  wants: Attrs | null): void {
+  console.log(`${name.padEnd(14)} ${action(has, wants)}`);
+}
+
+const st = db("db.t3.medium", "eu-west-1a");
+scenario("same:", st, db("db.t3.medium", "eu-west-1a"));
+scenario("bigger class:", st, db("db.r6g.large", "eu-west-1a"));
+scenario("other zone:", st, db("db.t3.medium", "eu-west-1b"));
+// renamed in the code, with no moved block:
+scenario("old name:", st, null);
+scenario("new name:", null, st);
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ recreate (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+2 = "Some attributes, such as the zone of a database, cannot change on a live resource. The provider flags it as \"forces replacement\"."
+30 = "The same kind of code edit as the class, with the opposite effect: the new database starts empty."
+32 = "A rename in the code turns into destroying one and creating another. Chapter 2 solves it."
+```
+
 ```panel
 kind = "table"
 title = "The symbols on a database"
@@ -540,6 +590,65 @@ with lock: [db api queue bucket] orphans: []
 33 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
 47 = "Last write wins: a lost update, like two SQL UPDATEs with no version column."
 53 = "`TryLock` does not wait. By default Terraform does not either: it fails, and the loser reruns with the new state."
+```
+
+```typescript name=lock.ts
+import { setImmediate } from "node:timers/promises";
+
+let state = { v: 1, items: ["db", "api"] };
+let cloud: string[] = [];
+let holder = "";
+
+function reset(): void {
+  state = { v: 1, items: ["db", "api"] };
+  cloud = [...state.items];
+}
+
+// apply: reads, creates in the cloud, saves a new state
+async function apply(added: string): Promise<void> {
+  const read = state;
+  await setImmediate(); // the cloud takes a moment
+  cloud.push(added);
+  state = { v: read.v + 1, items: [...read.items, added] };
+}
+
+async function locked(who: string, added: string) {
+  if (holder !== "") {
+    console.log(`${who}: Error acquiring the state lock`);
+    return;
+  }
+  holder = who;
+  await apply(added);
+  holder = "";
+}
+
+function show(title: string): void {
+  const orphans = cloud.filter((x) => !state.items.includes(x));
+  console.log(`${title} [${state.items.join(" ")}] ` +
+    `orphans: [${orphans.join(" ")}]`);
+}
+
+reset(); // no lock: both read v1, the last write wins
+await Promise.all([apply("queue"), apply("bucket")]);
+show("no lock:");
+
+reset(); // with lock: Ana gets it first
+await Promise.all(
+  [locked("Ana", "queue"), locked("Bruno", "bucket")]);
+await locked("Bruno", "bucket"); // reruns, reads v2
+show("with lock:");
+```
+
+```output
+no lock: [db api bucket] orphans: [queue]
+Bruno: Error acquiring the state lock
+with lock: [db api queue bucket] orphans: []
+```
+
+```notes
+16 = "An orphan exists in the cloud and not in the state. A refresh only revisits what the state knows; an import block ties an address to a real ID."
+17 = "The last write wins: whoever read v1 overwrites what the other one saved."
+21 = "Terraform keeps no waiting line by default: it fails, and the loser runs again with the new state."
 ```
 
 ## incidente-orfao.log

@@ -130,6 +130,69 @@ coado: LIKE reads 7 docs; the index, 2 postings
 34 = "Whoever is behind advances: each list is read once, O(n + m)."
 ```
 
+```python name=inverted_index.py
+import re
+from collections import defaultdict
+
+STOP = {"de", "da", "do", "e", "em", "para", "com", "o", "a"}
+index: defaultdict[str, list[int]] = defaultdict(list)
+
+# lowercase only (ch. 2)
+def analyze(text: str) -> list[str]:
+    words = re.findall(r"[^\W_]+", text.lower())
+    return [w for w in words if w not in STOP]
+
+def index_doc(doc_id: int, text: str) -> None:
+    for term in set(analyze(text)):
+        index[term].append(doc_id)
+
+def intersect(a: list[int], b: list[int]) -> list[int]:
+    out: list[int] = []
+    i = j = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            out.append(a[i])
+            i += 1
+            j += 1
+        elif a[i] < b[j]:
+            i += 1
+        else:
+            j += 1
+    return out
+
+docs = [
+    "Café torrado em grãos 1kg",
+    "Cafeteira elétrica para café coado",
+    "Café solúvel tradicional",
+    "Filtro de papel para café coado",
+    "Chá verde orgânico",
+    "Caneca térmica para café e chá",
+    "Café café café: kit degustação"
+    " com três cafés especiais",
+]
+for doc_id, text in enumerate(docs, start=1):
+    index_doc(doc_id, text)
+coffee = index["café"]
+filtered = index["coado"]
+print("café →", coffee)
+print("coado →", filtered)
+print("café AND coado →", intersect(coffee, filtered))
+print(f"coado: LIKE reads {len(docs)} docs; "
+      f"the index, {len(filtered)} postings")
+```
+
+```output
+café → [1, 2, 3, 4, 6, 7]
+coado → [2, 4]
+café AND coado → [2, 4]
+coado: LIKE reads 7 docs; the index, 2 postings
+```
+
+```notes
+14 = "Ids arrive in order: appending keeps the list sorted."
+24 = "Each list is read once: O(n + m)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c1-incident-1}}
@@ -219,6 +282,42 @@ cafeteira → [cafeteira] no match
 9 = "NFD (Normalization Form Decomposed) splits \"é\" into \"e\" + accent."
 10 = "Removes only the marks: the accent left loose."
 24 = "\"cafe\" doesn't match a piece of a word, unlike LIKE. For plurals, stemming."
+```
+
+```python name=analyzer.py
+import re
+import unicodedata
+
+STOP = {"de", "para"}
+
+def analyze(text: str) -> list[str]:
+    nfd = unicodedata.normalize("NFD", text)
+    plain = "".join(
+        c for c in nfd if not unicodedata.combining(c)
+    )
+    words = re.findall(r"[^\W_]+", plain.lower())
+    return [w for w in words if w not in STOP]
+
+q = analyze("Café")[0]
+print(f"Café → {q}")
+for text in ("Filtro de Papel para CAFÉ", "cafés", "cafeteira"):
+    terms = analyze(text)
+    found = q in terms
+    verdict = "match" if found else "no match"
+    print(f"{text} → {terms} {verdict}")
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → ['filtro', 'papel', 'cafe'] match
+cafés → ['cafes'] no match
+cafeteira → ['cafeteira'] no match
+```
+
+```notes
+7 = "NFD (Normalization Form Decomposed) splits \"é\" into \"e\" + accent."
+9 = "`combining` is non-zero for marks: it removes only the accent left loose."
+18 = "\"cafe\" doesn't match a piece of a word, unlike LIKE. For plurals, stemming."
 ```
 
 ## armadilha.java
@@ -318,6 +417,54 @@ doc 3 tf=3 dl=6 bm25=0.287
 40 = "A document larger than the average increases the denominator: each occurrence counts less."
 ```
 
+```python name=search.py
+import math
+import re
+import unicodedata
+
+STOP = {"de", "com"}
+
+# the SAME analyzer on both sides
+def analyze(text: str) -> list[str]:
+    nfd = unicodedata.normalize("NFD", text)
+    plain = "".join(
+        c for c in nfd if not unicodedata.combining(c)
+    )
+    words = re.findall(r"[^\W_]+", plain.lower())
+    return [w for w in words if w not in STOP]
+
+docs = [
+    "Café coado",
+    "Chá verde",
+    "Café café café: kit com três cafés",
+]
+q = analyze("CAFÉ")[0]
+print(f'"CAFÉ" becomes {q}')
+analyzed = [analyze(d) for d in docs]
+total = len(docs)
+n = sum(q in terms for terms in analyzed)
+avg = sum(map(len, analyzed)) / total
+k1, b = 1.2, 0.75
+idf = math.log(1 + (total - n + 0.5) / (n + 0.5))
+for doc_id, terms in enumerate(analyzed, start=1):
+    f = terms.count(q)
+    norm = 1 - b + b * len(terms) / avg
+    score = idf * f / (f + k1 * norm)
+    print(f"doc {doc_id} tf={f} dl={len(terms)} bm25={score:.3f}")
+```
+
+```output
+"CAFÉ" becomes cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+28 = "A term in almost every document has an idf near zero: it separates no one."
+31 = "A document larger than the average increases the denominator: each occurrence counts less."
+```
+
 ## incidente-ranking.txt
 
 {{quiz:c3-incident-1}}
@@ -403,6 +550,39 @@ replicas: not part of the math
 ```notes
 4 = "Elasticsearch uses murmur3 over the _routing (by default, the _id)."
 15 = "With multiples, the document stays or moves to a child shard: _split requires it."
+```
+
+```python name=routing.py
+from zlib import crc32
+
+def shard(doc_id: str, primaries: int) -> int:
+    return crc32(doc_id.encode()) % primaries
+
+n = 1000
+to5 = outside6 = 0
+for i in range(1, n + 1):
+    doc_id = f"id-{i}"
+    s3 = shard(doc_id, 3)
+    if shard(doc_id, 5) != s3:
+        to5 += 1
+    if shard(doc_id, 6) not in (s3, s3 + 3):
+        outside6 += 1
+print(f"3 → 5 primaries: {to5} "
+      f"of {n} change shard")
+print(f"3 → 6 primaries: {outside6} "
+      "outside s or s + 3")
+print("replicas: not part of the math")
+```
+
+```output
+3 → 5 primaries: 775 of 1000 change shard
+3 → 6 primaries: 0 outside s or s + 3
+replicas: not part of the math
+```
+
+```notes
+4 = "Elasticsearch uses murmur3; Python's `hash()` changes on each run."
+13 = "With multiples, the document stays or moves to a child shard: _split requires it."
 ```
 
 ## incidente-teste.log
