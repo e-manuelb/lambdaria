@@ -26,6 +26,11 @@ lang = "java"
 command = "java Separar.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "separar.py"
+command = "python3 separar.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "separar.ts"
 command = "node separar.ts"
@@ -49,6 +54,11 @@ name = "Agregador.java"
 role = "example"
 lang = "java"
 command = "java Agregador.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "agregador.py"
+command = "python3 agregador.py"
 
 [[chapters.files.variants]]
 track = "js-ts"
@@ -76,6 +86,11 @@ lang = "java"
 command = "java Fronteira.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fronteira.py"
+command = "python3 fronteira.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "fronteira.ts"
 command = "node fronteira.ts"
@@ -94,6 +109,11 @@ name = "RequestReply.java"
 role = "example"
 lang = "java"
 command = "java RequestReply.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "pedido_resposta.py"
+command = "python3 pedido_resposta.py"
 
 [[chapters.files.variants]]
 track = "js-ts"

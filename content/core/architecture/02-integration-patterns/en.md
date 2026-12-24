@@ -132,6 +132,74 @@ P3 2/2 Card R$ 50 -> invalid
 31 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
 ```
 
+```python name=split.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Item:
+    type: str
+    name: str
+
+
+@dataclass
+class Message:
+    headers: dict
+    body: Item
+
+
+# splitter: one message per item
+def splitter(order, items):
+    return [Message({"correlationId": order, "sequenceNumber": i,
+                     "sequenceSize": len(items)}, item)
+            for i, item in enumerate(items, start=1)]
+
+
+def show(m, channel_name):
+    h = m.headers
+    print(f"{h['correlationId']} {h['sequenceNumber']}"
+          f"/{h['sequenceSize']} {m.body.name} -> {channel_name}")
+
+
+def channel(name):
+    return lambda m: show(m, name)
+
+
+invalid = []
+routes = {"physical": channel("warehouse"),
+          "digital": channel("licenses"),
+          "service": channel("schedule")}
+
+
+# content router: reads the item type
+def router(m):
+    routes.get(m.body.type, invalid.append)(m)
+
+
+p1 = splitter("P1", [Item("physical", "Laptop"),
+                     Item("digital", "Antivirus"),
+                     Item("service", "Installation")])
+p3 = splitter("P3", [Item("digital", "E-book"),
+                     Item("gift-card", "Card R$ 50")])
+for m in p1 + p3:
+    router(m)
+for m in invalid:
+    show(m, "invalid")
+```
+
+```output
+P1 1/3 Laptop -> warehouse
+P1 2/3 Antivirus -> licenses
+P1 3/3 Installation -> schedule
+P3 1/2 E-book -> licenses
+P3 2/2 Card R$ 50 -> invalid
+```
+
+```notes
+19 = "The aggregator can only join because the splitter said where it came from and how many parts to expect."
+41 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
+```
+
 ```typescript name=split.ts
 type Item = { type: string; name: string };
 type Stamp = {
@@ -316,6 +384,77 @@ set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
 37 = "Here, by hand; in Spring Integration, it's the `groupTimeout`."
 ```
 
+```python name=aggregator.py
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Response:
+    order: str
+    item_id: str
+    total: int
+    body: str
+
+
+@dataclass
+class Group:
+    total: int
+    items: set = field(default_factory=set)
+    bodies: list = field(default_factory=list)
+
+
+groups = {}
+by_set = False
+
+
+def log(s):
+    print(("set: " if by_set else "counter: ") + s)
+
+
+def receive(r):
+    g = groups.setdefault(r.order, Group(r.total))
+    if by_set and r.item_id in g.items:
+        log(f"duplicate {r.item_id} ignored")
+        return
+    g.items.add(r.item_id)
+    g.bodies.append(r.body)
+    n = len(g.items) if by_set else len(g.bodies)
+    if n == g.total:
+        log(f"{r.order} COMPLETE -> [{', '.join(g.bodies)}]")
+        del groups[r.order]
+
+
+# group timeout expired: release the partial
+def expire_groups():
+    for order, g in groups.items():
+        log(f"{order} PARTIAL on timeout ({len(g.bodies)} of "
+            f"{g.total}) -> [{', '.join(g.bodies)}]")
+    groups.clear()
+
+
+# P2 = Chair + Table. The Table is still in the warehouse;
+# the broker delivers the Chair twice.
+chair = Response("P2", "P2-1", 2, "warehouse:Chair")
+for mode in (False, True):
+    by_set = mode
+    receive(chair)
+    receive(chair)
+    expire_groups()
+```
+
+```output
+counter: P2 COMPLETE -> [warehouse:Chair, warehouse:Chair]
+set: duplicate P2-1 ignored
+set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
+```
+
+```notes
+19 = "This map only groups what this process receives. In Kafka, a key always goes to the same partition, read by one consumer of the group."
+29 = "`in` finds a repeated id, so it doesn't count twice."
+34 = "Counting can't tell two responses apart from the same response twice: two chairs, no table."
+41 = "By hand here: on expiry, release the partial."
+```
+
 ```typescript name=aggregator.ts
 type Reply = { order: string; itemId: string;
   total: number; body: string };
@@ -488,6 +627,64 @@ audit: 3 messages
 42 = "A copy of each message for audit: the main flow doesn't change."
 ```
 
+```python name=boundary.py
+from dataclasses import dataclass, replace
+from decimal import Decimal
+
+
+# the canonical event, which the services know
+@dataclass(frozen=True)
+class InvoiceIssued:
+    number: str
+    customer_id: str
+    amount: Decimal
+    city: str | None = None
+
+
+registrations = {"C-42": "Recife", "C-7": "Natal"}
+audit = []
+
+
+# translator: ERP format -> canonical
+def translate(line):
+    number, customer_id, amount = line.split(";")
+    return InvoiceIssued(number, customer_id,
+                         Decimal(amount.replace(",", ".")))
+
+
+# enricher: completes with another source
+def enrich(invoice):
+    city = registrations.get(invoice.customer_id)
+    return None if city is None else replace(invoice, city=city)
+
+
+# adapter: the file the ERP left behind
+file = """NF-881;C-42;150,00
+NF-882;C-7;89,90
+NF-883;C-99;42,00
+"""
+# splitter: one message per line
+for line in file.splitlines():
+    audit.append(line)  # wire tap
+    n = enrich(translate(line))
+    print(f"invalid: {line}" if n is None
+          else f"{n.number} {n.amount} {n.city}")
+print(f"audit: {len(audit)} messages")
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+invalid: NF-883;C-99;42,00
+audit: 3 messages
+```
+
+```notes
+22 = "Money never in float: `Decimal` keeps 89.90 exact."
+27 = "The ERP sends only the id; the city comes from the registrations."
+38 = "A copy of each message for audit: the main flow doesn't change."
+```
+
 ```typescript name=boundary.ts
 // the canonical event, which the services know
 type InvoiceIssued = { number: string; customerId: string;
@@ -642,6 +839,70 @@ public class RequestReply {
 20 = "`null` = nobody is waiting for this correlation anymore."
 36 = "The error to the client doesn't cancel anything in the credit system."
 37 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
+```
+
+```python name=request_reply.py
+from concurrent.futures import Future
+
+pending = {}
+now = 0  # logical clock, in s
+
+
+def log(s):
+    print(f"[{now} s] {s}")
+
+
+# the request goes out with replyTo and correlationId
+def request(corr):
+    reply = Future()
+
+    def finish(f):
+        if f.exception() is None:
+            log(f"{corr} {f.result()}: client ok")
+        else:
+            log(f"{corr}: client gets error")
+
+    reply.add_done_callback(finish)
+    pending[corr] = reply
+
+
+# arrives on the reply queue, with the correlation
+def respond(corr, r):
+    f = pending.pop(corr, None)
+    if f is not None:
+        f.set_result(r)
+    else:
+        log(f"{corr} {r} arrived late: discarded")
+
+
+def expire(corr):
+    f = pending.pop(corr, None)
+    if f is not None:
+        f.set_exception(TimeoutError())
+
+
+request("C-1")
+request("C-2")
+now = 2
+respond("C-1", "APPROVED")
+now = 5
+expire("C-2")  # 5 s deadline
+now = 7
+respond("C-2", "APPROVED")
+log("but C-2's credit was approved")
+```
+
+```output
+[2 s] C-1 APPROVED: client ok
+[5 s] C-2: client gets error
+[7 s] C-2 APPROVED arrived late: discarded
+[7 s] but C-2's credit was approved
+```
+
+```notes
+27 = "`None` = nobody is waiting for this correlation anymore."
+31 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
+37 = "The error to the client doesn't cancel anything in the credit system."
 ```
 
 ```typescript name=request-reply.ts

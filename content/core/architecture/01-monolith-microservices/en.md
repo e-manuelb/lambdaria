@@ -105,6 +105,48 @@ parallel: 37 ms
 24 = "Two replicas only go down together if both fail. Assumes independent failures: replicas in one zone or with the same bug go down together."
 ```
 
+```python name=availability.py
+import math
+
+MIN_MONTH = 30 * 24 * 60
+
+
+# in series: works only if ALL of them work
+def series(*parts):
+    return math.prod(parts)
+
+
+def show(name, a):
+    down = (1 - a) * MIN_MONTH
+    print(f"{name:<13} {a * 100:8.4f}% {down:6.1f} min/month down")
+
+
+s = 0.999
+show("monolith", s)
+show("3 in series", series(s, s, s))
+show("6 in series", series(s, s, s, s, s, s))
+par = 1 - (1 - s) ** 2
+show("3 w/ replica", series(par, par, par))
+
+# latency: series adds up, parallel takes the worst
+order, stock, pay = 12, 18, 25
+print(f"series:   {order + stock + pay} ms")
+print(f"parallel: {order + max(stock, pay)} ms")
+```
+
+```output
+monolith       99.9000%   43.2 min/month down
+3 in series    99.7003%  129.5 min/month down
+6 in series    99.4015%  258.6 min/month down
+3 w/ replica   99.9997%    0.1 min/month down
+series:   55 ms
+parallel: 37 ms
+```
+
+```notes
+20 = "Two replicas only go down together if both fail. Assumes independent failures: replicas in one zone or with the same bug go down together."
+```
+
 ```typescript name=availability.ts
 const MONTH_MIN = 30 * 24 * 60;
 
@@ -280,6 +322,63 @@ wrong          6      3       3
 57 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
 ```
 
+```python name=boundaries.py
+MODULES = ["orders", "payment", "inventory", "shipping",
+           "catalog", "customers", "invoice"]
+TEAM = ["Checkout", "Checkout", "Logistics", "Logistics",
+        "Catalog", "Registration", "Registration"]
+# synchronous calls from checkout
+CHECKOUT = [
+    "orders customers", "orders catalog", "orders inventory",
+    "orders shipping", "orders payment", "shipping inventory",
+    "payment customers"]
+# modules that each feature changes
+FEATURES = [
+    "orders payment catalog",  # coupon
+    "shipping",          # new carrier
+    "payment",           # Pix in installments (Brazil's instant payment)
+    "inventory orders",  # 15 min reservation
+    "invoice customers",  # new invoice
+    "shipping orders"]   # free shipping
+
+
+# how many services these modules land in
+def services(layout, mods):
+    return len({layout[MODULES.index(m)] for m in mods.split()})
+
+
+def cut(name, layout):
+    network = sum(services(layout, c) > 1 for c in CHECKOUT)
+    coord = sum(services(layout, f) > 1 for f in FEATURES)
+    teams = {}
+    for service, team in zip(layout, TEAM):
+        teams.setdefault(service, set()).add(team)
+    two_teams = sum(len(t) > 1 for t in teams.values())
+    print(f"{name:<11} {network:4} {coord:6} {two_teams:7}")
+
+
+print("cut          net  coord  2 teams")
+# digit i = service of module i
+cut("monolith", "1111111")
+cut("entity", "1234567")
+cut("capability", "1122344")
+cut("wrong", "1221334")
+```
+
+```output
+cut          net  coord  2 teams
+monolith       0      0       1
+entity         7      4       0
+capability     5      3       0
+wrong          6      3       3
+```
+
+```notes
+26 = "A call between modules in different services is network: latency and one more point of failure."
+31 = "A service with two teams: every deploy is a negotiation. In the monolith, the four teams share one deploy."
+38 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
+```
+
 ```typescript name=boundaries.ts
 const MODULES = ["orders", "payment", "inventory", "shipping",
   "catalog", "customers", "invoice"];
@@ -427,6 +526,45 @@ public class Facade {
 31 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
 ```
 
+```python name=facade.py
+ROUTES = {
+    "/": "monolith",
+    "/api/payments/": "payments",
+}
+payments_in_new = True
+
+
+def destination(path):
+    best = max((p for p in ROUTES if path.startswith(p)), key=len)
+    target = ROUTES[best]
+    if target == "payments" and not payments_in_new:
+        return "monolith"
+    return target
+
+
+def route(path):
+    print(f"{path:<20} -> {destination(path)}")
+
+
+route("/api/payments/42")
+route("/api/orders/7")
+route("/home")
+payments_in_new = False  # it went wrong
+route("/api/payments/42")
+```
+
+```output
+/api/payments/42     -> payments
+/api/orders/7        -> monolith
+/home                -> monolith
+/api/payments/42     -> monolith
+```
+
+```notes
+9 = "Longest prefix wins: `/api/payments/42` matches `/` and `/api/payments/`, and the more specific one wins."
+23 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
+```
+
 ```typescript name=facade.ts
 const ROUTES = new Map([
   ["/", "monolith"],
@@ -554,6 +692,48 @@ divergences: 1 of 5
 3 = "GitHub published this pattern as the Scientist library."
 20 = "In a real facade, the comparison runs in the background."
 24 = "Whoever answers the user is always the monolith. The new one is only compared."
+```
+
+```python name=parallel_run.py
+# 1st installment in cents: the remainder goes in it
+def monolith(total, n):
+    return total // n + total % n
+
+
+# new service: the remainder stayed in the last one
+def new_service(total, n):
+    return total // n
+
+
+divergences = []
+
+
+def facade(total, n):
+    response = monolith(total, n)
+    shadow = new_service(total, n)
+    if response != shadow:
+        divergences.append(f"{total} in {n}x: monolith {response}, "
+                           f"new {shadow}")
+    return response
+
+
+orders = [(9000, 3), (12000, 4), (10000, 3), (5990, 1), (25000, 5)]
+for total, n in orders:
+    facade(total, n)
+print(f"divergences: {len(divergences)} of {len(orders)}")
+for d in divergences:
+    print(d)
+```
+
+```output
+divergences: 1 of 5
+10000 in 3x: monolith 3334, new 3333
+```
+
+```notes
+11 = "GitHub published this pattern as the Scientist library."
+16 = "In a real facade, the comparison runs in the background."
+20 = "Whoever answers the user is always the monolith. The new one is only compared."
 ```
 
 ```typescript name=parallel-run.ts

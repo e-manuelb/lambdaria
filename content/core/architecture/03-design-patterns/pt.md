@@ -141,6 +141,83 @@ código repetido: PIX
 39 = "Sem o merge, o toMap já lança IllegalStateException com chave duplicada; o merge só deixa a mensagem clara. Falha na subida, não às 3h."
 ```
 
+```python name=estrategia.py
+from typing import Protocol
+
+
+class Meio(Protocol):
+    codigo: str
+
+    def taxa(self, centavos: int) -> int: ...
+
+
+class Pix:
+    codigo = "PIX"
+
+    def taxa(self, centavos: int) -> int:
+        return 0
+
+
+class Boleto:
+    codigo = "BOLETO"
+
+    def taxa(self, centavos: int) -> int:
+        return 350
+
+
+class Cartao:
+    codigo = "CARTAO"
+
+    def taxa(self, centavos: int) -> int:
+        return centavos * 299 // 10_000  # 2,99%
+
+
+# meio novo: uma classe nova, nada mais muda
+class PixParcelado:
+    codigo = "PIX_3X"
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+    def taxa(self, centavos: int) -> int:
+        return centavos * 149 // 10_000 * self.n
+
+
+# escolhe o meio pelo código
+class Pagamentos:
+    # a lista vem de quem monta a aplicação
+    def __init__(self, meios: list[Meio]) -> None:
+        self.por_codigo: dict[str, Meio] = {}
+        for m in meios:
+            if m.codigo in self.por_codigo:
+                raise ValueError(f"código repetido: {m.codigo}")
+            self.por_codigo[m.codigo] = m
+
+
+p = Pagamentos([Pix(), Boleto(), Cartao(), PixParcelado(3)])
+pedido = 25_000  # R$ 250,00
+for m in p.por_codigo.values():
+    reais, centavos = divmod(m.taxa(pedido), 100)
+    print(f"{m.codigo:<7} taxa R$ {reais},{centavos:02}")
+try:
+    Pagamentos([Pix(), Pix()])
+except ValueError as e:
+    print(e)
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+código repetido: PIX
+```
+
+```notes
+48 = "Atribuir a uma chave de `dict` que já existe troca o valor sem erro nenhum: sem esta checagem, o segundo venceria em silêncio."
+53 = "Aqui não há contêiner: quem monta a aplicação passa a lista; meio novo é um item a mais nela."
+```
+
 ```typescript name=estrategia.ts
 interface Meio {
   readonly codigo: string;
@@ -292,6 +369,67 @@ Cartao imposto 500 dias 30
 19 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
 ```
 
+```python name=impostos.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Pix:
+    v: int
+
+
+@dataclass
+class Boleto:
+    v: int
+
+
+@dataclass
+class Cartao:
+    v: int
+
+
+Pagamento = Pix | Boleto | Cartao
+
+
+# alíquotas ilustrativas, em centavos
+def imposto(p: Pagamento) -> int:
+    match p:
+        case Pix():
+            return 0
+        case Boleto(v):
+            return v * 2 // 100
+        case Cartao(v):
+            return v * 5 // 100
+
+
+# operação nova: uma função, nenhum tipo muda
+def dias_para_compensar(p: Pagamento) -> int:
+    match p:
+        case Pix():
+            return 0
+        case Boleto():
+            return 2
+        case Cartao():
+            return 30
+
+
+ps: list[Pagamento] = [Pix(10_000), Boleto(10_000), Cartao(10_000)]
+for p in ps:
+    nome = type(p).__name__
+    print(f"{nome:<6} imposto {imposto(p):>3} dias {dias_para_compensar(p)}")
+```
+
+```output
+Pix    imposto   0 dias 0
+Boleto imposto 200 dias 2
+Cartao imposto 500 dias 30
+```
+
+```notes
+24 = "Sem `case _`. Acrescente `Debito` a `Pagamento` e o `mypy --strict` acusa: `Missing return statement`."
+34 = "Com Strategy, esta operação seria um método novo no protocolo e em cada uma das classes."
+```
+
 ```typescript name=impostos.ts
 type Pagamento =
   | { tipo: "Pix"; v: number }
@@ -435,6 +573,44 @@ build() recusou: valor deve ser positivo
 ```notes
 6 = "Roda em todo new, inclusive o do build(): nenhuma Cobranca nasce inválida."
 21 = "Padrão no builder: só muda quem precisa."
+```
+
+```python name=cobranca.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Cobranca:
+    pedido: str
+    valor: int
+    meio: str
+    vencimento: str | None
+
+
+# padrões e validação num lugar só
+def criar_cobranca(*, pedido: str, valor: int, meio: str = "PIX",
+                   vencimento: str | None = None) -> Cobranca:
+    if valor <= 0:
+        raise ValueError("valor deve ser positivo")
+    return Cobranca(pedido, valor, meio, vencimento)
+
+
+print(criar_cobranca(pedido="P-1", valor=1990))
+try:
+    criar_cobranca(pedido="P-2", valor=0)
+except ValueError as e:
+    print(f"criar_cobranca() recusou: {e}")
+```
+
+```output
+Cobranca(pedido='P-1', valor=1990, meio='PIX', vencimento=None)
+criar_cobranca() recusou: valor deve ser positivo
+```
+
+```notes
+13 = "Sem padrão: omitir `valor` levanta `TypeError` na chamada. O valor em si é conferido na execução, porque a anotação não o enxerga."
+14 = "Padrão na assinatura: só muda quem precisa."
+15 = "Roda em toda chamada de `criar_cobranca()`. Construir `Cobranca(...)` direto passa por fora: a anotação não confere o valor."
 ```
 
 ```typescript name=cobranca.ts
@@ -615,6 +791,91 @@ cobranças efetivas: [CB-1 (P-8)]
 ```notes
 27 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
 59 = "Cada camada tem a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
+```
+
+```python name=embrulho.py
+from typing import Protocol
+
+
+class Gateway(Protocol):
+    def cobrar(self, pedido: str, centavos: int) -> str: ...
+
+
+# cobra e perde a 1ª resposta no caminho
+class GatewayInstavel:
+    def __init__(self, respeita_chave: bool) -> None:
+        self.respeita_chave = respeita_chave
+        self.efetivas: list[str] = []
+        self.por_chave: dict[str, str] = {}
+        self.chamadas = 0
+
+    def cobrar(self, pedido: str, centavos: int) -> str:
+        self.chamadas += 1
+        vista = self.por_chave.get(pedido)
+        if self.respeita_chave and vista is not None:
+            return vista
+        cobranca = f"CB-{len(self.efetivas) + 1}"
+        self.efetivas.append(f"{cobranca} ({pedido})")
+        self.por_chave[pedido] = cobranca
+        if self.chamadas == 1:
+            raise TimeoutError("timeout lendo a resposta")
+        return cobranca
+
+
+class ComLog:
+    def __init__(self, alvo: Gateway) -> None:
+        self.alvo = alvo
+
+    def cobrar(self, pedido: str, centavos: int) -> str:
+        print(f"  log: {pedido}")
+        r = self.alvo.cobrar(pedido, centavos)
+        print(f"  log: ok {r}")
+        return r
+
+
+class ComRetry:
+    def __init__(self, alvo: Gateway, tentativas: int) -> None:
+        self.alvo = alvo
+        self.tentativas = tentativas
+
+    def cobrar(self, pedido: str, centavos: int) -> str:
+        for i in range(1, self.tentativas):
+            try:
+                return self.alvo.cobrar(pedido, centavos)
+            except TimeoutError:
+                print(f"  retry: {i} falhou")
+        return self.alvo.cobrar(pedido, centavos)  # última tentativa
+
+
+def rodar(pedido: str, chave: bool) -> None:
+    gw = GatewayInstavel(chave)
+    g = ComLog(ComRetry(gw, 3))
+    g.cobrar(pedido, 19_990)
+    print(f"cobranças efetivas: [{', '.join(gw.efetivas)}]")
+
+
+print("== sem chave")
+rodar("P-7", False)
+print("== com chave")
+rodar("P-8", True)
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobranças efetivas: [CB-1 (P-7), CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobranças efetivas: [CB-1 (P-8)]
+```
+
+```notes
+25 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+29 = "Cada camada recebe um `Gateway` e oferece o mesmo `cobrar`: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
 ```
 
 ```typescript name=embrulho.ts
@@ -802,6 +1063,52 @@ rasa:  [data, custo]
 19 = "A mesma lista nos dois objetos: a armadilha do protótipo."
 ```
 
+```python name=criacao.py
+import copy
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Dinheiro:
+    centavos: int
+
+    # fábrica nomeada: o nome diz a unidade
+    @classmethod
+    def de_reais(cls, reais: int) -> "Dinheiro":
+        return cls(reais * 100)
+
+
+class Relatorio:
+    def __init__(self, colunas: list[str]) -> None:
+        self.colunas = colunas
+
+    def copia_rasa(self) -> "Relatorio":  # protótipo
+        return copy.copy(self)
+
+    def copia_funda(self) -> "Relatorio":
+        return copy.deepcopy(self)
+
+
+print(Dinheiro.de_reais(3))
+base = Relatorio(["data"])
+segura = base.copia_funda()
+segura.colunas.append("taxa")
+print(f"funda: [{', '.join(base.colunas)}]")
+arriscada = base.copia_rasa()
+arriscada.colunas.append("custo")
+print(f"rasa:  [{', '.join(base.colunas)}]")
+```
+
+```output
+Dinheiro(centavos=300)
+funda: [data]
+rasa:  [data, custo]
+```
+
+```notes
+20 = "A mesma lista nos dois objetos: a armadilha do protótipo. `copy.copy` duplica o objeto, não a lista dentro dele."
+```
+
 ```typescript name=criacao.ts
 class Dinheiro {
   readonly centavos: number;
@@ -934,6 +1241,70 @@ log depois da autenticação
 39 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
 ```
 
+```python name=cadeia.py
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+
+@dataclass
+class Requisicao:
+    usuario: str | None
+    rota: str
+    chamadas: int
+
+
+Proximo = Callable[[Requisicao], str]
+Elo = Callable[[Requisicao, Proximo], str]
+
+
+def autenticacao(r: Requisicao, proximo: Proximo) -> str:
+    return "401" if r.usuario is None else proximo(r)
+
+
+def limite(r: Requisicao, proximo: Proximo) -> str:
+    return "429" if r.chamadas > 100 else proximo(r)
+
+
+def log(r: Requisicao, proximo: Proximo) -> str:
+    status = proximo(r)
+    print(f"  log {r.rota} {status}")
+    return status
+
+
+def rodar(elos: Sequence[Elo], r: Requisicao) -> str:
+    if not elos:
+        return "200"
+    return elos[0](r, lambda seguinte: rodar(elos[1:], seguinte))
+
+
+anonimo = Requisicao(None, "/saldo", 1)
+guloso = Requisicao("bia", "/saldo", 101)
+print("log na frente")
+a = [log, autenticacao, limite]
+print(rodar(a, anonimo))
+print(rodar(a, guloso))
+print("log depois da autenticação")
+b = [autenticacao, log, limite]
+print(rodar(b, anonimo))
+print(rodar(b, guloso))
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+39 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
+```
+
 ```typescript name=cadeia.ts
 type Requisicao = {
   usuario: string | null;
@@ -1045,6 +1416,74 @@ recusado: ENVIADO -> CANCELADO
 ```notes
 18 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
 25 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
+```python name=fluxo_pedido.py
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Estado(StrEnum):
+    CRIADO = "CRIADO"
+    PAGO = "PAGO"
+    ENVIADO = "ENVIADO"
+    CANCELADO = "CANCELADO"
+
+
+SEGUINTES = {
+    Estado.CRIADO: {Estado.PAGO, Estado.CANCELADO},
+    Estado.PAGO: {Estado.ENVIADO, Estado.CANCELADO},
+    Estado.ENVIADO: set(),
+    Estado.CANCELADO: set(),
+}
+
+
+# o comando é só dado: cabe numa fila
+@dataclass(frozen=True)
+class Comando:
+    pedido: str
+    alvo: Estado
+
+
+pedidos: dict[str, Estado] = {}
+
+
+def executar(c: Comando) -> str:
+    atual = pedidos.get(c.pedido)
+    if atual is None:
+        return "pedido desconhecido"
+    if atual == c.alvo:
+        return "repetido, ignorado"
+    if c.alvo not in SEGUINTES[atual]:
+        return f"recusado: {atual} -> {c.alvo}"
+    pedidos[c.pedido] = c.alvo
+    return f"ok: {atual} -> {c.alvo}"
+
+
+pedidos["P1"] = Estado.CRIADO
+fila = [
+    Comando("P1", Estado.ENVIADO),
+    Comando("P1", Estado.PAGO),
+    Comando("P1", Estado.PAGO),
+    Comando("P1", Estado.ENVIADO),
+    Comando("P1", Estado.CANCELADO),
+]
+for c in fila:
+    print(executar(c))
+```
+
+```output
+recusado: CRIADO -> ENVIADO
+ok: CRIADO -> PAGO
+repetido, ignorado
+ok: PAGO -> ENVIADO
+recusado: ENVIADO -> CANCELADO
+```
+
+```notes
+12 = "Cada estado precisa de uma entrada: sem ela, `SEGUINTES[atual]` só levanta `KeyError` na execução."
+22 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+34 = "Entrega repetida: já está no alvo, então não há nada a fazer."
 ```
 
 ```typescript name=fluxo-pedido.ts
@@ -1182,6 +1621,68 @@ todas() vazia: true
 42 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
 ```
 
+```python name=regras.py
+from collections.abc import Callable
+from dataclasses import dataclass
+
+
+@dataclass
+class Carrinho:
+    centavos: int
+    primeira_compra: bool
+    uf: str
+
+
+Regra = Callable[[Carrinho], bool]
+
+
+# folhas
+def minimo(v: int) -> Regra:
+    return lambda c: c.centavos >= v
+
+
+def na_uf(uf: str) -> Regra:
+    return lambda c: c.uf == uf
+
+
+def novato(c: Carrinho) -> bool:
+    return c.primeira_compra
+
+
+# compostos: também são Regra
+def todas(*partes: Regra) -> Regra:
+    return lambda c: all(r(c) for r in partes)
+
+
+def alguma(*partes: Regra) -> Regra:
+    return lambda c: any(r(c) for r in partes)
+
+
+frete_gratis = alguma(
+    minimo(20_000),
+    todas(novato, na_uf("SP")))
+carrinhos = [
+    Carrinho(25_000, False, "BA"),
+    Carrinho(5_000, True, "SP"),
+    Carrinho(5_000, True, "BA"),
+]
+for c in carrinhos:
+    print(c.uf, c.centavos, frete_gratis(c))
+print("todas() vazia:", todas()(carrinhos[2]))
+```
+
+```output
+BA 25000 True
+SP 5000 True
+BA 5000 False
+todas() vazia: True
+```
+
+```notes
+29 = "Um grupo devolve o mesmo tipo da folha: dá para pôr grupo dentro de grupo."
+47 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
+```
+
 ```typescript name=regras.ts
 type Carrinho = {
   centavos: number;
@@ -1281,6 +1782,46 @@ Resposta[saudacao=Oi, Lia, abertos=2, sugestoes=[]]
 
 ```notes
 26 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
+```python name=tela_inicial.py
+from collections.abc import Callable
+
+
+class Fachada:
+    def __init__(self, perfil: Callable[[], str],
+                 pedidos: Callable[[], list[str]],
+                 vitrine: Callable[[], list[str]]) -> None:
+        self.perfil = perfil
+        self.pedidos = pedidos
+        self.vitrine = vitrine
+
+    def inicial(self) -> dict[str, object]:
+        try:
+            sugestoes = self.vitrine()
+        except ConnectionError:
+            sugestoes = []  # opcional
+        return {
+            "saudacao": "Oi, " + self.perfil(),
+            "abertos": len(self.pedidos()),
+            "sugestoes": sugestoes,
+        }
+
+
+def vitrine_fora() -> list[str]:
+    raise ConnectionError("fora")
+
+
+fachada = Fachada(lambda: "Lia", lambda: ["P7", "P9"], vitrine_fora)
+print(fachada.inicial())
+```
+
+```output
+{'saudacao': 'Oi, Lia', 'abertos': 2, 'sugestoes': []}
+```
+
+```notes
+15 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
 ```
 
 ```typescript name=tela-inicial.ts
