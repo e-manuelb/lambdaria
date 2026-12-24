@@ -336,7 +336,8 @@ fn tokenize(code: &str, language: &str) -> Line {
             if NAME_WORDS.contains(&word) && in_hyphenated_name(read, &rest[length..]) {
                 push_name(&mut found, word);
             } else {
-                push_word(&mut found, word, language);
+                let modifier = modifies(read, &rest[length..]);
+                push_word(&mut found, word, language, modifier);
             }
             length
         } else {
@@ -556,12 +557,31 @@ fn is_type_suffix(rest: &str) -> bool {
         .is_some_and(|size| ["8", "16", "32", "64", "128", "size"].contains(&size))
 }
 
-fn push_word(line: &mut Line, word: &str, language: &str) {
+/// Whether a `suspend` between `read` and `after` modifies something. It is
+/// a soft keyword of Kotlin (`val suspend = 1` is legal), so it counts only
+/// before what it can modify: `fun`, a receiver, the `(` of a function type,
+/// the `{` of a lambda or the next line.
+fn modifies(read: &str, after: &str) -> bool {
+    let read = read.trim_end();
+    // Book ch. 8 (strings): `rsplit` cuts from the end, so the first piece is
+    // the last word read.
+    let last_word = read.rsplit(|c: char| !c.is_alphanumeric()).next();
+    // The name a `val` or `var` declares, or a member, as in `a.suspend`.
+    let named = matches!(last_word, Some("val" | "var")) || read.ends_with('.');
+    !named
+        && after
+            .trim_start()
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_alphabetic() || matches!(c, '_' | '(' | '{' | '@'))
+}
+
+fn push_word(line: &mut Line, word: &str, language: &str, modifier: bool) {
     let own: &[&str] = match language {
         "go" => &GO_KEYWORDS,
         "python" => &PYTHON_KEYWORDS,
         "rust" => &RUST_KEYWORDS,
-        "kotlin" => &KOTLIN_KEYWORDS,
+        "kotlin" if modifier => &KOTLIN_KEYWORDS,
         _ => &[],
     };
     // Book ch. 13 (iterators): `chain` walks one list and then the other.
@@ -1353,6 +1373,51 @@ mod tests {
         for word in ["unsafe", "suspend"] {
             let pt = format!("{word} zorb();");
             assert!(!reported(&pt, "blip();", "java"), "{word}");
+        }
+    }
+
+    #[test]
+    fn suspend_is_a_keyword_only_where_it_modifies() {
+        // As a name, a translation may change it (Kotlin's soft keyword).
+        for (pt, en) in [
+            ("val pausa = 1", "val suspend = 1"),
+            ("var pausa: Boolean = true", "var suspend: Boolean = true"),
+            ("zz(pausa, b)", "zz(suspend, b)"),
+            ("if (pausa) zz()", "if (suspend) zz()"),
+            ("zz = a.pausa", "zz = a.suspend"),
+            ("val pausa by lazy { 1 }", "val suspend by lazy { 1 }"),
+        ] {
+            assert!(!reported(pt, en, "kotlin"), "{pt} / {en}");
+        }
+        for (with, without) in [
+            ("private suspend fun zorb()", "private fun zorb()"),
+            ("suspend inline fun zorb()", "inline fun zorb()"),
+            ("val f: suspend () -> Unit", "val f: () -> Unit"),
+            (
+                "fun zz(f: suspend Zorb.() -> Unit)",
+                "fun zz(f: Zorb.() -> Unit)",
+            ),
+            ("zz(suspend { blip() })", "zz({ blip() })"),
+            ("suspend", "zorb"),
+        ] {
+            assert!(reported(with, without, "kotlin"), "{with} / {without}");
+        }
+    }
+
+    #[test]
+    fn a_block_comment_exists_only_where_the_language_has_it() {
+        // Here `/*` is a path or a glob, so what follows is code.
+        for language in ["shell", "config", "python", "ruby"] {
+            assert!(
+                reported("zz; /* < */", "zz; /* > */", language),
+                "{language}"
+            );
+        }
+        for language in ["java", "kotlin", "sql", "other"] {
+            assert!(
+                !reported("zz; /* < */", "zz; /* > */", language),
+                "{language}"
+            );
         }
     }
 
