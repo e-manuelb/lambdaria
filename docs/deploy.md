@@ -674,7 +674,7 @@ cd /opt/lambdaria
 # lose what was done since.
 [ ! -e restore.replayed ] || { echo 'STOP: block C already ran'; exit 1; }
 # Nor after a finished B: the game may have been opened on this data.
-[ ! -e restore.loaded ] || { echo 'STOP: block B already finished: paste C'; exit 1; }
+[ ! -e restore.loaded ] || { echo 'STOP: block B already finished: paste C (if the game was opened since, see the notes under D first)'; exit 1; }
 # Never drop without a whole dump that block A listed, and nothing changed.
 grep -q ' restore.sql.gz$' restore.ready || { echo 'STOP: restore.ready does not list restore.sql.gz'; exit 1; }
 sha256sum -c restore.ready || { echo 'STOP: a file above is marked FAILED, see the notes under D'; exit 1; }
