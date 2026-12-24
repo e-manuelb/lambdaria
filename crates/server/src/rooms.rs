@@ -695,6 +695,14 @@ impl Membership {
         answer.await.ok().flatten()
     }
 
+    /// Which players of this room are among `accounts`.
+    pub(crate) async fn among(&self, accounts: HashSet<Who>) -> Vec<PlayerId> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Among { accounts, reply });
+        // A room that is gone has nobody in it.
+        answer.await.unwrap_or_default()
+    }
+
     /// Asks the room to let this guest through the door they stand on, and
     /// if it does, moves them into the room the door leads to. `arena` is
     /// whether this connection may open the arena door of the island it

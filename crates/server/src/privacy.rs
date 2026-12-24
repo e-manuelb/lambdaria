@@ -677,9 +677,14 @@ async fn read_export(
 ///
 /// It has the time limit of [`WHOLE_ACCOUNT`]; out of time, the account stays
 /// whole.
-pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyError> {
+///
+/// Gives back the accounts that were its friends or had a request with it, so
+/// that their lists can be sent again (ADR 055): the cascade alone would leave
+/// the person on their screens.
+pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<Vec<i64>, PrivacyError> {
     db::limited_to(pool, WHOLE_ACCOUNT, async |tx| {
-        delete_account(tx, account, None).await
+        let deleted = delete_account(tx, account, None).await?;
+        Ok(deleted.unwrap_or_default())
     })
     .await
 }
@@ -701,7 +706,7 @@ pub(crate) async fn delete_listed(
     let mut tx = pool.begin().await?;
     let deleted = delete_account(&mut tx, account, Some(deleted_at)).await?;
     tx.commit().await?;
-    Ok(deleted)
+    Ok(deleted.is_some())
 }
 
 /// The one deletion behind both, in the caller's transaction. `listed_at` is
@@ -710,7 +715,7 @@ async fn delete_account(
     tx: &mut PgTransaction<'_>,
     account: i64,
     listed_at: Option<&str>,
-) -> Result<bool, PrivacyError> {
+) -> Result<Option<Vec<i64>>, PrivacyError> {
     // The account's lock first, as for an appeal and for a decision: with a
     // sanction locked before it, this could wait for one of those while it
     // waits for this. After the lock no new appeal and no new report can
@@ -725,8 +730,19 @@ async fn delete_account(
     .fetch_optional(&mut **tx)
     .await?;
     if found.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
+    // Read under that lock, which a new request or friendship waits for, so
+    // nobody is missed.
+    let related: Vec<i64> = sqlx::query_scalar(
+        "SELECT CASE WHEN low_id = $1 THEN high_id ELSE low_id END
+         FROM friendships WHERE low_id = $1 OR high_id = $1
+         UNION SELECT recipient_id FROM friend_requests WHERE sender_id = $1
+         UNION SELECT sender_id FROM friend_requests WHERE recipient_id = $1",
+    )
+    .bind(account)
+    .fetch_all(&mut **tx)
+    .await?;
     // Then the reports the `DELETE` will change or remove, before any
     // sanction. The purge of a report, and the deletion of its reporter,
     // have the report and then want the sanction it led to: with that
@@ -775,5 +791,5 @@ async fn delete_account(
     .bind(listed_at)
     .execute(&mut **tx)
     .await?;
-    Ok(true)
+    Ok(Some(related))
 }

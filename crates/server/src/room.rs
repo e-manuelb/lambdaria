@@ -109,6 +109,12 @@ pub enum Command {
         id: PlayerId,
         reply: oneshot::Sender<Option<Who>>,
     },
+    /// Which members of the room are among `accounts`, such as a player's
+    /// friends (ADR 055).
+    Among {
+        accounts: HashSet<Who>,
+        reply: oneshot::Sender<Vec<PlayerId>>,
+    },
     /// The member `id` does not hear `hides` from now on. The room answers
     /// with a fresh `Hidden`.
     SetHides {
@@ -425,6 +431,19 @@ impl Room {
             Command::Identify { id, reply } => {
                 // Dropped answer: the connection is gone, nothing to do.
                 let _ = reply.send(self.members.get(&id).map(|m| m.who));
+            }
+            Command::Among { accounts, reply } => {
+                // Book ch. 13 (iterators): keep the members whose account is
+                // in the set, then only their ids.
+                let mut ids: Vec<PlayerId> = self
+                    .members
+                    .values()
+                    .filter(|m| accounts.contains(&m.who))
+                    .map(|m| m.view.id)
+                    .collect();
+                ids.sort();
+                // Dropped answer: the connection is gone, nothing to do.
+                let _ = reply.send(ids);
             }
             Command::SetHides { id, hides } => {
                 if let Some(member) = self.members.get_mut(&id) {

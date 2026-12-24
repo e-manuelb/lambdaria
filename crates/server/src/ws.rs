@@ -22,6 +22,7 @@ use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
+use lambdaria_shared::friends::FriendRefusal;
 use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
@@ -40,6 +41,8 @@ use tokio::task::JoinHandle;
 use crate::auth::{self, AuthError};
 use crate::chat::Stored;
 use crate::content::store::{Catalog, lang_of};
+use crate::friend_link::{self, FriendLink};
+use crate::friends::RequestLimit;
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
 use crate::receipt::{self, KeyStore};
@@ -95,6 +98,8 @@ enum Player {
         /// trap and incident variants the account is asked (ADR 035).
         track: Option<Track>,
         writer: Writer,
+        /// The server's limit on friend requests (ADR 055).
+        requests: Arc<RequestLimit>,
     },
 }
 
@@ -462,6 +467,7 @@ pub async fn upgrade(
                         look,
                         lang,
                         track,
+                        requests: state.friend_requests.clone(),
                         writer: Writer {
                             account: account.id,
                             pool,
@@ -542,6 +548,8 @@ struct Session {
     /// The messages on their way, stored beside the loop.
     lines: Lines,
     hides: Hides,
+    /// `None` for a guest (ADR 055, F2).
+    friends: Option<FriendLink>,
     /// The account's progress, sent after each `Welcome`; `None` for a
     /// guest, who has no stored progress (ADR 031; a guest's progress on
     /// this connection is `Study::guest_progress`). Kept fresh: every save
@@ -868,6 +876,15 @@ async fn next_notice(notices: &mut Option<mpsc::UnboundedReceiver<Notice>>) -> N
     std::future::pending().await
 }
 
+/// Completes with the next friendship [`friend_link::Event`], or never for a
+/// guest.
+async fn next_friends(friends: &mut Option<FriendLink>) -> friend_link::Event {
+    match friends {
+        Some(friends) => friends.next().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// The chat side of one connection.
 struct Chat {
     /// `None` for a guest, who reads but cannot write.
@@ -1066,6 +1083,10 @@ enum Request {
     Door,
     /// A mute or block, which may need the database (ADR 027).
     Hide(Change, PlayerId),
+    /// Ask the player in the room to be friends (ADR 055).
+    AskFriend(PlayerId),
+    /// The other friendship messages, which name a person by a handle.
+    Friend(friend_link::Action),
     /// The typing indicator: relayed, never stored.
     Typing,
     /// A report, stored with its context (ADR 027).
@@ -1114,13 +1135,14 @@ async fn handle(
         Player::Guest { .. } => None,
         Player::Account { track, .. } => *track,
     };
-    let (member, writer, progress, notices) = match player {
-        Player::Guest { lang } => (rooms.join(lang), None, None, None),
+    let (member, writer, progress, notices, friends) = match player {
+        Player::Guest { lang } => (rooms.join(lang), None, None, None, None),
         Player::Account {
             name,
             look,
             lang,
             mut writer,
+            requests,
             ..
         } => {
             // The seat first, before any read: an older connection of the
@@ -1178,7 +1200,13 @@ async fn handle(
                 }
             };
             let member = rooms.join_as(lang, name, look, Some(seat), hides.all());
-            (member, Some(writer), Some(progress), notices)
+            let friends = FriendLink::new(
+                writer.pool.clone(),
+                writer.account,
+                hides.watchers.clone(),
+                requests,
+            );
+            (member, Some(writer), Some(progress), notices, Some(friends))
         }
     };
     let checker = writer.as_ref().map(|writer| Checker {
@@ -1209,6 +1237,7 @@ async fn handle(
         },
         lines: Lines::new(settings.chat_messages),
         hides,
+        friends,
         progress,
         notices,
         study: Study {
@@ -1264,6 +1293,9 @@ async fn handle(
             }
             // The database answered about the message being stored.
             answer = session.lines.next() => session.on_stored(answer).await,
+            // Friendships: a refusal, a list that was read, or the room to
+            // ask about.
+            event = next_friends(&mut session.friends) => session.on_friends(event).await,
             // This account's mutes or blocks changed, maybe on another tab.
             () = next_change(&mut session.hides.changes) => {
                 session.reload_hides().await
@@ -1400,6 +1432,23 @@ impl Session {
             Ok(ClientMsg::Unmute { id }) => (Request::Hide(Change::Unmute, id), false),
             Ok(ClientMsg::Block { id }) => (Request::Hide(Change::Block, id), false),
             Ok(ClientMsg::Unblock { id }) => (Request::Hide(Change::Unblock, id), false),
+            // Friendship messages count as moves too.
+            Ok(ClientMsg::AskFriend { id }) => (Request::AskFriend(id), false),
+            Ok(ClientMsg::AcceptFriend { handle }) => {
+                (Request::Friend(friend_link::Action::Accept(handle)), false)
+            }
+            Ok(ClientMsg::DeclineFriend { handle }) => {
+                (Request::Friend(friend_link::Action::Decline(handle)), false)
+            }
+            Ok(ClientMsg::RemoveFriend { handle }) => {
+                (Request::Friend(friend_link::Action::Remove(handle)), false)
+            }
+            Ok(ClientMsg::MuteFriend { handle }) => {
+                (Request::Friend(friend_link::Action::Mute(handle)), false)
+            }
+            Ok(ClientMsg::BlockFriend { handle }) => {
+                (Request::Friend(friend_link::Action::Block(handle)), false)
+            }
             // Reports count as moves too.
             Ok(ClientMsg::Report {
                 id,
@@ -1486,6 +1535,8 @@ impl Session {
             Request::Room(command) => self.member.send(command),
             Request::Door => self.on_door().await,
             Request::Hide(change, target) => self.on_hide(change, target).await,
+            Request::AskFriend(target) => return self.on_ask_friend(target).await,
+            Request::Friend(action) => return self.on_friend_action(action).await,
             Request::Typing => self.on_typing(),
             Request::Report {
                 id,
@@ -1658,6 +1709,52 @@ impl Session {
             }
             // Guests cannot write, so there is nothing to block (ADR 027).
             (Change::Block | Change::Unblock, ..) => {}
+        }
+    }
+
+    /// `AskFriend`: the room says who the player is; an id from another room,
+    /// or of a guest, is "not available".
+    async fn on_ask_friend(&mut self, target: PlayerId) -> Next {
+        if self.friends.is_none() {
+            return self.refuse_friend(FriendRefusal::Guest).await;
+        }
+        match self.member.identify(target).await.and_then(Who::account) {
+            Some(other) => self.on_friend_action(friend_link::Action::Ask(other)).await,
+            None => self.refuse_friend(FriendRefusal::NotAvailable).await,
+        }
+    }
+
+    async fn on_friend_action(&mut self, action: friend_link::Action) -> Next {
+        let refusal = match &self.friends {
+            Some(friends) => friends.act(action),
+            None => Some(FriendRefusal::Guest),
+        };
+        match refusal {
+            Some(reason) => self.refuse_friend(reason).await,
+            None => Next::Continue,
+        }
+    }
+
+    async fn refuse_friend(&mut self, reason: FriendRefusal) -> Next {
+        self.send(&ServerMsg::FriendRefused { reason }).await
+    }
+
+    async fn on_friends(&mut self, event: friend_link::Event) -> Next {
+        let Some(friends) = &mut self.friends else {
+            return Next::Continue;
+        };
+        let msg = match event {
+            friend_link::Event::Refused(reason) => Some(ServerMsg::FriendRefused { reason }),
+            friend_link::Event::Read(read) => friends.learn(read),
+            // The room never waits for the database, so this answers at once.
+            friend_link::Event::Here => {
+                let ids = self.member.among(friends.friends()).await;
+                friends.learn_here(ids)
+            }
+        };
+        match msg {
+            Some(msg) => self.send(&msg).await,
+            None => Next::Continue,
         }
     }
 
@@ -2694,6 +2791,9 @@ impl Session {
     /// going through a door) the chat access follows it, then an
     /// account's progress.
     async fn forward(&mut self, msg: &ServerMsg) -> Next {
+        if let Some(friends) = &mut self.friends {
+            friends.saw(msg);
+        }
         if let Next::Close = self.send(msg).await {
             return Next::Close;
         }
@@ -2911,6 +3011,7 @@ mod tests {
                 stored: HashSet::new(),
                 local: HashSet::new(),
             },
+            friends: None,
             progress: None,
             notices: None,
             study: Study {
@@ -2996,7 +3097,23 @@ mod tests {
     }
 
     /// The next text frame from the server, as a message.
+    /// The next message, leaving out the friend lists: they come at a time
+    /// of their own (ADR 055), and no test here is about them.
     async fn next_msg(
+        client: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) -> ServerMsg {
+        loop {
+            match next_frame(client).await {
+                ServerMsg::Friends(_) | ServerMsg::FriendsHere { .. } => {}
+                msg => return msg,
+            }
+        }
+    }
+
+    /// The next message of any kind.
+    async fn next_frame(
         client: &mut tokio_tungstenite::WebSocketStream<
             tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
         >,
@@ -3023,6 +3140,7 @@ mod tests {
             look: crate::guest::look(),
             lang: Lang::Pt,
             track: None,
+            requests: Arc::default(),
             writer: Writer {
                 account: ANA,
                 pool: broken_pool(),
@@ -3123,6 +3241,7 @@ mod tests {
             look: crate::guest::look(),
             lang: Lang::Pt,
             track: None,
+            requests: Arc::default(),
             writer: Writer {
                 account,
                 pool: pool.clone(),
@@ -3537,12 +3656,19 @@ mod tests {
     ) -> (ChatAccess, Client, tokio::task::JoinHandle<()>) {
         let (mut client, task) = start_account(small, rooms, buckets, account, wait).await;
         // Book ch. 3 (loops): `break` gives the loop its value.
-        let told = loop {
-            if let ServerMsg::ChatAccess { access } = next_msg(&mut client).await {
-                break access;
+        // The friend lists are read after the join, so wait for both of
+        // their frames too: some tests count the reads that come later.
+        let (mut told, mut lists, mut here) = (None, false, false);
+        while told.is_none() || !lists || !here {
+            match next_frame(&mut client).await {
+                ServerMsg::ChatAccess { access } => told = Some(access),
+                ServerMsg::Friends(_) => lists = true,
+                ServerMsg::FriendsHere { .. } => here = true,
+                _ => {}
             }
-        };
-        (told, client, task)
+        }
+        // Book ch. 6 (`Option`): the loop ends only once `told` is `Some`.
+        (told.expect("set by the loop"), client, task)
     }
 
     /// Connects `account`, and reads nothing yet.
@@ -3572,6 +3698,7 @@ mod tests {
             look: crate::guest::look(),
             lang: Lang::Pt,
             track: None,
+            requests: Arc::default(),
             writer: Writer {
                 account,
                 pool: small.clone(),
@@ -5477,6 +5604,7 @@ mod tests {
             look: crate::guest::look(),
             lang: Lang::Pt,
             track: None,
+            requests: Arc::default(),
             writer: Writer {
                 account: 7,
                 pool,

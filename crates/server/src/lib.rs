@@ -13,6 +13,7 @@ pub mod content;
 pub mod db;
 mod export_places;
 mod filter;
+mod friend_link;
 pub mod friends;
 mod guest;
 mod http_client;
@@ -208,6 +209,9 @@ pub(crate) struct AppState {
     /// The live connections of each account, told when its mutes or
     /// blocks change (ADR 027).
     pub watchers: Arc<Watchers>,
+    /// How often each account may ask to be friends (ADR 055), one for the
+    /// whole server.
+    pub friend_requests: Arc<friends::RequestLimit>,
     /// The active content version, if one was loaded at startup.
     pub catalog: Option<Arc<Catalog>>,
     /// The guests' receipts key, loaded on first use (ADR 031).
@@ -241,6 +245,7 @@ impl AppState {
             settings: Arc::new(settings),
             pending_logins: Arc::default(),
             watchers: Arc::default(),
+            friend_requests: Arc::default(),
             catalog,
             exports: ExportPlaces::new(),
         }
