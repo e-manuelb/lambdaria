@@ -194,12 +194,23 @@ pub struct Insets {
 
 /// A length as the browser gives it, "34px", as a number; 0 for anything
 /// else.
+///
+/// It reads the two sides of the point as whole numbers. `parse::<f64>()`
+/// also takes exponents and rounds any number of digits exactly, with tables
+/// that add 14 KB to the download, and nothing else in the client needs it.
 pub fn px_length(css: &str) -> f64 {
-    // Book ch. 6 (`Option`): each step goes on only with a value.
-    css.trim()
-        .strip_suffix("px")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0.0)
+    // Book ch. 6 (`let ... else`): go on only with a length in pixels.
+    let Some(number) = css.trim().strip_suffix("px") else {
+        return 0.0;
+    };
+    let (whole, part) = number.split_once('.').unwrap_or((number, "0"));
+    // Book ch. 19 (patterns): one `match` looks at both results at once.
+    match (whole.parse::<u32>(), part.parse::<u32>()) {
+        (Ok(whole), Ok(digits)) => {
+            f64::from(whole) + f64::from(digits) / 10_f64.powi(part.len() as i32)
+        }
+        _ => 0.0,
+    }
 }
 
 /// Where a notice steps aside to: its middle and its widest, and how far
@@ -717,6 +728,7 @@ mod tests {
     fn a_length_from_the_browser() {
         assert_eq!(px_length("34px"), 34.0);
         assert_eq!(px_length(" 20.5px "), 20.5);
+        assert_eq!(px_length("47.0625px"), 47.0625);
         // No such variable, or a browser that left it as written.
         assert_eq!(px_length(""), 0.0);
         assert_eq!(px_length("env(safe-area-inset-left)"), 0.0);

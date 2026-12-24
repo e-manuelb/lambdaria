@@ -4,12 +4,24 @@
 //! Nothing here touches browser APIs, so the tests run on the host with
 //! `cargo test -p lambdaria-client`.
 
-use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
-use unic_langid::LanguageIdentifier;
+use std::sync::OnceLock;
 
-/// The `.ftl` files are compiled into the binary, so no extra download.
+/// The texts of `locales/<lang>/main.ftl`, as `build.rs` wrote them: a line
+/// per message, sorted by key. They are compiled into the binary, so there
+/// is no extra download.
+const PT_TEXTS: &str = include_str!(concat!(env!("OUT_DIR"), "/pt.txt"));
+const EN_TEXTS: &str = include_str!(concat!(env!("OUT_DIR"), "/en.txt"));
+
+/// The files themselves, for the tests.
+#[cfg(test)]
 const PT_SOURCE: &str = include_str!("../locales/pt/main.ftl");
+#[cfg(test)]
 const EN_SOURCE: &str = include_str!("../locales/en/main.ftl");
+
+/// The part of `build.rs` that reads them, with its own tests.
+#[cfg(test)]
+#[path = "../build_texts.rs"]
+mod build_texts;
 
 /// Every key the client uses. A test checks each one exists in both files.
 #[cfg(test)]
@@ -553,24 +565,18 @@ pub fn t(lang: Lang, key: &str) -> String {
 /// A missing key returns the key itself, so a gap shows up on screen instead
 /// of crashing the page.
 pub fn t_with(lang: Lang, key: &str, args: &[(&str, i64)]) -> String {
-    let mut fluent_args = FluentArgs::new();
-    for &(name, value) in args {
-        fluent_args.set(name, FluentValue::from(value));
-    }
-    translate(lang, key, &fluent_args)
+    let args: Vec<_> = args.iter().map(|&(name, n)| (name, Arg::Num(n))).collect();
+    t_args(lang, key, &args)
 }
 
 /// Translates `key`, filling in text arguments such as `$login`.
 pub fn t_text(lang: Lang, key: &str, args: &[(&str, &str)]) -> String {
-    let mut fluent_args = FluentArgs::new();
-    for &(name, value) in args {
-        fluent_args.set(name, FluentValue::from(value));
-    }
-    translate(lang, key, &fluent_args)
+    let args: Vec<_> = args.iter().map(|&(name, s)| (name, Arg::Text(s))).collect();
+    t_args(lang, key, &args)
 }
 
-/// One argument of a message: a number (which Fluent's plural rules can
-/// select on, as in "1 master to go") or a text (a name or a title).
+/// One argument of a message: a number (which picks a plural form, as in
+/// "1 master to go") or a text (a name or a title).
 // Book ch. 6 (enums with data): each variant carries its own kind of
 // value, so one list can mix numbers and texts.
 #[derive(Debug, Clone, Copy)]
@@ -582,63 +588,118 @@ pub enum Arg<'a> {
 /// Translates `key`, filling in numbers and texts together, such as
 /// `$k`, `$n` and `$title` in "Chapter 1 of 3 done, next is …".
 pub fn t_args(lang: Lang, key: &str, args: &[(&str, Arg)]) -> String {
-    let mut fluent_args = FluentArgs::new();
-    for &(name, value) in args {
-        match value {
-            Arg::Num(n) => fluent_args.set(name, FluentValue::from(n)),
-            Arg::Text(text) => fluent_args.set(name, FluentValue::from(text)),
+    let mut out = String::new();
+    match message(lang, key) {
+        Some(text) => fill(&mut out, lang, text, args),
+        None => out.push_str(key),
+    }
+    out
+}
+
+/// The text of `key`, still with its braces.
+fn message(lang: Lang, key: &str) -> Option<&'static str> {
+    // Book ch. 20 (static variables): a `static` lives as long as the
+    // program. `OnceLock` fills it in the first time a text is needed, and
+    // every later call reads the same list.
+    static PT: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
+    static EN: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
+    let (list, texts) = match lang {
+        Lang::Pt => (&PT, PT_TEXTS),
+        Lang::En => (&EN, EN_TEXTS),
+    };
+    let list = list.get_or_init(|| {
+        let lines = texts.lines();
+        lines.filter_map(|line| line.split_once('=')).collect()
+    });
+    // The lines are in the order of the keys, so halving finds one.
+    let at = list.binary_search_by_key(&key, |&(key, _)| key).ok()?;
+    Some(list[at].1)
+}
+
+/// Adds `text` to `out`, with each pair of braces filled in. `build.rs`
+/// lists what can be between them.
+fn fill(out: &mut String, lang: Lang, text: &str, args: &[(&str, Arg)]) {
+    let mut rest = text;
+    // Book ch. 19 (`while let`): one turn per pair of braces.
+    while let Some((before, from_brace)) = rest.split_once('{') {
+        out.push_str(before);
+        let (inside, after) = split_at_close(from_brace);
+        rest = after;
+        let (name, cases) = match inside.split_once('|') {
+            Some((name, cases)) => (name, Some(cases)),
+            None => (inside, None),
+        };
+        let Some(arg) = name.strip_prefix('$') else {
+            // Another message, which gets the same arguments.
+            fill(out, lang, message(lang, name).unwrap_or(name), args);
+            continue;
+        };
+        let value = args.iter().find(|(name, _)| *name == arg);
+        match (cases, value) {
+            (Some(cases), _) => {
+                let chosen = choose(lang, cases, value.map(|(_, value)| *value));
+                fill(out, lang, chosen, args);
+            }
+            (None, Some((_, Arg::Num(n)))) => out.push_str(&n.to_string()),
+            (None, Some((_, Arg::Text(s)))) => out.push_str(s),
+            // An argument nobody gave shows its name, a gap to be seen.
+            (None, None) => out.push_str(&format!("{{{name}}}")),
         }
     }
-    translate(lang, key, &fluent_args)
+    out.push_str(rest);
 }
 
-fn translate(lang: Lang, key: &str, args: &FluentArgs) -> String {
-    // Book ch. 16 (`Send` and `Sync`): a Fluent bundle is not `Sync`, so
-    // each thread (in the browser there is only one) builds its own, once,
-    // the first time a text is needed.
-    thread_local! {
-        static PT: FluentBundle<FluentResource> = bundle(Lang::Pt, PT_SOURCE);
-        static EN: FluentBundle<FluentResource> = bundle(Lang::En, EN_SOURCE);
+/// Splits `text`, which starts right after a `{`, at the `}` that closes it:
+/// what is inside, and what comes after.
+fn split_at_close(text: &str) -> (&str, &str) {
+    let mut open = 1;
+    for (at, c) in text.char_indices() {
+        match c {
+            '{' => open += 1,
+            '}' => open -= 1,
+            _ => {}
+        }
+        if open == 0 {
+            // Book ch. 8 (slicing strings): `}` is one byte long, so both
+            // cuts fall between characters.
+            return (&text[..at], &text[at + 1..]);
+        }
     }
-    let local = match lang {
-        Lang::Pt => &PT,
-        Lang::En => &EN,
-    };
-    // Book ch. 13 (closures): `with` lends the bundle to the closure for as
-    // long as it runs.
-    local.with(|bundle| format(bundle, key, args))
+    (text, "")
 }
 
-fn bundle(lang: Lang, source: &'static str) -> FluentBundle<FluentResource> {
-    let id: LanguageIdentifier = lang.tag().parse().expect("valid language tag");
-    let mut bundle = FluentBundle::new(vec![id]);
-    // Fluent wraps arguments in invisible Unicode isolation marks by default;
-    // they are not needed for numbers or for GitHub logins (ASCII letters,
-    // digits and `-`), and would break exact text checks.
-    bundle.set_use_isolating(false);
-    let resource =
-        FluentResource::try_new(source.to_string()).expect("locale files are checked by the tests");
-    bundle
-        .add_resource(resource)
-        .expect("no duplicate keys in a locale file");
-    bundle
+/// The text of the first case that fits `value`: the number or the word
+/// itself, or the plural form of the number. The default fits everything.
+fn choose<'a>(lang: Lang, cases: &'a str, value: Option<Arg>) -> &'a str {
+    let fits = |case: &str| match value {
+        _ if case == "*" => true,
+        Some(Arg::Num(n)) => case == n.to_string() || (case == "one" && is_one(lang, n)),
+        // The text "1" is not the number 1, so it never takes the case `[1]`.
+        // A word of a choice starts with a letter.
+        Some(Arg::Text(word)) => {
+            case == word && word.starts_with(|c: char| c.is_ascii_alphabetic())
+        }
+        None => false,
+    };
+    cases
+        .split('|')
+        .filter_map(|case| case.split_once('='))
+        .find(|(case, _)| fits(case))
+        .map_or("", |(_, text)| text)
 }
 
-fn format(bundle: &FluentBundle<FluentResource>, key: &str, args: &FluentArgs) -> String {
-    // Book ch. 6 (`let ... else`): take the message's text, or return early
-    // with the key when the message or its value is missing.
-    let Some(pattern) = bundle.get_message(key).and_then(|message| message.value()) else {
-        return key.to_string();
-    };
-    let mut errors = Vec::new();
-    bundle
-        .format_pattern(pattern, Some(args), &mut errors)
-        .into_owned()
+/// Whether `n` takes the singular. Portuguese says "0 técnica" in the
+/// singular too; English only 1.
+fn is_one(lang: Lang, n: i64) -> bool {
+    match lang {
+        Lang::Pt => matches!(n, -1..=1),
+        Lang::En => matches!(n, -1 | 1),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{BTreeSet, HashSet};
 
     use fluent_syntax::ast::Entry;
 
@@ -889,6 +950,64 @@ mod tests {
         for lang in [Lang::Pt, Lang::En] {
             for key in KEYS {
                 assert_ne!(t(lang, key), *key, "{key} missing for {lang:?}");
+            }
+        }
+    }
+
+    /// Every text of both languages, with every kind of argument, is the
+    /// text Fluent itself gives for the same file.
+    #[test]
+    fn every_text_is_the_one_fluent_gives() {
+        use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
+
+        // Every number and word a choice in the files looks for, others
+        // around them, and texts that look like what the code looks for.
+        let mut values: Vec<Arg> = (-2..=32).map(Arg::Num).collect();
+        values.extend([100, 111, 1_000_000].map(Arg::Num));
+        values.extend(["today", "tomorrow", "this", "Zé", "{$n}|*=", ""].map(Arg::Text));
+        // A number written as a text is a word to Fluent, not a number.
+        values.extend(["0", "1", "12", "one", "other"].map(Arg::Text));
+        for (lang, source) in [(Lang::Pt, PT_SOURCE), (Lang::En, EN_SOURCE)] {
+            let mut bundle = FluentBundle::new(vec![lang.tag().parse().expect("a tag")]);
+            // Fluent marks where an argument starts and ends with invisible
+            // characters, for languages written in both directions.
+            bundle.set_use_isolating(false);
+            let resource = FluentResource::try_new(source.to_string()).expect("valid .ftl");
+            bundle.add_resource(resource).expect("no key twice");
+            // The names after every `$` of the texts.
+            let texts = if lang == Lang::Pt { PT_TEXTS } else { EN_TEXTS };
+            let names: BTreeSet<&str> = texts
+                .split('$')
+                .skip(1)
+                .filter_map(|rest| rest.split(['|', '}']).next())
+                .collect();
+            for key in keys(source) {
+                let message = bundle.get_message(&key).expect("the key is there");
+                let pattern = message.value().expect("it has a text");
+                for first in 0..values.len() {
+                    // Each argument gets a value of its own, and all of them
+                    // go through every value.
+                    let args: Vec<(&str, Arg)> = names
+                        .iter()
+                        .enumerate()
+                        .map(|(i, name)| (*name, values[(first + 5 * i) % values.len()]))
+                        .collect();
+                    let mut fluent = FluentArgs::new();
+                    for (name, value) in &args {
+                        fluent.set(
+                            *name,
+                            match value {
+                                Arg::Num(n) => FluentValue::from(*n),
+                                Arg::Text(text) => FluentValue::from(*text),
+                            },
+                        );
+                    }
+                    let expected = bundle.format_pattern(pattern, Some(&fluent), &mut Vec::new());
+                    assert_eq!(t_args(lang, &key, &args), expected, "{key} with {args:?}");
+                }
+                // With no arguments the gaps show the same way.
+                let expected = bundle.format_pattern(pattern, None, &mut Vec::new());
+                assert_eq!(t(lang, &key), expected, "{key} with no arguments");
             }
         }
     }
