@@ -23,8 +23,8 @@ services_json() {
 }
 
 # `local` and `json-file` rotate only with these options set; two files at
-# least, so a rotation does not leave an empty log, and ten at most, so the
-# logs cannot fill the VM's disk.
+# least, so a rotation does not leave an empty log, and ten at most, so a
+# typo cannot multiply the space the logs take.
 limited() {
   jq -e '(.services | length) > 0 and all(.services[];
       .logging.driver == "json-file"
@@ -44,7 +44,12 @@ if ! limited "$config"; then
   exit 1
 fi
 
-# The check itself: it must refuse these numbers of files.
+# The check itself: it must accept ten files and refuse these numbers.
+sed 's/max-file: "3"/max-file: "10"/' "$compose" > "$tmp/compose.yml"
+if ! limited "$(services_json "$tmp/compose.yml")"; then
+  echo "FAIL max-file 10 was refused"
+  exit 1
+fi
 for files in 1 11 100000; do
   sed "s/max-file: \"3\"/max-file: \"$files\"/" "$compose" > "$tmp/compose.yml"
   mutant=$(services_json "$tmp/compose.yml")

@@ -29,12 +29,13 @@ FAKE
 done
 
 # shape_problem <workflow>: prints what could skip the settings check, or
-# upload before it (or after it failed). Prints nothing for a good workflow.
+# upload before it (or after it failed) in job `server`, or deploy the client
+# although that job failed. Prints nothing for a good workflow.
 # The file is read as YAML, so quoted keys, flow style and anchors are seen.
 shape_problem() {
   yq -o=json 'explode(.)' "$1" | jq -r '
     def only($allowed): (keys - $allowed) == [];
-    .defaults as $defaults | .jobs.server as $job | $job.steps as $steps |
+    .defaults as $defaults | .jobs.client as $client | .jobs.server as $job | $job.steps as $steps |
     if $defaults != {run: {shell: "bash"}} then
       "the default shell is not bash"
     elif ($job | only(["name", "needs", "runs-on", "timeout-minutes",
@@ -57,6 +58,8 @@ shape_problem() {
     elif any($steps[]; has("if") and
         . != {name: "Remove SSH files", if: "always()", run: "rm -rf ~/.ssh"}) then
       "a step has `if`, so it could run after the check failed"
+    elif ($client.needs != "server" or ($client | has("if"))) then
+      "job client could deploy although job server failed"
     else empty end'
 }
 
@@ -94,6 +97,8 @@ rejects "named scp before the check" \
 rejects "scp added to the SSH setup" "${s}[1].run += \"; scp a staging:b\""
 rejects "scp added to the deploy gate" "${s}[2].run += \"scp a staging:b\""
 rejects "upload that runs after a failed check" "${s}[4].if = \"always()\""
+rejects "client deploy after a failed server job" '.jobs.client.if = "always()"'
+rejects "client deploy without the server job" 'del(.jobs.client.needs)'
 
 # One file per `run:` script, from the settings check to the last upload of
 # settings, and next to it NN.env with the step's `VARIABLE SECRET_NAME` pairs.
@@ -212,6 +217,8 @@ check "short hold key: nothing sent" fail STAGING_HOLD_KEYS="$(printf '5e%.0s' {
 check "hold key that is not hex: nothing sent" fail STAGING_HOLD_KEYS="$(printf 'zz%.0s' {1..32})"
 check "a 20-character client id is accepted" pass STAGING_GITHUB_CLIENT_ID=Ov23liAbCdEf01234567
 check "no GitHub app is accepted" pass STAGING_GITHUB_CLIENT_ID= STAGING_GITHUB_CLIENT_SECRET=
+check "a 64-character client id is accepted" pass STAGING_GITHUB_CLIENT_ID="$(printf 'a%.0s' {1..64})"
+check "a 128-character client secret is accepted" pass STAGING_GITHUB_CLIENT_SECRET="$(printf 'a%.0s' {1..128})"
 check "bad client id: nothing sent" fail STAGING_GITHUB_CLIENT_ID='client id'
 check "too long client id: nothing sent" fail STAGING_GITHUB_CLIENT_ID="$(printf 'a%.0s' {1..65})"
 check "bad client secret: nothing sent" fail STAGING_GITHUB_CLIENT_SECRET='secret=value'
