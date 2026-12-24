@@ -2040,7 +2040,7 @@ impl Scene {
         {
             let mut td = self.topdown.borrow_mut();
             let key = (self.map_id.get(), night, self.biome());
-            let Some(picture) = td.mini.get(key, map, &self.palette) else {
+            let Some(picture) = td.mini.get(key, map, &self.palette, |p| to_canvas(&p)) else {
                 return;
             };
             let size = (picture.width() as i32, picture.height() as i32);

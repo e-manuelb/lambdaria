@@ -78,11 +78,14 @@ pub fn picture(map: &Map, pal: &Palette, night: bool, biome: Option<Tint>) -> Pi
     out
 }
 
-/// The picture without its objects: the tests compare the two.
+/// The picture by day without the object `skip`: the tests compare the two.
 #[cfg(test)]
-pub fn floor_only(map: &Map, pal: &Palette, night: bool, biome: Option<Tint>) -> Pixels {
+pub fn picture_without(skip: &Object, map: &Map, pal: &Palette, biome: Option<Tint>) -> Pixels {
     let mut out = blank(map);
-    draw_floor(&mut brush(&mut out, night), map, pal, biome);
+    // Book ch. 15 (references): `ptr::eq` asks whether both are the same
+    // object, not whether two of them look the same.
+    let rest = map.objects().iter().filter(|o| !std::ptr::eq(*o, skip));
+    draw_with(&mut out, map, rest, pal, false, biome);
     out
 }
 
@@ -112,12 +115,23 @@ pub fn ground(map: &Map, pal: &Palette, night: bool) -> Rgba {
 /// Paints the still picture, with the map's first pixel at `(0, 0)`: the
 /// floors, what lies flat on them, the buildings, then what stands.
 pub fn draw<P: Paint>(out: &mut P, map: &Map, pal: &Palette, night: bool, biome: Option<Tint>) {
+    draw_with(out, map, map.objects().iter(), pal, night, biome);
+}
+
+/// Paints the floors of `map` and `objects` on them.
+fn draw_with<'a, P: Paint>(
+    out: &mut P,
+    map: &Map,
+    objects: impl Iterator<Item = &'a Object>,
+    pal: &Palette,
+    night: bool,
+    biome: Option<Tint>,
+) {
     let mut b = brush(out, night);
     draw_floor(&mut b, map, pal, biome);
     // Book ch. 13 (iterators): `partition` splits the objects in two lists
     // in one walk.
-    let (flat, standing): (Vec<&Object>, Vec<&Object>) =
-        map.objects().iter().partition(|o| is_flat(o.kind));
+    let (flat, standing): (Vec<&Object>, Vec<&Object>) = objects.partition(|o| is_flat(o.kind));
     let (buildings, standing): (Vec<&Object>, Vec<&Object>) =
         standing.into_iter().partition(|o| is_building(o.kind));
     for o in flat {

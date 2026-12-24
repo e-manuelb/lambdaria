@@ -186,10 +186,10 @@ impl View {
 mod tests {
     use std::path::Path;
 
+    use super::super::cache::MiniStill;
     use super::super::palette::mini;
     use super::still::{self, PAD};
     use super::*;
-    use crate::render::cache::Capped;
     use crate::render::color::Rgba;
     use crate::render::paint::{Recorder, Rect};
     use crate::render::topdown::art::Pixels;
@@ -376,19 +376,15 @@ mod tests {
                 // The night is darker as a whole.
                 let light = |p: &Pixels| pixels().map(|(x, y)| p.get_buf(x, y).luma()).sum::<f64>();
                 assert!(light(&night) < 0.75 * light(&day), "{name}");
-                // Every object leaves something on the map that the bare
-                // floor does not have.
-                let floor = still::floor_only(&map, &pal, false, biome);
+                // Every object shows: without it the picture is another one,
+                // so a neighbour's pixels do not count as its own.
                 for o in map.objects() {
-                    let (x, y) = (i32::from(o.origin.x) * TILE, i32::from(o.origin.y) * TILE);
-                    let (w, h) = (i32::from(o.width) * TILE, i32::from(o.depth) * TILE);
-                    let changed = (y - PAD..y + h)
-                        .flat_map(|py| (x..x + w).map(move |px| (px, py)))
-                        .any(|(px, py)| day.get(px, py) != floor.get(px, py));
                     assert!(
-                        changed,
+                        day != still::picture_without(o, &map, &pal, biome),
                         "{name}: {} at {},{}",
-                        o.kind, o.origin.x, o.origin.y
+                        o.kind,
+                        o.origin.x,
+                        o.origin.y
                     );
                 }
             }
@@ -457,32 +453,32 @@ mod tests {
     #[test]
     fn still_picture_is_kept_until_place_or_hour_change() {
         let pal = Palette::plaza();
-        let mut kept: Capped<StillKey, Pixels> = Capped::new(1);
+        // The game's own cache, keeping the pixels instead of a canvas.
+        let mut still = MiniStill::<Pixels>::default();
         let mut drawn = 0;
         let mut show = |id: &'static str, night: bool, biome: Option<Tint>| {
-            let key: StillKey = (id, night, biome);
-            let picture = kept.get_or_make(key, || {
+            let picture = still.get((id, night, biome), map(id), &pal, |p| {
                 drawn += 1;
-                Some(still::picture(map(id), &pal, night, biome))
+                Some(p)
             });
-            let size = picture.map(|p| (p.w, p.h));
-            (drawn, size.expect("a picture"))
+            // Never a picture of the last place, hour or island.
+            let right = still::picture(map(id), &pal, night, biome);
+            assert!(picture == Some(&right), "{id}, night {night}, {biome:?}");
+            drawn
         };
-        let plaza = (40 * TILE + 2 * PAD, 40 * TILE + 2 * PAD);
-        let island = (48 * TILE + 2 * PAD, 36 * TILE + 2 * PAD);
         // Sixty frames of one place and one hour: one picture.
         for _ in 0..60 {
-            assert_eq!(show(PLAZA, false, None), (1, plaza));
+            assert_eq!(show(PLAZA, false, None), 1);
         }
         // Night falls, then you sail, then you visit another island of the
-        // same map: one more each, and never a picture of the last place.
-        assert_eq!(show(PLAZA, true, None), (2, plaza));
+        // same map: one more each.
+        assert_eq!(show(PLAZA, true, None), 2);
         let (rust, core) = (Some(tint(Track::Rust)), Some(tint(Track::Core)));
-        assert_eq!(show(ISLAND_GENERIC, true, rust), (3, island));
-        assert_eq!(show(ISLAND_GENERIC, true, core), (4, island));
-        assert_eq!(show(ISLAND_GENERIC, true, core), (4, island));
-        // Only one is kept: back on the plaza it is drawn again.
-        assert_eq!(show(PLAZA, true, None), (5, plaza));
+        assert_eq!(show(ISLAND_GENERIC, true, rust), 3);
+        assert_eq!(show(ISLAND_GENERIC, true, core), 4);
+        assert_eq!(show(ISLAND_GENERIC, true, core), 4);
+        // Only the last one is kept: one step back, it is drawn again.
+        assert_eq!(show(ISLAND_GENERIC, true, rust), 5);
     }
 
     #[test]
