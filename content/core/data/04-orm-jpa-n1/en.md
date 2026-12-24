@@ -5,7 +5,7 @@ hello = [
   "I used to be the most worn-out courier of the catacombs: one volume per trip, fifty trips per list.",
   "Now I count the trips before I climb the stairs. Come, I'll show you the counter.",
 ]
-after = "One single trip, with JOIN FETCH, and my legs thank you."
+after = "Fetched it all at once, and my legs thank you."
 
 [track_titles]
 python = "ORM, SQLAlchemy and the N+1 problem"
@@ -14,16 +14,16 @@ js-ts = "N+1 with node-postgres"
 kotlin = "N+1 with the Exposed DSL"
 
 [techniques.join-fetch]
-name = "JOIN FETCH in the use case"
-desc = "When the screen will use the association, fetch it together (JOIN FETCH or @EntityGraph): 1 query instead of 1 + N."
+name = "Fetch together in the use case"
+desc = "When the screen will use the association, fetch it together: a small, fixed number of queries instead of 1 + N (in JPA, JOIN FETCH or @EntityGraph)."
 
 [techniques.paginate-ids-first]
 name = "Paginate the ids first"
-desc = "JOIN FETCH of a collection with Pageable paginates in memory and counts wrong; paginate only the ids, then fetch those orders with their items."
+desc = "Paginating over a collection join counts wrong: paginate only the ids, then fetch those orders with their items (in JPA, JOIN FETCH with Pageable also paginates in memory)."
 
 [techniques.open-in-view-off]
-name = "Turn open-in-view off"
-desc = "With spring.jpa.open-in-view=false, lazy loading doesn't leak into the JSON or hold the connection; each case becomes an explicit fetch or a DTO."
+name = "No queries in the response"
+desc = "What the response uses comes from an explicit fetch or a DTO, with no query and no connection held while the JSON is built (in Spring, spring.jpa.open-in-view=false)."
 +++
 
 # One trip to the database per order

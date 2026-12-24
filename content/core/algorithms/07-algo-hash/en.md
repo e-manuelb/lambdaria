@@ -17,7 +17,7 @@ desc = "Past the load factor, double the slots and recompute each item's slot, b
 
 [techniques.lru-cache]
 name = "LRU cache"
-desc = "HashMap plus a doubly linked list: get and put in O(1), and the least recently used one goes out."
+desc = "A hash table plus a doubly linked list: get and put in O(1), and the least recently used one goes out."
 +++
 
 # The slot from the math

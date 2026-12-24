@@ -13,7 +13,7 @@ desc = "Resposta com dado de usuário leva private ou no-store, para a CDN compa
 
 [techniques.version-etag]
 name = "ETag da versão da linha"
-desc = "ETag tirada do @Version: igual em toda instância, e o checkNotModified responde 304 sem montar o corpo."
+desc = "ETag tirada da versão da linha: igual em toda instância, e o 304 sai sem montar o corpo (em Spring, @Version e checkNotModified)."
 
 [techniques.vary-header]
 name = "Vary no que muda"

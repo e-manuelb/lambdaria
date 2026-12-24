@@ -12,12 +12,12 @@ name = "One class per case"
 desc = "Strategy: each case implements the same interface, and a new case is a new class, without editing the ones that already work."
 
 [techniques.sealed-operations]
-name = "Sealed for operations"
-desc = "Fixed types and growing operations: a sealed interface with a pattern switch, and the compiler flags the forgotten type."
+name = "Closed types for operations"
+desc = "Fixed types and growing operations: a closed set of types and a switch over them (in Java, a sealed interface with a pattern switch, and the compiler flags the forgotten type)."
 
 [techniques.constructor-injection]
 name = "Dependency in the constructor"
-desc = "No getBean() from the ApplicationContext or BeanFactory in the middle of a method: the dependency sits in the constructor signature, and a missing bean breaks startup. (An ObjectProvider injected in the constructor is still fine.)"
+desc = "The dependency comes in through the constructor, visible in its signature; no fetching it in the middle of a method (in Spring, a missing bean then breaks startup, and getBean() is out; an injected ObjectProvider is still fine)."
 +++
 
 # One class per case

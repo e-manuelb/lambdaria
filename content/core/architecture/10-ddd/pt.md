@@ -13,11 +13,11 @@ desc = "Os filhos do agregado entram e mudam só por métodos da raiz, que confe
 
 [techniques.value-object]
 name = "Objeto de valor"
-desc = "Um record imutável que se valida no construtor troca a String solta por um tipo: CEP inválido nem chega a existir."
+desc = "Um tipo imutável que se valida no construtor substitui o texto solto: CEP inválido nem chega a existir (em Java, um record no lugar da String)."
 
 [techniques.reference-by-id]
 name = "Outro agregado por id"
-desc = "Guarde Long clienteId, não @ManyToOne Cliente: a transação fica num agregado só e nada puxa meio banco."
+desc = "Guarde o id do outro agregado, não o objeto: a transação fica num agregado só e nada puxa meio banco (em Java, Long clienteId, não @ManyToOne Cliente)."
 +++
 
 # A mesma palavra, quatro modelos

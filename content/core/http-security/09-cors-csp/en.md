@@ -13,7 +13,7 @@ desc = "Allow-Origin only for listed origins, never the reflected Origin nor * w
 
 [techniques.cors-before-auth]
 name = "CORS before authentication"
-desc = "http.cors() in the Spring Security chain answers the preflight, which arrives without a token."
+desc = "CORS acts before authentication and answers the preflight, which arrives without a token (in Spring Security, http.cors() in the chain)."
 
 [techniques.csp-nonce]
 name = "CSP with nonce"

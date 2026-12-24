@@ -9,11 +9,11 @@ after = "Full lineage, right name on the letter, date still good. That padlock c
 
 [techniques.full-chain]
 name = "Send the full chain"
-desc = "The server sends the leaf and the intermediates; Java doesn't fetch the missing one and fails with PKIX."
+desc = "The server sends the leaf and the intermediates; not every client fetches a missing one (Java doesn't, and fails with PKIX)."
 
 [techniques.dedicated-truststore]
 name = "Dedicated truststore"
-desc = "The internal or partner CA goes in a truststore for that use alone, never in a TrustManager that accepts everything."
+desc = "The internal or partner CA is trusted for that use alone, never by accepting any certificate (in Java, a dedicated truststore, never a TrustManager that accepts everything)."
 
 [techniques.acme-renewal]
 name = "Automatic renewal with ACME"

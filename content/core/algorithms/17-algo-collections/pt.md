@@ -17,7 +17,7 @@ desc = "Um heap garante só o topo: percorrê-lo mostra a ordem do heap; retirar
 
 [techniques.remove-by-value]
 name = "Remover pelo valor"
-desc = "Posição não é valor: em Java, numa List<Integer>, remove(1) tira o índice 1; para tirar o valor 1, remove(Integer.valueOf(1))."
+desc = "Posição não é valor: confira qual dos dois a chamada de remover recebe (em Java, numa List<Integer>, remove(1) tira o índice 1; para o valor 1, remove(Integer.valueOf(1)))."
 [track_titles]
 rust = "Rust para coleções"
 python = "Custo das coleções do Python"

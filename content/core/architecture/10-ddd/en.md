@@ -13,11 +13,11 @@ desc = "The aggregate's children are added and changed only through methods of t
 
 [techniques.value-object]
 name = "Value object"
-desc = "An immutable record that validates itself in the constructor replaces the loose String with a type: an invalid ZIP code never even exists."
+desc = "An immutable type that validates itself in the constructor replaces loose text: an invalid ZIP code never even exists (in Java, a record instead of the String)."
 
 [techniques.reference-by-id]
 name = "Another aggregate by id"
-desc = "Keep Long customerId, not @ManyToOne Customer: the transaction stays within one aggregate and nothing drags in half the database."
+desc = "Keep the other aggregate's id, not the object: the transaction stays within one aggregate and nothing drags in half the database (in Java, Long customerId, not @ManyToOne Customer)."
 +++
 
 # The same word, four models

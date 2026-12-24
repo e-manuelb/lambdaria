@@ -17,7 +17,7 @@ desc = "Como a ^ a = 0, o XOR de todos deixa só o número sem par, com memória
 
 [techniques.byte-mask]
 name = "Máscara & 0xFF no byte"
-desc = "Em Java o byte vira int com o sinal estendido; b & 0xFF devolve o valor de 0 a 255."
+desc = "Onde o byte tem sinal (como em Java), ele vira int com o sinal estendido; b & 0xFF devolve o valor de 0 a 255."
 +++
 
 # 32 interruptores e o bit do sinal
