@@ -39,6 +39,13 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 # under it (`signal-hook-registry`) is already in Cargo.lock through tokio.
 signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Safe wrapper for Linux's Landlock (MIT OR Apache-2.0, by the author of
+# Landlock). An example runs in a domain from which the environment of other
+# processes (`/proc/<pid>/environ`, with the job's secrets) cannot be read,
+# without `unsafe` and without root (`run/child.rs`).
+landlock = "0.4"
+
 [dev-dependencies]
 # YAML parser, for the tests of the GitHub workflows' cache rules: they read
 # the values GitHub reads, however they are written. Maintained, unlike

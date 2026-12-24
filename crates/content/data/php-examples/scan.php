@@ -6,9 +6,14 @@ declare(strict_types=1);
 // given as arguments with PHP's own tokenizer and prints, as JSON, what each
 // one refers to outside itself and PHP:
 //
-//   {"<file>": {"names": [...], "requires": [...], "dynamic": [<line>, ...]}}
+//   {"<file>": {"names": [...], "requires": [...], "dynamic": [<line>, ...],
+//               "claimed": [...]}}
 //
-// It only reads tokens: no example code is run.
+// "claimed" lists the file's own namespaces that installed packages already
+// use: inside one, a short name loads that package's class.
+//
+// It only reads tokens: no example code is run. The one file it loads is the
+// class list Composer generated, when it is there.
 
 /** The names PHP itself declares, and their namespaces, in lowercase. */
 function internalNames(): array
@@ -31,7 +36,7 @@ function internalNames(): array
     return $known;
 }
 
-function scan(string $code, array $internal): array
+function scan(string $code, array $internal, array $installed): array
 {
     $tokens = array_values(array_filter(
         PhpToken::tokenize($code),
@@ -53,6 +58,8 @@ function scan(string $code, array $internal): array
         $token = $tokens[$i];
         if ($token->is(T_NAMESPACE)) {
             $current = '';
+            // Imports end with their namespace.
+            $aliases = [];
             if ($i + 1 < $count && $tokens[$i + 1]->is([T_STRING, T_NAME_QUALIFIED])) {
                 $current = $text(++$i);
                 $namespaces[] = $current;
@@ -84,7 +91,7 @@ function scan(string $code, array $internal): array
                     if ($name !== '') {
                         $full = ltrim($prefix . $name, '\\');
                         $pieces = explode('\\', $full);
-                        $aliases[strtolower($alias ?? end($pieces))] = true;
+                        $aliases[strtolower($alias ?? end($pieces))] = $full;
                         $names[] = $full;
                         $name = '';
                         $alias = null;
@@ -96,16 +103,25 @@ function scan(string $code, array $internal): array
             if ($name !== '') {
                 $full = ltrim($prefix . $name, '\\');
                 $pieces = explode('\\', $full);
-                $aliases[strtolower($alias ?? end($pieces))] = true;
+                $aliases[strtolower($alias ?? end($pieces))] = $full;
                 $names[] = $full;
             }
         } elseif ($token->is(T_NAME_FULLY_QUALIFIED)) {
             $names[] = ltrim($token->text, '\\');
         } elseif ($token->is(T_NAME_QUALIFIED)) {
-            // Without an import, `A\B` is relative to the current namespace.
-            $first = strtolower(explode('\\', $token->text)[0]);
-            if (!isset($aliases[$first]) && $current === '') {
+            // `A\B` starts at an import of `A` (`use Vendor as A;`); without
+            // one it is relative to the current namespace.
+            [$first, $rest] = explode('\\', $token->text, 2);
+            if (isset($aliases[strtolower($first)])) {
+                $names[] = $aliases[strtolower($first)] . '\\' . $rest;
+            } elseif ($current === '') {
                 $names[] = $token->text;
+            }
+        } elseif ($token->is(T_NAME_RELATIVE)) {
+            // `namespace\A\B` is `A\B` under the current namespace, which is
+            // the global one when there is none.
+            if ($current === '') {
+                $names[] = substr($token->text, strlen('namespace\\'));
             }
         } elseif ($token->is([T_REQUIRE, T_REQUIRE_ONCE, T_INCLUDE, T_INCLUDE_ONCE])) {
             $target = '';
@@ -147,12 +163,32 @@ function scan(string $code, array $internal): array
         },
     )));
 
-    return ['names' => $outside, 'requires' => $requires, 'dynamic' => $dynamic];
+    $claimed = array_values(array_unique(array_filter(
+        $namespaces,
+        function (string $namespace) use ($installed): bool {
+            foreach ($installed as $class) {
+                if (stripos($class, $namespace . '\\') === 0) {
+                    return true;
+                }
+            }
+            return false;
+        },
+    )));
+
+    return [
+        'names' => $outside,
+        'requires' => $requires,
+        'dynamic' => $dynamic,
+        'claimed' => $claimed,
+    ];
 }
 
 $internal = internalNames();
+// Every class an example can load: the install uses an authoritative classmap.
+$classmap = 'shared/vendor/composer/autoload_classmap.php';
+$installed = is_file($classmap) ? array_keys(require $classmap) : [];
 $report = [];
 foreach (array_slice($argv, 1) as $file) {
-    $report[$file] = scan((string) file_get_contents($file), $internal);
+    $report[$file] = scan((string) file_get_contents($file), $internal, $installed);
 }
 echo json_encode($report, JSON_THROW_ON_ERROR), PHP_EOL;

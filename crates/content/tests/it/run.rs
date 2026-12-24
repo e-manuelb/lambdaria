@@ -2608,6 +2608,58 @@ fn php_variables_outside_the_list_do_not_reach_the_example() {
     );
 }
 
+/// The environment of the runner (this test) stays closed to an example.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_example_cannot_read_the_environment_of_its_parent() {
+    let code = "<?php\n\nvar_export(@file_get_contents('/proc/' . posix_getppid() . '/environ'));\necho PHP_EOL;\n";
+    let example = php_example_with(PHP_BASICS, "hello.php", code, "false");
+    assert_eq!(
+        run_php(&[example], "php-parent-env"),
+        named(&[("hello.php", Verdict::Match)])
+    );
+}
+
+/// Ways to reach a package class without naming a pinned namespace in full,
+/// each with only the `log` pin: the run stops before anything runs.
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_other_spellings_of_a_package_name_are_rejected() {
+    for (name, body) in [
+        (
+            "alias",
+            "use Illuminate as I;\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "plain-import",
+            "use Illuminate;\n\nnew Illuminate\\Container\\Container();",
+        ),
+        (
+            "relative",
+            "new namespace\\Illuminate\\Container\\Container();",
+        ),
+        (
+            "claimed",
+            "namespace Illuminate\\Container;\n\nnew Container();",
+        ),
+    ] {
+        // The `require` comes last: a `namespace` must be the first statement.
+        let code = format!(
+            "<?php\n\n{body}\nrequire __DIR__ . '/vendor/autoload.php';\necho 'loaded', PHP_EOL;\n"
+        );
+        let mut example = php_example_with(PHP_BASICS, "hello.php", &code, "loaded");
+        example.deps = vec!["log".to_string()];
+        let dir = fresh_dir(&format!("php-spelling-{name}"));
+        let mut runner = PhpRunner::new(PathBuf::from("php"), php::cache_dir());
+        let result = runner.prepare(&[(0, &example)], &dir);
+        assert!(
+            matches!(result, Err(RunError::BadPhpExample { .. })),
+            "{name}: {result:?}"
+        );
+    }
+}
+
 /// Whether the process `pid` is still running. A killed process whose parent
 /// has not collected it yet (a zombie) is not running.
 fn process_alive(pid: &str) -> bool {
@@ -2917,10 +2969,62 @@ fn ruby_example_that_disables_every_cop_fails() {
     }
 }
 
+/// A department (`Lint`) is as wide as `all` for its cops: every spelling
+/// that switches one off fails the example, though its output is right.
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_example_that_disables_a_department_fails() {
+    let directives = [
+        "# rubocop:disable Lint",
+        "# rubocop:todo Lint",
+        "#rubocop : disable Lint",
+        "#  rubocop  :  disable\tStyle",
+        "# rubocop:disable Layout -- generated file",
+        "# rubocop:disable-next Metrics",
+        "# rubocop:todo-next Naming",
+        "# rubocop:disable Lint,Style",
+        "# rubocop:disable Style/GlobalVars, Security",
+        "# rubocop:disable Lint , Style/GlobalVars",
+        "# rubocop:push -Lint",
+        "# rubocop:next -Bundler",
+        "# rubocop:push +Style/Semicolon -Gemspec",
+    ];
+    let examples: Vec<Example> = directives
+        .iter()
+        .map(|directive| {
+            let code = format!("{directive}\nputs 1\n");
+            ruby_example_with("threads.rb", &code, "1")
+        })
+        .collect();
+    let verdicts = run_ruby(&examples, "ruby-disable-department");
+    for (example, verdict) in examples.iter().zip(verdicts) {
+        let Verdict::Mismatch { stderr, .. } = verdict else {
+            panic!("{:?} passed: {verdict:?}", example.code);
+        };
+        assert!(stderr.contains("whole department"), "{stderr}");
+    }
+}
+
 #[test]
 #[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
 fn ruby_naming_the_cops_to_disable_is_allowed() {
     let examples = [
+        // A cop name that starts with its department is still one cop.
+        ruby_example_with(
+            "threads.rb",
+            "total = 1 # rubocop:disable Lint/UselessAssignment\nputs 2\n",
+            "2",
+        ),
+        ruby_example_with(
+            "threads.rb",
+            "$total = 2 # rubocop:todo Style/GlobalVars\nputs 2\n",
+            "2",
+        ),
+        ruby_example_with(
+            "threads.rb",
+            "# rubocop:push -Style/GlobalVars\n$total = 2\nputs $total\n# rubocop:pop\n",
+            "2",
+        ),
         ruby_example_with(
             "threads.rb",
             "$total = 2 # rubocop:disable Style/GlobalVars\nputs 2\n",
@@ -3022,6 +3126,29 @@ fn ruby_undeclared_gem_fails() {
     let printed = "begin\n  require \"pg\"\nrescue LoadError => e\n  puts e.message\nend\n";
     let example = ruby_example_with("menu.rb", printed, "cannot load such file -- pg");
     assert_eq!(run_ruby(&[example], "ruby-load-error"), [Verdict::Match]);
+}
+
+/// An interrupted run leaves its database behind, tables included: the next
+/// one must still start from an empty one.
+#[test]
+#[ignore = "needs the pinned Ruby, its gems, psql and DATABASE_URL; the content workflow runs it"]
+fn ruby_example_gets_a_fresh_database_after_an_interrupted_run() {
+    let _database = ruby_database();
+    let admin = std::env::var("DATABASE_URL").expect("DATABASE_URL is set");
+    let name = run::database_name(0);
+    run::psql(
+        &admin,
+        &[
+            format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
+            format!("CREATE DATABASE {name}"),
+        ],
+    )
+    .expect("the leftover database");
+    let leftover = run::database_url(&admin, &name).expect("a postgres URL");
+    // `books.rb` creates this table: it fails if the table is still there.
+    run::psql(&leftover, &["CREATE TABLE authors (id int)".to_string()]).expect("its table");
+    ruby_matches("books.rb", 1, "ruby-leftover-database");
+    assert!(!database_exists(&name));
 }
 
 #[test]
