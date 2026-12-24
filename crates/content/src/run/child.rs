@@ -71,8 +71,8 @@ pub(super) fn command(program: impl AsRef<OsStr>, extra: &[&str]) -> Command {
 
 /// Calls `start`, which starts a program, so that the program and everything
 /// it starts cannot read the memory or the environment of any process that
-/// was running before it. **One limit:** a program running as root with
-/// `CAP_PERFMON` or `CAP_SYS_ADMIN` can still read their environment.
+/// was running before it. **One limit:** a program with `CAP_PERFMON` or
+/// `CAP_SYS_ADMIN`, root or not, can still read their environment.
 ///
 /// Two kernel rules do it. **Landlock** puts the thread that calls `start`
 /// in a "domain"; the program inherits it, and a process in a domain may not
