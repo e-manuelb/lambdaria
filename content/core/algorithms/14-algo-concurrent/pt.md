@@ -23,6 +23,7 @@ desc = "Verificar e gravar no ConcurrentHashMap vai numa chamada atômica (merge
 rust = "Estruturas concorrentes em Rust"
 python = "Estruturas concorrentes em Python"
 go = "Estruturas concorrentes em Go"
+kotlin = "Estruturas concorrentes em Kotlin"
 js-ts = "Estruturas concorrentes em JavaScript/TypeScript"
 +++
 
@@ -182,6 +183,30 @@ esperado:     44
 
 ```notes
 7 = "O await deixa a outra chamada entrar."
+```
+
+```kotlin name=placar.kt
+import java.util.concurrent.atomic.AtomicLong
+
+fun main() {
+    // count++ é ler, somar, gravar
+    val placar = AtomicLong(42)
+    val t1 = placar.get() // t1 lê 42
+    val t2 = placar.get() // t2 lê 42
+    placar.set(t1 + 1) // t1 grava 43
+    placar.set(t2 + 1) // t2 grava 43
+    println("sem proteção: ${placar.get()}")
+    println("esperado:     44")
+}
+```
+
+```output
+sem proteção: 43
+esperado:     44
+```
+
+```notes
+9 = "O incremento de t1 sumiu: cada chamada é atômica, o par não."
 ```
 
 ## incidente-contador.log
@@ -615,6 +640,102 @@ laco CAS: 4000 de 4000
 17 = "Cada tarefa é encadeada depois da anterior, então a segunda lê 43."
 ```
 
+# Trava ou CAS {track=kotlin}
+
+- `synchronized` estaciona a thread que espera; um `Mutex` de corrotina suspende a corrotina e libera a thread.
+- CAS só grava se o valor ainda é o que eu li; é uma instrução do processador, e `incrementAndGet` é um passo atômico.
+- Um CAS que falha não grava nada: o laço lê de novo e tenta outra vez. Ninguém bloqueia, mas com muita disputa as tentativas se acumulam.
+
+## ideia.md
+
+```md
+# Trava ou CAS
+**Trava** (`synchronized`): só quem a segura avança. Correto, mas as outras threads ficam paradas na fila.
+Um **Mutex** de corrotina (`withLock`) também deixa um por vez, mas quem espera devolve a thread.
+**CAS** (Compare-And-Swap; num `AtomicLong`, `compareAndSet`): "era 42, vou pôr 43". Se mudou, você recebe `false`.
+É uma instrução da **CPU** (Central Processing Unit): comparar e trocar de uma vez só.
+O laço de CAS serve para atualizações que não são soma, como uma multiplicação; `updateAndGet { }` é esse laço pronto.
+Um CAS que falha não estaciona ninguém; com pouca disputa sai mais barato que uma trava.
+```
+
+```notes
+4 = "O `false` não diz o que foi achado: leia com `get` de novo antes da próxima tentativa."
+5 = "No x86 é LOCK CMPXCHG: comparar e trocar na memória num passo só."
+```
+
+```panel
+kind = "flow"
+title = "O laço do compareAndSet"
+steps = [
+  "lê o valor",
+  "compareAndSet(visto, visto + 1)",
+  "false: lê de novo",
+  "true: pronto",
+]
+```
+
+## laco_cas.kt
+
+```kotlin
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.*
+
+fun main() = runBlocking {
+    // CAS: grava só se ainda for o que foi lido
+    val at = AtomicLong(42)
+    val l1 = at.get()
+    var l2 = at.get()
+    println("t1: ${at.compareAndSet(l1, l1 + 1)}")
+    println("t2: ${at.compareAndSet(l2, l2 + 1)}")
+    l2 = at.get() // lê de novo e tenta outra vez
+    println("t2: ${at.compareAndSet(l2, l2 + 1)}")
+    println("com CAS: ${at.get()}")
+
+    // 4 threads somam 1000 vezes com um laço de CAS
+    val total = AtomicLong()
+    List(4) {
+        thread {
+            repeat(1000) {
+                while (true) {
+                    val visto = total.get()
+                    if (total.compareAndSet(visto, visto + 1)) break
+                    // false: alguém gravou antes, tenta de novo
+                }
+            }
+        }
+    }.forEach { it.join() }
+    println("laço de CAS: ${total.get()} de 4000")
+
+    // 4 corrotinas somam 1000 vezes atrás de um Mutex
+    val trava = Mutex()
+    var travado = 0
+    coroutineScope {
+        repeat(4) {
+            launch(Dispatchers.Default) {
+                repeat(1000) { trava.withLock { travado++ } }
+            }
+        }
+    }
+    println("Mutex: $travado de 4000")
+}
+```
+
+```output
+t1: true
+t2: false
+t2: true
+com CAS: 44
+laço de CAS: 4000 de 4000
+Mutex: 4000 de 4000
+```
+
+```notes
+12 = "false: o valor já é 43, não o 42 que t2 leu. Nada foi gravado."
+23 = "Lido a cada volta: depois de uma falha, a próxima tentativa espera o valor que está lá agora."
+```
+
 # AtomicLong ou LongAdder
 
 - Com muitos núcleos no mesmo AtomicLong, a linha de cache quica entre eles e a maioria dos CAS falha: o custo é a coerência de cache, não a soma.
@@ -1046,6 +1167,78 @@ IDs distintos: 4000 de 4000
 ## incidente-bytes.log
 
 {{quiz:c3-incident-5}}
+
+# AtomicLong ou LongAdder {track=kotlin}
+
+- Muitos núcleos no mesmo AtomicLong disputam a linha de cache: o custo é a coerência de cache, não a soma.
+- O LongAdder dá células separadas às threads em disputa e só as soma na leitura; `sum()` não é uma foto atômica.
+- Métrica muito escrita e pouco lida: LongAdder. ID único ou valor exato na hora: AtomicLong ou uma sequência do banco.
+
+## ideia.md
+
+```md
+# Quando o AtomicLong engasga
+O cache de cada núcleo guarda a memória em blocos de 64 bytes: a **linha de cache**.
+Para gravar, o núcleo precisa ser dono da linha, e invalida a cópia dos outros.
+Todo CAS, mesmo o que falha, pede a linha. Com muitos núcleos, ela fica pulando entre eles.
+**LongAdder**: começa com um campo `base`; sob disputa cria **células** e as threads somam em células diferentes.
+`sum()` percorre as células: barato, mas não é foto atômica enquanto há gravações; `reset()` as zera.
+Corrotinas em `Dispatchers.Default` rodam em várias threads, então disputam como threads.
+```
+
+```notes
+5 = "Cada célula tem folga para não dividir a linha com a vizinha: é a defesa contra o falso compartilhamento."
+```
+
+```panel
+kind = "table"
+title = "Qual contador"
+header = ["Precisa de", "Use"]
+rows = [
+  ["métrica muito escrita, lida a cada coleta", "`LongAdder`"],
+  ["próximo ID (Identifier) único", "`AtomicLong.incrementAndGet()` ou sequência do banco"],
+]
+```
+
+## contadores.kt
+
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.*
+import kotlinx.coroutines.*
+
+fun main() {
+    val acessos = LongAdder() // métrica
+    val seq = AtomicLong() // gerador de ID
+    val ids = ConcurrentHashMap.newKeySet<Long>()
+    runBlocking(Dispatchers.Default) {
+        repeat(4) {
+            launch {
+                repeat(1000) {
+                    acessos.increment()
+                    ids.add(seq.incrementAndGet())
+                }
+            }
+        }
+    } // volta quando as 4 corrotinas terminam
+    println("LongAdder: ${acessos.sum()} de 4000")
+    println("IDs distintos: ${ids.size} de 4000")
+}
+```
+
+```output
+LongAdder: 4000 de 4000
+IDs distintos: 4000 de 4000
+```
+
+```notes
+13 = "`increment()` não devolve nada: o LongAdder não tem como entregar um número único a cada chamada."
+18 = "O `runBlocking` espera as corrotinas filhas, então as duas leituras são exatas."
+```
+
+## incidente-ids.log
+
+{{quiz:c3-incident-6}}
 
 # ConcurrentHashMap: travar a gaveta
 
@@ -1531,6 +1724,96 @@ contados: 8000 de 8000
 29 = "O await vem antes da leitura, não entre ler e gravar: nenhuma contagem se perde."
 ```
 
+# ConcurrentHashMap: travar a gaveta {track=kotlin}
+
+- `mutableMapOf` não é seguro entre threads; `Collections.synchronizedMap` trava o mapa inteiro. O ConcurrentHashMap trava só a gaveta sendo gravada e lê sem trava.
+- Uma gaveta vazia recebe o 1º nó por CAS; uma ocupada faz `synchronized` só no 1º nó dela.
+- Conferir e gravar vão numa chamada só (`merge`, `computeIfAbsent`, `putIfAbsent`): conferir e depois gravar tem a mesma corrida do count++.
+
+## ideia.md
+
+```md
+# Travar a gaveta, não a sala
+Um arquivo de aço com gavetas. O `synchronizedMap` tranca a sala: um funcionário por vez, mesmo em gavetas diferentes.
+O `mutableMapOf` do Kotlin dá um `LinkedHashMap`: nenhuma proteção entre threads.
+**ConcurrentHashMap** é um array de gavetas (bins). Gaveta vazia: o 1º nó entra por **CAS**, sem trava. Ocupada: `synchronized` só no 1º nó dela.
+`get` não trava: os campos são voláteis e veem a última gravação publicada.
+Conferir e gravar vão numa **chamada só**: `merge`, `computeIfAbsent`, `putIfAbsent`.
+`size` é uma estimativa enquanto há gravações.
+```
+
+```notes
+4 = "No redimensionamento, as threads que fazem put ajudam a transferir as gavetas."
+6 = "A função do computeIfAbsent roda com a gaveta travada: seja breve e não mexa no próprio mapa."
+```
+
+```panel
+kind = "table"
+title = "Uma trava para tudo ou uma por gaveta"
+header = ["", "synchronizedMap", "ConcurrentHashMap"]
+rows = [
+  ["gravar em gavetas diferentes", "um por vez", "em paralelo"],
+  ["ler", "espera a trava", "sem trava"],
+  ["gaveta vazia", "trava o mapa", "CAS, sem trava"],
+]
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-6}}
+
+## uma_busca.kt
+
+```kotlin
+import java.util.concurrent.*
+import java.util.concurrent.atomic.LongAdder
+import kotlin.concurrent.thread
+
+val buscas = LongAdder()
+
+fun buscar(moeda: String): Long {
+    buscas.increment()
+    Thread.sleep(50) // API lenta
+    return 545
+}
+
+// 8 threads começam juntas
+fun emParalelo(trabalho: () -> Unit) {
+    val largada = CountDownLatch(1)
+    val threads = List(8) {
+        thread {
+            largada.await()
+            trabalho()
+        }
+    }
+    largada.countDown()
+    threads.forEach { it.join() }
+}
+
+fun main() {
+    val cache = ConcurrentHashMap<String, Long>()
+    emParalelo { cache.computeIfAbsent("EUR", ::buscar) }
+    println("buscas na API: ${buscas.sum()} de 8 pedidos")
+
+    val contagem = ConcurrentHashMap<Int, Int>()
+    emParalelo {
+        for (i in 0 until 100_000)
+            contagem.merge(i % 1_000, 1, Int::plus)
+    }
+    println("apurado: ${contagem.values.sum()} de 800000")
+}
+```
+
+```output
+buscas na API: 1 de 8 pedidos
+apurado: 800000 de 800000
+```
+
+```notes
+28 = "Atômico por chave: as outras 7 threads esperam a 1ª carga e recebem o mesmo valor."
+34 = "8 threads x 100.000 sobre 1.000 chaves: nenhuma contagem se perde."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A função do computeIfAbsent segura a gaveta: carga lenta trava outras chaves; a saída é um CompletableFuture por chave ou o AsyncCache do Caffeine.
@@ -1710,5 +1993,41 @@ rows = [
   ["um mapa compartilhado", "um `Map` numa thread dona"],
   ["um valor carregado uma vez e esperado por muitos", "uma promise por chave"],
   ["dados ligados à vida de um objeto", "`WeakMap`"],
+]
+```
+
+# A fundo: cargas lentas, caches e ABA {track=kotlin}
+
+- A função do computeIfAbsent segura a gaveta: uma carga lenta bloqueia outras chaves; a saída é um `Deferred` por chave (ou um CompletableFuture, ou o AsyncCache do Caffeine).
+- Um ConcurrentHashMap usado como cache não remove nada: precisa de limite de tamanho e validade, que ele não tem.
+- O CAS confere o valor, não a história: no ABA o valor volta a ser A e o CAS passa; o conserto é um carimbo de versão (AtomicStampedReference).
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-6}}
+
+## aba.md
+
+```md
+# ABA: o CAS confere o valor, não a história
+T1 lê **A**. T2 troca A por B e depois B de volta por A. O CAS de T1 vê A e passa.
+Num contador é inofensivo: 5 é 5.
+Numa pilha sem trava com nós reaproveitados, "o topo ainda é X" não garante o mesmo próximo nó: o CAS corrompe a pilha.
+Conserto: um **carimbo de versão** que só cresce. O `AtomicStampedReference` faz o CAS da referência e do int juntos.
+Ele compara referências, não `equals`: cuidado com números em caixa (boxed).
+```
+
+```notes
+5 = "Você lê os dois, `reference` e `stamp`, e a troca exige que os dois ainda estejam lá."
+```
+
+```panel
+kind = "table"
+title = "Escolha a estrutura"
+header = ["Precisa de", "Use"]
+rows = [
+  ["um mapa ordenado compartilhado", "`ConcurrentSkipListMap`"],
+  ["uma lista muito lida e pouco alterada", "`CopyOnWriteArrayList`"],
+  ["um mapa compartilhado", "`ConcurrentHashMap`, nunca `Hashtable`"],
 ]
 ```

@@ -15,7 +15,7 @@ use lambdaria_shared::build::{
 use lambdaria_shared::content::Track;
 
 use crate::api::ApiError;
-use crate::i18n::Lang;
+use crate::i18n::{Arg, Lang, t_args};
 
 /// Whether the HUD shows the Project button: never for a guest; for an
 /// account, when some track has a project (linked or to link) or workshop
@@ -381,6 +381,33 @@ pub fn retry_hhmm(utc: &str, offset_minutes: i32) -> Option<String> {
     let minutes = (unix_seconds(utc)? + 59).div_euclid(60);
     let at = local_at(minutes, offset_minutes)?;
     Some(format!("{:02}:{:02}", at.hour, at.minute))
+}
+
+/// "Last check: today at 14:34", or `None` when `utc` is not a server time.
+pub fn last_check_text(lang: Lang, utc: &str, offset_minutes: i32) -> Option<String> {
+    let time = local_hhmm(utc, offset_minutes)?;
+    Some(at_time(lang, "build-last-check", &time))
+}
+
+/// The text of a refused "Check my CI" that says when to try again.
+pub fn retry_text(lang: Lang, refused: &CheckRefused, offset_minutes: i32) -> String {
+    let time = check_retry_at(refused)
+        .and_then(|at| retry_hhmm(at, offset_minutes))
+        .unwrap_or_default();
+    at_time(lang, check_refusal_key(refused), &time)
+}
+
+/// A text with an `HH:MM` time in it. The hour goes along as a number, for
+/// the Portuguese article: "à 01:05", but "às 02:05" (`at-time`).
+fn at_time(lang: Lang, key: &str, time: &str) -> String {
+    // Book ch. 6 (`Option`): `HH:MM` always has its hour; a time that could
+    // not be read is an empty text, and takes the usual article.
+    let hour = time.split(':').next().and_then(|hour| hour.parse().ok());
+    let args = [
+        ("hour", Arg::Num(hour.unwrap_or_default())),
+        ("time", Arg::Text(time)),
+    ];
+    t_args(lang, key, &args)
 }
 
 /// Days since 1970-01-01 of a calendar date (Howard Hinnant's algorithm).
@@ -790,6 +817,59 @@ mod tests {
             local_hhmm("2026-12-21T14:32:01Z", 0).as_deref(),
             Some("14:32")
         );
+    }
+
+    /// Portuguese says "à 01:05", one hour, and "às" for all the others:
+    /// zero and thirteen too. The hour is the player's, not the server's.
+    #[test]
+    fn one_o_clock_has_its_own_article_in_every_build_text() {
+        for (utc, offset, pt) in [
+            ("01:05", 0, "à 01:05"),
+            ("01:59", 0, "à 01:59"),
+            ("00:00", 0, "às 00:00"),
+            ("00:30", 0, "às 00:30"),
+            ("02:00", 0, "às 02:00"),
+            ("13:05", 0, "às 13:05"),
+            // Brazil is three hours behind UTC.
+            ("04:05", -180, "à 01:05"),
+            ("01:05", -180, "às 22:05"),
+        ] {
+            let retry_at = format!("2026-12-21T{utc}:00Z");
+            let en = pt.replace("às ", "at ").replace("à ", "at ");
+            let last = |lang| last_check_text(lang, &retry_at, offset);
+            assert_eq!(
+                last(Lang::Pt),
+                Some(format!("Última verificação: hoje {pt}"))
+            );
+            assert_eq!(last(Lang::En), Some(format!("Last check: today {en}")));
+            let too_soon = CheckRefused::TooSoon {
+                retry_at: retry_at.clone(),
+            };
+            assert_eq!(
+                retry_text(Lang::Pt, &too_soon, offset),
+                format!("Você verificou há pouco. Tente de novo {pt}.")
+            );
+            assert_eq!(
+                retry_text(Lang::En, &too_soon, offset),
+                format!("You checked a moment ago. Try again {en}.")
+            );
+            let busy = CheckRefused::GitHubBusy { retry_at };
+            assert_eq!(
+                retry_text(Lang::Pt, &busy, offset),
+                format!("O GitHub está ocupado agora. Tente de novo {pt}.")
+            );
+            assert_eq!(
+                retry_text(Lang::En, &busy, offset),
+                format!("GitHub is busy right now. Try again {en}.")
+            );
+        }
+        // The rounding up to the next minute can reach one o'clock.
+        let retry_at = "2026-12-21T00:59:30Z".to_string();
+        assert_eq!(
+            retry_text(Lang::Pt, &CheckRefused::TooSoon { retry_at }, 0),
+            "Você verificou há pouco. Tente de novo à 01:00."
+        );
+        assert_eq!(last_check_text(Lang::Pt, "soon", 0), None);
     }
 
     #[test]

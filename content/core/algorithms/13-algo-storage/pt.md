@@ -416,6 +416,62 @@ compactado: { b: '2', c: '1', d: '1' }
 31 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
 ```
 
+```kotlin name=mini_lsm.kt
+const val TUMBA = "<tumba>"
+
+class Lsm {
+    private var memtable = sortedMapOf<String, String>()
+    // primeiro da fila = SSTable mais novo
+    val sstables = ArrayDeque<Map<String, String>>()
+
+    fun gravar(k: String, v: String) {
+        memtable[k] = v
+        if (memtable.size == 2) { // cheia: flush
+            sstables.addFirst(memtable.toMap())
+            memtable = sortedMapOf()
+        }
+    }
+
+    fun ler(k: String): String? {
+        val v = memtable[k] ?: sstables
+            .firstNotNullOfOrNull { it[k] } // do mais novo
+        return v.takeIf { it != TUMBA }
+    }
+}
+
+fun main() {
+    val db = Lsm()
+    listOf(
+        "a" to "1", "b" to "1", "b" to "2", "c" to "1",
+        "a" to TUMBA, "d" to "1", // apagar a
+    ).forEach { (k, v) -> db.gravar(k, v) }
+    println("SSTables: ${db.sstables.size}")
+    for (k in listOf("a", "b", "c"))
+        println("$k = ${db.ler(k)}")
+    println("b velho ainda no disco: ${db.sstables.last()["b"]}")
+    // compactação: do mais velho ao mais novo
+    val junto = sortedMapOf<String, String>()
+    db.sstables.asReversed().forEach { junto.putAll(it) }
+    junto.values.removeIf { it == TUMBA }
+    println("compactado: $junto")
+}
+```
+
+```output
+SSTables: 3
+a = null
+b = 2
+c = 1
+b velho ainda no disco: 1
+compactado: {b=2, c=1, d=1}
+```
+
+```notes
+11 = "**Flush**: `toMap()` entrega uma cópia somente de leitura. Daqui em diante, ninguém altera este SSTable."
+18 = "Memtable antes, depois do mais novo ao mais velho: `firstNotNullOfOrNull` para no primeiro SSTable com a chave. Um filtro de Bloom por arquivo pula os que certamente não a têm."
+27 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
+```
+
 # Apagar é escrever uma tumba
 
 - SSTable não muda: atualizar grava a versão nova, apagar grava uma tumba.
@@ -847,6 +903,56 @@ aleatoria 1462 folhas,  68% cheias, 723 tocadas
 56 = "Faz o papel de `crypto.randomUUID()` (v4). `crypto.randomUUIDv7()` é ordenado no tempo."
 ```
 
+```kotlin name=folhas.kt
+import java.util.Random
+import java.util.TreeMap
+import java.util.TreeSet
+import kotlin.math.roundToInt
+
+const val CAP = 100 // chaves/folha
+
+fun inserir(nome: String, chaves: LongArray) {
+    // menor chave da folha -> a folha
+    val folhas = TreeMap<Long, TreeSet<Long>>()
+    folhas[Long.MIN_VALUE] = TreeSet()
+    val tocadas = mutableSetOf<Long>()
+    for ((i, k) in chaves.withIndex()) {
+        val (inicio, folha) = folhas.floorEntry(k)
+        folha += k
+        if (i >= chaves.size - 1000) tocadas += inicio
+        if (folha.size <= CAP) continue
+        val ponta = k == folha.last() &&
+            folha === folhas.lastEntry().value
+        val meio = if (ponta) k else folha.elementAt(CAP / 2)
+        folhas[meio] = TreeSet(folha.tailSet(meio))
+        folha.tailSet(meio).clear()
+    }
+    val ocup = (100.0 * chaves.size / (folhas.size * CAP))
+        .roundToInt()
+    println("%-9s %4d folhas, %3d%% cheias, %3d tocadas"
+        .format(nome, folhas.size, ocup, tocadas.size))
+}
+
+fun main() {
+    val n = 100_000
+    val rnd = Random(42)
+    inserir("crescente", LongArray(n) { it.toLong() }) // bigint, v7
+    inserir("aleatória", LongArray(n) { rnd.nextLong() }) // UUID v4
+}
+```
+
+```output
+crescente 1000 folhas, 100% cheias,  11 tocadas
+aleatória 1462 folhas,  68% cheias, 723 tocadas
+```
+
+```notes
+16 = "Folhas tocadas no fim: as páginas que precisam estar na memória."
+18 = "Split na ponta direita: a folha cheia fica cheia e a nova começa só com a chave nova. Sequência não deixa folha meio vazia."
+20 = "Split no meio: duas folhas pela metade, no índice todo."
+32 = "Semente fixa para repetir a saída; faz o papel do `UUID.randomUUID()`."
+```
+
 ```panel
 kind = "bars"
 title = "Folhas tocadas nos últimos 1.000 inserts"
@@ -1154,6 +1260,44 @@ abaixo de 600: 455=davi 505=gil
 4 = "Sem skip list embutida: array ordenado. `splice` desloca itens, O(n)."
 27 = "Uma thread: corrida exige `await` entre os passos. Aqui não há, sem lock."
 32 = "Top 3: os três últimos, invertidos."
+```
+
+```kotlin name=placar.kt
+import java.util.concurrent.ConcurrentSkipListMap
+import java.util.concurrent.Executors
+
+fun main() {
+    // pontos -> jogador, sempre em ordem
+    val placar = ConcurrentSkipListMap<Int, String>()
+    val jogadas = mapOf(
+        "ana" to 870, "bia" to 640, "caio" to 910,
+        "davi" to 455, "eva" to 780, "fabio" to 720,
+        "gil" to 505,
+    )
+    Executors.newVirtualThreadPerTaskExecutor().use { pool ->
+        for ((nome, pts) in jogadas) {
+            pool.submit { placar[pts] = nome }
+        }
+    } // o close() espera todas as threads
+
+    println("top 3: ${placar.descendingMap().entries.take(3)}")
+    println("de 600 a 800: ${placar.subMap(600, true, 800, true)}")
+    println("abaixo de 600: ${placar.headMap(600)}")
+    println("1º acima de 700: ${placar.ceilingKey(700)}")
+}
+```
+
+```output
+top 3: [910=caio, 870=ana, 780=eva]
+de 600 a 800: {640=bia, 720=fabio, 780=eva}
+abaixo de 600: {455=davi, 505=gil}
+1º acima de 700: 720
+```
+
+```notes
+6 = "A skip list do JDK, usada como está: ordenada e segura para várias threads. Inserir e buscar custam O(log n) esperado."
+14 = "Sete threads virtuais gravam ao mesmo tempo, sem trava global. Cada put só mexe nos vizinhos do novo nó."
+18 = "O mapa já está em ordem: o top 3 é andar de trás para a frente."
 ```
 
 ```panel

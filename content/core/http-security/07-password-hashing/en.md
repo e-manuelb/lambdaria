@@ -136,6 +136,85 @@ diego 13c6f0a4 f59b09b53c… ok
 52 = "Salt doesn't slow SHA-256: the table dies, but guessing per user is still in the billions."
 ```
 
+```go name=salt_vs_table.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+)
+
+func sha(s string) string {
+	d := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(d[:])
+}
+
+func show(u, extra, h string, table map[string]string) {
+	res := "ok"
+	if found, ok := table[h]; ok {
+		res = "CRACKED: " + found
+	}
+	fmt.Println(u + " " + extra + h[:10] + "… " + res)
+}
+
+func main() {
+	// the attacker computes ahead, only once
+	common := []string{"123456", "123456789",
+		"secret", "qwerty", "password", "111111",
+		"brazil", "abc123"}
+	table := map[string]string{}
+	for _, s := range common {
+		table[sha(s)] = s
+	}
+	fmt.Println("table:", len(table), "precomputed hashes")
+
+	users := []struct{ name, password string }{
+		{"ana", "123456"},
+		{"bruno", "brazil"},
+		{"carla", "123456"},
+		{"diego", "T3rra-Vermelha!42"},
+	}
+
+	fmt.Println("\n-- without salt --")
+	for _, u := range users {
+		show(u.name, "", sha(u.password), table)
+	}
+
+	fmt.Println("\n-- with salt --")
+	// fixed so it repeats; in production: crypto/rand
+	salts := map[string]string{"ana": "9f2c71e0",
+		"bruno": "4ab8d311", "carla": "e07d5c92",
+		"diego": "13c6f0a4"}
+	for _, u := range users {
+		salt := salts[u.name]
+		show(u.name, salt+" ",
+			sha(salt+u.password), table)
+	}
+}
+```
+
+```output
+table: 8 precomputed hashes
+
+-- without salt --
+ana 8d969eef6e… CRACKED: 123456
+bruno 5c8f52ca28… CRACKED: brazil
+carla 8d969eef6e… CRACKED: 123456
+diego 83eaeb0a78… ok
+
+-- with salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 7d00ccfab4… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+42 = "Ana and Carla get the same hash: anyone reading the table knows they share a password."
+53 = "Salt doesn't slow SHA-256: the table dies, but guessing per user is still in the billions."
+```
+
 ## incidente-code-review.txt
 
 {{quiz:c1-incident-1}}
@@ -241,6 +320,72 @@ matches pix#2026? false
 ```notes
 18 = "You can raise the iterations without breaking the old hashes."
 31 = "It always walks every byte: the time doesn't reveal where it stopped."
+```
+
+```go name=pbkdf2_by_hand.go
+package main
+
+import (
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+const iter = 600_000 // OWASP
+
+// algorithm, iterations, salt and hash together
+func generate(password string) string {
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	hash := derive(password, salt, iter)
+	b64 := base64.RawStdEncoding
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", iter,
+		b64.EncodeToString(salt), b64.EncodeToString(hash))
+}
+
+func verify(password, g string) bool {
+	p := strings.Split(g, "$")
+	n, _ := strconv.Atoi(p[1])
+	b64 := base64.RawStdEncoding
+	salt, _ := b64.DecodeString(p[2])
+	expected, _ := b64.DecodeString(p[3])
+	calc := derive(password, salt, n)
+	return subtle.ConstantTimeCompare(expected, calc) == 1
+}
+
+func derive(s string, salt []byte, n int) []byte {
+	k, err := pbkdf2.Key(sha256.New, s, salt, n, 32)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+func main() {
+	password := "Pix#2026" // Pix: Brazil's instant payment system
+	g1, g2 := generate(password), generate(password)
+	fmt.Println(g1[:21])
+	fmt.Println("same password, equal values?", g1 == g2)
+	fmt.Println("matches the right one?", verify(password, g1))
+	fmt.Println("matches pix#2026?", verify("pix#2026", g1))
+}
+```
+
+```output
+pbkdf2-sha256$600000$
+same password, equal values? false
+matches the right one? true
+matches pix#2026? false
+```
+
+```notes
+22 = "You can raise the iterations without breaking the old hashes."
+33 = "The time depends on the length, not on where the bytes differ."
 ```
 
 ## armadilha.java
@@ -354,6 +499,79 @@ after:  600000$94998fc73e91…
 32 = "Only here does the password exist in the clear."
 ```
 
+```go name=vault.go
+package main
+
+import (
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"fmt"
+)
+
+const current = 600_000
+
+// fixed salt only so the output repeats; in production
+// it is 16 bytes of crypto/rand per user
+var salt = []byte("salt-of-ana-2026")
+
+var (
+	storedIter = 310_000
+	storedHash []byte
+)
+
+func derive(s string, n int) []byte {
+	k, err := pbkdf2.Key(sha256.New, s, salt, n, 32)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+func login(password string) string {
+	h := derive(password, storedIter)
+	// walks everything: doesn't leak where it stopped
+	if subtle.ConstantTimeCompare(h, storedHash) != 1 {
+		return "rejected"
+	}
+	if storedIter < current {
+		// only here does the password exist in the clear
+		storedHash = derive(password, current)
+		storedIter = current
+		return fmt.Sprint("accepted, rehash to ", current)
+	}
+	return "accepted, hash already current"
+}
+
+func stored() string {
+	return fmt.Sprintf("%d$%s…", storedIter,
+		hex.EncodeToString(storedHash[:6]))
+}
+
+func main() {
+	storedHash = derive("Pix#2026", 310_000)
+	fmt.Println("before:", stored())
+	for _, s := range []string{"pix#2026", "Pix#2026", "Pix#2026"} {
+		fmt.Println(s, "→", login(s))
+	}
+	fmt.Println("after: ", stored())
+}
+```
+
+```output
+before: 310000$91bcef1b3a8d…
+pix#2026 → rejected
+Pix#2026 → accepted, rehash to 600000
+Pix#2026 → accepted, hash already current
+after:  600000$94998fc73e91…
+```
+
+```notes
+36 = "This is the job of Spring's upgradeEncoding, written by hand."
+38 = "Only here does the password exist in the clear."
+```
+
 ## PasswordConfig.java
 
 ```java
@@ -393,6 +611,92 @@ upgradeEncoding: true
 ```notes
 11 = "Explicit: defaultsForSpringSecurity_v5_8 gives 16 MiB."
 13 = "That is why the old hash keeps checking."
+```
+
+```go name=password_config.go
+package main
+
+import (
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/sha512"
+	"crypto/subtle"
+	"encoding/hex"
+	"fmt"
+	"hash"
+	"strconv"
+	"strings"
+)
+
+type encoder struct {
+	hash func() hash.Hash
+	iter int
+}
+
+var encoders = map[string]encoder{
+	"pbkdf2-sha256": {sha256.New, 310_000},
+	"pbkdf2-sha512": {sha512.New, 220_000},
+}
+
+const current = "pbkdf2-sha512"
+
+func derive(e encoder, password string, salt []byte, n int) []byte {
+	k, err := pbkdf2.Key(e.hash, password, salt, n, 32)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+// {id}iterations$salt$hash
+func encode(id, password string) string {
+	e, salt := encoders[id], make([]byte, 16)
+	rand.Read(salt)
+	h := derive(e, password, salt, e.iter)
+	return fmt.Sprintf("{%s}%d$%x$%x", id, e.iter, salt, h)
+}
+
+func split(stored string) (id string, p []string) {
+	id, rest, _ := strings.Cut(strings.TrimPrefix(stored, "{"), "}")
+	return id, strings.Split(rest, "$")
+}
+
+func matches(password, stored string) bool {
+	id, p := split(stored)
+	n, _ := strconv.Atoi(p[0])
+	salt, _ := hex.DecodeString(p[1])
+	expected, _ := hex.DecodeString(p[2])
+	calc := derive(encoders[id], password, salt, n)
+	return subtle.ConstantTimeCompare(expected, calc) == 1
+}
+
+func upgradeEncoding(stored string) bool {
+	id, p := split(stored)
+	n, _ := strconv.Atoi(p[0])
+	return id != current || n < encoders[id].iter
+}
+
+func main() {
+	fresh := encode(current, "Pix#2026")
+	fmt.Println(fresh[:len("{pbkdf2-sha512}220000$")])
+
+	old := encode("pbkdf2-sha256", "Pix#2026")
+	fmt.Println("matches {pbkdf2-sha256}:",
+		matches("Pix#2026", old))
+	fmt.Println("upgradeEncoding:", upgradeEncoding(old))
+}
+```
+
+```output
+{pbkdf2-sha512}220000$
+matches {pbkdf2-sha256}: true
+upgradeEncoding: true
+```
+
+```notes
+21 = "Go's standard library has no Argon2id or bcrypt (they live in golang.org/x/crypto). The prefix works the same with PBKDF2."
+61 = "Old algorithm or fewer iterations: the old hash still checks and is redone at the next login."
 ```
 
 ```panel

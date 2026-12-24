@@ -68,6 +68,12 @@
   overscroll-behavior: contain;
   list-style: none;
 }
+/* At its newest line. The list keeps 100 lines; when the oldest goes, the
+   browser would move the list up to hold what is read in place, which looks
+   like the player scrolling up. That help is for who did scroll up. */
+.chat-list.follows {
+  overflow-anchor: none;
+}
 .msg {
   position: relative;
   padding: 3px 44px 3px var(--s4);
