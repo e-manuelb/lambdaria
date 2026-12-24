@@ -118,6 +118,58 @@ t=70s  18.90 (database)  <- invalidated
 30 = "Invalidation: the next reader misses and fetches the new value."
 ```
 
+```python name=cache_aside.py
+from typing import NamedTuple
+
+
+class Entry(NamedTuple):
+    value: str
+    expires_at: int
+
+
+cache: dict[str, Entry] = {}
+database = {"42": "19.90"}
+now = 0  # "pretend" seconds
+
+
+def read(item_id: str, ttl: int = 60) -> str:
+    entry = cache.get(item_id)
+    if entry and now < entry.expires_at:
+        return f"{entry.value} (cache)"
+    value = database[item_id]
+    cache[item_id] = Entry(value, now + ttl)
+    return f"{value} (database)"
+
+
+def step(t: int, note: str = "") -> None:
+    global now
+    now = t
+    print(f"t={t}s  {read('42')}{note}")
+
+
+step(0)
+step(10)
+database["42"] = "21.90"  # nobody deleted the key
+step(30, "  <- stale data")
+step(61)
+database["42"] = "18.90"
+del cache["42"]  # the write deletes the key
+step(70, "  <- invalidated")
+```
+
+```output
+t=0s  19.90 (database)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- stale data
+t=61s  21.90 (database)
+t=70s  18.90 (database)  <- invalidated
+```
+
+```notes
+31 = "The database changed and nobody deleted the key: the TTL is the only limit on stale data."
+35 = "Invalidation: the next reader misses and fetches the new value."
+```
+
 ```panel
 kind = "table"
 title = "Where the cache lives"
@@ -221,6 +273,57 @@ single-flight: database trips = 1
 22 = "Whoever arrives during the reload waits, and doesn't go to the database."
 23 = "1,000 req/s × 100 ms = 100 trips with no protection."
 24 = "With a CompletableFuture per key, ConcurrentHashMap's computeIfAbsent runs the function only if the key is missing: whoever arrives later gets the same future."
+```
+
+```python name=stampede.py
+import asyncio
+
+queries = 0
+in_flight: dict[str, asyncio.Task] = {}
+
+
+async def query() -> str:
+    global queries
+    queries += 1
+    await asyncio.sleep(0.1)  # the database takes 100 ms
+    return "9.90"
+
+
+async def read(key: str, single_flight: bool) -> str:
+    if not single_flight:
+        return await query()
+    task = in_flight.get(key)
+    if task is None:  # first to arrive: starts the reload
+        task = asyncio.create_task(query())
+        in_flight[key] = task
+        task.add_done_callback(lambda _: in_flight.pop(key))
+    return await task
+
+
+async def main() -> None:
+    global queries
+    for single_flight in (False, True):
+        queries = 0
+        # the hot key expired: 100 requests before the reload
+        await asyncio.gather(
+            *(read("storefront", single_flight) for _ in range(100))
+        )
+        mode = "single-flight" if single_flight else "no protection"
+        print(f"{mode}: database trips = {queries}")
+
+
+asyncio.run(main())
+```
+
+```output
+no protection: database trips = 100
+single-flight: database trips = 1
+```
+
+```notes
+17 = "No await between get and storing the task, so one event loop needs no lock."
+19 = "This covers one process. Across workers and instances, SET NX PX in Redis."
+22 = "Later callers await the same task."
 ```
 
 ## incidente-jitter.log
@@ -355,6 +458,62 @@ items = [
 
 {{quiz:c4-incident-1}}
 
+# @lru_cache under the hood {track=python}
+
+- @lru_cache swaps the function for a wrapper that keeps results in a dict keyed by the arguments, one dict per process.
+- In a method, self is one of the arguments. There is no TTL: an entry leaves by maxsize or cache_clear().
+- A hit hands back the very object that was stored. I check with cache_info() before trusting the cache.
+
+## shipping.py
+
+```python
+from functools import lru_cache
+
+
+@lru_cache(maxsize=128)
+def shipping(zip_code: str, weight: int) -> int:
+    print(f"  computing {zip_code} {weight}")
+    return 10 + weight
+
+
+print(shipping("50000", 2))
+print(shipping("50000", 2))
+print(shipping("50000", weight=2))  # another key
+info = shipping.cache_info()
+print(f"hits={info.hits} misses={info.misses}")
+shipping.cache_clear()
+print(f"currsize={shipping.cache_info().currsize}")
+```
+
+```output
+  computing 50000 2
+12
+12
+  computing 50000 2
+12
+hits=1 misses=2
+currsize=0
+```
+
+```notes
+4 = "maxsize=128 is also the default: past it, the entry used longest ago leaves. @cache has no limit."
+12 = "The key follows the way the call was written: positional and by name are two entries."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: what to check"
+items = [
+  "The arguments that make up the key.",
+  "How long the object in self lives.",
+  "How many processes serve the requests.",
+]
+```
+
+## incident-quote.log
+
+{{quiz:c4-incident-2}}
+
 # Full memory and the single thread
 
 - Redis comes with no limit and noeviction: for a cache, I set maxmemory and allkeys-lru or allkeys-lfu, and put a TTL on every key.
@@ -436,6 +595,62 @@ LFU: 6 hits; evicted [C, D]
 ```notes
 9 = "true = access order: get moves the key to the end."
 13 = "LRU in a few lines: a common question in a coding interview."
+```
+
+```python name=lru_lfu_eviction.py
+from collections import OrderedDict
+
+
+class Lru:  # move_to_end marks the key just used
+    def __init__(self, cap: int):
+        self.cap = cap
+        self.data: OrderedDict[str, None] = OrderedDict()
+        self.evicted: list[str] = []
+
+    def access(self, key: str) -> bool:
+        if key in self.data:
+            self.data.move_to_end(key)
+            return True
+        self.data[key] = None
+        if len(self.data) > self.cap:
+            oldest, _ = self.data.popitem(last=False)
+            self.evicted.append(oldest)
+        return False
+
+
+class Lfu:  # naive: removes the least used
+    def __init__(self, cap: int):
+        self.cap = cap
+        self.uses: dict[str, int] = {}
+        self.evicted: list[str] = []
+
+    def access(self, key: str) -> bool:
+        if key in self.uses:
+            self.uses[key] += 1
+            return True
+        if len(self.uses) == self.cap:
+            victim = min(self.uses, key=self.uses.get)
+            del self.uses[victim]
+            self.evicted.append(victim)
+        self.uses[key] = 1
+        return False
+
+
+# A and B sell the most; a report reads C, D, E, F
+seq = "A B A B A B C D E F A B".split()
+for name, cache in (("LRU", Lru(4)), ("LFU", Lfu(4))):
+    hits = sum(cache.access(k) for k in seq)
+    print(f"{name}: {hits} hits; evicted {cache.evicted}")
+```
+
+```output
+LRU: 4 hits; evicted ['A', 'B', 'C', 'D']
+LFU: 6 hits; evicted ['C', 'D']
+```
+
+```notes
+16 = "last=False takes from the front: the key used longest ago."
+32 = "min walks every key, O(n). Fine for a lesson, not for a big cache."
 ```
 
 ```panel

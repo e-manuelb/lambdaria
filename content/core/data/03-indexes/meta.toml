@@ -32,6 +32,11 @@ track = "python"
 name = "indice_busca.py"
 command = "python3 indice_busca.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "busca_com_indice.go"
+command = "go run busca_com_indice.go"
+
 [[chapters.files]]
 name = "incidente-carga.log"
 role = "incident"
@@ -56,6 +61,11 @@ command = "java IndiceComposto.java"
 track = "python"
 name = "indice_composto.py"
 command = "python3 indice_composto.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "indice_composto.go"
+command = "go run indice_composto.go"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"

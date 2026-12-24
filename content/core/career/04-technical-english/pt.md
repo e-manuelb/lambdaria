@@ -180,6 +180,29 @@ public class TwoSum {
 10 = "Leia: \"otherwise, map dot put, nums of i, i\"."
 ```
 
+```python name=soma_dois.py
+def soma_dois(nums, alvo):
+    vistos = {}
+    for i, x in enumerate(nums):
+        if alvo - x in vistos:
+            return [vistos[alvo - x], i]
+        vistos[x] = i
+    return []
+
+
+print(soma_dois([2, 7, 11, 15], 9))
+```
+
+```output
+[0, 1]
+```
+
+```notes
+3 = "Diga: \"for i and x in enumerate nums\"."
+4 = "Diga: \"if alvo minus x is in vistos\"."
+6 = "Diga: \"otherwise, vistos of x equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Símbolo → leitura"

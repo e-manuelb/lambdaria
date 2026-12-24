@@ -118,6 +118,58 @@ t=70s  18.90 (banco)  <- invalidado
 30 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
 ```
 
+```python name=cache_aside.py
+from typing import NamedTuple
+
+
+class Entrada(NamedTuple):
+    valor: str
+    vence_em: int
+
+
+cache: dict[str, Entrada] = {}
+banco = {"42": "19.90"}
+agora = 0  # segundos "de mentira"
+
+
+def ler(item_id: str, ttl: int = 60) -> str:
+    entrada = cache.get(item_id)
+    if entrada and agora < entrada.vence_em:
+        return f"{entrada.valor} (cache)"
+    valor = banco[item_id]
+    cache[item_id] = Entrada(valor, agora + ttl)
+    return f"{valor} (banco)"
+
+
+def passo(t: int, nota: str = "") -> None:
+    global agora
+    agora = t
+    print(f"t={t}s  {ler('42')}{nota}")
+
+
+passo(0)
+passo(10)
+banco["42"] = "21.90"  # ninguém apagou a chave
+passo(30, "  <- dado velho")
+passo(61)
+banco["42"] = "18.90"
+del cache["42"]  # a escrita apaga a chave
+passo(70, "  <- invalidado")
+```
+
+```output
+t=0s  19.90 (banco)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- dado velho
+t=61s  21.90 (banco)
+t=70s  18.90 (banco)  <- invalidado
+```
+
+```notes
+31 = "Mudou o banco e ninguém apagou a chave: o TTL é o único limite do dado velho."
+35 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
+```
+
 ```panel
 kind = "table"
 title = "Onde mora o cache"
@@ -221,6 +273,57 @@ single-flight: idas ao banco = 1
 22 = "Quem chega durante a recarga espera, não vai ao banco."
 23 = "1.000 req/s × 100 ms = 100 idas sem proteção."
 24 = "Com um CompletableFuture por chave, o computeIfAbsent do ConcurrentHashMap roda a função só se a chave falta: quem chega depois recebe o mesmo future."
+```
+
+```python name=estampida.py
+import asyncio
+
+consultas = 0
+em_voo: dict[str, asyncio.Task] = {}
+
+
+async def consultar() -> str:
+    global consultas
+    consultas += 1
+    await asyncio.sleep(0.1)  # o banco leva 100 ms
+    return "9.90"
+
+
+async def ler(chave: str, single_flight: bool) -> str:
+    if not single_flight:
+        return await consultar()
+    tarefa = em_voo.get(chave)
+    if tarefa is None:  # primeiro a chegar: recarrega
+        tarefa = asyncio.create_task(consultar())
+        em_voo[chave] = tarefa
+        tarefa.add_done_callback(lambda _: em_voo.pop(chave))
+    return await tarefa
+
+
+async def main() -> None:
+    global consultas
+    for single_flight in (False, True):
+        consultas = 0
+        # a chave quente venceu: 100 requisições antes da recarga
+        await asyncio.gather(
+            *(ler("vitrine", single_flight) for _ in range(100))
+        )
+        modo = "single-flight" if single_flight else "sem proteção"
+        print(f"{modo}: idas ao banco = {consultas}")
+
+
+asyncio.run(main())
+```
+
+```output
+sem proteção: idas ao banco = 100
+single-flight: idas ao banco = 1
+```
+
+```notes
+17 = "Sem await entre o get e guardar a tarefa: um só event loop dispensa lock."
+19 = "Isto vale para um processo. Entre workers e instâncias, SET NX PX no Redis."
+22 = "Quem chega depois aguarda a mesma tarefa."
 ```
 
 ## incidente-jitter.log
@@ -355,6 +458,62 @@ items = [
 
 {{quiz:c4-incident-1}}
 
+# O @lru_cache por dentro {track=python}
+
+- O @lru_cache troca a função por um wrapper que guarda resultados num dict com os argumentos como chave, um dict por processo.
+- Num método, self é um dos argumentos. Não há TTL: a entrada sai por maxsize ou cache_clear().
+- Um acerto devolve o próprio objeto guardado. Confiro com cache_info() antes de confiar no cache.
+
+## frete.py
+
+```python
+from functools import lru_cache
+
+
+@lru_cache(maxsize=128)
+def frete(cep: str, peso: int) -> int:
+    print(f"  calculando {cep} {peso}")
+    return 10 + peso
+
+
+print(frete("50000", 2))
+print(frete("50000", 2))
+print(frete("50000", peso=2))  # outra chave
+info = frete.cache_info()
+print(f"hits={info.hits} misses={info.misses}")
+frete.cache_clear()
+print(f"currsize={frete.cache_info().currsize}")
+```
+
+```output
+  calculando 50000 2
+12
+12
+  calculando 50000 2
+12
+hits=1 misses=2
+currsize=0
+```
+
+```notes
+4 = "maxsize=128 é também o padrão: passou disso, sai a entrada usada há mais tempo. @cache não tem limite."
+12 = "A chave segue o jeito que a chamada foi escrita: posicional e por nome são duas entradas."
+```
+
+```panel
+kind = "list"
+title = "Zero acertos: o que conferir"
+items = [
+  "Os argumentos que formam a chave.",
+  "Quanto tempo vive o objeto em self.",
+  "Quantos processos atendem as requisições.",
+]
+```
+
+## incidente-cotacao.log
+
+{{quiz:c4-incident-2}}
+
 # Memória cheia e a thread única
 
 - O Redis vem sem limite e com noeviction: para cache, defino maxmemory e allkeys-lru ou allkeys-lfu, e ponho TTL em toda chave.
@@ -436,6 +595,62 @@ LFU: 6 acertos; saíram [C, D]
 ```notes
 9 = "true = ordem de acesso: get move a chave para o fim."
 13 = "LRU em poucas linhas: pergunta comum em entrevista de código."
+```
+
+```python name=remocao_lru_lfu.py
+from collections import OrderedDict
+
+
+class Lru:  # move_to_end marca a chave usada agora
+    def __init__(self, cap: int):
+        self.cap = cap
+        self.dados: OrderedDict[str, None] = OrderedDict()
+        self.saiu: list[str] = []
+
+    def acessar(self, key: str) -> bool:
+        if key in self.dados:
+            self.dados.move_to_end(key)
+            return True
+        self.dados[key] = None
+        if len(self.dados) > self.cap:
+            velha, _ = self.dados.popitem(last=False)
+            self.saiu.append(velha)
+        return False
+
+
+class Lfu:  # ingênuo: tira a menos usada
+    def __init__(self, cap: int):
+        self.cap = cap
+        self.usos: dict[str, int] = {}
+        self.saiu: list[str] = []
+
+    def acessar(self, key: str) -> bool:
+        if key in self.usos:
+            self.usos[key] += 1
+            return True
+        if len(self.usos) == self.cap:
+            vitima = min(self.usos, key=self.usos.get)
+            del self.usos[vitima]
+            self.saiu.append(vitima)
+        self.usos[key] = 1
+        return False
+
+
+# A e B vendem mais; um relatório lê C, D, E, F
+seq = "A B A B A B C D E F A B".split()
+for name, cache in (("LRU", Lru(4)), ("LFU", Lfu(4))):
+    hits = sum(cache.acessar(k) for k in seq)
+    print(f"{name}: {hits} acertos; saíram {cache.saiu}")
+```
+
+```output
+LRU: 4 acertos; saíram ['A', 'B', 'C', 'D']
+LFU: 6 acertos; saíram ['C', 'D']
+```
+
+```notes
+16 = "last=False tira da frente: a chave usada há mais tempo."
+32 = "min percorre todas as chaves, O(n). Serve para a aula, não para um cache grande."
 ```
 
 ```panel

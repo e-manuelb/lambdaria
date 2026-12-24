@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Disponibilidade.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "disponibilidade.ts"
+command = "node disponibilidade.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -53,6 +58,11 @@ role = "example"
 lang = "java"
 command = "java Fronteiras.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fronteiras.ts"
+command = "node fronteiras.ts"
+
 [[chapters.files]]
 name = "incidente-ordem-de-deploy.log"
 role = "incident"
@@ -72,6 +82,11 @@ name = "Fachada.java"
 role = "example"
 lang = "java"
 command = "java Fachada.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fachada.ts"
+command = "node fachada.ts"
 
 [[chapters.files]]
 name = "incidente-duas-verdades.log"
@@ -93,6 +108,11 @@ name = "ParallelRun.java"
 role = "example"
 lang = "java"
 command = "java ParallelRun.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "execucao-paralela.ts"
+command = "node execucao-paralela.ts"
 
 [[chapters.files]]
 name = "incidente-p99.log"
