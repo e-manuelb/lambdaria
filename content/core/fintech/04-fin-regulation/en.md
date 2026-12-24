@@ -96,6 +96,35 @@ Clean[pan=411111******1111, cents=4990]
 12 = "Override the toString of every DTO (Data Transfer Object) that holds sensitive data."
 ```
 
+```kotlin name=charge.kt
+fun mask(pan: String): String =
+    pan.take(6) + "*".repeat(pan.length - 10) +
+        pan.takeLast(4)
+
+data class Leaky(val pan: String, val cents: Long)
+
+data class Clean(val pan: String, val cents: Long) {
+    override fun toString() =
+        "Clean(pan=${mask(pan)}, cents=$cents)"
+}
+
+fun main() {
+    val pan = "4111111111111111"
+    println(Leaky(pan, 4_990))
+    println(Clean(pan, 4_990))
+}
+```
+
+```output
+Leaky(pan=4111111111111111, cents=4990)
+Clean(pan=411111******1111, cents=4990)
+```
+
+```notes
+5 = "A data class generates a toString with every property of the primary constructor. Logging the object is enough to leak the PAN."
+8 = "Override the toString of every DTO (Data Transfer Object) that holds sensitive data."
+```
+
 ```panel
 kind = "list"
 title = "Where the card escapes"
@@ -184,6 +213,39 @@ show: insufficient funds
 ```notes
 7 = "The soft decline comes back with its own code, such as authentication_required, separate from funds and from suspicion."
 13 = "Sealed with switch: the compiler forces you to handle the soft decline."
+```
+
+```kotlin name=checkout.kt
+sealed interface Result
+data class Approved(val id: String) : Result
+data class SoftDecline(val code: String) : Result
+data class Declined(val reason: String) : Result
+
+fun handle(r: Result): String = when (r) {
+    is Approved -> "confirm ${r.id}"
+    is SoftDecline -> "3DS challenge and charge again"
+    is Declined -> "show: ${r.reason}"
+}
+
+fun main() {
+    val cases = listOf(
+        Approved("ch_1"),
+        SoftDecline("authentication_required"),
+        Declined("insufficient funds"))
+    for (r in cases)
+        println(handle(r))
+}
+```
+
+```output
+confirm ch_1
+3DS challenge and charge again
+show: insufficient funds
+```
+
+```notes
+3 = "The soft decline comes back with its own code, such as authentication_required, separate from funds and from suspicion."
+6 = "Sealed with `when`: the compiler forces you to handle the soft decline."
 ```
 
 ## incidente-conversao.log
@@ -275,6 +337,50 @@ under 1.2 s: true
 16 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
 ```
 
+```kotlin name=vop.kt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.measureTime
+
+enum class Result {
+    MATCH, PARTIAL, NO_MATCH, UNAVAILABLE
+}
+
+data class Payment(val e2e: String, val vop: Result)
+
+suspend fun check(bankMs: Long): Result =
+    withTimeoutOrNull(800) {
+        delay(bankMs)
+        Result.MATCH
+    } ?: Result.UNAVAILABLE
+
+fun main() = runBlocking {
+    val payments: List<Payment>
+    val spent = measureTime {
+        payments = listOf(
+            Payment("E2E-1", check(50)),
+            Payment("E2E-2", check(3_000)))
+    }
+    for (p in payments)
+        println("${p.e2e} vop=${p.vop}")
+    val fast = spent.inWholeMilliseconds < 1_200
+    println("under 1.2 s: $fast")
+}
+```
+
+```output
+E2E-1 vop=MATCH
+E2E-2 vop=UNAVAILABLE
+under 1.2 s: true
+```
+
+```notes
+10 = "The vop stored in the object is proof of what the customer saw."
+13 = "Short timeout: VoP spends the user's budget, not the 10 s one."
+16 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
+```
+
 ## incidente-madrugada.log
 
 {{quiz:c3-incident-1}}
@@ -355,6 +461,44 @@ classified 29/10 23:10 -> notify by 30/10 02:10
 
 ```notes
 6 = "ZonedDateTime counts real hours. With LocalDateTime, a clock change in the middle of the incident gets the deadline wrong by 1 h."
+```
+
+```kotlin name=regulation.kt
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+// DORA: 4 h from classification, max 24 h from detection
+fun initialDeadline(
+    detected: ZonedDateTime,
+    classified: ZonedDateTime,
+): ZonedDateTime = minOf(
+    classified.plusHours(4),
+    detected.plusHours(24))
+
+fun main() {
+    val lisbon = ZoneId.of("Europe/Lisbon")
+    val f = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+    val det = ZonedDateTime.of(
+        2026, 10, 29, 2, 10, 0, 0, lisbon)
+    println("detected ${det.format(f)}")
+    for (hours in listOf(2L, 21L)) {
+        val cls = det.plusHours(hours)
+        val end = initialDeadline(det, cls)
+        println("classified ${cls.format(f)} " +
+            "-> notify by ${end.format(f)}")
+    }
+}
+```
+
+```output
+detected 29/10 02:10
+classified 29/10 04:10 -> notify by 29/10 08:10
+classified 29/10 23:10 -> notify by 30/10 02:10
+```
+
+```notes
+7 = "ZonedDateTime counts real hours. With LocalDateTime, a clock change in the middle of the incident gets the deadline wrong by 1 h."
 ```
 
 ## incidente-nuvem.log
@@ -440,6 +584,71 @@ rejected: cvc-complex-type.2.4.a
 ```notes
 10 = "In production, classes generated from the official XSD (XML Schema Definition), with JAXB (Jakarta XML Binding) or Prowide."
 31 = "The generated type doesn't leave the boundary: the rest of the service sees your record."
+```
+
+```kotlin name=iso20022.kt
+import java.io.StringReader
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.stream.StreamSource
+import javax.xml.validation.SchemaFactory
+import javax.xml.xpath.XPathFactory
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+
+val XSD = """
+    <schema xmlns="http://www.w3.org/2001/XMLSchema">
+      <element name="pacs"><complexType><sequence>
+        <element name="EndToEndId" type="string"/>
+        <element name="Amt" type="decimal"/>
+        <element name="CdtrIBAN" type="string"/>
+      </sequence></complexType></element>
+    </schema>""".trimIndent()
+
+data class Received(
+    val e2e: String, val amount: String, val iban: String)
+
+fun src(s: String) = StreamSource(StringReader(s))
+
+fun read(xml: String): Received {
+    val sf = SchemaFactory.newInstance(
+        XMLConstants.W3C_XML_SCHEMA_NS_URI)
+    val schema = sf.newSchema(src(XSD))
+    schema.newValidator().validate(src(xml))
+    val doc = DocumentBuilderFactory.newInstance()
+        .newDocumentBuilder()
+        .parse(InputSource(StringReader(xml)))
+    val xp = XPathFactory.newInstance().newXPath()
+    return Received(
+        xp.evaluate("/pacs/EndToEndId", doc),
+        xp.evaluate("/pacs/Amt", doc),
+        xp.evaluate("/pacs/CdtrIBAN", doc))
+}
+
+fun main() {
+    val ok = "<pacs><EndToEndId>E2E-9</EndToEndId>" +
+        "<Amt>8000.00</Amt>" +
+        "<CdtrIBAN>PT50000201231234567890154" +
+        "</CdtrIBAN></pacs>"
+    val missing = "<pacs><Amt>8000.00</Amt></pacs>"
+    println(read(ok))
+    try {
+        read(missing)
+    } catch (e: SAXException) {
+        val msg = e.message?.substringBefore(":")
+        println("rejected: $msg")
+    }
+}
+```
+
+```output
+Received(e2e=E2E-9, amount=8000.00, iban=PT50000201231234567890154)
+rejected: cvc-complex-type.2.4.a
+```
+
+```notes
+10 = "In production, classes generated from the official XSD (XML Schema Definition), with JAXB (Jakarta XML Binding) or Prowide."
+33 = "The generated type doesn't leave the boundary: the rest of the service sees your data class."
 ```
 
 ## pci-v4.md
