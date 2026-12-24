@@ -164,6 +164,74 @@ rejected: invalid email: bia@shop
 39 = "With `String, String`, the swap would compile and the bug would go to production."
 ```
 
+```typescript name=values.ts
+class Email {
+  readonly value: string;
+  constructor(value: string) {
+    if (!/^[^@]+@[^@]+\..+$/.test(value))
+      throw new RangeError(`invalid email: ${value}`);
+    this.value = value.toLowerCase();
+  }
+  equals(other: Email) { return this.value === other.value; }
+}
+
+class Money {
+  readonly cents: number;
+  private constructor(cents: number) { this.cents = cents; }
+  static brl(text: string): Money {
+    if (!/^\d+(\.\d{1,2})?$/.test(text))
+      throw new RangeError(`invalid value: ${text}`);
+    return new Money(Math.round(Number(text) * 100));
+  }
+  equals(other: Money) { return this.cents === other.cents; }
+  toString() { return `R$ ${(this.cents / 100).toFixed(2)}`; }
+}
+
+class Cpf {
+  readonly #digits: string;
+  constructor(text: string) {
+    this.#digits = text.replace(/\D/g, "");
+    if (this.#digits.length !== 11)
+      throw new RangeError(`invalid CPF: ${text}`);
+  }
+  toString() { return this.#digits; }
+}
+
+class ZipCode {
+  readonly #text: string;
+  constructor(text: string) { this.#text = text; }
+  toString() { return this.#text; }
+}
+
+function register(cpf: Cpf, zip: ZipCode) {}
+// register(zip, cpf); -> does not compile
+
+console.log(new Email("Ana@Shop.com")
+  .equals(new Email("ana@shop.com")));
+console.log(Money.brl("19.9").equals(Money.brl("19.90")));
+console.log(String(Money.brl("19.9")));
+console.log(String(new Cpf("123.456.789-09")));
+try {
+  new Email("bia@shop");
+} catch (error) {
+  console.log(`rejected: ${(error as Error).message}`);
+}
+```
+
+```output
+true
+true
+R$ 19.90
+12345678909
+rejected: invalid email: bia@shop
+```
+
+```notes
+3 = "The constructor runs at birth: it validates and normalizes before anyone holds the object."
+17 = "Integer cents: \"19.9\" and \"19.90\" both become 1990, so they are equal."
+40 = "With two plain strings, the swap would compile and the bug would go to production."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -317,6 +385,93 @@ req2 reloads (version 2) → limit of 4 users reached
 51 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
 ```
 
+```typescript name=subscription-aggregate.ts
+type User = { email: string; name: string }; // entity
+
+class Subscription { // the root
+  readonly id: string;
+  readonly limit: number;
+  #users: User[] = [];
+  version = 0; // the repository controls it
+
+  constructor(id: string, limit: number) {
+    this.id = id;
+    this.limit = limit;
+  }
+
+  addUser(email: string, name: string) {
+    if (this.#users.length >= this.limit)
+      throw new Error(`limit of ${this.limit} users reached`);
+    this.#users.push({ email, name });
+  }
+
+  copy(): Subscription { // "read from the database"
+    const c = new Subscription(this.id, this.limit);
+    c.#users = [...this.#users];
+    c.version = this.version;
+    return c;
+  }
+}
+
+class Repository {
+  #database = new Map<string, Subscription>();
+
+  find(id: string): Subscription {
+    return this.#database.get(id)!.copy();
+  }
+
+  save(s: Subscription) {
+    const current = this.#database.get(s.id);
+    if (current && current.version !== s.version)
+      throw new Error(`conflict: read at version ${s.version}`
+        + `, database is at ${current.version}`);
+    s.version++;
+    this.#database.set(s.id, s.copy());
+  }
+}
+
+const email = (n: string) => `${n}@shop.com`;
+const why = (e: unknown) => (e as Error).message;
+
+const repo = new Repository();
+const fresh = new Subscription("sub-1", 4);
+for (const n of ["ana", "bia", "caio"])
+  fresh.addUser(email(n), n);
+repo.save(fresh);
+console.log(`3 users, version ${fresh.version}`);
+
+const req1 = repo.find("sub-1");
+const req2 = repo.find("sub-1");
+req1.addUser(email("davi"), "Davi");
+req2.addUser(email("eva"), "Eva");
+repo.save(req1);
+console.log(`req1 saved → version ${req1.version}`);
+try {
+  repo.save(req2);
+} catch (e) {
+  console.log(`req2 rejected → ${why(e)}`);
+}
+const retry = repo.find("sub-1");
+try {
+  retry.addUser(email("eva"), "Eva");
+} catch (e) {
+  console.log("req2 reloads "
+    + `(version ${retry.version}) → ${why(e)}`);
+}
+```
+
+```output
+3 users, version 1
+req1 saved → version 2
+req2 rejected → conflict: read at version 1, database is at 2
+req2 reloads (version 2) → limit of 4 users reached
+```
+
+```notes
+15 = "The rule can only live here: only the root sees all the users."
+37 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -327,6 +482,18 @@ items = [
   "No `SubscriptionUserRepository`.",
   "The conflict arrives as `ObjectOptimisticLockingFailureException`: reload and try again.",
   "Editing a field of an existing child does not bump the root's version: use `OPTIMISTIC_FORCE_INCREMENT`.",
+]
+```
+
+```panel
+kind = "list"
+track = "js-ts"
+title = "In TypeScript with SQL"
+items = [
+  "A `version` column in the root's table.",
+  "Save with `UPDATE ... WHERE id = ? AND version = ?`: 0 rows is a conflict; retry.",
+  "The root's repository writes the children too.",
+  "A child change also bumps the version.",
 ]
 ```
 
@@ -442,6 +609,74 @@ blocked: unknown status: chargeback_opened
 30 = "Cents become `BigDecimal` with 2 decimal places: `amount_cents` does not cross the boundary."
 ```
 
+```typescript name=anti-corruption-layer.ts
+// gateway model: we don't control it
+type GatewayCharge = { charge_id: string;
+  amount_cents: number; status: string;
+  decline_code?: string };
+
+// our language, in the Payments context
+type Status =
+  "APPROVED" | "DECLINED_NO_FUNDS" | "DECLINED_OTHER";
+type Payment =
+  { externalId: string; cents: number; status: Status };
+
+function statusOf(c: GatewayCharge): Status {
+  switch (c.status) {
+    case "succeeded":
+    case "captured":
+      return "APPROVED";
+    case "declined":
+      return c.decline_code === "insufficient_funds"
+        ? "DECLINED_NO_FUNDS"
+        : "DECLINED_OTHER";
+    default:
+      throw new Error(`unknown status: ${c.status}`);
+  }
+}
+
+// the only place that knows the gateway
+const translate = (c: GatewayCharge): Payment => ({
+  externalId: c.charge_id,
+  cents: c.amount_cents,
+  status: statusOf(c),
+});
+
+const responses: GatewayCharge[] = [
+  { charge_id: "ch_1", amount_cents: 18_000,
+    status: "succeeded" },
+  { charge_id: "ch_2", amount_cents: 18_000,
+    status: "captured" },
+  { charge_id: "ch_3", amount_cents: 4_990,
+    status: "declined", decline_code: "insufficient_funds" },
+  { charge_id: "ch_4", amount_cents: 100,
+    status: "chargeback_opened" },
+];
+
+for (const c of responses) {
+  try {
+    const p = translate(c);
+    console.log(`${c.status} → ${p.status}`
+      + ` R$ ${(p.cents / 100).toFixed(2)}`);
+  } catch (e) {
+    console.log(`blocked: ${(e as Error).message}`);
+  }
+}
+```
+
+```output
+succeeded → APPROVED R$ 180.00
+captured → APPROVED R$ 180.00
+declined → DECLINED_NO_FUNDS R$ 49.90
+blocked: unknown status: chargeback_opened
+```
+
+```notes
+15 = "Two versions of the gateway API, one concept of ours."
+22 = "Anything new from outside is stopped here, it does not leak into the domain."
+29 = "The gateway's name stops here: `amount_cents` does not cross the boundary."
+```
+
 # The rule that belongs to nobody: domain service
 
 - A domain service holds a business rule that needs several objects and fits in no single aggregate root; it has no state.
@@ -506,6 +741,34 @@ not enough balance
 
 ```notes
 6 = "No field: the same instance can serve every request."
+```
+
+```typescript name=transfer-rule.ts
+type Wallet = { owner: string; balance: number };
+type Verdict =
+  "allowed" | "same owner" | "not enough balance";
+
+// domain service: a business rule, no state
+function transferPolicy(from: Wallet, to: Wallet,
+    cents: number): Verdict {
+  if (from.owner === to.owner) return "same owner";
+  if (from.balance < cents) return "not enough balance";
+  return "allowed";
+}
+
+const ana: Wallet = { owner: "ana", balance: 5000 };
+const bia: Wallet = { owner: "bia", balance: 100 };
+console.log(transferPolicy(ana, bia, 3000));
+console.log(transferPolicy(bia, ana, 3000));
+```
+
+```output
+allowed
+not enough balance
+```
+
+```notes
+6 = "No state: a plain function, the same one serves every request."
 ```
 
 ## trap-service.java
@@ -592,6 +855,49 @@ after save:  [intro, outro]
 
 ```notes
 14 = "The repository speaks in lists, never in single tracks."
+```
+
+```typescript name=whole-aggregate.ts
+class Playlist {
+  readonly id: string;
+  readonly tracks: string[];
+
+  constructor(id: string, tracks: readonly string[]) {
+    this.id = id;
+    this.tracks = [...tracks];
+  }
+}
+
+// one repository for the root; none for tracks
+class Playlists {
+  #rows = new Map<string, readonly string[]>();
+
+  save(p: Playlist) {
+    this.#rows.set(p.id, [...p.tracks]);
+  }
+
+  byId(id: string): Playlist {
+    return new Playlist(id, this.#rows.get(id)!);
+  }
+}
+
+const repo = new Playlists();
+repo.save(new Playlist("p1", ["intro", "solo", "outro"]));
+const loaded = repo.byId("p1");
+loaded.tracks.splice(loaded.tracks.indexOf("solo"), 1);
+const list = () => `[${repo.byId("p1").tracks.join(", ")}]`;
+console.log(`before save: ${list()}`);
+repo.save(loaded);
+console.log(`after save:  ${list()}`);
+```
+
+```output
+before save: [intro, solo, outro]
+after save:  [intro, outro]
+```
+
+```notes
+15 = "The repository speaks in lists, never in single tracks."
 ```
 
 ## incident-cascade.log
@@ -683,6 +989,52 @@ refused: at most 14 days
 25 = "No check, no event: the loan already exists."
 ```
 
+```typescript name=birth-and-load.ts
+class Loan {
+  readonly book: string;
+  readonly days: number;
+  readonly events: string[] = [];
+
+  private constructor(book: string, days: number) {
+    this.book = book;
+    this.days = days;
+  }
+
+  // creation: checks the rules of today
+  static open(book: string, days: number): Loan {
+    if (days > 14) throw new RangeError("at most 14 days");
+    const loan = new Loan(book, days);
+    loan.events.push("LoanOpened");
+    return loan;
+  }
+
+  // reconstitution: it already happened
+  static restore(book: string, days: number): Loan {
+    return new Loan(book, days);
+  }
+}
+
+const list = (l: Loan) => `[${l.events.join(", ")}]`;
+console.log(`new: ${list(Loan.open("Dune", 7))}`);
+console.log(`loaded: ${list(Loan.restore("Dune", 30))}`);
+try {
+  Loan.open("Dune", 30);
+} catch (e) {
+  console.log(`refused: ${(e as Error).message}`);
+}
+```
+
+```output
+new: [LoanOpened]
+loaded: []
+refused: at most 14 days
+```
+
+```notes
+12 = "The only way to make a new loan: it checks and records the event."
+20 = "No check, no event: the loan already exists."
+```
+
 ## trap-factory.java
 
 {{quiz:c7-trap-1}}
@@ -767,6 +1119,43 @@ req B → already registered by req A
 
 ```notes
 20 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
+```
+
+```typescript name=email-reservation.ts
+import { setImmediate as nextTurn } from "node:timers/promises";
+
+const email = "ana@shop.com";
+
+// query first: table without UNIQUE
+const users: string[] = [];
+async function register(address: string) {
+  const free = !users.includes(address);
+  await nextTurn(); // the other request runs here
+  if (free) users.push(address);
+}
+await Promise.all([register(email), register(email)]);
+console.log(`query first: [${users.join(", ")}]`);
+
+// unique key: the email is the identity
+const reservations = new Map<string, string>();
+function reserve(address: string, request: string) {
+  const owner = reservations.get(address);
+  if (owner) return `already registered by ${owner}`;
+  reservations.set(address, request);
+  return "reserved";
+}
+for (const request of ["req A", "req B"])
+  console.log(`${request} → ${reserve(email, request)}`);
+```
+
+```output
+query first: [ana@shop.com, ana@shop.com]
+req A → reserved
+req B → already registered by req A
+```
+
+```notes
+18 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
 ```
 
 ## evento-para-fora.md

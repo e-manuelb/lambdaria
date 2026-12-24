@@ -122,6 +122,61 @@ C broker: [PedidoFechado 42] | banco: [Pedido 42]
 32 = "Mesmo commit: os dois ou nenhum."
 ```
 
+```typescript name=escrita-dupla.ts
+type Banco = { pedidos: string[]; outbox: string[] };
+
+let banco: Banco = { pedidos: [], outbox: [] };
+const broker: string[] = [];
+
+// a transação: no fim, COMMIT ou ROLLBACK
+async function tx(commitOk: boolean,
+    acao: () => Promise<void>) {
+  const antes = structuredClone(banco);
+  await acao();
+  if (!commitOk) banco = antes; // constraint no COMMIT
+}
+
+const lista = (xs: string[]) => `[${xs.join(", ")}]`;
+const mostrar = (rotulo: string, xs: string[]) =>
+  console.log(`${rotulo}: ${lista(xs)}`
+    + ` | banco: ${lista(banco.pedidos)}`);
+
+// A: publica antes do commit
+await tx(false, async () => {
+  banco.pedidos.push("Pedido 42");
+  broker.push("PedidoFechado 42");
+});
+mostrar("A broker", broker);
+
+broker.length = 0;
+// B: evento na outbox, mesma transação
+await tx(false, async () => {
+  banco.pedidos.push("Pedido 42");
+  banco.outbox.push("PedidoFechado 42");
+});
+mostrar("B outbox", banco.outbox);
+
+// C: o commit passa; o relay publica depois
+await tx(true, async () => {
+  banco.pedidos.push("Pedido 42");
+  banco.outbox.push("PedidoFechado 42");
+});
+broker.push(...banco.outbox); // relay
+banco.outbox = [];
+mostrar("C broker", broker);
+```
+
+```output
+A broker: [PedidoFechado 42] | banco: []
+B outbox: [] | banco: []
+C broker: [PedidoFechado 42] | banco: [Pedido 42]
+```
+
+```notes
+22 = "Publicado antes do commit: o mundo já ouviu, e o rollback não alcança o broker."
+30 = "Mesmo commit: os dois ou nenhum."
+```
+
 # 2PC: atômico, mas trava
 
 - No 2PC, o coordenador pede prepare. Quem vota SIM grava, segura os locks e não decide mais sozinho.
@@ -253,6 +308,106 @@ Coordenador volta, lê o log e termina a fase 2: COMMIT
 59 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
 ```
 
+```typescript name=dois-pc-bloqueado.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+// trava de linha: quem a segura faz os outros esperarem
+class TravaDeLinha {
+  #fim: Promise<void> = Promise.resolve();
+
+  async pegar(ms: number): Promise<(() => void) | null> {
+    const anterior = this.#fim;
+    const { promise, resolve } =
+      Promise.withResolvers<void>();
+    this.#fim = anterior.then(() => promise);
+    const pegou = await Promise.race([
+      anterior.then(() => true),
+      sleep(ms, false),
+    ]);
+    if (pegou) return resolve;
+    resolve(); // desistiu: sai da fila
+    return null;
+  }
+}
+
+class Participante {
+  readonly nome: string;
+  readonly trava = new TravaDeLinha();
+  estado = "ATIVO";
+  #soltar: (() => void) | null = null;
+
+  constructor(nome: string) { this.nome = nome; }
+
+  async preparar(): Promise<boolean> { // fase 1
+    this.#soltar = await this.trava.pegar(300);
+    this.estado = "PREPARADO";
+    dizer(`${this.nome}: PREPARADO, vota SIM`
+      + " e segura o lock da linha");
+    return true;
+  }
+
+  decidir(commit: boolean) { // fase 2
+    this.estado = commit ? "CONFIRMADO" : "DESFEITO";
+    this.#soltar?.();
+    dizer(`${this.nome}: ${this.estado}, lock liberado`);
+  }
+}
+
+const dizer = (s: string) => console.log("  " + s);
+
+// outra transação quer a mesma linha
+async function outraTenta(p: Participante) {
+  const soltar = await p.trava.pegar(300);
+  dizer(`outra transação em ${p.nome}: ` + (soltar
+    ? "conseguiu o lock"
+    : "esperou 300 ms e desistiu (linha"
+      + ` travada, estado ${p.estado})`));
+  soltar?.();
+}
+
+const estoque = new Participante("estoque-db");
+const pagamentos = new Participante("pagamentos-db");
+const logDuravel: string[] = [];
+console.log("Fase 1 (prepare):");
+const votos = [await estoque.preparar(),
+  await pagamentos.preparar()];
+logDuravel.push(votos.every(Boolean) ? "COMMIT" : "ABORT");
+dizer("coordenador grava a decisão no log: "
+  + `[${logDuravel}]`);
+console.log("Coordenador CAI antes de mandar a fase 2.");
+await outraTenta(estoque);
+await outraTenta(pagamentos);
+dizer("os participantes não podem desfazer "
+  + "sozinhos: o coordenador pode ter decidido COMMIT");
+const d = logDuravel[0];
+console.log("Coordenador volta, lê o log e termina "
+  + `a fase 2: ${d}`);
+estoque.decidir(d === "COMMIT");
+pagamentos.decidir(d === "COMMIT");
+await outraTenta(estoque);
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARADO, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARADO, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: [COMMIT]
+Coordenador CAI antes de mandar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  os participantes não podem desfazer sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: CONFIRMADO, lock liberado
+  pagamentos-db: CONFIRMADO, lock liberado
+  outra transação em estoque-db: conseguiu o lock
+```
+
+```notes
+31 = "Faz o papel do lock de linha do banco, preso até a fase 2."
+63 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
+67 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
+```
+
 ```panel
 kind = "list"
 title = "No PostgreSQL"
@@ -351,6 +506,50 @@ desfaz: cancela o pedido
 
 ```notes
 26 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
+```
+
+```typescript name=saga.ts
+type Passo = { faz: string; desfaz: string };
+
+const passos: Passo[] = [
+  { faz: "cria pedido PENDENTE",
+    desfaz: "cancela o pedido" },
+  { faz: "reserva 2 unidades",
+    desfaz: "libera a reserva" },
+  { faz: "cobra R$ 180,00",
+    desfaz: "estorna R$ 180,00" },
+  { faz: "agenda a entrega",
+    desfaz: "cancela a coleta" },
+];
+
+const feitos: Passo[] = [];
+let falhou = false;
+for (const passo of passos) {
+  if (passo.faz.startsWith("agenda")) {
+    console.log("FALHOU: endereço sem transportadora");
+    falhou = true;
+    break;
+  }
+  console.log(`ok: ${passo.faz}`);
+  feitos.push(passo); // o último fica no topo
+}
+// do último feito de volta ao primeiro
+while (falhou && feitos.length > 0)
+  console.log(`desfaz: ${feitos.pop()!.desfaz}`);
+```
+
+```output
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
+```
+
+```notes
+27 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
 ```
 
 ## armadilha.java
@@ -517,6 +716,70 @@ em 2026-10-04: 380.00
 59 = "Só acrescenta. Nada se edita nem se apaga."
 ```
 
+```typescript name=event-sourcing-conta.ts
+// dinheiro em centavos inteiros, datas em ISO 8601
+type EventoConta =
+  | { tipo: "aberta"; conta: string; data: string }
+  | { tipo: "deposito" | "pix-enviado" | "pix-estornado";
+      conta: string; data: string; centavos: number };
+
+function aplicar(saldo: number, e: EventoConta): number {
+  switch (e.tipo) {
+    case "aberta": return 0;
+    case "deposito": return saldo + e.centavos;
+    case "pix-enviado": return saldo - e.centavos;
+    case "pix-estornado": return saldo + e.centavos;
+  }
+}
+
+const eventos: EventoConta[] = [];
+const reais = (centavos: number) => (centavos / 100).toFixed(2);
+
+function carregar(conta: string, ate = "9999-12-31") {
+  return eventos
+    .filter((e) => e.conta === conta && e.data <= ate)
+    .reduce(aplicar, 0);
+}
+
+function enviarPix(conta: string, data: string,
+    centavos: number) {
+  const saldo = carregar(conta);
+  if (saldo < centavos) {
+    console.log(`recusado: Pix de ${reais(centavos)}`
+      + ` com saldo ${reais(saldo)}`);
+    return;
+  }
+  eventos.push(
+    { tipo: "pix-enviado", conta, data, centavos });
+}
+
+const conta = "c-77";
+eventos.push(
+  { tipo: "aberta", conta, data: "2026-10-01" },
+  { tipo: "deposito", conta, data: "2026-10-01",
+    centavos: 50_000 });
+enviarPix(conta, "2026-10-03", 12_000);
+enviarPix(conta, "2026-10-05", 90_000);
+eventos.push({ tipo: "pix-estornado", conta,
+  data: "2026-10-06", centavos: 12_000 });
+console.log(`saldo atual: ${reais(carregar(conta))}`);
+const dia4 = "2026-10-04";
+console.log(`em ${dia4}: `
+  + reais(carregar(conta, dia4)));
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+22 = "Isto é o fold: estado = eventos aplicados em ordem."
+28 = "O comando valida contra o estado ATUAL. A data passada é só para leitura."
+33 = "Só acrescenta. Nada se edita nem se apaga."
+```
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -583,6 +846,33 @@ formas: 8
 ```notes
 3 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
 12 = "A fila é mais uma peça que precisa estar de pé."
+```
+
+```typescript name=formas-da-saga.ts
+const noAr = 0.999; // cada serviço
+const passos = 4;
+const porcento = (p: number) => `${Math.round(p * 10000) / 100}%`;
+
+// síncrono: todos respondem na mesma chamada
+console.log(`cadeia síncrona:    ${porcento(noAr ** passos)}`);
+
+// assíncrono: só a entrada e a fila
+console.log(`entrada assíncrona: ${porcento(noAr * 0.9999)}`);
+
+// três escolhas de sim ou não
+const escolhas = ["conversa", "consistencia", "condutor"];
+console.log(`formatos: ${2 ** escolhas.length}`);
+```
+
+```output
+cadeia síncrona:    99.6%
+entrada assíncrona: 99.89%
+formatos: 8
+```
+
+```notes
+1 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
+9 = "A fila é mais uma peça que precisa estar de pé."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -659,6 +949,64 @@ public class AppendOtimista {
 
 ```notes
 15 = "Mesma ideia do @Version do JPA (Jakarta Persistence API, API de Persistência Jakarta)."
+```
+
+```typescript name=append-otimista.ts
+type EventoSalvo = { tipo: string; valor: number };
+class ConflitoDeVersao extends Error {}
+
+const loja = new Map<string, EventoSalvo[]>();
+
+function anexar(fluxo: string, versaoEsperada: number,
+    evento: EventoSalvo) {
+  const eventos = loja.get(fluxo) ?? [];
+  if (eventos.length !== versaoEsperada)
+    throw new ConflitoDeVersao();
+  loja.set(fluxo, [...eventos, evento]);
+}
+
+const saldoDe = (eventos: EventoSalvo[]) =>
+  eventos.reduce((total, e) => total + e.valor, 0);
+
+// o comando lembra a versão que leu
+function pix(id: string, versao: number,
+    saldo: number, valor: number): string {
+  if (saldo < valor)
+    return `recusado, saldo ${saldo}`;
+  try {
+    anexar(id, versao,
+      { tipo: "PixEnviado", valor: -valor });
+    return `gravou a v${versao + 1}`;
+  } catch (erro) {
+    if (!(erro instanceof ConflitoDeVersao)) throw erro;
+    const eventos = loja.get(id)!; // recarrega
+    console.log("  conflito: o stream já está na "
+      + `v${eventos.length}`);
+    return pix(id, eventos.length, saldoDe(eventos),
+      valor);
+  }
+}
+
+anexar("c-77", 0, { tipo: "Aberta", valor: 0 });
+anexar("c-77", 1, { tipo: "Deposito", valor: 500 });
+// os dois comandos leem v2, saldo 500
+const eventos = loja.get("c-77")!;
+const versao = eventos.length;
+const saldo = saldoDe(eventos);
+console.log("1º Pix de 400: "
+  + pix("c-77", versao, saldo, 400));
+console.log("2º Pix de 400: "
+  + pix("c-77", versao, saldo, 400));
+```
+
+```output
+1º Pix de 400: gravou a v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+9 = "Mesma ideia de uma coluna de versão no SQL: só grava se ninguém mexeu."
 ```
 
 ```panel

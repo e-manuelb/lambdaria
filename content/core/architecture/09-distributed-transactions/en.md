@@ -122,6 +122,61 @@ C broker: [OrderClosed 42] | database: [Order 42]
 32 = "Same commit: both or neither."
 ```
 
+```typescript name=double-write.ts
+type Db = { orders: string[]; outbox: string[] };
+
+let db: Db = { orders: [], outbox: [] };
+const broker: string[] = [];
+
+// the transaction: at the end, COMMIT or ROLLBACK
+async function tx(commitOk: boolean,
+    work: () => Promise<void>) {
+  const before = structuredClone(db);
+  await work();
+  if (!commitOk) db = before; // constraint at COMMIT
+}
+
+const list = (xs: string[]) => `[${xs.join(", ")}]`;
+const show = (label: string, xs: string[]) =>
+  console.log(`${label}: ${list(xs)}`
+    + ` | database: ${list(db.orders)}`);
+
+// A: publishes before the commit
+await tx(false, async () => {
+  db.orders.push("Order 42");
+  broker.push("OrderClosed 42");
+});
+show("A broker", broker);
+
+broker.length = 0;
+// B: event in the outbox, same transaction
+await tx(false, async () => {
+  db.orders.push("Order 42");
+  db.outbox.push("OrderClosed 42");
+});
+show("B outbox", db.outbox);
+
+// C: the commit passes; the relay publishes later
+await tx(true, async () => {
+  db.orders.push("Order 42");
+  db.outbox.push("OrderClosed 42");
+});
+broker.push(...db.outbox); // relay
+db.outbox = [];
+show("C broker", broker);
+```
+
+```output
+A broker: [OrderClosed 42] | database: []
+B outbox: [] | database: []
+C broker: [OrderClosed 42] | database: [Order 42]
+```
+
+```notes
+22 = "Published before the commit: the world has already heard, and rollback can't reach the broker."
+30 = "Same commit: both or neither."
+```
+
 # 2PC: atomic, but it blocks
 
 - In 2PC, the coordinator asks for prepare. Whoever votes YES writes, holds the locks and no longer decides alone.
@@ -253,6 +308,106 @@ Coordinator comes back, reads the log and finishes phase 2: COMMIT
 59 = "Written before sending: on coming back, the coordinator rereads it and finishes."
 ```
 
+```typescript name=two-pc-blocked.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+// a row lock: whoever holds it, the others wait
+class RowLock {
+  #tail: Promise<void> = Promise.resolve();
+
+  async acquire(ms: number): Promise<(() => void) | null> {
+    const previous = this.#tail;
+    const { promise, resolve } =
+      Promise.withResolvers<void>();
+    this.#tail = previous.then(() => promise);
+    const got = await Promise.race([
+      previous.then(() => true),
+      sleep(ms, false),
+    ]);
+    if (got) return resolve;
+    resolve(); // gave up: leaves the queue
+    return null;
+  }
+}
+
+class Participant {
+  readonly name: string;
+  readonly rowLock = new RowLock();
+  state = "ACTIVE";
+  #release: (() => void) | null = null;
+
+  constructor(name: string) { this.name = name; }
+
+  async prepare(): Promise<boolean> { // phase 1
+    this.#release = await this.rowLock.acquire(300);
+    this.state = "PREPARED";
+    say(`${this.name}: PREPARED, votes YES`
+      + " and holds the row lock");
+    return true;
+  }
+
+  decide(commit: boolean) { // phase 2
+    this.state = commit ? "COMMITTED" : "ROLLED_BACK";
+    this.#release?.();
+    say(`${this.name}: ${this.state}, lock released`);
+  }
+}
+
+const say = (s: string) => console.log("  " + s);
+
+// another transaction wants the same row
+async function otherTries(p: Participant) {
+  const release = await p.rowLock.acquire(300);
+  say(`other transaction on ${p.name}: ` + (release
+    ? "got the lock"
+    : "waited 300 ms and gave up (row"
+      + ` locked, state ${p.state})`));
+  release?.();
+}
+
+const inventory = new Participant("inventory-db");
+const payments = new Participant("payments-db");
+const durableLog: string[] = [];
+console.log("Phase 1 (prepare):");
+const votes = [await inventory.prepare(),
+  await payments.prepare()];
+durableLog.push(votes.every(Boolean) ? "COMMIT" : "ABORT");
+say("coordinator writes the decision to the log: "
+  + `[${durableLog}]`);
+console.log("Coordinator DIES before sending phase 2.");
+await otherTries(inventory);
+await otherTries(payments);
+say("participants can't roll back on their own: "
+  + "the coordinator may have decided COMMIT");
+const d = durableLog[0];
+console.log("Coordinator comes back, reads the "
+  + `log and finishes phase 2: ${d}`);
+inventory.decide(d === "COMMIT");
+payments.decide(d === "COMMIT");
+await otherTries(inventory);
+```
+
+```output
+Phase 1 (prepare):
+  inventory-db: PREPARED, votes YES and holds the row lock
+  payments-db: PREPARED, votes YES and holds the row lock
+  coordinator writes the decision to the log: [COMMIT]
+Coordinator DIES before sending phase 2.
+  other transaction on inventory-db: waited 300 ms and gave up (row locked, state PREPARED)
+  other transaction on payments-db: waited 300 ms and gave up (row locked, state PREPARED)
+  participants can't roll back on their own: the coordinator may have decided COMMIT
+Coordinator comes back, reads the log and finishes phase 2: COMMIT
+  inventory-db: COMMITTED, lock released
+  payments-db: COMMITTED, lock released
+  other transaction on inventory-db: got the lock
+```
+
+```notes
+31 = "Stands for the database's row lock, held until phase 2."
+63 = "Written before sending: on coming back, the coordinator rereads it and finishes."
+67 = "Another order for the same T-shirt gives up. In real life it's a timeout for the customer."
+```
+
 ```panel
 kind = "list"
 title = "In PostgreSQL"
@@ -351,6 +506,50 @@ undo: cancel the order
 
 ```notes
 26 = "Stack: the last one done stays on top, and pop returns them in reverse order."
+```
+
+```typescript name=saga.ts
+type Step = { does: string; undoes: string };
+
+const steps: Step[] = [
+  { does: "create PENDING order",
+    undoes: "cancel the order" },
+  { does: "reserve 2 units",
+    undoes: "release the reservation" },
+  { does: "charge R$ 180.00",
+    undoes: "reverse R$ 180.00" },
+  { does: "schedule the delivery",
+    undoes: "cancel the pickup" },
+];
+
+const done: Step[] = [];
+let failed = false;
+for (const step of steps) {
+  if (step.does.startsWith("schedule")) {
+    console.log("FAILED: address with no carrier");
+    failed = true;
+    break;
+  }
+  console.log(`ok: ${step.does}`);
+  done.push(step); // the last one stays on top
+}
+// from the last done back to the first
+while (failed && done.length > 0)
+  console.log(`undo: ${done.pop()!.undoes}`);
+```
+
+```output
+ok: create PENDING order
+ok: reserve 2 units
+ok: charge R$ 180.00
+FAILED: address with no carrier
+undo: reverse R$ 180.00
+undo: release the reservation
+undo: cancel the order
+```
+
+```notes
+27 = "Stack: the last one done stays on top, and pop returns them in reverse order."
 ```
 
 ## armadilha.java
@@ -517,6 +716,70 @@ on 2026-10-04: 380.00
 59 = "Append only. Nothing is edited or deleted."
 ```
 
+```typescript name=event-sourcing-account.ts
+// money in integer cents, dates as ISO 8601 strings
+type AccountEvent =
+  | { type: "opened"; account: string; date: string }
+  | { type: "deposited" | "pix-sent" | "pix-reversed";
+      account: string; date: string; cents: number };
+
+function apply(balance: number, e: AccountEvent): number {
+  switch (e.type) {
+    case "opened": return 0;
+    case "deposited": return balance + e.cents;
+    case "pix-sent": return balance - e.cents;
+    case "pix-reversed": return balance + e.cents;
+  }
+}
+
+const eventStore: AccountEvent[] = [];
+const money = (cents: number) => (cents / 100).toFixed(2);
+
+function load(account: string, until = "9999-12-31") {
+  return eventStore
+    .filter((e) => e.account === account && e.date <= until)
+    .reduce(apply, 0);
+}
+
+function sendPix(account: string, date: string,
+    cents: number) {
+  const balance = load(account);
+  if (balance < cents) {
+    console.log(`refused: Pix of ${money(cents)}`
+      + ` with balance ${money(balance)}`);
+    return;
+  }
+  eventStore.push(
+    { type: "pix-sent", account, date, cents });
+}
+
+const account = "c-77";
+eventStore.push(
+  { type: "opened", account, date: "2026-10-01" },
+  { type: "deposited", account, date: "2026-10-01",
+    cents: 50_000 });
+sendPix(account, "2026-10-03", 12_000);
+sendPix(account, "2026-10-05", 90_000);
+eventStore.push({ type: "pix-reversed", account,
+  date: "2026-10-06", cents: 12_000 });
+console.log(`current balance: ${money(load(account))}`);
+const day4 = "2026-10-04";
+console.log(`on ${day4}: `
+  + money(load(account, day4)));
+```
+
+```output
+refused: Pix of 900.00 with balance 380.00
+current balance: 500.00
+on 2026-10-04: 380.00
+```
+
+```notes
+22 = "This is the fold: state = events applied in order."
+28 = "The command validates against the CURRENT state. The past date is only for reading."
+33 = "Append only. Nothing is edited or deleted."
+```
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -583,6 +846,33 @@ shapes: 8
 ```notes
 3 = "The same 99.9% for each service: the point is how they add up."
 12 = "The queue is one more piece that must be up."
+```
+
+```typescript name=saga-shapes.ts
+const up = 0.999; // each service
+const steps = 4;
+const percent = (p: number) => `${Math.round(p * 10000) / 100}%`;
+
+// sync: all must answer in the same call
+console.log(`sync chain:  ${percent(up ** steps)}`);
+
+// async: only the entry and the queue
+console.log(`async entry: ${percent(up * 0.9999)}`);
+
+// three yes/no choices
+const choices = ["talk", "consistency", "driver"];
+console.log(`shapes: ${2 ** choices.length}`);
+```
+
+```output
+sync chain:  99.6%
+async entry: 99.89%
+shapes: 8
+```
+
+```notes
+1 = "The same 99.9% for each service: the point is how they add up."
+9 = "The queue is one more piece that must be up."
 ```
 
 # Going deeper: what the interviewer digs into
@@ -659,6 +949,64 @@ public class OptimisticAppend {
 
 ```notes
 15 = "Same idea as JPA's @Version (Jakarta Persistence API)."
+```
+
+```typescript name=optimistic-append.ts
+type StoredEvent = { type: string; amount: number };
+class VersionConflict extends Error {}
+
+const store = new Map<string, StoredEvent[]>();
+
+function append(stream: string, expectedVersion: number,
+    event: StoredEvent) {
+  const events = store.get(stream) ?? [];
+  if (events.length !== expectedVersion)
+    throw new VersionConflict();
+  store.set(stream, [...events, event]);
+}
+
+const balanceOf = (events: StoredEvent[]) =>
+  events.reduce((total, e) => total + e.amount, 0);
+
+// the command remembers the version it read
+function pix(id: string, version: number,
+    balance: number, amount: number): string {
+  if (balance < amount)
+    return `refused, balance ${balance}`;
+  try {
+    append(id, version,
+      { type: "PixSent", amount: -amount });
+    return `wrote v${version + 1}`;
+  } catch (error) {
+    if (!(error instanceof VersionConflict)) throw error;
+    const events = store.get(id)!; // reload
+    console.log("  conflict: the stream is already at "
+      + `v${events.length}`);
+    return pix(id, events.length, balanceOf(events),
+      amount);
+  }
+}
+
+append("c-77", 0, { type: "Opened", amount: 0 });
+append("c-77", 1, { type: "Deposit", amount: 500 });
+// both commands read v2, balance 500
+const events = store.get("c-77")!;
+const version = events.length;
+const balance = balanceOf(events);
+console.log("1st Pix of 400: "
+  + pix("c-77", version, balance, 400));
+console.log("2nd Pix of 400: "
+  + pix("c-77", version, balance, 400));
+```
+
+```output
+1st Pix of 400: wrote v3
+  conflict: the stream is already at v3
+2nd Pix of 400: refused, balance 100
+```
+
+```notes
+9 = "Same idea as a version column in SQL: write only if nobody moved it."
 ```
 
 ```panel

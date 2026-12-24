@@ -32,6 +32,11 @@ role = "example"
 lang = "java"
 command = "java EscritaDupla.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "escrita-dupla.ts"
+command = "node escrita-dupla.ts"
+
 [[chapters]]
 index = 2
 
@@ -46,6 +51,11 @@ role = "example"
 lang = "java"
 command = "java DoisPCBloqueado.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dois-pc-bloqueado.ts"
+command = "node dois-pc-bloqueado.ts"
+
 [[chapters]]
 index = 3
 
@@ -59,6 +69,11 @@ name = "Saga.java"
 role = "example"
 lang = "java"
 command = "java Saga.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "saga.ts"
+command = "node saga.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -94,6 +109,11 @@ role = "example"
 lang = "java"
 command = "java EventSourcingConta.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "event-sourcing-conta.ts"
+command = "node event-sourcing-conta.ts"
+
 [[chapters.files]]
 name = "incidente-review.txt"
 role = "incident"
@@ -114,6 +134,11 @@ role = "example"
 lang = "java"
 command = "java FormasDaSaga.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "formas-da-saga.ts"
+command = "node formas-da-saga.ts"
+
 [[chapters]]
 index = 7
 extra = true
@@ -123,6 +148,11 @@ name = "AppendOtimista.java"
 role = "example"
 lang = "java"
 command = "java AppendOtimista.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "append-otimista.ts"
+command = "node append-otimista.ts"
 
 [[chapters.files]]
 name = "com-o-tempo.md"

@@ -126,6 +126,67 @@ cadastro fora do ar:
 19 = "Só os campos que o frete usa, não a tabela inteira."
 ```
 
+```typescript name=notificacao-vs-estado.ts
+// o serviço de cadastro, dono dos dados
+const cadastro = {
+  cidades: new Map<string, string>(),
+  noAr: true,
+  chamadas: 0,
+  buscarPorApi(id: string): string | undefined {
+    this.chamadas++; // como um GET /clientes/{id}
+    if (!this.noAr)
+      throw new Error("cadastro fora do ar");
+    return this.cidades.get(id);
+  },
+};
+
+type ClienteAlterado = { clienteId: string };
+type ClienteComDados =
+  { clienteId: string; cidade: string };
+
+const copia = new Map<string, string>();
+
+function porNotificacao(e: ClienteAlterado) {
+  try {
+    return "recalcula frete para "
+      + cadastro.buscarPorApi(e.clienteId);
+  } catch (erro) {
+    return `FALHOU (${(erro as Error).message})`;
+  }
+}
+
+function porEstado(e: ClienteComDados) {
+  copia.set(e.clienteId, e.cidade);
+  return "recalcula frete para "
+    + copia.get(e.clienteId) + " (cópia local)";
+}
+
+cadastro.cidades.set("c-1", "Recife");
+for (let i = 0; i < 3; i++)
+  porNotificacao({ clienteId: "c-1" });
+console.log("chamadas de volta ao cadastro: "
+  + cadastro.chamadas);
+
+cadastro.noAr = false;
+console.log("cadastro fora do ar:");
+console.log("  notificação: "
+  + porNotificacao({ clienteId: "c-2" }));
+console.log("  estado: " + porEstado(
+  { clienteId: "c-2", cidade: "Porto Alegre" }));
+```
+
+```output
+chamadas de volta ao cadastro: 3
+cadastro fora do ar:
+  notificação: FALHOU (cadastro fora do ar)
+  estado: recalcula frete para Porto Alegre (cópia local)
+```
+
+```notes
+7 = "Como um GET no HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto): uma chamada de volta por evento, por consumidor."
+30 = "Só os campos que o frete usa, não a tabela inteira."
+```
+
 ## incidente-cadastro.log
 
 {{quiz:c1-incident-1}}
@@ -265,6 +326,94 @@ PAGO duas vezes, deduplicando:
 36 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
 ```
 
+```typescript name=ordem-e-idempotencia.ts
+type Evento = { id: string; pedido: string; tipo: string };
+const PARTICOES = 3;
+// o status exigido antes de cada transição
+const ANTES: Record<string, string> = {
+  CRIADO: "-", PAGO: "CRIADO", ENVIADO: "PAGO",
+};
+
+// mesma chave, mesmo hash, mesma partição
+function particaoDe(chave: string) {
+  let hash = 0;
+  for (const letra of chave)
+    hash = (Math.imul(31, hash) + letra.charCodeAt(0)) | 0;
+  return ((hash % PARTICOES) + PARTICOES) % PARTICOES;
+}
+
+// a partição de número maior é lida primeiro:
+// consumidores andam em ritmos diferentes
+function ler(eventos: Evento[], chavePedido: boolean) {
+  const partes = Array.from(
+    { length: PARTICOES }, (): Evento[] => []);
+  for (const e of eventos) {
+    const chave = chavePedido
+      ? e.pedido : e.id;
+    partes[particaoDe(chave)].push(e);
+  }
+  return partes.reverse().flat();
+}
+
+function aplicar(lidos: Evento[], deduplicar: boolean) {
+  let status = "-";
+  let comissoes = 0, recusados = 0;
+  const processados = new Set<string>();
+  for (const e of lidos) {
+    if (deduplicar && processados.has(e.id)) continue;
+    processados.add(e.id);
+    const t = e.tipo;
+    // repetir o status atual é aceito
+    if (ANTES[t] !== status && t !== status) {
+      recusados++;
+      continue;
+    }
+    status = t;
+    if (t === "PAGO") comissoes++;
+  }
+  return `status = ${status}, comissões = `
+    + `${comissoes}, recusados = ${recusados}`;
+}
+
+const tipos = (eventos: Evento[]) =>
+  `[${eventos.map((e) => e.tipo).join(", ")}]`;
+
+const fluxo: Evento[] = [
+  { id: "ev-1", pedido: "pedido-7", tipo: "CRIADO" },
+  { id: "ev-2", pedido: "pedido-7", tipo: "PAGO" },
+  { id: "ev-3", pedido: "pedido-7", tipo: "ENVIADO" },
+];
+const errado = ler(fluxo, false);
+console.log(`chave = id do evento: ${tipos(errado)}`);
+console.log(`  ${aplicar(errado, true)}`);
+const certo = ler(fluxo, true);
+console.log(`chave = id do pedido: ${tipos(certo)}`);
+console.log(`  ${aplicar(certo, true)}`);
+
+// rebalance: o PAGO chega de novo
+const repetido = certo.toSpliced(1, 0, fluxo[1]);
+console.log("PAGO duas vezes, sem deduplicar:");
+console.log(`  ${aplicar(repetido, false)}`);
+console.log("PAGO duas vezes, deduplicando:");
+console.log(`  ${aplicar(repetido, true)}`);
+```
+
+```output
+chave = id do evento: [PAGO, CRIADO, ENVIADO]
+  status = CRIADO, comissões = 0, recusados = 2
+chave = id do pedido: [CRIADO, PAGO, ENVIADO]
+  status = ENVIADO, comissões = 1, recusados = 0
+PAGO duas vezes, sem deduplicar:
+  status = ENVIADO, comissões = 2, recusados = 0
+PAGO duas vezes, deduplicando:
+  status = ENVIADO, comissões = 1, recusados = 0
+```
+
+```notes
+22 = "A chave errada: o id do evento espalha o mesmo pedido por partições. Publicar sem chave dá no mesmo."
+32 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -367,6 +516,58 @@ FORWARD + remover cupom sem padrão: recusado
 ```notes
 4 = "Simplificado: o registry real também confere tipos."
 13 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
+```
+
+```typescript name=compat.ts
+// schema: campo -> tem valor padrão?
+// simplificado: os tipos ficam de fora
+type Schema = Record<string, boolean>;
+
+const le = (leitor: Schema, dado: Schema) =>
+  Object.entries(leitor).every(
+    ([campo, temPadrao]) => campo in dado || temPadrao);
+
+type Modo = "BACKWARD" | "FORWARD" | "FULL";
+
+function checar(modo: Modo, velho: Schema, novo: Schema) {
+  const ok = {
+    // leitor novo, dado velho
+    BACKWARD: le(novo, velho),
+    // leitor velho, dado novo
+    FORWARD: le(velho, novo),
+    FULL: le(novo, velho) && le(velho, novo),
+  }[modo];
+  return ok ? "aceito" : "recusado";
+}
+
+const v1 = { pedidoId: false, cupom: false };
+const comPadrao = { ...v1, canal: true };
+const semPadrao = { ...v1, canal: false };
+const semCupom = { pedidoId: false };
+
+console.log("BACKWARD + canal com padrão: "
+  + checar("BACKWARD", v1, comPadrao));
+console.log("BACKWARD + canal sem padrão: "
+  + checar("BACKWARD", v1, semPadrao));
+console.log("BACKWARD + remover cupom: "
+  + checar("BACKWARD", v1, semCupom)
+  + (le(v1, semCupom) ? ""
+    : " (consumidor antigo quebra)"));
+console.log("FORWARD + remover cupom"
+  + " sem padrão: "
+  + checar("FORWARD", v1, semCupom));
+```
+
+```output
+BACKWARD + canal com padrão: aceito
+BACKWARD + canal sem padrão: recusado
+BACKWARD + remover cupom: aceito (consumidor antigo quebra)
+FORWARD + remover cupom sem padrão: recusado
+```
+
+```notes
+3 = "Simplificado: o registry real também confere tipos."
+11 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), sem autorregistro de schema: o incompatível quebra o build."
 ```
 
 ## incidente-cupom.log
@@ -498,6 +699,85 @@ incluir o CRM, quem muda:
 56 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
 ```
 
+```typescript name=onboarding.ts
+const foraDoAr = new Set(["antifraude"]);
+type Fluxo = Record<string, string | string[]>;
+
+// coreografia: serviço -> evento que assina
+const assina = {
+  antifraude: "ClienteCadastrado",
+  contas: "ClienteAprovado",
+  "boas-vindas": "ContaAberta",
+};
+const filas = new Map<string, string[]>();
+let erros = 0;
+
+function publicar(evento: string, correlacao: string) {
+  // o broker aceita: quem publica não vê erro
+  for (const [servico, quer] of Object.entries(assina))
+    if (quer === evento && foraDoAr.has(servico))
+      filas.set(servico, [...(filas.get(servico) ?? []),
+        `${evento} ${correlacao}`]);
+}
+
+// orquestração: o fluxo escrito num lugar só
+const passos = ["antifraude", "contas", "boas-vindas"];
+
+function orquestrar(cliente: string) {
+  for (const passo of passos)
+    if (foraDoAr.has(passo))
+      return `${cliente} parado em ${passo}`
+        + ": timeout 30 s, retry 1/3";
+  return `${cliente} concluído`;
+}
+
+const mudou = (antes: Fluxo, depois: Fluxo) =>
+  Object.keys(depois)
+    .filter((k) => String(depois[k]) !== String(antes[k]))
+    .sort()
+    .join(", ");
+
+publicar("ClienteCadastrado", "onb-123");
+console.log("coreografia:");
+console.log(`  erros vistos: ${erros}`);
+console.log("  onde está o 123? ninguém sabe");
+for (const [servico, espera] of filas)
+  console.log(`  fila: ${servico} [${espera}]`);
+console.log("orquestração:");
+console.log(`  ${orquestrar("123")}`);
+
+const cor = { ...assina, crm: "ClienteAprovado" };
+const orq = { orquestrador: passos };
+const orq2 = {
+  orquestrador: ["antifraude",
+    "crm", "contas", "boas-vindas"],
+  crm: ["CriarLead"],
+};
+console.log("incluir o CRM, quem muda:");
+console.log("  coreografia: "
+  + `[${mudou(assina, cor)}]`);
+console.log("  orquestração: "
+  + `[${mudou(orq, orq2)}]`);
+```
+
+```output
+coreografia:
+  erros vistos: 0
+  onde está o 123? ninguém sabe
+  fila: antifraude [ClienteCadastrado onb-123]
+orquestração:
+  123 parado em antifraude: timeout 30 s, retry 1/3
+incluir o CRM, quem muda:
+  coreografia: [crm]
+  orquestração: [crm, orquestrador]
+```
+
+```notes
+17 = "Ninguém recebe erro: a mensagem só espera. O sinal é o consumer lag, se houver alerta."
+18 = "O id de correlação vai em todo evento: é ele que deixa o trace atravessar o broker."
+52 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
+```
+
 ## ticket-onboarding.txt
 
 {{quiz:c4-incident-1}}
@@ -583,6 +863,46 @@ um só escritor:
 ```notes
 19 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
 28 = "Um dono numera 2 e depois 3: toda cópia termina igual."
+```
+
+```typescript name=um-so-escritor.ts
+type PrecoMudou = { versao: number; centavos: number };
+
+function copia(eventos: PrecoMudou[]) {
+  let versao = 0, centavos = 0;
+  for (const e of eventos)
+    if (e.versao > versao)
+      ({ versao, centavos } = e);
+  return centavos;
+}
+
+// dois escritores, cada um com o seu contador
+const catalogo = { versao: 2, centavos: 900 };
+const promo = { versao: 2, centavos: 700 };
+console.log("dois escritores:");
+console.log(`  busca:    ${copia([catalogo, promo])}`);
+console.log(`  carrinho: ${copia([promo, catalogo])}`);
+
+// um escritor: a promoção manda um comando
+const primeiro = { versao: 2, centavos: 900 };
+const segundo = { versao: 3, centavos: 700 };
+console.log("um só escritor:");
+console.log(`  busca:    ${copia([primeiro, segundo])}`);
+console.log(`  carrinho: ${copia([segundo, primeiro])}`);
+```
+
+```output
+dois escritores:
+  busca:    900
+  carrinho: 700
+um só escritor:
+  busca:    700
+  carrinho: 700
+```
+
+```notes
+13 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
+20 = "Um dono numera 2 e depois 3: toda cópia termina igual."
 ```
 
 ## armadilha-comando.java
