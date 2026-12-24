@@ -35,6 +35,11 @@ track = "go"
 name = "cache_aside.go"
 command = "go run cache_aside.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cache-ao-lado.ts"
+command = "node cache-ao-lado.ts"
+
 [[chapters.files]]
 name = "incidente-promocao.log"
 role = "incident"
@@ -65,6 +70,11 @@ track = "go"
 name = "estampida.go"
 command = "go run estampida.go"
 deps = ["x-sync"]
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "estampida.ts"
+command = "node estampida.ts"
 
 [[chapters.files]]
 name = "incidente-jitter.log"
@@ -138,6 +148,21 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-3"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "memoizar.ts"
+role = "example"
+lang = "typescript"
+command = "node memoizar.ts"
+
+[[chapters.variants.files]]
+name = "incidente-tarifa.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
 [[chapters]]
 index = 5
 
@@ -156,6 +181,11 @@ command = "python3 remocao_lru_lfu.py"
 track = "go"
 name = "remocao_lru_lfu.go"
 command = "go run remocao_lru_lfu.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "remocao-lru-lfu.ts"
+command = "node remocao-lru-lfu.ts"
 
 [[chapters.files]]
 name = "incidente-oom.log"

@@ -165,6 +165,36 @@ a instância entrega: 100 req/s (limite: CPU)
 14 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
 ```
 
+```typescript name=little.ts
+const lambda = 800; // req/s
+const w = 0.050; // s com a conexão
+console.log(`conexões em uso: ${(lambda * w).toFixed(0)}`);
+
+const nucleos = 2;
+const cpuPorReq = 0.020; // 20 ms de CPU
+const pool = 10;
+const cpu = nucleos / cpuPorReq;
+const conexoes = pool / w;
+console.log(`CPU da instância: ${cpu.toFixed(0)} req/s`);
+console.log(`pool da instância: ${conexoes.toFixed(0)} req/s`);
+const limite = cpu < conexoes ? "CPU" : "pool";
+console.log(
+  `a instância entrega: ${Math.min(cpu, conexoes).toFixed(0)} req/s (limite: ${limite})`,
+);
+```
+
+```output
+conexões em uso: 40
+CPU da instância: 100 req/s
+pool da instância: 200 req/s
+a instância entrega: 100 req/s (limite: CPU)
+```
+
+```notes
+3 = "L = λ × W: itens em andamento = taxa de chegada × tempo de cada um."
+9 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -298,6 +328,31 @@ func main() {
 ```notes
 15 = "O pool padrão do pgxpool cresce com o nó. database/sql: SetMaxOpenConns e SetMaxIdleConns são limites diferentes."
 20 = "O mesmo deploy cabe ou não conforme o nó."
+```
+
+```typescript name=pods-no-banco.ts
+const LIVRES = 100 - 3; // 3 são do superusuário
+
+function testar(n: number, max = 10): void { // 10: padrão do pg
+  const pedidas = n * max;
+  const faltam = Math.max(0, pedidas - LIVRES);
+  console.log(`${n} inst. x pool ${max} pedem ${pedidas}, faltam ${faltam}`);
+}
+
+for (const n of [8, 10, 12]) testar(n);
+testar(12, 5); // pool menor: new Pool({ max: 5 })
+```
+
+```output
+8 inst. x pool 10 pedem 80, faltam 0
+10 inst. x pool 10 pedem 100, faltam 3
+12 inst. x pool 10 pedem 120, faltam 23
+12 inst. x pool 5 pedem 60, faltam 0
+```
+
+```notes
+3 = "O pool do pg usa max 10 quando ninguém define."
+9 = "A 10ª instância fica com 7 das 10 conexões do pool (faltam 3); da 11ª em diante, sem nenhuma conexão."
 ```
 
 ## armadilha.java
@@ -585,6 +640,83 @@ POST moedor -> app-2  carrinho: [café filtro caneca moedor]
 34 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
 ```
 
+```typescript name=carrinho.ts
+type Carrinhos = Map<string, string[]>;
+
+const app = ["app-1", "app-2", "app-3"];
+const local: Carrinhos[] = app.map(() => new Map());
+const redis: Carrinhos = new Map();
+let noAr = [true, true, true];
+let proxima = 0;
+let fixa = -1;
+
+// modo: 0 = memória, 1 = sticky, 2 = Redis
+function escolher(modo: number): number {
+  if (modo === 1 && fixa >= 0 && noAr[fixa]) return fixa; // só o destino
+  let i: number;
+  do {
+    i = proxima;
+    proxima = (proxima + 1) % 3;
+  } while (!noAr[i]);
+  if (modo === 1) fixa = i;
+  return i;
+}
+
+function adicionar(modo: number, item: string): void {
+  const i = escolher(modo);
+  const onde = modo === 2 ? redis : local[i]!;
+  const carrinho = onde.get("SESSION=8f3a") ?? [];
+  carrinho.push(item);
+  onde.set("SESSION=8f3a", carrinho);
+  console.log(`POST ${item} -> ${app[i]}  carrinho: [${carrinho.join(", ")}]`);
+}
+
+const nomes = [
+  "em memória, round robin",
+  "em memória, sticky session",
+  "externa (Redis), round robin",
+];
+for (const [modo, nome] of nomes.entries()) {
+  for (const carrinhos of [...local, redis]) carrinhos.clear();
+  noAr = [true, true, true];
+  proxima = 0;
+  fixa = -1;
+  console.log(`== sessão ${nome}`);
+  adicionar(modo, "café");
+  adicionar(modo, "filtro");
+  adicionar(modo, "caneca");
+  noAr[0] = false;
+  console.log("   app-1 caiu");
+  adicionar(modo, "moedor");
+}
+```
+
+```output
+== sessão em memória, round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [filtro]
+POST caneca -> app-3  carrinho: [caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [filtro, moedor]
+== sessão em memória, sticky session
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-1  carrinho: [café, filtro]
+POST caneca -> app-1  carrinho: [café, filtro, caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [moedor]
+== sessão externa (Redis), round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [café, filtro]
+POST caneca -> app-3  carrinho: [café, filtro, caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [café, filtro, caneca, moedor]
+```
+
+```notes
+12 = "Sticky só escolhe o destino, não copia a sessão."
+24 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -698,6 +830,26 @@ teto: 20x
 
 ```notes
 8 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
+```
+
+```typescript name=amdahl.ts
+const p = 0.95; // 95% paraleliza, 5% é serial
+
+for (const n of [16, 1024]) {
+  const ganho = 1 / ((1 - p) + p / n);
+  console.log(`N=${n}: ${ganho.toFixed(2)}x`);
+}
+console.log(`teto: ${(1 / (1 - p)).toFixed(0)}x`);
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+teto: 20x
+```
+
+```notes
+3 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
 ```
 
 ## incidente-linha-quente.log

@@ -338,6 +338,66 @@ Index Scan: 3 + 1 = 4 pages
 40 = "In each page, binary search picks the right child: one page read per level."
 ```
 
+```kotlin name=index_search.kt
+import java.util.Locale
+
+const val ROWS = 81 // per page
+const val KEYS = 366 // per page
+
+class Page(val keys: IntArray, val children: List<Page>?)
+
+// bottom up: leaves, then internal nodes
+fun build(sorted: IntArray): Page {
+    var level = sorted.asList().chunked(KEYS)
+        .map { Page(it.toIntArray(), null) }
+    while (level.size > 1) {
+        level = level.chunked(KEYS).map { group ->
+            val firsts =
+                IntArray(group.size) { group[it].keys[0] }
+            Page(firsts, group)
+        }
+    }
+    return level.single()
+}
+
+fun pagesToFind(root: Page, k: Int): Int {
+    var page = root
+    var reads = 0
+    while (true) {
+        reads++
+        // not found: binarySearch returns -(insertion) - 1
+        val i = page.keys.binarySearch(k)
+        val children = page.children
+            ?: return if (i >= 0) reads else -1
+        page = children[maxOf(if (i >= 0) i else -i - 2, 0)]
+    }
+}
+
+fun f(v: Int) =
+    "%,d".format(Locale.US, v)
+
+fun main() {
+    val n = 1_000_000
+    val ids = IntArray(n) { it + 1 }
+    val pages = (n + ROWS - 1) / ROWS
+    println("Table: ${f(n)} rows in ${f(pages)} pages")
+    val h = pagesToFind(build(ids), 500_000)
+    println("B-tree: $h levels")
+    println("Index Scan: $h + 1 = ${h + 1} pages")
+}
+```
+
+```output
+Table: 1,000,000 rows in 12,346 pages
+B-tree: 3 levels
+Index Scan: 3 + 1 = 4 pages
+```
+
+```notes
+4 = "Measured on `orders_pkey`: 1 million keys in ~2,745 pages."
+31 = "In each page, binary search picks the right child: one page read per level."
+```
+
 ```panel
 kind = "table"
 title = "The height grows as a log of base ~366"
@@ -602,6 +662,62 @@ Seq Scan: 1235 pages, 100000 rows read
 ```notes
 32 = "Descend and read a contiguous stretch: that's what an Index Scan does."
 39 = "Without the 1st column, there's no stretch: it reads everything."
+```
+
+```kotlin name=composite_index.kt
+const val M = 1_000_000L // room for the id
+
+// first position with key >= k, without scanning
+// (keys are unique, so binarySearch is exact)
+fun LongArray.firstAt(k: Long): Int {
+    val i = binarySearch(k)
+    return if (i >= 0) i else -i - 1
+}
+
+fun LongArray.stretch(from: Long, to: Long): LongArray =
+    copyOfRange(firstAt(from), firstAt(to))
+
+fun main() {
+    val n = 100_000
+    // B-tree: the keys kept in order
+    val custHour = LongArray(n) {
+        ((it % 1000) * 100L + it % 24) * M + it
+    }.apply { sort() }
+    val hourCust = LongArray(n) {
+        ((it % 24) * 10_000L + it % 1000) * M + it
+    }.apply { sort() }
+
+    println("Seq Scan: ${(n + 80) / 81} pages, "
+        + "$n rows read")
+    // (customer_id, hour) WHERE customer_id = 42
+    val a = custHour.stretch(4200 * M, 4300 * M)
+    println("(customer, hour) customer=42: "
+        + "${a.size} entries read")
+    // (customer_id, hour) WHERE hour = 10:
+    // the 10s are scattered, reads everything
+    var reads = 0
+    val found = custHour.count {
+        reads++
+        it / M % 100 == 10L
+    }
+    println("(customer, hour) hour=10: "
+        + "$reads read, $found found")
+    // (hour, customer_id) WHERE hour = 10
+    val c = hourCust.stretch(100_000 * M, 110_000 * M)
+    println("(hour, customer) hour=10: ${c.size} read")
+}
+```
+
+```output
+Seq Scan: 1235 pages, 100000 rows read
+(customer, hour) customer=42: 100 entries read
+(customer, hour) hour=10: 100000 read, 4167 found
+(hour, customer) hour=10: 4167 read
+```
+
+```notes
+26 = "Descend and read a contiguous stretch: that's what an Index Scan does."
+32 = "Without the 1st column, there's no stretch: it reads everything."
 ```
 
 ## incidente-relatorio.log
