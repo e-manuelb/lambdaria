@@ -140,6 +140,7 @@ mod tests {
     use leptos::prelude::{GetUntracked, Owner};
 
     use super::*;
+    use crate::css::read;
     use crate::render::life::top::Fade;
     use crate::storage::Memory;
     use crate::ui::icon::{CLASSES, Icon};
@@ -247,12 +248,6 @@ mod tests {
             save_choice(&mut Broken, Choice::Night),
             Err(StorageError::Write)
         );
-    }
-
-    /// A file of this crate, read when the test runs.
-    fn read(path: &str) -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
     /// The tokens of one theme in `tokens.css`, name to value.

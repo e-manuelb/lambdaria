@@ -718,6 +718,7 @@ fn line_anchor(e: &ev::MouseEvent) -> Anchor {
 mod tests {
     use super::*;
     use crate::chat_log::Missing;
+    use crate::css;
 
     #[test]
     fn room_texts_in_both_languages() {
@@ -877,5 +878,15 @@ mod tests {
         let classes = [4, 5, 6, 7].map(|id| name_class(PlayerId(id)));
         assert_eq!(classes, ["n1", "n2", "n3", "n4"]);
         assert_eq!(name_class(PlayerId(8)), "n1");
+    }
+
+    /// While the list follows, the browser may not hold its place when the
+    /// oldest line goes. For who scrolled up, it must.
+    #[test]
+    fn only_a_list_that_follows_gives_up_the_browsers_anchor() {
+        let chat = css::rules(&css::read("styles/chat.css"));
+        let anchor = |selector| css::value(&chat, "", selector, "overflow-anchor");
+        assert_eq!(anchor(".chat-list.follows"), Some("none"));
+        assert_eq!(anchor(".chat-list"), None);
     }
 }

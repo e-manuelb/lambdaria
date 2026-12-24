@@ -470,6 +470,7 @@ mod tests {
     use lambdaria_shared::protocol::MessageId;
 
     use super::*;
+    use crate::css;
 
     fn me(needs_profile: bool) -> Me {
         Me {
@@ -748,6 +749,43 @@ mod tests {
             assert_eq!(card_alone(Some(&card), h), low, "{h}");
             assert!(!card_alone(Some(&menu), h), "{h}");
             assert!(!card_alone(None, h), "{h}");
+        }
+    }
+
+    /// `card_alone` already looked at the height, so its class hides the two
+    /// with no `@media` around the rule: a second limit could disagree.
+    #[test]
+    fn a_card_alone_hides_the_minimap_and_the_chat() {
+        let hud = css::rules(&css::read("styles/hud.css"));
+        for under in [".mini", ".chat"] {
+            let selector = format!("main.card-alone {under}");
+            let seen = css::value(&hud, "", &selector, "visibility");
+            assert_eq!(seen, Some("hidden"), "{selector}");
+        }
+    }
+
+    /// Wave and Dance go from under a card on a narrow window, and also on a
+    /// low one of any width: the two limits are those of `WIDE_PX` and
+    /// `is_low`, which the styles cannot read.
+    #[test]
+    fn a_card_hides_the_gestures_on_a_narrow_or_a_low_window() {
+        let hud = css::rules(&css::read("styles/hud.css"));
+        // Book ch. 13 (iterators): a range is one, so this is the last whole
+        // height still low.
+        let lows = (0..2_000).take_while(|h| notices::is_low(f64::from(*h)));
+        let low = lows.last().expect("a low window");
+        let gone: Vec<&str> = css::rules_for(&hud, "main.carded .gest")
+            .into_iter()
+            .filter(|rule| rule.value("display") == Some("none"))
+            .filter_map(|rule| rule.at.strip_prefix("@media "))
+            // A comma in a `@media` means "or".
+            .flat_map(|media| media.split(','))
+            .collect();
+        for limit in [
+            format!("(max-width:{}px)", WIDE_PX - 1.0),
+            format!("(max-height:{low}px)"),
+        ] {
+            assert!(gone.contains(&limit.as_str()), "{limit} in {gone:?}");
         }
     }
 
