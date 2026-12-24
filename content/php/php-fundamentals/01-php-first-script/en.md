@@ -40,9 +40,9 @@ desc = "`php -l file.php` reads the file and reports syntax errors without runni
 ```
 
 ```notes
-3 = "No `main`: the file is the program."
-4 = "Text after a closing tag would be output too."
-6 = "It is a setting of this file, not of the whole program."
+2 = "No `main`: the file is the program."
+3 = "Text after a closing tag would be output too."
+5 = "It is a setting of this file, not of the whole program."
 ```
 
 ## hello.php
@@ -225,7 +225,7 @@ report: end
 ```
 
 ```notes
-3 = "The code, not the message, is what tools read."
+4 = "The code, not the message, is what tools read."
 6 = "`-l` stands for lint."
 8 = "Nothing in the file is executed."
 ```
@@ -319,14 +319,14 @@ No syntax errors detected in lint_passes.php
 - In the CLI, `$argv` is the list of words of the command line and `$argc` is its length. `$argv[0]` is the script itself.
 - In a web request there is no command line: data comes in `$_GET`, `$_POST` and `$_SERVER`.
 - Web code must never `echo` an error to the visitor: it can reveal paths and data. Log it instead. Island 4 goes deep.
-- On the web, headers leave before the first byte of output, so `header()` must run before anything is printed.
+- On the web, the headers leave with the first output that is sent, so `header()` must run before that. With `output_buffering` on, echoed text waits in a buffer, and `header()` still works while nothing has been sent.
 - See the PHP manual, "Command line usage".
 ```
 
 ```notes
 2 = "Same language, different surroundings."
 4 = "The first item is the script name, not the first argument."
-7 = "Output first, headers never: the order is fixed."
+7 = "Once output has been sent, it is too late for headers."
 ```
 
 ## sapi.php

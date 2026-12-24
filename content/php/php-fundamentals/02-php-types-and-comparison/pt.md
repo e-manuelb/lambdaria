@@ -46,7 +46,7 @@ desc = "O `/` devolve um float quando o resultado não é inteiro. `intdiv(a, b)
 ```notes
 3 = "O valor decide o tipo."
 4 = "Sua primeira ferramenta quando um valor surpreende."
-9 = "Entre os valores comuns, só estes são falsos."
+8 = "Entre os valores comuns, só estes são falsos."
 ```
 
 ## despejo.php

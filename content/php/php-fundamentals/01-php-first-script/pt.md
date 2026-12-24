@@ -40,9 +40,9 @@ desc = "`php -l arquivo.php` lê o arquivo e aponta erros de sintaxe sem execut�
 ```
 
 ```notes
-3 = "Sem `main`: o arquivo é o programa."
-4 = "Texto depois de um fechamento também seria saída."
-6 = "É uma configuração deste arquivo, não do programa todo."
+2 = "Sem `main`: o arquivo é o programa."
+3 = "Texto depois de um fechamento também seria saída."
+5 = "É uma configuração deste arquivo, não do programa todo."
 ```
 
 ## ola.php
@@ -219,13 +219,13 @@ relatorio: fim
 - Um shell ou o CI julgam o programa por esse código, não pelo texto que ele imprimiu.
 - Escolha um código diferente de zero para cada tipo de falha que você queira distinguir.
 - `php -l arquivo.php` lê e compila o arquivo sem executá-lo. Imprime `No syntax errors detected`, ou o primeiro erro que achar com a linha.
-- Um erro de sintaxe faz nenhuma linha do arquivo rodar.
+- Um erro de sintaxe faz com que nenhuma linha do arquivo rode.
 - O lint não chama nada, então um nome de função errado passa.
 - Veja o manual do PHP, "exit" e "Command line usage".
 ```
 
 ```notes
-3 = "As ferramentas leem o código, não a mensagem."
+4 = "As ferramentas leem o código, não a mensagem."
 6 = "`-l` vem de lint."
 8 = "Nada do arquivo é executado."
 ```
@@ -319,14 +319,14 @@ No syntax errors detected in lint_passa.php
 - Na CLI, `$argv` é a lista de palavras da linha de comando e `$argc` é o tamanho dela. `$argv[0]` é o próprio script.
 - Numa requisição web não há linha de comando: os dados chegam em `$_GET`, `$_POST` e `$_SERVER`.
 - Código web nunca deve dar `echo` num erro para o visitante: isso pode revelar caminhos e dados. Registre em log. A ilha 4 aprofunda.
-- Na web, os cabeçalhos saem antes do primeiro byte da saída, então `header()` precisa rodar antes de qualquer impressão.
+- Na web, os cabeçalhos saem junto com a primeira saída enviada, então `header()` precisa rodar antes disso. Com `output_buffering` ligado, o texto do `echo` espera num buffer, e `header()` ainda funciona enquanto nada foi enviado.
 - Veja o manual do PHP, "Command line usage".
 ```
 
 ```notes
 2 = "A mesma linguagem, outro ambiente."
 4 = "O primeiro item é o nome do script, não o primeiro argumento."
-7 = "A ordem é fixa: depois da saída, não há mais cabeçalhos."
+7 = "Depois que a saída é enviada, é tarde para cabeçalhos."
 ```
 
 ## sapi.php

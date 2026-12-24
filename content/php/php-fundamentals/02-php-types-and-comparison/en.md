@@ -46,7 +46,7 @@ desc = "`/` returns a float when the result is not whole. `intdiv(a, b)` returns
 ```notes
 3 = "The type is decided by the value."
 4 = "Your first tool when a value surprises you."
-9 = "Only these, among common values, are false."
+8 = "Only these, among common values, are false."
 ```
 
 ## dump.php
