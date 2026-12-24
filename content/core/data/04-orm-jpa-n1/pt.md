@@ -7,6 +7,9 @@ hello = [
 ]
 after = "Uma viagem só, com JOIN FETCH, e as minhas pernas agradecem."
 
+[track_titles]
+python = "ORM, SQLAlchemy e o problema N+1"
+
 [techniques.join-fetch]
 name = "JOIN FETCH no caso de uso"
 desc = "Quando a tela vai usar a associação, busque junto (JOIN FETCH ou @EntityGraph): 1 consulta em vez de 1 + N."
@@ -121,6 +124,128 @@ join fetch: 150 itens em 1 consulta
 
 {{quiz:c1-trap-1}}
 
+# Uma ida ao banco por pedido {track=python}
+
+- O SQLAlchemy monta o SQL a partir do select() e do mapeamento, e um driver o envia: as consultas que rodam dependem de como declarei e usei os relacionamentos.
+- Um relacionamento é lazy por padrão (lazy="select"): a consulta sai no primeiro acesso ao atributo, como pedido.itens.
+- Acessar o relacionamento de cada pai num laço faz 1 + N consultas; num muitos-para-um, N é o número de pais distintos.
+- O custo é consultas × RTT: eu olho o SQL em desenvolvimento e conto as consultas num teste.
+
+## ideia.md
+
+```md
+# Uma ida ao banco por pedido
+- O **SQLAlchemy** é o **ORM** (Object-Relational Mapping, Mapeamento Objeto-Relacional): classes viram tabelas, `select()` vira **SQL** (Structured Query Language, Linguagem de Consulta Estruturada).
+- Por baixo há um driver **DB-API** (API de Banco de Dados do Python), como pg8000 ou psycopg, numa conexão do **pool**.
+- `relationship()` é **lazy** por padrão: o SELECT sai no primeiro acesso ao atributo.
+- `pedido.itens` num laço: 1 consulta da lista + **N**, uma por pedido.
+- Muitos-para-um, `pedido.cliente`: N é o número de **clientes distintos**. A Session acha pela chave primária os que já tem.
+```
+
+```notes
+4 = "Em dev, `create_engine(..., echo=True)` mostra o SQL. Em teste, conte com o evento `before_cursor_execute`."
+6 = "É ir ao mercado 30 vezes por 30 itens, em vez de levar o carrinho."
+```
+
+```panel
+kind = "bars"
+title = "Consultas com lazy"
+caption = "Com RTT (Round-Trip Time, Tempo de Ida e Volta) de 1 ms, 1001 consultas são 1 s só de rede."
+unit = "consultas"
+items = [
+  { label = "N = 10", value = 11.0, color = "ok" },
+  { label = "N = 100", value = 101.0, color = "num" },
+  { label = "N = 1000", value = 1001.0, color = "erro" },
+]
+```
+
+## conta_consultas.py
+
+```python
+import os
+
+from sqlalchemy import (
+    ForeignKey, create_engine, event, select)
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session,
+    joinedload, mapped_column, relationship)
+
+class Base(DeclarativeBase):
+    pass
+
+class Cliente(Base):
+    __tablename__ = "cliente"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+class Pedido(Base):
+    __tablename__ = "pedido"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cliente_id: Mapped[int] = mapped_column(
+        ForeignKey("cliente.id"))
+    cliente: Mapped[Cliente] = relationship()
+    itens: Mapped[list["Item"]] = relationship()
+
+class Item(Base):
+    __tablename__ = "item"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pedido_id: Mapped[int] = mapped_column(
+        ForeignKey("pedido.id"))
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+with Session(engine) as session, session.begin():
+    session.add_all(
+        Cliente(id=c) for c in range(1, 6))
+    session.add_all(
+        Pedido(id=n, cliente_id=n % 5 + 1,
+               itens=[Item(), Item(), Item()])
+        for n in range(1, 51))
+
+sql = []  # todo comando enviado ao banco
+
+@event.listens_for(engine, "before_cursor_execute")
+def contar(conn, cursor, comando, *args):
+    sql.append(comando)
+
+with Session(engine) as session:
+    pedidos = session.scalars(select(Pedido)).all()
+    total = sum(len(p.itens) for p in pedidos)
+    print(f"lazy, itens: {total} itens "
+          f"em {len(sql)} consultas")
+
+sql.clear()
+with Session(engine) as session:
+    pedidos = session.scalars(select(Pedido)).all()
+    donos = {p.cliente.id for p in pedidos}
+    print(f"lazy, cliente: {len(sql)} consultas "
+          f"(1 + {len(donos)} distintos)")
+
+sql.clear()
+with Session(engine) as session:
+    pedidos = session.scalars(
+        select(Pedido).options(joinedload(Pedido.itens))
+    ).unique().all()
+    total = sum(len(p.itens) for p in pedidos)
+    print(f"joinedload: {total} itens "
+          f"em {len(sql)} consulta")
+```
+
+```output
+lazy, itens: 150 itens em 51 consultas
+lazy, cliente: 6 consultas (1 + 5 distintos)
+joinedload: 150 itens em 1 consulta
+```
+
+```notes
+42 = "Um evento do engine: roda antes de cada comando, inclusive as cargas lazy."
+55 = "Só cinco clientes: o mapa de identidade da Session atende as repetições, por isso 6 e não 51."
+62 = "Uma consulta com JOIN: 150 linhas, menos viagens."
+```
+
+## armadilha.py
+
+{{quiz:c1-trap-2}}
+
 # Buscar junto, sem pagar outra conta
 
 - Tudo LAZY no mapeamento, e cada caso de uso diz o que buscar: EAGER não se desliga por consulta.
@@ -205,6 +330,112 @@ N = 1000  lazy: 1001 | join fetch: 1 | batch de 50: 21
 ## incidente-pagina.log
 
 {{quiz:c2-incident-1}}
+
+# Buscar junto, sem pagar outra conta {track=python}
+
+- Os relacionamentos ficam lazy no modelo, e cada consulta diz o que carregar com options(): selectinload, joinedload ou raiseload.
+- selectinload soma uma consulta por relacionamento, pelas chaves dos pais; joinedload usa um único JOIN e multiplica linhas, por isso uma coleção pede unique().
+- Com limit(), o joinedload põe a página numa subconsulta; um join meu com contains_eager limita linhas, não pais. Na dúvida, pagino os pais e carrego os filhos depois.
+- Relatório e bulk ficam melhor com um select de colunas, ou com o Core, do que com entidades; o ORM brilha em escrita transacional.
+
+## ideia.md
+
+```md
+# Jeitos de buscar junto
+- **selectinload**: depois dos pais, um `SELECT ... WHERE pedido_id IN (...)`; 500 pais por consulta.
+- **joinedload**: pai e filhos numa consulta, uma linha por filho.
+- Duas coleções com joinedload dão **filhos × filhos** linhas por pai.
+- **contains_eager**: preenche a coleção a partir de um `join()` que escrevi, com as linhas que esse join devolver.
+- **raiseload**: o acesso dá erro em vez de consultar.
+- Telas e relatórios: `select(Pedido.id, Cliente.nome)` traz linhas, não entidades.
+```
+
+```notes
+2 = "Relacionamentos aninhados encadeiam os carregadores: `selectinload(A.bs).selectinload(B.cs)`."
+5 = "Filtrar o join também filtra a coleção que é preenchida."
+```
+
+```panel
+kind = "table"
+title = "1000 pedidos, 3 itens cada"
+header = ["Estratégia", "Consultas", "Linhas", "Quando usar"]
+rows = [
+  ["lazy", "1001", "4000", "ninguém olha os itens"],
+  ["joinedload", "1", "3000", "muitos-para-um, coleção pequena"],
+  ["selectinload", "3", "4000", "coleções, várias delas"],
+  ["só colunas", "1", "o que pedir", "leitura para tela ou relatório"],
+]
+```
+
+## lotes.py
+
+```python
+import os
+
+from sqlalchemy import (
+    ForeignKey, create_engine, event, select)
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session, joinedload,
+    mapped_column, relationship, selectinload)
+
+class Base(DeclarativeBase):
+    pass
+
+class Pedido(Base):
+    __tablename__ = "pedido"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    itens: Mapped[list["Item"]] = relationship()
+
+class Item(Base):
+    __tablename__ = "item"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pedido_id: Mapped[int] = mapped_column(
+        ForeignKey("pedido.id"), index=True)
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+with Session(engine) as session, session.begin():
+    session.add_all(
+        Pedido(id=n, itens=[Item(), Item(), Item()])
+        for n in range(1, 1001))
+
+totais = {"consultas": 0, "linhas": 0}
+
+@event.listens_for(engine, "after_cursor_execute")
+def contar(conn, cursor, *args):
+    totais["consultas"] += 1
+    totais["linhas"] += cursor.rowcount
+
+estrategias = {
+    "lazy": [],
+    "selectinload": [selectinload(Pedido.itens)],
+    "joinedload": [joinedload(Pedido.itens)],
+}
+for nome, opcoes in estrategias.items():
+    totais.update(consultas=0, linhas=0)
+    with Session(engine) as session:
+        consulta = select(Pedido).options(*opcoes)
+        pedidos = session.scalars(consulta).unique().all()
+        for pedido in pedidos:
+            len(pedido.itens)
+    print(f"{nome:12} consultas={totais['consultas']:<4} "
+          f"linhas={totais['linhas']}")
+```
+
+```output
+lazy         consultas=1001 linhas=4000
+selectinload consultas=3    linhas=4000
+joinedload   consultas=1    linhas=3000
+```
+
+```notes
+32 = "rowcount de um SELECT: as linhas que voltaram."
+46 = "Com joinedload numa coleção, unique() é obrigatório: há uma linha por item."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-2}}
 
 # O contexto lembra de tudo
 
@@ -345,6 +576,124 @@ public class ContextoDePersistencia {
 
 {{quiz:c3-trap-1}}
 
+# A Session lembra de tudo {track=python}
+
+- A Session guarda um mapa de identidade: uma chave primária, um objeto; get() de um objeto que ela já tem não gera SQL.
+- Ela anota o que mudei e, no flush, faz UPDATE só dessas colunas. O flush acontece no commit e, com autoflush, antes de uma consulta; não existe save().
+- commit() expira os objetos: o próximo acesso recarrega. Fora da Session eles ficam detached, e merge() traz um de volta.
+- Qualquer atribuição num objeto carregado vira SQL no commit, mesmo que eu só quisesse formatar a resposta.
+
+## ideia.md
+
+```md
+# A Session lembra de tudo
+- **Mapa de identidade**: dentro da Session, uma chave primária, uma instância.
+- **Unit of work**: as mudanças são anotadas e gravadas no **flush**, em ordem.
+- **Autoflush**: antes de uma consulta, o que está pendente é enviado.
+- **Commit** expira os atributos carregados: ler um deles recarrega numa transação nova.
+- Estados: **transient**, **pending**, **persistent**, **detached**. Há também deleted.
+```
+
+```notes
+2 = "get() procura primeiro no mapa; a chave é a classe mais a chave primária."
+5 = "`expire_on_commit=False` desliga a expiração."
+```
+
+```panel
+kind = "flow"
+title = "A vida de um objeto"
+steps = [
+  "transient",
+  "add()",
+  "flush + commit",
+  "a Session fecha",
+  "merge()",
+]
+```
+
+## contexto_de_persistencia.py
+
+```python
+import os
+
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session, mapped_column)
+
+class Base(DeclarativeBase):
+    pass
+
+class Cliente(Base):
+    __tablename__ = "cliente"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str]
+    cidade: Mapped[str]
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+with Session(engine) as session, session.begin():
+    session.add(Cliente(id=1, nome="Ana", cidade="Faro"))
+
+@event.listens_for(engine, "before_cursor_execute")
+def mostrar(conn, cursor, comando, *args):
+    partes = comando.split()
+    fim = partes.index("WHERE")
+    if partes[0] == "SELECT":
+        print("  SQL: SELECT ...", *partes[fim:fim + 2])
+    else:
+        print("  SQL:", *partes[:fim])
+
+with Session(engine) as session:
+    print("1) get(1) duas vezes:")
+    a = session.get(Cliente, 1)
+    print("  mesma instância?", a is session.get(Cliente, 1))
+    print("2) nome novo, depois uma consulta:")
+    a.nome = "Ana Souza"
+    session.scalars(select(Cliente).where(
+        Cliente.cidade == "Faro")).all()
+    print("3) commit:")
+    session.commit()
+    print("4) ler o nome depois do commit:")
+    print(" ", a.nome)
+
+print("5) sessão fechada:")
+a.nome = "Ana S."  # a está detached
+print("  nenhum SQL")
+print("6) merge() numa sessão nova:")
+with Session(engine) as session, session.begin():
+    b = session.merge(a)
+    print("  outra instância?", b is not a)
+```
+
+```output
+1) get(1) duas vezes:
+  SQL: SELECT ... WHERE cliente.id
+  mesma instância? True
+2) nome novo, depois uma consulta:
+  SQL: UPDATE cliente SET nome=%s::VARCHAR
+  SQL: SELECT ... WHERE cliente.cidade
+3) commit:
+4) ler o nome depois do commit:
+  SQL: SELECT ... WHERE cliente.id
+  Ana Souza
+5) sessão fechada:
+  nenhum SQL
+6) merge() numa sessão nova:
+  SQL: SELECT ... WHERE cliente.id
+  outra instância? True
+  SQL: UPDATE cliente SET nome=%s::VARCHAR
+```
+
+```notes
+33 = "Mapa de identidade: já está lá, nada de SQL."
+35 = "Nada é enviado aqui; a consulta abaixo faz o flush antes."
+48 = "merge() carrega a linha, copia o estado e devolve outro objeto."
+```
+
+## armadilha.py
+
+{{quiz:c3-trap-2}}
+
 # Quando o contexto fecha
 
 - LazyInitializationException é lazy tocado com o contexto fechado, em geral no controller ou no JSON.
@@ -385,6 +734,47 @@ rows = [
 ## incidente-pool.log
 
 {{quiz:c4-incident-2}}
+
+# Quando a Session fecha {track=python}
+
+- DetachedInstanceError é um atributo lazy ou expirado acessado depois que a Session fechou, em geral na resposta.
+- A correção é carregar dentro da Session o que o caso de uso usa, com uma opção de carga ou um select de colunas, e devolver dados simples.
+- A Session segura a conexão da primeira consulta até commit, rollback ou close. Não deixo transação aberta durante uma chamada lenta.
+- Muitos-para-um também é lazy="select". expire_on_commit=False mantém o que foi carregado, mas não carrega relacionamentos.
+
+## ideia.md
+
+```md
+# Quando a Session fecha
+- **DetachedInstanceError**: "is not bound to a Session".
+- Uma **Session por requisição**, aberta por uma dependência: a conexão fica emprestada desde a primeira consulta.
+- O preço de uma requisição longa: o pool (5 + 10 de overflow por padrão) acaba enquanto todos esperam.
+- `lazy="raise"` ou `raiseload("*")` fazem a consulta escondida virar erro nos testes.
+- Correção: carregar **dentro do bloco** o que a resposta usa e converter em dict ou schema.
+```
+
+```notes
+4 = "Pool padrão: `pool_size=5`, `max_overflow=10`, `pool_timeout=30`."
+```
+
+```panel
+kind = "table"
+title = "Estratégias de carga declaradas no relacionamento"
+header = ["lazy=", "No acesso", "Uso"]
+rows = [
+  ['`"select"` (padrão)', "roda uma consulta", "opções da consulta substituem"],
+  ['`"selectin"`, `"joined"`', "já está carregado", "sempre necessário"],
+  ['`"raise"`', "dá erro", "achar consultas escondidas"],
+]
+```
+
+## incidente-lazy.log
+
+{{quiz:c4-incident-3}}
+
+## incidente-pool.log
+
+{{quiz:c4-incident-4}}
 
 # Mais fundo: o contexto é um cache
 
@@ -470,4 +860,82 @@ hash da classe: contains = true
 20 = "instanceof, não getClass(): o proxy do Hibernate (lazy ou getReference) é uma subclasse gerada da entidade."
 21 = "Pelo getter: no proxy, o campo id fica null até ele inicializar."
 24 = "Parece estranho, mas não muda no persist. Custa só em Sets enormes da mesma entidade."
+```
+
+# Mais fundo: a Session é um cache {track=python}
+
+- Um update() do ORM pela Session também atualiza os objetos carregados; SQL em text() passa por fora, e eu faço refresh ou expire depois.
+- Um select de colunas devolve linhas que não são rastreadas: nada para o flush e menos memória.
+- Exportar milhões de entidades: yield_per as monta em lotes em vez de todas de uma vez; melhor ainda, selecionar só as colunas.
+- Em entidade, a igualdade padrão é a identidade. Se escrevo __eq__ e __hash__, uso uma chave de negócio que nunca muda, não o id gerado no flush.
+
+## incidente-bulk.log
+
+{{quiz:c5-incident-2}}
+
+## ideia.md
+
+```md
+# A Session não vê o que passa por fora
+- `session.execute(update(Pedido)...)` sincroniza os objetos já carregados.
+- `session.execute(text("update ..."))` não: os objetos ficam com os valores velhos até **expire**, **refresh** ou commit.
+- O mapa de identidade segura objetos limpos de forma **fraca**: quem segura a memória é a lista que você guarda.
+- `.all()` monta todos os objetos antes do laço; `execution_options(yield_per=1000)` vai de 1000 em 1000.
+- Para exportar, seleciono **colunas** e gravo cada linha conforme chega.
+```
+
+```notes
+5 = "yield_per também pede ao driver um cursor em streaming, quando ele tem um."
+```
+
+## id_no_hash.py
+
+```python
+import os
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, Session, mapped_column)
+
+class Base(DeclarativeBase):
+    pass
+
+class PorId(Base):
+    __tablename__ = "por_id"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    def __eq__(self, outro):
+        return (isinstance(outro, PorId)
+                and self.id == outro.id)
+
+    def __hash__(self):
+        return hash(self.id)
+
+class PorPadrao(Base):  # sem __eq__ nem __hash__
+    __tablename__ = "por_padrao"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+engine = create_engine(os.environ["DATABASE_URL"])
+Base.metadata.create_all(engine)
+
+with Session(engine) as session:
+    a, b = PorId(), PorPadrao()
+    conj_a, conj_b = {a}, {b}  # o id ainda é None
+    session.add_all([a, b])
+    session.flush()  # o banco gera o id
+    print(f"hash do id: id={a.id} "
+          f"no set? {a in conj_a}")
+    print(f"hash padrão: id={b.id} "
+          f"no set? {b in conj_b}")
+```
+
+```output
+hash do id: id=1 no set? False
+hash padrão: id=1 no set? True
+```
+
+```notes
+18 = "O hash depende do id, que ainda é None antes do flush."
+30 = "Cada set arquiva o objeto com o hash que ele tem agora."
+32 = "O id é atribuído aqui, e o objeto fica no balde antigo."
 ```
