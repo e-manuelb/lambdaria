@@ -1,12 +1,10 @@
 //! The screens in front of the game (M2 Task 14): the entry screen and the
-//! first-login card, drawn over the darkened plaza, and the bits they
-//! share (the logo, the language choice, the notice banner, the icons).
+//! first-login card, on the page's plain background, and the bits they
+//! share (the logo, the language choice, the notice banner).
 //!
 //! Which screen shows is decided by [`screen_for`], from the answer of
 //! `GET /me`; that and every other rule here is plain Rust, tested on the
-//! host. The look follows the approved reference `chat-ui.html`
-//! (`?screen=entry` and `?screen=first`) and, for the error banners,
-//! `accounts-extra.html` (`?screen=entry&err=...`).
+//! host. The look (`styles/entry.css`) is the one of M4.6 Task 20.
 
 // Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
 // `app.rs` reach the components inside.
@@ -56,6 +54,7 @@ use leptos::prelude::*;
 use crate::api::{ApiError, Me, MeAnswer};
 use crate::chat_log::WIDE_PX;
 use crate::i18n::{Lang, t};
+use crate::ui::icon::{Glyph, Icon};
 use crate::ui::report::Quoted;
 
 /// What the page shows over the canvas.
@@ -64,7 +63,7 @@ use crate::ui::report::Quoted;
 // handle all five, so a new screen cannot be forgotten in the view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
-    /// Waiting for `GET /me`: the darkened plaza, nothing else.
+    /// Waiting for `GET /me`: the page's plain background, nothing else.
     Loading,
     /// Signed out: sign in with GitHub or play as a guest.
     Entry,
@@ -396,35 +395,45 @@ pub fn query_without(query: &str, name: &str) -> String {
     }
 }
 
-/// The Lambdaria mark: an isometric grass block with a gold λ standing on
-/// it, as in the reference.
+/// The λ of the logo, on a 12 × 12 grid. The title font's own looks like an
+/// upside-down Y, so it is drawn, as in every text field
+/// (`styles/parts.css`).
+const LAMBDA: &str = "M2 0h2v1h-2zM3 1h2v2h-2zM4 3h2v2h-2zM3 5h4v2h-4zM2 7h2v2h-2z\
+    M6 7h2v2h-2zM1 9h2v2h-2zM7 9h2v2h-2zM0 11h2v1h-2zM8 11h3v1h-3z";
+
+/// The drawn λ that stands before the name of the game. It has the colour of
+/// the text around it.
 #[component]
 pub fn Logo() -> impl IntoView {
     view! {
-        <svg class="logo" viewBox="0 0 72 64" aria-hidden="true" shape-rendering="crispEdges">
-            <path d="M36 22 64 36 36 50 8 36z" fill="#68a84e"></path>
-            <path d="M8 36 36 50v10L8 46z" fill="#9c6a3e"></path>
-            <path d="M64 36 36 50v10l28-14z" fill="#7a5235"></path>
-            <path d="M36 22 64 36v10L36 60 8 46V36z" fill="none" stroke="#1d1a24"
-                stroke-width="2.5" stroke-linejoin="round"></path>
-            <path d="M8.5 36.5 36 50.2 63.5 36.5" fill="none" stroke="#a9d98a"
-                stroke-width="1.2"></path>
-            <path d="M27 9h5l13 29M37.6 22 28 38" fill="none" stroke="#1d1a24" stroke-width="8"
-                stroke-linecap="round" stroke-linejoin="round"></path>
-            <path d="M27 9h5l13 29M37.6 22 28 38" fill="none" stroke="#ffd75e" stroke-width="4.5"
-                stroke-linecap="round" stroke-linejoin="round"></path>
+        <svg class="entry-logo" viewBox="0 0 12 12" aria-hidden="true"
+            shape-rendering="crispEdges">
+            <path d=LAMBDA fill="currentColor"></path>
         </svg>
     }
 }
 
-/// The tick inside a checked box.
+/// One option of a group where one is chosen (the language, the track): a
+/// button that says "radio" to screen readers. The chosen one has the face of
+/// the main button and a tick, so the colour is not alone in saying it.
 #[component]
-pub fn CheckIcon() -> impl IntoView {
+fn Choice(
+    #[prop(into)] label: Signal<String>,
+    #[prop(into)] chosen: Signal<bool>,
+    on_pick: Callback<()>,
+) -> impl IntoView {
     view! {
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12.5 10 17 19 7.5"></path>
-        </svg>
+        <button
+            type="button"
+            role="radio"
+            class="ui-btn"
+            class:ui-main=move || chosen.get()
+            aria-checked=move || chosen.get().to_string()
+            on:click=move |_| on_pick.run(())
+        >
+            {move || chosen.get().then(|| view! { <Glyph icon=Icon::Check /> })}
+            <span>{move || label.get()}</span>
+        </button>
     }
 }
 
@@ -434,52 +443,35 @@ pub fn CheckIcon() -> impl IntoView {
 pub fn LangChoice(lang: RwSignal<Lang>) -> impl IntoView {
     let option = move |choice: Lang, key: &'static str| {
         view! {
-            <button
-                type="button"
-                role="radio"
-                aria-checked=move || (lang.get() == choice).to_string()
-                on:click=move |_| lang.set(choice)
-            >
-                {move || t(lang.get(), key)}
-            </button>
+            <Choice
+                label=Signal::derive(move || t(lang.get(), key))
+                chosen=Signal::derive(move || lang.get() == choice)
+                on_pick=Callback::new(move |()| lang.set(choice))
+            />
         }
     };
     view! {
-        <div class="seg" role="radiogroup" aria-label=move || t(lang.get(), "entry-language")>
+        <div class="entry-langs" role="radiogroup" aria-label=move || t(lang.get(), "entry-language")>
             {option(Lang::Pt, "lang-pt")}
             {option(Lang::En, "lang-en")}
         </div>
     }
 }
 
-/// A notice inside a card: `info` (blue, an "i") or an error (warm orange,
-/// a triangle), as in the reference's login error states.
+/// A notice inside a card: `info` (teal, an "i") or an error (red, a warning
+/// sign), so the icon says it too, not the colour alone.
 #[component]
 pub fn Banner(lang: RwSignal<Lang>, key: &'static str, info: bool) -> impl IntoView {
-    let icon = if info {
-        view! {
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="8.5"></circle>
-                <path d="M12 11v5.5"></path>
-                <circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"></circle>
-            </svg>
-        }
-        .into_any()
+    // Book ch. 3 (`if` is an expression): one `if` gives the three things
+    // that change together, as a tuple.
+    let (class, role, icon) = if info {
+        ("ui-panel entry-notice", "status", Icon::Info)
     } else {
-        view! {
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3.8 21.2 19.5H2.8z"></path>
-                <path d="M12 9.5v4.8"></path>
-                <circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"></circle>
-            </svg>
-        }
-        .into_any()
+        ("ui-panel entry-notice entry-refused", "alert", Icon::Warn)
     };
     view! {
-        <div class="banner" class:info=info class:err={!info} role={if info { "status" } else { "alert" }}>
-            {icon}
+        <div class=class role=role>
+            <Glyph icon=icon />
             <span>{move || t(lang.get(), key)}</span>
         </div>
     }
@@ -503,6 +495,30 @@ mod tests {
             mute: None,
             role: None,
         }
+    }
+
+    #[test]
+    fn the_logo_is_the_lambda_of_the_text_fields() {
+        let parts = css::read("styles/parts.css");
+        assert!(parts.contains(&format!("path(\"{LAMBDA}\")")), "{LAMBDA}");
+    }
+
+    /// The chosen option is said three times: to a screen reader, by the
+    /// colour and by the tick.
+    #[test]
+    fn a_chosen_option_has_more_than_a_colour() {
+        let html = |chosen: bool| {
+            view! {
+                <Choice label=Signal::derive(|| "Rust".to_string())
+                    chosen=Signal::derive(move || chosen) on_pick=Callback::new(|()| {}) />
+            }
+            .to_html()
+        };
+        let (on, off) = (html(true), html(false));
+        assert!(on.contains("aria-checked=\"true\""), "{on}");
+        assert!(on.contains("ui-main") && on.contains("ui-ico"), "{on}");
+        assert!(off.contains("aria-checked=\"false\""), "{off}");
+        assert!(!off.contains("ui-main") && !off.contains("ui-ico"), "{off}");
     }
 
     #[test]
