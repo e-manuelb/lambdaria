@@ -132,10 +132,12 @@ pub mod tests {
     pub fn report(id: i64, outcome: ReportOutcome) -> OwnReport {
         OwnReport {
             id,
+            category: None,
             reported_at: 90,
             place: ReportPlace::Other,
             details: Some("Ele insiste.".to_string()),
             outcome,
+            new: outcome != ReportOutcome::Open,
         }
     }
 
@@ -167,6 +169,12 @@ pub mod tests {
         assert_eq!(mine.news(), 2, "the server does not know yet");
         assert!(mine.seen(n, true), "and /me is read again");
         assert_eq!(mine.news(), 0);
+        // The rows keep their "new" while the player reads them.
+        assert!(mine.rows() == &Rows::Loaded(list()));
+        // The next opening shows what the server says by then.
+        mine.close();
+        mine.open();
+        assert!(mine.rows() == &Rows::Loading);
     }
 
     #[test]

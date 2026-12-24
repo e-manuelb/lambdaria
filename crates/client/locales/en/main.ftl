@@ -1058,6 +1058,10 @@ my-reports-new = { $n } with a new answer
 my-reports-news = There is a new answer to a report of yours.
 my-reports-back = Back to the profile
 my-reports-intro = Reports you made in the last { $days } days.
+# One report: what it was about, or where it was made, and the day.
+my-reports-item = { $category } · { $date }
+# Its answer was not seen before.
+my-reports-new-mark = new
 my-reports-state-open = being reviewed
 my-reports-state-acted = we took action
 my-reports-state-not-acted = no broken rule

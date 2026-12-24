@@ -56,11 +56,6 @@ pub struct SendAppeal {
     pub outcome: AppealOutcome,
 }
 
-/// Whether there is still a sanction to decide about.
-fn is_active(sanction: &SanctionView, now: u64) -> bool {
-    sanction.lifted_at.is_none() && sanction.ends_at > now
-}
-
 /// Which sanction it is, in one line: "Ban · Harassment · Dec 22–Dec 29".
 pub fn sanction_line(
     lang: Lang,
@@ -122,22 +117,15 @@ impl Desk {
     }
 
     /// "Keep" or "Lift sanction" on the appeal `id`: its confirmation. The
-    /// sanction may have ended since the row was drawn; that is said, and the
-    /// list is asked for again.
-    pub fn ask_appeal(
-        &mut self,
-        id: i64,
-        outcome: AppealOutcome,
-        now: u64,
-    ) -> Option<Page<AppealsAfter>> {
+    /// sanction may have ended since the row was drawn, but only the server
+    /// knows: this computer's clock may be wrong, so it decides nothing here.
+    pub fn ask_appeal(&mut self, id: i64, outcome: AppealOutcome) {
         // The desk keeps a copy, so a refresh behind the confirmation does
         // not change what it is about.
         let mut rows = self.appeals.rows().iter();
-        let entry = rows.find(|row| row.id == id).cloned()?;
-        if !is_active(&entry.sanction, now) {
-            self.notice = Some(error_key(ModError::NotActive).into());
-            return Some(self.appeals.restart());
-        }
+        let Some(entry) = rows.find(|row| row.id == id).cloned() else {
+            return;
+        };
         self.at = None;
         self.appealing = Some(Appealing {
             entry,
@@ -145,7 +133,6 @@ impl Desk {
             unsure: false,
         });
         self.show(Step::Appeal);
-        None
     }
 
     /// The yes of the confirmation: the decision to send, once.
@@ -258,7 +245,7 @@ pub mod tests {
     /// The desk after the decision of appeal 3 got `answer`.
     fn answered(outcome: AppealOutcome, answer: Result<(), ModError>) -> Desk {
         let mut desk = with_appeals();
-        assert!(desk.ask_appeal(3, outcome, DAY).is_none());
+        desk.ask_appeal(3, outcome);
         let send = desk.decide_appeal().unwrap();
         assert_eq!((send.id, send.outcome), (3, outcome));
         desk.appeal_decided(send.n, answer);
@@ -350,7 +337,7 @@ pub mod tests {
     #[test]
     fn a_decision_on_an_appeal_goes_once() {
         let mut desk = with_appeals();
-        desk.ask_appeal(3, AppealOutcome::Kept, DAY);
+        desk.ask_appeal(3, AppealOutcome::Kept);
         let send = desk.decide_appeal().unwrap();
         assert!(desk.sending());
         assert!(desk.decide_appeal().is_none());
@@ -378,12 +365,25 @@ pub mod tests {
         assert_eq!(desk.step(), Step::Ended(ModError::NoRole));
     }
 
-    /// The row may be older than the end of its sanction.
+    /// A sanction that is over by its date can still be asked about: the
+    /// clock of the owner's computer may be ahead. The server knows better.
     #[test]
-    fn an_appeal_whose_sanction_ended_asks_nothing() {
-        let mut desk = with_appeals();
-        let ask = desk.ask_appeal(3, AppealOutcome::Lifted, 7 * DAY);
-        assert!(ask.is_some(), "the list is asked for again");
+    fn only_the_server_says_that_a_sanction_ended() {
+        let mut desk = Desk::default();
+        desk.open();
+        let Some(Ask::Appeals(page)) = desk.open_tab(Tab::Appeals, OWNER) else {
+            panic!("the tab asks for its list");
+        };
+        // Over since 1970, whatever the clock says.
+        let mut ended = appeal(3);
+        ended.sanction.ends_at = 1;
+        desk.appeals_came(page.n, Ok(vec![ended]));
+        desk.ask_appeal(3, AppealOutcome::Lifted);
+        assert_eq!(desk.step(), Step::Appeal);
+        assert!(desk.take_notice().is_none());
+        let send = desk.decide_appeal().expect("it is sent");
+        let page = desk.appeal_decided(send.n, Err(ModError::NotActive));
+        assert!(page.is_some(), "the list is asked for again");
         assert_eq!(desk.step(), Step::Appeals);
         assert_eq!(desk.take_notice().unwrap().key, "mod-appeal-ended");
     }
@@ -392,14 +392,14 @@ pub mod tests {
     fn cancel_and_escape_go_back_to_the_appeals() {
         for leave in [Desk::back, Desk::escape] {
             let mut desk = with_appeals();
-            desk.ask_appeal(3, AppealOutcome::Kept, DAY);
+            desk.ask_appeal(3, AppealOutcome::Kept);
             assert!(leave(&mut desk).is_none());
             assert_eq!(desk.step(), Step::Appeals);
             // The focus still finds the row.
             assert_eq!(desk.appealing().unwrap().entry.id, 3);
         }
         let mut desk = with_appeals();
-        desk.ask_appeal(3, AppealOutcome::Kept, DAY);
+        desk.ask_appeal(3, AppealOutcome::Kept);
         desk.dismiss();
         assert_eq!(desk.step(), Step::Appeals);
     }

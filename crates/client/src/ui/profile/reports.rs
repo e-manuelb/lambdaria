@@ -10,7 +10,7 @@ use leptos::task::spawn_local;
 
 use crate::api::{self, api_base};
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_with};
+use crate::i18n::{Lang, t, t_text, t_with};
 use crate::moderation::{ModError, day_text, place_text};
 use crate::my_reports::{MyReports, Rows};
 use crate::net::SERVER_URL;
@@ -18,6 +18,7 @@ use crate::ui::chat::{local_time, unix_now};
 use crate::ui::entry::Notice;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, Chip, EmptyState, Mark, Panel, TitleBar, Tone};
+use crate::ui::report::category_key;
 
 /// The player's reports. The app keeps them, for the mark on the account
 /// button and for the answers that come after the window is gone.
@@ -212,17 +213,30 @@ fn report_card(
     clock: impl Fn(u64) -> LocalTime,
     island_name: impl Fn(&IslandRef) -> Option<String>,
 ) -> AnyView {
-    let place = place_text(lang, &report.place, island_name);
+    // Without a category, where it was made tells one report from another.
+    let what = match report.category {
+        Some(category) => t(lang, category_key(category)),
+        None => place_text(lang, &report.place, island_name),
+    };
     let day = day_text(lang, report.reported_at, now, clock);
     let (tone, icon, key) = outcome_look(report.outcome);
+    let title = t_text(
+        lang,
+        "my-reports-item",
+        &[("category", &what), ("date", &day)],
+    );
+    let new = report.new.then(|| {
+        view! { <Chip>{t(lang, "my-reports-new-mark")}</Chip> }
+    });
     let details = report.details.filter(|text| !text.trim().is_empty());
     view! {
         <li class="mod-item">
             <Panel>
                 <div class="mod-about">
-                    <p><b>{format!("{place} · {day}")}</b></p>
+                    <p><b>{title}</b></p>
                     {details.map(|text| view! { <p class="mod-words">{text}</p> })}
                 </div>
+                {new}
                 <Chip tone=tone><Glyph icon=icon /> {t(lang, key)}</Chip>
             </Panel>
         </li>
@@ -232,6 +246,8 @@ fn report_card(
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::moderation::ReportCategory;
+
     use super::*;
     use crate::chat_wait::tests::clock_from;
     use crate::my_reports::tests::report;
@@ -260,6 +276,34 @@ mod tests {
         let clock = clock_from((2026, 12, 20));
         let html = report_card(Lang::En, odd, 0, clock, |_| None).to_html();
         assert!(!html.contains("<b>x"), "{html}");
+    }
+
+    #[test]
+    fn a_report_says_its_category_and_whether_its_answer_is_new() {
+        let html = |lang, row: OwnReport| {
+            report_card(lang, row, 0, clock_from((2026, 12, 20)), |_| None).to_html()
+        };
+        for (lang, title, new) in [
+            (Lang::Pt, "Spam ou propaganda · 20/12", ">novo<"),
+            (Lang::En, "Spam or advertising · Dec 20", ">new<"),
+        ] {
+            let row = |new| OwnReport {
+                category: Some(ReportCategory::Spam),
+                new,
+                ..report(9, ReportOutcome::Acted)
+            };
+            let page = html(lang, row(true));
+            assert!(page.contains(title), "{page}");
+            assert!(page.contains(new), "{page}");
+            let page = html(lang, row(false));
+            assert!(page.contains(title), "{page}");
+            assert!(!page.contains(new), "{page}");
+        }
+        // From before there were categories: where it was made.
+        let old = report(9, ReportOutcome::NotActed);
+        let place = place_text(Lang::En, &old.place, |_| None);
+        let page = html(Lang::En, old);
+        assert!(page.contains(&format!("{place} · Dec 20")), "{page}");
     }
 
     #[test]

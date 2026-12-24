@@ -389,6 +389,8 @@ const KEYS: &[&str] = &[
     "my-reports-news",
     "my-reports-back",
     "my-reports-intro",
+    "my-reports-item",
+    "my-reports-new-mark",
     "my-reports-state-open",
     "my-reports-state-acted",
     "my-reports-state-not-acted",

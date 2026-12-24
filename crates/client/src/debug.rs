@@ -488,8 +488,8 @@ pub fn reports_demo(query: &str, now: u64) -> Option<MyReports> {
     Some(mine)
 }
 
-/// Each way a report can stand, with a long text and with none, and enough
-/// of them to scroll.
+/// Each way a report can stand, with a long text and with none, with each
+/// category and without one, some answers new, and enough of them to scroll.
 fn made_up_own_reports(now: u64) -> Vec<OwnReport> {
     const DAY: u64 = 24 * 60 * 60;
     let outcomes = [
@@ -503,6 +503,10 @@ fn made_up_own_reports(now: u64) -> Vec<OwnReport> {
         .zip(outcomes.into_iter().cycle())
         .map(|(day, outcome)| OwnReport {
             id: 60 - day,
+            // One more row than there are categories: the last has none.
+            category: usize::try_from(day)
+                .ok()
+                .and_then(|n| ReportCategory::ALL.get(n).copied()),
             reported_at: now - day.unsigned_abs() * DAY - 2 * 60 * 60,
             place: if day == 2 {
                 ReportPlace::Other
@@ -522,6 +526,7 @@ fn made_up_own_reports(now: u64) -> Vec<OwnReport> {
                 _ => None,
             },
             outcome,
+            new: (1..=2).contains(&day),
         })
         .collect()
 }
@@ -725,7 +730,7 @@ fn appeals_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()>
         }
         _ => return None,
     };
-    desk.ask_appeal(id, outcome, now);
+    desk.ask_appeal(id, outcome);
     let answer = match word {
         "appeal-keep" | "appeal-lift" => return Some(()),
         "appeal-offline" => Err(ModError::Offline),

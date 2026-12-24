@@ -1204,7 +1204,7 @@ mod tests {
                 assert!(html.contains(text), "{text}: {html}");
             }
             let state = on_appeals(Ok(vec![appeal(3)]));
-            state.change(|desk| desk.ask_appeal(3, outcome, 0));
+            state.change(|desk| desk.ask_appeal(3, outcome));
             assert_eq!(state.desk.with_untracked(Desk::step), Step::Appeal);
             assert_eq!(t(Lang::En, appeals::title_key(outcome)), words[0]);
             // The focus goes back to the button that was pressed.

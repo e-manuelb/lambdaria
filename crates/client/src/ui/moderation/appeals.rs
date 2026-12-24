@@ -120,7 +120,7 @@ pub fn row_view(
         view! {
             <Button label=label name=full kind=kind
                 on_press=Callback::new(move |()| {
-                    state.ask(|desk| desk.ask_appeal(id, outcome, unix_now()));
+                    state.change(|desk| desk.ask_appeal(id, outcome));
                 })
                 attr:id=button_id(outcome, id) />
         }
