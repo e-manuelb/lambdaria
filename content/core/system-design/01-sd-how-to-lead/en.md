@@ -191,6 +191,56 @@ fun main() {
 6 = "Downtime comes from the unavailable fraction, 1 - slo."
 ```
 
+```go name=nines.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+// minutes of downtime for an SLO target
+func downtime(slo, minutes float64) float64 {
+	return minutes * (1 - slo)
+}
+
+func readable(min float64) string {
+	switch {
+	case min >= 60:
+		return fmt.Sprintf("%.1f h", min/60)
+	case min >= 1:
+		return fmt.Sprintf("%.1f min", min)
+	}
+	return fmt.Sprintf("%.0f s", math.Round(min*60))
+}
+
+func main() {
+	slos := []float64{0.99, 0.999, 0.9999, 0.99999}
+	names := []string{"99%", "99.9%", "99.99%", "99.999%"}
+	needs := []string{"automatic restart",
+		"redundancy", "multiple zones",
+		"multiple regions"}
+	for i, slo := range slos {
+		fmt.Println(names[i] + ": " +
+			readable(downtime(slo, 43_200)) +
+			"/month, " +
+			readable(downtime(slo, 525_600)) +
+			"/year, " + needs[i])
+	}
+}
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+10 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -346,6 +396,54 @@ conclusion: reads rule; cache in front
 ```notes
 7 = "Size for this number."
 23 = "Only writes accumulate; reads take no disk."
+```
+
+```go name=estimate.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const day = 86_400.0 // seconds
+
+func perSec(perDay float64, peak int) int64 {
+	return int64(math.Round(perDay / day * float64(peak)))
+}
+
+func main() {
+	dau := 10_000_000.0
+	reads := dau * 10   // per day
+	writes := dau * 0.1 // per day
+	peak := 3
+	fmt.Printf("reads/s: %d average, %d peak\n",
+		perSec(reads, 1),
+		perSec(reads, peak))
+	fmt.Printf("writes/s: %d average, %d peak\n",
+		perSec(writes, 1),
+		perSec(writes, peak))
+	fmt.Printf("read:write = %.0f:1\n",
+		reads/writes)
+	// 500 bytes, 5 years, 3 replicas
+	bytes := writes * 500 * 365 * 5
+	fmt.Printf("disk: %.1f TB\n", bytes*3/1e12)
+	fmt.Println("conclusion: reads rule;" +
+		" cache in front")
+}
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+21 = "Size for this number."
+28 = "Only writes accumulate; reads take no disk."
 ```
 
 ```panel
@@ -564,6 +662,75 @@ peak 10x: 34720
 6 = "The database only sees the misses."
 ```
 
+```go name=bottleneck.go
+package main
+
+import "fmt"
+
+type stage struct {
+	name string
+	cap  float64
+}
+
+func smallest(api int, hit float64) stage {
+	redis := 1e9
+	if hit > 0 {
+		redis = 100_000
+	}
+	stages := []stage{
+		{"API", float64(api) * 2_000},
+		{"redis", redis},
+		{"database", 10_000 / (1 - hit)},
+	}
+	m := stages[0]
+	for _, s := range stages {
+		if s.cap < m.cap {
+			m = s
+		}
+	}
+	return m
+}
+
+func show(cfg string, api int, h float64) {
+	m := smallest(api, h)
+	fmt.Printf("%s: %d req/s, limited by %s\n",
+		cfg, int64(m.cap), m.name)
+}
+
+func main() {
+	show("no cache, 10 API", 10, 0)
+	show("cache 90%, 10 API", 10, 0.9)
+	show("cache 90%, 40 API", 40, 0.9)
+	show("cache 80%, 40 API", 40, 0.8)
+	peak := 3_472.0 * 10
+	fmt.Println("peak 10x:", int64(peak))
+	for _, n := range []int{10, 20} {
+		m := smallest(n, 0.9)
+		state := "breaks"
+		if m.cap >= peak {
+			state = "holds"
+		}
+		fmt.Printf("%d API: %s (%d)\n",
+			n, state, int64(m.cap))
+	}
+}
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+16 = "It comes from load testing or from Little's law (Plant): 200 threads ÷ 0.1 s."
+18 = "The database only sees the misses."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -757,6 +924,51 @@ R=1 W=3: R+W>N true, crosses true
 ```notes
 13 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
 14 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+```
+
+```go name=quorum.go
+package main
+
+import (
+	"fmt"
+	"math/bits"
+)
+
+const n = 3
+
+// does every read cross every write?
+func crosses(r, w int) bool {
+	for ws := range uint(1 << n) {
+		for rs := range uint(1 << n) {
+			if bits.OnesCount(ws) == w &&
+				bits.OnesCount(rs) == r &&
+				ws&rs == 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func main() {
+	pairs := [][2]int{{2, 2}, {1, 1}, {1, 3}}
+	for _, p := range pairs {
+		r, w := p[0], p[1]
+		fmt.Printf("R=%d W=%d: R+W>N %t, crosses %t\n",
+			r, w, r+w > n, crosses(r, w))
+	}
+}
+```
+
+```output
+R=2 W=2: R+W>N true, crosses true
+R=1 W=1: R+W>N false, crosses false
+R=1 W=3: R+W>N true, crosses true
+```
+
+```notes
+25 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+29 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
 ```
 
 ```panel

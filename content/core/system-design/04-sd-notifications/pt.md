@@ -166,6 +166,56 @@ e a campanha segue no tópico dela
 3 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
+```go name=prioridade.go
+package main
+
+import "fmt"
+
+type lote struct {
+	tipo string
+	qtd  int
+}
+
+const enviosPorSeg = 3_333
+
+// segundos até o worker chegar no OTP
+func esperaDoOTP(fila []lote) int {
+	antes := 0
+	for _, l := range fila {
+		if l.tipo == "otp" {
+			break
+		}
+		antes += l.qtd
+	}
+	return antes / enviosPorSeg
+}
+
+func main() {
+	unico := []lote{
+		{"campanha", 8_000_000},
+		{"otp", 1},
+	}
+	s := esperaDoOTP(unico)
+	fmt.Printf("um tópico só: OTP espera %d s (%d min)\n",
+		s, s/60)
+
+	transac := []lote{{"otp", 1}}
+	fmt.Printf("tópico próprio: espera %d s\n",
+		esperaDoOTP(transac))
+	fmt.Println("e a campanha segue no tópico dela")
+}
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+10 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
 ```panel
 kind = "bars"
 title = "Espera do OTP"
@@ -360,6 +410,64 @@ t=200 reentrega: ALREADY_SENT
 29 = "SENT só depois do 200 do provedor."
 ```
 
+```go name=claim.go
+package main
+
+import "fmt"
+
+type status string
+
+const (
+	pendente = status("PENDING")
+	enviando = status("SENDING")
+	enviado  = status("SENT")
+)
+
+var (
+	atual    = pendente
+	leaseAte int
+)
+
+// UPDATE ... WHERE PENDING
+//
+//	OR (SENDING AND lease_until < agora)
+func claim(agora int) string {
+	if atual == enviado {
+		return "ALREADY_SENT"
+	}
+	if atual == enviando && leaseAte >= agora {
+		return "IN_FLIGHT"
+	}
+	atual = enviando
+	leaseAte = agora + 120 // 2 minutos
+	return "CLAIMED"
+}
+
+func ver(quem string, t int) {
+	fmt.Printf("t=%d %s: %s\n", t, quem, claim(t))
+}
+
+func main() {
+	ver("worker A", 0) // A morre
+	ver("reentrega", 30)
+	ver("worker B", 121)
+	atual = enviado // SENT só depois do 200
+	ver("reentrega", 200)
+}
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+20 = "O UPDATE condicional é atômico no banco: só um worker vence."
+41 = "SENT só depois do 200 do provedor."
+```
+
 ```panel
 kind = "text"
 title = "O UPDATE do claim"
@@ -532,6 +640,70 @@ email-D esgota: DLT em t=15
 
 ```notes
 9 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```go name=retentativa.go
+package main
+
+import "fmt"
+
+type msg struct {
+	id     string
+	falhas int
+}
+
+// até 5 tentativas; espera 1, 2, 4 e 8 s
+func tentar(m msg, t int) (bool, int) {
+	for i := range 5 {
+		if i >= m.falhas {
+			return true, t
+		}
+		if i < 4 {
+			t += 1 << i
+		}
+	}
+	return false, t
+}
+
+func main() {
+	fila := []msg{{"email-A", 3},
+		{"otp-B", 0}, {"otp-C", 0}}
+
+	fmt.Println("-- retenta na partição")
+	t := 0
+	for _, m := range fila {
+		_, t = tentar(m, t) // a partição espera
+		fmt.Printf("%s sai em t=%d\n", m.id, t)
+	}
+	fmt.Println("-- tópicos de retry")
+	for _, m := range fila {
+		_, s := tentar(m, 0) // cada uma no seu
+		fmt.Printf("%s sai em t=%d\n", m.id, s)
+	}
+	ok, fim := tentar(msg{"email-D", 9}, 0)
+	destino := "DLT"
+	if ok {
+		destino = "enviada"
+	}
+	fmt.Printf("email-D esgota: %s em t=%d\n",
+		destino, fim)
+}
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+17 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
 ```panel
@@ -737,6 +909,74 @@ do zero: repetidas=65 recebidas=100 puladas=0
 ```notes
 10 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
 22 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+```go name=campanha.go
+package main
+
+import "fmt"
+
+const (
+	total  = 100
+	pagina = 10
+)
+
+var (
+	unicas    = map[string]bool{}
+	repetidas int
+)
+
+// chave única: campanha + usuário + canal
+func publicar(usuario int) {
+	chave := fmt.Sprintf("c7:%d:push", usuario)
+	if unicas[chave] {
+		repetidas++ // vira no-op
+	}
+	unicas[chave] = true
+}
+
+// roda páginas de ini; cai no usuário "cai"
+func rodar(ini, cai int) int {
+	checkpoint := ini
+	for p := ini; p < total; p += pagina {
+		for u := p; u < p+pagina; u++ {
+			if u == cai {
+				return checkpoint
+			}
+			publicar(u)
+		}
+		checkpoint = p + pagina // a cada página
+	}
+	return checkpoint
+}
+
+func caso(nome string, doZero bool) {
+	clear(unicas)
+	repetidas = 0
+	cp := rodar(0, 65)
+	if doZero {
+		cp = 0
+	}
+	rodar(cp, -1)
+	n := len(unicas)
+	fmt.Printf("%s: repetidas=%d recebidas=%d puladas=%d\n",
+		nome, repetidas, n, total-n)
+}
+
+func main() {
+	caso("do checkpoint", false)
+	caso("do zero", true)
+}
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+18 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+34 = "Na mesma transação das entregas, ou logo depois de publicar."
 ```
 
 ## incidente-8h.log

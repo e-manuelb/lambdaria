@@ -191,6 +191,56 @@ fun main() {
 6 = "O tempo fora vem da fração indisponível, 1 - slo."
 ```
 
+```go name=noves.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+// minutos fora do ar para uma meta de SLO
+func foraDoAr(slo, minutos float64) float64 {
+	return minutos * (1 - slo)
+}
+
+func legivel(min float64) string {
+	switch {
+	case min >= 60:
+		return fmt.Sprintf("%.1f h", min/60)
+	case min >= 1:
+		return fmt.Sprintf("%.1f min", min)
+	}
+	return fmt.Sprintf("%.0f s", math.Round(min*60))
+}
+
+func main() {
+	slos := []float64{0.99, 0.999, 0.9999, 0.99999}
+	nomes := []string{"99%", "99.9%", "99.99%", "99.999%"}
+	exige := []string{"reinício automático",
+		"redundância", "várias zonas",
+		"várias regiões"}
+	for i, slo := range slos {
+		fmt.Println(nomes[i] + ": " +
+			legivel(foraDoAr(slo, 43_200)) +
+			"/mês, " +
+			legivel(foraDoAr(slo, 525_600)) +
+			"/ano, " + exige[i])
+	}
+}
+```
+
+```output
+99%: 7.2 h/mês, 87.6 h/ano, reinício automático
+99.9%: 43.2 min/mês, 8.8 h/ano, redundância
+99.99%: 4.3 min/mês, 52.6 min/ano, várias zonas
+99.999%: 26 s/mês, 5.3 min/ano, várias regiões
+```
+
+```notes
+10 = "O tempo fora vem da fração indisponível, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -346,6 +396,54 @@ conclusão: leitura manda; cache na frente
 ```notes
 7 = "Dimensione por este número."
 23 = "Só as escritas acumulam; leitura não ocupa disco."
+```
+
+```go name=estimativa.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const dia = 86_400.0 // segundos
+
+func porSeg(porDia float64, pico int) int64 {
+	return int64(math.Round(porDia / dia * float64(pico)))
+}
+
+func main() {
+	dau := 10_000_000.0
+	leituras := dau * 10  // por dia
+	escritas := dau * 0.1 // por dia
+	pico := 3
+	fmt.Printf("leituras/s: %d média, %d pico\n",
+		porSeg(leituras, 1),
+		porSeg(leituras, pico))
+	fmt.Printf("escritas/s: %d média, %d pico\n",
+		porSeg(escritas, 1),
+		porSeg(escritas, pico))
+	fmt.Printf("leitura:escrita = %.0f:1\n",
+		leituras/escritas)
+	// 500 bytes, 5 anos, 3 réplicas
+	bytes := escritas * 500 * 365 * 5
+	fmt.Printf("disco: %.1f TB\n", bytes*3/1e12)
+	fmt.Println("conclusão: leitura manda;" +
+		" cache na frente")
+}
+```
+
+```output
+leituras/s: 1157 média, 3472 pico
+escritas/s: 12 média, 35 pico
+leitura:escrita = 100:1
+disco: 2.7 TB
+conclusão: leitura manda; cache na frente
+```
+
+```notes
+21 = "Dimensione por este número."
+28 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
 ```panel
@@ -564,6 +662,75 @@ pico 10x: 34720
 6 = "O banco só vê as faltas."
 ```
 
+```go name=gargalo.go
+package main
+
+import "fmt"
+
+type etapa struct {
+	nome string
+	teto float64
+}
+
+func menor(api int, acerto float64) etapa {
+	redis := 1e9
+	if acerto > 0 {
+		redis = 100_000
+	}
+	etapas := []etapa{
+		{"API", float64(api) * 2_000},
+		{"redis", redis},
+		{"banco", 10_000 / (1 - acerto)},
+	}
+	m := etapas[0]
+	for _, e := range etapas {
+		if e.teto < m.teto {
+			m = e
+		}
+	}
+	return m
+}
+
+func mostrar(cfg string, api int, a float64) {
+	m := menor(api, a)
+	fmt.Printf("%s: %d req/s, limita %s\n",
+		cfg, int64(m.teto), m.nome)
+}
+
+func main() {
+	mostrar("sem cache, 10 API", 10, 0)
+	mostrar("cache 90%, 10 API", 10, 0.9)
+	mostrar("cache 90%, 40 API", 40, 0.9)
+	mostrar("cache 80%, 40 API", 40, 0.8)
+	pico := 3_472.0 * 10
+	fmt.Println("pico 10x:", int64(pico))
+	for _, n := range []int{10, 20} {
+		m := menor(n, 0.9)
+		estado := "quebra"
+		if m.teto >= pico {
+			estado = "aguenta"
+		}
+		fmt.Printf("%d API: %s (%d)\n",
+			n, estado, int64(m.teto))
+	}
+}
+```
+
+```output
+sem cache, 10 API: 10000 req/s, limita banco
+cache 90%, 10 API: 20000 req/s, limita API
+cache 90%, 40 API: 80000 req/s, limita API
+cache 80%, 40 API: 50000 req/s, limita banco
+pico 10x: 34720
+10 API: quebra (20000)
+20 API: aguenta (40000)
+```
+
+```notes
+16 = "Vem de teste de carga ou da lei de Little (Usina): 200 threads ÷ 0,1 s."
+18 = "O banco só vê as faltas."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -757,6 +924,51 @@ R=1 W=3: R+W>N true, cruza true
 ```notes
 13 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
 14 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
+```
+
+```go name=quorum.go
+package main
+
+import (
+	"fmt"
+	"math/bits"
+)
+
+const n = 3
+
+// toda leitura cruza toda escrita?
+func cruza(r, w int) bool {
+	for e := range uint(1 << n) {
+		for l := range uint(1 << n) {
+			if bits.OnesCount(e) == w &&
+				bits.OnesCount(l) == r &&
+				e&l == 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func main() {
+	pares := [][2]int{{2, 2}, {1, 1}, {1, 3}}
+	for _, p := range pares {
+		r, w := p[0], p[1]
+		fmt.Printf("R=%d W=%d: R+W>N %t, cruza %t\n",
+			r, w, r+w > n, cruza(r, w))
+	}
+}
+```
+
+```output
+R=2 W=2: R+W>N true, cruza true
+R=1 W=1: R+W>N false, cruza false
+R=1 W=3: R+W>N true, cruza true
+```
+
+```notes
+25 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
+29 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
 ```
 
 ```panel
