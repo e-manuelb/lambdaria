@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Origem.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "origem.go"
+command = "go run origem.go"
+
 [[chapters.files]]
 name = "incidente-frete.log"
 role = "incident"
@@ -55,6 +60,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-1"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "preflight.go"
+role = "example"
+lang = "go"
+command = "go run preflight.go"
+
+[[chapters.variants.files]]
+name = "incidente-rota.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
 [[chapters]]
 index = 3
 
@@ -76,6 +101,11 @@ lang = "java"
 command = "java -cp \"libs/*\" Credenciais.java"
 deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-test:6.2.12", "jakarta.servlet:jakarta.servlet-api:6.1.0"]
 
+[[chapters.files.variants]]
+track = "go"
+name = "credenciais.go"
+command = "go run credenciais.go"
+
 [[chapters]]
 index = 4
 
@@ -89,6 +119,11 @@ name = "Nonce.java"
 role = "example"
 lang = "java"
 command = "java Nonce.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "nonce.go"
+command = "go run nonce.go"
 
 [[chapters.files]]
 name = "incidente-painel.log"

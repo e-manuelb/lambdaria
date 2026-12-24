@@ -28,6 +28,11 @@ role = "example"
 lang = "java"
 command = "java Pseudonimo.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "pseudonimo.go"
+command = "go run pseudonimo.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -47,6 +52,11 @@ name = "Retencao.java"
 role = "example"
 lang = "java"
 command = "java Retencao.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "retencao.go"
+command = "go run retencao.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -74,6 +84,11 @@ role = "example"
 lang = "java"
 command = "java ApagamentoComChave.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "apagamento_com_chave.go"
+command = "go run apagamento_com_chave.go"
+
 [[chapters]]
 index = 4
 
@@ -93,6 +108,11 @@ name = "Prazo.java"
 role = "example"
 lang = "java"
 command = "java Prazo.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "prazo.go"
+command = "go run prazo.go"
 
 [[chapters]]
 index = 5
