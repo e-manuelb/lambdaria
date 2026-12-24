@@ -42,6 +42,20 @@ desc = "Tag de métrica só com poucos valores (método, status, rota); id de pe
 5 = "Monitoramento responde o que você previu (\"a CPU passou de 80%?\"). Observabilidade responde o que não previu, cruzando os sinais."
 ```
 
+```typescript name=ideia.md
+# Métrica avisa, trace mostra, log explica
+- **Métrica**: piorou? Quanto? Barata e agregada, boa para alertar.
+- **Trace**: onde, entre os serviços, foi o tempo.
+- **Log**: por quê. Detalhe caro, que cresce com o tráfego.
+- O que liga os três é o mesmo **trace id** em cada span e em cada linha de log.
+- **Instrumentação**: o OpenTelemetry tem pacotes que medem sozinhos chamadas HTTP e ao banco. Manual: a operação de negócio.
+```
+
+```notes
+3 = "Os spans formam uma árvore: o tempo de quem chama inclui o dos filhos. A causa é o span que gasta o tempo sozinho."
+6 = "Monitoramento responde o que você previu (\"a CPU passou de 80%?\"). Observabilidade responde o que não previu, cruzando os sinais."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -74,6 +88,15 @@ rows = [
 - Como o rastreio da encomenda: se um centro troca a etiqueta, o rastreio para ali.
 - Dentro de um serviço Java o contexto mora num **ThreadLocal**: uma thread nova nasce sem ele.
 - No **Kafka** o traceparent vai nos headers da mensagem. No Spring Kafka, a observação que grava e lê esses headers vem desligada no template e no listener.
+```
+
+```typescript name=ideia.md
+# O trace id viaja no cabeçalho
+- O 1º serviço cria o **trace id**. Cada operação vira um **span**, com o id do span pai.
+- Ao chamar o próximo, a instrumentação injeta o cabeçalho `traceparent`: `00-<trace id>-<span pai>-<flags>`. É o padrão W3C (World Wide Web Consortium, Consórcio da Web Mundial).
+- Como o rastreio da encomenda: se um centro troca a etiqueta, o rastreio para ali.
+- Dentro de um serviço Node o contexto mora no **AsyncLocalStorage** (`node:async_hooks`): ele acompanha `await`, timers e callbacks da mesma cadeia.
+- Numa **fila de mensagens** o traceparent vai nos headers da mensagem, que a instrumentação de HTTP não toca.
 ```
 
 ```panel
@@ -301,6 +324,69 @@ pedidos sem cabeçalho:
 45 = "O bug clássico: pedidos chama sem o cabeçalho."
 ```
 
+```typescript name=traceparent.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
+
+type Ctx = { traceId: string; spanId: string };
+
+const CADEIA = ["gateway", "pedidos", "pagamentos"];
+const atual = new AsyncLocalStorage<Ctx>();
+let sorteios = 0;
+
+// ids de um contador: toda execução imprime igual
+function novoId(bytes: number): string {
+  const hash = createHash("sha256").update(`id ${sorteios++}`);
+  return hash.digest("hex").slice(0, bytes * 2);
+}
+
+function cabecalho({ traceId, spanId }: Ctx): string {
+  return `00-${traceId}-${spanId}-01`;
+}
+
+function ler(cabecalhos: Headers): Ctx | undefined {
+  const valor = cabecalhos.get("traceparent");
+  if (!valor) return undefined;
+  const [, traceId, spanId] = valor.split("-");
+  return { traceId, spanId };
+}
+
+function salto(i: number, entrada: Headers, propaga: boolean): void {
+  const traceId = ler(entrada)?.traceId ?? novoId(16);
+  atual.run({ traceId, spanId: novoId(8) }, () => {
+    console.log(`[${CADEIA[i]}] trace=${traceId.slice(0, 8)} recebido`);
+    if (i === CADEIA.length - 1) return;
+    const saida = new Headers();
+    if (propaga || CADEIA[i] !== "pedidos") {
+      saida.set("traceparent", cabecalho(atual.getStore()!));
+    }
+    salto(i + 1, saida, propaga);
+  });
+}
+
+console.log("com cabeçalho:");
+salto(0, new Headers(), true);
+console.log("pedidos sem cabeçalho:");
+salto(0, new Headers(), false);
+```
+
+```output
+com cabeçalho:
+[gateway] trace=327fbcaf recebido
+[pedidos] trace=327fbcaf recebido
+[pagamentos] trace=327fbcaf recebido
+pedidos sem cabeçalho:
+[gateway] trace=b09b50f3 recebido
+[pedidos] trace=b09b50f3 recebido
+[pagamentos] trace=444ea325 recebido
+```
+
+```notes
+17 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
+7 = "O papel do ThreadLocal do Java, em Node: um valor por cadeia de chamadas assíncronas, mantido depois do `await`."
+33 = "O bug clássico: pedidos chama sem o cabeçalho."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -323,6 +409,18 @@ pedidos sem cabeçalho:
 
 ```notes
 5 = "Painel padrão por serviço: RED, ou seja, taxa, erros e duração de http.server.requests."
+```
+
+```typescript name=ideia.md
+# Média mente, tag demais derruba
+- **prom-client** é uma biblioteca comum de métricas no Node: **Counter** (só sobe), **Gauge** (sobe e desce), **Histogram** e **Summary**.
+- O Histogram publica uma contagem por bucket, mais a soma e o total. O Summary calcula percentis dentro do processo.
+- **Percentil não se soma**: a média dos p99 não é o p99. Publique os buckets e o servidor calcula.
+- Cada combinação de **tags** (labels, no Prometheus) é uma série. Tag boa tem poucos valores. Id vai no span ou no log.
+```
+
+```notes
+5 = "Painel padrão por serviço: RED, ou seja, taxa, erros e duração das requisições."
 ```
 
 ```panel
@@ -453,6 +551,37 @@ p99   1500 ms
 ```notes
 9 = "É o percentil exato porque temos todas as leituras. A partir de um histograma do Prometheus, é só uma estimativa."
 27 = "3 lentas em 100 sobem a média em só 40 ms. O p99 mostra 1,5 s."
+```
+
+```typescript name=medidor.ts
+function percentil(ordenado: number[], p: number): number {
+  return ordenado[Math.ceil((p * ordenado.length) / 100) - 1];
+}
+
+// 100 leituras: 97 rápidas, 3 lentas
+const ms = Array.from({ length: 100 }, (_, i) =>
+  i < 97 ? 180 + (i % 10) : 1500,
+);
+const ordenado = ms.toSorted((a, b) => a - b);
+const media = ms.reduce((soma, n) => soma + n, 0) / ms.length;
+
+console.log(`média ${media.toFixed(0)} ms`);
+for (const p of [50, 95, 99]) {
+  console.log(`p${p}   ${percentil(ordenado, p)} ms`);
+}
+```
+
+```output
+média 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+2 = "É o percentil exato porque temos todas as leituras. De um histograma do Prometheus, só sai uma estimativa."
+9 = "Sem o `(a, b) => a - b`, os números são ordenados como texto: 1500 viria antes de 180."
+10 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
 ```
 
 ## incidente-prometheus.log
@@ -718,6 +847,103 @@ spans: 3
 ## incidente-trace-partido.log
 
 {{quiz:c4-incident-3}}
+
+# Instrumentando um serviço Node sem perder o trace {track=js-ts}
+
+- O que tem poucos valores vai na métrica e no span; o que tem muitos, só no span.
+- Em Node, o contexto do trace acompanha as chamadas assíncronas que a requisição inicia, pelo AsyncLocalStorage.
+- Para guardar todo erro, envio 100% ao Collector e faço tail sampling.
+
+## ideia.md
+
+```md
+# Uma configuração, o contexto segue as chamadas
+- **OpenTelemetry** é a camada comum: o serviço registra, o **Collector** recebe por OTLP (OpenTelemetry Protocol) e repassa a Jaeger, Tempo ou Datadog.
+- Na subida, uma vez: `NodeSDK` com um exporter e as instrumentações, num arquivo carregado antes das bibliotecas que ele mede (`node --import`).
+- `tracer.startActiveSpan(nome, fn)` cria o span e o deixa ativo dentro de `fn`. O que ele registra, e quando termina, é código seu.
+- O contexto acompanha `await`, timers e callbacks, cada cadeia com o seu, pelo **AsyncLocalStorage**.
+- O `console.log` não sabe nada de trace: sua função de log lê o id do contexto.
+- **Head sampling** decide antes de saber o resultado. O **tail sampling** no Collector decide depois de ver o trace inteiro.
+```
+
+```notes
+3 = "Pacotes: @opentelemetry/sdk-node e um exporter OTLP."
+```
+
+```panel
+kind = "table"
+title = "Peças prontas do ecossistema"
+header = ["Peça", "O que faz"]
+rows = [
+  ["`@opentelemetry/sdk-node`", "configura o SDK na subida"],
+  ["`@opentelemetry/auto-instrumentations-node`", "spans de chamadas HTTP e ao banco"],
+  ["`TraceIdRatioBasedSampler`", "guarda uma fração, decidida no início"],
+]
+```
+
+## observacao.ts
+
+```typescript
+import { AsyncLocalStorage } from "node:async_hooks";
+import { setImmediate as proximaVolta } from "node:timers/promises";
+
+type Atributos = Record<string, string>;
+
+const traceId = new AsyncLocalStorage<string>();
+const series = new Set<string>();
+const spans: Atributos[] = [];
+
+function log(mensagem: string): void {
+  console.log(`${traceId.getStore() ?? "-"} ${mensagem}`);
+}
+
+function registrar(nome: string, poucos: Atributos, muitos: Atributos): void {
+  series.add([nome, ...Object.values(poucos)].join(" "));
+  spans.push({ ...poucos, ...muitos });
+}
+
+async function cobrar(pedido: string, metodo: string): Promise<void> {
+  log(`cobrando o pedido ${pedido}`);
+  await proximaVolta(); // a chamada ao PSP
+  log(`pedido ${pedido} cobrado`);
+  registrar("pagamento.cobrar", { method: metodo }, { "order.id": pedido });
+}
+
+await Promise.all(
+  ["pix", "card", "pix"].map((metodo, i) =>
+    traceId.run(`trace-${i + 1}`, () => cobrar(`A${i + 1}`, metodo)),
+  ),
+);
+
+console.log(`séries de métrica: ${series.size}`);
+console.log(`spans: ${spans.length}, último:`, spans.at(-1));
+```
+
+```output
+trace-1 cobrando o pedido A1
+trace-2 cobrando o pedido A2
+trace-3 cobrando o pedido A3
+trace-1 pedido A1 cobrado
+trace-2 pedido A2 cobrado
+trace-3 pedido A3 cobrado
+séries de métrica: 2
+spans: 3, último: { method: 'pix', 'order.id': 'A3' }
+```
+
+```notes
+11 = "O valor da cadeia que está logando: ninguém passa o id à mão."
+15 = "Só os rótulos de poucos valores formam as séries da métrica."
+16 = "O span leva tudo, inclusive o id do pedido."
+28 = "Cada cobrança ganha o seu id, que continua lá depois do `await`, mesmo com as três se sobrepondo."
+```
+
+## armadilha.ts
+
+{{quiz:c4-trap-4}}
+
+## incidente-banco-sumido.log
+
+{{quiz:c4-incident-4}}
 
 # Mais fundo: o que o entrevistador cava
 
