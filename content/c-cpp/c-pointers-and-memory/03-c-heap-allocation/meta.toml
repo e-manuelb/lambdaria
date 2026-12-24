@@ -1,0 +1,112 @@
+id = "c-heap-allocation"
+order = 3
+techniques = ["c-check-every-allocation", "c-realloc-into-a-temporary", "c-one-owner-frees-once"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#6f4e37"
+hair = "#2a2a2a"
+shirt = "#a0672c"
+pants = "#3d3a35"
+hat = "#d9c27a"
+
+[[chapters]]
+index = 1
+prerequisites = ["c-strings-and-buffers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "blocos.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-strings-and-buffers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "grito.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-strings-and-buffers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "usado_depois.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_carga.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-strings-and-buffers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esquecido.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "crescer.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_diario.c"
+role = "trap"
+lang = "c"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_servico.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-strings-and-buffers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "folga.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -O2 -o app folga.c && ./app"
